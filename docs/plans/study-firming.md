@@ -1,6 +1,9 @@
 # study-firming: the first tier of landed studies brought to published practice
 
-Status: planned (2026-11-07), revised after referee round 1. Nothing has run. Five studies, each separable, in the
+Status: planned (2026-11-07), revised after referee rounds 1 and 2; ruled 2026-11-11, "Run (a)": the first tier
+runs now with items 3, 4, 7 and 9 of [For the maintainer](#for-the-maintainer) added, one study at a time in the
+order below, swap first; items 1, 2, 5, 6 and 8 are agent calls as recommended (A5: item 1 (a), item 2 (a)). A5's
+harness is built (benchmarks/R/study-firming-a5.R); no main run yet. Five studies, each separable, in the
 order the maintainer set (dec-B637): the swap move, the logistic k default, the negative binomial default,
 stan4bart's initial fit with the starting sigma, and the monotone defaults. Each study's design and readings are
 written here before any fit it reads. No reading carries a decision rule: each report gives its readings with
