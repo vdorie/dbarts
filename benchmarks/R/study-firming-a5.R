@@ -39,7 +39,7 @@
 # synthetic designs) cost about six times the rest of C2. Every test set is
 # capped at 2000 rows, the first of its random order, the study's own choice;
 # the training rows are still drawn from outside Tan's whole held-out set.
-# A job then holds about 0.3 GB; C3 holds one chain's 10000 draws.
+# A job then holds about 0.3 GB.
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -74,6 +74,8 @@ if (!isTRUE(all.equal(dbartsControl()@proposal.probs, shippedMixture))) {
 }
 armNames <- c("shipped", "old")
 
+# nKeep is the sweeps after burn-in per chain (n.samples), thin keeps every
+# thin-th of them.
 settings <- if (size == "full") {
   list(
     default = list(nTrees = 75L, nChains = 4L, nBurn = 500L, nKeep = 500L),
@@ -107,7 +109,7 @@ settings <- if (size == "full") {
       nTrees = 20L,
       nChains = 3L,
       nBurn = 20L,
-      nKeep = 100L,
+      nKeep = 200L,
       thin = 10L
     ),
     recovery = list(
@@ -383,7 +385,7 @@ intervalBounds <- function(draws, sigma, noiseSeed) {
 }
 
 # A fit reduced to what is scored: the posterior mean at the test rows,
-# draws pooled for the intervals (thinned in C3) with their sigmas, the
+# draws pooled for the intervals with their sigmas, the
 # draw-by-draw test RMSE (Tan's (130)) per chain against y and against f,
 # the draws at 25 test rows and sigma per chain, and the seconds.
 scoreFit <- function(red, d) {
@@ -445,6 +447,7 @@ fitOnce <- function(d, arm, s, nChains, seed) {
       n.chains = nChains,
       n.burn = s$nBurn,
       n.samples = s$nKeep,
+      n.thin = if (is.null(s$thin)) 1L else s$thin,
       n.threads = 1L,
       seed = seed,
       combineChains = FALSE,
@@ -473,7 +476,10 @@ traceOf <- function(draws, truth) {
   apply(draws, 1L, function(chain) sqrt(rowMeans(sweep(chain, 2L, truth)^2)))
 }
 
-# C1, C2 and C4: one bart() call with the default chains.
+# One bart() call: C1, C2 and C4 at the defaults; C3 at Tan's 8 chains of
+# 1000 burn-in and 10000 sweeps, keeping every 10th sweep (the study's own: a
+# fit predicts its test rows at every kept draw, which at all 10000 costs
+# about 4.7 times as much and holds 0.8 GB a chain).
 runDefault <- function(d, arm, s, seed) {
   fit <- fitOnce(d, arm, s, s$nChains, seed)
   nTest <- dim(fit$draws)[3L]
@@ -492,52 +498,6 @@ runDefault <- function(d, arm, s, seed) {
     seconds = fit$seconds
   )
   rm(fit)
-  scoreFit(red, d)
-}
-
-# C3: Tan's 8 chains of 10000, one bart() call a chain so that no more than
-# one chain's draws are held; the intervals' quantiles are read from every
-# thin-th draw (8000 pooled), the mean and the traces from every draw.
-runTan <- function(d, arm, s, seed) {
-  nTest <- nrow(d$xTest)
-  essRows <- essRowsOf(nTest)
-  keep <- seq(s$thin, s$nKeep, by = s$thin)
-  continuous <- d$kind != "binary"
-  total <- numeric(nTest)
-  qDraws <- matrix(NA_real_, s$nChains * length(keep), nTest)
-  qSigma <- if (continuous) numeric(nrow(qDraws))
-  sigma <- traceY <- if (continuous) matrix(NA_real_, s$nKeep, s$nChains)
-  traceF <- if (!is.null(d$fTest)) matrix(NA_real_, s$nKeep, s$nChains)
-  essDraws <- array(NA_real_, c(s$nKeep, s$nChains, length(essRows)))
-  seconds <- 0
-  for (chain in seq_len(s$nChains)) {
-    fit <- fitOnce(d, arm, s, 1L, seed * 100L + chain)
-    draws <- fit$draws[1L, , ]
-    rows <- (chain - 1L) * length(keep) + seq_along(keep)
-    total <- total + colSums(draws)
-    qDraws[rows, ] <- draws[keep, , drop = FALSE]
-    if (continuous) {
-      qSigma[rows] <- fit$sigma[keep, 1L]
-      sigma[, chain] <- fit$sigma[, 1L]
-      traceY[, chain] <- sqrt(rowMeans(sweep(draws, 2L, d$yTest)^2))
-    }
-    if (!is.null(d$fTest)) {
-      traceF[, chain] <- sqrt(rowMeans(sweep(draws, 2L, d$fTest)^2))
-    }
-    essDraws[, chain, ] <- draws[, essRows]
-    seconds <- seconds + fit$seconds
-    rm(fit, draws)
-  }
-  red <- list(
-    mean = total / (s$nKeep * s$nChains),
-    qDraws = qDraws,
-    qSigma = qSigma,
-    traceY = traceY,
-    traceF = traceF,
-    essDraws = essDraws,
-    sigma = sigma,
-    seconds = seconds
-  )
   scoreFit(red, d)
 }
 
@@ -720,10 +680,9 @@ runJob <- function(component, cell, rep) {
       C3 = settings$tan,
       C4 = settings$deep
     )
-    run <- if (component == "C3") runTan else runDefault
     arms <- lapply(
       stats::setNames(order, order),
-      function(arm) run(d, arm, s, rep)
+      function(arm) runDefault(d, arm, s, rep)
     )[armNames]
   }
   result <- list(
