@@ -9,7 +9,7 @@
 #   study-firming-a5-box.sh worker <library> <run directory> <queue>
 #
 # with one worker a core (each single-threaded), started in parallel; the
-# largest job holds about 0.6 GB. A smoke sets SFA5_SIZE=smoke on every line
+# largest job holds about 0.3 GB. A smoke sets SFA5_SIZE=smoke on every line
 # and finds its queue under <run directory>/smoke. build installs dbarts in shipped mode from
 # a fresh tree of the tarball, the one library every arm runs on. Workers
 # claim queue lines by an atomic mkdir, so several split one queue without

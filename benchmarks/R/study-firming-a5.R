@@ -34,8 +34,12 @@
 #   Rscript study-firming-a5.R job <component> <cell> <replication>
 #   Rscript study-firming-a5.R summarize
 #
-# Memory: a job on breastTumor holds its 11664 test rows times 2000 draws
-# twice over, about 0.6 GB at its peak; C3 holds one chain's 10000 draws.
+# TEST ROWS. A fit's cost grows with its test rows, which it predicts at every
+# kept draw: Tan's held-out sets (11664 rows for breastTumor, 10000 for the
+# synthetic designs) cost about six times the rest of C2. Every test set is
+# capped at 2000 rows, the first of its random order, the study's own choice;
+# the training rows are still drawn from outside Tan's whole held-out set.
+# A job then holds about 0.3 GB; C3 holds one chain's 10000 draws.
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -91,8 +95,7 @@ settings <- if (size == "full") {
       at = c(10L, 50L, 100L, 400L)
     ),
     nCap = Inf,
-    testCap = Inf,
-    tanTestCap = 2000L,
+    testCap = 2000L,
     reps = c(C1 = 25L, C2 = 25L, C3 = 10L, C4 = 25L, C5 = 25L),
     firstLook = c(C1 = 13L, C2 = 13L, C3 = 5L, C4 = 13L, C5 = 13L)
   )
@@ -118,7 +121,6 @@ settings <- if (size == "full") {
     ),
     nCap = 120L,
     testCap = 200L,
-    tanTestCap = 150L,
     reps = c(C1 = 2L, C2 = 2L, C3 = 2L, C4 = 2L, C5 = 2L),
     firstLook = c(C1 = 1L, C2 = 1L, C3 = 1L, C4 = 1L, C5 = 1L)
   )
@@ -308,7 +310,8 @@ capRows <- function(d, cap) {
 # One replication's data: training rows, test rows, and for a synthetic
 # design the true f at the test rows. Real datasets hold out a fixed 10
 # percent and subsample the training rows from the rest; synthetic test sets
-# are 10000 rows for Tan's designs and 1000 for the landed study's.
+# are 10000 rows for Tan's designs and 1000 for the landed study's; then each
+# is capped (TEST ROWS, above).
 cellData <- function(component, cell, rep) {
   parts <- strsplit(cell, "-", fixed = TRUE)[[1L]]
   name <- parts[[1L]]
@@ -499,24 +502,27 @@ runTan <- function(d, arm, s, seed) {
   nTest <- nrow(d$xTest)
   essRows <- essRowsOf(nTest)
   keep <- seq(s$thin, s$nKeep, by = s$thin)
+  continuous <- d$kind != "binary"
   total <- numeric(nTest)
-  qDraws <- qSigma <- traceY <- traceF <- sigma <- NULL
+  qDraws <- matrix(NA_real_, s$nChains * length(keep), nTest)
+  qSigma <- if (continuous) numeric(nrow(qDraws))
+  sigma <- traceY <- if (continuous) matrix(NA_real_, s$nKeep, s$nChains)
+  traceF <- if (!is.null(d$fTest)) matrix(NA_real_, s$nKeep, s$nChains)
   essDraws <- array(NA_real_, c(s$nKeep, s$nChains, length(essRows)))
   seconds <- 0
   for (chain in seq_len(s$nChains)) {
     fit <- fitOnce(d, arm, s, 1L, seed * 100L + chain)
     draws <- fit$draws[1L, , ]
+    rows <- (chain - 1L) * length(keep) + seq_along(keep)
     total <- total + colSums(draws)
-    qDraws <- rbind(qDraws, draws[keep, , drop = FALSE])
-    if (!is.null(fit$sigma)) {
-      qSigma <- c(qSigma, fit$sigma[keep, 1L])
-      sigma <- cbind(sigma, fit$sigma[, 1L])
-    }
-    if (d$kind != "binary") {
-      traceY <- cbind(traceY, sqrt(rowMeans(sweep(draws, 2L, d$yTest)^2)))
+    qDraws[rows, ] <- draws[keep, , drop = FALSE]
+    if (continuous) {
+      qSigma[rows] <- fit$sigma[keep, 1L]
+      sigma[, chain] <- fit$sigma[, 1L]
+      traceY[, chain] <- sqrt(rowMeans(sweep(draws, 2L, d$yTest)^2))
     }
     if (!is.null(d$fTest)) {
-      traceF <- cbind(traceF, sqrt(rowMeans(sweep(draws, 2L, d$fTest)^2)))
+      traceF[, chain] <- sqrt(rowMeans(sweep(draws, 2L, d$fTest)^2))
     }
     essDraws[, chain, ] <- draws[, essRows]
     seconds <- seconds + fit$seconds
@@ -636,9 +642,12 @@ recoveryReadings <- function(arms, s) {
   out <- lapply(names(arms), function(name) {
     a <- arms[[name]]
     post <- seq.int(s$essFrom, s$post)
+    recovered <- recoverySweeps(a$trainRmse, common, s$window)
     out <- c(
-      recovery.common = recoverySweeps(a$trainRmse, common, s$window),
+      recovery.common = recovered,
       recovery.own = recoverySweeps(a$trainRmse, own[[name]], s$window),
+      # 1 when the common target is not reached within the sweeps read
+      recovery.censored = as.numeric(recovered > s$post),
       stats::setNames(a$testRmse[s$at], paste0("rmse.at.", s$at)),
       ess.f = median(apply(
         a$essDraws[post, , drop = FALSE],
@@ -711,9 +720,6 @@ runJob <- function(component, cell, rep) {
       C3 = settings$tan,
       C4 = settings$deep
     )
-    if (component == "C3") {
-      d <- capRows(d, settings$tanTestCap)
-    }
     run <- if (component == "C3") runTan else runDefault
     arms <- lapply(
       stats::setNames(order, order),
