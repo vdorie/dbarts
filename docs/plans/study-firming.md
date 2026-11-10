@@ -17,7 +17,7 @@ rng: the studies change no package code. Every run is on one 1.0 library in ship
 setting, never a build.
 window: before 1.0-0. The logistic k study's Part D waits for k-move-pricing's ruling on the move (dec-B634).
 Studies run one at a time on the box.
-budget: about 31 core-hours expected over the five, about 46.5 at most, before the options in
+budget: about 30 core-hours expected over the five, about 45.3 at most (A5 re-timed), before the options in
 [For the maintainer](#for-the-maintainer) ([Sizing](#sizing)); each study's harness a few hundred lines of R,
 much of it reused from the landed studies'.
 
@@ -142,7 +142,9 @@ Tan's full replication, about 10 core-hours); the recovery reading (no published
 C5); the 0.9-34 mixture as the comparator (alternative: add Tan's grow-and-prune arm, about half again C2 and C3's
 cost). Set at the harness smoke, since a fit predicts its test rows at every kept draw: every test set capped at
 2,000 rows, a random subset of Tan's held-out set (alternative: Tan's full sets, about 1.4 more core-hours in C2);
-C3 keeps every 10th of Tan's 10,000 sweeps (alternative: all of them, about 3.5 more core-hours). The harness
+C3 keeps every 10th of Tan's 10,000 sweeps (alternative: all of them, about 3.5 more core-hours), so C3's ESS
+is of every 10th sweep, labeled so in its tables, and not a mixing reading comparable to C1, C2 and C4's; C3 reads
+Tan's R-hat. The harness
 records the rest of its readings' choices (Piecewise Linear's thresholds on the normal score, the signal-to-noise
 ratio as variances, Tan's R-hat trace against f on the probit design) in its comments.
 
@@ -429,11 +431,11 @@ over test points ([Common to every study](#common-to-every-study)). Targets are 
 
 | study | component | size (looks) | expected | at most | half-width, first / full | basis | target | full run needs |
 |---|---|---|---|---|---|---|---|---|
-| A5 | C1 | 5 cells x 2 arms x 25 (13, 25) | 0.2 | 0.3 | 0.009 / 0.006 | s 0.016, landed 5 seeds | 0.02 | met at 13 |
-| A5 | C2 | 12 cells x 2 x 25 (13, 25) | 0.3 | 0.5 | from smoke | none stored | 0.02 | met at 25 if s is at most 0.05 |
-| A5 | C3 | 3 cells x 2 x 10 (5, 10) | 2.0 | 3.0 | R-hat, reported | | none | full size |
-| A5 | C4 | 5 x 2 x 25 (13, 25) | 0.6 | 0.9 | as C1 | as C1 | 0.02 | as C1 |
-| A5 | C5 | 2 x 2 x 25 (13, 25) | 0.2 | 0.3 | 10% of sweeps at full | landed spread | 20% | met at 25 |
+| A5 | C1 | 5 cells x 2 arms x 25 (13, 25) | 0.30 | 0.45 | 0.009 / 0.006 | s 0.016, landed 5 seeds | 0.02 | met at 13 |
+| A5 | C2 | 12 cells x 2 x 25 (13, 25) | 0.69 | 1.04 | from smoke | none stored | 0.02 | met at 25 if s is at most 0.05 |
+| A5 | C3 | 3 cells x 2 x 10 (5, 10) | 0.89 | 1.34 | R-hat, reported | | none | full size |
+| A5 | C4 | 5 x 2 x 25 (13, 25) | 0.55 | 0.83 | as C1 | as C1 | 0.02 | as C1 |
+| A5 | C5 | 2 x 2 x 25 (13, 25) | 0.09 | 0.14 | 10% of sweeps at full | landed spread | 20% | met at 25 |
 | A2 | A, B | none | 0 | 0 | | | | |
 | A2 | C | 22 datasets x 20 splits (10, 20) | 3.5 | 5.3 | median relative loss 0.005 at full | stored splits | 0.01 | met at 20 |
 | A2 | D | 18 cells x 3 x 100 (50, 100) | 7.0 | 10.5 | 0.028 / 0.020 at median s 0.10; 0.053 / 0.037 at s 0.19 | k study's simulated cells | 0.02 | 350 at s 0.19 |
@@ -451,14 +453,14 @@ over test points ([Common to every study](#common-to-every-study)). Targets are 
 | A6 | C2 | 8 cells x 3 x 50 (25, 50) | 5.0 | 7.5 | 0.005 / 0.004 at median s 0.013; 0.024 / 0.017 at s 0.06 | stored baseline | 0.02 | met at 50 |
 
 A5 re-timed at its harness smoke on the box (2026-11-10, one job per cell timed alone, both arms): C1 0.30, C2 0.69,
-C3 0.89, C4 0.55, C5 0.09 core-hours, 2.5 in all against the 3.3 expected above; C2's figure exceeds its 0.5 at
-most, C3's falls with its thinning.
+C3 0.89, C4 0.55, C5 0.09 core-hours, 2.5 in all against the 3.3 first planned; the table's A5 rows carry these
+figures with the 1.5-times bound as each component's at most (3.8 in all), and the stop rule reads them.
 
 A first look cannot meet its target in A2's Part D, A1's group means, A3's IHDP and radon, A4 and A6's widest
 cells; the last column says what full size needs. A4's paired difference in ATE coverage resolves 0.031 at 200
 replications if the arms disagree on at most 5 percent of them, 0.044 at 10 percent.
 
-Expected 30.9 core-hours (A5 3.3, A2 10.5, A1 3.4, A3 6.2, A4 2.5, A6 5.0), at most 46.5. The options for the
+Expected 30.1 core-hours (A5 2.5, A2 10.5, A1 3.4, A3 6.2, A4 2.5, A6 5.0), at most 45.3. The options for the
 maintainer add: "leaf" in A6, about 1.7 (2.5 at most); a nested cross-validated arm in A1, about 8 (12); A2's
 fresh datasets about 2 and its wider CV grid about 1.5; HSB at 200 about 3.3; added datasets for A1 about 0.5
 each. Timings used: a default gaussian fit 1.8 to 2.7 s at n 500 to 2000, probit 1.6 s at n 2000, logistic about

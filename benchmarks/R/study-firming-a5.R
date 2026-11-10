@@ -129,11 +129,11 @@ settings <- if (size == "full") {
 
 # The plan's sizing table, core-hours on the box.
 plannedCost <- rbind(
-  C1 = c(expected = 0.2, atMost = 0.3),
-  C2 = c(expected = 0.3, atMost = 0.5),
-  C3 = c(expected = 2.0, atMost = 3.0),
-  C4 = c(expected = 0.6, atMost = 0.9),
-  C5 = c(expected = 0.2, atMost = 0.3)
+  C1 = c(expected = 0.30, atMost = 0.45),
+  C2 = c(expected = 0.69, atMost = 1.04),
+  C3 = c(expected = 0.89, atMost = 1.34),
+  C4 = c(expected = 0.55, atMost = 0.83),
+  C5 = c(expected = 0.09, atMost = 0.14)
 )
 # Targets for a paired difference's half-width, the project's own (Sizing):
 # coverage within 0.02 in C1, C2 and C4; C5's recovery sweeps within 20
@@ -683,6 +683,15 @@ runJob <- function(component, cell, rep) {
       stats::setNames(order, order),
       function(arm) runDefault(d, arm, s, rep)
     )[armNames]
+    if (component == "C3") {
+      # C3's ESS is of every 10th sweep, not a mixing reading comparable to
+      # the other components'; its names say so in every table.
+      for (arm in armNames) {
+        r <- arms[[arm]]$readings
+        names(r) <- sub("^ess[.]", "ess.thin10.", names(r))
+        arms[[arm]]$readings <- r
+      }
+    }
   }
   result <- list(
     component = component,
@@ -695,6 +704,7 @@ runJob <- function(component, cell, rep) {
     arms = arms,
     jobSeconds = proc.time()[["elapsed"]] - started,
     dbarts = as.character(utils::packageVersion("dbarts")),
+    build = libraryIdentity(),
     R = R.version.string
   )
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -707,6 +717,22 @@ runJob <- function(component, cell, rep) {
     rep,
     result$jobSeconds
   ))
+}
+
+# The library every fit ran on: its build mode, its install stamp and the
+# MD5 of its compiled object, so fits from two builds are told apart.
+libraryIdentity <- function() {
+  object <- list.files(
+    system.file("libs", package = "dbarts"),
+    pattern = "^dbarts[.](so|dll)$",
+    recursive = TRUE,
+    full.names = TRUE
+  )
+  c(
+    mode = dbarts:::buildInfo()$mode,
+    built = utils::packageDescription("dbarts")$Built,
+    object.md5 = unname(tools::md5sum(object[[1L]]))
+  )
 }
 
 # One look's queue, the costliest components first so workers pack well.
@@ -910,6 +936,9 @@ costTable <- function(fits) {
 # each arm's mean with bars of 1.96 Monte Carlo SEs.
 plotComponent <- function(paired, component, path) {
   readings <- c("rmse", "cover", "width", "rhat.tan", "rhat.rank", "ess.f")
+  if (component == "C3") {
+    readings[readings == "ess.f"] <- "ess.thin10.f"
+  }
   if (component == "C5") {
     readings <- c("recovery.common", "recovery.own", "rmse.at.50", "ess.f")
   }
