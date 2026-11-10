@@ -8,12 +8,14 @@
 #   SFA5_RUN=<run directory> R_LIBS=<library> Rscript study-firming-a5.R queue 1
 #   study-firming-a5-box.sh worker <library> <run directory> <queue>
 #
-# with one worker a core (each single-threaded), started in parallel; the
-# largest job holds about 0.3 GB. A smoke sets SFA5_SIZE=smoke on every line
-# and finds its queue under <run directory>/smoke. build installs dbarts in shipped mode from
-# a fresh tree of the tarball, the one library every arm runs on. Workers
-# claim queue lines by an atomic mkdir, so several split one queue without
-# running a job twice; a job whose fit exists is skipped.
+# with one worker a core (each single-threaded), started in parallel. A C3
+# job peaks near 1.1 GB and the others near 0.5 GB, so a machine with 7 GB
+# takes at most 4 workers while C3 runs. A smoke sets SFA5_SIZE=smoke on
+# every line and finds its queue under <run directory>/smoke. build installs
+# dbarts in shipped mode from a fresh tree of the tarball, the one library
+# every arm runs on. Workers claim queue lines by an atomic mkdir, so several
+# split one queue without running a job twice; a job whose fit exists is
+# skipped.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 harness=$here/study-firming-a5.R

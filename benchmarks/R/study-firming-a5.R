@@ -39,7 +39,6 @@
 # synthetic designs) cost about six times the rest of C2. Every test set is
 # capped at 2000 rows, the first of its random order, the study's own choice;
 # the training rows are still drawn from outside Tan's whole held-out set.
-# A job then holds about 0.3 GB.
 
 suppressPackageStartupMessages(library(dbarts))
 

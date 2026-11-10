@@ -140,7 +140,11 @@ and use inside a larger sampler beyond C5's two cells.
 Tan's four sizes, about three times C2's cost with n 10,000); C3 at 10 replications on three cells (alternative:
 Tan's full replication, about 10 core-hours); the recovery reading (no published alternative; alternative: drop
 C5); the 0.9-34 mixture as the comparator (alternative: add Tan's grow-and-prune arm, about half again C2 and C3's
-cost).
+cost). Set at the harness smoke, since a fit predicts its test rows at every kept draw: every test set capped at
+2,000 rows, a random subset of Tan's held-out set (alternative: Tan's full sets, about 1.4 more core-hours in C2);
+C3 keeps every 10th of Tan's 10,000 sweeps (alternative: all of them, about 3.5 more core-hours). The harness
+records the rest of its readings' choices (Piecewise Linear's thresholds on the normal score, the signal-to-noise
+ratio as variances, Tan's R-hat trace against f on the probit design) in its comments.
 
 ## A2 with B4. The logistic k default
 
@@ -445,6 +449,10 @@ over test points ([Common to every study](#common-to-every-study)). Targets are 
 | A4 | IHDP B | 3 x 200 (100, 200) | 0.6 | 0.9 | as BCF | eq. (1) | 0.03 | met at 200 |
 | A6 | C1 | reread | 0 | 0 | | | | |
 | A6 | C2 | 8 cells x 3 x 50 (25, 50) | 5.0 | 7.5 | 0.005 / 0.004 at median s 0.013; 0.024 / 0.017 at s 0.06 | stored baseline | 0.02 | met at 50 |
+
+A5 re-timed at its harness smoke on the box (2026-11-10, one job per cell timed alone, both arms): C1 0.30, C2 0.69,
+C3 0.89, C4 0.55, C5 0.09 core-hours, 2.5 in all against the 3.3 expected above; C2's figure exceeds its 0.5 at
+most, C3's falls with its thinning.
 
 A first look cannot meet its target in A2's Part D, A1's group means, A3's IHDP and radon, A4 and A6's widest
 cells; the last column says what full size needs. A4's paired difference in ATE coverage resolves 0.031 at 200
