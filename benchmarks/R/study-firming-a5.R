@@ -22,6 +22,8 @@
 #       satellite-500, houses-500 and piecewiseLinear-500
 #   C4  C1's designs, on C1's data, at 200 trees
 #   C5  recovery after a response swap, the large shift at sigma 1 and 0.25
+#   C6  one-tree and ten-tree forests on C1's friedman1 data, at the
+#       defaults otherwise (queue rev, with the probit cells to 25)
 #
 # RUN DIRECTORY. SFA5_RUN holds data/ (the PMLB files, by fetch), fits/ (one
 # rds per job), queue-<look>.txt and every summary. SFA5_SIZE=smoke shrinks
@@ -30,7 +32,7 @@
 # Usage (each action one process):
 #   Rscript study-firming-a5.R fetch
 #   Rscript study-firming-a5.R check
-#   Rscript study-firming-a5.R queue <look>
+#   Rscript study-firming-a5.R queue <look or rev>
 #   Rscript study-firming-a5.R job <component> <cell> <replication>
 #   Rscript study-firming-a5.R summarize
 #
