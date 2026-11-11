@@ -97,8 +97,8 @@ settings <- if (size == "full") {
     ),
     nCap = Inf,
     testCap = 2000L,
-    reps = c(C1 = 25L, C2 = 25L, C3 = 10L, C4 = 25L, C5 = 25L),
-    firstLook = c(C1 = 13L, C2 = 13L, C3 = 5L, C4 = 13L, C5 = 13L)
+    reps = c(C1 = 25L, C2 = 25L, C3 = 10L, C4 = 25L, C5 = 25L, C6 = 13L),
+    firstLook = c(C1 = 13L, C2 = 13L, C3 = 5L, C4 = 13L, C5 = 13L, C6 = 13L)
   )
 } else {
   list(
@@ -122,8 +122,8 @@ settings <- if (size == "full") {
     ),
     nCap = 120L,
     testCap = 200L,
-    reps = c(C1 = 2L, C2 = 2L, C3 = 2L, C4 = 2L, C5 = 2L),
-    firstLook = c(C1 = 1L, C2 = 1L, C3 = 1L, C4 = 1L, C5 = 1L)
+    reps = c(C1 = 2L, C2 = 2L, C3 = 2L, C4 = 2L, C5 = 2L, C6 = 2L),
+    firstLook = c(C1 = 1L, C2 = 1L, C3 = 1L, C4 = 1L, C5 = 1L, C6 = 1L)
   )
 }
 
@@ -133,7 +133,8 @@ plannedCost <- rbind(
   C2 = c(expected = 0.69, atMost = 1.04),
   C3 = c(expected = 0.89, atMost = 1.34),
   C4 = c(expected = 0.55, atMost = 0.83),
-  C5 = c(expected = 0.09, atMost = 0.14)
+  C5 = c(expected = 0.09, atMost = 0.14),
+  C6 = c(expected = 0.05, atMost = 0.08)
 )
 # Targets for a paired difference's half-width, the project's own (Sizing):
 # coverage within 0.02 in C1, C2 and C4; C5's recovery sweeps within 20
@@ -155,7 +156,9 @@ cells <- list(
   C2 = paste0(rep(tanDatasets, each = 2L), "-", c(500L, 1000L)),
   C3 = c("satellite-500", "houses-500", "piecewiseLinear-500"),
   C4 = designs,
-  C5 = c("large-1", "large-0.25")
+  C5 = c("large-1", "large-0.25"),
+  # small forests on C1's Friedman sd 1 data, at the defaults otherwise
+  C6 = c("trees-1", "trees-10")
 )
 
 pmlb <- data.frame(
@@ -394,11 +397,13 @@ scoreFit <- function(red, d) {
     out$rmse.f <- sqrt(mean((red$mean - d$fTest)^2))
     out$cover.f <- mean(bounds$f[1L, ] <= d$fTest & d$fTest <= bounds$f[2L, ])
     out$width.f <- mean(bounds$f[2L, ] - bounds$f[1L, ])
+    out$bias.f <- mean(red$mean - d$fTest)
   }
   if (d$kind != "binary") {
     out$rmse.y <- sqrt(mean((red$mean - d$yTest)^2))
     out$cover.y <- mean(bounds$y[1L, ] <= d$yTest & d$yTest <= bounds$y[2L, ])
     out$width.y <- mean(bounds$y[2L, ] - bounds$y[1L, ])
+    out$bias.y <- mean(red$mean - d$yTest)
   }
   # Tan's readings: against y on real data, f on synthetic (L.1).
   primary <- if (d$kind == "real") "y" else "f"
@@ -425,6 +430,9 @@ scoreFit <- function(red, d) {
   }
   list(
     readings = unlist(out),
+    # the posterior mean's signed error at each test row, against f where
+    # the design has one
+    error = red$mean - if (!is.null(d$fTest)) d$fTest else d$yTest,
     trace = trace,
     traceF = red$traceF,
     sigma = red$sigma,
@@ -671,13 +679,21 @@ runJob <- function(component, cell, rep) {
     )
     arms <- recoveryReadings(raw[armNames], s)
   } else {
-    d <- cellData(component, cell, rep)
+    d <- if (component == "C6") {
+      cellData("C1", "friedman1", rep)
+    } else {
+      cellData(component, cell, rep)
+    }
     s <- switch(
       component,
       C1 = ,
       C2 = settings$default,
       C3 = settings$tan,
-      C4 = settings$deep
+      C4 = settings$deep,
+      C6 = utils::modifyList(
+        settings$default,
+        list(nTrees = as.integer(sub("trees-", "", cell, fixed = TRUE)))
+      )
     )
     arms <- lapply(
       stats::setNames(order, order),
@@ -735,8 +751,27 @@ libraryIdentity <- function() {
   )
 }
 
-# One look's queue, the costliest components first so workers pack well.
+# One look's queue, the costliest components first so workers pack well. The
+# revision queue takes the probit cells to their full size and runs C6.
 writeQueue <- function(look) {
+  if (look == "rev") {
+    lines <- c(
+      paste("job", "C4", "probit", seq_len(settings$reps[["C4"]])),
+      paste("job", "C1", "probit", seq_len(settings$reps[["C1"]])),
+      paste(
+        "job",
+        "C6",
+        rep(cells$C6, each = settings$reps[["C6"]]),
+        seq_len(settings$reps[["C6"]])
+      )
+    )
+    dir.create(runDir, recursive = TRUE, showWarnings = FALSE)
+    path <- file.path(runDir, "queue-rev.txt")
+    writeLines(lines, path)
+    message(length(lines), " jobs in ", path)
+    return(invisible())
+  }
+  look <- as.integer(look)
   lines <- character()
   for (component in c("C3", "C4", "C2", "C1", "C5")) {
     first <- settings$firstLook[[component]]
@@ -1093,14 +1128,14 @@ summarize <- function() {
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args)) {
   stop(
-    "usage: fetch | check | queue <look> | job <component> <cell> <rep> | summarize"
+    "usage: fetch | check | queue <look or rev> | job <component> <cell> <rep> | summarize"
   )
 }
 switch(
   args[[1L]],
   fetch = fetch(),
   check = check(),
-  queue = writeQueue(as.integer(args[[2L]])),
+  queue = writeQueue(args[[2L]]),
   job = runJob(args[[2L]], args[[3L]], as.integer(args[[4L]])),
   summarize = summarize(),
   stop("unknown action ", args[[1L]])
