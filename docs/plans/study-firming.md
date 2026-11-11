@@ -148,6 +148,15 @@ Tan's R-hat. The harness
 records the rest of its readings' choices (Piecewise Linear's thresholds on the normal score, the signal-to-noise
 ratio as variances, Tan's R-hat trace against f on the probit design) in its comments.
 
+**Results.** 342 paired fits, about 1.8 core-hours; C1, C2, C4 and C5 met their targets at the first look (13
+replications), C3 ran 10. Coverage differs between the arms by at most 0.004 (resolution about 0.006), RMSE by
+-3.3 to +2.7 percent, interval width by -1.0 to +1.5 percent; R-hat and ESS move in no consistent direction; time
+per fit has ratios of 0.99 to 1.02. C5's recovery takes 4.7 (-8.9, 18.3) more sweeps under the shipped mixture at
+noise sd 1 and 15.1 (-5.9, 36.0) at sd 0.25. Of the 187 paired intervals the report's tables show, 10 exclude
+zero against 9.4 expected by chance. Bias was not stored, so the report does not give it.
+
+Status: run and reported (2026-11-10); the report awaits the maintainer's ruling on the news entry and the default.
+
 ## A2 with B4. The logistic k default
 
 **Question.** A user fitting a binary response by logistic BART gets k drawn under chi(1.5, 2). Does that predict
