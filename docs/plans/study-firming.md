@@ -164,10 +164,13 @@ rank-normalized R-hat by -0.048 (-0.081, -0.015), within-chain ESS of the test-R
 percent. Both arms fail the reliability condition in all but four of the 25 cells. Runs after review, on the run machine
 (76 paired fits, 0.20 core-hours; the fits store the posterior mean's signed error): both probit cells at 25
 replications, 75 trees RMSE +1.05 (-0.21, 2.33) percent, no longer excluding zero, bias equal; and C6, one-tree and
-ten-tree forests on C1's Friedman sd 1 data at 13 replications, with no cost of dropping swap (one tree: coverage
-+0.018 (0.0005, 0.035), RMSE equal). The probit replications 1 to 13 reproduced the main run's readings exactly.
+ten-tree forests on C1's Friedman sd 1 data at 13 replications, which cannot resolve the question: neither arm
+converges there (rank-normalized R-hat 2.2 to 2.5). The probit replications 1 to 13 reproduced the main run's
+readings exactly. Second round, both referees minor: the report states its averages with their intervals, says R-hat
+and ESS hold on average with one cell losing 15 percent of bulk ESS of f (the interaction design at 200 trees), and
+calls the six benchmark settings "after" Tan, since two depart from Tan's data.
 
-Status: run, reported and revised after review (2026-11-10); the report awaits the maintainer's ruling on the news
+Status: run, reported and revised after two rounds of review (2026-11-10); the report awaits the maintainer's ruling on the news
 entry and the default.
 
 ## A2 with B4. The logistic k default
