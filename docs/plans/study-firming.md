@@ -155,7 +155,20 @@ per fit has ratios of 0.99 to 1.02. C5's recovery takes 4.7 (-8.9, 18.3) more sw
 noise sd 1 and 15.1 (-5.9, 36.0) at sd 0.25. Of the 187 paired intervals the report's tables show, 10 exclude
 zero against 9.4 expected by chance. Bias was not stored, so the report does not give it.
 
-Status: run and reported (2026-11-10); the report awaits the maintainer's ruling on the news entry and the default.
+**Review and runs after it.** Two referees (MCMC methodology, applied user) returned minor revision. The report
+now gives t intervals, geometric ratios, pooled rows over the 22 default-length cells (equal weight, without C4,
+random effects), each cell's standing against Vehtari et al.'s reliability condition, C5's threshold-free
+trajectory summary, and the two settings where the harness departs from Tan's public code (California Housing,
+Piecewise Linear). Pooled, coverage differs by -0.0003 (-0.0010, 0.0004), RMSE by -0.07 (-0.56, 0.43) percent,
+rank-normalized R-hat by -0.048 (-0.081, -0.015), within-chain ESS of the test-RMSE trace by +10.6 (1.8, 20.1)
+percent. Both arms fail the reliability condition in all but four of the 25 cells. Runs after review, on the run machine
+(76 paired fits, 0.20 core-hours; the fits store the posterior mean's signed error): both probit cells at 25
+replications, 75 trees RMSE +1.05 (-0.21, 2.33) percent, no longer excluding zero, bias equal; and C6, one-tree and
+ten-tree forests on C1's Friedman sd 1 data at 13 replications, with no cost of dropping swap (one tree: coverage
++0.018 (0.0005, 0.035), RMSE equal). The probit replications 1 to 13 reproduced the main run's readings exactly.
+
+Status: run, reported and revised after review (2026-11-10); the report awaits the maintainer's ruling on the news
+entry and the default.
 
 ## A2 with B4. The logistic k default
 
