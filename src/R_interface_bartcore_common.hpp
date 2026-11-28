@@ -640,10 +640,9 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
 /// Errors on a sampler of a family with a response scale whose chains hold
 /// offsets a sweep hook wrote (SamplerBase::chainsHoldOwnOffsets), asked to
 /// re-derive the response transform (any updateScale but an explicit FALSE),
-/// which would be re-derived from each chain's own offset, one no copy or
-/// stored state carries. Raised before anything is
-/// installed. A sampler-wide offset swap at updateScale true is not refused:
-/// it hands every chain one offset. caller labels the error.
+/// since no one response transform fits chains on their own offsets. Raised
+/// before anything is installed. A sampler-wide offset swap at updateScale true
+/// is not refused: it hands every chain one offset. caller labels the error.
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale);
 

@@ -2560,7 +2560,10 @@ expect_identical(again$sigma, reference$sigma)
 # refused on every route; a sampler-wide offset, new data, or a clear, puts
 # every chain back on one offset and lifts it; an accepted call is checked
 # through outcome, so a wrong refusal fails its test and the file runs on
-refusal <- "sweep hook wrote"
+refusal <- paste0(
+  "sweep hook wrote, since no one response transform fits chains on their own ",
+  "offsets; set a sampler-wide offset first, or pass updateScale = FALSE$"
+)
 outcome <- function(expr) tryCatch(expr, error = conditionMessage)
 heldOffsets <- function(binary = FALSE) {
   sampler <- hookSampler(2L, 2L, binary)
