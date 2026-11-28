@@ -171,8 +171,9 @@ it (call A13).
   `DBARTS_STATUS_LIST` (call A7).
 - `dbarts_sampler_setDrawCallback` takes the channels the callback reads, `unsigned int channels`: one
   `dbarts_draw_channel` flag per pointer channel of `dbarts_draw` (the variance pair one flag), or
-  `DBARTS_DRAW_ALL`. A run computes the channels it stores and the named ones; one neither stored nor named
-  is NULL and not computed, the log-likelihood pass included. The flags fold into the token, and the R route
+  `DBARTS_DRAW_ALL`, exactly the flags of the header the caller was built against (dec-B810). A run computes
+  the channels it stores and the named ones; one neither stored nor named is NULL and not computed, the
+  log-likelihood pass included. The flags and `DBARTS_DRAW_ALL`'s value fold into the token, and the R route
   passes `DBARTS_DRAW_ALL` (ruled 2026-11-10; call A16).
 - `dbarts_draw` gains `latents`: the chain's n augmentation values this draw's trees were drawn from, null
   where the family augments none (the values `dbarts_sampler_getLatents` reports after a run). It is a

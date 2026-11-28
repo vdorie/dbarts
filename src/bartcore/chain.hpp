@@ -761,7 +761,8 @@ using DrawCallback = int (*)(void* context, const DrawInfo* draw);
 
 /// The pointer channels of DrawInfo an observer reads, one bit each, as
 /// DrawHook::channels. drawVariance names the pair varianceFits and
-/// varianceTestFits; the scalars are always filled.
+/// varianceTestFits; the scalars are always filled. drawAllChannels is every
+/// bit up to the last one.
 enum DrawChannel : unsigned int {
   drawTrain = 1u << 0,
   drawTest = 1u << 1,
@@ -773,7 +774,7 @@ enum DrawChannel : unsigned int {
   drawOrdinalThresholds = 1u << 7,
   drawVariableCounts = 1u << 8,
   drawLatents = 1u << 9,
-  drawAllChannels = ~0u
+  drawAllChannels = (drawLatents << 1) - 1
 };
 
 /// A draw observer with the context handed back to it. Calls for different

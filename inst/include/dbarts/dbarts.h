@@ -152,17 +152,17 @@
 ///
 /// It folds, in fixed order: the stringized DBARTS_C_API_LIST signatures
 /// (return types, names, parameter lists), the six ABI enums' enumerator names
-/// and values, the statuses' words, the text of DBARTS_DRAW_ALL, the stringized
-/// signatures of the two callback types and of the chain view's operations, and
-/// the LAYOUT of every struct that crosses the ABI - dbarts_results,
-/// dbarts_predictor_source, dbarts_draw, dbarts_chain_view - as the compiler
-/// reports it: each struct's size, and each field's name paired with its
-/// offset, both in pointer units so the token is one number on every supported
-/// platform. dbarts_draw is the exception that rule needs: it is the one struct
-/// carrying by-value doubles, whose offset in pointer units is not the same
-/// number everywhere, so it folds its FIELD COUNT in place of its size and
-/// folds those doubles by name, declaration position and width instead of by
-/// offset. So a field appended, removed, reordered or retyped to a different
+/// and values, the statuses' words, the value of DBARTS_DRAW_ALL, the
+/// stringized signatures of the two callback types and of the chain view's
+/// operations, and the LAYOUT of every struct that crosses the ABI -
+/// dbarts_results, dbarts_predictor_source, dbarts_draw, dbarts_chain_view - as
+/// the compiler reports it: each struct's size, and each field's name paired
+/// with its offset, both in pointer units so the token is one number on every
+/// supported platform. dbarts_draw is the exception that rule needs: it is the
+/// one struct carrying by-value doubles, whose offset in pointer units is not
+/// the same number everywhere, so it folds its FIELD COUNT in place of its size
+/// and folds those doubles by name, declaration position and width instead of
+/// by offset. So a field appended, removed, reordered or retyped to a different
 /// width, a renamed field, and a renumbered or added enumerator all move it.
 /// What it still does not see is an in-place type swap of a struct field of the
 /// SAME width (double* -> int64_t* under an unchanged name), which moves no
@@ -189,7 +189,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x2f7fe00e6d31f2dfULL
+#  define DBARTS_C_API_HASH 0x69badf29e16961a9ULL
 #endif
 
 #ifdef __cplusplus
@@ -654,7 +654,9 @@ typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
 /// dbarts_draw, combined with | as dbarts_sampler_setDrawCallback's channels.
 /// VARIANCE names the pair varianceFits and varianceTestFits. The scalars
 /// (sigma, k, shape, residualDf) cost nothing and are always filled.
-/// DBARTS_DRAW_ALL names every channel, those a later version adds included.
+/// DBARTS_DRAW_ALL names exactly the channels of this list: a binary built
+/// against this header never pays for a channel a later dbarts adds, which it
+/// could not read, and one rebuilt against a later header names that header's.
 #define DBARTS_DRAW_CHANNEL_LIST(X) \
   X(DBARTS_DRAW_TRAIN, 0x001) \
   X(DBARTS_DRAW_TEST, 0x002) \
@@ -669,7 +671,9 @@ typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
 typedef enum {
   DBARTS_DRAW_CHANNEL_LIST(DBARTS_ENUMERATOR)
 } dbarts_draw_channel;
-#define DBARTS_DRAW_ALL (~0u)
+// stays defined: DBARTS_DRAW_ALL expands through it where it is used
+#define DBARTS_DRAW_OR_FLAG(name, value) | value
+#define DBARTS_DRAW_ALL (0u DBARTS_DRAW_CHANNEL_LIST(DBARTS_DRAW_OR_FLAG))
 #undef DBARTS_ENUMERATOR
 
 /// One chain as a sweep hook sees it. The library fills the view before each
