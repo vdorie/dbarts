@@ -3993,9 +3993,9 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
            "the scale is fixed), or make a new sampler", caller);
 }
 
-// One transform read from which chain's offset is no rule a caller means, so
-// the refusal is the whole answer; a family with no response scale has none
-// to re-derive and takes the request.
+// No one response transform fits chains on their own offsets, so the refusal
+// is the whole answer; a family with no response scale has none to re-derive
+// and takes the request.
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale) {
   if (updateScale == FALSE ||
@@ -4003,11 +4003,9 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
       !sampler.chainsHoldOwnOffsets())
     return;
   Rf_error("%s: 'updateScale' cannot be TRUE while chains hold offsets their "
-           "sweep hook wrote, since the transform would be "
-           "re-derived from each chain's own offset, which no copy or stored "
-           "state carries; "
-           "set a sampler-wide offset first, or pass updateScale = FALSE",
-           caller);
+           "sweep hook wrote, since no one response transform fits chains on "
+           "their own offsets; set a sampler-wide offset first, or pass "
+           "updateScale = FALSE", caller);
 }
 
 // The weight policy, stated once for creation and every mutation conduit: a
