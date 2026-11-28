@@ -266,6 +266,19 @@ static SEXP buildInfo(void) {
 
 }
 
+// The flat entries whose answer is a capability status, the channel their
+// refusal during a run is read from (GuardedApiEntry).
+#define STATUS_ENTRY(_N_) \
+  template <> \
+  inline constexpr bool bartcore_bridge::returnsStatus<&_N_> = true;
+STATUS_ENTRY(dbarts_sampler_setSweepHook)
+STATUS_ENTRY(dbarts_sampler_setResponse)
+STATUS_ENTRY(dbarts_sampler_setOffset)
+STATUS_ENTRY(dbarts_sampler_setSigma)
+STATUS_ENTRY(dbarts_sampler_getLatents)
+STATUS_ENTRY(dbarts_sampler_predict)
+#undef STATUS_ENTRY
+
 extern "C" {
 // every entry is registered through its guard, so no C++ exception leaves a
 // .Call entry, whichever file defines it (GuardedEntry)
@@ -397,7 +410,7 @@ typedef struct {
 // dbarts's binding asserts expand the same list, so this table cannot drift from
 // the declared surface. Each is registered under its exception guard
 // (GuardedApiEntry), so no entry, the ones added later included, lets an
-// exception into a consumer's frames.
+// exception into a consumer's frames or runs during its sampler's own run.
 #define DBARTS_API_REGISTER(_R_, _N_, _P_, _A_) \
   {#_N_, (DL_FUNC) &bartcore_bridge::GuardedApiEntry<&_N_, #_N_>::call},
 

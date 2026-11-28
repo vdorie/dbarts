@@ -2610,6 +2610,91 @@ expect_equal(
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 rm(held, ptr, outcome, oneRowOut, refusal, heldOffsets)
 
+# an entry called on a sampler during its own run, from either callback, inline
+# and on a worker, is refused: one with a status answers -2 and the run returns,
+# any other answers 0 and the run raises an error naming it. Whichever it is,
+# nothing it would have done happens: the run's draws and the next run's, taken
+# with the hooks cleared, are those of a sampler nobody called into. At one
+# thread first, which is where each stub resolves its entry
+entryNames <- CALL("capi_entry_names")
+inRun <- entryNames$in.run
+expect_identical(
+  sort(c(
+    inRun,
+    "dbarts_apiHash",
+    paste0("dbarts_api", c("Major", "Minor"), "Version")
+  )),
+  sort(entryNames$all)
+)
+hasStatus <- inRun %in%
+  paste0(
+    "dbarts_sampler_",
+    c(
+      "setSweepHook",
+      "setResponse",
+      "setOffset",
+      "setSigma",
+      "getLatents",
+      "predict"
+    )
+  )
+expect_identical(sum(hasStatus), 6L)
+misused <- "was called on the sampler during its own run"
+for (threads in 1:2) {
+  untouched <- hookSampler(2L, threads)
+  first <- CALL("capi_run", untouched$getPointer(), 0L, 3L, TRUE, FALSE)
+  then <- CALL("capi_run", untouched$getPointer(), 0L, 2L, TRUE, FALSE)
+  for (entry in seq_along(inRun)) {
+    for (which in 1:2) {
+      info <- paste(inRun[entry], "callback", which, "threads", threads)
+      sampler <- hookSampler(2L, threads)
+      ptr <- sampler$getPointer()
+      CALL("capi_set_in_run", ptr, entry - 1L, which)
+      run <- tryCatch(
+        CALL("capi_run", ptr, 0L, 3L, TRUE, FALSE),
+        error = conditionMessage
+      )
+      if (hasStatus[entry]) {
+        expect_identical(CALL("capi_in_run_answer"), -2, info = info)
+        expect_identical(run, first, info = info)
+      } else {
+        expect_identical(CALL("capi_in_run_answer"), 0, info = info)
+        expect_true(
+          is.character(run) &&
+            startsWith(
+              run,
+              paste0("dbarts_sampler_run: ", inRun[entry], " ", misused)
+            ),
+          info = info
+        )
+      }
+      CALL("capi_set_in_run", ptr, 0L, 0L)
+      expect_identical(
+        CALL("capi_run", ptr, 0L, 2L, TRUE, FALSE),
+        then,
+        info = info
+      )
+    }
+  }
+}
+# the R object's run raises it too, the draw callback being the one it takes
+sampler <- hookSampler(2L, 1L)
+ptr <- sampler$getPointer()
+CALL("capi_set_in_run", ptr, match("dbarts_sampler_setVerbose", inRun) - 1L, 0L)
+expect_error(
+  sampler$run(
+    0L,
+    2L,
+    callback = list(
+      fn = CALL("capi_in_run_function"),
+      context = CALL("capi_in_run_context")
+    )
+  ),
+  paste("^dbarts_sampler_setVerbose", misused)
+)
+expect_identical(CALL("capi_in_run_answer"), 0)
+rm(entryNames, inRun, hasStatus, misused, untouched, first, then, run)
+
 # a C++ consumer's exceptions, from its sweep hook and its draw callback,
 # inline and on a worker, come back to R as errors carrying their what(), and
 # the sampler runs on

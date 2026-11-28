@@ -1,9 +1,10 @@
 #ifndef R_INTERFACE_EXCEPTIONS_HPP
 #define R_INTERFACE_EXCEPTIONS_HPP
 
-// How a C++ exception becomes an R error at the package's entrances. Kept
-// apart from the bridge internals so the .Call registration table can apply
-// it without compiling the engine.
+// How a C++ exception becomes an R error at the package's entrances, and how a
+// flat C API entry is refused during its sampler's own run. Kept apart from the
+// bridge internals so the registration tables can apply both without compiling
+// the engine.
 
 #include <cstddef>     // size_t
 #include <cstdio>      // snprintf
@@ -12,6 +13,8 @@
 #include <utility>     // forward
 
 #include <external/Rinternals.h> // SEXP, R_ContinueUnwind, Rf_error
+
+#include <dbarts/dbarts.h> // dbarts_sampler, DBARTS_INVALID_ARGUMENT
 
 namespace bartcore_bridge {
 
@@ -143,20 +146,47 @@ struct EntryName {
   }
 };
 
+/// Whether a flat C API entry's return value is a capability status, the one
+/// channel a refusal can be read from. An entry not specialized true is refused
+/// by the run's error, so a missing line loses the status and never the refusal.
+template <auto Entry>
+inline constexpr bool returnsStatus = false;
+
+/// Whether \p sampler's own run is in flight, so that the entry being called on
+/// it is refused, on any thread. An entry with no status is recorded in the
+/// sampler under \p recordAs, for the run to raise; null records nothing. False
+/// on a null sampler and one whose engine was released.
+bool refusesEntry(const dbarts_sampler* sampler, const char* recordAs);
+
+/// The sampler an entry of these arguments is called on, its first; null for
+/// one that takes none.
+inline const dbarts_sampler* samplerArgument() { return nullptr; }
+template <typename... Rest>
+const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
+                                      const Rest&...) {
+  return sampler;
+}
+
 /// The registration form of a flat C API entry \p Entry, named \p Name: the
-/// same signature, the body run under callRaisingExceptions labeled with the
-/// name, so an exception escaping any entry becomes an R error naming it and
-/// carrying its what(). A compiled consumer calls an entry from its own
-/// frames, which no exception may cross. A value-returning entry that raises
-/// returns nothing, the raise being a jump; this is where an engine reporting
-/// errors without R would return a negative status and keep the message
-/// instead.
+/// same signature, refused during its sampler's own run before the body reads
+/// an argument (refusesEntry), and the body run under callRaisingExceptions
+/// labeled with the name, so an exception escaping any entry becomes an R error
+/// naming it and carrying its what(). A compiled consumer calls an entry from
+/// its own frames, which no exception may cross. A value-returning entry that
+/// raises returns nothing, the raise being a jump; this is where an engine
+/// reporting errors without R would return a negative status and keep the
+/// message instead.
 template <auto Entry, EntryName Name, typename Signature = decltype(Entry)>
 struct GuardedApiEntry;
 
 template <auto Entry, EntryName Name, typename Result, typename... Args>
 struct GuardedApiEntry<Entry, Name, Result (*)(Args...)> {
   static Result call(Args... args) {
+    constexpr bool hasStatus = returnsStatus<Entry>;
+    if (refusesEntry(samplerArgument(args...), hasStatus ? NULL : Name.text)) {
+      if constexpr (hasStatus) return DBARTS_INVALID_ARGUMENT;
+      else return Result();
+    }
     if constexpr (std::is_void_v<Result>) {
       callRaisingExceptions(Name.text, [&]() { Entry(args...); });
     } else {

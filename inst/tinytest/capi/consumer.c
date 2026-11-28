@@ -1569,6 +1569,155 @@ SEXP capi_gibbs_report(void) {
   return result;
 }
 
+/* ------------------------------------------------------------------------
+ * An entry called on the sampler during its own run, from either callback, on
+ * the last chain's second sweep or first draw: every entry of the API that
+ * takes a sampler, by its place in capi_inRunNames, with arguments that would
+ * raise, crash or change something were the call not refused. The answer is
+ * the entry's return value, 0 where it has none.
+ * ------------------------------------------------------------------------ */
+
+#define CAPI_IN_RUN_ROWS 256
+
+#define CAPI_ENTRY_NAME(ret, name, params, args) #name,
+static const char* const capi_entryNames[] = {
+  DBARTS_C_API_LIST(CAPI_ENTRY_NAME) NULL
+};
+
+static const char* const capi_inRunNames[] = {
+  "dbarts_sampler_setSweepHook", "dbarts_sampler_setResponse",
+  "dbarts_sampler_setOffset", "dbarts_sampler_setSigma",
+  "dbarts_sampler_getLatents", "dbarts_sampler_predict",
+  "dbarts_sampler_destroy", "dbarts_sampler_run",
+  "dbarts_sampler_sampleTreesFromPrior", "dbarts_sampler_setDrawCallback",
+  "dbarts_sampler_setTreeStorage", "dbarts_sampler_printTrees",
+  "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose",
+  "dbarts_sampler_numObservations", "dbarts_sampler_numPredictors",
+  "dbarts_sampler_numTestObservations", "dbarts_sampler_numChains",
+  "dbarts_sampler_numTrees", "dbarts_sampler_numSavedSamples",
+  "dbarts_sampler_kIsSampled", "dbarts_sampler_usesDart",
+  "dbarts_sampler_family", "dbarts_sampler_numFittedValuesPerObservation",
+  "dbarts_sampler_numVariableCountForests", NULL
+};
+
+typedef struct {
+  dbarts_sampler* sampler;
+  size_t lastChain;
+  int entry;
+  int called;
+  double answer;
+} capi_inRun;
+
+static capi_inRun capi_inRunCtx;
+
+static double capi_callEntry(dbarts_sampler* s, int entry) {
+  static const double zeros[CAPI_IN_RUN_ROWS] = { 0.0 };
+  dbarts_results unset;
+  memset(&unset, 0, sizeof(unset));
+  switch (entry) {
+  case 0: return dbarts_sampler_setSweepHook(s, NULL, NULL);
+  case 1: return dbarts_sampler_setResponse(s, zeros, 1);
+  case 2: return dbarts_sampler_setOffset(s, zeros, 1);
+  case 3: return dbarts_sampler_setSigma(s, -1.0);
+  case 4: return dbarts_sampler_getLatents(s, NULL);
+  case 5: return dbarts_sampler_predict(s, NULL, NULL, 0, NULL);
+  case 6: dbarts_sampler_destroy(s); return 0.0;
+  case 7: dbarts_sampler_run(s, 0, 1, &unset); return 0.0;
+  case 8: dbarts_sampler_sampleTreesFromPrior(s); return 0.0;
+  case 9: dbarts_sampler_setDrawCallback(s, NULL, NULL, 0); return 0.0;
+  case 10: dbarts_sampler_setTreeStorage(s, 1, 2); return 0.0;
+  case 11:
+    dbarts_sampler_printTrees(s, 99, NULL, 0, NULL, 0, NULL, 0, 1);
+    return 0.0;
+  case 12: dbarts_sampler_setNumThreads(s, 7); return 0.0;
+  case 13: dbarts_sampler_setVerbose(s, 1, 0); return 0.0;
+  case 14: return (double) dbarts_sampler_numObservations(s);
+  case 15: return (double) dbarts_sampler_numPredictors(s);
+  case 16: return (double) dbarts_sampler_numTestObservations(s);
+  case 17: return (double) dbarts_sampler_numChains(s);
+  case 18: return (double) dbarts_sampler_numTrees(s, 99);
+  case 19: return (double) dbarts_sampler_numSavedSamples(s);
+  case 20: return dbarts_sampler_kIsSampled(s);
+  case 21: return dbarts_sampler_usesDart(s);
+  case 22: return dbarts_sampler_family(s);
+  case 23: return (double) dbarts_sampler_numFittedValuesPerObservation(s);
+  case 24: return (double) dbarts_sampler_numVariableCountForests(s);
+  default: return 1.0;
+  }
+}
+
+static int capi_inRunSweep(void* context, dbarts_chain_view* view,
+                           size_t sweepIndex, int isBurnIn) {
+  capi_inRun* calls = (capi_inRun*) context;
+  (void) isBurnIn;
+  if (view->chainIndex == calls->lastChain && sweepIndex == 1) {
+    calls->answer = capi_callEntry(calls->sampler, calls->entry);
+    calls->called = 1;
+  }
+  return 0;
+}
+
+static int capi_inRunDraw(void* context, const dbarts_draw* draw) {
+  capi_inRun* calls = (capi_inRun*) context;
+  if (draw->chainIndex == calls->lastChain && draw->drawIndex == 0) {
+    calls->answer = capi_callEntry(calls->sampler, calls->entry);
+    calls->called = 1;
+  }
+  return 0;
+}
+
+/* the entries a hook calls, and every entry of the API */
+SEXP capi_entry_names(void) {
+  const char* names[] = { "in.run", "all", "" };
+  const char* const* lists[2];
+  SEXP result = PROTECT(Rf_mkNamed(VECSXP, names));
+  lists[0] = capi_inRunNames;
+  lists[1] = capi_entryNames;
+  for (int l = 0; l < 2; ++l) {
+    R_xlen_t length = 0;
+    SEXP list;
+    while (lists[l][length] != NULL) ++length;
+    list = Rf_allocVector(STRSXP, length);
+    SET_VECTOR_ELT(result, l, list);
+    for (R_xlen_t i = 0; i < length; ++i)
+      SET_STRING_ELT(list, i, Rf_mkChar(lists[l][i]));
+  }
+  UNPROTECT(1);
+  return result;
+}
+
+/* arms the call of entry number entry from the sweep hook (which 1) or the draw
+ * callback (which 2), or clears both (which 0) */
+SEXP capi_set_in_run(SEXP ptrExpr, SEXP entryExpr, SEXP whichExpr) {
+  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
+  int which = Rf_asInteger(whichExpr);
+  if (dbarts_sampler_numObservations(sampler) > CAPI_IN_RUN_ROWS)
+    Rf_error("capi_set_in_run: past this consumer's row cap");
+  capi_inRunCtx.sampler = sampler;
+  capi_inRunCtx.lastChain = dbarts_sampler_numChains(sampler) - 1;
+  capi_inRunCtx.entry = Rf_asInteger(entryExpr);
+  capi_inRunCtx.called = 0;
+  capi_inRunCtx.answer = -99.0;
+  dbarts_sampler_setSweepHook(sampler, which == 1 ? &capi_inRunSweep : NULL,
+                              &capi_inRunCtx);
+  dbarts_sampler_setDrawCallback(sampler, which == 2 ? &capi_inRunDraw : NULL,
+                                 &capi_inRunCtx, DBARTS_DRAW_TRAIN);
+  return R_NilValue;
+}
+
+/* the armed call as an R run's draw callback */
+SEXP capi_in_run_function(void) {
+  return R_MakeExternalPtrFn((DL_FUNC) capi_inRunDraw, R_NilValue, R_NilValue);
+}
+SEXP capi_in_run_context(void) {
+  return R_MakeExternalPtr(&capi_inRunCtx, R_NilValue, R_NilValue);
+}
+
+/* the answer, NA where the hook made no call */
+SEXP capi_in_run_answer(void) {
+  return Rf_ScalarReal(capi_inRunCtx.called ? capi_inRunCtx.answer : NA_REAL);
+}
+
 /* Each refusal a view answers, on chain 0's first sweep: a non-finite offset,
  * a sigma of 0, then a sigma of 1, which a pinned family refuses. */
 static int capi_viewStatuses[4];

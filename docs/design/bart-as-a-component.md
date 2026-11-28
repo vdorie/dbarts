@@ -217,7 +217,10 @@ sampler-wide offset, which a sampler-wide `setOffset` or a clear of the hook
 reinstalls in every chain. While chains hold their own, a re-derivation of
 the transform (`updateScale = TRUE` on the response, the weights or the
 mask) is refused. A nonzero return stops the run as a draw callback's does,
-and like a draw callback the hook lets no C++ exception escape.
+and like a draw callback the hook lets no C++ exception escape. Every
+`dbarts_sampler_*` entry called on the sampler during its run is refused: one
+with a capability status answers `DBARTS_INVALID_ARGUMENT`, and any other does
+nothing and makes the run raise an R error once its chains have joined.
 
 `dbarts_sampler_setCallback` (retired: [`dbarts_sampler_setCallback`](../../inst/include/dbarts/dbarts.h)) takes
 `(userData, sampler, chainIndex, sweepIndex, isBurnIn)` and returns 0 to stop

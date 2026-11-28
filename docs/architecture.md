@@ -667,6 +667,11 @@ leaves the handler, and only then raises the R error, so no R longjmp
 crosses an engine frame and no exception reaches R's own frames. Every flat
 C API entry is registered the same way, through `GuardedApiEntry`, whose
 error names the entry, so no exception reaches a consumer's frames.
+The guard also refuses an entry called on a sampler during its own run, in
+every build and on any thread, reading `Sampler::isRunning` (one relaxed load):
+an entry with a capability status returns `DBARTS_INVALID_ARGUMENT`, and any
+other does nothing and is recorded in the sampler's holder, which the run
+raises as an R error once every chain has joined (`runHolder`).
 `unwindProtect` runs its closure under the same conversion, since
 `R_UnwindProtect` is a C frame of its own. An entry that must act between
 the failure and the raise (hand back R's stream, release a sampler left

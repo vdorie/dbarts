@@ -160,8 +160,8 @@ it (call A13).
   normally, and the caller reads why from its own context (call A5).
 - The contract the header states: no R call of any kind (allocation, printing, errors, RNG, interrupt checks)
   on any path, inline included, so one rule holds at every thread count. The hook may touch only its own
-  chain, through the view, and must not call any `dbarts_sampler_*` entry on this sampler; a debug build
-  asserts that (call 12). No C++ exception may escape either hook (call A6).
+  chain, through the view. Any `dbarts_sampler_*` entry on this sampler is refused during its run, in every
+  build (dec-B811; call 12). No C++ exception may escape either hook (call A6).
 - `setOffset(view, offset)`: n finite values copied into that chain's buffer, with the transform held, never
   re-derived (no updateScale argument). Returns `DBARTS_OK` (0) on a write and `DBARTS_INVALID_ARGUMENT` (-2),
   touching nothing, on a non-finite value. Registration has already ruled out a sampler where the write is
@@ -207,7 +207,7 @@ setter. Its operations are never resolved through `DBARTS_USE_STUBS`, whose firs
 - The hook's stop takes the path the draw relay's stop takes: a set-once relaxed flag read after the join, so
   `Sampler::run` can tell a hook's stop from an interrupt. A hook's exception is caught in the worker body that
   already catches chain exceptions, and at the call on the inline path, as the draw callback's is.
-- `running_` becomes atomic so the debug assertion (call 12) can read it from a worker. No draw-path code
+- `running_` becomes atomic so the entries' refusal (call 12) can read it from a worker. No draw-path code
   changes, but the hook's type and its passing change inside `Chain::runSweeps` and `Sampler::run`. Those are
   on the hot path, so D1 takes a bench-sampler compare (maintainer-run, quiet machine) against main.
 
@@ -398,6 +398,7 @@ changes stan4bart's draws: the same tier on stan4bart's side. D3, S2, S3, S4 and
 | a C++ consumer compiled in test-capi.R whose hook and draw callback throw, inline and at 2 threads, on all three CI systems | D2 | the safety net: an R error carrying the what(), both hooks; the sampler runs on (call A6) |
 | consumer: a hook returning 1 and -1, a draw callback returning -1; an interrupt injected through dbarts' count hooks at 2 chains and 2 threads, in one-sweep runs so a poll lands inside every run | D2 | normal return with the context's reason; the interrupt condition, then a run equal to an uninterrupted one |
 | sampler-wide `setOffset` after chain offsets; `updateScale = TRUE` while chains differ | D2 | every chain back on the shared offset; a refusal naming the cause |
+| consumer: each `dbarts_sampler_*` entry called from each callback, at 1 and 2 threads | D2 | `DBARTS_INVALID_ARGUMENT` and a run untouched, or nothing done and the run's R error naming it; the next run's draws unmoved |
 | `capi_hash` expectations, including a probe that a changed view-op or hook-typedef parameter moves the token; the header compiles as C99 `-pedantic` | D2 | the token moved; clean |
 | ThreadSanitizer: tests/cpp built with `-fsanitize=thread`, running the threaded-hook tests | D1, CI | no report (call 12) |
 | mutants: the hook fired after the augmentation draw; the hook skipped on workers; the view writing chain 0; latents of the wrong chain in the draw | D1, D2 | each caught by a gate above |
@@ -507,9 +508,11 @@ Made here, for the close-out (dec-B629). Each names its alternative.
 8. **Public.** In dbarts.h. Alternative: private callables in lock-step with stan4bart. A private accessor
    needs a known saving across packages we maintain in lock-step, and treatSens is a second consumer.
    Cost: after the release the view is part of the contract.
-12. **Guards.** A tests/cpp ThreadSanitizer job in CI, and a debug-build assertion that no `dbarts_sampler_*`
-    entry runs on a sampler while its run is in flight. Alternative: local-only TSan, which a later engine
-    change would not meet.
+12. **Guards.** A tests/cpp ThreadSanitizer job in CI, and the refusal of every `dbarts_sampler_*` entry called
+    on a sampler during its own run, in every build, at the registration guard each entry goes through
+    (dec-B811): `DBARTS_INVALID_ARGUMENT` from an entry with a capability status, and for any other nothing
+    done and an R error from the run. Alternatives: local-only TSan, which a later engine change would not
+    meet, and a debug-build assertion, which no installed dbarts compiles.
 14. **The check cap** (the coordinator's call). The default honors `_R_CHECK_LIMIT_CORES_` through an exported
     `defaultNumThreads(n.tasks)` that every default calls, stan4bart's included. Alternatives: an argument on
     `guessNumCores` (blurs its meaning), or stan4bart copying the rule (two homes for one rule); or no cap,
@@ -600,7 +603,7 @@ A18. **The Student-t log-likelihood is the engine's own density** (`StudentTLogD
   bart-as-a-component is the gate, chunked against one-sweep.
 - **"A no-throw, no-R contract on code dbarts calls."** That contract already exists for the draw callback on
   workers. The view's statuses mean the hook never needs R to refuse. D2 tests the exception path across
-  libraries, and TSan and the debug assertion catch the rest in testing.
+  libraries, TSan catches the rest in testing, and an entry called inside the run is refused (call 12).
 - **"Per-chain offsets a copy would silently drop."** Not silently: under the ruled (a) the header and the
   help say what a copy carries, and (b) is the post-release enhancement.
 - **"Route 3 costs route 1's work plus a hook."** It does not. No R surface, no per-chain response, no
