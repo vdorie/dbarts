@@ -43,7 +43,7 @@
 #   Rscript k-move-pricing.R read step1pilot|step1 [build [reps]]|step2 <look>
 #   Rscript k-move-pricing.R read convergence|ess|r3
 #   Rscript k-move-pricing.R check jobs|outputs <file> | conjugate|blind|eqtime
-#   Rscript k-move-pricing.R check scoring|libs|streams
+#   Rscript k-move-pricing.R check scoring|libs|streams|layout
 #   Rscript k-move-pricing.R jobs <phase> <file>
 # Phases, in order: timing; step1:pilot, step1:power (read before) step1:run;
 # step2:1, step2:2; ess; conv, conv:more, conv:long (each written after the
@@ -2073,6 +2073,36 @@ prefixBands <- function(sorted, o, name) {
   bands
 }
 
+# One start's diagnostic draws as an array of sweeps by columns by chains,
+# each chain's rows and its k as the columns of that chain: `diag` is the list
+# of the chains' sweeps-by-rows matrices, `kAll` the sweeps-by-chains k.
+streamDiagArray <- function(diag, kAll) {
+  q <- ncol(diag[[1L]])
+  out <- array(0, c(nrow(kAll), q + 1L, length(diag)))
+  for (ch in seq_along(diag)) {
+    out[, seq_len(q), ch] <- diag[[ch]]
+    out[, q + 1L, ch] <- kAll[, ch]
+  }
+  out
+}
+
+# Rank-normalized split R-hat of each column of two starts' arrays
+# (streamDiagArray's layout) over the first L sweeps of all their chains.
+bothStartsRhat <- function(mine, other, lengths) {
+  stopifnot(identical(dim(mine), dim(other)))
+  chains <- dim(mine)[3L]
+  lapply(lengths, function(L) {
+    idx <- seq_len(L)
+    comb <- array(0, c(L, dim(mine)[2L], 2L * chains))
+    comb[,, seq_len(chains)] <- mine[idx, , , drop = FALSE]
+    comb[,, chains + seq_len(chains)] <- other[idx, , , drop = FALSE]
+    list(
+      L = L,
+      rhat = apply(comb, 2L, function(m) posterior::rhat(matrix(m, L)))
+    )
+  })
+}
+
 runStream <- function(cell, rep, start, Lmax) {
   if (!kmpBuild %in% c("shipped", "move")) {
     stop("a stream belongs to the shipped or the move build")
@@ -2150,11 +2180,8 @@ runStream <- function(cell, rep, start, Lmax) {
   })
   both <- NULL
   if (rep <= convDispersedReps) {
-    keep <- simplify2array(diag)
-    writeSingle(
-      array(c(keep, kAll), c(Lmax, ncol(diag[[1L]]) + 1L, convChains)),
-      diagPath(cell, rep, start)
-    )
+    mine <- streamDiagArray(diag, kAll)
+    writeSingle(mine, diagPath(cell, rep, start))
     other <- diagPath(
       cell,
       rep,
@@ -2168,18 +2195,8 @@ runStream <- function(cell, rep, start, Lmax) {
     if (file.exists(other) && file.exists(otherMeta)) {
       om <- readRDS(otherMeta)
       if (identical(om$quick, quick) && om$Lmax == Lmax) {
-        od <- readSingle(other, c(Lmax, ncol(diag[[1L]]) + 1L, convChains))
-        mine <- array(c(keep, kAll), dim(od))
-        both <- lapply(lengths, function(L) {
-          idx <- seq_len(L)
-          comb <- array(0, c(L, dim(od)[2L], 2L * convChains))
-          comb[,, seq_len(convChains)] <- mine[idx, , , drop = FALSE]
-          comb[,, convChains + seq_len(convChains)] <- od[idx, , , drop = FALSE]
-          list(
-            L = L,
-            rhat = apply(comb, 2L, function(m) posterior::rhat(matrix(m, L)))
-          )
-        })
+        od <- readSingle(other, dim(mine))
+        both <- bothStartsRhat(mine, od, lengths)
       }
     }
   }
@@ -2968,6 +2985,66 @@ checkStreamExact <- function(cell = "S1", reps = 30L, s = 0.5) {
     writeLines(format(Sys.time()), file.path(dir, "passed"))
   }
   ok
+}
+
+# The both-starts array and R-hat on chains whose rows are known: chain ch's
+# column j is 1000 ch + j + a sweep's noise, k is -ch + noise, so a misplaced
+# value shows in the array itself, and a shift of one column in one start is
+# read in that column alone, at every chain count. The old layout, every
+# chain's rows and then every chain's k in one flat array, fails the first.
+checkStreamLayout <- function(L = 400L, q = 5L, chains = 6L) {
+  withSeed(seedOf("stream-layout"), {
+    mk <- function(shift) {
+      diag <- lapply(seq_len(chains), function(ch) {
+        m <- matrix(rnorm(L * q), L, q)
+        m[, 2L] <- m[, 2L] + shift
+        sweep(m, 2L, 1000 * ch + seq_len(q), `+`)
+      })
+      k <- vapply(seq_len(chains), function(ch) -ch + rnorm(L), numeric(L))
+      list(diag = diag, k = k)
+    }
+    a <- mk(0)
+    arr <- streamDiagArray(a$diag, a$k)
+    placed <- TRUE
+    for (ch in seq_len(chains)) {
+      placed <- placed &&
+        identical(arr[, seq_len(q), ch], a$diag[[ch]]) &&
+        identical(arr[, q + 1L, ch], a$k[, ch])
+    }
+    old <- array(c(simplify2array(a$diag), a$k), dim(arr))
+    oldPlaced <- identical(old, arr)
+    # chains of one start differ by 1000 per chain in every column, so the
+    # chains' offsets are removed before the R-hat comparison
+    center <- function(x) {
+      for (ch in seq_len(chains)) {
+        x[,, ch] <- sweep(
+          x[,, ch],
+          2L,
+          c(1000 * ch + seq_len(q), -ch),
+          `-`
+        )
+      }
+      x
+    }
+    b <- mk(2)
+    r <- bothStartsRhat(
+      center(arr),
+      center(streamDiagArray(b$diag, b$k)),
+      L
+    )[[1L]]$rhat
+    cat(
+      sprintf(
+        "stream layout: placed %s, old layout placed %s, R-hat by column %s\n",
+        placed,
+        oldPlaced,
+        paste(round(r, 3), collapse = " ")
+      )
+    )
+    isTRUE(placed) &&
+      !oldPlaced &&
+      r[2L] > 1.1 &&
+      all(r[-2L] < 1.03)
+  })
 }
 
 # That the one-pass stream scorer gave summaries identical to the scorer as
@@ -4008,6 +4085,7 @@ kmpMain <- function(args) {
         blind = checkPricingBlind(),
         scoring = checkScoring(),
         streams = checkStreamExact(),
+        layout = checkStreamLayout(),
         libs = checkLibs(),
         stop("no check ", a[1L])
       )
