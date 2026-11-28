@@ -2377,7 +2377,8 @@ readConvergence <- function() {
               L = L,
               seconds = L * sps * chainsPer,
               class = cl,
-              reps = reps,
+              # the replications that hold a row of the class
+              reps = sum(agg[, "n"] > 0),
               exactCoverage = exactCov,
               pooled = pooled(seq_len(reps)),
               pooledLo = stats::quantile(
@@ -2774,6 +2775,17 @@ readR3 <- function() {
     }
     w[do.call(order, unname(as.list(w[rev(id)]))), , drop = FALSE]
   }
+  # how many datasets hold each class (a dataset's reference may hold no row
+  # of one, and then has nothing to average)
+  withCount <- function(w, id) {
+    u <- unique(tab[is.finite(tab$error), c("key", id)])
+    n <- stats::aggregate(list(datasets = u$key), u[id], length)
+    w$datasets <- n$datasets[match(
+      do.call(paste, w[id]),
+      do.call(paste, n[id])
+    )]
+    w
+  }
   # per regime: the average over the regime's datasets; overall: the
   # average of the regime averages, so no regime weighs by its count
   byRegime <- wide(
@@ -2788,13 +2800,17 @@ readR3 <- function() {
   w <- wide(overallAgg, c("L", "estimand"))
   out <- list(
     perDataset = tab,
-    byRegime = byRegime,
-    table = w,
+    byRegime = withCount(byRegime, c("regime", "L", "estimand")),
+    table = withCount(w, c("L", "estimand")),
     used = tryCatch(r3Used(), error = function(e) NULL),
     quick = quick
   )
   saveAtomic(out, runDir("readings", "r3.rds"))
-  print(w, row.names = FALSE, digits = 3)
+  print(out$table, row.names = FALSE, digits = 3)
+  print(
+    unique(out$byRegime[c("regime", "estimand", "datasets")]),
+    row.names = FALSE
+  )
   invisible(out)
 }
 

@@ -526,9 +526,43 @@ parsePasser <- function(p, path) {
     uci = utils::read.csv(
       path,
       check.names = FALSE,
-      na.strings = c("", "NA", "?")
+      # UCI's files code missing as NaN, which a numeric column reads as a
+      # number and factor() then keeps as a level of its own
+      na.strings = c("", "NA", "?", "NaN")
     )
   )
+}
+
+# The donor's record of each passer's missing values
+# (k-move-pricing-missing.csv): per column the donor's count and the count
+# the file should hold, which differ only by a fill the suite made. A passer
+# with no missing value has one row with no column named; a column not listed
+# has none.
+missingRecord <- function(name) {
+  if (smokeGuard) {
+    return(data.frame(column = "x2", donor = 3L, file = 3L))
+  }
+  all <- utils::read.csv(
+    file.path(kmpScriptDir(), "k-move-pricing-missing.csv"),
+    colClasses = c(column = "character")
+  )
+  rec <- all[all$name == name, c("column", "donor", "file")]
+  if (nrow(rec) == 0L) {
+    stop("no donor's record of missing values for ", name)
+  }
+  rec[nzchar(rec$column), , drop = FALSE]
+}
+
+# The columns whose loaded missing count is not the record's, with the count
+# loaded and the count recorded; a recorded column the file does not hold
+# differs (loaded NA).
+missingDiffers <- function(missing, rec) {
+  cols <- union(names(missing), rec$column)
+  loaded <- unname(missing[cols])
+  recorded <- rec$file[match(cols, rec$column)]
+  recorded[is.na(recorded)] <- 0L
+  out <- data.frame(column = cols, loaded = loaded, recorded = recorded)
+  out[is.na(loaded) | loaded != recorded, , drop = FALSE]
 }
 
 # The pre-fit check (the rule's section 4): read, record the sha256, remove
@@ -536,7 +570,9 @@ parsePasser <- function(p, path) {
 # the predictors as the source lists them, set the donor's categorical
 # columns as factors, drop a column with no observed value; then the report
 # from covariates only: rows and predictors against the listing, missing
-# values per column, columns after factor expansion as bart() expands them.
+# values per column against the donor's record, columns after factor
+# expansion as bart() expands them. A missing count that is not the record's
+# stops the load after the report is written, before any covariate is.
 runLoad <- function(name) {
   p <- passerRow(name)
   f <- fetchPasser(p)
@@ -567,6 +603,9 @@ runLoad <- function(name) {
       raw[[cl]] <- factor(raw[[cl]])
     }
   }
+  missingAll <- vapply(raw, function(v) sum(is.na(v)), 0L)
+  rec <- missingRecord(name)
+  differs <- missingDiffers(missingAll, rec)
   empty <- names(raw)[vapply(raw, function(v) all(is.na(v)), NA)]
   raw <- raw[, setdiff(names(raw), empty), drop = FALSE]
   expanded <- sum(vapply(
@@ -589,14 +628,33 @@ runLoad <- function(name) {
     donorFactorsUnmatched = setdiff(facCols, facMatched),
     expandedColumns = expanded,
     missingByColumn = missing[missing > 0L],
+    missingRecorded = rec,
+    missingDiffers = differs,
     rowsWithMissing = sum(stats::complete.cases(raw) == FALSE),
     pass = nrow(raw) == p$rows &&
       (is.na(p$predictors) || ncol(raw) + length(empty) == p$predictors) &&
-      expanded <= 2000L,
+      expanded <= 2000L &&
+      nrow(differs) == 0L,
     quick = quick
   )
-  saveAtomic(raw, sealedPath("covariates", paste0(fileTag(name), ".rds")))
   saveAtomic(report, runDir("prefit", paste0(fileTag(name), ".rds")))
+  if (nrow(differs)) {
+    stop(
+      "prefit ",
+      name,
+      ": missing values differ from the donor's record on ",
+      paste(
+        sprintf(
+          "%s (%d loaded, %d recorded)",
+          differs$column,
+          differs$loaded,
+          differs$recorded
+        ),
+        collapse = ", "
+      )
+    )
+  }
+  saveAtomic(raw, sealedPath("covariates", paste0(fileTag(name), ".rds")))
   cat(sprintf(
     "prefit %s: %d rows (listed %d), %d predictors (listed %d), %d columns expanded: %s\n",
     name,
