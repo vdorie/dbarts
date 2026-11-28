@@ -1299,6 +1299,10 @@ SEXP capi_draw_channel_flags(void) {
   return result;
 }
 
+SEXP capi_draw_all(void) {
+  return Rf_ScalarInteger((int) DBARTS_DRAW_ALL);
+}
+
 /* calls and masks per chain (the mask as the names of the channels non-null on
  * the first call), whether every call's mask was the first one's, sigma per
  * draw per chain, the threshold count, and the copies */

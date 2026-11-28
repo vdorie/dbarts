@@ -534,9 +534,6 @@ constexpr std::uint64_t dbarts_foldLayout(std::uint64_t hash) {
 #define DBARTS_ENUMERATOR_TEXT(name, value) #name "=" #value ";"
 // "NAME=VALUE:words;" per status, the words being part of what a status is
 #define DBARTS_STATUS_TEXT(name, value, words) #name "=" #value ":" words ";"
-// a macro's expansion as a string literal
-#define DBARTS_MACRO_TEXT_(text) #text
-#define DBARTS_MACRO_TEXT(macro) DBARTS_MACRO_TEXT_(macro)
 // "returnType (*name)(parameterList);" per callback type or view operation,
 // so a parameter retyped at the same width moves the token as a signature in
 // DBARTS_C_API_LIST does.
@@ -558,8 +555,8 @@ constexpr std::uint64_t dbarts_apiToken() {
   hash = dbarts_fnv1a(hash, DBARTS_SWAP_STATUS_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_STATUS_LIST(DBARTS_STATUS_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_DRAW_CHANNEL_LIST(DBARTS_ENUMERATOR_TEXT));
-  hash =
-    dbarts_fnv1a(hash, "DBARTS_DRAW_ALL=" DBARTS_MACRO_TEXT(DBARTS_DRAW_ALL));
+  hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "DBARTS_DRAW_ALL="),
+                           DBARTS_DRAW_ALL);
   hash =
     dbarts_fnv1a(hash, DBARTS_DRAW_CALLBACK_TYPE(DBARTS_FUNCTION_TYPE_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPE_TEXT));

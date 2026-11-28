@@ -88,7 +88,7 @@ expect_false(identical(hashes$text, "0xa7415a6f1bcc93c3"))
 # the lists it already knew would still read this
 expect_false(identical(hashes$text, "0xa33182bf349aa60d"))
 # the token before the sweep hook: one entry, a parameter, two enum lists
-# (the statuses and the draw channels) with DBARTS_DRAW_ALL's text, the chain
+# (the statuses and the draw channels) with DBARTS_DRAW_ALL, the chain
 # view's layout and operations, both callback types' text and the draw's
 # latents joined the fold
 expect_false(identical(hashes$text, "0xa84b67742536fbc4"))
@@ -96,16 +96,18 @@ expect_false(identical(hashes$text, "0xa84b67742536fbc4"))
 # sweep hook's isBurnIn unsigned, the view's setOffset taking a non-const
 # offset, the draw callback a non-const draw. A token blind to a callback's
 # or an operation's parameter list would read one of these
-expect_false(identical(hashes$text, "0x61f458fbd0bc3b87"))
-expect_false(identical(hashes$text, "0x401b7f45c5caa88e"))
-expect_false(identical(hashes$text, "0xa2c748d20acd0d1e"))
-# and this header's with DBARTS_DRAW_ALL naming only today's ten channels
-expect_false(identical(hashes$text, "0x9aefbc798921eb02"))
+expect_false(identical(hashes$text, "0xc1495bdaac5b47be"))
+expect_false(identical(hashes$text, "0x7b31291d7b8c0128"))
+expect_false(identical(hashes$text, "0x40d60efc77c79b00"))
+# and this header's with DBARTS_DRAW_ALL naming channels past the list's
+expect_false(identical(hashes$text, "0x392cdda1d6bcba23"))
+# the token before DBARTS_DRAW_ALL was the channel list's own flags
+expect_false(identical(hashes$text, "0x2f7fe00e6d31f2df"))
 # the token before the statuses carried their words, which it now folds
 expect_false(identical(hashes$text, "0x7220b30db0d94fd4"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x2f7fe00e6d31f2df")
+expect_identical(hashes$text, "0x69badf29e16961a9")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -2296,6 +2298,8 @@ for (armName in names(channelArms)) {
 # the one every channel's registration does; with every dbarts_results array
 # stored and no channel named, the ones those arrays hold.
 channelFlags <- CALL("capi_draw_channel_flags")
+# DBARTS_DRAW_ALL is those flags and no other bit
+expect_identical(CALL("capi_draw_all"), Reduce(bitwOr, channelFlags))
 for (armName in names(channelArms)) {
   arm <- channelArms[[armName]]
   everyCopy <- flatRecording(arm$build(), FALSE)$report$copies
