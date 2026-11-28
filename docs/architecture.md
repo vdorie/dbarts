@@ -631,7 +631,9 @@ that installs an R closure, `bartcore_runWithCallback`, adapts it through the
 hook's context, evaluates it under `R_ToplevelExec`, refuses more than one
 chain, so the closure runs on the calling thread and reaches the sampler
 through its R methods rather than the view, and refuses a result buffer not
-of its channel's type and length. Its buffers' strides are
+of its channel's type and length. A flat C API entry called on the sampler
+from the closure is refused, where the R method beside it works (Errors,
+below). Its buffers' strides are
 fixed when the run starts, so a closure whose `setData` or test-predictor
 call changes the number of observations or test observations stops the run
 with an error; one that keeps both is legal, as between sweeps. No function
