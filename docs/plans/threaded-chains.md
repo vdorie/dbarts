@@ -314,6 +314,13 @@ one sonnet review.
   `restoreBartSampler` keeps a branch that installs each chain's own `fit.scale` for fits saved before the one
   range. S2 first establishes which shipped version, if any, wrote such fits. A 0.0-13.1 fit, written through
   `C_stan4bart_exportBARTState` against dbarts 0.9-34, is loaded on main and on the branch (call A12).
+  From S1 (dec-A455), where this plan was wrong and S2 starts from what is so: the seeded restore was not "as
+  now", 0.0-13 never putting R's generator back; with `keep_fits = FALSE` nothing exposes the one stored draw,
+  so that gate row ran as callback results with and without `keep_fits`; a fit carries no separate sigma,
+  `aux.1` being the residual sd; and the hand-off mutant is caught only by the one-chain comparison against a
+  baseline install until S1's snapshot, which runs on no CI leg until the step that installs a reference dbarts.
+  One rule S2's restore keeps: a sweep hook is registered only after the creation draw, since a hook registered
+  before it crashes.
 - S3, the R callback, as ruled. While `callback` is given, chunks end every 100 iterations, or at `refresh`
   when verbose. After each run the main thread evaluates the callback chain by chain, iteration by iteration,
   over the chunk's buffered draws: train and test fits and the parameter row, from the fit's arrays when
