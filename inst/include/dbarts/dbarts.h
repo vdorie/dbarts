@@ -254,7 +254,8 @@ typedef struct dbarts_sampler_t dbarts_sampler;
 /// the response model to score - any sampler whose forests combine through
 /// amplitudes, at any forest count, and the multinomial softmax - and skipping
 /// it (null or absent-by-size) elides its computation, except on a run with a
-/// draw callback registered, which receives it for every saved draw.
+/// draw callback registered for DBARTS_DRAW_LOG_LIKELIHOOD, which receives it
+/// for every saved draw.
 /// With F = dbarts_sampler_numFittedValuesPerObservation and V =
 /// dbarts_sampler_numVariableCountForests, observation (or predictor) varies
 /// fastest, then the F (or V) axis, then draw, then chain - R's own array
