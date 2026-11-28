@@ -111,8 +111,8 @@ copy to R's values. The log-gamma is the C library's in either build, taken
 through [`misc_logGamma`](../src/misc/logGamma.c), its reentrant form, since
 `lgamma` itself writes a process-wide global that chains on worker threads
 would race on, and the Student-t log-likelihood is the engine's own density
-(`StudentTLogDensity`, model.hpp) for the same reason: R's `dt` reaches that
-`lgamma` at a non-integer df.
+(`misc::StudentTLogDensity`, misc/studentT.hpp) for the same reason: R's `dt`
+reaches that `lgamma` at a non-integer df.
 
 ## Dispatch tiers
 

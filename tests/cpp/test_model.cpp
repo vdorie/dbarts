@@ -486,7 +486,7 @@ static void testStudentTLogDensity() {
   const double tolerance = 1e-14;
   double worst = 0.0, worstNu = 0.0, worstT = 0.0;
   for (double nu : nus) {
-    StudentTLogDensity logDensity(nu);
+    misc::StudentTLogDensity logDensity(nu);
     for (double t : ts) {
       double theirs = Rf_dt(t, nu, 1);
       double relative = std::fabs(logDensity(t) - theirs) / std::fabs(theirs);
@@ -538,7 +538,7 @@ static void testChainMathLeavesSigngamAlone() {
   sink = ext_qnorm(DBL_MIN, 0.0, 1.0, 1, 0);
   sink = ext_qnorm(1.0 - DBL_EPSILON / 2.0, 0.0, 1.0, 1, 0);
   for (double nu : {0.3, 1.5, 2.5, 3.5, 4.5, 7.25, 9.5, 10.5, 24.5, 1e6}) {
-    StudentTLogDensity logDensity(nu);
+    misc::StudentTLogDensity logDensity(nu);
     for (double x : xs) sink = logDensity(x);
   }
   bool untouched = signgam == 7;
