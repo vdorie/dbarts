@@ -41,3 +41,29 @@ row refitted; the same with qsar-biodeg's row added if its reference is accepted
 table without Mammographic Mass, with and without qsar-biodeg. A reference that fails its checks leaves its dataset
 unresolved. The held-out score is re-read for Mammographic Mass after its reading is written, and qsar-biodeg's
 prediction rows' outcomes stay sealed.
+
+Added after the runs, 2026-11-28. The text above stands as committed before them, except where this corrects it.
+
+Correction. The row did not sit on a wrong posterior. The engine gives a missing value of a factor a category
+position of its own above the real ones, which the split rules treat as one more level, so a NaN level held last is
+the same model. On one machine, three default fits of each library under the two designs agree bit for bit (4 chains,
+every draw at all 961 rows). Against the stored fits the 40 refitted move fits agree to 6e-13 in every estimand, so
+the refit repeats those draws and is not fresh evidence. The shipped fits move because the new machine's r, 1.047
+(it was 1.035), gives them 547 draws a chain in place of 535; the long reference chains part from the stored ones by
+rounding between machines. What the error touches is the pre-fit record and, by the review, the separation score
+(rpart routes missing values by surrogates), and so the R2 draw; not the guard's reading.
+
+Runs. Timing on another x86 machine than the originals, idle but for the job (load 0.88 to 0.97, the job's own): r
+1.0466 (1.041 to 1.058) for Mammographic Mass, 1.0321 (1.021 to 1.037) for qsar-biodeg, nine pairs each; these are not
+pooled with the other ten datasets' ratios. Mammographic Mass: accepted at 16,000 sweeps, 40 fits a library, no raise,
+all-rows mean D -0.060 (interval -0.110 to -0.010; it was -0.055, -0.105 to -0.006), harmless on every test, no row
+near 0 or 1. qsar-biodeg: its reference failed at 16,000 and 20,000 sweeps on the halves' agreement (8 of 1,054 rows
+past 4.5 standard errors, at most 5.18), the row R-hat (1.083 at the 99th percentile against 1.02; 1.142 over the
+shipped half's chains alone, 1.040 over the move's) and the row effective draws (93 at the 1st percentile against 400;
+40 and 404). It is unresolved and reads no row; its 40 fits a library were run and are not read.
+
+Readings. The guard is unresolved as read on 2026-11-11, with Mammographic Mass refitted, and with qsar-biodeg beside
+it (which adds no row, so that table is the second). The two bounds that fail by the t over four datasets, all rows
+and interior, mean: 1.585 and 1.110 as read, 1.583 and 1.108 refitted. The five near 0 or 1 rest on spect and
+Vertebral Column and do not change. Without Mammographic Mass (three datasets) the two are 3.237 and 2.276, as the
+review had them.
