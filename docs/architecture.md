@@ -351,7 +351,15 @@ calls `run` on the `SamplerBase` it holds; the facade forwards to
 
 1. The per-sweep hook, if one is set: where a caller changes conditioning
    state between sweeps ([Callbacks and errors](#callbacks-and-errors)).
-2. Draw the response family's augmentation variables
+2. On a logistic fit of constant leaves with a drawn `k` whose prior scale is
+   finite, with probability one quarter, the collapsed rescaling move
+   (`drawCollapsedRescale`): the occupied leaves multiplied, and `k` divided,
+   by one factor from its conditional with the latents integrated out. It
+   reads the offset the hook leaves and no latent, and step 3, at the scaled
+   fit, completes it, so a cancel inside that draw puts the move back with it;
+   elsewhere it draws nothing. [collapsed-scale-move.md](design/collapsed-scale-move.md)
+   has the fits it covers.
+3. Draw the response family's augmentation variables
    (`ResponseModel::refreshLatents`) against the combined fits as the previous
    sweep left them: the ordinal cutpoints then z, the negative-binomial shape
    then omega, the Student-t lambda then nu, probit z, the Polya-Gamma
@@ -360,42 +368,42 @@ calls `run` on the `SamplerBase` it holds; the facade forwards to
    draws. Drawing before the trees is what lets a change made at step 1 reach
    this sweep's trees whether the caller's own step reads the latents or
    integrates them out.
-3. Read the family's working response and weights pointers again, and
+4. Read the family's working response and weights pointers again, and
    invalidate the vector-leaf statistics where the weights vary per sweep.
-4. Under a variance forest, form the mean weights `w_i / s^2(x_i)`
+5. Under a variance forest, form the mean weights `w_i / s^2(x_i)`
    (`formMeanWeights`); the global sigma stays fixed at 1.
-5. When a forest's `treeShift`, its own or else the control's, is `"always"`, or `"auto"` (the default) and that forest's
+6. When a forest's `treeShift`, its own or else the control's, is `"always"`, or `"auto"` (the default) and that forest's
    structural mixture is frozen, draw the constant-leaf forest's level shift
    (`drawLevelShift`): a constant added to every occupied leaf of a tree, the
    constants summing to zero across the forest's trees, leaving the fitted
    function unchanged. It runs ahead of every channel the rest of the sweep
-   writes; the mixture is read once per forest here and reused by step 6's
+   writes; the mixture is read once per forest here and reused by step 7's
    frozen skip, and a forest that skips consumes no generator draw. Then,
    on a single constant-leaf probit forest with a drawn `k`, the probit
-   rescaling step (`drawForestRescale`): the active latents, drawn at step 2,
+   rescaling step (`drawForestRescale`): the active latents, drawn at step 3,
    and occupied leaves multiplied, and `k` divided, by one factor from its
    exact conditional, `totalFits` scaled with them under the cache rule
    above; elsewhere it draws nothing.
-6. For each forest in turn, and for each of its trees: roll the running
+7. For each forest in turn, and for each of its trees: roll the running
    residual so `treeY` holds the response net of every other tree's current
    fits, propose one move with `metropolisJumpForTree` and accept or reject
    it, then draw the tree's leaf values and write its fits
    (`sampleParametersAndSetFits`). A multi-forest chain asks the combiner for
    this forest's own response and precisions first. A multinomial sampler's
    per-forest omega and a coupled forest's per-forest glue draw sit inside
-   this loop, not at step 2. Rebuild the forest's
+   this loop, not at step 3. Rebuild the forest's
    `totalFits` once the tree loop ends (`finalizeTotalFits`).
-7. Where sigma is a free parameter, draw it (`drawSigma`), against the
+8. Where sigma is a free parameter, draw it (`drawSigma`), against the
    combined fits formed again after the trees.
-8. Draw the combiner's glue and its post-combine move; sweep the variance
+9. Draw the combiner's glue and its post-combine move; sweep the variance
    forest against the mean residual (`sweepVarianceForest`); draw each
    forest's `k` and, under DART, its split weights.
-9. Record the sample if this iteration is a kept one, and call the per-draw
-   callback.
+10. Record the sample if this iteration is a kept one, and call the per-draw
+    callback.
 
 Every draw there reads the chain's own generator. Two optional host hooks
 run inside the loop, a per-sweep hook before each iteration (step 1) and a per-draw
-callback at each kept draw (step 9); [Callbacks and errors](#callbacks-and-errors)
+callback at each kept draw (step 10); [Callbacks and errors](#callbacks-and-errors)
 covers both.
 
 ## ColumnStore
