@@ -633,7 +633,12 @@ A18. **The Student-t log-likelihood is the engine's own density** (`misc::Studen
   model's term in the unobserved confounder. The treatment-model step runs in the hook and the draw callback.
   It would need what this plan builds: a per-chain offset, sigma for a continuous outcome, the draw's fits,
   and latents for a binary outcome. It would also need seeds per cell and a grid that fits in one sampler's
-  chain count. Not verified against treatSens' loop here; its plan reads that loop first.
+  chain count. Not verified against treatSens' loop here; its plan reads that loop first. Open, for the
+  maintainer when the port is planned (dec-A453 call 9; TODO treatsens-cibart-chains): whether grid cells as
+  chains share one response range, one prior over the grid, or each derives its own. treatSens' outcome loop
+  calls `dbarts_sampler_setResponse` after every sweep, which chains on their own offsets cannot take at
+  updateScale; a shared range is the natural port, and per-chain transforms would be an additive engine
+  change.
 - **Per-chain responses** (TODO per-chain-responses) stay as they are: additive later, for R-level loops.
 
 ## Verification
