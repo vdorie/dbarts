@@ -1657,16 +1657,19 @@ items
     pin. Built (bartCause 2f5c4d2, 7afa8e8): data and the arguments
     read with it take the forwarded expressions only where data is
     given; a call without data reads its promises as 1.0-10 did.
-  bartcause-wrapper-seed-draws: found landing the fixes batch: with
-    the same seed, w <- function(...) bartc(...) called without data
-    from a function holding y, z and x gives slightly different draws
-    from the direct call (mean CATE 1.843 against 1.826, method.trt
-    glm, n = 100; probe scratch/bcfix1111rev/r.R with decoys scaled
-    by 10), on bartCause main before the batch too; the inputs match
-    (propensity scores, columns, seed). 1.0-10 with dbarts 0.9-34
-    gave equal draws. Find what in the call path feeds the stream
-    (deparsed names such as ..1 are the likely lead) and whether
-    dbarts or bartCause owns it. Not built.
+  bartcause-wrapper-seed-draws: found landing the fixes batch, filed
+    from a wrong premise. The "direct" arm of the first probe
+    (scratch/bcfix1111rev/r.R) called bartc through an argument named
+    fn, so the direct arm was the one that dropped the fits' arguments
+    (the call-head defect, dec-A463); the wrapper was right and no
+    seed is involved. The item also said 1.0-10 with dbarts 0.9-34
+    gave equal draws; the later probe shows 1.0-10 failing the same way
+    under an alias (fn, call, args, replace, matchedCall dropped the
+    fits' arguments; a name local to a function stopped), and what
+    explains the earlier equal draws was not rerun. Built (bartCause
+    d2fe5ca, 919b7f6, d03d1e6): bartc sets the matched call's head to
+    bartCause:::bartc before it builds the fits' calls; the stored call
+    keeps the name written.
   r-fixes-2026-11-11: the R fixes batch of the 2026-11-11 sitting,
     dbarts. (1) The interaction refusal reads "interaction terms (a:b,
     a*b, a/b, a %in% b, (a + b)^2) are not supported ..." (dec-A441
