@@ -2696,7 +2696,43 @@ expect_error(
   paste("^dbarts_sampler_setVerbose", misused)
 )
 expect_identical(CALL("capi_in_run_answer"), 0)
+# and a run that takes a sweep closure: an entry with a status answers there,
+# any other is the run's error, which the closure's own error comes before
+sampler <- hookSampler(1L, 1L)
+ptr <- sampler$getPointer()
+closureRun <- function(closure) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_runWithCallback,
+    ptr,
+    0L,
+    2L,
+    list(),
+    closure,
+    environment()
+  )
+}
+status <- NULL
+expect_null(closureRun(function(i) {
+  status <<- c(status, CALL("capi_set_sigma", ptr, 1))
+  NULL
+}))
+expect_identical(status, c(-2L, -2L))
+expect_error(
+  closureRun(function(i) CALL("capi_set_verbose", ptr, FALSE, 1L)),
+  paste("^dbarts_sampler_setVerbose", misused)
+)
+# the closure's error is printed where it is raised
+shown <- options(show.error.messages = FALSE)
+expect_error(
+  closureRun(function(i) {
+    CALL("capi_set_verbose", ptr, FALSE, 1L)
+    stop("the closure stopped")
+  }),
+  "^error evaluating the sweep callback"
+)
+options(shown)
 rm(entryNames, inRun, hasStatus, misused, untouched, first, then, run)
+rm(closureRun, status, shown)
 
 # a C++ consumer's exceptions, from its sweep hook and its draw callback,
 # inline and on a worker, come back to R as errors carrying their what(), and

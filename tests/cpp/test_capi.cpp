@@ -9,6 +9,7 @@
 #include "common.hpp"
 
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include "R_interface_bartcore_common.hpp"
@@ -242,8 +243,9 @@ int callEntries(void* context, ChainView&, std::size_t chainIndex, std::size_t,
 
 // An entry is refused during its sampler's own run and at no other time; the
 // run throws the recorded name once its chains have joined, whatever stopped it
-// but an interrupt, which it leaves to its caller; and the next run starts with
-// nothing recorded.
+// but an interrupt, which it leaves to its caller, or an exception of the
+// hook's own, which comes before it; and the next run starts with nothing
+// recorded.
 void testEntriesRefusedDuringRun() {
   const std::size_t n = 60, p = 2;
   std::vector<double> x(n * p), y(n);
@@ -271,13 +273,19 @@ void testEntriesRefusedDuringRun() {
       return bartcore_bridge::runHolder(holder, 0, 2, results, poll, hook,
                                         DrawHook(), &stopped)
         ? "canceled" : "done";
-    } catch (const std::logic_error& error) {
+    } catch (const std::exception& error) {
       return error.what();
     }
   };
   const std::string misuse =
     "an_entry was called on the sampler during its own run, which refuses "
     "every entry; the call did nothing";
+
+  auto recordAndThrow = [&](ChainView&, std::size_t, std::size_t,
+                            bool) -> bool {
+    holder.refusesEntry("an_entry");
+    throw std::runtime_error("the hook threw");
+  };
 
   for (std::size_t threads = 1; threads <= 2; ++threads) {
     holder.sampler->setNumThreads(threads);
@@ -294,6 +302,11 @@ void testEntriesRefusedDuringRun() {
           "capi in-run: the run throws the recorded entry's name");
     check(outcome(bartcore::SweepHook()) == "done",
           "capi in-run: the next run starts with nothing recorded");
+    check(outcome(sweepHookOf(recordAndThrow)) == "the hook threw",
+          "capi in-run: a hook's exception comes before the record");
+    check(outcome(bartcore::SweepHook()) == "done",
+          "capi in-run: the run after one an exception left starts with "
+          "nothing recorded");
   }
 
   // inline, so each case meets the run at a known sweep
