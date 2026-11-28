@@ -74,7 +74,8 @@
 ///   call made during the sampler's own run (the next bullet), so a caller that
 ///   may make one tests for a positive value.
 /// - DURING A RUN. An entry called on a sampler while that sampler's own run is
-///   in flight, as from its sweep hook or draw callback, is refused, on any
+///   in flight, as from its sweep hook or draw callback, or from the R closure
+///   bartcore_runWithCallback evaluates before each sweep, is refused, on any
 ///   thread and in every build, whatever its other arguments: what a hook may
 ///   change it changes through its chain view. An entry with a capability
 ///   status returns DBARTS_INVALID_ARGUMENT, changing and writing nothing. One
