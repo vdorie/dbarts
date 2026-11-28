@@ -1,11 +1,15 @@
 // The flat C API's per-draw and per-sweep surface: the shipped dbarts_draw
 // against the engine's DrawInfo, the registration semantics
-// dbarts_sampler_setDrawCallback and dbarts_sampler_setSweepHook have, and the
-// chain view's operations. The entry point itself speaks SEXP and is linked
+// dbarts_sampler_setDrawCallback and dbarts_sampler_setSweepHook have, the
+// chain view's operations, and the refusal of an entry called on a sampler
+// during its own run. The entry point itself speaks SEXP and is linked
 // only by the package build, so what runs here is the state and the adapter it
 // delegates to - one line apiece there, and all of the behavior.
 
 #include "common.hpp"
+
+#include <chrono>
+#include <thread>
 
 #include "R_interface_bartcore_common.hpp"
 
@@ -219,12 +223,134 @@ void testSweepHookView() {
         "buffers");
 }
 
+/// What a run's hook saw asking, from inside the run, whether an entry called
+/// on its sampler is refused: one with no status, which is recorded, then one
+/// with a status, which is not. Each chain writes its own slots.
+struct EntryCalls {
+  const dbarts_sampler_t* holder;
+  const char* recordAs = nullptr;
+  bool refused[2] = { false, false };
+};
+
+int callEntries(void* context, ChainView&, std::size_t chainIndex, std::size_t,
+                bool) {
+  EntryCalls& calls = *static_cast<EntryCalls*>(context);
+  calls.refused[chainIndex] = calls.holder->refusesEntry(calls.recordAs) &&
+                              calls.holder->refusesEntry(nullptr);
+  return 0;
+}
+
+// An entry is refused during its sampler's own run and at no other time; the
+// run throws the recorded name once its chains have joined, whatever stopped it
+// but an interrupt, which it leaves to its caller; and the next run starts with
+// nothing recorded.
+void testEntriesRefusedDuringRun() {
+  const std::size_t n = 60, p = 2;
+  std::vector<double> x(n * p), y(n);
+  for (std::size_t i = 0; i < n * p; ++i) x[i] = runif01();
+  for (std::size_t i = 0; i < n; ++i) y[i] = x[i] + 0.1 * runif01();
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numChains = 2;
+  bartcore_bridge::ChainRngs rngs(2);
+  for (std::uint_least32_t c = 0; c < 2; ++c) {
+    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[c], 811u + c);
+  }
+  dbarts_sampler_t holder{
+    createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                  ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542,
+                  options, rngs.data()),
+    std::move(rngs), true};
+
+  Results results;
+  bool stopped = false;
+  auto outcome = [&](const bartcore::SweepHook& hook,
+                     const std::function<bool()>& poll = {}) -> std::string {
+    try {
+      return bartcore_bridge::runHolder(holder, 0, 2, results, poll, hook,
+                                        DrawHook(), &stopped)
+        ? "canceled" : "done";
+    } catch (const std::logic_error& error) {
+      return error.what();
+    }
+  };
+  const std::string misuse =
+    "an_entry was called on the sampler during its own run, which refuses "
+    "every entry; the call did nothing";
+
+  for (std::size_t threads = 1; threads <= 2; ++threads) {
+    holder.sampler->setNumThreads(threads);
+    EntryCalls silent{&holder};
+    check(!holder.refusesEntry("an_entry") &&
+            outcome({&callEntries, &silent}) == "done" && silent.refused[0] &&
+            silent.refused[1] && !holder.refusesEntry("an_entry"),
+          "capi in-run: an entry is refused during the run, one with a status "
+          "unrecorded, and at no other time");
+    EntryCalls recorded{&holder, "an_entry"};
+    check(outcome({&callEntries, &recorded}) == misuse &&
+            recorded.refused[0] && recorded.refused[1] &&
+            !holder.sampler->isRunning(),
+          "capi in-run: the run throws the recorded entry's name");
+    check(outcome(bartcore::SweepHook()) == "done",
+          "capi in-run: the next run starts with nothing recorded");
+  }
+
+  // inline, so each case meets the run at a known sweep
+  holder.sampler->setNumThreads(1);
+  auto record = [&](ChainView&, std::size_t, std::size_t, bool) {
+    holder.refusesEntry("an_entry");
+    holder.refusesEntry("a_later_entry");
+    return true;
+  };
+  check(outcome(sweepHookOf(record)) == misuse && stopped,
+        "capi in-run: a stopped run throws the first recorded entry's name");
+  auto recordAndRunOn = [&](ChainView&, std::size_t, std::size_t, bool) {
+    holder.refusesEntry("an_entry");
+    return false;
+  };
+  int polls = 0;
+  auto interruptSecondPoll = [&polls]() { return ++polls > 1; };
+  auto slowRecord = [&](ChainView& view, std::size_t chain, std::size_t sweep,
+                        bool isBurnIn) {
+    recordAndRunOn(view, chain, sweep, isBurnIn);
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    return false;
+  };
+  check(outcome(sweepHookOf(slowRecord), interruptSecondPoll) == "canceled" &&
+          !stopped,
+        "capi in-run: an interrupted run leaves the interrupt to its caller");
+
+  // a run entered from inside this one is the engine's to refuse, and leaves
+  // the outer run's record
+  auto nested = [&](ChainView&, std::size_t, std::size_t, bool) {
+    holder.refusesEntry("an_entry");
+    Results inner;
+    bool innerStopped = false;
+    try {
+      bartcore_bridge::runHolder(holder, 0, 1, inner, {},
+                                 bartcore::SweepHook(), DrawHook(),
+                                 &innerStopped);
+    } catch (const std::logic_error&) {
+    }
+    return false;
+  };
+  check(outcome(sweepHookOf(nested)) == misuse,
+        "capi in-run: a nested run leaves the outer run's record");
+
+  holder.sampler.reset();
+  check(!holder.refusesEntry("an_entry"),
+        "capi in-run: a released engine refuses nothing");
+}
+
 }  // namespace
 
 void runCapiTests() {
   testAdapterCopiesEveryField();
   testRegistration();
   testSweepHookView();
+  testEntriesRefusedDuringRun();
   printf("ok: flat C API per-draw struct, adapter and registration\n");
   printf("ok: flat C API sweep hook registration and chain view\n");
+  printf("ok: flat C API entries refused during the sampler's own run\n");
 }

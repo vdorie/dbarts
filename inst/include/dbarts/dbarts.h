@@ -69,7 +69,21 @@
 ///   swap entries, dbarts_sampler_setResponse and dbarts_sampler_setOffset,
 ///   also return DBARTS_SWAP_SCALE_KEPT (dbarts_swap_status), which is a
 ///   PER-CALL outcome and not a capability: it depends on the vector handed
-///   over and on the rows in the likelihood at that call.
+///   over and on the rows in the likelihood at that call. Every entry with a
+///   capability status also returns DBARTS_INVALID_ARGUMENT, negative, from a
+///   call made during the sampler's own run (the next bullet), so a caller that
+///   may make one tests for a positive value.
+/// - DURING A RUN. An entry called on a sampler while that sampler's own run is
+///   in flight, as from its sweep hook or draw callback, is refused, on any
+///   thread and in every build, whatever its other arguments: what a hook may
+///   change it changes through its chain view. An entry with a capability
+///   status returns DBARTS_INVALID_ARGUMENT, changing and writing nothing. One
+///   without does nothing, a value-returning one answering 0 of its type, and
+///   the run raises an R error naming the first such entry once every chain has
+///   joined; the run is otherwise the one it would have been. The accessors of
+///   the version and token take no sampler and answer always. A stub's first
+///   call resolves its entry through R, so it is made on the main R thread,
+///   never on a worker.
 /// - Where an entry names a forest, forest is the argument after the sampler:
 ///   a 0-based index over the sampler's own forests, qualifying every argument
 ///   after it - a tree index list is read against THAT forest's tree count.
@@ -384,10 +398,9 @@ typedef struct dbarts_draw_t {
 /// called once per SAVED draw per chain, immediately after the engine settles
 /// that draw, with the context registered beside it. A sweep discarded as
 /// burn-in never reaches it. It observes: nothing in the draw may be written
-/// through, and no sampler state may be mutated from inside it. It calls no
-/// dbarts_sampler_* entry on this sampler, the setters and the run included:
-/// an entry made while the sampler's run is in flight is undefined, as it is
-/// from a sweep hook.
+/// through, and no sampler state may be mutated from inside it. Every
+/// dbarts_sampler_* entry on this sampler, the setters and the run included, is
+/// refused there, as from a sweep hook (DURING A RUN, above).
 ///
 /// RETURN. 0 continues. A positive value is a deliberate stop and a negative
 /// value the callback's failure; the run treats the two alike, and either
@@ -622,26 +635,29 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
   X(DBARTS_FAMILY_MULTINOMIAL, 8)
 typedef enum { DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR) } dbarts_family;
 
-/// What dbarts_sampler_setResponse and dbarts_sampler_setOffset return, as
-/// an int. NONE is the capability 0: the sampler admits no such swap and
-/// nothing was touched. DONE and SCALE_KEPT both say the swap was made, so a
-/// caller asking whether it happened tests for nonzero, not for 1. SCALE_KEPT
-/// says in addition that the call asked for updateScale and the response
-/// transform in force was kept all the same; each entry states when.
+/// What dbarts_sampler_setResponse and dbarts_sampler_setOffset return, as an
+/// int. NONE is the capability 0: the sampler admits no such swap and nothing
+/// was touched. DONE and SCALE_KEPT both say the swap was made, so a caller
+/// asking whether it happened tests for a positive value, not for 1: a call
+/// made during the sampler's own run answers DBARTS_INVALID_ARGUMENT, which is
+/// negative, and swaps nothing. SCALE_KEPT says in addition that the call asked
+/// for updateScale and the response transform in force was kept all the same;
+/// each entry states when.
 #define DBARTS_SWAP_STATUS_LIST(X) \
   X(DBARTS_SWAP_NONE, 0) \
   X(DBARTS_SWAP_DONE, 1) \
   X(DBARTS_SWAP_SCALE_KEPT, 2)
 typedef enum { DBARTS_SWAP_STATUS_LIST(DBARTS_ENUMERATOR) } dbarts_swap_status;
 
-/// What a chain view's operations return, as an int (dbarts_chain_view). Zero
-/// is success, a positive value a success with a note and a negative value a
-/// failure that touched nothing; codes may be added, so a caller tests the sign
-/// and treats an unknown negative value as a failure. UNSUPPORTED: the chain
-/// cannot do this at all. INVALID_ARGUMENT: the call is wrong. A view returns
-/// a status rather than raising, since it runs on whatever thread runs the
-/// hook. Each status carries its words beside its value, so none is added
-/// without them; the compile-time token folds both.
+/// What a chain view's operations return, as an int (dbarts_chain_view), and,
+/// for INVALID_ARGUMENT, what an entry with a capability status returns during
+/// the sampler's own run. Zero is success, a positive value a success with a
+/// note and a negative value a failure that touched nothing; codes may be
+/// added, so a caller tests the sign and treats an unknown negative value as a
+/// failure. UNSUPPORTED: the chain cannot do this at all. INVALID_ARGUMENT: the
+/// call is wrong. A view returns a status rather than raising, since it runs on
+/// whatever thread runs the hook. Each status carries its words beside its
+/// value, so none is added without them; the compile-time token folds both.
 #define DBARTS_STATUS_LIST(X) \
   X(DBARTS_OK, 0, "success") \
   X(DBARTS_UNSUPPORTED, -1, "not supported by this sampler") \
@@ -737,14 +753,13 @@ struct dbarts_chain_view_t {
 /// are dropped and dbarts_sampler_run returns normally, so a hook that wants
 /// to say why records it in its own context.
 ///
-/// NO R CALL OF ANY KIND, on any path, an inline run's included: no
-/// allocation, printing, error, random number or interrupt check, so one rule
-/// holds at every thread count. The hook touches only its own chain, through
-/// the view, and calls no dbarts_sampler_* entry on this sampler, which is
-/// undefined while its run is in flight. No C++
-/// exception may escape it: a consumer catches its own, keeps it, returns a
-/// negative value and re-raises after the run, on a draw callback's rule,
-/// whose safety net catches one here too.
+/// NO R CALL OF ANY KIND, on any path, an inline run's included: no allocation,
+/// printing, error, random number or interrupt check, so one rule holds at
+/// every thread count. The hook touches only its own chain, through the view;
+/// every dbarts_sampler_* entry on this sampler is refused there (DURING A RUN,
+/// above). No C++ exception may escape it: a consumer catches its own, keeps
+/// it, returns a negative value and re-raises after the run, on a draw
+/// callback's rule, whose safety net catches one here too.
 #define DBARTS_SWEEP_HOOK_TYPE(X) \
   X(int, dbarts_sweep_hook, \
     (void* context, dbarts_chain_view* chain, size_t sweepIndex, \
@@ -1008,7 +1023,10 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 /// multinomial sampler's omega or a coupled forest's glue, both drawn inside
 /// the tree loop - can leave the sweep partly done. A caller makes its changes
 /// between runs, or inside a run through a sweep hook's chain view, which
-/// reaches that chain alone (dbarts_sampler_setSweepHook).
+/// reaches that chain alone (dbarts_sampler_setSweepHook). An entry without a
+/// status called on the sampler from inside the run raises an R error here,
+/// naming it, once every chain has joined, with the run's results and saved
+/// trees as they would have been; an interrupt is raised in its place.
 ///
 /// A run whose monotone leaf-order counts were slow raises R's
 /// dbartsSlowCountWarning at most once per sampler, after the run returns

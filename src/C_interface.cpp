@@ -6,7 +6,6 @@
 
 #include <dbarts/dbarts.h>
 
-#include <cassert> // assert
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <cstring> // memcpy
@@ -30,6 +29,7 @@ using bartcore_bridge::refuseSavedGPDrawReanchor;
 using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
+using bartcore_bridge::runHolder;
 using bartcore_bridge::sigmaIsPinned;
 using bartcore_bridge::testFitsAreUndefined;
 using bartcore_bridge::UnwindJump;
@@ -39,27 +39,15 @@ using bartcore_bridge::validateTestContainerAgainstStore;
 
 namespace {
 
-// No entry runs on a sampler while its run is in flight, as from inside one of
-// its hooks: the header calls that undefined. Asserted where assertions are
-// compiled in, which no build of the package is, R adding -DNDEBUG; a check in
-// a shipped build could report only by an R error, itself undefined on the
-// worker where such a call would land.
-inline void assertNotRunning([[maybe_unused]] const dbarts_sampler* sampler) {
-  assert(!sampler->sampler->isRunning());
-}
-
 // dbarts_sampler_t IS the bridge's holder (R_interface_bartcore_common.hpp), so
 // the address in an R sampler object's external pointer is the handle dbarts.h
 // declares. Nothing is wrapped and nothing is owned here.
 inline bartcore::SamplerBase& samplerOf(dbarts_sampler* sampler) {
-  assertNotRunning(sampler);
   return *sampler->sampler;
 }
 inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
-  assertNotRunning(sampler);
   return *sampler->sampler;
 }
-
 
 // Present-by-size read of a caller-filled struct's member: the input-side twin
 // of the dbarts_results write guard, so a caller compiled against an older
@@ -589,6 +577,11 @@ void raiseSlowCountWarning(const bartcore::SamplerBase& sampler) {
 }
 } // namespace
 
+bool bartcore_bridge::refusesEntry(const dbarts_sampler* sampler,
+                                   const char* recordAs) {
+  return sampler != NULL && sampler->refusesEntry(recordAs);
+}
+
 extern "C" {
 
 int dbarts_apiMajorVersion(void) { return DBARTS_C_API_MAJOR; }
@@ -604,7 +597,6 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler) {
   // which is what makes a second destroy safe where every other entry here
   // would dereference.
   if (sampler == NULL) return;
-  assert(sampler->sampler == nullptr || !sampler->sampler->isRunning());
   sampler->sampler.reset();
 }
 
@@ -678,9 +670,10 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
       // poll is the R route's, so a pending interrupt cancels the run at the
       // next sweep boundary or inside a leaf-order count, and the engine says
       // whether a cancel was the callback's stop rather than an interrupt.
-      canceled = samplerOf(sampler).run(
-        numBurnIn, numSamples, engineResults, bartcore_bridge::userInterrupted,
-        onSweep, sampler->drawHook.engineHook(), &stoppedByCallback);
+      canceled = runHolder(
+        *sampler, numBurnIn, numSamples, engineResults,
+        bartcore_bridge::userInterrupted, onSweep,
+        sampler->drawHook.engineHook(), &stoppedByCallback);
     });
   } catch (const UnwindJump& jump) {
     // the protection is disarmed by now: the throw ran every destructor
@@ -710,7 +703,6 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
 void dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
                                     dbarts_draw_callback fn, void* context,
                                     unsigned int channels) {
-  assertNotRunning(sampler);
   sampler->drawHook.set(fn, context, channels);
 }
 

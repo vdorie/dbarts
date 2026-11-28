@@ -57,6 +57,7 @@ using bartcore_bridge::refuseSavedGPDrawReanchor;
 using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
+using bartcore_bridge::runHolder;
 using bartcore_bridge::supportFamily;
 using bartcore_bridge::UnwindJump;
 using bartcore_bridge::validateColumnValues;
@@ -6560,12 +6561,13 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
 
   if (numSamples == 0) {
     bartcore::Results empty;
-    bool canceled = false;
+    bool canceled = false, stoppedByCallback = false;
     bartcore_bridge::CapturedError error;
     GetRNGstate();
     captureExceptions(error, [&]() {
-      canceled =
-        sampler.run(numBurnIn, 0, empty, bartcore_userInterrupted);
+      canceled = runHolder(holder, numBurnIn, 0, empty,
+                           bartcore_userInterrupted, bartcore::SweepHook(),
+                           bartcore::DrawHook(), &stoppedByCallback);
     });
     PutRNGstate();
     if (error.failed) Rf_error("%s", error.message);
@@ -6791,10 +6793,9 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   try {
     DrawCallbackProtection armed(drawHook);
     captureExceptions(error, [&]() {
-      canceled =
-        sampler.run(numBurnIn, numSamples, results, bartcore_userInterrupted,
-                    bartcore::SweepHook(), drawHook.engineHook(),
-                    &stoppedByCallback);
+      canceled = runHolder(holder, numBurnIn, numSamples, results,
+                           bartcore_userInterrupted, bartcore::SweepHook(),
+                           drawHook.engineHook(), &stoppedByCallback);
     });
   } catch (const UnwindJump& jump) {
     continuation = jump.continuation;
@@ -6978,13 +6979,14 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
   bool canceled = false, stoppedByCallback = false;
   bartcore_bridge::CapturedError error;
   captureExceptions(error, [&]() {
-    canceled = sampler.run(numBurnIn, numSamples, results,
-                           bartcore_userInterrupted,
-                           bartcore::SweepHook{&callSweepClosure, &closure},
-                           bartcore::DrawHook(), &stoppedByCallback);
+    canceled = runHolder(holder, numBurnIn, numSamples, results,
+                         bartcore_userInterrupted,
+                         bartcore::SweepHook{&callSweepClosure, &closure},
+                         bartcore::DrawHook(), &stoppedByCallback);
   });
-  if (error.failed) Rf_error("%s", error.message);
+  // the closure's own error before what else the run refused
   if (closure.errored) Rf_error("error evaluating the sweep callback");
+  if (error.failed) Rf_error("%s", error.message);
   if (closure.shapeChanged)
     Rf_error("the sweep callback changed the number of observations or test "
              "observations, which a run's result buffers are sized by; change "

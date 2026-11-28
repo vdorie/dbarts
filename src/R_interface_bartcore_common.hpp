@@ -11,7 +11,10 @@
 #include <cstddef>   // size_t
 #include <cstdint>   // int32_t
 #include <exception> // exception
+#include <functional> // function
 #include <memory>    // unique_ptr
+#include <stdexcept> // logic_error
+#include <string>
 #include <thread>    // thread::id
 #include <utility>   // move
 #include <vector>
@@ -140,23 +143,19 @@ struct ShippedDrawHook {
 /// leaves its callbacks unprotected, which is the behavior a registered
 /// callback had before this existed.
 ///
-/// The previous value is RESTORED rather than cleared, so the protection
-/// nests: a callback that enters a run of its own on the same sampler, which
-/// the header leaves undefined and the engine refuses, leaves the outer run's
-/// remaining draws protected.
+/// It does not nest: a run entered on the same sampler from inside its run is
+/// refused before it arms anything.
 class DrawCallbackProtection {
 public:
-  explicit DrawCallbackProtection(ShippedDrawHook& hook)
-    : hook_(hook), previous_(hook.protectedThread) {
+  explicit DrawCallbackProtection(ShippedDrawHook& hook) : hook_(hook) {
     hook_.protectedThread = std::this_thread::get_id();
   }
-  ~DrawCallbackProtection() { hook_.protectedThread = previous_; }
+  ~DrawCallbackProtection() { hook_.protectedThread = std::thread::id(); }
   DrawCallbackProtection(const DrawCallbackProtection&) = delete;
   DrawCallbackProtection& operator=(const DrawCallbackProtection&) = delete;
 
 private:
   ShippedDrawHook& hook_;
-  std::thread::id previous_;
 };
 
 /// The adapter itself: one per-draw stack copy into the shipped layout, which
@@ -384,6 +383,23 @@ struct dbarts_sampler_t {
   // part of a saved state, a copy or the R object's data.
   bartcore_bridge::ShippedSweepHook sweepHook{};
 
+  /// The first flat entry without a status called on this sampler during the
+  /// run in flight, null for none: written by the refused call, on whichever
+  /// thread made it, and raised by the run (runHolder).
+  mutable std::atomic<const char*> refusedEntry{nullptr};
+
+  /// Whether a run of this sampler is in flight, in which case an entry called
+  /// on it is refused and, unless \p recordAs is null, recorded under that
+  /// name, which outlives the call. One relaxed load where no run is.
+  bool refusesEntry(const char* recordAs) const {
+    if (sampler == nullptr || !sampler->isRunning()) return false;
+    const char* none = nullptr;
+    if (recordAs != nullptr)
+      refusedEntry.compare_exchange_strong(none, recordAs,
+                                           std::memory_order_relaxed);
+    return true;
+  }
+
   // COPY-ON-SET: the four value vectors the engine borrows for the sampler's
   // lifetime. No R vector and no flat caller's array is ever retained. Every
   // route a dbartsSampler object's pointer can come from - and so every handle
@@ -443,6 +459,30 @@ struct dbarts_sampler_t {
 namespace bartcore_bridge {
 
 using BartcoreHolder = ::dbarts_sampler_t;
+
+/// One run of a holder's sampler (Sampler::run), every route's: throws, after
+/// the chains have joined, when a flat entry without a status was called on the
+/// sampler during it, unless the run was interrupted, which the caller reports
+/// instead. A run entered from inside this sampler's own leaves the record to
+/// the one in flight, the engine refusing it.
+inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
+                      std::size_t numSamples, bartcore::Results& results,
+                      const std::function<bool()>& pollInterrupt,
+                      const bartcore::SweepHook& onSweep,
+                      const bartcore::DrawHook& onDraw,
+                      bool* stoppedByCallback) {
+  if (!holder.sampler->isRunning())
+    holder.refusedEntry.store(nullptr, std::memory_order_relaxed);
+  bool canceled = holder.sampler->run(numBurnIn, numSamples, results,
+                                      pollInterrupt, onSweep, onDraw,
+                                      stoppedByCallback);
+  const char* refused = holder.refusedEntry.load(std::memory_order_relaxed);
+  if (refused != nullptr && (!canceled || *stoppedByCallback))
+    throw std::logic_error(std::string(refused) +
+                           " was called on the sampler during its own run, "
+                           "which refuses every entry; the call did nothing");
+  return canceled;
+}
 
 /// Copies \p count values into \p owned and returns the pointer the engine
 /// borrows, resizing only where the buffer is not already that wide: every
