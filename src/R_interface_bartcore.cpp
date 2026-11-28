@@ -6565,7 +6565,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     captureExceptions(error, [&]() {
       canceled = runHolder(holder, numBurnIn, 0, empty,
                            bartcore_userInterrupted, bartcore::SweepHook(),
-                           bartcore::DrawHook(), &stoppedByCallback);
+                           bartcore::DrawHook(), stoppedByCallback);
     });
     PutRNGstate();
     if (error.failed) Rf_error("%s", error.message);
@@ -6793,7 +6793,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     captureExceptions(error, [&]() {
       canceled = runHolder(holder, numBurnIn, numSamples, results,
                            bartcore_userInterrupted, bartcore::SweepHook(),
-                           drawHook.engineHook(), &stoppedByCallback);
+                           drawHook.engineHook(), stoppedByCallback);
     });
   } catch (const UnwindJump& jump) {
     continuation = jump.continuation;
@@ -6980,7 +6980,7 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
     canceled = runHolder(holder, numBurnIn, numSamples, results,
                          bartcore_userInterrupted,
                          bartcore::SweepHook{&callSweepClosure, &closure},
-                         bartcore::DrawHook(), &stoppedByCallback);
+                         bartcore::DrawHook(), stoppedByCallback);
   });
   // the closure's own error before what else the run refused
   if (closure.errored) Rf_error("error evaluating the sweep callback");

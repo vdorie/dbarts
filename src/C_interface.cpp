@@ -577,9 +577,9 @@ void raiseSlowCountWarning(const bartcore::SamplerBase& sampler) {
 }
 } // namespace
 
-bool bartcore_bridge::refusesEntry(const dbarts_sampler* sampler,
-                                   const char* recordAs) {
-  return sampler != NULL && sampler->refusesEntry(recordAs);
+bool bartcore_bridge::refuseDuringRun(const dbarts_sampler* sampler,
+                                      const char* recordAs) {
+  return sampler != NULL && sampler->refuseIfRunning(recordAs);
 }
 
 extern "C" {
@@ -673,7 +673,7 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
       canceled = runHolder(
         *sampler, numBurnIn, numSamples, engineResults,
         bartcore_bridge::userInterrupted, onSweep,
-        sampler->drawHook.engineHook(), &stoppedByCallback);
+        sampler->drawHook.engineHook(), stoppedByCallback);
     });
   } catch (const UnwindJump& jump) {
     // the protection is disarmed by now: the throw ran every destructor

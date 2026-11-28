@@ -5,18 +5,18 @@
 // (R_interface_bartcore.cpp) and the flat C API (C_interface.cpp);
 // definitions live in R_interface_bartcore.cpp
 
-#include <algorithm> // copy
-#include <atomic>    // atomic
-#include <cmath>     // isfinite
-#include <cstddef>   // size_t
-#include <cstdint>   // int32_t
-#include <exception> // exception
+#include <algorithm>  // copy
+#include <atomic>     // atomic
+#include <cmath>      // isfinite
+#include <cstddef>    // size_t
+#include <cstdint>    // int32_t
+#include <exception>  // exception
 #include <functional> // function
-#include <memory>    // unique_ptr
-#include <stdexcept> // logic_error
+#include <memory>     // unique_ptr
+#include <stdexcept>  // logic_error
 #include <string>
-#include <thread>    // thread::id
-#include <utility>   // move
+#include <thread>     // thread::id
+#include <utility>    // move
 #include <vector>
 
 #include <external/Rinternals.h> // SEXP
@@ -144,7 +144,7 @@ struct ShippedDrawHook {
 /// callback had before this existed.
 ///
 /// It does not nest: a run entered on the same sampler from inside its run is
-/// refused before it arms anything.
+/// refused, and never arms this hook, only one of its own.
 class DrawCallbackProtection {
 public:
   explicit DrawCallbackProtection(ShippedDrawHook& hook) : hook_(hook) {
@@ -388,10 +388,10 @@ struct dbarts_sampler_t {
   /// thread made it, and raised by the run (runHolder).
   mutable std::atomic<const char*> refusedEntry{nullptr};
 
-  /// Whether a run of this sampler is in flight, in which case an entry called
-  /// on it is refused and, unless \p recordAs is null, recorded under that
-  /// name, which outlives the call. One relaxed load where no run is.
-  bool refusesEntry(const char* recordAs) const {
+  /// Refuses an entry called on this sampler while a run of it is in flight,
+  /// returning whether it did, and unless \p recordAs is null records it under
+  /// that name, which outlives the call. One relaxed load where no run is.
+  bool refuseIfRunning(const char* recordAs) const {
     if (sampler == nullptr || !sampler->isRunning()) return false;
     const char* none = nullptr;
     if (recordAs != nullptr)
@@ -470,14 +470,14 @@ inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
                       const std::function<bool()>& pollInterrupt,
                       const bartcore::SweepHook& onSweep,
                       const bartcore::DrawHook& onDraw,
-                      bool* stoppedByCallback) {
+                      bool& stoppedByCallback) {
   if (!holder.sampler->isRunning())
     holder.refusedEntry.store(nullptr, std::memory_order_relaxed);
   bool canceled = holder.sampler->run(numBurnIn, numSamples, results,
                                       pollInterrupt, onSweep, onDraw,
-                                      stoppedByCallback);
+                                      &stoppedByCallback);
   const char* refused = holder.refusedEntry.load(std::memory_order_relaxed);
-  if (refused != nullptr && (!canceled || *stoppedByCallback))
+  if (refused != nullptr && (!canceled || stoppedByCallback))
     throw std::logic_error(std::string(refused) +
                            " was called on the sampler during its own run, "
                            "which refuses every entry; the call did nothing");
