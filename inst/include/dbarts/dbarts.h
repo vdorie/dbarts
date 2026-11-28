@@ -80,10 +80,12 @@
 ///   status returns DBARTS_INVALID_ARGUMENT, changing and writing nothing. One
 ///   without does nothing, a value-returning one answering 0 of its type, and
 ///   the run raises an R error naming the first such entry once every chain has
-///   joined; the run is otherwise the one it would have been. The accessors of
-///   the version and token take no sampler and answer always. A stub's first
-///   call resolves its entry through R, so it is made on the main R thread,
-///   never on a worker.
+///   joined; the run is otherwise the one it would have been. An R error out of
+///   a sweep hook, which its contract forbids, leaves an inline run in flight
+///   for good: every later entry called on the sampler is refused, and no run
+///   is left to raise an error for it. The accessors of the version and token
+///   take no sampler and answer always. A stub's first call resolves its entry
+///   through R, so it is made on the main R thread, never on a worker.
 /// - Where an entry names a forest, forest is the argument after the sampler:
 ///   a 0-based index over the sampler's own forests, qualifying every argument
 ///   after it - a tree index list is read against THAT forest's tree count.
@@ -756,11 +758,13 @@ struct dbarts_chain_view_t {
 ///
 /// NO R CALL OF ANY KIND, on any path, an inline run's included: no allocation,
 /// printing, error, random number or interrupt check, so one rule holds at
-/// every thread count. The hook touches only its own chain, through the view;
-/// every dbarts_sampler_* entry on this sampler is refused there (DURING A RUN,
-/// above). No C++ exception may escape it: a consumer catches its own, keeps
-/// it, returns a negative value and re-raises after the run, on a draw
-/// callback's rule, whose safety net catches one here too.
+/// every thread count. An R error out of the hook leaves an inline run in
+/// flight for good, every later entry called on the sampler refused. The hook
+/// touches only its own chain, through the view; every dbarts_sampler_* entry
+/// on this sampler is refused there (DURING A RUN, above). No C++ exception may
+/// escape it: a consumer catches its own, keeps it, returns a negative value
+/// and re-raises after the run, on a draw callback's rule, whose safety net
+/// catches one here too.
 #define DBARTS_SWEEP_HOOK_TYPE(X) \
   X(int, dbarts_sweep_hook, \
     (void* context, dbarts_chain_view* chain, size_t sweepIndex, \
