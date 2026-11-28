@@ -136,8 +136,8 @@ thread managers themselves. Not part of the per-observation contract.
 log-gamma: the C library's own value, bit for bit, through its reentrant
 form, since `lgamma` writes the process-wide `signgam` and chains on worker
 threads would race on it. The Student-t log-likelihood takes it through the
-engine's own t density (`StudentTLogDensity`), not R's `dt`, which reaches
-`lgamma`.
+engine's own t density (`misc::StudentTLogDensity`, misc/studentT.hpp), not
+R's `dt`, which reaches `lgamma`.
 
 ## Planned additions (generalized core)
 
