@@ -236,8 +236,8 @@ struct EntryCalls {
 int callEntries(void* context, ChainView&, std::size_t chainIndex, std::size_t,
                 bool) {
   EntryCalls& calls = *static_cast<EntryCalls*>(context);
-  calls.refused[chainIndex] = calls.holder->refusesEntry(calls.recordAs) &&
-                              calls.holder->refusesEntry(nullptr);
+  calls.refused[chainIndex] = calls.holder->refuseIfRunning(calls.recordAs) &&
+                              calls.holder->refuseIfRunning(nullptr);
   return 0;
 }
 
@@ -271,7 +271,7 @@ void testEntriesRefusedDuringRun() {
                      const std::function<bool()>& poll = {}) -> std::string {
     try {
       return bartcore_bridge::runHolder(holder, 0, 2, results, poll, hook,
-                                        DrawHook(), &stopped)
+                                        DrawHook(), stopped)
         ? "canceled" : "done";
     } catch (const std::exception& error) {
       return error.what();
@@ -283,16 +283,16 @@ void testEntriesRefusedDuringRun() {
 
   auto recordAndThrow = [&](ChainView&, std::size_t, std::size_t,
                             bool) -> bool {
-    holder.refusesEntry("an_entry");
+    holder.refuseIfRunning("an_entry");
     throw std::runtime_error("the hook threw");
   };
 
   for (std::size_t threads = 1; threads <= 2; ++threads) {
     holder.sampler->setNumThreads(threads);
     EntryCalls silent{&holder};
-    check(!holder.refusesEntry("an_entry") &&
+    check(!holder.refuseIfRunning("an_entry") &&
             outcome({&callEntries, &silent}) == "done" && silent.refused[0] &&
-            silent.refused[1] && !holder.refusesEntry("an_entry"),
+            silent.refused[1] && !holder.refuseIfRunning("an_entry"),
           "capi in-run: an entry is refused during the run, one with a status "
           "unrecorded, and at no other time");
     EntryCalls recorded{&holder, "an_entry"};
@@ -312,14 +312,14 @@ void testEntriesRefusedDuringRun() {
   // inline, so each case meets the run at a known sweep
   holder.sampler->setNumThreads(1);
   auto record = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refusesEntry("an_entry");
-    holder.refusesEntry("a_later_entry");
+    holder.refuseIfRunning("an_entry");
+    holder.refuseIfRunning("a_later_entry");
     return true;
   };
   check(outcome(sweepHookOf(record)) == misuse && stopped,
         "capi in-run: a stopped run throws the first recorded entry's name");
   auto recordAndRunOn = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refusesEntry("an_entry");
+    holder.refuseIfRunning("an_entry");
     return false;
   };
   int polls = 0;
@@ -337,13 +337,13 @@ void testEntriesRefusedDuringRun() {
   // a run entered from inside this one is the engine's to refuse, and leaves
   // the outer run's record
   auto nested = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refusesEntry("an_entry");
+    holder.refuseIfRunning("an_entry");
     Results inner;
     bool innerStopped = false;
     try {
       bartcore_bridge::runHolder(holder, 0, 1, inner, {},
                                  bartcore::SweepHook(), DrawHook(),
-                                 &innerStopped);
+                                 innerStopped);
     } catch (const std::logic_error&) {
     }
     return false;
@@ -352,7 +352,7 @@ void testEntriesRefusedDuringRun() {
         "capi in-run: a nested run leaves the outer run's record");
 
   holder.sampler.reset();
-  check(!holder.refusesEntry("an_entry"),
+  check(!holder.refuseIfRunning("an_entry"),
         "capi in-run: a released engine refuses nothing");
 }
 

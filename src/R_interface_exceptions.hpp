@@ -9,7 +9,7 @@
 #include <cstddef>     // size_t
 #include <cstdio>      // snprintf
 #include <exception>   // exception
-#include <type_traits> // is_void_v
+#include <type_traits> // is_same_v, is_void_v
 #include <utility>     // forward
 
 #include <external/Rinternals.h> // SEXP, R_ContinueUnwind, Rf_error
@@ -152,11 +152,11 @@ struct EntryName {
 template <auto Entry>
 inline constexpr bool returnsStatus = false;
 
-/// Whether \p sampler's own run is in flight, so that the entry being called on
-/// it is refused, on any thread. An entry with no status is recorded in the
-/// sampler under \p recordAs, for the run to raise; null records nothing. False
-/// on a null sampler and one whose engine was released.
-bool refusesEntry(const dbarts_sampler* sampler, const char* recordAs);
+/// Refuses the entry being called on \p sampler where that sampler's own run is
+/// in flight, on any thread, returning whether it did. An entry with no status
+/// is recorded in the sampler under \p recordAs, for the run to raise; null
+/// records nothing. False on a null sampler and one whose engine was released.
+bool refuseDuringRun(const dbarts_sampler* sampler, const char* recordAs);
 
 /// The sampler an entry of these arguments is called on, its first; null for
 /// one that takes none.
@@ -169,7 +169,7 @@ const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
 
 /// The registration form of a flat C API entry \p Entry, named \p Name: the
 /// same signature, refused during its sampler's own run before the body reads
-/// an argument (refusesEntry), and the body run under callRaisingExceptions
+/// an argument (refuseDuringRun), and the body run under callRaisingExceptions
 /// labeled with the name, so an exception escaping any entry becomes an R error
 /// naming it and carrying its what(). A compiled consumer calls an entry from
 /// its own frames, which no exception may cross. A value-returning entry that
@@ -183,7 +183,10 @@ template <auto Entry, EntryName Name, typename Result, typename... Args>
 struct GuardedApiEntry<Entry, Name, Result (*)(Args...)> {
   static Result call(Args... args) {
     constexpr bool hasStatus = returnsStatus<Entry>;
-    if (refusesEntry(samplerArgument(args...), hasStatus ? NULL : Name.text)) {
+    static_assert(!hasStatus || std::is_same_v<Result, int>,
+                  "a capability status is returned as an int");
+    if (refuseDuringRun(samplerArgument(args...),
+                        hasStatus ? NULL : Name.text)) {
       if constexpr (hasStatus) return DBARTS_INVALID_ARGUMENT;
       else return Result();
     }
