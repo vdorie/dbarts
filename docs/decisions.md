@@ -6266,6 +6266,15 @@ Built (summary-prob-line branch).
 See also: [dec-B104], [dec-B814], [dec-B613].
 Record: root TODO, saved-fit-state-at-fit-end. Marked: ruled by the maintainer, 2026-11-11. [dec-B815]
 
+**The k study's convergence chains stop at 2,000 sweeps and are reported as they stand**
+Pricing the logistic move that rescales the trees and k together (dec-B530) measures how each sampler converges (dec-B622), by the forms published comparisons use (dec-B633). Its plan sent a regime's streams on from 2,000 to 8,000 sweeps where k's R-hat over a replication's 20 chains was at or above 1.01 in more than half the replications; the rule was the study's own. At 2,000 sweeps it fires in all eight regimes for both samplers (median k R-hat 1.02 to 1.15 with the move, 1.11 to 2.17 without, default and dispersed starts), and the longer streams would cost about 107 core-hours (four times the 26.8 that ran, first and second looks; not run); they had been put off by an agent. A reading of published sampler comparisons (scratch/klit/answer.md) found none that extends on such a rule: of 19 comparisons with a setting that had not converged, one extended, one sampler on one dataset, and the rest reported it; 8,000 and the half have no source, 1.01 has one for a single analysis. An audit (scratch/krules/rules.md) found nearly all the study's bars and cutoffs to be agents' own, with no published source for their use. 0.9-34 fitted no logistic model. Shown: (a) run them all; (b) report the 2,000-sweep streams as they stand, the settings shown as not converged and the plan's rule named as the study's own and not followed, recommended; (c) run them for one or two settings as illustrations.
+The maintainer, 2026-11-28: "Do (b). I don't care that the rules aren't followed - they were invented (and approved, when applicable) before we knew what we were doing. As far as I can tell, the "rules" serve little purpose."
+The rule: the 8,000-sweep streams are not run; the report shows the 2,000-sweep streams as they stand, their settings as not converged, and claims no time to converge.
+The alternative was (a). The cost is that the report cannot say whether the shipped sampler eventually converges.
+Built: nothing to build.
+See also: [dec-B622], [dec-B626], [dec-B633].
+Record: docs/plans/k-move-pricing.md, on branch k-move-pricing, at its next amendment; TODO k-move-pricing. Marked: ruled by the maintainer, 2026-11-28. [dec-B816]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**

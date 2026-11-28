@@ -470,6 +470,7 @@ items
     switching the move off on main if the guard or the report shows
     harm in set A or B, or a cost past 1.25, while the release is
     weeks off.
+    The 8,000-sweep convergence streams are not run (dec-B816).
     Must be written before pricing starts. Proposed by the independent
     critique of the k study, none of them a ruling:
     - Proposal: Step 1, a prior tilted toward small k: only 5 of 1,040
