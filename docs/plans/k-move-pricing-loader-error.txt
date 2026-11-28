@@ -1,0 +1,43 @@
+k-move-pricing: a loader error found after the guard was read, 2026-11-28
+
+Written before the first fit it leads to. No outcome or score is here.
+
+The error. An independent review of the harness found that the loader reads UCI's missing code, NaN, as a value: in
+Mammographic Mass's file the Shape and Margin columns are parsed as numbers and then made factors, and factor() keeps
+NaN as a level of its own. Its design therefore held Shape with a fifth level on 31 rows and Margin with a sixth on 48,
+none marked missing, and 13 expanded columns against the screen's 11; Age (5 missing) and Density (76) were read
+right. 57 of its 768 fitted rows and 12 of its 193 prediction rows are touched. The rule (section 4) keeps missing
+values as missing and sets "missing values per column against the donor's"; the second screen lists "BI-RADS 2, Age 5,
+Shape 31, Margin 48, Density 76, Severity 0" for that check, and no code compared them. No other archived file holds
+this code. Both samplers fitted the same wrong design, so its row compared them fairly on the wrong posterior.
+Its separation score was computed on that design, and the score enters the R2 draw.
+
+What the rule says of it. "After the seal nothing here changes; an error found later is reported in the study's
+report, not fixed by editing the rule." "Nothing that fails or misbehaves after a score or a fit is replaced."
+
+What stands. R2, R3, the scores, the draw and step 3's trigger stand as committed in k-move-pricing-step3-commit.txt:
+nothing is redrawn, rescored or replaced, and Mammographic Mass stays in R2. The guard's reading of 2026-11-11 stands
+on record as read. The assignment and commit files used below are copies with the same md5.
+
+The fix (6765b6553). The loader reads NaN as missing; the pre-fit check compares every column's missing count with
+the donor's record (benchmarks/R/k-move-pricing-missing.csv) and stops on a difference. Every other dataset's stored
+pre-fit report already agrees with that record. Reloaded from the archive under the fix, checked against its recorded
+sha256: Mammographic Mass 961 rows, 4 predictors, 11 expanded columns, missing Age 5, Shape 31, Margin 48, Density 76,
+its outcome column unchanged; qsar-biodeg 1,054 rows, 41 predictors, 54 expanded columns, none missing, equal to the
+stored copy.
+
+What will be run. Two datasets, each by the guard's protocol as written (nine alternating timing pairs, 16 reference
+chains with the ladder, 40 fits a library, the pilot and its raise to 80), with the same seeds, libraries of the same
+commit and the same patch:
+- Mammographic Mass, refitted on the corrected design;
+- qsar-biodeg, as an extra dataset beside R2, not a replacement: the review found that the corrected score, put through
+  the same draw, gives an R2 with it in Mammographic Mass's place. It stays an R3 dataset; step 3's form is unchanged.
+Nothing else is refitted. The machine that timed the original pieces is out of reach, so both datasets' pieces are
+timed on another x86 machine, each with its load; ratios from the two machines are not pooled. The shipped arm's draws
+at equal time come from the new ratios. The fits and references run on an arm64 laptop, the originals on x86.
+
+What will be printed. The guard's table by its own code and rule: as read on 2026-11-11; R2 with Mammographic Mass's
+row refitted; the same with qsar-biodeg's row added if its reference is accepted. Beside them, deciding nothing, the
+table without Mammographic Mass, with and without qsar-biodeg. A reference that fails its checks leaves its dataset
+unresolved. The held-out score is re-read for Mammographic Mass after its reading is written, and qsar-biodeg's
+prediction rows' outcomes stay sealed.
