@@ -1695,6 +1695,14 @@ items
     engine name (fit$family is "hazard.probit", its sampler's
     model@family "probit"; dec-B826 keeps the two kinds apart). About
     10 to 20 lines, no printed character changes. Not built.
+  samplerOnly-honors-keepTrees: (dec-B831) a written keepTrees = TRUE
+    (bart) or keeptrees = TRUE (bartBT) is kept by a sampler returned
+    unrun, whatever n.burn is; today n.burn above 0, the default, drops
+    it without a message, for most families (ordinal and nbinom keep
+    it). About three lines by the keepTrees clearing in R/bart.R's
+    sampler construction, two tests (bart and bartBT), a NEWS sentence;
+    the training draws must not move. With samplerOnly-keeps-no-trees.
+    Not built.
   samplerOnly-keeps-no-trees: (dec-B822, revising dec-A460 call 1) the
     family default for keepTrees is read for a fit only; a sampler from
     bart(samplerOnly = TRUE) keeps no trees unless keepTrees = TRUE is
@@ -1738,6 +1746,14 @@ items
     untreated one; values as code that parses, "the treatment" where the
     expression is a dots placeholder, help and NEWS restated. About 7
     lines, 2 test literals. Not built; no fit changes.
+  bartcause-group-by-data-first: (dec-B830, revising that call of
+    dec-A238) bartc looks group.by up in data first and then where the
+    call was written, as dec-B337 has it for rbart_vi: about five lines
+    in getGroupBy, the "shadowed in the calling frame" block of
+    test-18-group-by-forms.R changed, a pin that a column named class or
+    t works, a help sentence and a NEWS line. The use.ranef (stan4bart)
+    path gets the same check. With or just before
+    bartcause-wrapper-reads-callers-data. Not built.
   bartcause-wrapper-reads-callers-data: (dec-B818, revising dec-A462
     call 2) a wrapper function(...) bartc(...) whose data, subset,
     weights or other data-read argument is local to its caller reads it
