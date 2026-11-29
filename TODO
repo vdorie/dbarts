@@ -1658,6 +1658,149 @@ items
     pin. Built (bartCause 2f5c4d2, 7afa8e8): data and the arguments
     read with it take the forwarded expressions only where data is
     given; a call without data reads its promises as 1.0-10 did.
+  summary-probability-line-words: (dec-A461 call 2, ratified 2026-11-29
+    with "See if the language can be simplified.") simpler words for
+    summary()'s probability lines, "change in probability, level b
+    against a" and "slope of probability per unit", the two kinds kept
+    apart. Propose words to the maintainer before building; the
+    probability.kind column and the pins follow.
+  hazard-tree-memory-help: (dec-B825) man/dbartsFamilies.Rd gives the
+    whole memory cost of a hazard fit's kept trees, the stored state
+    included, in plain words: "Keeping them takes about 50 MB of memory
+    at the defaults, whatever the row count, and adds about 4 MB to a
+    saved file." NEWS's "up to about 9 MB of file" becomes the
+    compressed figure. No test. Not built.
+  carried-control-carries-run-settings: (dec-B824, revising dec-A460's
+    low finding 2) bart(control = fit$fit$control) and bart(control =
+    sampler$control) carry all of that fit's run settings, warm-up,
+    printing and keepTrees included, whichever function made it. About
+    4 lines (prototype: pass2/probes/p1-d.R, block A, session only, not
+    run through the suite), tests, the help sentence. Build with
+    control-edit-to-default-honored. Not built.
+  control-edit-to-default-honored: (dec-B823, revising dec-A460's low
+    finding 1) bart() honors a control's slot edited after construction,
+    the fresh control's own value included (n.burn = 200, verbose =
+    FALSE, keepTrees = FALSE): dbartsControl() marks the settings its
+    caller did not write, an assignment removes the mark. About 20 lines
+    in dbartsControl and mergeFrontDoorControl and tests; a sampler's
+    own control carries no marks; the stale code comment and the
+    front-door-formals landing note corrected with it. Prototype,
+    session only, not run through the suite: pass2/probes/p1-d.R, block
+    B. Not built.
+  forest-print-family-table: (dec-B826 and dec-B829, built with
+    summary-probability-offset-once) the printing code of summary()'s
+    forests reads a family's scale from familyEngineTokens and the
+    readers on it in place of three lists of family names and a
+    "hazard" name test: a fit by its resolved family, a sampler by its
+    engine name (fit$family is "hazard.probit", its sampler's
+    model@family "probit"; dec-B826 keeps the two kinds apart). About
+    10 to 20 lines, no printed character changes. Not built.
+  samplerOnly-keeps-no-trees: (dec-B822, revising dec-A460 call 1) the
+    family default for keepTrees is read for a fit only; a sampler from
+    bart(samplerOnly = TRUE) keeps no trees unless keepTrees = TRUE is
+    written, whatever n.burn is. One line of R, one test. Not built.
+  summary-probability-offset-once: (dec-B821, revising dec-A461) take
+    the offset addition (1b323263d) out of summary()'s probability line:
+    yhat.train holds the offset already, so the line counts it twice on
+    every probit, logistic, two-column binomial and hazard fit with an
+    offset. About 7 lines in fitForestEffects; the probit pin against
+    predict(newdata, type = "ev") without offset, the hazard pin against
+    the stored forest fits plus the offset once; dec-A461's account
+    corrected. No draws move. Not built.
+  bartcause-binary-check-once: (dec-B828) the treatment-is-binary check
+    runs in bartc() only; remove it from getGLMTreatmentFit and
+    getBartTreatmentFit and move test-02-treatmentFit's refusals of a
+    1/2 treatment to bartc(). Two lines removed, about five test
+    expectations moved. Not built.
+  bartcause-na-subset-drops-rows: (dec-B827) a subset holding NA drops
+    those rows on every route, as lm does: the score write-back reads
+    the subset by row positions, as the treatment check and the bcf
+    fitter do. Two lines (with and without data), a pin (subset =
+    zna < 2 with method.trt = "glm" and "bart" fits the kept rows),
+    the bcf helper's stale comment. Not built.
+  bartcause-given-scores-subset: (dec-B820) given propensity scores
+    (method.trt numeric) with a subset: length n is cut to the subset,
+    the kept length is taken as it is, any other length is refused, with
+    or without a subset. About 8 to 10 lines, tests (length n, kept
+    length, a wrong length, with and without data; n rows kept is read
+    as one per row), two help sentences, a NEWS line. Not built.
+  bartcause-alias-news-line: (dec-A463 call 3, "(b), if it can be
+    simplified.") bartCause NEWS's item on calling bartc through another
+    name says the names the internals also use; 1.0-10 also dropped the
+    arguments under base R's (t, sample, df, sum, nrow, sd; args and
+    replace behave so), running 5,000 draws for 20 asked. Simplify: the
+    cause is a name bartCause or base R also uses; under other names an
+    error. One NEWS sentence, no code. Not built.
+  bartcause-character-refusal-both-orders: (dec-B819, revising dec-A462
+    call 1) bartCause's refusal of a character treatment writes both
+    factor() calls from the data's values, each naming the arm it makes
+    treated, in place of one sorted call that calls the first value the
+    untreated one; values as code that parses, "the treatment" where the
+    expression is a dots placeholder, help and NEWS restated. About 7
+    lines, 2 test literals. Not built; no fit changes.
+  bartcause-wrapper-reads-callers-data: (dec-B818, revising dec-A462
+    call 2) a wrapper function(...) bartc(...) whose data, subset,
+    weights or other data-read argument is local to its caller reads it
+    there, not in the wrapper and then the workspace, which today stops
+    "object 'dat' not found" or silently fits a same-named workspace
+    object. About 30 lines replacing 24 in resolveForwardedDots, a NEWS
+    line, tests (the shapes of scratch/close-out-2026-11-29/dossier/
+    C11.md; the prototype there is c11-proto3-patch.R, unbuilt, not run
+    through the suite). Not built; no draws move. The wrapper's "k =
+    chi(...)" in dots, "could not find function", is a side finding.
+  hazard-survival-refuse-no-trees: (found at the 2026-11-29 sitting,
+    agent fix, help already settles it) survivalProbabilities on a
+    hazard fit with keepSampler = TRUE and keepTrees = FALSE returns one
+    draw (1 x 3 x 80) without a message; the help says the fit must keep
+    trees even for training data. It checks that fit$fit is there, not
+    that trees were kept; refuse naming keepTrees = TRUE, a pin, with
+    control-edit-to-default-honored. Not built.
+  summary-header-round-totals: (the second pass of C1, 2026-11-29)
+    summary()'s effect header prints "over 1e+05 trials" for a round
+    total; format() the count where that line is written, a pin; with
+    forest-print-family-table. The hazard test also pins the header's
+    words, not the number (C9, both passes). Not built.
+  saved-state-pins-and-text-2026-11-29: agent fixes of the 2026-11-29
+    sitting. (1) man/bart.Rd, the last item of "Continuing, copying, and
+    restoring a sampler", still says a keepTrees fit does not store its
+    sampler's state automatically. (2) test-serialization-storeState.R
+    pins the state stored without storeState() on gaussian and hazard
+    only; add multinomial, ordinal, negative binomial and bartBT (bartBT
+    is there only after a storeState() by hand, and the file's comment
+    that it keeps its tree state as 0.9-x did is out of date). (3) man/forest.Rd's sd item and print
+    paragraph name the latent index for probit and logistic only; add
+    the hazards (NEWS already does). (4) TODO
+    summary-basis-probability-line says the old header printed at a
+    hazard sampler's creation; it did not. (5) dec-B815 and dec-A461
+    say a 0.9-34 fit saved without storeState() refuses on reload; in
+    the orchestrator's run (bart2, keepTrees = TRUE, 300 rows, one
+    chain) predict on the reloaded fit returned one constant, 0.769,
+    for every row and draw; correct the history where it is stated.
+    Not built.
+  bartcause-keepcall-null-call: (second pass of C13, 2026-11-29)
+    bartCause keepCall = FALSE stores NULL() as the call: summary()
+    prints "Call: `NULL`()", update() says could not find function
+    "NULL", in 1.0-10 too. dec-B158 removed this from dbarts and names
+    only dbarts; read as its extension to bartCause, an agent fix. Not
+    built.
+  bartcause-wrapper-prior-constructors: (the auditor of C11, 2026-11-29;
+    not scheduled) a wrapper that forwards k = chi(1.25, Inf) to bartc
+    fails "could not find function" in bartCause 1.0-10 and main; the
+    direct call fits on main (the auditor's runs).
+  register-lagging-marks: (audit of 2026-11-29, not scheduled) entries
+    whose calls the 11-10 sittings took and whose marks lag, to check
+    one by one against scratch/close-out-2026-11-10 and -10b before any
+    is marked: dec-A347, A349 to A351, A355, A359, A360 ("not marked"),
+    A272 ("blank"), and the calls A321 to A323 leave unmarked; and 13
+    entries of the 11-07 backlog (dec-A214 A232 A239 A240
+    A247 A248 A253 A254 A256 A257 A261 A264 A266) carry the maintainer's
+    rulings of 2026-11-08 (dec-B693 to B714), which cite backlog numbers.
+    Records pass only, no decisions.
+  ratify-command-outcomes-and-count: (process, 2026-11-29) ratify.md:
+    the passes' outcomes go in a file of their own until the second
+    passes finish, so a second-pass auditor given calls.md sees none
+    (one saw the scores and outcomes this time); M is counted after the
+    passes and screens, not at the first call. Not built.
   bartcause-wrapper-seed-draws: found landing the fixes batch, filed
     from a wrong premise. The "direct" arm of the first probe
     (scratch/bcfix1111rev/r.R) called bartc through an argument named
