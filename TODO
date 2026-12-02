@@ -113,6 +113,14 @@ items
     prog4 (0.1061, 0.1209) without the amplitude rescaling move
     (2026-09-24); it does not reach the tail regime this door names.
     research-open, decision-gated.
+  board-only-backlog: (dec-B832) the private GitHub project on the
+    maintainer's account is the only backlog: port alcove's board scripts
+    (list, fetch, edit, epic, rulings search) to a user-owned project;
+    file every open item of this file as a draft titled by its slug, the
+    queue and the ratification backlog (the 62 blank register entries)
+    with them; cut this file to a pointer; rewire docs/README.md,
+    docs/plans/README.md, the doc-freshness check, the records-writer
+    and the session commands to the board. Not built.
   capi-sampler-info: dec-B615. dbarts.h describes a sampler through one
     struct led by structSize, filled by one entry, holding every count
     and fact the one-fact entries report today, with the variance

@@ -6360,6 +6360,12 @@ The rule: a written keepTrees = TRUE takes effect on a sampler from bart(sampler
 See also: [dec-B822], [dec-B814], [dec-B104].
 Record: root TODO, samplerOnly-honors-keepTrees; scratch/close-out-2026-11-29/dossier/probes/orc-so.R, orc-so2.R, orc-so3.R. Marked: ruled by the maintainer, 2026-11-29. [dec-B831]
 
+**The private GitHub project board is the only backlog: every open root TODO item moves to it, and TODO becomes a pointer**
+The maintainer's decision of 2026-11-29 (.claude/archive/2026-11-29/PLAN.md, section 0, item 2) set up a private GitHub project on his account, of draft items with no repository, for the queue and the ratification backlog, following alcove's board conventions and scripts. It did not name the repo-root TODO, which held 228 items, nearly all open, about 36 citing plans in docs/plans/. Alcove keeps no TODO file; its ruleset says "the board is the only queue, for work and decisions alike". Shown: (a) the board holds the queue and the ratification backlog, TODO stays the backlog; (b) the board is the only backlog, each open TODO item a draft item titled by its slug so the ledger's "root TODO, <item>" cites still resolve by search, plans staying in docs/plans/, TODO cut to a pointer, docs/README.md, docs/plans/README.md, the doc-freshness check and the records-writer rewired, recommended. The maintainer, 2026-12-02: "(b), although I'm open to even better proposals. For context, the TODO grew too long to fit in context so agents were auto-compacting."
+The rule: the board holds the queue, the ratification backlog and every open backlog item; TODO no longer holds items. Better shapes may be proposed. The alternative was (a). The cost is the port of alcove's board scripts to a user-owned project, the filing of about 220 items by script, and the rewiring named above. Not built.
+See also: [dec-B629].
+Record: root TODO, board-only-backlog; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B832]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
