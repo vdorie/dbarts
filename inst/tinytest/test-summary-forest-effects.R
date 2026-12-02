@@ -698,3 +698,36 @@ expect_equal(
   quantities2(slopeO, rep(TRUE, ncol(slopeO))),
   tolerance = 1e-10
 )
+
+# a round total of observations prints in full, not as 1e+05 (the rows and the
+# counts on the header line are written the same way)
+set.seed(20261201)
+mr <- 20L
+roundData <- data.frame(
+  x1 = runif(mr),
+  x2 = runif(mr),
+  z = runif(mr),
+  w = rep(c(2000, 8000), length.out = mr)
+)
+roundData$y <- rnorm(mr) + roundData$z
+expect_identical(sum(roundData$w), 100000)
+fRound <- bart(
+  y ~ forest(x1) + forest(x1 + x2, basis = z),
+  data = roundData,
+  weights = w,
+  weights.type = "frequency",
+  n.chains = 2L,
+  n.samples = 20L,
+  n.burn = 10L,
+  n.trees = 10L,
+  n.threads = 1L,
+  verbose = FALSE,
+  keepTrees = TRUE
+)
+printedRound <- capture.output(print(summary(fRound)))
+expect_true(any(grepl(
+  "over 100000 observations (20 training rows)",
+  printedRound,
+  fixed = TRUE
+)))
+expect_false(any(grepl("e+", printedRound, fixed = TRUE)))

@@ -805,7 +805,7 @@ forestEffectLines <- function(effects) {
       ", over ",
       if (observations != rows) {
         paste0(
-          printedNumber(observations),
+          format(observations, digits = 4L, scientific = FALSE),
           " ",
           countedNoun(effects, observations),
           " (",
