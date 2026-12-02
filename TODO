@@ -1694,7 +1694,7 @@ items
     "hazard" name test: a fit by its resolved family, a sampler by its
     engine name (fit$family is "hazard.probit", its sampler's
     model@family "probit"; dec-B826 keeps the two kinds apart). About
-    10 to 20 lines, no printed character changes. Not built.
+    10 to 20 lines, no printed character changes. Built (2ed9db168).
   samplerOnly-honors-keepTrees: (dec-B831) a written keepTrees = TRUE
     (bart) or keeptrees = TRUE (bartBT) is kept by a sampler returned
     unrun, whatever n.burn is; today n.burn above 0, the default, drops
@@ -1714,7 +1714,7 @@ items
     offset. About 7 lines in fitForestEffects; the probit pin against
     predict(newdata, type = "ev") without offset, the hazard pin against
     the stored forest fits plus the offset once; dec-A461's account
-    corrected. No draws move. Not built.
+    corrected. No draws move. Built (2ed9db168).
   bartcause-binary-check-once: (dec-B828) the treatment-is-binary check
     runs in bartc() only; remove it from getGLMTreatmentFit and
     getBartTreatmentFit and move test-02-treatmentFit's refusals of a
@@ -1775,7 +1775,7 @@ items
     summary()'s effect header prints "over 1e+05 trials" for a round
     total; format() the count where that line is written, a pin; with
     forest-print-family-table. The hazard test also pins the header's
-    words, not the number (C9, both passes). Not built.
+    words, not the number (C9, both passes). Built (679f432bc).
   saved-state-pins-and-text-2026-11-29: agent fixes of the 2026-11-29
     sitting. (1) man/bart.Rd, the last item of "Continuing, copying, and
     restoring a sampler", still says a keepTrees fit does not store its
