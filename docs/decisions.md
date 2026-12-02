@@ -6366,6 +6366,12 @@ The rule: the board holds the queue, the ratification backlog and every open bac
 See also: [dec-B629].
 Record: root TODO, board-only-backlog; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B832]
 
+**The orchestrator's operating rules live in one harness rulebook, re-read before the first spawn and after every compaction**
+After a compaction the orchestrating session gets back its recorded state (session state, the handoff note's path and STATE line, live agents) and CLAUDE.local.md, but not its working rules: those are in 45 feedback memory files, about 100 KB, of which only the index lines stay in context. Alcove keeps its orchestration rules in one file of 27 KB, .claude/orchestration/ruleset.md, and a PreToolUse hook refuses the session's first Agent or Workflow call until that file is read, the read forgotten at each compaction. The maintainer's decision of 2026-11-29 (.claude/archive/2026-11-29/PLAN.md, section 0, item 1) said memory holds his rules only and operating knowledge moves into the harness; section 7, item 7 kept four agent-written operating files in memory, to revisit alongside the board. The maintainer, 2026-12-02: "As a side note, if we're not re-injecting instructions after compact with hooks like Alcove does, we probably want that." Shown: (a) port the gate only, the rulebook a pointer list to the memory files; (b) consolidate the operating rules into a harness rulebook of about 30 KB and gate spawns on reading it, re-read after each compaction, memory keeping the maintainer's preferences and rulings only, the four operating files moved in, an independent agent checking nothing was lost before any memory file retires, the maintainer reading the result, recommended. The maintainer, 2026-12-02: "Do (b)."
+The rule: as (b). Revises item 7 of section 7 of the 2026-11-29 decisions (the four files stay in memory). The alternative was (a). The cost is about 3 to 4 agent-hours and the maintainer's read of the rulebook. Not built.
+See also: [dec-B832].
+Record: root TODO, orchestration-rulebook; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B833]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**

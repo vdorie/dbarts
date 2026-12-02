@@ -221,6 +221,13 @@ items
     check of the cgroup limit's message); print the figure exactly in
     whole MB or GB to three digits. A few lines and a pin on the
     message.
+  orchestration-rulebook: (dec-B833) the orchestrator's operating rules
+    consolidated from feedback memory into .claude/orchestration/ruleset.md
+    (about 30 KB), alcove's require-ruleset-read gate on Agent and
+    Workflow, the read forgotten at each compaction; memory keeps the
+    maintainer's preferences and rulings; an independent check that
+    nothing was lost before any memory file retires; the maintainer
+    reads the result. Not built.
   variance-forest-refusal-names: the variance forest's refusals of
     its tree-prior knobs read "forest 'base' must be ..." (spec.R calls
     validateForestTreePrior without a label); name the forest the user
