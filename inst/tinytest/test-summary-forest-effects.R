@@ -616,8 +616,9 @@ quantities2 <- function(difference, rows) {
   c(q(rowMeans(difference[, rows])), q(apply(difference[, rows], 1L, sd)))
 }
 
-# an offset enters the latent fit the probability is taken at: the line equals
-# predict's probabilities with the same offset, for a numeric and a factor basis
+# yhat.train holds the offset already, so the probability is taken at it as it
+# stands: the line equals predict's probabilities, which use the fit's own
+# offset, for a numeric and a factor basis
 set.seed(20261120)
 no <- 80L
 o <- data.frame(
@@ -646,7 +647,7 @@ fOffset <- bart(
 )
 effectsO <- summary(fOffset)$effects
 evO <- function(data) {
-  predict(fOffset, newdata = data, type = "ev", offset = o$off)
+  predict(fOffset, newdata = data, type = "ev")
 }
 expect_equal(
   probabilityOf(effectsO, 2L),
@@ -665,7 +666,8 @@ expect_equal(
   tolerance = 1e-8
 )
 
-# a hazard fit's offset (stored per person-period row) enters the same way
+# a hazard fit's offset (stored per person-period row) is in yhat.train the
+# same way, and the stored forest fits plus the offset once give the line
 set.seed(20261121)
 ho <- data.frame(
   time = sample(1:3, 40L, TRUE),
@@ -688,10 +690,15 @@ hzO <- bart(
   verbose = FALSE
 )
 expect_identical(length(hzO$offset), ncol(hzO$yhat.train))
-etaO <- hzO$yhat.train + rep(hzO$offset, each = nrow(hzO$yhat.train))
 glueO <- hzO$glue[,
   attr(hzO$glue, "forest") == dimnames(hzO$forestFits)[[3L]][2L]
 ]
+basisO <- as.numeric(hzO$bases[[2L]])
+etaO <- hzO$forestFits[,, 1L] +
+  (glueO * hzO$forestFits[,, 2L]) * rep(basisO, each = nrow(hzO$yhat.train)) +
+  rep(hzO$offset, each = nrow(hzO$yhat.train))
+# the stored draws hold the offset once
+expect_equal(etaO, hzO$yhat.train, tolerance = 1e-10)
 slopeO <- dnorm(etaO) * (glueO * hzO$forestFits[,, 2L])
 expect_equal(
   probabilityOf(summary(hzO)$effects, 2L),

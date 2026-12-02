@@ -262,8 +262,7 @@ forestPriorLines <- function(
   if (length(labels) != length(priors)) {
     labels <- names(priors)
   }
-  latent <- family %in%
-    c("probit", "logistic", "hazard.probit", "hazard.logistic")
+  latent <- familyNameIsBinary(family)
   header <- if (full) {
     paste0(
       "forests, sd ",
@@ -438,8 +437,16 @@ fitRowCounts <- function(fit) {
   rowCounts(
     fit[["weights"]],
     countedWeights(fit[["family"]], fit[["weights.type"]]),
-    if (identical(as.character(fit[["family"]])[1L], "logistic")) fit[["y"]]
+    if (fitIsBinomial(fit)) fit[["y"]]
   )
+}
+
+## Whether a family name is of a binary family, read from the package's table
+## of families: the name a fit records (fit$family, "hazard.probit") or the
+## engine's (a sampler's model@family, "probit"), both of which the table keys.
+familyNameIsBinary <- function(family) {
+  engine <- familyEngineTokens[as.character(family)[1L]]
+  isTRUE(unname(engine) %in% c("probit", "logistic"))
 }
 
 ## The block of a fit, from what the fit stores: the short one of its synopsis,
@@ -563,28 +570,26 @@ effectSummary <- function(draws, rowsIn, counts = NULL) {
 
 ## The scale the forests add on, as a phrase for the line that reports an
 ## effect: the response's units unless the response is binary, whose forests
-## add on the latent index of the link (a hazard's included). The families that
-## take a basis forest are gaussian, probit, logistic and the hazards.
+## add on the latent index of the link (a hazard's included). `family` is the
+## engine family (fitEngineFamily); the families that take a basis forest are
+## gaussian, probit, logistic and the hazards.
 effectScaleText <- function(family) {
   switch(
-    as.character(family)[1L],
-    probit = ,
-    hazard.probit = "on the probit scale",
-    logistic = ,
-    hazard.logistic = "on the logit scale",
+    family,
+    probit = "on the probit scale",
+    logistic = "on the logit scale",
     "in the response's units"
   )
 }
 
 ## The distribution and density of the link a binary response's forests add
 ## on, as a list; NULL for a response with no probability (gaussian).
+## `family` is the engine family (fitEngineFamily).
 effectLink <- function(family) {
   switch(
-    as.character(family)[1L],
-    probit = ,
-    hazard.probit = list(cdf = stats::pnorm, density = stats::dnorm),
-    logistic = ,
-    hazard.logistic = list(cdf = stats::plogis, density = stats::dlogis),
+    family,
+    probit = list(cdf = stats::pnorm, density = stats::dnorm),
+    logistic = list(cdf = stats::plogis, density = stats::dlogis),
     NULL
   )
 }
@@ -629,15 +634,11 @@ fitForestEffects <- function(fit) {
   if (length(counts) != dim(fits)[2L]) {
     counts <- rep_len(1, dim(fits)[2L])
   }
-  link <- effectLink(fit[["family"]])
+  engineFamily <- fitEngineFamily(fit)
+  link <- effectLink(engineFamily)
+  # yhat.train holds the offset already, so the probability is taken at it
   eta <- if (!is.null(link) && !is.null(fit[["yhat.train"]])) {
-    # yhat.train leaves out the offset, which the probability is taken at
-    latent <- reshapeChainedChannel(fit$yhat.train, chains, TRUE, 1L)
-    offset <- fit[["offset"]]
-    if (is.numeric(offset) && length(offset) %in% c(1L, ncol(latent))) {
-      latent <- latent + rep_len(as.double(offset), ncol(latent))[col(latent)]
-    }
-    latent
+    reshapeChainedChannel(fit$yhat.train, chains, TRUE, 1L)
   }
   rows <- lapply(has, function(k) {
     own <- glue[, glueForest == forestNames[k], drop = FALSE]
@@ -704,17 +705,16 @@ fitForestEffects <- function(fit) {
   attr(result, "rows") <- sum(rowsIn)
   # where rows carry counts, the observations they stand for
   attr(result, "observations") <- sum(counts[rowsIn])
-  attr(result, "trials") <- NCOL(fit[["y"]]) == 2L &&
-    identical(as.character(fit[["family"]])[1L], "logistic")
+  attr(result, "trials") <- fitIsBinomial(fit)
   attr(result, "row.name") <- paste0(
-    if (startsWith(as.character(fit[["family"]])[1L], "hazard")) {
+    if (fitIsHazard(fit)) {
       "person-period row"
     } else {
       "training row"
     },
     if (sum(rowsIn) == 1L) "" else "s"
   )
-  attr(result, "scale") <- effectScaleText(fit[["family"]])
+  attr(result, "scale") <- effectScaleText(engineFamily)
   result
 }
 
@@ -823,6 +823,17 @@ forestEffectLines <- function(effects) {
   )
 }
 
+## rowCounts of a sampler's data and model: the response's two columns count
+## trials only on a binomial one, the model's engine family logistic (a
+## multinomial response is also a matrix of counts).
+samplerRowCounts <- function(model, data, weights = data@weights) {
+  rowCounts(
+    weights,
+    countedWeights(model@family, model@weights.type),
+    if (identical(model@family, "logistic")) dataCounts(data)
+  )
+}
+
 ## The block of a sampler, from its data as it stands: the short one of its
 ## show, the full one of a verbose creation; character(0) where it has one
 ## forest, or its pointer has not survived a reload, which show does not
@@ -848,10 +859,6 @@ samplerForestLines <- function(sampler, full = FALSE) {
     "$getLeafPrior()",
     vapply(records, function(record) as.integer(record@n.trees), 0L),
     vapply(records, methods::slot, 0, "share"),
-    rowCounts(
-      sampler$data@weights,
-      countedWeights(sampler$model@family, sampler$model@weights.type),
-      dataCounts(sampler$data)
-    )
+    samplerRowCounts(sampler$model, sampler$data)
   )
 }

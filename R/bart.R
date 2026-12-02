@@ -709,11 +709,7 @@ packageBartResults <- function(
       result$basis.columns <- storedBasisColumns(
         storedForestBases(fit$data),
         fitWeights(fit),
-        rowCounts(
-          fitWeights(fit),
-          countedWeights(fit$model@family, fit$model@weights.type),
-          dataCounts(fit$data)
-        )
+        samplerRowCounts(fit$model, fit$data, fitWeights(fit))
       )
     }
   }
