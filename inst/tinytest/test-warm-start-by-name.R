@@ -278,6 +278,12 @@ expect_identical(
   lineOf(dartOn(wider), dartDonor),
   paste0(taken, "; DART weights started fresh")
 )
+# weights over another set of columns start fresh, a narrower one's too
+expect_true(grepl(
+  "; DART weights started fresh",
+  lineOf(dartOn(narrower), dartDonor),
+  fixed = TRUE
+))
 
 # ---- bart --------------------------------------------------------------------
 
