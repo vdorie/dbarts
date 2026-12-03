@@ -8768,7 +8768,9 @@ static void testLeafStandardizationRows() {
     std::unique_ptr<SamplerBase> placeholder =
       make(atTwo, y.data(), w.data(), ResponseFamily::gaussian, options, 22);
     placeholder->derivedRecords(records);
-    check(records.leafCenters[0] == 2.0 && records.leafScales[0] == 1.0 &&
+    // the record's mark reads the rows in, all at the center, so the scale
+    // is recorded as having no spread however the rows out spread
+    check(records.leafCenters[0] == 2.0 && std::isnan(records.leafScales[0]) &&
             records.leafLengthscales.empty(),
           "leaf rows: a stated gp lengthscale takes the placeholder");
   }

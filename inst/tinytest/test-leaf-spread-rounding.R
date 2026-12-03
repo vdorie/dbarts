@@ -495,6 +495,61 @@ newRows <- cbind(x1 = runif(80L), z = 2000)
 s$setData(onRecord(newRows, rep(1, 80L), 2000))
 expect_true(max(abs(s$predict(newRows))) < 10)
 
+# ---- the mark reads the rows in the likelihood now ---------------------------
+
+# a gp leaf stating its lengthscale over a column within rounding of its
+# center on the rows in, the four rows out spread: the record says scale NA
+# under precision weights as under frequency weights, the rows out read by
+# neither, and under a mask that drops the four rows
+set.seed(5L, sample.kind = "Rejection")
+nMark <- 40L
+xMark <- runif(nMark)
+yMark <- xMark + rnorm(nMark, sd = 0.3)
+zMark <- rep(c(0.3, 0.1 * 3), length.out = nMark)
+zMark[1:4] <- c(0.1, 0.5, 0.7, 0.9)
+wMark <- rep(c(0, 1), c(4L, nMark - 4L))
+markFit <- function(z = zMark, y = yMark, ...) {
+  withCallingHandlers(
+    dbarts::dbarts(
+      cbind(x1 = xMark, z = z),
+      y,
+      leaf.prior = gpStated,
+      control = controlWith(),
+      n.trees = 5L,
+      ...
+    ),
+    warning = function(w) {
+      if (grepl("weights' of 0", conditionMessage(w), fixed = TRUE)) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+}
+for (reading in c("precision", "frequency")) {
+  s <- markFit(weights = wMark, weights.type = reading)
+  expect_true(is.na(recordOf(s)$scale))
+}
+s <- markFit(weights = wMark)
+s$setWeights(rep(1, nMark))
+kept <- fallbacks(s$setActiveRows(wMark, updateStandardization = TRUE))
+expect_identical(length(kept$warnings), 1L)
+expect_true(is.na(recordOf(s)$scale))
+
+# a gaussian response of one value over the rows in derives over every row,
+# where 36 rows at 1 and four at 1 +/- 3e-14 are within rounding of their
+# center, so the gp leaf takes the placeholder; the mark reads the four rows
+# in, which are not, so the record says scale 1
+zFour <- rep(1, nMark)
+zFour[1:4] <- 1 + c(3e-14, -3e-14, 3e-14, -3e-14)
+yFour <- ifelse(seq_len(nMark) <= 4L, 2, yMark)
+made <- fallbacks(markFit(
+  z = zFour,
+  y = yFour,
+  weights = rep(c(1, 0), c(4L, nMark - 4L))
+))
+expect_true(length(made$warnings) >= 1L)
+expect_identical(recordOf(made$value)$scale, 1)
+
 # ---- the corrected center ----------------------------------------------------
 
 # every center is the corrected mean: 1e5 values 1000 + 1e-10 * u, where a

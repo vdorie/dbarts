@@ -4483,8 +4483,9 @@ public:
   /// derived, kept or supplied, and how the splits of oldCutPoints' columns
   /// move; a transform or standardization equal to the one in force moves no
   /// saved draw and no coefficient. A derived standardization is read over
-  /// \p leafRows, which the caller has found to hold enough of every
-  /// covariate it derives.
+  /// \p leafRows.derive, which the caller has found to hold enough of every
+  /// covariate it derives; the mark of the one in force over the old rows in
+  /// and of the one taken over the new (ReplacementLeafRows).
   ///
   /// The per-row storage of the trees and their fits is sized first. Where
   /// the row count is unchanged nothing is sized, and an exception leaves the
@@ -4501,7 +4502,7 @@ public:
                     SavedDrawSlots kept = SavedDrawSlots(),
                     const std::uint8_t* raisedMissing = nullptr,
                     const DataReplacement& replacement = {},
-                    const LeafRows& leafRows = {}) {
+                    const ReplacementLeafRows& leafRows = {}) {
     assert(forests_.size() == 1);
     Forest<L, ResidT>& forest = forests_[0];
     size_t n = data_.numObservations;
@@ -4547,19 +4548,17 @@ public:
                    const TreeParameters& varianceParams, SavedDrawSlots kept,
                    const std::uint8_t* raisedMissing,
                    const DataReplacement& replacement,
-                   const LeafRows& leafRows, bool numObservationsChanged,
-                   bool varianceCountChanged) {
+                   const ReplacementLeafRows& leafRows,
+                   bool numObservationsChanged, bool varianceCountChanged) {
     Forest<L, ResidT>& forest = forests_[0];
     size_t n = data_.numObservations;
     // every tree indexes rows the store no longer holds until it is re-routed
     markRebuildAt(0, 0);
 
-    // the old standardization, its mark read at the old rows' counts, before
-    // the weights and trials move to the new rows
+    // the old standardization, its mark read at the old rows in
     LeafStandardization previousStandardization;
     if constexpr (L::hasVectorParams)
-      previousStandardization =
-        forest.leaf.standardization(frequencyCounts());
+      previousStandardization = forest.leaf.standardization(leafRows.before);
 
     weights_ = weights;
     double previousSigmaScale = varianceScaleAnchor();
@@ -4597,12 +4596,13 @@ public:
     if constexpr (L::hasVectorParams) {
       forest.leaf.reinitialize(
         data_, replacementStandardization(forest.leaf, replacement, held),
-        leafRows);
-      convertLinearForest(forest, params, previousStandardization, kept);
+        leafRows.derive);
+      convertLinearForest(forest, params, previousStandardization, kept,
+                          leafRows.after);
     } else if constexpr (L::hasFunctionParams) {
       forest.leaf.reinitialize(
         data_, replacementStandardization(forest.leaf, replacement, held),
-        leafRows);
+        leafRows.derive);
       for (size_t t = 0; t < forest.numTrees; ++t)
         params[t].assign(forest.trees[t].nodes.size(), 0.0);
     }
@@ -4699,15 +4699,15 @@ public:
   }
 
   /// Rewrites \p forest's linear coefficients from the standardization
-  /// \p previous into the one its leaf holds now, the live \p blocks (per
-  /// tree, indexed by node, intercept first) and the saved draws in \p kept,
-  /// so that each leaf stays the function of the raw covariates it was.
-  /// Equal standardizations move nothing.
+  /// \p previous into the one its leaf holds now, its mark read at the rows
+  /// \p markRows reads, the live \p blocks (per tree, indexed by node,
+  /// intercept first) and the saved draws in \p kept, so that each leaf stays
+  /// the function of the raw covariates it was. Equal standardizations move
+  /// nothing.
   void convertLinearForest(Forest<L, ResidT>& forest, TreeParameters& blocks,
                            const LeafStandardization& previous,
-                           SavedDrawSlots kept) {
-    LeafStandardization current =
-      forest.leaf.standardization(frequencyCounts());
+                           SavedDrawSlots kept, const LeafRows& markRows) {
+    LeafStandardization current = forest.leaf.standardization(markRows);
     if (previous == current) return;
     size_t numParams = forest.leaf.numParams();
     for (size_t t = 0; t < forest.numTrees; ++t)
@@ -4727,7 +4727,8 @@ public:
   }
 
   /// Derives every forest's leaf covariate standardization again over the
-  /// covariates the store holds at the rows \p leafRows reads, a gp leaf's
+  /// covariates the store holds at the rows \p leafRows reads, its mark read
+  /// before and after at the rows \p markRows reads, a gp leaf's
   /// lengthscales with it where its model supplies none, at the covariates
   /// whose predictor column \p replaced marks (a byte per predictor; null
   /// marks every one), the others held, and rewrites a linear leaf's
@@ -4747,10 +4748,11 @@ public:
   /// old basis.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
-                               const LeafRows& leafRows = {}) {
+                               const LeafRows& leafRows = {},
+                               const LeafRows& markRows = {}) {
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       try {
-        rederiveEveryStandardization(kept, replaced, leafRows);
+        rederiveEveryStandardization(kept, replaced, leafRows, markRows);
       } catch (...) {
         // the test covariates keep their count, so this allocates nothing
         for (Forest<L, ResidT>& forest : forests_)
@@ -4762,13 +4764,15 @@ public:
     (void) kept;
     (void) replaced;
     (void) leafRows;
+    (void) markRows;
   }
 
   /// rederiveStandardization's body, outside its settle; a leaf that takes
   /// covariates only.
   void rederiveEveryStandardization(SavedDrawSlots kept,
                                     const std::uint8_t* replaced,
-                                    const LeafRows& leafRows) {
+                                    const LeafRows& leafRows,
+                                    const LeafRows& markRows) {
     std::vector<double> held;
     for (Forest<L, ResidT>& forest : forests_) {
       SuppliedStandardization supplied =
@@ -4777,10 +4781,10 @@ public:
           : heldStandardization(forest.leaf, held, replaced);
       if constexpr (L::hasVectorParams) {
         size_t n = data_.numObservations;
-        LeafStandardization previous =
-          forest.leaf.standardization(frequencyCounts());
+        LeafStandardization previous = forest.leaf.standardization(markRows);
         forest.leaf.reinitialize(data_, supplied, leafRows);
-        convertLinearForest(forest, forest.paramsByTree, previous, kept);
+        convertLinearForest(forest, forest.paramsByTree, previous, kept,
+                            markRows);
         misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
         forest.totalFitsScale = 1.0;
         for (size_t t = 0; t < forest.numTrees; ++t) {
@@ -5617,8 +5621,10 @@ public:
   /// setState reads as "keep the store as it is": the snapshot a warm start
   /// takes to undo a refused install, without copying the store. A scalar
   /// the chain holds fixed is written as absent (NaN): it is model, and an
-  /// install leaves the destination's own.
-  void getState(ChainStateData& state, bool includeSavedTrees = true) {
+  /// install leaves the destination's own. The standardization's mark is
+  /// read at the rows \p markRows reads (standardizedColumnHasSpread).
+  void getState(ChainStateData& state, bool includeSavedTrees = true,
+                const LeafRows& markRows = {}) {
     const double absent = std::numeric_limits<double>::quiet_NaN();
     state.forests.resize(forests_.size());
     for (size_t f = 0; f < forests_.size(); ++f) {
@@ -5686,7 +5692,7 @@ public:
         // a column without spread is written as absent rather than as the
         // placeholder 1 the leaf divides by
         LeafStandardization standardization =
-          forest.leaf.standardization(frequencyCounts());
+          forest.leaf.standardization(markRows);
         fs.leafCovariateCenters = standardization.centers;
         fs.leafCovariateScales = standardization.recordedScales();
       }
@@ -6954,10 +6960,10 @@ public:
 
   ext_rng* rng() const { return rng_; }
   const L& leaf() const { return forests_[0].leaf; }
-  /// The first forest's leaf standardization, its mark read at the counts
-  /// the chain reads the rows at (frequencyCounts).
-  LeafStandardization leafStandardization() const {
-    return forests_[0].leaf.standardization(frequencyCounts());
+  /// The first forest's leaf standardization, its mark read at the rows
+  /// \p markRows reads.
+  LeafStandardization leafStandardization(const LeafRows& markRows) const {
+    return forests_[0].leaf.standardization(markRows);
   }
   /// The case weights in force, the host's, which every chain shares.
   const double* weights() const { return weights_; }

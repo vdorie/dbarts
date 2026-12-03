@@ -267,6 +267,17 @@ struct LeafRows {
   }
 };
 
+/// The rows a whole-data replacement reads a leaf covariate at: \p derive,
+/// those the new constants are derived over; \p before and \p after, those
+/// the mark of the constants is read at (standardizedColumnHasSpread), the
+/// rows in the likelihood before the replacement, under the old weights, mask
+/// and trials, and after it, under the new.
+struct ReplacementLeafRows {
+  LeafRows derive;
+  LeafRows before;
+  LeafRows after;
+};
+
 /// Whether a total of frequency counts over \p numRowsRead rows is above 1, so
 /// that a sample sd over them has a positive divisor, the total less one. A
 /// total within its sum's rounding of 1 is not: weights rescaled to sum to 1

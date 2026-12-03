@@ -1340,8 +1340,11 @@ public:
 
   void getState(SamplerStateData& state) {
     state.chains.resize(chains_.size());
+    std::vector<std::uint8_t> markStorage;
+    std::vector<double> markCountStorage;
+    LeafRows markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
-      chains_[c]->getState(state.chains[c]);
+      chains_[c]->getState(state.chains[c], true, markRows);
     state.cutPoints = data_.cutPoints;
     state.cutMass.clear();
     for (size_t j = 0; j < data_.numPredictors && state.cutMass.empty(); ++j)
@@ -2129,8 +2132,11 @@ public:
     // restore runs only once installAcrossGrids has put the store's grid
     // back: the snapshots' thresholds resolve on that grid alone.
     std::vector<ChainStateData> snapshot(chains_.size());
+    std::vector<std::uint8_t> markStorage;
+    std::vector<double> markCountStorage;
+    LeafRows markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
-      chains_[c]->getState(snapshot[c], false);
+      chains_[c]->getState(snapshot[c], false, markRows);
     size_t touched = acrossGrids ? chains_.size() : 0;
     auto restoreTouched = [&]() {
       for (size_t c = 0; c < touched; ++c) chains_[c]->setState(snapshot[c]);
@@ -2305,7 +2311,10 @@ public:
     // every chain is created on one standardization and no install moves it
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       const L& leaf = chains_[0]->leaf();
-      LeafStandardization standardization = chains_[0]->leafStandardization();
+      std::vector<std::uint8_t> markStorage;
+      std::vector<double> markCountStorage;
+      LeafStandardization standardization = chains_[0]->leafStandardization(
+        leafRowsNow(false, markStorage, markCountStorage));
       records.leafCenters = standardization.centers;
       records.leafScales = standardization.recordedScales();
       records.leafFromAllRows = leaf.fromAllRows();
@@ -2694,31 +2703,39 @@ public:
     if (hasTest &&
         !data_.testSourceIsIngestible(x_test, numTestObservations))
       return false;
-    std::vector<std::uint8_t> leafRowStorage;
+    std::vector<std::uint8_t> leafRowStorage, beforeRowStorage;
     // a binomial row is read at its trials times its weight, a row of no
     // trials out, as at creation; leafRows borrows them for the call
-    std::vector<double> trialCounts, fallbackCountStorage;
-    LeafRows leafRows;
+    std::vector<double> trialCounts, fallbackCountStorage, afterCountStorage,
+      beforeCountStorage;
+    ReplacementLeafRows leafRows;
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       if (replacement.trials != nullptr)
         composeTrialCounts(replacement.trials, weights, numObservations,
                            trialCounts);
       const double* counts =
         trialCounts.empty() ? nullptr : trialCounts.data();
-      leafRows = replacement.tooFewUnitsIn
-        ? LeafRows{nullptr, true}
-        : leafRowsFrom(counts != nullptr ? counts : weights,
-                       replacement.activeRows, numObservations,
-                       leafRowStorage);
+      // the mark reads the rows in, the old ones before anything moves and
+      // the new ones under the mask the host installs after
+      leafRows.before = leafRowsNow(false, beforeRowStorage,
+                                    beforeCountStorage);
+      LeafRows rowsIn = leafRowsFrom(counts != nullptr ? counts : weights,
+                                     replacement.activeRows, numObservations,
+                                     leafRowStorage);
+      leafRows.after = withCounts(rowsIn, weights, counts, numObservations,
+                                  afterCountStorage);
+      leafRows.derive =
+        replacement.tooFewUnitsIn ? LeafRows{nullptr, true} : rowsIn;
       if (replacement.range == DerivedValueChoice::derive)
-        leafRows = withResponseFallback(leafRows, y, offset, numObservations);
-      leafRows = withCounts(leafRows, weights, counts, numObservations,
-                            fallbackCountStorage);
+        leafRows.derive = withResponseFallback(leafRows.derive, y, offset,
+                                               numObservations);
+      leafRows.derive = withCounts(leafRows.derive, weights, counts,
+                                   numObservations, fallbackCountStorage);
       std::vector<double> held;
       refuseLeafDerivation(x, numObservations,
                            Chain<L, ResidT>::replacementStandardization(
                              chains_[0]->leaf(), replacement, held),
-                           leafRows);
+                           leafRows.derive);
     }
     // recover parameters against the old fits and partitions before anything
     // moves; the old cut values drive the split remap. The variance forest's
@@ -2832,9 +2849,13 @@ public:
     std::vector<std::uint8_t> keptCovariates;
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       const L& leaf = chains_[0]->leaf();
-      std::vector<std::uint8_t> storage;
-      std::vector<double> countStorage;
+      std::vector<std::uint8_t> storage, markStorage;
+      std::vector<double> countStorage, markCountStorage;
       LeafRows rows = leafRowsNow(tooFewUnitsIn, storage, countStorage);
+      // the mark reads the rows in now, whatever the derivation reads
+      LeafRows markRows =
+        tooFewUnitsIn ? leafRowsNow(false, markStorage, markCountStorage)
+                      : rows;
       keptCovariates.assign(leaf.numCovariates(), 0);
       bool anyKept = false;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
@@ -2857,7 +2878,7 @@ public:
       }
       for (auto& chain : chains_)
         chain->rederiveStandardization(kept, anyKept ? marks.data() : replaced,
-                                       rows);
+                                       rows, markRows);
     } else {
       for (auto& chain : chains_) chain->rederiveStandardization(kept, replaced);
       (void) tooFewUnitsIn;

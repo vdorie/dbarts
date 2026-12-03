@@ -2431,38 +2431,26 @@ struct LeafStandardization {
 /// Whether a standardized training column - \p n values, \p stride apart -
 /// has spread under the scale \p sd it was divided by and the \p center
 /// it was taken about (LeafStandardization): false where sd is the
-/// placeholder 1 and every row reads zero, or reads within rounding of zero,
-/// the values, center plus each, within rounding of the center
-/// (deviationIsRounding). A column at one value off the center has spread
-/// here, its rows all reading that value's distance. A row missing the
-/// covariate reads zero, so it counts at the center. \p counts, where not
-/// null, reads each row at its count, as the rows written out, a row of
-/// count 0 not read; where fewer than two rows have a positive count, every
-/// row is read, a count of 0 as 1, as a read-off falling back to every row
-/// reads them.
+/// placeholder 1 and every row reads zero, or the rows \p rows reads read
+/// within rounding of zero, the values, center plus each, within rounding of
+/// the center (deviationIsRounding). A column at one value off the center
+/// has spread here, its rows all reading that value's distance. A row missing
+/// the covariate reads zero, so it counts at the center. The rows are those
+/// in the likelihood now, each at its count, every row where fewer than two
+/// are in (Sampler::leafRowsNow): whether data inform the slope is a
+/// question about the rows that inform it, measured from the center in
+/// force.
 inline bool standardizedColumnHasSpread(const double* u, std::size_t n,
                                         std::size_t stride, double sd,
                                         double center,
-                                        const double* counts = nullptr) {
+                                        const LeafRows& rows = {}) {
   if (sd != 1.0) return true;
   std::size_t i = 0;
   while (i < n && u[i * stride] == 0.0) ++i;
   if (i == n) return false;
-  std::vector<double> values(n), lifted;
+  std::vector<double> values(n);
   for (i = 0; i < n; ++i) values[i] = center + u[i * stride];
-  if (counts != nullptr) {
-    std::size_t numPositive = 0;
-    for (i = 0; i < n && numPositive < 2; ++i)
-      numPositive += counts[i] > 0.0 ? 1 : 0;
-    if (numPositive < 2) {
-      lifted.assign(counts, counts + n);
-      for (double& count : lifted)
-        if (count == 0.0) count = 1.0;
-      counts = lifted.data();
-    }
-  }
-  return !deviationIsRounding(values.data(), n, center,
-                              LeafRows{nullptr, false, counts});
+  return !deviationIsRounding(values.data(), n, center, rows);
 }
 
 /// Designated column \p j's center and scale as \p supplied gives them, a
@@ -2712,19 +2700,18 @@ struct LinearGaussianLeaf {
   const std::vector<double>& covariateMeans() const { return means_; }
   const std::vector<double>& covariateSds() const { return sds_; }
   /// The centers and scales in force and, read off the gathered training
-  /// covariates, which columns have spread: the mark is therefore true of
-  /// whatever values and constants the leaf holds when it is asked, each row
-  /// read at its count in \p counts where not null, the counts its chain
-  /// reads the rows at (standardizedColumnHasSpread). One pass over the
+  /// covariates at the rows \p rows reads, which columns have spread: the
+  /// mark is therefore true of whatever values and constants the leaf holds
+  /// when it is asked (standardizedColumnHasSpread). One pass over the
   /// training rows per column still at the placeholder scale, and three
   /// where they do not all read zero.
-  LeafStandardization standardization(const double* counts = nullptr) const {
+  LeafStandardization standardization(const LeafRows& rows = {}) const {
     LeafStandardization result{means_, sds_, {}};
     result.hasSpread.resize(numCovariates_);
     for (std::size_t j = 0; j < numCovariates_; ++j)
       result.hasSpread[j] = standardizedColumnHasSpread(
         u_.data() + j, numObservations_, numCovariates_, sds_[j], means_[j],
-        counts);
+        rows);
     return result;
   }
 
@@ -3222,19 +3209,18 @@ struct GPGaussianLeaf {
   const std::vector<double>& covariateMeans() const { return means_; }
   const std::vector<double>& covariateSds() const { return sds_; }
   /// The centers and scales in force and, read off the gathered training
-  /// covariates, which columns have spread: the mark is therefore true of
-  /// whatever values and constants the leaf holds when it is asked, each row
-  /// read at its count in \p counts where not null, the counts its chain
-  /// reads the rows at (standardizedColumnHasSpread). One pass over the
+  /// covariates at the rows \p rows reads, which columns have spread: the
+  /// mark is therefore true of whatever values and constants the leaf holds
+  /// when it is asked (standardizedColumnHasSpread). One pass over the
   /// training rows per column still at the placeholder scale, and three
   /// where they do not all read zero.
-  LeafStandardization standardization(const double* counts = nullptr) const {
+  LeafStandardization standardization(const LeafRows& rows = {}) const {
     LeafStandardization result{means_, sds_, {}};
     result.hasSpread.resize(numCovariates_);
     for (std::size_t j = 0; j < numCovariates_; ++j)
       result.hasSpread[j] = standardizedColumnHasSpread(
         u_.data() + j * numObservations_, numObservations_, 1, sds_[j],
-        means_[j], counts);
+        means_[j], rows);
     return result;
   }
   const std::vector<double>& lengthscales() const { return lengthscales_; }

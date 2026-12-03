@@ -453,8 +453,8 @@ for (label in names(cases)) {
   expect_identical(names(record), c("center", "scale"), info = label)
   expect_true(all(is.finite(sweeps(stated))), info = label)
 }
-# its record: the value at its center, NA where no row has spread, and 1
-# where rows out read off it
+# its record: the value at its center, NA where no row in the likelihood has
+# spread, the rows out read off it or not
 stated <- make(
   data = flat,
   leaf.prior = dbartsPriors$gp("x1", lengthscale = 0.7)
@@ -465,7 +465,7 @@ stated <- make(
   weights = w,
   leaf.prior = dbartsPriors$gp("x1", lengthscale = 0.7)
 )
-expect_identical(recordOf(stated), list(center = 2, scale = 1))
+expect_identical(recordOf(stated), list(center = 2, scale = NA_real_))
 # one row in leaves the response one value, so its scale and the leaf's
 # numbers are read from every row, said in one text (dec-B309), through
 # dbarts() and bart(), under Student-t and under nbinom's mask, in the words
@@ -2148,7 +2148,8 @@ expect_error(
 expect_identical(recordOf(s), before)
 expect_identical(readerOf(s), before)
 # a gp leaf whose lengthscale is stated takes the placeholder at a setData
-# that derives, at NULL and at TRUE
+# that derives, at NULL and at TRUE, recorded as no spread: the rows in hold
+# one value
 for (argument in list(NULL, TRUE)) {
   s <- make(
     weights = w,
@@ -2157,7 +2158,7 @@ for (argument in list(NULL, TRUE)) {
   s$setData(dbartsData(twoAt, y, weights = w), updateStandardization = argument)
   record <- recordOf(s)
   expect_identical(record$center[[2L]], 0.25)
-  expect_identical(record$scale[[2L]], 1)
+  expect_identical(record$scale[[2L]], NA_real_)
   expect_equal(record$center[[1L]], mean(x1[inRows]), tolerance = 1e-12)
 }
 # a refused setData leaves the mask in force: a later derivation reads the
