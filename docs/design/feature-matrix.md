@@ -184,9 +184,10 @@ DART is refused for both multi-forest couplings by value, with a split-probabili
 is not uniform - bcf at ["a model of several forests does not support 'split.probs'"](../../R/spec.R),
 multinomial at ["'split.probs' (a vector that is not uniform, or dart())"](../../R/spec.R) -
 and each coupling's forest builder hard-sets `forest.useDart = false` whatever the route asked
-for ([`buildSpecifiedForest`](../../src/bartcore/chain.hpp), [`buildMultinomialForest`](../../src/bartcore/chain.hpp)). Warm start and
-grow-from-root are refused, as `M` rather than `R`, for the four alternate-family `bart` arcs
-and for the multi-forest donor warm start ([f12]); grow-from-root itself ships, covered at two
+for ([`buildSpecifiedForest`](../../src/bartcore/chain.hpp), [`buildMultinomialForest`](../../src/bartcore/chain.hpp)). A donor warm start
+is refused, as `M` rather than `R`, wherever the sampler carries several forests: bcf and the
+multinomial `bart` arc, which refuses before it builds its K forests ([f12]); every other
+family's `bart` arc takes `warm.start`, and grow-from-root ships on every family, covered at two
 forests, and is gated by the LEAF model rather than the family - linear and GP leaves are
 refused in [`growFromRoot`](../../R/dbarts.R) and a no-op in [`growForestFromRoot`](../../src/bartcore/chain.hpp), so every family
 reads "constant leaf".
@@ -217,8 +218,7 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | work item | unblocks | pointer |
 |---|---|---|
 | `xbart()` family coverage ([`xbart`](../../R/xbart.R) admits only auto/gaussian/probit/logistic) | student, nbinom, aft, hazard, hurdle, bcf, hetero | ordinal/multinom redirect to `bart()` instead |
-| Warm start / grow-from-root for the alternate-family `bart` arcs | ordinal, nbinom, multinomial, hurdle | [`checkFamilyUnsupportedArgs`](../../R/bart.R), [f12] |
-| Multi-forest donor warm start | bcf (multinomial hits the same guard independently) | [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp), [f12] |
+| Multi-forest donor warm start | bcf, multinomial | [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp), [f12] |
 | Real-valued (continuous) shape | nbinom | TODO `negbin-real-dispersion` |
 | SBC at full chain length (r/agg.psi ridge) | nbinom | docs/plans/sbc-family-tiers.md |
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
@@ -323,11 +323,10 @@ resolving a forest's statement itself in [`forestMapEntry`](../../src/bartcore/c
 returns false whenever a combiner is installed; R-side
 [`refuseAmplitudeMutation`](../../R/bartcore.R)).
 
-[f12] [`checkFamilyUnsupportedArgs`](../../R/bart.R) raises a bare
-`does not support 'warm.start' or 'n.grow.sweeps'` for the ordinal/nbinom/multinomial/hurdle
-arcs, with no model reason stated. Independently a multi-forest DONOR warm start is refused at
-the forest count everywhere ([`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp)): the install takes a saved
-slot's trees but the donor's LIVE amplitudes, and nothing tests the result above one forest
+[f12] A multi-forest DONOR warm start is refused at the forest count everywhere
+([`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp)), the multinomial `bart` arc
+reading the count from its response ([`refuseWarmStartAtForests`](../../R/bartcore.R)): the
+install takes a saved slot's trees but the donor's LIVE amplitudes, and nothing tests the result above one forest
 ([The mutation-legality table](bart-as-a-component.md#the-mutation-legality-table),
 [Mutation surface](bcf.md#mutation-surface)).
 

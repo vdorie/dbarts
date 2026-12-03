@@ -1284,24 +1284,53 @@ addCheck(
 )
 
 # -- prose: warm start and grow-from-root
-warmAnchor <- paste0(
-  "Warm start and grow-from-root are refused, as `M` rather than `R`, ",
-  "for the four alternate-family `bart` arcs"
-)
+warmAnchor <- "every other family's `bart` arc takes `warm.start`"
+warmDonor <- function(d) {
+  do.call(bart, c(list(d$x, d$y), doorArgs(keepSampler = TRUE)))
+}
 for (fam in c("ordinal", "nbinom", "multinom", "hurdle")) {
   local({
     fam <- fam
     addCheck(
       "prose",
       sprintf("grow-from-root %-8s bart", fam),
-      "M",
+      "S",
       function(s, seed) {
         d <- mkXY(seed)
         do.call(bart, c(bartArgs(fam, d), doorArgs(n.grow.sweeps = 1L)))
       },
-      anchor = warmAnchor,
-      msg = "does not support 'warm.start' or 'n.grow.sweeps'"
+      anchor = "grow-from-root ships on every family"
     )
+    if (fam == "multinom") {
+      addCheck(
+        "prose",
+        sprintf("warm start %-8s bart", fam),
+        "M",
+        function(s, seed) {
+          d <- mkXY(seed)
+          do.call(
+            bart,
+            c(bartArgs(fam, d), doorArgs(warm.start = warmDonor(d)))
+          )
+        },
+        anchor = "multinomial `bart` arc, which refuses before it builds",
+        msg = "does not support a multi-forest sampler"
+      )
+    } else {
+      addCheck(
+        "prose",
+        sprintf("warm start %-8s bart", fam),
+        "S",
+        function(s, seed) {
+          d <- mkXY(seed)
+          do.call(
+            bart,
+            c(bartArgs(fam, d), doorArgs(warm.start = warmDonor(d)))
+          )
+        },
+        anchor = warmAnchor
+      )
+    }
   })
 }
 treeKey <- c("tree", "var", "value")
@@ -1314,7 +1343,7 @@ for (fam in c("gaussian", "student", "probit", "logistic", "aft", "hazard")) {
       "S",
       fam,
       "growFromRoot",
-      anchor = "grow-from-root itself ships"
+      anchor = "grow-from-root ships on every family"
     )
     addCheck(
       "prose",
@@ -1355,7 +1384,7 @@ addMutation(
   "S",
   "hetero",
   "growFromRoot",
-  anchor = "grow-from-root itself ships"
+  anchor = "grow-from-root ships on every family"
 )
 addCheck(
   "prose",
@@ -1368,7 +1397,7 @@ addCheck(
       donor = buildBase("bcf", seed + 1000L)
     )
   },
-  anchor = "and for the multi-forest donor warm start",
+  anchor = "wherever the sampler carries several forests: bcf",
   msg = "does not support a multi-forest sampler"
 )
 
