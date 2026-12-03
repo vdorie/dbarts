@@ -56,7 +56,7 @@ R matches; C++ applies. No R code reads or writes tree bytes, and nothing new ri
   test below); per recipient linear covariate, the donor covariate or NA, and the donor covariates dropped.
   It also returns the names of the donor columns the recipient lacks, for the line.
 - NULL is today's path: the maps are one new optional argument of `C_dbarts_bartcore_installForests`, and
-  a NULL argument runs today's code. R returns NULL for a raw `bartcoreState` donor, when either side has no
+  a NULL argument runs today's code but for the cut back, which both paths share (below). R returns NULL for a raw `bartcoreState` donor, when either side has no
   column names or a duplicated or empty one, and when nothing differs: the same names in order, the same
   labels in order on every labelled factor, the same covariates in order where both sides have linear
   leaves (a constant or gp side counts as nothing differing, so the salvage rule's cross-kind starts stay
@@ -140,7 +140,11 @@ Families:
 Moves (SHIFTING), each misread or an error today: a warm start from a named sampler or fit whose column
 names, factor labels or linear covariates differ from the recipient's in order or in set, including a
 recipient factor with an extra labelled level (its side now drawn, where today it goes left); a numeric
-donor column against an ordered factor; warm starts and grow-from-root starts in the four families.
+donor column against an ordered factor; warm starts and grow-from-root starts in the four families; an
+in-order or raw-state donor whose factor split separates only the missing values, into a recipient whose
+column never held one, an error today and now declined unforced and cut back forced, as the same donor
+with its columns reordered is (dec-B295, dec-B305: one cut-back rule on both paths, so a donor reads the
+same in any order).
 
 Bit for bit (NEUTRAL), each a fixture of Verification step 2: every fit of every family with neither
 argument; every warm start whose maps are NULL, cross-kind donors (constant into linear and back, gp into

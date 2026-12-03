@@ -1747,16 +1747,17 @@ public:
   /// re-quantize from on the way across grids (null for CSC/mixed stores),
   /// read by no other install.
   ///
-  /// \p relabeling, non-null for a donor its caller relabeled onto these
-  /// columns, adds two steps before the directions are drawn. Each chain's
-  /// trees are cut back (Chain::cutBackDonorTrees): every split the caller
-  /// could not place, and every subset split the relabeling leaves sending
-  /// all the levels it can route one way, goes with everything beneath it,
-  /// its leaf the mean of the leaves beneath weighted by this chain's rows;
-  /// such a donor is not clean, and each tree cut is counted cut back. Then
-  /// the levels it names as unseen take their sides with the directions, from
-  /// the same generator, which is not a change. Slopes it says were left
-  /// behind make the donor not clean as slopes of another count do.
+  /// Before the directions are drawn each chain's trees are cut back
+  /// (Chain::cutBackDonorTrees): every split \p relabeling's caller could not
+  /// place, and every subset split sending one way all the levels it can
+  /// route, as a donor's split of the missing values alone does on a column
+  /// that holds none, goes with everything beneath it, its leaf the mean of
+  /// the leaves beneath weighted by this chain's rows; such a donor is not
+  /// clean, and each tree cut is counted cut back. \p relabeling, non-null
+  /// for a donor its caller relabeled onto these columns, adds one more: the
+  /// levels it names as unseen take their sides with the directions, from the
+  /// same generator, which is not a change. Slopes it says were left behind
+  /// make the donor not clean as slopes of another count do.
   ///
   /// A refusal is the same in both forms and leaves the sampler as it was,
   /// generators included: every chain's trees are built on scratch before
@@ -2009,13 +2010,13 @@ public:
         data_.hasMissing[j] != 0 && donor.missingColumns[j] == 0 ? 1 : 0;
       draws = draws || raised[j] != 0;
     }
-    // a relabeled donor is cut back first, so that no coin falls on a rule
-    // the cut takes away
+    // the trees are cut back first, so that no coin falls on a rule the cut
+    // takes away
     const UnseenCategories* unseen =
       relabeling != nullptr ? &relabeling->unseenCategories : nullptr;
     std::vector<DonorCutBack> cut(chains_.size());
     bool cutBack = false;
-    for (size_t c = 0; c < chains_.size() && relabeling != nullptr; ++c)
+    for (size_t c = 0; c < chains_.size(); ++c)
       cutBack = chains_[c]->cutBackDonorTrees(install[c], raised.data(),
                                               unseen, cut[c]) ||
                 cutBack;

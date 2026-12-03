@@ -7764,6 +7764,14 @@ static void testWarmStartRelabeled() {
           "relabeled warm start: a subset split sending every level the donor "
           "had one way is cut, one splitting them is not");
   }
+  // --- a mask with a level no row can bring its rule is not the grower's,
+  // and is left for the build to refuse
+  {
+    std::vector<FlatNode> stray = {levels(0x3), leaf(a), levels(0x4), leaf(b),
+                                   leaf(d)};
+    check(!cut(stray, nullptr) && stray.size() == 5,
+          "warm start: a split holding a level it cannot reach is not cut");
+  }
   // --- pooled words: the cut subtree's leave and the rest take the running
   // offsets again; a tree with a pooled split and no channel is left alone
   {
@@ -7966,6 +7974,32 @@ static void testWarmStartRelabeled() {
               WarmStartResult::shapeMismatch,
           "relabeled warm start: unseen levels on a column that does not "
           "split by subset, or out of order, are refused");
+  }
+
+  {
+    // a donor read as it stands goes by the same rule: its split of the
+    // missing values alone, on a column that holds none, declines the
+    // unforced call and is cut back forced; a mask holding a level no row can
+    // bring its rule is refused in both forms
+    SamplerStateData donor = base;
+    donor.chains[0].forests[0].trees[0] = {levels(0x0, true), leaf(0.1),
+                                           leaf(-0.1)};
+    WarmStartReport report;
+    auto sampler = make(51);
+    bool cutBack = warmStartsAltered(*sampler, donor, liveMap, x.data(),
+                                     nullptr, &report) &&
+                   report.mean[0].cutBack == 1;
+    donor.chains[0].forests[0].trees[0] = {levels(0x3), leaf(0.1),
+                                           levels(0x4), leaf(0.2), leaf(-0.1)};
+    WarmStartResult result;
+    bool altered;
+    bool refused = warmVerdictMatchesInstall(*sampler, donor, liveMap,
+                                             x.data(), result, altered) &&
+                   result == WarmStartResult::rebuildFailed;
+    check(cutBack && refused,
+          "warm start: a donor read as it stands is cut back where its "
+          "split sends every level it can route one way, and refused where "
+          "it holds a level it cannot reach");
   }
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);

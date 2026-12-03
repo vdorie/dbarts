@@ -4933,7 +4933,7 @@ public:
   }
 
   /// A warm start's cut back (cutBackFlatTree) of the live trees in \p state,
-  /// a donor's trees its caller relabeled onto this store's columns: each
+  /// a donor's trees as read or relabeled onto this store's columns: each
   /// mean tree, a linear leaf's slopes merged beside its intercept, and each
   /// variance tree, its factors merged geometrically, the rows weighed by
   /// their working weights as a forced install's collapse weighs them.

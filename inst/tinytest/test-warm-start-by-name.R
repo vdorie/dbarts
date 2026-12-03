@@ -66,6 +66,44 @@ names(renamed) <- toupper(names(frame))
 expect_null(mapsOf(make(renamed), donor))
 expect_true(make(renamed)$installTrees(donor))
 
+# a donor factor that held missing values, into a recipient of the same
+# columns that holds none: its split of the missing values alone is cut
+# back, and the donor reads the same in either order of the columns
+local({
+  set.seed(4L, sample.kind = "Rejection")
+  n <- 200L
+  noMissing <- data.frame(
+    a = runif(n),
+    f = factor(sample(letters[1L:4L], n, TRUE))
+  )
+  withMissing <- noMissing
+  withMissing$f[sample(n, 60L)] <- NA
+  y <- noMissing$a + is.na(withMissing$f) * 2 + rnorm(n, 0, 0.2)
+  control <- dbarts::dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    n.samples = 3L,
+    n.burn = 0L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+  make <- function(data) {
+    dbarts::dbarts(y ~ ., data, n.trees = 30L, control = control)
+  }
+  donor <- make(withMissing)
+  invisible(donor$run(80L, 3L))
+  outcome <- function(columns) {
+    list(
+      make(noMissing[, columns])$installTrees(donor),
+      lineOf(make(noMissing[, columns]), donor)
+    )
+  }
+  inOrder <- outcome(c("a", "f"))
+  expect_false(inOrder[[1L]])
+  expect_true(grepl("cut back to fit", inOrder[[2L]], fixed = TRUE))
+  expect_identical(outcome(c("f", "a")), inOrder)
+})
+
 # ---- columns -----------------------------------------------------------------
 
 reordered <- frame[, c("o", "f", "b", "a")]

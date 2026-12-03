@@ -2720,13 +2720,17 @@ public:
   /// have routed to it one way, under the splits above it: the levels
   /// \p unseen (null for none) does not name, and the missing position where
   /// this store's column can hold a missing value whose side the grower
-  /// drew, its column not one \p raised marks. Requires walk() and placed
-  /// splits above.
+  /// drew, its column not one \p raised marks. A mask with a level outside
+  /// that set is not one-sided: it is not the grower's, and the build
+  /// refuses it. Nor is a rule on a column \p raised marks that splits the
+  /// missing value alone, which keeps its direction
+  /// (drawFlatMissingDirections). Requires walk() and placed splits above.
   bool isOneSided(size_t pos, const std::uint8_t* raised,
                   const UnseenCategories* unseen) const {
     const FlatNode& flat(tree_[pos]);
     size_t j = static_cast<size_t>(flat.variable);
     bool drawn = raised != nullptr && raised[j] != 0;
+    if (drawn && flatRuleSplitsMissingAlone(flat, data_, masks_)) return false;
     std::uint32_t numLevels = data_.categoryCounts[j];
     size_t numWords = maskWordsForCount(numLevels);
     std::uint32_t missingBit = data_.columnIsPooled(j) ? numLevels
@@ -2748,6 +2752,10 @@ public:
     directions(pos, sides.data());
     bool anyRight = false, allRight = true;
     for (size_t w = 0; w < numWords; ++w) {
+      std::uint64_t levels = sides[w];
+      if (w == missingBit / 64)
+        levels &= ~(std::uint64_t(1) << (missingBit % 64));
+      if ((levels & ~reach[w]) != 0) return false;
       anyRight = anyRight || (sides[w] & reach[w]) != 0;
       allRight = allRight && (reach[w] & ~sides[w]) == 0;
     }
@@ -2854,8 +2862,8 @@ private:
   size_t numLeaves_ = 0;
 };
 
-/// A warm start's cut back of a flattened tree its caller relabeled onto
-/// this store's columns: each topmost split that is
+/// A warm start's cut back of a donor's flattened tree, as read or as its
+/// caller relabeled it onto this store's columns: each topmost split that is
 /// unplaced (unplacedVariable) or sends one way every level its grower could
 /// have routed to it (FlatTreeCutBack::isOneSided) becomes one leaf, and
 /// everything beneath it goes. The leaf holds mergeLeafParameters' mean of
