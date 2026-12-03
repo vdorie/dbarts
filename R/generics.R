@@ -768,7 +768,7 @@ newdataWeightsColumn <- function(object, newdata) {
     error = function(e) NULL
   )
   if (is.null(dim(value)) && length(value) == NROW(newdata)) {
-    if (is.character(value) || is.factor(value)) {
+    if (is.character(value) || is.factor(value) || is.logical(value)) {
       stop(
         "the fit's weights column in 'newdata' must be numeric",
         call. = FALSE

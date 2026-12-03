@@ -226,11 +226,18 @@ expect_error(
   predict(fit, negative, type = "ppd"),
   "the fit's weights column in 'newdata' must all be non-negative"
 )
-# a weights column that is not numeric is refused naming the column
+# a weights column that is not numeric is refused naming the column, a
+# logical one as a training weight is
 text <- d[1:8, ]
 text$w <- as.character(text$w)
 expect_error(
   predict(fit, text, type = "ppd"),
+  "the fit's weights column in 'newdata' must be numeric"
+)
+flagged <- d[1:8, ]
+flagged$w <- flagged$w > 0
+expect_error(
+  predict(fit, flagged, type = "ppd"),
   "the fit's weights column in 'newdata' must be numeric"
 )
 # a hurdle fit names the column
