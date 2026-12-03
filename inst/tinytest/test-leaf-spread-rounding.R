@@ -76,7 +76,7 @@ refusal <- function(count, gp = FALSE) {
       "drop it from linear(), "
     },
     recompute,
-    "or change the rows in (the weights, the active-row mask, or subset)"
+    "or change the rows in (the weights or subset)"
   )
 }
 keepText <- paste0(
@@ -161,8 +161,8 @@ setDataRefusal <- paste0(
   " over the rows in the likelihood (200 of 200 observations are in it)",
   cannot,
   "drop it from linear(), recompute it from its source about an origin near ",
-  "its values if its values truly differ, change the rows in (the weights, ",
-  "the active-row mask, or subset), or keep the sampler's with ",
+  "its values if its values truly differ, change the rows in (the weights ",
+  "or subset), or keep the sampler's with ",
   "updateStandardization = FALSE"
 )
 s <- make(real)

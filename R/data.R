@@ -2549,11 +2549,18 @@ isAutoCountMatrix <- function(y) {
 restateMatrixResponseError <- function(e, entry, family) {
   y <- e$y
   K <- ncol(y)
-  readings <- paste0(
+  # a pair is the successes and failures of a binomial response, which a
+  # single-column family and the BayesTree-style doors name too
+  otherReadings <- paste0(
     "per-category counts need family = \"multinomial\"; a (time, status) ",
     "pair needs a survival::Surv response (which \"auto\" reads as ",
     "survival) or family = \"aft\" / \"hazard\""
   )
+  readings <- if (K == 2L) {
+    paste0("successes and failures need family = binomial; ", otherReadings)
+  } else {
+    otherReadings
+  }
   text <- if (
     family == "probit" && K == 2L && entry %in% c("bart()/dbarts()", "xbart()")
   ) {
@@ -2565,7 +2572,7 @@ restateMatrixResponseError <- function(e, entry, family) {
       K,
       " matrix, and it cross-validates neither multinomial counts nor a ",
       "survival response; use bart() instead - ",
-      readings
+      otherReadings
     )
   } else if (entry %in% c("bartBT()", "rbart_vi()")) {
     paste0(
@@ -2607,7 +2614,7 @@ restateMatrixResponseError <- function(e, entry, family) {
     paste0(
       "'y' is an n x 2 matrix, which family = \"auto\" leaves ambiguous - ",
       "successes and failures need family = binomial; ",
-      readings
+      otherReadings
     )
   } else if (isAutoCountMatrix(y)) {
     paste0(

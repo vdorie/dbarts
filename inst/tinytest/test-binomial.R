@@ -326,9 +326,9 @@ withCallingHandlers(
 expect_identical(
   fallbackText,
   paste0(
-    "one observation is in the likelihood (1 of 40 is kept by the ",
-    "active-row mask), so the center and scale of \"x1\" are taken from all ",
-    "40 at their trials times their weights, a count of 0 read as 1"
+    "one observation is in the likelihood (1 of 40 has a positive weight), ",
+    "so the center and scale of \"x1\" are taken from all 40 at their ",
+    "trials times their weights, a count of 0 read as 1"
   )
 )
 rm(fallbackText)
@@ -562,6 +562,24 @@ expect_identical(
   )),
   xbartText
 )
+# a pair refused by a single-column family or a BayesTree-style door names the
+# binomial reading too
+pairText <- "successes and failures need family = binomial; per-category counts"
+expect_true(
+  grepl(
+    pairText,
+    refusal(dbarts::dbarts(cbind(k, f) ~ x1, bnm, family = gaussian)),
+    fixed = TRUE
+  )
+)
+expect_true(
+  grepl(
+    pairText,
+    refusal(dbarts::bartBT(X, counts, ndpost = 2L, nskip = 2L, ntree = 5L)),
+    fixed = TRUE
+  )
+)
+rm(pairText)
 # xbart takes the pair on both routes, alike
 xbartFormula <- quietly(do.call(
   dbarts::xbart,

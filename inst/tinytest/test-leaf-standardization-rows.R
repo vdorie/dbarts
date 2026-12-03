@@ -354,7 +354,7 @@ refusalOf <- function(holds, count, gp = FALSE) {
     } else {
       "drop it from linear(), "
     },
-    "or change the rows in (the weights, the active-row mask, or subset)"
+    "or change the rows in (the weights or subset)"
   )
 }
 missingIn <- x
@@ -1746,7 +1746,7 @@ expect_error(
     '" holds one value over the rows in the likelihood (200 ',
     "of 200 observations are in it), so its center and scale cannot be ",
     "taken from them; drop it from linear(), or change the rows in (the ",
-    "weights, the active-row mask, or subset)"
+    "weights or subset)"
   ),
   fixed = TRUE
 )
@@ -2060,7 +2060,7 @@ setDataRefusal <- paste0(
   "$setData: the leaf covariate \"x1\" holds one value over the rows in the ",
   "likelihood (100 of 200 observations are in it), so its center and scale ",
   "cannot be taken from them; drop it from linear(), change the rows in (the ",
-  "weights, the active-row mask, or subset), or keep the sampler's with ",
+  "weights or subset), or keep the sampler's with ",
   "updateStandardization = FALSE"
 )
 s <- make(keepTrees = TRUE)

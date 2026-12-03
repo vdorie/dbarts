@@ -3464,7 +3464,9 @@ dbartsSampler <- setRefClass(
           model@family %in% c("gaussian", "nbinom"),
           fromAllRows,
           periods,
-          byMask = model@family %in% c("logistic", "aft"),
+          byMask = model@family %in% c("logistic", "aft") &&
+            !is.null(active) &&
+            (is.null(data@weights) || all(data@weights > 0)),
           subjects = units$subjects,
           counted = fallbackCountsRows(model, data@weights, dataCounts(data)),
           countedRange = fallbackCountsRange(model, data@weights)

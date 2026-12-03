@@ -4496,7 +4496,7 @@ std::string leafStandardizationMessage(
           std::to_string(error.numObservations) +
           (oneRow ? " observation" : " observations") +
           (error.numRowsIn == 1 || oneRow ? " is in it)" : " are in it)");
-  std::string rows = "the weights, the active-row mask, or subset";
+  std::string rows = "the weights or subset";
   if (door == LeafRefusalDoor::setData)
     return "$setData: " + what + over + cannot + remedies +
            (error.rounding ? "recompute it from its source about an origin "
