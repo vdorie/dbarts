@@ -455,6 +455,25 @@ partsFrom <- function(donor) {
 byPart <- partsFrom(hurdleDonor)
 expect_identical(byPart$zero, partsFrom(hurdleDonor$zero)$zero)
 expect_identical(byPart$positive, partsFrom(hurdleDonor$positive)$positive)
+# each part's call names the user's donor, so update() refits that part
+called <- dbarts::bart(
+  xFamily,
+  responses$hurdle.lognormal,
+  family = "hurdle.lognormal",
+  n.trees = 5L,
+  n.samples = 3L,
+  n.burn = 2L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE,
+  warm.start = hurdleDonor
+)
+expect_identical(called$zero$call$warm.start, quote(hurdleDonor$zero))
+expect_identical(called$positive$call$warm.start, quote(hurdleDonor$positive))
+expect_true(is.list(update(called$positive, n.samples = 2L)))
+called <- update(called, warm.start = hurdleDonor$positive)
+expect_identical(called$zero$call$warm.start, quote(hurdleDonor$positive))
+expect_identical(called$positive$call$warm.start, quote(hurdleDonor$positive))
 expect_error(
   do.call(
     dbarts::bart,

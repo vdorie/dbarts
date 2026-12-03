@@ -4077,6 +4077,26 @@ hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
 # never trained on. family is always explicit. The predictors and response, a
 # formula or a data object are read once into one data object (ingestHurdleData),
 # from which the two parts' data are cut by rows.
+# A hurdle part's stored call with 'warm.start' the user's own expression,
+# from the hurdle's matched call: a bartHurdle donor's part named by `$`, any
+# other donor as written. A part that keeps no call, or a fit without a
+# donor, is returned as built.
+withDonorExpression <- function(part, matchedCall, warm.start, partName) {
+  expression <- matchedCall[["warm.start"]]
+  if (is.null(warm.start) || !is.call(part[["call"]]) || is.null(expression)) {
+    return(part)
+  }
+  if (inherits(warm.start, "bartHurdle")) {
+    expression <- if (is.language(expression)) {
+      call("$", expression, as.name(partName))
+    } else {
+      warm.start[[partName]]
+    }
+  }
+  part$call["warm.start"] <- list(expression)
+  part
+}
+
 bart2Hurdle <- function(
   matchedCall,
   callingEnv,
@@ -4211,8 +4231,9 @@ bart2Hurdle <- function(
   zeroCall["seed"] <- list(seeds[[1L]])
   zeroCall$keepTrees <- control@keepTrees
   # a hurdle donor gives each part its own part, and any other donor seeds
-  # both; each part's call reads its donor by name, so the fit's call does
-  # not carry the donor
+  # both; each part is built reading its donor by name, from an environment
+  # that binds it once, and its stored call then names the user's own
+  # expression, with the part appended for a hurdle donor
   donors <- if (inherits(warm.start, "bartHurdle")) {
     warm.start[c("zero", "positive")]
   } else {
@@ -4229,7 +4250,12 @@ bart2Hurdle <- function(
   if (!is.null(warm.start)) {
     zeroCall$warm.start <- quote(warm.start)
   }
-  zero <- eval(zeroCall, partEnvironment(donors$zero))
+  zero <- withDonorExpression(
+    eval(zeroCall, partEnvironment(donors$zero)),
+    matchedCall,
+    warm.start,
+    "zero"
+  )
 
   positiveCall <- restoreConsolidated(redirectCall(
     matchedCall,
@@ -4256,15 +4282,21 @@ bart2Hurdle <- function(
   if (!is.null(warm.start)) {
     positiveCall$warm.start <- quote(warm.start)
   }
-  positive <- withCallingHandlers(
-    eval(positiveCall, partEnvironment(donors$positive)),
-    warning = function(w) {
-      if (
-        isExcessThreadsWarning(w) || inherits(w, "dbartsControlNotUsedWarning")
-      ) {
-        invokeRestart("muffleWarning")
+  positive <- withDonorExpression(
+    withCallingHandlers(
+      eval(positiveCall, partEnvironment(donors$positive)),
+      warning = function(w) {
+        if (
+          isExcessThreadsWarning(w) ||
+            inherits(w, "dbartsControlNotUsedWarning")
+        ) {
+          invokeRestart("muffleWarning")
+        }
       }
-    }
+    ),
+    matchedCall,
+    warm.start,
+    "positive"
   )
 
   result <- list(

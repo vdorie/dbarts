@@ -119,7 +119,9 @@ Families:
   helper shared with `bart()`'s own path; with neither it calls nothing new (it never drew from the prior
   explicitly, and must not start to).
 - hurdle.lognormal: a `bartHurdle` donor gives `$zero` to the zero part and `$positive` to the positive part;
-  any other donor seeds both; the values replace the forwarded expression in each part's `bart()` call.
+  any other donor seeds both; each part's `bart()` reads its donor bound once by name, and its stored `$call`
+  then names the user's own expression (`donor$zero` or `donor$positive` for a hurdle donor), so `update()`
+  of a part refits it.
   `n.grow.sweeps` is forwarded to both parts.
 - multinomial: `warm.start` is refused before the sampler is built (K comes from the response), in the text
   every multi-forest fit gets, built by one R function from the forest count ("'warm.start' does not support
