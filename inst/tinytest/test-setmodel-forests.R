@@ -974,3 +974,33 @@ case("multinomial: split probabilities in creation's words", {
   model@tree.prior@splitProbabilities <- c(0.2, 0.8)
   expectFound(refusal(live$setModel(model)), words)
 })
+
+# a binary family draws k by default, which a model whose every forest with no
+# basis states its size does not: its own model, and a model stating a size,
+# are taken as they are on a gaussian fit
+for (family in c("probit", "logistic")) {
+  case(paste(family, "several forests: stated sizes"), {
+    own <- build(
+      list(list(sd = 0.5), factorBasis),
+      response = yBinary,
+      family = family
+    )
+    expectFound(
+      refusal(own$setModel(own$model)),
+      "taken",
+      "its own model"
+    )
+    live <- build(
+      list(list(), factorBasis),
+      response = yBinary,
+      family = family
+    )
+    twin <- build(
+      list(list(sd = 0.5), factorBasis),
+      response = yBinary,
+      family = family
+    )
+    expectFound(refusal(live$setModel(twin$model)), "taken", "a stated size")
+    expectTwin(live, twin, "a stated size")
+  })
+}

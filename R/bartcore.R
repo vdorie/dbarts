@@ -3281,11 +3281,25 @@ modelStructureRefusal <- function(sampler, newModel) {
     ),
     error = function(e) e
   )
-  if (
-    inherits(resolved, "error") ||
-      !identical(resolved$leaf.hyperprior, newModel@leaf.hyperprior) ||
-      !identical(resolved$prior.scale, newModel@prior.scale)
-  ) {
+  # a model of several forests in which every forest with no basis states its
+  # own size has no forest that takes the fitting function's leaf prior, and
+  # carries the one a creation writes there whatever the family: k fixed at 2.
+  # The raw specification is then not what the slots were written from, and
+  # either reading is the model's own
+  agrees <- function(reading) {
+    identical(reading$leaf.hyperprior, newModel@leaf.hyperprior) &&
+      identical(reading$prior.scale, newModel@prior.scale)
+  }
+  hasBasis <- !vapply(sampler$data@bases, is.null, NA)
+  statedSd <- vapply(newModel@forests, methods::slot, 0, "sd")
+  unclaimed <- length(newModel@forests) > 1L &&
+    length(hasBasis) == length(statedSd) &&
+    !any(!hasBasis & is.na(statedSd)) &&
+    agrees(list(
+      leaf.hyperprior = newValidated("dbartsFixedHyperprior", k = 2.0),
+      prior.scale = NA_real_
+    ))
+  if (inherits(resolved, "error") || !(unclaimed || agrees(resolved))) {
     stop(
       "$setModel: the model's leaf prior specification (its 'k' or 'sd') ",
       "does not resolve to the leaf hyperprior and prior scale it carries; ",
