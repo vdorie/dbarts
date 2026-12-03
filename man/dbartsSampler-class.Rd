@@ -372,8 +372,10 @@
     rewrites a \code{linear} leaf's coefficients, current and saved, into it,
     so that each leaf is the function of the covariate it was and \code{predict}
     returns what it did. A replaced covariate those rows hold at one value,
-    or observe at none, or at values that differ by rounding only (see
-    \code{leaf.prior} in \code{\link{dbarts}}), keeps its numbers, and the call warns, with class
+    or observe at none, or at values whose spread about their center is under
+    64 times machine precision of their size (see
+    \code{leaf.prior} in \code{\link{dbarts}}), or at values a scale taken
+    there cannot standardize, keeps its numbers, and the call warns, with class
     \code{dbartsScaleFallbackWarning}, on the sampler's first keep, of this
     or of the response's scale (\code{updateScale}); on a hazard fit where
     fewer than two subjects are in, every replaced covariate keeps, the
@@ -382,14 +384,23 @@
     object records and otherwise derives it from the new data's rows in,
     \code{TRUE} derives it, both reading every row where fewer than two rows
     are in or the response's scale is read from every row, and refused where
-    two or more rows in hold one value of a covariate, or values that differ
-    by rounding only, unless a \code{gp} leaf states its \code{lengthscale}, which takes the placeholder (see
+    two or more rows in hold one value of a covariate, or values whose spread
+    about their center is under 64 times machine precision of their size,
+    unless a \code{gp} leaf states its \code{lengthscale}, which takes the placeholder (see
     \code{newData}), and \code{FALSE} keeps the sampler's, the new rows read
     under it. A leaf that takes no
     covariate has nothing to derive. A \code{gp} sampler that holds saved draws
     refuses \code{TRUE} on \code{setPredictor}, and on \code{setData} any call
     that would change the standardization (see \code{newData}). It cannot be
     combined with \code{forceUpdate = "partial"}.
+
+    New values of a leaf covariate that do not gather to a finite
+    standardized value on every row under the center and scale the call
+    leaves in force, an infinite value among them, are refused before
+    anything moves, by \code{setData} and \code{setPredictor} alike,
+    \code{forceUpdate = "partial"} and
+    \code{\link{updatePredictorPerObservationJointly}} included (see
+    \code{leaf.prior} in \code{\link{dbarts}}).
 
     For \code{setWeights} and \code{setActiveRows}, the argument after
     \code{updateScale}: \code{FALSE}, the default, keeps the standardization
@@ -399,7 +410,9 @@
     likelihood, as \code{setPredictor} with \code{TRUE} would on every leaf
     covariate's values in force, rewriting a \code{linear} leaf's
     coefficients in the same way. A covariate those rows hold at one value,
-    or observe at none, or at values that differ by rounding only, keeps its
+    or observe at none, or at values whose spread about their center is
+    under 64 times machine precision of their size, or at values a scale
+    taken there cannot standardize, keeps its
     numbers, the others re-deriving, and the
     call warns as \code{setPredictor} does, once per sampler. On a hazard
     fit, where fewer than two subjects are in after the call, every covariate
@@ -437,7 +450,8 @@ for (i in seq_len(n.burn + n.keep)) {
     Creation and a \code{setData} that derives read every row where fewer
     than two rows are in, or where the response's scale is read from every
     row, and refuse two or more rows in that hold one value of a leaf
-    covariate, or values that differ by rounding only, a \code{gp} leaf that states its \code{lengthscale} taking the
+    covariate, or values whose spread about their center is under 64 times
+    machine precision of their size, a \code{gp} leaf that states its \code{lengthscale} taking the
     placeholder (see \code{newData}); these setters keep instead, one row or
     one subject in included.
   }

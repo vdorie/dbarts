@@ -80,9 +80,12 @@ refusal <- function(count, gp = FALSE) {
   )
 }
 keepText <- paste0(
-  "fewer than two values of the leaf covariate \"z\" that differ by more ",
-  "than rounding are in the likelihood, so its center and scale are kept ",
-  "as they were (said once per sampler)"
+  "over the rows in the likelihood, the leaf covariate \"z\" ",
+  "holds one value, no observed value, values whose spread about their ",
+  "center is under 64 times machine precision of their size (||z - ",
+  "center|| < 64 * .Machine$double.eps * ||z||), or values a scale taken ",
+  "there cannot standardize, so its center and scale are kept as they were ",
+  "(said once per sampler)"
 )
 
 # ---- creation ----------------------------------------------------------------

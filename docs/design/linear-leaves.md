@@ -82,7 +82,11 @@ Stage-5 (views/xbart) notes:
   test); until response-scale-rows slice D the constants came from the
   parent's full data, so every fold ran the prior a full-data fit would.
   One helper, standardizationMomentsForColumn (data.hpp), defines the
-  moments.
+  moments: the corrected mean of values scaled by a power of two and the
+  sum of squares taken about it, over the rows one rule reads (LeafRows),
+  with a reading of spread, one value, no value or rounding. Values and
+  constants that do not standardize to a finite number on every row are
+  refused at every install (standardizationBreak, data.hpp).
 - The leaf model reads raw values through ColumnStore::rawColumn /
   rawTestColumn (the borrowed matrix normally, the gathered copies on
   views; a borrowed x_test installed by setTestPredictors supersedes the

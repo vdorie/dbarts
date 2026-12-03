@@ -438,7 +438,13 @@ You MAY read raw covariates through the store's raw accessors and nothing
 else. `rawColumn(j)` gives owned training raw for a gathered column;
 `rawTestColumn(j)` gives the test twin; the constants are your own,
 from [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) over the rows the sampler hands you, or
-the ones a host supplies. This is exactly
+the ones a host supplies. That function returns a reading beside the center and scale (spread, one value, no
+value, or spread within rounding of the center), and a derivation that does not read spread is refused or
+kept by the caller, never installed. Whatever constants are in force, every training value must standardize
+to a finite number on every row, in the likelihood or not
+([`standardizationBreak`](../../src/bartcore/data.hpp)): an infinite value, a scale that is not a positive
+finite number, or a value whose distance from the center divided by the scale overflows is refused before
+anything moves, at every install of values or constants. This is exactly
 what `LinearGaussianLeaf` ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)) and
 `GPGaussianLeaf` ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)) do.
 

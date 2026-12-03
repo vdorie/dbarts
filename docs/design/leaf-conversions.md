@@ -47,7 +47,8 @@ nothing moves.
   so the leaf reads zero for it on every training row, its slope adds nothing to the fit and no observation
   informs it. The state stores the scale as `NA` beside a finite center; a state that holds 1 reads as 1.
   Whether a column is one is read from what the leaf holds when it is asked - the scale is 1 and every
-  gathered row is zero ([`standardizedColumnHasSpread`](../../src/bartcore/model.hpp)) - and is not
+  row in the likelihood now, at its count, reads zero, or reads within rounding of zero, every row being read
+  where fewer than two are in ([`standardizedColumnHasSpread`](../../src/bartcore/model.hpp)) - and is not
   remembered, so a placeholder column that `setPredictor` gave values, a constant moved to another constant
   and a state installed over other rows are each what they then are. When coefficients a chain will go on
   drawing from are converted, with spread on neither side nothing moves, the fit being the intercept before

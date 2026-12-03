@@ -1652,23 +1652,27 @@ warnScaleKept <- function(
       },
       " are kept as they were (said once per sampler)"
     )
-  } else if (length(covariates) == 1L) {
-    warnClassed(
-      "dbartsScaleFallbackWarning",
-      "fewer than two values of the leaf covariate ",
-      covariates,
-      " that differ by more than rounding are in the likelihood, so its ",
-      "center and scale are kept as they were (said once per sampler)"
-    )
   } else {
+    several <- length(covariates) > 1L
     warnClassed(
       "dbartsScaleFallbackWarning",
-      "fewer than two values of each of the leaf covariates ",
-      paste(covariates[-length(covariates)], collapse = ", "),
-      " and ",
-      covariates[[length(covariates)]],
-      " that differ by more than rounding are in the likelihood, so their ",
-      "centers and scales are kept as they were (said once per sampler)"
+      "over the rows in the likelihood, ",
+      if (several) {
+        paste0(
+          "each of the leaf covariates ",
+          paste(covariates[-length(covariates)], collapse = ", "),
+          " and ",
+          covariates[[length(covariates)]]
+        )
+      } else {
+        paste0("the leaf covariate ", covariates)
+      },
+      " holds one value, no observed value, values whose spread about ",
+      "their center is under 64 times machine precision of their size ",
+      "(||z - center|| < 64 * .Machine$double.eps * ||z||), or values a ",
+      "scale taken there cannot standardize, so ",
+      if (several) "their centers and scales" else "its center and scale",
+      " are kept as they were (said once per sampler)"
     )
   }
   invisible(NULL)
