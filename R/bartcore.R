@@ -835,7 +835,11 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
   if (!is.null(values) && length(values) == length(column)) {
     for (k in which(!coded)) {
       if (labelsForNumericColumn(values[[k]])) {
-        stop(label(column[k]), " is numeric and cannot take labels")
+        stop(
+          label(column[k]),
+          " is numeric and cannot take labels; give its values as numbers, ",
+          "not labels"
+        )
       }
     }
   }
@@ -1093,7 +1097,12 @@ codeJointColumnUpdate <- function(samplers, x, columnIndices, columnName) {
         (is.character(x) &&
           any(is.na(suppressWarnings(as.double(x))) & !is.na(x)))
     ) {
-      stop("column '", columnName, "' is numeric and cannot take labels")
+      stop(
+        "column '",
+        columnName,
+        "' is numeric and cannot take labels; give its values as numbers, ",
+        "not labels"
+      )
     }
     return(x)
   }

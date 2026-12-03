@@ -1624,11 +1624,11 @@ threeForests$run(0L, 3L)
 threeForests$storeState()
 expect_error(
   heldSame$setState(threeForests$state),
-  "state is not consistent with this sampler"
+  "the state is of 3 forests and this sampler has 2"
 )
 expect_error(
   threeForests$setState(heldDonor$state),
-  "state is not consistent with this sampler"
+  "the state is of 2 forests and this sampler has 3"
 )
 
 # The harm the record removes, on the ruling's probe: 150 rows, a difference

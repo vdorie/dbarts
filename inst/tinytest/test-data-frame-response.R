@@ -62,7 +62,7 @@ expect_identical(
 )
 expect_error(
   make(data.frame(a = y, b = y), family = "gaussian"),
-  "n x 2 matrix"
+  "a data frame of 2 columns"
 )
 expect_error(fitOf(data.frame(a = y, b = y)), "leaves ambiguous")
 
@@ -97,7 +97,7 @@ expect_identical(s$data@y, y2)
 expect_error(s$setResponse(mixed), refusal, fixed = TRUE)
 expect_error(
   s$setResponse(data.frame(a = y, b = y)),
-  "two-column y"
+  "data frame of 2 columns, and this sampler.s response is one column"
 )
 sb <- make(pair, family = binomial)
 sb$setResponse(data.frame(k = 5L - k, f = k))
@@ -120,3 +120,38 @@ xbartOf <- function(response) {
 }
 expect_identical(xbartOf(data.frame(y = y)), xbartOf(y))
 expect_error(xbartOf(mixed), refusal, fixed = TRUE)
+
+# a frame given to $setResponse of a one-column sampler says what to give
+local({
+  set.seed(1L)
+  n <- 30L
+  x <- matrix(rnorm(n * 2L), n)
+  ctl <- dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    n.samples = 5L,
+    n.burn = 0L,
+    updateState = FALSE,
+    seed = 1L
+  )
+  frame <- data.frame(a = rexp(n), b = rbinom(n, 1L, 0.7))
+  aft <- dbarts(
+    x,
+    as.matrix(frame),
+    family = "aft",
+    control = ctl,
+    n.trees = 5L
+  )
+  expect_error(aft$setResponse(frame), "data frame of 2 columns.*'status'")
+  gauss <- dbarts(x, rnorm(n), control = ctl, n.trees = 5L)
+  expect_error(gauss$setResponse(frame), "data frame of 2 columns.*d\\$y")
+  expect_error(
+    dbarts(
+      x,
+      data.frame(a = rnorm(n), b = rnorm(n)),
+      control = ctl,
+      n.trees = 5L
+    ),
+    "a data frame of 2 columns, which family"
+  )
+})

@@ -533,7 +533,7 @@ for (given in list(
   snap <- snapshot(s)
   expect_error(
     updatePredictorPerObservationJointly(list(s), given, "x1"),
-    "column 'x1' is numeric and cannot take labels",
+    "column 'x1' is numeric and cannot take labels; give its values as numbers, not labels",
     fixed = TRUE,
     info = class(given)[1L]
   )
@@ -552,7 +552,7 @@ for (given in list(
     before <- s$data@x
     expect_error(
       s$setPredictor(given, "x1", forceUpdate = force),
-      "column 'x1' is numeric and cannot take labels",
+      "column 'x1' is numeric and cannot take labels; give its values as numbers, not labels",
       fixed = TRUE,
       info = paste(class(given)[1L], force)
     )

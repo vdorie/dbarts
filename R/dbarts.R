@@ -2661,8 +2661,8 @@ storedState <- function(ptr, data) {
 ## order for a forest whose coefficients are drawn and in the same order for a
 ## held one (amplitude = fixed()), whose 0 and 1 are the receiver's own levels
 ## in its own order; any other state is refused, whatever forceUpdate says. A
-## state of another number of forests is left to the engine's own refusal of
-## it, which names the count and not the levels.
+## state whose record is of another number of forests than the sampler's is
+## refused here, naming both counts.
 stateLevelOrder <- function(state, data, model) {
   recorded <- attr(state, "basisLevels", exact = TRUE)
   if (is.null(recorded)) {
@@ -2684,7 +2684,16 @@ stateLevelOrder <- function(state, data, model) {
   }
   own <- dataBasisLevels(data)
   if (length(recorded) != length(own)) {
-    return(NULL)
+    stop(
+      "the state is of ",
+      length(recorded),
+      " forest",
+      if (length(recorded) != 1L) "s",
+      " and this sampler has ",
+      length(own),
+      "; a state goes onto a sampler of the same forests",
+      call. = FALSE
+    )
   }
   labels <- vapply(model@forests, methods::slot, "", "label")
   held <- vapply(model@forests, methods::slot, NA, "held.amplitude")
@@ -4147,7 +4156,21 @@ dbartsSampler <- setRefClass(
       # a data frame of numbers is its matrix, as at creation; a multinomial
       # sampler reads its own shapes (bartcoreSamplerSetCounts)
       if (!samplerCarriesCounts(.self)) {
+        frameColumns <- if (is.data.frame(y)) length(y) else 1L
         y <- readResponseFrame(y)
+        if (frameColumns > 1L && !samplerHoldsTrials(.self)) {
+          stop(
+            "$setResponse: y is a data frame of ",
+            frameColumns,
+            " columns, and this sampler's response is one column",
+            if (model@family %in% c("aft", hazardFamilyTokens)) {
+              "; give the time as a vector and the censoring as 'status'"
+            } else {
+              "; give a vector, d$y or d[[1]]"
+            },
+            call. = FALSE
+          )
+        }
       }
       if (is.factor(y) || is.character(y)) {
         if (samplerCarriesCounts(.self)) {

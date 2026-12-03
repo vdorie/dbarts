@@ -352,3 +352,43 @@ localElsewhere <- function() {
   wrapped(madeElsewhere(), d, weights = ww)
 }
 expect_identical(localElsewhere()$yhat.train, direct$yhat.train)
+
+# 'subset' forwarded through a wrapper's dots is read as written, as weights is
+local({
+  set.seed(1L)
+  d <- data.frame(y = rnorm(60L), x = rnorm(60L))
+  wrapSubset <- function(f, data, ...) {
+    bart(
+      f,
+      data,
+      ...,
+      verbose = FALSE,
+      n.chains = 1L,
+      n.samples = 10L,
+      n.burn = 5L,
+      n.trees = 5L,
+      n.threads = 1L,
+      seed = 1L
+    )
+  }
+  viaWrapper <- wrapSubset(y ~ x, d, subset = x > 0)
+  direct <- bart(
+    y ~ x,
+    d,
+    subset = x > 0,
+    verbose = FALSE,
+    n.chains = 1L,
+    n.samples = 10L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.threads = 1L,
+    seed = 1L
+  )
+  expect_identical(viaWrapper$yhat.train, direct$yhat.train)
+  keep <- d$x > 0
+  localKeep <- function() {
+    rows <- keep
+    wrapSubset(y ~ x, d, subset = rows)
+  }
+  expect_identical(localKeep()$yhat.train, direct$yhat.train)
+})

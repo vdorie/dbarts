@@ -2507,6 +2507,7 @@ readResponseFrame <- function(y) {
   if (ncol(y) == 1L) {
     return(y[, 1L])
   }
+  attr(y, "fromDataFrame") <- TRUE
   y
 }
 
@@ -2655,6 +2656,15 @@ restateMatrixResponseError <- function(e, entry, family) {
       " matrix with negative, fractional or non-numeric entries, which ",
       "family = \"auto\" does not read as multinomial counts; per-category ",
       "counts must be non-negative whole numbers (NA marks a missing row)"
+    )
+  }
+  # a matrix that was a data frame is called one
+  if (isTRUE(attr(y, "fromDataFrame", exact = TRUE))) {
+    text <- gsub(
+      paste0("an n x ", K, " matrix"),
+      paste0("a data frame of ", K, " columns"),
+      text,
+      fixed = TRUE
     )
   }
   # classed, and carrying the response, so a door that wraps this one can
@@ -3443,12 +3453,18 @@ dbartsData <- function(
         names(data)
       }
     }
-    # 'weights' forwarded through a wrapper's dots arrives as ..N, which the
-    # model frame cannot read; the expression it was written as stands in its
-    # place, read as any written one is
-    if (isDotsReference(matchedCall$weights)) {
-      written <- recoverForwardedArgument(matchedCall$weights, parent.frame())
-      matchedCall["weights"] <- list(written$expr)
+    # 'weights' or 'subset' forwarded through a wrapper's dots arrives as ..N,
+    # which the model frame cannot read; the expression it was written as
+    # stands in its place, read as any written one is
+    for (forwarded in c("weights", "subset")) {
+      if (!isDotsReference(matchedCall[[forwarded]])) {
+        next
+      }
+      written <- recoverForwardedArgument(
+        matchedCall[[forwarded]],
+        parent.frame()
+      )
+      matchedCall[forwarded] <- list(written$expr)
       # the model frame reads the expression in the formula's environment;
       # where that cannot and the place it was written can, the value is
       # handed on
@@ -3461,7 +3477,10 @@ dbartsData <- function(
       if (inherits(readHere(environment(formula)), "error")) {
         forwardedValue <- readHere(written$env)
         if (!inherits(forwardedValue, "error")) {
-          matchedCall <- handOn(matchedCall, list(weights = forwardedValue))
+          matchedCall <- handOn(
+            matchedCall,
+            structure(list(forwardedValue), names = forwarded)
+          )
         }
       }
     }
