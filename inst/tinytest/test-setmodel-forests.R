@@ -8,6 +8,7 @@
 forest <- dbartsForests$forest
 varianceForest <- dbartsForests$varianceForest
 student <- dbartsPriors$student
+fixed <- dbartsPriors$fixed
 normal <- dbartsPriors$normal
 chi <- dbartsPriors$chi
 
@@ -487,8 +488,17 @@ case("$setModel: a hand edit of a stating record is installed", {
   model@forests[[1L]]@stated <- c(model@forests[[1L]]@stated, "power")
   live$setModel(model)
   same(depthOf(live, 2L, "power"), 1.5, "a statement's value is installed")
+  same(
+    "power" %in% live$model@forests[[1L]]@stated,
+    TRUE,
+    "a statement at the value in force is recorded"
+  )
   untouched$setForest("mu2", power = 1.5)
-  expectUntouched(live, untouched)
+  same(draws(live), draws(untouched), "draws")
+  # the recorded statement leaves forest 1 out of the level's reach
+  live$setTreePrior(power = 2.5)
+  same(depthOf(live, 1L, "power"), 2, "forest 1 its own")
+  same(depthOf(live, 3L, "power"), 2.5, "forest 3 the level")
 })
 
 ## --- a forest's own number the model states (dec-B652) ----------------------
@@ -519,16 +529,21 @@ case("$setModel as $setForest: the one candidate's power and sd", {
     expectTwin(live, door, names(stated))
   }
 })
-case("$setModel: a stated sd equal to the one in force writes nothing", {
-  # as $setForest compares: the record holds no sd for a forest the leaf prior
-  # sizes, and the door leaves it so
+case("$setModel: a stated sd equal to the one in force is recorded", {
+  # the door drops a value equal to the one in force; a model's statement is
+  # recorded whatever its value (dec-B739), as creation from the model holds
+  # it, and a later leaf prior then leaves the forest
   live <- build(oneCandidate())
-  door <- build(oneCandidate())
   inForce <- live$getForest("mu")$sd
-  live$setModel(build(oneCandidate(sd = inForce))$model)
+  given <- build(oneCandidate(sd = inForce))
+  live$setModel(given$model)
+  same(live$model@forests[[1L]]@sd, inForce, "stated")
+  expectTwin(live, given)
+  live <- build(oneCandidate())
+  live$setModel(given$model)
+  door <- build(oneCandidate())
   door$setForest("mu", sd = inForce)
-  same(live$model@forests[[1L]]@sd, NA_real_, "not stated")
-  expectTwin(live, door)
+  same(draws(live), draws(door), "draws as the door's")
 })
 case("$setModel: a stated sd the level would resize is kept", {
   # the sampler's leaf prior is k = 3 and the model's the default, so the
@@ -541,8 +556,9 @@ case("$setModel: a stated sd the level would resize is kept", {
   expectTwin(live, given)
 })
 case("the one candidate stating sd: its own model, another leaf prior", {
-  # its sd equal to the sampler's is not installed, so the leaf prior's write
-  # wins, as before dec-B652
+  # the leaf prior reaches the one candidate whatever it states, and the sd
+  # the model states is then recorded and installed over it (dec-B739), as
+  # $setLeafPrior then $setForest leave it
   live <- build(oneCandidate(sd = 1.2))
   door <- build(oneCandidate(sd = 1.2))
   model <- live$model
@@ -552,7 +568,8 @@ case("the one candidate stating sd: its own model, another leaf prior", {
   model@prior.scale <- restated@prior.scale
   live$setModel(model)
   door$setLeafPrior(normal(k = 3))
-  same(live$model@forests[[1L]]@sd, NA_real_, "the sd goes")
+  door$setForest("mu", sd = 1.2)
+  same(live$model@forests[[1L]]@sd, 1.2, "the sd stays")
   expectTwin(live, door)
 })
 case("$setModel as $setForest: a sharer's own power", {
@@ -610,17 +627,20 @@ case("$setModel: a sharer's sd stated live goes over", {
   expectTwin(live, door)
   expectContinues(live)
 })
-case("$setModel: a sharer's sd stated at creation, other parts: refused", {
+case("$setModel: a sharer's sd stated at creation, other parts: kept", {
+  # the parts are derived, never stated, and stay the sampler's (dec-B745)
   live <- build(threeSharers)
-  untouched <- build(threeSharers)
+  door <- build(threeSharers)
   given <- build(list(
     mu1 = list(sd = 0.5),
     mu2 = list(power = 3),
     mu3 = list()
   ))
-  message <- refusal(live$setModel(given$model))
-  expectFound(message, "another part of the prior total")
-  expectUntouched(live, untouched)
+  suppressMessages(live$setModel(given$model))
+  door$setForest("mu1", sd = 0.5)
+  same(live$model@forests[[2L]]@share, 1 / 3, "a part kept")
+  expectTwin(live, door)
+  expectContinues(live)
 })
 case("$setModel: a statement the model does not make is left", {
   entries <- list(
@@ -780,6 +800,15 @@ case("the variance forest: a copied depth is left", {
   twin <- buildVariance(variance = list(power = 2), power = 2.5)
   same(draws(live), draws(twin), "draws")
 })
+case("the variance forest: a stated depth at the value in force", {
+  # recorded as a statement whatever its value (dec-B739), nothing installed
+  live <- buildVariance()
+  untouched <- buildVariance()
+  inForce <- live$getVarianceForest()$power
+  live$setModel(buildVariance(variance = list(power = inForce))$model)
+  same("power" %in% live$model@variance@stated, TRUE, "stated")
+  same(draws(live), draws(untouched), "draws")
+})
 case("the variance forest: another tree count is refused, untouched", {
   live <- buildVariance()
   untouched <- buildVariance()
@@ -928,6 +957,122 @@ for (entries in list(
     expectTwin(live, build(entries, leaf.prior = normal(sd = 0.8)))
   })
 }
+
+## --- a coefficient's prior the model states (dec-B744) ------------------------
+# each as $setForest writes it; a record stating none reads as the forest's
+# default, which a record cannot tell from normal() on a forest with a basis
+studentTau <- list(mu = list(), tau = c(factorBasis, amplitude = student(4)))
+drawnMu <- oneCandidate(amplitude = normal())
+coefficientCases <- list(
+  list("tau's student(4)", oneCandidate(), studentTau, "tau", student(4)),
+  list(
+    "tau's fixed()",
+    oneCandidate(),
+    list(mu = list(), tau = c(factorBasis, amplitude = fixed())),
+    "tau",
+    fixed()
+  ),
+  list("tau's default", studentTau, oneCandidate(), "tau", normal()),
+  list("mu's normal()", oneCandidate(), drawnMu, "mu", normal()),
+  list("mu's default", drawnMu, oneCandidate(), "mu", fixed())
+)
+for (entry in coefficientCases) {
+  case(paste("$setModel as $setForest:", entry[[1L]]), {
+    live <- build(entry[[2L]])
+    door <- build(entry[[2L]])
+    suppressMessages(live$setModel(build(entry[[3L]])$model))
+    door$setForest(entry[[4L]], amplitude = entry[[5L]])
+    expectTwin(live, door)
+    expectContinues(live)
+  })
+}
+case("$setModel as $setForest: a coefficient and an sd in one call", {
+  live <- build(oneCandidate())
+  door <- build(oneCandidate())
+  live$setModel(build(oneCandidate(amplitude = student(3), sd = 0.8))$model)
+  door$setForest("mu", amplitude = student(3), sd = 0.8)
+  expectTwin(live, door)
+  expectContinues(live)
+})
+case("$setModel: a coefficient the door refuses, nothing written", {
+  # drawn on a forest sharing the total with others and stating no sd: the
+  # check runs against the model the call plans, before any write
+  live <- build(threeSharers)
+  untouched <- build(threeSharers)
+  model <- live$model
+  model@tree.prior@power <- 2.5
+  model@forests[[1L]]@amplitude.df <- Inf
+  expectFound(refusal(live$setModel(model)), "share one total")
+  expectUntouched(live, untouched)
+})
+
+## --- what $setModel keeps, said once per session (dec-B730) -----------------------
+onceState <- dbarts:::onceWarnState
+keptKey <- "setModel.kept"
+keptMessages <- function(expr) {
+  texts <- character()
+  withCallingHandlers(
+    expr,
+    dbartsSetModelKeptMessage = function(condition) {
+      texts <<- c(texts, conditionMessage(condition))
+      invokeRestart("muffleMessage")
+    }
+  )
+  texts
+}
+case("$setModel: a level-only model, a forest stating its sd", {
+  # the documented level-only use: taken, the sd and the parts kept
+  stating <- list(mu1 = list(sd = 0.5), mu2 = list(), mu3 = list())
+  live <- build(stating)
+  door <- build(stating)
+  given <- build(followers, power = 2.5)
+  onceState[[keptKey]] <- NULL
+  texts <- keptMessages(live$setModel(given$model))
+  door$setTreePrior(power = 2.5)
+  expectTwin(live, door)
+  same(length(texts), 1L, "one message")
+  expectFound(texts, "forest \"mu1\"'s sd 0.5 (the model states none")
+  expectFound(
+    texts,
+    "forest \"mu2\"'s part of the prior total, 1/2 (the model's 1/3"
+  )
+  # once per session: a second kept number says nothing
+  live <- build(threeSharers)
+  same(length(keptMessages(live$setModel(given$model))), 0L, "once")
+})
+case("$setModel: a kept power is named with its door", {
+  live <- build(threeSharers)
+  onceState[[keptKey]] <- NULL
+  texts <- keptMessages(live$setModel(build(followers, power = 2.5)$model))
+  expectFound(
+    texts,
+    "forest \"mu2\"'s power 3 (the model's 2.5; $setForest(\"mu2\", power = 2.5)"
+  )
+  same(depthOf(live, 2L, "power"), 3, "kept")
+})
+case("$setModel: nothing kept that differs, no message", {
+  onceState[[keptKey]] <- NULL
+  live <- build(threeSharers)
+  same(length(keptMessages(live$setModel(live$model))), 0L, "its own model")
+  live <- build(oneCandidate(sd = 1.2))
+  same(
+    length(keptMessages(live$setModel(build(oneCandidate())$model))),
+    0L,
+    "the one candidate's sd goes with the leaf prior"
+  )
+  onceState[[keptKey]] <- NULL
+  live <- build(threeSharers)
+  caught <- tryCatch(
+    live$setModel(build(followers, power = 2.5)$model),
+    message = function(condition) class(condition)
+  )
+  same(
+    caught,
+    c("dbartsSetModelKeptMessage", "dbartsMessage", "message", "condition"),
+    "its class, which suppressMessages silences"
+  )
+  onceState[[keptKey]] <- NULL
+})
 
 ## --- the refusals' words -----------------------------------------------------------
 case("a forest stating nothing: no statement is claimed", {

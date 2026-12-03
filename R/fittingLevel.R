@@ -102,12 +102,7 @@ refuseLevelReachesNone <- function(model, candidates, name, value, door) {
 ## changes.
 refuseOwnDifference <- function(model, index, name, value) {
   label <- doorForestLabel(model, index)
-  record <- model@forests[[index]]
-  states <- if (name == "sd") {
-    !is.na(record@sd)
-  } else {
-    name %in% record@stated
-  }
+  states <- name %in% model@forests[[index]]@stated
   stop(
     "$setModel cannot change ",
     label,
@@ -126,9 +121,10 @@ refuseOwnDifference <- function(model, index, name, value) {
 ## and powers to install, one per forest. Per name, the level first, as
 ## $setTreePrior writes it: its value is the given one of the first forest it
 ## reaches that the given model does not state. Then each forest whose given
-## record states the name at another value than it holds once the level is
-## written takes it, as $setForest after $setTreePrior writes it. A number the
-## given record does not state is left.
+## record states the name takes it as a statement, whatever its value, as a
+## sampler created from the model holds it, so a later level leaves it; the
+## bridge writes every forest's depth, so a value in force moves nothing. A
+## number the given record does not state is left.
 levelDepths <- function(sampler, given, stored) {
   model <- sampler$model
   numForests <- bartcoreNumForests(sampler$getPointer())
@@ -190,13 +186,11 @@ levelDepths <- function(sampler, given, stored) {
         name,
         doorForestLabel(model, index)
       )
-      if (!identical(value, forestDepthValue(stored, index, name))) {
-        stored <- modelWithDepth(
-          stored,
-          index,
-          stats::setNames(list(value), name)
-        )
-      }
+      stored <- modelWithDepth(
+        stored,
+        index,
+        stats::setNames(list(value), name)
+      )
     }
   }
   depth <- function(name) {
@@ -308,53 +302,25 @@ levelLeafPrior <- function(sampler, given, stored, givenSds, door) {
   list(model = withLeafPrior(stored, given), install = TRUE)
 }
 
-## The refusal of a forest's share of the prior total that differs in `given`
-## from `planned`'s, the model $setModel would store: the parts are set once, at
-## creation, and a forest stating its sd leaves the group. The one candidate is
-## not read, the leaf prior reaching it whatever it states.
-refuseShareDifference <- function(sampler, given, planned) {
-  model <- planned
-  candidates <- levelCandidates(sampler)
-  if (
-    length(given@forests) != length(model@forests) ||
-      samplerCarriesCounts(sampler)
-  ) {
-    return(invisible(NULL))
-  }
-  for (index in seq_along(model@forests)) {
-    if (length(candidates) == 1L && index %in% candidates) {
-      next
-    }
-    if (
-      !identical(given@forests[[index]]@share, model@forests[[index]]@share)
-    ) {
-      stop(
-        "$setModel cannot give ",
-        doorForestLabel(model, index),
-        " another part of the prior total (",
-        partFraction(model@forests[[index]]@share),
-        " here, ",
-        partFraction(given@forests[[index]]@share),
-        " in the model given): the parts are set when a sampler is created, ",
-        "from which forests share it; make a new sampler instead",
-        call. = FALSE
-      )
-    }
-  }
-  invisible(NULL)
-}
-
-## The refusal of a forest's coefficient that differs in `given` from the
-## sampler's, held or drawn or under another prior: it is the forest's own,
-## which $setForest changes, named in the value the given model states.
-refuseCoefficientDifference <- function(sampler, given) {
+## The coefficients a model given to $setModel states, each written on
+## `stored`, the model after the level's and the sds' writes, as $setForest(f,
+## amplitude = ) writes it, as a list of the model and, by forest position, the
+## sd to install beside each coefficient: `sds`'s for that forest, NA where it
+## has none. A record cannot tell normal() on a forest with a basis from no
+## statement, so a coefficient is read as its record reads, a record stating
+## none giving the forest's default, and one that differs from the sampler's
+## is installed. Each is checked, as the door checks it, against the model as
+## the earlier writes leave it, before anything is written.
+statedCoefficients <- function(sampler, given, stored, sds) {
   model <- sampler$model
+  installs <- list()
   if (
     length(given@forests) != length(model@forests) ||
       samplerCarriesCounts(sampler)
   ) {
-    return(invisible(NULL))
+    return(list(model = stored, installs = installs))
   }
+  ptr <- sampler$getPointer()
   for (index in seq_along(model@forests)) {
     own <- model@forests[[index]]
     stated <- given@forests[[index]]
@@ -364,18 +330,45 @@ refuseCoefficientDifference <- function(sampler, given) {
     ) {
       next
     }
+    label <- doorForestLabel(model, index)
     prior <- statedCoefficientPrior(stated@amplitude.df, stated@held.amplitude)
     if (is.null(prior)) {
       prior <- if (is.null(sampler$data@bases[[index]])) fixed() else normal()
     }
-    refuseOwnDifference(
-      model,
-      index,
-      "amplitude",
-      coefficientInWords(validateForestAmplitude(prior))
+    changed <- list(
+      amplitude = validateForestAmplitude(prior, label),
+      sd = sds[[as.character(index)]]
     )
+    checkForestStatement(
+      sampler,
+      index,
+      changed,
+      label,
+      ptr,
+      model = stored,
+      sharers = recordSharers(stored)
+    )
+    stored <- modelWithCoefficient(
+      sampler,
+      stored,
+      index,
+      changed$amplitude,
+      NULL
+    )
+    installs[[as.character(index)]] <- if (is.null(changed$sd)) {
+      NA_real_
+    } else {
+      changed$sd
+    }
   }
-  invisible(NULL)
+  list(model = stored, installs = installs)
+}
+
+## The 1-based positions of the forests of `model`, one of several forests,
+## whose records take the fitting function's leaf prior as a share of its
+## total: what samplerSharers reads from the engine once `model` is installed.
+recordSharers <- function(model) {
+  which(!is.na(vapply(model@forests, methods::slot, 0, "share")))
 }
 
 ## `model` with the fitting function's leaf prior `given` states.
@@ -432,22 +425,9 @@ setModelOnForests <- function(sampler, newModel, given) {
   }
   givenSds <- if (givenRecords) statedSds else ownSds
   leaf <- levelLeafPrior(sampler, given, depths$model, givenSds, "$setModel")
-  refuseCoefficientDifference(sampler, given)
-  # the forests whose size the level's leaf prior writes: the one candidate
-  # whatever it states, and a forest it sizes
-  candidates <- levelCandidates(sampler)
-  levelSized <- vapply(
-    seq_along(ownSds),
-    function(index) {
-      leaf$install &&
-        ((length(candidates) == 1L && index %in% candidates) ||
-          takesLeafPriorSize(sampler, index))
-    },
-    NA
-  )
-  sds <- statedForestSds(sampler, leaf$model, statedSds, ownSds, levelSized)
-  stored <- sds$model
-  refuseShareDifference(sampler, given, stored)
+  sds <- statedForestSds(sampler, leaf$model, statedSds)
+  coefficients <- statedCoefficients(sampler, given, sds$model, sds$installs)
+  stored <- coefficients$model
   stored@tree.prior@splitProbabilities <- numeric()
   ptr <- sampler$getPointer()
   withSizeRefusal(
@@ -464,8 +444,9 @@ setModelOnForests <- function(sampler, newModel, given) {
       leaf$install
     )
   )
-  # checked above, so none of these refuses
-  for (index in names(sds$installs)) {
+  # checked above, so none of these refuses; a forest whose coefficient
+  # changes takes its sd in the coefficient's call, as $setForest's does
+  for (index in setdiff(names(sds$installs), names(coefficients$installs))) {
     .Call(
       C_dbarts_bartcore_setForestSd,
       ptr,
@@ -473,42 +454,147 @@ setModelOnForests <- function(sampler, newModel, given) {
       sds$installs[[index]]
     )
   }
+  for (index in names(coefficients$installs)) {
+    position <- as.integer(index)
+    record <- stored@forests[[position]]
+    .Call(
+      C_dbarts_bartcore_setForestCoefficient,
+      ptr,
+      position - 1L,
+      record@held.amplitude,
+      record@amplitude.df,
+      coefficients$installs[[index]]
+    )
+    stored <- modelWithStatedSd(sampler, stored, position, ptr)
+  }
+  noteSetModelKept(sampler, stored, given)
   stored
 }
 
 ## The sds `givenSds` a model given to $setModel states, each written on
 ## `stored`, the model after the level's writes, as $setForest(f, sd = ) writes
-## it, as a list of the model and the sds to install by forest position. One is
-## compared, as the door compares, with the sd in force once the level is
-## written: where the level's leaf prior does not size the forest
-## (`levelSized`), the sd in force now; where it does, the size it gives, which
-## a statement the sampler does not already make is taken to differ from. A
-## forest whose given record states no sd, or the sd its sampler's record
-## states, is left to the level.
-statedForestSds <- function(sampler, stored, givenSds, ownSds, levelSized) {
+## it, as a list of the model and the sds to install by forest position. Every
+## sd the given record states is recorded as a statement, whatever its value,
+## and installed so the engine holds the statement, a later level leaving it;
+## only an sd the forest already states, once the level is written, is not.
+## A forest whose given record states no sd is left to the level.
+statedForestSds <- function(sampler, stored, givenSds) {
   installs <- list()
   if (samplerCarriesCounts(sampler)) {
     return(list(model = stored, installs = installs))
   }
-  ptr <- sampler$getPointer()
   for (index in which(!is.na(givenSds))) {
     sd <- validateForestSd(
       givenSds[[index]],
       doorForestLabel(sampler$model, index)
     )
-    if (identical(sd, unname(ownSds[[index]]))) {
+    if (identical(sd, unname(stored@forests[[index]]@sd))) {
       next
-    }
-    if (!levelSized[[index]]) {
-      raw <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, index - 1L)
-      if (identical(sd, forestSdInForce(sampler, index, raw))) {
-        next
-      }
     }
     stored <- modelWithForestSd(sampler, stored, index, sd)
     installs[[as.character(index)]] <- sd
   }
   list(model = stored, installs = installs)
+}
+
+## The once-per-session message, silenced by suppressMessages, naming each
+## number a forest of the sampler states as its own and `given` does not, kept
+## by $setModel in `stored`, where a sampler created from `given` would run
+## another: a power or base, an sd, and a part of a shared total, which is
+## never stated and is set when a sampler is created.
+noteSetModelKept <- function(sampler, stored, given) {
+  key <- "setModel.kept"
+  if (
+    isTRUE(onceWarnState[[key]]) ||
+      samplerCarriesCounts(sampler) ||
+      length(given@forests) != length(stored@forests)
+  ) {
+    return(invisible(NULL))
+  }
+  kept <- character()
+  for (index in seq_along(stored@forests)) {
+    own <- stored@forests[[index]]
+    stated <- given@forests[[index]]
+    label <- doorForestLabel(stored, index)
+    for (name in c("power", "base")) {
+      value <- forestDepthValue(stored, index, name)
+      fresh <- forestDepthValue(given, index, name)
+      if (
+        name %in%
+          own@stated &&
+          !(name %in% stated@stated) &&
+          !identical(value, fresh)
+      ) {
+        kept <- c(
+          kept,
+          paste0(
+            label,
+            "'s ",
+            name,
+            " ",
+            format(value),
+            " (the model's ",
+            format(fresh),
+            "; ",
+            setForestCall(stored, index, name, fresh),
+            " writes it)"
+          )
+        )
+      }
+    }
+    if (!is.na(own@sd) && is.na(stated@sd)) {
+      kept <- c(
+        kept,
+        paste0(
+          label,
+          "'s sd ",
+          format(own@sd),
+          " (the model states none; ",
+          setForestCall(stored, index, "sd", "v"),
+          " changes it)"
+        )
+      )
+    }
+    if (
+      !is.na(own@share) && !is.na(stated@share) && own@share != stated@share
+    ) {
+      kept <- c(
+        kept,
+        paste0(
+          label,
+          "'s part of the prior total, ",
+          partFraction(own@share),
+          " (the model's ",
+          partFraction(stated@share),
+          "; the parts are set when a sampler is created)"
+        )
+      )
+    }
+  }
+  if (length(kept) == 0L) {
+    return(invisible(NULL))
+  }
+  onceWarnState[[key]] <- TRUE
+  # built by hand: messageCondition() is newer than the R this package
+  # supports
+  message(structure(
+    class = c(
+      "dbartsSetModelKeptMessage",
+      "dbartsMessage",
+      "message",
+      "condition"
+    ),
+    list(
+      message = paste0(
+        "$setModel kept what this sampler's forests state and the model does ",
+        "not, where a sampler created from the model would run another: ",
+        paste(kept, collapse = "; "),
+        ". Shown once per session.\n"
+      ),
+      call = NULL
+    )
+  ))
+  invisible(NULL)
 }
 
 ## Evaluates `expr`, an install of the fitting function's leaf prior. Where one

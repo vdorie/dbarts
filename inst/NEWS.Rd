@@ -895,14 +895,16 @@
             the fitting function's tree prior; it, \code{$setModel} and
             \code{$setLeafPrior} reach, on a sampler of several forests, the
             forests that state none of their own, and the one forest with no
-            basis whatever it states. \code{$setModel} installs a forest's
+            basis whatever it states. \code{$setModel} records a forest's
             own \code{sd}, \code{power} or \code{base}, and the variance
-            forest's \code{power} or \code{base}, where the model's record
-            states one, as those methods write it, and leaves a number the
-            record does not state; it refuses, by name and before storing
-            anything, a model that differs in structure or in a
-            coefficient's prior, the second naming \code{$setForest}, and
-            one that gives a forest another part of a shared total.
+            forest's \code{power} or \code{base}, as a statement wherever
+            the model's record states one, and installs those and a
+            forest's coefficient prior as those methods write them; it
+            leaves a number the record does not state and the parts of a
+            shared total, saying once per session where one so kept
+            differs from what a sampler created from the model would run,
+            and refuses, by name and before storing anything, a model that
+            differs in structure.
       \item Constraints. \code{monotone = c(x1 = "increasing", x2 =
             "decreasing")}, or \code{1}, \code{-1} and \code{0} by name
             or position, makes the fit monotone in those predictors

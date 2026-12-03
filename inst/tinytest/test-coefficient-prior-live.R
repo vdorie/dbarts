@@ -867,28 +867,20 @@ case("refused, a model of one forest and a multinomial model", {
   )
 })
 
-# --- $setModel refuses what its records would drop ---
+# --- $setModel: a coefficient installed, a tree count refused ---
 case("$setModel, a coefficient and a tree count", {
   live <- make(factorModel(""))
   saved <- live$model
   same(refusal(live$setModel(live$model)), "taken", "its own model")
   live$setForest(2L, amplitude = fixed())
-  expect_true(
-    grepl(
-      "cannot change forest \"z\"'s 'amplitude': change it with $setForest(\"z\", amplitude = normal())",
-      refusal(live$setModel(saved)),
-      fixed = TRUE
-    ),
-    info = refusal(live$setModel(saved))
-  )
+  # a coefficient the record states is installed as $setForest installs it
+  # (dec-B744): the saved record's default draws again
+  same(refusal(live$setModel(saved)), "taken", "the saved default")
+  same(live$model@forests[[2L]]@held.amplitude, FALSE, "drawn again")
   drawn <- live$model
-  drawn@forests[[2L]]@held.amplitude <- FALSE
   drawn@forests[[2L]]@amplitude.df <- 3
-  expect_true(grepl(
-    "amplitude = student(3))",
-    refusal(live$setModel(drawn)),
-    fixed = TRUE
-  ))
+  same(refusal(live$setModel(drawn)), "taken", "student(3)")
+  same(live$model@forests[[2L]]@amplitude.df, 3, "student(3) recorded")
   # a tree count the record states is structure, refused on every sampler; one
   # it does not state is a default, and the sampler keeps its own
   stating <- function(record, count) {

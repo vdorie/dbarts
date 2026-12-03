@@ -338,31 +338,18 @@ expect_error(
 )
 expect_error(live$setLeafPrior(normal(k = 3)), "$setForest(", fixed = TRUE)
 
-# --- $setModel: a share is set once ---
+# --- $setModel: a share is set once, and kept (dec-B745) ---
 live <- build()
 saved <- live$model
 live$setForest(1L, sd = 0.4)
-# a model saved before the leave states no sd, which is left, and gives forest 1
-# a part of the total it no longer has
-expect_error(
-  live$setModel(saved),
-  paste0(
-    "$setModel cannot give forest 1 another part of the prior total ",
-    "(none here, 1/3 in the model given)"
-  ),
-  fixed = TRUE
-)
+# a model saved before the leave states no sd, which is left, and the parts
+# of the forests still sharing stay the sampler's
+expect_null(suppressMessages(live$setModel(saved)))
+expect_identical(live$model@forests[[1L]]@sd, 0.4)
+expect_identical(shares(live), c(NA, third, third, NA))
 other <- build(sds = list(`1` = 0.4))
 expect_identical(shares(other), c(NA, 0.5, 0.5, NA))
-expect_error(
-  live$setModel(other$model),
-  paste0(
-    "$setModel cannot give forest 2 another part of the prior total ",
-    "(1/3 here, 1/2 in the model given): the parts are set when a sampler is ",
-    "created, from which forests share it; make a new sampler instead"
-  ),
-  fixed = TRUE
-)
+expect_null(suppressMessages(live$setModel(other$model)))
 expect_identical(shares(live), c(NA, third, third, NA))
 expect_null(live$setModel(live$model))
 

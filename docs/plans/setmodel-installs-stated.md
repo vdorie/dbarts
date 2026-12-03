@@ -169,7 +169,10 @@ no per-forest settings, so nothing shipped is owed a migration.
    refused as today. Alternative: none that keeps the parts set once.
 8. A hand edit that changes a value and its statement together is read as a
    statement (dec-B554: a record slot is not a door, and the record cannot
-   tell the two apart); one that changes a value alone is left.
+   tell the two apart); one that changes a value alone is left. On a model
+   of one plain forest, whose own numbers are the fitting function's tree and
+   leaf priors, a hand edit of those is installed as the level is, and the
+   record's copy of them is not read.
 9. The R-side refusal of an sd stated against a response with no spread is
    dropped: the unit is fixed at creation and carried by a copy and a
    reload, a constant response gets a unit of 0.25, and probit and logistic

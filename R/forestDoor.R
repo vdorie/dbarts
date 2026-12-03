@@ -276,11 +276,10 @@ doorForestLabel <- function(model, index) {
 }
 
 ## Whether forest `index` takes its size from the fitting function's leaf
-## prior: one with no basis that states no sd, its record read as
+## prior: one with no basis that states no sd, its record in `model` read as
 ## resolveForests reads a call's statement.
-takesLeafPriorSize <- function(sampler, index) {
-  is.null(sampler$data@bases[[index]]) &&
-    is.na(sampler$model@forests[[index]]@sd)
+takesLeafPriorSize <- function(sampler, index, model = sampler$model) {
+  is.null(sampler$data@bases[[index]]) && is.na(model@forests[[index]]@sd)
 }
 
 ## The checks creation applies to a forest's statement that read more than the
@@ -289,9 +288,19 @@ takesLeafPriorSize <- function(sampler, index) {
 ## forest sharing the prior total with others and stating no 'sd', and on a
 ## forest sized by the fitting function's leaf prior where that gives no size;
 ## the mixture a monotone sampler takes. Each forest's place is read from the
-## engine's row and the records, never from a count of forests. Writes nothing.
-checkForestStatement <- function(sampler, index, changed, label, ptr) {
-  model <- sampler$model
+## engine's row and the records, never from a count of forests: `model` is the
+## one the statement is written on and `sharers` the forests sharing the total
+## there, the sampler's by default, and $setModel's planned ones where it
+## installs several statements in one call. Writes nothing.
+checkForestStatement <- function(
+  sampler,
+  index,
+  changed,
+  label,
+  ptr,
+  model = sampler$model,
+  sharers = samplerSharers(sampler, ptr)
+) {
   numForests <- bartcoreNumForests(ptr)
   if (samplerCarriesCounts(sampler)) {
     if (!is.null(changed$sd)) {
@@ -300,19 +309,20 @@ checkForestStatement <- function(sampler, index, changed, label, ptr) {
   }
   amplitude <- changed$amplitude
   if (!is.null(amplitude)) {
-    sharers <- if (numForests > 1L && is.null(changed$sd)) {
-      samplerSharers(sampler, ptr)
-    }
+    sharing <- numForests > 1L &&
+      is.null(changed$sd) &&
+      length(sharers) > 1L &&
+      index %in% sharers
     refuseCoefficientPriorWithNoForest(
       amplitude,
       label,
       lone = numForests == 1L,
-      sharing = length(sharers) > 1L && index %in% sharers
+      sharing = sharing
     )
     if (
       statesCoefficientPrior(amplitude) &&
         is.null(changed$sd) &&
-        takesLeafPriorSize(sampler, index) &&
+        takesLeafPriorSize(sampler, index, model) &&
         leafPriorGivesNoSize(model@leaf.hyperprior)
     ) {
       refuseSizelessCoefficient(label, amplitude, model@leaf.hyperprior)
@@ -647,28 +657,34 @@ modelWithVarianceDepth <- function(model, changed) {
   model
 }
 
-## The variance forest's depth a model given to $setModel states and that
-## differs from the sampler's, validated as $setVarianceForest validates it;
-## an empty list where none does. A depth the record does not state, as one
-## copied from the mean forest's at creation, is left.
+## The variance forest's depth a model given to $setModel states, validated as
+## $setVarianceForest validates it, as a list of `stated`, every name the
+## record states, each recorded as a statement whatever its value, and
+## `changed`, those that differ from the sampler's, which alone are installed.
+## A depth the record does not state, as one copied from the mean forest's at
+## creation, is left.
 statedVarianceDepth <- function(sampler, given) {
   record <- given@variance
   if (is.null(record) || is.null(sampler$model@variance)) {
-    return(list())
+    return(list(stated = list(), changed = list()))
   }
   names <- intersect(c("power", "base"), record@stated)
-  stated <- stats::setNames(
-    lapply(names, function(name) methods::slot(record, name)),
-    names
-  )
-  changedForestSettings(
-    stated,
-    varianceForestInForce(sampler),
+  stated <- validateForestKnobs(
+    stats::setNames(
+      lapply(names, function(name) methods::slot(record, name)),
+      names
+    ),
     "varianceForest()"
   )
+  inForce <- varianceForestInForce(sampler)
+  changed <- vapply(
+    names,
+    function(name) !identical(stated[[name]], inForce[[name]]),
+    NA
+  )
+  list(stated = stated, changed = stated[changed])
 }
 
-## $setVarianceForest, on the same steps; it has no sd to refuse after a write.
 writeVarianceForestDoor <- function(sampler, given, supplied, updateState) {
   updateState <- checkUpdateState(updateState)
   refuseForestDots(
