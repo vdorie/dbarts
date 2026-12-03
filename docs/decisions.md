@@ -6402,6 +6402,12 @@ The rule: (a). CI before main moves stays the push rule's, held by the session. 
 See also: [dec-B835].
 Record: board item main-branch-protection; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B838]
 
+**Every call of the older register entries is checked, in batches, later**
+dec-B658 (2026-11-07) ruled the backlog process: two scorers, dossiers for high-rated calls, and a seeded sample of 20 low-rated calls widened if it found changes. The high-rated calls were brought; the sample stopped at batch 7 and never resumed. About 227 low-rated calls in entries at or before dec-A272 stand on scores alone; the 2026-11-29 register audit (scratch/register-audit-1129/report.md) left 26 entries unread (18 partly ratified, 8 "not marked"); two samples of 2026-11-10 found changes in 2 of 11 and 2 of 5. Shown: (a) the dec-B658 sample and a screen of the 26 entries, about 2 runs, recommended; (b) all 227 calls one by one and the 26 entries, about 5 to 6 runs; (c) let them stand. The maintainer, 2026-12-02: "I think we started them, stopped them because I got overwhelmed, and they never came back up again. I'm ok doing them all, in batches, but not right now."
+The rule: (b), in batches sized to what VD can take, at a time he opens; not started 2026-12-02. Revises dec-B658's sample by widening it to every call. The alternatives were (a) and (c). The cost is about 5 to 6 auditor runs and the decisions they raise. Not built.
+See also: [dec-B658], [dec-B723].
+Record: board item "Decide: run the unfinished register check"; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B839]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
