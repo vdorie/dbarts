@@ -534,15 +534,16 @@ family(object, ...)
   predictive distribution, `"loglik"` - for `extract` only, the
   log-likelihood of each training observation at each posterior draw (a
   row whose weight is a count has its value multiplied by the count; a
-  row with a precision weight of zero, or masked out of the data, is not
-  in the likelihood and is `NaN`, so drop those columns before handing
-  the matrix to a tool such as loo), `"trees"` - a data frame with tree
-  information for when model was fit with `keepTrees` equal to `TRUE`,
-  and `"forest"` - for `extract`, `predict` and `fitted`, the per-forest
-  channels of an amplitude-coupled multi-forest fit (see `forest`,
-  `contribution`, and the `forestFits`/`glue`/`bases` components under
-  ‘Value’); an error naming the reason on any other fit, a
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)
+  row of weight 0, a count of 0 as a precision of 0, or masked out of
+  the data, is not in the likelihood and is `NaN`, its column kept so
+  the columns stay the training rows, so drop those columns before
+  handing the matrix to a tool such as loo), `"trees"` - a data frame
+  with tree information for when model was fit with `keepTrees` equal to
+  `TRUE`, and `"forest"` - for `extract`, `predict` and `fitted`, the
+  per-forest channels of an amplitude-coupled multi-forest fit (see
+  `forest`, `contribution`, and the `forestFits`/`glue`/`bases`
+  components under ‘Value’); an error naming the reason on any other
+  fit, a [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)
   multinomial one included, whose K forests are per-category latents
   rather than additive components of one location.
   `extract(type = "forest")` reads the stored in-sample channel, while
@@ -1114,20 +1115,20 @@ returned. In the numeric \\y\\ case, the list has components:
   forest's basis columns, forest-major (the layout
   `$getForestAmplitudes` documents); its `"forest"` attribute names each
   column's forest. `bases` is a length-K list of each forest's basis (no
-  draw axis), one value for each training row the fit kept: for a forest
-  of levels the factor, its levels those recorded when the fit was
-  created, in the order of the forest's coefficients
-  (`model.matrix(~ 0 + b)` of it is the block of indicator columns the
-  amplitudes multiply, and `predict(fit, x, bases = fit$bases)` at the
-  training rows is the training fit, to rounding); for a forest of
-  numbers the matrix of its one column; `NULL` for a forest with no
-  declared basis, whose amplitude then scales an implicit all-ones
-  column. Together, with each factor in `bases` taken as its indicator
-  columns, they reconstruct the training fit to rounding: \\\hat y =
-  \mathrm{response.shift} + \sum_k (\mathrm{bases}\_k \\
-  \mathrm{glue}\_k) \times \mathrm{forestFits}\_k\\, with
-  `response.scale`/`response.shift` read from the sampler's
-  `$getLeafPrior`. See `extract`'s `type = "forest"`.
+  draw axis), named by the forests' labels, one value for each training
+  row the fit kept: for a forest of levels the factor, its levels those
+  recorded when the fit was created, in the order of the forest's
+  coefficients (`model.matrix(~ 0 + b)` of it is the block of indicator
+  columns the amplitudes multiply, and
+  `predict(fit, x, bases = fit$bases)` at the training rows is the
+  training fit, to rounding); for a forest of numbers the matrix of its
+  one column; `NULL` for a forest with no declared basis, whose
+  amplitude then scales an implicit all-ones column. Together, with each
+  factor in `bases` taken as its indicator columns, they reconstruct the
+  training fit to rounding: \\\hat y = \mathrm{response.shift} + \sum_k
+  (\mathrm{bases}\_k \\ \mathrm{glue}\_k) \times
+  \mathrm{forestFits}\_k\\, with `response.scale`/`response.shift` read
+  from the sampler's `$getLeafPrior`. See `extract`'s `type = "forest"`.
   `predict(object, newdata, type = "forest")` reports the same quantity
   at NEW rows - an (`n.chains` \\\times\\, when uncombined) `n.samples`
   \\\times\\ `nrow(newdata)` \\\times\\ K array, same trailing margin,
@@ -1147,25 +1148,30 @@ returned. In the numeric \\y\\ case, the list has components:
   whose bases was written as code, in a
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) term
   of a formula or in a `forests` list, additionally carries
-  `basis.terms`, a length-K list holding for each such basis what builds
-  it again at new rows (R's
+  `basis.terms`, a length-K list named by the forests' labels holding
+  for each such basis what builds it again at new rows (R's
   [`terms`](https://rdrr.io/r/stats/terms.html) object for it, the
   levels of its factors, its text and the columns of the fit's data it
   names) and `NULL` for a forest with no basis or with one given as a
   value; it is absent when no basis was written as code.
 
-- `basis.columns`:
+- `basis.summary`:
 
   Present only for an amplitude-coupled multi-forest fit made with
-  `keepFits = FALSE`, in place of `bases`: for each forest, `NULL` where
-  it has no basis, a factor of no rows with the basis's levels, or a
-  list of a numeric basis's `mean`, `sd`, `range` and `constant`
-  (whether it is constant over the rows in the likelihood), the numbers
-  the printed block and `summary` read. That is five values a forest,
-  the range being two, against one for each observation. Such a fit
-  keeps `"forest.labels"`, `"forest.trees"` and `"forest.unit"`, so
-  `extract` names and picks forests by label as on any fit of several
-  forests.
+  `keepFits = FALSE`, in place of `bases`, `basis.terms` and
+  `forestFits`, which that option drops; `glue` is kept. A list named by
+  the forests' labels holding, for each forest, `NULL` where it has no
+  basis, a factor of no rows with the basis's levels, or a list of a
+  numeric basis's `mean`, `sd`, `range` and `constant` (whether it is
+  constant over the rows in the likelihood), the numbers the printed
+  block and `summary` read. That is five values a forest, the range
+  being two, against one for each observation. Such a fit keeps
+  `"forest.labels"`, `"forest.trees"` and `"forest.unit"`, so `extract`
+  names and picks forests by label as on any fit of several forests, and
+  its sampler, so `predict` at new rows, every `type` included, gives
+  what the fit made with `keepFits = TRUE` gives. Only the training rows
+  are out of reach: `predict` without `newdata` and
+  `extract(type = "forest")` name `keepFits` in their error.
 
 - `n.forests`:
 
@@ -1279,6 +1285,24 @@ returned. In the numeric \\y\\ case, the list has components:
   `survivalProbabilities` replaces it when given an offset and no
   `newdata`.
 
+- `weights`, `weights.test`, `active`, `weights.type`:
+
+  `weights`, on every family, holds the weights the fit was given, over
+  its rows, after `subset` and the `na.action`, so a probit, ordinal or
+  nbinom fit keeps its 0/1 weights here as well as in `active`; weights
+  identically 1, which a probit, ordinal, nbinom or multinomial fit
+  treats as absent, are kept as given. A fit given none holds it as
+  `NULL`, so `fit$weights` never matches `weights.test` or
+  `weights.type` in part. `weights.test` holds a test sample's weights
+  where it carried them. `active`, on a fit with an active-row mask or a
+  probit, ordinal or nbinom fit given weights, is 1 at a row in the data
+  set and 0 at a row out. `weights.type`, on every gaussian, Student-t
+  or variance-forest fit, weighted or not, is `"precision"` or
+  `"frequency"`, how its weights are read
+  ([`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
+  `weights.type`); every other family fixes its reading, and its fits
+  carry none.
+
 - `family`:
 
   The response family as specified, once `"auto"` has resolved:
@@ -1345,14 +1369,12 @@ gives the full block (see the `sd` argument of
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) for what
 to read in it); a fit made with `keepFits = FALSE` prints the same
 block, from its labels and tree counts and, in place of each basis
-vector, a few numbers it keeps (element `basis.columns`: a numeric
+vector, a few numbers it keeps (element `basis.summary`: a numeric
 column's mean, sd, range and whether it is constant over the rows in the
-likelihood, a factor's levels). Such a fit still refuses `predict` at
-new rows, which needs the per-forest fits `keepFits = FALSE` dropped. A
-fit saved by dbarts 0.9-34 prints its call and then a note, as a
-message, that it cannot be read by this version and is to be refit;
-every other use of such a fit that needs its trees or sampler stops with
-that sentence.
+likelihood, a factor's levels). A fit saved by dbarts 0.9-34 prints its
+call and then a note, as a message, that it cannot be read by this
+version and is to be refit; every other use of such a fit that needs its
+trees or sampler stops with that sentence.
 
 ## References
 
@@ -1465,7 +1487,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.152691
+#> total seconds in loop: 0.212194
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

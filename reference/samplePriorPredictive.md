@@ -33,8 +33,10 @@ samplePriorPredictive(
   A matrix of predictors at which to evaluate the drawn forests, in the
   form accepted by
   [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
-  `NULL` (the default) evaluates at the sampler's own training
-  predictors.
+  `NULL` (the default) draws at the sampler's own training rows in full:
+  their predictors, the training offset unless `offset.test` is given,
+  and on a binomial or multinomial count sampler each row's trials (see
+  `type`).
 
 - n.samples:
 
@@ -54,19 +56,20 @@ samplePriorPredictive(
   freshly drawn from its own prior for each sample; for Student-t, sigma
   times \\t\_\nu\\ noise at the family's df, or at the sample's df drawn
   from its prior when the df is estimated; a bernoulli draw from the
-  `"ev"` probabilities for a binary sampler, a binomial one included,
-  one trial per row as `predict` draws at a new row given no weights; a
-  negative-binomial count at the sample's shape, fixed or drawn; an
-  integer category code \\1, \ldots, K\\ for an ordinal sampler, and for
-  a multinomial one whose response was written as a factor; a count
-  vector of one trial for a multinomial sampler whose response was
-  written as a count matrix, whatever the rows' trials, as `predict`
-  draws at a new row. A `$setResponse`, which on a multinomial sampler
-  takes a count matrix, makes the response one written as a count
-  matrix. On an aft (survival) sampler the draw is on the log-time scale
-  (the model fits \\\log T\\), and on a heteroscedastic one the noise is
-  drawn at a prior draw of that observation's own \\s(x)\\ rather than
-  at a scalar sigma. Unlike
+  `"ev"` probabilities for a binary sampler, and for a binomial one the
+  successes out of each training row's trials, or out of one trial at a
+  row of `x.test`, whose trials are unknown, as `predict` draws at a new
+  row given no weights; a negative-binomial count at the sample's shape,
+  fixed or drawn; an integer category code \\1, \ldots, K\\ for an
+  ordinal sampler, and for a multinomial one whose response was written
+  as a factor; a count vector for a multinomial sampler whose response
+  was written as a count matrix, at each training row's trials, or of
+  one trial at a row of `x.test`. A `$setResponse`, which on a
+  multinomial sampler takes a count matrix, makes the response one
+  written as a count matrix. On an aft (survival) sampler the draw is on
+  the log-time scale (the model fits \\\log T\\), and on a
+  heteroscedastic one the noise is drawn at a prior draw of that
+  observation's own \\s(x)\\ rather than at a scalar sigma. Unlike
   [`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
   posterior `"ppd"`, prior predictive draws are weight-blind: they use
   unit weights rather than a weighted precision (\\\sigma / \sqrt{w}\\
@@ -80,10 +83,12 @@ samplePriorPredictive(
   A numeric offset added to the forest sum, as in
   [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
   recycled to the number of rows of `x.test` if of length 1, or `NULL`
-  (the default) for none. On a multinomial sampler it is `predict`'s
-  matrix of category offsets, one row per row of `x.test` and one column
-  per category; a sampler carrying a category offset requires it (an
-  all-zero matrix for the offset-free surface).
+  (the default): none with an `x.test`, and the sampler's training
+  offset without one, a given value then replacing it. On a multinomial
+  sampler it is `predict`'s matrix of category offsets, one row per row
+  of `x.test` and one column per category; with an `x.test`, a sampler
+  carrying a category offset requires it (an all-zero matrix for the
+  offset-free surface).
 
 - n.threads:
 

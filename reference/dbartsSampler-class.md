@@ -328,21 +328,34 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   goes where `setLeafPrior` sends it; and the residual prior is
   installed as on one forest. A number a forest's record in the model
   states, a mean forest's own `sd`, `power` or `base` or the variance
-  forest's `power` or `base`, is installed where it differs from the
-  sampler's, through the code `setForest` or `setVarianceForest` runs on
-  that forest, so the sampler runs as after that call; the later write
-  wins between this and those methods. A number the record does not
+  forest's `power` or `base`, is recorded as that forest's statement
+  whatever its value, as a sampler created from the model holds it, so a
+  later `setTreePrior` or `setLeafPrior` leaves it, and installed
+  through the code `setForest` or `setVarianceForest` runs on that
+  forest, so the sampler runs as after that call; the later write wins
+  between this and those methods. So is a mean forest's coefficient
+  prior, `fixed()`, `normal()` or `student(df)`, installed where it
+  differs from the one in force with an `sd` the record states beside it
+  in `setForest`'s one call; each is checked as `setForest` checks it,
+  against the model as the earlier writes of the call leave it, before
+  anything is written. A number or coefficient prior the record does not
   state is left as it is:
   `dbartsSpec(data, power = 2.5, variance = varianceForest())$model`
   moves the mean forest's depth and leaves the variance forest's, which
   only copied the mean depth at creation, and a forest that states its
-  own on the sampler keeps it. A forest's coefficient's prior that
-  differs is refused, naming `setForest`; so is a leaf scale other than
-  the sampler's, split probabilities other than equal ones, and a
-  forest's `sd` whose sharers' parts of the prior total then differ from
-  the model's. A new fixed negative-binomial shape keeps the latents in
-  force. This draws nothing; the next sweep draws the augmentation
-  variables against the change.
+  own on the sampler keeps it. The parts of a shared prior total are
+  left too: they are set when a sampler is created, from which forests
+  share it, and a forest stating its `sd` leaves the group with the
+  others keeping theirs. Where one so kept, a forest's own `power`,
+  `base`, `sd` or coefficient prior or a part, differs from what a
+  sampler created from the model would run, the first such call in a
+  session gives a message, of class `dbartsSetModelKeptMessage` and
+  silenced by `suppressMessages`, naming each and, where one does, the
+  `setForest` call that changes it. A leaf scale other than the
+  sampler's is refused, and so are split probabilities other than equal
+  ones. A new fixed negative-binomial shape keeps the latents in force.
+  This draws nothing; the next sweep draws the augmentation variables
+  against the change.
 
 - newData:
 
@@ -2696,13 +2709,13 @@ either level, the forest's own `forest(sd = )` or, on a forest with no
 basis that states none, the fitting function's `normal(sd = )`, and
 `FALSE` for the default and for `k`, `multiplier`, what the forest
 multiplies, `"none"`, `"factor"` or `"numeric"`, and `amplitude`,
-`fixed()` where the forest's coefficient is held, `student(df)` where it
-is drawn under the Student-t prior its creation stated, `normal()` where
-a forest with no basis is drawn under the normal prior its creation
-stated, and absent where it is drawn under its default prior.
-`prior.sd.of` says what `sd` is the size of: `"forest"` for a forest
-with no basis, `"level difference"` for a factor and
-`"forest, per unit of basis"` for a numeric column, the size exactly
+`fixed()` where the forest's coefficient is held, `student(df)` or
+`normal()` where it is drawn under a prior a statement made, at creation
+or after, a `normal()` stated on a forest with a basis, its default
+there, included, and absent where it is drawn under its default prior
+with none stated. `prior.sd.of` says what `sd` is the size of:
+`"forest"` for a forest with no basis, `"level difference"` for a factor
+and `"forest, per unit of basis"` for a numeric column, the size exactly
 where the coefficient is held, with `" (at a coefficient of 1)"` where
 it is drawn. A numeric forest's `sd` is per unit of its column and
 carries the column's name where the basis has one, and the list adds

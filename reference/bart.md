@@ -361,16 +361,16 @@ nobs(object, ...)
   on the formula interface, mean what the fit's own do, and are checked
   by the same rule: each test row is drawn as a training row of that
   weight is, one observation, `NA` at a 0, so a logistic test row of
-  weight 3 gives one 0/1 draw, except a binomial fit's test row, which
-  draws at the trials its response columns give (see the `family` item).
-  A test row with no weight on a count family (logistic, probit and the
-  hazard families, nbinom, ordinal, multinomial) draws one trial, a
-  binomial fit's test row carrying both count columns drawing at their
-  \\k + f\\; there `extract(sample = "test")` agrees with
-  `predict(newdata = test)` given no weights, where the formula fit's
-  weights name a column of `test` that holds a 0 (both give `NA` there),
-  and on a gaussian, Student-t or aft fit with `predict` given the test
-  weights.
+  weight 3 gives one 0/1 draw, except a binomial or multinomial count
+  fit's test row, which draws at the trials its response columns give
+  (see the `family` item). A test row with no weight on a count family
+  (logistic, probit and the hazard families, nbinom, ordinal,
+  multinomial) draws one trial, a binomial or multinomial count fit's
+  test row giving its trials drawing at them; there
+  `extract(sample = "test")` agrees with `predict(newdata = test)` given
+  no weights, where the formula fit's weights name a column of `test`
+  that holds a 0 (both give `NA` there), and on a gaussian, Student-t or
+  aft fit with `predict` given the test weights.
 
   For `predict`, the weights of the rows drawn by `type = "ppd"`, one
   value or one per row. On a gaussian, Student-t or aft fit they are
@@ -381,41 +381,43 @@ nobs(object, ...)
   weight is the number of new trials the draw is made over:
   \\\mathrm{Binomial}(w, p)\\ successes on a binary fit, \\p\\ the
   fitted probability, a binomial fit given none drawing at the trials
-  `newdata`'s response columns give where it carries them, and at one
+  `newdata`'s response columns give where they give them, and at one
   trial where it was fit through the matrix interface (see the `family`
   item); on an nbinom fit the sum of \\w\\ new counts, one
   \\\mathrm{NB}(\mathrm{size} = w r, \mathrm{mu} = w \mu)\\ draw; on an
   ordinal or multinomial fit the count per category over \\w\\ new
-  trials, an array of draws by rows by categories, so `weights = 1` on a
-  fit to categories gives each draw's category as a unit vector. A
-  weight of 0 is zero new trials and draws zero counts, by every route;
-  a row not to be drawn is left out of `newdata`. With no `newdata`, the
-  weights given replace the fit's own at the training rows for the
-  predictive draws, worked from the stored draws, and a training row
-  whose fit weight is 0 keeps its `NA` draws when `predict` is given no
-  weights. The types that draw nothing read no weight, and a missing
-  weight follows `na.action`. A `family = "hurdle.lognormal"` fit takes
-  weights of 0 and 1 on both its parts, with the same rows and the same
-  result (see the `family` item). Where the fit took its weights from a
-  column of its data on the formula interface (`weights = w` or an
-  expression of columns, not a vector) and `predict` is given `newdata`
-  that hold those columns and no `weights`, the column is read from
-  `newdata` alone, never from the calling environment, and means what
-  the fit's weights do, as a test sample's do: a precision on a gaussian
-  or Student-t fit, so `predict(fit, d, type = "ppd")` on the training
-  frame `d` equals the same call with `weights = d$w`; one new
-  observation on the other families, a binomial fit still drawing at the
-  trials its response columns give; and a weight of 0, or a missing one
-  under `na.pass`, gives `NA` draws with no warning, every other draw
-  unchanged. A missing weight in the column is answered by `na.action`
-  as a missing `weights` is. `newdata` without the column, and a fit
-  whose weights were a vector, draw as with no `weights`: at weight 1, a
-  binomial fit at the trials its response columns give where `newdata`
-  carry them. The column is checked by the fit's rule, as a test
-  sample's weights are, and must be numeric. A test frame's weights
-  column holding a missing value is refused at fit time, naming the rows
-  and saying to fill them, drop them from `test`, or give `predict` the
-  rows with `na.action = na.pass`.
+  trials, an array of draws by rows by categories, a multinomial count
+  fit given none drawing at the trials `newdata`'s response columns
+  give, as a binomial fit does, so `weights = 1` on a fit to categories
+  gives each draw's category as a unit vector. A weight of 0 is zero new
+  trials and draws zero counts, by every route; a row not to be drawn is
+  left out of `newdata`. With no `newdata`, the weights given replace
+  the fit's own at the training rows for the predictive draws, worked
+  from the stored draws, and a training row whose fit weight is 0 keeps
+  its `NA` draws when `predict` is given no weights. The types that draw
+  nothing read no weight, and a missing weight follows `na.action`. A
+  `family = "hurdle.lognormal"` fit takes weights of 0 and 1 on both its
+  parts, with the same rows and the same result (see the `family` item).
+  Where the fit took its weights from a column of its data on the
+  formula interface (`weights = w` or an expression of columns, not a
+  vector) and `predict` is given `newdata` that hold those columns and
+  no `weights`, the column is read from `newdata` alone, never from the
+  calling environment, and means what the fit's weights do, as a test
+  sample's do: a precision on a gaussian or Student-t fit, so
+  `predict(fit, d, type = "ppd")` on the training frame `d` equals the
+  same call with `weights = d$w`; one new observation on the other
+  families, a binomial fit still drawing at the trials its response
+  columns give; and a weight of 0, or a missing one under `na.pass`,
+  gives `NA` draws with no warning, every other draw unchanged. A
+  missing weight in the column is answered by `na.action` as a missing
+  `weights` is. `newdata` without the column, and a fit whose weights
+  were a vector, draw as with no `weights`: at weight 1, a binomial fit
+  at the trials its response columns give where `newdata` carry them.
+  The column is checked by the fit's rule, as a test sample's weights
+  are, and must be numeric. A test frame's weights column holding a
+  missing value is refused at fit time, naming the rows and saying to
+  fill them, drop them from `test`, or give `predict` the rows with
+  `na.action = na.pass`.
 
 - offset:
 
@@ -642,36 +644,39 @@ nobs(object, ...)
   `fitted(type = "ppd")` estimates \\n p\\ and its residual is \\k - n
   p\\. `fit$y` keeps the two columns as written. At new rows
   `predict(type = "ppd")` draws \\\mathrm{Binomial}(w, p)\\ with \\w\\
-  from its `weights`, as on a 0/1 fit; where no weights are given and
-  `newdata` carries the response's columns, every one the formula's
-  left-hand side names, a row draws \\\mathrm{Binomial}(k + f, p)\\ at
-  the trials they give, and otherwise one trial. A fit made through the
-  matrix interface carries no response columns to read, so its new rows
-  draw one trial each unless `predict` is given `weights`, their trials;
-  the formula route reads the trials from new data that carry both
-  columns. A row missing either count is treated as a row missing its
-  weight: refused by default, its draws `NA` under
-  `na.action = na.pass`, dropped under `na.omit`; columns missing a
-  count in every row read as absent, one trial a row. A row of the test
-  sample draws at the trials its columns give, as `predict` does, a test
-  weight of 0 holding it out and other weights not changing the trials;
-  a test row missing a count is refused before the run, and a test
-  sample without the columns draws one trial a row. The probabilities do
-  not read the columns. A weight \\w\\ counts copies of the row: the row
-  stands for \\w n\\ trials in the likelihood, its log-likelihood is \\w
-  \log \mathrm{dbinom}(k; n, p)\\, the binomial coefficient included as
-  in `glm`'s `logLik`, and its predictive draw is still one row's,
-  \\\mathrm{Binomial}(n, p)\\. A row of no trials is out of the
-  likelihood, with a warning, as a multinomial row of no trials is: its
-  fitted probability is still reported, its draws are 0, its
-  log-likelihood is 0 in every draw and its residual \\-p\\, its
-  observed proportion read as 0. `glm`'s other spelling, a proportion
-  with the trials as `weights`, is refused with a message showing the
-  `cbind` form, since a logistic weight counts copies of a row and its
-  draw is one row; `binomial("probit")` with successes and failures is
-  refused, the probit binomial not being fitted.
-  [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) takes
-  the binomial response as `bart` does.
+  from its `weights`, as on a 0/1 fit; where no weights are given, a row
+  of `newdata` draws at the trials the formula's left-hand side gives
+  there, \\\mathrm{Binomial}(k + f, p)\\, and otherwise one trial. The
+  trials are read wherever they do not depend on a count the row lacks:
+  the left-hand side is evaluated with a column absent from `newdata`,
+  or missing at a row, set to each of several values, and a row whose
+  total is the same at every one takes it, so a fit written
+  `cbind(k, n - k)` draws at \\n\\ at rows without \\k\\, while
+  `cbind(k, f)` needs both. A fit made through the matrix interface
+  carries no response columns to read, so its new rows draw one trial
+  each unless `predict` is given `weights`, their trials. A row whose
+  trials are unknown is treated as a row missing its weight: refused by
+  default, its draws `NA` under `na.action = na.pass`, dropped under
+  `na.omit`; trials unknown in every row read as absent, one trial a
+  row. A row of the test sample draws at the trials its columns give, as
+  `predict` does, a test weight of 0 holding it out and other weights
+  not changing the trials; a test row whose trials are unknown is
+  refused before the run, and a test sample without them draws one trial
+  a row. The probabilities do not read the columns. A weight \\w\\
+  counts copies of the row: the row stands for \\w n\\ trials in the
+  likelihood, its log-likelihood is \\w \log \mathrm{dbinom}(k; n, p)\\,
+  the binomial coefficient included as in `glm`'s `logLik`, and its
+  predictive draw is still one row's, \\\mathrm{Binomial}(n, p)\\. A row
+  of no trials is out of the likelihood, with a warning, as a
+  multinomial row of no trials is: its fitted probability is still
+  reported, its draws are 0, its log-likelihood is 0 in every draw and
+  its residual \\-p\\, its observed proportion read as 0. `glm`'s other
+  spelling, a proportion with the trials as `weights`, is refused with a
+  message showing the `cbind` form, since a logistic weight counts
+  copies of a row and its draw is one row; `binomial("probit")` with
+  successes and failures is refused, the probit binomial not being
+  fitted. [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md)
+  takes the binomial response as `bart` does.
 
   `family = "multinomial"` fits a K-category softmax classifier: K
   forests, one per category, coupled through an interleaved Polya-Gamma
@@ -1034,7 +1039,11 @@ nobs(object, ...)
   rows. A `"hurdle.lognormal"` fit reads its 0/1 weights as membership
   in both parts and refuses `"precision"`. The reading is fixed when the
   sampler is created: `$setModel` cannot change it, and `$setWeights`,
-  `$setData` and `predict` read new weights under it.
+  `$setData` and `predict` read new weights under it. A gaussian,
+  Student-t or variance-forest fit records it as `fit$weights.type`,
+  weighted or not (see
+  [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
+  ‘Value’).
 
 - sigest:
 
@@ -2143,15 +2152,19 @@ argument above. A discrete-time hazard fit
 [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
 dispatches its survival-curve branch on it. Under `keepFits = FALSE`,
 `yhat.train`/`yhat.train.mean`/`yhat.test`/`yhat.test.mean`,
-`s.train`/`s.test`, and `forestFits`/`glue`/`bases`, with the
-`"forest.labels"` and `"forest.unit"` attributes, are all ABSENT (not
-`NULL` within the list) rather than present-but-empty;
-`plot`/`extract`/`fitted`/`residuals`/`predict` then name `keepFits` in
-their error rather than failing on a bare `NULL`. The model
-descriptors - `family`, `family.spec`, `n.forests`, and on a family with
-a residual distribution `resid.scale` - are set by the model rather than
-by run options, so they survive `keepFits = FALSE` and the fit's own
-SHAPE stays readable even with every per-observation channel dropped.
+`s.train`/`s.test`, and `forestFits`/`bases`/`basis.terms` are all
+ABSENT (not `NULL` within the list) rather than present-but-empty, a fit
+of several forests keeping `glue`, its labels and `basis.summary` in
+their place (see
+[`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
+‘Value’); `plot`, `extract`, `fitted`, `residuals` and `predict` at the
+training rows then name `keepFits` in their error rather than failing on
+a bare `NULL`, while `predict` at new rows replays the saved trees as on
+any fit. The model descriptors - `family`, `family.spec`, `n.forests`,
+and on a family with a residual distribution `resid.scale` - are set by
+the model rather than by run options, so they survive `keepFits = FALSE`
+and the fit's own SHAPE stays readable even with every per-observation
+channel dropped.
 
 The remaining families - `"multinomial"`, `"ordinal"`, `"nbinom"`, and
 `"hurdle.lognormal"` - return their own list class instead, never
@@ -2214,38 +2227,42 @@ returned as an integer code (1-based, indexing the fit's captured
 whose response is a count matrix, its training rows instead draw a
 vector of category counts with that row's number of trials,
 `rmultinom(1, n_i, p)` per draw and row (all zeros at a row with no
-trial), in an array shaped like `"ev"`, while its test rows, whose trial
-counts are unknown, draw a one-trial count vector, the unit vector of a
-category, in the same shape. A row of weight 0, training or test, has
-`NA` draws (see the `weights` item). `extract`/`fitted`/`predict` with
-`type = "bart"`, and `extract`/`fitted`/`predict` with
-`type = "forest"`, error naming the reason: the run records only the
-identified softmax probabilities, and a category's forest is a latent
-whose level is reproducibly structured yet not identified (in the same
-sense as BCF's \\a\\), so a raw replay would read as signal - the
-identified content is the log-ratio, which the logs of the reported
-probabilities carry. `predict(object, newdata)` requires `object` fit
-with `keepTrees = TRUE` (error otherwise); it codes `newdata` to the
-training columns exactly as `predict.bart` does and returns a
-levels-named (`n.chains` \\\times\\) `n.samples` \\\times\\ number of
-new observations \\\times\\ K probability array, the
+trial), in an array shaped like `"ev"`, while its test rows draw at the
+trials the formula's left-hand side gives on `test`, read as `predict`
+reads them at `newdata` (see the `family` item's binomial paragraph), a
+test weight then only holding a row out, and otherwise a one-trial count
+vector, the unit vector of a category, in the same shape. A row of
+weight 0, training or test, has `NA` draws (see the `weights` item).
+`extract`/`fitted`/`predict` with `type = "bart"`, and
+`extract`/`fitted`/`predict` with `type = "forest"`, error naming the
+reason: the run records only the identified softmax probabilities, and a
+category's forest is a latent whose level is reproducibly structured yet
+not identified (in the same sense as BCF's \\a\\), so a raw replay would
+read as signal - the identified content is the log-ratio, which the logs
+of the reported probabilities carry. `predict(object, newdata)` requires
+`object` fit with `keepTrees = TRUE` (error otherwise); it codes
+`newdata` to the training columns exactly as `predict.bart` does and
+returns a levels-named (`n.chains` \\\times\\) `n.samples` \\\times\\
+number of new observations \\\times\\ K probability array, the
 `yhat.test`/`yhat.train` convention; `type = "ppd"` draws one category
 per posterior draw the same way `extract(object, type = "ppd")` does on
-a factor response, and on a count-matrix fit a one-trial count vector,
-since the trial count of a new row is unknown; with `weights`, each draw
-is instead the count per category over that many new trials, in an array
-shaped like `"ev"`, at `newdata` or, without it, at the training rows in
-place of their trials, a weight of 0 drawing K zero counts (see the
-`weights` item); `type = "bart"` and `type = "forest"` are named only to
-be refused, for the non-identification reason above; `type = "class"`
-returns the same argmax factor `fitted(object, type = "class")` does,
-over the probability draws `predict` itself replays; paired with
-`ci.level` it is refused by name instead - a class prediction is a label
-rather than a quantity with a credible band. `offset` supplies the
-per-category shift at the new rows, required on a fit trained with an
-`offset` and reproducing `yhat.train` when the training offset is passed
-back at the training rows. `residuals(object)` returns an n \\\times\\ K
-matrix, the observed proportion (an indicator for a factor response,
+a factor response, and on a count-matrix fit a count vector at the
+trials `newdata`'s count columns give on the formula interface, read as
+a binomial fit's are (see the `family` item), else a one-trial count
+vector; with `weights`, each draw is instead the count per category over
+that many new trials, in an array shaped like `"ev"`, at `newdata` or,
+without it, at the training rows in place of their trials, a weight of 0
+drawing K zero counts (see the `weights` item); `type = "bart"` and
+`type = "forest"` are named only to be refused, for the
+non-identification reason above; `type = "class"` returns the same
+argmax factor `fitted(object, type = "class")` does, over the
+probability draws `predict` itself replays; paired with `ci.level` it is
+refused by name instead - a class prediction is a label rather than a
+quantity with a credible band. `offset` supplies the per-category shift
+at the new rows, required on a fit trained with an `offset` and
+reproducing `yhat.train` when the training offset is passed back at the
+training rows. `residuals(object)` returns an n \\\times\\ K matrix, the
+observed proportion (an indicator for a factor response,
 `y / rowSums(y)` for a count-matrix one, 0 at a row with no trial as
 `glm` takes a zero-weight row) minus the fitted probability in
 `fitted(object)`, per category. `extract`'s `combineChains` (default
@@ -2564,7 +2581,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001390
+#> total seconds in loop: 0.001762
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2601,7 +2618,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000705
+#> total seconds in loop: 0.000962
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2636,7 +2653,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001045
+#> total seconds in loop: 0.001307
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2690,7 +2707,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001504
+#> total seconds in loop: 0.002018
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 
