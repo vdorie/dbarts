@@ -17,8 +17,22 @@ setMethod("$", "dbartsSampler", function(x, name) {
       inherits(data, "dbartsData") &&
         !("counts" %in% names(attributes(data)))
     ) {
+      # print is the one door that can answer without the engine
+      if (identical(name, "show")) {
+        return(function() showSavedSampler(x))
+      }
       refuseSavedBy09x(x, "sampler")
     }
   }
   do.call(refObjectDollar, list(x, name))
 })
+
+## What print shows of a sampler saved by 0.9-x: what 0.9-x showed, its name
+## and its call, and the refit sentence as a note.
+showSavedSampler <- function(sampler) {
+  cat("dbarts sampler\n")
+  cat("  call: ")
+  writeLines(deparse(sampler$control@call))
+  message("Note: ", savedBy09xSentence("sampler"))
+  invisible(NULL)
+}

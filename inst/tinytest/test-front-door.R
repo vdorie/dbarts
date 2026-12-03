@@ -1038,7 +1038,24 @@ expect_error(
   pattern = savedSamplerMsg
 )
 expect_error(savedSampler$setResponse(yFD), pattern = savedSamplerMsg)
-expect_error(print(savedSampler), pattern = savedSamplerMsg)
+# print of a saved sampler shows what 0.9-x showed, its name and its call,
+# and the refit sentence as a note
+samplerPrintMsgs <- character()
+samplerPrintOut <- withCallingHandlers(
+  capture.output(samplerPrintValue <- print(savedSampler)),
+  message = function(m) {
+    samplerPrintMsgs <<- c(samplerPrintMsgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+expect_identical(samplerPrintOut[1L], "dbarts sampler")
+expect_true(grepl("^  call: ", samplerPrintOut[2L]))
+expect_identical(length(samplerPrintMsgs), 1L)
+expect_true(grepl(
+  paste0("^Note: this ", savedSamplerMsg),
+  samplerPrintMsgs
+))
+rm(samplerPrintOut, samplerPrintMsgs, samplerPrintValue)
 # print of a saved fit shows its call and the refit sentence as a note
 savedPrintOut <- character()
 savedPrintMsgs <- character()
@@ -1057,6 +1074,20 @@ expect_identical(length(savedPrintMsgs), 1L)
 expect_true(grepl(paste0("^Note: this fit was ", savedMsg), savedPrintMsgs))
 expect_identical(savedPrintValue, savedFit)
 rm(savedPrintOut, savedPrintMsgs, savedPrintValue)
+# a fit saved by 0.9-x without its trees prints the family 0.9-x's draws imply,
+# not a blank line: no family element, and a sigma, is a gaussian fit
+noFamily <- unserialize(serialize(stateFit, NULL))
+noFamily$family <- NULL
+noFamily$fit <- NULL
+noFamily$sigma <- c(1, 1)
+expect_true(any(
+  capture.output(print(noFamily)) == "family: gaussian"
+))
+noFamily$sigma <- NULL
+expect_true(any(
+  capture.output(print(noFamily)) == "family: probit"
+))
+rm(noFamily)
 expect_true(inherits(savedSampler$data, "dbartsData"))
 expect_true(inherits(savedSampler$control, "dbartsControl"))
 expect_true(inherits(savedSampler$model, "dbartsModel"))

@@ -1181,20 +1181,18 @@ packageRbartResults <- function(
 
 ## An rbart fit saved by dbarts 0.9-x holds samplers that predate the fields
 ## this version re-creates them from, so they cannot be used.
-refuseLegacyRbart <- function(object) {
-  if (
-    !is.null(object$fit) &&
-      !exists(
-        "activeRows",
-        envir = as.environment(object$fit[[1L]]),
-        inherits = FALSE
-      )
-  ) {
-    stop(
-      "this fit was saved by dbarts 0.9-x; dbarts 1.0-0 cannot read its ",
-      "trees; refit with this version",
-      call. = FALSE
+isLegacyRbart <- function(object) {
+  !is.null(object$fit) &&
+    !exists(
+      "activeRows",
+      envir = as.environment(object$fit[[1L]]),
+      inherits = FALSE
     )
+}
+
+refuseLegacyRbart <- function(object) {
+  if (isLegacyRbart(object)) {
+    stop(savedBy09xSentence(), call. = FALSE)
   }
   invisible(NULL)
 }
@@ -1675,6 +1673,10 @@ nobs.rbart <- function(object, ...) {
 }
 print.rbart <- function(x, ...) {
   printCall(x)
+  # a fit saved by 0.9-x says what to do as a note, as bart's does
+  if (isLegacyRbart(x)) {
+    message("Note: ", savedBy09xSentence())
+  }
   invisible(x)
 }
 

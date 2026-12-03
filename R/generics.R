@@ -5795,7 +5795,7 @@ fitSynopsis <- function(x) {
     varcountDims[1L]
   }
 
-  cat("family: ", x$family, "\n", sep = "")
+  cat("family: ", fitFamily(x), "\n", sep = "")
   cat("n.chains: ", n.chains, "\n", sep = "")
   if (!is.null(control)) {
     # the block below shows a fit of several forests' counts, and their total

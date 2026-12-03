@@ -422,6 +422,28 @@ fit <- fitRbart(sim$eta ~ x, group.by = g)
 fit$fit <- list(new.env())
 expect_error(predict(fit, x, g), "saved by dbarts 0.9-x")
 expect_error(dbarts::extract(fit, type = "trees"), "saved by dbarts 0.9-x")
+# print shows the call and then the refit sentence as a note, worded as
+# bart's, and returns the fit
+rbartPrintMsgs <- character()
+rbartPrintOut <- withCallingHandlers(
+  capture.output(rbartPrintValue <- print(fit)),
+  message = function(m) {
+    rbartPrintMsgs <<- c(rbartPrintMsgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+expect_true(any(grepl("^Call:", rbartPrintOut)))
+expect_identical(
+  rbartPrintMsgs,
+  paste0("Note: ", dbarts:::savedBy09xSentence(), "\n")
+)
+expect_identical(rbartPrintValue, fit)
+expect_error(
+  predict(fit, x, g),
+  dbarts:::savedBy09xSentence(),
+  fixed = TRUE
+)
+rm(rbartPrintMsgs, rbartPrintOut, rbartPrintValue)
 rm(n, sim, x, g, yBinary, w, nThreads, seen, result, three, refused, fit)
 
 # --- recovery on a simulated design ---
