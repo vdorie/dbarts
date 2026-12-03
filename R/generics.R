@@ -68,63 +68,107 @@ binomialObserved <- function(y, type) {
   ifelse(trials > 0, y[, 1L] / pmax(trials, 1), 0)
 }
 
-# The trials new rows of a binomial fit carry (dec-B638, dec-B641): the fit's
-# response expression, cbind(successes, failures) as its formula wrote it,
-# evaluated on 'newdata' where newdata holds every column it names and gives
-# two columns of non-negative whole numbers. A row missing either count is NA,
-# its na.action's to answer as a missing weight's is; NULL where every row
-# misses one, as where newdata lacks a column, the rows then drawing one trial.
-# The columns the expression names ride along as the attribute "columns", for
-# a refusal. 'response' is the one-sided formula a fit records; 'argument'
-# names the new data in a refusal.
-binomialNewDataTrials <- function(response, newdata, argument = "newdata") {
-  if (is.null(response) || is.null(newdata)) {
-    return(NULL)
-  }
-  if (is.matrix(newdata)) {
-    if (is.null(colnames(newdata))) {
-      return(NULL)
-    }
-    newdata <- as.data.frame(newdata)
-  }
-  if (!is.list(newdata)) {
+# The trials new rows of a count fit carry (dec-B638, dec-B741): the fit's
+# response expression, as its formula wrote it, evaluated on the data frame
+# 'newdata' to a matrix of 'width' columns of non-negative whole numbers,
+# whose row totals are the trials. Where a variable the expression reads is
+# absent from newdata, or missing at a row, the expression is evaluated with
+# it at each of four probe values, and a row whose total is the same at every
+# one takes that total (dec-B734): cbind(k, n - k) reads n without k, while
+# cbind(k, f) without k does not. A row whose total moves is NA, its
+# na.action's to answer as a missing weight's is (dec-B641); NULL where every
+# row is, the rows then drawing one trial. The columns the expression names
+# ride along as the attribute "columns", for a refusal. 'response' is the
+# one-sided formula a fit records, 'what' names its counts in a refusal and
+# 'argument' the new data.
+countNewDataTrials <- function(
+  response,
+  newdata,
+  width,
+  what,
+  argument = "newdata"
+) {
+  if (is.null(response) || !is.data.frame(newdata) || nrow(newdata) == 0L) {
     return(NULL)
   }
   expression <- response[[2L]]
   columns <- all.vars(expression)
-  if (!all(columns %in% names(newdata))) {
-    return(NULL)
-  }
-  value <- tryCatch(
-    eval(expression, newdata, environment(response)),
-    error = function(e) NULL
-  )
-  if (!is.matrix(value) || ncol(value) != 2L || nrow(value) != NROW(newdata)) {
-    return(NULL)
-  }
-  # columns present but not counts are refused: a character or factor
-  # column among them, which cbind would turn to text or to codes, is not a
-  # count, as at fit time
+  present <- intersect(columns, names(newdata))
   prefix <- paste0("'", argument, "': ")
-  refuseNonNumericBinomialColumns(
-    expression,
-    newdata,
-    environment(response),
-    prefix
-  )
-  if (is.character(value)) {
-    validateBinomialCounts(value, prefix)
+  numRows <- nrow(newdata)
+  # a character or factor column is not a count, as at fit time, and is
+  # refused before arithmetic on it can warn
+  unknown <- rep_len(length(present) < length(columns), numRows)
+  for (name in present) {
+    column <- newdata[[name]]
+    if (is.factor(column) || is.character(column)) {
+      stop(prefix, what, " must be numeric", call. = FALSE)
+    }
+    unknown <- unknown |
+      if (is.matrix(column)) rowSums(is.na(column)) > 0L else is.na(column)
   }
-  if (all(rowSums(is.na(value)) > 0L)) {
+  probes <- countProbeValues(length(columns))
+  rounds <- lapply(seq_len(nrow(probes)), function(round) {
+    probed <- newdata
+    for (index in seq_along(columns)) {
+      name <- columns[[index]]
+      value <- probes[round, index]
+      if (name %in% present) {
+        probed[[name]][is.na(probed[[name]])] <- value
+      } else {
+        probed[[name]] <- rep_len(value, numRows)
+      }
+    }
+    value <- tryCatch(
+      eval(expression, probed, environment(response)),
+      error = function(e) NULL
+    )
+    if (!is.matrix(value) || ncol(value) != width || nrow(value) != numRows) {
+      return(NULL)
+    }
+    value
+  })
+  if (any(vapply(rounds, is.null, NA))) {
     return(NULL)
   }
-  trials <- as.double(rowSums(validateBinomialCounts(value, prefix)))
+  # a row no probe reached reads the same in every round; its counts are the
+  # data's and are held to what a fit's are
+  counts <- rounds[[1L]]
+  counts[unknown, ] <- NA
+  trials <- as.double(rowSums(validateCounts(counts, what, prefix)))
+  totals <- matrix(vapply(rounds, rowSums, numeric(numRows)), numRows)
+  recovered <- unknown &
+    apply(totals, 1L, function(total) !anyNA(total) && all(total == total[1L]))
+  if (any(recovered)) {
+    implied <- matrix(NA_real_, numRows, 1L)
+    implied[recovered, 1L] <- totals[recovered, 1L]
+    trials[recovered] <- validateCounts(implied, what, prefix)[recovered, 1L]
+  }
+  if (all(is.na(trials))) {
+    return(NULL)
+  }
   structure(trials, columns = columns)
 }
 
-# The subject and verb a refusal of a binomial's new rows missing a count
+# The values countNewDataTrials probes a count expression's unknown variables
+# at, a round per row and a variable per column: distinct primes, so a total
+# that moves with an unknown variable is not read as constant by the
+# coincidence two values could give.
+countProbeValues <- function(numVariables, numRounds = 4L) {
+  primes <- integer(0L)
+  candidate <- 101L
+  while (length(primes) < numVariables * numRounds) {
+    if (all(candidate %% seq.int(2L, floor(sqrt(candidate))) != 0L)) {
+      primes <- c(primes, candidate)
+    }
+    candidate <- candidate + 1L
+  }
+  matrix(as.double(primes), numRounds, numVariables)
+}
+
+# The subject and verb a refusal of a count fit's new rows missing a count
 # opens with (dec-B641): the columns its response expression reads.
-binomialTrialsMissingSubject <- function(trials) {
+countTrialsMissingSubject <- function(trials) {
   columns <- attr(trials, "columns")
   paste0(
     if (length(columns) > 1L) {
@@ -1526,12 +1570,17 @@ predict.bart <- function(
   }
 
   refusePredictWeightsForm(weights)
-  # a binomial's new rows carrying its successes and failures, and no weights
-  # stated, draw at those trials (dec-B638); a row missing one is answered by
+  # a binomial's new rows giving its trials, and no weights stated, draw at
+  # them (dec-B638, dec-B734); a row whose trials are unknown is answered by
   # na.action as a missing weight is (dec-B641)
   trials <- NULL
   if (type == "ppd" && is.null(weights) && fitIsBinomial(object)) {
-    trials <- binomialNewDataTrials(object[["trials.response"]], newdata)
+    trials <- countNewDataTrials(
+      object[["trials.response"]],
+      newdata,
+      2L,
+      binomialCountsWhat
+    )
   }
 
   # the fit's offset argument and offset() terms are evaluated on newdata, as
@@ -1565,7 +1614,7 @@ predict.bart <- function(
       if (!is.null(trials)) {
         list(
           trials = list(
-            subject = binomialTrialsMissingSubject(trials),
+            subject = countTrialsMissingSubject(trials),
             remedy = ", or state the trials in 'weights'"
           )
         )
@@ -3148,26 +3197,27 @@ multinomialPpdFromProbs <- function(probs, n.chains = 1L) {
 # The posterior predictive draws of an ordinal or multinomial fit at its own
 # rows, from its category probabilities 'probs' (K trailing), in the shape of
 # its response: a category per draw and row, or on a multinomial fit to count
-# rows a count vector, at the row's trials at a training row and at one trial
-# at a test row, whose trials are unknown. A row is one observation like it,
-# whatever its weight; a training row out of the likelihood and a row of
+# rows a count vector, at the row's trials at a training row and at a test
+# row whose frame gave them, else at one trial. A row is one observation like
+# it, whatever its weight; a training row out of the likelihood and a row of
 # weight 0 have NA draws, drawn first so the stream is the one without them.
-# predict's weights at the training rows (fitPpdWeights) are trials instead:
-# each draw the count per category over that many new trials, a 0 all zeros.
+# predict's weights at the training rows and a test frame's trials
+# (fitPpdWeights) are trials instead: each draw the count per category over
+# that many trials, a 0 all zeros, the test rows of weight 0 NA.
 categoryPpd <- function(object, probs, n.chains, sample) {
   d <- dim(probs)
   nObs <- d[length(d) - 1L]
   ppd <- fitPpdWeights(object, sample)
-  if (isTRUE(ppd$trials)) {
-    return(multinomialCountPpdFromProbs(
+  countFit <- isTRUE(ppd$trials) ||
+    (inherits(object, "bartMultinomial") && !is.factor(object[["y"]]))
+  result <- if (isTRUE(ppd$trials)) {
+    multinomialCountPpdFromProbs(
       probs,
       rep_len(ppd$weights, nObs),
       n.chains,
       drawZero = TRUE
-    ))
-  }
-  countFit <- inherits(object, "bartMultinomial") && !is.factor(object[["y"]])
-  result <- if (!countFit) {
+    )
+  } else if (!countFit) {
     multinomialPpdFromProbs(probs, n.chains)
   } else if (sample == "train") {
     multinomialCountPpdFromProbs(probs, rowSums(object[["y"]]), n.chains)
@@ -3189,7 +3239,7 @@ categoryPpd <- function(object, probs, n.chains, sample) {
 # category margin: its probabilities (type = "ev"), and its posterior
 # predictive draws where they are counts - under predict's weights, and on a
 # multinomial fit to count rows, at a training row its trials' and at a new
-# row one trial's.
+# row the trials it gives or one trial's.
 categoryDrawsCount <- function(object, type, weights) {
   type == "ev" ||
     (type == "ppd" &&
@@ -3198,10 +3248,10 @@ categoryDrawsCount <- function(object, type, weights) {
 }
 
 # predict's posterior predictive draws at new rows of an ordinal or
-# multinomial fit: under 'weights' the count per category over that many new
-# trials, a 0 all zeros; without them the response's shape, a category, or on
-# a fit to count rows the count vector of one trial, a new row's trials being
-# unknown. Every count vector is drawn by the one routine, so on a count fit
+# multinomial fit: under 'weights', or the trials the rows give, the count per
+# category over that many new trials, a 0 all zeros; without them the
+# response's shape, a category, or on a fit to count rows the count vector of
+# one trial, a new row's trials being unknown. Every count vector is drawn by the one routine, so on a count fit
 # no weights and weights of 1 draw alike.
 newRowCategoryPpd <- function(object, probs, n.chains, weights) {
   countFit <- inherits(object, "bartMultinomial") && !is.factor(object[["y"]])
@@ -3466,8 +3516,19 @@ predict.bartMultinomial <- function(
     identical(object$levels.source, "index")
   )
   refusePredictWeightsForm(weights)
-  # a missing offset or weight row is incomplete the same way an unroutable
-  # predictor is (dec-A89)
+  # a count fit's new rows giving its trials, and no weights stated, draw at
+  # them, as a binomial's do (dec-B741)
+  trials <- NULL
+  if (type == "ppd" && is.null(weights)) {
+    trials <- countNewDataTrials(
+      object[["trials.response"]],
+      newdata,
+      object$K,
+      multinomialCountsWhat
+    )
+  }
+  # a missing offset, weight or count row is incomplete the same way an
+  # unroutable predictor is (dec-A89)
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
   }
@@ -3475,15 +3536,29 @@ predict.bartMultinomial <- function(
     newdata,
     object$fit$data@x,
     na.action,
-    list(offset = offset, weights = weights, column = column),
+    list(offset = offset, weights = weights, trials = trials, column = column),
     dataMissingSeen(object$fit$data),
-    labels = weightsColumnLabels(column)
+    labels = c(
+      if (!is.null(trials)) {
+        list(
+          trials = list(
+            subject = countTrialsMissingSubject(trials),
+            remedy = ", or state the trials in 'weights'"
+          )
+        )
+      },
+      weightsColumnLabels(column)
+    )
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
     on.exit(restoreSeed(), add = TRUE)
   }
-  weights <- subsetPredictInput(weights, rows, "weights")
+  weights <- subsetPredictInput(
+    if (is.null(trials)) weights else as.double(trials),
+    rows,
+    "weights"
+  )
   if (type == "ppd" && !is.null(weights)) {
     refuseUnfitPredictiveWeights(object, weights)
   }

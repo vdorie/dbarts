@@ -1805,25 +1805,38 @@ bart <- function(
       if (is.null(levels)) {
         levels <- as.character(seq_len(ncol(y)))
       }
+      # read ahead of the run, so a test row whose trials are unknown is
+      # refused before the fit
+      countTrials <- countFitTrials(
+        formula,
+        matchedCall,
+        callingEnv,
+        ncol(y),
+        multinomialCountsWhat
+      )
 
       announcePendingAuto()
+      result <- bart2MultinomialCounts(
+        matchedCall,
+        callingEnv,
+        control,
+        y,
+        levels,
+        sigest,
+        combineChains,
+        offset = multinomialOffset,
+        offset.test = multinomialOffsetTest,
+        keepSampler = keepSampler,
+        samplerOnly = samplerOnly
+      )
+      if (inherits(result, "bartMultinomial")) {
+        result[names(countTrials)] <- countTrials
+      }
       return(withFamilySpec(
         familySpec,
         family,
         withMultinomialTestWeights(
-          bart2MultinomialCounts(
-            matchedCall,
-            callingEnv,
-            control,
-            y,
-            levels,
-            sigest,
-            combineChains,
-            offset = multinomialOffset,
-            offset.test = multinomialOffsetTest,
-            keepSampler = keepSampler,
-            samplerOnly = samplerOnly
-          ),
+          result,
           multinomialTestWeights,
           multinomialWeightsArgument
         )
@@ -2041,7 +2054,12 @@ bart <- function(
   refuseUnsplittableFit(sampler$data)
   # read ahead of the run, so a test frame's columns that are not counts are
   # refused before the fit
-  binomialTrials <- binomialFitTrials(sampler, formula, matchedCall, callingEnv)
+  binomialTrials <- if (
+    identical(sampler$model@family, "logistic") &&
+      NCOL(dataCounts(sampler$data)) == 2L
+  ) {
+    countFitTrials(formula, matchedCall, callingEnv, 2L, binomialCountsWhat)
+  }
 
   control <- sampler$control
 
@@ -2243,33 +2261,30 @@ withMultinomialTestWeights <- function(result, weights, argument = NULL) {
   result
 }
 
-# What a binomial fit's new rows read their trials from (dec-B638), for the
-# packaged fit: the response expression as the formula wrote it, a one-sided
-# formula in the formula's environment, and the trials a test frame carrying
-# its columns gives, whatever its weights, which only hold rows out (dec-B690);
-# a test row missing one of its counts is refused (dec-B641). An empty list on
-# any other fit.
-binomialFitTrials <- function(sampler, formula, matchedCall, env) {
-  if (
-    !is.formula(formula) ||
-      length(formula) != 3L ||
-      !identical(sampler$model@family, "logistic") ||
-      NCOL(dataCounts(sampler$data)) != 2L
-  ) {
+# What a count fit's new rows read their trials from (dec-B638, dec-B741),
+# for the packaged fit of a binomial or multinomial count response 'width'
+# columns wide: the response expression as the formula wrote it, a one-sided
+# formula in the formula's environment, and the trials a test frame gives,
+# whatever its weights, which only hold rows out (dec-B690); a test row whose
+# trials are unknown is refused (dec-B641). 'what' names the counts in a
+# refusal. An empty list where the fit was not made from a formula.
+countFitTrials <- function(formula, matchedCall, env, width, what) {
+  if (!is.formula(formula) || length(formula) != 3L) {
     return(list())
   }
   response <- formula[-2L]
   response[[2L]] <- formula[[2L]]
   result <- list(trials.response = response)
-  if (NROW(sampler$data@x.test) > 0L && !is.null(matchedCall$test)) {
+  if (!is.null(matchedCall$test)) {
     test <- eval(matchedCall$test, env)
-    trials <- binomialNewDataTrials(response, test, "test")
-    if (!is.null(trials) && length(trials) == NROW(sampler$data@x.test)) {
-      # a test row missing a count is refused before the run (dec-B641)
+    trials <- countNewDataTrials(response, test, width, what, "test")
+    if (!is.null(trials)) {
+      # a test row whose trials are unknown is refused before the run
+      # (dec-B641)
       if (anyNA(trials)) {
         stop(
           "'test': ",
-          binomialTrialsMissingSubject(trials),
+          countTrialsMissingSubject(trials),
           " missing values; fill them, drop those rows from 'test', or fit ",
           "without them and give predict(fit, newdata, na.action = na.pass) ",
           "the rows to leave at NA draws",

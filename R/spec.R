@@ -92,29 +92,26 @@ refuseNonNumericBinomialColumns <- function(
       error = function(e) NULL
     )
     if (is.factor(value) || is.character(value)) {
-      stop(
-        prefix,
-        "a binomial response's successes and failures must be numeric",
-        call. = FALSE
-      )
+      stop(prefix, binomialCountsWhat, " must be numeric", call. = FALSE)
     }
   }
   invisible(NULL)
 }
 
-## A binomial response checked: an n x 2 matrix of non-negative whole numbers,
-## a row with a missing cell left to the caller's na.action. 'prefix' leads
-## the message where a door names itself. Returns the counts as integers.
-validateBinomialCounts <- function(counts, prefix = "") {
+## What a binomial and a multinomial response's counts are called in a refusal.
+binomialCountsWhat <- "a binomial response's successes and failures"
+multinomialCountsWhat <- "a multinomial response's counts"
+
+## A count response checked: a matrix of non-negative whole numbers, a row with
+## a missing cell left to the caller's na.action. 'what' names the counts and
+## 'prefix' leads the message where a door names itself. Returns the counts as
+## integers.
+validateCounts <- function(counts, what, prefix = "") {
   if (is.data.frame(counts)) {
     counts <- as.matrix(counts)
   }
   if (!is.numeric(counts) && !is.logical(counts)) {
-    stop(
-      prefix,
-      "a binomial response's successes and failures must be numeric",
-      call. = FALSE
-    )
+    stop(prefix, what, " must be numeric", call. = FALSE)
   }
   # a count past the integer range, an infinite one included, is past the
   # trials cap, and is refused here rather than read as NA by the integer
@@ -128,8 +125,8 @@ validateBinomialCounts <- function(counts, prefix = "") {
   if (length(bad) > 0L) {
     stop(
       prefix,
-      "a binomial response's successes and failures must be non-negative ",
-      "whole numbers; row(s) ",
+      what,
+      " must be non-negative whole numbers; row(s) ",
       paste(utils::head(bad, 5L), collapse = ", "),
       if (length(bad) > 5L) ", ...",
       call. = FALSE

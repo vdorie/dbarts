@@ -257,7 +257,7 @@ xbart <- function(
     ) {
       # another matrix reaches the data object, whose refusal is restated
       # in xbart's words
-      handed$counts <- validateBinomialCounts(data)
+      handed$counts <- validateCounts(data, binomialCountsWhat)
       dataCall$data <- NULL
     }
   } else if (

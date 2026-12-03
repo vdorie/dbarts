@@ -3892,7 +3892,7 @@ dbartsData <- function(
         if (dataIsMissing) NULL else data,
         environment(formula)
       )
-      formulaCounts <- validateBinomialCounts(y)
+      formulaCounts <- validateCounts(y, binomialCountsWhat)
       y <- as.double(rowSums(formulaCounts))
       responseInfo <- list(
         type = "numeric",

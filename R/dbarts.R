@@ -1662,7 +1662,7 @@ dbarts <- function(
       if (ncol(data) != 2L) {
         stop(binomialCountColumnsMessage(ncol(data), "the response is"))
       }
-      binomialCounts <- validateBinomialCounts(data)
+      binomialCounts <- validateCounts(data, binomialCountsWhat)
       matchedCall$data <- NULL
     } else if (identical(family, "probit") && ncol(data) == 2L) {
       stop(probitBinomialMessage)

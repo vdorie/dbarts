@@ -754,13 +754,18 @@
             0.9-34 stopped on it. Fits report probabilities, and
             predictive draws and the log-likelihood are binomial at a
             training row's trials; at new rows the trials are
-            \code{predict}'s weights, or, where none are given, the
-            successes and failures \code{newdata} carries, at a \code{test}
-            frame those it carries, its weights only holding rows out, and
-            one trial otherwise; a row missing a count is
-            refused by default, \code{predict}'s \code{na.action = na.pass}
-            giving it \code{NA} draws and \code{na.omit} dropping it, and
-            columns missing a count in every row are read as absent.
+            \code{predict}'s weights, or, where none are given, the total
+            the response's columns give in \code{newdata}, read wherever
+            it does not depend on a count the row lacks
+            (\code{cbind(k, n - k)} draws at \code{n} without \code{k}), at
+            a \code{test} frame the same, its weights only holding rows
+            out, and one trial otherwise; a row whose trials are unknown
+            is refused by default, \code{predict}'s
+            \code{na.action = na.pass} giving it \code{NA} draws and
+            \code{na.omit} dropping it, and trials unknown in every row
+            are read as absent. A multinomial count response,
+            \code{cbind(c1, ..., cK)}, reads its new rows' trials the
+            same way.
             A row of
             no trials is fitted and enters no likelihood. \code{xbart}'s
             \code{"log"} and \code{"mcr"} losses score the rows as their
