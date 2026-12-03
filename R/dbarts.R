@@ -2102,14 +2102,20 @@ warmStartState <- function(donor) {
 # other cut points, which re-quantizes them on the way. Returns the engine's
 # report, a list whose 'installed' is FALSE only for a donor declined; the
 # sampler's state is stored again only when the donor went in.
-installDonorTrees <- function(sampler, donor, samples, force) {
+installDonorTrees <- function(
+  sampler,
+  donor,
+  samples,
+  force,
+  door = c("'donor'", "sampler")
+) {
   ptr <- sampler$getPointer()
   refuseMultiForestWarmStart(ptr, "$installTrees")
   donorState <- warmStartState(donor)
   if (!is.null(samples)) {
     samples <- coerceOrError(samples, "integer")
   }
-  maps <- warmStartMaps(sampler, donor, donorState)
+  maps <- warmStartMaps(sampler, donor, donorState, door)
   report <- .Call(
     C_dbarts_bartcore_installForests,
     ptr,
@@ -2129,11 +2135,17 @@ installDonorTrees <- function(sampler, donor, samples, force) {
 # How a warm-start donor's columns land on the sampler's when the two are
 # matched by name: NULL, read by position, for a raw state, which carries no
 # names, and wherever matching by name reads the donor as position does.
-warmStartMaps <- function(sampler, donor, donorState) {
+# door names the argument and the object a refusal speaks of.
+warmStartMaps <- function(sampler, donor, donorState, door) {
   if (inherits(donor, "bartcoreState")) {
     return(NULL)
   }
-  maps <- donorColumnMaps(sampler, warmStartSampler(donor), donorState)
+  maps <- donorColumnMaps(
+    sampler,
+    warmStartSampler(donor),
+    donorState,
+    door
+  )
   if (is.null(maps) || donorMapsAreIdentity(maps)) NULL else maps
 }
 
@@ -2168,8 +2180,9 @@ donorMapsAreIdentity <- function(maps) {
 # Codes and positions are 1-based. Levels are matched by position where
 # either side has no labels, and a numeric donor column has no place on an
 # ordered factor. NULL where either side has no column names or a duplicated
-# or empty one.
-donorColumnMaps <- function(sampler, donorSampler, donorState) {
+# or empty one. A donor sharing no name with the sampler is refused, naming
+# door's argument and object.
+donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   x <- sampler$data@x
   donorX <- donorSampler$data@x
   names <- colnames(x)
@@ -2185,8 +2198,12 @@ donorColumnMaps <- function(sampler, donorSampler, donorState) {
   }
   columns <- match(donorNames, names)
   if (all(is.na(columns))) {
-    # a donor sharing no column name with the sampler is read by position
-    return(NULL)
+    stop(
+      door[1L],
+      " has no column names in common with this ",
+      door[2L],
+      call. = FALSE
+    )
   }
   types <- sampler$data@varTypes
   donorTypes <- donorSampler$data@varTypes

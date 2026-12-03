@@ -48,7 +48,12 @@ routesOf <- function(sampler, data) {
   sampler$getTrees(current = TRUE, newdata = data)$n
 }
 mapsOf <- function(sampler, donor) {
-  dbarts:::warmStartMaps(sampler, donor, dbarts:::warmStartState(donor))
+  dbarts:::warmStartMaps(
+    sampler,
+    donor,
+    dbarts:::warmStartState(donor),
+    c("'donor'", "sampler")
+  )
 }
 # the donor as the recipient of its own order takes it
 inOrder <- make()
@@ -59,12 +64,35 @@ taken <- "warm start: 20 of 20 donor trees taken"
 
 expect_null(mapsOf(make(), donor))
 expect_null(mapsOf(make(), stateOf(donor)))
-# a donor sharing no column name with the recipient is read by position
-# (pending a rule for that case)
+# a donor sharing no column name with the recipient is refused, from bart
+# and installTrees alike
 renamed <- frame
 names(renamed) <- toupper(names(frame))
-expect_null(mapsOf(make(renamed), donor))
-expect_true(make(renamed)$installTrees(donor))
+expect_error(
+  make(renamed)$installTrees(donor),
+  "'donor' has no column names in common with this sampler",
+  fixed = TRUE
+)
+expect_error(
+  dbarts::bart(
+    as.matrix(frame[, c("a", "b")]),
+    y,
+    n.trees = 5L,
+    n.samples = 1L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    warm.start = dbarts::dbarts(
+      as.matrix(renamed[, c("A", "B")]),
+      y,
+      n.trees = 5L,
+      control = control
+    )
+  ),
+  "'warm.start' has no column names in common with this fit",
+  fixed = TRUE
+)
 
 # a donor factor that held missing values, into a recipient of the same
 # columns that holds none: its split of the missing values alone is cut
@@ -100,7 +128,7 @@ local({
   }
   inOrder <- outcome(c("a", "f"))
   expect_false(inOrder[[1L]])
-  expect_true(grepl("cut back to fit", inOrder[[2L]], fixed = TRUE))
+  expect_true(grepl("pruned", inOrder[[2L]], fixed = TRUE))
   expect_identical(outcome(c("f", "a")), inOrder)
 })
 
@@ -124,7 +152,7 @@ before <- stateOf(recipient)
 expect_false(recipient$installTrees(donor))
 expect_identical(stateOf(recipient), before)
 line <- lineOf(make(narrower), donor)
-expect_true(grepl("cut back to fit", line, fixed = TRUE))
+expect_true(grepl("pruned", line, fixed = TRUE))
 expect_true(grepl("; donor columns not in this fit: b$", line))
 recipient <- make(narrower)
 expect_null(recipient$installTrees(donor, forceUpdate = TRUE))
@@ -169,7 +197,7 @@ expect_true(all(c("L", "R") %in% unseenSides))
 fewer <- frame
 fewer$f <- factor(ifelse(frame$f == "a", "a", "q"))
 line <- lineOf(make(fewer), donor)
-expect_true(grepl("cut back to fit", line, fixed = TRUE))
+expect_true(grepl("pruned", line, fixed = TRUE))
 expect_false(make(fewer)$installTrees(donor))
 recipient <- make(fewer)
 expect_null(recipient$installTrees(donor, forceUpdate = TRUE))

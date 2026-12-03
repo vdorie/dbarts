@@ -72,7 +72,7 @@ R matches; C++ applies. No R code reads or writes tree bytes, and nothing new ri
      at each split it cannot hold (per coordinate for slopes, geometric in a variance forest, plain where no
      row reaches). This is dec-B398's rule with a fair split where no rule can route. The tree carries an
      in-memory flag that the unforced verdict and [`countDonorTrees`](../../src/bartcore/chain.hpp) read,
-     so it declines unforced and counts once as "cut back to fit".
+     so it declines unforced and counts once as "pruned".
   2. An unordered split whose relabeled mask leaves one side with no reachable category is judged by the
      engine's own gauge in `buildFromFlatBelow`, allowed by the caller to cut it back as in 1 instead of
      failing the build.
@@ -90,13 +90,13 @@ Unforced is `$installTrees(forceUpdate = FALSE)`; forced is `bart(warm.start = )
 | Donor against recipient (both named) | Unforced | Forced | Line |
 |---|---|---|---|
 | same columns, levels, covariates, any order | TRUE | taken | as an in-order donor |
-| a donor column the recipient lacks | FALSE | each topmost split on it cut back | "N cut back to fit; donor columns not in this fit: z" |
+| a donor column the recipient lacks | FALSE | each topmost split on it cut back | "N pruned; donor columns not in this fit: z" |
 | a recipient column the donor lacks | TRUE | taken | nothing |
-| no donor column name among the recipient's | open ([Open points](#open-points)) | open | open |
-| unordered, a donor level the recipient lacks | TRUE where the gauge holds; FALSE otherwise | such a split cut back | "cut back to fit" |
+| no donor column name among the recipient's | error (dec-B840) | error | "'warm.start' has no column names in common with this fit" |
+| unordered, a donor level the recipient lacks | TRUE where the gauge holds; FALSE otherwise | such a split cut back | "pruned" |
 | unordered, a recipient level the donor lacks | TRUE, its side drawn | the same | nothing (dec-B440) |
 | ordered, one recipient cut between the same shared labels (dec-B664) | TRUE | moved there | nothing |
-| ordered, none or several, shared labels in another order, or a numeric donor column | FALSE | cut back | "cut back to fit" |
+| ordered, none or several, shared labels in another order, or a numeric donor column | FALSE | cut back | "pruned" |
 | ordered donor column, numeric recipient column | FALSE | moved across grids, as today | as today |
 | unordered against numeric or ordered | error | error | as today (design note's (d), settled) |
 | linear: a recipient covariate the donor lacks | TRUE, slope 0 | the same | "slopes started at 0" |
@@ -261,10 +261,8 @@ weighted cut back, and the records step 5 restates. A stop at 1.5 times any line
 
 ## Open points
 
-- For the maintainer: a donor and recipient that share no column name (`bart(y ~ X)` records X.1 to X.3,
-  `bart(y ~ Xnew)` Xnew.1 to Xnew.3; today taken by position at correlation 1.0). (a) cut back every split,
-  as any lacked column; (b) refuse in both forms, as setData refuses names that are not the sampler's
-  (dec-B478); (c) read by position when no name matches and the widths and kinds agree. Recommended (b). The
-  build waits for the ruling on this branch only.
+- Ruled (dec-B840): a donor and recipient that share no column name are refused in both forms, as setData
+  refuses names that are not the sampler's, in a short message; the verbose line says "pruned" where it
+  said "pruned", as does the help.
 - Whether `$setState` should take the same maps (dec-B647 did it for a basis factor's levels) is a separate
   item, not opened here.

@@ -952,8 +952,9 @@
             A previous fit's columns are matched to the new fit's by name,
             its factors by their labels and its linear leaves' covariates by
             their columns' names: a split on a column the new fit lacks, or
-            between labels it orders otherwise, is cut back, and a level the
-            earlier fit never had takes a side at random. Every family's
+            between labels it orders otherwise, is pruned, and a level the
+            earlier fit never had takes a side at random; one sharing no
+            column name with the new fit is an error. Every family's
             \code{bart} fit takes \code{n.grow.sweeps}, and every one but
             multinomial, whose forests are one a category, takes
             \code{warm.start}.

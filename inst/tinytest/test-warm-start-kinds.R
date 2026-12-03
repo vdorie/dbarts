@@ -443,7 +443,7 @@ expect_identical(
   ),
   paste(
     "warm start: 1 of 3 donor trees taken; 2 trees started as single leaves;",
-    "1 cut back to fit"
+    "1 pruned"
   )
 )
 
@@ -497,7 +497,7 @@ expect_identical(
   ),
   paste(
     "warm start: 2 to 4 of 4 donor trees taken; 0 to 2 trees started as",
-    "single leaves; 2 cut back to fit, over 2 chains"
+    "single leaves; 2 pruned, over 2 chains"
   )
 )
 

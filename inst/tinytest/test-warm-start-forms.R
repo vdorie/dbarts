@@ -372,7 +372,7 @@ for (weights in list(NULL, caseWeights)) {
   expect_true(abs(merged + 0.05) > 0.01 && abs(merged - 0.10) > 0.01)
   expect_identical(
     moved$line,
-    "warm start: 4 of 4 donor trees taken; 1 cut back to fit"
+    "warm start: 4 of 4 donor trees taken; 1 pruned"
   )
 }
 # the weights tell: the last value is not the one unit weights give
@@ -416,7 +416,7 @@ for (build in list(additive, blocked)) {
   expect_true(abs(cutBack) > 0.01)
   expect_identical(
     back$line,
-    "warm start: 4 of 4 donor trees taken; 1 cut back to fit"
+    "warm start: 4 of 4 donor trees taken; 1 pruned"
   )
 }
 # a fitted donor, on its own rows and across grids: no tree is left with two
@@ -445,7 +445,7 @@ across <- expectChanged(
   "limit, across grids"
 )
 expect_true(oneVariable(across$state))
-expect_true(grepl("cut back to fit", across$line, fixed = TRUE))
+expect_true(grepl("pruned", across$line, fixed = TRUE))
 
 # ---- the variance forest ----------------------------------------------------
 
@@ -492,7 +492,7 @@ expect_identical(
   back$line,
   paste0(
     "warm start: 4 of 4 donor trees taken; ",
-    "variance trees: 3 of 3 taken, 1 cut back to fit"
+    "variance trees: 3 of 3 taken, 1 pruned"
   )
 )
 # a clean donor's line says nothing of its variance trees
@@ -552,7 +552,7 @@ expect_identical(treeOf(collapsed$state, 2L), inOrder[c("vars", "values")])
 expect_identical(treeOf(collapsed$state, 4L)$values, 0.1)
 expect_identical(
   collapsed$line,
-  "warm start: 4 of 4 donor trees taken; 2 cut back to fit"
+  "warm start: 4 of 4 donor trees taken; 2 pruned"
 )
 expect_identical(
   answerOf(rising()$installTrees(withTrees(given, stumps(inOrder)))),
@@ -655,7 +655,7 @@ expect_true(
 expect_true(fitFalls(onRows$sampler) <= 1e-8)
 expect_identical(
   onRows$line,
-  "warm start: 30 of 30 donor trees taken; 14 cut back to fit"
+  "warm start: 30 of 30 donor trees taken; 14 pruned"
 )
 # A tree in order on the donor's points that the move onto this sampler's
 # puts out of order: x2 held at one point here, the right side's lower x2
@@ -693,7 +693,7 @@ for (weights in list(NULL, caseWeights)) {
   expect_true(-min(diff(matrix(pushed$sampler$predict(along), 51L))) <= 1e-8)
   expect_identical(
     pushed$line,
-    "warm start: 4 of 4 donor trees taken; 1 cut back to fit"
+    "warm start: 4 of 4 donor trees taken; 1 pruned"
   )
 }
 # the weights tell
@@ -956,7 +956,7 @@ expectRefused(
 numericDonor <- splitOn4(framed(x[, 4L]), 50L)
 cut <- expectChanged(function() framed(levels4), numericDonor, "numeric")
 expect_identical(treeOf(cut$state)$vars, -1L)
-expect_true(grepl("1 cut back to fit", cut$line, fixed = TRUE))
+expect_true(grepl("1 pruned", cut$line, fixed = TRUE))
 # labels 1 to 4 of six: the cut between "3" and "4" is the recipient's third;
 # the one between "4" and "5" parts no two labels the recipient has
 sixDonor <- splitOn4(framed(levels6), 3L)
@@ -1056,7 +1056,7 @@ expect_identical(length(line), 1L)
 expect_true(line < grep("^Running mcmc loop:", output))
 expect_true(
   grepl(
-    "^warm start: 50 of 50 donor trees taken; [0-9]+ cut back to fit$",
+    "^warm start: 50 of 50 donor trees taken; [0-9]+ pruned$",
     output[line]
   )
 )
@@ -1101,7 +1101,7 @@ expect_identical(
   counted$line,
   paste0(
     "warm start: 4 of 4 donor trees taken; ",
-    "1 moved to this fit's cut points, 1 cut back to fit, ",
+    "1 moved to this fit's cut points, 1 pruned, ",
     "1 with a side for missing values dropped"
   )
 )
@@ -1121,7 +1121,7 @@ expect_identical(
   summed$line,
   paste0(
     "warm start: 4 of 4 donor trees taken; ",
-    "3 moved to this fit's cut points, 1 cut back to fit, over 2 chains"
+    "3 moved to this fit's cut points, 1 pruned, over 2 chains"
   )
 )
 expect_identical(liveOf(summed$state)[[2L]]$tree.sizes, rep(3L, 4L))

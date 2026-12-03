@@ -966,7 +966,7 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
 warmStartLine <- function(report) {
   changes <- c(
     moved = "moved to this fit's cut points",
-    cut.back = "cut back to fit",
+    cut.back = "pruned",
     side.dropped = "with a side for missing values dropped"
   )
   span <- function(values) {
@@ -1062,7 +1062,13 @@ initializeForests <- function(
   if (!is.null(warm.start)) {
     refuseMultiForestWarmStart(sampler$getPointer(), "'warm.start'")
     # best effort: a donor that does not fit as it stands goes in changed
-    report <- installDonorTrees(sampler, warm.start, NULL, TRUE)
+    report <- installDonorTrees(
+      sampler,
+      warm.start,
+      NULL,
+      TRUE,
+      c("'warm.start'", "fit")
+    )
     if (sampler$control@verbose) {
       cat(warmStartLine(report), "\n", sep = "")
     }
