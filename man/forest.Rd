@@ -476,7 +476,7 @@ forest(
   \item{sd}{
     The size of what this forest contributes, in the response's units: the
     units of \eqn{y}{y} for a continuous response, and of the latent index
-    under \code{"probit"} and \code{"logistic"}, where the link's own error
+    under \code{"probit"}, \code{"logistic"} and the hazard families, where the link's own error
     has standard deviation 1 and \eqn{\pi/\sqrt{3}}{pi/sqrt(3)}. One number;
     a name on it is ignored. What it is the size of depends on what
     multiplies the forest. It is a number, not a prior: a function of your own
@@ -601,8 +601,8 @@ forest(
     resolved to. For a numeric column that is its sd per sd of the column as
     it now stands, named by the forest's label, the size of the forest's term
     over one sd of the column in the response's units: for a default it is
-    \eqn{\mathrm{sd}(y)}{sd(y)} (the link's error sd under \code{"probit"} and
-    \code{"logistic"}) wherever the column, and the observations it is read
+    \eqn{\mathrm{sd}(y)}{sd(y)} (the link's error sd under \code{"probit"},
+    \code{"logistic"} and the hazard families) wherever the column, and the observations it is read
     over, are those the default was taken from, and for a stated \code{sd} it
     is that \code{sd} times the column's sd. Where a swap left the column
     constant it is the \code{sd} per unit. For a factor it is the sd between the two levels. The sd per unit

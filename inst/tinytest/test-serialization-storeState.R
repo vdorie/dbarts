@@ -6,8 +6,8 @@ source(
 # A bart() fit that keeps its trees stores the sampler's state at the end of the
 # fit, so a fit saved and read back predicts as the original did; a sampler
 # run further is stored again with storeState() before saving. A fit that keeps
-# no trees has no sampler to store. A bartBT-style fit keeps its tree state as
-# 0.9-x did.
+# no trees has no sampler to store. Every family and bartBT, which share the
+# packaging, store it with no manual step.
 
 roundTripStoreState <- function(object) {
   tempFile <- tempfile()
@@ -83,6 +83,50 @@ expect_equal(
   ),
   survivalProbabilities(hazardFit, 1:3, newdata = h[1:5, ])
 )
+
+# every other family that keeps its trees reloads whole with no manual step
+set.seed(101L)
+nf <- 40L
+xf <- matrix(rnorm(nf * 2L), nf, dimnames = list(NULL, c("a", "b")))
+quick <- list(
+  n.trees = 3L,
+  n.samples = 5L,
+  n.burn = 2L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE,
+  keepTrees = TRUE
+)
+responses <- list(
+  multinomial = factor(sample(letters[1:3], nf, replace = TRUE)),
+  ordinal = factor(sample(1:3, nf, replace = TRUE), ordered = TRUE),
+  nbinom = rpois(nf, 4)
+)
+for (family in names(responses)) {
+  familyFit <- do.call(
+    dbarts::bart,
+    c(list(xf, responses[[family]], family = family), quick)
+  )
+  expect_false(is.null(familyFit$fit), info = family)
+  expect_equal(
+    predict(roundTripStoreState(familyFit), xf),
+    predict(familyFit, xf),
+    info = family
+  )
+}
+
+# bartBT stores it too, with no storeState() by hand
+set.seed(99L)
+bartBTFit <- dbarts::bartBT(
+  x,
+  y,
+  ntree = 5L,
+  ndpost = 7L,
+  nskip = 0L,
+  keeptrees = TRUE,
+  verbose = FALSE
+)
+expect_equal(predict(roundTripStoreState(bartBTFit), x), predict(bartBTFit, x))
 
 # a fit that keeps no trees keeps no sampler and is unchanged
 noTrees <- dbarts::bart(

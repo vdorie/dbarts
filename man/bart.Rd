@@ -524,10 +524,10 @@ A handful of shapes are refused outright rather than silently misinterpreted, ea
       the first use after a reload, including a first \code{setState()} call
       - exactly as building a new unseeded sampler would. A seeded sampler
       never touches R's stream this way.
-    \item A \code{\link{bart}} fit made with \code{keepTrees = TRUE} does not
-      store its sampler's state automatically: call
-      \code{fit$fit$storeState()} before saving so a reload can
-      \code{predict} and keep running.
+    \item A \code{\link{bart}} fit made with \code{keepTrees = TRUE} stores
+      its sampler's state at the end of the fit, so a reload can
+      \code{predict} and keep running. A sampler run further than the fit
+      needs \code{fit$fit$storeState()} again before saving.
   }
 
   \strong{\code{xbart}.} An \code{\link{xbart}} call derives every seed it
