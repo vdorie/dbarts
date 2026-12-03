@@ -2111,7 +2111,8 @@ installDonorTrees <- function(sampler, donor, samples, force) {
     donorState,
     samples,
     rawPredictorMatrix(sampler$data@x),
-    force
+    force,
+    NULL
   )
   if (report$installed) {
     sampler$storeState(ptr)
