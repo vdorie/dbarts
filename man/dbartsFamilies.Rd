@@ -124,8 +124,9 @@
       \code{"hazard.probit"} and \code{"hazard.logistic"} name.
 
       A hazard fit keeps its trees by default (\code{keepTrees = NULL} in
-      \code{\link{bart}}), because its survival curves replay them; the
-      trees take about 20 to 27 MB at the defaults, whatever the row count.
+      \code{\link{bart}}), because its survival curves replay them. Keeping
+      them takes about 50 MB of memory at the defaults, whatever the row
+      count, and adds about 4 MB to a saved file.
       \code{keepTrees = FALSE} drops them, and then
       \code{\link{survivalProbabilities}} refuses.
 
