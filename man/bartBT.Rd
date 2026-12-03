@@ -178,7 +178,7 @@ extract(object, \dots)
      For \code{predict}: an optional offset for \code{newdata}, applied the same way \code{\link{dbarts}}'s \code{offset.test} is at fit time. It shifts the PREDICTED rows, not the training ones - a different channel from \code{offset.test}, which is why it carries its own name rather than that one's. \code{NULL} (the default, when missing) takes the fit's own offset: its \code{binaryOffset}, and the \code{offset()} terms and \code{offset} argument of a formula fit evaluated on \code{newdata}, a plain vector for the training rows applying only to a \code{newdata} of as many rows. A given \code{offset} is added to a \code{binaryOffset}. Refused, by name, with \code{type = "forest"}: an offset shifts the recombination of the forests, never any one forest's own total, so it belongs to the arithmetic under \sQuote{Value} rather than to what comes back. On an amplitude-coupled fit's combined arms (\code{type = "ev"}, \code{"ppd"}, \code{"bart"}) it is that recombination, and enters the sum of trees before the family's link, exactly as it does for a single forest.
    }
    \item{sampleronly}{
-     Builds the sampler from its arguments and returns it without running it. Useful to use the \code{bartBT} interface in more complicated models.
+     Builds the sampler from its arguments and returns it without running it. Useful to use the \code{bartBT} interface in more complicated models. With \code{keeptrees = TRUE} the sampler keeps its trees, whatever \code{nskip} is.
    }
    \item{x}{
      Object of class \code{bart}, returned by function \code{bartBT}, which contains the information to be plotted.

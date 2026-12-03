@@ -1378,11 +1378,12 @@ bart <- function(
     }
   }
 
-  # keepTrees = NULL, written or by default, is the family's own setting: a
-  # hazard fit's survival curves replay the saved trees. A written TRUE or
-  # FALSE stands, and the name is dropped from the matched call only when
-  # NULL, so the control merge below sees it as left out.
-  keepTreesDefault <- family %in% hazardFamilyTokens
+  # keepTrees = NULL, written or by default, is the family's own setting for a
+  # fit: a hazard fit's survival curves replay the saved trees. A sampler
+  # returned unrun keeps none unless asked. A written TRUE or FALSE stands, and
+  # the name is dropped from the matched call only when NULL, so the control
+  # merge below sees it as left out.
+  keepTreesDefault <- family %in% hazardFamilyTokens && !samplerOnly
   if ("keepTrees" %in% names(matchedCall) && is.null(keepTrees)) {
     matchedCall[["keepTrees"]] <- NULL
   }
@@ -1981,10 +1982,9 @@ bart <- function(
 
   keepSampler <- keepSampler || control@keepTrees
 
-  if (control@n.burn == 0L && keepTrees == TRUE) {
-    control@keepTrees <- TRUE
-  }
-  if (control@n.burn > 0L) {
+  # a fit burns in without its trees and keeps them for the kept draws
+  # (runWithBurnIn); a sampler returned unrun keeps what its control holds
+  if (control@n.burn > 0L && !samplerOnly) {
     control@keepTrees <- FALSE
   }
 
@@ -5090,13 +5090,12 @@ bartBT <- function(
   control@printEvery <- max(1L, control@printEvery %/% control@n.thin)
   # control@keepTrees is still FALSE here regardless of 'keeptrees' (set
   # below, once burn-in is known); read the user's own argument, as the
-  # modern door does through its differently-sequenced control construction
+  # modern door does through its differently-sequenced control construction.
+  # A fit burns in without its trees and keeps them for the kept draws
+  # (runWithBurnIn); a sampler returned unrun keeps them from the start.
   keepsampler <- keepsampler || keeptrees
-  if (control@n.burn == 0L && keeptrees == TRUE) {
+  if (keeptrees && (sampleronly || control@n.burn == 0L)) {
     control@keepTrees <- TRUE
-  }
-  if (control@n.burn > 0L) {
-    control@keepTrees <- FALSE
   }
   # a zero (or thinned-to-zero) sample count would otherwise fault deeper, in
   # the empty-array reshape (dim(X) has no positive length); mirrors the
