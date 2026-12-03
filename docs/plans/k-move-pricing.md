@@ -1511,6 +1511,19 @@ The planner's, each with its alternative; the dataset rule's own calls are in it
 
 ## Amendments
 
+**2026-12-02, the freshness rule.** A step that moves a row's conditional distribution between latent draws owes
+that row an exact fresh draw of its latent before anything reads it. This generalizes the marked-row rule of the
+approximate-draws plan (its setters mark the rows they move) to a move inside a sweep. The move above is such a
+step: it changes the fit every row's latent is conditioned on, and the sweep's draw after it ([`drawAugmentation`](../../src/bartcore/chain.hpp))
+is the row's redraw. Today every active row is drawn exactly there, so the rule holds on main. It would fail
+under approximate-draws' route, where a row neither marked nor of small enough count takes an accept-or-keep step
+from its old latent, drawn at the pre-move fit; the joint target is then lost, the partial-collapse condition
+the move's own argument states. Count-weighted logistic fits with k drawn (dec-B619) are in reach of both. The
+branches meet in approximate-draws' S2, which owns the rule; how the move meets the route (the move marks every
+row, which is exact and slow at large counts, or the move declines where any row would take the route, which
+depends on the weights alone and keeps the move exact) is the maintainer's, to come with dec-B623's look at
+step 2's timings when S2 is planned. Declining narrows dec-B619. Not built; no draw moves.
+
 **2026-11-07, the sizing's second referee round, and the seal.** The referee's second round recommended minor
 revision, nothing blocking the seal. Taken: the spread scenario's plateau stated as the scenario's and not the
 design's, more fits a dataset moving it (0.70 at 160 fits, 0.54 at 80) and more datasets not; the refutation rule's
