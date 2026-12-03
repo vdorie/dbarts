@@ -1147,7 +1147,7 @@ mutations <- c(
         "      double sign = 2.0 * y_[i] - 1.0;"
       ),
       kScript("benchmarks/R/mask-redraw-exact.R", c("quick", "probit")),
-      "membership rule: the probit latent refresh a mask redraw relies on is handed a zero fit; killed by the mask-redraw gate's probit arm"
+      "membership rule: blunt: the sweep-opening probit latent refresh is handed a zero fit, guarding that it uses the fit and not reactivation as such; killed by the mask-redraw gate's probit arm"
     )
   )
 )

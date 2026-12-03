@@ -37,6 +37,9 @@
 # fails. A channel with no draws axis (a forest's
 # raw fit/amplitude/varcount snapshot, a transaction's accept/reject verdict)
 # has no statistical fallback and gates its mismatch directly, same as today.
+# The latent scenarios are gated by bcf-latent-exact; for them this fallback is
+# advisory (ESS-adjusted, still anti-conservative at 40 one-chain draws) and does
+# not adjudicate a seed change.
 # A baseline recorded before this mode existed carries no summaries and
 # degrades loudly rather than silently passing.
 #
