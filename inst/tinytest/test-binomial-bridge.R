@@ -293,8 +293,9 @@ expect_error(
   ),
   paste0(
     "$setResponse: its response is the n x 2 count pair of successes and ",
-    "failures, which a flat vector cannot express; pass the pair to the R ",
-    "sampler's $setResponse, or make a new sampler"
+    "failures, which this entry, taking one vector, does not read; pass the ",
+    "pair, or the successes against the trials held, to the R sampler's ",
+    "$setResponse, or make a new sampler"
   ),
   fixed = TRUE,
   info = "binomial: $setResponse is refused"

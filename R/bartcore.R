@@ -1494,6 +1494,16 @@ bartcoreSamplerSetResponse <- function(
   status = NULL
 ) {
   updateScale <- checkUpdateScale(updateScale)
+  # a pair of successes and failures is a binomial sampler's response, which
+  # reaches here only from a sampler that is not one
+  if (is.matrix(y) && ncol(y) == 2L) {
+    stop(
+      "y must be of length equal to ",
+      length(sampler$dataHeld@y),
+      ", one value per observation; a two-column y, the successes and ",
+      "failures of a binomial response, is not this sampler's response"
+    )
+  }
   y <- as.double(y)
   if (anyNA(y)) {
     stop("response contains missing values")

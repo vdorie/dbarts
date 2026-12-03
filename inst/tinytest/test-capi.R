@@ -1547,8 +1547,9 @@ expect_error(
   CALL("capi_set_response", ptrBinomial, rep(1, n), FALSE),
   paste0(
     "dbarts_sampler_setResponse: its response is the n x 2 count pair of ",
-    "successes and failures, which a flat vector cannot express; pass the ",
-    "pair to the R sampler's $setResponse, or make a new sampler"
+    "successes and failures, which this entry, taking one vector, does not ",
+    "read; pass the pair, or the successes against the trials held, to the R ",
+    "sampler's $setResponse, or make a new sampler"
   ),
   fixed = TRUE
 )

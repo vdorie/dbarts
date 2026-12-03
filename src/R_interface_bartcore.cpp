@@ -4011,8 +4011,9 @@ void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
                                 const char* caller) {
   if (!shape.holdsTrials) return;
   Rf_error("%s: its response is the n x 2 count pair of successes and "
-           "failures, which a flat vector cannot express; pass the pair to "
-           "the R sampler's $setResponse, or make a new sampler", caller);
+           "failures, which this entry, taking one vector, does not read; "
+           "pass the pair, or the successes against the trials held, to the "
+           "R sampler's $setResponse, or make a new sampler", caller);
 }
 
 void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,

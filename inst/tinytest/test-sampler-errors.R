@@ -28,6 +28,18 @@ expect_error(
   paste0("y must be of length equal to ", nrow(train))
 )
 
+# a pair of successes and failures names itself, not a length it never was
+expect_error(
+  sampler$setResponse(cbind(train$y, 1 - train$y)),
+  paste0(
+    "y must be of length equal to ",
+    nrow(train),
+    ", one value per observation; a two-column y, the successes and failures ",
+    "of a binomial response, is not this sampler's response"
+  ),
+  fixed = TRUE
+)
+
 expect_error(
   sampler$setOffset(numeric(0L)),
   "length of replacement offset is not equal to number of observations"
