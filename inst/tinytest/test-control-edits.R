@@ -41,23 +41,35 @@ oneChain <- function() dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
 # ---- the marks on a fresh control ----
 
 fresh <- oneChain()
-# the settings bart() takes flat with defaults of its own, less those written
-# and less n.samples and seed, whose NA already states nothing
+# the settings whose bart() default is not the control's, less those written
+expect_identical(
+  sort(marked(dbarts::dbartsControl())),
+  sort(c("verbose", "keepFits", "keepTrees", "n.burn", "n.threads"))
+)
 expect_identical(
   sort(marked(fresh)),
-  sort(c(
-    "verbose",
-    "keepTrainingFits",
-    "keepFits",
-    "keepTrees",
-    "storage",
-    "n.burn",
-    "n.thin",
-    "printEvery",
-    "printCutoffs",
-    "updateState"
-  ))
+  sort(c("verbose", "keepFits", "keepTrees", "n.burn"))
 )
+# every other setting bart() also takes flat has one default in both, so the
+# control's unmarked slot gives bart() what its own default would; n.samples,
+# NA on a control, states nothing
+flatSettings <- setdiff(
+  intersect(
+    names(formals(dbarts::bart)),
+    names(formals(dbarts::dbartsControl))
+  ),
+  c("...", "n.trees", "n.cuts", "useQuantiles")
+)
+unmarkedSettings <- setdiff(
+  flatSettings,
+  c(marked(dbarts::dbartsControl()), "n.samples")
+)
+expect_true(length(unmarkedSettings) > 0L)
+expect_identical(
+  formals(dbarts::bart)[unmarkedSettings],
+  formals(dbarts::dbartsControl)[unmarkedSettings]
+)
+expect_true(is.na(dbarts::dbartsControl()@n.samples))
 expect_false("n.burn" %in% marked(dbarts::dbartsControl(n.burn = 200L)))
 # a marked slot reads as its value
 expect_identical(if (fresh@keepTrees) "kept" else "none", "none")

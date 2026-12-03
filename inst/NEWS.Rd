@@ -326,13 +326,15 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
-      \item \code{dbartsControl()} puts an attribute on each setting
-            \code{bart} also takes as an argument that its call leaves out,
-            so that \code{bart} keeps its own default there and uses a slot
+      \item \code{dbartsControl()} puts an attribute on each of
+            \code{verbose}, \code{keepFits}, \code{keepTrees},
+            \code{n.burn} and \code{n.threads} that its call leaves out,
+            the settings whose default in \code{bart} differs, so that
+            \code{bart} keeps its own default there and uses a slot
             assigned afterwards whatever its value. Such a slot is no
-            longer \code{identical} to its bare value, as in
-            \code{identical(dbartsControl()@n.burn, 200L)}; a sampler's
-            own control carries none.
+            longer \code{identical} or \code{all.equal} to its bare
+            value, as in \code{identical(dbartsControl()@n.burn, 200L)};
+            a sampler's own control carries none.
       \item A \code{bart} fit that keeps its trees stores its sampler's
             state at the end of the fit, so it reloads whole after
             \code{saveRDS} or \code{save}: 0.9-34's fit with

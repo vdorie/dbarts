@@ -824,14 +824,12 @@ dbartsControl <- function(
   # the tombstoned cut count rides the attribute 0.9-34 kept it on, so
   # ctl@n.cuts reads what the caller wrote
   attr(result, controlCutsAttr) <- copies$n.cuts
-  # a setting a fitting function also takes flat, left out here, is marked, so
-  # that the function tells it from one written, here or by assignment later
-  for (name in setdiff(controlFlatSettings(), controlSuppliedSlots(result))) {
-    if (controlSlotStates(result, name)) {
-      methods::slot(result, name, check = FALSE) <- markUnwritten(
-        methods::slot(result, name)
-      )
-    }
+  # a setting bart() has a default of its own for, left out here, is marked,
+  # so that bart() tells it from one written, here or by assignment later
+  for (name in setdiff(controlDoorDefaults, controlSuppliedSlots(result))) {
+    methods::slot(result, name, check = FALSE) <- markUnwritten(
+      methods::slot(result, name)
+    )
   }
   warnWrittenCopies(intersect(namedHere, controlWrittenNames))
   result
@@ -862,11 +860,27 @@ controlFlatSettings <- function() {
   )
 }
 
-## The attribute dbartsControl() puts on the value of each of those settings
-## its caller left out, holding the value as stamped. Assigning the slot
+## The settings bart() also takes flat whose default there is not
+## dbartsControl()'s: 500 sweeps of warm-up against 200, printing on against
+## off, a hazard fit's trees kept, the fitted draws dropped beside a callback,
+## and the thread count, capped here at this control's chain count and there at
+## the chain count the fit runs. Every other flat setting has the same default
+## in both (n.samples and seed are NA here, which states nothing), so a
+## control's slot always states it.
+controlDoorDefaults <- c(
+  "verbose",
+  "keepFits",
+  "keepTrees",
+  "n.burn",
+  "n.threads"
+)
+
+## The attribute dbartsControl() puts on the value of each of those settings its
+## caller left out, holding the value as stamped. Assigning the slot
 ## replaces the value and the mark with it; a value computed from the slot
 ## (ctl@n.burn <- 2L * ctl@n.burn) keeps the mark but no longer matches it.
-## Either edit reads as written, the value a fresh control holds included.
+## Either edit reads as written, the value a fresh control holds included; a
+## marked value copied from another fresh control carries its mark along.
 controlUnwrittenAttr <- "dbarts.unwritten"
 
 markUnwritten <- function(value) {
@@ -896,7 +910,7 @@ controlSlotStates <- function(control, name) {
 ## A control with no value marked unwritten, as a sampler holds one: it states
 ## every setting it holds, so that it carries them all into the next fit.
 unmarkControl <- function(control) {
-  for (name in controlFlatSettings()) {
+  for (name in controlDoorDefaults) {
     value <- methods::slot(control, name)
     if (!is.null(attr(value, controlUnwrittenAttr, exact = TRUE))) {
       methods::slot(control, name, check = FALSE) <- unmarked(value)

@@ -326,7 +326,68 @@ noCores <- tryCatch(
   }
 )
 expect_identical(get("guessNumCores", ns), realGuess)
+
+# a thread count no one stated, with a control given: bart()'s default is read
+# against the chain count the fit runs, the control's or the call's, so it is
+# never above it and nothing is said. Eight cores, so the cap is what binds.
+replaceGuess(function(logical = FALSE) 8L)
+for (key in onceKeys) {
+  warnState[[key]] <- TRUE
+}
+eightCores <- tryCatch(
+  {
+    threadsFit <- function(...) {
+      resetExcess()
+      out <- said(dbarts::bart(
+        y ~ x,
+        groupData,
+        n.trees = 3L,
+        n.samples = 2L,
+        n.burn = 1L,
+        keepSampler = TRUE,
+        verbose = FALSE,
+        ...
+      ))
+      c(
+        chains = out$value$fit$control@n.chains,
+        threads = out$value$fit$control@n.threads,
+        said = sum(out$said)
+      )
+    }
+    expect_identical(
+      threadsFit(control = dbarts::dbartsControl(n.chains = 1L)),
+      c(chains = 1L, threads = 1L, said = 0L)
+    )
+    expect_identical(
+      threadsFit(n.chains = 2L, control = dbarts::dbartsControl()),
+      c(chains = 2L, threads = 2L, said = 0L)
+    )
+    editedChains <- dbarts::dbartsControl()
+    editedChains@n.chains <- 1L
+    expect_identical(
+      threadsFit(control = editedChains),
+      c(chains = 1L, threads = 1L, said = 0L)
+    )
+    # a count the control states stands
+    expect_identical(
+      threadsFit(
+        control = dbarts::dbartsControl(n.chains = 2L, n.threads = 2L)
+      ),
+      c(chains = 2L, threads = 2L, said = 0L)
+    )
+    TRUE
+  },
+  finally = {
+    replaceGuess(realGuess)
+    resetExcess()
+    for (key in onceKeys) {
+      warnState[[key]] <- onceOnEntry[[key]]
+    }
+  }
+)
+expect_identical(get("guessNumCores", ns), realGuess)
 rm(
+  eightCores,
   ns,
   realGuess,
   replaceGuess,

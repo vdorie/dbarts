@@ -1420,27 +1420,38 @@ bart <- function(
   missingDefaultArgs <- setdiff(controlFlatSettings(), names(matchedCall))
   if (length(missingDefaultArgs) > 0L) {
     currentEnv <- sys.frame(sys.nframe())
+    # the thread count's default is read against the chain count the fit
+    # runs, which a supplied control may state, so it waits for the merge
+    threadsDefault <- "n.threads" %in% missingDefaultArgs
     defaultValues <- lapply(
-      formals(dbarts::bart)[missingDefaultArgs],
+      formals(dbarts::bart)[setdiff(missingDefaultArgs, "n.threads")],
       eval,
       envir = currentEnv
     )
-    # an unstated count whose default could not count the cores is one,
-    # before a supplied control is weighed against it
-    if ("n.threads" %in% missingDefaultArgs) {
-      defaultValues[["n.threads"]] <- fallBackToOneThread(
-        defaultValues[["n.threads"]],
-        TRUE
-      )
+    if (threadsDefault) {
+      defaultValues["n.threads"] <- list(NULL)
     }
     if ("keepTrees" %in% missingDefaultArgs) {
       defaultValues[["keepTrees"]] <- keepTreesDefault
     }
-    controlCall[missingDefaultArgs] <- mergeFrontDoorControl(
-      suppliedControl,
-      matchedCall,
-      defaultValues
-    )
+    merged <- mergeFrontDoorControl(suppliedControl, matchedCall, defaultValues)
+    # an unstated count whose default could not count the cores is one
+    if (threadsDefault && is.null(merged[["n.threads"]])) {
+      chainCount <- if ("n.chains" %in% names(merged)) {
+        merged[["n.chains"]]
+      } else {
+        n.chains
+      }
+      merged[["n.threads"]] <- fallBackToOneThread(
+        eval(
+          formals(dbarts::bart)[["n.threads"]],
+          list(n.chains = chainCount),
+          currentEnv
+        ),
+        TRUE
+      )
+    }
+    controlCall[missingDefaultArgs] <- merged[missingDefaultArgs]
   }
   # the settings bart spells no flat name for - the four engine limits, the
   # level Gibbs step, the tree-move mixture - reach the fit through the
