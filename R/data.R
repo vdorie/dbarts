@@ -3420,6 +3420,13 @@ dbartsData <- function(
         names(data)
       }
     }
+    # 'weights' forwarded through a wrapper's dots arrives as ..N, which the
+    # model frame cannot read; the expression it was written as stands in its
+    # place, read as any written one is
+    if (isDotsReference(matchedCall$weights)) {
+      written <- recoverForwardedArgument(matchedCall$weights, parent.frame())
+      matchedCall["weights"] <- list(written$expr)
+    }
     # 'weights' as the length check below read it, where it did
     weightsValue <- NULL
     modelFrameArgs <- c("formula", "data", "subset", "weights", "offset")

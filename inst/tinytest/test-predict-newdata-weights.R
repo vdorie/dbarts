@@ -294,3 +294,53 @@ expect_error(
   predict(hurdle, gapHurdle, type = "ppd"),
   "the fit's weights column in 'newdata' has missing values"
 )
+
+# ---- weights forwarded through a wrapper's dots -------------------------------
+
+# a weights argument arriving as ..N is read as written, as an offset is: the
+# fit is the one the direct call gives, and the column it names is recorded
+wrapped <- function(formula, data, ...) {
+  bart(
+    formula,
+    data,
+    ...,
+    n.trees = 10L,
+    n.samples = 20L,
+    n.burn = 10L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 3L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+}
+direct <- bart(
+  y ~ x1 + x2,
+  d,
+  weights = w,
+  n.trees = 10L,
+  n.samples = 20L,
+  n.burn = 10L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 3L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+viaDots <- wrapped(y ~ x1 + x2, d, weights = w)
+expect_identical(viaDots$yhat.train, direct$yhat.train)
+expect_identical(viaDots$fit$data@weights, d$w)
+expect_identical(
+  attr(viaDots$fit$data, "weights.argument"),
+  attr(direct$fit$data, "weights.argument")
+)
+expect_identical(
+  wrapped(y ~ x1 + x2, d, weights = w, n.thin = 1L)$yhat.train,
+  direct$yhat.train
+)
+# a vector held by the caller, and the dots ahead of another named argument
+localVector <- function() {
+  ww <- d$w
+  wrapped(y ~ x1 + x2, d, weights = ww)
+}
+expect_identical(localVector()$yhat.train, direct$yhat.train)
