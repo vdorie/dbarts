@@ -371,6 +371,46 @@ expect_true(isTRUE(onceKeys[["multinomialZeroTrials"]]))
 rm(zeroWarnings, zeroControl, full, setterOf, fullCounts, emptied, message)
 rm(setter, seen)
 
+# a factor or text names the rows that hold more than one trial, as a
+# multinomial sampler's refusal does, and the count forms
+full <- trials > 0L
+setter <- quietly(dbarts::dbarts(
+  cbind(k, f) ~ x1 + x2,
+  bnm[full, ],
+  family = binomial,
+  control = dbarts::dbartsControl(
+    n.samples = 5L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    updateState = FALSE,
+    seed = 1L
+  ),
+  n.trees = 5L
+))
+manyTrials <- which(rowSums(counts[full, ]) != 1L)
+for (labels in list(
+  factor(rep(c("a", "b"), length.out = sum(full))),
+  rep(c("a", "b"), length.out = sum(full))
+)) {
+  expect_error(
+    setter$setResponse(labels),
+    paste0(
+      "$setResponse: a binomial sampler's response is counts, not labels; a ",
+      "factor gives one trial to each row, and this sampler's row(s) ",
+      paste(utils::head(manyTrials, 5L), collapse = ", "),
+      ", ... hold "
+    ),
+    fixed = TRUE
+  )
+  expect_error(
+    setter$setResponse(labels),
+    "give an n x 2 matrix of successes and failures, or a vector of successes",
+    fixed = TRUE
+  )
+}
+rm(setter, manyTrials, labels, full)
+
 # --- the fallback text: a binomial row read at its trials times its weight ---
 
 fallbackText <- character()

@@ -239,6 +239,27 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   current <- dataCounts(sampler$data)
   n <- nrow(current)
   trials <- rowSums(current)
+  # labels give no count: a factor stands for one trial a row, and the rows
+  # that hold others are named, as a multinomial sampler's refusal names them
+  if (is.factor(y) || (is.character(y) && !is.matrix(y))) {
+    notOne <- which(trials != 1L)
+    stop(
+      "$setResponse: a binomial sampler's response is counts, not labels",
+      if (length(notOne) > 0L) {
+        paste0(
+          "; a factor gives one trial to each row, and this sampler's ",
+          rowsNamed(notOne),
+          " hold ",
+          paste(utils::head(trials[notOne], 5L), collapse = ", "),
+          if (length(notOne) > 5L) ", ...",
+          " trials"
+        )
+      },
+      "; give an n x 2 matrix of successes and failures, or a vector of ",
+      "successes",
+      call. = FALSE
+    )
+  }
   if (is.data.frame(y)) {
     y <- as.matrix(y)
   }
