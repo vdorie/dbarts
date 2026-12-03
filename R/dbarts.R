@@ -2207,8 +2207,18 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   }
   types <- sampler$data@varTypes
   donorTypes <- donorSampler$data@varTypes
-  kindOf <- function(type) {
-    if (type == CATEGORICAL_VARIABLE) "an unordered factor" else "numeric"
+  tables <- attr(x, "factor.levels")
+  donorTables <- attr(donorX, "factor.levels")
+  tableOf <- function(tables, j) if (j <= length(tables)) tables[[j]]
+  # an ordered factor is an ordinal column that keeps its labels
+  kindOf <- function(types, tables, j) {
+    if (types[j] == CATEGORICAL_VARIABLE) {
+      "an unordered factor"
+    } else if (!is.null(tableOf(tables, j))) {
+      "an ordered factor"
+    } else {
+      "numeric"
+    }
   }
   for (i in which(!is.na(columns))) {
     j <- columns[i]
@@ -2220,18 +2230,15 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
         "warm-start donor's column '",
         donorNames[i],
         "' is ",
-        kindOf(donorTypes[i]),
+        kindOf(donorTypes, donorTables, i),
         " and this ",
         door[2L],
         "'s ",
-        kindOf(types[j]),
+        kindOf(types, tables, j),
         call. = FALSE
       )
     }
   }
-  tables <- attr(x, "factor.levels")
-  donorTables <- attr(donorX, "factor.levels")
-  tableOf <- function(tables, j) if (j <= length(tables)) tables[[j]]
   donorGrids <- attr(donorState, "cutPoints")
   levels <- cuts <- vector("list", length(columns))
   unseen <- vector("list", length(names))

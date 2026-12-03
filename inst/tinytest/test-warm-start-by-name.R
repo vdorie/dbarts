@@ -123,6 +123,27 @@ expect_error(
   "warm-start donor's column 3 is an unordered factor and this sampler's numeric",
   fixed = TRUE
 )
+# an ordered factor is named as one, on either side
+orderedF <- frame
+orderedF$f <- factor(orderedF$f, ordered = TRUE)
+expect_error(
+  make(orderedF)$installTrees(donor),
+  paste(
+    "warm-start donor's column 'f' is an unordered factor",
+    "and this sampler's an ordered factor"
+  ),
+  fixed = TRUE
+)
+unorderedO <- frame
+unorderedO$o <- factor(unorderedO$o, ordered = FALSE)
+expect_error(
+  make(unorderedO)$installTrees(donor),
+  paste(
+    "warm-start donor's column 'o' is an ordered factor",
+    "and this sampler's an unordered factor"
+  ),
+  fixed = TRUE
+)
 
 # a donor factor that held missing values, into a recipient of the same
 # columns that holds none: its split of the missing values alone is cut
