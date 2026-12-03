@@ -137,7 +137,7 @@ seeded statistical check. Quick mode takes about 25 seconds, full about 70.
 ## R/classic-compare.R - the 0.9-34 comparison (measurement, not a gate)
 
 Widens the cross-release evidence past equivalence.R's nine-scenario
-classic record: 26 scenarios written in the 0.9-x vocabulary, so ONE script
+classic record: 27 scenarios written in the 0.9-x vocabulary, so ONE script
 runs under an installed dbarts 0.9-34 and under this one. It records rather
 than compares live - 0.9-34 is a released package, not a build of this tree,
 so neither side can host the other - and `compare` then takes two recordings.
@@ -160,7 +160,10 @@ re-record the 0.9-34 side only when a scenario is added. Findings:
 docs/plans/classic-compare.md - 21 scenarios agree at the null's own rate,
 and the five that do not are the zero-weight fit, the two crossvalidation
 rows, the unequal-cut-point probe of the change move and, since the
-quantile grid was spread over the whole column, the quantile row.
+quantile grid was spread over the whole column, the quantile row; the
+usequantsdiscrete row, whose columns have no more distinct values than cuts
+plus one so both releases use the same grid, measures the engine under
+useQuantiles and agrees.
 
 ## R/classic-timing.R - 0.9-34 wall time (measurement, not a gate)
 

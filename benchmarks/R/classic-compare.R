@@ -480,6 +480,28 @@ makeScenarios <- function() {
     binary = FALSE
   )
 
+  # quantile cut points where the old and new grids are the same: every
+  # column has 12 distinct values, fewer than the 20 cuts plus one, so both
+  # releases take every midpoint. The usequants row above has 500 distinct
+  # values and since the grid was spread over the whole column it separates
+  # on the grid alone; this row measures the engine under useQuantiles.
+  set.seed(6120L)
+  n <- 500L
+  xdiscrete <- matrix(sample.int(12L, n * p, replace = TRUE) / 12, n)
+  xdiscreteTest <- matrix(
+    sample.int(12L, n.test * p, replace = TRUE) / 12,
+    n.test
+  )
+  result$usequantsdiscrete <- list(
+    kind = "bart",
+    x = xdiscrete,
+    y = friedman(xdiscrete) + rnorm(n),
+    x.test = xdiscreteTest,
+    numcut = 20L,
+    usequants = TRUE,
+    binary = FALSE
+  )
+
   # a cutoff for the nonlinear functional, fixed with the data: the fraction
   # of fitted values above it is a posterior quantity no linear summary of
   # the fits pins down
