@@ -1380,8 +1380,13 @@ dbarts <- function(
     !inherits(formula, "dgCMatrix") &&
     !missing(data)
   # a data frame of numbers is its matrix on every family; the multinomial
-  # reads its own shapes (resolveMultinomialCounts)
-  if (directResponse && is.data.frame(data) && family != "multinomial") {
+  # and the survival families read their own shapes (resolveMultinomialCounts,
+  # extractSurvivalTimes)
+  if (
+    directResponse &&
+      is.data.frame(data) &&
+      family %not_in% c("multinomial", "aft", hazardFamilyTokens)
+  ) {
     data <- readResponseFrame(data)
   }
   responseIsSurv <- directResponse && inherits(data, "Surv")

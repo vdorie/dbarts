@@ -239,10 +239,10 @@ xbart <- function(
   # a data frame of numbers as the matrix interface's response is its matrix,
   # as at bart()
   if (
-    !missing(data) &&
-      is.data.frame(data) &&
-      !is.formula(formula) &&
-      !inherits(formula, "dbartsData")
+    !is.formula(formula) &&
+      !inherits(formula, "dbartsData") &&
+      !missing(data) &&
+      is.data.frame(data)
   ) {
     data <- readResponseFrame(data)
   }
