@@ -539,3 +539,26 @@ for (given in list(
   )
   expect_identical(snapshot(s), snap)
 }
+
+# setPredictor by column, and "partial", refuse them the same way and are
+# never read through the labels' codes; text of numerals is read as numbers
+for (given in list(
+  factor(newF),
+  newF,
+  dbarts::sparseFactor(factor(newF))
+)) {
+  for (force in list(FALSE, "partial")) {
+    s <- plain(d, 16L)
+    before <- s$data@x
+    expect_error(
+      s$setPredictor(given, "x1", forceUpdate = force),
+      "column 'x1' is numeric and cannot take labels",
+      fixed = TRUE,
+      info = paste(class(given)[1L], force)
+    )
+    expect_identical(s$data@x, before)
+  }
+}
+s <- plain(d, 16L)
+s$setPredictor(as.character(newX), "x1")
+expect_equal(unname(s$data@x[, "x1"]), newX)

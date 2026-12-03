@@ -760,6 +760,15 @@ codePredictorFrame <- function(x.train, x) {
   matrix(unlist(lapply(coded, as.double), use.names = FALSE), nrow(coded))
 }
 
+# Whether 'value' is labels no number column takes: a factor, a sparseFactor,
+# or text that is not numerals (numerals as text read as numbers).
+labelsForNumericColumn <- function(value) {
+  is.factor(value) ||
+    methods::is(value, "sparseFactor") ||
+    (is.character(value) &&
+      any(is.na(suppressWarnings(as.double(value))) & !is.na(value)))
+}
+
 # A column update addressing a column the training design coded from a factor
 # takes that column's labels: a factor, character vector or sparseFactor,
 # matched by label against the training levels and installed as the engine's
@@ -772,19 +781,19 @@ codePredictorFrame <- function(x.train, x) {
 # is the sampler's own, which has no refit to advise.
 codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
   factorLevels <- attr(x.train, "factor.levels")
-  if (is.null(factorLevels) || !is.numeric(column) || anyNA(column)) {
+  if (!is.numeric(column) || anyNA(column)) {
     return(x)
   }
   coded <- vapply(
     column,
     function(j) {
-      j >= 1L && j <= length(factorLevels) && !is.null(factorLevels[[j]])
+      !is.null(factorLevels) &&
+        j >= 1L &&
+        j <= length(factorLevels) &&
+        !is.null(factorLevels[[j]])
     },
     FALSE
   )
-  if (!any(coded)) {
-    return(x)
-  }
   columnNames <- colnames(x.train)
   label <- function(j) {
     if (is.null(columnNames)) {
@@ -799,6 +808,18 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
     list(x)
   } else {
     NULL
+  }
+  # labels for a column that is numeric are refused, as the joint row update
+  # refuses them, and never read through their codes
+  if (!is.null(values) && length(values) == length(column)) {
+    for (k in which(!coded)) {
+      if (labelsForNumericColumn(values[[k]])) {
+        stop(label(column[k]), " is numeric and cannot take labels")
+      }
+    }
+  }
+  if (!any(coded)) {
+    return(x)
   }
   if (is.null(values) || length(values) != length(column)) {
     stop(
