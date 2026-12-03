@@ -2805,6 +2805,14 @@ Built on branch b-1203-small for dec-B842 (a control's counts are kept draws; ba
 5. Board item dbarts-help-batch1-fixes: dbartsData.Rd's basis.scale sentence is restored from the code; setState's text names the draw of a missing-value side (dec-B435) and a repaired DART install's concentration.
 Record: scratch/agent-reports/ index entries afbe5587f6aa94c5a and a79d5009c5e5c99b1. Marked: blank. See also: [dec-B842], [dec-B843], [dec-B435]. [dec-A478]
 
+**The calls made building the warm start by name (warm-start-by-name), last round**
+Built on branch warm-start-by-name from docs/plans/warm-start-by-name.md, with dec-B840 (a donor sharing no column name is refused; "cut back to fit" leaves user text). One builder, three engine reviews. The calls of the last round, each with its alternative:
+1. The refusal names the entry point's own argument and object: bart() says "'warm.start' has no column names in common with this fit", installTrees "'donor' has no column names in common with this sampler", and a type refusal by name says "this fit's" or "this sampler's" the same way. The alternative was one text for both. A raw state given to bart() still says "this sampler's", as the engine's message does; saying "fit" there needs a bridge argument.
+2. The type check of a column read by name moved to R, where the names are, so the message names the column ('f') and calls a column an unordered factor, an ordered factor (an ordinal column that keeps its labels) or numeric. The alternative was passing the names into the bridge. A raw state keeps the engine's positional message, where the donor's position and the fit's are one number.
+3. The placement under blocks keeps re-indexing the pruned-tree marks (&cut[c]), though no test can see it: a forest is placed only when every tree installs as it stands, so the count sees only how many marks there are. The alternative was dropping the argument there with a comment saying why that is safe.
+4. "Pruned" replaces "cut back to fit" in the verbose line, help, NEWS and pins, glossed at first use in bart.Rd ("it and everything beneath it becoming one leaf"). setState's "cut back in the same way" is main's text on another door and is kept. The design and plan notes of warm-start-salvage keep the old phrase as history.
+Record: scratch/agent-reports/ index entries ad7deb00b247216cf (builder) and af6ffe75d4859c955 (reviews); scratch/warm-start-remap/progress.md. Marked: blank. See also: [dec-B840], [dec-B664]. [dec-A479]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**

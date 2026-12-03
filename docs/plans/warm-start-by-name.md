@@ -1,7 +1,7 @@
 # warm-start-by-name: a warm start reads its donor by name
 
-Status: planned 2026-12-03, revised from its blind critique (BUILD AFTER EDITS) the same day; one call open
-for the maintainer ([Open points](#open-points)). Builds four board items as one slice:
+Status: built 2026-12-03 on branch warm-start-by-name, after three engine reviews (LAND after one last
+fix, made); its open call ruled (dec-B840), the build's calls in dec-A479. Builds four board items as one slice:
 warm-start-by-position, warm-start-ordered-labels (dec-B664), warm-start-linear-covariates and
 warm-start-bart-families. Agent calls under existing rulings, for the close-out batch
 ([Calls made in planning](#calls-made-in-planning)).
@@ -263,6 +263,6 @@ weighted cut back, and the records step 5 restates. A stop at 1.5 times any line
 
 - Ruled (dec-B840): a donor and recipient that share no column name are refused in both forms, as setData
   refuses names that are not the sampler's, in a short message; the verbose line says "pruned" where it
-  said "pruned", as does the help.
+  said "cut back to fit", as does the help.
 - Whether `$setState` should take the same maps (dec-B647 did it for a basis factor's levels) is a separate
   item, not opened here.
