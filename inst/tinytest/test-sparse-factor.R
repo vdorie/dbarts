@@ -873,6 +873,7 @@ storage.mode(predictors.bound) <- "double"
 expect_true(.Call(
   dbarts:::C_dbarts_bartcore_setPredictor,
   sampler.bound$getPointer(),
+  sampler.bound$data,
   predictors.bound,
   TRUE,
   0L,
@@ -882,6 +883,7 @@ expect_true(.Call(
 expect_true(.Call(
   dbarts:::C_dbarts_bartcore_updatePredictor,
   sampler.bound$getPointer(),
+  sampler.bound$data,
   predictors.bound[, 2L],
   2L,
   TRUE,

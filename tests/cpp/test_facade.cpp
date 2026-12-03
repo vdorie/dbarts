@@ -37,7 +37,8 @@ enum class FacadeVirtual {
   setSigma, setTestData, setTestOffset, setData, rederiveStandardization,
   setPredictor,
   updatePredictor, setCutPoints, updatePredictorPerObservation,
-  beginPredictorUpdate, currentSampleNum, savedSlotForDraw, savedTree,
+  beginPredictorUpdate, refuseLeafCovariateColumn, currentSampleNum,
+  savedSlotForDraw, savedTree,
   savedTreeSlopes, savedTreeMasks, flattenTree, predict, predictPerForest,
   predictVariance, getState, setState, setAnchor, getAnchor, derivedRecords,
   installForests,
@@ -123,12 +124,13 @@ public:
           (const std::uint8_t* replaced, bool tooFewUnitsIn),
           (replaced, tooFewUnitsIn))
   SPY_RET(PredictorUpdateResult, setPredictor,
-          (const PredictorSource& s, bool f, bool u, SplitPlacement sp),
-          (s, f, u, sp))
+          (const PredictorSource& s, bool f, bool u, SplitPlacement sp,
+           const StandardizationUpdate& su),
+          (s, f, u, sp, su))
   SPY_RET(PredictorUpdateResult, updatePredictor,
           (const PredictorSource& s, const std::size_t* c, std::size_t nc,
-           bool f, bool u, SplitPlacement sp),
-          (s, c, nc, f, u, sp))
+           bool f, bool u, SplitPlacement sp, const StandardizationUpdate& su),
+          (s, c, nc, f, u, sp, su))
   SPY_VOID(setCutPoints,
            (const double* const* nc, const std::uint32_t* n,
             const std::size_t* c, std::size_t ncol, const double* cur,
@@ -138,6 +140,8 @@ public:
           (const double* c, std::size_t j, bool* i), (c, j, i))
   SPY_RET(std::unique_ptr<PredictorUpdateSession>, beginPredictorUpdate,
           (const double* c, std::size_t j), (c, j))
+  SPY_VOID(refuseLeafCovariateColumn, (const double* c, std::size_t j) const,
+           (c, j))
   SPY_RET(std::size_t, currentSampleNum, () const, ())
   SPY_RET(std::size_t, savedSlotForDraw, (std::size_t d) const, (d))
   SPY_RET(const std::vector<FlatNode>&, savedTree,
@@ -780,6 +784,36 @@ const Row rows[] = {
           "facade setPredictor: the replacement is accepted");
     check(storageDigest(f.d.impl().data()) != codes,
           "facade setPredictor: the impl's codes are the new ones");
+    // the leaf covariate times 1e308 overflows under the scale in force and
+    // not under the one a re-derivation takes, so the update's
+    // standardization decides it: refused keeping it, nothing moved, and
+    // accepted re-deriving it; the host's re-derivation follows, and the
+    // values and constants are put back the same way
+    std::vector<double> far(f.xPooled);
+    for (std::size_t i = 0; i < Fixtures::n; ++i) far[i] *= 1.0e308;
+    PredictorSource farSource =
+      densePredictorSource(far.data(), Fixtures::n, Fixtures::p);
+    std::vector<xint_t> held = storageDigest(f.lin.impl().data());
+    bool refused = false;
+    try {
+      (void) f.lin.base().setPredictor(farSource, true, true);
+    } catch (const LeafStandardizationError& error) {
+      refused = error.reason == LeafStandardizationError::Reason::overflow;
+    }
+    StandardizationUpdate rederive;
+    rederive.rederive = true;
+    check(refused && storageDigest(f.lin.impl().data()) == held &&
+            f.lin.base().setPredictor(farSource, true, true,
+                                      SplitPlacement::byPosition,
+                                      rederive) ==
+              PredictorUpdateResult::accepted,
+          "facade setPredictor: the update's standardization reaches the "
+          "impl's test");
+    f.lin.base().rederiveStandardization();
+    (void) f.lin.base().setPredictor(
+      densePredictorSource(f.xPooled.data(), Fixtures::n, Fixtures::p), true,
+      true, SplitPlacement::byPosition, rederive);
+    f.lin.base().rederiveStandardization();
   }},
   {FacadeVirtual::updatePredictor, "updatePredictor", [](Fixtures& f) {
     std::vector<xint_t> codes = storageDigest(f.d.impl().data());
@@ -821,6 +855,25 @@ const Row rows[] = {
       numInstalled += installed[i] ? 1 : 0;
     check(numInstalled > 0 && storageDigest(f.d.impl().data()) != codes,
           "facade perObservation: the installed rows reach the impl's codes");
+  }},
+  {FacadeVirtual::refuseLeafCovariateColumn, "refuseLeafCovariateColumn",
+   [](Fixtures& f) {
+    // an infinite value refused on the leaf's covariate column, and taken on
+    // a column no leaf takes
+    std::vector<double> column(f.xPooled.begin(),
+                               f.xPooled.begin() + Fixtures::n);
+    f.lin.base().refuseLeafCovariateColumn(column.data(), f.leafCovariate);
+    column[7] = INFINITY;
+    f.lin.base().refuseLeafCovariateColumn(column.data(), 1);
+    bool refused = false;
+    try {
+      f.lin.base().refuseLeafCovariateColumn(column.data(), f.leafCovariate);
+    } catch (const LeafStandardizationError& error) {
+      refused = error.reason == LeafStandardizationError::Reason::infinite &&
+                error.row == 7 && error.column == f.leafCovariate;
+    }
+    check(refused, "facade refuseLeafCovariateColumn: the impl refuses an "
+                   "infinite value on its leaf covariate");
   }},
   {FacadeVirtual::beginPredictorUpdate, "beginPredictorUpdate",
    [](Fixtures& f) {

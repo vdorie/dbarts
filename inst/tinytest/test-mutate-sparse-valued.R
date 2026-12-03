@@ -149,6 +149,7 @@ sampler.bridge <- dbarts(
 expect_true(.Call(
   dbarts:::C_dbarts_bartcore_setPredictor,
   sampler.bridge$getPointer(),
+  sampler.bridge$data,
   sparseBlock(a.new),
   TRUE,
   0L,

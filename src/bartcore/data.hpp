@@ -201,6 +201,17 @@ struct DataReplacement {
   const double* trials = nullptr;
 };
 
+/// The leaf covariate constants a predictor update leaves in force, which
+/// its new values are tested under before anything moves
+/// (Sampler::setPredictor): those in force, or, at \p rederive, those the
+/// host's re-derivation after it takes over the rows in, every one kept where
+/// \p tooFewUnitsIn says too few of the host's units are in
+/// (Sampler::rederiveStandardization, called with the same tooFewUnitsIn).
+struct StandardizationUpdate {
+  bool rederive = false;
+  bool tooFewUnitsIn = false;
+};
+
 /// One dense column's raw as ingestion reads it: the host's doubles, or its
 /// int32 level codes. Exactly one channel is present, so isCoded discriminates
 /// and at() serves either - a code widens, and naDenseCode becomes the NaN
@@ -316,9 +327,10 @@ struct LeafCovariateMoments {
 /// rounding, so every row reads within rounding of zero. A total count not
 /// above 1 (countTotalIsAboveOne) leaves spread at the placeholder scale.
 ///
-/// Every value read must be finite. The scale itself can overflow, at values
-/// whose spread is near the largest double, and can round to zero on the
-/// denormal grid; the caller tests the constants it installs.
+/// A value read that is infinite leaves the moments not finite. The scale
+/// itself can overflow, at values whose spread is near the largest double,
+/// and can round to zero on the denormal grid. The caller tests the values
+/// and the constants it installs (standardizationBreak).
 [[nodiscard]] inline LeafCovariateMoments
 standardizationMomentsForColumn(const double* column, std::size_t n,
                                 const LeafRows& rows = {}) {
@@ -397,6 +409,48 @@ inline bool deviationIsRounding(const double* column, std::size_t n,
     size += count * (value * value);
   }
   return spread < leafSpreadTolerance * leafSpreadTolerance * size;
+}
+
+/// Where a leaf covariate's values and the center and scale they are gathered
+/// under fail to give a finite standardized value (standardizationBreak):
+/// \c infinite, a value that is infinite; \c infiniteScale or \c zeroScale, a
+/// scale that is not a positive finite number; \c overflow, a value whose
+/// distance from the center, divided by the scale, is not finite. \c row is
+/// the row of an infinite or overflowing value.
+struct StandardizationBreak {
+  enum class Kind : std::uint8_t {
+    none,
+    infinite,
+    infiniteScale,
+    zeroScale,
+    overflow
+  };
+  Kind kind = Kind::none;
+  std::size_t row = 0;
+
+  explicit operator bool() const { return kind != Kind::none; }
+};
+
+/// Whether a raw column of \p n values gathers to a finite standardized value
+/// on every row under \p center and \p scale, as a leaf gathers it, (z -
+/// center) / scale, a missing value reading zero. Every row is read, in the
+/// likelihood or not: a row out returns through the weights, the mask or a
+/// fold without its value being installed again, so an install is the one
+/// place a value can be tested. The first infinite value is found ahead of
+/// everything else, then a scale that is not a positive finite number, then
+/// the first value that overflows.
+inline StandardizationBreak standardizationBreak(const double* column,
+                                                 std::size_t n, double center,
+                                                 double scale) {
+  using Kind = StandardizationBreak::Kind;
+  for (std::size_t i = 0; i < n; ++i)
+    if (std::isinf(column[i])) return {Kind::infinite, i};
+  if (!std::isfinite(scale)) return {Kind::infiniteScale, 0};
+  if (!(scale > 0.0)) return {Kind::zeroScale, 0};
+  for (std::size_t i = 0; i < n; ++i)
+    if (!isNA(column[i]) && !std::isfinite((column[i] - center) / scale))
+      return {Kind::overflow, i};
+  return {};
 }
 
 /// A column's semantic kind, which fixes how its values are read. A numeric

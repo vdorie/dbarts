@@ -2673,10 +2673,14 @@ public:
   /// likelihood, of positive weight and kept by replacement.activeRows
   /// (leafRowsFrom), or over every row where the host says too few of its
   /// units are in (replacement.tooFewUnitsIn), and is refused where they hold
-  /// too little of a covariate before anything moves.
+  /// too little of a covariate before anything moves; derived, kept or
+  /// supplied, the constants are refused there too where the new values do
+  /// not gather to a finite value on every row under them
+  /// (refuseLeafDerivation).
   ///
   /// \throws LeafStandardizationError where a covariate the call derives
-  /// holds fewer than two distinct observed values over those rows.
+  /// holds no scale to take over those rows, or where the new values break
+  /// under the constants the call leaves in force.
   [[nodiscard]] bool setData(const double* x, const double* y,
                              size_t numObservations, const double* weights,
                              const double* offset, const double* x_test,
@@ -2710,13 +2714,11 @@ public:
         leafRows = withResponseFallback(leafRows, y, offset, numObservations);
       leafRows = withCounts(leafRows, weights, counts, numObservations,
                             fallbackCountStorage);
-      if (replacement.standardization != DerivedValueChoice::keep)
-        refuseLeafDerivation(
-          x, numObservations,
-          replacement.standardization == DerivedValueChoice::supply
-            ? replacement.suppliedStandardization
-            : SuppliedStandardization{},
-          leafRows);
+      std::vector<double> held;
+      refuseLeafDerivation(x, numObservations,
+                           Chain<L, ResidT>::replacementStandardization(
+                             chains_[0]->leaf(), replacement, held),
+                           leafRows);
     }
     // recover parameters against the old fits and partitions before anything
     // moves; the old cut values drive the split remap. The variance forest's
@@ -2814,11 +2816,10 @@ public:
   /// leaf's coefficients, live and saved, into it, so each leaf stays the
   /// function it was (Chain::rederiveStandardization). The rows read are
   /// those in the likelihood now, under the weights and the mask in force
-  /// (leafRowsFrom); a marked covariate whose values there hold no scale to
-  /// take (standardizationMomentsForColumn), or every marked one where fewer
-  /// than two rows are in, or where the host says too few of its units are
-  /// in (\p tooFewUnitsIn, as DataReplacement::tooFewUnitsIn), keeps the
-  /// numbers in force. Decided
+  /// (leafRowsNow); a marked covariate that a re-derivation keeps
+  /// (rederivedConstants), every marked one where the host says too few of
+  /// its units are in (\p tooFewUnitsIn, as DataReplacement::tooFewUnitsIn)
+  /// among them, keeps the numbers in force. Decided
   /// once, from chain 0, as every chain holds the same rows. A leaf that
   /// takes no covariate has nothing to derive. The host refuses it where a
   /// gp leaf holds saved draws.
@@ -2831,26 +2832,15 @@ public:
     std::vector<std::uint8_t> keptCovariates;
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       const L& leaf = chains_[0]->leaf();
-      size_t n = data_.numObservations;
       std::vector<std::uint8_t> storage;
       std::vector<double> countStorage;
-      const double* trialCounts = chains_[0]->trialCounts();
-      LeafRows rows = withCounts(
-        tooFewUnitsIn
-          ? LeafRows{nullptr, true}
-          : leafRowsFrom(trialCounts != nullptr ? trialCounts
-                                                : chains_[0]->weights(),
-                         activeRows_.empty() ? nullptr : activeRows_.data(), n,
-                         storage),
-        chains_[0]->weights(), trialCounts, n, countStorage);
+      LeafRows rows = leafRowsNow(tooFewUnitsIn, storage, countStorage);
       keptCovariates.assign(leaf.numCovariates(), 0);
       bool anyKept = false;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
         if (replaced != nullptr && replaced[column] == 0) continue;
-        if (rows.tooFewIn ||
-            !standardizationMomentsForColumn(data_.rawColumn(column), n, rows)
-               .hasSpread()) {
+        if (rederivedConstants(data_.rawColumn(column), j, rows).kept) {
           keptCovariates[j] = 1;
           anyKept = true;
         }
@@ -2888,13 +2878,15 @@ public:
   ///
   /// updateCutPoints re-derives each numeric column's grid for its new
   /// values, as creation would; placement then says where the splits on a
-  /// column whose grid changed go (runPredictorTransaction).
+  /// column whose grid changed go (runPredictorTransaction). standardization
+  /// says which leaf covariate constants the new values must gather under.
   PredictorUpdateResult setPredictor(
       const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) {
+      SplitPlacement placement = SplitPlacement::byPosition,
+      const StandardizationUpdate& standardization = {}) {
     WholeMatrixUpdate strategy{data_, newX};
     return runPredictorTransaction(strategy, forceUpdate, updateCutPoints,
-                                   placement);
+                                   placement, standardization);
   }
 
   /// Overwrite a subset of columns in place; view column k, numObservations
@@ -2904,10 +2896,11 @@ public:
   PredictorUpdateResult updatePredictor(
       const PredictorSource& newColumns, const size_t* columns,
       size_t numColumns, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) {
+      SplitPlacement placement = SplitPlacement::byPosition,
+      const StandardizationUpdate& standardization = {}) {
     SubsetUpdate strategy{data_, newColumns, columns, numColumns};
     return runPredictorTransaction(strategy, forceUpdate, updateCutPoints,
-                                   placement);
+                                   placement, standardization);
   }
 
   /// Dense convenience spellings: plain column-major blocks over the store's
@@ -3017,9 +3010,14 @@ public:
   /// value and one would leave a monotone tree's leaf values out of order,
   /// every missing one; installed must have room for a flag per observation.
   /// Returns finalize() validity, which the guard makes true by construction.
+  ///
+  /// \throws LeafStandardizationError, before the scan order is drawn, where
+  /// a leaf takes the column and its new values break under the constants in
+  /// force (refuseLeafCovariateColumn).
   bool updatePredictorPerObservation(const double* newColumn, size_t column,
                                      bool* installed) {
     size_t n = data_.numObservations;
+    refuseLeafCovariateColumn(newColumn, column);
     UpdateSessionImpl session(*this, newColumn, column);
 
     std::vector<size_t> scanOrder(n);
@@ -3039,6 +3037,17 @@ public:
     return std::make_unique<UpdateSessionImpl>(*this, newColumn, column);
   }
 
+  /// Refuses \p newColumn, the values for predictor \p column, where a leaf
+  /// takes the column as a covariate and they do not gather to a finite value
+  /// on every row under the constants in force (refuseStandardizationBreak);
+  /// nothing for a column no leaf takes.
+  ///
+  /// \throws LeafStandardizationError for the covariate.
+  void refuseLeafCovariateColumn(const double* newColumn,
+                                 size_t column) const {
+    refuseLeafCovariateValues(newColumn, column, nullptr);
+  }
+
   ext_rng* rng() const { return chains_[0]->rng(); }
 
   /// The leaf covariate designation (linear and GP leaves); 0/null for
@@ -3054,6 +3063,12 @@ public:
       return chains_[0]->leaf().covariateColumns().data();
     else
       return nullptr;
+  }
+  /// Whether a leaf takes predictor \p column as a covariate.
+  bool takesLeafCovariate(size_t column) const {
+    const size_t* columns = leafCovariateColumns();
+    return std::find(columns, columns + numLeafCovariates(), column) !=
+           columns + numLeafCovariates();
   }
   /// True for function-valued (GP) leaf models, whose state and reporting
   /// layouts differ from the vector-parameter ones. A property of the leaf
@@ -3647,11 +3662,15 @@ private:
     return LeafRows{nullptr, true};
   }
 
-  /// Refuses, before anything moves, a derivation over \p rows that would
-  /// find too little of a leaf covariate: each covariate whose center
-  /// \p supplied leaves to derive (null centers derive every one), its
-  /// values column-major in \p x over \p n rows, as the leaf's own
-  /// derivation reads them (deriveLeafMoments).
+  /// Refuses, before anything moves, leaf covariate constants the new values
+  /// column-major in \p x over \p n rows cannot take, as the leaf's own
+  /// reinitialize would refuse them: those \p supplied gives, the constants
+  /// in force where the replacement keeps them among them, where their values
+  /// do not gather to a finite value on every row under them
+  /// (refuseStandardizationBreak); and, for each covariate whose center
+  /// \p supplied leaves to derive (null centers derive every one), a
+  /// derivation over \p rows that finds too little or breaks
+  /// (deriveLeafMoments).
   ///
   /// \throws LeafStandardizationError for the first such covariate.
   void refuseLeafDerivation(const double* x, size_t n,
@@ -3663,12 +3682,90 @@ private:
       if constexpr (L::hasFunctionParams)
         placeholder = leaf.lengthscalesAreSupplied();
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
-        if (supplied.centers != nullptr && !std::isnan(supplied.centers[j]))
-          continue;
         size_t column = leaf.covariateColumns()[j];
-        (void) deriveLeafMoments(x + column * n, n, j, column, rows,
-                                 placeholder);
+        const double* values = x + column * n;
+        double center, scale;
+        if (suppliedMoments(supplied, j, &center, &scale))
+          refuseStandardizationBreak(values, n, j, column, center, scale);
+        else
+          (void) deriveLeafMoments(values, n, j, column, rows, placeholder);
       }
+    }
+  }
+
+  /// The rows a re-derivation reads now: those in the likelihood under the
+  /// weights or trials and the mask in force (leafRowsFrom), each at its
+  /// count (withCounts), or every row where the host says too few of its
+  /// units are in (\p tooFewUnitsIn). \p storage and \p countStorage must
+  /// outlive the result.
+  LeafRows leafRowsNow(bool tooFewUnitsIn, std::vector<std::uint8_t>& storage,
+                       std::vector<double>& countStorage) const {
+    size_t n = data_.numObservations;
+    const double* trialCounts = chains_[0]->trialCounts();
+    return withCounts(
+      tooFewUnitsIn
+        ? LeafRows{nullptr, true}
+        : leafRowsFrom(trialCounts != nullptr ? trialCounts
+                                              : chains_[0]->weights(),
+                       activeRows_.empty() ? nullptr : activeRows_.data(), n,
+                       storage),
+      chains_[0]->weights(), trialCounts, n, countStorage);
+  }
+
+  /// The center and scale a re-derivation over \p rows (leafRowsNow) gives
+  /// leaf covariate \p j holding \p values, and whether it keeps the ones
+  /// in force instead: it keeps them where too few rows are in, where the
+  /// values there hold no scale to take, and where the values do not gather
+  /// to a finite value on every row under the derived ones
+  /// (standardizationBreak). The numbers in force are safe to keep: the
+  /// values passed under them when they were installed.
+  struct RederivedConstants {
+    double center;
+    double scale;
+    bool kept;
+  };
+  RederivedConstants rederivedConstants(const double* values, size_t j,
+                                        const LeafRows& rows) const {
+    const L& leaf = chains_[0]->leaf();
+    size_t n = data_.numObservations;
+    if (!rows.tooFewIn) {
+      LeafCovariateMoments moments =
+        standardizationMomentsForColumn(values, n, rows);
+      if (moments.hasSpread() &&
+          !standardizationBreak(values, n, moments.center, moments.scale))
+        return {moments.center, moments.scale, false};
+    }
+    return {leaf.covariateMeans()[j], leaf.covariateSds()[j], true};
+  }
+
+  /// Refuses \p values for predictor \p column, where a leaf takes it as a
+  /// covariate, that do not gather to a finite value on every row under the
+  /// constants an update leaves in force: those in force, or, where
+  /// \p rederivedOver is not null, those a re-derivation over those rows
+  /// takes (rederivedConstants).
+  ///
+  /// \throws LeafStandardizationError for the covariate.
+  void refuseLeafCovariateValues(const double* values, size_t column,
+                                 const LeafRows* rederivedOver) const {
+    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+      const L& leaf = chains_[0]->leaf();
+      for (size_t j = 0; j < leaf.numCovariates(); ++j) {
+        if (leaf.covariateColumns()[j] != column) continue;
+        double center = leaf.covariateMeans()[j];
+        double scale = leaf.covariateSds()[j];
+        if (rederivedOver != nullptr) {
+          RederivedConstants rederived =
+            rederivedConstants(values, j, *rederivedOver);
+          center = rederived.center;
+          scale = rederived.scale;
+        }
+        refuseStandardizationBreak(values, data_.numObservations, j, column,
+                                   center, scale);
+      }
+    } else {
+      (void) values;
+      (void) column;
+      (void) rederivedOver;
     }
   }
 
@@ -4011,11 +4108,26 @@ private:
   /// A split whose interval is empty after the move is merged under
   /// forceUpdate and rolls the transaction back otherwise, the moved
   /// positions put back with the grids.
+  ///
+  /// A leaf covariate's new values are refused, before anything moves, where
+  /// they do not gather to a finite value on every row under the constants
+  /// the update leaves in force: those in force, or, where
+  /// \p standardization re-derives them, those the re-derivation over the
+  /// rows in now takes (refuseLeafCovariateValues).
+  ///
+  /// \throws LeafStandardizationError for the first such covariate.
   template <typename Strategy>
   PredictorUpdateResult runPredictorTransaction(
       Strategy& strategy, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) {
+      SplitPlacement placement = SplitPlacement::byPosition,
+      const StandardizationUpdate& standardization = {}) {
     std::vector<double> scratch;
+    std::vector<std::uint8_t> rowStorage;
+    std::vector<double> countStorage;
+    LeafRows rederivedOver;
+    if (standardization.rederive && numLeafCovariates() > 0)
+      rederivedOver = leafRowsNow(standardization.tooFewUnitsIn, rowStorage,
+                                  countStorage);
     for (size_t k = 0; k < strategy.numColumns(); ++k) {
       size_t j = strategy.columns ? strategy.columns[k] : k;
       // a factor column of either kind must hold representable level codes
@@ -4024,6 +4136,10 @@ private:
       if ((updateCutPoints || data_.isFactor(j)) &&
           !data_.cutsWouldRemainValid(j, strategy.source, k, scratch))
         return PredictorUpdateResult::invalidCutPoints;
+      if (takesLeafCovariate(j))
+        refuseLeafCovariateValues(
+          data_.denseSourceColumn(j, strategy.source, k, scratch), j,
+          standardization.rederive ? &rederivedOver : nullptr);
     }
 
     // the grid each refreshed numeric column holds before the change

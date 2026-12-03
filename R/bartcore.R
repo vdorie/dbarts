@@ -1305,6 +1305,7 @@ bartcoreSamplerSetPredictor <- function(
     installed <- .Call(
       C_dbarts_bartcore_updatePredictorPerObservation,
       ptr,
+      sampler$data,
       x,
       as.integer(column)
     )
@@ -1415,6 +1416,7 @@ bartcoreSamplerSetPredictor <- function(
         updateSuccessful <- .Call(
           C_dbarts_bartcore_setPredictor,
           ptr,
+          sampler$data,
           sampler$data@x,
           forceUpdate,
           updateCutPoints,
@@ -1447,6 +1449,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
+        sampler$data,
         x,
         forceUpdate,
         updateCutPoints,
@@ -1498,6 +1501,7 @@ bartcoreSamplerSetPredictor <- function(
     updateSuccessful <- .Call(
       C_dbarts_bartcore_updatePredictor,
       ptr,
+      sampler$data,
       x,
       column,
       forceUpdate,

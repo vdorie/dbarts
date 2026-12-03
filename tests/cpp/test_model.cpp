@@ -5110,6 +5110,73 @@ static void testLeafCovariateMoments() {
   printf("ok: leaf covariate moments\n");
 }
 
+// The invariant every install of a leaf covariate's values or constants
+// passes: an infinite value first, on any row, then a scale that is not a
+// positive finite number, then the first row whose standardized value
+// overflows; a missing value passes. A derivation tests every row, those its
+// moments do not read among them, and the error names the row.
+static void testStandardizationBreak() {
+  using Kind = StandardizationBreak::Kind;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  auto kindAndRow = [](const std::vector<double>& z, double center,
+                       double scale, Kind kind, size_t row) {
+    StandardizationBreak broken =
+      standardizationBreak(z.data(), z.size(), center, scale);
+    return broken.kind == kind && broken.row == row &&
+           static_cast<bool>(broken) == (kind != Kind::none);
+  };
+
+  std::vector<double> ordinary = {0.25, 1.5, nan, -0.75, 3.0};
+  check(kindAndRow(ordinary, 1.0, 1.5, Kind::none, 0),
+        "standardization break: ordinary values with a missing one pass");
+
+  std::vector<double> far = {0.0, 1.0e308, -1.0e308, 1.0e308};
+  check(kindAndRow(far, 0.0, 1.0, Kind::none, 0) &&
+          kindAndRow(far, 0.0, 0.5, Kind::overflow, 1) &&
+          kindAndRow(far, -1.0e308, 1.0, Kind::overflow, 1),
+        "standardization break: the first row whose standardized value "
+        "overflows, under the constants given");
+
+  check(kindAndRow(ordinary, 1.0, inf, Kind::infiniteScale, 0) &&
+          kindAndRow(ordinary, 1.0, nan, Kind::infiniteScale, 0) &&
+          kindAndRow(ordinary, 1.0, 0.0, Kind::zeroScale, 0) &&
+          kindAndRow(ordinary, 1.0, -1.0, Kind::zeroScale, 0),
+        "standardization break: a scale that is not a positive finite "
+        "number");
+
+  std::vector<double> infinite = {0.0, 1.0e308, -inf, inf};
+  check(kindAndRow(infinite, 0.0, 0.5, Kind::infinite, 2) &&
+          kindAndRow(infinite, 0.0, 0.0, Kind::infinite, 2),
+        "standardization break: an infinite value is found ahead of the "
+        "scale and the overflow");
+
+  // the derivation tests every row: an infinite value on a row its moments
+  // do not read, and a far value on one, are refused naming the row
+  std::vector<double> z = {0.25, 0.26, 0.24, 0.25, 0.255, 0.0};
+  std::vector<std::uint8_t> rows = {1, 1, 1, 1, 1, 0};
+  auto derivationRefuses = [&](double last,
+                               LeafStandardizationError::Reason reason) {
+    z.back() = last;
+    try {
+      (void) deriveLeafMoments(z.data(), z.size(), 0, 4,
+                               LeafRows{rows.data(), false}, false);
+    } catch (const LeafStandardizationError& error) {
+      return error.reason == reason && error.row == z.size() - 1 &&
+             error.column == 4;
+    }
+    return false;
+  };
+  check(derivationRefuses(inf, LeafStandardizationError::Reason::infinite) &&
+          derivationRefuses(
+            1.7e308, LeafStandardizationError::Reason::overflow) &&
+          !derivationRefuses(1.0e300,
+                             LeafStandardizationError::Reason::overflow),
+        "standardization break: a derivation refuses a row out that breaks "
+        "under the constants it takes, by its reason and row");
+  printf("ok: standardization break\n");
+}
+
 // A leaf covariate whose spread about its center is under 64 times machine
 // precision of its size is read as one value: the test against literals at
 // either side of the tolerance, its rows, its range and its row count, and
@@ -11194,6 +11261,7 @@ static void testVectorLeafLatentRefreshCache() {
 
 void runModelTests(ext_rng* rng) {
   testLeafCovariateMoments();
+  testStandardizationBreak();
   testLeafSpreadRounding();
   testLeafSeamDispatch();
   testUnitLowerFactorization();

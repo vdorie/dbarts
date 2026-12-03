@@ -64,20 +64,23 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptr, SEXP x_test,
                                         SEXP offset_test);
 SEXP bartcore_setWeights(SEXP ptr, SEXP weights, SEXP updateScale,
                          SEXP updateStandardization, SEXP tooFewUnits);
-SEXP bartcore_setPredictor(SEXP ptr, SEXP x, SEXP forceUpdate,
+SEXP bartcore_setPredictor(SEXP ptr, SEXP data, SEXP x, SEXP forceUpdate,
                            SEXP updateCutPoints, SEXP updateStandardization,
                            SEXP tooFewUnits);
-SEXP bartcore_updatePredictor(SEXP ptr, SEXP x, SEXP columns, SEXP forceUpdate,
-                              SEXP updateCutPoints,
+SEXP bartcore_updatePredictor(SEXP ptr, SEXP data, SEXP x, SEXP columns,
+                              SEXP forceUpdate, SEXP updateCutPoints,
                               SEXP updateStandardization,
                               SEXP tooFewUnits);
-SEXP bartcore_updatePredictorPerObservation(SEXP ptr, SEXP x, SEXP column);
-SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrs, SEXP x,
-                                                   SEXP columns);
+SEXP bartcore_updatePredictorPerObservation(SEXP ptr, SEXP data, SEXP x,
+                                            SEXP column);
+SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrs, SEXP datas,
+                                                   SEXP x, SEXP columns);
 SEXP bartcore_setCutPoints(SEXP ptr, SEXP cutPoints, SEXP columns,
                            SEXP currentPredictors, SEXP splits);
 SEXP bartcore_getSigmas(SEXP ptr);
 SEXP bartcore_getShape(SEXP ptr);
+SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row,
+                                           SEXP gp);
 SEXP bartcore_isValidPointer(SEXP ptr);
 SEXP bartcore_getLatents(SEXP ptr, SEXP result);
 SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,

@@ -2,7 +2,11 @@
 # range: a column multiplied by a power of two is standardized to the same
 # values bit for bit, its constants multiplied by that power exactly, and a
 # column of denormals takes its sd on the denormal grid rather than the
-# placeholder.
+# placeholder. Values that do not gather to a finite value on every row, an
+# infinite one or one whose distance from the center overflows under the
+# scale, are refused wherever values or constants are installed, the sampler
+# refusing them drawing on as a twin that never saw the call; a
+# re-derivation they would break keeps the numbers in force.
 
 set.seed(20261203L, sample.kind = "Rejection")
 n <- 200L
@@ -21,15 +25,18 @@ controlWith <- function(...) {
   )
   do.call(dbarts::dbartsControl, utils::modifyList(settings, list(...)))
 }
-make <- function(z, leaf.prior = dbartsPriors$linear("z")) {
+fit <- function(z, leaf.prior = dbartsPriors$linear("z"), ...) {
   dbarts::dbarts(
     cbind(x1 = x1, z = z),
     y,
     leaf.prior = leaf.prior,
-    sigest = 0.3,
     control = controlWith(),
-    n.trees = 10L
+    n.trees = 10L,
+    ...
   )
+}
+make <- function(z, leaf.prior = dbartsPriors$linear("z")) {
+  fit(z, leaf.prior, sigest = 0.3)
 }
 recordOf <- function(s) lapply(s$data@standardization[[1L]], unname)
 
@@ -60,3 +67,230 @@ expect_identical(
   round(sd(denormal * 2^537 * 2^537)) * 2^-537 * 2^-537
 )
 expect_true(recordOf(s)$scale > 0)
+
+# --- an infinite value ---
+
+# the message a call is refused with, NA where it is not; the note that rows
+# of weight 0 stay in the fit, which a fit with one gives, is not the subject
+refusal <- function(expr) {
+  tryCatch(
+    withCallingHandlers(
+      {
+        expr
+        NA_character_
+      },
+      warning = function(w) {
+        if (grepl("weights' of 0", conditionMessage(w), fixed = TRUE)) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    ),
+    error = conditionMessage
+  )
+}
+# the refusal of an infinite value, as each door words it
+infiniteText <- function(row, gp = FALSE, prefix = "") {
+  paste0(
+    prefix,
+    'the leaf covariate "z" holds an infinite value (row ',
+    row,
+    "), which a ",
+    if (gp) "gp" else "linear",
+    " leaf cannot center and scale; drop it from ",
+    if (gp) "gp()" else "linear()",
+    ", or replace its infinite values"
+  )
+}
+overflowText <- function(row, prefix = "") {
+  paste0(
+    prefix,
+    'the leaf covariate "z" holds a value (row ',
+    row,
+    ") whose distance from its center, divided by its scale, overflows a ",
+    "double; drop it from linear(), or rescale it"
+  )
+}
+zInf <- z
+zInf[n] <- Inf
+
+# at creation, under a linear leaf, a gp leaf and a gp leaf stating its
+# lengthscale, the text the same with 'sigest' and without, so the starting
+# sigma's regression never asks for 'sigest' in its place
+for (case in list(
+  list(dbartsPriors$linear("z"), FALSE),
+  list(dbartsPriors$gp("z"), TRUE),
+  list(dbartsPriors$gp("z", lengthscale = 1), TRUE)
+)) {
+  expect_identical(
+    refusal(fit(zInf, case[[1L]], sigest = 0.3)),
+    infiniteText(n, case[[2L]])
+  )
+  expect_identical(refusal(fit(zInf, case[[1L]])), infiniteText(n, case[[2L]]))
+}
+# on a row of weight 0, which a mask, a weight or a fold can bring back in
+expect_identical(
+  refusal(fit(zInf, weights = c(rep(1, n - 1L), 0))),
+  infiniteText(n)
+)
+# -Inf, the first such row named
+zBoth <- zInf
+zBoth[3L] <- -Inf
+expect_identical(refusal(fit(zBoth)), infiniteText(3L))
+# the engine's text where a fit reaches it through a data object directly,
+# its standardization derived
+base <- make(z)
+infiniteData <- base$data
+infiniteData@x[n, "z"] <- Inf
+infiniteData@standardization <- NULL
+expect_identical(
+  refusal(dbarts:::dbartsSampler$new(base$control, base$model, infiniteData)),
+  infiniteText(n)
+)
+# xbart, with no 'sigest' and with a 'sigest' function
+xbartOf <- function(...) {
+  xbart(
+    cbind(x1 = x1, z = zInf),
+    y,
+    leaf.prior = dbartsPriors$linear("z"),
+    n.samples = 5L,
+    n.burn = c(5L, 5L),
+    n.reps = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    seed = 1L,
+    ...
+  )
+}
+expect_identical(refusal(xbartOf()), infiniteText(n))
+expect_identical(
+  refusal(xbartOf(sigest = function(x, y, weights, offset) 0.3)),
+  infiniteText(n)
+)
+# NA is a missing value
+zMissing <- z
+zMissing[n] <- NA_real_
+expect_true(all(is.finite(make(zMissing)$run()$train)))
+
+# at every door of a sampler: refused before anything moves, the sampler
+# drawing on as its twin that never saw the call does
+expectRefused <- function(call, text) {
+  s <- make(z)
+  twin <- make(z)
+  s$run()
+  twin$run()
+  expect_identical(refusal(call(s)), text)
+  expect_identical(s$run(), twin$run())
+}
+infiniteX <- cbind(x1 = x1, z = zInf)
+for (update in c(TRUE, FALSE)) {
+  expectRefused(
+    function(s) {
+      s$setData(dbartsData(infiniteX, y), updateStandardization = update)
+    },
+    infiniteText(n, prefix = "$setData: ")
+  )
+  expectRefused(
+    function(s) s$setPredictor(infiniteX, updateStandardization = update),
+    infiniteText(n, prefix = "$setPredictor: ")
+  )
+  expectRefused(
+    function(s) s$setPredictor(zInf, "z", updateStandardization = update),
+    infiniteText(n, prefix = "$setPredictor: ")
+  )
+}
+# supplied: the data object carries the sampler's record
+expectRefused(
+  function(s) {
+    supplied <- dbartsData(infiniteX, y)
+    supplied@standardization <- s$data@standardization
+    s$setData(supplied)
+  },
+  infiniteText(n, prefix = "$setData: ")
+)
+expectRefused(
+  function(s) s$setPredictor(zInf, "z", forceUpdate = "partial"),
+  infiniteText(n, prefix = "$setPredictor: ")
+)
+expectRefused(
+  function(s) {
+    other <- make(z)
+    other$run()
+    updatePredictorPerObservationJointly(list(other, s), zInf, "z")
+  },
+  infiniteText(n, prefix = "updatePredictorPerObservationJointly(): ")
+)
+
+# --- a value whose distance from the center overflows under the scale ---
+
+# rows in of a tiny spread beside a row of weight 0 far away: a finite
+# column, its range a double, that no scale taken over the rows in gathers
+zFar <- runif(n) * 1e-150
+zFar[n] <- 1e160
+farWeights <- c(rep(1, n - 1L), 0)
+expect_identical(
+  refusal(fit(zFar, sigest = 0.3, weights = farWeights)),
+  overflowText(n)
+)
+# two values at -1.5e308 and 1.5e308: the scale is finite, a defect fixed,
+# but the one row above a center near the other value lies more than the
+# largest double from it
+zEdge <- rep(-1.5e308, n)
+zEdge[seq_len(n / 2L)] <- 1.5e308
+expect_true(is.finite(recordOf(make(zEdge))$scale))
+zEdge <- rep(-1.5e308, n)
+zEdge[n] <- 1.5e308
+expect_identical(refusal(make(zEdge)), overflowText(n))
+# frequency counts whose total is barely above 1, over a range of 1e305: the
+# scale itself overflows
+zWide <- runif(n)
+zWide[1L:2L] <- c(0, 1e305)
+expect_identical(
+  refusal(fit(
+    zWide,
+    sigest = 0.3,
+    weights = c(0.5, 0.5 + 1e-10, rep(0, n - 2L)),
+    weights.type = "frequency"
+  )),
+  paste0(
+    'the leaf covariate "z" holds values whose scale overflows a double; ',
+    "drop it from linear(), or rescale it"
+  )
+)
+# a recorded standardization whose scale a row cannot be gathered under
+recorded <- dbartsData(cbind(x1 = x1, z = z), y)
+recorded@standardization <- list(list(
+  center = c(z = 0.5),
+  scale = c(z = 1e-310)
+))
+expect_identical(
+  refusal(dbarts::dbarts(
+    recorded,
+    leaf.prior = dbartsPriors$linear("z"),
+    sigest = 0.3,
+    control = controlWith(),
+    n.trees = 10L
+  )),
+  overflowText(which(!is.finite((z - 0.5) / 1e-310))[1L])
+)
+# a value moved far from the center in force: refused keeping the numbers,
+# taken where the update derives them again, under which it gathers
+zMoved <- z
+zMoved[5L] <- 1e308
+expectRefused(
+  function(s) s$setPredictor(zMoved, "z", updateStandardization = FALSE),
+  overflowText(5L, "$setPredictor: ")
+)
+s <- make(z)
+expect_true(s$setPredictor(zMoved, "z", updateStandardization = TRUE))
+expect_true(is.finite(recordOf(s)$scale))
+# a re-derivation that would break a row keeps the numbers in force, with
+# the keep warning: every row in takes a scale that gathers the far row, the
+# far row switched out leaves one that cannot
+s <- make(zFar)
+held <- recordOf(s)
+expect_warning(
+  s$setWeights(farWeights, updateStandardization = TRUE),
+  pattern = "kept"
+)
+expect_identical(recordOf(s), held)
+expect_true(all(is.finite(s$run()$train)))

@@ -558,6 +558,9 @@ xbart <- function(
     }
   }
   leaf.hyperprior <- kGrid[[1L]]
+  # an infinite value in a leaf covariate is refused in its own words ahead
+  # of the starting sigma, whose regression would ask for 'sigest'
+  refuseLeafCovariateInfinite(data, leafPrior)
 
   # a binary family runs on a fixed unit latent scale (R/spec.R's
   # fixedUnitScale rule): the residual prior is overridden where one is

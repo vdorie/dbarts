@@ -179,6 +179,7 @@ expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_setPredictor,
     fold$ptr,
+    sampler.view$data,
     x.view,
     FALSE,
     0L,

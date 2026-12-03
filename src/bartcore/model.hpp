@@ -2504,48 +2504,118 @@ inline std::size_t leafRowsInCount(const LeafRows& rows, std::size_t n) {
   return count;
 }
 
-/// Thrown where a derivation of a leaf covariate's center and scale finds no
-/// scale to take over the rows it reads (LeafCovariateReading): one value,
-/// none observed, or values whose spread about their center is under the
-/// rounding tolerance; there is no number in force to keep. covariate is its
-/// position among the leaf's covariates and column the store's predictor
-/// column; numRowsIn counts the rows in the likelihood out of
-/// numObservations, 0 where too few were in (LeafRows::tooFewIn) and every
-/// row was read. The host words the refusal.
+/// Thrown where a leaf covariate's center and scale cannot be installed: a
+/// derivation finds no scale to take over the rows it reads
+/// (LeafCovariateReading), one value, none observed, or values whose spread
+/// about their center is under the rounding tolerance, with no number in
+/// force to keep; or the values and the constants, derived, kept or
+/// supplied, leave a row without a finite standardized value
+/// (standardizationBreak). covariate is its position among the leaf's
+/// covariates and column the store's predictor column; numObservations the
+/// rows the values span. For what the rows read hold, numRowsIn counts the
+/// rows in the likelihood, 0 where too few were in (LeafRows::tooFewIn) and
+/// every row was read; for an infinite or overflowing value, row is its row.
+/// The host words the refusal.
 struct LeafStandardizationError : std::domain_error {
-  /// What the rows read hold.
-  enum class Reason : std::uint8_t { oneValue, noValue, rounding };
+  /// What the rows read hold, or how the values break.
+  enum class Reason : std::uint8_t {
+    oneValue,
+    noValue,
+    rounding,
+    infinite,
+    infiniteScale,
+    zeroScale,
+    overflow
+  };
 
+  /// A derivation that finds no scale to take.
   LeafStandardizationError(std::size_t covariate_, std::size_t column_,
                            std::size_t numRowsIn_,
                            std::size_t numObservations_, Reason reason_)
-    : std::domain_error(
-        reason_ == Reason::rounding
-          ? "a leaf covariate's values have a spread about their center "
-            "under the rounding tolerance over the rows in the likelihood, "
-            "so its center and scale cannot be taken from them"
-          : "a leaf covariate holds fewer than two distinct values over the "
-            "rows in the likelihood, so its center and scale cannot be "
-            "taken from them"),
-      covariate(covariate_), column(column_), numRowsIn(numRowsIn_),
+    : std::domain_error(describe(reason_)), covariate(covariate_),
+      column(column_), numRowsIn(numRowsIn_),
       numObservations(numObservations_), reason(reason_) {}
+  /// Values that break under the constants (standardizationBreak).
+  LeafStandardizationError(std::size_t covariate_, std::size_t column_,
+                           std::size_t numObservations_,
+                           const StandardizationBreak& broken)
+    : LeafStandardizationError(covariate_, column_, 0, numObservations_,
+                               reasonFor(broken.kind)) {
+    row = broken.row;
+  }
+
   std::size_t covariate;
   std::size_t column;
   std::size_t numRowsIn;
   std::size_t numObservations;
   Reason reason;
+  std::size_t row = 0;
+
+private:
+  static Reason reasonFor(StandardizationBreak::Kind kind) {
+    using Kind = StandardizationBreak::Kind;
+    switch (kind) {
+    case Kind::infinite: return Reason::infinite;
+    case Kind::infiniteScale: return Reason::infiniteScale;
+    case Kind::zeroScale: return Reason::zeroScale;
+    case Kind::overflow:
+    case Kind::none: break;
+    }
+    return Reason::overflow;
+  }
+  static const char* describe(Reason reason) {
+    switch (reason) {
+    case Reason::rounding:
+      return "a leaf covariate's values have a spread about their center "
+             "under the rounding tolerance over the rows in the likelihood, "
+             "so its center and scale cannot be taken from them";
+    case Reason::oneValue:
+    case Reason::noValue:
+      return "a leaf covariate holds fewer than two distinct values over the "
+             "rows in the likelihood, so its center and scale cannot be "
+             "taken from them";
+    case Reason::infinite:
+      return "a leaf covariate holds an infinite value, which a leaf cannot "
+             "center and scale";
+    case Reason::infiniteScale:
+    case Reason::zeroScale:
+      return "a leaf covariate's scale is not a positive finite number";
+    case Reason::overflow:
+      break;
+    }
+    return "a leaf covariate holds a value whose distance from its center, "
+           "divided by its scale, overflows a double";
+  }
 };
+
+/// Refuses covariate \p j's values \p column over \p n rows, predictor column
+/// \p columnIndex, where \p center and \p scale leave a row without a finite
+/// standardized value (standardizationBreak): the test every install of a
+/// leaf covariate's values or constants passes.
+///
+/// \throws LeafStandardizationError naming the first such row, or the scale.
+inline void refuseStandardizationBreak(const double* column, std::size_t n,
+                                       std::size_t j, std::size_t columnIndex,
+                                       double center, double scale) {
+  if (StandardizationBreak broken =
+        standardizationBreak(column, n, center, scale))
+    throw LeafStandardizationError(j, columnIndex, n, broken);
+}
 
 /// Covariate \p j's center and scale, its values \p column over \p n rows,
 /// derived over the rows \p rows reads, each at its count where it carries
 /// counts (standardizationMomentsForColumn). Where those hold no scale to
 /// take, \p placeholder takes the placeholder there, as a gp leaf whose model
 /// states its lengthscales does, the kernel width then fixed by the model;
-/// otherwise the derivation is refused.
+/// otherwise the derivation is refused. Either way the values must gather to
+/// a finite value on every row under the constants taken
+/// (refuseStandardizationBreak), which is tested first, so an infinite value
+/// is named as such whatever the rows read hold.
 ///
 /// \returns the moments; a reading other than spread is the placeholder.
-/// \throws LeafStandardizationError where the rows read hold no scale to take
-/// and \p placeholder is false.
+/// \throws LeafStandardizationError where the values break under the
+/// constants, or where the rows read hold no scale to take and
+/// \p placeholder is false.
 inline LeafCovariateMoments deriveLeafMoments(const double* column,
                                               std::size_t n, std::size_t j,
                                               std::size_t columnIndex,
@@ -2554,6 +2624,8 @@ inline LeafCovariateMoments deriveLeafMoments(const double* column,
   using Reason = LeafStandardizationError::Reason;
   LeafCovariateMoments moments = standardizationMomentsForColumn(column, n,
                                                                  rows);
+  refuseStandardizationBreak(column, n, j, columnIndex, moments.center,
+                             moments.scale);
   if (moments.hasSpread() || placeholder) return moments;
   Reason reason = moments.reading == LeafCovariateReading::rounding
     ? Reason::rounding
@@ -2665,7 +2737,8 @@ struct LinearGaussianLeaf {
   /// training values. Standardization constants come from the observed
   /// values of the rows \p rows reads alone, or are the ones \p supplied
   /// gives; a column whose rows read hold no scale to take is refused
-  /// (deriveLeafMoments).
+  /// (deriveLeafMoments), as are values that do not gather to a finite value
+  /// on every row under the constants taken (refuseStandardizationBreak).
   void initialize(const ColumnStore& data, const std::size_t* columns,
                   std::size_t numColumns, std::size_t numChains = 1,
                   const SuppliedStandardization& supplied = {},
@@ -2686,8 +2759,9 @@ struct LinearGaussianLeaf {
   /// observations): the analog of setData rebuilding the cut grid. The
   /// constants are derived over the rows \p rows reads, on a view its own,
   /// or are the ones \p supplied gives. A derivation over rows holding too
-  /// little throws before anything is regathered past that covariate, so the
-  /// caller tests first wherever the leaf must survive it.
+  /// little, or constants the values break under, throws before anything is
+  /// regathered past that covariate, so the caller tests first wherever the
+  /// leaf must survive it.
   void reinitialize(const ColumnStore& data,
                     const SuppliedStandardization& supplied = {},
                     const LeafRows& rows = {}) {
@@ -2701,7 +2775,10 @@ struct LinearGaussianLeaf {
     for (std::size_t j = 0; j < numColumns; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       double mean, sd;
-      if (!suppliedMoments(supplied, j, &mean, &sd)) {
+      if (suppliedMoments(supplied, j, &mean, &sd)) {
+        refuseStandardizationBreak(column, numObservations_, j, columns_[j],
+                                   mean, sd);
+      } else {
         LeafCovariateMoments moments = deriveLeafMoments(
           column, numObservations_, j, columns_[j], rows, false);
         mean = moments.center;
@@ -3200,7 +3277,9 @@ struct GPGaussianLeaf {
   /// grid. Values \p supplied gives are taken in place of derived ones. A
   /// covariate whose rows read hold no scale to take takes the placeholder
   /// where the model states the lengthscales and is refused otherwise
-  /// (deriveLeafMoments), as the linear leaf refuses it.
+  /// (deriveLeafMoments), as the linear leaf refuses it; values that do not
+  /// gather to a finite value on every row under the constants taken are
+  /// refused (refuseStandardizationBreak).
   void reinitialize(const ColumnStore& data,
                     const SuppliedStandardization& supplied = {},
                     const LeafRows& rows = {}) {
@@ -3214,7 +3293,10 @@ struct GPGaussianLeaf {
     for (std::size_t j = 0; j < numColumns; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       double mean, sd;
-      if (!suppliedMoments(supplied, j, &mean, &sd)) {
+      if (suppliedMoments(supplied, j, &mean, &sd)) {
+        refuseStandardizationBreak(column, numObservations_, j, columns_[j],
+                                   mean, sd);
+      } else {
         LeafCovariateMoments moments =
           deriveLeafMoments(column, numObservations_, j, columns_[j], rows,
                             lengthscalesAreSupplied());

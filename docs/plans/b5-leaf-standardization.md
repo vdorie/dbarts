@@ -62,13 +62,13 @@ scratch/b5-leaf-std/probes, the critique's in scratch/b5-leaf-std/critique-probe
   `setPredictor`. Both are false of a column the test catches that holds one value apart by more than rounding
   among many equal ones (dec-A288's case): the test is a norm.
 
-Code as it stands:
+Code as it stood at the plan's base (the three helpers it names that the slice deletes are written without links):
 
 - [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) takes the mean through a plain sum and the
   sd through plain squares, two branches (counts and none), two passes each;
-  [`leafCovariateMoments`](../../src/bartcore/data.hpp) wraps it with
-  [`correctedMean`](../../src/bartcore/data.hpp) and [`deviationIsRounding`](../../src/bartcore/data.hpp),
-  five passes in all; [`spreadIsRounding`](../../src/bartcore/data.hpp) is called by nothing.
+  `leafCovariateMoments` wraps it with
+  `correctedMean` and [`deviationIsRounding`](../../src/bartcore/data.hpp),
+  five passes in all; `spreadIsRounding` is called by nothing.
   [`deriveLeafMoments`](../../src/bartcore/model.hpp) counts the rows again to word its refusal. The rows rule
   is written out six times.
 - The mark: [`standardizedColumnHasSpread`](../../src/bartcore/model.hpp) takes counts only

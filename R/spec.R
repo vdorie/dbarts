@@ -532,6 +532,40 @@ announceStartingSigma <- function(verbose, ...) {
   }
 }
 
+## Refuses an infinite value in a leaf covariate of 'leafPrior' over the
+## predictors of 'data', naming the column and its first such row in the words
+## the engine refuses it with, so a fit reads the same refusal whether or not
+## a starting sigma is estimated first. NA is a missing value and passes.
+refuseLeafCovariateInfinite <- function(data, leafPrior) {
+  if (!is(leafPrior, "dbartsLinearPrior") && !is(leafPrior, "dbartsGPPrior")) {
+    return(invisible(NULL))
+  }
+  x <- data@x
+  for (column in leafPrior@columns) {
+    values <- predictorSourceColumn(x, column, ncol(x), nrow(x))
+    # a sparse-stored column's unstored rows read a finite implicit value,
+    # and its stored ones run in row order
+    row <- if (is.list(values)) {
+      values$i[which(is.infinite(values$x))[1L]] + 1L
+    } else {
+      which(is.infinite(values))[1L]
+    }
+    if (!is.na(row)) {
+      stop(
+        .Call(
+          C_dbarts_bartcore_leafCovariateInfiniteMessage,
+          data,
+          as.integer(column),
+          as.integer(row),
+          is(leafPrior, "dbartsGPPrior")
+        ),
+        call. = FALSE
+      )
+    }
+  }
+  invisible(NULL)
+}
+
 ## The names (or 1-based positions) of a predictor source's columns holding an
 ## infinite value, which the regression behind the starting sigma estimate
 ## cannot take. A sparse-stored column is read from its stored entries.
@@ -929,21 +963,6 @@ resolveSamplerSpec <- function(
       !is(residPrior, "dbartsFixedPrior")
   )
 
-  if (is.na(data@sigma) && !fixedUnitScale) {
-    data@sigma <- if (is(residPrior, "dbartsFixedPrior")) {
-      # a fixed residual standard deviation is the scale itself: no estimate
-      # has anything to calibrate, so none is made and the slot holds it
-      sqrt(residPrior@value)
-    } else {
-      estimateStartingSigma(
-        if (allRows) withoutWeights(data) else data,
-        sigestRule,
-        control@verbose,
-        frequency = identical(weightsType, "frequency")
-      )
-    }
-  }
-
   # bart passes offset == something through no matter what; a latent-scale
   # fixed-unit family (binary, ordinal) keeps its zero offset as the
   # meaningful reference, as probit always has
@@ -1145,6 +1164,25 @@ resolveSamplerSpec <- function(
     )
   }
   priors <- eval(parsePriorsCall)
+
+  # the leaf prior names its covariates now, so an infinite value in one is
+  # refused in its own words ahead of the starting sigma, whose regression
+  # would refuse it as a predictor and ask for 'sigest'
+  refuseLeafCovariateInfinite(data, priors$leaf.prior)
+  if (is.na(data@sigma) && !fixedUnitScale) {
+    data@sigma <- if (is(residPrior, "dbartsFixedPrior")) {
+      # a fixed residual standard deviation is the scale itself: no estimate
+      # has anything to calibrate, so none is made and the slot holds it
+      sqrt(residPrior@value)
+    } else {
+      estimateStartingSigma(
+        if (allRows) withoutWeights(data) else data,
+        sigestRule,
+        control@verbose,
+        frequency = identical(weightsType, "frequency")
+      )
+    }
+  }
 
   # the plain forest's count and tree prior: the fitting function's, read
   # before the first forest's are written over the model's. Where the first

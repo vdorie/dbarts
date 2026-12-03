@@ -62,6 +62,7 @@ expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_setPredictor,
     bc.fold$ptr,
+    sampler$data,
     x.fold,
     FALSE,
     0L,
@@ -74,6 +75,7 @@ expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_updatePredictor,
     bc.fold$ptr,
+    sampler$data,
     x.fold[, 1L],
     1L,
     FALSE,
@@ -87,6 +89,7 @@ expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_updatePredictorPerObservation,
     bc.fold$ptr,
+    sampler$data,
     x.fold[, 1L],
     1L
   ),

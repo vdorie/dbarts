@@ -220,16 +220,22 @@ public:
   /// invalid level code, or a reference past the level count when any row is
   /// absent, returns invalidCutPoints with nothing written. placement says
   /// where the splits on a column go when updateCutPoints replaces its grid.
+  /// A leaf covariate's new values that do not gather to a finite value on
+  /// every row under the constants \p standardization says the update leaves
+  /// in force are refused, a LeafStandardizationError thrown with nothing
+  /// written.
   virtual PredictorUpdateResult setPredictor(
     const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-    SplitPlacement placement = SplitPlacement::byPosition) = 0;
+    SplitPlacement placement = SplitPlacement::byPosition,
+    const StandardizationUpdate& standardization = {}) = 0;
   /// Overwrite store columns columns[0..numColumns) from argument columns
   /// 0..numColumns of the view, under setPredictor's preconditions. A column
   /// named twice is applied in order and, on a reject, restored exactly.
   virtual PredictorUpdateResult updatePredictor(
     const PredictorSource& newColumns, const std::size_t* columns,
     std::size_t numColumns, bool forceUpdate, bool updateCutPoints,
-    SplitPlacement placement = SplitPlacement::byPosition) = 0;
+    SplitPlacement placement = SplitPlacement::byPosition,
+    const StandardizationUpdate& standardization = {}) = 0;
   /// Dense convenience spellings (the dbarts.h shape): plain column-major
   /// blocks over the store's own row count.
   PredictorUpdateResult setPredictor(
@@ -258,6 +264,15 @@ public:
                                              bool* installed) = 0;
   virtual std::unique_ptr<PredictorUpdateSession> beginPredictorUpdate(
     const double* newColumn, std::size_t column) = 0;
+  /// Refuses \p newColumn, the values for predictor \p column, where a leaf
+  /// takes the column as a covariate and they do not gather to a finite value
+  /// on every row under the constants in force; nothing for a column no leaf
+  /// takes. The per-observation updates test with it before they draw a
+  /// scan order (updatePredictorPerObservationJointly).
+  ///
+  /// \throws LeafStandardizationError for the covariate.
+  virtual void refuseLeafCovariateColumn(const double* newColumn,
+                                         std::size_t column) const = 0;
   virtual std::size_t currentSampleNum() const = 0;
   /// The store slot holding output draw drawIndex, in [0,
   /// shape().numSavedDraws): the retained draws oldest first, ending at the
@@ -658,15 +673,18 @@ public:
   using SamplerBase::updatePredictor;
   PredictorUpdateResult setPredictor(
       const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) override {
-    return impl_.setPredictor(newX, forceUpdate, updateCutPoints, placement);
+      SplitPlacement placement = SplitPlacement::byPosition,
+      const StandardizationUpdate& standardization = {}) override {
+    return impl_.setPredictor(newX, forceUpdate, updateCutPoints, placement,
+                              standardization);
   }
   PredictorUpdateResult updatePredictor(
       const PredictorSource& newColumns, const std::size_t* columns,
       std::size_t numColumns, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) override {
+      SplitPlacement placement = SplitPlacement::byPosition,
+      const StandardizationUpdate& standardization = {}) override {
     return impl_.updatePredictor(newColumns, columns, numColumns, forceUpdate,
-                                 updateCutPoints, placement);
+                                 updateCutPoints, placement, standardization);
   }
   void setCutPoints(
       const double* const* newCutPoints, const std::uint32_t* numCutPoints,
@@ -684,6 +702,10 @@ public:
   std::unique_ptr<PredictorUpdateSession> beginPredictorUpdate(
     const double* newColumn, std::size_t column) override {
     return impl_.beginPredictorUpdate(newColumn, column);
+  }
+  void refuseLeafCovariateColumn(const double* newColumn,
+                                 std::size_t column) const override {
+    impl_.refuseLeafCovariateColumn(newColumn, column);
   }
   std::size_t currentSampleNum() const override {
     return impl_.currentSampleNum();
@@ -950,12 +972,18 @@ private:
 /// observation.
 /// Returns the conjunction of the finalize() validities, true by construction
 /// of the guard.
+///
+/// \throws LeafStandardizationError, before any session begins or the scan
+/// order is drawn, where a sampler's leaf takes its column and the values
+/// break under the constants in force (SamplerBase::refuseLeafCovariateColumn).
 inline bool updatePredictorPerObservationJointly(
   SamplerBase* const* samplers, std::size_t numSamplers,
   const double* newColumn, const std::size_t* columns, bool* installed) {
   if (numSamplers == 0) return true;
 
   std::size_t numObservations = samplers[0]->shape().numObservations;
+  for (std::size_t k = 0; k < numSamplers; ++k)
+    samplers[k]->refuseLeafCovariateColumn(newColumn, columns[k]);
 
   std::vector<std::unique_ptr<PredictorUpdateSession>> sessions;
   sessions.reserve(numSamplers);
