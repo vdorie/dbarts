@@ -87,7 +87,8 @@ fitDefault <- function(...) {
 }
 gaussianFit <- fitDefault(y ~ a + b, df, keepSampler = TRUE)
 hazardFit <- fitDefault(Surv(t, s) ~ a + b, df, family = "hazard")
-# the gaussian fit's keepTrees = FALSE, carried, keeps no hazard trees
+# the gaussian fit's keepTrees = FALSE, carried, keeps no hazard trees; the
+# curves are refused, naming the fix
 hazardFromGaussian <- fitDefault(
   Surv(t, s) ~ a + b,
   df,
@@ -96,6 +97,10 @@ hazardFromGaussian <- fitDefault(
   control = gaussianFit$fit$control
 )
 expect_false(keeps(hazardFromGaussian))
+expect_error(
+  dbarts::survivalProbabilities(hazardFromGaussian),
+  "keepTrees = TRUE"
+)
 # the hazard fit's keepTrees = TRUE, carried, keeps a gaussian fit's
 expect_true(keeps(fitDefault(
   y ~ a + b,

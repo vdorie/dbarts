@@ -105,3 +105,22 @@ hazardNoTrees <- fitDefault(
   keepTrees = FALSE
 )
 expect_error(dbarts::survivalProbabilities(hazardNoTrees), "keepTrees = TRUE")
+
+# a sampler kept without its trees holds one draw, its current trees: the
+# curves are refused all the same, at the training subjects and at newdata
+hazardSamplerNoTrees <- fitDefault(
+  Surv(t, s) ~ a + b,
+  df,
+  family = "hazard",
+  keepTrees = FALSE,
+  keepSampler = TRUE
+)
+expect_false(is.null(hazardSamplerNoTrees$fit))
+expect_error(
+  dbarts::survivalProbabilities(hazardSamplerNoTrees),
+  "keepTrees = TRUE"
+)
+expect_error(
+  dbarts::survivalProbabilities(hazardSamplerNoTrees, newdata = df[1:3, ]),
+  "keepTrees = TRUE"
+)

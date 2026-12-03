@@ -4383,7 +4383,8 @@ hazardSurvivalProbabilities <- function(
     # make.unique names are their own
     subjectNames <- object[["row.names.test"]][seq_len(n)]
   } else {
-    if (is.null(object[["fit"]])) {
+    # a sampler kept without its trees holds only its current ones, one draw
+    if (is.null(object[["fit"]]) || !object$fit$control@keepTrees) {
       stop(
         "survivalProbabilities on a discrete-time hazard fit requires the ",
         "trees; refit with keepTrees = TRUE",
