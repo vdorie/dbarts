@@ -2796,6 +2796,15 @@ Built on branch b4-fit-object and landed on dbarts main by fast-forward with thi
 Open: a branch merge against warm-start-by-name conflicts in R/bart.R only, at the multinomial count route (add its two arguments to the moved call); precision weights are not applied in prior predictive draws at the training rows, which "the right distribution, given the data" may cover.
 Record: scratch/b4-fit-object/report.md, report-build.md, report-20261203T110016.md, audit.md, review.md; scratch/agent-reports/a9cb03856f9093a9d and ae4f1d5fb6163ffb3 (fix-round message). Marked: blank. See also: [dec-B728], [dec-B731], [dec-B743], [dec-B748], [dec-B741], [dec-B734], [dec-B729], [dec-B739], [dec-B744], [dec-B745], [dec-B730], [dec-B652]. [dec-A477]
 
+**The calls made building control-thinning-units and the summary probability words (b-1203-small)**
+Built on branch b-1203-small for dec-B842 (a control's counts are kept draws; bart() divides only its own arguments by the thinning) and dec-B843 (summary()'s probability line words), with two small help fixes from the board batch. One builder, one review. R code, help and tests only. The calls made, each with its alternative:
+1. printEvery stays out of controlDoorDefaults, so a control that states only n.thin prints every 100 kept draws. The alternative was marking printEvery unwritten like n.burn, so that bart()'s default divided by n.thin applies.
+2. No NEWS line: 0.9-34's bart2 took no control, so no released behavior moves.
+3. The rule applies only at bart()'s modern door; bartBT builds its own control from flat arguments. The alternative was touching bartBT too, which would change nothing.
+4. "level " is stripped from the effect text on the probability line only; the link-scale line keeps "level b against a". The alternative was changing how effect labels are built.
+5. Board item dbarts-help-batch1-fixes: dbartsData.Rd's basis.scale sentence is restored from the code; setState's text names the draw of a missing-value side (dec-B435) and a repaired DART install's concentration.
+Record: scratch/agent-reports/ index entries afbe5587f6aa94c5a and a79d5009c5e5c99b1. Marked: blank. See also: [dec-B842], [dec-B843], [dec-B435]. [dec-A478]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -6551,13 +6560,13 @@ Record: stan4bart branch warmup-fix; scratch/s4b-warmup/decision.md; scratch/rul
 
 **A control's sample and burn-in counts are kept draws wherever it is read; bart() divides only its own arguments by the thinning**
 bart()'s n.samples and n.burn count sweeps (n.samples = 100, n.thin = 2 keeps 50 draws); a control counts kept draws (its help: n.samples "unaffected by n.thin"; a fit's control holds 50; a dbarts() sampler given n.samples 100 and n.thin 2 returns 100 per run()). bart() divided a control's counts by the thinning again: rerun on main e58a9b40e, bart(control = a 50-draw fit's control) kept 25 and burned in 25, again from that 12, and bart(control = dbartsControl(n.samples = 100, n.thin = 2)) kept 50. dec-B824 says a fit's control "carries all of that fit's run settings into the next bart() call". Only callers passing bart() a control with n.thin above 1 meet it; stan4bart, bartCause and treatSens pass controls to the sampler; 0.9-34's bart2 took no control. BART::wbart counts kept draws. Shown: (a) every count bart() reads is a sweep budget, a control's included, two help sentences; (b) a control's counts are kept draws wherever read, bart() divides only its own n.samples, n.burn and printEvery, about 10 lines, tests and two help sentences, recommended. The maintainer, 2026-12-03: "(b)"
-The rule: (b). The alternative was (a). The cost is about 10 lines, tests and help; draws change only for calls passing such a control, all new in 1.0-0. Not built.
+The rule: (b). The alternative was (a). The cost is about 10 lines, tests and help; draws change only for calls passing such a control, all new in 1.0-0. Built in b909077f9 plus fix round fc17d481a on b-1203-small.
 See also: [dec-B824], [dec-B823].
 Record: board item control-thinning-units; scratch/rulings-2026-12-03.md. Marked: ruled by the maintainer, 2026-12-03. [dec-B842]
 
 **summary()'s probability line under a basis effect reads "change in probability per unit" for a numeric basis and "change in probability, b against a" for a factor**
 On binary, binomial and discrete-time hazard fits, summary() prints each basis effect on the link scale and then as a probability, a line new in 1.0-0 (0.9-34 had no bases). VD had asked whether its words could be simpler; they read "slope of probability per unit" and "change in probability, level b against a". marginaleffects labels the two "dY/dX" and "b - a". Shown: (a) keep them; (b) "change in probability per unit" / "change in probability, b against a", recommended; (c) "probability, per unit" / "probability, b against a"; (d) "how much the probability changes, per unit" / "how much the probability changes, b rather than a". The maintainer, 2026-12-03: "(b) is fine"
-The rule: (b); the help still says the per-unit figure is a slope. The alternatives were (a), (c) and (d). The cost is two labels and two test patterns. Not built.
+The rule: (b); the help still says the per-unit figure is a slope. The alternatives were (a), (c) and (d). The cost is two labels and two test patterns. Built in 6d285ae66 on b-1203-small.
 Record: board item summary-probability-line-words; scratch/rulings-2026-12-03.md. Marked: ruled by the maintainer, 2026-12-03. [dec-B843]
 
 **Remote branches whose work is on main are deleted after a landing without asking**
