@@ -4485,11 +4485,14 @@ std::string predictorColumnLabel(SEXP dataExpr, size_t column) {
 std::string leafStandardizationMessage(
     SEXP dataExpr, const bartcore::LeafStandardizationError& error,
     size_t dataColumn, bool gp, LeafRefusalDoor door) {
-  std::string holds = error.rounding
+  using Reason = bartcore::LeafStandardizationError::Reason;
+  bool rounding = error.reason == Reason::rounding;
+  std::string holds = rounding
     ? "holds values whose spread about their center is under 64 times "
       "machine precision of their size (||z - center|| < 64 * "
       ".Machine$double.eps * ||z||)"
-    : error.observed ? "holds one value" : "holds no observed value";
+    : error.reason == Reason::oneValue ? "holds one value"
+                                       : "holds no observed value";
   std::string what = "the leaf covariate " +
                      predictorColumnLabel(dataExpr, dataColumn) + " " + holds;
   std::string prior = gp ? "gp()" : "linear()";
@@ -4498,9 +4501,9 @@ std::string leafStandardizationMessage(
                                                                   prior + ", ";
   // ends a list that closes on "or change the rows"
   std::string recompute =
-    error.rounding ? "or, if its values truly differ, recompute it from its "
-                     "source about an origin near its values, "
-                   : "";
+    rounding ? "or, if its values truly differ, recompute it from its "
+               "source about an origin near its values, "
+             : "";
   std::string cannot = ", so its center and scale cannot be taken from them; ";
   if (door == LeafRefusalDoor::fold)
     return "in a fold of xbart, " + what +
@@ -4524,9 +4527,9 @@ std::string leafStandardizationMessage(
   // then ends on what the caller can still do
   if (door == LeafRefusalDoor::setData)
     return "$setData: " + what + over + cannot + remedies +
-           (error.rounding ? "recompute it from its source about an origin "
-                             "near its values if its values truly differ, "
-                           : "") +
+           (rounding ? "recompute it from its source about an origin "
+                       "near its values if its values truly differ, "
+                     : "") +
            (oneRow ? "or keep the sampler's with updateStandardization = FALSE"
                    : "change the rows in (" + rows +
                        "), or keep the sampler's with "

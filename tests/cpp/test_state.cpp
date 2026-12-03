@@ -8605,17 +8605,16 @@ static void testLeafStandardizationRows() {
   // today's bits; too little answered for one row, one value, no observed
   // value, and every row at one value
   {
-    double mean, sd, allMean, allSd, onesMean, onesSd;
-    bool tooLittle = standardizationMomentsForColumn(x.data() + n, n, &mean,
-                                                     &sd, rowsIn.data());
-    check(!tooLittle && near(mean, center) && near(sd, scale),
+    LeafCovariateMoments in =
+      standardizationMomentsForColumn(x.data() + n, n, {rowsIn.data()});
+    check(in.hasSpread() && near(in.center, center) && near(in.scale, scale),
           "leaf rows: the moments over the rows in");
     std::vector<std::uint8_t> ones(n, 1);
-    standardizationMomentsForColumn(x.data() + n, n, &allMean, &allSd);
-    standardizationMomentsForColumn(x.data() + n, n, &onesMean, &onesSd,
-                                    ones.data());
-    check(std::memcmp(&allMean, &onesMean, sizeof(double)) == 0 &&
-            std::memcmp(&allSd, &onesSd, sizeof(double)) == 0,
+    LeafCovariateMoments all = standardizationMomentsForColumn(x.data() + n, n);
+    LeafCovariateMoments allOnes =
+      standardizationMomentsForColumn(x.data() + n, n, {ones.data()});
+    check(std::memcmp(&all.center, &allOnes.center, sizeof(double)) == 0 &&
+            std::memcmp(&all.scale, &allOnes.scale, sizeof(double)) == 0,
           "leaf rows: an all-ones row set reads today's bits");
     std::vector<std::uint8_t> one(n, 0);
     one[0] = 1;
@@ -8626,15 +8625,19 @@ static void testLeafStandardizationRows() {
     for (size_t i = 0; i < n; ++i)
       if (rowsIn[i] != 0) missing[i] = nan;
     std::vector<double> flat(n, 0.5);
-    check(standardizationMomentsForColumn(x.data() + n, n, &mean, &sd,
-                                          one.data()) &&
-            standardizationMomentsForColumn(atTwo.data(), n, &mean, &sd,
-                                            rowsIn.data()) &&
-            mean == 2.0 && sd == 1.0 &&
-            standardizationMomentsForColumn(missing.data(), n, &mean, &sd,
-                                            rowsIn.data()) &&
-            standardizationMomentsForColumn(flat.data(), n, &mean, &sd) &&
-            !standardizationMomentsForColumn(atTwo.data(), n, &mean, &sd),
+    using Reading = LeafCovariateReading;
+    LeafCovariateMoments atTwoIn =
+      standardizationMomentsForColumn(atTwo.data(), n, {rowsIn.data()});
+    check(standardizationMomentsForColumn(x.data() + n, n, {one.data()})
+                .reading == Reading::oneValue &&
+            atTwoIn.reading == Reading::oneValue && atTwoIn.center == 2.0 &&
+            atTwoIn.scale == 1.0 &&
+            standardizationMomentsForColumn(missing.data(), n,
+                                            {rowsIn.data()})
+                .reading == Reading::noValue &&
+            standardizationMomentsForColumn(flat.data(), n).reading ==
+              Reading::oneValue &&
+            standardizationMomentsForColumn(atTwo.data(), n).hasSpread(),
           "leaf rows: one row, one value, none observed and a constant "
           "column hold too little, the rows out at other values not");
   }
@@ -8737,9 +8740,9 @@ static void testLeafStandardizationRows() {
            optionsFor(false), 20);
     DerivedRecords records;
     sampler->derivedRecords(records);
-    double mean, sd;
-    standardizationMomentsForColumn(x.data() + n, n, &mean, &sd);
-    check(records.leafCenters[0] == mean && records.leafScales[0] == sd &&
+    LeafCovariateMoments all = standardizationMomentsForColumn(x.data() + n, n);
+    check(records.leafCenters[0] == all.center &&
+            records.leafScales[0] == all.scale &&
             records.leafFromAllRows == std::vector<std::uint8_t>{1},
           "leaf rows: no row in reads every row and says so");
 
@@ -8754,7 +8757,7 @@ static void testLeafStandardizationRows() {
       } catch (const LeafStandardizationError& error) {
         refused = error.covariate == 0 && error.column == 1 &&
                   error.numRowsIn == 960 && error.numObservations == n &&
-                  error.observed;
+                  error.reason == LeafStandardizationError::Reason::oneValue;
       }
       check(refused, gp ? "leaf rows: gp refused, rows in at one value"
                         : "leaf rows: linear refused, rows in at one value");
@@ -8779,8 +8782,8 @@ static void testLeafStandardizationRows() {
     oneMask[0] = 1.0;
     oneWeight[0] = 1.0;
     twoMask[0] = twoMask[1] = 1.0;
-    double mean, sd;
-    standardizationMomentsForColumn(x.data() + n, n, &mean, &sd);
+    LeafCovariateMoments all = standardizationMomentsForColumn(x.data() + n, n);
+    double mean = all.center, sd = all.scale;
     auto readsEveryRow = [&](SamplerBase& sampler, double center,
                              double spread) {
       DerivedRecords records;
@@ -8819,13 +8822,14 @@ static void testLeafStandardizationRows() {
       viewBinary[i] = binary[viewRows[i]];
     }
     viewMask[1] = 1.0;
-    double viewMean, viewSd;
-    standardizationMomentsForColumn(viewValues.data(), m, &viewMean, &viewSd);
+    LeafCovariateMoments viewMoments =
+      standardizationMomentsForColumn(viewValues.data(), m);
     std::unique_ptr<SamplerBase> fold = createSamplerOverStore(
       std::move(view), viewBinary.data(), nullptr, nullptr,
       ResponseFamily::probit, 1.0, 3.0, 0.37804942330213542,
       optionsFor(false, viewMask.data()), newRngs(51));
-    check(fold != nullptr && readsEveryRow(*fold, viewMean, viewSd),
+    check(fold != nullptr && readsEveryRow(*fold, viewMoments.center,
+                                               viewMoments.scale),
           "leaf rows: a view's one row in reads every row of the view");
 
     // a replacement under probit by its mask, and under gaussian by weight
@@ -8876,11 +8880,12 @@ static void testLeafStandardizationRows() {
            optionsFor(false, twoMask.data()), 54);
     std::vector<std::uint8_t> twoIn(n, 0);
     twoIn[0] = twoIn[1] = 1;
-    standardizationMomentsForColumn(x.data() + n, n, &mean, &sd,
-                                    twoIn.data());
+    LeafCovariateMoments twoRows =
+      standardizationMomentsForColumn(x.data() + n, n, {twoIn.data()});
     DerivedRecords records;
     two->derivedRecords(records);
-    check(records.leafCenters[0] == mean && records.leafScales[0] == sd &&
+    check(records.leafCenters[0] == twoRows.center &&
+            records.leafScales[0] == twoRows.scale &&
             records.leafFromAllRows == std::vector<std::uint8_t>{0},
           "leaf rows: two rows in are read");
   }
@@ -8921,9 +8926,10 @@ static void testLeafStandardizationRows() {
           "leaf rows: a mask off 0 and 1 is refused");
     sampler->rederiveStandardization(onlyCovariate);
     sampler->derivedRecords(after);
-    double mean, sd;
-    standardizationMomentsForColumn(x.data() + n, n, &mean, &sd, both.data());
-    check(after.leafCenters[1] == mean && after.leafScales[1] == sd,
+    LeafCovariateMoments masked =
+      standardizationMomentsForColumn(x.data() + n, n, {both.data()});
+    check(after.leafCenters[1] == masked.center &&
+            after.leafScales[1] == masked.scale,
           "leaf rows: a re-derivation reads the mask in force");
     // a covariate at one value over the rows in is kept and reported
     std::vector<double> atTwo(x.begin() + n, x.end());
@@ -8995,17 +9001,18 @@ static void testLeafStandardizationRows() {
           "leaf rows: a replacement of another row count installs");
     DerivedRecords records;
     sampler->derivedRecords(records);
-    double mean, sd;
-    standardizationMomentsForColumn(xHalf.data() + m, m, &mean, &sd,
-                                    halfIn.data());
-    check(records.leafCenters[0] == mean && records.leafScales[0] == sd,
+    LeafCovariateMoments half =
+      standardizationMomentsForColumn(xHalf.data() + m, m, {halfIn.data()});
+    check(records.leafCenters[0] == half.center &&
+            records.leafScales[0] == half.scale,
           "leaf rows: a replacement derives over the rows its mask keeps");
     // the replacement dropped the mask, so a re-derivation reads its rows
     // and no row past them
     sampler->rederiveStandardization();
     sampler->derivedRecords(records);
-    standardizationMomentsForColumn(xHalf.data() + m, m, &mean, &sd);
-    check(records.leafCenters[0] == mean && records.leafScales[0] == sd,
+    half = standardizationMomentsForColumn(xHalf.data() + m, m);
+    check(records.leafCenters[0] == half.center &&
+            records.leafScales[0] == half.scale,
           "leaf rows: the mask goes with the replacement");
 
     std::unique_ptr<SamplerBase> twin =
@@ -9171,13 +9178,13 @@ static void testRederiveStandardization() {
     sampler->derivedRecords(after);
     std::vector<std::uint8_t> rowsIn(n);
     for (size_t i = 0; i < n; ++i) rowsIn[i] = w[i] > 0.0 ? 1 : 0;
-    double mean, sd;
-    standardizationMomentsForColumn(x.data() + 2 * n, n, &mean, &sd,
-                                    rowsIn.data());
+    LeafCovariateMoments in =
+      standardizationMomentsForColumn(x.data() + 2 * n, n, {rowsIn.data()});
     check(installed && kept == std::vector<std::uint8_t>{1, 0} &&
             after.leafCenters[0] == held.leafCenters[0] &&
             after.leafScales[0] == held.leafScales[0] &&
-            after.leafCenters[1] == mean && after.leafScales[1] == sd,
+            after.leafCenters[1] == in.center &&
+            after.leafScales[1] == in.scale,
           "row setters: a covariate the rows in hold at one value kept and "
           "reported, the other derived over them");
   }
@@ -9443,13 +9450,13 @@ static void testDataReplacement() {
           "rederive standardization: a covariate not replaced is held");
     sampler->rederiveStandardization();
     sampler->derivedRecords(derived);
-    double mean, sd;
-    standardizationMomentsForColumn(moved.data(), n, &mean, &sd);
+    LeafCovariateMoments movedMoments =
+      standardizationMomentsForColumn(moved.data(), n);
     std::vector<double> liveSampler(n), liveTwin(n);
     sampler->fitsWithoutOffset(0, liveSampler.data());
     twin->fitsWithoutOffset(0, liveTwin.data());
-    check(derived.leafCenters == std::vector<double>{mean} &&
-            derived.leafScales == std::vector<double>{sd} &&
+    check(derived.leafCenters == std::vector<double>{movedMoments.center} &&
+            derived.leafScales == std::vector<double>{movedMoments.scale} &&
             held.leafCenters != derived.leafCenters,
           "rederive standardization: the reader gives the derivation over "
           "the values in force");

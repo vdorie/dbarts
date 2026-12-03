@@ -2750,14 +2750,15 @@ static void testLinearLeafViews() {
     // the subset's own moments, not the parent's every-row ones
     std::vector<double> subset(rows.size());
     for (size_t i = 0; i < rows.size(); ++i) subset[i] = x[rows[i] + n];
-    double subsetMean, subsetSd, parentMean, parentSd;
-    standardizationMomentsForColumn(subset.data(), subset.size(), &subsetMean,
-                                    &subsetSd);
-    standardizationMomentsForColumn(x.data() + n, n, &parentMean, &parentSd);
+    LeafCovariateMoments subsetMoments =
+      standardizationMomentsForColumn(subset.data(), subset.size());
+    LeafCovariateMoments parentMoments =
+      standardizationMomentsForColumn(x.data() + n, n);
     LinearGaussianLeaf leaf;
     leaf.initialize(view, covariates, 1);
-    check(leaf.covariateMeans()[0] == subsetMean &&
-            leaf.covariateSds()[0] == subsetSd && subsetMean != parentMean &&
+    check(leaf.covariateMeans()[0] == subsetMoments.center &&
+            leaf.covariateSds()[0] == subsetMoments.scale &&
+            subsetMoments.center != parentMoments.center &&
             leaf.standardization().hasSpread[0],
           "a leaf over a view derives its constants over the view's rows");
 
@@ -2777,7 +2778,8 @@ static void testLinearLeafViews() {
     } catch (const LeafStandardizationError& error) {
       refused = error.covariate == 0 && error.column == 1 &&
                 error.numRowsIn == rows.size() &&
-                error.numObservations == rows.size() && error.observed;
+                error.numObservations == rows.size() &&
+                error.reason == LeafStandardizationError::Reason::oneValue;
     }
     check(refused, "a view of a column without spread is refused a "
                    "derivation, naming the column");
@@ -4555,14 +4557,13 @@ static void testMixedColumnStore() {
     std::vector<double> subset(viewRows.size());
     for (size_t i = 0; i < viewRows.size(); ++i)
       subset[i] = fixture.denseSource[viewRows[i]];
-    double referenceMean = 0.0, referenceSd = 0.0;
-    standardizationMomentsForColumn(subset.data(), subset.size(),
-                                    &referenceMean, &referenceSd);
+    LeafCovariateMoments subsetMoments =
+      standardizationMomentsForColumn(subset.data(), subset.size());
     LinearGaussianLeaf viewLeaf;
     std::size_t viewCovariate[] = {0};
     viewLeaf.initialize(view, viewCovariate, 1);
-    check(viewLeaf.covariateMeans()[0] == referenceMean &&
-            viewLeaf.covariateSds()[0] == referenceSd,
+    check(viewLeaf.covariateMeans()[0] == subsetMoments.center &&
+            viewLeaf.covariateSds()[0] == subsetMoments.scale,
           "a leaf over a mixed view derives over the view's rows");
   }
   printf("ok: mixed column store\n");
@@ -4974,6 +4975,141 @@ struct GPLeafFixture {
   }
 };
 
+// Whether a and b are within \p ulps units in the last place of b.
+static bool withinUlps(double a, double b, int ulps) {
+  double unit = std::nextafter(std::fabs(b), INFINITY) - std::fabs(b);
+  return std::fabs(a - b) <= ulps * unit;
+}
+
+// A leaf covariate's moments: the reading of each case; a column and its
+// multiples by 2^600 and 2^-600 bit for bit equal up to the exponent; the
+// center and scale against exact references, a column whose plain sum needs
+// 67 bits and counts whose weighted mean sits far from the rows' own; the
+// rows a row set, a missing value or a count of 0 drops read by no pass; a
+// denormal column's scale on the denormal grid.
+static void testLeafCovariateMoments() {
+  using Reading = LeafCovariateReading;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  auto moments = [](const std::vector<double>& z, LeafRows rows = {}) {
+    return standardizationMomentsForColumn(z.data(), z.size(), rows);
+  };
+  auto same = [](double a, double b) {
+    return std::memcmp(&a, &b, sizeof(double)) == 0;
+  };
+
+  std::vector<double> none(4, nan), one = {2.5, nan, 2.5, 2.5},
+                      spread = {0.25, 1.5, -0.75, 3.0};
+  LeafCovariateMoments noneRead = moments(none), oneRead = moments(one),
+                       spreadRead = moments(spread);
+  check(noneRead.reading == Reading::noValue && noneRead.center == 0.0 &&
+          noneRead.scale == 1.0 && oneRead.reading == Reading::oneValue &&
+          oneRead.center == 2.5 && oneRead.scale == 1.0 &&
+          spreadRead.reading == Reading::spread && spreadRead.hasSpread() &&
+          spreadRead.center == 1.0 &&
+          withinUlps(spreadRead.scale, std::sqrt(7.875 / 3.0), 2) &&
+          moments(std::vector<double>(4, 0.3)).reading == Reading::oneValue,
+        "leaf moments: the reading, center and scale of no value, one value "
+        "and spread");
+
+  // fixed fractions, so the suite's generator is not drawn from
+  std::vector<double> u(200), up(200), down(200);
+  for (size_t i = 0; i < u.size(); ++i) {
+    double value = 0.6180339887498949 * static_cast<double>(i + 1);
+    u[i] = value - std::floor(value) - 0.25;
+    up[i] = std::ldexp(u[i], 600);
+    down[i] = std::ldexp(u[i], -600);
+  }
+  LeafCovariateMoments base = moments(u), large = moments(up),
+                       small = moments(down);
+  check(large.hasSpread() && small.hasSpread() &&
+          same(large.center, std::ldexp(base.center, 600)) &&
+          same(large.scale, std::ldexp(base.scale, 600)) &&
+          same(small.center, std::ldexp(base.center, -600)) &&
+          same(small.scale, std::ldexp(base.scale, -600)),
+        "leaf moments: a column times 2^600 and 2^-600 is the column's, up "
+        "to the exponent");
+
+  // 1000 + k 2^-40 over k = +-1, ..., +-50000, in an order that walks the
+  // set by a stride of 77777: the mean 1000 and the sum of squares
+  // 2^-80 sum k^2 are exact, a sum through the values is not (it needs 67
+  // bits), and the plain mean misses by about 300 ulps
+  {
+    const long numRows = 100000, half = numRows / 2;
+    std::vector<double> z;
+    z.reserve(numRows);
+    double sumOfSquares = 0.0;
+    for (long i = 0; i < numRows; ++i) {
+      long j = (i * 77777) % numRows;
+      double k = static_cast<double>(j < half ? j + 1 : half - 1 - j);
+      z.push_back(1000.0 + std::ldexp(k, -40));
+      sumOfSquares += k * k;
+    }
+    double exactScale = std::sqrt(std::ldexp(sumOfSquares, -80) /
+                                  static_cast<double>(z.size() - 1));
+    double total = 0.0;
+    for (double value : z) total += value;
+    double plainMean = total / static_cast<double>(z.size());
+    LeafCovariateMoments exact = moments(z);
+    check(!withinUlps(plainMean, 1000.0, 100) && exact.hasSpread() &&
+            withinUlps(exact.center, 1000.0, 2) &&
+            withinUlps(exact.scale, exactScale, 2),
+          "leaf moments: the center and scale within 2 ulps of an exact "
+          "reference");
+  }
+
+  // counts: 999999 rows at 0 and one at 1 have mean 1e-6 and sum of squares
+  // 1 - 1e-6 about it, far from the two rows' own mean, so a pass reading
+  // the rows once each leaves its rounding in the scale
+  {
+    std::vector<double> z = {0.0, 1.0}, counts = {999999.0, 1.0};
+    LeafCovariateMoments counted = moments(z, LeafRows{nullptr, false,
+                                                       counts.data()});
+    check(counted.hasSpread() && withinUlps(counted.center, 1.0e-6, 2) &&
+            withinUlps(counted.scale,
+                       std::sqrt((1.0 - 1.0e-6) / (1.0e6 - 1.0)), 2),
+          "leaf moments: counts read as the rows written out, in every pass");
+  }
+
+  // a row out, a missing value and a row of count 0, each far from the
+  // rest, are read by no pass: the moments are the compacted column's bits
+  {
+    std::vector<double> z(u), compact;
+    std::vector<std::uint8_t> rows(u.size(), 1);
+    std::vector<double> counts(u.size(), 1.0);
+    z[3] = 1.0e300;
+    rows[3] = 0;
+    z[7] = nan;
+    z[11] = -1.0e300;
+    counts[11] = 0.0;
+    for (size_t i = 0; i < z.size(); ++i)
+      if (i != 3 && i != 7 && i != 11) compact.push_back(z[i]);
+    LeafCovariateMoments read =
+                           moments(z, LeafRows{rows.data(), false,
+                                               counts.data()}),
+                         reference = moments(compact);
+    check(same(read.center, reference.center) &&
+            same(read.scale, reference.scale) && read.hasSpread(),
+          "leaf moments: a row out, a missing value and a count of 0 are "
+          "read by no pass");
+  }
+
+  // a denormal column: its scale is its sd rounded to the denormal grid,
+  // the moments of the column times 2^1074 brought back
+  {
+    std::vector<double> denormal(u.size()), lifted(u.size());
+    for (size_t i = 0; i < u.size(); ++i) {
+      denormal[i] = std::ldexp(u[i], -1070);
+      lifted[i] = std::ldexp(denormal[i], 1074);
+    }
+    LeafCovariateMoments tiny = moments(denormal),
+                         reference = moments(lifted);
+    check(tiny.hasSpread() && tiny.scale > 0.0 &&
+            same(tiny.scale, std::ldexp(reference.scale, -1074)),
+          "leaf moments: a denormal column's scale on the denormal grid");
+  }
+  printf("ok: leaf covariate moments\n");
+}
+
 // A leaf covariate whose spread about its center is under 64 times machine
 // precision of its size is read as one value: the test against literals at
 // either side of the tolerance, its rows, its range and its row count, and
@@ -4986,12 +5122,13 @@ static void testLeafSpreadRounding() {
     for (size_t i = 0; i < n; ++i) z[i] = i % 2 == 0 ? a : b;
     return z;
   };
-  auto rounding = [](const std::vector<double>& z,
-                     const std::uint8_t* rows = nullptr) {
-    double mean, sd;
-    return leafCovariateMoments(z.data(), z.size(), &mean, &sd, rows) &&
-           !standardizationMomentsForColumn(z.data(), z.size(), &mean, &sd,
-                                            rows);
+  using Reading = LeafCovariateReading;
+  auto moments = [](const std::vector<double>& z, LeafRows rows = {}) {
+    return standardizationMomentsForColumn(z.data(), z.size(), rows);
+  };
+  auto rounding = [&](const std::vector<double>& z,
+                      const std::uint8_t* rows = nullptr) {
+    return moments(z, {rows}).reading == Reading::rounding;
   };
 
   // 0.3 against 0.1 * 3, one unit in the last place apart
@@ -5013,9 +5150,7 @@ static void testLeafSpreadRounding() {
     times[i] = 1.7e9 + 100.0 * fraction(i);
     small[i] = 0.3 + 1.0e-6 * (fraction(i) - 0.5) * 3.4;
   }
-  double mean, sd;
-  check(!leafCovariateMoments(times.data(), times.size(), &mean, &sd) &&
-          !leafCovariateMoments(small.data(), small.size(), &mean, &sd),
+  check(moments(times).hasSpread() && moments(small).hasSpread(),
         "spread rounding: a timestamp over 100 seconds and an sd of 1e-6 "
         "have spread");
   // the rows in decide it: rounding on them, real spread on the rows out
@@ -5025,8 +5160,7 @@ static void testLeafSpreadRounding() {
     mixed[i] = 5.0 + static_cast<double>(i);
     rowsIn[i] = 0;
   }
-  check(rounding(mixed, rowsIn.data()) &&
-          !leafCovariateMoments(mixed.data(), mixed.size(), &mean, &sd),
+  check(rounding(mixed, rowsIn.data()) && moments(mixed).hasSpread(),
         "spread rounding: read over the rows in alone");
   // missing values are skipped
   std::vector<double> holed = ulp;
@@ -5046,10 +5180,8 @@ static void testLeafSpreadRounding() {
     for (size_t i = 0; i < once.size(); ++i)
       written.insert(written.end(), static_cast<size_t>(counts[i]), once[i]);
     bool atCounts =
-      leafCovariateMoments(once.data(), once.size(), &mean, &sd, nullptr,
-                           counts.data()) &&
-      !standardizationMomentsForColumn(once.data(), once.size(), &mean, &sd,
-                                       nullptr, counts.data());
+      moments(once, LeafRows{nullptr, false, counts.data()}).reading ==
+      Reading::rounding;
     check(!rounding(once) && atCounts && rounding(written),
           "spread rounding: counts read as the rows written out");
     // the corrected center at the counts: half the rows at 1, count 1000,
@@ -5060,15 +5192,10 @@ static void testLeafSpreadRounding() {
       halved[i] = 1.0 + 1.0e-13;
       thousand[i] = 1.0;
     }
-    double stored, storedSd;
-    standardizationMomentsForColumn(halved.data(), halved.size(), &stored,
-                                    &storedSd, nullptr, thousand.data());
-    double atCount = correctedMean(halved.data(), halved.size(), stored,
-                                   nullptr, thousand.data());
-    check(leafCovariateMoments(halved.data(), halved.size(), &mean, &sd,
-                               nullptr, thousand.data()) &&
-            mean == atCount && std::fabs(atCount - 1.0) < 1.0e-15 &&
-            !rounding(halved),
+    LeafCovariateMoments atThousand =
+      moments(halved, LeafRows{nullptr, false, thousand.data()});
+    check(atThousand.reading == Reading::rounding &&
+            std::fabs(atThousand.center - 1.0) < 1.0e-15 && !rounding(halved),
           "spread rounding: the center is corrected at the counts");
     // the record's mark reads the gathered rows at their counts too: 20 rows
     // 1e-13 off the center are spread read once each and rounding at 100
@@ -5093,8 +5220,8 @@ static void testLeafSpreadRounding() {
     std::vector<double> zeroLast(10, 1.0);
     zeroLast[9] = 0.0;
     check(!rounding(outlier) &&
-            leafCovariateMoments(outlier.data(), outlier.size(), &mean, &sd,
-                                 nullptr, zeroLast.data()),
+            moments(outlier, LeafRows{nullptr, false, zeroLast.data()})
+                .reading == Reading::rounding,
           "spread rounding: a row of count 0 is not read");
     // the refusal reads the rows the counts read: one value at the others
     for (size_t i = 0; i < 9; ++i) outlier[i] = 0.3;
@@ -5102,10 +5229,11 @@ static void testLeafSpreadRounding() {
     countRows.counts = zeroLast.data();
     bool oneValueAtCounts = false;
     try {
-      deriveLeafMoments(outlier.data(), outlier.size(), 0, 1, countRows,
-                        false, &mean, &sd);
+      (void) deriveLeafMoments(outlier.data(), outlier.size(), 0, 1,
+                               countRows, false);
     } catch (const LeafStandardizationError& error) {
-      oneValueAtCounts = !error.rounding && error.observed;
+      oneValueAtCounts =
+        error.reason == LeafStandardizationError::Reason::oneValue;
     }
     check(oneValueAtCounts,
           "spread rounding: the refusal names one value where the rows of "
@@ -5126,21 +5254,9 @@ static void testLeafSpreadRounding() {
   double naive = total / static_cast<double>(many.size());
   check(std::fabs(naive - 0.1) > 64.0 * eps * 0.1 && rounding(many),
         "spread rounding: the test does not grow with the row count");
-  // above the tolerance the moments keep their bits
-  double plainMean, plainSd;
-  standardizationMomentsForColumn(times.data(), times.size(), &plainMean,
-                                  &plainSd);
-  leafCovariateMoments(times.data(), times.size(), &mean, &sd);
-  check(std::memcmp(&mean, &plainMean, sizeof(double)) == 0 &&
-          std::memcmp(&sd, &plainSd, sizeof(double)) == 0,
-        "spread rounding: a column with spread keeps its moments' bits");
-  // under it, the computed center and the placeholder scale
-  standardizationMomentsForColumn(ulp.data(), ulp.size(), &plainMean,
-                                  &plainSd);
-  leafCovariateMoments(ulp.data(), ulp.size(), &mean, &sd);
-  double corrected = correctedMean(ulp.data(), ulp.size(), plainMean);
-  check(mean == corrected && std::fabs(corrected - 0.3) <= 1e-16 &&
-          sd == 1.0 && plainSd != 1.0,
+  // under it, the corrected center and the placeholder scale
+  double corrected = moments(ulp).center;
+  check(std::fabs(corrected - 0.3) <= 1e-16 && moments(ulp).scale == 1.0,
         "spread rounding: the corrected center and the placeholder scale");
 
   // the leaves: linear and gp refused, naming rounding; gp with stated
@@ -5159,8 +5275,9 @@ static void testLeafSpreadRounding() {
     try {
       initialize(leaf);
     } catch (const LeafStandardizationError& error) {
-      return error.rounding && error.observed && error.covariate == 0 &&
-             error.column == 1 && error.numRowsIn == n;
+      return error.reason == LeafStandardizationError::Reason::rounding &&
+             error.covariate == 0 && error.column == 1 &&
+             error.numRowsIn == n;
     }
     return false;
   };
@@ -5203,7 +5320,7 @@ static void testLeafSpreadRounding() {
     LinearGaussianLeaf leaf;
     leaf.initialize(flat, columns, 1);
   } catch (const LeafStandardizationError& error) {
-    oneValue = !error.rounding && error.observed;
+    oneValue = error.reason == LeafStandardizationError::Reason::oneValue;
   }
   check(oneValue, "spread rounding: one value is not named rounding");
 }
@@ -11076,6 +11193,7 @@ static void testVectorLeafLatentRefreshCache() {
 }
 
 void runModelTests(ext_rng* rng) {
+  testLeafCovariateMoments();
   testLeafSpreadRounding();
   testLeafSeamDispatch();
   testUnitLowerFactorization();

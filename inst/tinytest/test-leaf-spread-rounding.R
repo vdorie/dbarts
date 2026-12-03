@@ -494,3 +494,35 @@ expect_true(
 newRows <- cbind(x1 = runif(80L), z = 2000)
 s$setData(onRecord(newRows, rep(1, 80L), 2000))
 expect_true(max(abs(s$predict(newRows))) < 10)
+
+# ---- the corrected center ----------------------------------------------------
+
+# every center is the corrected mean: 1e5 values 1000 + 1e-10 * u, where a
+# mean taken through the sum misses by hundreds of units in the last place
+# and an sd about it is far too large, are centered within 2 of them of R's
+# mean(), itself a corrected mean, and scaled within 2 of the sd taken in
+# exact rational arithmetic, 2.8830146592254914e-11 (sd() misses it by 8e-7
+# of itself, its squares taken about a center rounded to a double); a column
+# of one value is centered at that value exactly
+set.seed(20261203L, sample.kind = "Rejection")
+nLarge <- 100000L
+nearConstant <- 1000 + 1e-10 * runif(nLarge)
+s <- dbarts::dbarts(
+  cbind(x1 = runif(nLarge), z = nearConstant),
+  rnorm(nLarge),
+  leaf.prior = dbartsPriors$linear("z"),
+  control = controlWith(),
+  n.trees = 1L
+)
+unit <- 2^(floor(log2(1000)) - 52L)
+expect_true(abs(recordOf(s)$center - mean(nearConstant)) <= 2 * unit)
+exactScale <- 2.8830146592254914e-11
+expect_true(
+  abs(recordOf(s)$scale - exactScale) <= 2 * 2^(floor(log2(exactScale)) - 52L)
+)
+s <- make(
+  rep(0.1 * 3, n),
+  leaf.prior = dbartsPriors$gp("z", lengthscale = 0.5)
+)
+expect_identical(recordOf(s)$center, 0.1 * 3)
+rm(nearConstant)

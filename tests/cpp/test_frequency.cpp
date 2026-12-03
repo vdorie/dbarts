@@ -1238,9 +1238,8 @@ void testAnchorTotalAtMostOne() {
         "the no-spread one");
   // the two siblings read the same total: a leaf covariate's sd is its
   // placeholder and a basis column has no scale
-  double mean = 0.0, sd = 0.0;
-  standardizationMomentsForColumn(rescaled.y.data(), 40, &mean, &sd, nullptr,
-                                  u.data());
+  LeafCovariateMoments moments = standardizationMomentsForColumn(
+    rescaled.y.data(), 40, LeafRows{nullptr, false, u.data()});
   bool refused = false;
   try {
     countedBasisColumnScale(rescaled.y.data(), 40, nullptr, u.data());
@@ -1250,7 +1249,7 @@ void testAnchorTotalAtMostOne() {
               std::string(error.what()).find("total count of at most 1") !=
                 std::string::npos;
   }
-  check(sd == 1.0 && refused,
+  check(moments.hasSpread() && moments.scale == 1.0 && refused,
         "frequency leaf moments and basis scale at weights rescaled to sum "
         "to 1 take no scale, the basis refused by its total");
 }
@@ -2248,7 +2247,9 @@ void testBinomialReadOffs() {
                  s.chain(0).leaf().fromAllRows()[0] != 0 ? 1.0 : 0.0};
     } catch (const LeafStandardizationError& error) {
       outcome = {2.0, static_cast<double>(error.numRowsIn),
-                 error.observed ? 1.0 : 0.0};
+                 error.reason == LeafStandardizationError::Reason::noValue
+                   ? 0.0
+                   : 1.0};
     }
     ext_rng_destroy(rng);
     return outcome;

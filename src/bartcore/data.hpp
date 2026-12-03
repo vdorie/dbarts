@@ -228,6 +228,34 @@ struct DenseColumnValues {
   }
 };
 
+/// The rows a leaf covariate's center, scale and default lengthscale are
+/// derived over (Sampler::leafRowsFrom): \p rows a nonzero byte per training
+/// row in the likelihood, null for every row; \p tooFewIn true where fewer
+/// than two rows are in, or fewer than two distinct response values are in
+/// (Sampler::withResponseFallback), and every row is read in their place.
+/// Membership only under precision weights: a row's weight never enters the
+/// numbers. Under frequency weights \p counts names them, borrowed, and the
+/// numbers are those of the rows written out that many times, where every
+/// row is read in place of the rows in as well, a count of 0 then read as 1
+/// (fallbackCounts); null under precision.
+struct LeafRows {
+  const std::uint8_t* rows = nullptr;
+  bool tooFewIn = false;
+  const double* counts = nullptr;
+
+  /// Whether row \p i, holding \p value, is read: it is in, its value is
+  /// observed and its count, where there are counts, is positive. The one
+  /// statement of the rule; every reader of a leaf covariate's rows asks it.
+  bool reads(std::size_t i, double value) const {
+    return (rows == nullptr || rows[i] != 0) && !isNA(value) &&
+           (counts == nullptr || counts[i] > 0.0);
+  }
+  /// The number of rows row \p i stands for: its count, or 1 without counts.
+  double countAt(std::size_t i) const {
+    return counts == nullptr ? 1.0 : counts[i];
+  }
+};
+
 /// Whether a total of frequency counts over \p numRowsRead rows is above 1, so
 /// that a sample sd over them has a positive divisor, the total less one. A
 /// total within its sum's rounding of 1 is not: weights rescaled to sum to 1
@@ -239,179 +267,136 @@ inline bool countTotalIsAboveOne(double totalCount, std::size_t numRowsRead) {
            std::numeric_limits<double>::epsilon() * totalCount;
 }
 
-/// Mean and sample sd of the observed (non-missing) values of a raw column
-/// over the rows \p rows marks (a nonzero byte each; null reads every row):
-/// the leaf-covariate standardization constants, unweighted. A constant (or
-/// all-missing) column keeps sd 1 and is centered at its one value exactly, so
-/// it reads zero on every row: a mean taken through the sum can miss that
-/// value by rounding, which would leave a rounding-sized spread to divide by.
-/// One definition, so a full-rows view standardizes bit-identically to a
-/// sampler over the raw data.
-///
-/// \p counts, where not null, reads row i as counts[i] identical rows, a
-/// frequency weight: the moments are those of the rows written out that many
-/// times, the sd's divisor the total count less one; a row of count 0 or less
-/// is not read.
-///
-/// \returns true where the rows read hold fewer than two distinct observed
-/// values, one or none, which leaves no scale to take: the constants are then
-/// that placeholder.
-inline bool standardizationMomentsForColumn(const double* column, size_t n,
-                                            double* mean_, double* sd_,
-                                            const std::uint8_t* rows = nullptr,
-                                            const double* counts = nullptr) {
-  if (counts != nullptr) {
-    double total = 0.0, first = 0.0, totalCount = 0.0;
-    std::size_t numRowsRead = 0;
-    bool observed = false, isConstant = true;
-    auto read = [&](size_t i) {
-      return (rows == nullptr || rows[i] != 0) && !isNA(column[i]) &&
-             counts[i] > 0.0;
-    };
-    for (size_t i = 0; i < n; ++i) {
-      if (!read(i)) continue;
-      if (!observed) first = column[i];
-      else if (column[i] != first) isConstant = false;
-      observed = true;
-      total += counts[i] * column[i];
-      totalCount += counts[i];
-      ++numRowsRead;
-    }
-    double mean = isConstant ? first : total / totalCount;
-    double sumOfSquares = 0.0;
-    for (size_t i = 0; i < n; ++i)
-      if (read(i))
-        sumOfSquares += counts[i] * ((column[i] - mean) * (column[i] - mean));
-    double sd = countTotalIsAboveOne(totalCount, numRowsRead)
-                  ? std::sqrt(sumOfSquares / (totalCount - 1.0))
-                  : 0.0;
-    if (!(sd > 0.0)) sd = 1.0;
-    *mean_ = mean;
-    *sd_ = sd;
-    return isConstant;
-  }
-  double total = 0.0, first = 0.0;
-  size_t numObserved = 0;
-  bool isConstant = true;
-  for (size_t i = 0; i < n; ++i) {
-    if ((rows != nullptr && rows[i] == 0) || isNA(column[i])) continue;
-    if (numObserved == 0) first = column[i];
-    else if (column[i] != first) isConstant = false;
-    total += column[i];
-    ++numObserved;
-  }
-  double mean = isConstant ? first : total / static_cast<double>(numObserved);
-  double sumOfSquares = 0.0;
-  for (size_t i = 0; i < n; ++i)
-    if ((rows == nullptr || rows[i] != 0) && !isNA(column[i]))
-      sumOfSquares += (column[i] - mean) * (column[i] - mean);
-  double sd = numObserved > 1
-    ? std::sqrt(sumOfSquares / static_cast<double>(numObserved - 1))
-    : 0.0;
-  if (!(sd > 0.0)) sd = 1.0;
-  *mean_ = mean;
-  *sd_ = sd;
-  return isConstant;
-}
-
 /// The relative spread under which a leaf covariate's values cannot be told
 /// from rounding: a centered and scaled column whose spread is under this
 /// multiple of its size holds rounding noise and nothing else.
 constexpr double leafSpreadTolerance =
   64.0 * std::numeric_limits<double>::epsilon();
 
-/// Whether the observed values z of a raw column over the rows \p rows marks
-/// (null reads every row) sit within rounding of \p center:
-/// ||z - center|| < leafSpreadTolerance ||z||. Rows count as they do in the
-/// center and scale (standardizationMomentsForColumn): once each, or, where
-/// \p counts is not null, as counts[i] identical rows, a row of count 0 or
-/// less not read, so the test is that of the rows written out. Both norms are
-/// taken over the values scaled by a power of two, which is exact and cannot
-/// overflow or underflow.
-inline bool deviationIsRounding(const double* column, size_t n, double center,
-                                const std::uint8_t* rows = nullptr,
-                                const double* counts = nullptr) {
-  auto read = [&](size_t i) {
-    return (rows == nullptr || rows[i] != 0) && !isNA(column[i]) &&
-           (counts == nullptr || counts[i] > 0.0);
-  };
-  double largest = 0.0;
-  size_t numObserved = 0;
-  for (size_t i = 0; i < n; ++i) {
-    if (!read(i)) continue;
+/// What the values a leaf covariate's moments read hold: \c spread, a scale to
+/// take; \c oneValue, every value read the same; \c noValue, no row read; or
+/// \c rounding, values whose spread about their center is under
+/// leafSpreadTolerance of their size, ||z - center|| < leafSpreadTolerance
+/// ||z||. Every reading but \c spread leaves no scale to take.
+enum class LeafCovariateReading : std::uint8_t {
+  spread,
+  oneValue,
+  noValue,
+  rounding
+};
+
+/// A leaf covariate's center and scale and what its values hold
+/// (standardizationMomentsForColumn).
+struct LeafCovariateMoments {
+  double center = 0.0;
+  double scale = 1.0;
+  LeafCovariateReading reading = LeafCovariateReading::noValue;
+
+  bool hasSpread() const { return reading == LeafCovariateReading::spread; }
+};
+
+/// A leaf covariate's center and scale over the rows \p rows reads
+/// (LeafRows::reads) of a raw column of \p n values, each row at its count
+/// where \p rows carries counts, as the rows written out that many times: the
+/// leaf's standardization constants. One definition, so a full-rows view
+/// standardizes bit-identically to a sampler over the raw data.
+///
+/// The center is the mean of the values read, corrected by the mean of their
+/// deviations from it, good to about one rounding whatever the number of
+/// rows; the scale is the sample sd about it, its divisor the total count
+/// less one. Both are taken over the values scaled by the power of two that
+/// brings the largest magnitude read into [0.5, 1), so no sum overflows or
+/// underflows short of values 2^1074 below the largest, whose squares fall
+/// below the sums' rounding anyway; the scaling moves no bit in the normal
+/// range. A column of denormals takes its scale to the denormal grid.
+///
+/// Where the values hold no scale (LeafCovariateReading), the scale is the
+/// placeholder 1 and the center is: the one value exactly, so every row reads
+/// zero; 0 where no row is read; the corrected center where the spread is
+/// rounding, so every row reads within rounding of zero. A total count not
+/// above 1 (countTotalIsAboveOne) leaves spread at the placeholder scale.
+///
+/// Every value read must be finite. The scale itself can overflow, at values
+/// whose spread is near the largest double, and can round to zero on the
+/// denormal grid; the caller tests the constants it installs.
+[[nodiscard]] inline LeafCovariateMoments
+standardizationMomentsForColumn(const double* column, std::size_t n,
+                                const LeafRows& rows = {}) {
+  double largest = 0.0, totalCount = 0.0, first = 0.0;
+  std::size_t numRowsRead = 0;
+  bool oneValue = true;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!rows.reads(i, column[i])) continue;
+    if (numRowsRead == 0) first = column[i];
+    else if (column[i] != first) oneValue = false;
     largest = std::max(largest, std::fabs(column[i]));
-    ++numObserved;
+    totalCount += rows.countAt(i);
+    ++numRowsRead;
   }
-  if (numObserved < 2 || !(largest > 0.0) || !std::isfinite(largest))
+  if (numRowsRead == 0) return {0.0, 1.0, LeafCovariateReading::noValue};
+  if (oneValue) return {first, 1.0, LeafCovariateReading::oneValue};
+
+  int exponent;
+  (void) std::frexp(largest, &exponent);
+  double total = 0.0;
+  for (std::size_t i = 0; i < n; ++i)
+    if (rows.reads(i, column[i]))
+      total += rows.countAt(i) * std::ldexp(column[i], -exponent);
+  double mean = total / totalCount;
+
+  // about the mean through the sum: the deviations' total corrects it, and
+  // takes its square out of their sum of squares, which is then exactly the
+  // sum about the corrected center
+  double deviation = 0.0, squares = 0.0, size = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!rows.reads(i, column[i])) continue;
+    double count = rows.countAt(i);
+    double value = std::ldexp(column[i], -exponent);
+    double difference = value - mean;
+    deviation += count * difference;
+    squares += count * (difference * difference);
+    size += count * (value * value);
+  }
+  double center = std::ldexp(mean + deviation / totalCount, exponent);
+  double sumOfSquares = squares - deviation * deviation / totalCount;
+  if (sumOfSquares < leafSpreadTolerance * leafSpreadTolerance * size)
+    return {center, 1.0, LeafCovariateReading::rounding};
+  double scale = countTotalIsAboveOne(totalCount, numRowsRead)
+    ? std::ldexp(std::sqrt(sumOfSquares / (totalCount - 1.0)), exponent)
+    : 1.0;
+  return {center, scale, LeafCovariateReading::spread};
+}
+
+/// Whether the values z of a raw column of \p n values over the rows \p rows
+/// reads (LeafRows::reads), each at its count, sit within rounding of
+/// \p center: ||z - center|| < leafSpreadTolerance ||z||, the test of the
+/// rows written out. False where fewer than two rows are read. Both norms are
+/// taken over the values scaled by a power of two, which is exact and cannot
+/// overflow or underflow. The spread about a center already in force; the
+/// moments (standardizationMomentsForColumn) test it about their own.
+inline bool deviationIsRounding(const double* column, std::size_t n,
+                                double center, const LeafRows& rows = {}) {
+  double largest = 0.0;
+  std::size_t numRowsRead = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!rows.reads(i, column[i])) continue;
+    largest = std::max(largest, std::fabs(column[i]));
+    ++numRowsRead;
+  }
+  if (numRowsRead < 2 || !(largest > 0.0) || !std::isfinite(largest))
     return false;
   int exponent;
   (void) std::frexp(largest, &exponent);
   double scaledCenter = std::ldexp(center, -exponent);
   double spread = 0.0, size = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    if (!read(i)) continue;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!rows.reads(i, column[i])) continue;
     double value = std::ldexp(column[i], -exponent);
-    double count = counts == nullptr ? 1.0 : counts[i];
+    double count = rows.countAt(i);
     spread += count * ((value - scaledCenter) * (value - scaledCenter));
     size += count * (value * value);
   }
   return spread < leafSpreadTolerance * leafSpreadTolerance * size;
-}
-
-/// The mean of the observed values of a raw column over the rows \p rows
-/// marks, each at its count where \p counts is not null (a row of count 0 or
-/// less not read), \p center - a mean taken through the sum - corrected by
-/// the mean of the deviations from it. The sum misses by up to about n
-/// machine precision of the values' size, which would add as much to a
-/// spread measured about it; the corrected mean is good to about one,
-/// whatever the number of rows.
-inline double correctedMean(const double* column, size_t n, double center,
-                            const std::uint8_t* rows = nullptr,
-                            const double* counts = nullptr) {
-  double deviation = 0.0, totalCount = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    if ((rows != nullptr && rows[i] == 0) || isNA(column[i]) ||
-        (counts != nullptr && !(counts[i] > 0.0)))
-      continue;
-    double count = counts == nullptr ? 1.0 : counts[i];
-    deviation += count * (column[i] - center);
-    totalCount += count;
-  }
-  return totalCount > 0.0 ? center + deviation / totalCount : center;
-}
-
-/// Whether the observed values of a raw column over the rows \p rows marks,
-/// each at its count where \p counts is not null, differ by rounding only:
-/// within rounding (deviationIsRounding) of their corrected mean
-/// (correctedMean) from \p center, a mean taken through the sum, so the
-/// answer does not grow with the number of rows.
-inline bool spreadIsRounding(const double* column, size_t n, double center,
-                             const std::uint8_t* rows = nullptr,
-                             const double* counts = nullptr) {
-  return deviationIsRounding(
-    column, n, correctedMean(column, n, center, rows, counts), rows, counts);
-}
-
-/// A leaf covariate's center and scale (standardizationMomentsForColumn),
-/// where a column whose values differ by rounding only (spreadIsRounding)
-/// also holds too little: its sd is then the placeholder 1 and its center the
-/// corrected mean, so every row it is gathered on reads within rounding of
-/// zero however many rows there are. \p counts reads each row at its count,
-/// as the center and scale read it.
-///
-/// \returns true where the rows read hold fewer than two distinct observed
-/// values, or values that differ by rounding only.
-inline bool leafCovariateMoments(const double* column, size_t n, double* mean,
-                                 double* sd,
-                                 const std::uint8_t* rows = nullptr,
-                                 const double* counts = nullptr) {
-  if (standardizationMomentsForColumn(column, n, mean, sd, rows, counts))
-    return true;
-  double center = correctedMean(column, n, *mean, rows, counts);
-  if (!deviationIsRounding(column, n, center, rows, counts)) return false;
-  *mean = center;
-  *sd = 1.0;
-  return true;
 }
 
 /// A column's semantic kind, which fixes how its values are read. A numeric
