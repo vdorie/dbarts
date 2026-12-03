@@ -6372,6 +6372,12 @@ The rule: as (b). Revises item 7 of section 7 of the 2026-11-29 decisions (the f
 See also: [dec-B832].
 Record: root TODO, orchestration-rulebook; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B833]
 
+**One light lookup agent may run beyond the live-agent cap**
+The cap of 3 to 4 live agents exists to share the machine (VD 2026-10-10: "slots are really just to limit CPU use"; 2026-10-17: "some agents who are light now might run tests later - just error on the side of sharing the machine. Maybe naturally reduce ... back to 3-4"; 2026-11-29: "the intention is generally to share the host."). An agent rule of 10-17 counted every live agent; an agent reading of 11-29 allowed a light read-only agent beyond the count; neither was the maintainer's wording, and the rulebook's independent check (dec-B833) found the conflict only he could settle. The light agent types now stop and report when a task needs a build or a suite. Shown: (a) every live agent counts, lookups included; (b) one light lookup agent (searcher or Explore type, at most one at a time) may run beyond the cap, recommended. The maintainer, 2026-12-02: "Yes."
+The rule: (b). Read as assent to the question as put ("May a light, read-only agent ... run beyond the 3-to-4 live-agent cap?") with the limits stated in (b); nothing else is ruled. The alternative was (a). The cost is one lookup process beyond the cap, about no CPU. Built in the rulebook draft (scratch/rulebook/ruleset.md, Live-agent cap).
+See also: [dec-B833].
+Record: scratch/rulebook/ruleset.md; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B834]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
