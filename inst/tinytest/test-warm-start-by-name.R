@@ -235,3 +235,86 @@ said <- capture.output(
   )
 )
 expect_true(any(grepl("donor columns not in this fit: b", said, fixed = TRUE)))
+
+# ---- the other families ------------------------------------------------------
+
+# ordinal, nbinom and hurdle.lognormal take a donor and grow from the root;
+# multinomial grows from the root and refuses a donor before it builds its
+# forests, one a category
+xFamily <- as.matrix(frame[, c("a", "b")])
+familyArgs <- function(..., verbose = FALSE) {
+  list(
+    n.trees = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = verbose,
+    ...
+  )
+}
+familyDonor <- do.call(
+  dbarts::bart,
+  c(list(xFamily, y), familyArgs(keepSampler = TRUE))
+)
+responses <- list(
+  ordinal = cut(y, 3L, labels = FALSE, ordered_result = TRUE),
+  nbinom = rpois(n, exp(frame$a)),
+  hurdle.lognormal = ifelse(frame$b > 0.3, exp(frame$a), 0),
+  multinomial = factor(sample(c("p", "q", "r"), n, TRUE))
+)
+for (family in names(responses)) {
+  fitWith <- function(...) {
+    do.call(
+      dbarts::bart,
+      c(
+        list(xFamily, responses[[family]], family = family),
+        familyArgs(...)
+      )
+    )
+  }
+  expect_true(is.list(fitWith(n.grow.sweeps = 2L)), info = family)
+  if (family == "multinomial") {
+    expect_error(
+      fitWith(warm.start = familyDonor),
+      "'warm.start' does not support a multi-forest sampler: this one carries 3 forests",
+      fixed = TRUE,
+      info = family
+    )
+  } else {
+    expect_true(is.list(fitWith(warm.start = familyDonor)), info = family)
+  }
+}
+# a hurdle donor gives each part its own; outside a hurdle fit it is refused
+hurdleDonor <- do.call(
+  dbarts::bart,
+  c(
+    list(xFamily, responses$hurdle.lognormal, family = "hurdle.lognormal"),
+    familyArgs(keepSampler = TRUE)
+  )
+)
+said <- capture.output(
+  hurdleFit <- do.call(
+    dbarts::bart,
+    c(
+      list(xFamily, responses$hurdle.lognormal, family = "hurdle.lognormal"),
+      familyArgs(warm.start = hurdleDonor, verbose = TRUE)
+    )
+  )
+)
+expect_identical(sum(grepl("^warm start: 5 of 5 donor trees taken", said)), 2L)
+expect_identical(class(hurdleFit), "bartHurdle")
+expect_error(
+  do.call(
+    dbarts::bart,
+    c(list(xFamily, y), familyArgs(warm.start = hurdleDonor))
+  ),
+  "'warm.start' is a hurdle fit, which holds two samplers; give its $zero or $positive part",
+  fixed = TRUE
+)
+expect_true(
+  is.list(do.call(
+    dbarts::bart,
+    c(list(xFamily, y), familyArgs(warm.start = hurdleDonor$positive))
+  ))
+)

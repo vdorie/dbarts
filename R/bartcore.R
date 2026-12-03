@@ -3068,14 +3068,21 @@ bartcoreForestTreeCount <- function(ptr, forest) {
 # the bridge's own entry point name; the bridge keeps the same refusal as a
 # backstop for the routes that skip this layer.
 refuseMultiForestWarmStart <- function(ptr, what) {
-  numForests <- bartcoreNumForests(ptr)
+  refuseWarmStartAtForests(bartcoreNumForests(ptr), what)
+}
+
+# The refusal itself, for a sampler of numForests forests, built or not: a
+# multinomial fit refuses its donor before building a sampler of one forest
+# a category.
+refuseWarmStartAtForests <- function(numForests, what) {
   if (numForests >= 2L) {
     stop(
       what,
       " does not support a multi-forest sampler: this one carries ",
       numForests,
       " forests, which have no tested warm start from a donor; draw from the ",
-      "prior, or grow from the root, instead"
+      "prior, or grow from the root, instead",
+      call. = FALSE
     )
   }
   invisible(NULL)

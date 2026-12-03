@@ -2065,23 +2065,27 @@ dbarts <- function(
   sampler
 }
 
-# Coerces a warm-start donor (a sampler, a bart fit with a kept sampler, or a
-# raw state) to the stored "bartcoreState" its forests are read from.
+# Coerces a warm-start donor (a sampler, a fit that kept its sampler, or a
+# raw state) to the stored "bartcoreState" its forests are read from. A
+# hurdle fit holds two samplers, one a part, and gives its parts only to a
+# hurdle fit.
 warmStartState <- function(donor) {
   if (inherits(donor, "bartcoreState")) {
     return(donor)
   }
-  sampler <-
-    if (inherits(donor, "dbartsSampler")) {
-      donor
-    } else if (inherits(donor, "bart") && !is.null(donor$fit)) {
-      donor$fit
-    } else {
-      stop(
-        "'warm.start' must be a dbarts sampler, a bart fit made with ",
-        "keepSampler = TRUE, or a bartcore state"
-      )
-    }
+  if (inherits(donor, "bartHurdle")) {
+    stop(
+      "'warm.start' is a hurdle fit, which holds two samplers; give its ",
+      "$zero or $positive part"
+    )
+  }
+  sampler <- warmStartSampler(donor)
+  if (!inherits(sampler, "dbartsSampler")) {
+    stop(
+      "'warm.start' must be a dbarts sampler, a fit made with ",
+      "keepSampler = TRUE, or a bartcore state"
+    )
+  }
   sampler$storeState()
   if (is.null(sampler$state)) {
     stop("warm-start donor has no stored state")
@@ -2133,9 +2137,14 @@ warmStartMaps <- function(sampler, donor, donorState) {
   if (is.null(maps) || donorMapsAreIdentity(maps)) NULL else maps
 }
 
-# The sampler a donor other than a raw state holds its trees in.
+# The sampler a donor other than a raw state holds its trees in: itself, or
+# a fit's kept sampler; NULL for anything else.
 warmStartSampler <- function(donor) {
-  if (inherits(donor, "dbartsSampler")) donor else donor$fit
+  if (inherits(donor, "dbartsSampler")) {
+    donor
+  } else if (is.list(donor)) {
+    donor[["fit"]]
+  }
 }
 
 # Whether maps read a donor as position does: the same columns in order, no

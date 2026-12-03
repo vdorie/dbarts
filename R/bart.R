@@ -1035,9 +1035,47 @@ warmStartLine <- function(report) {
   paste0("warm start: ", paste(clauses[nzchar(clauses)], collapse = "; "))
 }
 
+# The starting forests of a fit bart makes, once its sampler is built: a
+# warm-start donor installed by force, trees grown from the root over
+# n.grow.sweeps sweeps, or, with neither, a draw from the prior where
+# fromPrior asks for one; a sampler that starts from its creation's trees
+# passes FALSE. A data object carrying forest bases reaches here as an
+# ordinary fit, so the multi-forest donor refusal is owed here, named for the
+# argument the caller wrote; grow-from-root composes through the combiner
+# and is not held to it. Under verbose a warm start says what it took.
+initializeForests <- function(
+  sampler,
+  warm.start,
+  n.grow.sweeps,
+  fromPrior = TRUE
+) {
+  n.grow.sweeps <- coerceOrError(n.grow.sweeps, "integer")[1L]
+  if (is.na(n.grow.sweeps) || n.grow.sweeps < 0L) {
+    stop("'n.grow.sweeps' must be a non-negative integer")
+  }
+  if (!is.null(warm.start) && n.grow.sweeps > 0L) {
+    stop(
+      "'warm.start' and 'n.grow.sweeps' both request an initialization; ",
+      "supply at most one"
+    )
+  }
+  if (!is.null(warm.start)) {
+    refuseMultiForestWarmStart(sampler$getPointer(), "'warm.start'")
+    # best effort: a donor that does not fit as it stands goes in changed
+    report <- installDonorTrees(sampler, warm.start, NULL, TRUE)
+    if (sampler$control@verbose) {
+      cat(warmStartLine(report), "\n", sep = "")
+    }
+  } else if (n.grow.sweeps > 0L) {
+    sampler$growFromRoot(n.grow.sweeps, updateState = FALSE)
+  } else if (fromPrior) {
+    sampler$sampleTreesFromPrior(updateState = FALSE)
+  }
+  invisible(NULL)
+}
+
 # The alternate-family bart2 arcs (multinomial/ordinal/nbinom/hurdle.lognormal)
-# all refuse warm.start/n.grow.sweeps, keepTrainingFits = FALSE, and
-# keepFits = FALSE, differing only in the family name and the reason (which
+# all refuse keepTrainingFits = FALSE and keepFits = FALSE, differing only in the family name and the reason (which
 # completes "requires keepTrainingFits = TRUE (the default): " /
 # "requires keepFits = TRUE (the default): "). samplerOnly is refused by
 # default too, but allow.samplerOnly lets a caller whose returned sampler is
@@ -1052,23 +1090,12 @@ warmStartLine <- function(report) {
 checkFamilyUnsupportedArgs <- function(
   family,
   samplerOnly,
-  warm.start,
-  n.grow.sweeps,
   control,
   reason,
   allow.samplerOnly = FALSE
 ) {
   if (isTRUE(samplerOnly) && !allow.samplerOnly) {
     stop("family = \"", family, "\" does not support 'samplerOnly'")
-  }
-  grownSweeps <- coerceOrError(n.grow.sweeps, "integer")[1L]
-  if (!is.null(warm.start) || (!is.na(grownSweeps) && grownSweeps > 0L)) {
-    stop(
-      "family = \"",
-      family,
-      "\" does not support 'warm.start' or ",
-      "'n.grow.sweeps'"
-    )
   }
   if (!control@keepTrainingFits) {
     stop(
@@ -1725,8 +1752,6 @@ bart <- function(
     checkFamilyUnsupportedArgs(
       "multinomial",
       samplerOnly,
-      warm.start,
-      n.grow.sweeps,
       control,
       "there is no test surface to fall back on",
       allow.samplerOnly = TRUE
@@ -1859,7 +1884,9 @@ bart <- function(
         offset = multinomialOffset,
         offset.test = multinomialOffsetTest,
         keepSampler = keepSampler,
-        samplerOnly = samplerOnly
+        samplerOnly = samplerOnly,
+        warm.start = warm.start,
+        n.grow.sweeps = n.grow.sweeps
       )
       if (inherits(result, "bartMultinomial")) {
         result[names(countTrials)] <- countTrials
@@ -1902,7 +1929,9 @@ bart <- function(
           offset = multinomialOffset,
           offset.test = multinomialOffsetTest,
           keepSampler = keepSampler,
-          samplerOnly = samplerOnly
+          samplerOnly = samplerOnly,
+          warm.start = warm.start,
+          n.grow.sweeps = n.grow.sweeps
         ),
         multinomialTestWeights,
         multinomialWeightsArgument
@@ -1919,8 +1948,6 @@ bart <- function(
     checkFamilyUnsupportedArgs(
       "ordinal",
       samplerOnly,
-      warm.start,
-      n.grow.sweeps,
       control,
       "the category probabilities are built from the training latent fits",
       allow.samplerOnly = TRUE
@@ -1936,7 +1963,9 @@ bart <- function(
         control,
         combineChains,
         keepSampler = keepSampler,
-        samplerOnly = samplerOnly
+        samplerOnly = samplerOnly,
+        warm.start = warm.start,
+        n.grow.sweeps = n.grow.sweeps
       )
     ))
   }
@@ -1950,8 +1979,6 @@ bart <- function(
     checkFamilyUnsupportedArgs(
       "nbinom",
       samplerOnly,
-      warm.start,
-      n.grow.sweeps,
       control,
       "the mean counts are built from the training latent fits",
       allow.samplerOnly = TRUE
@@ -1966,7 +1993,9 @@ bart <- function(
         control,
         combineChains,
         keepSampler = keepSampler,
-        samplerOnly = samplerOnly
+        samplerOnly = samplerOnly,
+        warm.start = warm.start,
+        n.grow.sweeps = n.grow.sweeps
       )
     ))
   }
@@ -1996,8 +2025,6 @@ bart <- function(
     checkFamilyUnsupportedArgs(
       "hurdle.lognormal",
       samplerOnly,
-      warm.start,
-      n.grow.sweeps,
       control,
       "the combined mean is built from the two training fits"
     )
@@ -2034,7 +2061,8 @@ bart <- function(
         residPrior,
         na.action,
         subset,
-        weights
+        weights,
+        warm.start
       )
     ))
   }
@@ -2095,39 +2123,7 @@ bart <- function(
 
   control <- sampler$control
 
-  # the initial forest: a warm-start donor, a grow-from-root warm start, or a
-  # draw from the prior (the default, byte-identical to before this argument)
-  n.grow.sweeps <- coerceOrError(n.grow.sweeps, "integer")[1L]
-  if (is.na(n.grow.sweeps) || n.grow.sweeps < 0L) {
-    stop("'n.grow.sweeps' must be a non-negative integer")
-  }
-  if (!is.null(warm.start) && n.grow.sweeps > 0L) {
-    stop(
-      "'warm.start' and 'n.grow.sweeps' both request an initialization; ",
-      "supply at most one"
-    )
-  }
-  # a data object carrying forest bases reaches here as an ordinary fit, so
-  # this is where the multi-forest donor refusal is owed on the modeling
-  # surface: named for the argument the caller wrote, ahead of the R5 method's
-  # own wording and the bridge backstop under it. 'n.grow.sweeps' is not held
-  # to it - grow-from-root composes through the combiner and is covered at two
-  # forests
-  if (!is.null(warm.start)) {
-    refuseMultiForestWarmStart(sampler$getPointer(), "'warm.start'")
-  }
-
-  if (!is.null(warm.start)) {
-    # best effort: a donor that does not fit as it stands goes in changed
-    report <- installDonorTrees(sampler, warm.start, NULL, TRUE)
-    if (control@verbose) {
-      cat(warmStartLine(report), "\n", sep = "")
-    }
-  } else if (n.grow.sweeps > 0L) {
-    sampler$growFromRoot(n.grow.sweeps, updateState = FALSE)
-  } else {
-    sampler$sampleTreesFromPrior(updateState = FALSE)
-  }
+  initializeForests(sampler, warm.start, n.grow.sweeps)
 
   burn <- runWithBurnIn(sampler, control, keepTrees, callback)
   samples <- burn$samples
@@ -2553,9 +2549,14 @@ bart2Multinomial <- function(
   offset = NULL,
   offset.test = NULL,
   keepSampler = FALSE,
-  samplerOnly = FALSE
+  samplerOnly = FALSE,
+  warm.start = NULL,
+  n.grow.sweeps = 0L
 ) {
   K <- nlevels(y)
+  if (!is.null(warm.start)) {
+    refuseWarmStartAtForests(K, "'warm.start'")
+  }
 
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -2591,6 +2592,7 @@ bart2Multinomial <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- sampler$run(control@n.burn, control@n.samples, updateState = FALSE)
 
@@ -2648,9 +2650,14 @@ bart2MultinomialCounts <- function(
   offset = NULL,
   offset.test = NULL,
   keepSampler = FALSE,
-  samplerOnly = FALSE
+  samplerOnly = FALSE,
+  warm.start = NULL,
+  n.grow.sweeps = 0L
 ) {
   K <- ncol(y)
+  if (!is.null(warm.start)) {
+    refuseWarmStartAtForests(K, "'warm.start'")
+  }
 
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -2688,6 +2695,7 @@ bart2MultinomialCounts <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- sampler$run(control@n.burn, control@n.samples, updateState = FALSE)
 
@@ -2921,7 +2929,9 @@ bart2Ordinal <- function(
   control,
   combineChains,
   keepSampler = FALSE,
-  samplerOnly = FALSE
+  samplerOnly = FALSE,
+  warm.start = NULL,
+  n.grow.sweeps = 0L
 ) {
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -2937,6 +2947,7 @@ bart2Ordinal <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   K <- sampler$model@n.categories
   levels <- sampler$data@response.levels
@@ -3199,7 +3210,9 @@ bart2Negbin <- function(
   control,
   combineChains,
   keepSampler = FALSE,
-  samplerOnly = FALSE
+  samplerOnly = FALSE,
+  warm.start = NULL,
+  n.grow.sweeps = 0L
 ) {
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -3215,6 +3228,7 @@ bart2Negbin <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   n.chains <- control@n.chains
   n.obs <- length(sampler$data@y)
@@ -4074,7 +4088,8 @@ bart2Hurdle <- function(
   residPrior = NULL,
   na.action = dbarts::na.keepPredictors,
   subset,
-  weights
+  weights,
+  warm.start = NULL
 ) {
   if (inherits(formula, "dgCMatrix")) {
     stop(
@@ -4195,7 +4210,26 @@ bart2Hurdle <- function(
   zeroCall$weights.type <- "frequency"
   zeroCall["seed"] <- list(seeds[[1L]])
   zeroCall$keepTrees <- control@keepTrees
-  zero <- eval(zeroCall, callingEnv)
+  # a hurdle donor gives each part its own part, and any other donor seeds
+  # both; each part's call reads its donor by name, so the fit's call does
+  # not carry the donor
+  donors <- if (inherits(warm.start, "bartHurdle")) {
+    warm.start[c("zero", "positive")]
+  } else {
+    list(zero = warm.start, positive = warm.start)
+  }
+  partEnvironment <- function(donor) {
+    if (is.null(donor)) {
+      return(callingEnv)
+    }
+    env <- new.env(parent = callingEnv)
+    env$warm.start <- donor
+    env
+  }
+  if (!is.null(warm.start)) {
+    zeroCall$warm.start <- quote(warm.start)
+  }
+  zero <- eval(zeroCall, partEnvironment(donors$zero))
 
   positiveCall <- restoreConsolidated(redirectCall(
     matchedCall,
@@ -4219,8 +4253,11 @@ bart2Hurdle <- function(
   positiveCall$keepTrees <- control@keepTrees
   # the thread-budget warning is once per session, and the zero component
   # already raised it and the not-used warning for the same arguments
+  if (!is.null(warm.start)) {
+    positiveCall$warm.start <- quote(warm.start)
+  }
   positive <- withCallingHandlers(
-    eval(positiveCall, callingEnv),
+    eval(positiveCall, partEnvironment(donors$positive)),
     warning = function(w) {
       if (
         isExcessThreadsWarning(w) || inherits(w, "dbartsControlNotUsedWarning")
