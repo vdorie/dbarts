@@ -834,9 +834,9 @@ local({
 })
 
 # a forced predictor update that flattens x2 empties one side of every x2
-# split; the collapse merges leaves across the free axis, relating each merged
-# leaf to neighbors it did not border, and a merged tree outside the cone is
-# merged where its order breaks
+# split. The fit is monotone after it and stays so through a state round trip
+# and a run. No tree breaks its order on this fixture, so the case pins no
+# merge; the hand-tree cases above pin the merge
 xFlat <- xReach
 xFlat[-(1:2), 2L] <- 0.5
 monoReach$setPredictor(xFlat, forceUpdate = TRUE)
