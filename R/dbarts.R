@@ -4070,6 +4070,8 @@ dbartsSampler <- setRefClass(
         counted = fallbackCountsRows(model, data@weights, dataCounts(data)),
         countedRange = fallbackCountsRange(model, data@weights)
       )
+      # the rows the new data bring in that hold no trial, as at creation
+      warnZeroTrials(dataCounts(data), identical(model@family, "logistic"))
       invisible(NULL)
     },
     setResponse = function(

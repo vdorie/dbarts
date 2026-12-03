@@ -60,7 +60,7 @@ rm(family, other, onMatrix, onData)
 
 # the zero-trial warning names the binomial's rows, once a session
 onceState <- dbarts:::onceWarnState
-onceState[["multinomialZeroTrials"]] <- NULL
+onceState[["binomialZeroTrials"]] <- NULL
 expect_warning(
   suppressMessages(do.call(
     dbarts::bart,
@@ -307,6 +307,69 @@ expect_error(
   "'newData' carries counts of successes and failures"
 )
 rm(fewer, sampler, binarySampler, control)
+
+# --- the setters warn of zero-trial rows after returning, under the
+# binomial's own key ---
+
+zeroWarnings <- function(expr) {
+  seen <- character()
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  seen
+}
+onceKeys <- dbarts:::onceWarnState
+zeroControl <- dbarts::dbartsControl(
+  n.samples = 5L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  updateState = FALSE,
+  seed = 1L
+)
+full <- trials > 0L
+setterOf <- function() {
+  quietly(dbarts::dbarts(
+    cbind(k, f) ~ x1 + x2,
+    bnm[full, ],
+    family = binomial,
+    control = zeroControl,
+    n.trees = 5L
+  ))
+}
+fullCounts <- counts[full, ]
+emptied <- fullCounts
+emptied[1:3, ] <- 0L
+message <- "binomial rows with zero trials (3 of "
+
+onceKeys[["binomialZeroTrials"]] <- NULL
+onceKeys[["multinomialZeroTrials"]] <- TRUE
+setter <- setterOf()
+# a response the rows of which all have trials is silent
+expect_identical(zeroWarnings(setter$setResponse(fullCounts)), character())
+expect_null(onceKeys[["binomialZeroTrials"]])
+# $setResponse warns once, after returning, with the multinomial's key spent
+seen <- zeroWarnings(setter$setResponse(emptied))
+expect_identical(length(seen), 1L)
+expect_true(grepl(message, seen, fixed = TRUE))
+expect_identical(unname(setter$data@counts), unname(emptied))
+expect_identical(zeroWarnings(setter$setResponse(emptied)), character())
+
+# $setData, from a key not yet spent
+onceKeys[["binomialZeroTrials"]] <- NULL
+seen <- zeroWarnings(setter$setData(
+  dbarts::dbartsData(X[full, ], counts = emptied)
+))
+expect_identical(length(seen), 1L)
+expect_true(grepl(message, seen, fixed = TRUE))
+# and the multinomial's own key stays its own
+expect_true(isTRUE(onceKeys[["multinomialZeroTrials"]]))
+rm(zeroWarnings, zeroControl, full, setterOf, fullCounts, emptied, message)
+rm(setter, seen)
 
 # --- the fallback text: a binomial row read at its trials times its weight ---
 

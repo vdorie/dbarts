@@ -298,6 +298,8 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   .Call(C_dbarts_bartcore_setCounts, ptr, counts)
   sampler$dataHeld@counts <- counts
   sampler$dataHeld@y <- as.double(rowSums(counts))
+  # after the mirror, as the multinomial setter's is
+  warnZeroTrials(counts, binomial = TRUE)
   invisible(ptr)
 }
 

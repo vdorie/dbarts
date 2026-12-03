@@ -3151,16 +3151,25 @@ validateMultinomialCounts <- function(
 # zero-trial warning held off: re-creating introduces no rows, so it neither
 # warns nor spends the key.
 withoutZeroTrialsWarning <- function(expr) {
-  spent <- onceWarnState[["multinomialZeroTrials"]]
-  onceWarnState[["multinomialZeroTrials"]] <- TRUE
-  on.exit(onceWarnState[["multinomialZeroTrials"]] <- spent)
+  keys <- c("multinomialZeroTrials", "binomialZeroTrials")
+  spent <- mget(keys, envir = onceWarnState, ifnotfound = list(NULL))
+  for (key in keys) {
+    onceWarnState[[key]] <- TRUE
+  }
+  on.exit(
+    for (key in keys) {
+      onceWarnState[[key]] <- spent[[key]]
+    }
+  )
   expr
 }
 
 # Warns, once per session, that a count matrix a sampler has just taken has
-# rows with no trial. Called only after the creation or $setResponse .Call has
-# returned, so a refused call never spends the key; NULL (a sampler that
-# carries no counts) and a matrix without such a row are silent.
+# rows with no trial, under a key of the model's own so that one model's
+# notice never hides the other's. Called only after the creation, $setResponse
+# or $setData .Call has returned, so a refused call never spends the key; NULL
+# (a sampler that carries no counts) and a matrix without such a row are
+# silent.
 warnZeroTrials <- function(counts, binomial = FALSE) {
   if (is.null(counts)) {
     return(invisible(NULL))
@@ -3168,7 +3177,7 @@ warnZeroTrials <- function(counts, binomial = FALSE) {
   numEmpty <- sum(rowSums(counts) == 0L, na.rm = TRUE)
   if (numEmpty > 0L) {
     warnOnce(
-      "multinomialZeroTrials",
+      if (binomial) "binomialZeroTrials" else "multinomialZeroTrials",
       sprintf(
         paste0(
           if (binomial) "binomial rows" else "multinomial count rows",
