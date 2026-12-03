@@ -102,6 +102,18 @@ expect_identical(
   )
 )
 
+# the expression is probed in four rounds, at values no two variables share,
+# so a total that moves with the gap between two unknown variables is not
+# read as constant
+probes <- dbarts:::countProbeValues(3L)
+expect_identical(dim(probes), c(4L, 3L))
+expect_identical(anyDuplicated(as.vector(probes)), 0L)
+rowsData$g <- 2L
+rowsData$h <- 2L
+gapFit <- fitCounts(cbind(k, n - k + g - h) ~ x1, rowsData, family = binomial)
+set.seed(15L)
+expect_true(all(predict(gapFit, futureRows, type = "ppd") %in% c(0, 1)))
+
 # cbind(k, f) without k stays one trial, and k missing at some rows is
 # refused, a total that moves with k being unknown
 rowsData$f <- rowsData$n - rowsData$k

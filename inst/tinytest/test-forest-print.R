@@ -912,6 +912,29 @@ expect_identical(maskedFit[["weights"]], maskedMade$sampler$data@weights)
 expect_identical(sum(maskedFit[["active"]] == 0), length(out))
 expect_identical(shortOf(printLines(maskedFit)), c(maskedShort, fitFooter))
 expect_identical(fullOf(summaryLines(maskedFit)), maskedFull)
+# one that kept no fits summarizes each basis, by the forests' labels, over
+# the same rows, those in the likelihood, so it prints the same block
+maskedNoFits <- counted(bartFit(
+  yb ~ forest(x1 + x2) + forest(x1, basis = dose),
+  heavy,
+  weights = w,
+  family = "probit",
+  keepTrees = TRUE,
+  keepFits = FALSE
+))
+expect_identical(
+  names(maskedNoFits$basis.summary),
+  attr(maskedNoFits, "forest.labels", exact = TRUE)
+)
+# the mean is rounded to what print shows
+expect_equal(
+  maskedNoFits$basis.summary[[2L]]$mean,
+  mean(dose[rowsIn]),
+  tolerance = 1e-6
+)
+expect_equal(maskedNoFits$basis.summary[[2L]]$sd, sd(dose[rowsIn]))
+expect_identical(shortOf(printLines(maskedNoFits)), c(maskedShort, fitFooter))
+expect_identical(fullOf(summaryLines(maskedNoFits)), maskedFull)
 
 # --- no row in the likelihood: the column is read over every row, under the
 # creation's one warning and none at show, print or summary ---
