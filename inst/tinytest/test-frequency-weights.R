@@ -1617,6 +1617,11 @@ expect_identical(dbarts:::fitWeightsRecord(held)$weights, df$m)
 held$setWeights(rep(1, n))
 expect_null(held$data@weights)
 expect_identical(dbarts:::fitWeightsRecord(held)$weights, rep(1, n))
+held$setData(dbartsData(yb ~ x1 + x2, df, weights = rep(1, n)))
+expect_null(held$data@weights)
+expect_identical(dbarts:::fitWeightsRecord(held)$weights, rep(1, n))
+held$setData(dbartsData(yb ~ x1 + x2, df))
+expect_null(dbarts:::fitWeightsRecord(held)$weights)
 # a gaussian-type fit given none never reads its weights.type as its weights
 expect_null(quick(y ~ x1 + x2, df)$weights)
 

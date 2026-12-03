@@ -519,6 +519,18 @@ defaultBasisSd <- function(sampler, index) {
   unname(calibration[["unit"]] / scales[[index]])
 }
 
+## `value` written with the fewest significant digits, 15 to 17, that read
+## back as it, so a call a message suggests states the number itself.
+exactNumber <- function(value) {
+  for (digits in 15:16) {
+    text <- formatC(value, digits = digits, format = "g")
+    if (as.double(text) == value) {
+      return(text)
+    }
+  }
+  formatC(value, digits = 17L, format = "g")
+}
+
 ## The once-per-session message, silenced by suppressMessages, naming each
 ## number a forest of the sampler states as its own and `given` does not, kept
 ## by $setModel in `stored`, where a sampler created from `given` would run
@@ -583,9 +595,9 @@ noteSetModelKept <- function(sampler, stored, given) {
             } else {
               paste0(
                 " (the model states none, so a sampler created from it runs ",
-                format(default),
+                exactNumber(default),
                 "; ",
-                setForestCall(stored, index, "sd", default),
+                setForestCall(stored, index, "sd", exactNumber(default)),
                 " states it)"
               )
             }

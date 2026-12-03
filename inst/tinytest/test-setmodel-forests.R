@@ -1012,6 +1012,11 @@ for (basis in list(factorBasis, list(basis = ~dose, n.trees = 6L))) {
       live <- build(list(mu = list(), tau = basis))
       live$setModel(stating$model)
       same(live$model@forests[[2L]]@amplitude.df, Inf, "$setModel records it")
+      same(
+        live$getLeafPrior("tau")$amplitude,
+        stating$getLeafPrior("tau")$amplitude,
+        "the engine's reader after $setModel"
+      )
       expectTwin(
         live,
         build(list(mu = list(), tau = c(basis, amplitude = normal()))),
@@ -1133,18 +1138,23 @@ case("$setModel: a basis forest's kept sd, named where it differs", {
   onceState[[keptKey]] <- NULL
   texts <- keptMessages(apart$setModel(plain$model))
   same(length(texts), 1L, "one message")
+  stated <- dbarts:::exactNumber(unit)
+  same(as.double(stated), unit, "the number in the message is the default")
   expectFound(
     texts,
     paste0(
       "forest \"tau\"'s sd 0.7 (the model states none, so a sampler created ",
       "from it runs ",
-      format(unit),
+      stated,
       "; $setForest(\"tau\", sd = ",
-      format(unit),
+      stated,
       ") states it)"
     )
   )
   same(apart$getForest(2L)$sd, 0.7, "kept")
+  # the call the message suggests states the default itself
+  apart$setForest("tau", sd = as.double(stated))
+  same(apart$getForest(2L)$sd, unit, "the suggested call")
 })
 case("$setModel: nothing kept that differs, no message", {
   onceState[[keptKey]] <- NULL
