@@ -25,6 +25,12 @@ using std::size_t;
 
 constexpr int32_t invalidVariable = -1;
 constexpr int32_t invalidNode = -1;
+/// The variable of a flattened split that a warm start's caller could not
+/// place on this store's columns: one on a column the store lacks, or an
+/// ordered split with no single place among its levels. Only cutBackFlatTree
+/// reads it, replacing every such split with a leaf; no build accepts it, and
+/// no stored state can carry it.
+constexpr int32_t unplacedVariable = -2;
 
 // Multi-word mask helpers for pooled categorical rules: position b lives at
 // bit b % 64 of word b / 64.
@@ -2560,6 +2566,37 @@ inline bool flatRuleSplitsMissingAlone(const FlatNode& flat,
     maskWordsForCount(data.categoryCounts[static_cast<size_t>(flat.variable)]));
 }
 
+/// The levels of a store's unordered factors that the grower of a flattened
+/// tree never had, as a warm start's caller finds them: by predictor, the
+/// codes in ascending order, empty for every other column, fixed at
+/// construction. A rule on such a column sends them left as it stands, its
+/// mask holding no bit for them. blocked is drawFlatMissingDirections'
+/// scratch, a counter per code.
+struct UnseenCategories {
+  const std::vector<std::vector<std::uint32_t>> codes;
+  std::vector<std::vector<std::uint32_t>> blocked;
+
+  explicit UnseenCategories(std::vector<std::vector<std::uint32_t>> byColumn)
+    : codes(std::move(byColumn)), blocked(codes.size()) {
+    for (size_t j = 0; j < codes.size(); ++j)
+      blocked[j].assign(codes[j].size(), 0);
+  }
+  bool any() const {
+    for (const std::vector<std::uint32_t>& column : codes)
+      if (!column.empty()) return true;
+    return false;
+  }
+};
+
+/// Whether bit \p code of a flattened subset rule's mask is set, its words
+/// at the record's offset in \p masks for a pooled rule.
+inline bool flatMaskTestBit(const FlatNode& flat, const std::uint64_t* masks,
+                            std::uint32_t code) {
+  if (flatKindOf(flat) == FlatKind::categoricalPooled)
+    return maskTestBit(masks + flat.maskOffset, code);
+  return ((flat.mask >> code) & 1u) != 0;
+}
+
 /// Tree::drawMissingDirections for a well-formed flattened subtree, a saved
 /// draw's or a stored state's: the same coins in the same pre-order under the
 /// same rule for a subset split out of a missing value's reach, the direction
@@ -2572,12 +2609,20 @@ inline bool flatRuleSplitsMissingAlone(const FlatNode& flat,
 /// \p onChange is called as onChange(record, flags) with the flags a record
 /// held before its direction moved. Returns the number of records the
 /// subtree occupies.
+///
+/// \p unseen, when non-null, names levels the tree was grown without, and
+/// each takes its side the same way: after a record's missing side, each of
+/// its column's unseen levels in code order that reaches the record under
+/// the sides drawn above it goes right with probability one half, its bit
+/// written to the record's mask; one that does not reach it is left. No
+/// change of an unseen level's bit is reported to \p onChange, and its
+/// counters in \p unseen are zero again on return.
 template <typename OnChange>
 size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
                                  const std::uint8_t* raised, ext_rng* rng,
-                                 std::uint32_t* blocked,
-                                 const std::uint64_t* masks,
-                                 OnChange& onChange) {
+                                 std::uint32_t* blocked, std::uint64_t* masks,
+                                 OnChange& onChange,
+                                 UnseenCategories* unseen = nullptr) {
   FlatNode& flat(flatNodes[0]);
   if (flat.variable == invalidVariable) return 1;
   size_t j = static_cast<size_t>(flat.variable);
@@ -2593,12 +2638,34 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
       flat.flags = static_cast<std::uint8_t>(flat.flags ^ flatMissingGoesRight);
     }
   }
+  size_t numUnseen = unseen != nullptr ? unseen->codes[j].size() : 0;
+  for (size_t k = 0; k < numUnseen; ++k) {
+    if (unseen->blocked[j][k] != 0) continue;
+    std::uint32_t code = unseen->codes[j][k];
+    if (ext_rng_simulateBernoulli(rng, 0.5) != 1) continue;
+    if (flatKindOf(flat) == FlatKind::categoricalPooled)
+      maskSetBit(masks + flat.maskOffset, code);
+    else
+      flat.mask |= 1ull << code;
+  }
+  // a side's counters count the rules above it that send a level away
+  auto block = [&](bool rightSide, std::uint32_t step) {
+    for (size_t k = 0; k < numUnseen; ++k)
+      if (flatMaskTestBit(flat, masks, unseen->codes[j][k]) != rightSide)
+        unseen->blocked[j][k] += step;
+  };
   if (filters && goesRight) ++blocked[j];
-  size_t numOnLeft = drawFlatMissingDirections(flatNodes + 1, data, raised,
-                                               rng, blocked, masks, onChange);
+  block(false, 1u);
+  size_t numOnLeft =
+    drawFlatMissingDirections(flatNodes + 1, data, raised, rng, blocked,
+                              masks, onChange, unseen);
+  block(false, ~0u);
   if (filters) blocked[j] += goesRight ? -1 : 1;
-  size_t numOnRight = drawFlatMissingDirections(
-    flatNodes + 1 + numOnLeft, data, raised, rng, blocked, masks, onChange);
+  block(true, 1u);
+  size_t numOnRight =
+    drawFlatMissingDirections(flatNodes + 1 + numOnLeft, data, raised, rng,
+                              blocked, masks, onChange, unseen);
+  block(true, ~0u);
   if (filters && !goesRight) --blocked[j];
   return 1 + numOnLeft + numOnRight;
 }
@@ -2608,6 +2675,293 @@ inline size_t flatSubtreeLength(const FlatNode* flatNodes) {
   if (flatNodes[0].variable == invalidVariable) return 1;
   size_t numOnLeft = flatSubtreeLength(flatNodes + 1);
   return 1 + numOnLeft + flatSubtreeLength(flatNodes + 1 + numOnLeft);
+}
+
+/// cutBackFlatTree's walk over one flattened tree: where each record's
+/// subtree ends, its parent, and how this store's rows route through the
+/// splits it can read.
+class FlatTreeCutBack {
+public:
+  FlatTreeCutBack(const ColumnStore& data, const std::vector<FlatNode>& tree,
+                  const std::vector<std::uint64_t>* masks)
+    : data_(data), tree_(tree),
+      masks_(masks != nullptr ? masks->data() : nullptr),
+      numMaskWords_(masks != nullptr ? masks->size() : 0),
+      end_(tree.size(), 0), parent_(tree.size(), noParent),
+      splitIndex_(tree.size(), 0), leaf_(tree.size(), 0) {}
+
+  /// Whether the records form one tree whose every split is unplaced or one
+  /// this store can route by: a known column of the tag its kind takes, a
+  /// subset mask with no bit past the column's levels, pooled words at the
+  /// running pre-order offset.
+  bool walk() {
+    size_t maskCursor = 0;
+    return !tree_.empty() && place(0, noParent, maskCursor) == tree_.size() &&
+           maskCursor == numMaskWords_;
+  }
+  size_t numLeaves() const { return numLeaves_; }
+
+  /// Whether the subset split at \p pos sends every level its grower could
+  /// have routed to it to one side, under the splits above it: the levels
+  /// \p unseen does not name, and the missing position where this store's
+  /// column can hold a missing value whose side the grower drew, its column
+  /// not one \p raised marks. Requires walk() and placed splits above.
+  bool isOneSided(size_t pos, const std::uint8_t* raised,
+                  const UnseenCategories* unseen) const {
+    const FlatNode& flat(tree_[pos]);
+    size_t j = static_cast<size_t>(flat.variable);
+    std::uint32_t numLevels = data_.categoryCounts[j];
+    size_t numWords = maskWordsForCount(numLevels);
+    std::uint32_t missingBit = data_.columnIsPooled(j) ? numLevels
+                                                       : naCategory;
+    std::vector<std::uint64_t> reach(numWords, 0), sides(numWords);
+    for (std::uint32_t c = 0; c < numLevels; ++c) maskSetBit(reach.data(), c);
+    if (unseen != nullptr)
+      for (std::uint32_t c : unseen->codes[j]) maskClearBit(reach.data(), c);
+    if (data_.hasMissing[j] != 0 && (raised == nullptr || raised[j] == 0))
+      maskSetBit(reach.data(), missingBit);
+    for (size_t child = pos, above = parent_[pos]; above != noParent;
+         child = above, above = parent_[above]) {
+      if (tree_[above].variable != flat.variable) continue;
+      directions(above, sides.data());
+      bool right = child != above + 1;
+      for (size_t w = 0; w < numWords; ++w)
+        reach[w] &= right ? sides[w] : ~sides[w];
+    }
+    directions(pos, sides.data());
+    bool anyRight = false, allRight = true;
+    for (size_t w = 0; w < numWords; ++w) {
+      anyRight = anyRight || (sides[w] & reach[w]) != 0;
+      allRight = allRight && (reach[w] & ~sides[w]) == 0;
+    }
+    return !anyRight || allRight;
+  }
+
+  /// Adds row \p row's weight \p weight to \p leafWeights, by record, at the
+  /// leaves it reaches from record \p pos: through a placed split by the
+  /// side its code takes, through an unplaced one by halves to both.
+  void spread(size_t pos, size_t row, double weight,
+              std::vector<double>& leafWeights) const {
+    while (tree_[pos].variable != invalidVariable) {
+      if (tree_[pos].variable == unplacedVariable) {
+        spread(pos + 1, row, 0.5 * weight, leafWeights);
+        weight *= 0.5;
+        pos = end_[pos + 1];
+      } else {
+        pos = goesRight(pos, row) ? end_[pos + 1] : pos + 1;
+      }
+    }
+    leafWeights[pos] += weight;
+  }
+
+  /// The record row \p row reaches from the root before it meets a leaf or
+  /// a record \p stop marks.
+  size_t route(size_t row, const std::vector<std::uint8_t>& stop) const {
+    size_t pos = 0;
+    while (tree_[pos].variable != invalidVariable && stop[pos] == 0)
+      pos = goesRight(pos, row) ? end_[pos + 1] : pos + 1;
+    return pos;
+  }
+
+  size_t end(size_t pos) const { return end_[pos]; }
+  size_t leaf(size_t pos) const { return leaf_[pos]; }
+
+private:
+  static constexpr size_t noParent = static_cast<size_t>(-1);
+
+  size_t place(size_t pos, size_t parent, size_t& maskCursor) {
+    if (pos >= tree_.size()) return 0;
+    const FlatNode& flat(tree_[pos]);
+    parent_[pos] = parent;
+    if (flat.variable == invalidVariable) {
+      leaf_[pos] = numLeaves_++;
+      return end_[pos] = pos + 1;
+    }
+    if (flat.variable != unplacedVariable && !readable(pos, maskCursor))
+      return 0;
+    size_t middle = place(pos + 1, pos, maskCursor);
+    if (middle == 0) return 0;
+    size_t last = place(middle, pos, maskCursor);
+    return end_[pos] = last;
+  }
+
+  bool readable(size_t pos, size_t& maskCursor) {
+    const FlatNode& flat(tree_[pos]);
+    if (flat.variable < 0 ||
+        static_cast<size_t>(flat.variable) >= data_.numPredictors)
+      return false;
+    size_t j = static_cast<size_t>(flat.variable);
+    FlatKind kind = flatKindOf(flat);
+    if (kind != expectedFlatKind(data_, j)) return false;
+    if (kind == FlatKind::categoricalPooled) {
+      size_t numWords = maskWordsForCount(data_.categoryCounts[j]);
+      if (flat.maskOffset != maskCursor ||
+          maskCursor + numWords > numMaskWords_)
+        return false;
+      maskCursor += numWords;
+    } else if (kind == FlatKind::categoricalInline) {
+      if ((flat.mask >> data_.categoryCounts[j]) != 0) return false;
+    } else {
+      // a value off the grid, a donor's recorded on other points, routes the
+      // rows of the interval holding it left and every row left past the
+      // last point: an approximation of the move the install makes
+      const std::vector<double>& cuts(data_.cutPoints[j]);
+      splitIndex_[pos] = static_cast<std::uint32_t>(
+        std::lower_bound(cuts.begin(), cuts.end(), flat.value) - cuts.begin());
+    }
+    return true;
+  }
+
+  /// The subset split at \p pos as a mask of its column's width, the missing
+  /// position included.
+  void directions(size_t pos, std::uint64_t* out) const {
+    const FlatNode& flat(tree_[pos]);
+    size_t j = static_cast<size_t>(flat.variable);
+    std::uint32_t numLevels = data_.categoryCounts[j];
+    if (flatKindOf(flat) == FlatKind::categoricalPooled) {
+      std::memcpy(out, masks_ + flat.maskOffset,
+                  maskWordsForCount(numLevels) * sizeof(std::uint64_t));
+      if ((flat.flags & flatMissingGoesRight) != 0)
+        maskSetBit(out, numLevels);
+    } else {
+      out[0] = flat.mask | ((flat.flags & flatMissingGoesRight) != 0
+                              ? Rule::missingDirectionBit : 0);
+    }
+  }
+
+  bool goesRight(size_t pos, size_t row) const {
+    const FlatNode& flat(tree_[pos]);
+    size_t j = static_cast<size_t>(flat.variable);
+    xint_t code = data_.codeAt(j, row);
+    bool missingRight = (flat.flags & flatMissingGoesRight) != 0;
+    if (data_.splitsBySubset(j)) {
+      std::uint32_t numLevels = data_.categoryCounts[j];
+      return code == missingCategoryCode(numLevels)
+        ? missingRight : flatMaskTestBit(flat, masks_, code);
+    }
+    return code == naCode ? missingRight : code > splitIndex_[pos];
+  }
+
+  const ColumnStore& data_;
+  const std::vector<FlatNode>& tree_;
+  const std::uint64_t* masks_;
+  size_t numMaskWords_;
+  std::vector<size_t> end_, parent_;
+  std::vector<std::uint32_t> splitIndex_;
+  std::vector<size_t> leaf_;
+  size_t numLeaves_ = 0;
+};
+
+/// A warm start's cut back of a flattened tree its caller relabeled onto
+/// this store's columns: each topmost split that is unplaced
+/// (unplacedVariable) or sends to one side every level its grower could have
+/// routed to it (FlatTreeCutBack::isOneSided) becomes one leaf, and
+/// everything beneath it goes. The leaf holds the mean of the leaves beneath,
+/// each weighted by the rows of this store that reach it, a row taking both
+/// sides of an unplaced split at half its weight each and the side its code
+/// takes of any other; \p weights holds a weight per row, null for unit
+/// weights. Where no weight reaches the leaves the mean is plain. The mean is
+/// taken per coordinate in Merge's space: the leaf's value and then, where
+/// \p slopes is non-null, its \p numSlopes slopes, held in \p slopes one block
+/// a leaf in pre-order. \p masks is the tree's pooled mask channel, null
+/// where it has none; the words of the splits that go leave it and the rest
+/// take the running offsets again. \p raised and \p unseen name the missing
+/// sides and the levels the grower never had, whose sides are drawn later
+/// (drawFlatMissingDirections) and so judge no split one-sided. Returns
+/// whether a split was cut; a tree that is not one walk() reads, or whose
+/// slopes are not a block a leaf, is left as it was for the build to refuse.
+template <typename Merge = ArithmeticMerge>
+bool cutBackFlatTree(const ColumnStore& data, const double* weights,
+                     std::vector<FlatNode>& tree, std::vector<double>* slopes,
+                     size_t numSlopes, std::vector<std::uint64_t>* masks,
+                     const std::uint8_t* raised,
+                     const UnseenCategories* unseen) {
+  FlatTreeCutBack cutBack(data, tree, masks);
+  if (!cutBack.walk()) return false;
+  if (slopes != nullptr && slopes->size() != cutBack.numLeaves() * numSlopes)
+    return false;
+  size_t numNodes = tree.size();
+  std::vector<std::uint8_t> top(numNodes, 0);
+  bool any = false;
+  for (size_t pos = 0; pos < numNodes;) {
+    const FlatNode& flat(tree[pos]);
+    if (flat.variable == unplacedVariable ||
+        (flat.variable >= 0 &&
+         data.splitsBySubset(static_cast<size_t>(flat.variable)) &&
+         cutBack.isOneSided(pos, raised, unseen))) {
+      top[pos] = 1;
+      any = true;
+      pos = cutBack.end(pos);
+    } else {
+      ++pos;
+    }
+  }
+  if (!any) return false;
+
+  std::vector<double> leafWeights(numNodes, 0.0);
+  for (size_t row = 0; row < data.numObservations; ++row) {
+    double weight = weights == nullptr ? 1.0 : weights[row];
+    size_t pos = cutBack.route(row, top);
+    if (top[pos] != 0) cutBack.spread(pos, row, weight, leafWeights);
+  }
+
+  size_t stride = slopes != nullptr ? 1 + numSlopes : 1;
+  std::vector<FlatNode> cutTree;
+  std::vector<double> cutSlopes;
+  std::vector<std::uint64_t> cutMasks;
+  std::vector<double> totals(stride), sums(stride);
+  auto coordinate = [&](size_t pos, size_t k) {
+    return k == 0 ? tree[pos].value
+                  : (*slopes)[cutBack.leaf(pos) * numSlopes + k - 1];
+  };
+  for (size_t pos = 0; pos < numNodes;) {
+    FlatNode flat(tree[pos]);
+    if (top[pos] == 0) {
+      if (flat.variable == invalidVariable && slopes != nullptr)
+        for (size_t k = 1; k < stride; ++k)
+          cutSlopes.push_back(coordinate(pos, k));
+      if (flatKindOf(flat) == FlatKind::categoricalPooled) {
+        size_t numWords = maskWordsForCount(
+          data.categoryCounts[static_cast<size_t>(flat.variable)]);
+        const std::uint64_t* words = masks->data() + flat.maskOffset;
+        flat.maskOffset = cutMasks.size();
+        cutMasks.insert(cutMasks.end(), words, words + numWords);
+      }
+      cutTree.push_back(flat);
+      ++pos;
+      continue;
+    }
+    double weightTotal = 0.0;
+    size_t numLeaves = 0;
+    std::fill(totals.begin(), totals.end(), 0.0);
+    std::fill(sums.begin(), sums.end(), 0.0);
+    for (size_t below = pos; below < cutBack.end(pos); ++below) {
+      if (tree[below].variable != invalidVariable) continue;
+      ++numLeaves;
+      weightTotal += leafWeights[below];
+      for (size_t k = 0; k < stride; ++k) {
+        double param = Merge::toMergeSpace(coordinate(below, k));
+        totals[k] += leafWeights[below] * param;
+        sums[k] += param;
+      }
+    }
+    FlatNode leaf;
+    for (size_t k = 0; k < stride; ++k) {
+      double merged = Merge::fromMergeSpace(
+        weightTotal > 0.0 ? totals[k] / weightTotal
+                          : sums[k] / static_cast<double>(numLeaves));
+      if (k == 0)
+        leaf.value = merged;
+      else
+        cutSlopes.push_back(merged);
+    }
+    cutTree.push_back(leaf);
+    pos = cutBack.end(pos);
+  }
+  tree.swap(cutTree);
+  if (slopes != nullptr) slopes->swap(cutSlopes);
+  if (masks != nullptr) masks->swap(cutMasks);
+  return true;
 }
 
 /// Info dump of a flattened (saved) tree; the output format is R-visible and

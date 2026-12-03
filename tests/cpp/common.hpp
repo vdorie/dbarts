@@ -287,21 +287,22 @@ static bool warmVerdictMatchesInstall(
     const std::vector<std::pair<std::size_t, int>>& map,
     const double* currentPredictors, WarmStartResult& result, bool& altered,
     const DonorLeafShape* donorLeaves = nullptr,
-    WarmStartReport* report = nullptr) {
+    WarmStartReport* report = nullptr,
+    const DonorRelabeling* relabeling = nullptr) {
   SamplerStateData before, unforced, forced;
   sampler.getState(before);
   bool unforcedAltered = true;
   WarmStartReport first, second;
   WarmStartResult answer = sampler.installForests(
     donor, map, currentPredictors, false, &unforcedAltered, &first,
-    donorLeaves);
+    donorLeaves, relabeling);
   sampler.getState(unforced);
   bool took = answer == WarmStartResult::ok;
   bool untouched = took || samplerStatesAgree(before, unforced);
   if (took && !sampler.setState(before, currentPredictors)) return false;
   altered = answer != WarmStartResult::declined;
   result = sampler.installForests(donor, map, currentPredictors, true,
-                                  &altered, &second, donorLeaves);
+                                  &altered, &second, donorLeaves, relabeling);
   sampler.getState(forced);
   if (report != nullptr) *report = second;
   if (result != WarmStartResult::ok)
@@ -321,11 +322,13 @@ template <typename S>
 static bool warmStartsClean(
     S& sampler, const SamplerStateData& donor,
     const std::vector<std::pair<std::size_t, int>>& map,
-    const double* currentPredictors) {
+    const double* currentPredictors,
+    const DonorRelabeling* relabeling = nullptr) {
   WarmStartResult result;
   bool altered;
   return warmVerdictMatchesInstall(sampler, donor, map, currentPredictors,
-                                   result, altered) &&
+                                   result, altered, nullptr, nullptr,
+                                   relabeling) &&
          result == WarmStartResult::ok && !altered;
 }
 // A donor a warm start declines without force and installs changed with it.
@@ -335,11 +338,13 @@ static bool warmStartsAltered(
     const std::vector<std::pair<std::size_t, int>>& map,
     const double* currentPredictors,
     const DonorLeafShape* donorLeaves = nullptr,
-    WarmStartReport* report = nullptr) {
+    WarmStartReport* report = nullptr,
+    const DonorRelabeling* relabeling = nullptr) {
   WarmStartResult result;
   bool altered;
   return warmVerdictMatchesInstall(sampler, donor, map, currentPredictors,
-                                   result, altered, donorLeaves, report) &&
+                                   result, altered, donorLeaves, report,
+                                   relabeling) &&
          result == WarmStartResult::ok && altered;
 }
 // Flags the first ordinal rule among flat trees as sending missing values

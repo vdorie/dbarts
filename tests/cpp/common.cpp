@@ -67,11 +67,12 @@ bool sendFirstOrdinalRuleMissingRight(
 // size is the LP64 layout (std::vector 24 bytes, size_t 8); other data models
 // are let through rather than guessed at. Honest, not airtight - a small field
 // can hide in existing padding - which is why the table-driven coverage test
-// beside the fuzz snapshot exists as well.
-static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 384,
+// beside the fuzz snapshot exists as well. The warm start's cut-back marks
+// (treesCutBack, varianceTreesCutBack) are no state: nothing persists them.
+static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 408,
               "ChainStateData gained or lost a field; add its comparison to "
               "statesAgree below and update this size");
-static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 224,
+static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 248,
               "ForestStateData gained or lost a field; add its comparison to "
               "statesAgree below and update this size");
 

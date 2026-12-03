@@ -61,6 +61,10 @@ struct ForestStateData {
   /// copies them; it reads the donor's trees on the destination's data.
   std::vector<double> leafCovariateCenters, leafCovariateScales;
   std::vector<double> leafLengthscales;
+  /// A warm start's own mark, a byte per live tree or empty: the trees its
+  /// install cut back before building them (Chain::cutBackDonorTrees). No
+  /// state carries it; a host neither reads nor writes it.
+  std::vector<std::uint8_t> treesCutBack;
 };
 
 /// Everything a chain's posterior state comprises, in host-exchangeable form:
@@ -142,6 +146,8 @@ struct ChainStateData {
   // without them.
   std::vector<std::vector<std::uint64_t>> varianceTreeMasks;
   std::vector<std::vector<std::uint64_t>> savedVarianceTreeMasks;
+  // the variance trees' twin of ForestStateData::treesCutBack
+  std::vector<std::uint8_t> varianceTreesCutBack;
 };
 
 /// One ensemble of the backfitting sampler: its trees, their fits and working

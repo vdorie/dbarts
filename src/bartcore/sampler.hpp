@@ -169,6 +169,19 @@ struct DonorLeafShape {
   std::size_t numCovariates = 0, numObservations = 0;
 };
 
+/// What a warm start's caller did to put a donor's trees on this sampler's
+/// columns, which a donor read as it stands lacks: the splits it could not
+/// place are unplacedVariable in the trees, and the rest is said here.
+/// unseenCategories holds, by predictor, this store's codes of an unordered
+/// factor's levels the donor never had, ascending, whose sides are drawn
+/// (drawFlatMissingDirections). slopesLeftBehind: a linear donor's slopes on
+/// covariates this sampler lacks were left out of the blocks given;
+/// slopesStartedAtZero: this sampler's covariates the donor lacks hold 0.
+struct DonorRelabeling {
+  std::vector<std::vector<std::uint32_t>> unseenCategories;
+  bool slopesLeftBehind = false, slopesStartedAtZero = false;
+};
+
 /// What a warm start installed, filled by installForests for a donor that
 /// went in: a chain's counts for its mean forests and for its variance
 /// forest, and the two ways the leaves it holds are not the donor's -
@@ -1734,6 +1747,17 @@ public:
   /// re-quantize from on the way across grids (null for CSC/mixed stores),
   /// read by no other install.
   ///
+  /// \p relabeling, non-null for a donor its caller relabeled onto these
+  /// columns, adds two steps before the directions are drawn. Each chain's
+  /// trees are cut back (Chain::cutBackDonorTrees): every split the caller
+  /// could not place, and every subset split the relabeling leaves sending
+  /// all the levels it can route one way, goes with everything beneath it,
+  /// its leaf the mean of the leaves beneath weighted by this chain's rows;
+  /// such a donor is not clean, and each tree cut is counted cut back. Then
+  /// the levels it names as unseen take their sides with the directions, from
+  /// the same generator, which is not a change. Slopes it says were left
+  /// behind make the donor not clean as slopes of another count do.
+  ///
   /// A refusal is the same in both forms and leaves the sampler as it was,
   /// generators included: every chain's trees are built on scratch before
   /// any answer is given, on the donor's recorded points where they are not
@@ -1757,9 +1781,12 @@ public:
       const std::vector<std::pair<size_t, int>>& sampleMap,
       const double* currentPredictors, bool force = true,
       bool* altered = nullptr, WarmStartReport* report = nullptr,
-      const DonorLeafShape* donorLeaves = nullptr) {
+      const DonorLeafShape* donorLeaves = nullptr,
+      const DonorRelabeling* relabeling = nullptr) {
     if (altered != nullptr) *altered = false;
     if (sampleMap.size() != chains_.size())
+      return WarmStartResult::shapeMismatch;
+    if (relabeling != nullptr && !relabelingFitsColumns(*relabeling))
       return WarmStartResult::shapeMismatch;
     using Kind = DonorLeafShape::Kind;
     DonorLeafShape own;
@@ -1775,10 +1802,13 @@ public:
       return WarmStartResult::leafKindMismatch;
     if (own.kind == Kind::gp && given.numObservations != own.numObservations)
       return WarmStartResult::leafRowsMismatch;
-    bool slopesLeft = given.kind == Kind::linear &&
-                      (own.kind != Kind::linear ||
-                       given.numCovariates != own.numCovariates);
-    bool slopesZero = given.kind == Kind::constant && own.kind == Kind::linear;
+    bool slopesLeft = (given.kind == Kind::linear &&
+                       (own.kind != Kind::linear ||
+                        given.numCovariates != own.numCovariates)) ||
+                      (relabeling != nullptr && relabeling->slopesLeftBehind);
+    bool slopesZero =
+      (given.kind == Kind::constant && own.kind == Kind::linear) ||
+      (relabeling != nullptr && relabeling->slopesStartedAtZero);
     if (!donor.missingColumns.empty() &&
         donor.missingColumns.size() != data_.numPredictors)
       return WarmStartResult::shapeMismatch;
@@ -1968,25 +1998,37 @@ public:
             ext_rng_readSerializedState(chains[c]->rng(), bytes[c].data());
       }
     } generators{chains_, {}};
-    if (!donor.missingColumns.empty()) {
-      std::vector<std::uint8_t> raised(data_.numPredictors);
-      bool draws = false;
-      for (size_t j = 0; j < data_.numPredictors; ++j) {
-        raised[j] =
-          data_.hasMissing[j] != 0 && donor.missingColumns[j] == 0 ? 1 : 0;
-        draws = draws || raised[j] != 0;
-      }
-      for (size_t c = 0; c < chains_.size() && draws; ++c)
-        draws = chains_[c]->flatTreesAreWalkable(install[c]);
-      if (draws) {
-        generators.bytes.resize(chains_.size());
-        for (size_t c = 0; c < chains_.size(); ++c) {
-          ext_rng* rng = chains_[c]->rng();
-          generators.bytes[c].resize(ext_rng_getSerializedStateLength(rng));
-          if (!generators.bytes[c].empty())
-            ext_rng_writeSerializedState(rng, generators.bytes[c].data());
-          chains_[c]->drawDonorMissingDirections(install[c], raised.data());
-        }
+    std::vector<std::uint8_t> raised(data_.numPredictors, 0);
+    bool draws = false;
+    for (size_t j = 0; j < donor.missingColumns.size(); ++j) {
+      raised[j] =
+        data_.hasMissing[j] != 0 && donor.missingColumns[j] == 0 ? 1 : 0;
+      draws = draws || raised[j] != 0;
+    }
+    // a relabeled donor is cut back first, so that no coin falls on a rule
+    // the cut takes away
+    UnseenCategories unseen(relabeling != nullptr
+                              ? relabeling->unseenCategories
+                              : std::vector<std::vector<std::uint32_t>>());
+    bool cutBack = false;
+    if (relabeling != nullptr) {
+      for (size_t c = 0; c < chains_.size(); ++c)
+        cutBack = chains_[c]->cutBackDonorTrees(install[c], raised.data(),
+                                                unseen) ||
+                  cutBack;
+      draws = draws || unseen.any();
+    }
+    for (size_t c = 0; c < chains_.size() && draws; ++c)
+      draws = chains_[c]->flatTreesAreWalkable(install[c]);
+    if (draws) {
+      generators.bytes.resize(chains_.size());
+      for (size_t c = 0; c < chains_.size(); ++c) {
+        ext_rng* rng = chains_[c]->rng();
+        generators.bytes[c].resize(ext_rng_getSerializedStateLength(rng));
+        if (!generators.bytes[c].empty())
+          ext_rng_writeSerializedState(rng, generators.bytes[c].data());
+        chains_[c]->drawDonorMissingDirections(
+          install[c], raised.data(), relabeling != nullptr ? &unseen : nullptr);
       }
     }
 
@@ -2067,7 +2109,7 @@ public:
       return varianceFailed ? WarmStartResult::varianceMismatch
                             : WarmStartResult::rebuildFailed;
     bool notClean = acrossGrids || needsRepair || fitsCold || slopesLeft ||
-                    fewer || unplaced;
+                    fewer || unplaced || cutBack;
     if (notClean && !force) return WarmStartResult::declined;
 
     // Every check above ran before this point, so the installs below are not
@@ -3320,6 +3362,24 @@ private:
       data.test.sparseColumns = std::move(testSparseColumns);
     }
   };
+
+  /// Whether \p relabeling names its unseen levels on this store's columns
+  /// (installForests): one list a predictor, each a column split by subset,
+  /// its codes ascending and below the column's level count.
+  bool relabelingFitsColumns(const DonorRelabeling& relabeling) const {
+    const std::vector<std::vector<std::uint32_t>>& unseen =
+      relabeling.unseenCategories;
+    if (unseen.size() != data_.numPredictors) return false;
+    for (size_t j = 0; j < unseen.size(); ++j) {
+      if (unseen[j].empty()) continue;
+      if (!data_.splitsBySubset(j)) return false;
+      for (size_t k = 0; k < unseen[j].size(); ++k)
+        if (unseen[j][k] >= data_.categoryCounts[j] ||
+            (k > 0 && unseen[j][k] <= unseen[j][k - 1]))
+          return false;
+    }
+    return true;
+  }
 
   /// A warm start's choice by rank (installForests): \p install holds each
   /// chain's donor sample, every forest filled to at least this sampler's

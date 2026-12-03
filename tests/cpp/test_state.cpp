@@ -7607,6 +7607,369 @@ static void testWarmStartTreeCounts() {
   printf("ok: warm start from another tree count\n");
 }
 
+// A warm start its caller relabeled onto the sampler's columns
+// (DonorRelabeling): a flattened tree's cut back (cutBackFlatTree) against
+// hand computations - a row through an unplaced split halved to both sides,
+// routed through any other, weighted, a plain mean where no weight reaches,
+// slopes per coordinate, a subset split left with one side judged over the
+// donor's own levels, pooled words re-sequenced and a tree it cannot walk
+// left alone - and the unseen levels' draw (drawFlatMissingDirections): near
+// one half over seeds, the same from one seed, nothing where a level does not
+// reach, after the missing side and from no coin when none is named. At the
+// sampler a cut tree declines the unforced call and counts once as cut back,
+// a drawn side is no change, a decline leaves the generators where they were,
+// and a relabeling that changes nothing installs as no relabeling does.
+static void testWarmStartRelabeled() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 1414213u;
+  const size_t n = 140, p = 3;
+  std::vector<double> x(n * p), y(n);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = (static_cast<double>(i) + 0.5) / static_cast<double>(n);
+    x[i + n] = static_cast<double>(i % 4);
+    x[i + 2 * n] = static_cast<double>(i % 70);
+    y[i] = 2.0 * x[i] + (i % 4 == 2 ? 1.0 : 0.0) + 0.2 * (runif01() - 0.5);
+  }
+  ColumnKind types[] = {ColumnKind::numeric, ColumnKind::categorical,
+                        ColumnKind::categorical};
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 10, false, types));
+  check(!store.columnIsPooled(1) && store.columnIsPooled(2),
+        "relabeled warm start: one inline and one pooled factor");
+
+  FlatNode unplaced;
+  unplaced.variable = unplacedVariable;
+  auto threshold = [&](size_t k) {
+    FlatNode node;
+    node.variable = 0;
+    node.value = store.cutPoints[0][k];
+    setFlatKind(node, FlatKind::ordinal);
+    return node;
+  };
+  auto levels = [](std::uint64_t mask, bool missingRight = false) {
+    FlatNode node;
+    node.variable = 1;
+    node.mask = mask;
+    setFlatKind(node, FlatKind::categoricalInline);
+    if (missingRight) node.flags |= flatMissingGoesRight;
+    return node;
+  };
+  auto pooled = [](std::uint64_t offset) {
+    FlatNode node;
+    node.variable = 2;
+    node.maskOffset = offset;
+    setFlatKind(node, FlatKind::categoricalPooled);
+    return node;
+  };
+  auto leaf = [](double value) {
+    FlatNode node;
+    node.value = value;
+    return node;
+  };
+  std::vector<std::uint8_t> noneRaised(p, 0);
+  UnseenCategories noUnseen{std::vector<std::vector<std::uint32_t>>(p)};
+  std::vector<std::vector<std::uint32_t>> unseenLevel3(p);
+  unseenLevel3[1] = {3};
+  auto cut = [&](std::vector<FlatNode>& tree, const double* weights,
+                 std::vector<double>* slopes = nullptr, size_t numSlopes = 0,
+                 std::vector<std::uint64_t>* masks = nullptr,
+                 const UnseenCategories* unseen = nullptr) {
+    return cutBackFlatTree(store, weights, tree, slopes, numSlopes, masks,
+                           noneRaised.data(), unseen ? unseen : &noUnseen);
+  };
+  const size_t k = 4;
+  double nLeft = 0.0;
+  for (size_t i = 0; i < n; ++i)
+    if (store.codeAt(0, i) <= k) nLeft += 1.0;
+  const double a = 0.3, b = -0.2, d = 0.7;
+  auto meanOf = [](double wa, double va, double wb, double vb, double wd,
+                   double vd) {
+    return (wa * va + wb * vb + wd * vd) / (wa + wb + wd);
+  };
+
+  // --- an unplaced root: every row half to each side, the left half routed
+  {
+    std::vector<FlatNode> tree = {unplaced, threshold(k), leaf(a), leaf(b),
+                                  leaf(d)};
+    bool cuts = cut(tree, nullptr);
+    double want = meanOf(0.5 * nLeft, a, 0.5 * (n - nLeft), b, 0.5 * n, d);
+    check(cuts && tree.size() == 1 && tree[0].variable == invalidVariable &&
+            std::fabs(tree[0].value - want) < 1e-12,
+          "relabeled warm start: an unplaced split halves each row to both "
+          "sides and routes it through a placed one");
+  }
+  // --- beneath a placed split only the rows it routes there count
+  {
+    std::vector<FlatNode> tree = {threshold(k), unplaced, leaf(a), leaf(b),
+                                  leaf(d)};
+    bool cuts = cut(tree, nullptr);
+    check(cuts && tree.size() == 3 && tree[0].variable == 0 &&
+            std::fabs(tree[1].value - 0.5 * (a + b)) < 1e-12 &&
+            tree[2].value == d,
+          "relabeled warm start: a cut beneath a placed split keeps the split "
+          "and weighs the rows it routes there");
+  }
+  // --- row weights, and a plain mean where no weight reaches
+  {
+    std::vector<double> weights(n), zeros(n, 0.0);
+    double wLeft = 0.0, wAll = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+      weights[i] = 1.0 + static_cast<double>(i % 3);
+      wAll += weights[i];
+      if (store.codeAt(0, i) <= k) wLeft += weights[i];
+    }
+    std::vector<FlatNode> tree = {unplaced, threshold(k), leaf(a), leaf(b),
+                                  leaf(d)};
+    std::vector<FlatNode> unweighed = tree;
+    bool cuts = cut(tree, weights.data()) && cut(unweighed, zeros.data());
+    double want = meanOf(0.5 * wLeft, a, 0.5 * (wAll - wLeft), b, 0.5 * wAll,
+                         d);
+    check(cuts && std::fabs(tree[0].value - want) < 1e-12 &&
+            std::fabs(unweighed[0].value - (a + b + d) / 3.0) < 1e-12,
+          "relabeled warm start: a cut weighs rows by their weights, and "
+          "takes the plain mean where none weighs anything");
+  }
+  // --- slopes merge per coordinate beside the intercept
+  {
+    std::vector<FlatNode> tree = {unplaced, threshold(k), leaf(a), leaf(b),
+                                  leaf(d)};
+    std::vector<double> slopes = {1.0, -1.0, 2.0, 0.5, 4.0, 0.0};
+    bool cuts = cut(tree, nullptr, &slopes, 2);
+    double first =
+      meanOf(0.5 * nLeft, 1.0, 0.5 * (n - nLeft), 2.0, 0.5 * n, 4.0);
+    double second =
+      meanOf(0.5 * nLeft, -1.0, 0.5 * (n - nLeft), 0.5, 0.5 * n, 0.0);
+    check(cuts && slopes.size() == 2 &&
+            std::fabs(slopes[0] - first) < 1e-12 &&
+            std::fabs(slopes[1] - second) < 1e-12,
+          "relabeled warm start: a cut leaf's slopes are the same weighted "
+          "means, coordinate by coordinate");
+  }
+  // --- a subset split is judged over the levels the donor had: sending all
+  // three of them right leaves it one-sided, the unseen level's rows routed
+  // left by its bit; sending one right does not
+  {
+    UnseenCategories unseen{unseenLevel3};
+    std::vector<FlatNode> oneSided = {levels(0x7), leaf(a), leaf(b)};
+    std::vector<FlatNode> split = {levels(0x1), leaf(a), leaf(b)};
+    std::vector<FlatNode> whole = oneSided;
+    bool cuts = cut(oneSided, nullptr, nullptr, 0, nullptr, &unseen);
+    double fourth = static_cast<double>(n / 4);
+    double want = meanOf(fourth, a, n - fourth, b, 0.0, 0.0);
+    check(cuts && oneSided.size() == 1 &&
+            std::fabs(oneSided[0].value - want) < 1e-12 &&
+            !cut(split, nullptr, nullptr, 0, nullptr, &unseen) &&
+            split.size() == 3 && !cut(whole, nullptr) && whole.size() == 3,
+          "relabeled warm start: a subset split sending every level the donor "
+          "had one way is cut, one splitting them is not");
+  }
+  // --- pooled words: the cut subtree's leave and the rest take the running
+  // offsets again; a tree with a pooled split and no channel is left alone
+  {
+    const size_t words = maskWordsForCount(store.categoryCounts[2]);
+    std::vector<FlatNode> tree = {pooled(0),      unplaced, pooled(words),
+                                  leaf(0.0),      leaf(0.0), leaf(0.0),
+                                  pooled(2 * words), leaf(1.0), leaf(2.0)};
+    std::vector<std::uint64_t> masks(3 * words, 0);
+    maskSetBit(masks.data(), 1);
+    maskSetBit(masks.data(), 65);
+    maskSetBit(masks.data() + words, 2);
+    maskSetBit(masks.data() + 2 * words, 65);
+    std::vector<std::uint64_t> third(masks.begin() + 2 * words, masks.end());
+    bool cuts = cut(tree, nullptr, nullptr, 0, &masks);
+    std::vector<FlatNode> unread = {unplaced, pooled(0), leaf(0.0), leaf(0.0),
+                                    leaf(0.0)};
+    std::vector<FlatNode> unreadBefore = unread;
+    check(cuts && tree.size() == 5 && tree[2].maskOffset == words &&
+            masks.size() == 2 * words &&
+            std::equal(third.begin(), third.end(), masks.begin() + words) &&
+            flatTreeIsWellFormed(store, tree.data(), tree.size(),
+                                 masks.data(), masks.size()) &&
+            !cut(unread, nullptr) && sameFlatTrees({unread}, {unreadBefore}),
+          "relabeled warm start: a cut re-sequences the pooled words, and a "
+          "tree it cannot walk is left as it was");
+  }
+
+  // --- the unseen levels' draw
+  ext_rng* coins = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  std::vector<std::uint32_t> blocked(p, 0);
+  auto unrecorded = [](FlatNode&, std::uint8_t) {};
+  {
+    UnseenCategories unseen{unseenLevel3};
+    size_t rootRight = 0, childDrawn = 0, rootLeft = 0;
+    bool reachHeld = true, repeats = true;
+    for (std::uint32_t seed = 1; seed <= 400; ++seed) {
+      std::vector<FlatNode> tree = {levels(0x2), levels(0x1), leaf(0.0),
+                                    leaf(0.0), leaf(0.0)};
+      std::vector<FlatNode> again = tree;
+      ext_rng_setSeed(coins, seed);
+      drawFlatMissingDirections(tree.data(), store, noneRaised.data(), coins,
+                                blocked.data(), nullptr, unrecorded, &unseen);
+      ext_rng_setSeed(coins, seed);
+      drawFlatMissingDirections(again.data(), store, noneRaised.data(), coins,
+                                blocked.data(), nullptr, unrecorded, &unseen);
+      repeats = repeats && sameFlatTrees({tree}, {again});
+      bool right = ((tree[0].mask >> 3) & 1u) != 0;
+      bool child = ((tree[1].mask >> 3) & 1u) != 0;
+      ++(right ? rootRight : rootLeft);
+      reachHeld = reachHeld && !(right && child);
+      if (!right && child) ++childDrawn;
+    }
+    check(repeats && reachHeld && rootRight > 150 && rootRight < 250 &&
+            2 * childDrawn > rootLeft / 2 && 2 * childDrawn < 3 * rootLeft / 2 &&
+            unseen.blocked[1][0] == 0,
+          "relabeled warm start: an unseen level goes right about half the "
+          "time where it reaches, the same from one seed, never where an "
+          "ancestor sent it away");
+  }
+  {
+    // the missing side's coin, then the level's
+    UnseenCategories unseen{unseenLevel3};
+    std::vector<std::uint8_t> raised(p, 0);
+    raised[1] = 1;
+    bool ordered = true, silent = true;
+    for (std::uint32_t seed = 1; seed <= 32; ++seed) {
+      std::vector<FlatNode> tree = {levels(0x2), leaf(0.0), leaf(0.0)};
+      std::vector<FlatNode> bare = tree, empty = tree;
+      ext_rng_setSeed(coins, seed);
+      ext_rng_setSeed(twin, seed);
+      drawFlatMissingDirections(tree.data(), store, raised.data(), coins,
+                                blocked.data(), nullptr, unrecorded, &unseen);
+      bool missingRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
+      bool levelRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
+      ordered = ordered &&
+        ((tree[0].flags & flatMissingGoesRight) != 0) == missingRight &&
+        (((tree[0].mask >> 3) & 1u) != 0) == levelRight;
+      // naming no level draws exactly the coins no list draws
+      ext_rng_setSeed(coins, seed);
+      ext_rng_setSeed(twin, seed);
+      drawFlatMissingDirections(bare.data(), store, raised.data(), coins,
+                                blocked.data(), nullptr, unrecorded);
+      drawFlatMissingDirections(empty.data(), store, raised.data(), twin,
+                                blocked.data(), nullptr, unrecorded,
+                                &noUnseen);
+      silent = silent && sameFlatTrees({bare}, {empty}) &&
+        ext_rng_simulateBernoulli(coins, 0.5) ==
+          ext_rng_simulateBernoulli(twin, 0.5);
+    }
+    check(ordered && silent,
+          "relabeled warm start: a rule's missing side takes the first coin "
+          "and its unseen level the next, and no named level draws none");
+  }
+  ext_rng_destroy(twin);
+  ext_rng_destroy(coins);
+
+  // --- at the sampler
+  std::vector<ext_rng*> rngs;
+  auto make = [&](std::uint32_t seed) {
+    SamplerOptions options;
+    options.numTrees = 4;
+    options.predictors.columnTypes = types;
+    ext_rng* r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(r, seed);
+    rngs.push_back(r);
+    return std::make_unique<ConstantLeafSampler>(
+      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+      1.0, 3.0, 0.37804942330213542, options, &rngs.back());
+  };
+  const std::vector<std::pair<size_t, int>> liveMap = {{0, -1}};
+  auto recipient = make(31);
+  SamplerStateData base;
+  recipient->getState(base);
+  std::vector<std::vector<FlatNode>>& baseTrees(
+    base.chains[0].forests[0].trees);
+  // a split on the sampler's own grid of column 0
+  FlatNode onGrid = threshold(k);
+  onGrid.value = base.cutPoints[0][k];
+  for (std::vector<FlatNode>& tree : baseTrees) tree = {leaf(0.0)};
+  baseTrees[1] = {onGrid, leaf(-0.4), leaf(0.4)};
+  DonorRelabeling relabeling;
+  relabeling.unseenCategories.resize(p);
+  {
+    SamplerStateData donor = base;
+    donor.chains[0].forests[0].trees[0] = {unplaced, onGrid, leaf(a), leaf(b),
+                                           leaf(d)};
+    WarmStartReport report;
+    bool altered = warmStartsAltered(*recipient, donor, liveMap, x.data(),
+                                     nullptr, &report, &relabeling);
+    SamplerStateData after;
+    recipient->getState(after);
+    check(altered && report.mean[0].cutBack == 1 &&
+            report.mean[0].moved + report.mean[0].sideDropped == 0 &&
+            after.chains[0].forests[0].trees[0].size() == 1 &&
+            sameFlatTrees({after.chains[0].forests[0].trees[1]},
+                          {baseTrees[1]}),
+          "relabeled warm start: a tree cut back declines the unforced call "
+          "and, forced, counts once as cut back");
+  }
+  {
+    // the identity relabeling: the install no relabeling makes, generators
+    // included
+    SamplerStateData plain, relabeled;
+    auto first = make(41), second = make(41);
+    first->installForests(base, liveMap, x.data());
+    second->installForests(base, liveMap, x.data(), true, nullptr, nullptr,
+                           nullptr, &relabeling);
+    first->getState(plain);
+    second->getState(relabeled);
+    check(samplerStatesAgree(plain, relabeled),
+          "relabeled warm start: a relabeling that changes nothing installs "
+          "as none does");
+  }
+  {
+    // a drawn side is no change; a split left one-sided is cut; with a cut
+    // tree beside the draw the decline puts the generators back
+    DonorRelabeling unseen = relabeling;
+    unseen.unseenCategories[1] = {3};
+    size_t right = 0, left = 0;
+    bool clean = true, declined = true;
+    for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+      auto sampler = make(100 + seed);
+      SamplerStateData donor = base;
+      donor.chains[0].forests[0].trees[0] = {levels(0x2), leaf(0.1),
+                                             leaf(-0.1)};
+      clean = clean &&
+        warmStartsClean(*sampler, donor, liveMap, x.data(), &unseen);
+      SamplerStateData after;
+      sampler->getState(after);
+      ++((((after.chains[0].forests[0].trees[0][0].mask >> 3) & 1u) != 0)
+           ? right : left);
+      donor.chains[0].forests[0].trees[0] = {levels(0x7), leaf(0.1),
+                                             leaf(-0.1)};
+      donor.chains[0].forests[0].trees[2] = {levels(0x2), leaf(0.1),
+                                             leaf(-0.1)};
+      WarmStartReport report;
+      declined = declined &&
+        warmStartsAltered(*sampler, donor, liveMap, x.data(), nullptr,
+                          &report, &unseen) &&
+        report.mean[0].cutBack == 1;
+    }
+    check(clean && declined && right > 0 && left > 0,
+          "relabeled warm start: an unseen level's drawn side is no change, a "
+          "split one-sided over the donor's levels is cut, and a decline "
+          "leaves the generators as they were");
+  }
+  {
+    DonorRelabeling misfit = relabeling;
+    misfit.unseenCategories[0] = {0};
+    DonorRelabeling unsorted = relabeling;
+    unsorted.unseenCategories[1] = {3, 2};
+    check(recipient->installForests(base, liveMap, x.data(), true, nullptr,
+                                    nullptr, nullptr, &misfit) ==
+              WarmStartResult::shapeMismatch &&
+            recipient->installForests(base, liveMap, x.data(), true, nullptr,
+                                      nullptr, nullptr, &unsorted) ==
+              WarmStartResult::shapeMismatch,
+          "relabeled warm start: unseen levels on a column that does not "
+          "split by subset, or out of order, are refused");
+  }
+
+  for (ext_rng* r : rngs) ext_rng_destroy(r);
+  rngState = savedRngState;
+  printf("ok: relabeled warm start\n");
+}
+
 // A leaf standardization a host supplies at construction, as a sampler
 // re-created from its host's record takes it: the build holds the supplied
 // centers and scales, a scale not a number for a column without spread, and a
@@ -9008,6 +9371,7 @@ void runStateTests(ext_rng* rng) {
   testCrossGridWarmStart();
   testWarmStartForms();
   testWarmStartTreeCounts();
+  testWarmStartRelabeled();
   testWarmStartLeafKinds();
   testWarmStartStandardization();
   testNoSpreadLiveConversion();
