@@ -255,14 +255,17 @@ The procedure around those edits, as practiced:
    must be taken on x86 (a mixing bound read on both machines, say), not
    for landing gates (dec-B769). When they are green and the feature is
    complete, rebase onto `origin/main` if it moved (re-gating what the
-   rebase touches) and fast-forward main to it. Records cite only hashes
+   rebase touches) and fast-forward main to it; push main, not the rebased
+   branch (re-pushing the branch would be a force-push, which asks the
+   maintainer first). Records cite only hashes
    that end up ancestors of `origin/main` (`git merge-base
    --is-ancestor`); a rebase renames them.
 4. Clean up the worktree and its library only after the push succeeded,
-   chaining with `&&`, and never through a pipe: `git merge --ff-only X |
-   tail -1` reports tail's exit status, not the merge's.
-5. Watch CI on main to green (below), then delete the merged branch on
-   origin. The next engine feature branches off a main whose engine CI is
+   each deletion its own command on a literal path; never read a merge's or
+   push's status through a pipe: `git merge --ff-only X | tail -1` reports
+   tail's exit status, not the merge's.
+5. Watch CI on main to green (below), then ask the maintainer
+   before deleting the merged branch on origin. The next engine feature branches off a main whose engine CI is
    green; an R-surface feature need not wait.
 
 Each session closes out (dec-B629). The maintainer calls a wind-down: no
