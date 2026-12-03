@@ -2414,7 +2414,9 @@ alignCategoryColumns <- function(
     offset <- as.matrix(offset)
   }
   nms <- colnames(offset)
-  if (is.null(nms) || identical(nms, levels)) {
+  # the categories of an unnamed count matrix are its column positions, so
+  # names on the offset say nothing there, a permutation of "1".."K" included
+  if (is.null(nms) || identical(nms, levels) || synthesized) {
     return(offset)
   }
   if (
@@ -2423,9 +2425,6 @@ alignCategoryColumns <- function(
       !anyDuplicated(nms)
   ) {
     return(offset[, levels, drop = FALSE])
-  }
-  if (synthesized) {
-    return(offset)
   }
   stop(
     "the column names of '",

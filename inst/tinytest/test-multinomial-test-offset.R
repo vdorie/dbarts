@@ -743,14 +743,14 @@ expect_error(
 # unnamed stays positional
 sampler.nm$setCategoryOffset(offset, updateState = FALSE)
 expect_equivalent(sampler.nm$data@offset.category, offset)
-# synthesized categories: a permutation of the indices reorders, other names
-# are ignored
+# synthesized categories are the column positions, so names are ignored, a
+# permutation of the indices included
 sampler.ix <- buildSamplerTestOffset()
 sampler.ix$setCategoryOffset(
   named(offset[, rev3], c("3", "2", "1")),
   updateState = FALSE
 )
-expect_equivalent(sampler.ix$data@offset.category, offset)
+expect_equivalent(sampler.ix$data@offset.category, offset[, rev3])
 sampler.ix$setCategoryTestOffset(
   named(testOffset, c("a", "b", "c"))
 )
