@@ -2374,6 +2374,12 @@ void printInitialSummary(const ParsedControl& control,
     ext_printf("\tprior on the sd: inverse chi with %f degrees of freedom and "
                "%f scale\n",
                model.kDf, model.namedSd);
+  } else if (!std::isfinite(model.kScale)) {
+    // chi(df, Inf), which invchi(df, 0) on the sd is
+    ext_printf("\tprior on k: chi with %f degrees of freedom and infinite "
+               "scale (improper; the same as invchi() on the sd with scale "
+               "0)\n",
+               model.kDf);
   } else {
     ext_printf("\tprior on k: chi with %f degrees of freedom and %f scale\n",
                model.kDf, model.kScale);

@@ -230,6 +230,14 @@ expect_identical(
   )
 )
 
+# the improper prior, invchi(df, 0) or chi(df, Inf), says so and not "inf scale"
+improperLine <- paste0(
+  "\tprior on k: chi with 3.000000 degrees of freedom and infinite scale ",
+  "(improper; the same as invchi() on the sd with scale 0)"
+)
+expect_identical(summaryLines(normal(sd = invchi(3, 0))), improperLine)
+expect_identical(summaryLines(normal(k = chi(3, Inf))), improperLine)
+
 # --- a drawn size with no median: refused at creation, by forest -------------
 # the engine takes the median of the chi variable from the chi-squared
 # quantile at one half, and refuses a forest whose size is not positive and
