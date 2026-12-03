@@ -941,11 +941,11 @@ packageRbartResults <- function(
   if (!responseIsBinary) {
     result$sigest <- chainResults[[1L]]$sampler$data@sigma
   }
-  # the rows in the likelihood, kept under a bart fit's names and conditions
+  # the weights and the rows in the likelihood, kept under a bart fit's names
+  # and conditions
   sampler <- chainResults[[1L]]$sampler
-  if (length(fitWeights(sampler)) > 0L) {
-    result$weights <- sampler$data@weights
-  }
+  record <- fitWeightsRecord(sampler)
+  result[names(record)] <- record
   result$active <- fitActiveRows(sampler)
   if (!is.null(group.by.test)) {
     result[["group.by.test"]] <- group.by.test

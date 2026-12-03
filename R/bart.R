@@ -292,8 +292,8 @@ fitDescriptors <- function(sampler, samples = NULL) {
 
 ## The rows a fit records as out of the data set, its 'active' vector: on a
 ## family whose 0/1 weights are membership (isMaskedWeightFamily) those
-## weights composed with the active-row mask, the fit carrying them there in
-## place of weights, and on any other the mask alone; NULL with no row out.
+## weights composed with the active-row mask, and on any other the mask alone;
+## NULL with no row out.
 ## The log-likelihood channel reports NaN at such a row, as the engine's own
 ## does, and cannot find the rows otherwise.
 fitActiveRows <- function(sampler) {
@@ -309,43 +309,36 @@ fitActiveRows <- function(sampler) {
   if (is.null(active)) weights else weights * active
 }
 
-## The weights a fit carries for its predictive draws and log-likelihood: the
-## data's, except on a family whose 0/1 weights are membership, which
-## fitActiveRows records; an nbinom fit's counts other than 0 and 1 are
-## carried as counts.
-fitWeights <- function(sampler) {
-  weights <- sampler$data@weights
-  if (
-    isMaskedWeightFamily(sampler$model@family) &&
-      (is.null(weights) || all(weights == 0 | weights == 1))
-  ) {
-    return(NULL)
+## Puts on a packaged fit the weights its sampler fit with, on every family:
+## the training rows' and the test rows', which a test row is drawn under as a
+## training row of that weight is. On probit and ordinal they are 0/1
+## membership, which fitActiveRows also records, and every reader takes them as
+## such. A gaussian-type fit (gaussian, Student-t, a variance forest) also
+## records how they are read, weights.type, weighted or not; every other family
+## reads its weights as counts or 0/1 membership, which its family says.
+withFitWeights <- function(result, sampler) {
+  data <- sampler$data
+  if (length(data@weights.test) > 0L) {
+    result$weights.test <- data@weights.test
   }
-  weights
+  record <- fitWeightsRecord(sampler)
+  result[names(record)] <- record
+  result
 }
 
-## Puts on a packaged fit the weights its predictive draws read: the training
-## rows' (fitWeights), the test rows', which a test row is drawn under as a
-## training row of that weight is, and, on a family with a residual scale
-## whose weights count identical rows, weights.type = "frequency", absent
-## under the precision default. Every family but the residual ones reads its
-## weights as counts or 0/1 membership, which its family says.
-withFitWeights <- function(result, sampler) {
-  weights <- fitWeights(sampler)
-  if (length(weights) > 0L) {
-    result$weights <- weights
+## The weights a fit of `sampler` carries and, on a gaussian-type fit, their
+## reading, as a list of the fit's elements. Where that fit has no weights the
+## element is there as NULL, so fit$weights matches it exactly and never
+## partially matches weights.type.
+fitWeightsRecord <- function(sampler) {
+  weights <- sampler$data@weights
+  if (length(weights) == 0L) {
+    weights <- NULL
   }
-  weightsTest <- sampler$data@weights.test
-  if (length(weightsTest) > 0L) {
-    result$weights.test <- weightsTest
+  if (!identical(sampler$model@family, "gaussian")) {
+    return(if (is.null(weights)) list() else list(weights = weights))
   }
-  if (
-    identical(sampler$model@weights.type, "frequency") &&
-      identical(sampler$model@family, "gaussian")
-  ) {
-    result$weights.type <- "frequency"
-  }
-  result
+  list(weights = weights, weights.type = sampler$model@weights.type)
 }
 
 packageBartResults <- function(
@@ -708,8 +701,8 @@ packageBartResults <- function(
     if (!hasForestReporting) {
       result$basis.columns <- storedBasisColumns(
         storedForestBases(fit$data),
-        fitWeights(fit),
-        samplerRowCounts(fit$model, fit$data, fitWeights(fit))
+        fit$data@weights,
+        samplerRowCounts(fit$model, fit$data)
       )
     }
   }
@@ -5263,15 +5256,7 @@ bartBT <- function(
     result$sigest.fallback <- sigestFallback
   }
   # needed to extract ppd; mirrors the modern door's packageBartResults
-  if (length(fitWeights(sampler)) > 0L) {
-    result$weights <- sampler$data@weights
-    if (
-      !is.null(sampler$data@weights.test) &&
-        length(sampler$data@weights.test) > 0L
-    ) {
-      result$weights.test <- sampler$data@weights.test
-    }
-  }
+  result <- withFitWeights(result, sampler)
   result$active <- fitActiveRows(sampler)
 
   result

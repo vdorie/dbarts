@@ -738,7 +738,8 @@
             as a count of identical observations, real values taken, so
             the starting sigma, the residual scale's posterior and the
             log-likelihood count them, where \code{NULL}, the default,
-            keeps 0.9-34's precision. Every other family reads its weights
+            keeps 0.9-34's precision; such a fit records the reading as
+            \code{weights.type}. Every other family reads its weights
             as counts or, at 0 and 1, as the rows in: \code{"nbinom"} and
             \code{"multinomial"} take whole-number counts, a 0/1 vector
             on \code{"probit"} and \code{"ordinal"} is kept on the data

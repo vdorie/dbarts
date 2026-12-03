@@ -223,13 +223,16 @@ spec$model@weights.type <- NA_character_
 handMade <- new("dbartsSampler", spec$control, spec$model, spec$data)
 expect_identical(handMade$model@weights.type, "precision")
 rm(spec, handMade)
-# a gaussian fit records a stated frequency; every other fit's content is as
-# it was
+# a word is matched as base R matches a choice (dec-B288)
 expect_identical(
-  quick(y ~ x1 + x2, df, weights = w, weights.type = "frequency")$weights.type,
+  dbarts(y ~ x1, df, weights = w, weights.type = "freq")$model@weights.type,
   "frequency"
 )
-expect_null(quick(y ~ x1 + x2, df, weights = w)$weights.type)
+expect_error(
+  dbarts(y ~ x1, df, weights.type = ""),
+  "'weights.type' must be NULL, \"precision\" or \"frequency\"",
+  fixed = TRUE
+)
 
 # ---- the starting sigma, read off the rows written out -----------------------
 
@@ -1482,19 +1485,84 @@ for (fitName in names(zeroStream)) {
   }
 }
 
-# a fit records weights.type only where a reader needs it, a gaussian fit
-# under frequency
+# every gaussian-type fit records how its weights are read, weighted or not;
+# a count or membership family carries none (dec-B731)
 expect_identical(
   quick(y ~ x1 + x2, df, weights = w, weights.type = "frequency")$weights.type,
   "frequency"
 )
-expect_null(quick(y ~ x1 + x2, df, weights = w)$weights.type)
+gaussianTypes <- list(
+  gaussian = quick(y ~ x1 + x2, df),
+  weighted = quick(y ~ x1 + x2, df, weights = w),
+  student = quick(y ~ x1 + x2, df, family = student()),
+  variance = quick(y ~ x1 + x2, df, variance = varianceForest(n.trees = 5L)),
+  bartBT = bartBT(
+    df[c("x1", "x2")],
+    df$y,
+    weights = w,
+    ndpost = 5L,
+    nskip = 5L,
+    ntree = 10L,
+    verbose = FALSE
+  ),
+  rbart = withCallingHandlers(
+    rbart_vi(
+      y ~ x1 + x2,
+      df,
+      group.by = rep(1:4, length.out = n),
+      n.samples = 5L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 10L,
+      verbose = FALSE
+    ),
+    dbartsDeprecatedWarning = function(w) invokeRestart("muffleWarning")
+  )
+)
+for (fitName in names(gaussianTypes)) {
+  expect_identical(
+    gaussianTypes[[fitName]]$weights.type,
+    "precision",
+    info = fitName
+  )
+}
 for (fitName in names(zeroStream)) {
   expect_null(zeroStream[[fitName]]$weights.type, info = fitName)
 }
 expect_null(
   quick(yc ~ x1 + x2, df, weights = w, family = "nbinom")$weights.type
 )
+
+# a fit carries the weights it was given on every family, 0/1 membership on
+# probit, ordinal and nbinom beside the rows in, and every reader takes them
+# as membership: the fit reads as the one that kept them in 'active' alone
+# (dec-B728)
+membership <- list(
+  probit = quick(yb ~ x1 + x2, df, weights = m, family = "probit"),
+  ordinal = quick(yo ~ x1 + x2, df, weights = m, family = "ordinal"),
+  nbinom = quick(yc ~ x1 + x2, df, weights = m, family = "nbinom")
+)
+for (fitName in names(membership)) {
+  fit <- membership[[fitName]]
+  expect_identical(fit$weights, df$m, info = fitName)
+  expect_identical(fit$active, df$m, info = fitName)
+  activeOnly <- fit
+  activeOnly$weights <- NULL
+  expect_identical(nobs(fit), nobs(activeOnly), info = fitName)
+  expect_identical(
+    extract(fit, "loglik"),
+    extract(activeOnly, "loglik"),
+    info = fitName
+  )
+  set.seed(4L)
+  drawn <- extract(fit, "ppd")
+  set.seed(4L)
+  expect_identical(drawn, extract(activeOnly, "ppd"), info = fitName)
+}
+expect_equal(nobs(membership$probit), sum(df$m))
+# weights identically 1 on a membership family are no weights
+expect_null(quick(yb ~ x1 + x2, df, weights = rep(1, n))$weights)
 
 # a count weight multiplies the row's log density on nbinom and multinomial
 countedNbinom <- quick(

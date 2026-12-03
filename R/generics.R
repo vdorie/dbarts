@@ -261,7 +261,7 @@ heteroscedasticScale <- function(s, n.chains) {
 # weights.type = "frequency" as counts, w times the log density of one
 # observation, and a student() residual distribution the t marginal at the
 # same location and scale; probit and logistic the bernoulli mass on the y scale, weights being
-# trial counts for logistic (probit never stores weights); aft the log density
+# trial counts for logistic and 0/1 membership for probit; aft the log density
 # for events and the log survival tail for right-censored rows, mirroring the
 # engine's AFTResponse::computeLogLikelihood. Any other family errors rather
 # than reporting a wrong number. A row out of the likelihood, of weight 0 or
@@ -347,7 +347,9 @@ pointwiseLogLikelihood <- function(object, ev) {
       as.vector(ev),
       log = TRUE
     )
-    if (!is.null(weights)) {
+    # a logistic weight counts copies of its row; a probit one is membership,
+    # whose rows out are set below
+    if (!is.null(weights) && identical(family, "logistic")) {
       result <- rep(weights, each = n.draws) * result
     }
   } else if (identical(family, "aft")) {

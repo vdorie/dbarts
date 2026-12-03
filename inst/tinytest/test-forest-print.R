@@ -905,7 +905,8 @@ maskedFit <- counted(bartFit(
   weights = w,
   family = "probit"
 ))
-expect_null(maskedFit[["weights"]])
+# the fit keeps the 0/1 weights it was given beside the rows in
+expect_identical(maskedFit[["weights"]], maskedMade$sampler$data@weights)
 expect_identical(sum(maskedFit[["active"]] == 0), length(out))
 expect_identical(shortOf(printLines(maskedFit)), c(maskedShort, fitFooter))
 expect_identical(fullOf(summaryLines(maskedFit)), maskedFull)

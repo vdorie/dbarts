@@ -273,23 +273,27 @@ isMaskedWeightFamily <- function(family) {
 }
 
 ## weights.type as the caller gave it: NA_character_ for NULL, the family's
-## own reading, else "precision" or "frequency".
+## own reading, else "precision" or "frequency", a unique abbreviation matched
+## as base R matches a choice.
 validateWeightsType <- function(weights.type) {
   if (is.null(weights.type)) {
     return(NA_character_)
   }
-  if (
-    !is.character(weights.type) ||
-      length(weights.type) != 1L ||
-      is.na(weights.type) ||
-      !(weights.type %in% c("precision", "frequency"))
+  choices <- c("precision", "frequency")
+  matched <- if (
+    is.character(weights.type) &&
+      length(weights.type) == 1L &&
+      !is.na(weights.type)
   ) {
+    pmatch(weights.type, choices)
+  }
+  if (length(matched) != 1L || is.na(matched)) {
     stop(
       "'weights.type' must be NULL, \"precision\" or \"frequency\"",
       call. = FALSE
     )
   }
-  weights.type
+  choices[[matched]]
 }
 
 ## The reading 'stated' resolves to on the engine family 'family', refusing
