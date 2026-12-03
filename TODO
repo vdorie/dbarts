@@ -1734,33 +1734,33 @@ items
     runs in bartc() only; remove it from getGLMTreatmentFit and
     getBartTreatmentFit and move test-02-treatmentFit's refusals of a
     1/2 treatment to bartc(). Two lines removed, about five test
-    expectations moved. Not built.
+    expectations moved. Built (bartCause 0d80a63).
   bartcause-na-subset-drops-rows: (dec-B827) a subset holding NA drops
     those rows on every route, as lm does: the score write-back reads
     the subset by row positions, as the treatment check and the bcf
     fitter do. Two lines (with and without data), a pin (subset =
     zna < 2 with method.trt = "glm" and "bart" fits the kept rows),
-    the bcf helper's stale comment. Not built.
+    the bcf helper's stale comment. Built (bartCause 9c70ab1).
   bartcause-given-scores-subset: (dec-B820) given propensity scores
     (method.trt numeric) with a subset: length n is cut to the subset,
     the kept length is taken as it is, any other length is refused, with
     or without a subset. About 8 to 10 lines, tests (length n, kept
     length, a wrong length, with and without data; n rows kept is read
-    as one per row), two help sentences, a NEWS line. Not built.
+    as one per row), two help sentences, a NEWS line. Built (bartCause aca5259).
   bartcause-alias-news-line: (dec-A463 call 3, "(b), if it can be
     simplified.") bartCause NEWS's item on calling bartc through another
     name says the names the internals also use; 1.0-10 also dropped the
     arguments under base R's (t, sample, df, sum, nrow, sd; args and
     replace behave so), running 5,000 draws for 20 asked. Simplify: the
     cause is a name bartCause or base R also uses; under other names an
-    error. One NEWS sentence, no code. Not built.
+    error. One NEWS sentence, no code. Built (bartCause 29a8429).
   bartcause-character-refusal-both-orders: (dec-B819, revising dec-A462
     call 1) bartCause's refusal of a character treatment writes both
     factor() calls from the data's values, each naming the arm it makes
     treated, in place of one sorted call that calls the first value the
     untreated one; values as code that parses, "the treatment" where the
     expression is a dots placeholder, help and NEWS restated. About 7
-    lines, 2 test literals. Not built; no fit changes.
+    lines, 2 test literals. Built (bartCause f4dc169); no fit changes.
   bartcause-group-by-data-first: (dec-B830, revising that call of
     dec-A238) bartc looks group.by up in data first and then where the
     call was written, as dec-B337 has it for rbart_vi: about five lines
@@ -1812,8 +1812,7 @@ items
     bartCause keepCall = FALSE stores NULL() as the call: summary()
     prints "Call: `NULL`()", update() says could not find function
     "NULL", in 1.0-10 too. dec-B158 removed this from dbarts and names
-    only dbarts; read as its extension to bartCause, an agent fix. Not
-    built.
+    only dbarts; read as its extension to bartCause, an agent fix. Built (bartCause 19eea25).
   bartcause-wrapper-prior-constructors: (the auditor of C11, 2026-11-29;
     not scheduled) a wrapper that forwards k = chi(1.25, Inf) to bartc
     fails "could not find function" in bartCause 1.0-10 and main; the
