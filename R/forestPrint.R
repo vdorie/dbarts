@@ -455,7 +455,7 @@ fitForestLines <- function(fit, full = FALSE) {
   forestPriorLines(
     fit[["leaf.prior"]],
     attr(fit, "forest.labels", exact = TRUE),
-    if (is.null(fit[["bases"]])) fit[["basis.columns"]] else fit[["bases"]],
+    if (is.null(fit[["bases"]])) fit[["basis.summary"]] else fit[["bases"]],
     fit[["weights"]],
     fit[["active"]],
     fit[["family"]],

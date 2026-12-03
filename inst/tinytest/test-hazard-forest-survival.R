@@ -173,3 +173,26 @@ expect_equal(
   byPredict(twoChain, nd, nd$z + 1),
   check.attributes = FALSE
 )
+
+# a fit made with keepFits = FALSE replays its trees at the training subjects
+# and at new ones as the fit that kept its fits does, its bases read from the
+# sampler (dec-B743)
+byKeepFits <- function(keep) {
+  do.call(
+    bart,
+    c(
+      list(Surv(time, status) ~ x + forest(basis = z), d),
+      modifyList(fitArgs, list(keepFits = keep, seed = 4L))
+    )
+  )
+}
+keptFits <- byKeepFits(TRUE)
+droppedFits <- byKeepFits(FALSE)
+expect_identical(
+  survivalProbabilities(droppedFits),
+  survivalProbabilities(keptFits)
+)
+expect_identical(
+  survivalProbabilities(droppedFits, newdata = nd),
+  survivalProbabilities(keptFits, newdata = nd)
+)

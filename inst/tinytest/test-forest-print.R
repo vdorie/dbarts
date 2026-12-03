@@ -359,10 +359,10 @@ for (name in c("forest.labels", "forest.trees", "forest.unit")) {
 expect_null(noFits[["bases"]])
 expect_null(noFits[["basis.terms"]])
 expect_true(
-  length(unlist(noFits$basis.columns)) < length(unlist(withFits$bases)) / 5
+  length(unlist(noFits$basis.summary)) < length(unlist(withFits$bases)) / 5
 )
-expect_true(is.null(noFits$basis.columns[[1L]]))
-expect_identical(nlevels(noFits$basis.columns[[3L]]), 2L)
+expect_true(is.null(noFits$basis.summary[[1L]]))
+expect_identical(nlevels(noFits$basis.summary[[3L]]), 2L)
 # a column a swap left constant, with the sampler's own packaging
 swappedFit <- function(keep) {
   frame <- data.frame(d)
@@ -392,7 +392,7 @@ swappedFit <- function(keep) {
   ))
 }
 flatNoFits <- swappedFit(FALSE)
-expect_identical(flatNoFits$basis.columns[[2L]]$constant, TRUE)
+expect_identical(flatNoFits$basis.summary[[2L]]$constant, TRUE)
 flatFits <- swappedFit(TRUE)
 expect_identical(shortOf(printLines(flatNoFits)), shortOf(printLines(flatFits)))
 expect_true(any(grepl("numeric basis, mean 2, sd 0", printLines(flatNoFits))))
@@ -401,7 +401,7 @@ expect_identical(
   fullOf(summaryLines(flatFits))
 )
 # a fit that keeps its fits carries no such element
-expect_null(withFits[["basis.columns"]])
+expect_null(withFits[["basis.summary"]])
 # extract names and picks forests by label on this fit
 labels <- attr(noFits, "forest.labels", exact = TRUE)
 expect_identical(names(extract(noFits, type = "leaf.prior.sd")), labels)
@@ -409,8 +409,10 @@ expect_identical(
   extract(noFits, type = "leaf.prior.sd", forest = labels[2L]),
   extract(withFits, type = "leaf.prior.sd", forest = labels[2L])
 )
-# predicting at new rows still needs the per-forest fits it dropped
-expect_error(predict(noFits, d), "keepFits")
+# the bases and their terms come from the sampler at new rows, so the fit
+# predicts there what the one that kept its fits does
+expect_identical(predict(noFits, d[1:4, ]), predict(withFits, d[1:4, ]))
+expect_error(predict(noFits), "keepFits")
 # a single-forest fit carries none of it
 expect_null(attr(
   counted(bartFit(y ~ x1 + x2, d, keepFits = FALSE)),

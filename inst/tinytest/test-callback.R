@@ -230,11 +230,10 @@ expect_error(
   "keepFits"
 )
 
-# amplitude-coupled + keepFits = FALSE: forestFits/glue/bases all go, and
-# every arm that reads them - extract and predict alike - must name keepFits
-# rather than reporting "this fit has none" (it had one) or reaching the
-# engine's own off-sample refusal, which names neither keepFits nor callback.
-# n.forests survives the drop and is what tells the two cases apart.
+# amplitude-coupled + keepFits = FALSE: forestFits and bases go and the glue
+# stays, and every arm that reads the training rows - extract and predict
+# alike - names keepFits rather than reporting "this fit has none" (it had
+# one).
 dfCoupled <- data.frame(
   y = y,
   x1 = x[, 1L],
@@ -257,5 +256,10 @@ fitCoupled <- bart(
 expect_equal(fitCoupled$n.forests, 2L)
 expect_null(fitCoupled$forestFits)
 expect_error(extract(fitCoupled, type = "forest"), "keepFits")
-expect_error(predict(fitCoupled, dfCoupled, type = "forest"), "keepFits")
-expect_error(predict(fitCoupled, dfCoupled), "keepFits")
+expect_error(predict(fitCoupled, type = "forest"), "keepFits")
+expect_error(predict(fitCoupled), "keepFits")
+# new rows replay the saved trees, which keepFits does not drop
+expect_identical(
+  dim(predict(fitCoupled, dfCoupled[1:3, ], type = "forest")),
+  c(4L, 3L, 2L)
+)

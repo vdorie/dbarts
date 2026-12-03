@@ -913,23 +913,52 @@ expect_identical(
   predict(fit, x, type = "forest", weights = matrix(1, n, 1L)),
   forestNew
 )
-# a fit kept without the per-forest channels or the training draws names what
-# is missing and the fix
-droppedFits <- bart(
-  y ~ x1 + x2 + forest(x1 + x2, basis = ~ factor(z)),
-  data = frame,
-  n.trees = 8L,
-  n.chains = 1L,
-  n.threads = 1L,
-  n.burn = 2L,
-  n.samples = n.samples,
-  keepFits = FALSE,
-  verbose = FALSE
+# a fit made with keepFits = FALSE keeps its amplitudes and sampler, so it
+# predicts at new rows what the fit that kept its fits predicts, every type
+# and its bases replayed or given; at the training rows it names what is
+# missing and the fix (dec-B743)
+byKeepFits <- function(keep) {
+  bart(
+    y ~ x1 + x2 + forest(x1 + x2, basis = ~ factor(z)),
+    data = frame,
+    n.trees = 8L,
+    n.chains = 2L,
+    n.threads = 1L,
+    n.burn = 2L,
+    n.samples = n.samples,
+    keepFits = keep,
+    keepTrees = TRUE,
+    seed = 11L,
+    verbose = FALSE
+  )
+}
+keptFits <- byKeepFits(TRUE)
+droppedFits <- byKeepFits(FALSE)
+expect_null(droppedFits[["forestFits"]])
+expect_identical(droppedFits$glue, keptFits$glue)
+newRows <- frame[c(2L, 5L, 9L), ]
+for (type in c("ev", "bart", "forest")) {
+  expect_identical(
+    predict(droppedFits, newRows, type = type, combineChains = FALSE),
+    predict(keptFits, newRows, type = type, combineChains = FALSE),
+    info = type
+  )
+}
+set.seed(5L)
+droppedPpd <- predict(droppedFits, newRows, type = "ppd")
+set.seed(5L)
+expect_identical(droppedPpd, predict(keptFits, newRows, type = "ppd"))
+expect_identical(
+  predict(droppedFits, newRows, bases = armFrame[1:3], ci.level = 0.9),
+  predict(keptFits, newRows, bases = armFrame[1:3], ci.level = 0.9)
 )
-expect_error(
-  predict(droppedFits, bases = armFrame),
-  pattern = "per-forest channel was dropped by 'keepFits' == FALSE.*refit with 'keepFits = TRUE'"
+droppedPattern <- paste0(
+  "per-forest fits at the training rows were dropped by 'keepFits' == ",
+  "FALSE.*refit with 'keepFits = TRUE', or predict at 'newdata'"
 )
+expect_error(predict(droppedFits, bases = armFrame), pattern = droppedPattern)
+expect_error(predict(droppedFits, type = "forest"), pattern = droppedPattern)
+expect_error(extract(droppedFits, type = "forest"), pattern = droppedPattern)
 droppedTraining <- bart(
   y ~ x1 + x2 + forest(x1 + x2, basis = ~ factor(z)),
   data = frame,

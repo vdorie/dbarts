@@ -341,6 +341,18 @@ fitWeightsRecord <- function(sampler) {
   list(weights = weights, weights.type = sampler$model@weights.type)
 }
 
+## A sampler's record of every basis written as code, by the forests' labels,
+## which rebuilds the same basis at new rows; NULL where every basis arrived as
+## a value.
+samplerBasisTerms <- function(sampler) {
+  records <- sampler$model@forests
+  terms <- lapply(records, methods::slot, "basis.term")
+  if (all(vapply(terms, is.null, NA))) {
+    return(NULL)
+  }
+  setNames(terms, vapply(records, methods::slot, "", "label"))
+}
+
 packageBartResults <- function(
   fit,
   samples,
@@ -445,9 +457,13 @@ packageBartResults <- function(
   # amplitude-coupled combiner, so a K-forest multinomial run has numForests
   # > 1 but samples$forestFits NULL (it packages through its own reshaper),
   # and samples$forestFits's presence is this R-side shadow of that predicate.
+  # The glue is kept whatever keepFits says, which drops only the per-row
+  # arrays: a prediction at new rows reads the per-draw amplitudes and nothing
+  # keepFits drops.
   forestFits <- NULL
   glue <- NULL
-  hasForestReporting <- numForests > 1L && !is.null(samples$forestFits)
+  coupled <- numForests > 1L && !is.null(samples$glue)
+  hasForestReporting <- coupled && !is.null(samples$forestFits)
   if (hasForestReporting) {
     responseScale <- fit$getLeafPrior(1L)$response.scale
     forestFits <- shapeMultinomialChannel(
@@ -457,6 +473,8 @@ packageBartResults <- function(
       combineChains,
       leadNames = trainNames
     )
+  }
+  if (coupled) {
     glue <- convertSamplesFromDbartsToBart(
       samples$glue,
       n.chains,
@@ -657,27 +675,23 @@ packageBartResults <- function(
   result$n.forests <- numForests
   # the monotone prior the fit was drawn under, absent without a constraint
   result$monotone.prior <- attr(fit$model, "monotone.prior")
+  result$glue <- glue
   if (hasForestReporting) {
     result$forestFits <- forestFits
-    result$glue <- glue
     # the per-forest bases, no draw axis: a forest of levels' as the factor
     # and a forest of numbers' as its block, each what predict(bases = )
     # takes for its forest (storedBasisBlock gives an entry's block)
-    result$bases <- storedForestBases(fit$data)
-    records <- fit$model@forests
+    result$bases <- setNames(storedForestBases(fit$data), forestNames)
     # the record of every basis written as code, at either door, which is
     # what lets the same basis be rebuilt at NEW rows; the element stays
     # absent on a fit whose bases all arrived as values, whose blend then
     # needs the caller's own at those rows
-    basisTerms <- lapply(records, methods::slot, "basis.term")
-    if (!all(vapply(basisTerms, is.null, NA))) {
-      result$basis.terms <- basisTerms
-    }
+    result$basis.terms <- samplerBasisTerms(fit)
   }
   # a fit of several forests under an amplitude coupling keeps its forests'
   # labels, tree counts and unit whatever keepFits says, which dropped only
-  # the per-draw arrays; the glue channel is there with or without them
-  if (numForests > 1L && !is.null(samples$glue)) {
+  # the per-draw arrays
+  if (coupled) {
     records <- fit$model@forests
     # one label for each forest, always
     attr(result, "forest.labels") <- vapply(
@@ -699,10 +713,13 @@ packageBartResults <- function(
     # numeric basis's mean, sd, range and whether it is constant over the rows
     # in the likelihood, a factor basis's levels
     if (!hasForestReporting) {
-      result$basis.columns <- storedBasisColumns(
-        storedForestBases(fit$data),
-        fit$data@weights,
-        samplerRowCounts(fit$model, fit$data)
+      result$basis.summary <- setNames(
+        storedBasisColumns(
+          storedForestBases(fit$data),
+          fit$data@weights,
+          samplerRowCounts(fit$model, fit$data)
+        ),
+        forestNames
       )
     }
   }
@@ -4513,7 +4530,7 @@ hazardSurvivalProbabilities <- function(
       subjectBases <- subsetPredictBases(
         subjectBases,
         rows,
-        lapply(object$bases, cutBasisRows, rows = 1L)
+        lapply(fitForestBases(object), cutBasisRows, rows = 1L)
       )
       n <- rows$numPredicted
       haz <- hazardHazards(
@@ -4570,7 +4587,7 @@ hazardSurvivalProbabilities <- function(
 # their periods as the offset is (predictBlend, which predict runs).
 hazardHazards <- function(object, x, offset, subjectBases, n, K) {
   n.threads <- object$fit$control@n.threads
-  if (is.null(object[["forestFits"]])) {
+  if (!fitIsCoupled(object)) {
     haz <- codedRowDraws(object, x, "ev", n.threads, NULL, offset)
     return(if (fitNChains(object) == 1L) addChainDimension(haz) else haz)
   }
@@ -4602,12 +4619,12 @@ hazardSubjectBases <- function(
   if (!is.null(bases)) {
     refuseBasesWithoutBlend(object)
   }
-  if (is.null(object[["forestFits"]])) {
+  if (!fitIsCoupled(object)) {
     return(NULL)
   }
   if (!is.null(trainingRows) && is.null(bases)) {
     return(lapply(
-      object$bases,
+      fitForestBases(object),
       function(entry) cutBasisRows(storedBasisBlock(entry), trainingRows)
     ))
   }

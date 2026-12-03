@@ -887,7 +887,12 @@ stored <- list(
 for (door in names(fitDoors)) {
   for (entry in stored) {
     fit <- fitDoors[[door]](entry[[1L]])
-    expect_identical(fit$bases, list(NULL, entry[[2L]]), info = door)
+    # named by the forests' labels, as every per-forest list of a fit is
+    expect_identical(
+      fit$bases,
+      setNames(list(NULL, entry[[2L]]), attr(fit, "forest.labels")),
+      info = door
+    )
     # the block of an entry is the kept sampler's own
     block <- dbarts:::storedBasisBlock(fit$bases[[2L]])
     expect_identical(block, unname(fit$fit$data@bases[[2L]]), info = door)
@@ -1330,7 +1335,10 @@ expect_identical(
   cbind(half2 == "lower", half2 == "upper") + 0
 )
 threeFit <- packaged(twoOfLevels)
-expect_identical(threeFit$bases, list(NULL, factor(zc), factor(half)))
+expect_identical(
+  unname(threeFit$bases),
+  list(NULL, factor(zc), factor(half))
+)
 byName <- predicted(threeFit, newRows, list(NULL, zc2, upperFirst))
 expect_identical(dim(byName), c(20L, n))
 expect_identical(byName, predicted(threeFit, newRows, list(NULL, zc2, half2)))

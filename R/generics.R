@@ -1398,7 +1398,9 @@ predict.bart <- function(
     forest,
     fitIsHeteroscedastic(object)
   )
-  refuseDroppedForestChannel(object)
+  if (trainingRows) {
+    refuseDroppedForestChannel(object)
+  }
   if (type == "sigma") {
     if (!fitIsHeteroscedastic(object)) {
       stop(
@@ -1422,7 +1424,7 @@ predict.bart <- function(
   # long-standing keepTrees-free reading of the current trees.
   if (
     !trainingRows &&
-      (type == "forest" || !is.null(object[["forestFits"]])) &&
+      (type == "forest" || fitIsCoupled(object)) &&
       !object$fit$control@keepTrees
   ) {
     stop(
@@ -1611,11 +1613,11 @@ predict.bart <- function(
   # an amplitude-coupled fit has no combined test surface in the engine - the
   # sampler holds no basis at the caller's rows - so the combination is done
   # here, from the per-forest replay and the fit's own glue
-  if (!is.null(object[["forestFits"]])) {
+  if (fitIsCoupled(object)) {
     bases <- subsetPredictBases(
       bases,
       rows,
-      lapply(object$bases, cutBasisRows, rows = 1L)
+      lapply(fitForestBases(object), cutBasisRows, rows = 1L)
     )
     return(padPredictedRows(
       predictBlend(
@@ -2253,22 +2255,55 @@ resolveForestSelection <- function(forest, forestNames, labels = NULL) {
   idx
 }
 
-# keepFits = FALSE drops forestFits but not the n.forests descriptor, which is
-# set off the fit's own bases: a fit with more than one forest and no
-# forestFits is therefore an amplitude-coupled one whose per-forest channel
-# was opted out. Every arm that
-# reads the channel names that here, rather than falling through to "this fit
-# has none" (which is wrong - it had one) or, on the combined arm, to the
-# engine's own off-sample refusal, which names neither keepFits nor callback.
+# keepFits = FALSE drops an amplitude-coupled fit's per-forest fits at the
+# training rows but keeps its per-draw amplitudes, so a fit with the glue and
+# no forestFits is one whose training-row channel was opted out. The arms that
+# read the training rows name that here, rather than falling through to "this
+# fit has none", which is wrong: it had one. New rows replay the saved trees
+# and need none of it.
 refuseDroppedForestChannel <- function(object) {
-  if (is.null(object[["forestFits"]]) && fitNumForests(object) > 1L) {
+  if (is.null(object[["forestFits"]]) && fitIsCoupled(object)) {
     stop(
-      "this amplitude-coupled fit's per-forest channel was dropped by ",
-      "'keepFits' == FALSE (set automatically when 'callback' is supplied, ",
-      "unless overridden); the combined surface is rebuilt from that ",
-      "channel, so refit with 'keepFits = TRUE'"
+      "this amplitude-coupled fit's per-forest fits at the training rows ",
+      "were dropped by 'keepFits' == FALSE (set automatically when ",
+      "'callback' is supplied, unless overridden); refit with ",
+      "'keepFits = TRUE', or predict at 'newdata', where the saved trees ",
+      "are replayed"
     )
   }
+}
+
+## Whether a fit of several forests is amplitude-coupled, read off its
+## per-draw amplitudes, which such a fit keeps whatever keepFits says.
+fitIsCoupled <- function(object) {
+  !is.null(object[["glue"]])
+}
+
+## An amplitude-coupled fit's forest names, its per-forest margins' names.
+coupledForestNames <- function(object) {
+  attr(object, "forest.labels", exact = TRUE)
+}
+
+## An amplitude-coupled fit's per-forest bases, in the form predict(bases = )
+## takes them: the fit's own where keepFits kept them, else its sampler's, the
+## same values.
+fitForestBases <- function(object) {
+  if (!is.null(object[["bases"]])) {
+    return(object$bases)
+  }
+  setNames(
+    storedForestBases(object$fit$data),
+    coupledForestNames(object)
+  )
+}
+
+## An amplitude-coupled fit's record of every basis written as code, from the
+## same source as its bases (fitForestBases).
+fitBasisTerms <- function(object) {
+  if (!is.null(object[["bases"]])) {
+    return(object[["basis.terms"]])
+  }
+  samplerBasisTerms(object$fit)
 }
 
 # extract(type = "forest"): the packaged per-forest response-scale raw total
@@ -2341,9 +2376,9 @@ extractForest <- function(object, sample, combineChains, forest, contribution) {
 # scale, so response.scale is applied here exactly as packageBartResults applies
 # it to the in-sample channel; the amplitude glue, the response shift and any
 # offset are deliberately NOT folded in, because the recombination needs the
-# caller's own bases at the new rows (man/bart.Rd states the idiom). Refuses by
-# name on a fit without per-forest reporting, off the same stored channel
-# extract reads, and there is no contribution = arm for the same reason.
+# caller's own bases at the new rows (man/bart.Rd states the idiom), and there
+# is no contribution = arm for the same reason. Refuses by name on a fit that
+# is not amplitude-coupled, which keepFits does not change.
 predictForest <- function(
   object,
   newdata,
@@ -2353,7 +2388,7 @@ predictForest <- function(
   n.threads,
   rowNames = NULL
 ) {
-  if (is.null(object[["forestFits"]])) {
+  if (!fitIsCoupled(object)) {
     stop(
       "type = \"forest\" is only available on a fit with per-forest ",
       "reporting (an amplitude-coupled multi-forest fit); this fit has none"
@@ -2363,15 +2398,8 @@ predictForest <- function(
   responseScale <- object$fit$getLeafPrior(1L)$response.scale
   raw <- predictForestsCodedTest(object$fit, newdata, offset, n.threads) *
     responseScale
-  # forestFits carries the fit's own combineChains shape (3-d combined, 4-d
-  # split across chains), so the forest margin is always the LAST axis rather
-  # than a fixed index
-  forestNames <- dimnames(object$forestFits)[[length(dim(object$forestFits))]]
-  idx <- resolveForestSelection(
-    forest,
-    forestNames,
-    attr(object, "forest.labels", exact = TRUE)
-  )
+  forestNames <- coupledForestNames(object)
+  idx <- resolveForestSelection(forest, forestNames, forestNames)
   result <- shapeMultinomialChannel(
     raw,
     forestNames,
@@ -2480,11 +2508,11 @@ resolveForestBases <- function(
   where = "the new rows",
   training = FALSE
 ) {
-  storedBases <- object$bases
+  storedBases <- fitForestBases(object)
   numForests <- length(storedBases)
   carriers <- which(!vapply(storedBases, is.null, logical(1L)))
   if (is.null(bases)) {
-    terms <- object[["basis.terms"]]
+    terms <- fitBasisTerms(object)
     bases <- if (is.null(terms)) {
       vector("list", numForests)
     } else {
@@ -2618,7 +2646,7 @@ predictBasisByName <- function(value, newdata, forest) {
 # 'bases' is read only where forests recombine at the caller's rows: a fit
 # with no per-forest reporting has none to take.
 refuseBasesWithoutBlend <- function(object) {
-  if (!is.null(object[["forestFits"]])) {
+  if (fitIsCoupled(object)) {
     return(invisible(NULL))
   }
   numForests <- fitNumForests(object)
