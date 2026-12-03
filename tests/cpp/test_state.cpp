@@ -7637,8 +7637,10 @@ static void testWarmStartRelabeled() {
   check(!store.columnIsPooled(1) && store.columnIsPooled(2),
         "relabeled warm start: one inline and one pooled factor");
 
+  // as the bridge writes one: the donor's split, its kind kept
   FlatNode unplaced;
   unplaced.variable = unplacedVariable;
+  setFlatKind(unplaced, FlatKind::ordinal);
   auto threshold = [&](size_t k) {
     FlatNode node;
     node.variable = 0;
@@ -7699,6 +7701,17 @@ static void testWarmStartRelabeled() {
             std::fabs(tree[0].value - want) < 1e-12,
           "relabeled warm start: an unplaced split halves each row to both "
           "sides and routes it through a placed one");
+  }
+  // --- nested unplaced splits halve a row again at each
+  {
+    std::vector<FlatNode> tree = {unplaced, unplaced, leaf(a), leaf(b),
+                                  leaf(d)};
+    bool cuts = cut(tree, nullptr);
+    check(cuts && tree.size() == 1 &&
+            std::fabs(tree[0].value - (0.25 * a + 0.25 * b + 0.5 * d)) <
+              1e-12,
+          "relabeled warm start: nested unplaced splits halve each row again "
+          "at each");
   }
   // --- beneath a placed split only the rows it routes there count
   {
@@ -7764,13 +7777,21 @@ static void testWarmStartRelabeled() {
           "relabeled warm start: a subset split sending every level the donor "
           "had one way is cut, one splitting them is not");
   }
-  // --- a mask with a level no row can bring its rule is not the grower's,
-  // and is left for the build to refuse
+  // --- a split is judged over the levels its ancestors on its column send
+  // it: one sending them all one way is cut, the rows taking its side; a
+  // mask with a level no row can bring it is not the grower's, and is left
+  // for the build to refuse
   {
+    std::vector<FlatNode> tree = {levels(0x3), leaf(a), levels(0x3), leaf(b),
+                                  leaf(d)};
     std::vector<FlatNode> stray = {levels(0x3), leaf(a), levels(0x4), leaf(b),
                                    leaf(d)};
-    check(!cut(stray, nullptr) && stray.size() == 5,
-          "warm start: a split holding a level it cannot reach is not cut");
+    bool cuts = cut(tree, nullptr);
+    check(cuts && tree.size() == 3 && tree[0].mask == 0x3 &&
+            tree[1].value == a && tree[2].value == d && !cut(stray, nullptr) &&
+            stray.size() == 5,
+          "relabeled warm start: a split one-sided under an ancestor on its "
+          "column is cut, and one holding a level it cannot reach is not");
   }
   // --- pooled words: the cut subtree's leave and the rest take the running
   // offsets again; a tree with a pooled split and no channel is left alone
@@ -7873,17 +7894,20 @@ static void testWarmStartRelabeled() {
 
   // --- at the sampler
   std::vector<ext_rng*> rngs;
-  auto make = [&](std::uint32_t seed) {
+  auto makeWith = [&](std::uint32_t seed, const double* weights,
+                      size_t numVarianceTrees) {
     SamplerOptions options;
     options.numTrees = 4;
+    options.numVarianceTrees = numVarianceTrees;
     options.predictors.columnTypes = types;
     ext_rng* r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(r, seed);
     rngs.push_back(r);
     return std::make_unique<ConstantLeafSampler>(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+      x.data(), y.data(), n, p, weights, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, 0.37804942330213542, options, &rngs.back());
   };
+  auto make = [&](std::uint32_t seed) { return makeWith(seed, nullptr, 0); };
   const std::vector<std::pair<size_t, int>> liveMap = {{0, -1}};
   auto recipient = make(31);
   SamplerStateData base;
@@ -8000,6 +8024,49 @@ static void testWarmStartRelabeled() {
           "warm start: a donor read as it stands is cut back where its "
           "split sends every level it can route one way, and refused where "
           "it holds a level it cannot reach");
+  }
+  {
+    // a chain cuts by its working weights
+    std::vector<double> weights(n);
+    double wLeft = 0.0, wAll = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+      weights[i] = 1.0 + static_cast<double>(i % 3);
+      wAll += weights[i];
+      if (x[i] <= onGrid.value) wLeft += weights[i];
+    }
+    auto weighted = makeWith(61, weights.data(), 0);
+    SamplerStateData donor = base, after;
+    donor.chains[0].forests[0].trees[0] = {unplaced, onGrid, leaf(a), leaf(b),
+                                           leaf(d)};
+    bool installed =
+      weighted->installForests(donor, liveMap, x.data(), true, nullptr,
+                               nullptr, nullptr, &relabeling) ==
+      WarmStartResult::ok;
+    weighted->getState(after);
+    const std::vector<FlatNode>& got(after.chains[0].forests[0].trees[0]);
+    double want = meanOf(0.5 * wLeft, a, 0.5 * (wAll - wLeft), b, 0.5 * wAll,
+                         d);
+    check(installed && got.size() == 1 &&
+            std::fabs(got[0].value - want) < 1e-12,
+          "relabeled warm start: a chain's cut weighs its rows by their "
+          "weights");
+  }
+  {
+    // a variance tree's cut merges its factors geometrically
+    auto hetero = makeWith(71, nullptr, 2);
+    SamplerStateData donor, after;
+    hetero->getState(donor);
+    for (std::vector<FlatNode>& tree : donor.chains[0].varianceTrees)
+      tree = {leaf(1.0)};
+    donor.chains[0].varianceTrees[0] = {unplaced, leaf(2.0), leaf(8.0)};
+    bool installed =
+      hetero->installForests(donor, liveMap, x.data(), true, nullptr, nullptr,
+                             nullptr, &relabeling) == WarmStartResult::ok;
+    hetero->getState(after);
+    const std::vector<FlatNode>& got(after.chains[0].varianceTrees[0]);
+    check(installed && got.size() == 1 && std::fabs(got[0].value - 4.0) < 1e-12,
+          "relabeled warm start: a variance tree's cut takes the geometric "
+          "mean of its factors");
   }
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);

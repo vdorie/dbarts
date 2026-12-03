@@ -154,6 +154,15 @@ sidesOf <- function(seed) {
   stateOf(recipient)[[1L]]$forests[[1L]]$tree.values
 }
 expect_identical(sidesOf(3L), sidesOf(3L))
+# and over seeds it falls on both sides ("z" is the recipient's second level)
+unseenSides <- unlist(lapply(1L:4L, function(seed) {
+  set.seed(seed)
+  recipient <- make(relabeled)
+  recipient$installTrees(donor)
+  trees <- recipient$getTrees(current = TRUE)
+  substr(trees$directions[!is.na(trees$directions)], 2L, 2L)
+}))
+expect_true(all(c("L", "R") %in% unseenSides))
 # donor levels the recipient lacks: a split that parts the levels both have
 # stays, and one that keeps them on one side is cut back. One shared level,
 # "a", beside one the donor never had: every split on the factor is cut back
