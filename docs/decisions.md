@@ -6384,6 +6384,12 @@ The rule: without asking, the session may delete private libraries under scratch
 See also: [dec-B833], [dec-B834].
 Record: scratch/rulebook/ruleset.md; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B835]
 
+**A substantial harness change gets an independent agent's check before it goes live; a small fix does not**
+The maintainer, 2026-11-28 22:38, of that night's proposed process changes: "Don't change anything without having it been evaluated by a truly independent agent first."; the same day, 19:51: "Keep it simple." Whether the first stands for later harness changes was open (the rulebook's independent check, dec-B833). Told with it: of 2026-12-02's harness changes, the ported gate hooks passed their tests and are not registered, and the board edits to /follow-ups, the present-decision skill and the records-writer went live on the session's read alone. Shown: (a) every change checked, a one-line fix included; (b) a new or rewritten command, hook, skill or rulebook section checked first, a small fix live after its tests and the session's read and listed at the close-out, recommended; (c) not standing. The maintainer, 2026-12-02: "(b) is fine. Ideally we would do retros and iterate on the harness, I've just been a little over optimistic about getting to release."
+The rule: (b). The 2026-12-02 board edits to the commands, skill and agents are checked now. Retros are a wish, not ruled; a board item records it. The alternative was (a). The cost is about one checking agent per session that changes the harness. Built in the rulebook draft (scratch/rulebook/ruleset.md, Harness upkeep).
+See also: [dec-B833], [dec-B832].
+Record: scratch/rulebook/ruleset.md; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B836]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
