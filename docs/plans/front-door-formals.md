@@ -161,7 +161,10 @@ stored control back. Both doors merge a supplied control through
 matched call wins; otherwise the control's slot is taken when the
 constructor's `dbarts.supplied` record names it or the slot differs from
 a fresh control, so an explicit default and a post-construction slot
-edit both speak. A control carrying a `bartcore.*` attribute is refused
+edit both speak. (Corrected 2026-12-02: an edit back to a fresh
+control's value did not speak; under dec-B823 `dbartsControl` marks the
+settings its call leaves out, an assignment removes the mark, and the
+merge reads [`controlSlotStates`](../../R/dbarts.R).) A control carrying a `bartcore.*` attribute is refused
 by `refuseFitStateControl`, since replaced by the class check [`requireDbartsControl`](../../R/dbarts.R). Review found and fixed:
 `keepTrees` and `seed` re-read as locals after the merge; xbart's cell
 samplers all seeded from a control-carried seed; the stale control

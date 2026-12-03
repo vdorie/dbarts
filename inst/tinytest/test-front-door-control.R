@@ -340,7 +340,8 @@ rm(legacySampler, legacyModel)
 # The hole a differs-from-the-default test alone leaves: bart's own default
 # for verbose, n.samples, n.burn and keepFits is not dbartsControl()'s, so a
 # caller naming the control's value explicitly must still be honored.
-# dbartsControl() records the names its call carried, and the merge reads it.
+# dbartsControl() records the names its call carried and marks the settings
+# bart() also takes flat that it left out; the merge reads the marks.
 expect_equal(
   attr(
     dbarts::dbartsControl(verbose = FALSE, n.samples = 7L),
@@ -413,10 +414,12 @@ editedFit <- dbarts::bart(
   keepSampler = TRUE
 )
 expect_equal(editedFit$fit$control@n.trees, 11L)
-# a control carrying no record at all falls back to the differs-from-default
-# test, so an object saved before the record existed still merges
+# a control carrying no record and no marks, as new() makes one, states every
+# setting it holds, as a sampler's control does
 bareControl <- methods::new("dbartsControl", n.chains = 1L, n.threads = 1L)
 expect_equal(dbarts:::controlSuppliedSlots(bareControl), character(0L))
+bareFit <- partialFC(control = bareControl, n.samples = 10L, keepSampler = TRUE)
+expect_false(bareFit$fit$control@verbose)
 rm(
   partialFC,
   quietFit,
@@ -424,7 +427,8 @@ rm(
   defaultedFit,
   editedControl,
   editedFit,
-  bareControl
+  bareControl,
+  bareFit
 )
 
 # ---- a slot the control speaks for reaches every reader of its value -------

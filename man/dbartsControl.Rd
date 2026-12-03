@@ -131,7 +131,7 @@ dbartsControl(
   either side, but is not bitwise, as its entry above says.
 }
 \value{
-  An object of class \code{dbartsControl}. Besides the settings it was given, its \code{n.trees}, \code{useQuantiles} and \code{binary} slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides \code{binary}. A control taken from a fit carries its run settings and nothing else into the next fit, through any function that takes a control.
+  An object of class \code{dbartsControl}. Besides the settings it was given, its \code{n.trees}, \code{useQuantiles} and \code{binary} slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides \code{binary}. A control taken from a fit carries its run settings and nothing else into the next fit, through any function that takes a control. Each setting \code{\link{bart}} also takes as an argument that the call leaves out carries an attribute, \code{dbarts.unwritten}, so that \code{bart} keeps its own default for it; assigning the slot (\code{ctl@n.burn <- 200L}) removes the attribute, so the edit is used whatever its value. Such a slot reads as its value in arithmetic and in \code{if}, but is not \code{identical} to the bare value; a sampler's own control carries no such attribute.
 }
 \seealso{
   \code{\link{dbarts}}

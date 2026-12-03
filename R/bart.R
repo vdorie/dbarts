@@ -1417,14 +1417,7 @@ bart <- function(
   controlCall <- redirectCall(matchedCall, dbarts::dbartsControl)
   # the control built here names none of these, which go flat to the sampler
   controlCall[controlWrittenNames] <- NULL
-  # '...' is a formal of both and names no value, so it is excluded before
-  # the shared names are evaluated as defaults
-  sharedFormals <- setdiff(names(formals(dbarts::bart)), "...")
-  missingDefaultArgs <- sharedFormals[
-    sharedFormals %in%
-      names(formals(dbarts::dbartsControl)) &
-      sharedFormals %not_in% c(names(matchedCall), controlWrittenNames)
-  ]
+  missingDefaultArgs <- setdiff(controlFlatSettings(), names(matchedCall))
   if (length(missingDefaultArgs) > 0L) {
     currentEnv <- sys.frame(sys.nframe())
     defaultValues <- lapply(
@@ -1456,7 +1449,7 @@ bart <- function(
   if (controlSupplied) {
     controlOnlyArgs <- setdiff(
       names(formals(dbarts::dbartsControl)),
-      c(sharedFormals, "...")
+      names(formals(dbarts::bart))
     )
     controlCall[controlOnlyArgs] <- lapply(
       controlOnlyArgs,

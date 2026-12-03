@@ -672,7 +672,8 @@ resolveTreeShift <- function(treeShift) {
 
 ## The argument dbartsControl() would be called with to reproduce a control's
 ## slot: treeShift is spelled in words while its slot keeps the bridge's
-## tri-state logical, and the slots hold NA where n.samples and seed take NULL.
+## tri-state logical, the slots hold NA where n.samples and seed take NULL, and
+## an argument carries no unwritten mark.
 controlArgumentFromSlot <- function(name, control) {
   if (identical(name, "treeShift")) {
     level <- control@levelGibbs
@@ -686,7 +687,7 @@ controlArgumentFromSlot <- function(name, control) {
       }
     )
   }
-  value <- methods::slot(control, name)
+  value <- unmarked(methods::slot(control, name))
   if (name %in% c("n.samples", "seed") && is.na(value)) NULL else value
 }
 
@@ -823,6 +824,15 @@ dbartsControl <- function(
   # the tombstoned cut count rides the attribute 0.9-34 kept it on, so
   # ctl@n.cuts reads what the caller wrote
   attr(result, controlCutsAttr) <- copies$n.cuts
+  # a setting a fitting function also takes flat, left out here, is marked, so
+  # that the function tells it from one written, here or by assignment later
+  for (name in setdiff(controlFlatSettings(), controlSuppliedSlots(result))) {
+    if (controlSlotStates(result, name)) {
+      methods::slot(result, name, check = FALSE) <- markUnwritten(
+        methods::slot(result, name)
+      )
+    }
+  }
   warnWrittenCopies(intersect(namedHere, controlWrittenNames))
   result
 }
@@ -838,39 +848,81 @@ controlSuppliedSlots <- function(control) {
   if (is.null(named)) character(0L) else named
 }
 
+## The settings a fitting function also takes flat, with defaults of its own:
+## bart()'s formals that are dbartsControl()'s too, the tree count, the cut
+## count and the quantile rule aside (readWrittenCopies has them). xbart()
+## takes two of them.
+controlFlatSettings <- function() {
+  setdiff(
+    intersect(
+      names(formals(dbarts::bart)),
+      names(formals(dbarts::dbartsControl))
+    ),
+    c("...", controlWrittenNames)
+  )
+}
+
+## The attribute dbartsControl() puts on the value of each of those settings
+## its caller left out, holding the value as stamped. Assigning the slot
+## replaces the value and the mark with it; a value computed from the slot
+## (ctl@n.burn <- 2L * ctl@n.burn) keeps the mark but no longer matches it.
+## Either edit reads as written, the value a fresh control holds included.
+controlUnwrittenAttr <- "dbarts.unwritten"
+
+markUnwritten <- function(value) {
+  attr(value, controlUnwrittenAttr) <- value
+  value
+}
+
+unmarked <- function(value) {
+  attr(value, controlUnwrittenAttr) <- NULL
+  value
+}
+
+## Whether a control's slot states its setting for a fitting function to take
+## in place of its own default: a setting its caller wrote, in the
+## dbartsControl() call or by assignment since, and every setting a sampler's
+## control holds. A value dbartsControl() filled in unwritten states nothing,
+## nor does the NA that n.samples and seed hold for "not set".
+controlSlotStates <- function(control, name) {
+  value <- methods::slot(control, name)
+  mark <- attr(value, controlUnwrittenAttr, exact = TRUE)
+  if (!is.null(mark)) {
+    return(!identical(unmarked(value), mark))
+  }
+  !is.null(controlArgumentFromSlot(name, control))
+}
+
+## A control with no value marked unwritten, as a sampler holds one: it states
+## every setting it holds, so that it carries them all into the next fit.
+unmarkControl <- function(control) {
+  for (name in controlFlatSettings()) {
+    value <- methods::slot(control, name)
+    if (!is.null(attr(value, controlUnwrittenAttr, exact = TRUE))) {
+      methods::slot(control, name, check = FALSE) <- unmarked(value)
+    }
+  }
+  control
+}
+
 ## The one precedence rule bart() and xbart() apply to a supplied control: a
 ## flat formal the caller named wins over the control's slot of the same name,
-## and a slot they did not name flat stands. 'flat' names each shared setting
-## and holds its flat value; the resolved list comes back under the same names,
-## for the door to read and to write onto the control where it keeps one.
-## A slot the control never spoke for names nothing: each door carries its own
-## defaults for the settings it also spells flat (bart's 500 samples and
-## verbose = TRUE against the control's unset one and FALSE), so a control
-## built to reach one engine setting must not silently move every other one
-## with it. A slot SPEAKS when the control's own constructor call named it -
-## which is what the dbarts.supplied record is for, since a value equal to the
-## constructor's default is otherwise indistinguishable from an untouched slot
-## - or when it differs from a fresh control's, which is how a post-
-## construction edit (ctl@n.burn <- 200L) still speaks. The tree count, the cut
-## count and the quantile rule are not among these: readWrittenCopies has them.
+## a slot that states its setting (controlSlotStates) wins over the door's own
+## default, and one that states nothing leaves that default standing: each
+## door carries its own defaults for the settings it also spells flat (bart's
+## 500 samples and verbose = TRUE against the control's unset one and FALSE),
+## so a control built to reach one engine setting must not silently move every
+## other one with it. 'flat' names each shared setting and holds its flat
+## value; the resolved list comes back under the same names, for the door to
+## read and to write onto the control where it keeps one.
 mergeFrontDoorControl <- function(control, matchedCall, flat) {
   supplied <- names(matchedCall)
-  # no control named, nothing to merge: the door's own defaults stand, and the
-  # reference control below (which probes the core count) is never built
+  # no control named, nothing to merge: the door's own defaults stand
   if ("control" %not_in% supplied) {
     return(flat)
   }
-  fresh <- dbarts::dbartsControl()
-  namedOnControl <- controlSuppliedSlots(control)
-  for (name in names(flat)) {
-    if (name %in% supplied) {
-      next
-    }
-    if (
-      name %in%
-        namedOnControl ||
-        !identical(methods::slot(control, name), methods::slot(fresh, name))
-    ) {
+  for (name in setdiff(names(flat), supplied)) {
+    if (controlSlotStates(control, name)) {
       flat[name] <- list(controlArgumentFromSlot(name, control))
     }
   }
@@ -3354,6 +3406,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(control, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
+      control <- unmarkControl(control)
       if (!inherits(model, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
       }
@@ -3709,6 +3762,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(newControl, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
+      newControl <- unmarkControl(newControl)
       # a slot written after the constructor is not checked by it
       refusal <- perturbCutsRefusal(newControl@n.perturb.cuts)
       if (!is.null(refusal)) {

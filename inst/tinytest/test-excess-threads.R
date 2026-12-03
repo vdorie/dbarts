@@ -5,10 +5,17 @@ source(
 
 # dec-B115: within-chain threading does not ship, so dbartsControl's own
 # default caps the core probe at n.chains rather than handing out a budget
-# tree sampling can never use past one thread per chain.
+# tree sampling can never use past one thread per chain. A count left out is
+# marked as unwritten, so its value is read without the mark.
 cores <- dbarts::guessNumCores()
-expect_equal(dbarts::dbartsControl(n.chains = 1L)@n.threads, min(cores, 1L))
-expect_equal(dbarts::dbartsControl(n.chains = 2L)@n.threads, min(cores, 2L))
+expect_equal(
+  as.vector(dbarts::dbartsControl(n.chains = 1L)@n.threads),
+  min(cores, 1L)
+)
+expect_equal(
+  as.vector(dbarts::dbartsControl(n.chains = 2L)@n.threads),
+  min(cores, 2L)
+)
 # a bare new() keeps the prototype's conservative 1L, untouched by the
 # constructor's capping arithmetic
 expect_equal(methods::new("dbartsControl")@n.threads, 1L)
@@ -168,10 +175,10 @@ noCores <- tryCatch(
   {
     expect_identical(dbarts::guessNumCores(), NA_integer_)
     out <- said(dbarts::dbartsControl())
-    expect_identical(out$value@n.threads, 1L)
+    expect_identical(as.vector(out$value@n.threads), 1L)
     expect_identical(out$said, nothing)
     out <- said(dbarts::dbartsControl(n.chains = 3L))
-    expect_identical(out$value@n.threads, 1L)
+    expect_identical(as.vector(out$value@n.threads), 1L)
     expect_identical(out$said, nothing)
     out <- said(dbarts::bart(
       y ~ x,
@@ -223,7 +230,7 @@ noCores <- tryCatch(
         ...
       )
     }
-    expect_identical(wrapControl()@n.threads, 1L)
+    expect_identical(as.vector(wrapControl()@n.threads), 1L)
     expect_identical(wrapBart()$fit$control@n.threads, 1L)
     expect_error(wrapControl(n.threads = NA_integer_), "not NA")
     expect_error(wrapBart(n.threads = NA_integer_), "not NA")
