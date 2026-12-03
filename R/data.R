@@ -4560,6 +4560,17 @@ dbartsData <- function(
   if (!is.null(offset.test) && anyNA(offset.test)) {
     stop("'offset.test' contains missing values")
   }
+  # a test weight is held as a training weight is: a missing one is refused
+  # here as every door refuses the object, and a negative or infinite one
+  if (!is.null(weights.test)) {
+    refuseMissingTestWeights(weights.test)
+    if (any(weights.test < 0)) {
+      stop("'weights.test' must all be non-negative", call. = FALSE)
+    }
+    if (!all(is.finite(weights.test))) {
+      stop("'weights.test' must all be finite", call. = FALSE)
+    }
+  }
 
   result <- newValidated(
     "dbartsData",

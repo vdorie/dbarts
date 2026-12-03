@@ -653,12 +653,15 @@ cleanSampler <- dbarts(
   n.trees = 10L,
   control = dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
 )
+# dbartsData() refuses a missing test weight itself, so the object that
+# reaches setData has the slot edited past it
 naData <- dbartsData(
   y ~ a + b + c,
   train.frame,
-  test = naTest,
+  test = test.frame,
   weights = weights
 )
+naData@weights.test[c(2L, 5L)] <- NA_real_
 expect_error(cleanSampler$setData(naData), naTestMsg)
 rm(cleanSampler, naData)
 rm(naTest, naTestMsg, mnTrain, mnTest)

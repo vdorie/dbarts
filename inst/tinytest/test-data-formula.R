@@ -162,18 +162,32 @@ expect_warning(
 )
 expect_null(data@weights.test)
 
-# a missing test weight is read through as it stands, not dropped with its row
+# a missing or negative test weight is refused at build, as a training weight
+# is, the missing one in the words every door refuses the object in
 naTest <- noResponse
 naTest$weights[2L] <- NA_real_
-expect_silent(
-  data <- dbarts::dbartsData(
+expect_error(
+  dbarts::dbartsData(
     modelFormula,
     trainData,
     test = naTest,
     weights = weights
-  )
+  ),
+  "the weights of the test rows 2 are missing",
+  fixed = TRUE
 )
-expect_equal(data@weights.test, naTest$weights)
+negativeTest <- noResponse
+negativeTest$weights[2L] <- -1
+expect_error(
+  dbarts::dbartsData(
+    modelFormula,
+    trainData,
+    test = negativeTest,
+    weights = weights
+  ),
+  "'weights.test' must all be non-negative",
+  fixed = TRUE
+)
 
 # test weights get the training weights' checks and coding
 charTest <- noResponse
