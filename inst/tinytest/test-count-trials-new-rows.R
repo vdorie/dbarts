@@ -67,14 +67,19 @@ testDraws <- dbarts::extract(totalFit, type = "ppd", sample = "test")
 expect_true(all(apply(testDraws, 2L, max) <= futureTrials))
 expect_true(all(abs(colMeans(testDraws) / futureTrials - 0.75) < 0.05))
 # n missing at a row leaves its trials unknown, refused by default with
-# na.action's remedies, and n missing everywhere is read as absent
+# na.action's remedies, naming no column the rows lack, and n missing
+# everywhere is read as absent
 expect_identical(
   refusal(predict(
     totalFit,
     transform(futureRows, n = c(40L, NA, 60L)),
     type = "ppd"
   )),
-  missingCounts("'k' and 'n'")
+  paste0(
+    "the response column 'n' has missing values; use na.action = na.pass to ",
+    "return NA for them, or na.omit to drop them, or state the trials in ",
+    "'weights'"
+  )
 )
 set.seed(15L)
 expect_true(all(

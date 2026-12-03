@@ -77,8 +77,9 @@ binomialObserved <- function(y, type) {
 # one takes that total (dec-B734): cbind(k, n - k) reads n without k, while
 # cbind(k, f) without k does not. A row whose total moves is NA, its
 # na.action's to answer as a missing weight's is (dec-B641); NULL where every
-# row is, the rows then drawing one trial. The columns the expression names
-# ride along as the attribute "columns", for a refusal. 'response' is the
+# row is, the rows then drawing one trial. The columns of newdata the
+# expression reads ride along as the attribute "columns", for a refusal, which
+# names no column newdata lacks. 'response' is the
 # one-sided formula a fit records, 'what' names its counts in a refusal and
 # 'argument' the new data.
 countNewDataTrials <- function(
@@ -147,7 +148,7 @@ countNewDataTrials <- function(
   if (all(is.na(trials))) {
     return(NULL)
   }
-  structure(trials, columns = columns)
+  structure(trials, columns = present)
 }
 
 # The values countNewDataTrials probes a count expression's unknown variables
@@ -167,7 +168,8 @@ countProbeValues <- function(numVariables, numRounds = 4L) {
 }
 
 # The subject and verb a refusal of a count fit's new rows missing a count
-# opens with (dec-B641): the columns its response expression reads.
+# opens with (dec-B641): the columns of the new data its response expression
+# reads.
 countTrialsMissingSubject <- function(trials) {
   columns <- attr(trials, "columns")
   paste0(
@@ -3251,8 +3253,8 @@ categoryDrawsCount <- function(object, type, weights) {
 # multinomial fit: under 'weights', or the trials the rows give, the count per
 # category over that many new trials, a 0 all zeros; without them the
 # response's shape, a category, or on a fit to count rows the count vector of
-# one trial, a new row's trials being unknown. Every count vector is drawn by the one routine, so on a count fit
-# no weights and weights of 1 draw alike.
+# one trial, a new row's trials being unknown. Every count vector is drawn by
+# the one routine, so on a count fit no weights and weights of 1 draw alike.
 newRowCategoryPpd <- function(object, probs, n.chains, weights) {
   countFit <- inherits(object, "bartMultinomial") && !is.factor(object[["y"]])
   if (is.null(weights) && !countFit) {

@@ -497,6 +497,28 @@ statedForestSds <- function(sampler, stored, givenSds) {
   list(model = stored, installs = installs)
 }
 
+## The sd a sampler created from its model gives forest `index`, a forest with
+## a basis stating none, on this sampler's data: the calibration unit on a
+## factor's forest, that over the column's recorded scale on a numeric one.
+## NULL where it is not recorded: a forest with no basis, sized by the leaf
+## prior, and a numeric forest whose sd was stated at creation, when no scale
+## was taken.
+defaultBasisSd <- function(sampler, index) {
+  calibration <- dataForestCalibration(sampler$data)
+  if (is.null(sampler$data@bases[[index]]) || is.null(calibration)) {
+    return(NULL)
+  }
+  raw <- .Call(C_dbarts_bartcore_getLeafPrior, sampler$getPointer(), index - 1L)
+  if (raw[[1L, "multiplier"]] == 1) {
+    return(unname(calibration[["unit"]]))
+  }
+  scales <- dataBasisScale(sampler$data)
+  if (index > length(scales) || is.null(scales[[index]])) {
+    return(NULL)
+  }
+  unname(calibration[["unit"]] / scales[[index]])
+}
+
 ## The once-per-session message, silenced by suppressMessages, naming each
 ## number a forest of the sampler states as its own and `given` does not, kept
 ## by $setModel in `stored`, where a sampler created from `given` would run
@@ -543,17 +565,33 @@ noteSetModelKept <- function(sampler, stored, given) {
       }
     }
     if (!is.na(own@sd) && is.na(stated@sd)) {
-      kept <- c(
-        kept,
-        paste0(
-          label,
-          "'s sd ",
-          format(own@sd),
-          " (the model states none; ",
-          setForestCall(stored, index, "sd", "v"),
-          " changes it)"
+      default <- defaultBasisSd(sampler, index)
+      if (is.null(default) || !isTRUE(all.equal(own@sd, default))) {
+        kept <- c(
+          kept,
+          paste0(
+            label,
+            "'s sd ",
+            format(own@sd),
+            if (is.null(sampler$data@bases[[index]])) {
+              paste0(
+                " (the model states none, so a sampler created from it sizes ",
+                "the forest by the fitting function's leaf prior)"
+              )
+            } else if (is.null(default)) {
+              " (the model states none)"
+            } else {
+              paste0(
+                " (the model states none, so a sampler created from it runs ",
+                format(default),
+                "; ",
+                setForestCall(stored, index, "sd", default),
+                " states it)"
+              )
+            }
+          )
         )
-      )
+      }
     }
     ownPrior <- statedCoefficientPrior(own@amplitude.df, own@held.amplitude)
     if (

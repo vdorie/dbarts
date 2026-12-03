@@ -1121,6 +1121,31 @@ case("$setModel: an unstated coefficient is kept and named", {
   same(live$model@forests[[1L]]@sd, 0.5, "mu1's sd")
   expectTwin(live, door, "three forests")
 })
+case("$setModel: a basis forest's kept sd, named where it differs", {
+  # a sampler created from a model stating no sd runs the default, which a
+  # forest stating it keeps silently and one stating another names with it
+  plain <- build(list(mu = list(), tau = factorBasis))
+  unit <- plain$getForest(2L)$sd
+  atDefault <- build(list(mu = list(), tau = c(factorBasis, list(sd = unit))))
+  onceState[[keptKey]] <- NULL
+  same(length(keptMessages(atDefault$setModel(plain$model))), 0L, "default")
+  apart <- build(list(mu = list(), tau = c(factorBasis, list(sd = 0.7))))
+  onceState[[keptKey]] <- NULL
+  texts <- keptMessages(apart$setModel(plain$model))
+  same(length(texts), 1L, "one message")
+  expectFound(
+    texts,
+    paste0(
+      "forest \"tau\"'s sd 0.7 (the model states none, so a sampler created ",
+      "from it runs ",
+      format(unit),
+      "; $setForest(\"tau\", sd = ",
+      format(unit),
+      ") states it)"
+    )
+  )
+  same(apart$getForest(2L)$sd, 0.7, "kept")
+})
 case("$setModel: nothing kept that differs, no message", {
   onceState[[keptKey]] <- NULL
   live <- build(threeSharers)
