@@ -138,9 +138,10 @@ A list of functions:
 
   A hazard fit keeps its trees by default (`keepTrees = NULL` in
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)), because
-  its survival curves replay them; the trees take about 20 to 27 MB at
-  the defaults, whatever the row count. `keepTrees = FALSE` drops them,
-  and then
+  its survival curves replay them. Keeping them takes about 50 MB of
+  memory at the defaults, whatever the row count, plus a copy of the
+  training data, and adds about 4 MB to a saved file.
+  `keepTrees = FALSE` drops them, and then
   [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
   refuses.
 

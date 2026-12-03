@@ -250,8 +250,10 @@ Every setting that only one family reads rides its family object rather
       expanded rows are fit under, and is what the tokens
       <code>"hazard.probit"</code> and <code>"hazard.logistic"</code> name.</p>
 <p>A hazard fit keeps its trees by default (<code>keepTrees = NULL</code> in
-      <code><a href="bart.html">bart</a></code>), because its survival curves replay them; the
-      trees take about 20 to 27 MB at the defaults, whatever the row count.
+      <code><a href="bart.html">bart</a></code>), because its survival curves replay them. Keeping
+      them takes about 50 MB of memory at the defaults, whatever the row
+      count, plus a copy of the training data, and adds about 4 MB to a
+      saved file.
       <code>keepTrees = FALSE</code> drops them, and then
       <code><a href="survivalProbabilities.html">survivalProbabilities</a></code> refuses.</p>
 <p>A subject is at risk for one row a period, so on the default grid with

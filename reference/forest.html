@@ -504,7 +504,7 @@ The constructor is not exported: it resolves by bare name inside the
   <dt id="arg-sd">sd<a class="anchor" aria-label="anchor" href="#arg-sd"></a></dt>
 <dd><p>The size of what this forest contributes, in the response's units: the
     units of \(y\) for a continuous response, and of the latent index
-    under <code>"probit"</code> and <code>"logistic"</code>, where the link's own error
+    under <code>"probit"</code>, <code>"logistic"</code> and the hazard families, where the link's own error
     has standard deviation 1 and \(\pi/\sqrt{3}\). One number;
     a name on it is ignored. What it is the size of depends on what
     multiplies the forest. It is a number, not a prior: a function of your own
@@ -619,8 +619,8 @@ The constructor is not exported: it resolves by bare name inside the
     resolved to. For a numeric column that is its sd per sd of the column as
     it now stands, named by the forest's label, the size of the forest's term
     over one sd of the column in the response's units: for a default it is
-    \(\mathrm{sd}(y)\) (the link's error sd under <code>"probit"</code> and
-    <code>"logistic"</code>) wherever the column, and the observations it is read
+    \(\mathrm{sd}(y)\) (the link's error sd under <code>"probit"</code>,
+    <code>"logistic"</code> and the hazard families) wherever the column, and the observations it is read
     over, are those the default was taken from, and for a stated <code>sd</code> it
     is that <code>sd</code> times the column's sd. Where a swap left the column
     constant it is the <code>sd</code> per unit. For a factor it is the sd between the two levels. The sd per unit
@@ -954,7 +954,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000455</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000549</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 2 5 2 3 2 </span>
