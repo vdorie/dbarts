@@ -338,19 +338,33 @@ responses <- list(
   ordinal = cut(y, 3L, labels = FALSE, ordered_result = TRUE),
   nbinom = rpois(n, exp(frame$a)),
   hurdle.lognormal = ifelse(frame$b > 0.3, exp(frame$a), 0),
-  multinomial = factor(sample(c("p", "q", "r"), n, TRUE))
+  multinomial = factor(sample(c("p", "q", "r"), n, TRUE)),
+  multinomial = t(rmultinom(n, 3L, c(0.2, 0.3, 0.5)))
 )
-for (family in names(responses)) {
+fitsOf <- function(fit) {
+  if (inherits(fit, "bartHurdle")) {
+    list(fit$zero$yhat.train, fit$positive$yhat.train)
+  } else {
+    fit$yhat.train
+  }
+}
+# each start differs from the cold fit of its seed and repeats under it; a
+# donor's trees go in, as the verbose line says
+for (k in seq_along(responses)) {
+  family <- names(responses)[k]
   fitWith <- function(...) {
     do.call(
       dbarts::bart,
       c(
-        list(xFamily, responses[[family]], family = family),
-        familyArgs(...)
+        list(xFamily, responses[[k]], family = family),
+        familyArgs(seed = 11L, ...)
       )
     )
   }
-  expect_true(is.list(fitWith(n.grow.sweeps = 2L)), info = family)
+  cold <- fitsOf(fitWith())
+  grown <- fitsOf(fitWith(n.grow.sweeps = 2L))
+  expect_false(isTRUE(all.equal(grown, cold)), info = family)
+  expect_identical(grown, fitsOf(fitWith(n.grow.sweeps = 2L)), info = family)
   if (family == "multinomial") {
     expect_error(
       fitWith(warm.start = familyDonor),
@@ -358,10 +372,46 @@ for (family in names(responses)) {
       fixed = TRUE,
       info = family
     )
-  } else {
-    expect_true(is.list(fitWith(warm.start = familyDonor)), info = family)
+    next
   }
+  said <- capture.output(
+    warm <- fitWith(warm.start = familyDonor, verbose = TRUE)
+  )
+  expect_true(
+    any(grepl("^warm start: 5 of 5 donor trees taken", said)),
+    info = family
+  )
+  expect_false(isTRUE(all.equal(fitsOf(warm), cold)), info = family)
+  expect_identical(
+    fitsOf(warm),
+    fitsOf(fitWith(warm.start = familyDonor)),
+    info = family
+  )
 }
+# with no burn-in, a grown nbinom start sits nearer a long fit's posterior
+# mean in its first draws than a cold one
+strongCounts <- rpois(n, exp(2 * frame$a + frame$b))
+nbinomFit <- function(...) {
+  dbarts::bart(
+    xFamily,
+    strongCounts,
+    family = "nbinom",
+    n.trees = 20L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 5L,
+    ...
+  )
+}
+target <- colMeans(nbinomFit(n.samples = 200L, n.burn = 200L)$yhat.train)
+earlyRMSE <- function(fit) {
+  mean(sqrt(rowMeans(sweep(fit$yhat.train[1L:5L, ], 2L, target)^2)))
+}
+expect_true(
+  earlyRMSE(nbinomFit(n.samples = 5L, n.burn = 0L, n.grow.sweeps = 2L)) <
+    earlyRMSE(nbinomFit(n.samples = 5L, n.burn = 0L))
+)
 # a hurdle donor gives each part its own; outside a hurdle fit it is refused
 hurdleDonor <- do.call(
   dbarts::bart,
