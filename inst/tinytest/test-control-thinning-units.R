@@ -70,4 +70,20 @@ m3 <- fitTU(
 )
 expect_equal(nrow(m3$yhat.train), 20L)
 expect_equal(m3$fit$control@n.burn, 10L)
+# printEvery counts kept draws too: a control's is not divided, one it leaves
+# out is the default 100, kept as stated
+expect_equal(
+  fitTU(
+    control = dbartsControl(printEvery = 10L, n.thin = 2L)
+  )$fit$control@printEvery,
+  10L
+)
+expect_equal(
+  fitTU(control = dbartsControl(n.thin = 2L))$fit$control@printEvery,
+  100L
+)
+expect_equal(
+  fitTU(printEvery = 10L, n.thin = 2L)$fit$control@printEvery,
+  5L
+)
 rm(xTU, yTU, fitTU, f, g, g2, h, s, m, m2, m3)
