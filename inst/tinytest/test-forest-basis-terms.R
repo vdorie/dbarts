@@ -1143,9 +1143,10 @@ twoBases <- bart(
   keepTrees = TRUE,
   verbose = FALSE
 )
+# named by the forests' labels, as the fit's other per-forest elements
 expect_identical(
   vapply(twoBases$basis.terms[2:3], function(term) term$label, ""),
-  c("scale(age)", "scale(dose)")
+  c(`scale(age)` = "scale(age)", `scale(dose)` = "scale(dose)")
 )
 expect_equal(
   as.vector(dbarts:::replayForestBasis(
