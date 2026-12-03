@@ -704,7 +704,8 @@ The constructor is not exported: it resolves by bare name inside the
     scale, one variance drawn for the pair, so that their difference is itself
     a Student-t with the median size of the normal's. <code>fixed()</code> holds it
     at 1 until <code>$setForest(f, amplitude = )</code> changes it; a held
-    coefficient is 1, and what it multiplies is the basis, so a forest with no
+    coefficient is 1, or 0 at a factor's first level and 1 at its second, and
+    what it multiplies is the basis, so a forest with no
     <code>basis</code> enters at 1, a forest on a numeric column at the column as
     given, and a forest on a factor, a character or a logical vector of two
     levels at 0 for the first level and 1 for the second. The forest is then held out of the first level and enters at full
@@ -954,7 +955,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000665</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000636</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 2 5 2 3 2 </span>

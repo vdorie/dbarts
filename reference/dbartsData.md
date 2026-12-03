@@ -278,12 +278,13 @@ sampler created from such an object is handed it, so a copy, a reload
 and a sampler made again from its own control, model and data have the
 creation's prior whatever column is then in force. A forest that names a
 held basis by its text keeps the entry, wherever it stands in the list,
-and one given a new value takes the scale of that value; clearing an
-entry by hand has the next creation take the scale of the column in
-force. Its `missing.seen` slot is `NULL` as created; on the data object
-a sampler holds it records, once a predictor has been changed, the
-columns that sampler can hold missing values in, as a logical per
-predictor column (see ‘Missing values in predictors’ in
+and one given a new value takes the scale of that value; the sampler
+writes the entries itself, and a sampler made from a data object that
+records none takes the scale of the column in force. Its `missing.seen`
+slot is `NULL` as created; on the data object a sampler holds it
+records, once a predictor has been changed, the columns that sampler can
+hold missing values in, as a logical per predictor column (see ‘Missing
+values in predictors’ in
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
 and a sampler created from such an object takes them. Its `status` slot
 is `NULL` as created; on the data object an `aft` sampler holds it
@@ -352,14 +353,15 @@ repeated or not finite, a range that is not two finite numbers, a
 standardization whose centers are not finite, whose scales are neither
 positive nor `NA`, whose lengthscales are not positive, whose names are
 missing, empty or repeated, or whose `columns` are not one position per
-center - is refused, naming the slot; setting it to `NULL` derives the
-value instead. Cut points out of order are sorted. Which covariates the
-leaves take is the model's, so a standardization is matched to them by
-its keys, names to leaf columns whose names could key one, the others
-deriving, `columns` where a leaf column's name could not, and one with
-neither by position where the counts agree: an entry for a covariate the
-leaves do not take is not read, a covariate without one is derived, and
-a `lengthscale` the model supplies is used in place of the record's.
+center - is refused, naming the slot; a data object that records none,
+as `dbartsData` makes it, has the sampler derive the value instead. Cut
+points out of order are sorted. Which covariates the leaves take is the
+model's, so a standardization is matched to them by its keys, names to
+leaf columns whose names could key one, the others deriving, `columns`
+where a leaf column's name could not, and one with neither by position
+where the counts agree: an entry for a covariate the leaves do not take
+is not read, a covariate without one is derived, and a `lengthscale` the
+model supplies is used in place of the record's.
 
 ## See also
 
@@ -557,7 +559,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x5c7beceb3430>
+#> <environment: 0x639dd6c6cb30>
 #> 
 #> $weights
 #> NULL

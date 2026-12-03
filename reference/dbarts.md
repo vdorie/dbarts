@@ -574,13 +574,14 @@ dbarts(
   factors entering as indicator columns whatever the trees are given,
   and, where that regression leaves no residual degrees of freedom,
   counting each row once, not as often as its weight, under weights read
-  as counts, the standard deviation of the response over the
-  observations of positive weight, weighted as the regression is
-  (`summary(lm(y ~ 1, weights = weights))$sigma`, `sd(y)` at unit
-  weights; for weights read as counts, the standard deviation of the
-  rows written out, or `sd(y)` over the observations of positive weight
-  where the counts total at most 1, up to the rounding of their sum),
-  which a line under `verbose` says, with no warning (the `summary` of a
+  as counts, the standard deviation of the response, less its offset
+  where one is given, over the observations of positive weight, weighted
+  as the regression is (`summary(lm(y ~ 1, weights = weights))$sigma`,
+  `sd(y)` at unit weights; for weights read as counts, the standard
+  deviation of the rows written out, or `sd(y)` over the observations of
+  positive weight where the counts total at most 1, up to the rounding
+  of their sum), which a line under `verbose` says, with no warning (the
+  `summary` of a
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) fit says
   it too). `"auto"` is `lm`'s own routine (`"dense"`) for a matrix or a
   data frame and an exact sparse one (`"sparse"`) where the caller

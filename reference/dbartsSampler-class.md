@@ -439,32 +439,32 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   of a leaf covariate, or observe none, the call is refused before
   anything changes, unless a `gp` leaf states its `lengthscale`, and
   `updateStandardization = FALSE` takes the data under the sampler's
-  own. Under such a family the sampler's own data object carries no
-  weights, so `setData(sampler$data)` drops the mask in force: hand the
-  0/1 weights back on the data object, or call `setActiveRows` after. A
-  leaf covariate that holds a single value is centered at it and divided
-  by 1, so a leaf reads zero for it on every row and its slope adds
-  nothing to the fit. Where a covariate is such a column on one side of
-  the call only, the current coefficients are still rewritten by the
-  formula, with 1 for that side's scale, so each leaf keeps its function
-  of the covariate: onto such a column it takes the value its function
-  has at the new constant, and off one the slope no row informed is
-  carried onto the new data's spread, so the fit may move until the
-  sampler has run on them. Where it is such a column on both sides the
-  current coefficients are left as they are. A column that
-  `setPredictor` has since given other values is read as what it then
-  holds: one moved to another single value no longer sits at its center
-  and is rewritten as any other column is, by the formula, which keeps
-  the function of the covariate. The data fixed that function at one
-  point only, so new data that spread the covariate widely can carry the
-  current fit far from where it was until the sampler has run on them.
-  Saved draws are rewritten by the formula in every case, with 1 for the
-  scale. The saved draws of a Gaussian-process (`gp`) leaf cannot be
-  rewritten: a sampler with such leaves that holds saved draws refuses a
-  call that would derive the standardization or the range, as one given
-  a data object that records neither does, or that would take a recorded
-  one other than its own; it takes one that keeps both, as
-  `setData(sampler$data)` or
+  own. A probit, ordinal or negative-binomial sampler's 0/1 weights ride
+  its own data object, so `setData(sampler$data)` keeps the rows of
+  weight 0 out; only a mask set by `setActiveRows` is cleared, so call
+  `setActiveRows` after to restore it. A leaf covariate that holds a
+  single value is centered at it and divided by 1, so a leaf reads zero
+  for it on every row and its slope adds nothing to the fit. Where a
+  covariate is such a column on one side of the call only, the current
+  coefficients are still rewritten by the formula, with 1 for that
+  side's scale, so each leaf keeps its function of the covariate: onto
+  such a column it takes the value its function has at the new constant,
+  and off one the slope no row informed is carried onto the new data's
+  spread, so the fit may move until the sampler has run on them. Where
+  it is such a column on both sides the current coefficients are left as
+  they are. A column that `setPredictor` has since given other values is
+  read as what it then holds: one moved to another single value no
+  longer sits at its center and is rewritten as any other column is, by
+  the formula, which keeps the function of the covariate. The data fixed
+  that function at one point only, so new data that spread the covariate
+  widely can carry the current fit far from where it was until the
+  sampler has run on them. Saved draws are rewritten by the formula in
+  every case, with 1 for the scale. The saved draws of a
+  Gaussian-process (`gp`) leaf cannot be rewritten: a sampler with such
+  leaves that holds saved draws refuses a call that would derive the
+  standardization or the range, as one given a data object that records
+  neither does, or that would take a recorded one other than its own; it
+  takes one that keeps both, as `setData(sampler$data)` or
   `updateStandardization = FALSE, updateScale = FALSE` do, whatever cut
   points it is given, a saved draw holding its thresholds by value. Pass
   those two, or make a new sampler. A family with no response range
@@ -1786,21 +1786,16 @@ their rows. DART's split weights in such a state start fresh, equal over
 the columns the forest may split on, as `installTrees` starts them, with
 a drawn concentration restarted at its initial value and the delay
 counter restarted, the next sweep drawing the weights from the trees
-installed. After a forced `setState` the `state` field holds the chain
-the sampler holds after the install, repairs and drawn sides for missing
-values included, not the state as it was given: installing the field
-again without `forceUpdate` returns `TRUE`, and a `copy` or a reload
-starts from the repaired chain. A forced install that repaired nothing
-stores a state identical to the one given only where the sampler's store
-of kept draws (`keepTrees`) holds the same number as the state's;
-otherwise the newest that fit are kept and the stored state differs in
-them. An unforced install that went onto the sampler's own cut points
-and weights keeps the state as given; one that went onto other cut
-points or weights than it records is not kept, and the field holds what
-the sampler holds after the install. Likewise after an unforced install
-that drew a side for missing values (see ‘Missing values in predictors’)
-the field holds the state as given, without the sides, and installing it
-again, as a `copy` or a reload does, draws the same ones. `storeState()`
+installed. After a `setState`, forced or not, the `state` field holds
+the chain the sampler holds after the install, the one state of its
+random walk, not the state as it was given: repairs, the sides drawn for
+missing values (see ‘Missing values in predictors’) and a change in the
+number of kept draws are in it. Installing the field again without
+`forceUpdate` returns `TRUE`, and a `copy` or a reload starts from the
+chain the sampler held. An install that repaired nothing stores a state
+identical to the one given only where the sampler's store of kept draws
+(`keepTrees`) holds the same number as the state's; otherwise the newest
+that fit are kept and the stored state differs in them. `storeState()`
 stores what the sampler now holds. Forcing checks nothing first, so a
 loop that restores its own state onto rows it has already put back,
 where nothing can need repair, can pass `forceUpdate = TRUE` and skip
@@ -2907,20 +2902,22 @@ sampler installs it.
 
 For `setTreePrior`, `NULL` invisibly. It changes the fitting function's
 tree prior, as `power`, `base` and `split.probs` mean at creation,
-through `setModel`'s route, so the two cannot differ. A name left out or
-`NULL` changes nothing, and so does a value equal to the one in force.
-`power` and `base` reach the forests with no basis that state none of
-their own and, where one forest has no basis, or on a multinomial
-sampler's category forests, those forests whatever they state, the later
-write winning; they make no forest state them, and nothing returns a
-forest that states its own to following, short of a new sampler. A name
-that reaches no forest is refused, naming the forests that state it and
-`setForest`. A `split.probs` vector changes the values and `1` restores
-equal ones; on a DART sampler `dart(...)` changes DART's settings, a
-setting left out taking creation's default; `dart()` on an ordinary
-sampler and a vector on a DART one change the model's structure and are
-refused, and a sampler of several forests takes equal probabilities
-only. A variance forest stays as it is.
+through `setModel`'s route, so the two differ only where a level reaches
+no forest, every forest stating its own: `setTreePrior` refuses it,
+naming `$setForest`, where `setModel` takes it and changes no depth. A
+name left out or `NULL` changes nothing, and so does a value equal to
+the one in force. `power` and `base` reach the forests with no basis
+that state none of their own and, where one forest has no basis, or on a
+multinomial sampler's category forests, those forests whatever they
+state, the later write winning; they make no forest state them, and
+nothing returns a forest that states its own to following, short of a
+new sampler. A name that reaches no forest is refused, naming the
+forests that state it and `setForest`. A `split.probs` vector changes
+the values and `1` restores equal ones; on a DART sampler `dart(...)`
+changes DART's settings, a setting left out taking creation's default;
+`dart()` on an ordinary sampler and a vector on a DART one change the
+model's structure and are refused, and a sampler of several forests
+takes equal probabilities only. A variance forest stays as it is.
 
 For `getVarianceForest`, every value in force on the variance forest as
 a plain named list, `power`, `base`, `proposal.probs` and

@@ -128,9 +128,10 @@ family(object, ...)
   each gives the residual standard deviation of the linear regression of
   the response on the predictors, factors entering as indicator columns
   whatever the trees are given, and, where that regression leaves no
-  residual degrees of freedom, the standard deviation of the response
-  over the observations of positive weight, weighted as the regression
-  is (`summary(lm(y ~ 1, weights = weights))$sigma`, `sd(y)` at unit
+  residual degrees of freedom, the standard deviation of the response,
+  less its offset where one is given, over the observations of positive
+  weight, weighted as the regression is
+  (`summary(lm(y ~ 1, weights = weights))$sigma`, `sd(y)` at unit
   weights), which a line under `verbose` and one in the fit's `summary`
   say, with no warning. (Where rows are out and the observations of
   positive weight hold fewer than two distinct values of the response,
@@ -1158,10 +1159,11 @@ returned. In the numeric \\y\\ case, the list has components:
   it has no basis, a factor of no rows with the basis's levels, or a
   list of a numeric basis's `mean`, `sd`, `range` and `constant`
   (whether it is constant over the rows in the likelihood), the numbers
-  the printed block and `summary` read. That is four numbers a forest
-  against one for each observation. Such a fit keeps `"forest.labels"`,
-  `"forest.trees"` and `"forest.unit"`, so `extract` names and picks
-  forests by label as on any fit of several forests.
+  the printed block and `summary` read. That is five values a forest,
+  the range being two, against one for each observation. Such a fit
+  keeps `"forest.labels"`, `"forest.trees"` and `"forest.unit"`, so
+  `extract` names and picks forests by label as on any fit of several
+  forests.
 
 - `n.forests`:
 
@@ -1461,7 +1463,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.213734
+#> total seconds in loop: 0.211976
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 
