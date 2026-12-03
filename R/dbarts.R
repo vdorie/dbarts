@@ -2159,6 +2159,17 @@ samplePriorPredictive <- function(
     stop("'n.samples' must be a positive integer")
   }
   isMultinomial <- samplerCarriesCounts(sampler)
+  # with no x.test the draws are at the training rows in full, as the
+  # posterior's are: at the training offset unless one is given, and below at
+  # each row's trials
+  trainingRows <- is.null(x.test)
+  if (trainingRows && is.null(offset.test)) {
+    offset.test <- if (isMultinomial) {
+      sampler$data@offset.category
+    } else {
+      sampler$data@offset
+    }
+  }
   if (
     isMultinomial &&
       is.null(offset.test) &&
@@ -2189,7 +2200,16 @@ samplePriorPredictive <- function(
   # data object records
   draw <- dbartsSampler$new(newControl, sampler$model, sampler$data)
 
-  xt <- if (is.null(x.test)) extract(draw, "predictors") else x.test
+  xt <- if (trainingRows) extract(draw, "predictors") else x.test
+  # a binomial or multinomial count sampler's training rows hold their
+  # trials; new rows, whose trials are unknown, draw one
+  trials <- NULL
+  if (trainingRows && !isTRUE(dataCountsAsFactor(draw$data))) {
+    counts <- dataCounts(draw$data)
+    if (!is.null(counts)) {
+      trials <- as.double(rowSums(counts))
+    }
+  }
   responseIsBinary <- draw$control@binary
   family <- draw$model@family
 
@@ -2270,19 +2290,21 @@ samplePriorPredictive <- function(
 
   if (type == "ppd") {
     if (responseIsBinary) {
+      size <- if (is.null(trials)) 1L else rep(trials, each = nrow(result))
       result <- matrix(
-        rbinom(length(result), 1L, result),
+        rbinom(length(result), size, result),
         nrow(result),
         ncol(result)
       )
     } else if (isMultinomial) {
-      # a draw in the shape the sampler's response was written in, whatever
-      # the rows' trials: a category for a factor, a count vector of one
-      # trial for a count matrix
+      # a draw in the shape the sampler's response was written in: a
+      # category for a factor, a count vector for a count matrix
       result <- if (isTRUE(dataCountsAsFactor(draw$data))) {
         multinomialPpdFromProbs(result)
-      } else {
+      } else if (is.null(trials)) {
         multinomialCountPpdFromProbs(result, rep_len(1L, dim(result)[2L]))
+      } else {
+        multinomialCountPpdFromProbs(result, trials)
       }
     } else if (identical(family, "ordinal")) {
       result <- multinomialPpdFromProbs(result)

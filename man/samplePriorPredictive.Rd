@@ -23,8 +23,9 @@ samplePriorPredictive(
   }
   \item{x.test}{
     A matrix of predictors at which to evaluate the drawn forests, in the form accepted by
-    \code{\link[=dbartsSampler-class]{predict}}. \code{NULL} (the default) evaluates at the sampler's
-    own training predictors.
+    \code{\link[=dbartsSampler-class]{predict}}. \code{NULL} (the default) draws at the sampler's
+    own training rows in full: their predictors, the training offset unless \code{offset.test} is
+    given, and on a binomial or multinomial count sampler each row's trials (see \code{type}).
   }
   \item{n.samples}{
     A positive integer giving the number of independent prior draws to return.
@@ -38,12 +39,13 @@ samplePriorPredictive(
     ordinal or multinomial one. \code{"ppd"} adds the observation model on top: gaussian noise
     with sigma freshly drawn from its own prior for each sample; for Student-t, sigma times
     \eqn{t_\nu}{t_nu} noise at the family's df, or at the sample's df drawn from its prior when the
-    df is estimated; a bernoulli draw from the \code{"ev"} probabilities for a binary sampler, a binomial one
-    included, one trial per row as \code{predict} draws at a new row given no weights; a
+    df is estimated; a bernoulli draw from the \code{"ev"} probabilities for a binary sampler, and for a
+    binomial one the successes out of each training row's trials, or out of one trial at a row of
+    \code{x.test}, whose trials are unknown, as \code{predict} draws at a new row given no weights; a
     negative-binomial count at the sample's shape, fixed or drawn; an integer category code
     \eqn{1, \ldots, K}{1, ..., K} for an ordinal sampler, and for a multinomial one whose response was
-    written as a factor; a count vector of one trial for a multinomial sampler whose response was
-    written as a count matrix, whatever the rows' trials, as \code{predict} draws at a new row. A
+    written as a factor; a count vector for a multinomial sampler whose response was written as a
+    count matrix, at each training row's trials, or of one trial at a row of \code{x.test}. A
     \code{$setResponse}, which on a multinomial sampler takes a count matrix, makes the response one
     written as a count matrix. On an aft (survival) sampler the draw is on the log-time
     scale (the model fits \eqn{\log T}{log T}), and on a heteroscedastic one the noise is drawn at
@@ -56,10 +58,11 @@ samplePriorPredictive(
   }
   \item{offset.test}{
     A numeric offset added to the forest sum, as in \code{\link[=dbartsSampler-class]{predict}};
-    recycled to the number of rows of \code{x.test} if of length 1, or \code{NULL} (the default) for
-    none. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one row per
-    row of \code{x.test} and one column per category; a sampler carrying a category offset requires
-    it (an all-zero matrix for the offset-free surface).
+    recycled to the number of rows of \code{x.test} if of length 1, or \code{NULL} (the default):
+    none with an \code{x.test}, and the sampler's training offset without one, a given value then
+    replacing it. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
+    row per row of \code{x.test} and one column per category; with an \code{x.test}, a sampler
+    carrying a category offset requires it (an all-zero matrix for the offset-free surface).
   }
   \item{n.threads}{
     Forwarded to the underlying \code{\link[=dbartsSampler-class]{predict}} calls.

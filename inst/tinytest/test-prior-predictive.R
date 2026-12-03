@@ -653,20 +653,45 @@ expect_true(all(apply(ppd, c(1L, 2L), sum) == 1))
 countRows$setResponse(oneTrial)
 expect_identical(dim(ppdShape(countRows)), c(5L, 2L, 3L))
 
-# a sampler carrying a category offset needs offset.test, the all-zero matrix
-# for the offset-free surface
+# with no x.test the draws are at the training rows in full: a count-row
+# sampler's count vectors at each row's trials (dec-B729)
+set.seed(seedBase + 12L)
+ppd <- samplePriorPredictive(countRows, n.samples = 5L, type = "ppd")
+expect_identical(dim(ppd), c(5L, nPrior, 3L))
+expect_true(all(apply(ppd, c(1L, 2L), sum) == 1))
+twoTrials <- t(rmultinom(nPrior, 2L, rep(1, 3) / 3))
+twoTrials[1L, ] <- c(3L, 4L, 0L)
+countRows$setResponse(twoTrials)
+ppd <- samplePriorPredictive(countRows, n.samples = 5L, type = "ppd")
+expect_true(all(
+  apply(ppd, c(1L, 2L), sum) == rep(rowSums(twoTrials), each = 5L)
+))
+
+# a sampler carrying a category offset needs offset.test at an x.test, the
+# all-zero matrix for the offset-free surface; at the training rows its own
+# is read
+categoryOffset <- matrix(rnorm(nPrior * 3L), nPrior, 3L)
 offsetSampler <- dbarts(
   xPrior,
   categories,
   family = "multinomial",
   n.trees = 10L,
   control = control.seeded,
-  offset = matrix(rnorm(nPrior * 3L), nPrior, 3L)
+  offset = categoryOffset
 )
 expect_error(
-  samplePriorPredictive(offsetSampler, n.samples = 2L),
+  samplePriorPredictive(offsetSampler, x.test = xTwo, n.samples = 2L),
   "'offset.test' must be given on a sampler that carries a category offset",
   fixed = TRUE
+)
+expect_identical(
+  samplePriorPredictive(offsetSampler, n.samples = 2L),
+  samplePriorPredictive(
+    offsetSampler,
+    x.test = xPrior,
+    offset.test = categoryOffset,
+    n.samples = 2L
+  )
 )
 expect_identical(
   dim(samplePriorPredictive(
@@ -676,6 +701,63 @@ expect_identical(
     n.samples = 2L
   )),
   c(2L, 2L, 3L)
+)
+
+# a binomial sampler's training rows draw the successes out of their own
+# trials, and the rows of an x.test out of one, their trials unknown
+# (dec-B729)
+binomialTrials <- rep(c(1L, 5L, 20L), length.out = nPrior)
+successes <- rbinom(nPrior, binomialTrials, 0.5)
+binomialSampler <- dbarts(
+  xPrior,
+  cbind(successes, binomialTrials - successes),
+  family = "logistic",
+  n.trees = 10L,
+  control = control.seeded
+)
+set.seed(seedBase + 13L)
+ppd <- samplePriorPredictive(binomialSampler, n.samples = 400L, type = "ppd")
+trialsByDraw <- matrix(binomialTrials, 400L, nPrior, byrow = TRUE)
+expect_true(all(ppd >= 0 & ppd <= trialsByDraw))
+expect_true(all(ppd[, binomialTrials == 20L] %in% 0:20))
+expect_true(max(ppd[, binomialTrials == 20L]) > 5)
+ev <- samplePriorPredictive(binomialSampler, n.samples = 400L)
+expect_true(abs(mean(ppd / trialsByDraw) - mean(ev)) < 0.03)
+ppd <- samplePriorPredictive(
+  binomialSampler,
+  x.test = xPrior,
+  n.samples = 20L,
+  type = "ppd"
+)
+expect_true(all(ppd %in% c(0, 1)))
+
+# the training offset is in every draw at the training rows, an offset.test
+# given there replacing it
+trainingOffset <- rep(c(-2, 0, 2), length.out = nPrior)
+offsetGaussian <- dbarts(
+  xPrior,
+  rnorm(nPrior),
+  n.trees = 10L,
+  control = control.seeded,
+  offset = trainingOffset
+)
+expect_identical(
+  samplePriorPredictive(offsetGaussian, n.samples = 3L),
+  samplePriorPredictive(
+    offsetGaussian,
+    x.test = xPrior,
+    offset.test = trainingOffset,
+    n.samples = 3L
+  )
+)
+expect_identical(
+  samplePriorPredictive(offsetGaussian, offset.test = 1, n.samples = 3L),
+  samplePriorPredictive(
+    offsetGaussian,
+    x.test = xPrior,
+    offset.test = 1,
+    n.samples = 3L
+  )
 )
 
 # an improper leaf prior has no prior draws, by either spelling
