@@ -1561,8 +1561,64 @@ for (fitName in names(membership)) {
   expect_identical(drawn, extract(activeOnly, "ppd"), info = fitName)
 }
 expect_equal(nobs(membership$probit), sum(df$m))
-# weights identically 1 on a membership family are no weights
-expect_null(quick(yb ~ x1 + x2, df, weights = rep(1, n))$weights)
+# weights given as all ones are carried as given, over the fit's rows, on
+# every family, while the data object holds them as none: the fit draws and
+# reads as one given none, and fit$weights is never the test rows' weights
+# (dec-B728)
+df$one <- 1
+testRows <- df[1:5, ]
+testRows$one <- c(1, 0, 1, 1, 1)
+allOnes <- list(
+  probit = list(yb ~ x1 + x2, "probit"),
+  ordinal = list(yo ~ x1 + x2, "ordinal"),
+  nbinom = list(yc ~ x1 + x2, "nbinom"),
+  multinomial = list(ym ~ x1 + x2, "multinomial"),
+  gaussian = list(y ~ x1 + x2, "gaussian")
+)
+for (fitName in names(allOnes)) {
+  formula <- allOnes[[fitName]][[1L]]
+  family <- allOnes[[fitName]][[2L]]
+  given <- quick(formula, df, weights = one, test = testRows, family = family)
+  none <- quick(formula, df, test = testRows, family = family)
+  expect_identical(given$weights, rep(1, n), info = fitName)
+  expect_identical(given$weights.test, testRows$one, info = fitName)
+  expect_identical(nobs(given), nobs(none), info = fitName)
+  expect_identical(
+    extract(given, "loglik"),
+    extract(none, "loglik"),
+    info = fitName
+  )
+  # one given none carries a weights element too, NULL, on every family
+  expect_true("weights" %in% names(none), info = fitName)
+  expect_null(none$weights, info = fitName)
+}
+expect_identical(
+  quick(yb ~ x1 + x2, df, weights = rep(1, n), family = "probit")$weights,
+  rep(1, n)
+)
+# over the rows na.action leaves
+dfMissing <- df
+dfMissing$x1[3L] <- NA
+expect_identical(
+  quick(
+    yb ~ x1 + x2,
+    dfMissing,
+    weights = one,
+    family = "probit",
+    na.action = na.omit
+  )$weights,
+  rep(1, n - 1L)
+)
+# a copy keeps the record, and $setWeights replaces it as creation sets it
+held <- dbarts(yb ~ x1 + x2, df, weights = one, family = "probit")
+expect_identical(dbarts:::fitWeightsRecord(held$copy())$weights, rep(1, n))
+held$setWeights(df$m)
+expect_identical(dbarts:::fitWeightsRecord(held)$weights, df$m)
+held$setWeights(rep(1, n))
+expect_null(held$data@weights)
+expect_identical(dbarts:::fitWeightsRecord(held)$weights, rep(1, n))
+# a gaussian-type fit given none never reads its weights.type as its weights
+expect_null(quick(y ~ x1 + x2, df)$weights)
 
 # a count weight multiplies the row's log density on nbinom and multinomial
 countedNbinom <- quick(

@@ -310,12 +310,13 @@ fitActiveRows <- function(sampler) {
 }
 
 ## Puts on a packaged fit the weights its sampler fit with, on every family:
-## the training rows' and the test rows', which a test row is drawn under as a
-## training row of that weight is. On probit and ordinal they are 0/1
-## membership, which fitActiveRows also records, and every reader takes them as
-## such. A gaussian-type fit (gaussian, Student-t, a variance forest) also
-## records how they are read, weights.type, weighted or not; every other family
-## reads its weights as counts or 0/1 membership, which its family says.
+## the training rows' as given over the fit's rows, and the test rows', which a
+## test row is drawn under as a training row of that weight is. On probit,
+## ordinal and nbinom 0/1 weights are membership, which fitActiveRows also
+## records, and every reader takes them as such. A gaussian-type fit
+## (gaussian, Student-t, a variance forest) also records how they are read,
+## weights.type, weighted or not; every other family reads its weights as
+## counts or 0/1 membership, which its family says.
 withFitWeights <- function(result, sampler) {
   data <- sampler$data
   if (length(data@weights.test) > 0L) {
@@ -326,19 +327,24 @@ withFitWeights <- function(result, sampler) {
   result
 }
 
-## The weights a fit of `sampler` carries and, on a gaussian-type fit, their
-## reading, as a list of the fit's elements. Where that fit has no weights the
-## element is there as NULL, so fit$weights matches it exactly and never
-## partially matches weights.type.
+## The weights a fit of `sampler` carries, as they were given over its rows,
+## and, on a gaussian-type fit, their reading, as a list of the fit's
+## elements: all ones where they were given so and the data object records
+## them as none. Where the fit was given none the element is there as NULL, on
+## every family, so fit$weights matches it exactly and never partially matches
+## weights.test or weights.type.
 fitWeightsRecord <- function(sampler) {
-  weights <- sampler$data@weights
-  if (length(weights) == 0L) {
-    weights <- NULL
+  data <- sampler$data
+  weights <- if (length(data@weights) > 0L) {
+    data@weights
+  } else if (isTRUE(sampler$weightsAsNone)) {
+    rep(1, NROW(data@y))
   }
-  if (!identical(sampler$model@family, "gaussian")) {
-    return(if (is.null(weights)) list() else list(weights = weights))
+  record <- list(weights = weights)
+  if (identical(sampler$model@family, "gaussian")) {
+    record$weights.type <- sampler$model@weights.type
   }
-  list(weights = weights, weights.type = sampler$model@weights.type)
+  record
 }
 
 ## A sampler's record of every basis written as code, by the forests' labels,

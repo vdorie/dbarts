@@ -2004,6 +2004,8 @@ bartcoreSamplerSetData <- function(
   if (inherits(tryResult, "error")) {
     stop(tryResult)
   }
+  # the new data object holds its weights as given
+  sampler$weightsAsNone <- FALSE
   # the records are the sampler's, whatever the object handed in carried
   sampler$dataHeld@missing.seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
   records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)

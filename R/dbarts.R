@@ -2048,6 +2048,7 @@ dbarts <- function(
     spec$data,
     periods = heldPeriods
   )
+  sampler$weightsAsNone <- !is.null(data@weights) && is.null(spec$data@weights)
   # the sampler raised one text naming the response with whatever else was
   # read from every row, a multiplier's scale or a leaf's standardization
   if (
@@ -3476,7 +3477,12 @@ dbartsSampler <- setRefClass(
     # sampler re-created from its stored state - what getPointer does after a
     # save and load - would silently return every masked row to the
     # likelihood.
-    activeRows = "ANY"
+    activeRows = "ANY",
+    # TRUE where the weights the sampler was last given, at creation or by
+    # setWeights, were all ones on a family whose data object records those
+    # as none (enforceWeightPolicy), so the fit record gives them back as
+    # given; data@weights holds every other vector as given.
+    weightsAsNone = "logical"
   ),
   methods = list(
     initialize = function(
@@ -3760,8 +3766,10 @@ dbartsSampler <- setRefClass(
       # setForestWeights on either sampler duplicates before mutating. The
       # mask rides neither the state nor the data object, so the copy takes
       # both mirrors before the install, which puts them back after the state.
+      # Nor does the record of all-ones weights held as none.
       dupe$forestWeights <- forestWeights
       dupe$activeRows <- activeRows
+      dupe$weightsAsNone <- weightsAsNone
       if (!is.null(installing)) {
         # as a reload installs it, not as a live setState: the state can hold
         # a saved-tree store of another capacity than this control names
@@ -4324,15 +4332,12 @@ dbartsSampler <- setRefClass(
       )
 
       oldWeights <- data@weights
+      oldAsNone <- weightsAsNone
       # all ones on a membership family is every row in, which the data
       # object records as no weights, as creation does
-      selfEnv$dataHeld@weights <- if (
-        isMaskedWeightFamily(model@family) && all(weights == 1)
-      ) {
-        NULL
-      } else {
-        weights
-      }
+      asNone <- isMaskedWeightFamily(model@family) && all(weights == 1)
+      selfEnv$dataHeld@weights <- if (asNone) NULL else weights
+      selfEnv$weightsAsNone <- asNone
       tryResult <- tryCatch(
         .Call(
           C_dbarts_bartcore_setWeights,
@@ -4344,6 +4349,7 @@ dbartsSampler <- setRefClass(
         ),
         error = function(e) {
           selfEnv$dataHeld@weights <- oldWeights
+          selfEnv$weightsAsNone <- oldAsNone
           e
         }
       )
