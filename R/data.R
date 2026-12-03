@@ -2481,19 +2481,33 @@ classifyResponse <- function(y) {
 ## logistic family.
 binomialResponseAttr <- "dbartsBinomialResponse"
 
-## A data frame as the matrix interface's response, which no family reads:
-## the counts a binomial or multinomial response gives are a matrix, as glm
-## takes them.
-refuseDataFrameResponse <- function(y) {
-  if (is.data.frame(y)) {
+## A data frame as the matrix interface's response, one rule for every
+## family: an all-numeric frame is its numeric matrix (a single column its
+## vector, as d[[1]] is), which the family then reads as it reads any matrix
+## of that width; a frame with a column that is not numeric is refused,
+## advising the vector, which says what the column is. Anything else is
+## returned as it is.
+readResponseFrame <- function(y) {
+  if (!is.data.frame(y)) {
+    return(y)
+  }
+  if (length(y) == 0L) {
+    stop("'y' is a data frame with no columns", call. = FALSE)
+  }
+  numeric <- vapply(y, is.numeric, NA)
+  if (!all(numeric)) {
     stop(
-      "'y' is a data frame; give the response as a vector, or counts such ",
-      "as a binomial's successes and failures as a matrix, ",
-      "cbind(successes, failures) or as.matrix(y)",
+      "'y' is a data frame with a column that is not numeric ('",
+      names(y)[!numeric][1L],
+      "'); give the response as a vector, d$y or d[[1]]",
       call. = FALSE
     )
   }
-  invisible(NULL)
+  y <- as.matrix(y)
+  if (ncol(y) == 1L) {
+    return(y[, 1L])
+  }
+  y
 }
 
 refuseMultiColumnResponse <- function(y) {
@@ -4097,7 +4111,7 @@ dbartsData <- function(
       )
     }
 
-    refuseDataFrameResponse(data)
+    data <- readResponseFrame(data)
     refuseMultiColumnResponse(data)
     coded <- codeResponse(data)
     y <- coded$y

@@ -2345,6 +2345,9 @@ autoRawResponse <- function(formula, data, dataIsMissing, callingEnv) {
     return(NULL)
   } else if (dataIsMissing) {
     return(NULL)
+  } else if (is.data.frame(data)) {
+    # a frame that cannot be a response is refused where it is read
+    tryCatch(readResponseFrame(data), error = function(e) NULL)
   } else {
     data
   }

@@ -1045,19 +1045,38 @@ rm(gapRows, passed, weightGap, omitted, bothGaps, absentFit)
 rm(testDraws, partialFit, weightedFit, binaryRows, binaryFit, gapRefusal)
 rm(weightedDraws, unweighted, unweightedDraws, noCountsFit, noCountsDraws)
 
-# --- call 84: a data frame as the matrix interface's response is refused,
-# naming cbind() and a matrix ---
+# --- a data frame of numbers as the matrix interface's response is its
+# matrix: the pair of successes and failures under a binomial family ---
 
-for (entry in list(dbarts::bart, dbarts::xbart, dbarts::dbarts)) {
+for (entry in list(dbarts::bart, dbarts::dbarts)) {
   expect_identical(
     refusal(entry(X, data.frame(k = bnm$k, f = bnm$f), family = binomial)),
-    paste0(
-      "'y' is a data frame; give the response as a vector, or counts such ",
-      "as a binomial's successes and failures as a matrix, ",
-      "cbind(successes, failures) or as.matrix(y)"
-    )
+    NA_character_
   )
 }
+# xbart reads the frame as it reads the matrix, and refuses both alike
+expect_identical(
+  refusal(dbarts::xbart(
+    X,
+    data.frame(k = bnm$k, f = bnm$f),
+    family = binomial
+  )),
+  refusal(dbarts::xbart(X, cbind(k = bnm$k, f = bnm$f), family = binomial))
+)
+framed <- quietly(dbarts::dbarts(
+  X,
+  data.frame(k = bnm$k, f = bnm$f),
+  family = binomial,
+  n.trees = 5L
+))
+matrixed <- quietly(dbarts::dbarts(
+  X,
+  as.matrix(data.frame(k = bnm$k, f = bnm$f)),
+  family = binomial,
+  n.trees = 5L
+))
+expect_identical(framed$data@counts, matrixed$data@counts)
+rm(framed, matrixed)
 rm(entry, refusal)
 
 rm(fit, zeroRows, fitBinomial, quietly, fitArgs, counts, X, trials, bnm, n)

@@ -236,6 +236,16 @@ xbart <- function(
   # and failures, as bart() reads it: on a formula the data object reads them
   # off the model frame, and on the matrix interface they ride its counts
   handed <- list(formula = formula)
+  # a data frame of numbers as the matrix interface's response is its matrix,
+  # as at bart()
+  if (
+    !missing(data) &&
+      is.data.frame(data) &&
+      !is.formula(formula) &&
+      !inherits(formula, "dbartsData")
+  ) {
+    data <- readResponseFrame(data)
+  }
   if (identical(family, "logistic")) {
     if (is.formula(formula)) {
       attr(handed$formula, binomialResponseAttr) <- TRUE

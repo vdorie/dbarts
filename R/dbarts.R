@@ -1379,6 +1379,11 @@ dbarts <- function(
     !inherits(formula, "dbartsData") &&
     !inherits(formula, "dgCMatrix") &&
     !missing(data)
+  # a data frame of numbers is its matrix on every family; the multinomial
+  # reads its own shapes (resolveMultinomialCounts)
+  if (directResponse && is.data.frame(data) && family != "multinomial") {
+    data <- readResponseFrame(data)
+  }
   responseIsSurv <- directResponse && inherits(data, "Surv")
   # a caller-built dbartsData object (dbartsData(Surv(...) ~ ., data), called
   # directly rather than through dbarts()) can ALREADY carry the same
@@ -4105,6 +4110,11 @@ dbartsSampler <- setRefClass(
       # levels the sampler recorded: a multinomial sampler's one-trial rows
       # as categories, a binary sampler's two as 0 and 1
       asFactor <- FALSE
+      # a data frame of numbers is its matrix, as at creation; a multinomial
+      # sampler reads its own shapes (bartcoreSamplerSetCounts)
+      if (!samplerCarriesCounts(.self)) {
+        y <- readResponseFrame(y)
+      }
       if (is.factor(y) || is.character(y)) {
         if (samplerCarriesCounts(.self)) {
           y <- factorAsCounts(.self, y)
