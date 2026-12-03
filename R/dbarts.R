@@ -2201,7 +2201,7 @@ donorColumnMaps <- function(sampler, donorSampler, donorState) {
     from <- tableOf(donorTables, i)
     if (is.na(j)) {
       if (donorTypes[i] == CATEGORICAL_VARIABLE) {
-        levels[[i]] <- rep(NA_integer_, donorLevelCount(donorX, i, from))
+        levels[[i]] <- rep(NA_integer_, donorLevelCount(donorSampler, i, from))
       }
       next
     }
@@ -2236,21 +2236,12 @@ donorColumnMaps <- function(sampler, donorSampler, donorState) {
 }
 
 # The level count of a donor's unordered factor column i: its labels', or for
-# a column of codes, one past the largest.
-donorLevelCount <- function(x, i, labels) {
+# a column of codes, the count the donor's engine recorded at creation.
+donorLevelCount <- function(donorSampler, i, labels) {
   if (!is.null(labels)) {
     return(length(labels))
   }
-  codes <- rawPredictorMatrix(x)
-  if (is.null(codes)) {
-    stop(
-      "warm-start donor's factor column '",
-      colnames(x)[i],
-      "' has no labels to match by name",
-      call. = FALSE
-    )
-  }
-  as.integer(max(codes[, i], -1, na.rm = TRUE)) + 1L
+  .Call(C_dbarts_bartcore_categoryCounts, donorSampler$getPointer())[[i]]
 }
 
 # Where each cut point of an ordered factor with labels 'from' goes among one

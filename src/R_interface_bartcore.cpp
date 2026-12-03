@@ -5921,6 +5921,21 @@ SEXP bartcore_numForests(SEXP ptrExpr) {
     static_cast<int>(holder.sampler->shape().numForests));
 }
 
+// Each column's level count as the store recorded it at creation, 0 for a
+// column not split by subset: what a warm start reads for a donor's factor
+// column of codes, whose labels R does not hold.
+SEXP bartcore_categoryCounts(SEXP ptrExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  const bartcore::ColumnStore& store(holder.sampler->data());
+  SEXP result =
+    PROTECT(Rf_allocVector(INTSXP, static_cast<R_xlen_t>(store.numPredictors)));
+  for (size_t j = 0; j < store.numPredictors; ++j)
+    INTEGER(result)[j] = store.splitsBySubset(j)
+      ? static_cast<int>(store.categoryCounts[j]) : 0;
+  UNPROTECT(1);
+  return result;
+}
+
 // The engine's own test row count, which the R object's x.test slot mirrors.
 // An install that fails part way leaves the engine with none while a refusal
 // leaves the previous rows in place, so R's error path reads this to tell

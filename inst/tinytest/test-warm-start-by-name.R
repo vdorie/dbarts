@@ -192,6 +192,28 @@ expect_identical(
   routesOf(inOrderPooled, pooled)
 )
 
+# a donor's factor of codes, which the recipient lacks, is cut back at the
+# level count its engine recorded, not the codes its data holds now
+codes <- cbind(
+  u = runif(n),
+  v = as.numeric(sample(0L:69L, n, TRUE)),
+  w = as.numeric(sample(0L:69L, n, TRUE))
+)
+attr(codes, "varTypes") <- c(0L, 1L, 1L)
+yCodes <- codes[, "u"] + (codes[, "v"] %% 3) / 2 + rnorm(n, 0, 0.2)
+codesDonor <- dbarts::dbarts(codes, yCodes, n.trees = 20L, control = control)
+invisible(codesDonor$run(40L, 5L))
+codesDonor$setPredictor(pmin(codes[, "v"], 39), 2L)
+lacking <- codes[, c("u", "w")]
+attr(lacking, "varTypes") <- c(0L, 1L)
+expect_true(grepl(
+  "; donor columns not in this fit: v$",
+  lineOf(
+    dbarts::dbarts(lacking, yCodes, n.trees = 20L, control = control),
+    codesDonor
+  )
+))
+
 # ---- an ordered factor -------------------------------------------------------
 
 # a level added below the donor's: every cut has one place, clean
