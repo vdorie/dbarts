@@ -1610,7 +1610,7 @@ resolveSamplerSpec <- function(
     }
     hasBasis <- !vapply(data@bases, is.null, logical(1L))
     params <- forestParams(specs, hasBasis, fitTree)
-    statements <- forestStatements(specs, hasBasis)
+    statements <- forestStatements(specs)
     treeCounts <- vapply(params, function(forest) as.integer(forest[1L]), 0L)
     forestColumns <- lapply(
       seq_len(numForests),

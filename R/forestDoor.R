@@ -470,7 +470,7 @@ modelWithCoefficient <- function(sampler, model, index, amplitude, sd) {
   record@held.amplitude <- identical(amplitude, "fixed")
   record@amplitude.df <- if (is(amplitude, "dbartsStudentPrior")) {
     as.double(amplitude@df)
-  } else if (is(amplitude, "dbartsNormalPrior") && !hasBasis) {
+  } else if (is(amplitude, "dbartsNormalPrior")) {
     Inf
   } else {
     NA_real_

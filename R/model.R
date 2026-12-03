@@ -2488,11 +2488,11 @@ plainTreeCounts <- function(specs, hasBasis, numTrees) {
 ## What each forest states of its size and its coefficient's prior, as the
 ## forests' record carries it to the engine: `sd`, in the response's units, as
 ## written and NA where none is stated, and `amplitude.df`, a student()
-## coefficient's df, Inf for a normal() coefficient on a forest with no basis,
-## where it is what draws the forest, and NA elsewhere, as normal() on a basis
-## forest, which is that forest's default; present only where some forest states
-## one, so that a record made without it is as it was.
-forestStatements <- function(specs, hasBasis) {
+## coefficient's df, Inf for a normal() one, and NA where none is stated, on
+## every forest: a stated normal() is a statement on a basis forest too, whose
+## default it is, so the record tells it from none; present only where some
+## forest states one, so that a record made without it is as it was.
+forestStatements <- function(specs) {
   statements <- list(
     sd = vapply(
       specs,
@@ -2506,7 +2506,7 @@ forestStatements <- function(specs, hasBasis) {
       spec <- specs[[index]]
       if (is(spec$amplitude, "dbartsStudentPrior")) {
         spec$amplitude@df
-      } else if (is(spec$amplitude, "dbartsNormalPrior") && !hasBasis[index]) {
+      } else if (is(spec$amplitude, "dbartsNormalPrior")) {
         Inf
       } else {
         NA_real_

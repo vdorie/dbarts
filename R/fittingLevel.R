@@ -303,14 +303,16 @@ levelLeafPrior <- function(sampler, given, stored, givenSds, door) {
 }
 
 ## The coefficients a model given to $setModel states, each written on
-## `stored`, the model after the level's and the sds' writes, as $setForest(f,
-## amplitude = ) writes it, as a list of the model and, by forest position, the
-## sd to install beside each coefficient: `sds`'s for that forest, NA where it
-## has none. A record cannot tell normal() on a forest with a basis from no
-## statement, so a coefficient is read as its record reads, a record stating
-## none giving the forest's default, and one that differs from the sampler's
-## is installed. Each is checked, as the door checks it, against the model as
-## the earlier writes leave it, before anything is written.
+## `stored`, the model after the level's and the sds' writes, as a list of the
+## model and, by forest position, the sd to install beside each coefficient the
+## engine is given: `sds`'s for that forest, NA where it has none. A record
+## stating no coefficient (neither held nor a df) is left, as every number the
+## model does not state is. A stated one is recorded as a statement whatever
+## its value. Where it differs from the prior in force it is written as
+## $setForest(f, amplitude = ) writes it, checked as the door checks it
+## against the model as the earlier writes leave it, before anything is
+## written; where it is the prior in force only the record takes it, the
+## engine given it where its row does not already carry it.
 statedCoefficients <- function(sampler, given, stored, sds) {
   model <- sampler$model
   installs <- list()
@@ -324,42 +326,40 @@ statedCoefficients <- function(sampler, given, stored, sds) {
   for (index in seq_along(model@forests)) {
     own <- model@forests[[index]]
     stated <- given@forests[[index]]
+    prior <- statedCoefficientPrior(stated@amplitude.df, stated@held.amplitude)
     if (
-      identical(stated@held.amplitude, own@held.amplitude) &&
-        identical(stated@amplitude.df, own@amplitude.df)
+      is.null(prior) ||
+        (identical(stated@held.amplitude, own@held.amplitude) &&
+          identical(stated@amplitude.df, own@amplitude.df))
     ) {
       next
     }
     label <- doorForestLabel(model, index)
-    prior <- statedCoefficientPrior(stated@amplitude.df, stated@held.amplitude)
-    if (is.null(prior)) {
-      prior <- if (is.null(sampler$data@bases[[index]])) fixed() else normal()
-    }
-    changed <- list(
-      amplitude = validateForestAmplitude(prior, label),
-      sd = sds[[as.character(index)]]
-    )
-    checkForestStatement(
-      sampler,
-      index,
-      changed,
-      label,
-      ptr,
-      model = stored,
-      sharers = recordSharers(stored)
-    )
-    stored <- modelWithCoefficient(
-      sampler,
-      stored,
-      index,
-      changed$amplitude,
-      NULL
-    )
-    installs[[as.character(index)]] <- if (is.null(changed$sd)) {
-      NA_real_
+    sd <- sds[[as.character(index)]]
+    amplitude <- validateForestAmplitude(prior, label)
+    raw <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, index - 1L)
+    inForce <- validateForestAmplitude(forestCoefficientInForce(raw), label)
+    if (sameCoefficientPrior(amplitude, inForce)) {
+      stored@forests[[index]]@held.amplitude <- stated@held.amplitude
+      stored@forests[[index]]@amplitude.df <- stated@amplitude.df
+      carried <- (raw[[1L, "amplitude.held"]] != 0) == stated@held.amplitude &&
+        identical(is.na(raw[[1L, "amplitude.df"]]), is.na(stated@amplitude.df))
+      if (carried) {
+        next
+      }
     } else {
-      changed$sd
+      checkForestStatement(
+        sampler,
+        index,
+        list(amplitude = amplitude, sd = sd),
+        label,
+        ptr,
+        model = stored,
+        sharers = recordSharers(stored)
+      )
+      stored <- modelWithCoefficient(sampler, stored, index, amplitude, NULL)
     }
+    installs[[as.character(index)]] <- if (is.null(sd)) NA_real_ else sd
   }
   list(model = stored, installs = installs)
 }
@@ -500,8 +500,8 @@ statedForestSds <- function(sampler, stored, givenSds) {
 ## The once-per-session message, silenced by suppressMessages, naming each
 ## number a forest of the sampler states as its own and `given` does not, kept
 ## by $setModel in `stored`, where a sampler created from `given` would run
-## another: a power or base, an sd, and a part of a shared total, which is
-## never stated and is set when a sampler is created.
+## another: a power or base, an sd, a coefficient's prior, and a part of a
+## shared total, which is never stated and is set when a sampler is created.
 noteSetModelKept <- function(sampler, stored, given) {
   key <- "setModel.kept"
   if (
@@ -554,6 +554,36 @@ noteSetModelKept <- function(sampler, stored, given) {
           " changes it)"
         )
       )
+    }
+    ownPrior <- statedCoefficientPrior(own@amplitude.df, own@held.amplitude)
+    if (
+      !is.null(ownPrior) &&
+        is.null(statedCoefficientPrior(
+          stated@amplitude.df,
+          stated@held.amplitude
+        ))
+    ) {
+      default <- if (is.null(sampler$data@bases[[index]])) fixed() else normal()
+      ownPrior <- validateForestAmplitude(ownPrior, label)
+      default <- validateForestAmplitude(default, label)
+      if (!sameCoefficientPrior(ownPrior, default)) {
+        kept <- c(
+          kept,
+          paste0(
+            label,
+            "'s coefficient ",
+            coefficientInWords(ownPrior),
+            " (the model states none; ",
+            setForestCall(
+              stored,
+              index,
+              "amplitude",
+              coefficientInWords(default)
+            ),
+            " changes it)"
+          )
+        )
+      }
     }
     if (
       !is.na(own@share) && !is.na(stated@share) && own@share != stated@share

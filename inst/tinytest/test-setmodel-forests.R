@@ -959,9 +959,9 @@ for (entries in list(
 }
 
 ## --- a coefficient's prior the model states (dec-B744) ------------------------
-# each as $setForest writes it; a record stating none reads as the forest's
-# default, which a record cannot tell from normal() on a forest with a basis
+# each as $setForest writes it; a record stating none is left (dec-B652)
 studentTau <- list(mu = list(), tau = c(factorBasis, amplitude = student(4)))
+normalTau <- list(mu = list(), tau = c(factorBasis, amplitude = normal()))
 drawnMu <- oneCandidate(amplitude = normal())
 coefficientCases <- list(
   list("tau's student(4)", oneCandidate(), studentTau, "tau", student(4)),
@@ -972,9 +972,21 @@ coefficientCases <- list(
     "tau",
     fixed()
   ),
-  list("tau's default", studentTau, oneCandidate(), "tau", normal()),
+  list(
+    "tau's normal() over student(4)",
+    studentTau,
+    normalTau,
+    "tau",
+    normal()
+  ),
   list("mu's normal()", oneCandidate(), drawnMu, "mu", normal()),
-  list("mu's default", drawnMu, oneCandidate(), "mu", fixed())
+  list(
+    "mu's fixed() over normal()",
+    drawnMu,
+    oneCandidate(amplitude = fixed()),
+    "mu",
+    fixed()
+  )
 )
 for (entry in coefficientCases) {
   case(paste("$setModel as $setForest:", entry[[1L]]), {
@@ -985,6 +997,28 @@ for (entry in coefficientCases) {
     expectTwin(live, door)
     expectContinues(live)
   })
+}
+# normal() on a forest with a basis is its default: stated or not it draws
+# the same, and a model stating it records the statement
+for (basis in list(factorBasis, list(basis = ~dose, n.trees = 6L))) {
+  case(
+    paste("a basis forest's normal(), stated or not:", deparse(basis$basis)),
+    {
+      bare <- build(list(mu = list(), tau = basis))
+      stating <- build(list(mu = list(), tau = c(basis, amplitude = normal())))
+      same(stating$model@forests[[2L]]@amplitude.df, Inf, "recorded")
+      same(stating$getForest("tau")$amplitude, normal(), "read back")
+      same(draws(bare), draws(stating), "draws")
+      live <- build(list(mu = list(), tau = basis))
+      live$setModel(stating$model)
+      same(live$model@forests[[2L]]@amplitude.df, Inf, "$setModel records it")
+      expectTwin(
+        live,
+        build(list(mu = list(), tau = c(basis, amplitude = normal()))),
+        "$setModel"
+      )
+    }
+  )
 }
 case("$setModel as $setForest: a coefficient and an sd in one call", {
   live <- build(oneCandidate())
@@ -1049,6 +1083,43 @@ case("$setModel: a kept power is named with its door", {
     "forest \"mu2\"'s power 3 (the model's 2.5; $setForest(\"mu2\", power = 2.5)"
   )
   same(depthOf(live, 2L, "power"), 3, "kept")
+})
+case("$setModel: an unstated coefficient is kept and named", {
+  # the level-only model states no coefficient: tau keeps student(4)
+  live <- build(studentTau)
+  door <- build(studentTau)
+  onceState[[keptKey]] <- NULL
+  texts <- keptMessages(live$setModel(build(oneCandidate(), power = 2.5)$model))
+  door$setTreePrior(power = 2.5)
+  expectTwin(live, door)
+  expectFound(
+    texts,
+    paste0(
+      "forest \"tau\"'s coefficient student(4) (the model states none; ",
+      "$setForest(\"tau\", amplitude = normal()) changes it)"
+    )
+  )
+  # mu keeps normal(), its record as creation writes it
+  live <- build(drawnMu)
+  door <- build(drawnMu)
+  suppressMessages(live$setModel(build(oneCandidate(), power = 2.5)$model))
+  door$setTreePrior(power = 2.5)
+  same(live$model@forests[[1L]]@held.amplitude, FALSE, "mu drawn")
+  same(live$model@forests[[1L]]@amplitude.df, Inf, "mu's normal()")
+  expectTwin(live, door, "mu")
+  # one of three forests with no basis keeps its normal() and its sd
+  stating <- list(
+    mu1 = list(amplitude = normal(), sd = 0.5),
+    mu2 = list(),
+    mu3 = list()
+  )
+  live <- build(stating)
+  door <- build(stating)
+  suppressMessages(live$setModel(build(followers, power = 2.5)$model))
+  door$setTreePrior(power = 2.5)
+  same(live$model@forests[[1L]]@amplitude.df, Inf, "mu1's normal()")
+  same(live$model@forests[[1L]]@sd, 0.5, "mu1's sd")
+  expectTwin(live, door, "three forests")
 })
 case("$setModel: nothing kept that differs, no message", {
   onceState[[keptKey]] <- NULL

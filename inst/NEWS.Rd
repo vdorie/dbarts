@@ -897,10 +897,10 @@
             forests that state none of their own, and the one forest with no
             basis whatever it states. \code{$setModel} records a forest's
             own \code{sd}, \code{power} or \code{base}, and the variance
-            forest's \code{power} or \code{base}, as a statement wherever
-            the model's record states one, and installs those and a
-            forest's coefficient prior as those methods write them; it
-            leaves a number the record does not state and the parts of a
+            forest's \code{power} or \code{base}, and a forest's
+            coefficient prior, as a statement wherever the model's record
+            states one, and installs those as those methods write them; it
+            leaves what the record does not state and the parts of a
             shared total, saying once per session where one so kept
             differs from what a sampler created from the model would run,
             and refuses, by name and before storing anything, a model that

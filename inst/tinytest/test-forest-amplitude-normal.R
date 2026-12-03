@@ -514,11 +514,11 @@ expect_identical(
 )
 expect_identical(
   statementsOf(list(forest(), forest(basis = zf, amplitude = normalPrior()))),
-  c(NaN, NaN)
+  c(NaN, Inf)
 )
 
-# and on the record creation reads: Inf on the forest stating it, NA beside it
-# and where none is stated, as on a basis forest whose normal() is its default
+# and on the record creation reads: Inf on the forest stating it, a basis
+# forest whose normal() is its default included, and NA where none is stated
 recordOf <- function(forests) {
   vapply(make(forests)$model@forests, slot, 0, "amplitude.df")
 }
@@ -532,17 +532,18 @@ expect_identical(
 )
 expect_identical(
   recordOf(list(forest(), forest(basis = zf, amplitude = normalPrior()))),
-  c(NA_real_, NA_real_)
+  c(NA_real_, Inf)
 )
 
-# --- a basis forest's normal() is its default: same record, same draws ---
+# --- a basis forest's normal() is its default: a statement, same draws ---
 for (basis in list(zf, dose)) {
   written <- make(list(
     forest(),
     forest(basis = basis, amplitude = normalPrior())
   ))
   leftOut <- make(list(forest(), forest(basis = basis)))
-  expect_identical(written$getLeafPrior(2L)$amplitude, NULL)
+  expect_identical(written$getLeafPrior(2L)$amplitude, normalPrior())
+  expect_identical(leftOut$getLeafPrior(2L)$amplitude, NULL)
   expect_identical(written$run(0L, 5L)$train, leftOut$run(0L, 5L)$train)
 }
 

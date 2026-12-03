@@ -150,7 +150,7 @@ transitions <- list(
     factorModel(", amplitude = fixed()"),
     2L,
     normal(),
-    factorModel(""),
+    factorModel(", amplitude = normal()"),
     TRUE,
     "factor",
     c(0, 1)
@@ -170,7 +170,7 @@ transitions <- list(
     factorModel(", amplitude = student(3)"),
     2L,
     normal(),
-    factorModel(""),
+    factorModel(", amplitude = normal()"),
     FALSE,
     "factor",
     NULL
@@ -210,7 +210,7 @@ transitions <- list(
     numericModel(", amplitude = student(3)"),
     2L,
     normal(),
-    numericModel(""),
+    numericModel(", amplitude = normal()"),
     FALSE,
     "numeric",
     NULL
@@ -873,10 +873,18 @@ case("$setModel, a coefficient and a tree count", {
   saved <- live$model
   same(refusal(live$setModel(live$model)), "taken", "its own model")
   live$setForest(2L, amplitude = fixed())
-  # a coefficient the record states is installed as $setForest installs it
-  # (dec-B744): the saved record's default draws again
-  same(refusal(live$setModel(saved)), "taken", "the saved default")
+  # a coefficient the record does not state is left (dec-B652); one it states
+  # is installed as $setForest installs it (dec-B744)
+  same(
+    refusal(suppressMessages(live$setModel(saved))),
+    "taken",
+    "the saved model, stating none"
+  )
+  same(live$model@forests[[2L]]@held.amplitude, TRUE, "held kept")
+  saved@forests[[2L]]@amplitude.df <- Inf
+  same(refusal(live$setModel(saved)), "taken", "normal() stated")
   same(live$model@forests[[2L]]@held.amplitude, FALSE, "drawn again")
+  same(live$getForest(2L)$amplitude, normal(), "normal() in force")
   drawn <- live$model
   drawn@forests[[2L]]@amplitude.df <- 3
   same(refusal(live$setModel(drawn)), "taken", "student(3)")
