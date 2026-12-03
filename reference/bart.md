@@ -1301,7 +1301,13 @@ nobs(object, ...)
   `n.samples`, which already counts the draws one `run()` call returns
   and is NOT divided by thinning: that layer's sampler can be `run()`
   repeatedly with a different count each time, so its `n.samples` is a
-  per-call return count rather than a one-shot total budget.
+  per-call return count rather than a one-shot total budget. A control
+  given to `bart` counts the same way: a count the control states
+  (`n.samples`, `n.burn`) is kept draws and is not divided by thinning
+  again, while one it leaves out takes `bart`'s default, divided by
+  `n.thin`, as a count written in the call to `bart` is. `printEvery`
+  counts kept draws too, so a control stating only `n.thin` prints every
+  100 kept draws.
 
 - n.burn:
 
@@ -2581,7 +2587,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001762
+#> total seconds in loop: 0.001485
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2618,7 +2624,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000962
+#> total seconds in loop: 0.000759
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2653,7 +2659,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001307
+#> total seconds in loop: 0.001122
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2707,7 +2713,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.002018
+#> total seconds in loop: 0.001701
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

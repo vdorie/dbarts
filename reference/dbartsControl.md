@@ -183,7 +183,10 @@ dbartsControl(
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
   `ndpost`) same-named argument, which is a one-shot sweep budget
   divided by thinning; see `bart`'s `n.samples` item for the full
-  boundary. `0` is accepted here (and by
+  boundary. A count a control given to `bart` states is kept draws,
+  which `bart` does not divide by `n.thin`; one it leaves out takes
+  `bart`'s default, divided by `n.thin`. `printEvery` counts kept draws
+  too. `0` is accepted here (and by
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)) - a
   sampler meant to be driven by an outer sampler's own `run()` calls
   rather than this one's; `bart` and `xbart` both return posterior draws

@@ -272,10 +272,11 @@ forest of levels, the levels in the order of the block's columns, and
 text each basis written as code was written as, `NA` for a basis handed
 over as a value and for a forest with none, by which a forest beside
 these data keeps the held basis (`forest(basis = factor(z))` for one
-written `factor(z)`). on the data object a sampler holds it records, for
-each forest of numbers that states no `sd`, the standard deviation of
-its column over the rows in the likelihood when the sampler was first
-created, which that forest's default `sd` was taken from (see `sd` in
+written `factor(z)`). `basis.scale` is `NULL` as created; on the data
+object a sampler holds it records, for each forest of numbers that
+states no `sd`, the standard deviation of its column over the rows in
+the likelihood when the sampler was first created, which that forest's
+default `sd` was taken from (see `sd` in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), and a
 sampler created from such an object is handed it, so a copy, a reload
 and a sampler made again from its own control, model and data have the
@@ -562,7 +563,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x58f22fd00de8>
+#> <environment: 0x5e45a44699f8>
 #> 
 #> $weights
 #> NULL
