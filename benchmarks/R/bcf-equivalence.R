@@ -32,8 +32,9 @@
 #
 # A scenario whose bitwise compare fails falls through to equivalence.R's
 # statistical mode (docs/design/core-generalization.md): per-summary Welch
-# z-scores over each statChannels entry's draws, against the baseline's
-# recorded summaries, |z| >= 4 fails. A channel with no draws axis (a forest's
+# z-scores (ESS-adjusted: the draws are one autocorrelated chain) over each
+# statChannels entry's draws, against the baseline's recorded draws, |z| >= 4
+# fails. A channel with no draws axis (a forest's
 # raw fit/amplitude/varcount snapshot, a transaction's accept/reject verdict)
 # has no statistical fallback and gates its mismatch directly, same as today.
 # A baseline recorded before this mode existed carries no summaries and
@@ -857,20 +858,30 @@ if (mode == "record") {
       next
     }
     bSummaries <- lapply(b[statChannels], drawSummary)
+    # The draws axis is one autocorrelated chain, so the nominal n understates
+    # the Monte Carlo error and a seed-only change fails most runs. With both
+    # arms' raw draws the z takes essCompare's effective sizes; a baseline
+    # that kept only summaries falls back to the nominal denominator.
+    haveRaw <- all(statChannels %in% names(a))
     z <- unlist(Map(
-      function(sa, sb) {
+      function(sa, sb, ch) {
         # A channel whose shape changed would otherwise recycle into a garbage
         # z rather than erroring.
         stopifnot(length(sa$mean) == length(sb$mean))
-        (sa$mean - sb$mean) / sqrt(sa$var / sa$n + sb$var / sb$n)
+        if (haveRaw) {
+          essCompare(a[[ch]], b[[ch]])$z
+        } else {
+          (sa$mean - sb$mean) / sqrt(sa$var / sa$n + sb$var / sb$n)
+        }
       },
       aSummaries,
-      bSummaries
+      bSummaries,
+      statChannels
     ))
     n.warn <- sum(abs(z) > 3, na.rm = TRUE)
     n.fail <- sum(abs(z) > 4, na.rm = TRUE)
     cat(sprintf(
-      "%-14s %d summaries, max |z| = %.2f%s%s\n",
+      "%-14s %d summaries, ESS-adjusted max |z| = %.2f%s%s\n",
       name,
       length(z),
       max(abs(z), na.rm = TRUE),
@@ -933,7 +944,7 @@ if (mode == "record") {
     } else if (crossHost) {
       "\nOK: every gated BCF channel within the cross-host tier 1 bound (snapshot channels exempt)\n"
     } else if (usedStatistical) {
-      "\nOK: every BCF channel identical, or statistically indistinguishable (|z| < 4)\n"
+      "\nOK: every BCF channel identical, or statistically indistinguishable (ESS-adjusted |z| < 4)\n"
     } else {
       "\nOK: every BCF channel bitwise identical across every scenario\n"
     }
