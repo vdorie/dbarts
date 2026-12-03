@@ -485,7 +485,7 @@ mutations <- list(
 )
 
 ## ---- third review: code changed since 7ad0bbea ----------------------------
-## m28-m89 are one-token defects in what landed after the second review: the
+## m28-m91 are one-token defects in what landed after the second review: the
 ## monotone engine, the multi-forest leaf-prior writer, the survival, hurdle,
 ## zero-trial, nbinom, t and ordinal families, predictor-mutation rollback,
 ## data ingestion, the bridge's validation, and the generics. Killers are the
@@ -1126,6 +1126,28 @@ mutations <- c(
       "    codes <- as.integer(data@y)",
       kTests("test-ordinal.R"),
       "ordinal R ingestion: 0-based factor codes handed to the engine (control: the bridge refuses)"
+    ),
+    r3(
+      "m90",
+      "src/bartcore/tree.hpp",
+      "bool leafIsEmpty(int32_t i) const { return at(i).numObservations() == 0; }",
+      "bool leafIsEmpty(int32_t i) const { return at(i).sumWeights <= 0.0; }",
+      kScript("benchmarks/R/mask-redraw-exact.R", c("quick", "gaussian")),
+      "membership rule: the moves' empty-leaf test reads weight, so a leaf of only switched-off rows is vetoed; killed by the mask-redraw gate's gaussian arm"
+    ),
+    r3(
+      "m91",
+      "src/bartcore/model.hpp",
+      paste0(
+        "      double mean = totalFits[i] + (offset_ != nullptr ? offset_[i] : 0.0);\n",
+        "      double sign = 2.0 * y_[i] - 1.0;"
+      ),
+      paste0(
+        "      double mean = 0.0 + (offset_ != nullptr ? offset_[i] : 0.0);\n",
+        "      double sign = 2.0 * y_[i] - 1.0;"
+      ),
+      kScript("benchmarks/R/mask-redraw-exact.R", c("quick", "probit")),
+      "membership rule: the probit latent refresh a mask redraw relies on is handed a zero fit; killed by the mask-redraw gate's probit arm"
     )
   )
 )
