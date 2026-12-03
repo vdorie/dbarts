@@ -83,8 +83,8 @@ matrixPath <- file.path(
 
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
-pinNonDash <- c(table1 = 51L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 181L)
+pinNonDash <- c(table1 = 53L, table2 = 24L)
+pinChecks <- c(table1 = 63L, table2 = 27L, prose = 183L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -305,7 +305,7 @@ buildBase <- function(variant, seed, extra = list()) {
   # no 'test =' for bcf: a treatment forest refuses test predictors outright
   # (docs/design/bcf.md), and none of the cells this fixture backs need one
   args <- switch(
-    variant,
+    sub("\\.bridge$", "", variant),
     gaussian = list(d$x, d$y, test = test, control = ctl(seed), n.trees = 4L),
     student = list(
       d$x,
@@ -652,6 +652,22 @@ doFlatC <- function(sampler, variant) {
 mutate <- list(
   setWeights = function(s, v) {
     nr <- length(s$data@y)
+    if (endsWith(v, ".bridge")) {
+      # [f14]: the bridge takes counts that R's own setter refuses
+      .Call(
+        dbarts:::C_dbarts_bartcore_setWeights,
+        s$getPointer(),
+        as.double(sample(1:3, nr, replace = TRUE)),
+        FALSE,
+        FALSE,
+        NULL
+      )
+      draw <- unlist(s$run(0L, 1L))
+      return(effect(
+        is.numeric(draw) && all(is.finite(draw)),
+        "a draw on count weights"
+      ))
+    }
     w <- if (grepl("logistic", v, fixed = TRUE)) {
       sample(1:3, nr, replace = TRUE)
     } else {
@@ -779,6 +795,9 @@ qualifierVariants <- list(
   "aft|updateScale|a variance forest re-anchored with it" = c("aft", "aft.var"),
   "hetero|setWeights|gaussian" = "hetero",
   "hetero|setWeights|aft" = "aft.var",
+  "nbinom|setWeights|but 0/1" = "nbinom",
+  "nbinom|setWeights|bridge" = "nbinom.bridge",
+  "multinom|setWeights|bridge" = "multinom.bridge",
   "hetero|getLatents|gaussian" = "hetero",
   "hetero|getLatents|aft" = "aft.var",
   "hazard|flatc|as probit" = c("hazard", "hazard.logistic")
@@ -794,7 +813,7 @@ varOwnsText <- "variance forest owns the residual scale"
 tableText <- c(
   "probit|setWeights" = caseWeightsText,
   "ordinal|setWeights" = caseWeightsText,
-  "nbinom|setWeights" = caseWeightsText,
+  "nbinom|setWeights|but 0/1" = "must be non-negative whole numbers",
   "hazard|setWeights" = caseWeightsText,
   "aft|setWeights" = "aft \\(survival\\) models do not support case weights",
   "hetero|setWeights|aft" = "aft \\(survival\\) models do not support case weights",
@@ -1634,32 +1653,20 @@ for (fam in c(
     )
   })
 }
-for (fam in c("weights", "subset", "offset")) {
-  local({
-    fam <- fam
-    addCheck(
-      "prose",
-      sprintf("hurdle bart %s", fam),
-      "R",
-      function(s, seed) {
-        d <- mkXY(seed)
-        extra <- switch(
-          fam,
-          weights = list(weights = rep(1, n)),
-          subset = list(subset = 1:30),
-          offset = list(offset = rep(0, n))
-        )
-        do.call(bart, c(bartArgs("hurdle", d), doorArgs(), extra))
-      },
-      anchor = "does not support 'weights'",
-      msg = if (fam == "offset") {
-        "does not support 'offset'/'offset.test'"
-      } else {
-        paste0("does not support '", fam, "'")
-      }
+addCheck(
+  "prose",
+  "hurdle bart weights",
+  "R",
+  function(s, seed) {
+    d <- mkXY(seed)
+    do.call(
+      bart,
+      c(bartArgs("hurdle", d), doorArgs(), list(weights = rep(2, n)))
     )
-  })
-}
+  },
+  anchor = "takes its weights at 0 and 1",
+  msg = "takes weights of 0 and 1 only"
+)
 for (v in c(
   "gaussian",
   "student",
