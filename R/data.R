@@ -3426,6 +3426,21 @@ dbartsData <- function(
     if (isDotsReference(matchedCall$weights)) {
       written <- recoverForwardedArgument(matchedCall$weights, parent.frame())
       matchedCall["weights"] <- list(written$expr)
+      # the model frame reads the expression in the formula's environment;
+      # where that cannot and the place it was written can, the value is
+      # handed on
+      readHere <- function(env) {
+        tryCatch(
+          eval(written$expr, if (!dataIsMissing) data, env),
+          error = function(e) e
+        )
+      }
+      if (inherits(readHere(environment(formula)), "error")) {
+        forwardedValue <- readHere(written$env)
+        if (!inherits(forwardedValue, "error")) {
+          matchedCall <- handOn(matchedCall, list(weights = forwardedValue))
+        }
+      }
     }
     # 'weights' as the length check below read it, where it did
     weightsValue <- NULL

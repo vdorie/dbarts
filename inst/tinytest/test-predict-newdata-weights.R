@@ -344,3 +344,11 @@ localVector <- function() {
   wrapped(y ~ x1 + x2, d, weights = ww)
 }
 expect_identical(localVector()$yhat.train, direct$yhat.train)
+# a formula made elsewhere does not see the caller's variable; the weights are
+# read where they were written
+madeElsewhere <- function() y ~ x1 + x2
+localElsewhere <- function() {
+  ww <- d$w
+  wrapped(madeElsewhere(), d, weights = ww)
+}
+expect_identical(localElsewhere()$yhat.train, direct$yhat.train)
