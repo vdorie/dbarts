@@ -3390,6 +3390,15 @@ dbartsSampler <- setRefClass(
           if (identical(family, "")) "gaussian" else family
         )
       }
+      # dbartsControl() leaves the count for dbarts() and bart() to fill in
+      if (is.na(control@n.samples)) {
+        stop(
+          "the control's 'n.samples' is NA, as dbartsControl() leaves it for ",
+          "dbarts() and bart() to fill in; a sampler made by new() needs it ",
+          "set, as dbartsControl(n.samples = 500L)",
+          call. = FALSE
+        )
+      }
       handedControl <- control
       control <- mirrorControl(control, model, data)
       .self$control <- control

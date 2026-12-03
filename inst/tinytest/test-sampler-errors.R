@@ -28,6 +28,16 @@ expect_error(
   paste0("y must be of length equal to ", nrow(train))
 )
 
+# new() on a spec made with the default control names the control and the
+# count it left for the fitting function to fill in
+defaultSpec <- dbarts::dbartsSpec(dbarts::dbartsData(y ~ x + z, train))
+expect_error(
+  new("dbartsSampler", defaultSpec$control, defaultSpec$model, defaultSpec$data),
+  "the control's 'n.samples' is NA",
+  fixed = TRUE
+)
+rm(defaultSpec)
+
 # a pair of successes and failures names itself, not a length it never was
 expect_error(
   sampler$setResponse(cbind(train$y, 1 - train$y)),
