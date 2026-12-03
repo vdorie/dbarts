@@ -2105,6 +2105,7 @@ installDonorTrees <- function(sampler, donor, samples, force) {
   if (!is.null(samples)) {
     samples <- coerceOrError(samples, "integer")
   }
+  maps <- warmStartMaps(sampler, donor, donorState)
   report <- .Call(
     C_dbarts_bartcore_installForests,
     ptr,
@@ -2112,12 +2113,176 @@ installDonorTrees <- function(sampler, donor, samples, force) {
     samples,
     rawPredictorMatrix(sampler$data@x),
     force,
-    NULL
+    maps
   )
+  report$lacked <- maps$lacked
   if (report$installed) {
     sampler$storeState(ptr)
   }
   report
+}
+
+# How a warm-start donor's columns land on the sampler's when the two are
+# matched by name: NULL, read by position, for a raw state, which carries no
+# names, and wherever matching by name reads the donor as position does.
+warmStartMaps <- function(sampler, donor, donorState) {
+  if (inherits(donor, "bartcoreState")) {
+    return(NULL)
+  }
+  maps <- donorColumnMaps(sampler, warmStartSampler(donor), donorState)
+  if (is.null(maps) || donorMapsAreIdentity(maps)) NULL else maps
+}
+
+# The sampler a donor other than a raw state holds its trees in.
+warmStartSampler <- function(donor) {
+  if (inherits(donor, "dbartsSampler")) donor else donor$fit
+}
+
+# Whether maps read a donor as position does: the same columns in order, no
+# factor's levels or ordered factor's cut points moved, no level of the
+# sampler's the donor lacks, and the same leaf covariates in order.
+donorMapsAreIdentity <- function(maps) {
+  numColumns <- length(maps$unseen)
+  identical(maps$columns, seq_len(numColumns)) &&
+    all(vapply(c(maps$levels, maps$cuts, maps$unseen), is.null, NA)) &&
+    is.null(maps$covariates)
+}
+
+# Matches a donor sampler's columns to the sampler's by name, for the bridge
+# (DonorMaps in R_interface_bartcore.cpp): per donor column, the sampler's or
+# NA (columns), and the names of those it lacks (lacked); per donor column,
+# for an unordered factor whose labels differ, per donor code the sampler's
+# code or NA (levels), and for an ordered factor of the sampler's, per donor
+# cut point the sampler's or NA (cuts); per column of the sampler, the codes
+# of its levels the donor lacks (unseen); and, between linear leaves on other
+# covariates, per covariate of the sampler the donor's or NA (covariates).
+# Codes and positions are 1-based. Levels are matched by position where
+# either side has no labels, and a numeric donor column has no place on an
+# ordered factor. NULL where either side has no column names or a duplicated
+# or empty one.
+donorColumnMaps <- function(sampler, donorSampler, donorState) {
+  x <- sampler$data@x
+  donorX <- donorSampler$data@x
+  names <- colnames(x)
+  donorNames <- colnames(donorX)
+  usable <- function(names) {
+    !is.null(names) &&
+      !anyNA(names) &&
+      all(nzchar(names)) &&
+      !anyDuplicated(names)
+  }
+  if (!usable(names) || !usable(donorNames)) {
+    return(NULL)
+  }
+  columns <- match(donorNames, names)
+  if (all(is.na(columns))) {
+    # a donor sharing no column name with the sampler is read by position
+    return(NULL)
+  }
+  types <- sampler$data@varTypes
+  donorTypes <- donorSampler$data@varTypes
+  tables <- attr(x, "factor.levels")
+  donorTables <- attr(donorX, "factor.levels")
+  tableOf <- function(tables, j) if (j <= length(tables)) tables[[j]]
+  donorGrids <- attr(donorState, "cutPoints")
+  levels <- cuts <- vector("list", length(columns))
+  unseen <- vector("list", length(names))
+  for (i in seq_along(columns)) {
+    j <- columns[i]
+    from <- tableOf(donorTables, i)
+    if (is.na(j)) {
+      if (donorTypes[i] == CATEGORICAL_VARIABLE) {
+        levels[[i]] <- rep(NA_integer_, donorLevelCount(donorX, i, from))
+      }
+      next
+    }
+    to <- tableOf(tables, j)
+    known <- !is.null(from) && !is.null(to)
+    if (donorTypes[i] == CATEGORICAL_VARIABLE) {
+      if (types[j] == CATEGORICAL_VARIABLE && known && !identical(from, to)) {
+        levels[[i]] <- match(from, to)
+        lacked <- which(is.na(match(to, from)))
+        if (length(lacked) > 0L) unseen[[j]] <- lacked
+      }
+    } else if (types[j] == ORDERED_FACTOR_VARIABLE) {
+      if (donorTypes[i] == ORDINAL_VARIABLE) {
+        cuts[[i]] <- rep(NA_integer_, length(donorGrids[[i]]))
+      } else if (known && !identical(from, to)) {
+        cuts[[i]] <- orderedCutMap(from, to, length(donorGrids[[i]]))
+      }
+    }
+  }
+  list(
+    columns = columns,
+    levels = levels,
+    cuts = cuts,
+    unseen = unseen,
+    covariates = leafCovariateMap(
+      sampler$model@leaf.prior,
+      donorSampler$model@leaf.prior,
+      match(names, donorNames)
+    ),
+    lacked = donorNames[is.na(columns)]
+  )
+}
+
+# The level count of a donor's unordered factor column i: its labels', or for
+# a column of codes, one past the largest.
+donorLevelCount <- function(x, i, labels) {
+  if (!is.null(labels)) {
+    return(length(labels))
+  }
+  codes <- rawPredictorMatrix(x)
+  if (is.null(codes)) {
+    stop(
+      "warm-start donor's factor column '",
+      colnames(x)[i],
+      "' has no labels to match by name",
+      call. = FALSE
+    )
+  }
+  as.integer(max(codes[, i], -1, na.rm = TRUE)) + 1L
+}
+
+# Where each cut point of an ordered factor with labels 'from' goes among one
+# with labels 'to': a cut between the shared labels below it and above it has
+# a place when exactly one cut of 'to' parts them alike, and none otherwise.
+# numCuts is the donor's grid length, which a factor of fewer than two levels
+# holds otherwise.
+orderedCutMap <- function(from, to, numCuts) {
+  if (length(from) < 2L || length(to) < 2L) {
+    return(rep(NA_integer_, numCuts))
+  }
+  codes <- match(from, to)
+  vapply(
+    seq_len(length(from) - 1L),
+    function(i) {
+      below <- codes[seq_len(i)]
+      above <- codes[-seq_len(i)]
+      below <- below[!is.na(below)]
+      above <- above[!is.na(above)]
+      if (length(below) == 0L || length(above) == 0L) {
+        return(NA_integer_)
+      }
+      if (min(above) - max(below) == 1L) max(below) else NA_integer_
+    },
+    0L
+  )
+}
+
+# Per leaf covariate of a linear sampler, the donor's covariate on the column
+# of the same name, or NA; NULL unless both leaves are linear and the two
+# covariate lists differ. donorColumns gives, per column of the sampler, the
+# donor's of the same name.
+leafCovariateMap <- function(prior, donorPrior, donorColumns) {
+  if (
+    !methods::is(prior, "dbartsLinearPrior") ||
+      !methods::is(donorPrior, "dbartsLinearPrior")
+  ) {
+    return(NULL)
+  }
+  covariates <- match(donorColumns[prior@columns], donorPrior@columns)
+  if (identical(covariates, seq_along(donorPrior@columns))) NULL else covariates
 }
 
 # Draws from the BART prior (issue #31): repeatedly redraws the hyperparameters,

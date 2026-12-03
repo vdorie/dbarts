@@ -962,6 +962,7 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
 # in both forests' clauses. The variance forest has its own clause where one of its
 # trees changed or was left out or it took single leaves, and each way the
 # leaves are not the donor's has its own, as has a part one side alone has.
+# Donor columns the fit lacks, matched by name, are named after the trees.
 warmStartLine <- function(report) {
   changes <- c(
     moved = "moved to this fit's cut points",
@@ -996,7 +997,13 @@ warmStartLine <- function(report) {
   clauses <- c(
     paste(taken(report$trees), "donor trees taken"),
     single(report$trees, "trees"),
-    changed(report$trees)
+    changed(report$trees),
+    if (length(report$lacked) > 0L) {
+      paste(
+        "donor columns not in this fit:",
+        paste(report$lacked, collapse = ", ")
+      )
+    }
   )
   variance <- report$variance.trees
   if (!is.null(variance)) {
@@ -1015,7 +1022,9 @@ warmStartLine <- function(report) {
   clauses <- c(
     clauses,
     if (report$fits.cold) "gp fits started at 0",
-    c("slopes left behind", "slopes started at 0")[report$slopes],
+    c("slopes left behind", "slopes started at 0")[
+      bitwAnd(report$slopes, c(1L, 2L)) != 0L
+    ],
     c("DART weights started fresh", "donor's DART weights left behind")[
       report$dart
     ],

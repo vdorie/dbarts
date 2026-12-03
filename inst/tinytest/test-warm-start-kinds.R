@@ -1048,16 +1048,34 @@ expect_identical(
 )
 expect_identical(treesOf(stateOf(intoLinear)), treesOf(stateOf(plainDonor)))
 expect_true(all(stateOf(intoLinear)[[1L]]$forests[[1L]]$tree.params == 0))
-# a linear donor on another number of covariates, standardized on other
-# columns: declined; forced, each leaf the intercept it stores, slopes of 0
+# a linear donor sampler's slopes go onto the covariates of the same name, a
+# covariate it lacks starting at 0: clean
 oneCovariate <- linearOn(3L, sweeps = 40L)
-expect_true(any(stateOf(oneCovariate)[[1L]]$forests[[1L]]$tree.params != 0))
+donorSlopes <- stateOf(oneCovariate)[[1L]]$forests[[1L]]$tree.params
+expect_true(any(donorSlopes != 0))
 twoCovariates <- linearOn(2L:3L)
 expect_identical(
   answerOf(twoCovariates$installTrees(oneCovariate)),
+  visibly(TRUE)
+)
+expect_identical(
+  treesOf(stateOf(twoCovariates)),
+  treesOf(stateOf(oneCovariate))
+)
+expect_identical(
+  stateOf(twoCovariates)[[1L]]$forests[[1L]]$tree.params,
+  as.vector(rbind(0, donorSlopes))
+)
+# its raw state, read by position, on another number of covariates:
+# declined; forced, each leaf the intercept it stores, slopes of 0
+twoCovariates <- linearOn(2L:3L)
+expect_identical(
+  answerOf(twoCovariates$installTrees(stateOf(oneCovariate))),
   visibly(FALSE)
 )
-expect_null(twoCovariates$installTrees(oneCovariate, forceUpdate = TRUE))
+expect_null(
+  twoCovariates$installTrees(stateOf(oneCovariate), forceUpdate = TRUE)
+)
 expect_identical(
   treesOf(stateOf(twoCovariates)),
   treesOf(stateOf(oneCovariate))
@@ -1177,6 +1195,14 @@ expect_identical(
   paste0(taken, "slopes started at 0")
 )
 expect_identical(
-  lineOf(linearOn(2L:3L), oneCovariate),
+  lineOf(linearOn(2L:3L), stateOf(oneCovariate)),
   paste0(taken, "slopes left behind")
+)
+expect_identical(
+  lineOf(linearOn(2L:3L), oneCovariate),
+  paste0(taken, "slopes started at 0")
+)
+expect_identical(
+  lineOf(linearOn(2L), oneCovariate),
+  paste0(taken, "slopes left behind; slopes started at 0")
 )

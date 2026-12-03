@@ -920,20 +920,55 @@ expect_true(max(abs(fitOf(recipient, here) - fitOf(sloped, here))) > 1e-3)
 
 # ---- an ordered factor ---------------------------------------------------------
 
-# Its level count fixes its cut points, so a donor recorded on others there,
-# a numeric column or a factor of another level count, is another column: an
-# error in both forms. The same levels are clean; and a donor's factor onto a
-# numeric column is moved like any other, its splits above every value here
-# merged
+# Its level count fixes its cut points. A donor sampler's splits there are
+# read by label: one between the same labels is clean, one a numeric column
+# or the labels place nowhere is cut back. A raw state, read by position,
+# recorded on other points is another column: an error in both forms. The
+# same levels are clean; and a donor's factor onto a numeric column is moved
+# like any other, its splits above every value here merged
 framed <- function(x4, ...) {
   frame <- data.frame(y = y, x[, 1L:3L], x4 = x4)
   dbarts::dbarts(y ~ ., frame, control = controlWith(...), n.trees = 4L)
 }
 levels4 <- ordered(cut(x[, 4L], 4L, labels = FALSE))
 levels6 <- ordered(cut(x[, 4L], 6L, labels = FALSE))
+# a donor sampler holding one split on column 4 at its point k
+splitOn4 <- function(donor, k) {
+  points <- cutPointsOf(donor)[[4L]]
+  state <- stateOf(donor)
+  split <- stumps(tree(c(4L, -1L, -1L), c(points[k], 0.1, -0.1)))
+  expect_true(donor$setState(withTrees(state, split)))
+  donor
+}
 structure <- "warm-start donor's column 4 is not on the cut points of this sampler's ordered factor"
-expectRefused(framed(levels4), framed(x[, 4L]), structure, "numeric")
-expectRefused(framed(levels4), framed(levels6), structure, "six levels")
+expectRefused(
+  framed(levels4),
+  stateOf(framed(x[, 4L])),
+  structure,
+  "numeric state"
+)
+expectRefused(
+  framed(levels4),
+  stateOf(framed(levels6)),
+  structure,
+  "six-level state"
+)
+numericDonor <- splitOn4(framed(x[, 4L]), 50L)
+cut <- expectChanged(function() framed(levels4), numericDonor, "numeric")
+expect_identical(treeOf(cut$state)$vars, -1L)
+expect_true(grepl("1 cut back to fit", cut$line, fixed = TRUE))
+# labels 1 to 4 of six: the cut between "3" and "4" is the recipient's third;
+# the one between "4" and "5" parts no two labels the recipient has
+sixDonor <- splitOn4(framed(levels6), 3L)
+onFour <- framed(levels4)
+expect_identical(onFour$installTrees(sixDonor), TRUE)
+expect_identical(
+  treeOf(stateOf(onFour))$values[1L],
+  cutPointsOf(onFour)[[4L]][3L]
+)
+sixDonor <- splitOn4(framed(levels6), 4L)
+cut <- expectChanged(function() framed(levels4), sixDonor, "six levels")
+expect_identical(treeOf(cut$state)$vars, -1L)
 factorDonor <- framed(levels4)
 points4 <- cutPointsOf(factorDonor)[[4L]]
 onFactor <- withTrees(
@@ -955,7 +990,7 @@ expect_identical(treeOf(merged$state)$vars, -1L)
 refusals <- list(
   list(
     make(),
-    make(data = x[, 1L:3L]),
+    stateOf(make(data = x[, 1L:3L])),
     "warm-start donor was fit to 3 predictors and this sampler holds 4",
     "columns"
   ),

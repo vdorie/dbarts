@@ -1,0 +1,237 @@
+# A warm start from a sampler or a fit reads the donor's columns by name: its
+# splits go onto the recipient's column of the same name, an unordered
+# factor's levels and an ordered factor's cut points by label, and linear
+# slopes onto the covariate of the same name. A split the recipient cannot
+# hold - on a column it lacks, an ordered cut with no single place among its
+# labels, an unordered one that keeps one side only of the levels both have -
+# declines the unforced call and, forced, is cut back to a leaf. A level the
+# donor never had takes a drawn side. A raw state carries no names and is
+# read by position.
+
+set.seed(53L, sample.kind = "Rejection")
+n <- 200L
+frame <- data.frame(
+  a = runif(n),
+  b = runif(n),
+  f = factor(sample(letters[1L:5L], n, TRUE)),
+  o = factor(sample(1L:4L, n, TRUE), ordered = TRUE)
+)
+y <- 2 *
+  frame$a +
+  (frame$f %in% c("a", "b")) +
+  as.integer(frame$o) / 2 +
+  rnorm(n, 0, 0.3)
+control <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.samples = 5L,
+  n.burn = 0L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+make <- function(data = frame, response = y, ...) {
+  dbarts::dbarts(response ~ ., data, n.trees = 20L, control = control, ...)
+}
+donor <- make()
+invisible(donor$run(60L, 5L))
+stateOf <- function(sampler) {
+  .Call(dbarts:::C_dbarts_bartcore_storeState, sampler$getPointer())
+}
+lineOf <- function(sampler, donor) {
+  dbarts:::warmStartLine(
+    dbarts:::installDonorTrees(sampler, donor, NULL, TRUE)
+  )
+}
+# the rows of `data` each node of the live trees routes, which matches
+# between two samplers holding the same trees on columns of one name
+routesOf <- function(sampler, data) {
+  sampler$getTrees(current = TRUE, newdata = data)$n
+}
+mapsOf <- function(sampler, donor) {
+  dbarts:::warmStartMaps(sampler, donor, dbarts:::warmStartState(donor))
+}
+# the donor as the recipient of its own order takes it
+inOrder <- make()
+expect_true(inOrder$installTrees(donor))
+taken <- "warm start: 20 of 20 donor trees taken"
+
+# ---- what is read by position ------------------------------------------------
+
+expect_null(mapsOf(make(), donor))
+expect_null(mapsOf(make(), stateOf(donor)))
+# a donor sharing no column name with the recipient is read by position
+# (pending a rule for that case)
+renamed <- frame
+names(renamed) <- toupper(names(frame))
+expect_null(mapsOf(make(renamed), donor))
+expect_true(make(renamed)$installTrees(donor))
+
+# ---- columns -----------------------------------------------------------------
+
+reordered <- frame[, c("o", "f", "b", "a")]
+recipient <- make(reordered)
+expect_true(recipient$installTrees(donor))
+expect_identical(routesOf(recipient, reordered), routesOf(inOrder, frame))
+expect_identical(lineOf(make(reordered), donor), taken)
+# a column the recipient adds is no change
+wider <- cbind(frame, c = runif(n))
+recipient <- make(wider)
+expect_true(recipient$installTrees(donor))
+expect_identical(routesOf(recipient, wider), routesOf(inOrder, frame))
+# a column the recipient lacks: declined, the sampler as it was; forced, each
+# topmost split on it cut back, the line naming the column
+narrower <- frame[, c("a", "f", "o")]
+recipient <- make(narrower)
+before <- stateOf(recipient)
+expect_false(recipient$installTrees(donor))
+expect_identical(stateOf(recipient), before)
+line <- lineOf(make(narrower), donor)
+expect_true(grepl("cut back to fit", line, fixed = TRUE))
+expect_true(grepl("; donor columns not in this fit: b$", line))
+recipient <- make(narrower)
+expect_null(recipient$installTrees(donor, forceUpdate = TRUE))
+expect_false(any(stateOf(recipient)[[1L]]$forests[[1L]]$tree.vars < -1L))
+
+# ---- an unordered factor -----------------------------------------------------
+
+# levels in another order and one the donor never had, which no row holds:
+# clean, every row routed as the donor routes it
+relabeled <- frame
+relabeled$f <- factor(
+  as.character(frame$f),
+  levels = c("e", "z", "d", "c", "b", "a")
+)
+recipient <- make(relabeled)
+expect_true(recipient$installTrees(donor))
+expect_identical(routesOf(recipient, relabeled), routesOf(inOrder, frame))
+maps <- mapsOf(recipient, donor)
+expect_identical(maps$levels[[3L]], c(6L, 5L, 4L, 3L, 1L))
+expect_identical(maps$unseen[[3L]], 2L)
+# the new level's side is drawn from the chain's generator: the same seed,
+# the same sides
+sidesOf <- function(seed) {
+  set.seed(seed)
+  recipient <- make(relabeled)
+  recipient$installTrees(donor)
+  stateOf(recipient)[[1L]]$forests[[1L]]$tree.values
+}
+expect_identical(sidesOf(3L), sidesOf(3L))
+# donor levels the recipient lacks: a split that parts the levels both have
+# stays, and one that keeps them on one side is cut back. One shared level,
+# "a", beside one the donor never had: every split on the factor is cut back
+fewer <- frame
+fewer$f <- factor(ifelse(frame$f == "a", "a", "q"))
+line <- lineOf(make(fewer), donor)
+expect_true(grepl("cut back to fit", line, fixed = TRUE))
+expect_false(make(fewer)$installTrees(donor))
+recipient <- make(fewer)
+expect_null(recipient$installTrees(donor, forceUpdate = TRUE))
+expect_false(any(stateOf(recipient)[[1L]]$forests[[1L]]$tree.vars == 3L))
+# merging "e" into "d" keeps every split two-sided here: clean
+merged <- frame
+merged$f <- factor(sub("e", "d", as.character(frame$f)))
+expect_true(make(merged)$installTrees(donor))
+
+# a pooled factor, its levels reversed: clean, every row routed alike
+pooled <- data.frame(
+  a = runif(n),
+  g = factor(
+    sample(sprintf("L%02d", 1L:80L), n, TRUE),
+    sprintf("L%02d", 1L:80L)
+  )
+)
+yPooled <- pooled$a + as.integer(pooled$g) %% 3L + rnorm(n, 0, 0.3)
+pooledDonor <- make(pooled, yPooled)
+invisible(pooledDonor$run(60L, 5L))
+inOrderPooled <- make(pooled, yPooled)
+expect_true(inOrderPooled$installTrees(pooledDonor))
+reversed <- pooled[, c("g", "a")]
+reversed$g <- factor(as.character(reversed$g), rev(levels(pooled$g)))
+recipient <- make(reversed, yPooled)
+expect_true(recipient$installTrees(pooledDonor))
+expect_identical(
+  routesOf(recipient, reversed),
+  routesOf(inOrderPooled, pooled)
+)
+
+# ---- an ordered factor -------------------------------------------------------
+
+# a level added below the donor's: every cut has one place, clean
+lower <- frame
+lower$o <- factor(as.integer(frame$o), levels = 0L:4L, ordered = TRUE)
+recipient <- make(lower)
+expect_true(recipient$installTrees(donor))
+expect_identical(routesOf(recipient, lower), routesOf(inOrder, frame))
+# the labels in another order: a cut that parts them otherwise has no place
+backward <- frame
+backward$o <- factor(
+  as.character(frame$o),
+  c("2", "1", "3", "4"),
+  ordered = TRUE
+)
+expect_identical(
+  mapsOf(make(backward), donor)$cuts[[4L]],
+  c(NA, 2L, 3L)
+)
+
+# ---- linear leaves -----------------------------------------------------------
+
+linearOn <- function(data, columns) {
+  make(data, leaf.prior = linear(columns = columns))
+}
+linearDonor <- linearOn(frame, c("a", "b"))
+invisible(linearDonor$run(40L, 5L))
+slopesOf <- function(sampler) {
+  matrix(stateOf(sampler)[[1L]]$forests[[1L]]$tree.params, 2L)
+}
+inOrderLinear <- linearOn(frame, c("a", "b"))
+expect_true(inOrderLinear$installTrees(linearDonor))
+recipient <- linearOn(reordered, c("b", "a"))
+expect_true(recipient$installTrees(linearDonor))
+expect_identical(slopesOf(recipient), slopesOf(inOrderLinear)[2L:1L, ])
+expect_identical(
+  lineOf(linearOn(reordered, "a"), linearDonor),
+  paste0(taken, "; slopes left behind")
+)
+expect_false(linearOn(reordered, "a")$installTrees(linearDonor))
+
+# ---- DART --------------------------------------------------------------------
+
+dartOn <- function(data) {
+  make(data, split.probs = dart())
+}
+dartDonor <- dartOn(frame)
+invisible(dartDonor$run(20L, 5L))
+expect_true(dartOn(reordered)$installTrees(dartDonor))
+expect_identical(
+  lineOf(dartOn(wider), dartDonor),
+  paste0(taken, "; DART weights started fresh")
+)
+
+# ---- bart --------------------------------------------------------------------
+
+fit <- dbarts::bart(
+  y ~ .,
+  data.frame(y = y, frame),
+  n.trees = 20L,
+  n.samples = 5L,
+  n.burn = 10L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepSampler = TRUE,
+  verbose = FALSE
+)
+said <- capture.output(
+  refit <- dbarts::bart(
+    y ~ .,
+    data.frame(y = y, narrower),
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 10L,
+    n.chains = 1L,
+    n.threads = 1L,
+    warm.start = fit,
+    verbose = TRUE
+  )
+)
+expect_true(any(grepl("donor columns not in this fit: b", said, fixed = TRUE)))
