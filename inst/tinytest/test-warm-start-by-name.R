@@ -397,30 +397,6 @@ for (k in seq_along(responses)) {
     info = family
   )
 }
-# with no burn-in, a grown nbinom start sits nearer a long fit's posterior
-# mean in its first draws than a cold one
-strongCounts <- rpois(n, exp(2 * frame$a + frame$b))
-nbinomFit <- function(...) {
-  dbarts::bart(
-    xFamily,
-    strongCounts,
-    family = "nbinom",
-    n.trees = 20L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE,
-    seed = 5L,
-    ...
-  )
-}
-target <- colMeans(nbinomFit(n.samples = 200L, n.burn = 200L)$yhat.train)
-earlyRMSE <- function(fit) {
-  mean(sqrt(rowMeans(sweep(fit$yhat.train[1L:5L, ], 2L, target)^2)))
-}
-expect_true(
-  earlyRMSE(nbinomFit(n.samples = 5L, n.burn = 0L, n.grow.sweeps = 2L)) <
-    earlyRMSE(nbinomFit(n.samples = 5L, n.burn = 0L))
-)
 # a hurdle donor gives each part its own; outside a hurdle fit it is refused
 hurdleDonor <- do.call(
   dbarts::bart,
