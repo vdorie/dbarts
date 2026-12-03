@@ -1717,6 +1717,14 @@ bart <- function(
           callingEnv,
           formula
         )
+        # as every other family's formula fit says where the test rows hold
+        # none to read
+        if (is.null(multinomialTestWeights) && !is.null(matchedCall$test)) {
+          warning(
+            "weights specified but not found in test data - ignoring",
+            call. = FALSE
+          )
+        }
         multinomialWeightsArgument <- weightsArgumentFormula(
           matchedCall$weights,
           environment(formula),
@@ -1741,6 +1749,16 @@ bart <- function(
         )
       }
       y <- data
+      # as every other family's matrix fit says, the test rows' weights being
+      # read from a formula's data alone
+      if (!is.null(matchedCall$test) && !is.null(matchedCall$weights)) {
+        warning(
+          "'weights' are ignored for test data when model is not specified ",
+          "as a formula; this only impacts extracting samples from the ",
+          "posterior predictive distribution of the test data",
+          call. = FALSE
+        )
+      }
     }
     # a data frame of counts is its numeric matrix and a one-column character
     # matrix its labels, as dbarts() reads them

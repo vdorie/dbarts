@@ -879,6 +879,44 @@ expect_error(
   "at least 2 levels; to declare levels that no row takes, give the response as factor(y, levels = ...)",
   fixed = TRUE
 )
+# test rows' weights the matrix route cannot read, or a test frame without the
+# weights column, are dropped with a warning, as every other family says
+expect_warning(
+  bart(
+    x2,
+    y2,
+    test = x2[1:5, , drop = FALSE],
+    weights = rep(1, n2),
+    family = "multinomial",
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  "'weights' are ignored for test data when model is not specified as a formula",
+  fixed = TRUE
+)
+weighted2 <- data.frame(x2, y = y2, w = 1)
+expect_warning(
+  bart(
+    y ~ .,
+    weighted2,
+    test = weighted2[1:5, setdiff(names(weighted2), "w")],
+    weights = w,
+    family = "multinomial",
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  "weights specified but not found in test data - ignoring",
+  fixed = TRUE
+)
+rm(weighted2)
 expect_error(
   dbarts(x2, factor(rep("only", n2)), family = "multinomial"),
   "at least 2 levels; to declare levels that no row takes, give the response as factor(y, levels = ...)",
