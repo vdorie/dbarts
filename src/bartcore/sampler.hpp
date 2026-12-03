@@ -1802,12 +1802,16 @@ public:
       return WarmStartResult::leafKindMismatch;
     if (own.kind == Kind::gp && given.numObservations != own.numObservations)
       return WarmStartResult::leafRowsMismatch;
-    bool slopesLeft = (given.kind == Kind::linear &&
-                       (own.kind != Kind::linear ||
-                        given.numCovariates != own.numCovariates)) ||
+    // slopes on another shape go as a whole; a relabeling's covariates have
+    // their own slopes moved already, the rest 0
+    bool slopesLeftWhole = given.kind == Kind::linear &&
+                           (own.kind != Kind::linear ||
+                            given.numCovariates != own.numCovariates);
+    bool slopesZeroWhole =
+      given.kind == Kind::constant && own.kind == Kind::linear;
+    bool slopesLeft = slopesLeftWhole ||
                       (relabeling != nullptr && relabeling->slopesLeftBehind);
-    bool slopesZero =
-      (given.kind == Kind::constant && own.kind == Kind::linear) ||
+    bool slopesZero = slopesZeroWhole ||
       (relabeling != nullptr && relabeling->slopesStartedAtZero);
     if (!donor.missingColumns.empty() &&
         donor.missingColumns.size() != data_.numPredictors)
@@ -1912,7 +1916,7 @@ public:
         }
         if (own.kind == Kind::constant) {
           dfs.treeParams.clear();
-        } else if (slopesLeft || slopesZero) {
+        } else if (slopesLeftWhole || slopesZeroWhole) {
           dfs.treeParams.resize(nt);
           for (size_t t = 0; t < nt; ++t)
             dfs.treeParams[t].assign(
