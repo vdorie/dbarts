@@ -332,7 +332,8 @@
             \code{keeptrees = TRUE} needed \code{fit$fit$storeState()}
             before saving. A hazard fit at the defaults adds about
             4 MB of file (compressed, as \code{saveRDS} writes it) and about
-            50 MB of memory, growing with draws and trees.
+            50 MB of memory plus a copy of the training data, growing with
+            draws and trees.
       \item A \code{TRUE}/\code{FALSE} argument takes a single logical or
             number, read as \code{as.logical} reads it (0 is \code{FALSE}),
             and refuses \code{NA}, a string or another length by name.
