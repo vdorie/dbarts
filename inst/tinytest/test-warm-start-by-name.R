@@ -202,7 +202,18 @@ dartOn <- function(data) {
 }
 dartDonor <- dartOn(frame)
 invisible(dartDonor$run(20L, 5L))
-expect_true(dartOn(reordered)$installTrees(dartDonor))
+# the weights follow their columns
+dartWeightsOf <- function(sampler) {
+  stateOf(sampler)[[1L]]$dart.probabilities
+}
+inOrderDart <- dartOn(frame)
+expect_true(inOrderDart$installTrees(dartDonor))
+recipient <- dartOn(reordered)
+expect_true(recipient$installTrees(dartDonor))
+expect_identical(
+  dartWeightsOf(recipient),
+  dartWeightsOf(inOrderDart)[match(names(reordered), names(frame))]
+)
 expect_identical(
   lineOf(dartOn(wider), dartDonor),
   paste0(taken, "; DART weights started fresh")
@@ -304,6 +315,21 @@ said <- capture.output(
 )
 expect_identical(sum(grepl("^warm start: 5 of 5 donor trees taken", said)), 2L)
 expect_identical(class(hurdleFit), "bartHurdle")
+# each part starts from the donor's part of its own kind: the fit is, part by
+# part, the one that part's sampler gives as the donor of both
+partsFrom <- function(donor) {
+  fit <- do.call(
+    dbarts::bart,
+    c(
+      list(xFamily, responses$hurdle.lognormal, family = "hurdle.lognormal"),
+      familyArgs(warm.start = donor, seed = 7L)
+    )
+  )
+  list(zero = fit$zero$yhat.train, positive = fit$positive$yhat.train)
+}
+byPart <- partsFrom(hurdleDonor)
+expect_identical(byPart$zero, partsFrom(hurdleDonor$zero)$zero)
+expect_identical(byPart$positive, partsFrom(hurdleDonor$positive)$positive)
 expect_error(
   do.call(
     dbarts::bart,
