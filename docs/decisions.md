@@ -6378,6 +6378,12 @@ The rule: (b). Read as assent to the question as put ("May a light, read-only ag
 See also: [dec-B833].
 Record: scratch/rulebook/ruleset.md; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B834]
 
+**Routine leftovers of the harness's own work are deleted without asking; any other untracked file asks first**
+The push rule of 2026-11-29 makes deleting untracked files ask first, after the 2026-11-28 session deleted src/pkg (a stray bartCause copy) and Rplots.pdf from the checkout unasked; it did not say how far it reaches. Routine work leaves private R libraries (scratch/libs/, 156 of them, 1.2 GB on 2026-12-02), agents' scratch folders and logs, finished worktrees, ./cleanup's build output and study data on the x86 box. Shown: (a) anything not created this session asks first; (b) routine leftovers are the session's to clean, everything else asks, recommended; (c) every untracked deletion asks. The maintainer, 2026-12-02: "(b) is fine."
+The rule: without asking, the session may delete private libraries under scratch/libs/, any session's scratch folders and logs once their report is saved, clean worktrees of merged branches (removed without force), ./cleanup's build output, and box data already archived to the laptop. Anything else untracked asks first, above all files in the checkout outside scratch/. Every deletion goes through the deletion guard, one literal path per command. Refines the push rule of 2026-11-29 on untracked files; force-push, remote branch deletion and forced worktree removal still ask. The alternative was (a). No cost. Built in the rulebook draft (scratch/rulebook/ruleset.md, Git and pushes).
+See also: [dec-B833], [dec-B834].
+Record: scratch/rulebook/ruleset.md; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B835]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
