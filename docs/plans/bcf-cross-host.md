@@ -228,9 +228,9 @@ run would otherwise gain a line it does not have today.
 ### 2.5 Output
 
 Per scenario, under `--cross-host`, three lines, each prefixed by the
-scenario name so the gate-counting rule can count them (memory
-`orchestrator-run-mechanics` rule 9: the terminal line is never evidence;
-count the per-scenario lines and require the scenario count):
+scenario name so the gate-counting rule can count them (the terminal
+line is never evidence; count the per-scenario lines and require the
+scenario count):
 
     default        exempt (cross-host): mu, tau, glue, varcount.tau - 4 snapshot channels skipped by design [3 differ, max rel dev 4.4e-16]
     default        NON-FINITE: none
