@@ -2498,6 +2498,19 @@ inline bool flatSplitRecordFits(const ColumnStore& data, const FlatNode& flat,
   return true;
 }
 
+/// Whether a flattened subset rule's mask sends no level right, its words at
+/// the record's offset in \p masks for a pooled rule; false for a rule of
+/// any other kind.
+inline bool flatRuleSendsNoLevel(const FlatNode& flat, const ColumnStore& data,
+                                 const std::uint64_t* masks) {
+  FlatKind kind = flatKindOf(flat);
+  if (kind == FlatKind::categoricalPooled)
+    return maskIsZero(masks + flat.maskOffset,
+                      maskWordsForCount(data.categoryCounts[
+                        static_cast<size_t>(flat.variable)]));
+  return kind == FlatKind::categoricalInline && flat.mask == 0;
+}
+
 /// Structural well-formedness of a flattened subtree - complete pre-order,
 /// variables in range, each node's tag matching its column, categorical
 /// masks nonzero and confined to the categories, pooled masks' offsets
@@ -2520,13 +2533,9 @@ inline size_t flatSubtreeIsWellFormed(const ColumnStore& data,
                            hasChannel ? *maskCursor : noCursor))
     return 0;
   // the mask plus the missing direction must send something right
-  FlatKind kind = flatKindOf(flat);
-  bool sendsNoLevel = kind == FlatKind::categoricalPooled
-    ? maskIsZero(masks + flat.maskOffset,
-                 maskWordsForCount(data.categoryCounts[static_cast<size_t>(
-                   flat.variable)]))
-    : kind == FlatKind::categoricalInline && flat.mask == 0;
-  if (sendsNoLevel && (flat.flags & flatMissingGoesRight) == 0) return 0;
+  if (flatRuleSendsNoLevel(flat, data, masks) &&
+      (flat.flags & flatMissingGoesRight) == 0)
+    return 0;
   size_t numOnLeft =
     flatSubtreeIsWellFormed(data, flatNodes, numNodes, pos + 1, masks,
                             numMaskWords, maskCursor);
@@ -2580,11 +2589,8 @@ inline bool flatThresholdsAreOnGrid(
 inline bool flatRuleSplitsMissingAlone(const FlatNode& flat,
                                        const ColumnStore& data,
                                        const std::uint64_t* masks) {
-  if ((flat.flags & flatMissingGoesRight) == 0) return false;
-  if (flatKindOf(flat) != FlatKind::categoricalPooled) return flat.mask == 0;
-  return maskIsZero(
-    masks + flat.maskOffset,
-    maskWordsForCount(data.categoryCounts[static_cast<size_t>(flat.variable)]));
+  return (flat.flags & flatMissingGoesRight) != 0 &&
+         flatRuleSendsNoLevel(flat, data, masks);
 }
 
 /// The levels of a store's unordered factors that the grower of a flattened
@@ -2592,6 +2598,14 @@ inline bool flatRuleSplitsMissingAlone(const FlatNode& flat,
 /// codes in ascending order, empty for every other column. A rule on such a
 /// column sends them left as it stands, its mask holding no bit for them.
 using UnseenCategories = std::vector<std::vector<std::uint32_t>>;
+
+/// What drawFlatMissingDirections draws the unseen levels from: \p levels,
+/// and \p blocked, shaped as \p levels and zero on entry and on return,
+/// counting by level the rules above a record that send it away.
+struct UnseenDraw {
+  const UnseenCategories& levels;
+  UnseenCategories& blocked;
+};
 
 /// Whether bit \p code of a flattened subset rule's mask is set, its words
 /// at the record's offset in \p masks for a pooled rule.
@@ -2621,16 +2635,12 @@ inline bool flatMaskTestBit(const FlatNode& flat, const std::uint64_t* masks,
 /// the sides drawn above it goes right with probability one half, its bit
 /// written to the record's mask; one that does not reach it is left. No
 /// change of an unseen level's bit is reported to \p onChange.
-/// \p unseenBlocked, shaped as \p unseen and zero on entry and on return,
-/// counts by level the rules above a record that send it away.
 template <typename OnChange>
 size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
                                  const std::uint8_t* raised, ext_rng* rng,
                                  std::uint32_t* blocked, std::uint64_t* masks,
                                  OnChange& onChange,
-                                 const UnseenCategories* unseen = nullptr,
-                                 std::vector<std::vector<std::uint32_t>>*
-                                   unseenBlocked = nullptr) {
+                                 UnseenDraw* unseen = nullptr) {
   FlatNode& flat(flatNodes[0]);
   if (flat.variable == invalidVariable) return 1;
   size_t j = static_cast<size_t>(flat.variable);
@@ -2647,10 +2657,10 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
     }
   }
   const std::vector<std::uint32_t>* levels =
-    unseen != nullptr ? &(*unseen)[j] : nullptr;
+    unseen != nullptr ? &unseen->levels[j] : nullptr;
   size_t numUnseen = levels != nullptr ? levels->size() : 0;
   for (size_t k = 0; k < numUnseen; ++k) {
-    if ((*unseenBlocked)[j][k] != 0) continue;
+    if (unseen->blocked[j][k] != 0) continue;
     std::uint32_t code = (*levels)[k];
     if (ext_rng_simulateBernoulli(rng, 0.5) != 1) continue;
     if (flatKindOf(flat) == FlatKind::categoricalPooled)
@@ -2663,7 +2673,7 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
   auto block = [&](bool rightSide, bool entering) {
     for (size_t k = 0; k < numUnseen; ++k) {
       if (flatMaskTestBit(flat, masks, (*levels)[k]) == rightSide) continue;
-      std::uint32_t& count = (*unseenBlocked)[j][k];
+      std::uint32_t& count = unseen->blocked[j][k];
       if (entering)
         ++count;
       else
@@ -2674,13 +2684,13 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
   block(false, true);
   size_t numOnLeft =
     drawFlatMissingDirections(flatNodes + 1, data, raised, rng, blocked,
-                              masks, onChange, unseen, unseenBlocked);
+                              masks, onChange, unseen);
   block(false, false);
   if (filters) blocked[j] += goesRight ? -1 : 1;
   block(true, true);
   size_t numOnRight =
     drawFlatMissingDirections(flatNodes + 1 + numOnLeft, data, raised, rng,
-                              blocked, masks, onChange, unseen, unseenBlocked);
+                              blocked, masks, onChange, unseen);
   block(true, false);
   if (filters && !goesRight) --blocked[j];
   return 1 + numOnLeft + numOnRight;

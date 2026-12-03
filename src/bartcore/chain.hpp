@@ -4899,14 +4899,16 @@ public:
                           const std::uint8_t* raised, std::uint32_t* blocked,
                           const UnseenCategories* unseen = nullptr) {
     auto unrecorded = [](FlatNode&, std::uint8_t) {};
-    std::vector<std::vector<std::uint32_t>> unseenBlocked;
+    UnseenCategories unseenBlocked;
     if (unseen != nullptr)
       for (const std::vector<std::uint32_t>& levels : *unseen)
         unseenBlocked.emplace_back(levels.size(), 0);
+    UnseenDraw draw{unseen != nullptr ? *unseen : unseenBlocked,
+                    unseenBlocked};
     for (std::size_t t = first; t < first + count; ++t)
       drawFlatMissingDirections(trees[t].data(), data_, raised, rng_, blocked,
                                 masks.empty() ? nullptr : masks[t].data(),
-                                unrecorded, unseen, &unseenBlocked);
+                                unrecorded, unseen != nullptr ? &draw : nullptr);
   }
 
   /// The warm start's draw: \p state holds the trees a donor gives this
@@ -6562,7 +6564,13 @@ public:
       to.clear();
       for (size_t i : indices) to.push_back(i == singleLeaf ? leaf : source[i]);
     };
-    const DonorCutBack given = cut != nullptr ? *cut : DonorCutBack();
+    // a pick reads the marks it replaces, so it fills a list of its own
+    auto pickMarks = [&](std::vector<std::uint8_t>& marks,
+                         const std::vector<size_t>& indices) {
+      std::vector<std::uint8_t> picked;
+      pick(picked, marks, indices, std::uint8_t(0));
+      marks.swap(picked);
+    };
     const std::vector<std::uint64_t> noMask;
     for (size_t f = 0; f < forests_.size(); ++f) {
       if (mean[f].empty()) continue;
@@ -6572,8 +6580,8 @@ public:
       pick(fs.treeParams, source.treeParams, mean[f],
            std::vector<double>(singleLeafParams(f), 0.0));
       pick(fs.treeMasks, source.treeMasks, mean[f], noMask);
-      if (cut != nullptr && f < given.forests.size())
-        pick(cut->forests[f], given.forests[f], mean[f], std::uint8_t(0));
+      if (cut != nullptr && f < cut->forests.size())
+        pickMarks(cut->forests[f], mean[f]);
       appendSingleLeaves(fs, f);
     }
     if (!variance.empty()) {
@@ -6582,8 +6590,7 @@ public:
       pick(out.varianceTrees, from.varianceTrees, variance,
            std::vector<FlatNode>{one});
       pick(out.varianceTreeMasks, from.varianceTreeMasks, variance, noMask);
-      if (cut != nullptr)
-        pick(cut->variance, given.variance, variance, std::uint8_t(0));
+      if (cut != nullptr) pickMarks(cut->variance, variance);
       appendSingleVarianceLeaves(out);
     }
     return out;
@@ -6668,7 +6675,7 @@ public:
     using Trees = std::vector<std::vector<FlatNode>>;
     ChainStateData live;
     getState(live, false);
-    auto count = [&](const Trees& given, const std::vector<std::uint8_t>& cut,
+    auto count = [&](const Trees& given, const std::vector<std::uint8_t>& marks,
                      const Trees& got, size_t donorCount, size_t taken,
                      WarmStartTreeCounts& counts) {
       counts.offered += donorCount;
@@ -6677,7 +6684,8 @@ public:
       for (size_t t = 0; t < got.size(); ++t) {
         const std::vector<FlatNode>& before(given[t]);
         const std::vector<FlatNode>& after(got[t]);
-        if ((t < cut.size() && cut[t] != 0) || after.size() < before.size()) {
+        if ((t < marks.size() && marks[t] != 0) ||
+            after.size() < before.size()) {
           ++counts.cutBack;
         } else {
           // node for node the tree the donor gave: a split's payload or its

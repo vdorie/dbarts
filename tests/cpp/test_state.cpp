@@ -7672,8 +7672,9 @@ static void testWarmStartRelabeled() {
   UnseenCategories noUnseen(p);
   UnseenCategories unseen(p);
   unseen[1] = {3};
-  std::vector<std::vector<std::uint32_t>> unseenBlocked(p);
+  UnseenCategories unseenBlocked(p);
   unseenBlocked[1] = {0};
+  UnseenDraw unseenDraw{unseen, unseenBlocked};
   auto cut = [&](std::vector<FlatNode>& tree, const double* weights,
                  std::vector<double>* slopes = nullptr, size_t numSlopes = 0,
                  std::vector<std::uint64_t>* masks = nullptr,
@@ -7834,12 +7835,10 @@ static void testWarmStartRelabeled() {
       std::vector<FlatNode> again = tree;
       ext_rng_setSeed(coins, seed);
       drawFlatMissingDirections(tree.data(), store, noneRaised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen,
-                                &unseenBlocked);
+                                blocked.data(), nullptr, unrecorded, &unseenDraw);
       ext_rng_setSeed(coins, seed);
       drawFlatMissingDirections(again.data(), store, noneRaised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen,
-                                &unseenBlocked);
+                                blocked.data(), nullptr, unrecorded, &unseenDraw);
       repeats = repeats && sameFlatTrees({tree}, {again});
       bool right = ((tree[0].mask >> 3) & 1u) != 0;
       bool child = ((tree[1].mask >> 3) & 1u) != 0;
@@ -7865,8 +7864,7 @@ static void testWarmStartRelabeled() {
       ext_rng_setSeed(coins, seed);
       ext_rng_setSeed(twin, seed);
       drawFlatMissingDirections(tree.data(), store, raised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen,
-                                &unseenBlocked);
+                                blocked.data(), nullptr, unrecorded, &unseenDraw);
       bool missingRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
       bool levelRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
       ordered = ordered &&
@@ -7877,10 +7875,10 @@ static void testWarmStartRelabeled() {
       ext_rng_setSeed(twin, seed);
       drawFlatMissingDirections(bare.data(), store, raised.data(), coins,
                                 blocked.data(), nullptr, unrecorded);
-      std::vector<std::vector<std::uint32_t>> noBlocked(p);
+      UnseenCategories noBlocked(p);
+      UnseenDraw noDraw{noUnseen, noBlocked};
       drawFlatMissingDirections(empty.data(), store, raised.data(), twin,
-                                blocked.data(), nullptr, unrecorded,
-                                &noUnseen, &noBlocked);
+                                blocked.data(), nullptr, unrecorded, &noDraw);
       silent = silent && sameFlatTrees({bare}, {empty}) &&
         ext_rng_simulateBernoulli(coins, 0.5) ==
           ext_rng_simulateBernoulli(twin, 0.5);
