@@ -1528,8 +1528,9 @@ levelsRefusal <- function(stored, held) {
     stored,
     ", and this sampler's forest 2 multiplies ",
     held,
-    ": a state's coefficients go only onto levels of the same names, in any ",
-    "order"
+    ": a state's coefficients go only onto levels of the same names (in any ",
+    "order where the coefficients are drawn, in the same order for a held ",
+    "forest); give the factor the state's level names, with levels<-"
   )
 }
 donorLevels <- "a factor with the levels 'control', 'treated'"
@@ -1566,6 +1567,69 @@ expect_error(
 )
 expect_false(.Call(dbarts:::C_dbarts_bartcore_isValidPointer, gone$pointer))
 expect_identical(gone$state, relabeledState)
+
+# a held forest (amplitude = fixed()) takes a state only with its levels in
+# the same order, its 0 and 1 being the receiver's own; the refusal names the
+# forest by its label, whatever forceUpdate says, and a drawn forest of the
+# same two orders is matched by name as before
+heldOf <- function(B) {
+  set.seed(7)
+  sampler <- dbarts(
+    x,
+    y,
+    forests = list(forest(), arm = forest(basis = B, amplitude = fixed())),
+    control = kindControl(),
+    n.trees = 15L
+  )
+  sampler$run(0L, 3L)
+  sampler
+}
+heldDonor <- heldOf(factor(zc, levels = c("control", "treated")))
+heldDonor$storeState()
+heldSame <- heldOf(factor(zc, levels = c("control", "treated")))
+expect_true(valueOf(heldSame$setState(heldDonor$state)))
+heldFlipped <- heldOf(reversed)
+heldFlipped$storeState()
+flippedState <- heldFlipped$state
+for (force in c(FALSE, TRUE)) {
+  expect_error(
+    heldFlipped$setState(heldDonor$state, forceUpdate = force),
+    paste0(
+      "the state's forest 2 multiplies ",
+      donorLevels,
+      ", and this sampler's forest \"arm\", which is held (amplitude = fixed()), ",
+      "multiplies a factor with the levels 'treated', 'control': a held ",
+      "forest takes a state only with its levels in the same order"
+    ),
+    fixed = TRUE,
+    info = paste("forceUpdate", force)
+  )
+  expect_identical(heldFlipped$state, flippedState)
+}
+
+# a state of another number of forests is refused for its count, before any
+# level is compared
+threeForests <- dbarts(
+  x,
+  y,
+  forests = list(
+    forest(),
+    forest(basis = factor(zc, levels = c("treated", "control"))),
+    forest(basis = factor(zc))
+  ),
+  control = kindControl(),
+  n.trees = 15L
+)
+threeForests$run(0L, 3L)
+threeForests$storeState()
+expect_error(
+  heldSame$setState(threeForests$state),
+  "state is not consistent with this sampler"
+)
+expect_error(
+  threeForests$setState(heldDonor$state),
+  "state is not consistent with this sampler"
+)
 
 # The harm the record removes, on the ruling's probe: 150 rows, a difference
 # of 0.92 between the arms, a state taken after 300 draws. The first draw

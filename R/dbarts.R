@@ -2653,8 +2653,12 @@ storedState <- function(ptr, data) {
 ## the data's order; otherwise a list with, for each forest, NULL or the
 ## stored position of each of the data's levels. Each forest must multiply no
 ## factor on both sides, or a factor of the same level names on both, in any
-## order; any other state is refused, whatever forceUpdate says.
-stateLevelOrder <- function(state, data) {
+## order for a forest whose coefficients are drawn and in the same order for a
+## held one (amplitude = fixed()), whose 0 and 1 are the receiver's own levels
+## in its own order; any other state is refused, whatever forceUpdate says. A
+## state of another number of forests is left to the engine's own refusal of
+## it, which names the count and not the levels.
+stateLevelOrder <- function(state, data, model) {
   recorded <- attr(state, "basisLevels", exact = TRUE)
   if (is.null(recorded)) {
     return(NULL)
@@ -2674,6 +2678,11 @@ stateLevelOrder <- function(state, data) {
     )
   }
   own <- dataBasisLevels(data)
+  if (length(recorded) != length(own)) {
+    return(NULL)
+  }
+  labels <- vapply(model@forests, methods::slot, "", "label")
+  held <- vapply(model@forests, methods::slot, NA, "held.amplitude")
   describe <- function(levels) {
     if (is.null(levels)) {
       "no factor"
@@ -2687,15 +2696,16 @@ stateLevelOrder <- function(state, data) {
   order <- vector("list", length(recorded))
   moved <- FALSE
   for (forest in seq_len(max(length(recorded), length(own)))) {
-    stored <- if (forest <= length(recorded)) recorded[[forest]]
-    held <- if (forest <= length(own)) own[[forest]]
-    if (is.null(stored) && is.null(held)) {
+    stored <- recorded[[forest]]
+    levels <- own[[forest]]
+    if (is.null(stored) && is.null(levels)) {
       next
     }
-    position <- if (is.character(stored)) match(held, stored)
+    name <- forestName(forest, labels)
+    position <- if (is.character(stored)) match(levels, stored)
     if (
       is.null(position) ||
-        length(stored) != length(held) ||
+        length(stored) != length(levels) ||
         anyNA(position) ||
         anyDuplicated(position) > 0L
     ) {
@@ -2704,16 +2714,33 @@ stateLevelOrder <- function(state, data) {
         forest,
         " multiplies ",
         describe(stored),
-        ", and this sampler's forest ",
-        forest,
+        ", and this sampler's ",
+        name,
         " multiplies ",
-        describe(held),
-        ": a state's coefficients go only onto levels of the same names, ",
-        "in any order",
+        describe(levels),
+        ": a state's coefficients go only onto levels of the same names (in ",
+        "any order where the coefficients are drawn, in the same order for a ",
+        "held forest); give the factor the state's level names, with levels<-",
         call. = FALSE
       )
     }
-    if (!identical(position, seq_along(held))) {
+    if (held[[forest]] && !identical(position, seq_along(levels))) {
+      stop(
+        "the state's forest ",
+        forest,
+        " multiplies ",
+        describe(stored),
+        ", and this sampler's ",
+        name,
+        ", which is held (amplitude = fixed()), multiplies ",
+        describe(levels),
+        ": a held forest takes a state only with its levels in the same ",
+        "order, since its coefficients are the sampler's own; give the factor ",
+        "the state's order, with factor(x, levels = )",
+        call. = FALSE
+      )
+    }
+    if (!identical(position, seq_along(levels))) {
       order[[forest]] <- position
       moved <- TRUE
     }
@@ -2733,7 +2760,7 @@ stateLevelOrder <- function(state, data) {
 ## in, and 2L for one that went in onto cut points or weights other than the
 ## ones it records.
 installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
-  levelOrder <- stateLevelOrder(state, sampler$data)
+  levelOrder <- stateLevelOrder(state, sampler$data, sampler$model)
   status <- .Call(
     C_dbarts_bartcore_setState,
     ptr,
@@ -5073,7 +5100,7 @@ dbartsSampler <- setRefClass(
       pointer
     },
     setState = function(newState, forceUpdate = FALSE) {
-      "Installs a stored state: the chains, never the model, and never the cut points or their weights, which stay this sampler's. A state records the level names of each forest a factor multiplies, and each of its coefficients goes onto this sampler's level of the same name, in whatever order the two list them; a state whose names differ from this sampler's, forest by forest, is refused under either forceUpdate, and one that records none, as from a sampler without such a forest, goes in by position. The state goes in as stored: its trees, leaf values, linear slopes, k, sigma and kept draws are numbers on the sampler's internal scale, read against this sampler's response mapping and its leaf covariates' centers and scales, which stay its own, and never converted; kept linear draws then predict under the sampler's standardization until replaced, and saved Gaussian-process draws made under another standardization or lengthscale are refused. A state stored under the mapping in force puts the chain back where it was stored, value for value; one stored before a re-anchor, or by another sampler, is legal and has no special meaning. Of the state's kept draws the newest that fit this sampler's store are taken. A state one of whose trees would have to be changed to fit this sampler - a split whose threshold is not one of this sampler's cut points, a leaf no row reaches, a split outside its interval or on a column, or in an interaction, its forest does not allow, a missing-value side on a column that has never held a missing value, monotone leaf values out of order, DART split weights of 0 on a column the forest may split on - is not installed: the sampler is left as it was and FALSE is returned, where TRUE says the state went in. With forceUpdate = TRUE such a state is installed, the trees repaired - a split off the cut points moved to the nearest point its tree still allows, or merged with what is beneath it into one leaf - and NULL is returned invisibly (DART weights of 0 on a splittable column start fresh, equal over the columns the forest may split on, with a drawn concentration and the delay counter restarted). The sampler's stored state is then the chain as installed, repairs included, not the state as handed in, so it installs again without forceUpdate, returning TRUE, and a copy or a reload starts from it. A state does not bring its cut points: to restore them too, hold the state in a variable st and call setCutPoints(attr(st, \"cutPoints\")), the whole set, before setState(st). A column whose cut points were changed and that attr(st, \"cutMass\") lists then has its points and not its weights: the restore still returns TRUE and the chain runs with that column's points equally likely; setPredictor(x[, j], j, updateCutPoints = \"value\") restores both while the column holds the values its cut points were derived from. A sampler whose engine is gone, as after a save and load, is first rebuilt on the cut points, weights, response range and leaf standardization its data object records, and from its own stored state where it has one. See Saving and Value in ?dbartsSampler. The latents it carries are the values its trees were drawn from. This draws nothing; the next sweep draws the augmentation variables against the change."
+      "Installs a stored state: the chains, never the model, and never the cut points or their weights, which stay this sampler's. A state records the level names of each forest a factor multiplies, and each of its coefficients goes onto this sampler's level of the same name, in whatever order the two list them, except into a held forest (amplitude = fixed()), which takes a state only with the same level names in the same order; a state whose names differ from this sampler's, forest by forest, is refused under either forceUpdate, and one that records none, as from a sampler without such a forest, goes in by position. The state goes in as stored: its trees, leaf values, linear slopes, k, sigma and kept draws are numbers on the sampler's internal scale, read against this sampler's response mapping and its leaf covariates' centers and scales, which stay its own, and never converted; kept linear draws then predict under the sampler's standardization until replaced, and saved Gaussian-process draws made under another standardization or lengthscale are refused. A state stored under the mapping in force puts the chain back where it was stored, value for value; one stored before a re-anchor, or by another sampler, is legal and has no special meaning. Of the state's kept draws the newest that fit this sampler's store are taken. A state one of whose trees would have to be changed to fit this sampler - a split whose threshold is not one of this sampler's cut points, a leaf no row reaches, a split outside its interval or on a column, or in an interaction, its forest does not allow, a missing-value side on a column that has never held a missing value, monotone leaf values out of order, DART split weights of 0 on a column the forest may split on - is not installed: the sampler is left as it was and FALSE is returned, where TRUE says the state went in. With forceUpdate = TRUE such a state is installed, the trees repaired - a split off the cut points moved to the nearest point its tree still allows, or merged with what is beneath it into one leaf - and NULL is returned invisibly (DART weights of 0 on a splittable column start fresh, equal over the columns the forest may split on, with a drawn concentration and the delay counter restarted). The sampler's stored state is then the chain as installed, repairs included, not the state as handed in, so it installs again without forceUpdate, returning TRUE, and a copy or a reload starts from it. A state does not bring its cut points: to restore them too, hold the state in a variable st and call setCutPoints(attr(st, \"cutPoints\")), the whole set, before setState(st). A column whose cut points were changed and that attr(st, \"cutMass\") lists then has its points and not its weights: the restore still returns TRUE and the chain runs with that column's points equally likely; setPredictor(x[, j], j, updateCutPoints = \"value\") restores both while the column holds the values its cut points were derived from. A sampler whose engine is gone, as after a save and load, is first rebuilt on the cut points, weights, response range and leaf standardization its data object records, and from its own stored state where it has one. See Saving and Value in ?dbartsSampler. The latents it carries are the values its trees were drawn from. This draws nothing; the next sweep draws the augmentation variables against the change."
       refuseLegacyState(newState)
       if (!inherits(newState, "bartcoreState")) {
         stop("'state' must inherit from bartcoreState")
@@ -5081,7 +5108,7 @@ dbartsSampler <- setRefClass(
       forceUpdate <- checkFlag(forceUpdate, "forceUpdate")
       # a state whose levels this sampler does not have is refused before a
       # sampler whose engine is gone is rebuilt, so it is left as it was
-      stateLevelOrder(newState, data)
+      stateLevelOrder(newState, data, model)
       selfEnv <- parent.env(environment())
       ptr <- pointer
       if (.Call(C_dbarts_bartcore_isValidPointer, pointer) == FALSE) {

@@ -160,7 +160,7 @@ reversedState <- reversed$state
 # widths
 expect_error(
   reversed$setState(raggedState),
-  "the state's forest 1 multiplies no factor, and this sampler's forest 1 multiplies a factor",
+  "the state's forest 1 multiplies no factor, and this sampler's forest \"factor(z)\" multiplies a factor",
   fixed = TRUE
 )
 expect_error(
