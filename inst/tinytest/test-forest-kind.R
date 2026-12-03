@@ -1425,9 +1425,13 @@ expect_identical(
   recipient$data@basis.levels,
   list(NULL, c("treated", "control"))
 )
-# the field is the state handed over, with its record, so a copy or a reload
-# matches it by name again
-expect_identical(recipient$state, donor$state)
+# the field is the chain the engine holds, with the record of the sampler's
+# own levels, so a copy or a reload matches it by name again
+field <- recipient$state
+recipient$storeState()
+expect_identical(recipient$state, field)
+expect_identical(attr(field, "basisLevels"), list(NULL, c("treated", "control")))
+expect_identical(recipient$copy()$getForestAmplitudes(), swapped)
 # in the same order the coefficients go in as stored
 sameOrder <- swapSampler(factor(zc, levels = c("control", "treated")))
 expect_true(valueOf(sameOrder$setState(donor$state)))

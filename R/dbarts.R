@@ -5057,15 +5057,12 @@ dbartsSampler <- setRefClass(
         return(FALSE)
       }
       selfEnv$pointer <- ptr
-      # a state that went onto other cut points or weights than it records,
-      # or that was forced in, is no longer what the engine holds where a
-      # tree was repaired: a copy or a reload made from it would take its
-      # trees unmoved, so the engine's own chain is the one kept
-      if (status == 2L || forceUpdate) {
-        storeState(ptr)
-      } else {
-        selfEnv$state <- newState
-      }
+      # the field mirrors the one state the engine holds, after every install:
+      # one that was repaired, or went onto other cut points or weights than
+      # it records, or drew sides for missing values, or carried another number
+      # of kept draws than the sampler keeps, would otherwise be rebuilt by a
+      # copy or a reload from what the engine no longer holds
+      storeState(ptr)
       if (!forceUpdate) TRUE else invisible(NULL)
     },
     startThreads = function(n.threads = control@n.threads) {

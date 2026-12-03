@@ -58,11 +58,20 @@ isLive <- function(sampler) {
 
 # A state that goes in without force: TRUE, visibly, and NULL invisibly with
 # it, the two samplers then drawing the same 20 draws. Returns the first.
-expectClean <- function(make, state, info) {
+# The field is the chain the engine holds after the install, which is the
+# state as handed in where the sampler keeps the same draws and holds nothing
+# the state does not (asGiven); where it does, it is what storeState() gives.
+expectClean <- function(make, state, info, asGiven = TRUE) {
   unforced <- make()
   forced <- make()
   expect_identical(withVisible(unforced$setState(state)), visibly(TRUE), info)
-  expect_identical(unforced$state, state, info = info)
+  if (asGiven) {
+    expect_identical(unforced$state, state, info = info)
+  } else {
+    field <- unforced$state
+    unforced$storeState()
+    expect_identical(unforced$state, field, info = info)
+  }
   expect_identical(
     withVisible(forced$setState(state, forceUpdate = TRUE)),
     forcedValue,
@@ -188,7 +197,8 @@ aftWith <- function(status) {
 expectClean(
   aftWith(rep(1, n)),
   aftWith(as.double(time <= bound))()$state,
-  "other censoring"
+  "other censoring",
+  asGiven = FALSE
 )
 
 # a column filled after its state was stored keeps its rules' sides for
@@ -217,7 +227,7 @@ expect_identical(attr(ten$state, "currentSampleNum"), 3L)
 tenDraws <- keptDraws(ten)
 
 # ten into four: the newest four, in order; n.samples does not move
-expectClean(warmed, ten$state, "ten kept draws into four")
+expectClean(warmed, ten$state, "ten kept draws into four", asGiven = FALSE)
 four <- warmed()
 expect_true(four$setState(ten$state))
 expect_identical(four$control@n.samples, 4L)
@@ -233,7 +243,8 @@ fourDraws <- keptDraws(small)
 expectClean(
   function() warmed(control = controlWith(n.samples = 10L)),
   small$state,
-  "four kept draws into ten"
+  "four kept draws into ten",
+  asGiven = FALSE
 )
 large <- warmed(control = controlWith(n.samples = 10L))
 expect_true(large$setState(small$state))
@@ -244,8 +255,18 @@ expect_identical(keptDraws(large)[, 1:4], fourDraws)
 
 # four into none, and none into four
 bare <- function() warmed(control = controlWith(keepTrees = FALSE))
-expectClean(bare, small$state, "four kept draws into none")
-expectClean(warmed, bare()$state, "no kept draws into four")
+expectClean(
+  bare,
+  small$state,
+  "four kept draws into none",
+  asGiven = FALSE
+)
+expectClean(
+  warmed,
+  bare()$state,
+  "no kept draws into four",
+  asGiven = FALSE
+)
 emptied <- warmed()
 expect_true(emptied$setState(bare()$state))
 expect_error(keptDraws(emptied), pattern = "holds no recorded draws")
@@ -730,4 +751,22 @@ forced <- expectDeclined(
 expect_identical(
   attr(forced$state, "cutPoints"),
   attr(coarse()$state, "cutPoints")
+)
+
+# ---- the field mirrors the engine after every install ----------------------
+
+# a state of more kept draws than the sampler keeps goes in unforced, the
+# sampler holding the newest that fit; the field is then the chain the engine
+# holds, as it is after a forced install, so a copy or a reload predicts what
+# the sampler does live
+donor <- warmed(control = controlWith(n.samples = 8L))
+recipient <- warmed()
+expect_identical(withVisible(recipient$setState(donor$state)), visibly(TRUE))
+field <- recipient$state
+expect_false(identical(field, donor$state))
+recipient$storeState()
+expect_identical(recipient$state, field)
+expect_identical(
+  keptDraws(recipient$copy()),
+  keptDraws(recipient)
 )
