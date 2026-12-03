@@ -6396,6 +6396,12 @@ The rule: (a), for now. A real data set where the share is withheld and the fitt
 See also: [dec-B616], [dec-A268], [dec-B447].
 Record: stan4bart R/initial_fit.R, range_factor_share; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B837]
 
+**GitHub does not require CI before dbarts main moves; force-push and deletion stay refused**
+Since 2026-11-29 dbarts main on GitHub refuses force-pushes and deletion, administrators included, and requires no status checks (checked 2026-12-02). Main moves only by the session's fast-forward of branches whose CI passed and by records commits made on main. GitHub accepts a direct push to a branch requiring checks only when that commit already passed them elsewhere, and most workflows skip docs-only pushes, so requiring them would block records commits. Shown: (a) leave as is, recommended; (b) require one new always-run check that waits for the workflows a commit triggers, about 40 lines, every records commit going through a branch first; (c) require only doc-freshness, which guards docs, not the package. The maintainer, 2026-12-02: "(a) is fine."
+The rule: (a). CI before main moves stays the push rule's, held by the session. Would reopen if a broken main reaches users or someone else pushes to main. The alternatives were (b) and (c). No cost. Built (nothing to change).
+See also: [dec-B835].
+Record: board item main-branch-protection; scratch/rulings-2026-12-02.md. Marked: ruled by the maintainer, 2026-12-02. [dec-B838]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
