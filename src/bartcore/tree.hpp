@@ -273,6 +273,34 @@ struct GeometricMerge {
   static double fromMergeSpace(double merged) { return std::exp(merged); }
 };
 
+/// The merge every collapse shares: \p numLeaves leaves, leaf l weighing
+/// weightOf(l) and holding paramOf(l, j) at coordinate j < \p paramStride,
+/// merged per coordinate as the weighted mean in Merge's space, or the plain
+/// mean where no weight reaches them. Written to \p merged, paramStride
+/// doubles. weightOf is called once a leaf, in order.
+template <typename Merge, typename WeightOf, typename ParamOf>
+void mergeLeafParameters(size_t numLeaves, WeightOf&& weightOf,
+                         ParamOf&& paramOf, size_t paramStride,
+                         double* merged) {
+  double weightTotal = 0.0;
+  std::vector<double> paramTotals(paramStride, 0.0);
+  std::vector<double> paramSums(paramStride, 0.0);
+  for (size_t l = 0; l < numLeaves; ++l) {
+    double weight = weightOf(l);
+    weightTotal += weight;
+    for (size_t j = 0; j < paramStride; ++j) {
+      double param = Merge::toMergeSpace(paramOf(l, j));
+      paramTotals[j] += weight * param;
+      paramSums[j] += param;
+    }
+  }
+  for (size_t j = 0; j < paramStride; ++j)
+    merged[j] = Merge::fromMergeSpace(
+      weightTotal > 0.0
+        ? paramTotals[j] / weightTotal
+        : paramSums[j] / static_cast<double>(numLeaves));
+}
+
 class Tree {
 public:
   std::vector<Node> nodes;
@@ -1144,30 +1172,19 @@ public:
                               size_t paramStride, double* merged) const {
     std::vector<int32_t> bottoms;
     fillBottom(nodeIndex, bottoms);
-
-    double weightTotal = 0.0;
-    std::vector<double> paramTotals(paramStride, 0.0);
-    std::vector<double> paramSums(paramStride, 0.0);
-    for (int32_t i : bottoms) {
-      const Node& leaf(at(i));
-      double weight = weights == nullptr
-        ? static_cast<double>(leaf.numObservations())
-        : misc_sumIndexedVectorElements(weights, indices + leaf.begin,
-                                        leaf.numObservations());
-      weightTotal += weight;
-      const double* params =
-        paramByNode.data() + static_cast<size_t>(i) * paramStride;
-      for (size_t j = 0; j < paramStride; ++j) {
-        double param = Merge::toMergeSpace(params[j]);
-        paramTotals[j] += weight * param;
-        paramSums[j] += param;
-      }
-    }
-    for (size_t j = 0; j < paramStride; ++j)
-      merged[j] = Merge::fromMergeSpace(
-        weightTotal > 0.0
-          ? paramTotals[j] / weightTotal
-          : paramSums[j] / static_cast<double>(bottoms.size()));
+    mergeLeafParameters<Merge>(
+      bottoms.size(),
+      [&](size_t l) {
+        const Node& leaf(at(bottoms[l]));
+        return weights == nullptr
+          ? static_cast<double>(leaf.numObservations())
+          : misc_sumIndexedVectorElements(weights, indices + leaf.begin,
+                                          leaf.numObservations());
+      },
+      [&](size_t l, size_t j) {
+        return paramByNode[static_cast<size_t>(bottoms[l]) * paramStride + j];
+      },
+      paramStride, merged);
   }
 
   /// Turns node \p nodeIndex and everything beneath it into one leaf at
@@ -1705,34 +1722,24 @@ private:
       // collapseEmptyNodesBelow; plain mean when the subtree holds no weight
       std::vector<int32_t> bottoms;
       fillBottom(nodeIndex, bottoms);
-      double weightTotal = 0.0;
-      std::vector<double> paramTotals(paramStride, 0.0);
-      std::vector<double> paramSums(paramStride, 0.0);
-      for (int32_t i : bottoms) {
-        const Node& leaf(at(i));
-        double weight = rowWeights == nullptr
-          ? leaf.sumWeights
-          : (rowWeights->weights == nullptr
-               ? static_cast<double>(leaf.numObservations())
-               : misc_sumIndexedVectorElements(rowWeights->weights,
-                                               indices + leaf.begin,
-                                               leaf.numObservations()));
-        weightTotal += weight;
-        const double* params =
-          paramByNode.data() + static_cast<size_t>(i) * paramStride;
-        for (size_t j = 0; j < paramStride; ++j) {
-          double param = Merge::toMergeSpace(params[j]);
-          paramTotals[j] += weight * param;
-          paramSums[j] += param;
-        }
-      }
-      double* merged =
-        paramByNode.data() + static_cast<size_t>(nodeIndex) * paramStride;
-      for (size_t j = 0; j < paramStride; ++j)
-        merged[j] = Merge::fromMergeSpace(
-          weightTotal > 0.0
-            ? paramTotals[j] / weightTotal
-            : paramSums[j] / static_cast<double>(bottoms.size()));
+      mergeLeafParameters<Merge>(
+        bottoms.size(),
+        [&](size_t l) {
+          const Node& leaf(at(bottoms[l]));
+          return rowWeights == nullptr
+            ? leaf.sumWeights
+            : (rowWeights->weights == nullptr
+                 ? static_cast<double>(leaf.numObservations())
+                 : misc_sumIndexedVectorElements(rowWeights->weights,
+                                                 indices + leaf.begin,
+                                                 leaf.numObservations()));
+        },
+        [&](size_t l, size_t j) {
+          return paramByNode[static_cast<size_t>(bottoms[l]) * paramStride +
+                             j];
+        },
+        paramStride,
+        paramByNode.data() + static_cast<size_t>(nodeIndex) * paramStride);
       collapseSubtreeToLeaf(nodeIndex);
       return;
     }
@@ -2465,6 +2472,32 @@ inline size_t addFlatFunctionPredictionsBelow(
     leafOffset, maskWords);
 }
 
+/// The per-record half of flatSubtreeIsWellFormed: whether split record
+/// \p flat names a column of \p data, carries no flag past its missing
+/// direction and kind, is tagged as its column splits, and, pooled, holds its
+/// words at \p maskCursor within \p numMaskWords, the cursor then moved past
+/// them, or, inline, no bit past the column's levels. What its mask sends
+/// where is the caller's to judge.
+inline bool flatSplitRecordFits(const ColumnStore& data, const FlatNode& flat,
+                                size_t numMaskWords, size_t& maskCursor) {
+  if (flat.variable < 0 ||
+      static_cast<size_t>(flat.variable) >= data.numPredictors ||
+      (flat.flags & ~(flatMissingGoesRight | flatKindMask)) != 0)
+    return false;
+  size_t variable = static_cast<size_t>(flat.variable);
+  FlatKind kind = flatKindOf(flat);
+  if (kind != expectedFlatKind(data, variable)) return false;
+  if (kind == FlatKind::categoricalPooled) {
+    size_t numWords = maskWordsForCount(data.categoryCounts[variable]);
+    if (flat.maskOffset != maskCursor || maskCursor + numWords > numMaskWords)
+      return false;
+    maskCursor += numWords;
+  } else if (kind == FlatKind::categoricalInline) {
+    if ((flat.mask >> data.categoryCounts[variable]) != 0) return false;
+  }
+  return true;
+}
+
 /// Structural well-formedness of a flattened subtree - complete pre-order,
 /// variables in range, each node's tag matching its column, categorical
 /// masks nonzero and confined to the categories, pooled masks' offsets
@@ -2481,31 +2514,19 @@ inline size_t flatSubtreeIsWellFormed(const ColumnStore& data,
   if (pos >= numNodes) return 0;
   const FlatNode& flat(flatNodes[pos]);
   if (flat.variable == invalidVariable) return flat.flags == 0 ? 1 : 0;
-  if (flat.variable < 0 ||
-      static_cast<size_t>(flat.variable) >= data.numPredictors ||
-      (flat.flags & ~(flatMissingGoesRight | flatKindMask)) != 0)
+  size_t noCursor = 0;
+  bool hasChannel = masks != nullptr && maskCursor != nullptr;
+  if (!flatSplitRecordFits(data, flat, hasChannel ? numMaskWords : 0,
+                           hasChannel ? *maskCursor : noCursor))
     return 0;
-  size_t variable = static_cast<size_t>(flat.variable);
+  // the mask plus the missing direction must send something right
   FlatKind kind = flatKindOf(flat);
-  if (kind != expectedFlatKind(data, variable)) return 0;
-  if (kind == FlatKind::categoricalPooled) {
-    size_t numWords = maskWordsForCount(data.categoryCounts[variable]);
-    if (masks == nullptr || maskCursor == nullptr ||
-        flat.maskOffset != *maskCursor ||
-        *maskCursor + numWords > numMaskWords)
-      return 0;
-    // the mask plus the missing direction must send something right
-    if (maskIsZero(masks + *maskCursor, numWords) &&
-        (flat.flags & flatMissingGoesRight) == 0)
-      return 0;
-    *maskCursor += numWords;
-  } else if (kind == FlatKind::categoricalInline) {
-    // an inline mask with no bit past the categories; the mask plus the
-    // missing direction must send something right
-    if ((flat.mask >> data.categoryCounts[variable]) != 0 ||
-        (flat.mask == 0 && (flat.flags & flatMissingGoesRight) == 0))
-      return 0;
-  }
+  bool sendsNoLevel = kind == FlatKind::categoricalPooled
+    ? maskIsZero(masks + flat.maskOffset,
+                 maskWordsForCount(data.categoryCounts[static_cast<size_t>(
+                   flat.variable)]))
+    : kind == FlatKind::categoricalInline && flat.mask == 0;
+  if (sendsNoLevel && (flat.flags & flatMissingGoesRight) == 0) return 0;
   size_t numOnLeft =
     flatSubtreeIsWellFormed(data, flatNodes, numNodes, pos + 1, masks,
                             numMaskWords, maskCursor);
@@ -2568,25 +2589,9 @@ inline bool flatRuleSplitsMissingAlone(const FlatNode& flat,
 
 /// The levels of a store's unordered factors that the grower of a flattened
 /// tree never had, as a warm start's caller finds them: by predictor, the
-/// codes in ascending order, empty for every other column, fixed at
-/// construction. A rule on such a column sends them left as it stands, its
-/// mask holding no bit for them. blocked is drawFlatMissingDirections'
-/// scratch, a counter per code.
-struct UnseenCategories {
-  const std::vector<std::vector<std::uint32_t>> codes;
-  std::vector<std::vector<std::uint32_t>> blocked;
-
-  explicit UnseenCategories(std::vector<std::vector<std::uint32_t>> byColumn)
-    : codes(std::move(byColumn)), blocked(codes.size()) {
-    for (size_t j = 0; j < codes.size(); ++j)
-      blocked[j].assign(codes[j].size(), 0);
-  }
-  bool any() const {
-    for (const std::vector<std::uint32_t>& column : codes)
-      if (!column.empty()) return true;
-    return false;
-  }
-};
+/// codes in ascending order, empty for every other column. A rule on such a
+/// column sends them left as it stands, its mask holding no bit for them.
+using UnseenCategories = std::vector<std::vector<std::uint32_t>>;
 
 /// Whether bit \p code of a flattened subset rule's mask is set, its words
 /// at the record's offset in \p masks for a pooled rule.
@@ -2615,14 +2620,17 @@ inline bool flatMaskTestBit(const FlatNode& flat, const std::uint64_t* masks,
 /// its column's unseen levels in code order that reaches the record under
 /// the sides drawn above it goes right with probability one half, its bit
 /// written to the record's mask; one that does not reach it is left. No
-/// change of an unseen level's bit is reported to \p onChange, and its
-/// counters in \p unseen are zero again on return.
+/// change of an unseen level's bit is reported to \p onChange.
+/// \p unseenBlocked, shaped as \p unseen and zero on entry and on return,
+/// counts by level the rules above a record that send it away.
 template <typename OnChange>
 size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
                                  const std::uint8_t* raised, ext_rng* rng,
                                  std::uint32_t* blocked, std::uint64_t* masks,
                                  OnChange& onChange,
-                                 UnseenCategories* unseen = nullptr) {
+                                 const UnseenCategories* unseen = nullptr,
+                                 std::vector<std::vector<std::uint32_t>>*
+                                   unseenBlocked = nullptr) {
   FlatNode& flat(flatNodes[0]);
   if (flat.variable == invalidVariable) return 1;
   size_t j = static_cast<size_t>(flat.variable);
@@ -2638,34 +2646,42 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
       flat.flags = static_cast<std::uint8_t>(flat.flags ^ flatMissingGoesRight);
     }
   }
-  size_t numUnseen = unseen != nullptr ? unseen->codes[j].size() : 0;
+  const std::vector<std::uint32_t>* levels =
+    unseen != nullptr ? &(*unseen)[j] : nullptr;
+  size_t numUnseen = levels != nullptr ? levels->size() : 0;
   for (size_t k = 0; k < numUnseen; ++k) {
-    if (unseen->blocked[j][k] != 0) continue;
-    std::uint32_t code = unseen->codes[j][k];
+    if ((*unseenBlocked)[j][k] != 0) continue;
+    std::uint32_t code = (*levels)[k];
     if (ext_rng_simulateBernoulli(rng, 0.5) != 1) continue;
     if (flatKindOf(flat) == FlatKind::categoricalPooled)
       maskSetBit(masks + flat.maskOffset, code);
     else
       flat.mask |= 1ull << code;
   }
-  // a side's counters count the rules above it that send a level away
-  auto block = [&](bool rightSide, std::uint32_t step) {
-    for (size_t k = 0; k < numUnseen; ++k)
-      if (flatMaskTestBit(flat, masks, unseen->codes[j][k]) != rightSide)
-        unseen->blocked[j][k] += step;
+  // entering a side, each unseen level the rule sends to the other is
+  // blocked beneath it; leaving, unblocked
+  auto block = [&](bool rightSide, bool entering) {
+    for (size_t k = 0; k < numUnseen; ++k) {
+      if (flatMaskTestBit(flat, masks, (*levels)[k]) == rightSide) continue;
+      std::uint32_t& count = (*unseenBlocked)[j][k];
+      if (entering)
+        ++count;
+      else
+        --count;
+    }
   };
   if (filters && goesRight) ++blocked[j];
-  block(false, 1u);
+  block(false, true);
   size_t numOnLeft =
     drawFlatMissingDirections(flatNodes + 1, data, raised, rng, blocked,
-                              masks, onChange, unseen);
-  block(false, ~0u);
+                              masks, onChange, unseen, unseenBlocked);
+  block(false, false);
   if (filters) blocked[j] += goesRight ? -1 : 1;
-  block(true, 1u);
+  block(true, true);
   size_t numOnRight =
     drawFlatMissingDirections(flatNodes + 1 + numOnLeft, data, raised, rng,
-                              blocked, masks, onChange, unseen);
-  block(true, ~0u);
+                              blocked, masks, onChange, unseen, unseenBlocked);
+  block(true, false);
   if (filters && !goesRight) --blocked[j];
   return 1 + numOnLeft + numOnRight;
 }
@@ -2690,10 +2706,9 @@ public:
       end_(tree.size(), 0), parent_(tree.size(), noParent),
       splitIndex_(tree.size(), 0), leaf_(tree.size(), 0) {}
 
-  /// Whether the records form one tree whose every split is unplaced or one
-  /// this store can route by: a known column of the tag its kind takes, a
-  /// subset mask with no bit past the column's levels, pooled words at the
-  /// running pre-order offset.
+  /// Whether the records form one tree whose every split is unplaced or
+  /// passes flatSplitRecordFits, pooled words at the running pre-order
+  /// offset and every word read.
   bool walk() {
     size_t maskCursor = 0;
     return !tree_.empty() && place(0, noParent, maskCursor) == tree_.size() &&
@@ -2702,14 +2717,16 @@ public:
   size_t numLeaves() const { return numLeaves_; }
 
   /// Whether the subset split at \p pos sends every level its grower could
-  /// have routed to it to one side, under the splits above it: the levels
-  /// \p unseen does not name, and the missing position where this store's
-  /// column can hold a missing value whose side the grower drew, its column
-  /// not one \p raised marks. Requires walk() and placed splits above.
+  /// have routed to it one way, under the splits above it: the levels
+  /// \p unseen (null for none) does not name, and the missing position where
+  /// this store's column can hold a missing value whose side the grower
+  /// drew, its column not one \p raised marks. Requires walk() and placed
+  /// splits above.
   bool isOneSided(size_t pos, const std::uint8_t* raised,
                   const UnseenCategories* unseen) const {
     const FlatNode& flat(tree_[pos]);
     size_t j = static_cast<size_t>(flat.variable);
+    bool drawn = raised != nullptr && raised[j] != 0;
     std::uint32_t numLevels = data_.categoryCounts[j];
     size_t numWords = maskWordsForCount(numLevels);
     std::uint32_t missingBit = data_.columnIsPooled(j) ? numLevels
@@ -2717,8 +2734,8 @@ public:
     std::vector<std::uint64_t> reach(numWords, 0), sides(numWords);
     for (std::uint32_t c = 0; c < numLevels; ++c) maskSetBit(reach.data(), c);
     if (unseen != nullptr)
-      for (std::uint32_t c : unseen->codes[j]) maskClearBit(reach.data(), c);
-    if (data_.hasMissing[j] != 0 && (raised == nullptr || raised[j] == 0))
+      for (std::uint32_t c : (*unseen)[j]) maskClearBit(reach.data(), c);
+    if (data_.hasMissing[j] != 0 && !drawn)
       maskSetBit(reach.data(), missingBit);
     for (size_t child = pos, above = parent_[pos]; above != noParent;
          child = above, above = parent_[above]) {
@@ -2777,39 +2794,24 @@ private:
       leaf_[pos] = numLeaves_++;
       return end_[pos] = pos + 1;
     }
-    if (flat.variable != unplacedVariable && !readable(pos, maskCursor))
-      return 0;
+    if (flat.variable != unplacedVariable) {
+      if (!flatSplitRecordFits(data_, flat, numMaskWords_, maskCursor))
+        return 0;
+      if (flatKindOf(flat) == FlatKind::ordinal) {
+        // a value off the grid, a donor's recorded on other points, routes
+        // the rows of the interval holding it left and every row left past
+        // the last point: an approximation of the move the install makes
+        const std::vector<double>& cuts(
+          data_.cutPoints[static_cast<size_t>(flat.variable)]);
+        splitIndex_[pos] = static_cast<std::uint32_t>(
+          std::lower_bound(cuts.begin(), cuts.end(), flat.value) -
+          cuts.begin());
+      }
+    }
     size_t middle = place(pos + 1, pos, maskCursor);
     if (middle == 0) return 0;
     size_t last = place(middle, pos, maskCursor);
     return end_[pos] = last;
-  }
-
-  bool readable(size_t pos, size_t& maskCursor) {
-    const FlatNode& flat(tree_[pos]);
-    if (flat.variable < 0 ||
-        static_cast<size_t>(flat.variable) >= data_.numPredictors)
-      return false;
-    size_t j = static_cast<size_t>(flat.variable);
-    FlatKind kind = flatKindOf(flat);
-    if (kind != expectedFlatKind(data_, j)) return false;
-    if (kind == FlatKind::categoricalPooled) {
-      size_t numWords = maskWordsForCount(data_.categoryCounts[j]);
-      if (flat.maskOffset != maskCursor ||
-          maskCursor + numWords > numMaskWords_)
-        return false;
-      maskCursor += numWords;
-    } else if (kind == FlatKind::categoricalInline) {
-      if ((flat.mask >> data_.categoryCounts[j]) != 0) return false;
-    } else {
-      // a value off the grid, a donor's recorded on other points, routes the
-      // rows of the interval holding it left and every row left past the
-      // last point: an approximation of the move the install makes
-      const std::vector<double>& cuts(data_.cutPoints[j]);
-      splitIndex_[pos] = static_cast<std::uint32_t>(
-        std::lower_bound(cuts.begin(), cuts.end(), flat.value) - cuts.begin());
-    }
-    return true;
   }
 
   /// The subset split at \p pos as a mask of its column's width, the missing
@@ -2853,23 +2855,23 @@ private:
 };
 
 /// A warm start's cut back of a flattened tree its caller relabeled onto
-/// this store's columns: each topmost split that is unplaced
-/// (unplacedVariable) or sends to one side every level its grower could have
-/// routed to it (FlatTreeCutBack::isOneSided) becomes one leaf, and
-/// everything beneath it goes. The leaf holds the mean of the leaves beneath,
-/// each weighted by the rows of this store that reach it, a row taking both
-/// sides of an unplaced split at half its weight each and the side its code
-/// takes of any other; \p weights holds a weight per row, null for unit
-/// weights. Where no weight reaches the leaves the mean is plain. The mean is
-/// taken per coordinate in Merge's space: the leaf's value and then, where
-/// \p slopes is non-null, its \p numSlopes slopes, held in \p slopes one block
-/// a leaf in pre-order. \p masks is the tree's pooled mask channel, null
-/// where it has none; the words of the splits that go leave it and the rest
-/// take the running offsets again. \p raised and \p unseen name the missing
-/// sides and the levels the grower never had, whose sides are drawn later
-/// (drawFlatMissingDirections) and so judge no split one-sided. Returns
-/// whether a split was cut; a tree that is not one walk() reads, or whose
-/// slopes are not a block a leaf, is left as it was for the build to refuse.
+/// this store's columns: each topmost split that is
+/// unplaced (unplacedVariable) or sends one way every level its grower could
+/// have routed to it (FlatTreeCutBack::isOneSided) becomes one leaf, and
+/// everything beneath it goes. The leaf holds mergeLeafParameters' mean of
+/// the leaves beneath, each weighing the rows of this store that reach it, a
+/// row taking both sides of an unplaced split at half its weight each and
+/// the side its code takes of any other; \p weights holds a weight per row,
+/// null for unit weights. The coordinates are the leaf's value and then,
+/// where \p slopes is non-null, its \p numSlopes slopes, held in \p slopes
+/// one block a leaf in pre-order. \p masks is the tree's pooled mask channel,
+/// null where it has none; the words of the splits that go leave it and the
+/// rest take the running offsets again. \p raised and \p unseen (null for
+/// none) name the missing sides and the levels the grower never had, whose
+/// sides are drawn later (drawFlatMissingDirections) and so judge no split
+/// one-sided. Returns whether a split was cut; a tree that is not one walk()
+/// reads, or whose slopes are not a block a leaf, is left as it was for the
+/// build to refuse.
 template <typename Merge = ArithmeticMerge>
 bool cutBackFlatTree(const ColumnStore& data, const double* weights,
                      std::vector<FlatNode>& tree, std::vector<double>* slopes,
@@ -2909,7 +2911,8 @@ bool cutBackFlatTree(const ColumnStore& data, const double* weights,
   std::vector<FlatNode> cutTree;
   std::vector<double> cutSlopes;
   std::vector<std::uint64_t> cutMasks;
-  std::vector<double> totals(stride), sums(stride);
+  std::vector<size_t> leaves;
+  std::vector<double> merged(stride);
   auto coordinate = [&](size_t pos, size_t k) {
     return k == 0 ? tree[pos].value
                   : (*slopes)[cutBack.leaf(pos) * numSlopes + k - 1];
@@ -2931,30 +2934,16 @@ bool cutBackFlatTree(const ColumnStore& data, const double* weights,
       ++pos;
       continue;
     }
-    double weightTotal = 0.0;
-    size_t numLeaves = 0;
-    std::fill(totals.begin(), totals.end(), 0.0);
-    std::fill(sums.begin(), sums.end(), 0.0);
-    for (size_t below = pos; below < cutBack.end(pos); ++below) {
-      if (tree[below].variable != invalidVariable) continue;
-      ++numLeaves;
-      weightTotal += leafWeights[below];
-      for (size_t k = 0; k < stride; ++k) {
-        double param = Merge::toMergeSpace(coordinate(below, k));
-        totals[k] += leafWeights[below] * param;
-        sums[k] += param;
-      }
-    }
+    leaves.clear();
+    for (size_t below = pos; below < cutBack.end(pos); ++below)
+      if (tree[below].variable == invalidVariable) leaves.push_back(below);
+    mergeLeafParameters<Merge>(
+      leaves.size(), [&](size_t l) { return leafWeights[leaves[l]]; },
+      [&](size_t l, size_t k) { return coordinate(leaves[l], k); }, stride,
+      merged.data());
     FlatNode leaf;
-    for (size_t k = 0; k < stride; ++k) {
-      double merged = Merge::fromMergeSpace(
-        weightTotal > 0.0 ? totals[k] / weightTotal
-                          : sums[k] / static_cast<double>(numLeaves));
-      if (k == 0)
-        leaf.value = merged;
-      else
-        cutSlopes.push_back(merged);
-    }
+    leaf.value = merged[0];
+    cutSlopes.insert(cutSlopes.end(), merged.begin() + 1, merged.end());
     cutTree.push_back(leaf);
     pos = cutBack.end(pos);
   }

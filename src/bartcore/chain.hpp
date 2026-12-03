@@ -969,6 +969,16 @@ struct WarmStartTreeCounts {
   }
 };
 
+/// The trees a warm start cut back before building them
+/// (Chain::cutBackDonorTrees), a byte a tree, by mean forest and then the
+/// variance forest, slot for slot with the trees an install holds for one
+/// chain; empty where none was cut. The install's own bookkeeping: no state
+/// carries it.
+struct DonorCutBack {
+  std::vector<std::vector<std::uint8_t>> forests;
+  std::vector<std::uint8_t> variance;
+};
+
 /// The slots of a chain's saved-tree ring that hold recorded draws: count of
 /// them from first, wrapping at the store's capacity. The chain writes the
 /// ring but only the sampler knows how much of it the runs have filled, so a
@@ -4887,12 +4897,16 @@ public:
                           std::vector<std::vector<std::uint64_t>>& masks,
                           std::size_t first, std::size_t count,
                           const std::uint8_t* raised, std::uint32_t* blocked,
-                          UnseenCategories* unseen = nullptr) {
+                          const UnseenCategories* unseen = nullptr) {
     auto unrecorded = [](FlatNode&, std::uint8_t) {};
+    std::vector<std::vector<std::uint32_t>> unseenBlocked;
+    if (unseen != nullptr)
+      for (const std::vector<std::uint32_t>& levels : *unseen)
+        unseenBlocked.emplace_back(levels.size(), 0);
     for (std::size_t t = first; t < first + count; ++t)
       drawFlatMissingDirections(trees[t].data(), data_, raised, rng_, blocked,
                                 masks.empty() ? nullptr : masks[t].data(),
-                                unrecorded, unseen);
+                                unrecorded, unseen, &unseenBlocked);
   }
 
   /// The warm start's draw: \p state holds the trees a donor gives this
@@ -4908,7 +4922,7 @@ public:
   /// completion draws its live trees through here too, naming no level.
   void drawDonorMissingDirections(ChainStateData& state,
                                   const std::uint8_t* raised,
-                                  UnseenCategories* unseen = nullptr) {
+                                  const UnseenCategories* unseen = nullptr) {
     std::vector<std::uint32_t> blocked(data_.numPredictors, 0);
     for (ForestStateData& fs : state.forests)
       drawFlatDirections(fs.trees, fs.treeMasks, 0, fs.trees.size(), raised,
@@ -4923,39 +4937,40 @@ public:
   /// mean tree, a linear leaf's slopes merged beside its intercept, and each
   /// variance tree, its factors merged geometrically, the rows weighed by
   /// their working weights as a forced install's collapse weighs them.
-  /// \p raised and \p unseen are what drawDonorMissingDirections draws
-  /// afterwards. Marks the trees it cut in \p state's treesCutBack and
-  /// varianceTreesCutBack, which countDonorTrees reads. Returns whether it cut
-  /// any.
+  /// \p raised and \p unseen (null for none) are what
+  /// drawDonorMissingDirections draws afterwards. \p cut receives the trees
+  /// cut. Returns whether it cut any.
   bool cutBackDonorTrees(ChainStateData& state, const std::uint8_t* raised,
-                         const UnseenCategories& unseen) const {
+                         const UnseenCategories* unseen,
+                         DonorCutBack& cut) const {
     const double* weights = response_->workingWeights();
     bool any = false;
+    cut.forests.assign(state.forests.size(), {});
     for (std::size_t f = 0; f < state.forests.size(); ++f) {
       ForestStateData& fs = state.forests[f];
       std::size_t numSlopes = 0;
       if constexpr (L::hasVectorParams) numSlopes = singleLeafParams(f);
-      fs.treesCutBack.assign(fs.trees.size(), 0);
+      cut.forests[f].assign(fs.trees.size(), 0);
       for (std::size_t t = 0; t < fs.trees.size(); ++t) {
         std::vector<double>* slopes =
           numSlopes > 0 && t < fs.treeParams.size() ? &fs.treeParams[t]
                                                     : nullptr;
         std::vector<std::uint64_t>* masks =
           t < fs.treeMasks.size() ? &fs.treeMasks[t] : nullptr;
-        fs.treesCutBack[t] = cutBackFlatTree(data_, weights, fs.trees[t],
-                                             slopes, numSlopes, masks, raised,
-                                             &unseen);
-        any = any || fs.treesCutBack[t] != 0;
+        cut.forests[f][t] = cutBackFlatTree(data_, weights, fs.trees[t],
+                                            slopes, numSlopes, masks, raised,
+                                            unseen);
+        any = any || cut.forests[f][t] != 0;
       }
     }
-    state.varianceTreesCutBack.assign(state.varianceTrees.size(), 0);
+    cut.variance.assign(state.varianceTrees.size(), 0);
     for (std::size_t j = 0; j < state.varianceTrees.size(); ++j) {
       std::vector<std::uint64_t>* masks = j < state.varianceTreeMasks.size()
         ? &state.varianceTreeMasks[j] : nullptr;
-      state.varianceTreesCutBack[j] = cutBackFlatTree<GeometricMerge>(
+      cut.variance[j] = cutBackFlatTree<GeometricMerge>(
         data_, weights, state.varianceTrees[j], nullptr, 0, masks, raised,
-        &unseen);
-      any = any || state.varianceTreesCutBack[j] != 0;
+        unseen);
+      any = any || cut.variance[j] != 0;
     }
     return any;
   }
@@ -6532,12 +6547,14 @@ public:
 
   /// \p from, a warm start's assembled donor, with each mean forest holding
   /// the trees \p mean names of it and the variance forest those \p variance
-  /// names, in that order, with their slopes, fits, masks and cut-back marks,
-  /// a single leaf where one names singleLeaf, then single leaves to this
-  /// chain's counts. An empty list takes that forest as it is.
+  /// names, in that order, with their slopes, fits and masks, a single leaf
+  /// where one names singleLeaf, then single leaves to this chain's counts.
+  /// An empty list takes that forest as it is. \p cut, where non-null, holds
+  /// \p from's cut-back marks and receives those of the trees picked.
   ChainStateData donorTreesOf(const ChainStateData& from,
                               const std::vector<std::vector<size_t>>& mean,
-                              const std::vector<size_t>& variance) const {
+                              const std::vector<size_t>& variance,
+                              DonorCutBack* cut = nullptr) const {
     ChainStateData out = from;
     auto pick = [](auto& to, const auto& source,
                    const std::vector<size_t>& indices, const auto& leaf) {
@@ -6545,6 +6562,7 @@ public:
       to.clear();
       for (size_t i : indices) to.push_back(i == singleLeaf ? leaf : source[i]);
     };
+    const DonorCutBack given = cut != nullptr ? *cut : DonorCutBack();
     const std::vector<std::uint64_t> noMask;
     for (size_t f = 0; f < forests_.size(); ++f) {
       if (mean[f].empty()) continue;
@@ -6554,7 +6572,8 @@ public:
       pick(fs.treeParams, source.treeParams, mean[f],
            std::vector<double>(singleLeafParams(f), 0.0));
       pick(fs.treeMasks, source.treeMasks, mean[f], noMask);
-      pick(fs.treesCutBack, source.treesCutBack, mean[f], std::uint8_t(0));
+      if (cut != nullptr && f < given.forests.size())
+        pick(cut->forests[f], given.forests[f], mean[f], std::uint8_t(0));
       appendSingleLeaves(fs, f);
     }
     if (!variance.empty()) {
@@ -6563,8 +6582,8 @@ public:
       pick(out.varianceTrees, from.varianceTrees, variance,
            std::vector<FlatNode>{one});
       pick(out.varianceTreeMasks, from.varianceTreeMasks, variance, noMask);
-      pick(out.varianceTreesCutBack, from.varianceTreesCutBack, variance,
-           std::uint8_t(0));
+      if (cut != nullptr)
+        pick(cut->variance, given.variance, variance, std::uint8_t(0));
       appendSingleVarianceLeaves(out);
     }
     return out;
@@ -6633,13 +6652,15 @@ public:
   /// given: this chain's live trees, flattened, against \p assembled, the
   /// scratch the install read, slot for slot. That scratch holds the sides
   /// drawn and the coefficients restated, so neither is counted, and the
-  /// single leaves that fill a larger forest, which are not either; a tree it
-  /// marks cut back before the build (cutBackDonorTrees) counts as cut back. \p offered
+  /// single leaves that fill a larger forest, which are not either; a tree
+  /// \p cut marks, cut back before the build, counts as cut back. \p offered
   /// and \p taken hold, by mean forest, the donor's count and how many of
-  /// its trees went in, \p varianceOffered the variance forest's count. \p mean gathers the mean
-  /// forests and \p variance the variance forest, each adding to what it
-  /// holds. Requires the install of \p assembled to have just succeeded.
+  /// its trees went in, \p varianceOffered the variance forest's count.
+  /// \p mean gathers the mean forests and \p variance the variance forest,
+  /// each adding to what it holds. Requires the install of \p assembled to
+  /// have just succeeded.
   void countDonorTrees(const ChainStateData& assembled,
+                       const DonorCutBack& cut,
                        const std::vector<size_t>& offered,
                        const std::vector<size_t>& taken,
                        size_t varianceOffered, WarmStartTreeCounts& mean,
@@ -6677,11 +6698,13 @@ public:
         }
       }
     };
+    const std::vector<std::uint8_t> none;
     for (size_t f = 0; f < forests_.size(); ++f)
-      count(assembled.forests[f].trees, assembled.forests[f].treesCutBack,
+      count(assembled.forests[f].trees,
+            f < cut.forests.size() ? cut.forests[f] : none,
             live.forests[f].trees, offered[f], taken[f], mean);
-    count(assembled.varianceTrees, assembled.varianceTreesCutBack,
-          live.varianceTrees, varianceOffered,
+    count(assembled.varianceTrees, cut.variance, live.varianceTrees,
+          varianceOffered,
           std::min(varianceOffered, live.varianceTrees.size()), variance);
   }
 

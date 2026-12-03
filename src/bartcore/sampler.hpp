@@ -178,7 +178,7 @@ struct DonorLeafShape {
 /// covariates this sampler lacks were left out of the blocks given;
 /// slopesStartedAtZero: this sampler's covariates the donor lacks hold 0.
 struct DonorRelabeling {
-  std::vector<std::vector<std::uint32_t>> unseenCategories;
+  UnseenCategories unseenCategories;
   bool slopesLeftBehind = false, slopesStartedAtZero = false;
 };
 
@@ -2011,17 +2011,17 @@ public:
     }
     // a relabeled donor is cut back first, so that no coin falls on a rule
     // the cut takes away
-    UnseenCategories unseen(relabeling != nullptr
-                              ? relabeling->unseenCategories
-                              : std::vector<std::vector<std::uint32_t>>());
+    const UnseenCategories* unseen =
+      relabeling != nullptr ? &relabeling->unseenCategories : nullptr;
+    std::vector<DonorCutBack> cut(chains_.size());
     bool cutBack = false;
-    if (relabeling != nullptr) {
-      for (size_t c = 0; c < chains_.size(); ++c)
-        cutBack = chains_[c]->cutBackDonorTrees(install[c], raised.data(),
-                                                unseen) ||
-                  cutBack;
-      draws = draws || unseen.any();
-    }
+    for (size_t c = 0; c < chains_.size() && relabeling != nullptr; ++c)
+      cutBack = chains_[c]->cutBackDonorTrees(install[c], raised.data(),
+                                              unseen, cut[c]) ||
+                cutBack;
+    if (unseen != nullptr)
+      for (const std::vector<std::uint32_t>& levels : *unseen)
+        draws = draws || !levels.empty();
     for (size_t c = 0; c < chains_.size() && draws; ++c)
       draws = chains_[c]->flatTreesAreWalkable(install[c]);
     if (draws) {
@@ -2031,8 +2031,8 @@ public:
         generators.bytes[c].resize(ext_rng_getSerializedStateLength(rng));
         if (!generators.bytes[c].empty())
           ext_rng_writeSerializedState(rng, generators.bytes[c].data());
-        chains_[c]->drawDonorMissingDirections(
-          install[c], raised.data(), relabeling != nullptr ? &unseen : nullptr);
+        chains_[c]->drawDonorMissingDirections(install[c], raised.data(),
+                                               unseen);
       }
     }
 
@@ -2104,7 +2104,7 @@ public:
         anyPlaced = anyPlaced || !byRank[c][f];
       }
       if (anyPlaced)
-        install[c] = chains_[c]->donorTreesOf(install[c], placed, {});
+        install[c] = chains_[c]->donorTreesOf(install[c], placed, {}, &cut[c]);
     }
     for (size_t c = 0; c < chains_.size() && builds && !acrossGrids; ++c)
       builds = chains_[c]->donorTreesStage(
@@ -2170,7 +2170,7 @@ public:
       if (!fewer && !unplaced)
         installAll(install);
       else if (chooseDonorTrees(install, offered, varianceOffered, byRank,
-                                taken, installAll, chosen))
+                                taken, installAll, chosen, cut))
         installAll(chosen);
     } catch (...) {
       restoreTouched();
@@ -2197,7 +2197,7 @@ public:
       report->mean.assign(chains_.size(), WarmStartTreeCounts());
       report->variance.assign(chains_.size(), WarmStartTreeCounts());
       for (size_t c = 0; c < chains_.size(); ++c)
-        chains_[c]->countDonorTrees(installed[c], offered[c], taken[c],
+        chains_[c]->countDonorTrees(installed[c], cut[c], offered[c], taken[c],
                                     varianceOffered[c], report->mean[c],
                                     report->variance[c]);
       report->fitsCold = fitsCold;
@@ -3400,7 +3400,9 @@ private:
   /// earlier, in the donor's order, then single leaves; under \p byRank a
   /// tree that block holds as a single leaf and the donor as more is not
   /// kept there. Each chain chooses from its own sample; \p chosen receives
-  /// the trees and \p taken, by forest, how many of the donor's each holds.
+  /// the trees, \p cut, holding each chain's cut-back marks of \p install,
+  /// those of the trees chosen, and \p taken, by forest, how many of the
+  /// donor's each holds.
   /// Any other forest goes through the rounds as given. False where a
   /// round's install fails.
   template <typename Install>
@@ -3410,7 +3412,8 @@ private:
                         const std::vector<std::vector<char>>& byRank,
                         std::vector<std::vector<size_t>>& taken,
                         Install&& installAll,
-                        std::vector<ChainStateData>& chosen) {
+                        std::vector<ChainStateData>& chosen,
+                        std::vector<DonorCutBack>& cut) {
     size_t numChains = chains_.size(), numForests = chains_[0]->numForests();
     constexpr size_t leaf = Chain<L, ResidT>::singleLeaf;
     // forest f of a chain, the variance forest at f numForests: its slots by
@@ -3449,7 +3452,7 @@ private:
     }
     // the trees of round r by slot, or of the choice where r is numRounds; a
     // block with no round r left tries its first trees again, and is not read
-    auto treesOf = [&](size_t c, size_t r) {
+    auto treesOf = [&](size_t c, size_t r, DonorCutBack* marks) {
       std::vector<std::vector<size_t>> mean(numForests);
       std::vector<size_t> variance;
       for (size_t f = 0; f <= numForests; ++f) {
@@ -3486,12 +3489,13 @@ private:
             trees[block[k]] = picked[k];
         }
       }
-      return chains_[c]->donorTreesOf(install[c], mean, variance);
+      return chains_[c]->donorTreesOf(install[c], mean, variance, marks);
     };
     std::vector<ChainStateData> round(numChains);
     std::vector<double> ranks;
     for (size_t r = 0; r < numRounds; ++r) {
-      for (size_t c = 0; c < numChains; ++c) round[c] = treesOf(c, r);
+      for (size_t c = 0; c < numChains; ++c)
+        round[c] = treesOf(c, r, nullptr);
       if (!installAll(round)) return false;
       for (size_t c = 0; c < numChains; ++c) {
         for (size_t f = 0; f <= numForests; ++f) {
@@ -3518,7 +3522,8 @@ private:
       }
     }
     chosen.resize(numChains);
-    for (size_t c = 0; c < numChains; ++c) chosen[c] = treesOf(c, numRounds);
+    for (size_t c = 0; c < numChains; ++c)
+      chosen[c] = treesOf(c, numRounds, &cut[c]);
     return true;
   }
 

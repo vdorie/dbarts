@@ -7667,15 +7667,17 @@ static void testWarmStartRelabeled() {
     return node;
   };
   std::vector<std::uint8_t> noneRaised(p, 0);
-  UnseenCategories noUnseen{std::vector<std::vector<std::uint32_t>>(p)};
-  std::vector<std::vector<std::uint32_t>> unseenLevel3(p);
-  unseenLevel3[1] = {3};
+  UnseenCategories noUnseen(p);
+  UnseenCategories unseen(p);
+  unseen[1] = {3};
+  std::vector<std::vector<std::uint32_t>> unseenBlocked(p);
+  unseenBlocked[1] = {0};
   auto cut = [&](std::vector<FlatNode>& tree, const double* weights,
                  std::vector<double>* slopes = nullptr, size_t numSlopes = 0,
                  std::vector<std::uint64_t>* masks = nullptr,
-                 const UnseenCategories* unseen = nullptr) {
+                 const UnseenCategories* levels = nullptr) {
     return cutBackFlatTree(store, weights, tree, slopes, numSlopes, masks,
-                           noneRaised.data(), unseen ? unseen : &noUnseen);
+                           noneRaised.data(), levels);
   };
   const size_t k = 4;
   double nLeft = 0.0;
@@ -7749,7 +7751,6 @@ static void testWarmStartRelabeled() {
   // three of them right leaves it one-sided, the unseen level's rows routed
   // left by its bit; sending one right does not
   {
-    UnseenCategories unseen{unseenLevel3};
     std::vector<FlatNode> oneSided = {levels(0x7), leaf(a), leaf(b)};
     std::vector<FlatNode> split = {levels(0x1), leaf(a), leaf(b)};
     std::vector<FlatNode> whole = oneSided;
@@ -7796,7 +7797,6 @@ static void testWarmStartRelabeled() {
   std::vector<std::uint32_t> blocked(p, 0);
   auto unrecorded = [](FlatNode&, std::uint8_t) {};
   {
-    UnseenCategories unseen{unseenLevel3};
     size_t rootRight = 0, childDrawn = 0, rootLeft = 0;
     bool reachHeld = true, repeats = true;
     for (std::uint32_t seed = 1; seed <= 400; ++seed) {
@@ -7805,10 +7805,12 @@ static void testWarmStartRelabeled() {
       std::vector<FlatNode> again = tree;
       ext_rng_setSeed(coins, seed);
       drawFlatMissingDirections(tree.data(), store, noneRaised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen);
+                                blocked.data(), nullptr, unrecorded, &unseen,
+                                &unseenBlocked);
       ext_rng_setSeed(coins, seed);
       drawFlatMissingDirections(again.data(), store, noneRaised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen);
+                                blocked.data(), nullptr, unrecorded, &unseen,
+                                &unseenBlocked);
       repeats = repeats && sameFlatTrees({tree}, {again});
       bool right = ((tree[0].mask >> 3) & 1u) != 0;
       bool child = ((tree[1].mask >> 3) & 1u) != 0;
@@ -7818,14 +7820,13 @@ static void testWarmStartRelabeled() {
     }
     check(repeats && reachHeld && rootRight > 150 && rootRight < 250 &&
             2 * childDrawn > rootLeft / 2 && 2 * childDrawn < 3 * rootLeft / 2 &&
-            unseen.blocked[1][0] == 0,
+            unseenBlocked[1][0] == 0,
           "relabeled warm start: an unseen level goes right about half the "
           "time where it reaches, the same from one seed, never where an "
           "ancestor sent it away");
   }
   {
     // the missing side's coin, then the level's
-    UnseenCategories unseen{unseenLevel3};
     std::vector<std::uint8_t> raised(p, 0);
     raised[1] = 1;
     bool ordered = true, silent = true;
@@ -7835,7 +7836,8 @@ static void testWarmStartRelabeled() {
       ext_rng_setSeed(coins, seed);
       ext_rng_setSeed(twin, seed);
       drawFlatMissingDirections(tree.data(), store, raised.data(), coins,
-                                blocked.data(), nullptr, unrecorded, &unseen);
+                                blocked.data(), nullptr, unrecorded, &unseen,
+                                &unseenBlocked);
       bool missingRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
       bool levelRight = ext_rng_simulateBernoulli(twin, 0.5) == 1;
       ordered = ordered &&
@@ -7846,9 +7848,10 @@ static void testWarmStartRelabeled() {
       ext_rng_setSeed(twin, seed);
       drawFlatMissingDirections(bare.data(), store, raised.data(), coins,
                                 blocked.data(), nullptr, unrecorded);
+      std::vector<std::vector<std::uint32_t>> noBlocked(p);
       drawFlatMissingDirections(empty.data(), store, raised.data(), twin,
                                 blocked.data(), nullptr, unrecorded,
-                                &noUnseen);
+                                &noUnseen, &noBlocked);
       silent = silent && sameFlatTrees({bare}, {empty}) &&
         ext_rng_simulateBernoulli(coins, 0.5) ==
           ext_rng_simulateBernoulli(twin, 0.5);
@@ -7920,8 +7923,8 @@ static void testWarmStartRelabeled() {
   {
     // a drawn side is no change; a split left one-sided is cut; with a cut
     // tree beside the draw the decline puts the generators back
-    DonorRelabeling unseen = relabeling;
-    unseen.unseenCategories[1] = {3};
+    DonorRelabeling withUnseen = relabeling;
+    withUnseen.unseenCategories[1] = {3};
     size_t right = 0, left = 0;
     bool clean = true, declined = true;
     for (std::uint32_t seed = 1; seed <= 12; ++seed) {
@@ -7930,7 +7933,7 @@ static void testWarmStartRelabeled() {
       donor.chains[0].forests[0].trees[0] = {levels(0x2), leaf(0.1),
                                              leaf(-0.1)};
       clean = clean &&
-        warmStartsClean(*sampler, donor, liveMap, x.data(), &unseen);
+        warmStartsClean(*sampler, donor, liveMap, x.data(), &withUnseen);
       SamplerStateData after;
       sampler->getState(after);
       ++((((after.chains[0].forests[0].trees[0][0].mask >> 3) & 1u) != 0)
@@ -7942,7 +7945,7 @@ static void testWarmStartRelabeled() {
       WarmStartReport report;
       declined = declined &&
         warmStartsAltered(*sampler, donor, liveMap, x.data(), nullptr,
-                          &report, &unseen) &&
+                          &report, &withUnseen) &&
         report.mean[0].cutBack == 1;
     }
     check(clean && declined && right > 0 && left > 0,
