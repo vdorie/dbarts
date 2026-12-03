@@ -3023,9 +3023,9 @@ reportLeafPrior <- function(sampler, raw, index) {
   multiplier <- c("none", "factor", "numeric")[shared("multiplier") + 1]
   held <- shared("amplitude.held") != 0
   own <- !is.nan(shared("named.sd"))
-  # a forest with no basis and a held coefficient, stating no sd of its own,
-  # takes its size from the fitting function's leaf prior
-  stated <- own || (multiplier == "none" && held && fittingSdStated)
+  # a forest with no basis, stating no sd of its own, takes its size from the
+  # fitting function's leaf prior, its coefficient held or drawn
+  stated <- own || (multiplier == "none" && fittingSdStated)
   sd <- shared("map.sd")
   # a numeric forest's number is per unit of its column, and carries the
   # column's name where the basis has one

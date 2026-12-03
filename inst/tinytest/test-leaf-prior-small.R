@@ -411,6 +411,17 @@ for (leaf in list(list(), list(leaf.prior = normal(k = 3)))) {
     FALSE
   )
 }
+# a forest with no basis and a drawn coefficient takes the fitting function's
+# sd as stated
+expect_identical(
+  dbarts(
+    y ~ forest(x1, amplitude = normal()) + forest(x2, basis = z),
+    d,
+    leaf.prior = normal(sd = 0.5),
+    control = ctl()
+  )$getLeafPrior(1L)$sd.stated,
+  TRUE
+)
 # a forest's own sd beside the default
 expect_identical(
   dbarts(
