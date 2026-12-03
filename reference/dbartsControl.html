@@ -162,7 +162,7 @@ Every integer-valued argument here (n.samples, n.cuts, n.burn, n.trees, n.chains
     </div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>An object of class <code>dbartsControl</code>. Besides the settings it was given, its <code>n.trees</code>, <code>useQuantiles</code> and <code>binary</code> slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides <code>binary</code>. A control taken from a fit carries its run settings and nothing else into the next fit, through any function that takes a control.</p>
+    <p>An object of class <code>dbartsControl</code>. Besides the settings it was given, its <code>n.trees</code>, <code>useQuantiles</code> and <code>binary</code> slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides <code>binary</code>. A control taken from a fit or a sampler carries all its run settings, and nothing else, into the next fit, through any function that takes a control. Where the call leaves out <code>verbose</code>, <code>keepFits</code>, <code>keepTrees</code>, <code>n.burn</code> or <code>n.threads</code>, the settings whose default in <code><a href="bart.html">bart</a></code> differs from the one here, the slot's value carries an attribute, <code>dbarts.unwritten</code>, so that <code>bart</code> keeps its own default for it; assigning the slot a value (<code>ctl@n.burn &lt;- 200L</code>) removes the attribute, so the edit is used whatever its value, though a value copied from another such slot brings the attribute with it. Such a slot reads as its value in arithmetic and in <code>if</code>, but is not <code>identical</code> or <code>all.equal</code> to the bare value; a sampler's own control carries no such attribute.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -183,11 +183,15 @@ Every integer-valued argument here (n.samples, n.cuts, n.burn, n.trees, n.chains
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "verbose":</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"dbarts.unwritten")</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "keepTrainingFits":</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "keepFits":</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"dbarts.unwritten")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "useQuantiles":</span>
@@ -197,6 +201,8 @@ Every integer-valued argument here (n.samples, n.cuts, n.burn, n.trees, n.chains
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] NA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "keepTrees":</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"dbarts.unwritten")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Slot "storage":</span>

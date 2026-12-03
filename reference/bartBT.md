@@ -504,6 +504,8 @@ family(object, ...)
 
   Builds the sampler from its arguments and returns it without running
   it. Useful to use the `bartBT` interface in more complicated models.
+  With `keeptrees = TRUE` the sampler keeps its trees, whatever `nskip`
+  is.
 
 - x:
 
@@ -1463,7 +1465,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.211976
+#> total seconds in loop: 0.212776
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

@@ -1452,7 +1452,10 @@ nobs(object, ...)
   it. Useful to use the `bart` interface in more complicated models. A
   fit draws its starting trees from the prior before it runs; to run the
   returned sampler as `bart` would at the same seed, call
-  `$sampleTreesFromPrior()` before `$run()`.
+  `$sampleTreesFromPrior()` before `$run()`. The sampler keeps its trees
+  only where `keepTrees = TRUE` is written, flat or on `control`,
+  whatever `n.burn` is; a hazard family's default to keep them is for a
+  fit.
 
 **Output.**
 
@@ -1596,15 +1599,16 @@ nobs(object, ...)
   `sparseDensityThreshold`, `treeShift`, and the tree-move mixture
   `proposal.probs`. Precedence, one rule: a flat argument named in the
   call wins over the control's slot of the same name, and a slot the
-  control speaks for - one its own
+  control speaks for - one its caller wrote, in its
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
-  call named, or one edited afterwards to differ from a fresh
-  control's - wins over this function's default, while a slot it never
-  spoke for leaves that default standing. A control taken from a fitted
-  sampler carries that fit's run settings and nothing else: it sets no
-  tree count, cut count or quantile rule for this fit, and one that
-  differs from what the call takes draws a warning saying it is not
-  used. For example,
+  call or by assigning the slot afterwards, whatever the value - wins
+  over this function's default, while a slot it never spoke for leaves
+  that default standing. A control taken from a fit (`fit$fit$control`)
+  or from a sampler (`sampler$control`) speaks for every run setting it
+  holds, `n.burn`, `verbose` and `keepTrees` among them, whichever
+  function made it, and for nothing else: it sets no tree count, cut
+  count or quantile rule for this fit, and one that differs from what
+  the call takes draws a warning saying it is not used. For example,
   `control = dbartsControl(categoricalExhaustiveCap = 15)` raises the
   grow-from-root exhaustive-enumeration cap while every other engine
   setting, and every flat argument here, keeps its own default.
@@ -2556,7 +2560,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001792
+#> total seconds in loop: 0.001749
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2593,7 +2597,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000907
+#> total seconds in loop: 0.000858
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2628,7 +2632,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001346
+#> total seconds in loop: 0.001338
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2682,7 +2686,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.002051
+#> total seconds in loop: 0.002070
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

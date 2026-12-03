@@ -482,8 +482,18 @@ its `n.trees`, `useQuantiles` and `binary` slots read what the sampler
 that holds it runs, the model's count, the data's rule and whether the
 family is binary; they are copies the sampler writes, kept so that code
 that reads them goes on working, and the family alone decides `binary`.
-A control taken from a fit carries its run settings and nothing else
-into the next fit, through any function that takes a control.
+A control taken from a fit or a sampler carries all its run settings,
+and nothing else, into the next fit, through any function that takes a
+control. Where the call leaves out `verbose`, `keepFits`, `keepTrees`,
+`n.burn` or `n.threads`, the settings whose default in
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md) differs from
+the one here, the slot's value carries an attribute, `dbarts.unwritten`,
+so that `bart` keeps its own default for it; assigning the slot a value
+(`ctl@n.burn <- 200L`) removes the attribute, so the edit is used
+whatever its value, though a value copied from another such slot brings
+the attribute with it. Such a slot reads as its value in arithmetic and
+in `if`, but is not `identical` or `all.equal` to the bare value; a
+sampler's own control carries no such attribute.
 
 ## See also
 
@@ -504,11 +514,15 @@ control
 #> 
 #> Slot "verbose":
 #> [1] FALSE
+#> attr(,"dbarts.unwritten")
+#> [1] FALSE
 #> 
 #> Slot "keepTrainingFits":
 #> [1] TRUE
 #> 
 #> Slot "keepFits":
+#> [1] TRUE
+#> attr(,"dbarts.unwritten")
 #> [1] TRUE
 #> 
 #> Slot "useQuantiles":
@@ -518,6 +532,8 @@ control
 #> [1] NA
 #> 
 #> Slot "keepTrees":
+#> [1] FALSE
+#> attr(,"dbarts.unwritten")
 #> [1] FALSE
 #> 
 #> Slot "storage":
