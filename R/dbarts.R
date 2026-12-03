@@ -5424,8 +5424,11 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     installTrees = function(donor, samples = NULL, forceUpdate = FALSE) {
-      "Warm-starts the forests from a donor sampler or bart fit over the same
-       predictors, keeping this sampler's model and cut points. The donor's
+      "Warm-starts the forests from a donor sampler, a fit that kept its
+       sampler, or a stored state, keeping this sampler's model and cut
+       points. A sampler's or a fit's columns, factor levels and linear
+       covariates are matched to this sampler's by name, a stored state's
+       by position. The donor's
        trees and leaf values, and its k and sigma where this sampler draws
        them, go in as stored on the internal scale, not converted to this
        sampler's response; so do linear-leaf coefficients, numbers per unit
@@ -5441,7 +5444,8 @@ dbartsSampler <- setRefClass(
        split off this sampler's cut points, a leaf no row reaches, a split
        its forest does not allow, a missing-value side on a column that has
        never held a missing value, monotone leaf values out of order, linear
-       slopes this sampler does not take, more trees than this sampler holds
+       slopes this sampler does not take, a split on a column it lacks or
+       one its levels cannot place, more trees than this sampler holds
        or, under blocks, trees the blocks cannot take as they stand - is not
        installed: the sampler is left as it was and FALSE is returned. With
        forceUpdate = TRUE such a donor is installed with the changes, the

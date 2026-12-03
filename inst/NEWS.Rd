@@ -949,6 +949,14 @@
             fewer trees than the new one is taken whole, the rest of the
             trees starting as single leaves, and one with more gives the
             trees whose fitted values vary most over the new fit's rows.
+            A previous fit's columns are matched to the new fit's by name,
+            its factors by their labels and its linear leaves' covariates by
+            their columns' names: a split on a column the new fit lacks, or
+            between labels it orders otherwise, is cut back, and a level the
+            earlier fit never had takes a side at random. Every family's
+            \code{bart} fit takes \code{n.grow.sweeps}, and every one but
+            multinomial, whose forests are one a category, takes
+            \code{warm.start}.
             Under \code{blocks()} each block takes the trees it can hold as
             they stand, so a fit with the same blocks is taken whole, and
             where not all go in so, the trees that vary most within it.
