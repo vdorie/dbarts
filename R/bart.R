@@ -1430,6 +1430,17 @@ bart <- function(
   if (!is.null(suppliedControl) && is.na(suppliedControl@n.threads)) {
     stop(naThreadsControlMessage, call. = FALSE)
   }
+  # a control's counts are kept draws; only the counts this call's own
+  # arguments (or bart()'s defaults) supply are sweeps to divide by n.thin
+  countsFromControl <- vapply(
+    c("n.samples", "n.burn", "printEvery"),
+    function(name) {
+      controlSupplied &&
+        name %not_in% names(matchedCall) &&
+        controlSlotStates(suppliedControl, name)
+    },
+    logical(1L)
+  )
   controlCall <- redirectCall(matchedCall, dbarts::dbartsControl)
   # the control built here names none of these, which go flat to the sampler
   controlCall[controlWrittenNames] <- NULL
@@ -1582,11 +1593,17 @@ bart <- function(
       callingEnv
     ))
   }
-  control@n.burn <- control@n.burn %/% control@n.thin
-  control@n.samples <- control@n.samples %/% control@n.thin
+  if (!countsFromControl[["n.burn"]]) {
+    control@n.burn <- control@n.burn %/% control@n.thin
+  }
+  if (!countsFromControl[["n.samples"]]) {
+    control@n.samples <- control@n.samples %/% control@n.thin
+  }
   # printEvery counts post-thinning samples and must stay positive: thinning
   # heavier than it would otherwise drive it to 0, which the sampler refuses
-  control@printEvery <- max(1L, control@printEvery %/% control@n.thin)
+  if (!countsFromControl[["printEvery"]]) {
+    control@printEvery <- max(1L, control@printEvery %/% control@n.thin)
+  }
 
   # the multinomial branch below keeps its own family-named check
   if (family != "multinomial" && isTRUE(control@n.samples <= 0L)) {
