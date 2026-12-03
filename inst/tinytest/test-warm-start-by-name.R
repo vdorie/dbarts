@@ -94,6 +94,36 @@ expect_error(
   fixed = TRUE
 )
 
+# a column an unordered factor on one side alone is refused by name, the
+# fit's position of it not the donor's; a raw state is read by position
+numericF <- frame[, c("f", "a", "b", "o")]
+numericF$f <- as.numeric(numericF$f)
+expect_error(
+  make(numericF)$installTrees(donor),
+  "warm-start donor's column 'f' is an unordered factor and this sampler's numeric",
+  fixed = TRUE
+)
+expect_error(
+  dbarts::bart(
+    y ~ .,
+    numericF,
+    n.trees = 20L,
+    n.samples = 1L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    warm.start = donor
+  ),
+  "warm-start donor's column 'f' is an unordered factor and this fit's numeric",
+  fixed = TRUE
+)
+expect_error(
+  make(numericF[, c("a", "b", "f", "o")])$installTrees(stateOf(donor)),
+  "warm-start donor's column 3 is an unordered factor and this sampler's numeric",
+  fixed = TRUE
+)
+
 # a donor factor that held missing values, into a recipient of the same
 # columns that holds none: its split of the missing values alone is cut
 # back, and the donor reads the same in either order of the columns

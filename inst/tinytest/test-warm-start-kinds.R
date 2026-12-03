@@ -1129,7 +1129,7 @@ withFactor <- data.frame(x[, 1L:3L], x4 = factor(cut(x[, 4L], 3L)))
 refusedBoth(
   make(data = withFactor),
   plainDonor,
-  "warm-start donor's column 4 is numeric and this sampler's an unordered factor"
+  "warm-start donor's column 'x4' is numeric and this sampler's an unordered factor"
 )
 # DART weights not one a predictor are the donor's shape, the length 1 and
 # a long vector included

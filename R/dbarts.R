@@ -2180,8 +2180,8 @@ donorMapsAreIdentity <- function(maps) {
 # Codes and positions are 1-based. Levels are matched by position where
 # either side has no labels, and a numeric donor column has no place on an
 # ordered factor. NULL where either side has no column names or a duplicated
-# or empty one. A donor sharing no name with the sampler is refused, naming
-# door's argument and object.
+# or empty one. Refused, naming door's argument and object: a donor sharing no
+# name with the sampler, and a column an unordered factor on one side alone.
 donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   x <- sampler$data@x
   donorX <- donorSampler$data@x
@@ -2207,6 +2207,28 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   }
   types <- sampler$data@varTypes
   donorTypes <- donorSampler$data@varTypes
+  kindOf <- function(type) {
+    if (type == CATEGORICAL_VARIABLE) "an unordered factor" else "numeric"
+  }
+  for (i in which(!is.na(columns))) {
+    j <- columns[i]
+    if (
+      (donorTypes[i] == CATEGORICAL_VARIABLE) !=
+        (types[j] == CATEGORICAL_VARIABLE)
+    ) {
+      stop(
+        "warm-start donor's column '",
+        donorNames[i],
+        "' is ",
+        kindOf(donorTypes[i]),
+        " and this ",
+        door[2L],
+        "'s ",
+        kindOf(types[j]),
+        call. = FALSE
+      )
+    }
+  }
   tables <- attr(x, "factor.levels")
   donorTables <- attr(donorX, "factor.levels")
   tableOf <- function(tables, j) if (j <= length(tables)) tables[[j]]
