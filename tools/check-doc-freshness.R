@@ -104,7 +104,7 @@
 #    multinomial-equivalence.R) and a mismatch is flagged.
 #
 # 3. HASH RESOLVABILITY: every 7-12 character hex token that looks like a
-#    commit reference in docs/design/*.md, TODO, and
+#    commit reference in docs/design/*.md and
 #    benchmarks/baselines/MANIFEST must resolve via
 #    `git cat-file -e <hash>^{commit}`. Excludes the hex part of a
 #    "0x..." API hash literal, a hash tagged nearby as pre-rebase, a
@@ -1221,7 +1221,7 @@ if (!restricted) {
 # ---------------------------------------------------------------------
 #
 # Every 7-12 character hex token that looks like a commit reference in
-# docs/design/*.md, TODO, and benchmarks/baselines/MANIFEST must resolve
+# docs/design/*.md and benchmarks/baselines/MANIFEST must resolve
 # with `git cat-file -e <hash>^{commit}`. A token must contain at least
 # one a-f letter (otherwise it is far more likely a plain count/line
 # number than a hash) and is excluded when it is really the hex part of
@@ -1249,7 +1249,6 @@ if (restricted || !historyUsable) {
 } else {
   hashRel <- c(
     file.path("docs/design", designFilesRel),
-    "TODO",
     "benchmarks/baselines/MANIFEST"
   )
   hashRe <- "\\b[0-9a-fA-F]{7,12}\\b"

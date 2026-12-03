@@ -202,7 +202,7 @@ while the main thread sits inside `Sampler::run` can free objects nothing has
 protected on its behalf. *longjmp*: `Rf_error` longjmps to a context the MAIN
 thread established - from a worker it unwinds the wrong stack, and even on
 the main thread it skips every C++ destructor between raise and catch, the
-defect ["capi-unwind-protect"](../../TODO) records for the existing entry. On
+defect the board item capi-unwind-protect records for the existing entry. On
 POSIX, SIGINT is blocked in workers, so R's interrupt handler cannot run
 there either. For C++ the rule is sharper than "do not allocate": do not
 CONSTRUCT OR DESTROY an Rcpp proxy type inside the callback -

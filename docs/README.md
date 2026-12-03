@@ -33,17 +33,19 @@ records no decision itself.
   (`rubric.md`).
 - `docs/plans/review-2026-08-24/` - the working records of the 2026-08-24
   whole-branch review: findings, evidence, and the scripts and logs behind
-  them. Historical; TODO cites a few of its memos.
+  them. Historical; board items cite a few of its memos.
 - `docs/plans/review-2026-10-01/` - the working records of the 2026-10-01
   whole-branch review: each lens's findings, their verification, the
   0.9-34 anchor and the mutation leg. Historical; the landing note in
   `docs/plans/release-candidate-review.md` says what came of them.
 
-Outside `docs/`: the repo-root `TODO` is the open backlog, forward-facing
-only, and most entries name a plan; `benchmarks/README.md` describes the
+Outside `docs/`: the open backlog is the private project board vdorie/1
+(forward-facing only; the repo-root `TODO` points to it), and most items
+name a plan; `benchmarks/README.md` describes the
 timing, equivalence and exact-posterior harnesses.
 
-To choose what to work on, read `TODO`. To write a plan, read
+To choose what to work on, list the board
+(`node .claude/scripts/board/list-issues.mjs`). To write a plan, read
 `docs/plans/README.md`. To find a doc, start at the two INDEX files.
 
 ## Conventions

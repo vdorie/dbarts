@@ -1,15 +1,45 @@
 # Plan process
 
-The TODO at the repo root is an unordered backlog; most items name a
-plan file here, a few record instead in a design doc or a
-differently-named plan. This document covers the plan-file format, the
+The backlog is the private GitHub project board vdorie/1, one draft item
+per open piece of work, titled by its slug (list it with
+`node .claude/scripts/board/list-issues.mjs`; the repo-root TODO file is
+a pointer to it). Most items name a plan file here, a few record instead
+in a design doc or a differently-named plan. This document covers the plan-file format, the
 citation rule, the RNG-class gates a change needs, how a landing is
 recorded and carried out, the reviewer's checklist, gate hygiene, and
 what CI runs on a push.
 
+## Standing rules and facts of the backlog
+
+Moved here from the head of the backlog file, quotes and dates as they
+stood. They govern how backlog items are gated and verified; the backlog
+itself is the project board (top of this file).
+
+A "door" in an item means a recorded, undecided question, not a task.
+
+Gate labels (decision-gated, consumer-gated) rank priority rather than
+block work (VD 2026-07-17); where a later VD stamp schedules an item
+after 1.0-0, the item carries that stamp.
+Standing rule (VD 2026-08-06): gate an item IF we cannot think of
+anything valuable it might enable - that failure, not the absence of
+a caller today, is the only licensed gating fact. "consumer-gated"
+below reads accordingly, and the gate lifts the moment a valuable
+enabled model or use comes to mind. An existing consumer is
+sufficient evidence of value, never necessary.
+
+Standing fact (VD): large datasets are common, and multiple chains
+remain the default. The "single-chain n >= 1e5" spelling this entry
+used to carry is an agent paraphrase VD disowns (docs/decisions.md
+dec-B50, VD 2026-09-08). The large-n performance items are live, not
+consumer-gated.
+
+Standing discipline (from the 2026-08-07 census): verify an entry's
+status claims against git and live code before scoping from it;
+re-run a full census before release.
+
 ## Plan format
 
-One file per TODO item, `<item>.md`. A small decision-gated stub
+One file per board item, `<item>.md`, named by the item's slug (its board title). A small decision-gated stub
 targets roughly 80 lines; a landed or multi-slice item's file commonly
 runs to several hundred lines (occasionally thousands) once Landing
 notes, amendments, and session logs accumulate - there is no enforced
@@ -158,7 +188,7 @@ tiers takes the higher.
 - Small rulings are batched: one R-surface slice and one engine slice for
   a sitting's small items, not one slice each.
 - Records at a landing: the ledger entry for the calls made, the plan's
-  Status and Landing note, and TODO. The plan and design indexes and the
+  Status and Landing note, and the board item (status Done). The plan and design indexes and the
   design Status lines are brought up to date in batches, before the
   merge at the latest.
 - Work stays on its branch until the feature is complete: implemented,
@@ -183,14 +213,15 @@ Every study whose result decides a default, a sampler change or a gate follows
 what published research of its kind would do: its readings, bars, datasets and
 decision rules come from published comparisons, and anything without a
 published model is named as the project's own (dec-B633). Landed studies are
-brought up to that standard in order of priority (dec-B637; TODO
+brought up to that standard in order of priority (dec-B637; board item
 study-firming). Before a report is written, published reports of its kind are
 read for what they contain (dec-B626).
 
 ## Landing
 
 The landing record is the plan's `## Landing` (or `## Landing note`)
-note, its Status, the ledger entry for the calls made and TODO. The
+note, its Status, the ledger entry for the calls made and the board item (status Done,
+updated with `.claude/scripts/board/edit-issue.mjs <itemId> --status Done`). The
 matching `docs/design/<x>.md` `Status:` line (`LANDED <date> (<commit>)`)
 and the indexes are brought up to date in batches (Process by risk); the
 design Status line is the record most often missed, so the batch checks
@@ -396,7 +427,7 @@ lists; this is the shape):
   repo's pre-1.0-0 tags (`0.8-7`, `bartcore-pre-cran-rebase`) predate
   the major-1 line and do not match either pattern.
 
-So a docs-only or TODO-only push fires doc-freshness alone; run the
+So a docs-only push (the TODO pointer file counts as docs) fires doc-freshness alone; run the
 freshness guard locally and that is the whole gate. Any `.github/` touch
 fires the workflows that do not ignore it. equivalence, rchk, revdep-smoke,
 sbc, valgrind and exact-gates-weekly are schedule and dispatch only, and each
