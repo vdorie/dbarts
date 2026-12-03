@@ -79,7 +79,7 @@ row 0.48, the 0 row NA); `predict(fit, test, type = "ppd")` draws at 100 trials 
 with `weights = 2` given to predict, 0 to 2; without weights the test sample draws at 100.
 
 Change:
-- [`binomialFitTrials`](../../R/bart.R) loses the condition `length(sampler$data@weights.test) == 0L`, so a test
+- [`countFitTrials`](../../R/bart.R) (then `binomialFitTrials`) loses the condition `length(sampler$data@weights.test) == 0L`, so a test
   frame carrying both response columns gives `trials.test` whatever its weights.
 - [`fitPpdWeights`](../../R/generics.R), at the test rows with `trials.test`, returns
   `out = weights.test == 0` beside the trials, where the fit read test weights. [`sampleFromPPD`](../../R/generics.R)
