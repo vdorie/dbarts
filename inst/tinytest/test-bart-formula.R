@@ -246,3 +246,43 @@ rm(callFit)
 rm(data)
 
 rm(testData)
+
+# update() reads an updated formula where it was written, as lm's does: a
+# function the caller holds in a local frame is found
+local({
+  set.seed(2L)
+  n <- 40L
+  d <- data.frame(a = runif(n), b = runif(n))
+  d$y <- d$a + rnorm(n)
+  d$t <- exp(rnorm(n))
+  d$s <- rbinom(n, 1L, 0.8)
+  fit <- bart(
+    y ~ a + b,
+    d,
+    n.trees = 5L,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 3L
+  )
+  Surv <- survival::Surv
+  hazard <- update(fit, Surv(t, s) ~ a + b, family = "hazard")
+  expect_identical(hazard$family, "hazard.probit")
+  direct <- bart(
+    Surv(t, s) ~ a + b,
+    d,
+    n.trees = 5L,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 3L,
+    family = "hazard"
+  )
+  expect_identical(hazard$yhat.train, direct$yhat.train)
+  # a dot in the new formula reads the fit's
+  expect_identical(format(formula(update(fit, . ~ . - b))), "y ~ a")
+})

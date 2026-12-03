@@ -390,6 +390,37 @@ getCallOfFit <- function(x, ...) {
   storedFitCall(x[["call"]])
 }
 
+## update() for the fit classes, as stats::update.default does it, except that
+## an updated formula is read where it was written: the fit's own formula
+## carries no environment of the caller's (it is rebuilt from the stored call),
+## and update.formula would hand the new one that environment, where a name
+## the caller defined, a function in a local() say, is not found. Extra
+## arguments are evaluated in the caller's frame, as there.
+updateFit <- function(object, formula., ..., evaluate = TRUE) {
+  call <- stats::getCall(object)
+  if (is.null(call)) {
+    stop("need an object with call component")
+  }
+  extras <- match.call(expand.dots = FALSE)$...
+  if (!missing(formula.)) {
+    updated <- stats::update.formula(stats::formula(object), formula.)
+    if (inherits(formula., "formula")) {
+      environment(updated) <- environment(formula.)
+    }
+    call$formula <- updated
+  }
+  if (length(extras) > 0L) {
+    existing <- !is.na(match(names(extras), names(call)))
+    for (a in names(extras)[existing]) {
+      call[[a]] <- extras[[a]]
+    }
+    if (any(!existing)) {
+      call <- as.call(c(as.list(call), extras[!existing]))
+    }
+  }
+  if (evaluate) eval(call, parent.frame()) else call
+}
+
 ## Removes a packaged fit's 'call' element when it holds none, so that a fit
 ## kept with keepCall = FALSE has no 'call', whatever its class.
 dropAbsentCall <- function(result) {
