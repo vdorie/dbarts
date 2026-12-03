@@ -747,6 +747,16 @@ resolveSamplerSpec <- function(
   # explicit family is refused rather than silently fitting the trials.
   counts <- dataCounts(data)
   if (!is.null(counts) && identical(family, "auto")) {
+    # two count columns read as successes and failures or as two categories,
+    # and the other doors name both readings rather than choose one
+    if (ncol(counts) == 2L) {
+      stop(
+        "the data carry an n x 2 count matrix, which family = \"auto\" ",
+        "leaves ambiguous - successes and failures need family = binomial; ",
+        "per-category counts need family = \"multinomial\"",
+        call. = FALSE
+      )
+    }
     family <- "multinomial"
   }
   if (identical(family, "multinomial") && is.null(counts)) {

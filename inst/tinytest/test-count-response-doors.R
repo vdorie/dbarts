@@ -264,6 +264,50 @@ expect_error(
   fixed = TRUE
 )
 
+# ---- two count columns under family = "auto" ------------------------------------
+
+# a data object carrying exactly two count columns is refused, naming both
+# readings, as the matrix and formula doors refuse the same pair; three or
+# more stay multinomial, and a stated family is taken
+pairData <- dbarts::dbartsData(x, counts = cbind(k = 1:n %% 4L, f = 3L))
+for (autoFamily in list(NULL, "auto")) {
+  args <- c(
+    list(pairData, control = control, n.trees = 5L),
+    if (!is.null(autoFamily)) list(family = autoFamily)
+  )
+  expect_error(
+    do.call(dbarts::dbarts, args),
+    "family = \"auto\" leaves ambiguous - successes and failures need family = binomial; per-category counts need family = \"multinomial\"",
+    fixed = TRUE
+  )
+}
+expect_inherits(
+  dbarts::dbarts(
+    pairData,
+    family = "multinomial",
+    control = control,
+    n.trees = 5L
+  ),
+  "dbartsSampler"
+)
+expect_inherits(
+  dbarts::dbarts(
+    pairData,
+    family = binomial,
+    control = control,
+    n.trees = 5L
+  ),
+  "dbartsSampler"
+)
+expect_identical(
+  dbarts::dbarts(
+    dbarts::dbartsData(x, counts = cbind(1:n %% 4L, 3L, 2L)),
+    control = control,
+    n.trees = 5L
+  )$model@family,
+  "multinomial"
+)
+
 # ---- $setResponse on a multinomial sampler ------------------------------------
 
 # the n x K counts, against a sampler built on them (the parity arms of

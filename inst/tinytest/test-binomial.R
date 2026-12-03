@@ -220,9 +220,18 @@ for (family in c("hazard", "hazard.logistic")) {
 }
 rm(family, hazardSampler)
 
-# --- "auto" on a counts data object stays multinomial ---
+# --- "auto" on a counts data object: two columns are refused, three or more
+# stay multinomial ---
 
-autoSampler <- quietly(dbarts::dbarts(dbarts::dbartsData(X, counts = counts)))
+expect_error(
+  quietly(dbarts::dbarts(dbarts::dbartsData(X, counts = counts))),
+  "family = \"auto\" leaves ambiguous",
+  fixed = TRUE
+)
+autoSampler <- quietly(dbarts::dbarts(dbarts::dbartsData(
+  X,
+  counts = cbind(counts, counts[, 1L])
+)))
 expect_identical(autoSampler$model@family, "multinomial")
 rm(autoSampler)
 
