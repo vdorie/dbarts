@@ -1855,13 +1855,16 @@ per forest, `NULL` for a forest of no factor; absent where no forest
 multiplies a factor). `setState`, a `copy` and a reload put each of the
 state's coefficients on the recipient's level of the same name, so a
 state installed in a sampler whose factor has the same levels in another
-order, as after `relevel`, gives each level its own coefficient; the
-recipient's levels and block are its own before and after. A state whose
-names differ from the recipient's, forest by forest - another name,
-another number of levels, or a factor where the recipient's forest
-multiplies numbers or nothing - is refused with an error, whatever
-`forceUpdate` says, and the sampler is left as it was. A state that
-records no levels goes in by position.
+order, as after `relevel`, gives each level its own coefficient, except
+into a held forest (`amplitude = fixed()`), whose coefficients are the
+recipient's own and which takes a state only with the same level names
+in the same order, a reversed order being refused; the recipient's
+levels and block are its own before and after. A state whose names
+differ from the recipient's, forest by forest - another name, another
+number of levels, or a factor where the recipient's forest multiplies
+numbers or nothing - is refused with an error, whatever `forceUpdate`
+says, and the sampler is left as it was. A state that records no levels
+goes in by position.
 
 A state never changes the sampler's model. The leaf prior, its `k` where
 fixed, a fixed `sigma`, Student-t df, negative-binomial shape or DART

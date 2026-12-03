@@ -254,7 +254,7 @@
 <dd><p>An object of class <code><a href="https://rdrr.io/r/stats/formula.html" class="external-link">formula</a></code> following an analogous model description syntax as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code>, including its <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code> terms and data-dependent terms such as <code><a href="https://rdrr.io/r/stats/poly.html" class="external-link">poly()</a></code> (see <code><a href="dbarts.html">dbarts</a></code>'s <code>formula</code> item), optionally written as a sum of <code><a href="forest.html">forest()</a></code> terms, each one forest of a model of several (see ‘Formula Terms’ below). For backward compatibility, can also be the <code><a href="bartBT.html">bartBT</a></code> matrix <code>x.train</code> (<code>data</code> then plays the role of <code>y.train</code>); see <code><a href="dbarts.html">dbarts</a></code>'s <code>formula</code> item for the full data-frame-to-predictor mapping, including sparse <code>Matrix::dgCMatrix</code> and <code><a href="sparseFactor.html">sparseFactor</a></code> columns.</p></dd>
 
    <dt id="arg-data">data<a class="anchor" aria-label="anchor" href="#arg-data"></a></dt>
-<dd><p>An optional data frame, list, or environment containing predictors, used together with a formula <code>formula</code>. For backward compatibility, can also be the <code><a href="bartBT.html">bartBT</a></code> vector <code>y.train</code>.</p></dd>
+<dd><p>An optional data frame, list, or environment containing predictors, used together with a formula <code>formula</code>. For backward compatibility, can also be the <code><a href="bartBT.html">bartBT</a></code> vector <code>y.train</code>. A response given as a data frame is read as its matrix on every family (one column its vector, two columns a binomial's successes and failures, three or more multinomial counts); a frame with a column that is not numeric is refused, advising the vector (<code>d$y</code> or <code>d[[1]]</code>).</p></dd>
 
    <dt id="arg-test">test<a class="anchor" aria-label="anchor" href="#arg-test"></a></dt>
 <dd><p>An optional matrix or data frame with the same number of predictors as <code>data</code>, or <code>formula</code> in backward-compatibility mode; if column names are present, a matching algorithm is used, and a data frame is read as a formula fit reads one, every predictor's name among its columns taken by name and any other column ignored (a matrix keeps its exact width), and an unnamed matrix against named predictors is read in the fit's column order, with no message. Refused, by name, when <code>formula</code> writes a model of several forests (‘Formula Terms’): an amplitude-coupled fit has no per-observation test replay. A formula whose one <code><a href="forest.html">forest()</a></code> has no <code>basis</code> is a single-forest fit and takes <code>test</code>.</p></dd>
@@ -646,7 +646,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001565</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001390</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 </span>
@@ -683,7 +683,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000834</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000705</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 </span>
@@ -718,7 +718,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001248</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001045</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 </span>
@@ -772,7 +772,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001819</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001504</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 2 2 2 2 3 3 2 </span>

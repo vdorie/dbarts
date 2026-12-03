@@ -29,10 +29,13 @@ dbartsData(
   `offset`/`offset.test` take the matrix interface's shape from whether
   `counts` is also supplied: with `counts`, an `n` x `K` (`nTest` x `K`)
   numeric matrix installs the per-category shift described under
-  `counts` below, and a flat vector is refused; without `counts`, only a
-  flat vector (or single number) is accepted, and a matrix is refused.
-  `formula` may itself be a `dbartsData` object, in which case it is
-  returned as-is; any other argument supplied alongside it is then
+  `counts` below, and a flat vector is refused for three or more columns
+  and taken for two, where it may be a binomial's shift on the log-odds
+  ([`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) under
+  `family = "multinomial"` refuses it either way); without `counts`,
+  only a flat vector (or single number) is accepted, and a matrix is
+  refused. `formula` may itself be a `dbartsData` object, in which case
+  it is returned as-is; any other argument supplied alongside it is then
   ignored, with a warning naming each one. `weights` are held as given,
   validated here only for length, `NA` and non-negativity; the family's
   own rule applies when a sampler is built from the object, where a
@@ -559,7 +562,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x6356979b4538>
+#> <environment: 0x5ec58b316af8>
 #> 
 #> $weights
 #> NULL
