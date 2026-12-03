@@ -2504,6 +2504,16 @@ refuseMultiColumnResponse <- function(y) {
       "\"aft\" or \"hazard\", which extract time and status first"
     )
   }
+  if (is.matrix(y) && ncol(y) == 1L && is.character(y)) {
+    # only a multinomial response reads a one-column label matrix as labels;
+    # coerced to numbers it is a column of missing values
+    stop(
+      "'y' is a one-column matrix of labels; give them as a vector, a factor ",
+      "or a character vector (family = \"multinomial\" reads the matrix as ",
+      "labels itself)",
+      call. = FALSE
+    )
+  }
   if (is.matrix(y) && ncol(y) > 1L) {
     # classed so that dbarts() and xbart() can restate the refusal in terms
     # of the entry the caller used, which dbartsData() cannot know
@@ -2994,6 +3004,14 @@ multinomialResponseMessage <- paste0(
   "or an n x K count matrix"
 )
 
+# The refusal for a multinomial response of labels with fewer than two levels,
+# said by bart() and dbarts() alike.
+multinomialOneLevelMessage <- paste0(
+  "family = \"multinomial\" requires a response with at least 2 levels; ",
+  "to declare levels that no row takes, give the response as ",
+  "factor(y, levels = ...)"
+)
+
 # The shapes a multinomial response is written in, read alike by bart() and
 # dbarts(): a data frame is the numeric matrix of its columns (one that is
 # not numeric is refused, a column of labels included), and a one-column character matrix is its vector of
@@ -3010,7 +3028,11 @@ readMultinomialShape <- function(y) {
   }
   if (is.data.frame(y)) {
     if (!all(vapply(y, is.numeric, NA))) {
-      refuse(typeof(as.matrix(y)))
+      # a factor column reads as the factor it is, not the text as.matrix
+      # makes of it
+      refuse(
+        if (any(vapply(y, is.factor, NA))) "factor" else typeof(as.matrix(y))
+      )
     }
     y <- as.matrix(y)
   }
@@ -3051,6 +3073,9 @@ resolveMultinomialCounts <- function(y) {
   codes <- as.integer(y)
   levels <- levels(y)
   K <- length(levels)
+  if (K < 2L) {
+    stop(multinomialOneLevelMessage, call. = FALSE)
+  }
   counts <- matrix(0L, length(codes), K, dimnames = list(NULL, levels))
   complete <- !is.na(codes)
   counts[cbind(seq_along(codes)[complete], codes[complete])] <- 1L

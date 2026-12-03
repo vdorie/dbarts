@@ -173,10 +173,17 @@ responseLabels <- function(y, levels, n, where) {
 factorAsCounts <- function(sampler, y) {
   current <- dataCounts(sampler$data)
   levels <- colnames(current)
-  if (any(rowSums(current) != 1L)) {
+  trials <- rowSums(current)
+  if (any(trials != 1L)) {
+    notOne <- which(trials != 1L)
     stop(
       "$setResponse: a factor gives one trial to each row, and this ",
-      "sampler's rows do not all hold one trial; give the n x K count matrix"
+      "sampler's ",
+      rowsNamed(notOne),
+      " hold ",
+      paste(utils::head(trials[notOne], 5L), collapse = ", "),
+      if (length(notOne) > 5L) ", ...",
+      " trials; give the n x K count matrix"
     )
   }
   if (is.null(levels)) {
@@ -204,13 +211,14 @@ factorAsCounts <- function(sampler, y) {
 ## A factor handed to a probit or logistic sampler's $setResponse as its 0/1
 ## codes: the first level the sampler recorded is 0 and the second 1, the
 ## labels matched by name, so a factor that lists its levels in another order
-## does not flip the model. A sampler whose response was written as numbers
-## recorded no levels and takes only 0 and 1.
+## does not flip the model. A sampler whose response was not given as a factor
+## (numbers, a logical, a hazard fit's survival data) recorded no levels and
+## takes only 0 and 1.
 factorAsBinaryCodes <- function(sampler, y) {
   levels <- sampler$data@response.levels
   if (length(levels) != 2L || !is.character(levels)) {
     stop(
-      "$setResponse: this sampler's response was written as numbers, so it ",
+      "$setResponse: this sampler's response was not given as a factor, so it ",
       "records no levels to match a factor to; give 0 and 1"
     )
   }

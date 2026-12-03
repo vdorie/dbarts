@@ -76,11 +76,18 @@ for (response in list(wide, mixed)) {
   expect_identical(message.of(viaDbarts(response)), expected)
 }
 
-# a one-column data frame of labels, character or factor, is refused too
+# a one-column data frame of labels, character or factor, is refused too, the
+# message naming what the column is
 for (response in list(
   data.frame(l = labels),
   data.frame(l = factor(labels))
 )) {
-  expect_identical(message.of(viaBart(response)), expected)
-  expect_identical(message.of(viaDbarts(response)), expected)
+  named <- sub(
+    "not character",
+    if (is.factor(response$l)) "not factor" else "not character",
+    expected,
+    fixed = TRUE
+  )
+  expect_identical(message.of(viaBart(response)), named)
+  expect_identical(message.of(viaDbarts(response)), named)
 }

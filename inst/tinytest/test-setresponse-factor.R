@@ -87,7 +87,7 @@ grouped[1L, ] <- c(2L, 0L, 1L)
 fromGrouped <- build(grouped, family = "multinomial")
 expect_error(
   fromGrouped$setResponse(factor(labelsTwo)),
-  "give the n x K count matrix",
+  "sampler's row(s) 1 hold 3 trials; give the n x K count matrix",
   fixed = TRUE
 )
 unnamed <- build(unname(asCounts(labelsOne)), family = "multinomial")
@@ -166,8 +166,9 @@ for (family in c("probit", "logistic")) {
   expect_identical(sampler$data@y, code(binaryLabels), info = family)
 }
 
-# a sampler whose response was written as numbers records no levels and keeps
-# refusing a factor, naming 0 and 1; a factor of one level in use is no 0/1
+# a sampler whose response was not given as a factor records no levels and
+# keeps refusing a factor, naming 0 and 1; a factor of one level in use is no
+# 0/1
 numeric <- build(code(binaryLabels), family = "probit")
 expect_null(numeric$data@response.levels)
 for (response in list(
@@ -177,5 +178,10 @@ for (response in list(
 )) {
   expect_error(numeric$setResponse(response), "give 0 and 1", fixed = TRUE)
 }
+expect_error(
+  numeric$setResponse(factor(binaryOther)),
+  "response was not given as a factor",
+  fixed = TRUE
+)
 numeric$setResponse(code(binaryOther))
 expect_identical(numeric$data@y, code(binaryOther))

@@ -580,6 +580,16 @@ expect_true(
   )
 )
 rm(pairText)
+# a one-column matrix of labels is no response but a multinomial one's
+expect_error(
+  dbarts::dbarts(
+    X,
+    matrix(rep(c("a", "b", "c"), length.out = n), n, 1L),
+    family = "ordinal"
+  ),
+  "'y' is a one-column matrix of labels",
+  fixed = TRUE
+)
 # xbart takes the pair on both routes, alike
 xbartFormula <- quietly(do.call(
   dbarts::xbart,
