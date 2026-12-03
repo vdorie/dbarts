@@ -538,11 +538,11 @@ printedP <- capture.output(print(summary(fProbit)))
 atP <- grep("^effect of one unit of each basis", printedP)
 expect_identical(length(printedP) - atP, 4L)
 expect_true(grepl(
-  "^    slope of probability per unit: average ",
+  "^    change in probability per unit: average ",
   printedP[atP + 2L]
 ))
 expect_true(grepl(
-  "^    change in probability, level b against a: average ",
+  "^    change in probability, b against a: average ",
   printedP[atP + 4L]
 ))
 expect_true(grepl(

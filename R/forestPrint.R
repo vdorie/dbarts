@@ -774,10 +774,13 @@ forestEffectLines <- function(effects) {
           paste0(
             "    ",
             if (identical(one$probability.kind, "change")) {
-              paste0("change in probability, ", one$effect)
+              paste0(
+                "change in probability, ",
+                sub("^level ", "", one$effect)
+              )
             } else {
               paste0(
-                "slope of probability per unit",
+                "change in probability per unit",
                 if (one$effect != "per unit") paste0(", ", one$effect)
               )
             },
