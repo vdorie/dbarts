@@ -396,6 +396,7 @@ getCallOfFit <- function(x, ...) {
 ## and update.formula would hand the new one that environment, where a name
 ## the caller defined, a function in a local() say, is not found. Extra
 ## arguments are evaluated in the caller's frame, as there.
+# nolint next: object_name_linter. update()'s own argument name.
 updateFit <- function(object, formula., ..., evaluate = TRUE) {
   call <- stats::getCall(object)
   if (is.null(call)) {
