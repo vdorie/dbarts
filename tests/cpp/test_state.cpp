@@ -7892,11 +7892,18 @@ static void testWarmStartRelabeled() {
 
   // --- at the sampler
   std::vector<ext_rng*> rngs;
-  auto makeWith = [&](std::uint32_t seed, const double* weights,
-                      size_t numVarianceTrees) {
+  auto makeShaped = [&](std::uint32_t seed, const double* weights,
+                        size_t numVarianceTrees, size_t numTrees,
+                        const std::int32_t* blockOfColumn,
+                        const size_t* blockTreeCounts) {
     SamplerOptions options;
-    options.numTrees = 4;
+    options.numTrees = numTrees;
     options.numVarianceTrees = numVarianceTrees;
+    if (blockOfColumn != nullptr) {
+      options.numBlocks = 2;
+      options.blockOfColumn = blockOfColumn;
+      options.blockTreeCounts = blockTreeCounts;
+    }
     options.predictors.columnTypes = types;
     ext_rng* r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(r, seed);
@@ -7904,6 +7911,10 @@ static void testWarmStartRelabeled() {
     return std::make_unique<ConstantLeafSampler>(
       x.data(), y.data(), n, p, weights, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, 0.37804942330213542, options, &rngs.back());
+  };
+  auto makeWith = [&](std::uint32_t seed, const double* weights,
+                      size_t numVarianceTrees) {
+    return makeShaped(seed, weights, numVarianceTrees, 4, nullptr, nullptr);
   };
   auto make = [&](std::uint32_t seed) { return makeWith(seed, nullptr, 0); };
   const std::vector<std::pair<size_t, int>> liveMap = {{0, -1}};
@@ -8022,6 +8033,45 @@ static void testWarmStartRelabeled() {
           "warm start: a donor read as it stands is cut back where its "
           "split sends every level it can route one way, and refused where "
           "it holds a level it cannot reach");
+  }
+  {
+    // the marks of the trees cut follow them where the install chooses
+    // them: into a forest of fewer trees, the cut tree chosen by its spread,
+    // and under blocks that cannot take a tree as it stands (its missing
+    // side dropped), the cut tree chosen into the other block's slots while
+    // the changed tree takes its donor index. A donor the blocks place as
+    // it stands holds no changed tree, so where its marks go is not counted
+    SamplerStateData donor = base;
+    std::vector<std::vector<FlatNode>>& trees(
+      donor.chains[0].forests[0].trees);
+    trees[3] = {onGrid, unplaced, leaf(-1.0), leaf(-1.0), leaf(1.0)};
+    WarmStartReport chosen;
+    auto fewer = makeShaped(81, nullptr, 0, 2, nullptr, nullptr);
+    bool choosesCut =
+      warmStartsAltered(*fewer, donor, liveMap, x.data(), nullptr, &chosen,
+                        &relabeling) &&
+      chosen.mean[0].taken == 2 && chosen.mean[0].cutBack == 1;
+
+    const std::int32_t blockOfColumn[] = {1, 0, 0};
+    const size_t blockTreeCounts[] = {2, 2};
+    trees[0] = {onGrid, unplaced, leaf(-1.0), leaf(-1.0), leaf(1.0)};
+    trees[1] = {levels(0x3, true), leaf(0.2), leaf(-0.2)};
+    trees[2] = trees[3] = {leaf(0.0)};
+    WarmStartReport placed;
+    auto blocked =
+      makeShaped(83, nullptr, 0, 4, blockOfColumn, blockTreeCounts);
+    bool placesCut =
+      warmStartsAltered(*blocked, donor, liveMap, x.data(), nullptr, &placed,
+                        &relabeling) &&
+      placed.mean[0].cutBack == 1 && placed.mean[0].sideDropped == 1;
+    SamplerStateData after;
+    blocked->getState(after);
+    placesCut = placesCut && after.chains[0].forests[0].trees[0].size() == 3 &&
+      after.chains[0].forests[0].trees[2].size() == 3;
+    check(choosesCut && placesCut,
+          "relabeled warm start: a tree cut back counts once where the "
+          "install chooses it into a smaller forest or another block's "
+          "slots");
   }
   {
     // a chain cuts by its working weights
