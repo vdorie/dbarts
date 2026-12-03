@@ -686,7 +686,8 @@ forest(
     scale, one variance drawn for the pair, so that their difference is itself
     a Student-t with the median size of the normal's. \code{fixed()} holds it
     at 1 until \code{$setForest(f, amplitude = )} changes it; a held
-    coefficient is 1, and what it multiplies is the basis, so a forest with no
+    coefficient is 1, or 0 at a factor's first level and 1 at its second, and
+    what it multiplies is the basis, so a forest with no
     \code{basis} enters at 1, a forest on a numeric column at the column as
     given, and a forest on a factor, a character or a logical vector of two
     levels at 0 for the first level and 1 for the second. The forest is then held out of the first level and enters at full
