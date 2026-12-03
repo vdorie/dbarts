@@ -32,7 +32,12 @@ expect_error(
 # count it left for the fitting function to fill in
 defaultSpec <- dbarts::dbartsSpec(dbarts::dbartsData(y ~ x + z, train))
 expect_error(
-  new("dbartsSampler", defaultSpec$control, defaultSpec$model, defaultSpec$data),
+  new(
+    "dbartsSampler",
+    defaultSpec$control,
+    defaultSpec$model,
+    defaultSpec$data
+  ),
   "the control's 'n.samples' is NA",
   fixed = TRUE
 )

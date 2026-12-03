@@ -1430,7 +1430,10 @@ expect_identical(
 field <- recipient$state
 recipient$storeState()
 expect_identical(recipient$state, field)
-expect_identical(attr(field, "basisLevels"), list(NULL, c("treated", "control")))
+expect_identical(
+  attr(field, "basisLevels"),
+  list(NULL, c("treated", "control"))
+)
 expect_identical(recipient$copy()$getForestAmplitudes(), swapped)
 # in the same order the coefficients go in as stored
 sameOrder <- swapSampler(factor(zc, levels = c("control", "treated")))
