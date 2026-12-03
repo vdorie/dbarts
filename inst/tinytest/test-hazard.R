@@ -413,6 +413,30 @@ if (requireNamespace("survival", quietly = TRUE)) {
     survivalProbabilities(fit.matrix.test)
   )
 
+  # a written test = NULL is no test set, as for every other family: the fit
+  # is the one with no 'test' at all, at both doors
+  fit.matrix.noTest <- do.call(
+    bart,
+    c(list(x, cbind(d$time, d$status), family = "hazard"), fitArgs)
+  )
+  fit.matrix.nullTest <- do.call(
+    bart,
+    c(
+      list(x, cbind(d$time, d$status), family = "hazard", test = NULL),
+      fitArgs
+    )
+  )
+  expect_identical(fit.matrix.nullTest$yhat.train, fit.matrix.noTest$yhat.train)
+  expect_null(fit.matrix.nullTest$yhat.test)
+  sampler.nullTest <- dbarts(
+    x,
+    cbind(d$time, d$status),
+    family = "hazard",
+    test = NULL,
+    n.trees = 5L
+  )
+  expect_equal(NROW(sampler.nullTest$data@x.test), 0L)
+
   # family = "auto" with a Surv response always dispatches to aft (Decision
   # 2), never to hazard - the hazard family stays explicit on both interfaces
   fit.formula.autoAft <- do.call(

@@ -1439,6 +1439,8 @@ dbarts <- function(
         "\" needs a survival::Surv or two-column (time, status) response"
       )
     }
+    # a written NULL is no test set, as everywhere else
+    hazardTestGiven <- !missing(test) && !is.null(test)
     xForExpansion <- formula
     timeForExpansion <- survival$time
     statusForExpansion <- survival$status
@@ -1486,7 +1488,7 @@ dbarts <- function(
       } else {
         hazardGridTimes(timeForExpansion, weightsForExpansion)
       },
-      n.test = if (!missing(test)) NROW(test) else 0L
+      n.test = if (hazardTestGiven) NROW(test) else 0L
     ))
     matchedCall$formula <- expansion$x
     matchedCall$data <- expansion$y
@@ -1512,7 +1514,7 @@ dbarts <- function(
     hazardNames <- hazardRowNames(
       observationRowNames(xForExpansion),
       expansion$subject,
-      if (!missing(test)) observationRowNames(test),
+      if (hazardTestGiven) observationRowNames(test),
       K
     )
     # a held-out subject has no event time to place it by, so 'test' expands
@@ -1520,7 +1522,7 @@ dbarts <- function(
     # hazardSurvivalProbabilities's own newdata expansion builds, reused here
     # via appendHazardPeriodColumn); survivalProbabilities then reads the
     # stored per-period draws straight off the fit (R/bart.R)
-    if (!missing(test)) {
+    if (hazardTestGiven) {
       n.test <- NROW(test)
       matchedCall$test <- if (is.data.frame(test)) {
         bigTest <- test[rep(seq_len(n.test), times = K), , drop = FALSE]
