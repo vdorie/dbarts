@@ -115,6 +115,19 @@ for (family in names(responses)) {
   )
 }
 
+# a count-matrix multinomial response takes its own path
+yCounts <- t(rmultinom(nf, 5L, c(0.3, 0.3, 0.4)))
+colnames(yCounts) <- c("u", "v", "w")
+countsFit <- do.call(
+  dbarts::bart,
+  c(list(xf, yCounts, family = "multinomial"), quick)
+)
+expect_false(is.null(countsFit$fit))
+expect_equal(
+  predict(roundTripStoreState(countsFit), xf),
+  predict(countsFit, xf)
+)
+
 # bartBT stores it too, with no storeState() by hand
 set.seed(99L)
 bartBTFit <- dbarts::bartBT(
