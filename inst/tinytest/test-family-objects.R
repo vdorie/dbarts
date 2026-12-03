@@ -168,6 +168,24 @@ expect_error(
   fixed = TRUE
 )
 
+# the bare constructor reads as student(), which estimates the degrees of
+# freedom, not as its own df of 1; xbart fits no Student-t residuals, so
+# names none; a coefficient's normal prior names the gaussian family
+expect_error(
+  dbarts::bart(x, y, family = dbartsPriors$student, n.trees = 20L),
+  "write family = student(), which estimates the degrees of freedom, or student(df = 3) for 3",
+  fixed = TRUE
+)
+expect_error(
+  dbarts::xbart(x, y, family = dbartsPriors$student(3), n.trees = 20L),
+  "which only a forest's 'amplitude' reads$"
+)
+expect_error(
+  dbarts::bart(x, y, family = dbartsPriors$normal(), n.trees = 20L),
+  "for Gaussian residuals write family = gaussian()",
+  fixed = TRUE
+)
+
 # --- forwarded through a wrapper's dots -------------------------------------
 
 # a call forwarded through one or more wrappers' dots resolves as it would

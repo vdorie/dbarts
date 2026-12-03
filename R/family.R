@@ -818,7 +818,7 @@ resolveFamily <- function(
       dbartsPriors[setdiff(names(dbartsPriors), names(dbartsFamilies))]
     ),
     evalEnv,
-    resolvedFamily,
+    function(value) resolvedFamily(value, tokens),
     hintLists = c("dbartsFamilies", "dbartsPriors")
   )
 
@@ -918,9 +918,14 @@ statsFamilyNames <- c(
 ## A value of 'family' as an object: a function is called, as glm() does, and
 ## one of base R's family objects maps to the dbarts family with the same
 ## likelihood and link, or is refused by name. binomial's default link is
-## logit, as in glm(), where a 0/1 response under "auto" is probit.
-resolvedFamily <- function(value) {
-  if (is.function(value)) {
+## logit, as in glm(), where a 0/1 response under "auto" is probit. A forest
+## coefficient's prior given as the family is refused with the residual family
+## likely meant, where the entry point ('tokens', its admissible families,
+## empty where unknown) fits one: the bare student constructor reads as
+## student(), which estimates the degrees of freedom, not as its own df of 1.
+resolvedFamily <- function(value, tokens = character()) {
+  bare <- is.function(value)
+  if (bare) {
     value <- value()
   }
   if (is.character(value) || is(value, "dbartsFamily")) {
@@ -928,11 +933,39 @@ resolvedFamily <- function(value) {
   }
   if (is(value, "dbartsStudentPrior")) {
     stop(
-      "'family' was given dbartsPriors$student(), the Student-t prior of a ",
-      "forest's coefficient, which only a forest's 'amplitude' reads; for ",
-      "Student-t residuals write family = student(df = ",
-      format(value@df),
-      ") (dbartsFamilies$student), see ?dbartsFamilies",
+      "'family' was given dbartsPriors$student",
+      if (!bare) "()",
+      ", the Student-t prior of a forest's coefficient, which only a ",
+      "forest's 'amplitude' reads",
+      if (length(tokens) == 0L || "student" %in% tokens) {
+        paste0(
+          "; for Student-t residuals write family = ",
+          if (bare) {
+            paste0(
+              "student(), which estimates the degrees of freedom, or ",
+              "student(df = 3) for 3"
+            )
+          } else {
+            paste0("student(df = ", format(value@df), ")")
+          },
+          " (dbartsFamilies$student), see ?dbartsFamilies"
+        )
+      },
+      call. = FALSE
+    )
+  }
+  if (is(value, "dbartsNormalPrior")) {
+    stop(
+      "'family' was given dbartsPriors$normal",
+      if (!bare) "()",
+      ", the normal prior of a forest's coefficient, which only a forest's ",
+      "'amplitude' reads",
+      if (length(tokens) == 0L || "gaussian" %in% tokens) {
+        paste0(
+          "; for Gaussian residuals write family = gaussian() or leave ",
+          "'family' at its default"
+        )
+      },
       call. = FALSE
     )
   }
