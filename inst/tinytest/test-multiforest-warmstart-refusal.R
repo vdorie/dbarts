@@ -83,7 +83,8 @@ expect_error(
     donor$state,
     NULL,
     NULL,
-    TRUE
+    TRUE,
+    NULL
   ),
   "\\$installTrees: a multi-forest sampler \\(2 forests\\) has no tested warm start from a donor"
 )

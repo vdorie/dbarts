@@ -294,7 +294,8 @@ expect_error(
     donorState,
     NULL,
     NULL,
-    TRUE
+    TRUE,
+    NULL
   ),
   "a multi-forest sampler \\(2 forests\\) has no tested warm start from a donor"
 )
