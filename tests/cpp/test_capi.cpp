@@ -216,6 +216,15 @@ void testSweepHookView() {
           pinned.offset == hook.chainOffsets[0].data(),
         "capi sweep: a pinned sigma answers unsupported and writes nothing");
 
+  // a run after the sampler's rows grew sizes every chain's buffer to them
+  hook.prepareRun(3, 44, false);
+  bool grown = hook.chainOffsets.size() == 3;
+  for (const std::vector<double>& buffer : hook.chainOffsets)
+    grown = grown && buffer.size() == 44;
+  check(grown,
+        "capi sweep: a run after the rows changed sizes every chain's buffer "
+        "to the new count");
+
   hook.set(nullptr, &probe, 3, 4);
   check(hook.fn == nullptr && hook.context == nullptr &&
           hook.chainOffsets.empty() &&
