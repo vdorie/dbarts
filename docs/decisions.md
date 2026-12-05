@@ -6945,6 +6945,12 @@ The rule: (b). stan4bart() refuses seed and rngSeed in bart_args, naming its own
 See also: [dec-B884], [dec-B612], [dec-A488], [dec-A487].
 Record: board item stan4bart-mvbart-shape; scratch/close-out-2026-12-05/rulings.md. Marked: ruled by the maintainer, 2026-12-05. [dec-B887]
 
+**The follow-ups consult is a blind PM: a project-manager agent judges the session's open threads without the orchestrator's opinions, taking the long view of the project**
+/follow-ups consulted one auditor over the session's open threads, given the orchestrator's opinion on each and what it dropped, judging each file, drop, merge, order or reshape (dec-B629's close-out, the maintainer's words of 2026-12-03). At the 2026-12-05 close-out it agreed with all 13 lines. The maintainer asked whether the agent weighs in on whether a follow-up should be filed at all. Answered: yes, dropping is one of its answers, but it reads the orchestrator's opinion first, which pulls toward agreement; the alternative shown was a blind read, the agent given the threads and the board without the opinions, compared afterwards, at the same cost of one agent. The maintainer, 2026-12-05: "Yes, let's do that going forward. The agent should be acting as a "pm", taking the long view of the project."
+The rule: the orchestrator writes the threads with their facts and no opinion, writes its own opinions separately before the consult reports, and spawns one project-manager agent on the threads alone; the agent judges each thread (file, fold, merge, reorder, reshape, Decision item, drop) from the board, the plans, the release and the maintainer's memory, taking the long view of the project, and names missed threads and stale board items; agreements are filed without asking, and a disagreement is settled for the case that better serves users at its cost and reported. The alternative was the consult reading the orchestrator's opinions. The cost is one more file per close-out. Built: .claude/commands/follow-ups.md step 3; the project-manager agent type (scripts/agents-src/roles.json, Opus high).
+See also: [dec-B629], [dec-B871].
+Record: .claude/commands/follow-ups.md; .claude/agents/project-manager.md; scratch/rulings-2026-12-05.md. Marked: ruled by the maintainer, 2026-12-05. [dec-B888]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
