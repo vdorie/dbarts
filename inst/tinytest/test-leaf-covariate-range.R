@@ -132,6 +132,12 @@ expect_identical(
   refusal(fit(zInf, weights = c(rep(1, n - 1L), 0))),
   infiniteText(n)
 )
+# in the second of two leaf covariates, without 'sigest', so the starting
+# sigma's regression never meets it
+expect_identical(
+  refusal(fit(zInf, dbartsPriors$linear(c("x1", "z")))),
+  infiniteText(n)
+)
 # -Inf, the first such row named
 zBoth <- zInf
 zBoth[3L] <- -Inf
@@ -219,6 +225,25 @@ expectRefused(
   },
   infiniteText(n, prefix = "updatePredictorPerObservationJointly(): ")
 )
+# the refusal is the refusing sampler's: a normal leaf, taking no covariate,
+# beside a gp leaf that takes the column
+normal <- fit(z, dbartsPriors$normal(), sigest = 0.3)
+normalTwin <- fit(z, dbartsPriors$normal(), sigest = 0.3)
+gp <- make(z, dbartsPriors$gp("z"))
+gpTwin <- make(z, dbartsPriors$gp("z"))
+for (s in list(normal, normalTwin, gp, gpTwin)) {
+  invisible(s$run())
+}
+expect_identical(
+  refusal(updatePredictorPerObservationJointly(list(normal, gp), zInf, "z")),
+  infiniteText(
+    n,
+    gp = TRUE,
+    prefix = "updatePredictorPerObservationJointly(): "
+  )
+)
+expect_identical(normal$run(), normalTwin$run())
+expect_identical(gp$run(), gpTwin$run())
 
 # --- a value whose distance from the center overflows under the scale ---
 
@@ -256,12 +281,27 @@ expect_identical(
     "drop it from linear(), or rescale it"
   )
 )
-# a recorded standardization whose scale a row cannot be gathered under
+# 199 zeros and one value at the smallest denormal: the sd, under it, is 0
+expect_identical(
+  refusal(make(c(rep(0, n - 1L), 2^-1074))),
+  paste0(
+    'the leaf covariate "z" holds values whose scale underflows a double; ',
+    "drop it from linear(), or rescale it"
+  )
+)
+# a recorded standardization whose scale a row cannot be gathered under, the
+# remedy the record's, at creation and at a setData that takes the record
 recorded <- dbartsData(cbind(x1 = x1, z = z), y)
 recorded@standardization <- list(list(
   center = c(z = 0.5),
   scale = c(z = 1e-310)
 ))
+recordText <- sub(
+  "rescale it",
+  "correct its center and scale in the data's 'standardization' record",
+  overflowText(which(!is.finite((z - 0.5) / 1e-310))[1L]),
+  fixed = TRUE
+)
 expect_identical(
   refusal(dbarts::dbarts(
     recorded,
@@ -270,7 +310,11 @@ expect_identical(
     control = controlWith(),
     n.trees = 10L
   )),
-  overflowText(which(!is.finite((z - 0.5) / 1e-310))[1L])
+  recordText
+)
+expectRefused(
+  function(s) s$setData(recorded),
+  paste0("$setData: ", recordText)
 )
 # a value moved far from the center in force: refused keeping the numbers,
 # taken where the update derives them again, under which it gathers
@@ -288,9 +332,49 @@ expect_true(is.finite(recordOf(s)$scale))
 # far row switched out leaves one that cannot
 s <- make(zFar)
 held <- recordOf(s)
-expect_warning(
+caught <- list()
+withCallingHandlers(
   s$setWeights(farWeights, updateStandardization = TRUE),
-  pattern = "kept"
+  warning = function(w) {
+    caught[[length(caught) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(length(caught), 1L)
+expect_true(inherits(caught[[1L]], "dbartsScaleFallbackWarning"))
+expect_identical(
+  conditionMessage(caught[[1L]]),
+  paste0(
+    'over the rows in the likelihood, the leaf covariate "z" holds one value, ',
+    "no observed value, values whose spread about their center is under 64 ",
+    "times machine precision of their size (||z - center|| < 64 * ",
+    ".Machine$double.eps * ||z||), or values a scale taken there cannot ",
+    "standardize, so its center and scale are kept as they were (said once ",
+    "per sampler)"
+  )
 )
 expect_identical(recordOf(s), held)
 expect_true(all(is.finite(s$run()$train)))
+
+# a long column name is not cut short where a refusal is thrown through the
+# engine rather than raised by R
+longName <- strrep("z", 700L)
+longX <- cbind(x1 = x1, z = z)
+colnames(longX)[2L] <- longName
+s <- dbarts::dbarts(
+  longX,
+  y,
+  leaf.prior = dbartsPriors$linear(longName),
+  sigest = 0.3,
+  control = controlWith(),
+  n.trees = 10L
+)
+expect_identical(
+  refusal(s$setPredictor(zInf, longName)),
+  sub(
+    '"z"',
+    paste0('"', longName, '"'),
+    infiniteText(n, prefix = "$setPredictor: "),
+    fixed = TRUE
+  )
+)

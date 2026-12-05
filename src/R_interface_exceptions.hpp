@@ -41,10 +41,13 @@ inline SEXP unwindContinuation() {
 }
 
 /// A failed call's message, copied out of the exception that carried it. Sized
-/// for the engine's own sentences; a longer one truncates rather than
-/// allocating, since this path is already failing.
+/// as R's own error buffer, so a message, a refusal naming a long column name
+/// among them, is cut only where Rf_error itself would cut it (at
+/// options("warning.length"), at most 8170 bytes); a fixed buffer rather than
+/// an allocation, since this path is already failing and must not leave an
+/// owner for the raise to skip.
 struct CapturedError {
-  char message[512];
+  char message[8192];
   bool failed = false;
 };
 
