@@ -37,10 +37,11 @@ tryCatch(
       expect_identical(dbarts::defaultNumThreads(1L), capped(1L))
     }
     # the defaults call it; a stated count is never capped, mc.cores is no
-    # input to it
+    # input to it. A count left out is marked as unwritten, so its value is
+    # read without the mark.
     Sys.setenv("_R_CHECK_LIMIT_CORES_" = "TRUE")
     expect_identical(
-      dbarts::dbartsControl(n.chains = 4L)@n.threads,
+      as.vector(dbarts::dbartsControl(n.chains = 4L)@n.threads),
       if (is.na(cores)) 1L else capped(4L)
     )
     expect_identical(
