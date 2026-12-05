@@ -537,6 +537,36 @@ s$setWeights(rep(1, nMark))
 kept <- fallbacks(s$setActiveRows(wMark, updateStandardization = TRUE))
 expect_identical(length(kept$warnings), 1L)
 expect_true(is.na(recordOf(s)$scale))
+# the stored state reads the mark at the rows in as the record does, so its
+# scale is NA where the four rows out would read spread
+s <- markFit(weights = wMark)
+s$storeState()
+expect_true(is.na(s$state[[1L]]$forests[[1L]]$leaf.covariate.scale))
+
+# a setData reads the new mark at the new rows: a linear leaf at the
+# placeholder scale over a column of one value, set onto a record at another
+# center whose new rows in hold that center, its rows out, the old rows in,
+# spread, keeps each block, neither side having spread at its own rows; read
+# at the old rows the new side has spread, and the intercept moves by the
+# slope times 1000
+weightsBefore <- rep(c(1, 0), each = 20L)
+s <- dbarts::dbarts(
+  onRecord(cbind(x1 = runif(40L), z = 1000), weightsBefore, 1000),
+  leaf.prior = dbartsPriors$linear("z"),
+  control = controlWith(),
+  n.trees = 5L
+)
+invisible(s$run())
+s$storeState()
+blocks <- lapply(s$state, function(chain) chain$forests[[1L]]$tree.params)
+newRows <- cbind(x1 = runif(40L), z = 2000)
+newRows[1:20, "z"] <- 2000 + runif(20L, 10, 100)
+s$setData(onRecord(newRows, rev(weightsBefore), 2000))
+s$storeState()
+expect_identical(
+  lapply(s$state, function(chain) chain$forests[[1L]]$tree.params),
+  blocks
+)
 
 # a gaussian response of one value over the rows in derives over every row,
 # where 36 rows at 1 and four at 1 +/- 3e-14 are within rounding of their
