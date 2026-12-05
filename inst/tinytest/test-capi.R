@@ -2599,6 +2599,70 @@ held$setData(dbartsData(xH, yH, offset = rep(0.1, nH)))
 ptr <- held$getPointer()
 expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 1L)
 CALL("capi_set_gibbs_hooks", ptr, 0L)
+# new rows under a registered hook: the chains' buffers follow the sampler to
+# its new row count, a hooked run draws at it, and the refusal then still holds
+held <- heldOffsets()
+ptr <- held$getPointer()
+nMore <- nH + 40L
+xMore <- matrix(runif(nMore * 3L), nMore, 3L)
+yMore <- 1 + xMore[, 1L] + rnorm(nMore, 0, 0.3)
+expect_null(outcome(held$setData(dbartsData(xMore, yMore))))
+expect_equal(outcome(CALL("capi_set_response", ptr, yMore, TRUE)), 1L)
+CALL("capi_gibbs_reset", ptr, TRUE, -1L, -1L, 1L)
+grownRun <- outcome(CALL("capi_gibbs_run", ptr, 3L, FALSE))
+expect_equal(length(grownRun$train), 3L * nMore * 2L)
+expect_true(all(is.finite(grownRun$train)))
+expect_error(CALL("capi_set_response", ptr, yMore, TRUE), refusal)
+CALL("capi_set_gibbs_hooks", ptr, 0L)
+rm(nMore, xMore, yMore, grownRun)
+# a setData that is refused records no offset: a linear-leaf sampler given an
+# infinite covariate with an offset keeps what it had, and a later re-derivation
+# is accepted, as the sampler never hooked
+xNamed <- xH
+colnames(xNamed) <- c("x1", "x2", "z")
+linearHeld <- dbarts(
+  xNamed,
+  yH,
+  control = dbartsControl(
+    n.chains = 2L,
+    n.threads = 2L,
+    updateState = FALSE,
+    seed = 7L
+  ),
+  n.trees = 10L,
+  leaf.prior = dbartsPriors$linear("z")
+)
+xInf <- xNamed
+xInf[5L, "z"] <- Inf
+expect_true(is.character(outcome(
+  linearHeld$setData(dbartsData(xInf, yH, offset = rep(0.1, nH)))
+)))
+expect_null(outcome(linearHeld$setResponse(yH, updateScale = TRUE)))
+rm(linearHeld, xInf, xNamed)
+# a refused setWeights or setActiveRows leaves the sampler as it was: its
+# hooked draws are those of a twin that never saw the call
+doors <- list(
+  setWeights = function(s, rows) s$setWeights(rows, updateScale = TRUE),
+  setActiveRows = function(s, rows) s$setActiveRows(rows, updateScale = TRUE)
+)
+for (door in names(doors)) {
+  refusedOn <- heldOffsets()
+  twinOf <- heldOffsets()
+  rowsOut <- c(0, rep(1, nH - 1L))
+  expect_error(doors[[door]](refusedOn, rowsOut), refusal, info = door)
+  runOf <- function(s) {
+    p <- s$getPointer()
+    CALL("capi_gibbs_reset", p, TRUE, -1L, -1L, 1L)
+    r <- CALL("capi_gibbs_run", p, 3L, FALSE)
+    CALL("capi_set_gibbs_hooks", p, 0L)
+    r
+  }
+  refusedRun <- runOf(refusedOn)
+  twinRun <- runOf(twinOf)
+  expect_identical(refusedRun$train, twinRun$train, info = door)
+  expect_identical(refusedRun$sigma, twinRun$sigma, info = door)
+}
+rm(doors, refusedOn, twinOf, rowsOut, runOf, refusedRun, twinRun, door)
 # a probit sampler has no response scale to re-derive, so its chains' own
 # offsets refuse nothing
 held <- heldOffsets(TRUE)
