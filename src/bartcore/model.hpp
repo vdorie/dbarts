@@ -2540,8 +2540,11 @@ struct LeafStandardizationError : std::domain_error {
   std::size_t row = 0;
 
 private:
+  /// The reason for a break of kind \p kind; only a break is refused, so
+  /// \p kind is never Kind::none.
   static Reason reasonFor(StandardizationBreak::Kind kind) {
     using Kind = StandardizationBreak::Kind;
+    assert(kind != Kind::none);
     switch (kind) {
     case Kind::infinite: return Reason::infinite;
     case Kind::infiniteScale: return Reason::infiniteScale;
@@ -2621,6 +2624,41 @@ inline LeafCovariateMoments deriveLeafMoments(const double* column,
                                                         : Reason::noValue;
   throw LeafStandardizationError(j, columnIndex, leafRowsInCount(rows, n), n,
                                  reason);
+}
+
+/// A leaf covariate's center and scale at an install, and where they were
+/// read (installedLeafMoments).
+struct InstalledLeafMoments {
+  double center;
+  double scale;
+  /// Derived from every row because too few were in (LeafRows::tooFewIn); a
+  /// supplied pair or a placeholder is read from no row.
+  bool fromAllRows;
+};
+
+/// Covariate \p j's center and scale at an install of its values \p column
+/// over \p n rows, predictor column \p columnIndex: those \p supplied gives
+/// where it gives a center (suppliedMoments), the values tested against them
+/// (refuseStandardizationBreak); otherwise derived over the rows \p rows
+/// reads, \p placeholder taking the placeholder where they hold no scale
+/// (deriveLeafMoments). The one decision every install and its advance test
+/// make.
+///
+/// \throws LeafStandardizationError where the values break under the
+/// constants, or where a derivation finds no scale to take and
+/// \p placeholder is false.
+inline InstalledLeafMoments installedLeafMoments(
+  const double* column, std::size_t n, std::size_t j, std::size_t columnIndex,
+  const SuppliedStandardization& supplied, const LeafRows& rows,
+  bool placeholder) {
+  double center, scale;
+  if (suppliedMoments(supplied, j, &center, &scale)) {
+    refuseStandardizationBreak(column, n, j, columnIndex, center, scale);
+    return {center, scale, false};
+  }
+  LeafCovariateMoments moments =
+    deriveLeafMoments(column, n, j, columnIndex, rows, placeholder);
+  return {moments.center, moments.scale, rows.tooFewIn && moments.hasSpread()};
 }
 
 /// Whether a recorded standardization, \p centers and \p scales, is
@@ -2761,22 +2799,14 @@ struct LinearGaussianLeaf {
     u_.resize(numObservations_ * numColumns);
     for (std::size_t j = 0; j < numColumns; ++j) {
       const double* column = data.rawColumn(columns_[j]);
-      double mean, sd;
-      if (suppliedMoments(supplied, j, &mean, &sd)) {
-        refuseStandardizationBreak(column, numObservations_, j, columns_[j],
-                                   mean, sd);
-      } else {
-        LeafCovariateMoments moments = deriveLeafMoments(
-          column, numObservations_, j, columns_[j], rows, false);
-        mean = moments.center;
-        sd = moments.scale;
-        fromAllRows_[j] = rows.tooFewIn ? 1 : 0;
-      }
-      means_[j] = mean;
-      sds_[j] = sd;
+      InstalledLeafMoments moments = installedLeafMoments(
+        column, numObservations_, j, columns_[j], supplied, rows, false);
+      means_[j] = moments.center;
+      sds_[j] = moments.scale;
+      fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
       for (std::size_t i = 0; i < numObservations_; ++i)
         u_[i * numColumns + j] =
-          isNA(column[i]) ? 0.0 : (column[i] - mean) / sds_[j];
+          isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
     }
     rebuildTestCovariates(data);
   }
@@ -3278,25 +3308,15 @@ struct GPGaussianLeaf {
     u_.resize(numObservations_ * numColumns);
     for (std::size_t j = 0; j < numColumns; ++j) {
       const double* column = data.rawColumn(columns_[j]);
-      double mean, sd;
-      if (suppliedMoments(supplied, j, &mean, &sd)) {
-        refuseStandardizationBreak(column, numObservations_, j, columns_[j],
-                                   mean, sd);
-      } else {
-        LeafCovariateMoments moments =
-          deriveLeafMoments(column, numObservations_, j, columns_[j], rows,
-                            lengthscalesAreSupplied());
-        mean = moments.center;
-        sd = moments.scale;
-        // a placeholder is read from no row, so it is never marked as read
-        // from every row
-        fromAllRows_[j] = rows.tooFewIn && moments.hasSpread() ? 1 : 0;
-      }
-      means_[j] = mean;
-      sds_[j] = sd;
+      InstalledLeafMoments moments =
+        installedLeafMoments(column, numObservations_, j, columns_[j],
+                             supplied, rows, lengthscalesAreSupplied());
+      means_[j] = moments.center;
+      sds_[j] = moments.scale;
+      fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
       double* u = u_.data() + j * numObservations_;
       for (std::size_t i = 0; i < numObservations_; ++i)
-        u[i] = isNA(column[i]) ? 0.0 : (column[i] - mean) / sds_[j];
+        u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
     }
     lengthscales_.assign(numColumns, 1.0);
     for (std::size_t j = 0; j < numColumns; ++j)

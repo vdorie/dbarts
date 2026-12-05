@@ -1342,7 +1342,9 @@ public:
     state.chains.resize(chains_.size());
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
-    LeafRows markRows = leafRowsNow(false, markStorage, markCountStorage);
+    LeafRows markRows;
+    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(state.chains[c], true, markRows);
     state.cutPoints = data_.cutPoints;
@@ -2134,7 +2136,9 @@ public:
     std::vector<ChainStateData> snapshot(chains_.size());
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
-    LeafRows markRows = leafRowsNow(false, markStorage, markCountStorage);
+    LeafRows markRows;
+    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(snapshot[c], false, markRows);
     size_t touched = acrossGrids ? chains_.size() : 0;
@@ -2845,23 +2849,22 @@ public:
   /// for a leaf that takes none.
   std::vector<std::uint8_t> rederiveStandardization(
       const std::uint8_t* replaced = nullptr, bool tooFewUnitsIn = false) {
-    SavedDrawSlots kept = savedDrawSlots();
     std::vector<std::uint8_t> keptCovariates;
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+      SavedDrawSlots kept = savedDrawSlots();
       const L& leaf = chains_[0]->leaf();
-      std::vector<std::uint8_t> storage, markStorage;
-      std::vector<double> countStorage, markCountStorage;
-      LeafRows rows = leafRowsNow(tooFewUnitsIn, storage, countStorage);
-      // the mark reads the rows in now, whatever the derivation reads
-      LeafRows markRows =
-        tooFewUnitsIn ? leafRowsNow(false, markStorage, markCountStorage)
-                      : rows;
+      std::vector<std::uint8_t> storage;
+      std::vector<double> countStorage;
+      // what is derived, and the mark, read the rows in now; where too few
+      // units are in nothing is derived
+      LeafRows rows = leafRowsNow(false, storage, countStorage);
       keptCovariates.assign(leaf.numCovariates(), 0);
       bool anyKept = false;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
         if (replaced != nullptr && replaced[column] == 0) continue;
-        if (rederivedConstants(data_.rawColumn(column), j, rows).kept) {
+        if (tooFewUnitsIn ||
+            rederivedConstants(data_.rawColumn(column), j, rows).kept) {
           keptCovariates[j] = 1;
           anyKept = true;
         }
@@ -2878,9 +2881,9 @@ public:
       }
       for (auto& chain : chains_)
         chain->rederiveStandardization(kept, anyKept ? marks.data() : replaced,
-                                       rows, markRows);
+                                       rows, rows);
     } else {
-      for (auto& chain : chains_) chain->rederiveStandardization(kept, replaced);
+      (void) replaced;
       (void) tooFewUnitsIn;
     }
     return keptCovariates;
@@ -3704,12 +3707,8 @@ private:
         placeholder = leaf.lengthscalesAreSupplied();
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
-        const double* values = x + column * n;
-        double center, scale;
-        if (suppliedMoments(supplied, j, &center, &scale))
-          refuseStandardizationBreak(values, n, j, column, center, scale);
-        else
-          (void) deriveLeafMoments(values, n, j, column, rows, placeholder);
+        (void) installedLeafMoments(x + column * n, n, j, column, supplied,
+                                    rows, placeholder);
       }
     }
   }

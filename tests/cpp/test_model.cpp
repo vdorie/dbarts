@@ -1223,7 +1223,7 @@ static void testVarianceReportingStatePredict() {
 
   // (b) state save/restore reproduces s(x)
   ChainStateData state;
-  chain.getState(state);
+  chain.getState(state, true, LeafRows{});
   ext_rng* rng2 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng2, 999u);
   Chain<ConstantGaussianLeaf> restored(store, y.data(), weights.data(), nullptr,
@@ -1276,7 +1276,7 @@ static void testVarianceEmptyBottomStateRoundTrip() {
   chain.run(20, 0, empty);
 
   ChainStateData state;
-  chain.getState(state);
+  chain.getState(state, true, LeafRows{});
   // x <= cut[2] then x > cut[8]: an empty right grandchild, whatever the data
   const std::vector<double>& cuts(store.cutPoints[0]);
   check(store.numCuts[0] > 8, "enough cuts for the nested split");
@@ -1296,7 +1296,7 @@ static void testVarianceEmptyBottomStateRoundTrip() {
   check(chain.setState(state), "hand-built variance state restores");
 
   ChainStateData round;
-  chain.getState(round);
+  chain.getState(round, true, LeafRows{});
   const std::vector<FlatNode>& merged(round.varianceTrees[0]);
   check(merged.size() == 3 && merged[0].value == cuts[2] &&
           std::fabs(merged[1].value - 1.3) < 1e-12 && merged[2].value == 1.1,
@@ -5057,14 +5057,17 @@ static void testLeafCovariateMoments() {
           "reference");
   }
 
-  // counts: 999999 rows at 0 and one at 1 have mean 1e-6 and sum of squares
-  // 1 - 1e-6 about it, far from the two rows' own mean, so a pass reading
-  // the rows once each leaves its rounding in the scale
+  // counts: 999999 rows at 1 and one at 2 have mean 1 + 1e-6 and sum of
+  // squares 1 - 1e-6 about it, far from the two rows' own mean. The heavy
+  // count sits on a value other than 0, so a pass reading the rows once each
+  // leaves its error in the scale: in the mean pass, through the cancellation
+  // of the deviations' square against the sum of squares; in the deviation
+  // pass, directly
   {
-    std::vector<double> z = {0.0, 1.0}, counts = {999999.0, 1.0};
+    std::vector<double> z = {1.0, 2.0}, counts = {999999.0, 1.0};
     LeafCovariateMoments counted = moments(z, LeafRows{nullptr, false,
                                                        counts.data()});
-    check(counted.hasSpread() && withinUlps(counted.center, 1.0e-6, 2) &&
+    check(counted.hasSpread() && withinUlps(counted.center, 1.0 + 1.0e-6, 2) &&
             withinUlps(counted.scale,
                        std::sqrt((1.0 - 1.0e-6) / (1.0e6 - 1.0)), 2),
           "leaf moments: counts read as the rows written out, in every pass");

@@ -4748,23 +4748,19 @@ public:
   /// old basis.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
-                               const LeafRows& leafRows = {},
-                               const LeafRows& markRows = {}) {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
-      try {
-        rederiveEveryStandardization(kept, replaced, leafRows, markRows);
-      } catch (...) {
-        // the test covariates keep their count, so this allocates nothing
-        for (Forest<L, ResidT>& forest : forests_)
-          forest.leaf.rebuildTestCovariates(data_);
-        settleEveryTreeInPlace(false, false);
-        throw;
-      }
+                               const LeafRows& leafRows,
+                               const LeafRows& markRows) {
+    static_assert(L::hasVectorParams || L::hasFunctionParams,
+                  "only a leaf that takes covariates has constants to derive");
+    try {
+      rederiveEveryStandardization(kept, replaced, leafRows, markRows);
+    } catch (...) {
+      // the test covariates keep their count, so this allocates nothing
+      for (Forest<L, ResidT>& forest : forests_)
+        forest.leaf.rebuildTestCovariates(data_);
+      settleEveryTreeInPlace(false, false);
+      throw;
     }
-    (void) kept;
-    (void) replaced;
-    (void) leafRows;
-    (void) markRows;
   }
 
   /// rederiveStandardization's body, outside its settle; a leaf that takes
@@ -5623,8 +5619,8 @@ public:
   /// the chain holds fixed is written as absent (NaN): it is model, and an
   /// install leaves the destination's own. The standardization's mark is
   /// read at the rows \p markRows reads (standardizedColumnHasSpread).
-  void getState(ChainStateData& state, bool includeSavedTrees = true,
-                const LeafRows& markRows = {}) {
+  void getState(ChainStateData& state, bool includeSavedTrees,
+                const LeafRows& markRows) {
     const double absent = std::numeric_limits<double>::quiet_NaN();
     state.forests.resize(forests_.size());
     for (size_t f = 0; f < forests_.size(); ++f) {
@@ -6679,8 +6675,9 @@ public:
                        size_t varianceOffered, WarmStartTreeCounts& mean,
                        WarmStartTreeCounts& variance) {
     using Trees = std::vector<std::vector<FlatNode>>;
+    // the trees alone are read, so the mark's rows are immaterial: every row
     ChainStateData live;
-    getState(live, false);
+    getState(live, false, LeafRows{});
     auto count = [&](const Trees& given, const std::vector<std::uint8_t>& marks,
                      const Trees& got, size_t donorCount, size_t taken,
                      WarmStartTreeCounts& counts) {
