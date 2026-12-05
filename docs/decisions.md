@@ -6883,6 +6883,12 @@ The rule: (a). bart_args may not name a setting stan4bart() sets itself, whateve
 See also: [dec-A487], [dec-B863].
 Record: stan4bart branch mvbart-shape (board item stan4bart-mvbart-shape); scratch/agent-reports/a5719d5aec36abe9a.md finding 1; scratch/rulings-2026-12-04.md. Marked: ruled by the maintainer, 2026-12-04. [dec-B884]
 
+**stan4bart(), bartc() and bcf() take NULL as "no seed"; seed = NA warns for one release, then is refused**
+dbarts keeps NULL as the only "not given" and retires seed = NA (dec-B137), removed at dbarts 1.1-0 (dec-B858); that ruling named dbarts only. On 2026-12-04, on stan4bart branch mvbart-shape d5efe30 and bartCause main df1462d: bart(seed = NA) warns NA is now NULL; dbarts() and mvbart() refuse NA, naming NULL; stan4bart() defaults to seed = NA_integer_ (as 0.0-13) and reads NULL as NA; bartc() and bcf() default to NA, and bartc(seed = NULL) stops with "argument is of length zero". Base R: set.seed(NA) is an error and set.seed(NULL) reseeds; brms and rstan read NA as random. Raised by the 2026-12-03 close-out's second pass on mvbart's refusal of NA (scratch/close-out-2026-12-03/pass2/C124.md). Shown: (a) keep the defaults, stan4bart() taking NA and NULL, bartc() and bcf() NA, mvbart() NULL only; (b) stan4bart(), bartc() and bcf() default to NULL, NA read as NULL with dbarts' one-release warning and refused in the release after, mvbart()'s refusal standing, about 10 lines per package plus tests and NEWS, no draws move, recommended; (c) mvbart() reads NA silently as no seed, matching stan4bart(), the family keeping NA outside dbarts. The maintainer, 2026-12-04: "(b)"
+The rule: (b). stan4bart(), bartc() and bcf() default to seed = NULL; seed = NA runs as NULL with a warning naming NULL and the release that removes it, and is refused in the release after; mvbart() refuses NA as built. bartc(seed = NULL) working is owed under any option. Extends dec-B137 to the siblings. The alternative was (a); also shown, (c). The cost is a usage change of shipped functions in stan4bart and bartCause, with a release of warnings before scripts passing NA stop. Not built.
+See also: [dec-B137], [dec-B858], [dec-B863].
+Record: board item stan4bart-bartc-bcf-seed-na-default; scratch/rulings-2026-12-04.md. Marked: ruled by the maintainer, 2026-12-04. [dec-B885]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
