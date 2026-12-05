@@ -32,8 +32,9 @@ data.hpp, model.hpp and the leaf R code are unchanged from there to the base 8c8
 scratch/b5-leaf-std/probes, the critique's in scratch/b5-leaf-std/critique-probes):
 
 - Infinite value (p1-inf.R). 199 uniform values and one Inf in `z`, `linear("z")`, `sigest = 0.3`: 200 of
-  200 fitted values NaN, no message; the same under `gp("z")`; the same with the Inf on a row of weight 0,
-  outside the likelihood. Without `sigest`: "unable to obtain a starting estimate of sigma: predictor 'z' has
+  200 fitted values NaN, no message; the same under `gp("z")`; the same under `linear("z")` with the Inf on a
+  row of weight 0, outside the likelihood, where a gp fit runs, 200 of 200 fitted values finite (dec-A486).
+  Without `sigest`: "unable to obtain a starting estimate of sigma: predictor 'z' has
   infinite values; remove them or provide 'sigest'", whose second remedy leads to the NaN fit. `$setPredictor`
   with one Inf in `z`: accepted silently under `updateStandardization = FALSE` and `TRUE`, every training
   fit non-finite after; so are `$setPredictor(forceUpdate = "partial")` and
@@ -427,3 +428,19 @@ a day.
     test-leaf-spread-rounding.R.
 15. No NEWS entry (dec-A290's reason).
 16. The scaled-column pin uses 2^600 and 2^-600, whose draws are equal bit for bit, rather than powers of 10.
+
+## Landing note (draft)
+
+- Refusal order. The starting sigma is now estimated after the priors are resolved, so a fit with several
+  faults meets them in another order: with an infinite value in a column no leaf takes and `linear("q")`
+  naming no column of the data, the base gave the starting sigma's refusal of the infinite predictor, and
+  the slice gives the leaf prior's refusal of the unrecognized name. The leaf-name refusal is
+  the more useful first message; no ruling covers it.
+- A supplied record. Where the data's `standardization` record states a covariate's center and scale and a
+  row cannot be gathered under them, the refusal's remedy names the record ("correct its center and scale in
+  the data's 'standardization' record") in place of "rescale it", the fault being the record's.
+- The corrected center is not more accurate on the four equivalence columns it moves: on each of them the
+  old center, the plain sum over the count, was the correctly rounded exact mean, and the corrected one,
+  equal to R's `mean()` bit for bit, is one unit in the last place from it. The correction buys accuracy on
+  ill-conditioned columns only (a large offset beside a small spread, many rows), which the near-constant
+  pin in test-leaf-spread-rounding.R holds against exact rational arithmetic.
