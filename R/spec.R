@@ -543,13 +543,7 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
   x <- data@x
   for (column in leafPrior@columns) {
     values <- predictorSourceColumn(x, column, ncol(x), nrow(x))
-    # a sparse-stored column's unstored rows read a finite implicit value,
-    # and its stored ones run in row order
-    row <- if (is.list(values)) {
-      values$i[which(is.infinite(values$x))[1L]] + 1L
-    } else {
-      which(is.infinite(values))[1L]
-    }
+    row <- which(is.infinite(values))[1L]
     if (!is.na(row)) {
       stop(
         .Call(
