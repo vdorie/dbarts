@@ -84,7 +84,11 @@
             \code{rngSeed} and fit unseeded; accept \code{seed} instead.
       \item A call giving both \code{rngSeed} and \code{seed} to
             \code{bart}, \code{bart2} or \code{dbartsControl} is an error;
-            0.9-34's \code{bart2} used \code{seed}.
+            0.9-34's \code{bart2} used \code{seed}. An \code{NA} for either
+            name reads as no seed, as it did there, so
+            \code{bart(rngSeed = 3, seed = NA)} runs with seed 3, with a
+            warning for each name; \code{dbartsControl} reads only an
+            \code{rngSeed = NA} so.
       \item \code{rbart_vi} still runs for this release, with the fixes
             listed under BUG FIXES, but multilevel models belong to
             \code{stan4bart::stan4bart}, which fits the same random

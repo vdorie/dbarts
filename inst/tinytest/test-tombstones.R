@@ -1091,7 +1091,7 @@ seedQuick <- list(
   verbose = FALSE
 )
 # whatever the values, the two agreeing included
-for (rngSeed in list(3L, NA, 4L)) {
+for (rngSeed in list(3L, 4L)) {
   expect_error(
     do.call(
       dbarts::bart,
@@ -1131,4 +1131,55 @@ expect_identical(
   suppressWarnings(dbarts::dbartsControl(rngSeed = 2L))@seed,
   2L
 )
-rm(seedData, seedQuick, rngSeed)
+# an NA for either name is no seed, as 0.9-x's bart2() read it: the call runs
+# with the other name's value and gives both one-release warnings
+seedWarnings <- function(expr) {
+  state <- dbarts:::onceWarnState
+  state[["tombstone.rngSeed.bart"]] <- NULL
+  state[["tombstone.NA.seed.bart"]] <- NULL
+  caught <- character(0L)
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) {
+      caught <<- c(caught, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(value = value, warnings = caught)
+}
+fitSeed <- function(...) {
+  do.call(dbarts::bart, c(list(y ~ x, seedData), seedQuick, list(...)))
+}
+expectedDraws <- fitSeed(seed = 3L)$yhat.train
+rngFirst <- seedWarnings(fitSeed(rngSeed = 3L, seed = NA))
+expect_identical(rngFirst$value$yhat.train, expectedDraws)
+expect_true(any(grepl("'rngSeed' is now 'seed'", rngFirst$warnings, fixed = TRUE)))
+expect_true(any(grepl("'seed = NA' is now 'seed = NULL'", rngFirst$warnings, fixed = TRUE)))
+naFirst <- seedWarnings(fitSeed(rngSeed = NA, seed = 3L))
+expect_identical(naFirst$value$yhat.train, expectedDraws)
+expect_true(any(grepl("'rngSeed' is now 'seed'", naFirst$warnings, fixed = TRUE)))
+# the 0.9-34 bart2 call
+bart2Call <- seedWarnings(
+  do.call(
+    dbarts::bart2,
+    c(list(y ~ x, seedData, rngSeed = 3L, seed = NA), seedQuick)
+  )
+)
+expect_identical(bart2Call$value$yhat.train, expectedDraws)
+# NaN is no seed at all, and still two names
+expect_error(
+  suppressWarnings(fitSeed(rngSeed = 3L, seed = NaN)),
+  "name the same seed",
+  fixed = TRUE
+)
+rm(
+  seedData,
+  seedQuick,
+  rngSeed,
+  seedWarnings,
+  fitSeed,
+  expectedDraws,
+  rngFirst,
+  naFirst,
+  bart2Call
+)

@@ -1375,8 +1375,16 @@ resolveRenamedSeed <- function(rngSeed, caller, seed, door = caller) {
   if (is.null(rngSeed)) {
     return(seed)
   }
-  # both names given is refused whatever the values, as every renamed pair is
-  if (!is.null(seed)) {
+  # an NA for either name is no seed, as 0.9-x's bart2() read it, so it is not
+  # a second seed: both names given is otherwise refused whatever the values.
+  # Both readings go in dbarts 1.1-0 with the old name. A seed = NA is read
+  # only where 0.9-x's entry point took it; dbartsControl()'s is new.
+  if (identical(caller, "bart") && isSingleNA(seed)) {
+    warnNAForNull("seed", caller)
+    seed <- NULL
+  }
+  rngSeedIsNA <- isSingleNA(rngSeed)
+  if (!is.null(seed) && !rngSeedIsNA) {
     stop(
       "'rngSeed' and 'seed' name the same seed on '",
       door,
@@ -1394,7 +1402,7 @@ resolveRenamedSeed <- function(rngSeed, caller, seed, door = caller) {
   )
   # 0.9-x's rngSeed = NA meant no seed; the warning above covers the name
   refuseNaN(rngSeed, "rngSeed")
-  if (isSingleNA(rngSeed)) NULL else rngSeed
+  if (rngSeedIsNA) seed else rngSeed
 }
 
 ## ------------------------------------------------------------------

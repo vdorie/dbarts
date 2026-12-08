@@ -14,7 +14,7 @@
 
   \describe{
     \item{\code{rngSeed}}{
-      On \code{\link{bart}} and \code{\link{dbartsControl}}: the engine seed, now \code{seed}.
+      On \code{\link{bart}} and \code{\link{dbartsControl}}: the engine seed, now \code{seed}. Given beside \code{seed} it is refused, except that an \code{NA} for either name is no seed, as 0.9-34's \code{bart2} read \code{seed = NA}: \code{bart(rngSeed = 3, seed = NA)} runs with seed 3 and warns for each name (\code{dbartsControl} reads only an \code{rngSeed = NA} so). Both readings are removed with the name.
     }
     \item{\code{sigma}}{
       On \code{\link{dbarts}} and \code{\link{xbart}}: the creation-time residual estimate, now \code{sigest}; like \code{sigest}, it defaults to \code{NULL}.
