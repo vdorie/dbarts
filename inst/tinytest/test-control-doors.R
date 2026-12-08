@@ -672,8 +672,15 @@ expect_true(anyNA(nulls@n.cuts))
 matrixData <- dbartsData(x, y, n.cuts = c(4L, 8L, 4L), useQuantiles = FALSE)
 expect_identical(matrixData@n.cuts, c(4L, 8L, 4L))
 expect_false(matrixData@useQuantiles)
-# a data object takes no more arguments, as before, and a NULL is not one
-expect_warning(dbartsData(ownData, n.cuts = 3L), "are ignored: 'n.cuts'")
+# a data object takes the cut count and the rule, a copy with them stated, and
+# no more arguments, as before, and a NULL is not one
+expect_silent(threeCuts <- dbartsData(ownData, n.cuts = 3L))
+expect_true(all(threeCuts@n.cuts == 3L))
+rm(threeCuts)
+expect_warning(
+  dbartsData(ownData, n.cuts = 3L, subset = 1:5),
+  "are ignored: 'subset'"
+)
 expect_silent(same <- dbartsData(ownData, n.cuts = NULL, useQuantiles = NULL))
 expect_identical(same@n.cuts, ownData@n.cuts)
 # a hazard fit's appended column takes 100, the count the data object carries
