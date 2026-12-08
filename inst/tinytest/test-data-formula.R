@@ -164,7 +164,8 @@ readWithWarning <- function(weightsExpr) {
         modelFormula,
         trainData,
         test = noResponse,
-        weights = .(weightsExpr)
+        weights = .(weightsExpr),
+        keep.data = FALSE
       )
     )),
     warning = function(w) {
