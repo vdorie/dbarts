@@ -341,9 +341,9 @@ for (type in c("ev", "bart", "ppd")) {
 }
 # the two paths agree on what each type does with a weight that is negative,
 # not a number, missing or the wrong length: a type that draws nothing never
-# looks at the values, a posterior predictive draw refuses a negative or
-# non-numeric one in the family's words, and a missing or misplaced one is
-# refused on both
+# looks at the values, a posterior predictive draw refuses a negative one in
+# the family's words, a missing or misplaced one is refused on both, and one
+# that is no number is refused on both for every type
 refused <- function(expr) {
   tryCatch(
     {
@@ -370,7 +370,7 @@ for (type in c("ev", "bart", "ppd")) {
     there <- refused(predict(fit, df, weights = given, type = type))
     info <- paste(type, label)
     expect_identical(is.na(here), is.na(there), info = info)
-    if (label %in% c("negative", "negative.row", "text", "text.rows")) {
+    if (label %in% c("negative", "negative.row")) {
       # the family's check at a posterior predictive draw, in the same words
       expect_identical(
         here,
@@ -378,11 +378,23 @@ for (type in c("ev", "bart", "ppd")) {
         info = info
       )
     }
+    if (label %in% c("text", "text.rows")) {
+      # a weight that is no number is refused naming its class, for every type
+      expect_identical(here, there, info = info)
+      expect_true(
+        grepl(
+          "must be numeric or logical, not a character",
+          here,
+          fixed = TRUE
+        ),
+        info = info
+      )
+    }
   }
 }
 for (type in c("ev", "bart")) {
   # weights that no draw reads change nothing, whatever they hold
-  for (given in list(-1, "a", rep("a", n), c(-1, rep(1, n - 1L)))) {
+  for (given in list(-1, c(-1, rep(1, n - 1L)))) {
     expect_identical(
       tryCatch(
         predict(fit, weights = given, type = type),

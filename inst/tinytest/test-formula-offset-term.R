@@ -52,7 +52,7 @@ d.na <- d
 d.na$o[3L] <- NA
 expect_error(
   fitWith(formula = y ~ a + offset(o), data = d.na),
-  pattern = "'offset' contains missing values"
+  pattern = "'offset' cannot be NA; use na.action = na.omit to drop those rows"
 )
 
 # ---- test and predict: the term is evaluated on the new rows

@@ -1149,7 +1149,9 @@ methods::setValidity("dbartsData", function(object) {
       return("'weights' must be null or have length equal to that of 'y'")
     }
     if (anyNA(object@weights)) {
-      return("'weights' cannot be NA")
+      return(paste0(
+        "'weights' cannot be NA; use na.action = na.omit to drop those rows"
+      ))
     }
     if (any(object@weights < 0.0)) {
       return("'weights' must all be non-negative")

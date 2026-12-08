@@ -4649,7 +4649,7 @@ dbartsData <- function(
     if (xHasNA) sparseAllMissingCheck(x)
   }
   if (!is.null(offset) && anyNA(offset)) {
-    stop("'offset' contains missing values")
+    stop("'offset' cannot be NA; use na.action = na.omit to drop those rows")
   }
   if (!is.null(offset.test) && anyNA(offset.test)) {
     stop("'offset.test' contains missing values")

@@ -764,7 +764,7 @@ expect_error(
 # value holds, and answer a missing one by na.action
 forestOwn <- predict(fit, type = "forest")
 forestNew <- predict(fit, x, type = "forest")
-for (given in list(-1, "a", c(-1, rep(1, n - 1L)))) {
+for (given in list(-1, c(-1, rep(1, n - 1L)))) {
   expect_identical(
     tryCatch(
       predict(fit, type = "forest", weights = given),
@@ -913,6 +913,35 @@ expect_identical(
   predict(fit, x, type = "forest", weights = matrix(1, n, 1L)),
   forestNew
 )
+
+# a weight is a number or a logical: a factor or a character vector is refused
+# naming its class, at newdata's rows and the training rows, for every type
+for (type in c("ev", "forest")) {
+  for (bad in list(factor(rep(c(1, 0), length.out = n)), rep("1", n))) {
+    expect_error(
+      predict(fit, type = type, weights = bad),
+      pattern = paste0(
+        "'weights' must be numeric or logical, not a ",
+        class(bad)
+      ),
+      fixed = TRUE
+    )
+    expect_error(
+      predict(
+        fit,
+        x,
+        type = type,
+        weights = bad,
+        bases = if (type == "ev") fit$bases
+      ),
+      pattern = paste0(
+        "'weights' must be numeric or logical, not a ",
+        class(bad)
+      ),
+      fixed = TRUE
+    )
+  }
+}
 # a fit made with keepFits = FALSE keeps its amplitudes and sampler, so it
 # predicts at new rows what the fit that kept its fits predicts, every type
 # and its bases replayed or given; at the training rows it names what is

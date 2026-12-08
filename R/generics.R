@@ -752,11 +752,31 @@ weightsNotOneColumn <- function(weights) {
   length(dim(weights)) > 2L || NCOL(weights) != 1L
 }
 
+## predict's weights are numbers (a value that is no vector has its own
+## refusal, the form check's): a factor's labels and a character vector's
+## strings would be matched or compared as other values than the ones meant.
+refusePredictWeightsClass <- function(weights) {
+  if (
+    !is.null(weights) &&
+      is.atomic(weights) &&
+      !is.numeric(weights) &&
+      !is.logical(weights)
+  ) {
+    stop(
+      "'weights' must be numeric or logical, not ",
+      if (is.factor(weights)) "a factor" else paste0("a ", class(weights)[1L]),
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 ## the form of the weights given for the training rows, as the weights of
 ## newdata are held to one: one value or one per row, a vector or a one-column
 ## matrix. Asked before a missing value is answered, so that a malformed value
 ## is refused as malformed whatever na.action says.
 refuseTrainingRowWeightsForm <- function(nObs, weights) {
+  refusePredictWeightsClass(weights)
   if (
     !is.atomic(weights) ||
       weightsNotOneColumn(weights) ||
@@ -1304,6 +1324,7 @@ trainingRowClass <- function(
 
 ## predict's weights at newdata: one number or one per row.
 refusePredictWeightsForm <- function(weights) {
+  refusePredictWeightsClass(weights)
   if (
     !is.null(weights) && (!is.atomic(weights) || weightsNotOneColumn(weights))
   ) {

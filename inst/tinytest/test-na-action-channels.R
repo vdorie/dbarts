@@ -98,11 +98,11 @@ expect_false(anyNA(fitted(padded)[-3L]))
 for (action in list(na.pass, na.fail, na.keepPredictors)) {
   expect_error(
     do.call(bart, c(list(x, y, weights = w, na.action = action), quick)),
-    "'weights' cannot be NA"
+    "'weights' cannot be NA; use na.action = na.omit to drop those rows"
   )
   expect_error(
     do.call(bart, c(list(x, y, offset = o, na.action = action), quick)),
-    "'offset' contains missing values"
+    "'offset' cannot be NA; use na.action = na.omit to drop those rows"
   )
 }
 expect_error(
@@ -119,6 +119,6 @@ for (action in list(na.omit, na.exclude, na.pass, na.fail)) {
   )
   expect_error(
     do.call(bart, c(list(x, y, offset = NA_real_, na.action = action), quick)),
-    "'offset' contains missing values"
+    "'offset' cannot be NA; use na.action = na.omit to drop those rows"
   )
 }
