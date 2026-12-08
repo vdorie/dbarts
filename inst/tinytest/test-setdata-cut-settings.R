@@ -164,3 +164,34 @@ for (key in paste0(
 )) {
   onceState[[key]] <- NULL
 }
+
+# dbartsData() on a data object honors n.cuts and useQuantiles, as dbarts()
+# and bart() do: a copy with the count or rule stated and its grid derived
+# again; the other arguments stay ignored, with the warning
+built <- dbartsData(y ~ x1 + x2, other)
+expect_silent(dbartsData(built, n.cuts = 10L))
+counted <- dbartsData(built, n.cuts = 10L)
+expect_identical(built@n.cuts, c(NA_integer_, NA_integer_))
+expect_identical(counted@n.cuts, c(10L, 10L))
+expect_null(counted@cutPoints)
+expect_identical(lengths(dbarts(counted, control = run())$data@cutPoints), c(10L, 10L))
+expect_identical(
+  dbartsData(built, n.cuts = c(x2 = 7L, x1 = 12L))@n.cuts,
+  c(12L, 7L)
+)
+ruled <- dbartsData(built, useQuantiles = TRUE)
+expect_true(ruled@useQuantiles)
+expect_false(isEven(dbarts(ruled, control = run())$data@cutPoints[[1L]]))
+expect_identical(dbartsData(built), built)
+expect_warning(
+  dbartsData(built, n.cuts = 10L, weights = rep(1, n)),
+  "remaining arguments are ignored: 'weights'",
+  fixed = TRUE
+)
+both <- suppressWarnings(dbartsData(built, n.cuts = 10L, weights = rep(1, n)))
+expect_identical(both@n.cuts, c(10L, 10L))
+expect_error(dbartsData(built, n.cuts = 0L), "n.cuts")
+# a new count on a sampler's own data, as a setData takes it
+sampler <- fit(n.cuts = 25L)
+sampler$setData(dbartsData(sampler$data, n.cuts = 10L))
+expectRecord(sampler, c(10L, 10L), FALSE)

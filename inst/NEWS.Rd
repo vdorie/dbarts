@@ -668,7 +668,9 @@
       \item \code{dbarts} and \code{dbartsSpec} take \code{n.trees}, the
             tree count of the forest with no \code{basis}, and \code{dbarts}
             and \code{dbartsData} take \code{n.cuts} and
-            \code{useQuantiles}, so a control holds run settings only. The
+            \code{useQuantiles}, so a control holds run settings only
+            (given a data object, \code{dbartsData} returns a copy with them
+            stated, its cut grid derived again). The
             three arguments of \code{dbartsControl} still work, with a
             warning once per session, and are removed in dbarts 1.1-0.
             \code{forests = forest()} takes a single forest without

@@ -3287,6 +3287,26 @@ validateDataCategoryOffset <- function(
   offset[subset, , drop = FALSE]
 }
 
+## A data object with a cut count stated on it, as written. A count over every
+## column is read here. One a hazard fit's sampler could read, over the columns
+## before the period it appends, which dbartsData() cannot know, is held as
+## written for the sampler that reads it, and a sampler of any other kind
+## refuses it there. One no sampler could read is refused here, with the
+## message of the plain reading. `x` is the predictors the count is read over.
+stateDataCuts <- function(data, counts, x = data@x) {
+  data@n.cuts <- tryCatch(
+    readCutCounts(counts, x),
+    error = function(plain) {
+      tryCatch(
+        readCutCounts(counts, x, hazard = TRUE),
+        error = function(hazard) stop(plain)
+      )
+    }
+  )
+  attr(data, statedCountAttr) <- counts
+  data
+}
+
 dbartsData <- function(
   formula,
   data,
@@ -3401,16 +3421,30 @@ dbartsData <- function(
       "na.action",
       "counts"
     )
-    ignored <- c(
-      ignored[ignored %in% names(matchedCall)],
-      intersect(c("n.cuts", "useQuantiles"), names(stated))
-    )
+    ignored <- ignored[ignored %in% names(matchedCall)]
     if (length(ignored) > 0L) {
       warning(
         "if data supplied as dbartsData, remaining arguments are ignored: ",
         paste0("'", ignored, "'", collapse = ", "),
         call. = FALSE
       )
+    }
+    # the count and the rule belong to the data object: a copy with them
+    # stated, its grid derived again where either is
+    if (length(stated) > 0L) {
+      if (!is.null(stated$n.cuts)) {
+        # a frame-keeping object holds no predictors: they are read from a
+        # copy that does
+        formula <- stateDataCuts(
+          formula,
+          stated$n.cuts,
+          resolveDataObject(formula)@x
+        )
+      }
+      if (!is.null(stated$useQuantiles)) {
+        formula <- stateDataRule(formula, stated$useQuantiles)
+      }
+      formula@cutPoints <- NULL
     }
     return(formula)
   }
@@ -4655,22 +4689,7 @@ dbartsData <- function(
     sigma = NA_real_
   )
   if (!is.null(stated$n.cuts)) {
-    counts <- stated$n.cuts
-    # a count over every column is read here. One a hazard fit's sampler could
-    # read, over the columns before the period it appends, which dbartsData()
-    # cannot know, is held as written for the sampler that reads it, and a
-    # sampler of any other kind refuses it there. One no sampler could read is
-    # refused here, with the message of the plain reading.
-    result@n.cuts <- tryCatch(
-      readCutCounts(counts, result@x),
-      error = function(plain) {
-        tryCatch(
-          readCutCounts(counts, result@x, hazard = TRUE),
-          error = function(hazard) stop(plain)
-        )
-      }
-    )
-    attr(result, statedCountAttr) <- counts
+    result <- stateDataCuts(result, stated$n.cuts)
   }
   if (!is.null(stated$useQuantiles)) {
     result@useQuantiles <- stated$useQuantiles
