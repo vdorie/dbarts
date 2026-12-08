@@ -83,10 +83,8 @@ rbart_vi <- function(
   }
   # a NULL where the default is not NULL is refused by name
   refuseNullArguments(n.trees, n.cuts, useQuantiles, power, base)
-  # 'k' is read in the prior vocabulary, so it is judged without forcing it
-  if (length(nullWritten(match.call(), "k", callingEnv)) > 0L) {
-    refuseNullArgument(NULL, "k")
-  }
+  # the value is read below, so it is judged on the value
+  refuseNullArguments(k)
   combineChains <- checkFlag(combineChains, "combineChains")
   keepCall <- checkFlag(keepCall, "keepCall")
   keepTrees <- checkFlag(keepTrees, "keepTrees")

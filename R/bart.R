@@ -1546,7 +1546,8 @@ bart <- function(
   # basis's is recorded on the control, for the sampler specification to read
   # and take off.
   # 'k' and 'leaf.prior' default to NULL: a written NULL is the name left out
-  nullByDefault <- nullWritten(matchedCall, c("k", "leaf.prior"), callingEnv)
+  nullRead <- evaluateWrittenNull(matchedCall, c("k", "leaf.prior"), callingEnv)
+  nullByDefault <- nullRead$null
   attr(control, plainStatedAttr) <- plainForestStated(
     suppliedControl,
     setdiff(c(names(matchedCall), shorthandSupplied), nullByDefault),
@@ -1627,6 +1628,7 @@ bart <- function(
     )
   )
   matchedCall[nullByDefault] <- NULL
+  matchedCall <- withEvaluated(matchedCall, nullRead)
   # k forwarded through a wrapper's dots arrives as ..N, which the leaf prior
   # built below would force where the wrapper's caller wrote it, outside the
   # prior vocabulary; it is resolved here instead, as dbarts() resolves its
@@ -5080,10 +5082,13 @@ bartBT <- function(
 ) {
   # a NULL where the default is not NULL is refused by name
   refuseNullArguments(ntree, numcut, usequants, power, base)
-  # 'k' is read in the prior vocabulary, so it is judged without forcing it
-  if (length(nullWritten(match.call(), "k", parent.frame())) > 0L) {
+  # 'k' is read in the prior vocabulary, so it is judged without forcing it:
+  # evaluated once there, and the value goes on in place of the call
+  kRead <- evaluateWrittenNull(match.call(), "k", parent.frame())
+  if (length(kRead$null) > 0L) {
     refuseNullArgument(NULL, "k")
   }
+  kCall <- withEvaluated(match.call(), kRead)
   # a count-matrix data object declares the multinomial model, which this
   # frozen BayesTree shim reports none of: its packaging is one location per
   # observation, so a K-location fit would be reshaped and returned without a
@@ -5256,7 +5261,7 @@ bartBT <- function(
 
   priors <- buildSamplerPriors(
     matchedCall,
-    nodeK = if (!is.null(matchedCall[["k"]])) matchedCall[["k"]] else k
+    nodeK = if (!is.null(kCall[["k"]])) kCall[["k"]] else k
   )
   leaf.prior <- priors$leaf.prior
   # 0.9-34's sigdf/sigquant name the residual prior, which rides the family

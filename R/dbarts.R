@@ -1218,11 +1218,16 @@ dbarts <- function(
   # before either name is assigned: an assignment makes missing() false.
   nodePriorSupplied <- !missing(node.prior)
   # its default is NULL, so a written NULL is the name left out
-  if (length(nullWritten(matchedCall, "node.prior", evalEnv)) > 0L) {
+  nodePriorRead <- evaluateWrittenNull(matchedCall, "node.prior", evalEnv)
+  if (length(nodePriorRead$null) > 0L) {
     nodePriorSupplied <- FALSE
     matchedCall$node.prior <- NULL
     writtenArgs <- setdiff(writtenArgs, "node.prior")
+  } else {
+    matchedCall <- withEvaluated(matchedCall, nodePriorRead)
   }
+  # the call a fit records keeps the expressions as written
+  evaluatedReads <- list(nodePriorRead)
   leafPriorSupplied <- !missing(leaf.prior)
   matchedCall <- resolveRenamedLeafPrior(
     matchedCall,
@@ -1299,9 +1304,16 @@ dbarts <- function(
   writtenFormula <- NULL
   # judged without forcing: power may hold a retired tree prior in its
   # vocabulary
-  for (name in nullWritten(matchedCall, c("power", "base"), evalEnv)) {
+  treePriorRead <- evaluateWrittenNull(
+    matchedCall,
+    c("power", "base"),
+    evalEnv
+  )
+  for (name in treePriorRead$null) {
     refuseNullArgument(NULL, name)
   }
+  matchedCall <- withEvaluated(matchedCall, treePriorRead)
+  evaluatedReads <- c(evaluatedReads, list(treePriorRead))
   # the fitting function's power and base are the forest with no basis's, so a
   # formula that writes that forest with one of its own states it twice
   givenPlain <- intersect(c("power", "base"), writtenArgs)
@@ -1671,6 +1683,9 @@ dbarts <- function(
 
   if (length(control@call) == 1L && control@call == call("NA")) {
     recordedCall <- matchedCall
+    for (read in evaluatedReads) {
+      recordedCall <- withWritten(recordedCall, read)
+    }
     # the formula as written, forest() terms in it, not the one they were
     # taken out of
     if (!is.null(writtenFormula)) {

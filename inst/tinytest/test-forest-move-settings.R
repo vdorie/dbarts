@@ -175,7 +175,19 @@ for (kind in c("one", "hetero", "two", "multi")) {
   for (case in names(cases)) {
     X <- cases[[case]]$x
     Y <- cases[[case]]$y
-    stated <- draws(build(kind, do.call(ctl, Y), mean = X))
+    # a control's written setting that every forest states its own of is
+    # refused at creation, so the control holds the default there (shipped
+    # is the default mixture, 1 the default window); the variance forest
+    # reads the control where it states none
+    held <- if (kind == "hetero") {
+      Y
+    } else {
+      Y[setdiff(
+        names(Y),
+        intersect(c("proposal.probs", "n.perturb.cuts"), names(X))
+      )]
+    }
+    stated <- draws(build(kind, do.call(ctl, held), mean = X))
     info <- paste(kind, case)
     # the twin's variance forest states what the control held
     twin <- build(
@@ -372,6 +384,44 @@ partly <- build(
 partly$setControl(ctl(proposal.probs = frozen))
 expect_identical(unname(partly$control@proposal.probs[["birth_death"]]), 0)
 rm(stated, partly)
+# creation refuses the same case: a control's written setting that every
+# forest states its own of, and takes one forest leaving it to the control
+expect_error(
+  build(
+    "two",
+    ctl(proposal.probs = frozen),
+    mean = list(proposal.probs = moving)
+  ),
+  "'proposal.probs' is given to the control and every forest states its own",
+  fixed = TRUE
+)
+expect_error(
+  build(
+    "one",
+    ctl(proposal.probs = frozen),
+    mean = list(proposal.probs = moving)
+  ),
+  "every forest states its own",
+  fixed = TRUE
+)
+expect_error(
+  build("one", ctl(n.perturb.cuts = 3L), mean = list(n.perturb.cuts = 2L)),
+  "'n.perturb.cuts' is given to the control and every forest states its own",
+  fixed = TRUE
+)
+# the variance forest reads the control where it states none
+expect_silent(build(
+  "hetero",
+  ctl(proposal.probs = frozen),
+  mean = list(proposal.probs = moving)
+))
+expect_silent(build(
+  "two",
+  ctl(proposal.probs = frozen),
+  mean = list(proposal.probs = moving),
+  second = list()
+))
+expect_silent(build("one", ctl(), mean = list(proposal.probs = moving)))
 # a moving mixture and treeShift changed together take the prior install,
 # which installs the mode with them
 for (kind in c("one", "hetero")) {

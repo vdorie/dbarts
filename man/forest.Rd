@@ -728,6 +728,9 @@ forest(
     forest states none, and one stated here is changed by
     \code{$setForest(forest, proposal.probs = )} and its siblings, not by
     \code{$setControl}, which refuses a mixture or window no forest would take.
+    Creation refuses it too: a \code{dbartsControl} that states a mixture or
+    window where every forest states its own is refused, as nothing would read
+    it.
     A stated \code{proposal.probs} is a whole mixture, filled against the
     package defaults as \code{dbartsControl()}'s is and not edits to the
     control's, so an omitted \code{birth} is 0.5. A forest frozen by its own

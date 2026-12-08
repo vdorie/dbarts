@@ -216,3 +216,64 @@ expect_equal(
   fit(y ~ forest(x1 + x2), d),
   info = "held formula door"
 )
+
+# a NULL is judged by its value, not its spelling: a call that holds NULL is
+# the name left out where the default is NULL and refused elsewhere, at every
+# door, as the bare NULL and a wrapper's variable are
+opts <- list()
+for (name in c("power", "base")) {
+  for (written in list(quote((NULL)), quote(opts$none))) {
+    info <- paste(name, deparse(written))
+    expect_error(
+      eval(as.call(c(
+        list(quote(dbarts), y ~ x1 + x2, d),
+        setNames(list(written), name)
+      ))),
+      refusal(name),
+      info = info
+    )
+    expect_error(
+      eval(as.call(c(
+        list(quote(dbartsSpec), quote(dbartsData(y ~ x1 + x2, d))),
+        setNames(list(written), name)
+      ))),
+      refusal(name),
+      info = info
+    )
+  }
+}
+expect_error(
+  dbarts:::bartBT(d[, 1:2], d$y, k = opts$none, verbose = FALSE),
+  refusal("k")
+)
+expect_error(
+  dbarts:::bartBT(d[, 1:2], d$y, k = (NULL), verbose = FALSE),
+  refusal("k")
+)
+expect_equal(fit(y ~ x1 + x2, d, k = opts$none), base)
+expect_equal(fit(y ~ x1 + x2, d, k = (NULL)), base)
+expect_equal(fit(y ~ x1 + x2, d, leaf.prior = (NULL)), base)
+expect_equal(fit(y ~ x1 + x2, d, leaf.prior = opts$none), base)
+expect_silent(dbarts(y ~ x1 + x2, d, node.prior = (NULL)))
+expect_silent(dbarts(y ~ x1 + x2, d, node.prior = opts$none))
+# a NULL a forest of a formula holds is the setting left out, beside the
+# fitting function's
+expect_equal(
+  fit(y ~ forest(x1 + x2, power = opts$none), d, power = 3),
+  powered
+)
+expect_equal(fit(y ~ forest(x1 + x2, power = (NULL)), d, power = 3), powered)
+# and a value held by a call is a value: stated twice here
+expect_error(
+  fit(y ~ forest(x1 + x2, power = identity(2)), d, power = 3),
+  "given"
+)
+# the value of a call is used as the call would give it
+expect_equal(
+  dbarts(y ~ x1 + x2, d, power = identity(3))$model@tree.prior@power,
+  3
+)
+expect_equal(
+  dbarts(y ~ x1 + x2, d, base = identity(0.9))$model@tree.prior@base,
+  0.9
+)

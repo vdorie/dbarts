@@ -1743,6 +1743,7 @@ resolveSamplerSpec <- function(
     }
   }
   model@forests <- records
+  refuseControlMovesReadByNoForest(control, model)
   control <- mirrorControl(control, model, data)
   warnNotUsed(
     carried$values,
@@ -1840,9 +1841,15 @@ dbartsSpec <- function(
   matchedCall <- withRetiredTreePrior(matchedCall, retiredTreePrior)
   # judged without forcing: power may hold a retired tree prior in its
   # vocabulary
-  for (name in nullWritten(matchedCall, c("power", "base"), parentEnv)) {
+  treePriorRead <- evaluateWrittenNull(
+    matchedCall,
+    c("power", "base"),
+    parentEnv
+  )
+  for (name in treePriorRead$null) {
     refuseNullArgument(NULL, name)
   }
+  matchedCall <- withEvaluated(matchedCall, treePriorRead)
   sigest <- resolveSigestArg(sigest, "dbartsSpec", "refuse")
   resolvedSigest <- resolveSigestRule(sigest, "dbartsSpec")
   sigest <- resolvedSigest$value

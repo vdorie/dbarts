@@ -2059,10 +2059,18 @@ refuseNullArguments <- function(...) {
   }
 }
 
-## Which of `names` the call `call` writes as NULL: a literal NULL, or a bare
-## name (a wrapper's variable, a forwarded `..1`) that holds it. Any other
-## expression is left to whatever reads it, so none is evaluated twice.
-nullWritten <- function(call, names, env) {
+## Which of `names` the call `call` writes as NULL, tested on the value: a
+## literal NULL, or any expression that evaluates to NULL, a wrapper's variable
+## (a forwarded `..1`) or `opts$power` as well as `(NULL)`. Each expression is
+## evaluated here once, in the prior vocabulary, and the value of a call that is
+## not NULL comes back in `values`, for the caller to put in place of the call
+## (`withEvaluated`) so that no reader evaluates it again. A call to a prior
+## constructor holds a prior and is left as written, and an expression that
+## fails is left to whatever reads it, which raises the error. A symbol is
+## evaluated again by its reader, which a binding does not mind.
+evaluateWrittenNull <- function(call, names, env) {
+  values <- list()
+  written <- list()
   isNull <- function(name) {
     if (!name %in% names(call)) {
       return(FALSE)
@@ -2071,17 +2079,63 @@ nullWritten <- function(call, names, env) {
     if (is.null(expr)) {
       return(TRUE)
     }
-    if (!is.symbol(expr)) {
+    if (!is.symbol(expr) && !is.call(expr)) {
       return(FALSE)
     }
-    tryCatch(
-      is.null(evalInVocabulary(expr, dbartsPriors, env)),
-      error = function(e) FALSE
+    if (
+      is.call(expr) &&
+        is.symbol(expr[[1L]]) &&
+        as.character(expr[[1L]]) %in% names(dbartsPriors)
+    ) {
+      return(FALSE)
+    }
+    value <- tryCatch(
+      list(evalInVocabulary(expr, dbartsPriors, env)),
+      error = function(e) NULL
     )
+    if (is.null(value)) {
+      return(FALSE)
+    }
+    if (is.null(value[[1L]])) {
+      return(TRUE)
+    }
+    if (is.call(expr)) {
+      values[name] <<- list(value[[1L]])
+      written[name] <<- list(expr)
+    }
+    FALSE
   }
-  names[vapply(names, isNull, NA)]
+  list(
+    null = names[vapply(names, isNull, NA)],
+    values = values,
+    written = written
+  )
 }
 
+## `call` with each value `evaluateWrittenNull` returned put in place of the
+## expression it came from.
+withEvaluated <- function(call, evaluated) {
+  for (name in names(evaluated$values)) {
+    value <- evaluated$values[[name]]
+    call[name] <- list(if (is.language(value)) call("quote", value) else value)
+  }
+  call
+}
+
+## `call` with the expressions `evaluateWrittenNull` replaced put back, for
+## the call a fit records as its caller wrote it.
+withWritten <- function(call, evaluated) {
+  for (name in intersect(names(evaluated$written), names(call))) {
+    call[name] <- list(evaluated$written[[name]])
+  }
+  call
+}
+
+## The names `evaluateWrittenNull` finds NULL, for a caller that reads the
+## arguments no further.
+nullWritten <- function(call, names, env) {
+  evaluateWrittenNull(call, names, env)$null
+}
 
 ## What a forest's record says its caller stated of its count: "n.trees"
 ## where the forest states its own or, for the forest with no basis, where

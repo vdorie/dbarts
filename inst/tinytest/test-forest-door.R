@@ -178,7 +178,14 @@ build <- function(kind, stated = list(), target = NULL) {
       8L
     },
     sigest = spec$sigest,
-    control = ctl(proposal.probs = shipped)
+    # a control's mixture that every forest states its own of is refused
+    control = if (
+      all(vapply(entries, function(e) !is.null(e$proposal.probs), NA))
+    ) {
+      ctl()
+    } else {
+      ctl(proposal.probs = shipped)
+    }
   )
 }
 buildMultinomial <- function(stated = list(), response = category) {
@@ -188,7 +195,11 @@ buildMultinomial <- function(stated = list(), response = category) {
     family = "multinomial",
     forests = list(do.call(forest, stated)),
     n.trees = 8L,
-    control = ctl(proposal.probs = shipped)
+    control = if (is.null(stated$proposal.probs)) {
+      ctl(proposal.probs = shipped)
+    } else {
+      ctl()
+    }
   )
 }
 buildVariance <- function(mean = list(), variance = list()) {

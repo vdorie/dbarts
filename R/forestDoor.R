@@ -128,28 +128,9 @@ movesInForce <- function(moves, control, mode = TRUE) {
 ## setting is not the caller's (not named when the control was built, equal to
 ## a fresh control's) or equals the one in force.
 setControlMovesRefusal <- function(newControl, control, model) {
-  records <- model@forests
-  if (!is.null(model@variance)) {
-    records <- c(records, list(model@variance))
-  }
-  if (length(records) == 0L) {
-    return(NULL)
-  }
-  fresh <- dbarts::dbartsControl()
-  for (name in c("proposal.probs", "n.perturb.cuts")) {
-    value <- methods::slot(newControl, name)
-    written <- name %in%
-      controlSuppliedSlots(newControl) ||
-      !identical(value, methods::slot(fresh, name))
-    ownEverywhere <- all(vapply(
-      records,
-      function(record) !is.null(record@moves[[name]]),
-      NA
-    ))
+  for (name in controlMovesReadByNoForest(newControl, model)) {
     if (
-      written &&
-        ownEverywhere &&
-        !identical(value, methods::slot(control, name))
+      !identical(methods::slot(newControl, name), methods::slot(control, name))
     ) {
       return(paste0(
         "'",
@@ -164,6 +145,61 @@ setControlMovesRefusal <- function(newControl, control, model) {
     }
   }
   NULL
+}
+
+## The tree-move settings, 'proposal.probs' and 'n.perturb.cuts', a control's
+## caller wrote (named when the control was built, or different from a fresh
+## control's) that no forest would read, every forest, the variance forest
+## included, stating its own. Empty where some forest follows the control.
+controlMovesReadByNoForest <- function(control, model) {
+  records <- model@forests
+  if (!is.null(model@variance)) {
+    records <- c(records, list(model@variance))
+  }
+  if (length(records) == 0L) {
+    return(character(0L))
+  }
+  fresh <- dbarts::dbartsControl()
+  Filter(
+    function(name) {
+      value <- methods::slot(control, name)
+      written <- name %in%
+        controlSuppliedSlots(control) ||
+        !identical(value, methods::slot(fresh, name))
+      written &&
+        all(vapply(
+          records,
+          function(record) !is.null(record@moves[[name]]),
+          NA
+        ))
+    },
+    c("proposal.probs", "n.perturb.cuts")
+  )
+}
+
+## The creation's refusal of a control whose tree-move setting its caller wrote,
+## other than the default, where every forest states its own, which $setControl refuses as well: the
+## control's would be read by no forest.
+refuseControlMovesReadByNoForest <- function(control, model) {
+  fresh <- dbarts::dbartsControl()
+  # a setting equal to the default is no mixture or window written, as
+  # $setControl passes one equal to the one in force
+  name <- Filter(
+    function(name) {
+      !identical(methods::slot(control, name), methods::slot(fresh, name))
+    },
+    controlMovesReadByNoForest(control, model)
+  )
+  if (length(name) > 0L) {
+    stop(
+      "'",
+      name[[1L]],
+      "' is given to the control and every forest states its own, so no ",
+      "forest would read the control's; give it in one place",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
 }
 
 ## The sd in force on a forest of a model that has one, NULL where there is no

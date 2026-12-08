@@ -423,11 +423,13 @@ xbart <- function(
   # absolute spreads, with a named sd inside the prior standing in for it
   leafSpec <- NULL
   # these default to NULL, so a written NULL is the name left out
-  matchedCall[nullWritten(
+  leafRead <- evaluateWrittenNull(
     matchedCall,
     c("k", "sd", "leaf.prior", "split.probs"),
     evalEnv
-  )] <- NULL
+  )
+  matchedCall[leafRead$null] <- NULL
+  matchedCall <- withEvaluated(matchedCall, leafRead)
   if (!is.null(matchedCall[["leaf.prior"]])) {
     leafSpec <- evalInVocabulary(
       matchedCall[["leaf.prior"]],
