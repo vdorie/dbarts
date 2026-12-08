@@ -114,6 +114,7 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
     nrow(current),
     seq_len(nrow(current))
   )
+  counts <- matchCountColumns(counts, colnames(current))
   ptr <- sampler$getPointer()
   .Call(C_dbarts_bartcore_setCounts, ptr, counts)
   sampler$dataHeld@counts <- counts
@@ -124,6 +125,63 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   # after the mirror, so a warning promoted to an error leaves them in step
   warnZeroTrials(counts)
   invisible(ptr)
+}
+
+## Category names that name every category, each by its own: none NA, none
+## empty, none repeated.
+validCategoryNames <- function(names) {
+  !anyNA(names) && all(names != "") && anyDuplicated(names) == 0L
+}
+
+## The columns of a count matrix handed to a multinomial sampler, in the order
+## of the categories the sampler records, 'recorded' being their names (NULL
+## where it records none). A matrix that names every column, each by its own
+## name, is matched by name in any order, and a name the sampler lacks is
+## refused by name, as a factor's labels are; read by position and renamed to
+## the sampler's names where it names none; and read by position and its names
+## recorded where the sampler has none. A matrix that names some of its columns
+## or repeats a name is refused, as is one handed to a sampler whose own names
+## are partial or repeat (a hand-built data object) unless it carries those
+## names in their places. The sampler's record is only ever written with the
+## names it already holds, so a reordered or renamed matrix cannot relabel its
+## categories.
+matchCountColumns <- function(counts, recorded) {
+  given <- colnames(counts)
+  if (is.null(given)) {
+    colnames(counts) <- recorded
+    return(counts)
+  }
+  # a record that is itself partial or repeats a name has no names to match
+  # by: the matrix must be its own names in their places
+  if (!is.null(recorded) && !validCategoryNames(recorded)) {
+    if (!identical(given, recorded)) {
+      stop(
+        "'counts' must carry the sampler's category names in their places, ",
+        "or none"
+      )
+    }
+    return(counts)
+  }
+  if (!validCategoryNames(given)) {
+    stop(
+      "'counts' must name all ",
+      ncol(counts),
+      " columns with distinct category names, or none"
+    )
+  }
+  if (is.null(recorded)) {
+    return(counts)
+  }
+  foreign <- setdiff(given, recorded)
+  if (length(foreign) > 0L) {
+    stop(
+      "'counts' has the categories ",
+      quotedLabels(foreign),
+      " that the sampler lacks; its categories are ",
+      quotedLabels(recorded)
+    )
+  }
+  counts[, match(recorded, given), drop = FALSE]
 }
 
 ## 'labels' as a quoted, comma-separated list for a refusal

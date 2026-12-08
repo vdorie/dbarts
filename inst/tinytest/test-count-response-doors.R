@@ -343,6 +343,115 @@ expect_error(
   multinomial$setCounts(otherCounts),
   "setCounts"
 )
+# the columns of a count matrix are matched to the categories by name where it
+# names them all, so a reordered matrix never relabels a category
+namedBy <- function(counts, names) {
+  colnames(counts) <- names
+  counts
+}
+categories <- c("p", "q", "r")
+namedSampler <- function() multinomialOf(namedBy(categoryCounts, categories))
+current <- function(sampler) sampler$data@counts
+# in any order: the columns are put back in the sampler's order
+reordered <- namedSampler()
+reordered$setResponse(namedBy(otherCounts, categories)[, c("r", "p", "q")])
+expect_identical(current(reordered), namedBy(otherCounts, categories))
+expect_identical(colnames(current(reordered)), categories)
+inOrder <- namedSampler()
+inOrder$setResponse(namedBy(otherCounts, categories))
+expect_identical(current(reordered), current(inOrder))
+expect_identical(drawsOf(reordered), drawsOf(inOrder))
+# a data frame names its columns, and is matched the same way
+frameSampler <- namedSampler()
+frameSampler$setResponse(as.data.frame(namedBy(otherCounts, categories))[c(2L, 3L, 1L)])
+expect_identical(current(frameSampler), namedBy(otherCounts, categories))
+# a name the sampler lacks is refused by name, the sampler as it was
+refused <- namedSampler()
+expect_error(
+  refused$setResponse(namedBy(otherCounts, c("p", "q", "z"))),
+  "'counts' has the categories 'z' that the sampler lacks; its categories are 'p', 'q', 'r'",
+  fixed = TRUE
+)
+expect_identical(current(refused), namedBy(categoryCounts, categories))
+# no names: by position, the sampler's names written back
+unnamed <- namedSampler()
+unnamed$setResponse(otherCounts)
+expect_identical(current(unnamed), namedBy(otherCounts, categories))
+# a sampler with no names takes the matrix's
+bare <- multinomialOf(categoryCounts)
+expect_null(colnames(current(bare)))
+bare$setResponse(namedBy(otherCounts, c("b", "a", "c")))
+expect_identical(
+  current(bare),
+  namedBy(otherCounts, c("b", "a", "c"))
+)
+# some names, a repeated name, an empty one or an NA: refused, whatever the
+# sampler holds
+badNames <- list(
+  c("p", "q", ""),
+  c("p", "q", NA),
+  c("p", "p", "q"),
+  c(NA, NA, NA)
+)
+for (target in list(namedSampler(), multinomialOf(categoryCounts))) {
+  for (names in badNames) {
+    expect_error(
+      target$setResponse(namedBy(otherCounts, names)),
+      "'counts' must name all 3 columns with distinct category names, or none",
+      fixed = TRUE,
+      info = paste(names, collapse = ",")
+    )
+  }
+}
+# a sampler holding partial or repeated names (a hand-built data object): the
+# matrix must carry its names in its places, or none
+handBuilt <- multinomialOf(namedBy(categoryCounts, c("p", "p", "q")))
+expect_error(
+  handBuilt$setResponse(namedBy(otherCounts, c("q", "p", "p"))),
+  "'counts' must carry the sampler's category names in their places, or none",
+  fixed = TRUE
+)
+handBuilt$setResponse(namedBy(otherCounts, c("p", "p", "q")))
+expect_identical(
+  current(handBuilt),
+  namedBy(otherCounts, c("p", "p", "q"))
+)
+handBuilt$setResponse(otherCounts)
+expect_identical(
+  current(handBuilt),
+  namedBy(otherCounts, c("p", "p", "q"))
+)
+partial <- multinomialOf(namedBy(categoryCounts, c("p", "", "q")))
+expect_error(
+  partial$setResponse(namedBy(otherCounts, c("q", "p", "r"))),
+  "'counts' must carry the sampler's category names in their places, or none",
+  fixed = TRUE
+)
+partial$setResponse(namedBy(otherCounts, c("p", "", "q")))
+expect_identical(current(partial), namedBy(otherCounts, c("p", "", "q")))
+rm(partial)
+# the category count is asked first
+expect_error(
+  namedSampler()$setResponse(namedBy(otherCounts[, 1:2], c("p", "q"))),
+  "'counts' must have 3 categories",
+  fixed = TRUE
+)
+rm(
+  namedBy,
+  categories,
+  namedSampler,
+  current,
+  reordered,
+  inOrder,
+  frameSampler,
+  refused,
+  unnamed,
+  bare,
+  badNames,
+  target,
+  names,
+  handBuilt
+)
 # updateScale is checked as on every other sampler, though a count response
 # has no scale to take
 for (updateScale in list("yes", NA)) {
