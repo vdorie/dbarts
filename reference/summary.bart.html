@@ -200,7 +200,7 @@ bart's four own-class fits (&quot;bartMultinomial&quot;,
     fits, a <code>bart</code> fit of the matching class.</p></dd>
 
   <dt id="arg-vars">vars<a class="anchor" aria-label="anchor" href="#arg-vars"></a></dt>
-<dd><p>Character vector of fields to summarize. By default the leaf-scale
+<dd><p>Character vector of fields to summarize. A written <code>NULL</code> is refused (it selects no field); leave <code>vars</code> out for the default fields. By default the leaf-scale
     field follows how the leaf prior was named: <code>k</code> for a fit that
     named it by <code>k</code>, <code>leaf.prior.sd</code> (the <code>k.scale</code> over <code>k</code>;
     see <code><a href="bartBT.html">bartBT</a></code>, where on a fit with several forests it is each

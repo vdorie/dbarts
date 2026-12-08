@@ -235,12 +235,18 @@ dbartsControl(
   a forest that states its own count it is refused, and where every
   forest has a `basis` it has no forest to belong to and is refused. The
   slot is a copy: a sampler writes it with the count at the fitting
-  function's level, that of the forest with no `basis`, or of the first
-  forest where every forest has one, so reading it gives what the
-  sampler runs. A control taken from a fit sets no count for the next
-  one, and a count it carries that differs from what the call takes
-  draws a warning on every call saying it is not used. A written `NULL`
-  is the argument left out, and a fresh control states none.
+  function's level, the `n.trees` the call gave, which the forests with
+  no `basis` that state no count split (a forest that states its own
+  count sits outside it), so a model of `n.trees = 75` beside
+  `forest(x1, n.trees = 10)` and two forests that state none reads 75
+  and runs 10, 38 and 37 trees. It is `NA` wherever the call's count
+  reaches no forest, every forest with no `basis` stating its own or
+  every forest having a `basis`; a model of one forest reads that
+  forest's count. A carried `NA` is no count and draws no not-used
+  warning. A control taken from a fit sets no count for the next one,
+  and a count it carries that differs from what the call takes draws a
+  warning on every call saying it is not used. A written `NULL` is the
+  argument left out, and a fresh control states none.
 
 - n.chains:
 

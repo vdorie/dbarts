@@ -26,7 +26,11 @@ in dbarts 1.1-0.
 
   On [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md):
-  the engine seed, now `seed`.
+  the engine seed, now `seed`. Given beside `seed` it is refused, except
+  that an `NA` for either name is no seed, as 0.9-34's `bart2` read
+  `seed = NA`: `bart(rngSeed = 3, seed = NA)` runs with seed 3 and warns
+  for each name (`dbartsControl` reads only an `rngSeed = NA` so). Both
+  readings are removed with the name.
 
 - `sigma`:
 

@@ -35,13 +35,13 @@ dbartsData(
   `family = "multinomial"` refuses it either way); without `counts`,
   only a flat vector (or single number) is accepted, and a matrix is
   refused. `formula` may itself be a `dbartsData` object, in which case
-  it is returned as-is; any other argument supplied alongside it is then
-  ignored, with a warning naming each one. `weights` are held as given,
-  validated here only for length, `NA` and non-negativity; the family's
-  own rule applies when a sampler is built from the object, where a
-  `"probit"`, `"ordinal"` or `"nbinom"` fit accepts only weights of 0
-  and 1, which name the rows in the data set and compose with the
-  sampler's active-row mask.
+  it is returned as-is, but for a stated `n.cuts` or `useQuantiles`; any
+  other argument supplied alongside it is then ignored, with a warning
+  naming each one. `weights` are held as given, validated here only for
+  length, `NA` and non-negativity; the family's own rule applies when a
+  sampler is built from the object, where a `"probit"`, `"ordinal"` or
+  `"nbinom"` fit accepts only weights of 0 and 1, which name the rows in
+  the data set and compose with the sampler's active-row mask.
 
 - n.cuts, useQuantiles:
 
@@ -61,8 +61,13 @@ dbartsData(
   count only by its own name. A count one value short, or by name
   without `period`, is kept so a hazard sampler can read it, and any
   other sampler refuses it when it reads it; `dbartsData` itself refuses
-  a count no sampler could read. Ignored, with the warning the other
-  arguments draw, when `formula` is already a data object.
+  a count no sampler could read. Where `formula` is already a data
+  object, they give a copy of it with the count or the rule stated and
+  any grid it carries dropped, to be derived again, as
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) read them;
+  `s$setData(dbartsData(s$data, n.cuts = 10))` gives a sampler another
+  count.
 
 - keep.data:
 
@@ -563,7 +568,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x5e45a44699f8>
+#> <environment: 0x57550545e650>
 #> 
 #> $weights
 #> NULL

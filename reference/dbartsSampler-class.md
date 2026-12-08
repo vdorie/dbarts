@@ -1470,13 +1470,15 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 - donor:
 
   For `installTrees`, the fit whose forests seed this sampler: another
-  `dbartsSampler`, or a `bart` object fit with `keepSampler = TRUE`. The
-  donor must share this sampler's predictors; a donor of more trees
-  gives some of them, and a donor on other cut points has its splits
-  moved onto this sampler's under `forceUpdate = TRUE`, and needs no
-  move where every split it holds is one of this sampler's cut points,
-  as on a finer grid that holds the donor's; and a different center and
-  scale of a `linear` leaf's covariates is allowed (see ‘Warm starts’).
+  `dbartsSampler`, a fit made with `keepSampler = TRUE`, or a stored
+  state. A sampler's or a fit's predictors are matched to this sampler's
+  by name, and a stored state's by position (see ‘Warm starts’); a donor
+  of more trees gives some of them, and a donor on other cut points has
+  its splits moved onto this sampler's under `forceUpdate = TRUE`, and
+  needs no move where every split it holds is one of this sampler's cut
+  points, as on a finer grid that holds the donor's; and a different
+  center and scale of a `linear` leaf's covariates is allowed (see ‘Warm
+  starts’).
 
 - samples:
 
@@ -2234,15 +2236,36 @@ beneath it; a split with a side no row reaches, and the first split from
 the root that its forest does not allow, likewise become one leaf, at
 the mean of the leaves it replaces weighted by the rows each held; a
 side is dropped; a monotone tree whose leaf values are out of order is
-cut back where they are; Gaussian-process fits start at zero; slopes the
+pruned where they are; Gaussian-process fits start at zero; slopes the
 sampler does not take are left behind; and of a donor holding more
 trees, or under `blocks` one whose trees the blocks cannot all take as
 they stand, the trees whose fitted values vary most go in. The sampler's
 cut points and their weights are the same before and after. A side drawn
-for missing values is how a donor is read, not a change to it. On a
-column this sampler holds as an ordered factor a donor recorded on other
-cut points, a numeric column or a factor of another number of levels, is
-an error in both forms. `bart`'s `warm.start` always forces.
+for missing values is how a donor is read, not a change to it.
+
+A sampler or a fit given as the donor is read by name. Its splits go
+onto this sampler's column of the same name, and a split on a column
+this sampler lacks is a change, pruned as a split no rule can route,
+each row taking both sides at half its weight. An unordered factor's
+levels are matched by label: a level the donor never had takes a side at
+random at each of the donor's splits on its column that it reaches,
+drawn after the side for missing values from the receiving chain's
+generator, which is how the donor is read and not a change; a split that
+keeps on one side every level the two share is a change, pruned. An
+ordered factor's cut between two labels goes to the one cut of this
+sampler's that parts the labels both have alike, and where none or
+several do, or the donor's column is numeric, the split is a change,
+pruned. Linear slopes go to the covariate on the column of the same
+name: a covariate the donor lacks starts at zero, which is no change,
+and a slope this sampler does not take is left behind. DART weights go
+only where the two hold the same columns, and start fresh otherwise. A
+donor that shares no column name with this sampler is an error. Where
+either side has no column names or a duplicated or empty one, the donor
+is read by position, as a stored state always is: a column of each is
+the column at its place, and on a column this sampler holds as an
+ordered factor a donor recorded on other cut points, a numeric column or
+a factor of another number of levels, is an error in both forms.
+`bart`'s `warm.start` always forces.
 
 A warm start biases the early draws toward the donor, so it shortens
 burn-in rather than removing it; keep drawing a non-zero number of
@@ -2827,18 +2850,19 @@ its settings. `setModel` changes everything else.
 
 For `getForest`, every value in force on one forest as a plain named
 list, no class and no attribute, in `setForest`'s order and with the
-names its kind takes: `sd`, the size `getLeafPrior` reports with no
-column's name on it, `NULL` where `k` is drawn or no one positive number
-is in force; `power` and `base`; `amplitude`, the coefficient's prior as
-`fixed()`, `normal()` or `student(df)`, a forest with a basis stating
-none reading `normal()`, and a forest with no coefficient `fixed()`; and
-`proposal.probs`, `n.perturb.cuts` and `treeShift`, a forest stating
-none reading the control's. A value the forest takes from above reads
-like any other. `do.call(s$setForest, c(list(f), s$getForest(f)))`
-changes nothing, whether the forest states a value included. On a
-multinomial sampler the list has no `sd` or `amplitude` and covers every
-category forest, whichever is named. Tree counts and columns are not in
-it: `print` and `getTrees` show them.
+names its kind takes: `sd`, the size `getLeafPrior` reports, carrying
+the column's name on a forest with a numeric basis as it does, `NULL`
+where `k` is drawn or no one positive number is in force; `power` and
+`base`; `amplitude`, the coefficient's prior as `fixed()`, `normal()` or
+`student(df)`, a forest with a basis stating none reading `normal()`,
+and a forest with no coefficient `fixed()`; and `proposal.probs`,
+`n.perturb.cuts` and `treeShift`, a forest stating none reading the
+control's. A value the forest takes from above reads like any other.
+`do.call(s$setForest, c(list(f), s$getForest(f)))` changes nothing,
+whether the forest states a value included. On a multinomial sampler the
+list has no `sd` or `amplitude` and covers every category forest,
+whichever is named. Tree counts and columns are not in it: `print` and
+`getTrees` show them.
 
 For `setForest`, `NULL` invisibly. It changes the forest named, and on
 it only the names given, each meaning what it means in

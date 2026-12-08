@@ -24,7 +24,8 @@ xbart(
     leaf.prior = NULL, n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
     storage = c("double", "single"),
     parallel = getOption("dbarts.parallel", "auto"), cl = NULL,
-    control = dbarts::dbartsControl(), sigma = NULL, ...)
+    control = dbarts::dbartsControl(), sigma = NULL,
+    na.action = dbarts::na.keepPredictors, ...)
 ```
 
 ## Arguments
@@ -116,7 +117,10 @@ xbart(
   weight among its training rows, and where those hold fewer than two
   distinct values of the response it reads every training row, one
   warning of class `dbartsScaleFallbackWarning` being raised for the
-  whole call when that is so of all rows.
+  whole call when that is so of all rows, and no warning for a fold
+  alone, since the folds come from a random split: under `verbose` one
+  line gives the number of (replication, fold) units that read every
+  training row.
 
 - offset:
 
@@ -405,6 +409,20 @@ xbart(
 
   How factor columns in a data frame enter the model; as in
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md).
+
+- na.action:
+
+  A function that filters incomplete rows, as in
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). The
+  default
+  [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)
+  drops rows with a missing response and keeps rows with a missing
+  predictor, which the trees route; `na.omit` drops every incomplete
+  row, so that the folds are cut from the rows a fit with the same
+  `na.action` uses. Given beside a
+  [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
+  object, it is ignored with a warning, as there.
 
 - family:
 

@@ -74,9 +74,11 @@ print(x, ...)
 
 - vars:
 
-  Character vector of fields to summarize. By default the leaf-scale
-  field follows how the leaf prior was named: `k` for a fit that named
-  it by `k`, `leaf.prior.sd` (the `k.scale` over `k`; see
+  Character vector of fields to summarize. A written `NULL` is refused
+  (it selects no field); leave `vars` out for the default fields. By
+  default the leaf-scale field follows how the leaf prior was named: `k`
+  for a fit that named it by `k`, `leaf.prior.sd` (the `k.scale` over
+  `k`; see
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md), where
   on a fit with several forests it is each forest's `sd` in the
   response's units, printed in the block after the table) for one that

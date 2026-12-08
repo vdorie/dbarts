@@ -289,10 +289,12 @@ dbarts(
   takes it; see `forests`. A forest states its own size as
   `forest(x1 + x2, sd = 2)`, in the response's units as `normal(sd = )`
   is, and where every forest with no `basis` does a `k` or `sd` here is
-  refused, the default restated taken. The one forest of a model of one
-  forest states its size either way, `forest(sd = )` being this prior's
-  `normal(sd = )`, and not at both. A written `NULL` is refused, saying
-  to leave the argument out for its default.
+  refused by name at creation, whatever its value, the default's
+  included, as `n.trees` and `power` are; `$setLeafPrior` on the live
+  sampler takes a write equal to what is in force. The one forest of a
+  model of one forest states its size either way, `forest(sd = )` being
+  this prior's `normal(sd = )`, and not at both. A written `NULL` is
+  refused, saying to leave the argument out for its default.
 
 - monotone:
 

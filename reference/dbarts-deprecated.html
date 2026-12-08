@@ -53,7 +53,7 @@ rbart_vi and its methods are deprecated, and documented on rbart_vi."></head><bo
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>The rest of the registry is names still reachable on entry points that keep their own page, rather than functions of their own: each is accepted for one release, mapped onto its successor with a once-per-session warning of class <code>dbartsDeprecatedWarning</code>, which inherits <code>dbartsWarning</code> (or refused by name, where noted), and removed in dbarts 1.1-0.</p>
 <p></p><dl><dt><code>rngSeed</code></dt>
-<dd><p>On <code><a href="bart.html">bart</a></code> and <code><a href="dbartsControl.html">dbartsControl</a></code>: the engine seed, now <code>seed</code>.</p></dd>
+<dd><p>On <code><a href="bart.html">bart</a></code> and <code><a href="dbartsControl.html">dbartsControl</a></code>: the engine seed, now <code>seed</code>. Given beside <code>seed</code> it is refused, except that an <code>NA</code> for either name is no seed, as 0.9-34's <code>bart2</code> read <code>seed = NA</code>: <code>bart(rngSeed = 3, seed = NA)</code> runs with seed 3 and warns for each name (<code>dbartsControl</code> reads only an <code>rngSeed = NA</code> so). Both readings are removed with the name.</p></dd>
 
     <dt><code>sigma</code></dt>
 <dd><p>On <code><a href="dbarts.html">dbarts</a></code> and <code><a href="xbart.html">xbart</a></code>: the creation-time residual estimate, now <code>sigest</code>; like <code>sigest</code>, it defaults to <code>NULL</code>.</p></dd>
