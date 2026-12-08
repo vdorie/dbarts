@@ -268,17 +268,27 @@ dbarts(
   size (`||z - center|| < 64 * .Machine$double.eps * ||z||`), such as
   0.3 beside `0.1 * 3`, is read as one value, here and wherever a setter
   derives the center and scale again, and centered at its mean where it
-  takes the placeholder. Values meant to be equal are fixed only by
-  dropping the column; values that truly differ but sit at a large
-  offset, a time in seconds since 1970 varying by under about a tenth of
-  a millisecond say, are fixed by recomputing the column from its source
-  about an origin near its values, since subtracting a constant from the
-  stored values restores no digit they have lost; unordered factor
-  columns cannot be designated.
-  `gp(columns, k, lengthscale, max.leaf.size)` fits each leaf with a
-  smooth Gaussian-process function of the designated columns under a
-  squared-exponential kernel; leaves larger than `max.leaf.size` fall
-  back to constant fits. An ordered factor may be designated under
+  takes the placeholder. A covariate holding an infinite value, or
+  values its scale cannot standardize, one whose distance from the
+  center divided by the scale overflows a double, is refused wherever
+  its values or its center and scale are installed: at creation, in
+  `setData` and `setPredictor` (see
+  [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md))
+  and in an
+  [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) fold;
+  `NA` is a missing value and is taken. A prediction at an infinite
+  value, or at one far enough out that its standardized value overflows,
+  is `NaN` under a `linear` leaf and the prior mean under a `gp` leaf.
+  Values meant to be equal are fixed only by dropping the column; values
+  that truly differ but sit at a large offset, a time in seconds since
+  1970 varying by under about a tenth of a millisecond say, are fixed by
+  recomputing the column from its source about an origin near its
+  values, since subtracting a constant from the stored values restores
+  no digit they have lost; unordered factor columns cannot be
+  designated. `gp(columns, k, lengthscale, max.leaf.size)` fits each
+  leaf with a smooth Gaussian-process function of the designated columns
+  under a squared-exponential kernel; leaves larger than `max.leaf.size`
+  fall back to constant fits. An ordered factor may be designated under
   either, and enters as its level codes 1, 2, and so on, which treats
   its levels as equally spaced, as the linear contrast
   [`lm`](https://rdrr.io/r/stats/lm.html) gives an ordered factor does;
