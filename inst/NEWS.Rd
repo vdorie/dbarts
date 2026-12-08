@@ -535,7 +535,9 @@
             and \code{dbarts} if ordered, and is an error naming the family
             elsewhere; a matrix of three or more count columns fits as
             multinomial. 0.9-34 fit a factor's level codes as a continuous
-            response, or failed on the formula interface. A one-line
+            response, or failed on the formula interface. A one-column
+            character matrix given as \code{y} is read as its vector of
+            labels, where 0.9-34 refused any text there. A one-line
             message reports the family chosen; \code{bart} prints it by
             default, and \code{verbose = FALSE} silences it.
       \item \code{n.threads} keeps its meaning as a total thread budget, but

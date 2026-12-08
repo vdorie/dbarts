@@ -2408,7 +2408,7 @@ autoRawResponse <- function(formula, data, dataIsMissing, callingEnv) {
     # a frame that cannot be a response is refused where it is read
     tryCatch(readResponseFrame(data), error = function(e) NULL)
   } else {
-    data
+    readResponseFrame(data)
   }
   response
 }

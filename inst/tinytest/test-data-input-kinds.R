@@ -375,3 +375,89 @@ rm(
   newChar,
   logicalFrame
 )
+
+# ---- a one-column character matrix as the response ----
+# read as its vector of labels at every door that takes x and y apart, so the
+# vector's rules apply: two labels are a probit response, three or more are
+# refused by dbarts() and fitted as multinomial by bart(), and numerals are
+# labels
+set.seed(92L)
+responseX <- matrix(runif(60L), 30L, 2L)
+twoLabels <- sample(c("u", "v"), 30L, TRUE)
+threeLabels <- rep_len(c("p", "q", "r"), 30L)
+numerals <- format(round(rnorm(30L), 2L))
+asColumn <- function(y) matrix(y, ncol = 1L)
+quickMatrix <- function(...) {
+  bart(
+    ...,
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 1L
+  )
+}
+fitOf <- function(fit) fit[c("family", "yhat.train")]
+for (labels in list(twoLabels, threeLabels, numerals)) {
+  expect_identical(
+    dbartsData(responseX, asColumn(labels))@y,
+    dbartsData(responseX, labels)@y
+  )
+  expect_identical(
+    fitOf(quickMatrix(responseX, asColumn(labels))),
+    fitOf(quickMatrix(responseX, labels))
+  )
+}
+expect_identical(
+  quickMatrix(responseX, asColumn(twoLabels))$family,
+  "probit"
+)
+expect_identical(
+  class(quickMatrix(responseX, asColumn(threeLabels)))[1L],
+  "bartMultinomial"
+)
+expect_identical(
+  class(quickMatrix(responseX, asColumn(numerals)))[1L],
+  "bartMultinomial"
+)
+expect_identical(
+  dbarts(responseX, asColumn(twoLabels), n.trees = 5L)$data@y,
+  dbarts(responseX, twoLabels, n.trees = 5L)$data@y
+)
+manyMessage <- function(y) {
+  tryCatch(
+    dbarts(responseX, y, n.trees = 5L),
+    error = function(e) conditionMessage(e)
+  )
+}
+expect_identical(
+  manyMessage(asColumn(threeLabels)),
+  manyMessage(threeLabels)
+)
+expect_true(grepl(
+  "multinomial",
+  manyMessage(asColumn(threeLabels)),
+  fixed = TRUE
+))
+expect_identical(
+  suppressWarnings(bartBT(
+    responseX,
+    asColumn(twoLabels),
+    ntree = 5L,
+    nskip = 5L,
+    ndpost = 5L,
+    verbose = FALSE,
+    seed = 1L
+  ))$yhat.train,
+  suppressWarnings(bartBT(
+    responseX,
+    twoLabels,
+    ntree = 5L,
+    nskip = 5L,
+    ndpost = 5L,
+    verbose = FALSE,
+    seed = 1L
+  ))$yhat.train
+)

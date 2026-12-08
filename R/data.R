@@ -2485,9 +2485,14 @@ binomialResponseAttr <- "dbartsBinomialResponse"
 ## family: an all-numeric frame is its numeric matrix (a single column its
 ## vector, as d[[1]] is), which the family then reads as it reads any matrix
 ## of that width; a frame with a column that is not numeric is refused,
-## advising the vector, which says what the column is. Anything else is
-## returned as it is.
+## advising the vector, which says what the column is. A one-column character
+## matrix is its vector of labels, as a one-column basis is its vector, so the
+## vector's rules apply to it at every door. Anything else is returned as it
+## is.
 readResponseFrame <- function(y) {
+  if (is.matrix(y) && is.character(y) && ncol(y) == 1L) {
+    return(as.vector(y))
+  }
   if (!is.data.frame(y)) {
     return(y)
   }
@@ -2517,16 +2522,6 @@ refuseMultiColumnResponse <- function(y) {
       "'y' is a survival response (Surv); dbartsData() takes a single-",
       "column response - fit through dbarts()/bart() with family = ",
       "\"aft\" or \"hazard\", which extract time and status first"
-    )
-  }
-  if (is.matrix(y) && ncol(y) == 1L && is.character(y)) {
-    # only a multinomial response reads a one-column label matrix as labels;
-    # coerced to numbers it is a column of missing values
-    stop(
-      "'y' is a one-column matrix of labels; give them as a vector, a factor ",
-      "or a character vector (family = \"multinomial\" reads the matrix as ",
-      "labels itself)",
-      call. = FALSE
     )
   }
   if (is.matrix(y) && ncol(y) > 1L) {
@@ -4065,6 +4060,7 @@ dbartsData <- function(
       )
     }
 
+    data <- readResponseFrame(data)
     refuseMultiColumnResponse(data)
     coded <- codeResponse(data)
     y <- coded$y
