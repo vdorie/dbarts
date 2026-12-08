@@ -1682,6 +1682,7 @@ resolveSamplerSpec <- function(
     records <- lapply(seq_len(numForests), function(index) {
       record <- new("dbartsForestRecord")
       record@n.trees <- treeCounts[index]
+      record@fit.count <- index %in% plain && is.null(specs[[index]]$n.trees)
       record@stated <- c(
         forestCountStated(specs[[index]], index %in% plain, stated),
         forestDepthStated(specs[[index]])

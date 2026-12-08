@@ -294,8 +294,10 @@ applyCutSettings <- function(data, copies, hazard = FALSE) {
   data
 }
 
-## The tree count at the level of the fitting function: the summed counts of
-## the forests with no basis, the one forest's on a model of one, or the first
+## The tree count at the level of the fitting function: the n.trees the call
+## gave, the summed counts of the forests with no basis that state no count of
+## their own (a stated count sits outside it), NA where every forest with no
+## basis states its own; the one forest's on a model of one, or the first
 ## forest's where every forest has a basis. NULL on a model recording none.
 fittingLevelCount <- function(model, data) {
   counts <- lapply(model@forests, methods::slot, "n.trees")
@@ -304,7 +306,12 @@ fittingLevelCount <- function(model, data) {
   }
   counts <- unlist(counts)
   plain <- forestsWithNoBasis(model, data)
-  if (length(plain) > 0L) sum(counts[plain]) else counts[1L]
+  if (length(counts) == 1L || length(plain) == 0L) {
+    return(counts[1L])
+  }
+  takes <- vapply(model@forests, methods::slot, NA, "fit.count")
+  taking <- plain[takes[plain]]
+  if (length(taking) > 0L) sum(counts[taking]) else NA_integer_
 }
 
 ## Which of a model's forests have no basis, by position.
@@ -470,6 +477,12 @@ fitCountWords <- function(door, model, data, forests) {
   if (plain == 0L) {
     return(paste0(
       "this fit's first forest has %s trees; ",
+      "state the count as forest(n.trees = )"
+    ))
+  }
+  if (identical(fittingLevelCount(model, data), NA_integer_)) {
+    return(paste0(
+      "every forest of this fit with no basis states its own count; ",
       "state the count as forest(n.trees = )"
     ))
   }

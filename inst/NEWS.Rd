@@ -277,8 +277,11 @@
             the control handed to \code{new("dbartsSampler", ...)}.
       \item \code{control@n.cuts} is an error on a control that no one
             wrote a cut count to and on a sampler's control; the cut count is
-            the data object's. \code{control@n.trees}, \code{@useQuantiles}
-            and \code{@binary} read what the sampler runs.
+            the data object's. \code{control@useQuantiles} and
+            \code{@binary} read what the sampler runs, and
+            \code{control@n.trees} the \code{n.trees} the call gave, which the
+            forests that state no count split, \code{NA} where every forest
+            with no basis states its own.
       \item A per-column \code{n.cuts} reads as \code{split.probs} reads, at
             every function that takes it: by column or term name with
             \code{.default} for the rest, or unnamed, one value or one per

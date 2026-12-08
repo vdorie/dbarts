@@ -558,8 +558,8 @@ methods::setValidity("dbartsControl", function(object) {
   if (is.na(object@n.burn) || object@n.burn < 0L) {
     return("'n.burn' must be a non-negative integer")
   }
-  if (is.na(object@n.trees) || object@n.trees <= 0L) {
-    return("'n.trees' must be a positive integer")
+  if (!is.na(object@n.trees) && object@n.trees <= 0L) {
+    return("'n.trees' must be a positive integer or NA")
   }
   if (is.na(object@n.chains) || object@n.chains <= 0L) {
     return("'n.chains' must be a positive integer")
@@ -662,12 +662,16 @@ methods::setClassUnion("characterOrNULL", c("character", "NULL"))
 ## forest's part of the prior total it shares with the other forests with no
 ## basis that state no sd, as its creation set it, NA on every other forest:
 ## one that states its sd on a live sampler leaves the group, and the parts of
-## those left stay as they were.
+## those left stay as they were. `fit.count` is TRUE where the forest's count
+## is the fitting function's n.trees or a share of it, a forest with no basis
+## that states no count of its own, which is what a control's n.trees slot
+## reads.
 methods::setClass(
   "dbartsForestRecord",
   slots = list(
     n.trees = "integerOrNULL",
     stated = "character",
+    fit.count = "logical",
     base = "numeric",
     power = "numeric",
     held.amplitude = "logical",
@@ -684,6 +688,7 @@ methods::setClass(
   prototype = list(
     n.trees = NULL,
     stated = character(0L),
+    fit.count = FALSE,
     base = NA_real_,
     power = NA_real_,
     held.amplitude = FALSE,
@@ -705,6 +710,9 @@ methods::setValidity("dbartsForestRecord", function(object) {
   }
   if (anyNA(object@stated)) {
     return("a forest record's 'stated' must name what was stated")
+  }
+  if (length(object@fit.count) != 1L || is.na(object@fit.count)) {
+    return("a forest record's 'fit.count' must be TRUE or FALSE")
   }
   for (name in c("base", "power", "sd", "amplitude.df", "share")) {
     if (length(methods::slot(object, name)) != 1L) {

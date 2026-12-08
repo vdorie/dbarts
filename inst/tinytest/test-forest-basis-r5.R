@@ -302,9 +302,11 @@ unevenTrees <- dbarts(
     seed = 41L
   )
 )
-expect_identical(unevenTrees$control@n.trees, 13L)
+# the one forest with no basis states its own count, so n.trees reaches none
+expect_identical(unevenTrees$control@n.trees, NA_integer_)
 # setControl cross-checks the control's count against the sampler's shape, so
-# it accepts forest 0's and refuses either of the others
+# it refuses a written count where the sampler's reads NA, as it refuses the
+# others
 # (a count written on a control is read with a warning, which is not what this
 # row pins, and its key is given back after)
 treeCountControl <- function(numTrees) {
@@ -317,7 +319,10 @@ treeCountControl <- function(numTrees) {
     seed = 41L
   ))
 }
-expect_silent(unevenTrees$setControl(treeCountControl(13L)))
+expect_error(
+  unevenTrees$setControl(treeCountControl(13L)),
+  "changing .n.trees. is not available on an existing sampler"
+)
 expect_error(
   unevenTrees$setControl(treeCountControl(31L)),
   "changing .n.trees. is not available on an existing sampler"

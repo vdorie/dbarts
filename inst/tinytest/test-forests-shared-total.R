@@ -167,9 +167,44 @@ expect_identical(
   c(10L, 38L, 37L)
 )
 expect_equal(kScales(stated), rep(total / sqrt(3), 3L), tolerance = 1e-12)
-# the control reads the fitting function's count: the parts of the forests with
-# no basis, summed
-expect_identical(stated$control@n.trees, 85L)
+# the control reads the count the call gave n.trees, which the forests that
+# state none split; the stated 10 sits outside it
+expect_identical(stated$control@n.trees, 75L)
+# NA where every forest with no basis states its own count
+allStated <- dbarts(
+  y ~ forest(x1, n.trees = 10) + forest(x2, n.trees = 20),
+  d,
+  control = ctl()
+)
+expect_identical(allStated$control@n.trees, NA_integer_)
+# the slot passed back as n.trees runs the same model, and the whole control
+# passed back gives the same count and no warning
+again <- dbarts(
+  y ~ forest(x1, n.trees = 10) + forest(x2) + forest(x3),
+  d,
+  n.trees = stated$control@n.trees,
+  control = ctl()
+)
+expect_identical(
+  vapply(again$model@forests, slot, 0L, "n.trees"),
+  c(10L, 38L, 37L)
+)
+expect_silent(
+  back <- dbarts(
+    y ~ forest(x1, n.trees = 10) + forest(x2) + forest(x3),
+    d,
+    control = stated$control
+  )
+)
+expect_identical(back$control@n.trees, 75L)
+expect_silent(
+  backAll <- dbarts(
+    y ~ forest(x1, n.trees = 10) + forest(x2, n.trees = 20),
+    d,
+    control = allStated$control
+  )
+)
+expect_identical(backAll$control@n.trees, NA_integer_)
 
 # --- beside a forest with a basis and one stating sd: those keep their own,
 # and a stated k or leaf.prior = normal(sd = ) is the group's ---

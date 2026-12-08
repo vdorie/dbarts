@@ -535,10 +535,10 @@ plainSecond <- function(control = migrationControl()) {
 }
 secondSampler <- plainSecond()
 expect_identical(forestCounts(secondSampler), c(7L, 9L))
-expect_identical(secondSampler$control@n.trees, 9L)
+expect_identical(secondSampler$control@n.trees, NA_integer_)
 copiedTwins <- twins(secondSampler)
-expect_identical(copiedTwins$copy$control@n.trees, 9L)
-expect_identical(copiedTwins$reload$control@n.trees, 9L)
+expect_identical(copiedTwins$copy$control@n.trees, NA_integer_)
+expect_identical(copiedTwins$reload$control@n.trees, NA_integer_)
 expect_identical(copiedTwins$reload$getTrees()$tree[0L], integer(0L))
 # given back to its own formula, none
 handedBack <- warned(plainSecond(secondSampler$control))
