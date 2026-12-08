@@ -4571,10 +4571,11 @@ std::string leafStandardizationMessage(
     size_t dataColumn, bool gp, LeafRefusalDoor door,
     LeafConstantsSource source) {
   using Reason = bartcore::LeafStandardizationError::Reason;
+  // read first, as it reads R objects, so no string is held across a raise
+  std::string label = predictorColumnLabel(dataExpr, dataColumn);
   if (error.reason != Reason::oneValue && error.reason != Reason::noValue &&
       error.reason != Reason::rounding)
-    return leafStandardizationBreakMessage(
-      error, predictorColumnLabel(dataExpr, dataColumn), gp, door, source);
+    return leafStandardizationBreakMessage(error, label, gp, door, source);
   bool rounding = error.reason == Reason::rounding;
   std::string holds = rounding
     ? "holds values whose spread about their center is under 64 times "
@@ -4582,8 +4583,7 @@ std::string leafStandardizationMessage(
       ".Machine$double.eps * ||z||)"
     : error.reason == Reason::oneValue ? "holds one value"
                                        : "holds no observed value";
-  std::string what = "the leaf covariate " +
-                     predictorColumnLabel(dataExpr, dataColumn) + " " + holds;
+  std::string what = "the leaf covariate " + label + " " + holds;
   std::string prior = gp ? "gp()" : "linear()";
   std::string remedies =
     gp ? "state its lengthscale in gp(), drop it from gp(), " : "drop it from " +

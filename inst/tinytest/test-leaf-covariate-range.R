@@ -377,6 +377,37 @@ expect_identical(
     "draws cannot take its center and scale from the data again"
   )
 )
+# a record stating x1 alone under a leaf taking x1 and z: z's center and scale
+# are the sampler's, taken from the data, so a row that breaks under them
+# names the sampler's remedy, at creation and at a setData that takes the
+# record
+zOneFar <- rep(-1.5e308, n)
+zOneFar[n] <- 1.5e308
+partial <- dbartsData(cbind(x1 = x1, z = zOneFar), y)
+partial@standardization <- list(list(
+  center = c(x1 = 0.5),
+  scale = c(x1 = 0.3)
+))
+bothCovariates <- dbartsPriors$linear(c("x1", "z"))
+expect_identical(
+  refusal(dbarts::dbarts(
+    partial,
+    leaf.prior = bothCovariates,
+    sigest = 0.3,
+    control = controlWith(),
+    n.trees = 10L
+  )),
+  overflowText(n)
+)
+s <- dbarts::dbarts(
+  cbind(x1 = x1, z = z),
+  y,
+  leaf.prior = bothCovariates,
+  sigest = 0.3,
+  control = controlWith(),
+  n.trees = 10L
+)
+expect_identical(refusal(s$setData(partial)), overflowText(n, "$setData: "))
 # a value moved far from the center in force: refused keeping the numbers,
 # taken where the update derives them again, under which it gathers
 zMoved <- z

@@ -443,6 +443,10 @@ a day.
   take its center and scale from the data". A gp sampler holding saved draws, which refuses that call
   (dec-A224), keeps "rescale it" and adds "a sampler with gp leaves that holds saved draws cannot take its
   center and scale from the data again".
+- The joint refusal reads R's random seed first. A refused `updatePredictorPerObservationJointly()` takes R's
+  stream before the engine refuses, as the single-sampler door (`$setPredictor(forceUpdate = "partial")`) does:
+  it creates `.Random.seed` where none exists, and a malformed one raises before the leaf refusal. No draw is
+  taken, so a seed that exists comes back unchanged.
 - The corrected center is not more accurate on the four equivalence columns it moves: on each of them the
   old center, the plain sum over the count, was the correctly rounded exact mean, and the corrected one,
   equal to R's `mean()` bit for bit, is one unit in the last place from it. The correction buys accuracy on
