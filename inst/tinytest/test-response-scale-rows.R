@@ -1174,6 +1174,11 @@ xb <- caught(xbart(
 ))
 expect_equal(length(xb$scale), 1L)
 expect_equal(length(xb$others), 0L)
+expect_match(
+  conditionMessage(xb$scale[[1L]]),
+  "the starting sigma are taken from all",
+  fixed = TRUE
+)
 expect_equal(xb$sigmaFallbacks, 0L)
 expect_true(all(is.finite(xb$value)))
 # each fold's sigma is the unweighted fit over its training rows: the floor is

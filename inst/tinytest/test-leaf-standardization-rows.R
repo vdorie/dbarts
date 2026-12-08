@@ -227,8 +227,14 @@ none <- rep(0, n)
 joint <- paste0(
   "fewer than two distinct values of the response are in the likelihood ",
   "(0 of 200 observations are in it), so the response's scale, the ",
-  "prior's center and the center and scale of \"x1\" are taken from all 200"
+  "prior's center, the starting sigma and the center and scale of \"x1\" are ",
+  "taken from all 200"
 )
+# a nbinom fit estimates no starting sigma, and a setData reads none
+noSigma <- function(text) {
+  sub(", the starting sigma and", " and", text, fixed = TRUE)
+}
+jointNoSigma <- noSigma(joint)
 leafOnly <- paste0(
   "no observation is in the likelihood (0 of 200 have a positive weight), ",
   "so the center and scale of \"x1\" are taken from all 200"
@@ -237,7 +243,13 @@ for (kind in c("gaussian", "student", "probit", "ordinal", "nbinom")) {
   made <- fallbacks(make(kind, none))
   expect_identical(
     made$warnings,
-    if (kind %in% c("probit", "ordinal")) leafOnly else joint,
+    if (kind %in% c("probit", "ordinal")) {
+      leafOnly
+    } else if (kind == "nbinom") {
+      jointNoSigma
+    } else {
+      joint
+    },
     info = kind
   )
   expectRecord(made$value, literal(x1), paste("no row in,", kind))
@@ -273,7 +285,8 @@ expect_identical(
   paste0(
     "fewer than two distinct values of the response are in the likelihood ",
     "(0 of 200 observations are in it), so the response's scale, the ",
-    "prior's center and the centers and scales of the leaf covariate in ",
+    "prior's center, the starting sigma and the centers and scales of the ",
+    "leaf covariate in ",
     "column 1 and the leaf covariate in column 2 are taken from all 200"
   )
 )
@@ -287,7 +300,7 @@ for (kind in c("gaussian", "probit")) {
   ))
   expect_identical(
     made$warnings,
-    if (kind == "probit") leafOnly else joint,
+    if (kind == "probit") leafOnly else jointNoSigma,
     info = paste("setData,", kind)
   )
 }
@@ -325,7 +338,7 @@ byHand <- fallbacks({
   new("dbartsSampler", spec$control, spec$model, spec$data)
 })
 expect_identical(length(byHand$warnings), 2L)
-expect_identical(byHand$warnings[2L], joint)
+expect_identical(byHand$warnings[2L], jointNoSigma)
 # then a covariate constant over every row is refused
 flat <- cbind(x1 = rep(0.5, n), x2 = x2)
 expect_error(
@@ -462,7 +475,8 @@ expect_identical(recordOf(stated), list(center = 2, scale = 1))
 oneRow <- paste0(
   "fewer than two distinct values of the response are in the likelihood ",
   "(1 of 200 observations is in it), so the response's scale, the prior's ",
-  "center and the center and scale of \"x1\" are taken from all 200"
+  "center, the starting sigma and the center and scale of \"x1\" are taken ",
+  "from all 200"
 )
 oneRowLeafOf <- function(count) {
   paste0(
@@ -503,7 +517,7 @@ for (gp in c(FALSE, TRUE)) {
   expect_identical(made$warnings, oneRowLeaf, info = paste("probit, gp", gp))
 }
 made <- fallbacks(make("nbinom", oneIn))
-expect_identical(made$warnings, oneRow)
+expect_identical(made$warnings, noSigma(oneRow))
 expectRecord(made$value, literal(x1), "one row in, nbinom")
 # the value read is the response less its offset under gaussian and the count
 # under nbinom: an offset that takes y to one value over the rows in falls
@@ -511,7 +525,8 @@ expectRecord(made$value, literal(x1), "one row in, nbinom")
 halfIn <- paste0(
   "fewer than two distinct values of the response are in the likelihood ",
   "(100 of 200 observations are in it), so the response's scale, the prior's ",
-  "center and the center and scale of \"x1\" are taken from all 200"
+  "center, the starting sigma and the center and scale of \"x1\" are taken ",
+  "from all 200"
 )
 made <- fallbacks(dbarts::dbarts(
   x,
@@ -535,7 +550,7 @@ made <- fallbacks(dbarts::dbarts(
   control = controlWith(),
   n.trees = 10L
 ))
-expect_identical(made$warnings, halfIn)
+expect_identical(made$warnings, noSigma(halfIn))
 expectRecord(made$value, literal(x1), "one count beside differing offsets")
 # the same at a setData that derives the range; one that keeps it reads the
 # leaf from every row too, one row being in, in the leaf's words
@@ -544,7 +559,7 @@ made <- fallbacks(s$setData(
   dbartsData(x, y, weights = oneIn),
   updateScale = TRUE
 ))
-expect_identical(made$warnings, oneRow)
+expect_identical(made$warnings, noSigma(oneRow))
 expectRecord(s, literal(x1), "setData, one row in")
 s <- make()
 range <- s$data@response.range
@@ -792,7 +807,7 @@ expect_identical(
   sub(
     "(1 of 200 observations is",
     "(3 of 200 observations are",
-    oneRow,
+    noSigma(oneRow),
     fixed = TRUE
   )
 )

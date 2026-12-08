@@ -142,7 +142,7 @@ expect_warning(
     forests = list(forest(), forest(basis = ~dose)),
     control = recordControl()
   ),
-  "fewer than two distinct values of the response are in the likelihood (0 of 150 observations are in it), so the response's scale, the prior's center and the scale of forest \"dose\"'s basis are taken from all 150",
+  "fewer than two distinct values of the response are in the likelihood (0 of 150 observations are in it), so the response's scale, the prior's center, the starting sigma and the scale of forest \"dose\"'s basis are taken from all 150",
   fixed = TRUE
 )
 # a value far from the rest on rows of weight zero is no part of the scale,
@@ -298,7 +298,8 @@ expect_identical(
   paste0(
     "fewer than two distinct values of the response are in the likelihood ",
     "(1 of 150 observations is in it), so the response's scale, the prior's ",
-    "center and the scale of forest \"dose\"'s basis are taken from all 150"
+    "center, the starting sigma and the scale of forest \"dose\"'s basis are ",
+    "taken from all 150"
   )
 )
 expect_equal(recordOf(made$value), sd(dose), tolerance = 1e-12)

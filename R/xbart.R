@@ -354,9 +354,6 @@ xbart <- function(
     weights = data@weights
   )
   data <- enforceWeightPolicy(data, family)
-  # one warning for the rows in the likelihood leaving nothing to read a scale
-  # from; a fold that falls back is counted under 'verbose'
-  allRows <- scaleRowsFallBack(data, family)
 
   # match.arg's reading, as 'parallel' has: the default vector is its first
   # entry, and one string is matched partially
@@ -594,6 +591,18 @@ xbart <- function(
   # degrees of freedom. A function is called per fold in their place, with no
   # estimate on all rows. A fixed residual scale reads no estimate, so none
   # is made and no fold fits one: the slot holds the fixed value.
+  # one warning for the rows in the likelihood leaving nothing to read a scale
+  # from; a fold that falls back is counted under 'verbose'. It names the
+  # starting sigma where one is estimated from the rows
+  allRows <- scaleRowsFallBack(
+    data,
+    family,
+    sigma = identical(family, "gaussian") &&
+      is.na(data@sigma) &&
+      is.null(sigestFunction) &&
+      !control@binary &&
+      !is(resid.prior, "dbartsFixedPrior")
+  )
   sigmaPerFold <- NULL
   if (is(resid.prior, "dbartsFixedPrior")) {
     if (is.na(data@sigma) && !control@binary) {

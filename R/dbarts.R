@@ -2056,12 +2056,15 @@ dbarts <- function(
 
   # a latent family's 0/1 case weights are membership, which ride the data
   # object and which the engine composes with any mask installed later
-  sampler <- new(
-    "dbartsSampler",
-    spec$control,
-    spec$model,
-    spec$data,
-    periods = heldPeriods
+  sampler <- withSigmaReadFromAllRows(
+    isTRUE(heldWarning$sigma),
+    new(
+      "dbartsSampler",
+      spec$control,
+      spec$model,
+      spec$data,
+      periods = heldPeriods
+    )
   )
   # the sampler raised one text naming the response with whatever else was
   # read from every row, a multiplier's scale or a leaf's standardization
@@ -3306,6 +3309,20 @@ warnBasisScaleKept <- function(answer, name, n, rowsIn) {
   invisible(NULL)
 }
 
+## Whether the starting sigma, estimated at creation, was read from every row
+## too: set around the creation of a sampler by the caller that knows, which
+## the text of recordBasisScales reads. Where nothing sets it the text leaves
+## the sigma out.
+sigmaFallbackState <- new.env(parent = emptyenv())
+sigmaFallbackState$read <- FALSE
+
+withSigmaReadFromAllRows <- function(read, expr) {
+  old <- sigmaFallbackState$read
+  sigmaFallbackState$read <- read
+  on.exit(sigmaFallbackState$read <- old)
+  expr
+}
+
 ## Records on a sampler's data the scale the engine holds for each numeric
 ## forest's column, where the object has no entry for that forest: a first
 ## creation's, which every later creation from the object is handed. Raises
@@ -3340,6 +3357,7 @@ recordBasisScales <- function(sampler, ptr, active = NULL) {
     return(invisible(NULL))
   }
   n <- length(data@y)
+  sigmaRead <- isTRUE(sigmaFallbackState$read)
   counted <- fallbackCountsRows(sampler$model, data@weights, dataCounts(data))
   labels <- vapply(sampler$model@forests, methods::slot, "", "label")
   named <- vapply(fellBack, forestName, "", labels = labels)
@@ -3383,7 +3401,13 @@ recordBasisScales <- function(sampler, ptr, active = NULL) {
       ),
       if (fallbackCountsRows(sampler$model, data@weights)) {
         paste0(
-          "), so the response's scale and the prior's center are taken from ",
+          "), so the response's scale",
+          if (sigmaRead) {
+            ", the prior's center and the starting sigma"
+          } else {
+            " and the prior's center"
+          },
+          " are taken from ",
           takenFromAll(n),
           ", and ",
           what,
@@ -3392,7 +3416,9 @@ recordBasisScales <- function(sampler, ptr, active = NULL) {
         )
       } else {
         paste0(
-          "), so the response's scale, the prior's center and ",
+          "), so the response's scale, the prior's center",
+          if (sigmaRead) ", the starting sigma",
+          " and ",
           what,
           " are taken from ",
           takenFromAll(n)

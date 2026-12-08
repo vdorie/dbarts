@@ -2421,6 +2421,7 @@ warnRowsFallBack <- function(
     return(invisible(NULL))
   }
   what <- if (length(leaf) > 0L) leafCentersAndScales(leaf)
+  sigmaRead <- range && isTRUE(sigmaFallbackState$read)
   from <- takenFromAll(n, if (subjects) "subject" else "observation")
   countedWord <- counted
   counted <- !isFALSE(counted)
@@ -2433,7 +2434,13 @@ warnRowsFallBack <- function(
       "dbartsScaleFallbackWarning",
       "fewer than two distinct values of the response are in the likelihood (",
       countInLikelihood(rowsIn, n, "observation"),
-      "), so the response's scale and the prior's center are taken from ",
+      "), so the response's scale",
+      if (sigmaRead) {
+        ", the prior's center and the starting sigma"
+      } else {
+        " and the prior's center"
+      },
+      " are taken from ",
       from,
       ", and ",
       what,
@@ -2450,7 +2457,13 @@ warnRowsFallBack <- function(
       countInLikelihood(rowsIn, n, "observation"),
       "), so the response's scale",
       if (is.null(what)) {
-        " and the prior's center"
+        if (sigmaRead) {
+          ", the prior's center and the starting sigma"
+        } else {
+          " and the prior's center"
+        }
+      } else if (sigmaRead) {
+        ", the prior's center, the starting sigma and "
       } else {
         ", the prior's center and "
       }
