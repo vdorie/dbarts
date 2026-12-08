@@ -363,7 +363,11 @@ expect_identical(current(reordered), current(inOrder))
 expect_identical(drawsOf(reordered), drawsOf(inOrder))
 # a data frame names its columns, and is matched the same way
 frameSampler <- namedSampler()
-frameSampler$setResponse(as.data.frame(namedBy(otherCounts, categories))[c(2L, 3L, 1L)])
+frameSampler$setResponse(as.data.frame(namedBy(otherCounts, categories))[c(
+  2L,
+  3L,
+  1L
+)])
 expect_identical(current(frameSampler), namedBy(otherCounts, categories))
 # a name the sampler lacks is refused by name, the sampler as it was
 refused <- namedSampler()
