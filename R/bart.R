@@ -1801,18 +1801,17 @@ bart <- function(
       # being built from the predictors alone, and a test frame's from the
       # test rows, as the formula route of every other family reads them
       if (!is.null(matchedCall$weights)) {
-        multinomialTestWeights <- formulaTestWeights(
+        testRead <- formulaTestWeights(
           matchedCall,
           callingEnv,
-          formula
+          formula,
+          formulaDataNames(data)
         )
+        multinomialTestWeights <- testRead$weights
         # as every other family's formula fit says where the test rows hold
         # none to read
         if (is.null(multinomialTestWeights) && !is.null(matchedCall$test)) {
-          warning(
-            "weights specified but not found in test data - ignoring",
-            call. = FALSE
-          )
+          warning(testWeightsNotFoundWarning(testRead$absent), call. = FALSE)
         }
         multinomialWeightsArgument <- weightsArgumentFormula(
           matchedCall$weights,
@@ -2267,12 +2266,19 @@ extractMultinomialFormulaData <- function(
 }
 
 # The weights of a multinomial fit's test rows on the formula route, read
-# from 'test' as the training weights were read from 'data'; NULL where there
-# is no test frame or it does not hold them.
-formulaTestWeights <- function(matchedCall, callingEnv, formula) {
+# from 'test' as the training weights were read from 'data': a list of the
+# weights, NULL where there is no test frame or it does not hold them, and the
+# columns of 'data' that the expression names and 'test' lacks.
+formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   test <- if (!is.null(matchedCall$test)) eval(matchedCall$test, callingEnv)
   if (!is.data.frame(test)) {
-    return(NULL)
+    return(list(weights = NULL, absent = character()))
+  }
+  # a column of the data that the expression names has to be in the test
+  # frame: a variable of that name elsewhere is not the column
+  absent <- absentTestWeightColumns(matchedCall$weights, dataNames, test)
+  if (length(absent) > 0L) {
+    return(list(weights = NULL, absent = absent))
   }
   frameCall <- as.call(list(
     quote(stats::model.frame),
@@ -2284,12 +2290,12 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula) {
   frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) NULL)
   weights <- if (!is.null(frame)) frame[["(weights)"]]
   if (is.null(weights) || length(weights) != nrow(test)) {
-    return(NULL)
+    return(list(weights = NULL, absent = character()))
   }
   weights <- as.double(weights)
   refuseMissingTestWeights(weights)
   refuseFamilyWeightValues(weights, "multinomial", "'weights.test'")
-  weights
+  list(weights = weights, absent = character())
 }
 
 # A packaged multinomial fit with its test rows' weights, which its test
@@ -3735,6 +3741,7 @@ ingestHurdleData <- function(
       }
     }
   }
+  handed$formula <- markFitDoor(handed$formula)
   ingested <- eval(handOn(dataCall, handed), callingEnv)
   if (!hasZeroOffset && !hasZeroTest) {
     return(ingested)

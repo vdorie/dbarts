@@ -1819,6 +1819,7 @@ dbarts <- function(
   ) {
     attr(handed$formula, binomialResponseAttr) <- TRUE
   }
+  handed$formula <- markFitDoor(handed$formula)
   dataCall <- handOn(dataCall, handed)
   data <- withMatrixResponseRestated(
     "bart()/dbarts()",

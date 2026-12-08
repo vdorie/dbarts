@@ -916,7 +916,36 @@ expect_warning(
   "weights specified but not found in test data - ignoring",
   fixed = TRUE
 )
-rm(weighted2)
+# a variable of the weights column's name outside the test frame is not the
+# column, even with the test rows' count: the warning names the remedy and the
+# test rows are not read at that variable's values
+w <- rep(100, 5L)
+caught <- character()
+fitLookalike <- withCallingHandlers(
+  bart(
+    y ~ X1 + X2,
+    weighted2,
+    test = weighted2[1:5, setdiff(names(weighted2), "w")],
+    weights = w,
+    family = "multinomial",
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  warning = function(cond) {
+    caught <<- c(caught, conditionMessage(cond))
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(
+  caught,
+  "weights specified but not found in test data - ignoring; add the column 'w' to 'test'"
+)
+expect_null(fitLookalike$weights.test)
+rm(weighted2, w, fitLookalike, caught)
 expect_error(
   dbarts(x2, factor(rep("only", n2)), family = "multinomial"),
   "at least 2 levels; to declare levels that no row takes, give the response as factor(y, levels = ...)",

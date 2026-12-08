@@ -631,6 +631,30 @@ expect_error(
   ),
   naTestMsg
 )
+# one row says it in the singular
+naTest1 <- test.frame
+naTest1$weights[5L] <- NA
+expect_error(
+  bart(
+    y ~ a + b + c,
+    train.frame,
+    test = naTest1,
+    weights = weights,
+    n.trees = 10L,
+    n.burn = 10L,
+    n.samples = 10L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  paste0(
+    "the weight of the test row 5 is missing; fill it, drop that row from ",
+    "'test', or fit without it and give predict(fit, newdata, ",
+    "na.action = na.pass) the row to leave at NA draws"
+  ),
+  fixed = TRUE
+)
+rm(naTest1)
 # a multinomial fit's test frame too
 mnTrain <- data.frame(
   a = train.frame$a,

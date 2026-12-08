@@ -149,6 +149,48 @@ expect_warning(
 )
 expect_null(data@weights.test)
 
+# a variable of the weights column's name outside the test frame is not the
+# column, even with the test rows' count: they are read at weight 1, with the
+# warning naming the remedy, as predict reads them from the new data alone
+lookalike <- rep(100, nrow(noResponse))
+trainData$lookalike <- trainData$weights
+# a warning ends an expression under expect_warning before its value is
+# assigned, so the object is built with the warning caught
+readWithWarning <- function(weightsExpr) {
+  caught <- character()
+  built <- withCallingHandlers(
+    eval(bquote(
+      dbarts::dbartsData(
+        modelFormula,
+        trainData,
+        test = noResponse,
+        weights = .(weightsExpr)
+      )
+    )),
+    warning = function(w) {
+      caught <<- c(caught, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(data = built, warnings = caught)
+}
+read <- readWithWarning(quote(lookalike))
+expect_identical(
+  read$warnings,
+  "weights specified but not found in test data - ignoring; add the column 'lookalike' to 'test'"
+)
+expect_null(read$data@weights.test)
+expect_equal(read$data@weights, trainData$lookalike)
+# an expression naming a column of the data beside one that is not is judged on
+# the columns it names
+read <- readWithWarning(quote(lookalike * weights))
+expect_identical(
+  read$warnings,
+  "weights specified but not found in test data - ignoring; add the column 'lookalike' to 'test'"
+)
+expect_null(read$data@weights.test)
+rm(lookalike, read, readWithWarning)
+
 # nor is a variable of another length than the test rows
 wrongLength <- trainData$weights
 expect_warning(
@@ -173,9 +215,27 @@ expect_error(
     test = naTest,
     weights = weights
   ),
-  "the weights of the test rows 2 are missing",
+  "the weight of the test row 2 is missing; fill it, or drop that row from 'test'",
   fixed = TRUE
 )
+# a bare dbartsData() has no fit to give predict's na.action to, so its
+# refusal does not advise it; several rows read as a plural
+naTest2 <- naTest
+naTest2$weights[c(2L, 5L)] <- NA_real_
+bareRefusal <- tryCatch(
+  dbarts::dbartsData(
+    modelFormula,
+    trainData,
+    test = naTest2,
+    weights = weights
+  ),
+  error = conditionMessage
+)
+expect_identical(
+  bareRefusal,
+  "the weights of the test rows 2, 5 are missing; fill them, or drop those rows from 'test'"
+)
+rm(naTest2, bareRefusal)
 negativeTest <- noResponse
 negativeTest$weights[2L] <- -1
 expect_error(

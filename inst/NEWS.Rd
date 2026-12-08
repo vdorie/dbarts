@@ -771,7 +771,12 @@
             object as the rows in, and a weight of 0 takes a row out of
             the likelihood on every family. A test sample's weights mean
             what the fit's do, and \code{predict}'s weights on a count
-            family are new trials, a 0 drawing none.
+            family are new trials, a 0 drawing none. Where the weights name
+            a column of the data that \code{test} lacks, as 0.9-34 did, the
+            fit warns that the weights are not found in \code{test}, now
+            naming the column to add, and draws the test rows at weight 1,
+            as \code{predict} does; a variable of that name outside
+            \code{test} is not read in its place.
       \item A binomial response. Under \code{family = binomial} or
             \code{"logistic"}, \code{bart}, \code{dbarts} and \code{xbart}
             take \code{cbind(successes, failures)} on a formula, or an

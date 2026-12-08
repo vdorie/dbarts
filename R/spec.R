@@ -652,20 +652,67 @@ enforceWeightPolicy <- function(data, family) {
 }
 
 ## A test frame's missing weight, refused naming the rows and the remedies.
-refuseMissingTestWeights <- function(weights) {
+## Where there is no fit yet, a bare dbartsData(), predict's na.action is not
+## the remedy, so 'fit' is FALSE there and the refusal stops at filling the
+## weights or dropping the rows.
+refuseMissingTestWeights <- function(weights, fit = TRUE) {
   if (anyNA(weights)) {
     rows <- which(is.na(weights))
+    several <- length(rows) > 1L
     stop(
-      "the weights of the test rows ",
+      "the weight",
+      if (several) "s",
+      " of the test row",
+      if (several) "s",
+      " ",
       toString(utils::head(rows, 5L)),
       if (length(rows) > 5L) paste0(" and ", length(rows) - 5L, " more"),
-      " are missing; fill them, drop those rows from 'test', or fit without ",
-      "them and give predict(fit, newdata, na.action = na.pass) the rows to ",
-      "leave at NA draws",
+      if (several) " are" else " is",
+      " missing; fill ",
+      if (several) "them" else "it",
+      ", ",
+      if (fit) "drop " else "or drop ",
+      if (several) "those rows" else "that row",
+      " from 'test'",
+      if (fit) {
+        paste0(
+          ", or fit without ",
+          if (several) "them" else "it",
+          " and give predict(fit, newdata, na.action = na.pass) the ",
+          if (several) "rows" else "row",
+          " to leave at NA draws"
+        )
+      },
       call. = FALSE
     )
   }
   invisible(NULL)
+}
+
+## The columns of the fit's data that a weights expression names and the test
+## frame lacks. A variable of such a name elsewhere is not the column, so the
+## test rows are read at weight 1 and not at weights the fit never meant for
+## them, as predict reads them from the new data alone.
+absentTestWeightColumns <- function(weights, dataNames, test) {
+  testNames <- if (is.data.frame(test)) names(test) else colnames(test)
+  setdiff(intersect(all.vars(weights), dataNames), testNames)
+}
+
+## The warning for test rows whose weights cannot be read, naming the columns
+## to add where the test frame lacks some.
+testWeightsNotFoundWarning <- function(absent = character()) {
+  paste0(
+    "weights specified but not found in test data - ignoring",
+    if (length(absent) > 0L) {
+      paste0(
+        "; add the column",
+        if (length(absent) > 1L) "s",
+        " ",
+        paste0("'", absent, "'", collapse = ", "),
+        " to 'test'"
+      )
+    }
+  )
 }
 
 ## The values 'family' takes as weights, 'what' naming whose they are.

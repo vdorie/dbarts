@@ -2481,6 +2481,17 @@ classifyResponse <- function(y) {
 ## logistic family.
 binomialResponseAttr <- "dbartsBinomialResponse"
 
+## The attribute a fit's entry point sets on the formula it hands the data
+## object, so that a refusal there can advise what a fit's caller can do and a
+## bare dbartsData() call's cannot.
+fitDoorAttr <- "dbartsFitDoor"
+markFitDoor <- function(formula) {
+  if (is.formula(formula)) {
+    attr(formula, fitDoorAttr) <- TRUE
+  }
+  formula
+}
+
 ## A data frame as the matrix interface's response, one rule for every
 ## family: an all-numeric frame is its numeric matrix (a single column its
 ## vector, as d[[1]] is), which the family then reads as it reads any matrix
@@ -3321,6 +3332,7 @@ dbartsData <- function(
   # set by dbarts() on a formula under a logistic family, whose two-column
   # response is then a binomial's successes and failures
   binomialResponse <- isTRUE(attr(formula, binomialResponseAttr, exact = TRUE))
+  fitDoor <- isTRUE(attr(formula, fitDoorAttr, exact = TRUE))
   formulaCounts <- NULL
   dataIsMissing <- missing(data)
   testIsMissing <- missing(test)
@@ -4459,10 +4471,22 @@ dbartsData <- function(
         )),
         list(data = test)
       )
-      tryResult <- tryCatch(
-        eval(testFrameCall, parent.frame()),
-        error = function(e) e
+      # a column of the data that the expression names has to be in the test
+      # frame: a variable of that name elsewhere is not the column, so the
+      # test rows would read weights the fit never meant for them
+      absentColumns <- absentTestWeightColumns(
+        matchedCall$weights,
+        if (!dataIsMissing) formulaDataNames(data),
+        test
       )
+      tryResult <- if (length(absentColumns) > 0L) {
+        simpleError("absent")
+      } else {
+        tryCatch(
+          eval(testFrameCall, parent.frame()),
+          error = function(e) e
+        )
+      }
       testWeights <- if (inherits(tryResult, "error")) {
         NULL
       } else {
@@ -4473,10 +4497,7 @@ dbartsData <- function(
         inherits(tryResult, "error") ||
           (!is.null(testWeights) && length(testWeights) != nrow(x.test))
       ) {
-        warning(
-          "weights specified but not found in test data - ignoring",
-          call. = FALSE
-        )
+        warning(testWeightsNotFoundWarning(absentColumns), call. = FALSE)
       } else {
         # the training weights' own checks and coding
         if (!is.null(testWeights)) {
@@ -4658,7 +4679,7 @@ dbartsData <- function(
   # a test weight is held as a training weight is: a missing one is refused
   # here as every door refuses the object, and a negative or infinite one
   if (!is.null(weights.test)) {
-    refuseMissingTestWeights(weights.test)
+    refuseMissingTestWeights(weights.test, fit = fitDoor)
     if (any(weights.test < 0)) {
       stop("'weights.test' must all be non-negative", call. = FALSE)
     }

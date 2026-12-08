@@ -364,7 +364,7 @@ rbart_vi <- function(
   dataCall <- handOn(
     dataCall,
     c(
-      list(formula = formula),
+      list(formula = markFitDoor(formula)),
       if (!missing(data)) list(data = data),
       if (!missing(test)) list(test = test)
     )
