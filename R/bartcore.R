@@ -747,7 +747,12 @@ codePredictorFrame <- function(x.train, x) {
     )
   }
   if (ncol(x) != p) {
-    stop("dimension of x must be equal to ", p, call. = FALSE)
+    stop(
+      "dimension of x must be equal to ",
+      p,
+      ": a full update takes one column per predictor, and 'column' updates one",
+      call. = FALSE
+    )
   }
   names <- colnames(x.train)
   order <- matchSamplerNames(
@@ -1116,8 +1121,9 @@ codeJointColumnUpdate <- function(samplers, x, columnIndices, columnName) {
         i,
         " differs from sampler ",
         first,
-        "), so one value would be a different level in each; update them in ",
-        "separate calls, or create them with the same levels in the same order"
+        "), so one value would be a different level in each; create them ",
+        "with the same levels in the same order, or update them in separate ",
+        "calls, which gives up the joint acceptance of each row"
       )
     }
   }
@@ -1360,7 +1366,12 @@ bartcoreSamplerSetPredictor <- function(
   if (is.null(column)) {
     if (!is.null(xDim)) {
       if (xDim[2L] != ncol(currentX)) {
-        stop("dimension of x must be equal to ", ncol(currentX))
+        stop(
+          "dimension of x must be equal to ",
+          ncol(currentX),
+          ": a full update takes one column per predictor, and 'column' ",
+          "updates one"
+        )
       }
       if (xDim[1L] != nrow(currentX)) {
         stop("dimension of x must be equal to ", nrow(currentX))

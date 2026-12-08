@@ -25,7 +25,8 @@ updatePredictorPerObservationJointly(samplers, x, column, updateState = NULL)
     Numbers are refused for such a column, as \code{setPredictor} refuses them for a named column,
     even where the labels are numerals. One value is one level in every sampler only if they hold the
     column with the same levels in the same order, so samplers that hold it as a factor with different
-    levels are refused; update them in separate calls. Labels are also refused when one sampler holds
+    levels are refused; create them with the same levels in the same order, since separate calls give up
+    the joint acceptance of each row. Labels are also refused when one sampler holds
     the column as a number.
   }
   \item{column}{

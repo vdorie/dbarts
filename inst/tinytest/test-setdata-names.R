@@ -258,7 +258,20 @@ invisible(sampler$setPredictor(rev(frame.nm$a), 1L))
 expect_equal(as.numeric(sampler$data@x[, 1L]), rev(frame.nm$a))
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a, b = new.nm$b, a2 = new.nm$a)),
-  pattern = "dimension of x must be equal to 2"
+  pattern = paste0(
+    "dimension of x must be equal to 2: a full update takes one column per ",
+    "predictor, and 'column' updates one"
+  ),
+  fixed = TRUE
+)
+# too few columns say it too
+expect_error(
+  sampler$setPredictor(data.frame(a = new.nm$a)),
+  pattern = paste0(
+    "dimension of x must be equal to 2: a full update takes one column per ",
+    "predictor, and 'column' updates one"
+  ),
+  fixed = TRUE
 )
 
 # three columns, handed in each cyclic order: a permutation of two is its own

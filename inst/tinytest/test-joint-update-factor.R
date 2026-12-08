@@ -443,8 +443,9 @@ refusedNothingTouched <- function(samplers, given, name, message, info) {
   }
 }
 tail2 <- paste0(
-  "), so one value would be a different level in each; update them in ",
-  "separate calls, or create them with the same levels in the same order"
+  "), so one value would be a different level in each; create them with the ",
+  "same levels in the same order, or update them in separate calls, which ",
+  "gives up the joint acceptance of each row"
 )
 codes <- as.integer(factor(newF, levels = lv$f)) - 1L
 for (given in list(newF, factor(newF), codes, as.double(codes), rep(TRUE, n))) {

@@ -95,7 +95,12 @@ expect_error(
 n <- length(testData$y)
 expect_error(
   sampler$setPredictor(matrix(numeric(n * 3L), n)),
-  paste0("dimension of x must be equal to ", ncol(sampler$data@x))
+  paste0(
+    "dimension of x must be equal to ",
+    ncol(sampler$data@x),
+    ": a full update takes one column per predictor, and 'column' updates one"
+  ),
+  fixed = TRUE
 )
 expect_error(
   sampler$setPredictor(matrix(numeric((n - 1L) * 2L), n - 1L)),
