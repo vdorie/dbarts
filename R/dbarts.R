@@ -2056,15 +2056,13 @@ dbarts <- function(
 
   # a latent family's 0/1 case weights are membership, which ride the data
   # object and which the engine composes with any mask installed later
-  sampler <- withSigmaReadFromAllRows(
-    isTRUE(heldWarning$sigma),
-    new(
-      "dbartsSampler",
-      spec$control,
-      spec$model,
-      spec$data,
-      periods = heldPeriods
-    )
+  sampler <- new(
+    "dbartsSampler",
+    spec$control,
+    spec$model,
+    spec$data,
+    periods = heldPeriods,
+    sigmaFromRows = isTRUE(heldWarning$sigma)
   )
   # the sampler raised one text naming the response with whatever else was
   # read from every row, a multiplier's scale or a leaf's standardization
@@ -3309,28 +3307,20 @@ warnBasisScaleKept <- function(answer, name, n, rowsIn) {
   invisible(NULL)
 }
 
-## Whether the starting sigma, estimated at creation, was read from every row
-## too: set around the creation of a sampler by the caller that knows, which
-## the text of recordBasisScales reads. Where nothing sets it the text leaves
-## the sigma out.
-sigmaFallbackState <- new.env(parent = emptyenv())
-sigmaFallbackState$read <- FALSE
-
-withSigmaReadFromAllRows <- function(read, expr) {
-  old <- sigmaFallbackState$read
-  sigmaFallbackState$read <- read
-  on.exit(sigmaFallbackState$read <- old)
-  expr
-}
-
 ## Records on a sampler's data the scale the engine holds for each numeric
 ## forest's column, where the object has no entry for that forest: a first
 ## creation's, which every later creation from the object is handed. Raises
 ## the one warning where the engine read a scale from every row: under
 ## gaussian with the response's, whose scale was read from every row too;
 ## under probit and logistic counting the rows of positive weight the
-## creation mask 'active' keeps, fewer than two.
-recordBasisScales <- function(sampler, ptr, active = NULL) {
+## creation mask 'active' keeps, fewer than two. 'sigmaFromRows' says the
+## starting sigma was estimated from every row too, which the text then names.
+recordBasisScales <- function(
+  sampler,
+  ptr,
+  active = NULL,
+  sigmaFromRows = FALSE
+) {
   data <- sampler$data
   numForests <- length(data@bases)
   scales <- dataBasisScale(data)
@@ -3357,7 +3347,7 @@ recordBasisScales <- function(sampler, ptr, active = NULL) {
     return(invisible(NULL))
   }
   n <- length(data@y)
-  sigmaRead <- isTRUE(sigmaFallbackState$read)
+  sigmaRead <- isTRUE(sigmaFromRows)
   counted <- fallbackCountsRows(sampler$model, data@weights, dataCounts(data))
   labels <- vapply(sampler$model@forests, methods::slot, "", "label")
   named <- vapply(fellBack, forestName, "", labels = labels)
@@ -3904,7 +3894,8 @@ dbartsSampler <- setRefClass(
       data,
       ...,
       active = NULL,
-      periods = NULL
+      periods = NULL,
+      sigmaFromRows = FALSE
     ) {
       if (!inherits(control, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
@@ -3981,7 +3972,7 @@ dbartsSampler <- setRefClass(
       # sampler's own data object and never on the caller's
       recordDerived(.self, .self$pointer, created$records)
       if (length(model@forests) >= 2L) {
-        recordBasisScales(.self, .self$pointer, active)
+        recordBasisScales(.self, .self$pointer, active, sigmaFromRows)
       }
       # after the call, so a refused creation never spends the warning's key;
       # re-creation from state (getPointer, setState) does not come through
@@ -4035,7 +4026,8 @@ dbartsSampler <- setRefClass(
             (is.null(data@weights) || all(data@weights > 0)),
           subjects = units$subjects,
           counted = fallbackCountsRows(model, data@weights, dataCounts(data)),
-          countedRange = fallbackCountsRange(model, data@weights)
+          countedRange = fallbackCountsRange(model, data@weights),
+          sigmaFromRows = sigmaFromRows
         )
       }
 

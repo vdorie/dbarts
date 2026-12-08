@@ -2394,6 +2394,7 @@ fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
 ## into its own. 'counted' says the leaf's numbers were read from every row at
 ## its weight's count (fallbackCountsRows), the range from every row alike
 ## unless 'countedRange' (fallbackCountsRange) says it was read so too.
+## 'sigmaFromRows' says the starting sigma was estimated from every row too.
 warnRowsFallBack <- function(
   n,
   rowsIn,
@@ -2403,7 +2404,8 @@ warnRowsFallBack <- function(
   byMask = FALSE,
   subjects = FALSE,
   counted = FALSE,
-  countedRange = FALSE
+  countedRange = FALSE,
+  sigmaFromRows = FALSE
 ) {
   if (!is.null(periods) && length(leaf) > 0L) {
     periods$message <- sub(
@@ -2421,7 +2423,7 @@ warnRowsFallBack <- function(
     return(invisible(NULL))
   }
   what <- if (length(leaf) > 0L) leafCentersAndScales(leaf)
-  sigmaRead <- range && isTRUE(sigmaFallbackState$read)
+  sigmaRead <- range && isTRUE(sigmaFromRows)
   from <- takenFromAll(n, if (subjects) "subject" else "observation")
   countedWord <- counted
   counted <- !isFALSE(counted)

@@ -693,6 +693,22 @@ for (case in names(creationCases)) {
     info = info
   )
 }
+# a basis whose scale is read from every row too is named in the one text
+# beside the response's, and so is the starting sigma
+basisMade <- caught(sampler(
+  yA,
+  weights = creationCases$none$w,
+  forests = list(
+    dbartsForests$forest(),
+    dbartsForests$forest(basis = ~dose)
+  )
+))
+expect_equal(length(basisMade$scale), 1L)
+expect_true(grepl(
+  "the prior's center, the starting sigma and the scale of forest",
+  conditionMessage(basisMade$scale[[1L]]),
+  fixed = TRUE
+))
 # a bart fit records no stand-in, and a verbose fit counts every row
 fit <- caught(bart(
   x,
