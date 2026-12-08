@@ -1809,7 +1809,7 @@ refuseObjectSavedBy09x <- function(...) {
             dbartsData = paste0(
               "rebuild it from the original formula and data with dbartsData()"
             ),
-            dbartsModel = "build it again with dbartsModel()",
+            dbartsModel = "create the sampler again from the original formula and data",
             "rebuild it with dbartsControl()"
           ),
           call. = FALSE

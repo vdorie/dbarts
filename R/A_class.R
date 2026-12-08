@@ -1421,3 +1421,8 @@ methods::setMethod("show", "dbartsControl", function(object) {
   refuseObjectSavedBy09x(object)
   methods::showDefault(object)
 })
+
+methods::setMethod("show", "dbartsModel", function(object) {
+  refuseObjectSavedBy09x(object)
+  methods::showDefault(object)
+})

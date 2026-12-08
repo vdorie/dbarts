@@ -1109,6 +1109,32 @@ expect_error(
   oldDataMsg
 )
 expect_silent(capture.output(print(dbarts::dbartsData(xFD, yFD))))
+# the same refusals from objects a 0.9-34 session saved: its data object,
+# control and model, which the strip above only imitates
+saved09 <- readRDS("fixtures/saved-0.9-34.rds")
+expect_error(print(saved09$data), oldDataMsg)
+expect_error(print(saved09$control), oldControlMsg)
+expect_error(print(saved09$model), "model was saved by dbarts 0.9-x")
+expect_error(
+  liveSampler$setModel(saved09$model),
+  "model was saved by dbarts 0.9-x, which dbarts 1.0-0 cannot read; create"
+)
+expect_error(liveSampler$setData(saved09$data), oldDataMsg)
+expect_error(liveSampler$setControl(saved09$control), oldControlMsg)
+# the spec door takes a control as dbarts() does
+expect_error(
+  dbarts::dbartsSpec(dbarts::dbartsData(xFD, yFD), control = saved09$control),
+  oldControlMsg
+)
+expect_error(
+  dbarts::dbartsSpec(dbarts::dbartsData(xFD, yFD), control = oldControl),
+  oldControlMsg
+)
+expect_error(
+  dbarts::dbartsSpec(saved09$data, control = dbarts::dbartsControl()),
+  oldDataMsg
+)
+rm(saved09)
 rm(oldData, oldControl, liveSampler, quickOld)
 # print of a saved fit shows its call and the refit sentence as a note
 savedPrintOut <- character()

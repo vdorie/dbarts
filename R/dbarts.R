@@ -4395,6 +4395,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(newModel, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
       }
+      refuseObjectSavedBy09x(newModel)
       modelStructureRefusal(.self, newModel)
       # the tree prior's depth is read in R, before the bridge could refuse a
       # value in words that name no door
