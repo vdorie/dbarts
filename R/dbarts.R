@@ -2195,7 +2195,8 @@ donorMapsAreIdentity <- function(maps) {
 # ordered factor. NULL where either side has no column names or a duplicated
 # or empty one. Refused, naming door's argument and object, a donor sharing no
 # name with the sampler. A column an unordered factor on one side alone is
-# read as one the sampler lacks, and said in kindChanged, a message a column.
+# read as one the sampler lacks, and said in kindChanged, a message a column
+# the donor splits on.
 donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   x <- sampler$data@x
   donorX <- donorSampler$data@x
@@ -2238,26 +2239,32 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   # donor's splits, as one the sampler lacks has none: it is read as lacking
   lacked <- donorNames[is.na(columns)]
   kindChanged <- character(0L)
+  donorSplits <- unlist(lapply(donorState, function(chain) {
+    lapply(chain$forests, `[[`, "tree.vars")
+  }))
   for (i in which(!is.na(columns))) {
     j <- columns[i]
     if (
       (donorTypes[i] == CATEGORICAL_VARIABLE) !=
         (types[j] == CATEGORICAL_VARIABLE)
     ) {
-      kindChanged <- c(
-        kindChanged,
-        paste0(
-          "warm start: the donor's column '",
-          donorNames[i],
-          "' is ",
-          kindOf(donorTypes, donorTables, i),
-          " and this ",
-          door[2L],
-          "'s ",
-          kindOf(types, tables, j),
-          ", so splits on it are pruned"
+      # said only where the donor has a split there to prune
+      if (i %in% donorSplits) {
+        kindChanged <- c(
+          kindChanged,
+          paste0(
+            "warm start: the donor's column '",
+            donorNames[i],
+            "' is ",
+            kindOf(donorTypes, donorTables, i),
+            " and this ",
+            door[2L],
+            "'s ",
+            kindOf(types, tables, j),
+            ", so splits on it are pruned"
+          )
         )
-      )
+      }
       columns[i] <- NA_integer_
     }
   }
@@ -4523,7 +4530,9 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       status = NULL
     ) {
-      "Changes the response against which the sampler is fitted, and, for an aft (survival) sampler given a non-null status, its censoring structure in the same call; an aft sampler also reads a Surv or a two-column (time, status) matrix or data frame as creation does, and a hazard sampler refuses one, its response being the per-period event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into data@y; a 0/1 probit or logistic sampler holds no counts and mirrors none."
+      "Changes the response against which the sampler is fitted, and, for an aft (survival) sampler given a non-null status, its censoring structure in the same call; an aft sampler also reads a Surv or a two-column (time, status)
+      matrix or data frame as creation does, and a hazard sampler refuses one, its response being the per-period
+      event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into data@y; a 0/1 probit or logistic sampler holds no counts and mirrors none."
       updateState <- checkUpdateState(updateState)
       # a caller porting $setResponse(y, updateState) from before the
       # updateScale/updateState reorder gets the same TRUE/FALSE/NA in the
@@ -5640,8 +5649,9 @@ dbartsSampler <- setRefClass(
        its forest does not allow, a missing-value side on a column that has
        never held a missing value, monotone leaf values out of order, linear
        slopes this sampler does not take, a split on a column it lacks, one
-       an unordered factor on one side alone, or one its levels cannot place, more trees than this sampler holds
-       or, under blocks, trees the blocks cannot take as they stand - is not
+       an unordered factor on one side alone, or one its levels cannot
+       place, more trees than this sampler holds or, under blocks, trees the
+       blocks cannot take as they stand - is not
        installed: the sampler is left as it was and FALSE is returned. With
        forceUpdate = TRUE such a donor is installed with the changes, the
        trees whose fits vary most going in where not all can, and NULL is

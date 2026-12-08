@@ -135,6 +135,16 @@ expect_identical(
 )
 expect_identical(forced$warnings, character(0L))
 expect_false(any(stateOf(recipient)[[1L]]$forests[[1L]]$tree.vars < -1L))
+# a donor with no split on the column has nothing to prune, and says nothing
+unsplit <- make(split.probs = c(a = 1, b = 1, o = 1, f = 0))
+invisible(unsplit$run(60L, 5L))
+expect_identical(
+  kindMessage(make(numericF)$installTrees(
+    unsplit,
+    forceUpdate = TRUE
+  ))$messages,
+  character(0L)
+)
 # an unforced call says nothing
 expect_identical(
   kindMessage(make(numericF)$installTrees(donor))$messages,

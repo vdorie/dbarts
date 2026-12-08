@@ -50,12 +50,13 @@ samplePriorPredictive(
     written as a count matrix. On an aft (survival) sampler the draw is on the log-time
     scale (the model fits \eqn{\log T}{log T}), and on a heteroscedastic one the noise is drawn at
     a prior draw of that observation's own \eqn{s(x)}{s(x)} rather than at a scalar sigma.
-    With no \code{x.test}, a precision-weighted gaussian or Student-t sampler draws the noise at
-    each training row as the posterior \code{"ppd"} does: sd
-    \eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)} at a row of weight \eqn{w}{w}, and \code{NA} at a row
-    of weight 0 or one the sampler's active-row mask leaves out. Rows of an \code{x.test} are drawn at
-    unit weight, as \code{predict} does given no weights, and frequency weights, which count copies of
-    an observation, change nothing: each draw is one observation.
+    With no \code{x.test}, the noise at each training row is drawn as the posterior \code{"ppd"} draws
+    it. A precision-weighted gaussian or Student-t sampler draws sd
+    \eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)} at a row of weight \eqn{w}{w}. A row of weight 0, or one
+    the sampler's active-row mask leaves out, is \code{NA}, under either reading of the weights.
+    Frequency weights, which count copies of an observation, scale nothing: each draw is one
+    observation. Rows of an \code{x.test} are drawn at unit weight, as \code{predict} does given no
+    weights.
   }
   \item{offset.test}{
     A numeric offset added to the forest sum, as in \code{\link[=dbartsSampler-class]{predict}};

@@ -901,6 +901,25 @@ noiseSeeded <- function(sampler) {
   ppd - samplePriorPredictive(sampler, n.samples = 10L, type = "ev")
 }
 expect_equal(noiseSeeded(frequencySampler), noiseSeeded(unitFixed))
+# a row of frequency weight 0 is NA, as the posterior's draw at it is
+frequencyZero <- weightsPrior
+frequencyZero[5L] <- 0
+expect_warning(
+  zeroSampler <- dbarts(
+    xPrior,
+    yPrior,
+    weights = frequencyZero,
+    weights.type = "frequency",
+    family = dbartsFamilies$gaussian(sigma = fixed(1)),
+    n.trees = 5L,
+    control = control.seeded
+  ),
+  "left out of the likelihood",
+  fixed = TRUE
+)
+zeroDraws <- samplePriorPredictive(zeroSampler, n.samples = 4L, type = "ppd")
+expect_identical(which(colSums(is.na(zeroDraws)) == 4L), 5L)
+expect_identical(sum(is.na(zeroDraws)), 4L)
 
 # an improper leaf prior has no prior draws, by either spelling
 for (prior in list(normal(sd = invchi(3, 0)), normal(k = chi(1.5, Inf)))) {
