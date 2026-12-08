@@ -325,7 +325,7 @@ expect_error(
 )
 expect_error(
   fitHurdle(dNA[, c("a", "b")], dNA$y, offset = list(zero = dNA$u)),
-  "'offset' contains missing values"
+  "'offset' cannot be NA; use na.action = na.omit to drop those rows"
 )
 
 # --- a data object has one offset slot, and what is written beside it is ignored ------------------------
