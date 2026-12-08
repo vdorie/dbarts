@@ -2881,7 +2881,7 @@ public:
       }
       for (auto& chain : chains_)
         chain->rederiveStandardization(kept, anyKept ? marks.data() : replaced,
-                                       rows, rows);
+                                       rows);
     } else {
       (void) replaced;
       (void) tooFewUnitsIn;

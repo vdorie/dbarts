@@ -4700,14 +4700,14 @@ public:
 
   /// Rewrites \p forest's linear coefficients from the standardization
   /// \p previous into the one its leaf holds now, its mark read at the rows
-  /// \p markRows reads, the live \p blocks (per tree, indexed by node,
-  /// intercept first) and the saved draws in \p kept, so that each leaf stays
-  /// the function of the raw covariates it was. Equal standardizations move
+  /// \p rows reads, the live \p blocks (per tree, indexed by node, intercept
+  /// first) and the saved draws in \p kept, so that each leaf stays the
+  /// function of the raw covariates it was. Equal standardizations move
   /// nothing.
   void convertLinearForest(Forest<L, ResidT>& forest, TreeParameters& blocks,
                            const LeafStandardization& previous,
-                           SavedDrawSlots kept, const LeafRows& markRows) {
-    LeafStandardization current = forest.leaf.standardization(markRows);
+                           SavedDrawSlots kept, const LeafRows& rows) {
+    LeafStandardization current = forest.leaf.standardization(rows);
     if (previous == current) return;
     size_t numParams = forest.leaf.numParams();
     for (size_t t = 0; t < forest.numTrees; ++t)
@@ -4727,8 +4727,8 @@ public:
   }
 
   /// Derives every forest's leaf covariate standardization again over the
-  /// covariates the store holds at the rows \p leafRows reads, its mark read
-  /// before and after at the rows \p markRows reads, a gp leaf's
+  /// covariates the store holds at the rows \p rows reads, its mark read
+  /// before and after at the same rows, a gp leaf's
   /// lengthscales with it where its model supplies none, at the covariates
   /// whose predictor column \p replaced marks (a byte per predictor; null
   /// marks every one), the others held, and rewrites a linear leaf's
@@ -4748,12 +4748,11 @@ public:
   /// old basis.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
-                               const LeafRows& leafRows,
-                               const LeafRows& markRows) {
+                               const LeafRows& rows) {
     static_assert(L::hasVectorParams || L::hasFunctionParams,
                   "only a leaf that takes covariates has constants to derive");
     try {
-      rederiveEveryStandardization(kept, replaced, leafRows, markRows);
+      rederiveEveryStandardization(kept, replaced, rows);
     } catch (...) {
       // the test covariates keep their count, so this allocates nothing
       for (Forest<L, ResidT>& forest : forests_)
@@ -4767,8 +4766,7 @@ public:
   /// covariates only.
   void rederiveEveryStandardization(SavedDrawSlots kept,
                                     const std::uint8_t* replaced,
-                                    const LeafRows& leafRows,
-                                    const LeafRows& markRows) {
+                                    const LeafRows& rows) {
     std::vector<double> held;
     for (Forest<L, ResidT>& forest : forests_) {
       SuppliedStandardization supplied =
@@ -4777,10 +4775,9 @@ public:
           : heldStandardization(forest.leaf, held, replaced);
       if constexpr (L::hasVectorParams) {
         size_t n = data_.numObservations;
-        LeafStandardization previous = forest.leaf.standardization(markRows);
-        forest.leaf.reinitialize(data_, supplied, leafRows);
-        convertLinearForest(forest, forest.paramsByTree, previous, kept,
-                            markRows);
+        LeafStandardization previous = forest.leaf.standardization(rows);
+        forest.leaf.reinitialize(data_, supplied, rows);
+        convertLinearForest(forest, forest.paramsByTree, previous, kept, rows);
         misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
         forest.totalFitsScale = 1.0;
         for (size_t t = 0; t < forest.numTrees; ++t) {
@@ -4788,7 +4785,7 @@ public:
           addTreeFitsToTotal(forest, t);
         }
       } else {
-        forest.leaf.reinitialize(data_, supplied, leafRows);
+        forest.leaf.reinitialize(data_, supplied, rows);
       }
     }
   }
