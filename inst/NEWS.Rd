@@ -109,9 +109,13 @@
             method call, each saying to refit; \code{print} of such a fit shows its
             call and says the same as a note; \code{fitted}, \code{residuals}, \code{summary} and
             \code{extract} of the saved draws still work. A
-            \code{dbartsData} object saved by 0.9-34 keeps its old factor
-            coding and fits differently from one built fresh; rebuild it
-            with \code{\link{dbartsData}}.
+            \code{dbartsData} or \code{dbartsControl} object saved by
+            0.9-34 is refused, at \code{bart}, \code{dbarts}, \code{xbart},
+            \code{bartBT}, \code{dbartsData}, \code{dbartsSpec},
+            \code{$setData}, \code{$setControl}, \code{model.frame} and
+            \code{print}, with a message to rebuild it from the original
+            formula and data (\code{\link{dbartsData}},
+            \code{\link{dbartsControl}}).
       \item A data object made by \code{dbartsData()} from a formula and a
             data frame keeps the frame and the positions of the rows it
             keeps; its \code{x}, \code{y}, \code{weights} and

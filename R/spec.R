@@ -1901,6 +1901,7 @@ dbartsSpec <- function(
   if (!inherits(control, "dbartsControl")) {
     stop("'control' must be a dbartsControl object; see ?dbartsControl")
   }
+  refuseObjectSavedBy09x(control)
   # the tree-move mixture is the control's, as at dbarts() and bart(): the
   # retired flat spelling is used with a warning, and refused beside a control
   # whose own call named it

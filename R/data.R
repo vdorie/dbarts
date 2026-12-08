@@ -3405,6 +3405,7 @@ dbartsData <- function(
   }
 
   if (inherits(formula, "dbartsData")) {
+    refuseObjectSavedBy09x(formula)
     ignored <- c(
       "data",
       "test",

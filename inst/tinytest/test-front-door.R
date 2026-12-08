@@ -1058,6 +1058,58 @@ expect_true(grepl(
   samplerPrintMsgs
 ))
 rm(samplerPrintOut, samplerPrintMsgs, samplerPrintValue)
+
+# a data object or a control saved by 0.9-x, lacking the slots this version
+# added, is refused in one sentence at every door that takes one, and a live
+# one is not
+oldData <- dbarts::dbartsData(xFD, yFD)
+attr(oldData, "counts") <- NULL
+oldControl <- dbarts::dbartsControl(n.threads = 1L)
+attr(oldControl, "seed") <- NULL
+oldDataMsg <- "data object was saved by dbarts 0.9-x"
+oldControlMsg <- "control was saved by dbarts 0.9-x"
+quickOld <- list(
+  n.trees = 3L,
+  n.samples = 3L,
+  n.burn = 2L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+expect_error(do.call(dbarts::bart, c(list(oldData), quickOld)), oldDataMsg)
+expect_error(dbarts::dbarts(oldData), oldDataMsg)
+expect_error(dbarts::xbart(oldData, n.reps = 1L, n.threads = 1L), oldDataMsg)
+expect_error(dbarts::dbartsData(oldData), oldDataMsg)
+expect_error(dbarts::dbartsSpec(oldData), oldDataMsg)
+expect_error(model.frame(oldData), oldDataMsg)
+expect_error(print(oldData), oldDataMsg)
+expect_error(print(oldControl), oldControlMsg)
+expect_error(
+  dbarts::bart(xFD, yFD, control = oldControl, n.trees = 3L),
+  oldControlMsg
+)
+expect_error(
+  dbarts::dbarts(xFD, yFD, control = oldControl),
+  oldControlMsg
+)
+expect_error(
+  dbarts::xbart(xFD, yFD, control = oldControl, n.reps = 1L),
+  oldControlMsg
+)
+liveSampler <- dbarts::dbarts(
+  xFD,
+  yFD,
+  n.trees = 3L,
+  control = dbarts::dbartsControl(n.threads = 1L)
+)
+expect_error(liveSampler$setData(oldData), oldDataMsg)
+expect_error(liveSampler$setControl(oldControl), oldControlMsg)
+expect_error(
+  dbarts::bartBT(oldData, ntree = 3L, nskip = 2L, ndpost = 3L),
+  oldDataMsg
+)
+expect_silent(capture.output(print(dbarts::dbartsData(xFD, yFD))))
+rm(oldData, oldControl, liveSampler, quickOld)
 # print of a saved fit shows its call and the refit sentence as a note
 savedPrintOut <- character()
 savedPrintMsgs <- character()

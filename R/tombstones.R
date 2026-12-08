@@ -1775,6 +1775,41 @@ savedBy09xSentence <- function(what = "fit") {
   )
 }
 
+## What a data object, a model or a control saved by 0.9-x is refused with, at
+## every door that takes one: the slots it lacks are the whole of what
+## separates it, and nothing is read of it.
+refuseObjectSavedBy09x <- function(...) {
+  for (part in list(...)) {
+    if (!isS4(part)) {
+      next
+    }
+    for (className in names(slotsLacking09x)) {
+      if (methods::is(part, className) && isSavedBy09x(part)) {
+        stop(
+          "this ",
+          switch(
+            className,
+            dbartsData = "data object",
+            dbartsModel = "model",
+            "control"
+          ),
+          " was saved by dbarts 0.9-x, which dbarts 1.0-0 cannot read; ",
+          switch(
+            className,
+            dbartsData = paste0(
+              "rebuild it from the original formula and data with dbartsData()"
+            ),
+            dbartsModel = "build it again with dbartsModel()",
+            "rebuild it with dbartsControl()"
+          ),
+          call. = FALSE
+        )
+      }
+    }
+  }
+  invisible(NULL)
+}
+
 refuseLegacyState <- function(state) {
   if (!is.null(attr(state, "formatVersion")) || !isLegacyState(state)) {
     return(invisible(NULL))

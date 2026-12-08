@@ -1307,6 +1307,9 @@ bart <- function(
       matchedCall["seed"] <- list(NULL)
     }
   }
+  # NULL is no sigest written and "auto" is its documented synonym, so
+  # neither is an argument a fixed-scale family could have no use for
+  sigestUnwritten <- is.null(sigest) || identical(sigest, "auto")
   sigestGiven <- !is.null(sigest)
   sigestWasNA <- isSingleNA(sigest)
   sigest <- resolveSigestArg(sigest, "bart", "warn")
@@ -1452,6 +1455,9 @@ bart <- function(
   # the retired names have left the matched call, and the family gating below
   # reads what the CALLER wrote
   argNames <- unique(c(names(matchedCall)[-1L], supplied))
+  if (sigestUnwritten) {
+    argNames <- setdiff(argNames, "sigest")
+  }
 
   # 'factors' is a forwarded formal default: redirectCall only carries a name
   # into the dbarts() call when the caller supplied it, so an unsupplied
@@ -5080,6 +5086,9 @@ bartBT <- function(
   proposalprobs = NULL,
   keepsampler = keeptrees
 ) {
+  if (!missing(x.train)) {
+    refuseObjectSavedBy09x(x.train)
+  }
   # a NULL where the default is not NULL is refused by name
   refuseNullArguments(ntree, numcut, usequants, power, base)
   # 'k' is read in the prior vocabulary, so it is judged without forcing it:

@@ -1409,3 +1409,15 @@ methods::setValidity("sparseFactor", function(object) {
   }
   TRUE
 })
+
+## Printing is the default slot listing, which an object saved by 0.9-x cannot
+## give: it lacks slots the class has.
+methods::setMethod("show", "dbartsData", function(object) {
+  refuseObjectSavedBy09x(object)
+  methods::showDefault(object)
+})
+
+methods::setMethod("show", "dbartsControl", function(object) {
+  refuseObjectSavedBy09x(object)
+  methods::showDefault(object)
+})

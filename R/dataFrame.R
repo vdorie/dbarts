@@ -366,6 +366,7 @@ validateFrameKeepingData <- function(object) {
 ## own code in the build's order. The build's warnings were given once, at the
 ## build, and are not given again. Any other object passes as it is.
 resolveDataObject <- function(object) {
+  refuseObjectSavedBy09x(object)
   if (!inherits(object, "dbartsData") || !dataKeepsFrame(object)) {
     return(object)
   }
@@ -428,6 +429,7 @@ nobs.dbartsData <- function(object, ...) {
 ## factor), and the rest as held.
 model.frame.dbartsData <- function(formula, ...) {
   object <- formula
+  refuseObjectSavedBy09x(object)
   if (!dataKeepsFrame(object)) {
     return(decodeBlockFrame(object))
   }

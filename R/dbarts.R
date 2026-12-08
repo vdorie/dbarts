@@ -969,6 +969,7 @@ requireDbartsControl <- function(control, caller) {
       call. = FALSE
     )
   }
+  refuseObjectSavedBy09x(control)
   control
 }
 
@@ -990,6 +991,7 @@ validateArgumentsInEnvironment <- function(
         "dbartsControl() function to create"
       )
     }
+    refuseObjectSavedBy09x(control)
     envir$control <- control
   }
 
@@ -3901,6 +3903,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(control, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
+      refuseObjectSavedBy09x(control)
       control <- unmarkControl(control)
       if (!inherits(model, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
@@ -4258,6 +4261,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(newControl, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
+      refuseObjectSavedBy09x(newControl)
       newControl <- unmarkControl(newControl)
       # a slot written after the constructor is not checked by it
       refusal <- perturbCutsRefusal(newControl@n.perturb.cuts)

@@ -86,6 +86,18 @@ expect_silent(fit2(y.aft, family = "aft", sigest = 5))
 # the suppliedness bit: a defaulted (unsupplied) argument never gates
 expect_silent(fit2(y.binary, family = "probit"))
 
+# a written NULL is no sigest, and "auto" is its documented synonym: neither
+# is gated, where a number is
+expect_silent(fit2(y.binary, family = "probit", sigest = NULL))
+expect_silent(fit2(y.binary, family = "probit", sigest = "auto"))
+expect_equal(
+  countWarnings(
+    fit2(y.binary, family = "probit", sigest = NULL, sigdf = 5),
+    pattern = "has no use for 'sigdf'"
+  ),
+  1L
+)
+
 # two gated names supplied together still emit exactly one warning
 expect_equal(
   countWarnings(
