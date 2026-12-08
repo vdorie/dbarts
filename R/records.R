@@ -296,9 +296,9 @@ applyCutSettings <- function(data, copies, hazard = FALSE) {
 
 ## The tree count at the level of the fitting function: the n.trees the call
 ## gave, the summed counts of the forests with no basis that state no count of
-## their own (a stated count sits outside it), NA where every forest with no
-## basis states its own; the one forest's on a model of one, or the first
-## forest's where every forest has a basis. NULL on a model recording none.
+## their own (a stated count sits outside it), NA wherever it reaches no
+## forest: every forest with no basis states its own, or every forest has a
+## basis. The one forest's on a model of one. NULL on a model recording none.
 fittingLevelCount <- function(model, data) {
   counts <- lapply(model@forests, methods::slot, "n.trees")
   if (length(counts) == 0L || any(vapply(counts, is.null, NA))) {
@@ -306,8 +306,11 @@ fittingLevelCount <- function(model, data) {
   }
   counts <- unlist(counts)
   plain <- forestsWithNoBasis(model, data)
-  if (length(counts) == 1L || length(plain) == 0L) {
+  if (length(counts) == 1L) {
     return(counts[1L])
+  }
+  if (length(plain) == 0L) {
+    return(NA_integer_)
   }
   takes <- vapply(model@forests, methods::slot, NA, "fit.count")
   taking <- plain[takes[plain]]
@@ -396,6 +399,10 @@ releaseCarriedControl <- function(control, door) {
 warnNotUsed <- function(values, takes, says) {
   shown <- function(value) paste(unique(value), collapse = ", ")
   for (name in intersect(names(takes), names(values))) {
+    # a carried NA is no count: the fit it came from had none for the call
+    if (anyNA(values[[name]])) {
+      next
+    }
     if (!sameRecycled(values[[name]], takes[[name]])) {
       warnClassed(
         "dbartsControlNotUsedWarning",
@@ -474,9 +481,15 @@ notUsedWords <- function(door, model, data, forests = TRUE) {
 fitCountWords <- function(door, model, data, forests) {
   plain <- length(forestsWithNoBasis(model, data))
   # every forest has a basis only where forests were stated
+  if (plain == 0L && length(model@forests) > 1L) {
+    return(paste0(
+      "every forest of this fit has a basis, so no count is taken; ",
+      "state the count as forest(n.trees = )"
+    ))
+  }
   if (plain == 0L) {
     return(paste0(
-      "this fit's first forest has %s trees; ",
+      "this fit's forest has %s trees; ",
       "state the count as forest(n.trees = )"
     ))
   }

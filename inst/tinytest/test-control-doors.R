@@ -558,7 +558,7 @@ for (row in list(
   expect_identical(row$deprecated, "n.trees")
 }
 row <- counted(terms(y ~ x1, fitted$control, forests = forestsAll))
-expectRow(row, c(50L, 50L), u = c("n.cuts", quantile))
+expectRow(row, c(50L, 50L), u = c("n.trees", "n.cuts", quantile))
 # a wrapper's unstated default is no statement
 row <- counted(barts(allTerms, frame))
 expectRow(row, c(50L, 50L))
@@ -782,7 +782,7 @@ expect_identical(
       forest(x2, basis = ~z)
     )
   ))[1L],
-  "the control's n.trees (50) is not used: this fit's first forest has 7 trees; state the count as forest(n.trees = )"
+  "the control's n.trees (50) is not used: every forest of this fit has a basis, so no count is taken; state the count as forest(n.trees = )"
 )
 # the same at bart() given a formula whose every forest has a basis
 expect_identical(
@@ -791,7 +791,7 @@ expect_identical(
     frame,
     control = gauss(n.trees = 60L)$control
   ))[1L],
-  "the control's n.trees (60) is not used: this fit's first forest has 50 trees; state the count as forest(n.trees = )"
+  "the control's n.trees (60) is not used: every forest of this fit has a basis, so no count is taken; state the count as forest(n.trees = )"
 )
 
 # --- dbartsSpec() ---

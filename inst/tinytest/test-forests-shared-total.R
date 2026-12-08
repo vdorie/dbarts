@@ -705,3 +705,26 @@ expect_identical(
   beside$fixed$amplitude,
   c(forest1 = 1, forest2 = 1, forest3 = 1)
 )
+
+# a carried NA is no count: a control read from the all-stated fit goes on to a
+# new fit, with a count of its own, in silence
+expect_silent(dbarts(
+  y ~ x1 + x2 + x3,
+  d,
+  n.trees = 20L,
+  control = allStated$control
+))
+# and an all-basis model reads NA, as the all-stated one does, its control
+# going back in silence
+allBasis <- dbarts(
+  y ~ forest(x1, basis = x2) + forest(x2, basis = x3),
+  d,
+  control = ctl()
+)
+expect_identical(allBasis$control@n.trees, NA_integer_)
+expect_silent(dbarts(
+  y ~ forest(x1, basis = x2) + forest(x2, basis = x3),
+  d,
+  control = allBasis$control
+))
+expect_silent(allBasis$setControl(allBasis$control))

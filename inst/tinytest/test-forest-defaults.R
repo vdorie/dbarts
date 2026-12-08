@@ -616,8 +616,8 @@ expect_identical(
 )
 
 ## --- Block G: a control carried to another fit ------------------------------
-# the control's slot holds the first forest's count, and a multiplied forest's
-# count is never the next fit's
+# the control's slot holds the count the call gave n.trees, NA where it reaches
+# no forest, and a multiplied forest's count is never the next fit's
 # a count on a carried control that the next fit does not take is noticed with
 # a warning, which is not what these pins are about
 notUsed <- "dbartsControlNotUsedWarning"
@@ -627,7 +627,8 @@ carriedTo <- function(sampler, text = "dbarts(y ~ x1 + x2, frame)") {
   forestTable(suppressWarnings(eval(call), classes = notUsed))[, 1L]
 }
 allBasisSampler <- build(allBasis[1L])
-expect_identical(allBasisSampler$control@n.trees, 50L)
+# n.trees reaches no forest of an all-basis model, so the slot reads NA
+expect_identical(allBasisSampler$control@n.trees, NA_integer_)
 expect_identical(carriedTo(allBasisSampler), 75)
 expect_identical(carriedTo(allBasisSampler, allBasis[1L]), c(50, 50))
 namedSecond <- build(plainSecond[2L], stated = TRUE)
@@ -675,18 +676,18 @@ expect_identical(
   ))[, 1L],
   75
 )
-# the limit of what can be told: a slot edited to the first forest's own
-# count reads as untouched; one edited to the default is an edit like another
-expect_identical(editedCarry(allBasisSampler, 50L), 75)
+# a slot edited from NA to any count is an edit, the first forest's own
+# included
+expect_identical(editedCarry(allBasisSampler, 50L), 50)
 expect_error(
   editedCarry(allBasisSampler, 75L, allBasis[1L]),
   controlText,
   fixed = TRUE
 )
 # and $setControl takes the control a sampler was created under, or its own,
-# the slot keeping the first forest's count
+# the slot staying NA
 allBasisSampler$setControl(defaultsControl(n.burn = 7L))
-expect_identical(allBasisSampler$control@n.trees, 50L)
+expect_identical(allBasisSampler$control@n.trees, NA_integer_)
 expect_identical(allBasisSampler$control@n.burn, 7L)
 allBasisSampler$setControl(allBasisSampler$control)
 namedSecond$setControl(defaultsControl(n.trees = 15L))

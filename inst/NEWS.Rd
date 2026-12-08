@@ -284,8 +284,8 @@
             the data object's. \code{control@useQuantiles} and
             \code{@binary} read what the sampler runs, and
             \code{control@n.trees} the \code{n.trees} the call gave, which the
-            forests that state no count split, \code{NA} where every forest
-            with no basis states its own.
+            forests that state no count split, \code{NA} where it reaches no
+            forest.
       \item A per-column \code{n.cuts} reads as \code{split.probs} reads, at
             every function that takes it: by column or term name with
             \code{.default} for the rest, or unnamed, one value or one per
@@ -433,9 +433,9 @@
             \code{xbart} defaults to
             \code{\link{na.keepPredictors}}, which drops only rows missing
             the response; \code{na.action = na.omit} restores the old rule.
-            \code{bartBT} drops them as before. Hence \code{fitted}, \code{residuals},
-            \code{yhat.train.mean} and \code{predict} give one value per
-            row passed in, rows with missing predictors included, where
+            \code{bartBT} drops them as before. Hence \code{fitted},
+            \code{residuals}, \code{yhat.train.mean} and \code{predict}
+            give one value per row passed in, rows with missing predictors included, where
             0.9-34 gave fewer; a row dropped for a missing response is
             \code{NA} in \code{fitted}, \code{residuals} and
             \code{yhat.train.mean}, and \code{yhat.train} and
