@@ -54,12 +54,15 @@ set, so the R layer keeps it in the weights slot, as given, at creation
 [`bartcoreSamplerSetData`](../../R/bartcore.R)); the bridge hands the engine
 none where it is all ones (`dropUnitWeights` in
 [R_interface_bartcore.cpp](../../src/R_interface_bartcore.cpp)), so all-ones
-resolves to no mask, as it resolves to no weights. The bridge, which the R layer never hands such a
-vector, keeps refusing weights on those families outright. Logistic
+resolves to no mask, as it resolves to no weights. The same drop runs at creation, on
+`$setData` and on `$setWeights` for probit, ordinal and negative binomial (`dropsUnitWeights`), and at creation
+for multinomial (`parseMultinomialData`); the bridge still refuses or checks every other weight
+vector by family. Logistic
 does take a weight change, but its weights are Polya-Gamma copy counts, which
 must be positive integers on every surface, so no count expresses "not in the
 data set" ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
-Multinomial's response is a count matrix with no weight channel at all.
+Multinomial takes case weights that are counts, checked at creation
+(`parseMultinomialData`), and refuses a weight change after creation.
 
 ## The contract
 

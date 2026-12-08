@@ -2960,6 +2960,22 @@ What changes for a user: samplePriorPredictive on a precision-weighted gaussian 
 Commits: a69ee4262 (68); f8ffdf80a (69); 3b1fa2d68 (70, 71); 4902c7db4 (72); fix round d507138c9; the index check 4fc7f7677.
 Record: scratch/small-1208c/report-20261208T084104.md ("Calls I made"); scratch/small-1208c/progress.md; scratch/small-1208c/report-20261208T085027.md; scratch/small-1208c/report.md; scratch/agent-reports/a938805360e7a7821.md. Marked: blank. See also: [dec-B872], [dec-B874], [dec-B875], [dec-B878], [dec-A476], [dec-A494]. [dec-A495]
 
+**The data object keeps weights as given (item 73): the builder's, the review's and the orchestrator's calls**
+Under dec-B881 [73], on branch weights-as-given (reviewed LAND; not pushed). Each call with its alternative.
+1. The all-ones drop is in the bridge (dropUnitWeights in the parse, where the family is known), not in an R helper that hands each .Call a weight-free copy of the data. The alternative needs about six sites and misses re-creation.
+2. The drop at $setData covers probit, ordinal and nbinom, not multinomial, which matches the old R; multinomial $setData and $setWeights are refused anyway. The alternative was a uniform drop, which would not change draws.
+3. A keep.data data object on all-ones probit, ordinal or nbinom now carries a (weights) column in its model frame, where it was absent. The alternative was erasing it there too. It matches what lm shows for given weights; no test moved.
+4. The builder ran the six exact gates that touch the weights paths and probit-k-scale-exact, not all of exact-gates.yaml, since the probe found draws bitwise equal on every family and route. The review then ran 12 weight-reaching gates quick (12 of 12 pass). The alternative was the whole list.
+5. The orchestrator's call, on the review's finding 4: $setWeights also drops all-ones on probit, ordinal and nbinom, so creation, re-creation, folds, $setData and $setWeights agree, as dec-B881's "engine handoff" reads. The alternative was leaving $setWeights handing the engine the vector, which the engine draws the same as none.
+6. The orchestrator's call, on the review's finding 3: xbart's loss keeps receiving the all-ones weights on probit, which matches 0.9-34, lm and glm. The log loss moves by one ULP. The alternative was passing NULL to match the old erasure.
+7. The review's first finding, that the multinomial drop ran before the shared parse and so was undone by it, was fixed by running it after; an instrumented build shows none handed for all-ones at creation and on $copy() and the weights handed for a 1/2 vector.
+8. The orchestrator took the fix round (call 5, the multinomial order, the verbose-line pins, the xbart comment and the nits) without an auditor; the re-review checked it, ran the full suite (45579 results, 0 fail) and 18 $setWeights sequences identical to the first tip. The alternative was an auditor before the fix.
+9. Known gap: the live $setData and $setWeights drops are covered by code reading only. Nothing visible from R pins them (the weights line prints only at creation, the engine draws all-ones as none, and the nbinom count caps skip weights of 1 or less); mutants m2SD and m2SW survive 332 results. The tests pin them through $copy(), which re-creates from the data object. The alternative was an internal bridge accessor that reports whether the engine holds weights, not built.
+10. No NEWS line: in 0.9-34, bart2(probit, weights = rep(1, n))$weights is already all ones, so no released behavior changes.
+What changes for a user: data@weights holds all-ones as given on probit, ordinal, nbinom and multinomial; a keep.data model frame on those carries a (weights) column; fit$weights is unchanged; draws are unchanged (a probe of 208 items identical on every family and route, bitwise).
+Commits: b5962b1f4 (the change; weightsAsNone removed); fix round 3e7cb9728.
+Record: scratch/weights-as-given/report-20261208T095455.md ("Calls and alternatives"); scratch/weights-as-given/report.md; scratch/weights-as-given/progress.md; scratch/weights-as-given/review/progress.md; scratch/weights-as-given/review/progress-2.md; scratch/agent-reports/ae30855319983d404.md. Marked: blank. See also: [dec-B881], [dec-A477], [dec-B728], [dec-A495]. [dec-A496]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
