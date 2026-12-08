@@ -5205,7 +5205,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     getForest = function(forest = NULL) {
-      "Returns every value in force on one forest as a plain named list, in setForest's order and with the names its kind takes: sd, NULL where k is drawn or no one positive number is in force; power; base; amplitude, the coefficient's prior as fixed(), normal() or student(df); proposal.probs, n.perturb.cuts and treeShift, a forest stating none reading the control's. do.call(s$setForest, c(list(f), s$getForest(f))) changes nothing. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), left out on a sampler of one forest and on a multinomial one, whose list covers every category forest, whichever is named."
+      "Returns every value in force on one forest as a plain named list, in setForest's order and with the names its kind takes: sd, named by the column on a forest with a numeric basis as getLeafPrior's is, and NULL where k is drawn or no one positive number is in force; power; base; amplitude, the coefficient's prior as fixed(), normal() or student(df); proposal.probs, n.perturb.cuts and treeShift, a forest stating none reading the control's. do.call(s$setForest, c(list(f), s$getForest(f))) changes nothing. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), left out on a sampler of one forest and on a multinomial one, whose list covers every category forest, whichever is named."
       ptr <- getPointer()
       forestInForce(.self, doorForestIndex(.self, forest, ptr), ptr)
     },

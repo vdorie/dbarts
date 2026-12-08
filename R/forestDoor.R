@@ -168,11 +168,11 @@ setControlMovesRefusal <- function(newControl, control, model) {
 
 ## The sd in force on a forest of a model that has one, NULL where there is no
 ## one positive finite number to give back: a drawn k, an sd under invchi(), a
-## k of infinity and a unit that is not positive. A numeric forest's carries no
-## column name here: it is a value for forest(sd = ).
+## k of infinity and a unit that is not positive. A numeric forest's carries its
+## column's name, as getLeafPrior's does; the door takes it back.
 forestSdInForce <- function(sampler, index, raw) {
   sd <- reportLeafPrior(sampler, raw, index - 1L)$sd
-  if (is.na(sd) || !is.finite(sd) || sd <= 0) NULL else unname(sd)
+  if (is.na(sd) || !is.finite(sd) || sd <= 0) NULL else sd
 }
 
 ## The coefficient's prior in force, from the engine's row for the forest. A
@@ -252,6 +252,9 @@ changedForestSettings <- function(given, inForce, label) {
         name,
         amplitude = amplitudeChanges,
         treeShift = !identical(value, resolveTreeShift(current)),
+        # the value in force carries its column's name, a statement's is read
+        # without one
+        sd = !identical(unname(value), unname(current)),
         !identical(value, current)
       )
     },

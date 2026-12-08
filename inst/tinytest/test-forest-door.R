@@ -340,9 +340,10 @@ for (kind in names(kinds)) {
       twin <- build(kind, stated)
       same(live$getForest(spec$target), twin$getForest(spec$target), "reader")
       if (name != "proposal.probs") {
+        # a numeric forest's sd carries its column's name
         same(
-          live$getForest(spec$target)[[name]],
-          stated[[name]],
+          unname(live$getForest(spec$target)[[name]]),
+          unname(stated[[name]]),
           "reads what was written"
         )
       }
@@ -521,18 +522,33 @@ case("reader sd stated", {
   same(build("stated")$getForest(1L)$sd, 1.2, "no basis")
   same(build("factor", list(sd = 0.7))$getForest(2L)$sd, 0.7, "factor")
   same(
-    build("numeric", list(sd = 0.7))$getForest(2L)$sd,
+    unname(build("numeric", list(sd = 0.7))$getForest(2L)$sd),
     0.7,
-    "numeric reads no column name"
+    "numeric stated"
   )
   same(
-    unname(build("numeric")$getForest(2L)$sd),
-    unname(build("numeric")$getLeafPrior(2L)$sd),
-    "numeric default is getLeafPrior's"
+    build("numeric")$getForest(2L)$sd,
+    build("numeric")$getLeafPrior(2L)$sd,
+    "numeric default is getLeafPrior's, the column's name with it"
   )
-  expect_null(
-    names(build("numeric")$getForest(2L)$sd),
-    info = "reader sd stated: numeric default reads no column name"
+  expect_false(
+    is.null(names(build("numeric")$getForest(2L)$sd)),
+    info = "reader sd: a numeric forest's carries its column's name"
+  )
+  # handed back, the named number is no change
+  numericSampler <- build("numeric")
+  expect_null(numericSampler$setForest(
+    2L,
+    sd = numericSampler$getForest(2L)$sd
+  ))
+  expect_null(do.call(
+    numericSampler$setForest,
+    c(list(2L), numericSampler$getForest(2L))
+  ))
+  same(
+    numericSampler$getForest(2L)$sd,
+    build("numeric")$getForest(2L)$sd,
+    "the named sd handed back changes nothing"
   )
 })
 case("reader depth from the fitting function", {
@@ -905,10 +921,10 @@ case("a numeric forest's default re-derives after a round trip", {
 ## --- the later write wins, on a lone forest, whichever door wrote first --------
 agree <- function(sampler, info) {
   expect_identical(
-    unname(sampler$getForest()$sd),
+    sampler$getForest()$sd,
     {
       sd <- sampler$getLeafPrior()$sd
-      if (is.na(sd)) NULL else unname(sd)
+      if (is.na(sd)) NULL else sd
     },
     info = paste(info, "reader and engine")
   )
