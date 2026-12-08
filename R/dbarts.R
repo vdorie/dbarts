@@ -2580,6 +2580,52 @@ samplePriorPredictive <- function(
   result
 }
 
+# What $setResponse reads of a survival response given to a sampler that is
+# not a count sampler. An aft sampler reads a Surv, or a two-column (time,
+# status) matrix or data frame, as creation does: the times are logged and the
+# status installed, which a 'status' beside it would contradict. A hazard
+# sampler's response is the per-period event rows, so it refuses a Surv and any
+# matrix of several columns, naming the door for new survival times. NULL for
+# any other call, which reads as before.
+readSurvivalSetResponse <- function(sampler, y, status) {
+  wide <- (is.matrix(y) || is.data.frame(y)) && NCOL(y) > 1L
+  isSurv <- inherits(y, "Surv")
+  if (!isSurv && !wide) {
+    return(NULL)
+  }
+  if (!is.null(sampler$model@hazard.periods)) {
+    stop(
+      "$setResponse: a hazard sampler's response is its per-period event ",
+      "rows, one for each subject and period at risk, so it takes no Surv ",
+      "or (time, status) pair; give new survival times through ",
+      "$setData(dbartsData(Surv(time, status) ~ x, newData))",
+      call. = FALSE
+    )
+  }
+  if (!identical(sampler$model@family, "aft")) {
+    return(NULL)
+  }
+  if (!isSurv && NCOL(y) != 2L) {
+    stop(
+      "$setResponse: an aft sampler's response is a Surv, a two-column ",
+      "(time, status) matrix or data frame, or its log times as a vector ",
+      "with 'status' beside them; y has ",
+      NCOL(y),
+      " columns",
+      call. = FALSE
+    )
+  }
+  if (!is.null(status)) {
+    stop(
+      "$setResponse: a Surv or (time, status) response carries its own ",
+      "status; leave 'status' out",
+      call. = FALSE
+    )
+  }
+  survival <- extractSurvivalResponse(y)
+  list(y = survival$log.time, status = survival$status)
+}
+
 # The refusal of a wrong-shaped offset.test given with no x.test, which draws
 # at the sampler's training rows: one value, or one per training row (a
 # per-category matrix on a multinomial sampler).
@@ -4454,7 +4500,7 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       status = NULL
     ) {
-      "Changes the response against which the sampler is fitted, and, for an aft (survival) sampler given a non-null status, its censoring structure in the same call. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into data@y; a 0/1 probit or logistic sampler holds no counts and mirrors none."
+      "Changes the response against which the sampler is fitted, and, for an aft (survival) sampler given a non-null status, its censoring structure in the same call; an aft sampler also reads a Surv or a two-column (time, status) matrix or data frame as creation does, and a hazard sampler refuses one, its response being the per-period event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into data@y; a 0/1 probit or logistic sampler holds no counts and mirrors none."
       updateState <- checkUpdateState(updateState)
       # a caller porting $setResponse(y, updateState) from before the
       # updateScale/updateState reorder gets the same TRUE/FALSE/NA in the
@@ -4489,18 +4535,19 @@ dbartsSampler <- setRefClass(
       # a data frame of numbers is its matrix, as at creation; a multinomial
       # sampler reads its own shapes (bartcoreSamplerSetCounts)
       if (!samplerCarriesCounts(.self)) {
+        survivalResponse <- readSurvivalSetResponse(.self, y, status)
+        if (!is.null(survivalResponse)) {
+          y <- survivalResponse$y
+          status <- survivalResponse$status
+        }
         frameColumns <- if (is.data.frame(y)) length(y) else 1L
         y <- readResponseFrame(y)
         if (frameColumns > 1L && !samplerHoldsTrials(.self)) {
           stop(
             "$setResponse: y is a data frame of ",
             frameColumns,
-            " columns, and this sampler's response is one column",
-            if (model@family %in% c("aft", hazardFamilyTokens)) {
-              "; give the time as a vector and the censoring as 'status'"
-            } else {
-              "; give a vector, d$y or d[[1]]"
-            },
+            " columns, and this sampler's response is one column; give a ",
+            "vector, d$y or d[[1]]",
             call. = FALSE
           )
         }

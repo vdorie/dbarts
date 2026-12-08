@@ -142,7 +142,15 @@ local({
     control = ctl,
     n.trees = 5L
   )
-  expect_error(aft$setResponse(frame), "data frame of 2 columns.*'status'")
+  # an aft sampler reads a (time, status) frame as creation does
+  aft$setResponse(data.frame(a = frame$a * 2, b = 1 - frame$b))
+  expect_identical(aft$data@y, log(frame$a * 2))
+  expect_identical(aft$data@status, as.double(1 - frame$b))
+  expect_error(
+    aft$setResponse(cbind(frame, c = frame$b)),
+    "an aft sampler's response is a Surv, a two-column (time, status) matrix",
+    fixed = TRUE
+  )
   gauss <- dbarts(x, rnorm(n), control = ctl, n.trees = 5L)
   expect_error(gauss$setResponse(frame), "data frame of 2 columns.*d\\$y")
   expect_error(
