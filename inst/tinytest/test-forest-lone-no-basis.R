@@ -223,17 +223,17 @@ expect_error(
 
 ## --- with no forest to take it, the leaf prior is refused by name -----------
 stated <- "forest(x1, sd = 1) + forest(x2, sd = 2)"
-expect_true(is(
-  fit("gaussian", stated, leaf.prior = normal(2)),
-  "dbartsSampler"
-))
-for (prior in list(normal(k = 3), normal(k = chi(1.5, 2)))) {
+for (prior in list(normal(2), normal(k = 3), normal(k = chi(1.5, 2)))) {
   expect_error(
     fit("gaussian", stated, leaf.prior = prior),
     "no forest of this model takes a leaf prior's 'k'",
     fixed = TRUE
   )
 }
+# left out, the model is made, and the live door takes the default restated
+noLeaf <- fit("gaussian", stated)
+expect_silent(noLeaf$setLeafPrior(normal(k = 2)))
+expect_error(noLeaf$setLeafPrior(normal(k = 3)), "no forest")
 expect_error(
   fit("gaussian", stated, leaf.prior = normal(sd = 1)),
   "no forest of this model takes a leaf prior's 'sd'",

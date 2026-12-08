@@ -359,7 +359,6 @@ samplerFit <- function(seed) {
     sigest = sigEst,
     power = muPower,
     base = muBase,
-    leaf.prior = normal(2),
     forests = list(
       forest(sd = sdControl * sdY, amplitude = fixed()),
       forest(

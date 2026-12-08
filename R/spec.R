@@ -1516,11 +1516,16 @@ resolveSamplerSpec <- function(
         call. = FALSE
       )
     }
-    # every forest with no basis states its size, so none has this k to take
+    # every forest with no basis states its size, so none has this k to take:
+    # refused whatever its value, the default's included, as the fitting
+    # function's 'n.trees' and 'power' are
     if (
       !is.null(declaredBases) &&
         !shares &&
-        (is(priors$leaf.hyperprior, "dbartsChiHyperprior") ||
+        (("leaf.prior" %in%
+          names(stated) &&
+          is(priors$leaf.prior, "dbartsNormalPrior")) ||
+          is(priors$leaf.hyperprior, "dbartsChiHyperprior") ||
           (is(priors$leaf.hyperprior, "dbartsFixedHyperprior") &&
             priors$leaf.hyperprior@k != 2.0))
     ) {

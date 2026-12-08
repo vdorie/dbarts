@@ -362,27 +362,41 @@ expect_error(
   "does not support family \"nbinom\"",
   fixed = TRUE
 )
-# where no forest shares, the fitting function's leaf prior has no forest: the
-# default restated is taken, anything else refused
-expect_true(is(
-  dbarts(
-    y ~ forest(x1, sd = 1) + forest(x2, basis = z),
-    d,
-    leaf.prior = normal(2),
-    control = ctl()
-  ),
-  "dbartsSampler"
-))
-expect_error(
-  dbarts(
-    y ~ forest(x1, sd = 1) + forest(x2, basis = z),
-    d,
-    leaf.prior = normal(k = 3),
-    control = ctl()
-  ),
-  "no forest of this model takes a leaf prior's 'k'",
-  fixed = TRUE
+# where no forest shares, the fitting function's leaf prior has no forest: it
+# is refused at creation whatever its value, the default's included
+for (prior in list(normal(2), normal(k = 3))) {
+  expect_error(
+    dbarts(
+      y ~ forest(x1, sd = 1) + forest(x2, basis = z),
+      d,
+      leaf.prior = prior,
+      control = ctl()
+    ),
+    "no forest of this model takes a leaf prior's 'k'",
+    fixed = TRUE
+  )
+}
+# every forest with a basis: refused the same, the default's value included
+for (prior in list(normal(2), normal(k = 3))) {
+  expect_error(
+    dbarts(
+      y ~ forest(x1, basis = z) + forest(x2, basis = z),
+      d,
+      leaf.prior = prior,
+      control = ctl()
+    ),
+    "every forest of this model has a basis",
+    fixed = TRUE
+  )
+}
+# left out, the model is made, and the live door takes a write equal to what
+# is in force
+noShare <- dbarts(
+  y ~ forest(x1, sd = 1) + forest(x2, basis = z),
+  d,
+  control = ctl()
 )
+expect_silent(noShare$setLeafPrior(normal(k = 2)))
 # a sharer's part is fixed at creation: one stating its sd leaves the group,
 # and the group's leaf prior reaches the one left
 live <- dbarts(

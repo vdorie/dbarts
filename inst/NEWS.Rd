@@ -840,7 +840,11 @@
             one column and \code{factor(z)} is two levels. A larger basis,
             three or more levels or several numeric columns, is refused
             with the form to write: a forest of its own for each level but
-            the first, or for each column.
+            the first, or for each column. A leaf prior (\code{k},
+            \code{leaf.prior}) that reaches no forest, every forest with
+            no basis stating its \code{sd} or every forest having a basis,
+            is refused by name at creation whatever its value, the
+            default's included, as \code{n.trees} and \code{power} are.
             The same basis is the same fit however it is handed over, in
             a formula, in \code{forests}, to \code{$setForestBasis} or
             to \code{predict(bases = )}:
