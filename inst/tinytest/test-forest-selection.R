@@ -679,8 +679,8 @@ expect_error(
 expect_silent(sampler$setForest("a", sd = 1.5))
 expect_silent(sampler$setForest("scale(age)", sd = 2.5))
 expect_silent(sampler$setForest("forest1", sd = 1.25))
-expect_identical(sampler$getForest(1L)$sd, 1.25)
-expect_identical(sampler$getForest("scale(age)")$sd, 2.5)
+expect_identical(unname(sampler$getForest(1L)$sd), 1.25)
+expect_identical(unname(sampler$getForest("scale(age)")$sd), 2.5)
 
 # a name that is another forest's label is not read as this position's
 # forest<i>: forests labeled forest2, dose, forest1

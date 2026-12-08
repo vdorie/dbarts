@@ -81,7 +81,7 @@ sampler <- dbarts(
   control = ctl
 )
 sampler$setForest("dose", sd = normal(0.5))
-expect_equal(sampler$getForest("dose")$sd, 1)
+expect_equal(unname(sampler$getForest("dose")$sd), 1)
 
 # where the argument takes a prior, the name is dbarts's and the caller's
 # function is not called
