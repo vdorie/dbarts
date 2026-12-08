@@ -69,14 +69,15 @@ samplePriorPredictive(
   written as a count matrix. On an aft (survival) sampler the draw is on
   the log-time scale (the model fits \\\log T\\), and on a
   heteroscedastic one the noise is drawn at a prior draw of that
-  observation's own \\s(x)\\ rather than at a scalar sigma. Unlike
-  [`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
-  posterior `"ppd"`, prior predictive draws are weight-blind: they use
-  unit weights rather than a weighted precision (\\\sigma / \sqrt{w}\\
-  for gaussian), and a row of weight 0 is drawn as every other row is,
-  where the posterior draw at it is `NA`; each draw is one observation,
-  as a training row's posterior draw is under every reading. Supply any
-  weighted precision downstream.
+  observation's own \\s(x)\\ rather than at a scalar sigma. With no
+  `x.test`, the noise at each training row is drawn as the posterior
+  `"ppd"` draws it. A precision-weighted gaussian or Student-t sampler
+  draws sd \\\sigma / \sqrt{w}\\ at a row of weight \\w\\. A row of
+  weight 0, or one the sampler's active-row mask leaves out, is `NA`,
+  under either reading of the weights. Frequency weights, which count
+  copies of an observation, scale nothing: each draw is one observation.
+  Rows of an `x.test` are drawn at unit weight, as `predict` does given
+  no weights.
 
 - offset.test:
 
@@ -84,11 +85,11 @@ samplePriorPredictive(
   [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
   recycled to the number of rows of `x.test` if of length 1, or `NULL`
   (the default): none with an `x.test`, and the sampler's training
-  offset without one, a given value then replacing it. On a multinomial
-  sampler it is `predict`'s matrix of category offsets, one row per row
-  of `x.test` and one column per category; with an `x.test`, a sampler
-  carrying a category offset requires it (an all-zero matrix for the
-  offset-free surface).
+  offset without one, a given value then replacing it, as one value or
+  one per training row. On a multinomial sampler it is `predict`'s
+  matrix of category offsets, one row per row of `x.test` and one column
+  per category; with an `x.test`, a sampler carrying a category offset
+  requires it (an all-zero matrix for the offset-free surface).
 
 - n.threads:
 

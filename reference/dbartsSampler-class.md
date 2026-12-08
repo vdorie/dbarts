@@ -501,8 +501,17 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   shape grid's count histogram is sized from the largest count, so a
   larger one allocates without bound). Values off the support are
   refused, as they are at creation; `gaussian` and `aft` (log survival
-  times) constrain nothing. A missing value is refused in every family:
-  to leave a row out of the likelihood mid-chain, mark it inactive with
+  times) constrain nothing. An `aft` sampler also reads, as creation
+  does, a `Surv` or a two-column (time, status) matrix or data frame:
+  the times are logged, the status installed, creation's checks for
+  right censoring, positive times and a 0/1 status applied, and a
+  `status` given beside it refused; a matrix or frame of more columns is
+  refused, naming what the sampler takes. A hazard sampler's response is
+  its per-period event rows, one for each subject and period at risk, so
+  it refuses a `Surv` or a matrix or frame of several columns, naming
+  `setData(dbartsData(Surv(time, status) ~ x, newData))` as the door for
+  new survival times. A missing value is refused in every family: to
+  leave a row out of the likelihood mid-chain, mark it inactive with
   `setActiveRows` and give it any value in the support, which enters no
   draw while the row stays inactive unless the call re-anchors the scale
   (`updateScale = TRUE`), which reads the rows in the likelihood. On a
@@ -566,7 +575,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   until the next sweep draws it above that bound against the fit then in
   force, as `setResponse` leaves every censored row at its new bound,
   while a row that becomes an event is restored to that time - data,
-  rather than a draw. A status-only change is
+  rather than a draw. A `Surv` or (time, status) response given as `y`
+  carries its own status, which is installed the same way, and `status`
+  is then left out. A status-only change is
   `setResponse(sampler$data@y, status = s)`. The number of observations
   is fixed, the status being stated over it; `setData`, whose
   replacement may change it, refuses an `aft` sampler and names this
@@ -2255,17 +2266,22 @@ keeps on one side every level the two share is a change, pruned. An
 ordered factor's cut between two labels goes to the one cut of this
 sampler's that parts the labels both have alike, and where none or
 several do, or the donor's column is numeric, the split is a change,
-pruned. Linear slopes go to the covariate on the column of the same
-name: a covariate the donor lacks starts at zero, which is no change,
-and a slope this sampler does not take is left behind. DART weights go
-only where the two hold the same columns, and start fresh otherwise. A
-donor that shares no column name with this sampler is an error. Where
-either side has no column names or a duplicated or empty one, the donor
-is read by position, as a stored state always is: a column of each is
-the column at its place, and on a column this sampler holds as an
-ordered factor a donor recorded on other cut points, a numeric column or
-a factor of another number of levels, is an error in both forms.
-`bart`'s `warm.start` always forces.
+pruned. A column that is an unordered factor on one side and numeric or
+an ordered factor on the other is read as a column this sampler lacks:
+unforced the donor is declined, and forced its splits on the column are
+pruned, with a message (not a warning) where it has any, naming the
+column and both kinds. Linear slopes go to the covariate on the column
+of the same name: a covariate the donor lacks starts at zero, which is
+no change, and a slope this sampler does not take is left behind. DART
+weights go only where the two hold the same columns, and start fresh
+otherwise. A donor that shares no column name with this sampler is an
+error. Where either side has no column names or a duplicated or empty
+one, the donor is read by position, as a stored state always is: a
+column of each is the column at its place, and on a column this sampler
+holds as an ordered factor a donor recorded on other cut points, a
+numeric column or a factor of another number of levels, is an error in
+both forms, as is a column an unordered factor on one side alone, read
+by position. `bart`'s `warm.start` always forces.
 
 A warm start biases the early draws toward the donor, so it shortens
 burn-in rather than removing it; keep drawing a non-zero number of

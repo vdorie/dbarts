@@ -100,17 +100,19 @@
     written as a count matrix. On an aft (survival) sampler the draw is on the log-time
     scale (the model fits \(\log T\)), and on a heteroscedastic one the noise is drawn at
     a prior draw of that observation's own \(s(x)\) rather than at a scalar sigma.
-    Unlike <code><a href="bartBT.html">extract</a></code>'s posterior <code>"ppd"</code>, prior predictive draws are weight-blind:
-    they use unit weights rather than a weighted precision (\(\sigma / \sqrt{w}\)
-    for gaussian), and a row of weight 0 is drawn as every other row is, where the posterior
-    draw at it is <code>NA</code>; each draw is one observation, as a training row's posterior draw is
-    under every reading. Supply any weighted precision downstream.</p></dd>
+    With no <code>x.test</code>, the noise at each training row is drawn as the posterior <code>"ppd"</code> draws
+    it. A precision-weighted gaussian or Student-t sampler draws sd
+    \(\sigma / \sqrt{w}\) at a row of weight \(w\). A row of weight 0, or one
+    the sampler's active-row mask leaves out, is <code>NA</code>, under either reading of the weights.
+    Frequency weights, which count copies of an observation, scale nothing: each draw is one
+    observation. Rows of an <code>x.test</code> are drawn at unit weight, as <code>predict</code> does given no
+    weights.</p></dd>
 
   <dt id="arg-offset-test">offset.test<a class="anchor" aria-label="anchor" href="#arg-offset-test"></a></dt>
 <dd><p>A numeric offset added to the forest sum, as in <code><a href="dbartsSampler-class.html">predict</a></code>;
     recycled to the number of rows of <code>x.test</code> if of length 1, or <code>NULL</code> (the default):
     none with an <code>x.test</code>, and the sampler's training offset without one, a given value then
-    replacing it. On a multinomial sampler it is <code>predict</code>'s matrix of category offsets, one
+    replacing it, as one value or one per training row. On a multinomial sampler it is <code>predict</code>'s matrix of category offsets, one
     row per row of <code>x.test</code> and one column per category; with an <code>x.test</code>, a sampler
     carrying a category offset requires it (an all-zero matrix for the offset-free surface).</p></dd>
 

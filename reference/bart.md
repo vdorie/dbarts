@@ -258,7 +258,8 @@ nobs(object, ...)
   every family (one column its vector, two columns a binomial's
   successes and failures, three or more multinomial counts); a frame
   with a column that is not numeric is refused, advising the vector
-  (`d$y` or `d[[1]]`).
+  (`d$y` or `d[[1]]`). A one-column character matrix is read as its
+  vector of labels, so the vector's rules apply to it.
 
 - test:
 
@@ -1420,41 +1421,46 @@ nobs(object, ...)
   ordered factor's cut between two labels goes to the one cut of this
   fit's that parts the labels both have alike, and is pruned where there
   is none; a split on a numeric column has no place on an ordered factor
-  and is pruned. Linear slopes go to the covariate on the column of the
-  same name, a covariate the donor lacks starting at zero. Where either
-  fit has no column names, the donor's columns are read by position; a
-  donor that shares no column name with this fit is an error. DART
-  weights go only between two DART fits and a variance forest only where
-  both have one: a part only one side has is left behind, or starts as a
-  new fit's. A donor of constant leaves seeds linear ones with slopes of
-  zero, a donor of linear leaves seeds constant ones at each leaf's
-  intercept, and Gaussian-process leaves go only to Gaussian-process
-  leaves fit to the same rows. A donor of fewer trees than this fit is
-  taken whole, the rest of the trees starting as single leaves at zero,
-  and a donor of more gives the trees whose fitted values vary most over
-  this fit's rows. Under `blocks` each block takes the donor's trees it
-  can hold as they stand, so a donor with the same blocks is taken
-  whole, and where not all go in so, the trees that vary most within it.
-  The fit takes all of the earlier fit that this one can hold: a split
-  that is not on this fit's cut points is moved to the nearest one, a
-  tree this fit cannot hold as it stands is pruned at the split that
-  does not fit, and a monotone tree whose leaf values are out of order
-  is pruned where they are. With `verbose = TRUE` one line after the
-  setup lines says how many trees were taken, how many were moved or
-  pruned, and what of the donor was left behind or started fresh. Only
-  its trees, and its `sigma` and `k` where this fit draws them, carry
-  over: the fit runs under its own prior and fixed values, the donor's
-  leaf values, linear slopes, `k` and `sigma` go in as stored on the
-  sampler's internal scale and are not converted to this fit's response
-  or its leaf covariates' centers and scales, which are this fit's own
-  (a donor fitted to a response on another scale, or with a leaf
-  covariate centered and scaled otherwise, seeds the same internal
-  numbers, so the seeded fit starts away from the donor's and the first
-  draws move it where this fit's data say), and each chain starts from a
-  different donor sample so multiple chains stay overdispersed. A warm
-  start biases early draws toward the donor, so it shortens burn-in
-  rather than removing it; keep a non-zero `n.burn`. Multi-forest
-  samplers refuse it: a fit whose forests carry amplitude bases (a
+  and is pruned. A column that is an unordered factor in one and numeric
+  or an ordered factor in the other is read as a column this fit lacks:
+  the donor's splits on it are pruned, with a message (not a warning),
+  where it has any, naming the column and both kinds, which
+  `verbose = FALSE` silences. Linear slopes go to the covariate on the
+  column of the same name, a covariate the donor lacks starting at zero.
+  Where either fit has no column names, the donor's columns are read by
+  position; a donor that shares no column name with this fit is an
+  error. DART weights go only between two DART fits and a variance
+  forest only where both have one: a part only one side has is left
+  behind, or starts as a new fit's. A donor of constant leaves seeds
+  linear ones with slopes of zero, a donor of linear leaves seeds
+  constant ones at each leaf's intercept, and Gaussian-process leaves go
+  only to Gaussian-process leaves fit to the same rows. A donor of fewer
+  trees than this fit is taken whole, the rest of the trees starting as
+  single leaves at zero, and a donor of more gives the trees whose
+  fitted values vary most over this fit's rows. Under `blocks` each
+  block takes the donor's trees it can hold as they stand, so a donor
+  with the same blocks is taken whole, and where not all go in so, the
+  trees that vary most within it. The fit takes all of the earlier fit
+  that this one can hold: a split that is not on this fit's cut points
+  is moved to the nearest one, a tree this fit cannot hold as it stands
+  is pruned at the split that does not fit, and a monotone tree whose
+  leaf values are out of order is pruned where they are. With
+  `verbose = TRUE` one line after the setup lines says how many trees
+  were taken, how many were moved or pruned, and what of the donor was
+  left behind or started fresh. Only its trees, and its `sigma` and `k`
+  where this fit draws them, carry over: the fit runs under its own
+  prior and fixed values, the donor's leaf values, linear slopes, `k`
+  and `sigma` go in as stored on the sampler's internal scale and are
+  not converted to this fit's response or its leaf covariates' centers
+  and scales, which are this fit's own (a donor fitted to a response on
+  another scale, or with a leaf covariate centered and scaled otherwise,
+  seeds the same internal numbers, so the seeded fit starts away from
+  the donor's and the first draws move it where this fit's data say),
+  and each chain starts from a different donor sample so multiple chains
+  stay overdispersed. A warm start biases early draws toward the donor,
+  so it shortens burn-in rather than removing it; keep a non-zero
+  `n.burn`. Multi-forest samplers refuse it: a fit whose forests carry
+  amplitude bases (a
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md)
   term, or a data object built with `bases`) errors by name, naming its
   forest count, because a donor install is not tested at more than one
@@ -2602,7 +2608,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001808
+#> total seconds in loop: 0.001790
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2639,7 +2645,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000926
+#> total seconds in loop: 0.000899
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2674,7 +2680,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001336
+#> total seconds in loop: 0.001365
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2728,7 +2734,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.002170
+#> total seconds in loop: 0.002169
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

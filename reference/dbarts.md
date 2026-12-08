@@ -93,7 +93,9 @@ dbarts(
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) vector
   `y.train`. The response, however supplied, is checked for
   near-degeneracy at double precision and warns when too few distinct
-  values remain to fit against.
+  values remain to fit against. A one-column character matrix given as
+  the response is read as its vector of labels, so the vector's rules
+  apply to it.
 
 - test:
 
