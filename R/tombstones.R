@@ -1777,14 +1777,24 @@ savedBy09xSentence <- function(what = "fit") {
 
 ## What a data object, a model or a control saved by 0.9-x is refused with, at
 ## every door that takes one: the slots it lacks are the whole of what
-## separates it, and nothing is read of it.
+## separates it, and nothing is read of it. A data object is told by 'counts'
+## alone: one a development build wrote before the records of the grid and
+## the calibration existed is read, deriving them afresh, and is not 0.9-x's.
+slotsLackingAtDoors <- c(
+  slotsLacking09x[c("dbartsModel", "dbartsControl")],
+  list(dbartsData = "counts")
+)
+
 refuseObjectSavedBy09x <- function(...) {
   for (part in list(...)) {
     if (!isS4(part)) {
       next
     }
-    for (className in names(slotsLacking09x)) {
-      if (methods::is(part, className) && isSavedBy09x(part)) {
+    for (className in names(slotsLackingAtDoors)) {
+      if (
+        methods::is(part, className) &&
+          !all(slotsLackingAtDoors[[className]] %in% names(attributes(part)))
+      ) {
         stop(
           "this ",
           switch(
