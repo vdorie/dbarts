@@ -537,9 +537,15 @@ expect_error(
   "'vars' must name the fields to summarize",
   fixed = TRUE
 )
-# NULL is vars not given: the default fields
+# a written NULL selects no field and is refused; leaving vars out gives the
+# default fields
 for (fit in list(bart2FitKT, ordinalFitKT, negbinFitKT, hurdleFitKT)) {
-  expect_identical(summary(fit, vars = NULL), summary(fit))
+  expect_error(
+    summary(fit, vars = NULL),
+    "'vars' = NULL selects no field; leave 'vars' out for the default fields",
+    fixed = TRUE
+  )
+  expect_silent(summary(fit))
 }
 rm(newRows, fit, flag, type, vars)
 

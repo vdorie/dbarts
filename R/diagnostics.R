@@ -508,6 +508,18 @@ defaultLeafScaleVars <- function(object, vars) {
   setdiff(vars, setdiff(c("k", "leaf.prior.sd"), named))
 }
 
+# A written vars = NULL is refused, as the fitting functions refuse a NULL for
+# an argument whose default is not NULL: it could as well mean no fields.
+refuseNullVars <- function(vars) {
+  if (is.null(vars)) {
+    stop(
+      "'vars' = NULL selects no field; leave 'vars' out for the default fields",
+      call. = FALSE
+    )
+  }
+  invisible(vars)
+}
+
 # rhat is printed as a value, with no bar and no note: dbarts does not refuse
 # to summarize a fit whose chains disagree. Parameters the fit held fixed are
 # named under the table, not tabulated as constants.
@@ -516,11 +528,13 @@ summary.bart <- function(
   vars = c("sigma", "k", "leaf.prior.sd", "resid.df"),
   ...
 ) {
-  # NULL is vars not given, as base R reads an absent argument
-  if (missing(vars) || is.null(vars)) {
+  if (missing(vars)) {
     vars <- defaultLeafScaleVars(object, eval(formals(summary.bart)$vars))
-  } else if (!is.character(vars) || anyNA(vars)) {
-    stop("'vars' must name the fields to summarize", call. = FALSE)
+  } else {
+    refuseNullVars(vars)
+    if (!is.character(vars) || anyNA(vars)) {
+      stop("'vars' must name the fields to summarize", call. = FALSE)
+    }
   }
   fixed <- fixedSummaryValues(object, vars)
   present <- presentDrawsVars(object, setdiff(vars, names(fixed)))
@@ -563,11 +577,13 @@ summary.bartOrdinal <- function(
   vars = c("thresholds", "sigma", "k", "leaf.prior.sd"),
   ...
 ) {
-  if (missing(vars) || is.null(vars)) {
+  if (missing(vars)) {
     vars <- defaultLeafScaleVars(
       object,
       eval(formals(summary.bartOrdinal)$vars)
     )
+  } else {
+    refuseNullVars(vars)
   }
   summary.bart(object, vars = vars, ...)
 }
@@ -580,8 +596,10 @@ summary.bartNegbin <- function(
   vars = c("shape", "sigma", "k", "leaf.prior.sd"),
   ...
 ) {
-  if (missing(vars) || is.null(vars)) {
+  if (missing(vars)) {
     vars <- defaultLeafScaleVars(object, eval(formals(summary.bartNegbin)$vars))
+  } else {
+    refuseNullVars(vars)
   }
   summary.bart(object, vars = vars, ...)
 }
@@ -595,7 +613,10 @@ summary.bartHurdle <- function(
   vars = c("sigma", "k", "leaf.prior.sd", "resid.df"),
   ...
 ) {
-  defaulted <- missing(vars) || is.null(vars)
+  defaulted <- missing(vars)
+  if (!defaulted) {
+    refuseNullVars(vars)
+  }
   partSummary <- function(part) {
     if (defaulted) {
       summary.bart(part, ...)

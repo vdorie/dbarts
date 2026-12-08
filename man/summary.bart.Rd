@@ -64,7 +64,7 @@
     fits, a \code{bart} fit of the matching class.
   }
   \item{vars}{
-    Character vector of fields to summarize. By default the leaf-scale
+    Character vector of fields to summarize. A written \code{NULL} is refused (it selects no field); leave \code{vars} out for the default fields. By default the leaf-scale
     field follows how the leaf prior was named: \code{k} for a fit that
     named it by \code{k}, \code{leaf.prior.sd} (the \code{k.scale} over \code{k};
     see \code{\link{bartBT}}, where on a fit with several forests it is each
