@@ -1067,7 +1067,8 @@ initializeForests <- function(
       warm.start,
       NULL,
       TRUE,
-      c("'warm.start'", "fit")
+      c("'warm.start'", "fit"),
+      quiet = !sampler$control@verbose
     )
     if (sampler$control@verbose) {
       cat(warmStartLine(report), "\n", sep = "")

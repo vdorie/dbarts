@@ -94,55 +94,115 @@ expect_error(
   fixed = TRUE
 )
 
-# a column an unordered factor on one side alone is refused by name, the
-# fit's position of it not the donor's; a raw state is read by position
+# a column an unordered factor on one side alone is read as one the recipient
+# lacks: unforced, the donor is declined as for a missing column and the
+# sampler is as it was; forced, its splits are pruned and the call goes on,
+# with a message (not a warning) naming the column and both kinds. A raw
+# state is read by position and keeps the engine's refusal.
 numericF <- frame[, c("f", "a", "b", "o")]
 numericF$f <- as.numeric(numericF$f)
-expect_error(
-  make(numericF)$installTrees(donor),
-  "warm-start donor's column 'f' is an unordered factor and this sampler's numeric",
-  fixed = TRUE
+recipient <- make(numericF)
+before <- stateOf(recipient)
+expect_false(recipient$installTrees(donor))
+expect_identical(stateOf(recipient), before)
+kindMessage <- function(expr) {
+  messages <- character(0L)
+  warnings <- character(0L)
+  result <- withCallingHandlers(
+    expr,
+    message = function(m) {
+      if (inherits(m, "dbartsWarmStartMessage")) {
+        messages <<- c(messages, conditionMessage(m))
+      }
+      invokeRestart("muffleMessage")
+    },
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(result = result, messages = messages, warnings = warnings)
+}
+recipient <- make(numericF)
+forced <- kindMessage(recipient$installTrees(donor, forceUpdate = TRUE))
+expect_null(forced$result)
+expect_identical(
+  forced$messages,
+  paste0(
+    "warm start: the donor's column 'f' is an unordered factor and this ",
+    "sampler's numeric, so splits on it are pruned\n"
+  )
 )
-expect_error(
+expect_identical(forced$warnings, character(0L))
+expect_false(any(stateOf(recipient)[[1L]]$forests[[1L]]$tree.vars < -1L))
+# an unforced call says nothing
+expect_identical(
+  kindMessage(make(numericF)$installTrees(donor))$messages,
+  character(0L)
+)
+# bart goes on, the message in its default output; verbose = FALSE silences it
+bartWarm <- function(data, ...) {
   dbarts::bart(
     y ~ .,
-    numericF,
+    data,
     n.trees = 20L,
     n.samples = 1L,
     n.burn = 0L,
     n.chains = 1L,
     n.threads = 1L,
-    verbose = FALSE,
-    warm.start = donor
-  ),
-  "warm-start donor's column 'f' is an unordered factor and this fit's numeric",
-  fixed = TRUE
+    warm.start = donor,
+    ...
+  )
+}
+shown <- kindMessage(capture.output(
+  fit <- bartWarm(numericF, verbose = TRUE)
+))
+expect_inherits(fit, "bart")
+expect_identical(
+  shown$messages,
+  paste0(
+    "warm start: the donor's column 'f' is an unordered factor and this ",
+    "fit's numeric, so splits on it are pruned\n"
+  )
+)
+expect_identical(shown$warnings, character(0L))
+expect_identical(
+  kindMessage(bartWarm(numericF, verbose = FALSE))$messages,
+  character(0L)
+)
+expect_identical(
+  kindMessage(capture.output(bartWarm(frame, verbose = TRUE)))$messages,
+  character(0L)
 )
 expect_error(
   make(numericF[, c("a", "b", "f", "o")])$installTrees(stateOf(donor)),
   "warm-start donor's column 3 is an unordered factor and this sampler's numeric",
   fixed = TRUE
 )
-# an ordered factor is named as one, on either side
+# an ordered factor is named as one, on either side, and an ordered donor
+# column into an unordered recipient is pruned the same
 orderedF <- frame
 orderedF$f <- factor(orderedF$f, ordered = TRUE)
-expect_error(
-  make(orderedF)$installTrees(donor),
-  paste(
-    "warm-start donor's column 'f' is an unordered factor",
-    "and this sampler's an ordered factor"
-  ),
-  fixed = TRUE
+expect_false(make(orderedF)$installTrees(donor))
+expect_identical(
+  kindMessage(make(orderedF)$installTrees(donor, forceUpdate = TRUE))$messages,
+  paste0(
+    "warm start: the donor's column 'f' is an unordered factor and this ",
+    "sampler's an ordered factor, so splits on it are pruned\n"
+  )
 )
 unorderedO <- frame
 unorderedO$o <- factor(unorderedO$o, ordered = FALSE)
-expect_error(
-  make(unorderedO)$installTrees(donor),
-  paste(
-    "warm-start donor's column 'o' is an ordered factor",
-    "and this sampler's an unordered factor"
-  ),
-  fixed = TRUE
+expect_false(make(unorderedO)$installTrees(donor))
+expect_identical(
+  kindMessage(make(unorderedO)$installTrees(
+    donor,
+    forceUpdate = TRUE
+  ))$messages,
+  paste0(
+    "warm start: the donor's column 'o' is an ordered factor and this ",
+    "sampler's an unordered factor, so splits on it are pruned\n"
+  )
 )
 
 # a donor factor that held missing values, into a recipient of the same

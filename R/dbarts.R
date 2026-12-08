@@ -2107,7 +2107,8 @@ installDonorTrees <- function(
   donor,
   samples,
   force,
-  door = c("'donor'", "sampler")
+  door = c("'donor'", "sampler"),
+  quiet = FALSE
 ) {
   ptr <- sampler$getPointer()
   refuseMultiForestWarmStart(ptr, "$installTrees")
@@ -2126,6 +2127,18 @@ installDonorTrees <- function(
     maps
   )
   report$lacked <- maps$lacked
+  report$kindChanged <- maps$kindChanged
+  # a forced install prunes the splits on a column whose kind changed, which
+  # is said once per call; an unforced one declines the donor in silence, as
+  # it does for a column the sampler lacks
+  if (force && !quiet) {
+    for (text in maps$kindChanged) {
+      message(structure(
+        class = c("dbartsWarmStartMessage", "message", "condition"),
+        list(message = paste0(text, "\n"), call = NULL)
+      ))
+    }
+  }
   if (report$installed) {
     sampler$storeState(ptr)
   }
@@ -2180,8 +2193,9 @@ donorMapsAreIdentity <- function(maps) {
 # Codes and positions are 1-based. Levels are matched by position where
 # either side has no labels, and a numeric donor column has no place on an
 # ordered factor. NULL where either side has no column names or a duplicated
-# or empty one. Refused, naming door's argument and object: a donor sharing no
-# name with the sampler, and a column an unordered factor on one side alone.
+# or empty one. Refused, naming door's argument and object, a donor sharing no
+# name with the sampler. A column an unordered factor on one side alone is
+# read as one the sampler lacks, and said in kindChanged, a message a column.
 donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   x <- sampler$data@x
   donorX <- donorSampler$data@x
@@ -2220,23 +2234,31 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
       "numeric"
     }
   }
+  # a column an unordered factor on one side alone has no place for the
+  # donor's splits, as one the sampler lacks has none: it is read as lacking
+  lacked <- donorNames[is.na(columns)]
+  kindChanged <- character(0L)
   for (i in which(!is.na(columns))) {
     j <- columns[i]
     if (
       (donorTypes[i] == CATEGORICAL_VARIABLE) !=
         (types[j] == CATEGORICAL_VARIABLE)
     ) {
-      stop(
-        "warm-start donor's column '",
-        donorNames[i],
-        "' is ",
-        kindOf(donorTypes, donorTables, i),
-        " and this ",
-        door[2L],
-        "'s ",
-        kindOf(types, tables, j),
-        call. = FALSE
+      kindChanged <- c(
+        kindChanged,
+        paste0(
+          "warm start: the donor's column '",
+          donorNames[i],
+          "' is ",
+          kindOf(donorTypes, donorTables, i),
+          " and this ",
+          door[2L],
+          "'s ",
+          kindOf(types, tables, j),
+          ", so splits on it are pruned"
+        )
       )
+      columns[i] <- NA_integer_
     }
   }
   donorGrids <- attr(donorState, "cutPoints")
@@ -2277,7 +2299,8 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
       donorSampler$model@leaf.prior,
       match(names, donorNames)
     ),
-    lacked = donorNames[is.na(columns)]
+    lacked = lacked,
+    kindChanged = kindChanged
   )
 }
 
@@ -5616,8 +5639,8 @@ dbartsSampler <- setRefClass(
        split off this sampler's cut points, a leaf no row reaches, a split
        its forest does not allow, a missing-value side on a column that has
        never held a missing value, monotone leaf values out of order, linear
-       slopes this sampler does not take, a split on a column it lacks or
-       one its levels cannot place, more trees than this sampler holds
+       slopes this sampler does not take, a split on a column it lacks, one
+       an unordered factor on one side alone, or one its levels cannot place, more trees than this sampler holds
        or, under blocks, trees the blocks cannot take as they stand - is not
        installed: the sampler is left as it was and FALSE is returned. With
        forceUpdate = TRUE such a donor is installed with the changes, the

@@ -995,15 +995,6 @@ refusals <- list(
     "columns"
   ),
   list(
-    make(),
-    framed(factor(as.integer(levels4))),
-    paste(
-      "warm-start donor's column 'x4' is an unordered factor",
-      "and this sampler's numeric"
-    ),
-    "an unordered factor"
-  ),
-  list(
     make(
       data = x[1L:40L, ],
       response = y[1L:40L],
@@ -1018,6 +1009,46 @@ refusals <- list(
 for (case in refusals) {
   expectRefused(case[[1L]], case[[2L]], case[[3L]], case[[4L]])
 }
+
+# a column an unordered factor on one side alone is read as one the sampler
+# lacks: unforced the donor is declined and the sampler is as it was, forced its
+# splits on it are pruned and the call goes on, saying so in a message
+kindFactor <- factor(as.integer(levels4))
+kindDonor <- dbarts::dbarts(
+  y ~ .,
+  data.frame(
+    y = y + 4 * (as.integer(kindFactor) %% 2L),
+    x[, 1L:3L],
+    x4 = kindFactor
+  ),
+  control = controlWith(),
+  n.trees = 4L
+)
+invisible(kindDonor$run(60L, 3L))
+kindRecipient <- make()
+kindBefore <- stateOf(kindRecipient)
+expect_false(kindRecipient$installTrees(kindDonor))
+expect_identical(stateOf(kindRecipient), kindBefore)
+expect_true(grepl(
+  "pruned",
+  suppressMessages(lineOf(make(), kindDonor)),
+  fixed = TRUE
+))
+kindMessages <- character(0L)
+withCallingHandlers(
+  expect_null(kindRecipient$installTrees(kindDonor, forceUpdate = TRUE)),
+  message = function(m) {
+    kindMessages <<- c(kindMessages, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+expect_identical(
+  kindMessages,
+  paste0(
+    "warm start: the donor's column 'x4' is an unordered factor and this ",
+    "sampler's numeric, so splits on it are pruned\n"
+  )
+)
 
 # ---- what bart says --------------------------------------------------------------
 

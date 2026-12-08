@@ -1126,10 +1126,32 @@ refusedBoth(
 )
 # a numeric donor column where this sampler holds an unordered factor
 withFactor <- data.frame(x[, 1L:3L], x4 = factor(cut(x[, 4L], 3L)))
-refusedBoth(
-  make(data = withFactor),
-  plainDonor,
-  "warm-start donor's column 'x4' is numeric and this sampler's an unordered factor"
+# a donor that splits on the column
+splitDonor <- make(response = y + 6 * x[, 4L], sweeps = 60L)
+recipient <- make(data = withFactor)
+before <- stateOf(recipient)
+expect_identical(
+  answerOf(recipient$installTrees(splitDonor)),
+  visibly(FALSE)
+)
+expect_identical(stateOf(recipient), before)
+kindMessages <- character(0L)
+withCallingHandlers(
+  expect_identical(
+    answerOf(recipient$installTrees(splitDonor, forceUpdate = TRUE)),
+    list(value = NULL, visible = FALSE)
+  ),
+  message = function(m) {
+    kindMessages <<- c(kindMessages, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+expect_identical(
+  kindMessages,
+  paste0(
+    "warm start: the donor's column 'x4' is numeric and this sampler's an ",
+    "unordered factor, so splits on it are pruned\n"
+  )
 )
 # DART weights not one a predictor are the donor's shape, the length 1 and
 # a long vector included
