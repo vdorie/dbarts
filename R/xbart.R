@@ -341,9 +341,10 @@ xbart <- function(
   control@binary <- isBinaryFamily(family)
 
   # the shared weight policy (enforceWeightPolicy): a probit takes 0/1
-  # weights, membership, and refuses any other (an all-ones vector is no
-  # weights), a logistic model takes whole count weights, a 0 a row out, and
-  # a gaussian fit is unrestricted. xbart's own family is always
+  # weights, membership, and refuses any other (the data object keeps an
+  # all-ones vector as given, and the loss reads it as weights of 1), a
+  # logistic model takes whole count weights, a 0 a row out, and a gaussian
+  # fit is unrestricted. xbart's own family is always
   # gaussian/probit/logistic, so the function's ordinal/nbinom branches never
   # fire here. Each fold's view carries its rows' weights to the fold's
   # sampler, and the held-out loss weights a row of weight 0 out.

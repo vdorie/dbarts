@@ -215,9 +215,9 @@ expect_identical(
 
 # --- the families that decline by identification ---------------------------
 # probit and ordinal carry no precision, so a 0/1 vector is membership, kept
-# on the data object as given, all ones running as no weights; w2 is a count vector and stays
-# refused on both conduits. nbinom reads 0/1 as membership too and takes w2 as
-# counts on both.
+# on the data object as given, all ones running as no weights; w2 is a count
+# vector and stays refused on both conduits. nbinom reads 0/1 as membership too
+# and takes w2 as counts on both.
 masked <- list(
   probit = list(
     y = y,

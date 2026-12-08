@@ -1,8 +1,8 @@
 # The data object keeps weights as given on every family. All-ones weights on a
 # family whose weights are membership or counts (probit, ordinal, nbinom,
-# multinomial) run as no weights in the engine: the bridge hands the engine
-# none, so the draws equal an unweighted sampler's, bit for bit, while
-# data@weights and fit$weights hold the vector the user gave.
+# multinomial) run as no weights: the engine draws them as none, and the bridge
+# also hands it none, which the verbose summary's "using observation weights"
+# line shows. data@weights and fit$weights hold the vector the user gave.
 
 set.seed(20261208L)
 n <- 60L
@@ -61,7 +61,7 @@ for (family in c("probit", "ordinal", "nbinom", "multinomial")) {
   expect_identical(draws(s), plain, info = info)
   expect_identical(dbarts:::fitWeightsRecord(s)$weights, one, info = info)
 
-  # a copy and a state restore carry the same
+  # a copy carries the same
   s <- make(family, one)
   expect_identical(s$copy()$data@weights, one, info = info)
   expect_identical(draws(s$copy()), plain, info = info)
@@ -142,4 +142,57 @@ for (family in c("probit", "nbinom")) {
   expect_identical(f$weights, one, info = family)
   expect_null(g$weights, info = family)
   expect_identical(f$yhat.train, g$yhat.train, info = family)
+}
+
+# the engine is handed no weights where they are all ones, and weights where
+# they are not: the verbose summary prints a line for the weights it holds, at
+# creation and at a re-creation after each way the weights change
+verboseLine <- function(expr) {
+  any(grepl("using observation weights", capture.output(expr), fixed = TRUE))
+}
+verbose <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.samples = 10L,
+  updateState = FALSE,
+  seed = 7L,
+  verbose = TRUE
+)
+makeVerbose <- function(family, weights = NULL) {
+  y <- switch(family, probit = yBinary, ordinal = yOrdinal, nbinom = yCount)
+  dbarts::dbarts(
+    x,
+    y,
+    weights = weights,
+    family = family,
+    control = verbose,
+    n.trees = 5L
+  )
+}
+for (family in c("probit", "ordinal", "nbinom")) {
+  info <- family
+  y <- switch(family, probit = yBinary, ordinal = yOrdinal, nbinom = yCount)
+  # 0/1 weights name the rows in, and nbinom's counts here are 1 and 2
+  kept <- if (family == "nbinom") {
+    rep(c(1, 2), length.out = n)
+  } else {
+    rep(c(1, 0), length.out = n)
+  }
+
+  expect_false(verboseLine(made <- makeVerbose(family, one)), info = info)
+  expect_true(verboseLine(kept.made <- makeVerbose(family, kept)), info = info)
+  expect_false(verboseLine(made$copy()), info = info)
+  expect_true(verboseLine(kept.made$copy()), info = info)
+
+  # $setWeights, then a copy re-creates from the data object
+  made$setWeights(kept)
+  expect_true(verboseLine(made$copy()), info = info)
+  made$setWeights(one)
+  expect_false(verboseLine(made$copy()), info = info)
+
+  # $setData, then a copy
+  made$setData(dbarts::dbartsData(x, y, weights = kept))
+  expect_true(verboseLine(made$copy()), info = info)
+  made$setData(dbarts::dbartsData(x, y, weights = one))
+  expect_false(verboseLine(made$copy()), info = info)
 }
