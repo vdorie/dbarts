@@ -1,12 +1,12 @@
 # b5-leaf-standardization: one moments function for a leaf covariate, its range, its infinite values, its texts
 
-Status: planned 2026-12-03, revised after the blind critique the same day; not built. Builds four board items
+Status: LANDED 2026-12-08 (landed with 41e92e2f2; the draw-changing commit is a11a24514). Planned 2026-12-03 and
+revised after the blind critique the same day. Builds four board items
 as one engine slice: leaf-covariate-moments-one-function (dec-B725), leaf-covariate-moments-range,
 leaf-covariate-infinite-value and leaf-standardization-text-fixes (dec-A287, dec-A288, dec-A291). The plan's
-three first questions are settled as agent calls on their recommendations
-([Settled in planning](#settled-in-planning)); one question is open for the maintainer
-([Question for the maintainer](#question-for-the-maintainer)) and the build takes its recommendation unless
-he answers otherwise.
+three first questions were settled as agent calls on their recommendations
+([Settled in planning](#settled-in-planning)); the one question left for the maintainer
+([Question for the maintainer](#question-for-the-maintainer)) was built on its recommendation.
 
 agent: one opus implementer; one opus reviewer who runs the mutants under Verification.
 rng: SHIFTING for fits with a linear or gp leaf whose center or scale moves (see [What moves](#what-moves));
@@ -283,14 +283,14 @@ compare must agree with it scenario by scenario; a disagreement stops the re-rec
 
 Baselines (benchmarks/baselines/MANIFEST), on the reference build:
 
-- equivalence-38da480c.rds, 55 scenarios: `--bitwise --strict-coverage` identical on 53, `linear` and `gp`
-  differing. Their oracle (P17) is a partition, as zeroweights' and bart2twoforest's were: the two scenarios
+- equivalence-38da480c.rds, 55 scenarios: `--bitwise --strict-coverage` predicted identical on 53, `linear` and `gp`
+  differing (the landed result is in the Landing note). Their oracle (P17) is a partition, as zeroweights' and bart2twoforest's were: the two scenarios
   run on the base commit's reference build with the new centers and scales supplied (a data object recording
   them, the creation path that takes supplied constants) reproduce the new draws bit for bit, so the
   constants are all that moved (a benchmarks/R script, leaf-moments-pair.R); and the new constants equal an
   exact reference of each column (R's `mean` and `sd`, a corrected two-pass mean) within an ulp. The z-mode
   compare against 38da480c is run and reported as an adjudication beside it. Re-recorded once, as
-  equivalence-<sha>.rds after the moments commit, the MANIFEST row SHIFTING naming that oracle.
+  equivalence-a11a2451.rds after the moments commit, the MANIFEST row SHIFTING naming that oracle.
 - bcf-equivalence-38da480c.rds (19) and multinomial-equivalence-80b1c8d4.rds (11): identical, no re-record.
 - The later commits (the invariant, the mark, the texts) are NEUTRAL: the trio bitwise against the new
   recording, all 55, 19 and 11.
@@ -429,8 +429,15 @@ a day.
 15. No NEWS entry (dec-A290's reason).
 16. The scaled-column pin uses 2^600 and 2^-600, whose draws are equal bit for bit, rather than powers of 10.
 
-## Landing note (draft)
+## Landing note
 
+- The re-recorded baseline. benchmarks/baselines/equivalence-a11a2451.rds, named after the commit that changes
+  the draws. `--bitwise --strict-coverage` against equivalence-38da480c.rds: 51 scenarios identical, and
+  `linear`, `gp`, `leaffactor` and `leaffactormixed` moved by a center's rounding (the corrected mean differs
+  from the plain sum over the count by an ulp or so on those columns; every scale is unchanged; max |z| 0.00).
+  The plan predicted `linear` and `gp` alone; the engine reads an ordered factor as 0-based codes, where the
+  prediction emulated 1-based codes. The MANIFEST row carries the oracle and the partition. The bcf and
+  multinomial recordings (19 and 11) are unchanged and bitwise identical.
 - Refusal order. The starting sigma is now estimated after the priors are resolved, so a fit with several
   faults meets them in another order: with an infinite value in a column no leaf takes and `linear("q")`
   naming no column of the data, the base gave the starting sigma's refusal of the infinite predictor, and
