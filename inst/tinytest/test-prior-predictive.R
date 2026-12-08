@@ -760,6 +760,148 @@ expect_identical(
   )
 )
 
+# an offset.test given with no x.test that fits neither one value nor the
+# training rows is refused by what it is read against, not an x.test the user
+# never gave
+expect_error(
+  samplePriorPredictive(offsetGaussian, offset.test = c(1, 2), n.samples = 2L),
+  paste0(
+    "'offset.test' must have one value, or one per training row of the ",
+    "sampler (",
+    nPrior,
+    "), when no 'x.test' is given"
+  ),
+  fixed = TRUE
+)
+expect_error(
+  samplePriorPredictive(
+    offsetGaussian,
+    offset.test = rep(1, nPrior + 1L),
+    n.samples = 2L
+  ),
+  "when no 'x.test' is given",
+  fixed = TRUE
+)
+expect_error(
+  samplePriorPredictive(
+    offsetSampler,
+    offset.test = matrix(0, 2L, 3L),
+    n.samples = 2L
+  ),
+  paste0(
+    "'offset.test' must be a per-category matrix with one row per training ",
+    "row of the sampler (",
+    nPrior,
+    ") and 3 categories"
+  ),
+  fixed = TRUE
+)
+# an x.test keeps its own wording
+expect_error(
+  samplePriorPredictive(
+    offsetGaussian,
+    x.test = xPrior,
+    offset.test = c(1, 2),
+    n.samples = 2L
+  ),
+  "'offset.test' must have the same number of rows as 'x.test'",
+  fixed = TRUE
+)
+
+# a precision-weighted gaussian or Student-t sampler draws its training rows'
+# noise at sigma / sqrt(w), NA at a row of weight 0 or one the active-row mask
+# leaves out; the rows of an x.test are at unit weight, frequency weights
+# change nothing (dec-B872)
+weightsPrior <- rep(c(1, 4, 16, 100), length.out = nPrior)
+yPrior <- rnorm(nPrior)
+for (fam in list(
+  dbartsFamilies$gaussian(sigma = fixed(1)),
+  dbartsFamilies$student(df = 4, sigma = fixed(1))
+)) {
+  makeSampler <- function(weights = NULL, ...) {
+    dbarts(
+      xPrior,
+      yPrior,
+      weights = weights,
+      family = fam,
+      n.trees = 5L,
+      control = control.seeded,
+      ...
+    )
+  }
+  unitSampler <- makeSampler()
+  weightedSampler <- makeSampler(weightsPrior)
+  draws <- function(sampler, type, ...) {
+    set.seed(seedBase + 20L)
+    samplePriorPredictive(sampler, n.samples = 30L, type = type, ...)
+  }
+  noiseOf <- function(sampler) {
+    draws(sampler, "ppd") - draws(sampler, "ev")
+  }
+  # forests and the noise stream are the same, so each row's noise is the
+  # unit-weight noise over sqrt(w)
+  expect_equal(
+    noiseOf(weightedSampler),
+    noiseOf(unitSampler) *
+      matrix(1 / sqrt(weightsPrior), 30L, nPrior, byrow = TRUE),
+    tolerance = 1e-8
+  )
+  # an x.test is at unit weight, as predict is given no weights
+  expect_identical(
+    draws(weightedSampler, "ppd", x.test = xPrior),
+    draws(unitSampler, "ppd", x.test = xPrior)
+  )
+  # the type "ev" is not weighted
+  expect_identical(draws(weightedSampler, "ev"), draws(unitSampler, "ev"))
+
+  # a row of weight 0 or one the mask leaves out draws NA, the others as the
+  # sampler without them does; the stream is the same
+  heldWeights <- weightsPrior
+  heldWeights[c(2L, 7L)] <- 0
+  expect_warning(
+    held <- makeSampler(heldWeights),
+    "left out of the likelihood",
+    fixed = TRUE
+  )
+  held$setActiveRows(rep(c(1, 1, 1, 0, 1), length.out = nPrior))
+  maskOut <- which(rep(c(1, 1, 1, 0, 1), length.out = nPrior) == 0)
+  heldDraws <- draws(held, "ppd")
+  expect_identical(
+    which(colSums(is.na(heldDraws)) == nrow(heldDraws)),
+    sort(union(c(2L, 7L), maskOut))
+  )
+  expect_identical(
+    sum(is.na(heldDraws)),
+    nrow(heldDraws) * length(union(c(2L, 7L), maskOut))
+  )
+  expect_false(anyNA(draws(held, "ev")))
+}
+
+# frequency weights count copies of an observation and scale nothing
+frequencySampler <- dbarts(
+  xPrior,
+  yPrior,
+  weights = weightsPrior,
+  weights.type = "frequency",
+  family = dbartsFamilies$gaussian(sigma = fixed(1)),
+  n.trees = 5L,
+  control = control.seeded
+)
+unitFixed <- dbarts(
+  xPrior,
+  yPrior,
+  family = dbartsFamilies$gaussian(sigma = fixed(1)),
+  n.trees = 5L,
+  control = control.seeded
+)
+noiseSeeded <- function(sampler) {
+  set.seed(seedBase + 21L)
+  ppd <- samplePriorPredictive(sampler, n.samples = 10L, type = "ppd")
+  set.seed(seedBase + 21L)
+  ppd - samplePriorPredictive(sampler, n.samples = 10L, type = "ev")
+}
+expect_equal(noiseSeeded(frequencySampler), noiseSeeded(unitFixed))
+
 # an improper leaf prior has no prior draws, by either spelling
 for (prior in list(normal(sd = invchi(3, 0)), normal(k = chi(1.5, Inf)))) {
   improper <- dbarts(

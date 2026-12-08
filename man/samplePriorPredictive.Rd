@@ -50,17 +50,18 @@ samplePriorPredictive(
     written as a count matrix. On an aft (survival) sampler the draw is on the log-time
     scale (the model fits \eqn{\log T}{log T}), and on a heteroscedastic one the noise is drawn at
     a prior draw of that observation's own \eqn{s(x)}{s(x)} rather than at a scalar sigma.
-    Unlike \code{\link{extract}}'s posterior \code{"ppd"}, prior predictive draws are weight-blind:
-    they use unit weights rather than a weighted precision (\eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)}
-    for gaussian), and a row of weight 0 is drawn as every other row is, where the posterior
-    draw at it is \code{NA}; each draw is one observation, as a training row's posterior draw is
-    under every reading. Supply any weighted precision downstream.
+    With no \code{x.test}, a precision-weighted gaussian or Student-t sampler draws the noise at
+    each training row as the posterior \code{"ppd"} does: sd
+    \eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)} at a row of weight \eqn{w}{w}, and \code{NA} at a row
+    of weight 0 or one the sampler's active-row mask leaves out. Rows of an \code{x.test} are drawn at
+    unit weight, as \code{predict} does given no weights, and frequency weights, which count copies of
+    an observation, change nothing: each draw is one observation.
   }
   \item{offset.test}{
     A numeric offset added to the forest sum, as in \code{\link[=dbartsSampler-class]{predict}};
     recycled to the number of rows of \code{x.test} if of length 1, or \code{NULL} (the default):
     none with an \code{x.test}, and the sampler's training offset without one, a given value then
-    replacing it. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
+    replacing it, as one value or one per training row. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
     row per row of \code{x.test} and one column per category; with an \code{x.test}, a sampler
     carrying a category offset requires it (an all-zero matrix for the offset-free surface).
   }

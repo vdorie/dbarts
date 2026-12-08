@@ -2376,6 +2376,9 @@ samplePriorPredictive <- function(
   # posterior's are: at the training offset unless one is given, and below at
   # each row's trials
   trainingRows <- is.null(x.test)
+  if (trainingRows && !is.null(offset.test)) {
+    refuseTrainingOffsetShape(sampler, offset.test, isMultinomial)
+  }
   if (trainingRows && is.null(offset.test)) {
     offset.test <- if (isMultinomial) {
       sampler$data@offset.category
@@ -2469,6 +2472,18 @@ samplePriorPredictive <- function(
     }
   }
 
+  # at the training rows a precision weight scales each row's noise, as the
+  # posterior's draw at the row reads it, and a row out of the likelihood
+  # (weight 0 or the active-row mask) draws NA; every such row is drawn at
+  # unit weight and overwritten, so the random stream is the unweighted one
+  rowsOut <- NULL
+  noiseScale <- NULL
+  if (type == "ppd" && trainingRows && scaleFamily) {
+    held <- priorPredictiveTrainingWeights(sampler)
+    rowsOut <- held$out
+    noiseScale <- held$scale
+  }
+
   forests <- drawPriorForests(
     draw,
     xt,
@@ -2535,7 +2550,8 @@ samplePriorPredictive <- function(
             rnorm(length(result)),
             nrow(result),
             ncol(result)
-          )
+          ) *
+          rowNoiseScale(noiseScale, nrow(result))
     } else if (!is.null(residualDf)) {
       # Student-t noise at each sample's df, sigma its conditional scale
       dfs <- vapply(hyper, function(h) h$residual.df, numeric(1L))
@@ -2545,18 +2561,90 @@ samplePriorPredictive <- function(
             rt(length(result), rep(dfs, ncol(result))),
           nrow(result),
           ncol(result)
-        )
+        ) *
+          rowNoiseScale(noiseScale, nrow(result))
     } else {
       result <- result +
         matrix(
           rnorm(length(result), 0, rep(sigmaDraws, ncol(result))),
           nrow(result),
           ncol(result)
-        )
+        ) *
+          rowNoiseScale(noiseScale, nrow(result))
+    }
+    if (any(rowsOut)) {
+      result[, rowsOut] <- NA_real_
     }
   }
 
   result
+}
+
+# The refusal of a wrong-shaped offset.test given with no x.test, which draws
+# at the sampler's training rows: one value, or one per training row (a
+# per-category matrix on a multinomial sampler).
+refuseTrainingOffsetShape <- function(sampler, offset.test, isMultinomial) {
+  n <- NROW(sampler$data@y)
+  if (isMultinomial) {
+    counts <- dataCounts(sampler$data)
+    if (
+      length(offset.test) != 1L &&
+        !identical(dim(as.matrix(offset.test)), c(n, ncol(counts)))
+    ) {
+      stop(
+        "'offset.test' must be a per-category matrix with one row per ",
+        "training row of the sampler (",
+        n,
+        ") and ",
+        ncol(counts),
+        " categories",
+        call. = FALSE
+      )
+    }
+  } else if (length(offset.test) != 1L && length(offset.test) != n) {
+    stop(
+      "'offset.test' must have one value, or one per training row of the ",
+      "sampler (",
+      n,
+      "), when no 'x.test' is given",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+# The training rows' noise multipliers and held-out rows for a prior
+# predictive draw, read as the posterior's draw at them is: a precision weight
+# w scales the noise by 1 / sqrt(w); a row of weight 0 (or NA) or one the
+# active-row mask leaves out is out, and is drawn at unit scale. A frequency
+# weight counts copies of an observation and scales nothing. NULL scale where
+# no weight scales anything.
+priorPredictiveTrainingWeights <- function(sampler) {
+  data <- sampler$data
+  n <- length(data@y)
+  weights <- if (length(data@weights) > 0L) {
+    rep_len(as.double(data@weights), n)
+  }
+  active <- sampler$activeRows
+  out <- !rowsInLikelihood(weights, active, n)
+  scale <- NULL
+  precision <- identical(
+    familyWeightsType(sampler$model@weights.type, sampler$model@family),
+    "precision"
+  )
+  if (precision && !is.null(weights)) {
+    scale <- ifelse(out, 1, 1 / sqrt(weights))
+  }
+  list(out = if (any(out)) out, scale = scale)
+}
+
+# A noise multiplier laid out over a draws-by-rows matrix: one per row, or 1
+# where none applies.
+rowNoiseScale <- function(scale, nDraws) {
+  if (is.null(scale)) {
+    return(1)
+  }
+  matrix(rep(scale, each = nDraws), nDraws, length(scale))
 }
 
 # Whether a model's leaf prior is improper, a chi() k prior with an infinite
