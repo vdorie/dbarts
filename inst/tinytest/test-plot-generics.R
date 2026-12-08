@@ -363,6 +363,44 @@ legendText <- lapply(displayCalls(recorded, "C_text"), function(entry) {
   as.list(entry[[2L]])[[3L]]
 })
 expect_true(list(c("event", "censored")) %in% legendText)
+
+# a pch the caller gives wins and the legend of the default symbols goes; a
+# fit with no censored row names events alone
+recordAft <- function(fit, ...) {
+  pdf(NULL)
+  dev.control("enable")
+  plot(fit, ...)
+  out <- recordPlot()
+  dev.off()
+  out
+}
+givenPch <- recordAft(fit.aft, pch = 3)
+expect_true(
+  list(3) %in%
+    lapply(displayCalls(givenPch, "C_plotXY"), function(entry) {
+      as.list(entry[[2L]])[[4L]]
+    })
+)
+expect_identical(length(displayCalls(givenPch, "C_text")), 0L)
+fit.events <- bart(
+  survival::Surv(exp(y.cont), rep(1L, length(y.cont))) ~ x1 + x2,
+  data.frame(x1 = x[, 1L], x2 = x[, 2L], y.cont = y.cont),
+  family = "aft",
+  n.trees = 10L,
+  n.burn = 10L,
+  n.samples = 10L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+eventsOnly <- recordAft(fit.events)
+expect_true(
+  list("event") %in%
+    lapply(displayCalls(eventsOnly, "C_text"), function(entry) {
+      as.list(entry[[2L]])[[3L]]
+    })
+)
+rm(fit.events, givenPch, eventsOnly, recordAft)
 rm(fit.aft, recorded, displayCalls, titles, pchs, legendText)
 
 rm(x, y.cont, z.bin, g, n)

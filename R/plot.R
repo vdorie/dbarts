@@ -101,21 +101,33 @@ plot.bart <- function(
       # drawn open, the events filled
       status <- x[["status"]]
       event <- if (is.null(status)) rep_len(TRUE, length(qm)) else status == 1
-      plot(
-        x$y,
-        qm,
-        ylim = range(ql, qu),
-        xlab = "log observed time",
-        ylab = "posterior interval for E(log T | x)",
-        pch = ifelse(event, 19, 1),
-        ...
+      # a pch the caller gives is used as given, and the legend of this one's
+      # symbols is then left out; it names only the kinds of row there are
+      dots <- list(...)
+      hasPch <- "pch" %in% names(dots)
+      do.call(
+        plot,
+        c(
+          list(
+            x$y,
+            qm,
+            ylim = range(ql, qu),
+            xlab = "log observed time",
+            ylab = "posterior interval for E(log T | x)"
+          ),
+          if (!hasPch) list(pch = ifelse(event, 19, 1)),
+          dots
+        )
       )
-      legend(
-        "topleft",
-        legend = c("event", "censored"),
-        pch = c(19, 1),
-        bty = "n"
-      )
+      if (!hasPch) {
+        kinds <- c(event = any(event), censored = any(!event))
+        legend(
+          "topleft",
+          legend = names(kinds)[kinds],
+          pch = c(19, 1)[kinds],
+          bty = "n"
+        )
+      }
     } else {
       plot(
         x$y,
