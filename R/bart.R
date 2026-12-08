@@ -5149,9 +5149,12 @@ bartBT <- function(
     matrixRoute &&
       !is.null(dim(x.train)) &&
       !is.null(dim(x.test)) &&
+      !is.data.frame(x.test) &&
       NROW(x.test) > 0L &&
       NCOL(x.test) != NCOL(x.train)
   ) {
+    # a data frame is read by name, as predict reads one, and is refused
+    # further on when a column is missing
     stop("'x.test' must have as many columns as 'x.train'", call. = FALSE)
   }
 

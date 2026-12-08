@@ -248,6 +248,22 @@ expect_error(
   "'x.test' must have as many columns as 'x.train'",
   fixed = TRUE
 )
+# a data frame of test rows is read by name, extra columns left out, as
+# predict reads one; a matrix keeps its exact width
+namedX <- testData$x
+colnames(namedX) <- paste0("v", seq_len(ncol(namedX)))
+frameTest <- as.data.frame(namedX[1:5, , drop = FALSE])
+frameTest <- cbind(extra = 1, frameTest[rev(seq_len(ncol(frameTest)))])
+byName <- dbarts::bartBT(
+  namedX,
+  testData$y,
+  x.test = frameTest,
+  ndpost = 2L,
+  ntree = 3L,
+  nskip = 2L,
+  verbose = FALSE
+)
+expect_identical(dim(byName$yhat.test), c(2L, 5L))
 expect_error(
   dbarts::bartBT(testData$x, testData$y, verbose = NA),
   "'verbose' must be TRUE or FALSE",
