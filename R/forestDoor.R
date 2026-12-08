@@ -563,6 +563,25 @@ installForestDepth <- function(ptr, forests, holder) {
   invisible(NULL)
 }
 
+## What a multinomial model's $setForest is told to write instead of a call
+## that names a forest: the call's own settings, with the forest left out; a
+## setting too long to read in a message is shown as '...'.
+multinomialRemedy <- function(given) {
+  given <- given[!vapply(given, is.null, NA)]
+  if (length(given) == 0L) {
+    return("write the settings without a forest, as s$setForest(power = 4)")
+  }
+  shown <- vapply(
+    names(given),
+    function(name) {
+      text <- if (name == "amplitude") "..." else deparse1(given[[name]])
+      paste0(name, " = ", if (nchar(text) > 40L) "..." else text)
+    },
+    ""
+  )
+  paste0("write s$setForest(", paste(shown, collapse = ", "), ")")
+}
+
 ## $setForest. The checks, then the engine in the order that leaves only the sd
 ## or the coefficient able to refuse after a write, each undone if a later one
 ## refuses; the last, the coefficient with any sd beside it or else the sd, has
@@ -579,14 +598,16 @@ writeForestDoor <- function(sampler, forest, given, supplied, updateState) {
   if (multinomial && !is.null(forest)) {
     stop(
       "a multinomial model's forests take one statement, so this would change ",
-      "every category; write s$setForest(power = 4)",
+      "every category; ",
+      multinomialRemedy(given),
       call. = FALSE
     )
   }
   ptr <- sampler$getPointer()
   index <- doorForestIndex(sampler, forest, ptr)
   model <- sampler$model
-  label <- if (multinomial) "forest 1" else doorForestLabel(model, index)
+  # one statement covers every category, so it is the model's, not a forest's
+  label <- if (multinomial) "the model" else doorForestLabel(model, index)
   if (multinomial && !is.null(given$amplitude)) {
     # no category has a coefficient to draw: fixed() states what is so
     refuseCoefficientPriorWithNoForest(

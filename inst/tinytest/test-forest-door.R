@@ -1786,6 +1786,42 @@ case("the multinomial door takes the forest left out", {
     "forest index out of range",
     "multinomial, out of range"
   )
+  # the remedy echoes the call's own settings with the forest left out
+  lead <- paste0(
+    "a multinomial model's forests take one statement, so this would change ",
+    "every category; "
+  )
+  remedies <- list(
+    list(
+      quote(live$setForest(1L, base = 0.5)),
+      "write s$setForest(base = 0.5)"
+    ),
+    list(quote(live$setForest("a", power = 3)), "write s$setForest(power = 3)"),
+    list(
+      quote(live$setForest(1L, n.perturb.cuts = 2)),
+      "write s$setForest(n.perturb.cuts = 2)"
+    ),
+    list(
+      quote(live$setForest(2L, power = 3, base = 0.5)),
+      "write s$setForest(power = 3, base = 0.5)"
+    ),
+    list(
+      quote(live$setForest(1L, treeShift = "never")),
+      "write s$setForest(treeShift = \"never\")"
+    ),
+    list(
+      quote(live$setForest(1L)),
+      "write the settings without a forest, as s$setForest(power = 4)"
+    )
+  )
+  for (remedy in remedies) {
+    expect_identical(refusal(eval(remedy[[1L]])), paste0(lead, remedy[[2L]]))
+  }
+  # one statement is the model's, not forest 1's
+  expect_identical(
+    refusal(live$setForest(power = -1)),
+    "the model's 'power' must be a single positive number"
+  )
   expectAsUntouched(live, buildMultinomial(), NULL, "refused setters")
   # the reader gives the one statement, whichever category was named and whatever
   # a hand write left on one of them
