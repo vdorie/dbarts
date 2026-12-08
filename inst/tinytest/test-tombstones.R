@@ -1153,11 +1153,23 @@ fitSeed <- function(...) {
 expectedDraws <- fitSeed(seed = 3L)$yhat.train
 rngFirst <- seedWarnings(fitSeed(rngSeed = 3L, seed = NA))
 expect_identical(rngFirst$value$yhat.train, expectedDraws)
-expect_true(any(grepl("'rngSeed' is now 'seed'", rngFirst$warnings, fixed = TRUE)))
-expect_true(any(grepl("'seed = NA' is now 'seed = NULL'", rngFirst$warnings, fixed = TRUE)))
+expect_true(any(grepl(
+  "'rngSeed' is now 'seed'",
+  rngFirst$warnings,
+  fixed = TRUE
+)))
+expect_true(any(grepl(
+  "'seed = NA' is now 'seed = NULL'",
+  rngFirst$warnings,
+  fixed = TRUE
+)))
 naFirst <- seedWarnings(fitSeed(rngSeed = NA, seed = 3L))
 expect_identical(naFirst$value$yhat.train, expectedDraws)
-expect_true(any(grepl("'rngSeed' is now 'seed'", naFirst$warnings, fixed = TRUE)))
+expect_true(any(grepl(
+  "'rngSeed' is now 'seed'",
+  naFirst$warnings,
+  fixed = TRUE
+)))
 # the 0.9-34 bart2 call
 bart2Call <- seedWarnings(
   do.call(

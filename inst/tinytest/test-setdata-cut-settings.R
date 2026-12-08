@@ -174,7 +174,10 @@ counted <- dbartsData(built, n.cuts = 10L)
 expect_identical(built@n.cuts, c(NA_integer_, NA_integer_))
 expect_identical(counted@n.cuts, c(10L, 10L))
 expect_null(counted@cutPoints)
-expect_identical(lengths(dbarts(counted, control = run())$data@cutPoints), c(10L, 10L))
+expect_identical(
+  lengths(dbarts(counted, control = run())$data@cutPoints),
+  c(10L, 10L)
+)
 expect_identical(
   dbartsData(built, n.cuts = c(x2 = 7L, x1 = 12L))@n.cuts,
   c(12L, 7L)
