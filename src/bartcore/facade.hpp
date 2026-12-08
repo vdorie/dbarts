@@ -973,17 +973,23 @@ private:
 /// Returns the conjunction of the finalize() validities, true by construction
 /// of the guard.
 ///
-/// \throws LeafStandardizationError, before any session begins or the scan
-/// order is drawn, where a sampler's leaf takes its column and the values
-/// break under the constants in force (SamplerBase::refuseLeafCovariateColumn).
+/// \throws JointLeafStandardizationError naming the first sampler, in the
+/// order given, whose leaf takes its column where the values break under the
+/// constants in force (SamplerBase::refuseLeafCovariateColumn), before any
+/// session begins or the scan order is drawn.
 inline bool updatePredictorPerObservationJointly(
   SamplerBase* const* samplers, std::size_t numSamplers,
   const double* newColumn, const std::size_t* columns, bool* installed) {
   if (numSamplers == 0) return true;
 
   std::size_t numObservations = samplers[0]->shape().numObservations;
-  for (std::size_t k = 0; k < numSamplers; ++k)
-    samplers[k]->refuseLeafCovariateColumn(newColumn, columns[k]);
+  for (std::size_t k = 0; k < numSamplers; ++k) {
+    try {
+      samplers[k]->refuseLeafCovariateColumn(newColumn, columns[k]);
+    } catch (const LeafStandardizationError& error) {
+      throw JointLeafStandardizationError(error, k);
+    }
+  }
 
   std::vector<std::unique_ptr<PredictorUpdateSession>> sessions;
   sessions.reserve(numSamplers);

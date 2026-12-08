@@ -884,6 +884,80 @@ static void testJointPerObservationUpdate() {
          numInstalled, n);
 }
 
+// A joint update whose values a sampler's leaf cannot standardize is refused
+// before anything moves, naming that sampler and its own column: sampler 0
+// takes no leaf covariate and holds the shared column second, sampler 1's
+// linear leaf takes it and holds it first, and row r is infinite. Neither
+// store changes and sampler 0's generator, which draws the scan order, does
+// not move. The data are built without the shared runif01 stream.
+static void testJointLeafCovariateRefusal() {
+  const size_t n = 60, r = 37;
+  std::vector<double> shared(n), x0(2 * n), x1(2 * n), y(n);
+  for (size_t i = 0; i < n; ++i) {
+    shared[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
+    double other = std::sin(static_cast<double>(i));
+    x0[i] = other;
+    x0[i + n] = shared[i];
+    x1[i] = shared[i];
+    x1[i + n] = other;
+    y[i] = shared[i] + 0.5 * other;
+  }
+
+  ext_rng* rng0 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* rng1 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng0, 4101u);
+  ext_rng_setSeed(rng1, 4102u);
+  SamplerOptions options;
+  options.numTrees = 5;
+  SamplerFacade<ConstantGaussianLeaf> sampler0(
+    x0.data(), y.data(), n, size_t(2), nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &rng0);
+  size_t covariates[] = {0};
+  options.leafCovariateColumns = covariates;
+  options.numLeafCovariates = 1;
+  SamplerFacade<LinearGaussianLeaf> sampler1(
+    x1.data(), y.data(), n, size_t(2), nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &rng1);
+  Results empty;
+  sampler0.run(10, 0, empty);
+  sampler1.run(10, 0, empty);
+
+  std::vector<xint_t> codes0 = storageDigest(sampler0.impl().data());
+  std::vector<xint_t> codes1 = storageDigest(sampler1.impl().data());
+  size_t stateLength = ext_rng_getSerializedStateLength(rng0);
+  std::vector<unsigned char> generatorBefore(stateLength),
+    generatorAfter(stateLength);
+  ext_rng_writeSerializedState(rng0, generatorBefore.data());
+
+  std::vector<double> newColumn(shared);
+  newColumn[r] = INFINITY;
+  std::unique_ptr<bool[]> installed(new bool[n]);
+  SamplerBase* samplers[] = {&sampler0, &sampler1};
+  const size_t columns[] = {1, 0};
+  bool refused = false;
+  try {
+    (void) updatePredictorPerObservationJointly(samplers, 2, newColumn.data(),
+                                                columns, installed.get());
+  } catch (const JointLeafStandardizationError& error) {
+    refused = error.sampler == 1 &&
+              error.reason == LeafStandardizationError::Reason::infinite &&
+              error.row == r && error.column == columns[1];
+  }
+  check(refused, "joint update: an infinite leaf covariate value is refused, "
+                 "naming the refusing sampler, its column and the row");
+
+  ext_rng_writeSerializedState(rng0, generatorAfter.data());
+  check(storageDigest(sampler0.impl().data()) == codes0 &&
+          storageDigest(sampler1.impl().data()) == codes1,
+        "joint update: a refused call leaves both stores as they were");
+  check(generatorAfter == generatorBefore,
+        "joint update: a refused call draws no scan order");
+
+  ext_rng_destroy(rng1);
+  ext_rng_destroy(rng0);
+  printf("ok: joint per-observation update refuses a leaf covariate value\n");
+}
+
 // Committing an NA into a previously NA-free ordinal column through a
 // per-observation session must mark the column missing (setCell owns the flag)
 // and leave its rules the directions the session judged the row under, so the
@@ -3734,6 +3808,7 @@ void runMovesTests(ext_rng* rng) {
   testUpdatePredictorColumns(rng);
   testPerObservationUpdate(rng);
   testJointPerObservationUpdate();
+  testJointLeafCovariateRefusal();
   testPerObservationMissingCommit(rng);
   testQuantilePredictorUpdate(rng);
   testRefreshCountChange();

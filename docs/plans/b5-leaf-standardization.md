@@ -188,7 +188,7 @@ or none. It is checked once the constants in force are known, however they were 
 | xbart fold | the fold's, in its leaf's `reinitialize` | refused (fold door) |
 | `$setData`, derive, keep or supply | derived ones computed before anything moves (as `refuseLeafDerivation` does), kept or supplied ones as given | refused before anything moves (setData door) |
 | `$setPredictor`, whole or by column, either `updateStandardization` | in the pre-validation loop of `runPredictorTransaction`, on the source column through the loop's scratch: under `FALSE` the numbers in force; under `TRUE` those the re-derivation will take (derived over the rows in, or in force where it keeps) | refused before anything moves (a new setPredictor door) |
-| `$setPredictor(forceUpdate = "partial")`, `updatePredictorPerObservationJointly()` | the numbers in force, for the column if it is a leaf covariate, in `updatePredictorPerObservation` and, for every sampler, in the joint function before any session begins, both before the scan permutation is drawn, so the generator does not move | the whole call refused (setPredictor door; the joint function's own) |
+| `$setPredictor(forceUpdate = "partial")`, `updatePredictorPerObservationJointly()` | the numbers in force, for the column if it is a leaf covariate, in `updatePredictorPerObservation` and, for every sampler, in the joint function before any session begins, both before the scan permutation is drawn, so the generator does not move | the whole call refused (setPredictor door; the joint function's own). The joint function throws `JointLeafStandardizationError`, a `LeafStandardizationError` carrying the refusing sampler's position, which the bridge's joint entry catches once and words in that sampler's data object |
 | re-derivation: `$setWeights`, `$setActiveRows`, and `$setPredictor`'s after its install | the derived ones, in `Sampler::rederiveStandardization` | the covariate keeps its numbers under the keep warning (Q1(a)) |
 
 The joint function reaches each sampler through a new `SamplerBase` virtual,
@@ -437,8 +437,12 @@ a day.
   the slice gives the leaf prior's refusal of the unrecognized name. The leaf-name refusal is
   the more useful first message; no ruling covers it.
 - A supplied record. Where the data's `standardization` record states a covariate's center and scale and a
-  row cannot be gathered under them, the refusal's remedy names the record ("correct its center and scale in
-  the data's 'standardization' record") in place of "rescale it", the fault being the record's.
+  row cannot be gathered under them, the refusal's remedy names the call that takes them from the data
+  instead, in place of "rescale it" (dec-A491 call 2): at creation "set the data's 'standardization' record
+  to NULL to take its center and scale from the data", at `$setData` "pass updateStandardization = TRUE to
+  take its center and scale from the data". A gp sampler holding saved draws, which refuses that call
+  (dec-A224), keeps "rescale it" and adds "a sampler with gp leaves that holds saved draws cannot take its
+  center and scale from the data again".
 - The corrected center is not more accurate on the four equivalence columns it moves: on each of them the
   old center, the plain sum over the count, was the correctly rounded exact mean, and the corrected one,
   equal to R's `mean()` bit for bit, is one unit in the last place from it. The correction buys accuracy on

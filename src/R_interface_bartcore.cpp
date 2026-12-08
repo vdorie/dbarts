@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -4443,6 +4444,14 @@ std::string basisScaleMessage(SEXP modelExpr,
 // which the refusal's prefix and remedies follow.
 enum class LeafRefusalDoor { creation, setData, setPredictor, joint, fold };
 
+// Where the center and scale a leaf covariate's values break under came from,
+// which the refusal's remedy follows: the sampler, which derived or kept
+// them; the data's 'standardization' record, at creation or a setData that
+// takes it, either of which can take them from the data instead; or the
+// record at a setData on a sampler that cannot (gp leaves holding saved
+// draws).
+enum class LeafConstantsSource { sampler, record, recordOnly };
+
 // A predictor column as a refusal names it: its name on the data object's x,
 // quoted, where it has a usable one, or its position from 1. x is a matrix, a
 // sparse matrix holding its names in a Dimnames slot, or the mixed
@@ -4475,13 +4484,20 @@ std::string predictorColumnLabel(SEXP dataExpr, size_t column) {
   return label;
 }
 
-// Whether a leaf covariate's center and scale are the ones the data's
-// 'standardization' record states for it, centers the record's centers
-// (empty for no record): a center that is a number, as
-// bartcore::suppliedMoments reads it.
-static bool recordStatesCovariate(const std::vector<double>& centers,
-                                  size_t covariate) {
-  return covariate < centers.size() && !std::isnan(centers[covariate]);
+// Where the center and scale a leaf covariate's values broke under at
+// creation or a setData came from: the data's 'standardization' record, whose
+// centers are recordCenters, where the call took it (tookRecord) and it
+// states the covariate's as the engine reads it, the sampler otherwise. A
+// sampler that cannot take them from the data instead (rederivable false, gp
+// leaves holding saved draws) has the record's alone.
+static LeafConstantsSource leafConstantsSource(
+    bool tookRecord, const std::vector<double>& recordCenters,
+    size_t covariate, bool rederivable) {
+  if (!tookRecord || covariate >= recordCenters.size() ||
+      !bartcore::suppliedCenterStates(recordCenters[covariate]))
+    return LeafConstantsSource::sampler;
+  return rederivable ? LeafConstantsSource::record
+                     : LeafConstantsSource::recordOnly;
 }
 
 // The refusal of a leaf covariate's values that do not gather to a finite
@@ -4490,11 +4506,11 @@ static bool recordStatesCovariate(const std::vector<double>& centers,
 // from the center, divided by the scale, overflows, named with its row from
 // 1 except in a fold, whose rows are not the data object's. A fold never
 // meets an infinite value, which xbart refuses before any fold is built.
-// Where the data's record states the center and scale (fromRecord), a row
-// they cannot gather is mended in the record.
+// Where the data's record states the center and scale (source), the remedy
+// names the call that takes them from the data instead.
 static std::string leafStandardizationBreakMessage(
     const bartcore::LeafStandardizationError& error, const std::string& label,
-    bool gp, LeafRefusalDoor door, bool fromRecord) {
+    bool gp, LeafRefusalDoor door, LeafConstantsSource source) {
   using Reason = bartcore::LeafStandardizationError::Reason;
   std::string prefix;
   switch (door) {
@@ -4515,10 +4531,21 @@ static std::string leafStandardizationBreakMessage(
     return what + " holds an infinite value" + row + ", which a " +
            (gp ? "gp" : "linear") + " leaf cannot center and scale; drop it " +
            "from " + prior + ", or replace its infinite values";
-  std::string rescale = "; drop it from " + prior + ", or " +
-    (fromRecord ? "correct its center and scale in the data's "
-                  "'standardization' record"
-                : "rescale it");
+  std::string rescale = "; drop it from " + prior + ", or ";
+  switch (source) {
+  case LeafConstantsSource::sampler: rescale += "rescale it"; break;
+  case LeafConstantsSource::record:
+    rescale += door == LeafRefusalDoor::setData
+      ? "pass updateStandardization = TRUE to take its center and scale "
+        "from the data"
+      : "set the data's 'standardization' record to NULL to take its center "
+        "and scale from the data";
+    break;
+  case LeafConstantsSource::recordOnly:
+    rescale += "rescale it; a sampler with gp leaves that holds saved draws "
+               "cannot take its center and scale from the data again";
+    break;
+  }
   if (error.reason == Reason::infiniteScale)
     return what + " holds values whose scale overflows a double" + rescale;
   if (error.reason == Reason::zeroScale)
@@ -4537,17 +4564,17 @@ static std::string leafStandardizationBreakMessage(
 // limit of storage precision only by recomputing it from its source, as
 // subtracting a constant from the stored values restores no digit. Values
 // that do not gather to a finite value are worded by
-// leafStandardizationBreakMessage, fromRecord saying whether the data's
-// 'standardization' record stated the covariate's center and scale.
+// leafStandardizationBreakMessage, source saying where the center and scale
+// they break under came from.
 std::string leafStandardizationMessage(
     SEXP dataExpr, const bartcore::LeafStandardizationError& error,
-    size_t dataColumn, bool gp, LeafRefusalDoor door, bool fromRecord) {
+    size_t dataColumn, bool gp, LeafRefusalDoor door,
+    LeafConstantsSource source) {
   using Reason = bartcore::LeafStandardizationError::Reason;
   if (error.reason != Reason::oneValue && error.reason != Reason::noValue &&
       error.reason != Reason::rounding)
     return leafStandardizationBreakMessage(
-      error, predictorColumnLabel(dataExpr, dataColumn), gp, door,
-      fromRecord);
+      error, predictorColumnLabel(dataExpr, dataColumn), gp, door, source);
   bool rounding = error.reason == Reason::rounding;
   std::string holds = rounding
     ? "holds values whose spread about their center is under 64 times "
@@ -4763,8 +4790,9 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
             leafRefusal = leafStandardizationMessage(
               dataExpr, error, error.column, options.gpLeaves,
               LeafRefusalDoor::creation,
-              recordStatesCovariate(data.suppliedLeafCenters,
-                                    error.covariate));
+              leafConstantsSource(/*tookRecord=*/true,
+                                  data.suppliedLeafCenters, error.covariate,
+                                  /*rederivable=*/true));
             return nullptr;
           }
         }
@@ -5224,7 +5252,7 @@ bartcore::PredictorUpdateResult predictorUpdateOrRefuse(
   } catch (const bartcore::LeafStandardizationError& error) {
     throw std::runtime_error(leafStandardizationMessage(
       dataExpr, error, error.column, holder.sampler->shape().usesFunctionLeaves,
-      LeafRefusalDoor::setPredictor, false));
+      LeafRefusalDoor::setPredictor, LeafConstantsSource::sampler));
   }
 }
 
@@ -5245,7 +5273,8 @@ SEXP bartcore_leafCovariateInfiniteMessage(SEXP dataExpr, SEXP columnExpr,
   bartcore::LeafStandardizationError error(0, column, 0, broken);
   std::string message = bartcore_bridge::leafStandardizationMessage(
     dataExpr, error, column, Rf_asLogical(gpExpr) == TRUE,
-    bartcore_bridge::LeafRefusalDoor::creation, false);
+    bartcore_bridge::LeafRefusalDoor::creation,
+    bartcore_bridge::LeafConstantsSource::sampler);
   return Rf_mkString(message.c_str());
 }
 
@@ -5531,7 +5560,8 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
                                               : columns[error.column];
           leafRefusal = bartcore_bridge::leafStandardizationMessage(
             dataExpr, error, dataColumn, options.gpLeaves,
-            bartcore_bridge::LeafRefusalDoor::fold, false);
+            bartcore_bridge::LeafRefusalDoor::fold,
+            bartcore_bridge::LeafConstantsSource::sampler);
           return nullptr;
         }
       });
@@ -7628,9 +7658,10 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
         dataExpr, error, error.column,
         shape.leafModel == bartcore::LeafModelKind::gp,
         bartcore_bridge::LeafRefusalDoor::setData,
-        replacement.standardization == bartcore::DerivedValueChoice::supply &&
-          bartcore_bridge::recordStatesCovariate(data.suppliedLeafCenters,
-                                                 error.covariate));
+        bartcore_bridge::leafConstantsSource(
+          replacement.standardization == bartcore::DerivedValueChoice::supply,
+          data.suppliedLeafCenters, error.covariate,
+          !bartcore_bridge::holdsSavedGPDraws(shape)));
     } catch (const std::exception& error) {
       failure = error.what();
       holder.sampler.reset();
@@ -8603,68 +8634,75 @@ SEXP bartcore_setCutPoints(SEXP ptrExpr, SEXP cutPointsExpr,
 
 SEXP bartcore_updatePredictorPerObservation(SEXP ptrExpr, SEXP dataExpr,
                                             SEXP xExpr, SEXP columnExpr) {
-  BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore::SamplerShape shape = holder.sampler->shape();
-  // the session's cell guard caches every forest AND the variance forest,
-  // pruned to the trees the column can move, so every sampler shape takes this
-  // entry: a row installs only where no leaf of any tree would empty and no
-  // monotone tree's leaf values would be left out of order
-  refuseMutationOnView(
-    *holder.sampler, "$setPredictor");
-  size_t numObservations = shape.numObservations;
+  // the engine's refusal of a leaf covariate's values is held across
+  // PutRNGstate, which can raise
+  return unwindProtect(
+    [&, refused = std::optional<bartcore::LeafStandardizationError>{}]()
+      mutable -> SEXP {
+    BartcoreHolder& holder(holderFromExpression(ptrExpr));
+    bartcore::SamplerShape shape = holder.sampler->shape();
+    // the session's cell guard caches every forest AND the variance forest,
+    // pruned to the trees the column can move, so every sampler shape takes
+    // this entry: a row installs only where no leaf of any tree would empty
+    // and no monotone tree's leaf values would be left out of order
+    refuseMutationOnView(*holder.sampler, "$setPredictor");
+    size_t numObservations = shape.numObservations;
 
-  if (static_cast<size_t>(Rf_xlength(xExpr)) != numObservations)
-    Rf_error("$setPredictor: requires one value per "
-             "observation");
-  int column = Rf_asInteger(columnExpr);
-  if (column < 1 || static_cast<size_t>(column) > shape.numPredictors)
-    Rf_error("$setPredictor: column out of range");
-  // per-observation replacement writes one cell at a time, which a sparse
-  // column's rank storage cannot take without an O(nnz) shift per cell; the
-  // sparse mutation path is whole-column, so a CSC-backed target is refused by
-  // name (replace it wholesale with updatePredictor). Dense-backed columns of
-  // a mixed store - the IRT latent-in-a-sparse-design case - stay open.
-  if (holder.sampler->data().columnIsCscBacked(static_cast<size_t>(column - 1)))
-    Rf_error("$setPredictor: per-observation updates "
-             "require a dense-backed column; a sparse column fixes its nonzero "
-             "pattern per cell - replace the whole column with $setPredictor");
-  validateColumnValues(holder.sampler->data(),
-                       static_cast<size_t>(column - 1), REAL(xExpr),
-                       numObservations);
+    if (static_cast<size_t>(Rf_xlength(xExpr)) != numObservations)
+      Rf_error("$setPredictor: requires one value per observation");
+    int column = Rf_asInteger(columnExpr);
+    if (column < 1 || static_cast<size_t>(column) > shape.numPredictors)
+      Rf_error("$setPredictor: column out of range");
+    // per-observation replacement writes one cell at a time, which a sparse
+    // column's rank storage cannot take without an O(nnz) shift per cell; the
+    // sparse mutation path is whole-column, so a CSC-backed target is refused
+    // by name (replace it wholesale with updatePredictor). Dense-backed
+    // columns of a mixed store - the IRT latent-in-a-sparse-design case - stay
+    // open.
+    if (holder.sampler->data().columnIsCscBacked(
+          static_cast<size_t>(column - 1)))
+      Rf_error("$setPredictor: per-observation updates "
+               "require a dense-backed column; a sparse column fixes its "
+               "nonzero pattern per cell - replace the whole column with "
+               "$setPredictor");
+    validateColumnValues(holder.sampler->data(),
+                         static_cast<size_t>(column - 1), REAL(xExpr),
+                         numObservations);
 
-  // R's, so freed on a raise as on the return: GetRNGstate raises on a
-  // malformed .Random.seed
-  bool* installed =
-    reinterpret_cast<bool*>(R_alloc(numObservations, sizeof(bool)));
+    // R's, so freed on a raise as on the return: GetRNGstate raises on a
+    // malformed .Random.seed
+    bool* installed =
+      reinterpret_cast<bool*>(R_alloc(numObservations, sizeof(bool)));
 
-  // a leaf covariate's values the engine refuses before it draws the scan
-  // order, thrown once R's stream is handed back, for the entry's guard to
-  // raise
-  std::string refusal;
-  bool treesAreValid = false;
-  GetRNGstate();  // scan-order permutation
-  try {
-    treesAreValid = holder.sampler->updatePredictorPerObservation(
-      REAL(xExpr), static_cast<size_t>(column - 1), installed);
-  } catch (const bartcore::LeafStandardizationError& error) {
-    refusal = bartcore_bridge::leafStandardizationMessage(
-      dataExpr, error, error.column, shape.usesFunctionLeaves,
-      bartcore_bridge::LeafRefusalDoor::setPredictor, false);
-  }
-  PutRNGstate();
-  if (!refusal.empty()) throw std::runtime_error(refusal);
+    bool treesAreValid = false;
+    GetRNGstate();  // scan-order permutation
+    try {
+      treesAreValid = holder.sampler->updatePredictorPerObservation(
+        REAL(xExpr), static_cast<size_t>(column - 1), installed);
+    } catch (const bartcore::LeafStandardizationError& error) {
+      refused = error;
+    }
+    PutRNGstate();
+    // worded once R's stream is handed back and the handler left, as the
+    // wording reads the data object
+    if (refused)
+      throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
+        dataExpr, *refused, refused->column, shape.usesFunctionLeaves,
+        bartcore_bridge::LeafRefusalDoor::setPredictor,
+        bartcore_bridge::LeafConstantsSource::sampler));
 
-  // The sequential guard admits no empty leaf and no monotone tree out of
-  // order, so an invalid rebuild is an internal invariant violation; fail
-  // loudly rather than leave the sampler in an invalid state.
-  if (!treesAreValid) Rf_error("$setPredictor left a tree invalid");
+    // The sequential guard admits no empty leaf and no monotone tree out of
+    // order, so an invalid rebuild is an internal invariant violation; fail
+    // loudly rather than leave the sampler in an invalid state.
+    if (!treesAreValid) Rf_error("$setPredictor left a tree invalid");
 
-  SEXP result = PROTECT(
-    Rf_allocVector(LGLSXP, static_cast<R_xlen_t>(numObservations)));
-  for (size_t i = 0; i < numObservations; ++i)
-    LOGICAL(result)[i] = installed[i] ? TRUE : FALSE;
-  UNPROTECT(1);
-  return result;
+    SEXP result = PROTECT(
+      Rf_allocVector(LGLSXP, static_cast<R_xlen_t>(numObservations)));
+    for (size_t i = 0; i < numObservations; ++i)
+      LOGICAL(result)[i] = installed[i] ? TRUE : FALSE;
+    UNPROTECT(1);
+    return result;
+  });
 }
 
 SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrsExpr,
@@ -8672,7 +8710,9 @@ SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrsExpr,
                                                    SEXP columnsExpr) {
   return unwindProtect(
     [&, samplers = std::vector<bartcore::SamplerBase*>{},
-     columns = std::vector<size_t>{}]() mutable -> SEXP {
+     columns = std::vector<size_t>{},
+     refused = std::optional<bartcore::JointLeafStandardizationError>{}]()
+      mutable -> SEXP {
     size_t numSamplers = static_cast<size_t>(Rf_xlength(ptrsExpr));
     if (numSamplers == 0 ||
         static_cast<size_t>(Rf_xlength(columnsExpr)) != numSamplers)
@@ -8714,29 +8754,28 @@ SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrsExpr,
       validateColumnValues(samplers[k]->data(), columns[k], REAL(xExpr),
                            numObservations);
 
-    // a sampler's leaf covariate values the engine would refuse, named in
-    // that sampler's data object; tested here, before R's stream is taken,
-    // so the engine's own test ahead of its sessions never throws from this
-    // entry
-    for (size_t k = 0; k < numSamplers; ++k) {
-      try {
-        samplers[k]->refuseLeafCovariateColumn(REAL(xExpr), columns[k]);
-      } catch (const bartcore::LeafStandardizationError& error) {
-        throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
-          VECTOR_ELT(datasExpr, static_cast<R_xlen_t>(k)), error, error.column,
-          samplers[k]->shape().usesFunctionLeaves,
-          bartcore_bridge::LeafRefusalDoor::joint, false));
-      }
-    }
-
     // R's, as in the single-sampler entry
     bool* installed =
       reinterpret_cast<bool*>(R_alloc(numObservations, sizeof(bool)));
 
+    bool treesAreValid = false;
     GetRNGstate();  // scan-order permutation
-    bool treesAreValid = bartcore::updatePredictorPerObservationJointly(
-      samplers.data(), numSamplers, REAL(xExpr), columns.data(), installed);
+    try {
+      treesAreValid = bartcore::updatePredictorPerObservationJointly(
+        samplers.data(), numSamplers, REAL(xExpr), columns.data(), installed);
+    } catch (const bartcore::JointLeafStandardizationError& error) {
+      refused = error;
+    }
     PutRNGstate();
+    // named in the refusing sampler's data object, once R's stream is handed
+    // back and the handler left, as the single-sampler entry words its own
+    if (refused)
+      throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
+        VECTOR_ELT(datasExpr, static_cast<R_xlen_t>(refused->sampler)),
+        *refused, refused->column,
+        samplers[refused->sampler]->shape().usesFunctionLeaves,
+        bartcore_bridge::LeafRefusalDoor::joint,
+        bartcore_bridge::LeafConstantsSource::sampler));
 
     if (!treesAreValid)
       Rf_error("updatePredictorPerObservationJointly() left a tree invalid");

@@ -2453,12 +2453,17 @@ inline bool standardizedColumnHasSpread(const double* u, std::size_t n,
   return !deviationIsRounding(values.data(), n, center, rows);
 }
 
+/// Whether a supplied \p center states its covariate's center and scale: one
+/// that is not a number says nothing, and leaves both to be derived
+/// (SuppliedStandardization).
+inline bool suppliedCenterStates(double center) { return !std::isnan(center); }
+
 /// Designated column \p j's center and scale as \p supplied gives them, a
 /// scale that is not a number read as the placeholder 1; false where it
-/// gives none, or a center that is not a number.
+/// gives none, or a center that states nothing (suppliedCenterStates).
 inline bool suppliedMoments(const SuppliedStandardization& supplied,
                             std::size_t j, double* mean, double* sd) {
-  if (supplied.centers == nullptr || std::isnan(supplied.centers[j]))
+  if (supplied.centers == nullptr || !suppliedCenterStates(supplied.centers[j]))
     return false;
   *mean = supplied.centers[j];
   *sd = std::isnan(supplied.scales[j]) ? 1.0 : supplied.scales[j];
@@ -2577,6 +2582,19 @@ private:
     return "a leaf covariate holds a value whose distance from its center, "
            "divided by its scale, overflows a double";
   }
+};
+
+/// A LeafStandardizationError thrown by an update over several samplers
+/// (updatePredictorPerObservationJointly): sampler is the refusing sampler's
+/// position among the call's samplers, and column a predictor column of that
+/// sampler's store, which can differ from another sampler's for the same
+/// values.
+struct JointLeafStandardizationError : LeafStandardizationError {
+  JointLeafStandardizationError(const LeafStandardizationError& error,
+                                std::size_t sampler_)
+    : LeafStandardizationError(error), sampler(sampler_) {}
+
+  std::size_t sampler;
 };
 
 /// Refuses covariate \p j's values \p column over \p n rows, predictor column

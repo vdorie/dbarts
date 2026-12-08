@@ -226,9 +226,20 @@ expectRefused(
   infiniteText(n, prefix = "updatePredictorPerObservationJointly(): ")
 )
 # the refusal is the refusing sampler's: a normal leaf, taking no covariate,
-# beside a gp leaf that takes the column
-normal <- fit(z, dbartsPriors$normal(), sigest = 0.3)
-normalTwin <- fit(z, dbartsPriors$normal(), sigest = 0.3)
+# beside a gp leaf that takes the column, which the normal leaf's data hold
+# first, so a refusal named in the wrong data object names "x1"
+normalOf <- function() {
+  dbarts::dbarts(
+    cbind(z = z, x1 = x1),
+    y,
+    leaf.prior = dbartsPriors$normal(),
+    sigest = 0.3,
+    control = controlWith(),
+    n.trees = 10L
+  )
+}
+normal <- normalOf()
+normalTwin <- normalOf()
 gp <- make(z, dbartsPriors$gp("z"))
 gpTwin <- make(z, dbartsPriors$gp("z"))
 for (s in list(normal, normalTwin, gp, gpTwin)) {
@@ -290,18 +301,21 @@ expect_identical(
   )
 )
 # a recorded standardization whose scale a row cannot be gathered under, the
-# remedy the record's, at creation and at a setData that takes the record
+# remedy the call that takes the center and scale from the data instead: at
+# creation the record set to NULL, at a setData updateStandardization = TRUE
 recorded <- dbartsData(cbind(x1 = x1, z = z), y)
 recorded@standardization <- list(list(
   center = c(z = 0.5),
   scale = c(z = 1e-310)
 ))
-recordText <- sub(
-  "rescale it",
-  "correct its center and scale in the data's 'standardization' record",
-  overflowText(which(!is.finite((z - 0.5) / 1e-310))[1L]),
-  fixed = TRUE
-)
+recordText <- function(remedy, prefix = "") {
+  sub(
+    "rescale it",
+    remedy,
+    overflowText(which(!is.finite((z - 0.5) / 1e-310))[1L], prefix),
+    fixed = TRUE
+  )
+}
 expect_identical(
   refusal(dbarts::dbarts(
     recorded,
@@ -310,11 +324,58 @@ expect_identical(
     control = controlWith(),
     n.trees = 10L
   )),
-  recordText
+  recordText(paste0(
+    "set the data's 'standardization' record to NULL to take its center ",
+    "and scale from the data"
+  ))
 )
 expectRefused(
   function(s) s$setData(recorded),
-  paste0("$setData: ", recordText)
+  recordText(
+    paste0(
+      "pass updateStandardization = TRUE to take its center and scale from ",
+      "the data"
+    ),
+    "$setData: "
+  )
+)
+# each remedy takes the record's place
+unrecorded <- recorded
+unrecorded@standardization <- NULL
+expect_true(is.finite(
+  recordOf(dbarts::dbarts(
+    unrecorded,
+    leaf.prior = dbartsPriors$linear("z"),
+    sigest = 0.3,
+    control = controlWith(),
+    n.trees = 10L
+  ))$scale
+))
+s <- make(z)
+s$setData(recorded, updateStandardization = TRUE)
+expect_true(is.finite(recordOf(s)$scale))
+# a gp sampler holding saved draws takes no center and scale from the data,
+# so the record it holds is refused with the values' remedies alone: a value
+# far from the center, under the sampler's own record
+gpSaved <- dbarts::dbarts(
+  cbind(x1 = x1, z = z),
+  y,
+  leaf.prior = dbartsPriors$gp("z"),
+  sigest = 0.3,
+  control = controlWith(keepTrees = TRUE),
+  n.trees = 10L
+)
+invisible(gpSaved$run())
+held <- gpSaved$data
+held@x[5L, "z"] <- 1e308
+expect_identical(
+  refusal(gpSaved$setData(held)),
+  paste0(
+    '$setData: the leaf covariate "z" holds a value (row 5) whose distance ',
+    "from its center, divided by its scale, overflows a double; drop it ",
+    "from gp(), or rescale it; a sampler with gp leaves that holds saved ",
+    "draws cannot take its center and scale from the data again"
+  )
 )
 # a value moved far from the center in force: refused keeping the numbers,
 # taken where the update derives them again, under which it gathers
