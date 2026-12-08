@@ -8659,9 +8659,14 @@ SEXP bartcore_setCutPoints(SEXP ptrExpr, SEXP cutPointsExpr,
       // a cut at -DBL_MAX also sends left with any row at -DBL_MAX; neither
       // infinity is a grid the sampler's record can hold
       for (R_xlen_t i = 0; i < numCuts; ++i)
-        if (!std::isfinite(cuts[i]))
+        if (!std::isfinite(cuts[i])) {
+          if (cuts[i] > 0.0)
+            Rf_error("$setCutPoints: 'cuts' must be finite; a cut at Inf "
+                     "never splits, and a cut at .Machine$double.xmax "
+                     "separates values at Inf");
           Rf_error("$setCutPoints: 'cuts' must be finite; a cut at "
                    "-.Machine$double.xmax separates values at -Inf");
+        }
       if (!bartcore::cutGridIsValid(cuts, static_cast<size_t>(numCuts)))
         Rf_error("$setCutPoints: a cut point may appear only once in "
                  "'cuts'; for more splits near a value, give a denser grid "

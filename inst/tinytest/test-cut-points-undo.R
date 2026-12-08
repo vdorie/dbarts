@@ -326,21 +326,33 @@ for (cuts in list(c(0.2, NaN), c(0.2, NA), c(0.6, NaN, 0.5))) {
   )
 }
 # a cut at Inf or -Inf is refused too, naming the finite cut that separates
-# values at -Inf, so the grid stays one the sampler's record can hold and a
-# copy of it runs
-infiniteRefusal <- paste(
+# values at that infinity (the first one found chooses the hint), so the grid
+# stays one the sampler's record can hold and a copy of it runs
+negInfiniteRefusal <- paste(
   "$setCutPoints: 'cuts' must be finite; a cut at -.Machine$double.xmax",
   "separates values at -Inf"
 )
-for (cuts in list(c(-Inf, 0.5, Inf), c(0.2, Inf), c(-Inf, 0.2), Inf)) {
+posInfiniteRefusal <- paste(
+  "$setCutPoints: 'cuts' must be finite; a cut at Inf never splits, and a",
+  "cut at .Machine$double.xmax separates values at Inf"
+)
+infiniteGrids <- list(
+  list(c(-Inf, 0.5, Inf), negInfiniteRefusal),
+  list(c(0.2, Inf), posInfiniteRefusal),
+  list(c(-Inf, 0.2), negInfiniteRefusal),
+  list(Inf, posInfiniteRefusal),
+  list(-Inf, negInfiniteRefusal)
+)
+for (case in infiniteGrids) {
+  cuts <- case[[1L]]
   expect_error(
     sampler$setCutPoints(cuts, 1L),
-    pattern = infiniteRefusal,
+    pattern = case[[2L]],
     fixed = TRUE
   )
   expect_error(
     sampler$setCutPoints(list(cuts, own[[2L]], own[[3L]])),
-    pattern = infiniteRefusal,
+    pattern = case[[2L]],
     fixed = TRUE
   )
 }
