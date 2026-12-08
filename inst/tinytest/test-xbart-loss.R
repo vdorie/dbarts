@@ -160,6 +160,33 @@ options(oldOptions)
 expect_true(grepl("loss warned", failed, fixed = TRUE))
 expect_identical(lossCalls, -9L)
 
+# a fold whose test rows hold no row of positive weight, under a built-in loss,
+# is refused by the cause; a loss function given is called on such a fold
+zeroFoldWeights <- rep(0, length(y))
+zeroFoldWeights[1:2] <- 1
+zeroFoldArgs <- list(
+  x,
+  y,
+  weights = zeroFoldWeights,
+  n.reps = 1L,
+  n.test = 10L,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+expect_error(
+  do.call(xbart, zeroFoldArgs),
+  "no row of positive weight is among the test rows of a fold",
+  fixed = TRUE
+)
+expect_true(is.numeric(do.call(
+  xbart,
+  c(zeroFoldArgs, list(loss = constantLoss))
+)))
+rm(zeroFoldWeights, zeroFoldArgs)
+
 rm(oldOptions, failed, failing, runFailing, fitFailing, failingLoss, lossCalls)
 rm(warned.2, warned.1, runWarned, warningLoss)
 rm(xval, constantLoss, mad, base, power, k, n.trees, n.reps, y, x)

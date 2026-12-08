@@ -714,6 +714,7 @@ xbart <- function(
   }
 
   lossFunction <- xbartLossFunction(loss, control, family)
+  lossGiven <- is.function(loss) || is.list(loss)
 
   # announced once here, after the refusals and in the calling process,
   # however many replications or workers the cross-validation fans out to
@@ -751,6 +752,7 @@ xbart <- function(
     base,
     cells,
     lossFunction,
+    lossGiven,
     sigmaPerFold,
     sigmaFunction = sigestFunction,
     # a worker starts a fresh session; it is handed this one's warned-once
@@ -1395,6 +1397,17 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       if (
         !is.numeric(lossValue) || length(lossValue) == 0L || anyNA(lossValue)
       ) {
+        if (
+          !spec$lossGiven &&
+            !is.null(weights.test) &&
+            !any(!is.na(weights.test) & weights.test > 0)
+        ) {
+          stop(
+            "no row of positive weight is among the test rows of a fold, so ",
+            "the built-in loss is missing there; give 'loss' a function that ",
+            "reads such a fold"
+          )
+        }
         stop("loss function must return non-missing numeric values")
       }
       if (is.null(numLossResults)) {

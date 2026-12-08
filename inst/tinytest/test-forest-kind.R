@@ -473,6 +473,30 @@ for (door in setdiff(names(doors), codeDoors)) {
     info = door
   )
 }
+# a basis written as code with no column is refused alone, with no warning
+# from model.matrix beside the refusal
+emptyBasisWarnings <- character()
+emptyBasisRefused <- withCallingHandlers(
+  tryCatch(
+    dbarts(
+      y ~ x,
+      data.frame(y = y, x = seq_along(y)),
+      forests = list(
+        forest(),
+        forest(basis = matrix(numeric(0), length(y), 0L))
+      ),
+      control = kindControl(),
+      n.trees = 15L
+    ),
+    error = function(e) conditionMessage(e)
+  ),
+  warning = function(w) {
+    emptyBasisWarnings <<- c(emptyBasisWarnings, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(emptyBasisRefused, "a 'basis' must have at least one column")
+expect_identical(emptyBasisWarnings, character())
 # a forest is named by its label where it has one of its own
 expect_error(
   dbarts(

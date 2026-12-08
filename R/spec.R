@@ -382,8 +382,16 @@ rowsInLackTwoValues <- function(value, rowsIn) {
 ## where the engine answers). The scale and the center are then taken over
 ## every row, and so is the starting sigma: the caller hands the estimate the
 ## data without its weights. 'active' is a mask composed with the weights,
-## NULL for none. Raises the creation warning unless 'warn' is FALSE.
-scaleRowsFallBack <- function(data, family, active = NULL, warn = TRUE) {
+## NULL for none. Raises the creation warning unless 'warn' is FALSE; the
+## warning names the starting sigma where 'sigma' says one is estimated from
+## the rows.
+scaleRowsFallBack <- function(
+  data,
+  family,
+  active = NULL,
+  warn = TRUE,
+  sigma = FALSE
+) {
   if (!(family %in% c("gaussian", "nbinom"))) {
     return(FALSE)
   }
@@ -403,7 +411,13 @@ scaleRowsFallBack <- function(data, family, active = NULL, warn = TRUE) {
       "fewer than two distinct values of the response are in the ",
       "likelihood (",
       countInLikelihood(sum(rowsIn), n, "observation"),
-      "), so the response's scale and the prior's center are taken from ",
+      "), so the response's scale",
+      if (sigma) {
+        ", the prior's center and the starting sigma"
+      } else {
+        " and the prior's center"
+      },
+      " are taken from ",
       takenFromAll(n)
     )
   }
@@ -901,7 +915,14 @@ resolveSamplerSpec <- function(
 
   # the rows in the likelihood leave nothing to read a scale from: every
   # number is taken over every row, the starting sigma's regression included
-  allRows <- scaleRowsFallBack(data, family)
+  allRows <- scaleRowsFallBack(
+    data,
+    family,
+    sigma = identical(family, "gaussian") &&
+      is.na(data@sigma) &&
+      !fixedUnitScale &&
+      !is(residPrior, "dbartsFixedPrior")
+  )
 
   if (is.na(data@sigma) && !fixedUnitScale) {
     data@sigma <- if (is(residPrior, "dbartsFixedPrior")) {

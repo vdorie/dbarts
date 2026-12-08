@@ -115,7 +115,7 @@ keepText <- paste0(
   ", so the response's scale and the prior's "
 )
 
-creationText <- function(m, n) {
+creationText <- function(m, n, sigma = FALSE) {
   paste0(
     noValuesPattern,
     " (",
@@ -127,7 +127,12 @@ creationText <- function(m, n) {
     } else {
       " observations are in it), so the "
     },
-    "response's scale and the prior's center are taken from all ",
+    if (sigma) {
+      "response's scale, the prior's center and the starting sigma "
+    } else {
+      "response's scale and the prior's center "
+    },
+    "are taken from all ",
     n
   )
 }
@@ -662,7 +667,7 @@ for (case in names(creationCases)) {
   expect_equal(length(made$others), 0L, info = info)
   expect_identical(
     conditionMessage(made$scale[[1L]]),
-    creationText(cc$m, cc$n),
+    creationText(cc$m, cc$n, sigma = TRUE),
     info = info
   )
   unweighted <- sampler(yc)
@@ -799,7 +804,10 @@ made <- caught(sampler(
 expect_equal(length(made$scale), 1L)
 expect_equal(length(made$others), 0L)
 if (length(made$scale) == 1L) {
-  expect_identical(conditionMessage(made$scale[[1L]]), creationText(60L, n))
+  expect_identical(
+    conditionMessage(made$scale[[1L]]),
+    creationText(60L, n, sigma = TRUE)
+  )
 }
 expect_equal(
   recordedRange(made$value),

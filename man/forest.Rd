@@ -243,7 +243,10 @@ forest(
     of a \code{z} with no 2, or a factor of three levels under a
     \code{subset} that leaves two of them, is the two columns of the levels
     that remain. The count is made after the rows are cut, and fewer than two
-    levels left is refused. A row of weight zero is a row the fit keeps.
+    levels left is refused. A row of weight zero is a row the fit keeps, but
+    a factor whose rows of positive weight all hold one level is refused at
+    creation, as a numeric column constant over them is: that forest would be
+    multiplied by a constant.
 
     A missing value is looked for on the rows the fit keeps, after
     \code{subset} and the \code{na.action}, as \code{lm} looks for one in its

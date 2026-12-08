@@ -1507,7 +1507,16 @@ basisColumns <- function(
       )
     }
   }
-  design <- stats::model.matrix(terms, frame)
+  # a term of no columns makes model.matrix warn; the basis's own refusal of
+  # a basis with no column is the message
+  design <- withCallingHandlers(
+    stats::model.matrix(terms, frame),
+    warning = function(w) {
+      if (grepl("^problem with term .* in model.matrix", conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
   given <- colnames(design)
   refuseSharedBasisNames(given, label)
   basis <- matrix(as.double(design), nrow(design), ncol(design))
