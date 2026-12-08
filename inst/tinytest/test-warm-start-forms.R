@@ -1050,6 +1050,61 @@ expect_identical(
   )
 )
 
+# the message is said where the donor splits on the changed column itself, the
+# state's variable index being 1-based: a donor splitting only on its
+# neighbors of column 3 says nothing, and one splitting only on column 3 does
+kindFrame <- function(changed) {
+  data.frame(
+    y = y,
+    x1 = x[, 1L],
+    x2 = x[, 2L],
+    x3 = if (changed) factor(cut(x[, 3L], 3L, labels = FALSE)) else x[, 3L],
+    x4 = x[, 4L]
+  )
+}
+kindBuild <- function(changed) {
+  dbarts::dbarts(
+    y ~ .,
+    kindFrame(changed),
+    control = controlWith(),
+    n.trees = 4L
+  )
+}
+splitsOn <- function(columns) {
+  donor <- kindBuild(FALSE)
+  points <- cutPointsOf(donor)
+  trees <- lapply(columns, function(column) {
+    tree(c(column, -1L, -1L), c(points[[column]][10L], 0.1, -0.1))
+  })
+  trees <- c(trees, rep(list(stump()), 4L))[1L:4L]
+  expect_true(donor$setState(withTrees(stateOf(donor), trees)))
+  expect_identical(
+    sort(unique(unlist(lapply(trees, `[[`, "vars")))),
+    sort(unique(c(-1L, columns)))
+  )
+  donor
+}
+kindSaid <- function(donor) {
+  said <- character(0L)
+  withCallingHandlers(
+    kindBuild(TRUE)$installTrees(donor, forceUpdate = TRUE),
+    message = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  said
+}
+expect_identical(kindSaid(splitsOn(c(2L, 4L))), character(0L))
+expect_identical(kindSaid(splitsOn(c(1L, 2L))), character(0L))
+expect_identical(
+  kindSaid(splitsOn(3L)),
+  paste0(
+    "warm start: the donor's column 'x3' is numeric and this sampler's an ",
+    "unordered factor, so splits on it are pruned\n"
+  )
+)
+
 # ---- what bart says --------------------------------------------------------------
 
 # One line, after the setup lines and before the loop, at every warm start

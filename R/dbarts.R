@@ -2240,7 +2240,9 @@ donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
   lacked <- donorNames[is.na(columns)]
   kindChanged <- character(0L)
   donorSplits <- unlist(lapply(donorState, function(chain) {
-    lapply(chain$forests, `[[`, "tree.vars")
+    lapply(chain$forests, function(forest) {
+      c(forest[["tree.vars"]], forest[["saved.vars"]])
+    })
   }))
   for (i in which(!is.na(columns))) {
     j <- columns[i]
