@@ -33,6 +33,7 @@ xbart <- function(
   cl = NULL,
   control = dbarts::dbartsControl(),
   sigma = NULL,
+  na.action = dbarts::na.keepPredictors,
   ...
 ) {
   matchedCall <- match.call()
@@ -214,7 +215,8 @@ xbart <- function(
     subset,
     weights,
     offset,
-    factors
+    factors,
+    na.action
   )
   dataCall$keep.data <- FALSE
   # a count-matrix data object declares the multinomial model, whose fitted

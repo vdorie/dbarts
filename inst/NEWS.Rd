@@ -429,11 +429,11 @@
             as \code{cbind}, do not see it as a matrix.
       \item Rows with missing predictors are kept and their missingness
             modeled, where 0.9-34 dropped them. The new \code{na.action}
-            of \code{bart}, \code{dbarts} and \code{dbartsData} defaults to
+            of \code{bart}, \code{dbarts}, \code{dbartsData} and
+            \code{xbart} defaults to
             \code{\link{na.keepPredictors}}, which drops only rows missing
             the response; \code{na.action = na.omit} restores the old rule.
-            \code{xbart} always keeps such rows, and \code{bartBT} drops
-            them as before. Hence \code{fitted}, \code{residuals},
+            \code{bartBT} drops them as before. Hence \code{fitted}, \code{residuals},
             \code{yhat.train.mean} and \code{predict} give one value per
             row passed in, rows with missing predictors included, where
             0.9-34 gave fewer; a row dropped for a missing response is

@@ -444,3 +444,41 @@ expect_identical(
   n - length(missingResponse)
 )
 rm(route, args, completeFrame)
+
+# --- xbart takes the same na.action, after its other formals ---
+expect_identical(
+  deparse(formals(dbarts::xbart)[["na.action"]]),
+  "dbarts::na.keepPredictors"
+)
+xbartFormals <- names(formals(dbarts::xbart))
+expect_identical(
+  xbartFormals[(length(xbartFormals) - 2L):length(xbartFormals)],
+  c("sigma", "na.action", "...")
+)
+xbartAt <- function(...) {
+  dbarts::xbart(
+    y ~ x1 + x2,
+    ...,
+    method = "k-fold",
+    n.test = 5,
+    n.reps = 1L,
+    n.samples = 6L,
+    n.burn = c(5L, 3L),
+    n.trees = 5L,
+    n.threads = 1L,
+    seed = 17L
+  )
+}
+# the default is the rule it was, rows with a missing predictor kept
+expect_identical(
+  xbartAt(df),
+  xbartAt(df, na.action = dbarts::na.keepPredictors)
+)
+# na.omit tunes on the complete rows, as the fit does, as does cutting the
+# frame beforehand
+expect_identical(
+  xbartAt(df, na.action = na.omit),
+  xbartAt(df[complete.cases(df), ])
+)
+expect_false(identical(xbartAt(df, na.action = na.omit), xbartAt(df)))
+expect_error(xbartAt(df, na.action = na.fail), "missing values")

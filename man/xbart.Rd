@@ -20,7 +20,8 @@ xbart(
     leaf.prior = NULL, n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
     storage = c("double", "single"),
     parallel = getOption("dbarts.parallel", "auto"), cl = NULL,
-    control = dbarts::dbartsControl(), sigma = NULL, \dots)
+    control = dbarts::dbartsControl(), sigma = NULL,
+    na.action = dbarts::na.keepPredictors, \dots)
 }
 \arguments{
   \item{sigma}{
@@ -106,6 +107,9 @@ xbart(
    }
    \item{factors}{
      How factor columns in a data frame enter the model; as in \code{\link{dbarts}}.
+   }
+   \item{na.action}{
+     A function that filters incomplete rows, as in \code{\link{dbarts}} and \code{\link{bart}}. The default \code{\link{na.keepPredictors}} drops rows with a missing response and keeps rows with a missing predictor, which the trees route; \code{na.omit} drops every incomplete row, so that the folds are cut from the rows a fit with the same \code{na.action} uses. Given beside a \code{\link{dbartsData}} object, it is ignored with a warning, as there.
    }
    \item{family}{
      The response model, resolved as in \code{\link{dbarts}}: \code{"auto"} fits gaussian models to continuous responses and probit models to those coded 0/1, \code{"gaussian"} forces a continuous fit, and \code{"probit"} and \code{"logistic"} require a 0/1 response, \code{family = binomial} or \code{"logistic"} also taking a binomial response, \code{cbind(successes, failures)}, as \code{\link{bart}} does. A two-level factor, logical, or two-level character response is detected and fit as probit; a factor with three or more levels is an error, as \code{xbart} does not cross-validate the multinomial model, and neither is another matrix response (per-category counts or a (time, status) pair), which is refused naming \code{bart}. A survival response - a \code{Surv} object or two-column \code{(time, status)} pair, on \code{formula} or as \code{data} directly - is likewise an error naming \code{bart}/\code{dbarts} with \code{family = "aft"}/\code{"hazard"}: \code{xbart} does not cross-validate a survival model. The built-in binary losses transform test predictions through the family's link. This vocabulary is narrower than \code{\link{bart}}'s by design - \code{xbart} cross-validates a single scalar loss per fold, which the own-class families' K-forest or two-part fits have no single counterpart of; the wider family set lives on \code{bart}. Base R family objects map as \code{\link{glm}} takes them (\code{binomial} is the logit link, so \code{family = binomial} is \code{"logistic"}, not probit) and the rest are refused; see \code{\link{dbartsFamilies}}.
