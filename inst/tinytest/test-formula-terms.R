@@ -1188,7 +1188,8 @@ reversed <- allMultiplied(
 )
 expect_identical(colnames(written$data@x), c("x1", "x2"))
 expect_identical(engineTreeCounts(written), c(50L, 50L))
-expect_identical(written$control@n.trees, 50L)
+# n.trees reaches no forest of an all-basis model
+expect_identical(written$control@n.trees, NA_integer_)
 expect_identical(written$model@tree.prior@base, 0.25)
 expect_identical(written$model@tree.prior@power, 3)
 expect_identical(
