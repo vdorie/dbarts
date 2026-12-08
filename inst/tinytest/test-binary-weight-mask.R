@@ -3,7 +3,8 @@
 # one: it says which rows are in the data set. Such a vector stays in the data
 # object's weights slot at every entry point, and the engine composes it with
 # the active-row mask, so it draws what the same mask draws while activeRows
-# holds only what setActiveRows installed. All-ones is no weights at all; any
+# holds only what setActiveRows installed. All-ones is kept as given and runs as
+# no weights; any
 # other value is a weighted latent likelihood and stays refused.
 
 set.seed(20260912L)

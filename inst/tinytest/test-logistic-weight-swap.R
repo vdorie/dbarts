@@ -215,7 +215,7 @@ expect_identical(
 
 # --- the families that decline by identification ---------------------------
 # probit and ordinal carry no precision, so a 0/1 vector is membership, kept
-# on the data object, all ones as no weights; w2 is a count vector and stays
+# on the data object as given, all ones running as no weights; w2 is a count vector and stays
 # refused on both conduits. nbinom reads 0/1 as membership too and takes w2 as
 # counts on both.
 masked <- list(
@@ -238,9 +238,9 @@ for (name in names(masked)) {
     n.trees = 20L
   )
   expect_silent(fit$setWeights(w1))
-  expect_true(is.null(fit$data@weights), info = name)
+  expect_identical(fit$data@weights, w1, info = name)
   expect_silent(fit$setData(dbartsData(x, cell$y, weights = w1)))
-  expect_true(is.null(fit$data@weights), info = name)
+  expect_identical(fit$data@weights, w1, info = name)
   expect_error(fit$setWeights(w2), cell$text, info = name)
   expect_error(
     fit$setData(dbartsData(x, cell$y, weights = w2)),
@@ -256,7 +256,7 @@ countFit <- dbarts(
   n.trees = 20L
 )
 expect_silent(countFit$setWeights(w1))
-expect_true(is.null(countFit$data@weights))
+expect_identical(countFit$data@weights, w1)
 expect_silent(countFit$setWeights(w2))
 expect_identical(countFit$data@weights, w2)
 expect_silent(countFit$setData(dbartsData(

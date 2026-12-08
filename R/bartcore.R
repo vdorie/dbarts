@@ -1954,9 +1954,8 @@ bartcoreSamplerSetData <- function(
 
   # a latent family's 0/1 weights name the rows in the data set: they ride
   # the replacement, which the engine composes with any mask installed after
-  # the swap (the swap clears the one in force, n possibly changing), and
-  # all-ones is no weights at all, as at creation
-  givenWeights <- newData@weights
+  # the swap (the swap clears the one in force, n possibly changing); the
+  # bridge hands the engine none where they are all ones
   if (isMaskedWeightFamily(sampler$model@family) && !is.null(newData@weights)) {
     w <- newData@weights
     if (identical(sampler$model@family, "nbinom")) {
@@ -1968,9 +1967,6 @@ bartcoreSamplerSetData <- function(
         "rows in and out of the likelihood: a weighted truncated-normal ",
         "latent likelihood is not a coherent model"
       )
-    }
-    if (all(w == 1)) {
-      newData@weights <- NULL
     }
   }
 
@@ -2005,8 +2001,6 @@ bartcoreSamplerSetData <- function(
   if (inherits(tryResult, "error")) {
     stop(tryResult)
   }
-  # weights the new data object holds as none were all ones, as at creation
-  sampler$weightsAsNone <- !is.null(givenWeights) && is.null(newData@weights)
   # the records are the sampler's, whatever the object handed in carried
   sampler$dataHeld@missing.seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
   records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)

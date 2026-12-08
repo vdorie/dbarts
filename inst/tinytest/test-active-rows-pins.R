@@ -15,7 +15,7 @@ control <- dbarts::dbartsControl(
 
 # Pin: $setWeights on a probit sampler carries no precision, so it takes only
 # the values that state membership - 0 and 1, which compose with the mask
-# below, the all-ones vector recorded as no weights as it is at creation - and
+# below, the all-ones vector held as given and run as no weights - and
 # refuses every other value.
 sampler.probit <- dbarts::dbarts(
   x,
@@ -25,7 +25,7 @@ sampler.probit <- dbarts::dbarts(
   n.trees = 20L
 )
 expect_silent(sampler.probit$setWeights(rep(1, n)))
-expect_true(is.null(sampler.probit$data@weights))
+expect_identical(sampler.probit$data@weights, rep(1, n))
 expect_error(
   sampler.probit$setWeights(runif(n, 0.5, 1.5)),
   "probit models do not support case weights"

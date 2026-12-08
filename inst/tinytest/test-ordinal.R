@@ -298,9 +298,9 @@ expect_inherits(
   ),
   "bartOrdinal"
 )
-# weights identically 1 are treated as absent, the probit courtesy
+# weights identically 1 are kept as given and run as none
 samplerW1 <- dbarts(x, y, family = "ordinal", weights = rep(1, n))
-expect_null(samplerW1$data@weights)
+expect_identical(samplerW1$data@weights, rep(1, n))
 
 # --- dbarts()-direct sampler: coding, attribute, and state ---
 

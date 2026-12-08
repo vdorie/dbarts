@@ -226,9 +226,9 @@ expect_error(
   dbarts(x, y, family = "nbinom", weights = runif(n, 0.5, 2)),
   pattern = "weights"
 )
-# weights identically 1 are treated as absent, the probit courtesy
+# weights identically 1 are kept as given and run as none
 samplerW1 <- dbarts(x, y, family = "nbinom", weights = rep(1, n))
-expect_null(samplerW1$data@weights)
+expect_identical(samplerW1$data@weights, rep(1, n))
 # weights of 0 and 1 name the rows in the data set and ride the data object,
 # as on probit and ordinal; the log-likelihood is NaN at a 0
 mask01 <- rep_len(c(1, 1, 0), n)

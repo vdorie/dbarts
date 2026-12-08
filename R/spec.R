@@ -586,20 +586,12 @@ refuseNonCountFamilyWeights <- function(w, family) {
 ## kept as probit's is. Gaussian weights are unrestricted and reach here as a
 ## no-op.
 ##
-## Returns the data with the policy applied: the weights slot cleared where
-## the weights are all ones on a family whose weights are membership, and
-## kept otherwise.
+## Returns the data with the policy applied; the weights slot is kept as
+## given on every family (the bridge hands the engine none where they are all
+## ones on a family whose weights are membership or counts).
 enforceWeightPolicy <- function(data, family) {
   if (!is.null(data@weights)) {
     refuseFamilyWeightValues(data@weights, family, "'weights'")
-    w <- data@weights
-    if (
-      (isMaskedWeightFamily(family) || family == "multinomial") &&
-        !anyNA(w) &&
-        all(w == 1)
-    ) {
-      data@weights <- NULL
-    }
   }
   # a test row is drawn as a training row of its weight is, so its weight is
   # held to the same rule, and a missing one is refused as a training row's is

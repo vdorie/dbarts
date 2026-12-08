@@ -3681,6 +3681,17 @@ void parseBinomialCounts(ParsedData& data, SEXP dataExpr,
   data.y = data.binomialSuccesses.data();
 }
 
+// All-ones weights run as no weights: the data object keeps them as given, and
+// the engine is handed none, on the families whose weights are counts or
+// membership, where a vector of ones is the unweighted model. A weight that
+// is not 1 anywhere keeps the whole vector.
+static void dropUnitWeights(ParsedData& data) {
+  if (data.weights == NULL) return;
+  for (size_t i = 0; i < data.numObservations; ++i)
+    if (data.weights[i] != 1.0) return;
+  data.weights = NULL;
+}
+
 // Shared parse/validate prologue of the two sampler-creation paths: fills
 // the parsed views from the specification objects, resolves the response
 // family, applies the fixed-sigma variance semantics, and enforces the
@@ -3715,6 +3726,10 @@ bartcore::ResponseFamily parseSamplerSpecification(
   bartcore_bridge::enforceBinaryWeightPolicy(family, data.weights,
                                             data.numObservations,
                                             "sampler creation");
+  if (family == bartcore::ResponseFamily::probit ||
+      family == bartcore::ResponseFamily::ordinal ||
+      family == bartcore::ResponseFamily::nbinom)
+    dropUnitWeights(data);
   // the response-support rule, stated once for creation and every mutation
   // conduit: the R surface checks it first, so this is a no-op there and the
   // real gate for the flat C API, which has no R layer ahead of it
@@ -4804,6 +4819,7 @@ static void parseMultinomialData(SEXP controlExpr, SEXP modelExpr,
   parseData(data, dataExpr);
   enforceMultinomialWeightPolicy(data.weights, data.numObservations, NULL,
                                  "sampler creation");
+  dropUnitWeights(data);
   parseSamplerSpecification(controlExpr, modelExpr, dataExpr, "", control, model,
                             data, sigmaIsFixed);
   validateCategoricalPredictors(data);
@@ -7320,6 +7336,10 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       refuseBinaryWeightChange(sampler);
       enforceBinaryWeightPolicy(shape.family, data.weights,
                                 data.numObservations, "$setData");
+      if (shape.family == bartcore::ResponseFamily::probit ||
+          shape.family == bartcore::ResponseFamily::ordinal ||
+          shape.family == bartcore::ResponseFamily::nbinom)
+        dropUnitWeights(data);
     }
     // the whole-data conduit swaps y too, so it carries the same support rule
     validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1,

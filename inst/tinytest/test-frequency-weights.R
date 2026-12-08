@@ -1562,7 +1562,7 @@ for (fitName in names(membership)) {
 }
 expect_equal(nobs(membership$probit), sum(df$m))
 # weights given as all ones are carried as given, over the fit's rows, on
-# every family, while the data object holds them as none: the fit draws and
+# every family, the data object holding them as given too: the fit draws and
 # reads as one given none, and fit$weights is never the test rows' weights
 # (dec-B728)
 df$one <- 1
@@ -1615,10 +1615,10 @@ expect_identical(dbarts:::fitWeightsRecord(held$copy())$weights, rep(1, n))
 held$setWeights(df$m)
 expect_identical(dbarts:::fitWeightsRecord(held)$weights, df$m)
 held$setWeights(rep(1, n))
-expect_null(held$data@weights)
+expect_identical(held$data@weights, rep(1, n))
 expect_identical(dbarts:::fitWeightsRecord(held)$weights, rep(1, n))
 held$setData(dbartsData(yb ~ x1 + x2, df, weights = rep(1, n)))
-expect_null(held$data@weights)
+expect_identical(held$data@weights, rep(1, n))
 expect_identical(dbarts:::fitWeightsRecord(held)$weights, rep(1, n))
 held$setData(dbartsData(yb ~ x1 + x2, df))
 expect_null(dbarts:::fitWeightsRecord(held)$weights)

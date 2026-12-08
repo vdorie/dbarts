@@ -299,7 +299,12 @@ fitDescriptors <- function(sampler, samples = NULL) {
 fitActiveRows <- function(sampler) {
   active <- sampler$activeRows
   weights <- sampler$data@weights
-  if (!isMaskedWeightFamily(sampler$model@family) || is.null(weights)) {
+  # all-ones weights are every row in, as none are
+  if (
+    !isMaskedWeightFamily(sampler$model@family) ||
+      is.null(weights) ||
+      all(weights == 1)
+  ) {
     return(active)
   }
   # an nbinom count's row is in at any positive count
@@ -329,16 +334,13 @@ withFitWeights <- function(result, sampler) {
 
 ## The weights a fit of `sampler` carries, as they were given over its rows,
 ## and, on a gaussian-type fit, their reading, as a list of the fit's
-## elements: all ones where they were given so and the data object records
-## them as none. Where the fit was given none the element is there as NULL, on
+## elements. Where the fit was given none the element is there as NULL, on
 ## every family, so fit$weights matches it exactly and never partially matches
 ## weights.test or weights.type.
 fitWeightsRecord <- function(sampler) {
   data <- sampler$data
   weights <- if (length(data@weights) > 0L) {
     data@weights
-  } else if (isTRUE(sampler$weightsAsNone)) {
-    rep(1, NROW(data@y))
   }
   record <- list(weights = weights)
   if (identical(sampler$model@family, "gaussian")) {
