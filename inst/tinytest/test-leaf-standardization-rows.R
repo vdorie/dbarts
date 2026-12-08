@@ -2837,3 +2837,26 @@ for (route in list(s$copy(), reloadOf(s))) {
   expect_identical(readerOf(route), record)
   expect_equal(route$predict(x), predicted, tolerance = 1e-12)
 }
+
+# one row of data: changing the rows in cannot help, so the remedies do not
+# offer it, at creation and at setData
+oneRowData <- data.frame(y = 1, x1 = 2)
+oneRowControl <- dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
+oneRowRefusal <- tryCatch(
+  suppressWarnings(dbarts(
+    y ~ x1,
+    oneRowData,
+    leaf.prior = dbartsPriors$linear("x1"),
+    control = oneRowControl
+  )),
+  error = conditionMessage
+)
+expect_identical(
+  oneRowRefusal,
+  paste0(
+    "the leaf covariate \"x1\" holds one value over the rows in the ",
+    "likelihood (1 of 1 observation is in it), so its center and scale ",
+    "cannot be taken from them; drop it from linear()"
+  )
+)
+rm(oneRowData, oneRowControl, oneRowRefusal)

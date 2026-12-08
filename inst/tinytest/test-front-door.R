@@ -512,7 +512,8 @@ for (name in names(expectedSpelling)) {
       name,
       "' (modern '",
       expectedSpelling[[name]],
-      "'). Modern only: 'n.samples'",
+      if (name == "y.train") "', the second argument" else "'",
+      "). Modern only: 'n.samples'",
       mixedTail
     ),
     info = name
@@ -575,7 +576,8 @@ expect_identical(
   ),
   paste0(
     sprintf(mixedHead, "bart"),
-    "'x.train' (modern 'formula'), 'y.train' (modern 'data'), 'ntree' ",
+    "'x.train' (modern 'formula'), 'y.train' (modern 'data', the second ",
+    "argument), 'ntree' ",
     "(modern 'n.trees'). Modern only: 'test' and 'n.threads'",
     mixedTail
   )

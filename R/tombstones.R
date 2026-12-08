@@ -535,7 +535,10 @@ refuseMixedArgumentStyles <- function(suppliedCall, legacy, caller) {
       legacy,
       "' (modern '",
       bartBTModernSpelling(legacy),
-      "')",
+      # bart(x, y) takes its response as the second argument, whose name is
+      # 'data' only where a formula leads
+      ifelse(legacy == "y.train", "', the second argument", "'"),
+      ")",
       collapse = ", "
     ),
     ". Modern only: ",

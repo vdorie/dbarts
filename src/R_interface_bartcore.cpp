@@ -4520,13 +4520,22 @@ std::string leafStandardizationMessage(
           (oneRow ? " observation" : " observations") +
           (error.numRowsIn == 1 || oneRow ? " is in it)" : " are in it)");
   std::string rows = "the weights or subset";
+  // changing the rows in cannot help where the data hold one row: the list
+  // then ends on what the caller can still do
   if (door == LeafRefusalDoor::setData)
     return "$setData: " + what + over + cannot + remedies +
            (error.rounding ? "recompute it from its source about an origin "
                              "near its values if its values truly differ, "
                            : "") +
-           "change the rows in (" + rows +
-           "), or keep the sampler's with updateStandardization = FALSE";
+           (oneRow ? "or keep the sampler's with updateStandardization = FALSE"
+                   : "change the rows in (" + rows +
+                       "), or keep the sampler's with "
+                       "updateStandardization = FALSE");
+  if (oneRow) {
+    std::string closed = remedies + recompute;
+    // the list's last comma and its dangling "or" give way to a full stop
+    return what + over + cannot + closed.substr(0, closed.size() - 2);
+  }
   return what + over + cannot + remedies + recompute +
          "or change the rows in (" + rows + ")";
 }
