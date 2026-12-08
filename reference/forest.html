@@ -291,7 +291,10 @@ The constructor is not exported: it resolves by bare name inside the
     of a <code>z</code> with no 2, or a factor of three levels under a
     <code>subset</code> that leaves two of them, is the two columns of the levels
     that remain. The count is made after the rows are cut, and fewer than two
-    levels left is refused. A row of weight zero is a row the fit keeps.</p>
+    levels left is refused. A row of weight zero is a row the fit keeps, but
+    a factor whose rows of positive weight all hold one level is refused at
+    creation, as a numeric column constant over them is: that forest would be
+    multiplied by a constant.</p>
 <p>A missing value is looked for on the rows the fit keeps, after
     <code>subset</code> and the <code>na.action</code>, as <code>lm</code> looks for one in its
     variables. On a kept row it is refused. On a row the fit drops it is not
@@ -743,6 +746,9 @@ The constructor is not exported: it resolves by bare name inside the
     forest states none, and one stated here is changed by
     <code>$setForest(forest, proposal.probs = )</code> and its siblings, not by
     <code>$setControl</code>, which refuses a mixture or window no forest would take.
+    Creation refuses it too: a <code>dbartsControl</code> that states a mixture or
+    window where every forest states its own is refused, as nothing would read
+    it.
     A stated <code>proposal.probs</code> is a whole mixture, filled against the
     package defaults as <code><a href="dbartsControl.html">dbartsControl()</a></code>'s is and not edits to the
     control's, so an omitted <code>birth</code> is 0.5. A forest frozen by its own
@@ -955,7 +961,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000736</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000724</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 2 5 2 3 2 </span>

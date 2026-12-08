@@ -354,18 +354,18 @@ dbartsControl(
 
 - proposal.probs:
 
-  Named numeric vector or `NULL`, optionally specifying the proposal
-  rules and their probabilities. Elements should be `"birth_death"`,
-  `"swap"`, `"change"`, `"perturb"` and `"rule_gibbs"` to control tree
-  structure proposals, and `"birth"` to give the relative frequency of
-  birth/death in the `"birth_death"` step; every element must carry one
-  of these names, and an unnamed vector or an unknown name is an error
-  listing them. The five structural probabilities must sum to one. All
-  five structural probabilities zero is the frozen mixture: no
-  structural proposal is made, the tree structures stand where they are,
-  and only the leaf values, `sigma` and the family's latents keep being
-  drawn, which is how a fitted forest is re-sampled as a fixed basis.
-  Under `dbartsControl`'s default `treeShift = "auto"` a frozen forest
+  Named numeric vector, optionally specifying the proposal rules and
+  their probabilities. Elements should be `"birth_death"`, `"swap"`,
+  `"change"`, `"perturb"` and `"rule_gibbs"` to control tree structure
+  proposals, and `"birth"` to give the relative frequency of birth/death
+  in the `"birth_death"` step; every element must carry one of these
+  names, and an unnamed vector or an unknown name is an error listing
+  them. The five structural probabilities must sum to one. All five
+  structural probabilities zero is the frozen mixture: no structural
+  proposal is made, the tree structures stand where they are, and only
+  the leaf values, `sigma` and the family's latents keep being drawn,
+  which is how a fitted forest is re-sampled as a fixed basis. Under
+  `dbartsControl`'s default `treeShift = "auto"` a frozen forest
   additionally takes the level-shifting Gibbs step each iteration, the
   leaf values then being the only thing left to move. An unnamed
   `"perturb"` or `"rule_gibbs"` is taken as zero and resolved before the

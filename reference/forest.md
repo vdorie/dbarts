@@ -270,7 +270,10 @@ forest(
   of a `z` with no 2, or a factor of three levels under a `subset` that
   leaves two of them, is the two columns of the levels that remain. The
   count is made after the rows are cut, and fewer than two levels left
-  is refused. A row of weight zero is a row the fit keeps.
+  is refused. A row of weight zero is a row the fit keeps, but a factor
+  whose rows of positive weight all hold one level is refused at
+  creation, as a numeric column constant over them is: that forest would
+  be multiplied by a constant.
 
   A missing value is looked for on the rows the fit keeps, after
   `subset` and the `na.action`, as `lm` looks for one in its variables.
@@ -774,8 +777,10 @@ forest(
   only where the forest states none, and one stated here is changed by
   `$setForest(forest, proposal.probs = )` and its siblings, not by
   `$setControl`, which refuses a mixture or window no forest would take.
-  A stated `proposal.probs` is a whole mixture, filled against the
-  package defaults as
+  Creation refuses it too: a `dbartsControl` that states a mixture or
+  window where every forest states its own is refused, as nothing would
+  read it. A stated `proposal.probs` is a whole mixture, filled against
+  the package defaults as
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
   is and not edits to the control's, so an omitted `birth` is 0.5. A
   forest frozen by its own mixture is still grown by `n.grow.sweeps` and
@@ -991,7 +996,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000736
+#> total seconds in loop: 0.000724
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 2 5 2 3 2 
