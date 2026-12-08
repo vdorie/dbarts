@@ -296,7 +296,7 @@ resolveSeedArg <- function(seed, caller, refuse = FALSE) {
       stop(
         "'seed' must not be NA on '",
         caller,
-        "': NA is a missing value; NULL is the spelling of no seed",
+        "': NA is a missing value; use NULL instead",
         call. = FALSE
       )
     }

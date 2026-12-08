@@ -252,7 +252,11 @@ for (caller in names(seedCallers)) {
     # new in 1.0-0: refused as a missing value, naming NULL
     expect_error(
       seedCallers[[caller]](seed = NA),
-      paste0("'seed' must not be NA on '", caller, "'.*NULL"),
+      paste0(
+        "'seed' must not be NA on '",
+        caller,
+        "': NA is a missing value; use NULL instead$"
+      ),
       info = caller
     )
   }
