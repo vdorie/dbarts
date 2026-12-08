@@ -240,3 +240,18 @@ for (made in list(held4, drawnShape)) {
   sampler$setModel(sampler$model)
   expect_identical(sampler$run(0L, 10L)$train, twin$run(0L, 10L)$train)
 }
+
+# ---- a tree prior's depth is checked in R, naming the door -------------------
+
+for (depth in list(c("power", 0), c("power", -1), c("base", 1))) {
+  sampler <- build()
+  bad <- sampler$model
+  methods::slot(bad@tree.prior, depth[1L], check = FALSE) <- as.numeric(depth[
+    2L
+  ])
+  expect_error(
+    sampler$setModel(bad),
+    pattern = paste0("$setModel: '", depth[1L], "' must be a single"),
+    fixed = TRUE
+  )
+}

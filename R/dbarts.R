@@ -4396,6 +4396,31 @@ dbartsSampler <- setRefClass(
         stop("'model' must inherit from dbartsModel")
       }
       modelStructureRefusal(.self, newModel)
+      # the tree prior's depth is read in R, before the bridge could refuse a
+      # value in words that name no door
+      treePrior <- newModel@tree.prior
+      if (methods::.hasSlot(treePrior, "power")) {
+        refusal <- priorScalarRefusal(
+          treePrior@power,
+          "power",
+          isPositiveNumber,
+          "positive number"
+        )
+        if (!is.null(refusal)) {
+          stop("$setModel: ", refusal, call. = FALSE)
+        }
+      }
+      if (methods::.hasSlot(treePrior, "base")) {
+        refusal <- priorScalarRefusal(
+          treePrior@base,
+          "base",
+          isOpenUnitInterval,
+          "number in (0, 1)"
+        )
+        if (!is.null(refusal)) {
+          stop("$setModel: ", refusal, call. = FALSE)
+        }
+      }
       # the reading is fixed at creation; a model stating none states the
       # sampler's
       if (
@@ -5049,7 +5074,7 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       splits = "position"
     ) {
-      "Changes the cut points for the predictors in column, or the entire set itself if the column argument is missing, when the entries of factor columns are not read. A grid out of order is sorted, and a point may appear only once, so for more splits near a value give a denser grid there. splits says where the splits on a column go: \"position\" keeps each on its position, rescaled when the number of points changes, and \"value\" moves each to the point nearest its threshold. Always forced, as in 0.9-x: it has no unforced form, prunes any leaves that end up empty and returns NULL invisibly. It sets a grid, typically once; to have a grid follow values that change inside a loop, use setPredictor(updateCutPoints = ). The grid is recorded in the sampler's data object, so a later setData(sampler$data) keeps it, while a later setData that derives the cut points derives at most n.cuts again, whatever grid was set. updateState follows control@updateState; see setData."
+      "Changes the cut points for the predictors in column, or the entire set itself if the column argument is missing, when the entries of factor columns are not read. A grid out of order is sorted, and a point may appear only once, so for more splits near a value give a denser grid there. splits says where the splits on a column go: \"position\" keeps each on its position, rescaled when the number of points changes, and \"value\" moves each to the point nearest its threshold. Always forced, as in 0.9-x: it has no unforced form, prunes any leaves that end up empty and returns NULL invisibly. It sets a grid, typically once; to have a grid follow values that change inside a loop, use setPredictor(updateCutPoints = ). The grid is recorded in the sampler's data object, so a later setData(sampler$data) keeps it, while a later setData that derives the cut points derives at most n.cuts again, whatever grid was set: the data object's own n.cuts, or the sampler's where the object states none. updateState follows control@updateState; see setData."
       updateState <- checkUpdateState(updateState)
 
       bartcoreSamplerSetCutPoints(

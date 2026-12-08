@@ -1166,3 +1166,27 @@ expect_null(refreshed$setPredictor(
   forceUpdate = TRUE
 ))
 expectWideGrid(refreshed, "a refresh")
+
+# a later setData that derives the cut points takes the data object's own
+# n.cuts, and the sampler's where the object states none
+nRows <- 200L
+wideX <- matrix(runif(nRows * 2L), nRows, 2L)
+wideY <- rnorm(nRows)
+ownSampler <- dbarts(
+  wideX,
+  wideY,
+  n.cuts = 10L,
+  n.trees = 5L,
+  control = controlWith()
+)
+ownSampler$setData(dbartsData(wideX, wideY, n.cuts = 40L))
+expect_identical(lengths(ownSampler$data@cutPoints), c(40L, 40L))
+ownSampler <- dbarts(
+  wideX,
+  wideY,
+  n.cuts = 10L,
+  n.trees = 5L,
+  control = controlWith()
+)
+ownSampler$setData(dbartsData(wideX, wideY))
+expect_identical(lengths(ownSampler$data@cutPoints), c(10L, 10L))
