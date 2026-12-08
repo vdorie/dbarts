@@ -190,7 +190,7 @@ A list with components
   a `dbartsData`, with the response coded, `sigma` resolved, and the
   censoring status and quantile rule recorded. Its weights slot holds
   the fit's weights, a `"probit"`, `"ordinal"` or `"nbinom"` fit's 0/1
-  weights among them, all ones as none, so
+  weights among them, as given, so
   `new("dbartsSampler", spec$control, spec$model, spec$data)` makes the
   sampler `dbarts` makes: the response's scale, a count fit's center, a
   `linear` or `gp` leaf's covariate centers and scales and a numeric

@@ -863,23 +863,24 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   censoring structure at creation. On a `probit`, `ordinal` or `nbinom`
   sampler a vector of 0s and 1s is accepted all the same: it names the
   rows in the data set rather than a precision, is held in the data
-  object's `weights` slot, all ones as no weights, and composes with
-  `active` below, a row being in when its weight is 1 and the mask keeps
-  it; any other value keeps the refusal on `probit` and `ordinal`, and
-  is a count on `nbinom`. `setData` carries the same rule on the
-  whole-data conduit, the next sweep drawing the latents against the
-  counts the replacement data carries; replacement data given without
-  weights is single-trial, as at creation, so a logistic sampler built
-  with counts and handed weightless data becomes an unweighted one. The
-  weights themselves are not part of the saved `state`, and the state
-  records nothing of them: the latents it carries are the values its
-  trees were drawn from, which `setState` installs without drawing, and
-  the next sweep draws them against the weights then in force. A weight
-  change is undone by `setWeights` with the old weights and `setState`
-  with the stored state, in either order, the sampler then continuing
-  bit for bit as one that installed the stored state under the old
-  weights would. This draws nothing; the next sweep draws the
-  augmentation variables against the change. See
+  object's `weights` slot as given, an all-ones vector running as no
+  weights, and composes with `active` below, a row being in when its
+  weight is 1 and the mask keeps it; any other value keeps the refusal
+  on `probit` and `ordinal`, and is a count on `nbinom`. `setData`
+  carries the same rule on the whole-data conduit, the next sweep
+  drawing the latents against the counts the replacement data carries;
+  replacement data given without weights is single-trial, as at
+  creation, so a logistic sampler built with counts and handed
+  weightless data becomes an unweighted one. The weights themselves are
+  not part of the saved `state`, and the state records nothing of them:
+  the latents it carries are the values its trees were drawn from, which
+  `setState` installs without drawing, and the next sweep draws them
+  against the weights then in force. A weight change is undone by
+  `setWeights` with the old weights and `setState` with the stored
+  state, in either order, the sampler then continuing bit for bit as one
+  that installed the stored state under the old weights would. This
+  draws nothing; the next sweep draws the augmentation variables against
+  the change. See
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) for
   the family-specific weight rules that apply at creation time.
 
