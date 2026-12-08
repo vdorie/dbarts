@@ -435,8 +435,9 @@
             the response; \code{na.action = na.omit} restores the old rule.
             \code{bartBT} drops them as before. Hence \code{fitted},
             \code{residuals}, \code{yhat.train.mean} and \code{predict}
-            give one value per row passed in, rows with missing predictors included, where
-            0.9-34 gave fewer; a row dropped for a missing response is
+            give one value per row passed in, rows with missing
+            predictors included, where 0.9-34 gave fewer; a row dropped
+            for a missing response is
             \code{NA} in \code{fitted}, \code{residuals} and
             \code{yhat.train.mean}, and \code{yhat.train} and
             \code{extract} hold the kept rows only. Code that fills only the
