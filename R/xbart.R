@@ -352,7 +352,7 @@ xbart <- function(
   )
   data <- enforceWeightPolicy(data, family)
   # one warning for the rows in the likelihood leaving nothing to read a scale
-  # from; the folds fall back in silence
+  # from; a fold that falls back is counted under 'verbose'
   allRows <- scaleRowsFallBack(data, family)
 
   # match.arg's reading, as 'parallel' has: the default vector is its first
@@ -963,6 +963,20 @@ xbart <- function(
       "training rows; supply 'sigest' to set it"
     )
   }
+  # folds whose rows in the likelihood left no scale to read: counted, and
+  # said under verbose only, as no warning would come of every split
+  numScaleFallbacks <- sum(unlist(lapply(chunkResults, `[[`, "scaleFallbacks")))
+  if (verbose && numScaleFallbacks > 0L) {
+    message(
+      "the response's scale and the prior's center are taken from every ",
+      "training row in ",
+      numScaleFallbacks,
+      " of ",
+      numUnits,
+      " (replication, fold) units: fewer than two distinct values of the ",
+      "response are in the likelihood of their training rows"
+    )
+  }
   numResults <- ncol(unitLoss)
   lossValues <- matrix(
     apply(
@@ -1233,7 +1247,22 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   numSigmaFallbacks <- 0L
   # and of those, the units whose stand-in read weights other than 1
   numWeightedFallbacks <- 0L
+  # and the units whose training rows in the likelihood hold fewer than two
+  # distinct values, so the response's scale and the prior's center are read
+  # from every training row; only a gaussian response reads them
+  numScaleFallbacks <- 0L
   foldData <- function(trainRows) {
+    if (hasWeights && identical(family, "gaussian")) {
+      foldY <- data@y[trainRows]
+      if (!is.null(data@offset)) {
+        foldY <- foldY - data@offset[trainRows]
+      }
+      if (
+        rowsInLackTwoValues(foldY, rowsInLikelihood(data@weights[trainRows]))
+      ) {
+        numScaleFallbacks <<- numScaleFallbacks + 1L
+      }
+    }
     if (is.null(route)) {
       return(data)
     }
@@ -1387,7 +1416,8 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   structure(
     do.call(rbind, results),
     sigmaFallbacks = numSigmaFallbacks,
-    weightedSigmaFallbacks = numWeightedFallbacks
+    weightedSigmaFallbacks = numWeightedFallbacks,
+    scaleFallbacks = numScaleFallbacks
   )
 }
 
@@ -1435,7 +1465,8 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
     warnings = captured,
     onceKeys = setdiff(warnedOnceKeys(), spec$onceKeys),
     sigmaFallbacks = attr(loss, "sigmaFallbacks"),
-    weightedSigmaFallbacks = attr(loss, "weightedSigmaFallbacks")
+    weightedSigmaFallbacks = attr(loss, "weightedSigmaFallbacks"),
+    scaleFallbacks = attr(loss, "scaleFallbacks")
   )
 }
 

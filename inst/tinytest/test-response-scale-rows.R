@@ -1817,3 +1817,62 @@ logisticZero <- fitHazard(
 )
 expect_identical(logisticZero$value$periods, with$value$periods)
 rm(logisticZero)
+
+# --- xbart counts the folds that read every training row, under verbose -------
+# 9 rows in the likelihood, 8 at one value: the fold that holds the odd row out
+# has one distinct value among its rows in, whatever the permutation
+nFold <- 60L
+xFold <- matrix(
+  seq_len(nFold * 2L) / (nFold * 2L),
+  nFold,
+  2L,
+  dimnames = list(NULL, c("x1", "x2"))
+)
+yScale <- as.double(seq_len(nFold) %% 7L)
+wScale <- numeric(nFold)
+wScale[1:9] <- 1
+yScale[1:8] <- 3
+yScale[9] <- 5
+scaleCount <- function(verbose) {
+  messages <- character()
+  value <- withCallingHandlers(
+    xbart(
+      xFold,
+      yScale,
+      weights = wScale,
+      n.samples = 10L,
+      n.burn = 5L,
+      n.trees = 5L,
+      n.reps = 1L,
+      n.test = 3,
+      n.threads = 1L,
+      seed = 7L,
+      verbose = verbose
+    ),
+    message = function(m) {
+      messages <<- c(messages, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  list(value = value, messages = messages)
+}
+loudScale <- scaleCount(TRUE)
+counted <- grep(
+  "taken from every training row",
+  loudScale$messages,
+  value = TRUE
+)
+expect_identical(
+  counted,
+  paste0(
+    "the response's scale and the prior's center are taken from every ",
+    "training row in 1 of 3 (replication, fold) units: fewer than two ",
+    "distinct values of the response are in the likelihood of their ",
+    "training rows\n"
+  )
+)
+quietScale <- scaleCount(FALSE)
+expect_equal(
+  sum(grepl("taken from every training row", quietScale$messages)),
+  0L
+)

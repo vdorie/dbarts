@@ -360,6 +360,9 @@
             fit with zero weights has the leaf prior of the fit on the
             remaining rows; 0.9-34 took the scale over every row. The
             observation is still in the design.
+            \code{xbart} counts, under \code{verbose}, the folds that took
+            the scale over every training row because the rows of positive
+            weight held fewer than two distinct values of the response.
       \item A probit or logistic fit whose response holds one class is
             fitted, with one warning saying so; 0.9-34 stopped on it with
             an unrelated message.
