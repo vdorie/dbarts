@@ -31,7 +31,8 @@ forest(
     \itemize{
       \item It is the one argument given without its name:
         \code{forest(x1 + x2)}. Every other argument is given by name.
-      \item Left out, the forest splits on every predictor of the fit.
+      \item Left out, the forest splits on every predictor the formula names
+        elsewhere; \code{forest(.)} is every column of \code{data}.
       \item In a formula it is terms joined by \code{+}, as on the right of
         any model formula: \code{forest(x1 + x2)},
         \code{forest(log(x1) + factor(g))}, \code{forest(. - z)}.

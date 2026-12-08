@@ -882,7 +882,8 @@ ingestFormulaTerms <- function(formula, family, data) {
   if (length(labels) == 0L) {
     stop(
       "the formula names no predictors: write them as plain terms or inside ",
-      "a forest(), as forest(x1 + x2)",
+      "a forest(), as forest(x1 + x2), or forest(.) for every column of the ",
+      "data",
       call. = FALSE
     )
   }

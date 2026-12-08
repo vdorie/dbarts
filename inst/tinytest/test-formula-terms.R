@@ -790,8 +790,9 @@ refuses(y ~ x1 + x2 + forest(1, basis = ~z), "'forest(1, basis = ~z)': in a")
 # no predictors anywhere
 noPredictors <- paste0(
   "the formula names no predictors: write them as plain terms or inside a ",
-  "forest(), as forest(x1 + x2)"
+  "forest(), as forest(x1 + x2), or forest(.) for every column of the data"
 )
+refuses(y ~ forest(), noPredictors)
 refuses(y ~ forest(basis = ~z), noPredictors)
 refuses(y ~ 0 + forest(basis = ~z), noPredictors)
 refuses(y ~ offset(o) + forest(basis = ~z), noPredictors)
