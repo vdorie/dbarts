@@ -174,7 +174,8 @@ expect_equal(
   list(c(30, 0.7, 1.5, 0), c(15, 0.4, 2, 0))
 )
 expect_identical(vapply(knobs$model@forests, slot, 0, "sd"), c(2.5, 1.25))
-expect_identical(knobs$control@n.trees, 30L)
+# the one forest with no basis states its own count, so n.trees reaches none
+expect_identical(knobs$control@n.trees, NA_integer_)
 expect_equal(knobs$model@tree.prior@base, 0.7)
 expect_equal(knobs$model@tree.prior@power, 1.5)
 
