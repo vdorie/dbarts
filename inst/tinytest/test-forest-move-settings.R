@@ -409,6 +409,32 @@ expect_error(
   "'n.perturb.cuts' is given to the control and every forest states its own",
   fixed = TRUE
 )
+# the default's own value, written on the control, is refused as any other
+# value is, as 'n.trees' and 'power' are; a control stating no setting passes
+expect_error(
+  build(
+    "two",
+    ctl(proposal.probs = ctl()@proposal.probs),
+    mean = list(proposal.probs = moving),
+    second = list(proposal.probs = moving)
+  ),
+  "'proposal.probs' is given to the control and every forest states its own",
+  fixed = TRUE
+)
+expect_error(
+  build(
+    "one",
+    ctl(n.perturb.cuts = ctl()@n.perturb.cuts),
+    mean = list(n.perturb.cuts = 2L)
+  ),
+  "'n.perturb.cuts' is given to the control and every forest states its own",
+  fixed = TRUE
+)
+expect_silent(build(
+  "one",
+  ctl(),
+  mean = list(proposal.probs = moving, n.perturb.cuts = 2L)
+))
 # the variance forest reads the control where it states none
 expect_silent(build(
   "hetero",

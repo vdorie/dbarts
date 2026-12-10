@@ -178,18 +178,11 @@ controlMovesReadByNoForest <- function(control, model) {
 }
 
 ## The creation's refusal of a control whose tree-move setting its caller wrote,
-## other than the default, where every forest states its own, which $setControl refuses as well: the
-## control's would be read by no forest.
+## the default's value included, where every forest states its own: the control's
+## would be read by no forest, as with 'n.trees' and 'power'. $setControl, the
+## live door, passes one equal to the one in force.
 refuseControlMovesReadByNoForest <- function(control, model) {
-  fresh <- dbarts::dbartsControl()
-  # a setting equal to the default is no mixture or window written, as
-  # $setControl passes one equal to the one in force
-  name <- Filter(
-    function(name) {
-      !identical(methods::slot(control, name), methods::slot(fresh, name))
-    },
-    controlMovesReadByNoForest(control, model)
-  )
+  name <- controlMovesReadByNoForest(control, model)
   if (length(name) > 0L) {
     stop(
       "'",

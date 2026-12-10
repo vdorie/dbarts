@@ -29,9 +29,41 @@ expect_identical(
   paste0(
     "no forest of this model takes a leaf prior's 'k': each forest with no ",
     "basis states its own size, as forest(sd = ), in the response's units; ",
-    "drop 'k'"
+    "drop 'leaf.prior'"
   )
 )
+# the message names the argument as the caller wrote it
+for (written in list(
+  quote(bart(
+    y ~ forest(x1, sd = 1) + forest(x2, sd = 1),
+    frame,
+    k = 3,
+    n.samples = 3L,
+    n.burn = 0L,
+    verbose = FALSE
+  )),
+  quote(bart(
+    y ~ forest(x1, sd = 1) + forest(x2, sd = 1),
+    frame,
+    k = 2,
+    n.samples = 3L,
+    n.burn = 0L,
+    verbose = FALSE
+  ))
+)) {
+  expect_true(endsWith(refusal(eval(written)), "drop 'k'"))
+}
+expect_true(endsWith(
+  refusal(bart(
+    y ~ forest(x1, sd = 1) + forest(x2, sd = 1),
+    frame,
+    leaf.prior = normal(k = 2),
+    n.samples = 3L,
+    n.burn = 0L,
+    verbose = FALSE
+  )),
+  "drop 'leaf.prior'"
+))
 counts <- transform(frame, y = rpois(n, 4))
 expect_identical(
   refusal(dbarts(

@@ -1629,7 +1629,9 @@ resolveSamplerSpec <- function(
       stop(
         "no forest of this model takes a leaf prior's 'k': each forest with ",
         "no basis states its own size, as forest(sd = ), in the response's ",
-        "units; drop 'k'",
+        "units; drop '",
+        if ("leaf.prior" %in% names(stated)) stated[["leaf.prior"]] else "k",
+        "'",
         call. = FALSE
       )
     }
