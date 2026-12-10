@@ -760,6 +760,11 @@ dbartsControl <- function(
   )
 
   storage <- match.arg(storage)
+  verbose <- checkFlag(verbose, "verbose")
+  keepTrainingFits <- checkFlag(keepTrainingFits, "keepTrainingFits")
+  keepFits <- checkFlag(keepFits, "keepFits")
+  keepTrees <- checkFlag(keepTrees, "keepTrees")
+  updateState <- checkFlag(updateState, "updateState")
   # the slot keeps the bridge's tri-state logical, whose NA is the automatic
   # mode; only this argument speaks in words
   levelGibbs <- resolveTreeShift(treeShift)
@@ -778,16 +783,16 @@ dbartsControl <- function(
   copies <- checkFlatCopies(n.trees, n.cuts, useQuantiles)
   result <- newValidated(
     "dbartsControl",
-    verbose = as.logical(verbose),
-    keepTrainingFits = as.logical(keepTrainingFits),
-    keepFits = as.logical(keepFits),
+    verbose = verbose,
+    keepTrainingFits = keepTrainingFits,
+    keepFits = keepFits,
     useQuantiles = if (is.null(useQuantiles)) {
       freshControlValue("useQuantiles")
     } else {
       copies$useQuantiles
     },
     levelGibbs = levelGibbs,
-    keepTrees = as.logical(keepTrees),
+    keepTrees = keepTrees,
     storage = storage,
     n.samples = coerceOrError(n.samples, "integer"),
     n.burn = coerceOrError(n.burn, "integer"),
@@ -813,7 +818,7 @@ dbartsControl <- function(
     proposal.probs = resolveProposalProbs(proposal.probs),
     n.perturb.cuts = coerceOrError(n.perturb.cuts, "numeric"),
     seed = resolveSeedArg(seed, "dbartsControl", refuse = TRUE),
-    updateState = as.logical(updateState)
+    updateState = updateState
   )
   # a plain attribute, deliberately not a slot (a slot would enter every
   # validity check and every stored control's printed form)

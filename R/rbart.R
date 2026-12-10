@@ -87,6 +87,8 @@ rbart_vi <- function(
   refuseNullArguments(k)
   combineChains <- checkFlag(combineChains, "combineChains")
   keepCall <- checkFlag(keepCall, "keepCall")
+  verbose <- checkFlag(verbose, "verbose")
+  keepTrainingFits <- checkFlag(keepTrainingFits, "keepTrainingFits")
   keepTrees <- checkFlag(keepTrees, "keepTrees")
   keepSampler <- checkFlag(keepSampler, "keepSampler")
   warnOnce(

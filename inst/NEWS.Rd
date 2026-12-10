@@ -365,7 +365,8 @@
             and \code{drop = 1} to \code{makeModelMatrixFromDataFrame}
             failed. A sampler method's
             \code{updateState} also takes \code{NULL}, the control's
-            setting.
+            setting, and still takes 0.9-34's default, \code{NA}, read as
+            \code{NULL} with a deprecation warning rather than refused.
       \item An observation of weight zero no longer takes part in the
             response's scale, which the leaf prior is stated against, so a
             fit with zero weights has the leaf prior of the fit on the

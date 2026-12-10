@@ -5135,13 +5135,9 @@ bartBT <- function(
   ndpost <- coerceOrError(ndpost, "integer")
   seed <- resolveSeedArg(seed, "bartBT")
   # named as this door's own, ahead of what dbarts() would say of them
-  if (
-    length(verbose) != 1L ||
-      !(is.logical(verbose) || is.numeric(verbose)) ||
-      is.na(verbose)
-  ) {
-    stop("'verbose' must be TRUE or FALSE", call. = FALSE)
-  }
+  verbose <- checkFlag(verbose, "verbose")
+  keeptrainfits <- checkFlag(keeptrainfits, "keeptrainfits")
+  usequants <- checkFlag(usequants, "usequants")
   combinechains <- checkFlag(combinechains, "combinechains")
   keeptrees <- checkFlag(keeptrees, "keeptrees")
   keepcall <- checkFlag(keepcall, "keepcall")

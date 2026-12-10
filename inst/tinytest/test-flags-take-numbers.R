@@ -351,3 +351,105 @@ expect_error(
   "'useQuantiles' must be TRUE, FALSE or NULL",
   fixed = TRUE
 )
+
+# the control's flags, and the front doors that pass them to it, refuse a
+# string and the rest under the name the caller wrote
+flagRefusals <- list(NA, "T", "TRUE", "yes", c(TRUE, FALSE), NULL)
+for (arg in c(
+  "verbose",
+  "keepTrainingFits",
+  "keepFits",
+  "keepTrees",
+  "updateState"
+)) {
+  runsClean(do.call(dbarts::dbartsControl, stats::setNames(list(1), arg)))
+  runsClean(do.call(dbarts::dbartsControl, stats::setNames(list(0), arg)))
+  for (bad in flagRefusals) {
+    expect_error(
+      do.call(dbarts::dbartsControl, stats::setNames(list(bad), arg)),
+      paste0("'", arg, "' must be TRUE or FALSE"),
+      fixed = TRUE,
+      info = arg
+    )
+  }
+}
+for (arg in c(
+  "keepTrees",
+  "keepTrainingFits",
+  "keepFits",
+  "updateState",
+  "verbose"
+)) {
+  for (bad in list(NA, "T", "TRUE", c(TRUE, FALSE))) {
+    expect_error(
+      do.call(
+        dbarts::bart,
+        c(
+          list(
+            x,
+            y,
+            n.samples = 3L,
+            n.burn = 0L,
+            n.chains = 1L,
+            n.threads = 1L
+          ),
+          stats::setNames(list(bad), arg)
+        )
+      ),
+      paste0("'", arg, "' must be TRUE or FALSE"),
+      fixed = TRUE,
+      info = arg
+    )
+  }
+}
+
+# bartBT's keeptrainfits and usequants and rbart_vi's verbose and
+# keepTrainingFits, each under its own spelling
+for (arg in c("keeptrainfits", "usequants")) {
+  runsClean(smallBT(keeptrainfits = 1))
+  for (bad in list(NA, "T", "false", "yes", c(TRUE, FALSE))) {
+    expect_error(
+      do.call(smallBT, stats::setNames(list(bad), arg)),
+      paste0("'", arg, "' must be TRUE or FALSE"),
+      fixed = TRUE,
+      info = arg
+    )
+  }
+}
+rbartWith <- function(...) {
+  args <- list(
+    y ~ x1,
+    data = dd,
+    group.by = dd$g,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.thin = 1L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 5L,
+    verbose = FALSE
+  )
+  given <- list(...)
+  args[names(given)] <- given
+  suppressWarnings(do.call(dbarts::rbart_vi, args))
+}
+for (arg in c("verbose", "keepTrainingFits")) {
+  for (bad in list(NA, "T", "TRUE", c(TRUE, FALSE))) {
+    expect_error(
+      do.call(rbartWith, stats::setNames(list(bad), arg)),
+      paste0("'", arg, "' must be TRUE or FALSE"),
+      fixed = TRUE,
+      info = arg
+    )
+  }
+}
+
+# dbartsData's keep.data
+runsClean(dbarts::dbartsData(x, y, keep.data = 0))
+for (bad in list(NA, "T", "TRUE", c(TRUE, FALSE), NULL)) {
+  expect_error(
+    dbarts::dbartsData(x, y, keep.data = bad),
+    "'keep.data' must be TRUE or FALSE",
+    fixed = TRUE
+  )
+}

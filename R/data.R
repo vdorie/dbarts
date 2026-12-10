@@ -3328,6 +3328,7 @@ dbartsData <- function(
   useQuantiles = NULL,
   keep.data = TRUE
 ) {
+  keep.data <- checkFlag(keep.data, "keep.data")
   stated <- checkFlatCopies(n.cuts = n.cuts, useQuantiles = useQuantiles)
   # set by dbarts() on a formula under a logistic family, whose two-column
   # response is then a binomial's successes and failures
