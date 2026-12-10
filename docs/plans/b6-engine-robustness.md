@@ -1,9 +1,9 @@
 # b6-engine-robustness: refusals, messages, a tally and tests the engine owes, no draw moved
 
 Status: PLANNED 2026-12-10, on the stack top 1976d6ecb (threaded-chains, batches e and f, the 2026-12-08
-close-out fixes; B5 landed). One question for the maintainer
-([Question for the maintainer](#question-for-the-maintainer)); two of the nine items close without a build
-([Closed without a build](#closed-without-a-build)).
+close-out fixes; B5 landed); revised the same day after its blind critique. No question for the maintainer:
+the one message the slice writes is worded as an agent call ([Calls made in planning](#calls-made-in-planning),
+call 11). Two of the nine items close without a build ([Closed without a build](#closed-without-a-build)).
 
 agent: one opus implementer; one opus reviewer who runs the mutants under Verification.
 rng: NEUTRAL for every commit, bit for bit; [What moves](#what-moves) says how each claim is checked.
@@ -13,9 +13,9 @@ budget: about 550 lines, 120 of them engine ([Size](#size)); `--preclean` on eve
 
 ## Goal
 
-The engine refuses a monotone direction it cannot honor instead of dropping it; every allocation failure inside
-a monotone order count reads as the count's message; the slow-count tally records sizes whatever the clock
-reads; a binomial response takes its new trials in its data call (dec-B726); the main build of tests/cpp is
+The engine refuses a monotone direction it cannot honor instead of dropping it; an allocation failure while a
+move or a prior leaf draw orders and counts a monotone tree's leaves reads as a sentence naming the cause; the
+slow-count test checks what the clock does not choose, and the tally records sizes whatever the clock reads; a binomial response takes its new trials in its data call (dec-B726); the main build of tests/cpp is
 free of compiler warnings; and two gaps in tests/cpp are closed: a refused warm start is checked to leave the
 sampler as it was, and the mutation fuzzer reaches the completion of saved draws. No draw moves.
 
@@ -44,12 +44,18 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   admits a variance forest beside it. [`createSamplerOverStore`](../../src/bartcore/facade.hpp),
   [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and
   [`createMultinomialSampler`](../../src/bartcore/facade.hpp) never read `monotoneDirections` at all, so any
-  direction is dropped there. No R door reaches these: monotone-doors.R shows R refusing a direction on a
+  direction is dropped there; so does `createSampler`'s own branch for leaf covariates, which builds the linear
+  or gp leaf (neither has a monotone instantiation) without reading the directions (R refuses that combination
+  first, ["monotone constraints require the constant leaf"](../../R/model.R)). No R door reaches these: monotone-doors.R shows R refusing a direction on a
   factor ([`resolveMonotone`](../../R/model.R)), and a multinomial fit with one, and the bridge refuses one on
   several forests. The flat C API has no creation entry
   (["There is no creation entry here"](../../inst/include/dbarts/dbarts.h)), so the item's "flat C entry
   points" have nothing to refuse; the defect is in the engine's factories, which tests/cpp and any other
-  caller drive directly.
+  caller drive directly. The bridge's texts for a null from the factories are stale: its comment says only
+  the flat C API reaches the null, and its two texts, "invalid sampler specification: ..." at creation and
+  "invalid leaf covariate designation; ..." at an xbart fold, would misname a refused direction; and its
+  storage = "single" refusal calls the monotone leaf "not yet R-exposed"
+  ([`storageSingleUnsupportedMessage`](../../src/R_interface_bartcore.cpp)).
 - Allocation message. [`CountOutOfMemory`](../../src/bartcore/model.hpp) is thrown only from
   `MonotoneConstantGaussianLeaf::logNormalizerRatio`. `prepareLogNormalizerRatio` (which builds the order
   through [`buildMonotoneLeafOrder`](../../src/bartcore/model.hpp)) and
@@ -59,17 +65,20 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   fits are re-summed, was fixed by the engine-03 settle (e65f64473, 06abf964b, 97809caad;
   [`settleAfterAllocationFailure`](../../src/bartcore/chain.hpp)), after the item was filed on 2026-09-30.
   The prior leaf draw counts under both priors, "leaf" and "joint", so the count's sentence, which names
-  `prior = "joint"` as a remedy, is wrong for it under "joint": the question below.
-- Slow-count flake. The check in [`testMonotoneCountInterrupt`](../../tests/cpp/test_monotone.cpp) asks that
-  `slowestLeaves >= 2`. That field is the size of the union of the move pair's components, at least 2 for any
-  pair (two leaves, each in a component of size at least 1, or one component holding both), so "a stump's
-  count can win" cannot fail it. What can: [`SlowCountTally`](../../src/bartcore/model.hpp)'s `note` keeps
-  sizes only for a count strictly slower than `slowestSeconds`, which starts at 0, so when every count under the
-  test's negative threshold measures 0 seconds on the steady clock (a trivial pair returns before counting), the
-  tally holds `slowCounts > 0` with `slowestLeaves == 0` and `slowestDownSets == 0`. `add` has the same tie. In
-  a shipped run the threshold is about one second, so a noted count always reads more than 0 and nothing a user
-  sees changes. Read from the source, not reproduced: the builder reproduces it before fixing (a tally fed
-  `note(0.0, 3, 5)` fails today, deterministically).
+  `prior = "joint"` as a remedy, is wrong for it under "joint"; it takes a sentence of its own (call 11).
+- Slow-count flake. The check in [`testMonotoneCountInterrupt`](../../tests/cpp/test_monotone.cpp) is
+  `slowCounts > 0 && slowestLeaves >= 2 && slowestDownSets > 0 && slowestSeconds >= 0.0` over 20 sweeps of a
+  sampler with directions {1, 0}. `slowestLeaves`, the size of the union of the move pair's components, is at
+  least 2 for any pair. `slowestDownSets` is not: a split on the unconstrained x2 leaves two isolated leaves, for
+  which [`monotoneLogPairRatio`](../../src/bartcore/model.hpp) takes its `first.size == 1 && second.size == 1`
+  branch and counts nothing, so `note(seconds, 2, 0)`. When such a count of a few tens of nanoseconds reads as
+  the slowest (a preemption inside it), the down-sets clause fails: the item's "a stump's count can win", right
+  in substance, the wrong clause named. A second, less likely route: [`SlowCountTally`](../../src/bartcore/model.hpp)'s
+  `note` keeps sizes only for a count strictly slower than `slowestSeconds`, which starts at 0, so if every
+  noted count measured 0 seconds the sizes stay 0; `add`, and R's `mergeSlowCountTallies`
+  ([`mergeSlowCountTallies`](../../R/bartcore.R)), have the same tie. In a shipped run the threshold is about one
+  second, so a noted count always reads more than 0. Both read from the source, not reproduced; step 3 reproduces
+  first.
 - Binomial trials. `ResponseModel::setTrials` names the trials that `LogisticResponse::setData` then reads;
   the chain's data replacement calls the two in that order from one site, and nothing else calls
   `setTrials`. As dec-B726 rules, the trials go to `setData` and `setDataInScale` as an argument, null for
@@ -113,38 +122,35 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   proposal on the column draws.
 - engine-sd-install-repeat-check: already Done; its board line in b6-engine-robustness is corrected.
 
-## Question for the maintainer
-
-Q1. What does an allocation failure in a prior draw of a monotone tree's leaf values say? It is reached by
-`$sampleLeafParametersFromPrior()` and `samplePriorPredictive()`, under either prior; today it reads
-"std::bad_alloc".
-
-- (a) The move's sentence as it stands: "out of memory counting a monotone tree's leaf order under
-  prior = \"leaf\"; use more trees or prior = \"joint\"". Wrong under "joint", which this draw also counts.
-- (b) Its own sentence naming what applies to a prior draw under either prior, the tree's size: "out of memory
-  counting a monotone tree's leaf order to draw its leaf values from the prior; the tree has too many leaves
-  related by the constraint: use more trees, or a tree prior that grows smaller trees (a lower base or a
-  higher power)". Recommended. "More trees" shrinks the trees `$sampleLeafParametersFromPrior()` is given
-  after a fit; the tree prior is the only remedy for `samplePriorPredictive()`'s trees, so both are named.
-- (c) Leave the prior draw's "std::bad_alloc" and convert only the order build inside a move.
-
-The build takes (b) unless the maintainer answers otherwise; the text is one string in the engine either way.
-
 ## Design
 
 1. Factor direction. One predicate, `monotoneDirectionsAreRefused(options, numPredictors, splitsBySubset)`:
-   true where a nonzero direction sits on a subset-splitting column. `monotoneConstraintIsActive` becomes "any
-   nonzero direction" with no early false. `createSampler` returns null on a refused direction before anything
-   else, as it does for a refused variance forest; `createSamplerOverStore`, `createAmplitudeSampler` and
-   `createMultinomialSampler`, which have no monotone instantiation, return null on any active direction, so no
-   factory drops one. The bridge already words a null from `createSamplerOrRaise`; R never reaches it.
-2. Allocation message. A second type beside `CountOutOfMemory` for the prior draw (or one type carrying which
-   sentence, the builder's choice), thrown by converting `std::bad_alloc` in `drawFromPriorForTree`; the
-   conversion in the move widens to cover `prepareLogNormalizerRatio`. Both stay `std::bad_alloc`s, so every
-   handler, the settle and the bridge's guard see them as before. No conversion outside a count (the "joint"
-   structure draw allocates but counts nothing; its bare message stays).
-3. Tally. `note` keeps sizes on the first noted count whatever its time, and on any strictly slower one after;
-   `add` takes the other's sizes where this tally has noted none. The fields mean what they meant.
+   true where a nonzero direction sits on a subset-splitting column, or where any nonzero direction comes with
+   leaf covariates. `monotoneConstraintIsActive` becomes "any nonzero direction" with no early false.
+   `createSampler` returns null on a refused direction before anything else, as it does for a refused variance
+   forest; `createSamplerOverStore`, `createAmplitudeSampler` and `createMultinomialSampler`, which have no
+   monotone instantiation, return null on any active direction, so no factory drops one. In the bridge, the
+   null's comment says what reaches it now (a caller of the engine other than the R surface: tests/cpp, or a
+   future one; not the flat C API, which creates nothing), the creation text names a refused monotone direction
+   among its causes, the fold text names any refused composition rather than only a designation, and the
+   storage = "single" comment drops "not yet R-exposed". None of these is reachable from R.
+2. Allocation message. `CountOutOfMemory` carries a site, an enum of two values (`move`, `priorDraw`), and
+   `what()` returns the site's sentence: the move's as it stands, and for the prior draw call 11's sentence.
+   The move's conversion widens from `logNormalizerRatio` to `prepareLogNormalizerRatio` as well; the prior
+   draw's wraps `drawFromPriorForTree`. Both remain `std::bad_alloc`s, so every handler, the settle and the
+   bridge's guard see them as before. The conversion covers everything those three calls allocate for one
+   tree: the order build, the count, and the vectors beside the count (the prior draw's `drawn` among them),
+   not only the count itself. Outside those calls nothing is converted: the rest of a sweep,
+   `drawNodeParametersFromPrior`'s own allocations, and the "joint" structure draw keep the bare message.
+3. Tally. The test changes so the clock does not choose what it checks: the tally block runs on its own sampler
+   with directions {1, 1}, the fixture otherwise as now. Every split is then constrained, so a pair's two leaves
+   share a component and every noted count has at least 2 leaves and at least 1 down-set, whichever count is
+   slowest. Chosen over dropping the down-sets clause where `slowestLeaves == 2`, which keeps a clause that holds
+   only sometimes and weakens the pin. The tie is fixed too, so the test is clock-free even if every count read
+   0 seconds: `note` keeps sizes on the first noted count whatever its time and on any strictly slower one
+   after; `add` takes the other's sizes where this tally has noted none; `mergeSlowCountTallies` in R takes `b`
+   where `a` has noted none, so the engine and R merge alike. The fields mean what they meant; a shipped run,
+   whose noted counts all read more than a second, reads the same.
 4. Trials. `ResponseModel::setData(y, offset, weights, trials, n, sigmaInOut)` and `setDataInScale` likewise;
    every override takes and ignores it but `LogisticResponse`, which replaces its pointer where it holds trials,
    and the aft and Student-t wrappers, which pass null to their gaussian. The chain passes
@@ -153,18 +159,24 @@ The build takes (b) unless the maintainer answers otherwise; the text is one str
 5. Warnings. Named fields in the two strategy structs (a constructor taking the four or two arguments, or
    default member initializers where clang accepts them as initialized), the two dead sums removed from
    `bruteForcePerCut`, the unused variable in test_sampler.cpp removed. No `-Werror` added (calls).
-6. Warm start. test_alloc's warm-start arms add, for each failed allocation, that the sampler's state equals
-   its state before the call (trees, leaf values, sigma, k, DART state, transform, generators) and that its next
-   sweep's draws equal those of a twin given the same start state that never saw the call. For the
-   `rebuildFailed` branch, a test knob beside [`TestStoreHooks`](../../src/bartcore/data.hpp):
-   `failInstallAt`, a count read once per `Chain::installForest` call (one relaxed load, off every hot path),
-   which makes the Nth install return false; a tests/cpp case arms it at each N over a two-chain sampler and
-   checks the same equalities and the `rebuildFailed` result.
-7. Fuzzer. The dense configurations keep saved draws (`numSamplesToStore` of a few), the op stream records
-   at least one draw before the arrival, and the state read before the arrival is checked as now, its saved
-   draws included. The style notes of dec-A425's review are taken at the same time: the epilogue of `fuzzDrive`
-   as a named function, and the sparse configurations either run the completion check or say in the test why
-   they cannot. A mutation-battery entry for the saved-draw completion, killed by tests/cpp.
+6. Warm start. The twin is a sampler given `setState` of the same start state and never the call:
+   `restoreTouched` rebuilds the fits from flattened trees, so only a twin built the same way can match bit for
+   bit. test_alloc's warm-start arms add, for each failed allocation, that the whole state `getState` returns
+   (latents and the variance forest included, not a chosen list) equals the twin's, and that the next sweep's
+   draws equal the twin's. For the `rebuildFailed` branch, a compile-time switch defined only in tests/cpp's
+   Makefile, as `BARTCORE_MOVE_CENSUS` is ([`BARTCORE_MOVE_CENSUS`](../../src/bartcore/moves.hpp)): under
+   `BARTCORE_TEST_INSTALL_FAULT`, chain.hpp's `Chain::installForest` returns false at a test-set call count,
+   after `rebuildLiveForest` has written the forest, so the chain it fails on is half-written. The package build
+   never defines it, so shipped code holds no test path. A tests/cpp case arms it at each N over a two-chain
+   sampler and checks the same equalities and the `rebuildFailed` result.
+7. Fuzzer. The op streams and their 70 digests stay as they are. The saved draws come in the epilogue, after
+   the digest: before the column's first missing value arrives, the sampler turns on tree storage
+   (`setTreeStorage`) and records a few draws, and the state read before the arrival is checked as now, its
+   saved draws included. If turning storage on there cannot be done without moving a stream, new
+   configurations carry the saved draws instead, and the builder says so before building. The style notes of
+   dec-A425's review are taken at the same time: the epilogue of `fuzzDrive` as a named function, and the sparse
+   configurations either run the completion check or say in the test why they cannot. A mutation-battery entry
+   for the saved-draw completion, killed by tests/cpp.
 
 ## What moves
 
@@ -173,22 +185,24 @@ Nothing, by item:
 - Factor direction: refuses only inputs R never sends; every fit R makes builds the same sampler.
 - Allocation message and the order build's conversion: a catch and a throw on the failure path; the try adds
   no instruction to the path that does not throw (table-based unwinding).
-- Tally: written only for a count over the threshold; reads no generator.
+- Tally: written only for a count over the threshold; reads no generator; R's merge changes only on a tie.
 - Trials: the same two writes in the same order, inside one call.
-- Warnings, warm start, fuzzer: tests, one test knob read on a cold path, and two struct initializations.
+- Warnings, warm start, fuzzer: tests, a switch compiled only into tests/cpp, two struct initializations,
+  and bridge texts R cannot reach.
 
-Checked, not argued: after every commit the trio on the reference build, `--bitwise --strict-coverage`,
+Checked, not argued, once on the tip: the trio on the reference build, `--bitwise --strict-coverage`,
 identical on all 55, 19 and 11 scenarios against equivalence-a11a2451.rds, bcf-equivalence-38da480c.rds and
-multinomial-equivalence-80b1c8d4.rds (benchmarks/baselines/MANIFEST, current); the four reproducibility
-snapshot files unchanged; the fuzz digests of the 70 op streams unchanged at 5 seeds except where commit 7
-changes the streams on purpose (its own before/after reported). No re-record, no MANIFEST row.
+multinomial-equivalence-80b1c8d4.rds (benchmarks/baselines/MANIFEST, current), and the four reproducibility
+snapshot files unchanged; on a failure, bisect the commits. The fuzz digests of the 70 op streams unchanged at 5
+seeds after every commit, commit 7 included. No re-record, no MANIFEST row.
 
 ## Constraints
 
 - No change to `inst/include/dbarts/dbarts.h`; the C API hash does not move; no consumer suite is owed.
 - `--preclean` on every install: `ResponseModel`'s virtual `setData` changes signature.
 - Engine code R-agnostic; texts the engine throws are its own, as `CountOutOfMemory`'s is.
-- No hot-path change (Design 2 and 6 say why), so no bench-sampler run.
+- No hot-path change (Design 2 says why; Design 6's switch is not in the package build), so no bench-sampler
+  run.
 - Out of scope: the "joint" structure draw's allocation failures; lowering missing flags (dec-B321); a pin of a
   repeated sd install.
 
@@ -198,14 +212,22 @@ One commit each, in this order (each NEUTRAL; the cheap ones first so the warnin
 
 1. Warnings (clang-warnings-main-build): sampler.hpp, test_scan.cpp, test_sampler.cpp. The first build lists
    the ten warnings on macOS clang; after it, none, and none new under the CI gcc.
-2. Factor direction (monotone-factor-direction-host): facade.hpp; tests/cpp in test_monotone.cpp.
-3. Tally (monotone-slow-count-test-intermittent): model.hpp `SlowCountTally`; tests/cpp a direct tally test
-   and the existing check kept.
-4. Allocation message (monotone-count-alloc-message), on Q1's answer: model.hpp; tests/cpp in
-   test_monotone.cpp and test_alloc.cpp's monotone arm; test-monotone.R's pin moved from "bad_alloc" to the
-   new sentence. No NEWS (monotone constraints are new in 1.0-0).
-5. Trials (binomial-trials-with-response-data): model.hpp, chain.hpp; tests/cpp in test_frequency.cpp.
-6. Warm start (warm-start-undo-test): the knob in data.hpp or chain.hpp; test_alloc.cpp.
+2. Factor direction (monotone-factor-direction-host): facade.hpp; the bridge's comment and two texts and the
+   storage comment (R_interface_bartcore.cpp); tests/cpp in test_monotone.cpp.
+3. Tally (monotone-slow-count-test-intermittent). First the two reproductions, reported before any fix: (i) the
+   failing check's message carries the tally's four fields, and `./test_bartcore monotone` (the driver takes a
+   filter) loops until it fails, which shows the clause; (ii) since the sampler is seeded and only timings vary,
+   each noted count's (leaves, down-sets) over the 20 sweeps is logged once, which settles without flakiness
+   whether a count of 0 down-sets is noted. Then Design 3: the tally block on directions {1, 1}; model.hpp
+   `SlowCountTally`; R/bartcore.R `mergeSlowCountTallies`; tests/cpp a direct tally test; the R merge pinned in
+   test-monotone.R.
+4. Allocation message (monotone-count-alloc-message): model.hpp; tests/cpp in test_monotone.cpp and
+   test_alloc.cpp; test-monotone.R's pin moved from "bad_alloc" to the new sentence. No NEWS (monotone
+   constraints are new in 1.0-0).
+5. Trials (binomial-trials-with-response-data): model.hpp, chain.hpp; tests/cpp in test_frequency.cpp. The
+   Doxygen of `setData` states the contract the sampler keeps: trials non-null exactly where the response holds
+   them.
+6. Warm start (warm-start-undo-test): the switch in chain.hpp and tests/cpp/Makefile; test_alloc.cpp.
 7. Fuzzer (mutation-fuzzer-completion-gap): test_fuzz.cpp; benchmarks/R/mutation-battery.R entry.
 
 Records at landing: the ledger entry, this plan's Status and Landing note, the board items Done (seven built,
@@ -219,14 +241,15 @@ before this one closes.
 Pins (tests/cpp unless named), each failing without its commit:
 
 - Factor direction: `createSampler` with a direction on a subset-splitting column returns null, alone and
-  beside a variance forest; an ordered factor's direction still builds the monotone leaf; each other factory
-  returns null on any direction.
-- Tally: `note(0.0, 3, 5)` on a fresh tally keeps 3 and 5; `add` of such a tally into an empty one keeps them;
-  a strictly slower count still replaces them.
-- Allocation message: `failNextCount` before `sampleNodeParametersFromPrior` throws the prior draw's sentence
-  under both priors; test_alloc's monotone arm requires every failed allocation of the prior leaf draw and of a
-  sweep under "leaf" to read as a count's sentence, which reaches the order build with no new knob;
-  test-monotone.R the same through R.
+  beside a variance forest; with any direction and a linear or gp leaf covariate, null; an ordered factor's
+  direction still builds the monotone leaf; each other factory returns null on any direction.
+- Tally: the 20-sweep check on directions {1, 1} with all four clauses; `note(0.0, 3, 5)` on a fresh tally
+  keeps 3 and 5; `add` of such a tally into an empty one keeps them; a strictly slower count still replaces
+  them; R's merge of a tally that has noted none with one that has keeps the second's sizes.
+- Allocation message: in test_alloc, `prepareLogNormalizerRatio` (then `logNormalizerRatio`) and
+  `drawFromPriorForTree` each wrapped directly in `countAllocations` and `failsAt`, every failure point's
+  `what()` the site's sentence, under both priors for the prior draw; `failNextCount` before
+  `sampleNodeParametersFromPrior` gives the prior draw's sentence; test-monotone.R the same through R.
 - Trials: a setData with new trials at the same and at a larger row count leaves the response's log-likelihood
   at given fits equal, bit for bit, to that of a sampler created on the new data; `testBinomialReadOffs`
   unchanged.
@@ -235,27 +258,29 @@ Pins (tests/cpp unless named), each failing without its commit:
 
 Mutants (the reviewer runs each; each must fail a pin above, not only an older test):
 
-1. `createSampler`'s new refusal removed. 2. `createSamplerOverStore`'s removed.
-3. `note` reverted. 4. `add` reverted.
+1. `createSampler`'s refusal on a subset-splitting column removed. 2. `createSamplerOverStore`'s removed.
+2b. `createSampler`'s refusal beside leaf covariates removed.
+3. `note` reverted. 4. `add` reverted. 4b. `mergeSlowCountTallies` reverted.
 5. The prior draw's conversion removed. 6. The move's conversion narrowed back to the ratio.
 7. `LogisticResponse::setData` ignoring the trials argument.
 8. `restoreTouched()` removed from the catch. 9. Removed from the `rebuildFailed` branch.
 10. The saved-draw loop in `Chain::completeMissingDirections` skipped: the fuzz must fail on its own, with
     `testStateMissingRecord` disabled for the run.
 
-Gates (engine tier, NEUTRAL): tests/cpp plain, under ASan and UBSan
-(`ASAN_OPTIONS=detect_container_overflow=0`), and under TSan for the threaded suites once on the tip (commits 3
-and 6 touch a tally merged across chains and a chain install); the full suite at default ncpu; the reference
-build (`--preclean --configure-args=--enable-reference-build`): the four reproducibility files and the trio
-bitwise as in What moves; lint_package, air, rc-codoc, win-drift, doc-freshness,
+Gates (engine tier, NEUTRAL): tests/cpp plain and under ASan and UBSan
+(`ASAN_OPTIONS=detect_container_overflow=0`), with and without `BARTCORE_TEST_INSTALL_FAULT` where the
+Makefile does not always set it; no local TSan (the tally is merged after the threads join, and CI's
+cpp-tests TSan job runs the threaded suites); the full suite at default ncpu; once on the tip, the reference
+build (`--preclean --configure-args=--enable-reference-build`) with the four reproducibility files and the trio
+bitwise as in What moves, bisecting on a failure (commit 7, test-only, needs no trio of its own); lint_package, air, rc-codoc, win-drift, doc-freshness,
 `mutation-battery.R verify-anchors`. No exact gates (nothing a fit carries changes). CI on the tip: every
 per-push workflow (cpp-tests with its leak and TSan jobs), equivalence.yaml and sanitizers by dispatch.
 
 ## Size
 
-About 120 engine lines (facade 25, model 45, chain 15, sampler 10, the knob 15, the wrappers' signatures 10),
-380 tests/cpp (fuzzer 110, warm start 130, factories 50, trials 40, tally and message 50), 5 tinytest, 15
-battery: about 520 to 550. Implementer about 8 agent-hours as estimated, 12 to 16 at the usual 1.5 to 2 times
+About 125 engine lines (facade 30, model 45, chain 15, sampler 10, the switch 15, the wrappers' signatures
+10), 15 bridge, 5 R, 400 tests/cpp (fuzzer 110, warm start 130, factories 60, trials 40, tally and message 60),
+15 tinytest, 15 battery: about 575. Implementer about 8 agent-hours as estimated, 12 to 16 at the usual 1.5 to 2 times
 (the fuzzer and the warm-start equalities are where it runs over); review with mutants 4 to 6; gates about 2
 hours of wall time, not concurrent with another suite.
 
@@ -269,13 +294,30 @@ hours of wall time, not concurrent with another suite.
    item's one site, leaves three factories dropping directions.
 4. A null return, the factories' existing refusal, rather than a new error type; the alternative names the
    column, which no R user can reach.
-5. The tally fixed in `note` and `add` rather than the test pinned on something else; the alternative leaves a
-   tally that can report sizes of 0 beside a count.
-6. A test knob for the `rebuildFailed` branch (one relaxed load per install); the alternative covers only the
-   exception path, leaving mutant 9 alive.
-7. The order build's conversion pinned through test_alloc's every-allocation harness, not a new knob in
-   `buildMonotoneLeafOrder`.
+5. The slow-count test runs its tally on directions {1, 1}, so every noted count has sizes the check accepts;
+   the alternative, dropping the down-sets clause where `slowestLeaves == 2`, keeps a clause that holds only
+   sometimes. The tie in `note`, `add` and R's merge is fixed as well, so the test does not depend on the clock
+   even at 0-second counts; the alternative leaves the tie, cosmetic in a shipped run.
+6. A compile-time switch defined only in tests/cpp for the `rebuildFailed` branch, firing after
+   `rebuildLiveForest`; the alternatives were a runtime knob beside `TestStoreHooks` (a test path in shipped
+   code that no R test arms) or covering only the exception path, leaving mutant 9 alive.
+7. The conversions pinned by wrapping `prepareLogNormalizerRatio`, `logNormalizerRatio` and
+   `drawFromPriorForTree` directly in test_alloc's counting and failing helpers, not through a whole sweep
+   (which allocates outside counts) and not by a new knob in `buildMonotoneLeafOrder`.
 8. No `-Werror` in tests/cpp; the alternative turns a new compiler's new warning into a red CI run unrelated to
    the change that meets it.
 9. No bench-sampler run: no change on a path a sweep takes when nothing throws.
 10. The gp-kept-draw-kernel paragraph moves to its own board item at landing.
+11. The prior leaf draw's out-of-memory sentence, an agent call (wording is not taken to the maintainer):
+    "out of memory counting a monotone tree's leaf order to draw its leaf values from the prior: the tree has
+    too many leaves ordered by the constraint; a tree prior that grows smaller trees (a lower base or a higher
+    power) avoids this, as do more trees in a fit." It names the remedy for `samplePriorPredictive()`, whose
+    trees' size the tree prior alone sets, and for `$sampleLeafParametersFromPrior()` after a fit. The
+    alternatives were the move's sentence (it names `prior = "joint"`, wrong here, since this draw counts under
+    "joint" too) and the bare "std::bad_alloc".
+12. One exception type with a site enum, not a second type; the alternative duplicates the type and every
+    handler's view of it.
+13. The bridge's stale comment and texts updated in this slice, though R cannot reach them; the alternative
+    leaves texts that misname the cause for any other caller of the engine.
+14. The trio and the snapshot files once on the tip, bisecting on a failure, and no local TSan; the
+    alternative, a reference rebuild per commit, repeats work for NEUTRAL commits.
