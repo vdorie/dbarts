@@ -372,8 +372,22 @@ nobs(object, ...)
   no weights, where the formula fit's weights name a column of `test`
   that holds a 0 (both give `NA` there), and on a gaussian, Student-t or
   aft fit with `predict` given the test weights. A test frame that lacks
-  a column the `weights` expression names reads every test row at weight
-  1, under a warning naming the column to add.
+  a column the `weights` expression names, and the matrix interface,
+  whose test rows carry no weights, read every test row at weight 1, and
+  the fit says nothing. Asking `"ppd"` draws at such rows is what warns,
+  once per call, that ‘predictive draws at rows with no weights assume
+  weight 1’: `extract` and `fitted` at the test rows, and `predict`
+  given no `weights` at `newdata` whose columns lack those the fit's
+  weights named. Where the weights were a column of the data the warning
+  adds the column to put in `test` or `newdata` (for `test`, only where
+  the weights name a single column; for `newdata`, the columns it lacks;
+  a continuous `rbart_vi` fit reads no weights at either and names
+  none); `"ev"` and the other types, an unweighted fit, the training
+  rows, and a fit whose draw does not read a row's weight as a precision
+  never warn: a probit, logistic, ordinal, nbinom, multinomial, binary
+  `rbart_vi` or hurdle fit, and a gaussian fit with
+  `weights.type = "frequency"`, where a weight counts copies of a row or
+  trials or marks the row in or out.
 
   For `predict`, the weights of the rows drawn by `type = "ppd"`, one
   value or one per row. On a gaussian, Student-t or aft fit they are
@@ -2612,7 +2626,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001865
+#> total seconds in loop: 0.001265
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2649,7 +2663,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000952
+#> total seconds in loop: 0.000629
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2684,7 +2698,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001423
+#> total seconds in loop: 0.000976
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2738,7 +2752,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.002211
+#> total seconds in loop: 0.001378
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 
