@@ -53,7 +53,9 @@ samplePriorPredictive(
     With no \code{x.test}, the noise at each training row is drawn as the posterior \code{"ppd"} draws
     it. A precision-weighted gaussian or Student-t sampler draws sd
     \eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)} at a row of weight \eqn{w}{w}. A row of weight 0, or one
-    the sampler's active-row mask leaves out, is \code{NA}, under either reading of the weights.
+    the sampler's active-row mask leaves out, is \code{NA} on every family, under either reading of
+    the weights, as the posterior's draw at it is; for a count-vector draw (a multinomial sampler
+    whose response was written as a count matrix) the \code{NA} runs across the row's categories.
     Frequency weights, which count copies of an observation, scale nothing: each draw is one
     observation. Rows of an \code{x.test} are drawn at unit weight, as \code{predict} does given no
     weights.

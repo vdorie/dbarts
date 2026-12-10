@@ -2526,11 +2526,12 @@ samplePriorPredictive <- function(
   # at the training rows a precision weight scales each row's noise, as the
   # posterior's draw at the row reads it, and a row out of the likelihood
   # (weight 0 or the active-row mask) draws NA; every such row is drawn at
-  # unit weight and overwritten, so the random stream is the unweighted one
+  # unit weight and overwritten, so the random stream is the unweighted one;
+  # the rows out draw NA on every family, as the posterior's draws do
   rowsOut <- NULL
   noiseScale <- NULL
-  if (type == "ppd" && trainingRows && scaleFamily) {
-    held <- priorPredictiveTrainingWeights(sampler)
+  if (type == "ppd" && trainingRows) {
+    held <- priorPredictiveTrainingWeights(sampler, scaleFamily)
     rowsOut <- held$out
     noiseScale <- held$scale
   }
@@ -2624,7 +2625,13 @@ samplePriorPredictive <- function(
           rowNoiseScale(noiseScale, nrow(result))
     }
     if (any(rowsOut)) {
-      result[, rowsOut] <- NA_real_
+      # the rows are the second dimension of a draws-by-rows matrix and of a
+      # draws-by-rows-by-categories array, the NA taken across the categories
+      if (length(dim(result)) == 3L) {
+        result[, rowsOut, ] <- NA
+      } else {
+        result[, rowsOut] <- NA
+      }
     }
   }
 
@@ -2712,23 +2719,25 @@ refuseTrainingOffsetShape <- function(sampler, offset.test, isMultinomial) {
 
 # The training rows' noise multipliers and held-out rows for a prior
 # predictive draw, read as the posterior's draw at them is: a precision weight
-# w scales the noise by 1 / sqrt(w); a row of weight 0 (or NA) or one the
-# active-row mask leaves out is out, and is drawn at unit scale. A frequency
-# weight counts copies of an observation and scales nothing. NULL scale where
-# no weight scales anything.
-priorPredictiveTrainingWeights <- function(sampler) {
+# w scales the noise by 1 / sqrt(w) where the family has a noise scale
+# (`scaled`); a row of weight 0 (or NA) or one the active-row mask leaves out
+# is out, on every family, and is drawn at unit scale. A frequency weight
+# counts copies of an observation and scales nothing. NULL scale where no
+# weight scales anything.
+priorPredictiveTrainingWeights <- function(sampler, scaled = TRUE) {
   data <- sampler$data
-  n <- length(data@y)
+  n <- NROW(data@y)
   weights <- if (length(data@weights) > 0L) {
     rep_len(as.double(data@weights), n)
   }
   active <- sampler$activeRows
   out <- !rowsInLikelihood(weights, active, n)
   scale <- NULL
-  precision <- identical(
-    familyWeightsType(sampler$model@weights.type, sampler$model@family),
-    "precision"
-  )
+  precision <- scaled &&
+    identical(
+      familyWeightsType(sampler$model@weights.type, sampler$model@family),
+      "precision"
+    )
   if (precision && !is.null(weights)) {
     scale <- ifelse(out, 1, 1 / sqrt(weights))
   }

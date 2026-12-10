@@ -921,6 +921,87 @@ zeroDraws <- samplePriorPredictive(zeroSampler, n.samples = 4L, type = "ppd")
 expect_identical(which(colSums(is.na(zeroDraws)) == 4L), 5L)
 expect_identical(sum(is.na(zeroDraws)), 4L)
 
+# a row out of the data set, by weight 0 or by the active-row mask, draws NA on
+# every family, as the posterior's draw does; the row is still drawn, so every
+# other value is the one the sampler without it draws (a family whose prior
+# reads the response aside), and the NA runs across
+# the categories of an ordinal, multinomial or count-vector draw
+outRows <- c(2L, 4L, 9L)
+outFamilies <- list(
+  probit = list(rbinom(nPrior, 1L, 0.5), "probit"),
+  logistic = list(rbinom(nPrior, 1L, 0.5), "logistic"),
+  nbinom = list(rnbinom(nPrior, mu = 3, size = 2), dbartsFamilies$nbinom()),
+  ordinal = list(factor(sample(1:4, nPrior, TRUE), ordered = TRUE), "ordinal"),
+  multinomial = list(
+    factor(sample(c("u", "v", "w"), nPrior, TRUE)),
+    "multinomial"
+  ),
+  counts = list(t(rmultinom(nPrior, 3L, rep(1, 3) / 3)), "multinomial")
+)
+for (name in names(outFamilies)) {
+  response <- outFamilies[[name]][[1L]]
+  family <- outFamilies[[name]][[2L]]
+  makeOut <- function(weights = NULL) {
+    dbarts(
+      xPrior,
+      response,
+      weights = weights,
+      family = family,
+      n.trees = 5L,
+      control = control.seeded
+    )
+  }
+  fullDraws <- function(sampler) {
+    set.seed(seedBase + 30L)
+    samplePriorPredictive(sampler, n.samples = 6L, type = "ppd")
+  }
+  everyRow <- fullDraws(makeOut())
+  masked <- makeOut()
+  masked$setActiveRows(as.double(!seq_len(nPrior) %in% outRows))
+  weighted <- if (name != "counts") {
+    suppressWarnings(makeOut(as.double(!seq_len(nPrior) %in% outRows)))
+  }
+  for (sampler in list(masked, weighted)) {
+    if (is.null(sampler)) {
+      next
+    }
+    drawn <- fullDraws(sampler)
+    expect_identical(dim(drawn), dim(everyRow), info = name)
+    inside <- if (length(dim(drawn)) == 3L) {
+      drawn[, outRows, , drop = FALSE]
+    } else {
+      drawn[, outRows, drop = FALSE]
+    }
+    expect_true(all(is.na(inside)), info = name)
+    keep <- setdiff(seq_len(nPrior), outRows)
+    kept <- function(a) {
+      if (length(dim(a)) == 3L) a[, keep, , drop = FALSE] else a[, keep]
+    }
+    # a negative-binomial prior takes its center from the rows in, so taking
+    # rows out moves its draws at the others
+    if (name != "nbinom") {
+      expect_identical(kept(drawn), kept(everyRow), info = name)
+    }
+    expect_false(anyNA(kept(drawn)), info = name)
+    # the type "ev" is an expectation, not a draw, and is not marked
+    set.seed(seedBase + 31L)
+    expect_false(
+      anyNA(samplePriorPredictive(sampler, n.samples = 3L, type = "ev")),
+      info = name
+    )
+    # an x.test is at no row of the data set
+    expect_false(
+      anyNA(samplePriorPredictive(
+        sampler,
+        x.test = xPrior,
+        n.samples = 3L,
+        type = "ppd"
+      )),
+      info = name
+    )
+  }
+}
+
 # an improper leaf prior has no prior draws, by either spelling
 for (prior in list(normal(sd = invchi(3, 0)), normal(k = chi(1.5, Inf)))) {
   improper <- dbarts(
