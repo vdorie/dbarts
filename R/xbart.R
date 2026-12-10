@@ -270,7 +270,6 @@ xbart <- function(
   ) {
     stop(probitBinomialMessage)
   }
-  handed$formula <- markFitDoor(handed$formula)
   dataCall <- handOn(dataCall, handed)
   data <- withMatrixResponseRestated(
     "xbart()",
