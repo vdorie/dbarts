@@ -2336,19 +2336,24 @@ warnPredictiveWeightOne <- function(where, columns = character()) {
   )
 }
 
-## Whether a fit's weights only mark rows in or out, so that a row's
-## predictive draw does not depend on its weight and nothing is assumed of a row
-## that holds none: probit, ordinal and nbinom, a binary rbart fit (no sigma),
-## and a hurdle, whose parts read only a 0 as out (finishHurdle).
-fitWeightsAreMembership <- function(object) {
-  if (inherits(object, "bartHurdle")) {
-    return(TRUE)
-  }
-  if (inherits(object, "rbart")) {
-    return(is.null(object[["sigma"]]))
-  }
+## Whether sampleFromPPD reads a row's weight as a precision: not on a binary
+## fit, whose draw is a 0/1 or a count of trials, nor under weights.type =
+## "frequency", where a weight counts copies of a row and the draw is one of
+## them. A weight of 0 holds a row out whatever the fit, which sampleFromPPD
+## reads from the weights it is given.
+ppdReadsWeightAsPrecision <- function(object) {
+  !fitIsBinary(object) && !identical(object[["weights.type"]], "frequency")
+}
+
+## Whether a predictive draw at a row with no weight depends on that weight, so
+## that "weight 1" is an assumption: a fit that goes through sampleFromPPD and
+## reads weights as precisions, a gaussian, Student-t or aft fit. Probit,
+## ordinal, nbinom, multinomial and hurdle fits draw their own way and read none.
+fitPpdReadsWeight <- function(object) {
   isTRUE(tryCatch(
-    isMaskedWeightFamily(fitEngineFamily(object)),
+    !inherits(object, "bartHurdle") &&
+      fitHasResidual(object) &&
+      ppdReadsWeightAsPrecision(object),
     error = function(e) FALSE
   ))
 }
@@ -2361,7 +2366,7 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
     is.null(object[["weights"]]) ||
       !is.null(object[["weights.test"]]) ||
       !is.null(object[["trials.test"]]) ||
-      fitWeightsAreMembership(object)
+      !fitPpdReadsWeight(object)
   ) {
     return(invisible(NULL))
   }
@@ -2375,7 +2380,7 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
 ## lacks being named. The caller gives it when no weights were stated and none
 ## were read from newdata.
 warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
-  if (is.null(object[["weights"]]) || fitWeightsAreMembership(object)) {
+  if (is.null(object[["weights"]]) || !fitPpdReadsWeight(object)) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
@@ -5855,7 +5860,7 @@ sampleFromPPD <- function(
     weights <- rep_len(weights, dim(ev)[length(dim(ev))])
     heldOut <- union(heldOut, which(is.na(weights) | weights == 0))
     weights[heldOut] <- 1
-    if (responseIsBinary || identical(object[["weights.type"]], "frequency")) {
+    if (!ppdReadsWeightAsPrecision(object)) {
       weights <- NULL
     }
   }

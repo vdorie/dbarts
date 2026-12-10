@@ -260,7 +260,85 @@ expect_silent(extract(hurdleFit, "ppd", "test"))
 expect_silent(fitted(hurdleFit, "ppd", "test"))
 expect_silent(predict(hurdleFit, testNoW, type = "ppd"))
 
+# a draw that does not read a row's weight as a precision has nothing to
+# assume: frequency weights (a count of copies), a logistic fit (a count of
+# trials) and a multinomial fit are silent, a gaussian fit with precision
+# weights and a Student-t fit are not
+dat$cnt <- rep_len(1:3, n)
+dat$cls3 <- factor(rep_len(c("a", "b", "c"), n))
+fitFrequency <- dbarts::bart(
+  y ~ x1 + x2,
+  dat,
+  test = testNoW,
+  weights = cnt,
+  weights.type = "frequency",
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_silent(extract(fitFrequency, "ppd", "test"))
+expect_silent(predict(fitFrequency, testNoW, type = "ppd"))
+fitLogistic <- dbarts::bart(
+  bin ~ x1 + x2,
+  dat,
+  test = testNoW,
+  weights = cnt,
+  family = "logistic",
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_silent(extract(fitLogistic, "ppd", "test"))
+expect_silent(predict(fitLogistic, testNoW, type = "ppd"))
+fitSoftmax <- dbarts::bart(
+  cls3 ~ x1 + x2,
+  dat,
+  test = testNoW,
+  weights = cnt,
+  family = "multinomial",
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_silent(extract(fitSoftmax, "ppd", "test"))
+expect_silent(predict(fitSoftmax, testNoW, type = "ppd"))
+fitStudent <- dbarts::bart(
+  y ~ x1 + x2,
+  dat,
+  test = testNoW,
+  weights = w,
+  family = "student",
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_warning(
+  extract(fitStudent, "ppd", "test"),
+  columnOf("test"),
+  fixed = TRUE
+)
+
 rm(
+  fitFrequency,
+  fitLogistic,
+  fitSoftmax,
+  fitStudent,
   rbartBinary,
   rbartContinuous,
   rbartFit,
