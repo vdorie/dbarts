@@ -5077,19 +5077,23 @@ public:
   /// the latents start as creation starts them, since rows may differ in
   /// number, and a drawn family parameter (the ordinal cutpoints, the
   /// Student-t df, the negative-binomial shape) is kept. Models that rescale
-  /// keep sigmaInOut fixed on the original scale.
+  /// keep sigmaInOut fixed on the original scale. \p trials, borrowed and one
+  /// per new row, are a binomial response's new trials, the successes in
+  /// \p y: the caller passes them exactly where the response holds trials
+  /// (trials() is not null) and null everywhere else, and every other
+  /// response ignores them.
   virtual void setData(const double* y, const double* offset,
-                       const double* weights, std::size_t numObservations,
-                       double* sigmaInOut) = 0;
+                       const double* weights, const double* trials,
+                       std::size_t numObservations, double* sigmaInOut) = 0;
   /// setData under the transform (min, max), in getScale's form, in place of
   /// one derived from the new data; sigmaInOut and the variance prior move
   /// only where the transform does. A family that carries no units has none
   /// to hold and takes setData.
   virtual void setDataInScale(const double* y, const double* offset,
-                              const double* weights,
+                              const double* weights, const double* trials,
                               std::size_t numObservations, double* sigmaInOut,
                               double /*min*/, double /*max*/) {
-    setData(y, offset, weights, numObservations, sigmaInOut);
+    setData(y, offset, weights, trials, numObservations, sigmaInOut);
   }
 
   /// Replace the case weights (borrowed). For a family whose weights are a
@@ -5113,11 +5117,6 @@ public:
   virtual bool setBinomialCounts(const double*, const double*) {
     return false;
   }
-
-  /// Names a binomial response's new trials (borrowed) for the setData that
-  /// follows, which reads them over its rows; nothing is read here. A no-op
-  /// where the response holds no trials.
-  virtual void setTrials(const double*) {}
 
   /// Whether this family implements the active-row channel. setActiveRows's
   /// own refusal reads it, so the advertised capability and the refusal
@@ -5369,12 +5368,14 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double* sigmaInOut) override {
+               const double*, std::size_t numObservations,
+               double* sigmaInOut) override {
     replaceData(y, offset, weights, numObservations, sigmaInOut, nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
-                      const double* weights, std::size_t numObservations,
-                      double* sigmaInOut, double min, double max) override {
+                      const double* weights, const double*,
+                      std::size_t numObservations, double* sigmaInOut,
+                      double min, double max) override {
     double held[2] = {min, max};
     replaceData(y, offset, weights, numObservations, sigmaInOut, held);
   }
@@ -5941,7 +5942,7 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double*) override {
+               const double*, std::size_t numObservations, double*) override {
     y_ = y;
     offset_ = offset;
     numObservations_ = numObservations;
@@ -6103,7 +6104,7 @@ public:
   /// categories the new data hold, and start z at a deterministic point in
   /// each category interval under them, as creation does.
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double*) override {
+               const double*, std::size_t numObservations, double*) override {
     y_ = y;
     offset_ = offset;
     numObservations_ = numObservations;
@@ -6481,15 +6482,12 @@ public:
     rebuildWorking();
   }
 
-  /// The trials setData reads, named first by setTrials.
-  void setTrials(const double* trials) override {
-    if (trials_ != nullptr) trials_ = trials;
-  }
-
-  /// The response cold-starts on the new rows; a binomial one reads the
-  /// trials setTrials named, one per new row, the successes in y.
+  /// The response cold-starts on the new rows; a binomial one takes the new
+  /// trials, one per new row, the successes in y.
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double*) override {
+               const double* trials, std::size_t numObservations,
+               double*) override {
+    if (trials_ != nullptr) trials_ = trials;
     y_ = y;
     offset_ = offset;
     weights_ = weights;
@@ -6748,7 +6746,7 @@ public:
   // reachable rather than surprising.
   void setResponse(const double*, bool, double*) override {}
   void setOffset(const double*, bool, double*) override {}
-  void setData(const double*, const double*, const double*,
+  void setData(const double*, const double*, const double*, const double*,
                std::size_t numObservations, double*) override {
     numObservations_ = numObservations;
     working_.assign(numObservations, 0.0);
@@ -6943,12 +6941,14 @@ public:
   /// setData on AFT). Only a length-preserving replacement is coherent; a
   /// shrink drops censored indices that fell off the end.
   void setData(const double* logTime, const double* offset, const double*,
-               std::size_t numObservations, double* sigmaInOut) override {
+               const double*, std::size_t numObservations,
+               double* sigmaInOut) override {
     replaceData(logTime, offset, numObservations, sigmaInOut, nullptr);
   }
   void setDataInScale(const double* logTime, const double* offset,
-                      const double*, std::size_t numObservations,
-                      double* sigmaInOut, double min, double max) override {
+                      const double*, const double*,
+                      std::size_t numObservations, double* sigmaInOut,
+                      double min, double max) override {
     double held[2] = {min, max};
     replaceData(logTime, offset, numObservations, sigmaInOut, held);
   }
@@ -6967,10 +6967,10 @@ public:
     for (std::size_t k = 0; k < censoredIndices_.size(); ++k)
       censorBound_[k] = logT_[censoredIndices_[k]];
     if (held == nullptr)
-      gaussian_->setData(logT_.data(), offset, nullptr, numObservations,
-                         sigmaInOut);
+      gaussian_->setData(logT_.data(), offset, nullptr, nullptr,
+                         numObservations, sigmaInOut);
     else
-      gaussian_->setDataInScale(logT_.data(), offset, nullptr,
+      gaussian_->setDataInScale(logT_.data(), offset, nullptr, nullptr,
                                 numObservations, sigmaInOut, held[0], held[1]);
   }
 
@@ -7288,12 +7288,14 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double* sigmaInOut) override {
+               const double*, std::size_t numObservations,
+               double* sigmaInOut) override {
     replaceData(y, offset, weights, numObservations, sigmaInOut, nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
-                      const double* weights, std::size_t numObservations,
-                      double* sigmaInOut, double min, double max) override {
+                      const double* weights, const double*,
+                      std::size_t numObservations, double* sigmaInOut,
+                      double min, double max) override {
     double held[2] = {min, max};
     replaceData(y, offset, weights, numObservations, sigmaInOut, held);
   }
@@ -7313,9 +7315,10 @@ public:
     gaussian_->setMembership(informative_.data());  // the marks may have moved
     gaussian_->setCounts(weights);
     if (held == nullptr)
-      gaussian_->setData(y, offset, weights, numObservations, sigmaInOut);
+      gaussian_->setData(y, offset, weights, nullptr, numObservations,
+                         sigmaInOut);
     else
-      gaussian_->setDataInScale(y, offset, weights, numObservations,
+      gaussian_->setDataInScale(y, offset, weights, nullptr, numObservations,
                                 sigmaInOut, held[0], held[1]);
     recompose();
   }
@@ -7791,12 +7794,13 @@ public:
   /// creation does, at its PG(w (y + r), 0) mean; the next sweep's draw
   /// replaces it.
   void setData(const double* y, const double* offset, const double* weights,
-               std::size_t numObservations, double*) override {
+               const double*, std::size_t numObservations, double*) override {
     replaceData(y, offset, weights, numObservations, nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
-                      const double* weights, std::size_t numObservations,
-                      double*, double min, double) override {
+                      const double* weights, const double*,
+                      std::size_t numObservations, double*, double min,
+                      double) override {
     replaceData(y, offset, weights, numObservations, &min);
   }
   /// setData's body, the center held at *\p held where it is not null.

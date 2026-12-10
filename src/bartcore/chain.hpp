@@ -4630,17 +4630,16 @@ public:
     double previousShift = response_->fitShift();
     // a binomial response reads its new trials over the new rows, and the
     // read-offs its new trials times the weights
-    if (replacement.trials != nullptr) {
-      response_->setTrials(replacement.trials);
+    if (replacement.trials != nullptr)
       composeTrialCounts(replacement.trials, weights, n, trialCounts_);
-    }
     if (replacement.range == DerivedValueChoice::derive) {
-      response_->setData(y, offset, weights, n, &sigma_);
+      response_->setData(y, offset, weights, replacement.trials, n, &sigma_);
     } else {
       double min = replacement.rangeMin, max = replacement.rangeMax;
       if (replacement.range == DerivedValueChoice::keep)
         response_->getScale(min, max);
-      response_->setDataInScale(y, offset, weights, n, &sigma_, min, max);
+      response_->setDataInScale(y, offset, weights, replacement.trials, n,
+                                &sigma_, min, max);
     }
     // the data's scale moved with the transform
     translateNamedSds();

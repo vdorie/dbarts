@@ -8316,8 +8316,8 @@ static void testScaleRowsRange() {
       GaussianResponse replaced(y.data(), offset.data(), nullptr, n, 1.0,
                                 sigmaDf, rawScale);
       double sigma = 0.4;
-      replaced.setData(flat.data(), flatOffset.data(), cases[c]->data(), n,
-                       &sigma);
+      replaced.setData(flat.data(), flatOffset.data(), cases[c]->data(),
+                       nullptr, n, &sigma);
       check(transformIs(replaced, flat, flatOffset.data(), flatEveryRow),
             "setData to such rows reads every row");
       check(created.lacksDistinctRowsIn(IncomingVector::response,
@@ -8421,7 +8421,8 @@ static void testScaleRowsRange() {
           "keep");
 
     // setData drops the mask and takes the new weights
-    masked.setData(y2.data(), offset2.data(), weights2.data(), n, &sigma);
+    masked.setData(y2.data(), offset2.data(), weights2.data(), nullptr, n,
+                   &sigma);
     check(transformIs(masked, y2, offset2.data(),
                       rangeOver(y2, offset2.data(), &in2)),
           "setData reads the rows in under the weights it is handed");
@@ -8449,7 +8450,8 @@ static void testScaleRowsRange() {
     check(transformIs(student, y2, offset2.data(),
                       rangeOver(y2, offset2.data(), &both)),
           "a Student-t setResponse re-derives over the rows in");
-    student.setData(y.data(), offset.data(), weights.data(), n, &sigma);
+    student.setData(y.data(), offset.data(), weights.data(), nullptr, n,
+                    &sigma);
     check(transformIs(student, y, offset.data(), rowsIn),
           "a Student-t setData reads the rows in under the new weights");
     ext_rng_destroy(rng);
@@ -11058,7 +11060,7 @@ static void testSettersKeepLatents() {
     double unused = 1.0;
     ordinal.setResponse(category.data(), false, &unused);
     ordinal.setActiveRows(first.data());
-    ordinal.setData(category2.data(), nullptr, nullptr, n, &unused);
+    ordinal.setData(category2.data(), nullptr, nullptr, nullptr, n, &unused);
     check(std::equal(drawn.begin(), drawn.end(), ordinal.ordinalThresholds()),
           "ordinal: setResponse, setActiveRows and setData keep the drawn "
           "cutpoints");
@@ -11078,7 +11080,7 @@ static void testSettersKeepLatents() {
     double unused = 1.0;
     nbinom.setResponse(count.data(), true, &unused);
     nbinom.setActiveRows(first.data());
-    nbinom.setData(count2.data(), nullptr, nullptr, n, &unused);
+    nbinom.setData(count2.data(), nullptr, nullptr, nullptr, n, &unused);
     check(nbinom.shape() == r,
           "nbinom: setResponse, setActiveRows and setData keep the drawn "
           "shape");
@@ -11125,7 +11127,8 @@ static void testSettersKeepLatents() {
     student.setResponse(time.data(), true, &sigmaInOut);
     check(student.residualDf() == nu && copy(student) == held,
           "student-t: setResponse keeps nu and every scale");
-    student.setData(time2.data(), nullptr, weights.data(), n, &sigmaInOut);
+    student.setData(time2.data(), nullptr, weights.data(), nullptr, n,
+                    &sigmaInOut);
     check(student.residualDf() == nu &&
             copy(student) == std::vector<double>(n, 1.0),
           "student-t: setData keeps nu and starts the scales at 1, as "
