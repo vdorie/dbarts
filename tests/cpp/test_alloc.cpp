@@ -110,16 +110,19 @@ long countAllocations(F&& body) {
 
 /// Whether \p body threw an allocation failure with its N-th allocation
 /// failed; reached says whether it made an N-th. Any other exception is a
-/// failure of the test.
+/// failure of the test. Where \p message is given, it takes the failure's
+/// what().
 template <typename F>
-bool failsAt(long n, F&& body, bool& otherException, bool& reached) {
+bool failsAt(long n, F&& body, bool& otherException, bool& reached,
+             std::string* message = nullptr) {
   allocationCountdown.store(n, std::memory_order_relaxed);
   allocationArmed.store(true, std::memory_order_relaxed);
   bool threw = false;
   try {
     body();
-  } catch (const std::bad_alloc&) {
+  } catch (const std::bad_alloc& failure) {
     threw = true;
+    if (message != nullptr) *message = failure.what();
   } catch (...) {
     otherException = true;
   }
@@ -1111,6 +1114,114 @@ void runSavedRingArm(const HarnessData& data) {
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// The sentence an allocation failure reads as where a monotone tree's leaf
+/// order is built and counted: a move's preparation and count, wrapped
+/// together, and the exact prior draw of the leaf values under either prior,
+/// each failed at every allocation it makes, on a fresh leaf each time, as
+/// the order and the count keep the capacity of their scratch. Every failure
+/// must reach the caller as the site's CountOutOfMemory.
+void runMonotoneMessageArm(const HarnessData& data) {
+  const std::int8_t directions[] = {1, 0};
+  SamplerOptions options;
+  options.monotoneDirections = directions;
+  options.birthOrDeathProbability = 1.0;
+  options.changeProbability = 0.0;
+  options.swapProbability = 0.0;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261210u);
+  auto sampler =
+    makeHarnessSampler<MonotoneConstantGaussianLeaf>(data, options, &rng);
+  Results none;
+  sampler->run(20, 0, none);
+
+  // a tree whose last split is on the constrained column, so the move pair
+  // shares a component the count orders
+  const Tree* tree = nullptr;
+  std::int32_t parent = -1;
+  std::vector<std::int32_t> internal;
+  for (std::size_t t = 0; t < sampler->chain(0).numTrees() && tree == nullptr;
+       ++t) {
+    const Tree& candidate = sampler->chain(0).tree(t);
+    internal.clear();
+    candidate.fillNotBottom(0, internal);
+    for (std::int32_t node : internal) {
+      if (candidate.childrenAreBottom(node) &&
+          candidate.at(node).rule.variableIndex == 0) {
+        tree = &candidate;
+        parent = node;
+        break;
+      }
+    }
+  }
+  check(tree != nullptr, "monotone out-of-memory sentence: a tree with a "
+                         "constrained split above two leaves");
+  if (tree == nullptr) {
+    ext_rng_destroy(rng);
+    return;
+  }
+
+  auto freshLeaf = [&](MonotonePrior prior) {
+    MonotoneConstantGaussianLeaf leaf;
+    leaf.scale = 1.0;
+    leaf.data = &sampler->data();
+    leaf.directions.assign(directions, directions + HarnessData::p);
+    leaf.prior = prior;
+    return leaf;
+  };
+  // every allocation of body, failed in turn, reaches the caller as an
+  // allocation failure whose what() is expected
+  auto everyFailureReads = [](auto&& makeLeaf, auto&& body,
+                              const char* expected, const std::string& name) {
+    long allocations = 0;
+    {
+      auto leaf = makeLeaf();
+      allocations = countAllocations([&]() { body(leaf); });
+    }
+    long failed = 0, worded = 0;
+    bool otherException = false;
+    for (long n = 1; n <= allocations; ++n) {
+      auto leaf = makeLeaf();
+      bool reached = false;
+      std::string message;
+      if (!failsAt(n, [&]() { body(leaf); }, otherException, reached,
+                   &message))
+        continue;
+      ++failed;
+      worded += message == expected;
+    }
+    check(allocations > 0 && failed == allocations && !otherException,
+          (name + ": every allocation's failure reaches the caller").c_str());
+    check(worded == failed,
+          (name + ": every failure reads as the site's sentence").c_str());
+    printf("ok: %s (%ld allocations, each failure the site's sentence)\n",
+           name.c_str(), allocations);
+  };
+
+  const CountOutOfMemory moveFailure(CountOutOfMemory::Site::move);
+  everyFailureReads(
+    [&]() { return freshLeaf(MonotonePrior::leaf); },
+    [&](MonotoneConstantGaussianLeaf& leaf) {
+      leaf.prepareLogNormalizerRatio(*tree, parent);
+      (void) leaf.logNormalizerRatio();
+    },
+    moveFailure.what(),
+    "monotone out-of-memory sentence, a move's order and count");
+
+  const CountOutOfMemory drawFailure(CountOutOfMemory::Site::priorDraw);
+  std::vector<double> mu(tree->nodes.size(), 0.0);
+  for (MonotonePrior prior : {MonotonePrior::leaf, MonotonePrior::joint})
+    everyFailureReads(
+      [&]() { return freshLeaf(prior); },
+      [&](MonotoneConstantGaussianLeaf& leaf) {
+        leaf.drawFromPriorForTree(rng, *tree, 2.0, mu.data());
+      },
+      drawFailure.what(),
+      std::string("monotone out-of-memory sentence, the prior leaf draw "
+                  "under prior = ") +
+        (prior == MonotonePrior::leaf ? "\"leaf\"" : "\"joint\""));
+  ext_rng_destroy(rng);
+}
+
 }  // namespace
 
 void runAllocTests() {
@@ -1141,6 +1252,7 @@ void runAllocTests() {
   twoChains.numChains = 2;
   runPredictorArms(data, twoChains, "two chains", 20261126u);
   runMonotoneSettleArm(data);
+  runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();
   runPooledFactorArm();
   runSavedRingArm(data);

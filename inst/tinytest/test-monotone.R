@@ -1110,8 +1110,16 @@ for (prior in c("leaf", "joint")) {
     invisible(sampler$run(0L, 1L))
     expect_true(maxDropSlow(sampler) <= 1e-8)
   }
+  # the draw's sentence names the tree prior as the remedy, not "joint",
+  # under which the draw counts as well
   countHooks(failNextCount = TRUE)
-  expect_error(sampler$sampleLeafParametersFromPrior(), "bad_alloc")
+  expect_error(
+    sampler$sampleLeafParametersFromPrior(),
+    paste0(
+      "out of memory counting a monotone tree's leaf order to draw its leaf ",
+      "values from the prior: .*a lower base or a higher power"
+    )
+  )
   countHooks(failNextCount = FALSE)
   invisible(sampler$run(0L, 1L))
   expect_true(maxDropSlow(sampler) <= 1e-8)

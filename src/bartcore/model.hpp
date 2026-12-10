@@ -1370,13 +1370,29 @@ struct CountCanceled : std::exception {
   }
 };
 
-/// An allocation failure inside a move's order count, still a bad_alloc to
-/// every handler, carrying a sentence a host can show as is.
+/// An allocation failure while a monotone tree's leaf order is built and
+/// counted for one tree, still a bad_alloc to every handler, carrying a
+/// sentence a host can show as is. The site says which caller counted: a
+/// structure move under the "leaf" prior, or the exact prior draw of the leaf
+/// values, which counts under either prior, so that only a smaller tree, not
+/// the other prior, avoids it.
 struct CountOutOfMemory : std::bad_alloc {
+  enum class Site { move, priorDraw };
+
+  explicit CountOutOfMemory(Site site) noexcept : site(site) {}
+
   const char* what() const noexcept override {
-    return "out of memory counting a monotone tree's leaf order under "
-           "prior = \"leaf\"; use more trees or prior = \"joint\"";
+    return site == Site::move
+             ? "out of memory counting a monotone tree's leaf order under "
+               "prior = \"leaf\"; use more trees or prior = \"joint\""
+             : "out of memory counting a monotone tree's leaf order to draw "
+               "its leaf values from the prior: the tree has too many leaves "
+               "ordered by the constraint; a tree prior that grows smaller "
+               "trees (a lower base or a higher power) avoids this, as do "
+               "more trees in a fit";
   }
+
+  Site site;
 };
 
 /// Process-wide test knobs for the order count, set only between runs: the
@@ -1807,11 +1823,18 @@ struct MonotoneConstantGaussianLeaf {
 
   // ---- NormalizedLeafModel: the Z_T ratio, "leaf" prior only --------------
   bool normalizerIsActive() const { return prior == MonotonePrior::leaf; }
+  /// Builds the tree's leaf order and the move pair the count that follows
+  /// reads; an allocation failure in either reads as the move's
+  /// CountOutOfMemory, as one in the count does.
   double prepareLogNormalizerRatio(const Tree& tree,
                                    std::int32_t parent) const {
-    buildMonotoneLeafOrder(tree, *data, directions.data(), count.order);
-    pendingPair =
-      monotoneMovePair(tree, directions.data(), parent, count.order);
+    try {
+      buildMonotoneLeafOrder(tree, *data, directions.data(), count.order);
+      pendingPair =
+        monotoneMovePair(tree, directions.data(), parent, count.order);
+    } catch (const std::bad_alloc&) {
+      throw CountOutOfMemory(CountOutOfMemory::Site::move);
+    }
     return std::log(
       static_cast<double>(monotonePairUnionSize(count.order, pendingPair)));
   }
@@ -1821,7 +1844,7 @@ struct MonotoneConstantGaussianLeaf {
     try {
       result = monotoneLogPairRatio(count, pendingPair, &pendingWork);
     } catch (const std::bad_alloc&) {
-      throw CountOutOfMemory();
+      throw CountOutOfMemory(CountOutOfMemory::Site::move);
     }
     double seconds = std::chrono::duration<double>(
       std::chrono::steady_clock::now() - start).count();
@@ -1981,14 +2004,20 @@ struct MonotoneConstantGaussianLeaf {
     }
   }
 
-  // Exact draw of a tree's leaf vector from the CONSTRAINED prior, the same
-  // distribution under both priors: per component of the leaf order a
-  // uniform linear extension, with iid (c-inflated) draws sorted into it
-  // (monotoneDrawPriorLeaves). Every count runs before any leaf is written.
+  /// Exact draw of a tree's leaf vector from the CONSTRAINED prior, the same
+  /// distribution under both priors: per component of the leaf order a
+  /// uniform linear extension, with iid (c-inflated) draws sorted into it
+  /// (monotoneDrawPriorLeaves). Every count runs before any leaf is written,
+  /// and an allocation failure anywhere in the draw reads as the prior draw's
+  /// CountOutOfMemory.
   void drawFromPriorForTree(ext_rng* rng, const Tree& tree, double k,
                             double* mu) const {
-    monotoneDrawPriorLeaves(rng, tree, *data, directions.data(),
-                            priorSd(k, true), priorSd(k, false), count, mu);
+    try {
+      monotoneDrawPriorLeaves(rng, tree, *data, directions.data(),
+                              priorSd(k, true), priorSd(k, false), count, mu);
+    } catch (const std::bad_alloc&) {
+      throw CountOutOfMemory(CountOutOfMemory::Site::priorDraw);
+    }
   }
 
   // The "joint" prior's structure draw keeps a CGM tree only with the

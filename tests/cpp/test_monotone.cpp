@@ -2481,6 +2481,25 @@ static void testMonotoneCountInterrupt() {
   check(chainMatchesItsTrees(*sampler, 0, dir, 1e-9),
         "monotone count allocation failure: the next run is valid");
 
+  // the prior leaf draw counts too, and its failure names the remedy for a
+  // draw, which the "joint" prior does not avoid
+  const CountOutOfMemory drawFailure(CountOutOfMemory::Site::priorDraw);
+  hooks.failNextCount.store(true);
+  std::string drawMessage;
+  try {
+    sampler->sampleNodeParametersFromPrior();
+  } catch (const std::bad_alloc& e) {
+    drawMessage = e.what();
+  }
+  bool fired = !hooks.failNextCount.exchange(false);
+  check(fired && drawMessage == drawFailure.what(),
+        "monotone count allocation failure: the prior leaf draw throws a "
+        "bad_alloc with the draw's sentence");
+  sampler->run(5, 0, none);
+  check(chainMatchesItsTrees(*sampler, 0, dir, 1e-9),
+        "monotone count allocation failure: after the prior leaf draw's, the "
+        "next run is valid");
+
   ext_rng_destroy(rng);
 
   // workers: one chain's allocation failure stops the other and is rethrown
