@@ -424,13 +424,113 @@ static constexpr size_t fuzzBurnIn = 12;
 // needed a repair cannot pass for one that tested the verdict. completed
 // counts the ones read before a column the sampler has since seen missing,
 // whose install draws the directions they lack, and reinstalled those of
-// them that were taken and so held to going back in as the sampler's own.
-// asArrived counts the states read just before a column's first missing
-// value that installed as the state its unforced arrival left.
+// them that were taken and so held to going back in as the sampler's own;
+// completedWithDraws counts the completed ones that also held kept draws,
+// whose rules complete as the live trees' do. asArrived counts the states
+// read just before a column's first missing value that installed as the
+// state its unforced arrival left.
 static struct {
   size_t clean = 0, repaired = 0, refused = 0, completed = 0, reinstalled = 0;
-  size_t asArrived = 0;
+  size_t completedWithDraws = 0, asArrived = 0;
 } fuzzEarlierStates;
+
+// Kept draws the sampler records before a column's first missing value
+// arrives: one more than the store holds, so the store has wrapped and its
+// oldest slot is not its first.
+static constexpr size_t fuzzKeptDrawCapacity = 3;
+
+// A column's first missing value, brought after the op stream so that every
+// run installs a state that completes: the stream itself reaches one only by
+// chance, through a categorical column's missing flavor landing between two
+// state reads. The sampler first keeps trees and records draws, so the state
+// read just before the arrival holds kept draws whose rules complete as the
+// live trees' do. Taken without force, that state installs clean as the
+// state the arrival left, generators and kept draws included, since its
+// completion draws the arrival's coins in the arrival's order; refused for a
+// leaf it would empty, the arrival is forced. Either way that state is then
+// installed and reinstalled as the sampler's own (installEarlier), and the
+// stream's reads, earlier and first, go in after it. currentX is the driver's
+// copy of the predictors, given the arrival's column; ok is the run's verdict
+// so far, which fail clears.
+template <typename S, typename Fail, typename Record, typename InstallEarlier>
+static void fuzzFirstMissingArrival(
+    S& s, std::vector<double>& currentX, const double* treatmentZ,
+    size_t& sweeps, std::vector<double>& scaleMax, const bool& ok, Fail& fail,
+    Record& record, InstallEarlier& installEarlier,
+    const SamplerStateData& earlier, const SamplerStateData& first) {
+  size_t n = s.numObservations(), p = s.numPredictors();
+  s.setTreeStorage(true, fuzzKeptDrawCapacity);
+  {
+    size_t numDraws = fuzzKeptDrawCapacity + 1;
+    size_t numLocations = s.numReportedLocations();
+    std::vector<double> sigma(s.numChains() * numDraws),
+      fits(s.numChains() * n * numLocations * numDraws);
+    Results r;
+    r.numReportedLocations = numLocations;
+    r.sigma = sigma.data();
+    r.trainingFits = fits.data();
+    s.run(0, numDraws, r);
+    sweeps += numDraws;
+  }
+  SamplerStateData prior;
+  s.getState(prior);
+  if (prior.recordedDraws == 0) {
+    fail("a sampler keeping trees records no draws");
+    return;
+  }
+  size_t column = 0;
+  while (column < prior.missingColumns.size() &&
+         prior.missingColumns[column] != 0)
+    ++column;
+  if (prior.missingColumns.size() != p) {
+    fail("a state does not record which columns can hold a missing value");
+    return;
+  }
+  if (column == p) return;
+
+  std::vector<double> values(currentX.begin() + column * n,
+                             currentX.begin() + (column + 1) * n);
+  for (size_t i = 0; i < n; i += 7) values[i] = std::nan("");
+  bool taken = s.updatePredictor(values.data(), &column, 1, false, false) ==
+               PredictorUpdateResult::accepted;
+  bool forced = !taken &&
+    s.updatePredictor(values.data(), &column, 1, true, false) ==
+      PredictorUpdateResult::accepted;
+  char line[64];
+  snprintf(line, sizeof line, "missing arrival col=%zu taken=%d", column,
+           taken);
+  record(line);
+  if (!taken && !forced) {
+    fail("a forced update bringing a column's first missing value is "
+         "refused");
+    return;
+  }
+  std::copy(values.begin(), values.end(), currentX.begin() + column * n);
+  if (const char* v =
+        fuzzInvariantViolation(s, treatmentZ, ++sweeps, scaleMax)) {
+    fail(v);
+    return;
+  }
+  SamplerStateData own;
+  s.getState(own);
+  if (taken) {
+    SamplerStateData got;
+    bool clean = installsClean(s, prior, currentX.data());
+    s.getState(got);
+    if (!clean || !samplerStatesAgree(got, own))
+      fail("a state read before a column's first missing value does not "
+           "install clean as the state the arrival left");
+    else
+      ++fuzzEarlierStates.asArrived;
+    if (ok && !s.setState(own, currentX.data()))
+      fail("setState refused own state after an arrival");
+  }
+  if (ok && !installEarlier(prior, own))
+    fail("a state read before a column's first missing value is not taken "
+         "as one that completes");
+  if (ok && !earlier.chains.empty()) installEarlier(earlier, own);
+  if (ok && !first.chains.empty()) installEarlier(first, own);
+}
 
 // The op loop, generic over the leaf model so the linear-leaf configuration
 // reuses it. Returns false (and prints the seed + a trailing op trace) on the
@@ -496,6 +596,8 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
         completes = completes ||
           (own.missingColumns[j] != 0 && state.missingColumns[j] == 0);
     fuzzEarlierStates.completed += completes ? 1 : 0;
+    fuzzEarlierStates.completedWithDraws +=
+      completes && state.recordedDraws != 0 ? 1 : 0;
     bool installed = false, altered = true;
     if (!verdictMatchesInstall(s, state, curAll(), installed, altered))
       fail("an earlier state: the unforced verdict and the forced install "
@@ -965,66 +1067,22 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
     printf("trace [%s] seed %u ops %zu digest %016llx\n", spec.name, seed,
            trace.size(), static_cast<unsigned long long>(digest));
   }
-  // A column's first missing value, brought after the stream so that every
-  // run installs a state that completes: the stream itself reaches one only
-  // by chance, through a categorical column's missing flavor landing between
-  // two state reads. Taken without force, the state read just before it
-  // installs clean as the state the arrival left, generators and kept draws
-  // included, since its completion draws the arrival's coins in the
-  // arrival's order; refused for a leaf it would empty, it is forced. Either
-  // way that state is then installed and reinstalled as the sampler's own,
-  // and the stream's reads go in after it. Placed after the digest, which
-  // stays the stream's alone.
-  if (ok && (spec.opMask & (1u << OP_STATE)) != 0 && !currentX.empty()) {
-    SamplerStateData prior;
-    s.getState(prior);
-    size_t column = 0;
-    while (column < prior.missingColumns.size() &&
-           prior.missingColumns[column] != 0)
-      ++column;
-    if (prior.missingColumns.size() != p) {
-      fail("a state does not record which columns can hold a missing value");
-    } else if (column < p) {
-      size_t n = s.numObservations();
-      std::vector<double> values(curCol(column, n), curCol(column, n) + n);
-      for (size_t i = 0; i < n; i += 7) values[i] = std::nan("");
-      bool taken = s.updatePredictor(values.data(), &column, 1, false, false) ==
-                   PredictorUpdateResult::accepted;
-      bool forced = !taken &&
-        s.updatePredictor(values.data(), &column, 1, true, false) ==
-          PredictorUpdateResult::accepted;
-      snprintf(line, sizeof line, "missing arrival col=%zu taken=%d", column,
-               taken);
-      record(line);
-      if (!taken && !forced) {
-        fail("a forced update bringing a column's first missing value is "
-             "refused");
-      } else {
-        std::memcpy(currentX.data() + column * n, values.data(),
-                    n * sizeof(double));
-        if (const char* v =
-              fuzzInvariantViolation(s, treatmentZ, ++sweeps, scaleMax))
-          fail(v);
-        SamplerStateData own;
-        s.getState(own);
-        if (ok && taken) {
-          SamplerStateData got;
-          bool clean = installsClean(s, prior, curAll());
-          s.getState(got);
-          if (!clean || !samplerStatesAgree(got, own))
-            fail("a state read before a column's first missing value does "
-                 "not install clean as the state the arrival left");
-          else
-            ++fuzzEarlierStates.asArrived;
-          if (ok && !s.setState(own, curAll()))
-            fail("setState refused own state after an arrival");
-        }
-        if (ok && !installEarlier(prior, own))
-          fail("a state read before a column's first missing value is not "
-               "taken as one that completes");
-        if (ok && !earlier.chains.empty()) installEarlier(earlier, own);
-        if (ok && !first.chains.empty()) installEarlier(first, own);
-      }
+  // Brought after the digest, which stays the stream's alone. A CSC-backed
+  // sampler (the sparse configuration) has no arrival to bring: its fixture
+  // stores missing values in every column, so each has been seen missing
+  // since creation, and a column's flag never falls. That is checked here,
+  // so the run cannot pass for one whose arrival was skipped.
+  if (ok && (spec.opMask & (1u << OP_STATE)) != 0) {
+    if (!currentX.empty()) {
+      fuzzFirstMissingArrival(s, currentX, treatmentZ, sweeps, scaleMax, ok,
+                              fail, record, installEarlier, earlier, first);
+    } else {
+      SamplerStateData now;
+      s.getState(now);
+      if (now.missingColumns.size() != p ||
+          std::count(now.missingColumns.begin(), now.missingColumns.end(), 0))
+        fail("a CSC-backed run holds a column never seen missing, so the "
+             "completion check skipped it");
     }
   }
   return ok;
@@ -2179,15 +2237,19 @@ static void testMutationFuzzer(int numSeeds) {
     fuzzRunSparse(seed, numOps);
   }
   check(fuzzEarlierStates.clean > 0 && fuzzEarlierStates.repaired > 0 &&
-          fuzzEarlierStates.reinstalled > 0 && fuzzEarlierStates.asArrived > 0,
+          fuzzEarlierStates.reinstalled > 0 &&
+          fuzzEarlierStates.completedWithDraws > 0 &&
+          fuzzEarlierStates.asArrived > 0,
         "fuzz: earlier states installed as stored, repaired and completed, a "
-        "completed one reinstalled and one installed as its arrival left");
+        "completed one reinstalled, one completed with kept draws and one "
+        "installed as its arrival left");
   printf("ok: mutation fuzzer (%d seeds; earlier states %zu clean, %zu "
-         "repaired, %zu refused, %zu completed, %zu of them reinstalled, %zu "
-         "as the arrival left)\n",
+         "repaired, %zu refused, %zu completed, %zu of them reinstalled and "
+         "%zu with kept draws, %zu as the arrival left)\n",
          numSeeds, fuzzEarlierStates.clean, fuzzEarlierStates.repaired,
          fuzzEarlierStates.refused, fuzzEarlierStates.completed,
-         fuzzEarlierStates.reinstalled, fuzzEarlierStates.asArrived);
+         fuzzEarlierStates.reinstalled, fuzzEarlierStates.completedWithDraws,
+         fuzzEarlierStates.asArrived);
 }
 
 void runFuzzTests(int numSeeds) {

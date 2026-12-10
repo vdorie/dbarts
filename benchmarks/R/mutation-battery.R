@@ -1148,6 +1148,20 @@ mutations <- c(
       ),
       kScript("benchmarks/R/mask-redraw-exact.R", c("quick", "probit")),
       "membership rule: blunt: the sweep-opening probit latent refresh is handed a zero fit, guarding that it uses the fit and not reactivation as such; killed by the mask-redraw gate's probit arm"
+    ),
+    r3(
+      "m92",
+      "src/bartcore/chain.hpp",
+      paste0(
+        "    for (std::size_t i = 0; i < kept.count; ++i) {\n",
+        "      std::size_t slot = (kept.first + i) % capacity;"
+      ),
+      paste0(
+        "    for (std::size_t i = 0; i < 0 * kept.count; ++i) {\n",
+        "      std::size_t slot = (kept.first + i) % capacity;"
+      ),
+      kCpp(),
+      "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
     )
   )
 )
