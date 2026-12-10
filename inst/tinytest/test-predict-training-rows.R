@@ -1727,3 +1727,53 @@ for (bad in list(factor(c(0, 1, 1, 1, 1)), c("0", "1", "1", "1", "1"))) {
     fixed = TRUE
   )
 }
+
+# the rbart_vi and hurdle fits give a missing test weight the fit's advice
+# too, as bart() and dbarts() do
+mkTrain <- data.frame(
+  y = df$y,
+  x = x[, 1L],
+  wt = 1,
+  g = gl(5L, 10L)
+)
+mkTrain$cnt <- as.integer(round(exp(df$y))) * (df$z == 1L)
+mkTest <- data.frame(
+  x = x[1:10, 1L],
+  wt = c(NA, rep(1, 9L)),
+  g = factor(rep(1:2, 5L), levels = 1:5)
+)
+mkAdvice <- "fill it, drop that row from 'test', or fit without it"
+expect_error(
+  suppressWarnings(rbart_vi(
+    y ~ x,
+    mkTrain,
+    group.by = g,
+    test = mkTest,
+    weights = wt,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.threads = 1L,
+    verbose = FALSE
+  )),
+  mkAdvice,
+  fixed = TRUE
+)
+expect_error(
+  bart(
+    cnt ~ x,
+    mkTrain,
+    test = mkTest,
+    weights = wt,
+    family = "hurdle",
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.threads = 1L,
+    n.chains = 1L,
+    verbose = FALSE
+  ),
+  mkAdvice,
+  fixed = TRUE
+)
+rm(mkTrain, mkTest, mkAdvice)
