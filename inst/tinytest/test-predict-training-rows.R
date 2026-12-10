@@ -1713,3 +1713,17 @@ expect_error(
 
 rm(d.l, fit.l)
 rm(countWarnings, captureWarnings)
+
+# a hurdle fit's new rows refuse a weight that is a factor or a character
+# vector, naming its class, as every other family does: read by its codes or
+# as the number its text spells, a 0 would not hold its row out
+for (bad in list(factor(c(0, 1, 1, 1, 1)), c("0", "1", "1", "1", "1"))) {
+  expect_error(
+    predict(fit.h, x[1:5, ], type = "ppd", weights = bad),
+    pattern = paste0(
+      "'weights' must be numeric or logical, not a ",
+      class(bad)
+    ),
+    fixed = TRUE
+  )
+}
