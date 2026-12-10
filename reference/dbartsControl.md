@@ -21,7 +21,7 @@ dbartsControl(
     keepTrees = FALSE, storage = c("double", "single"),
     n.samples = NULL,
     n.cuts = NULL, n.burn = 200L, n.trees = NULL, n.chains = 4L,
-    n.threads = min(dbarts::guessNumCores(), n.chains), n.thin = 1L, printEvery = 100L,
+    n.threads = dbarts::defaultNumThreads(n.chains), n.thin = 1L, printEvery = 100L,
     printCutoffs = 0L,
     categoricalExhaustiveCap = 10L, testFitParallelCutoff = 65536L,
     predictParallelCutoff = 50000L, sparseDensityThreshold = 0.2,
@@ -266,9 +266,12 @@ dbartsControl(
   `testFitParallelCutoff` test rows, and
   [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)'s
   own fan-out. Defaults to
+  [`defaultNumThreads`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
+  the
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
-  capped at `n.chains`, or to one where the cores cannot be counted (a
-  stated `NA` is refused); a larger, explicit budget is accepted, and
+  count capped at `n.chains`, or to one where the cores cannot be
+  counted (a stated `NA` is refused); a larger, explicit budget is
+  accepted, and
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) warn once
   per fit, naming both counts, that the excess goes unused for sampling.

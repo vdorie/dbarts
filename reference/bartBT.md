@@ -116,7 +116,9 @@ family(object, ...)
 - x.test:
 
   Explanatory variables for test (out of sample) data. Should have same
-  column structure as `x.train`. `bartBT` will generate draws of
+  column structure as `x.train`. A data frame is read by column name, as
+  in `predict`, and columns `x.train` lacks are left out; a matrix must
+  have as many columns as `x.train`. `bartBT` will generate draws of
   \\f(x)\\ for each \\x\\ which is a row of `x.test`.
 
 - sigest:
@@ -1487,7 +1489,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.126181
+#> total seconds in loop: 0.214228
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

@@ -225,4 +225,5 @@ Names kept reachable for one release past their removal or rename.
   [`as.data.frame(`*`<dbartsMixedMatrix>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsMixedMatrix.md)
   : Mixed Dense/Sparse Predictor Container
 - [`guessNumCores()`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
+  [`defaultNumThreads()`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
   : Guess Number of Cores

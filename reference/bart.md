@@ -27,7 +27,7 @@ bart(
     power = 2, base = 0.95, split.probs = NULL,
     n.trees = 75L,
     n.samples = 500L, n.burn = 500L,
-    n.chains = 4L, n.threads = min(dbarts::guessNumCores(), n.chains),
+    n.chains = 4L, n.threads = dbarts::defaultNumThreads(n.chains),
     combineChains = TRUE,
     n.cuts = 100L, useQuantiles = FALSE,
     n.thin = 1L, keepTrainingFits = TRUE,
@@ -371,7 +371,9 @@ nobs(object, ...)
   `extract(sample = "test")` agrees with `predict(newdata = test)` given
   no weights, where the formula fit's weights name a column of `test`
   that holds a 0 (both give `NA` there), and on a gaussian, Student-t or
-  aft fit with `predict` given the test weights.
+  aft fit with `predict` given the test weights. A test frame that lacks
+  a column the `weights` expression names reads every test row at weight
+  1, under a warning naming the column to add.
 
   For `predict`, the weights of the rows drawn by `type = "ppd"`, one
   value or one per row. On a gaussian, Student-t or aft fit they are
@@ -753,29 +755,29 @@ nobs(object, ...)
   sampler). A data frame is accepted for `offset` and `offset.test`
   alike, and column names, when present, are matched to the category
   levels (a permutation is reordered by name, other names are refused;
-  an unnamed count-matrix fit matches offset columns by position; a
-  permutation of its column indices is still reordered, and other names
-  are ignored), for `predict`'s `offset` as well. A flat `offset.test`
-  is refused like a flat `offset`, and a missing or non-finite value is
-  refused as in `offset`. `yhat.test` then carries the test offset and
-  equals `predict`'s replay at `test` given `offset = offset.test`.
-  `test` is supported: an `x.test` of the same column structure as
-  `x.train` reports the K-category softmax probabilities on the held-out
-  rows as `yhat.test`, shaped and levels-named exactly like `yhat.train`
-  (see ‘Value’). `keepTrees` is supported too: it retains every one of
-  the K forests' trees so `predict` can replay them at new predictors
-  afterward, reproducing `yhat.test` bitwise when `newdata` matches the
-  fit-time `test`; without `keepTrees`, `predict` errors. A fit trained
-  with an `offset` replays as well, given `predict`'s `offset` at the
-  new rows, and refuses by name without it: no resident offset describes
-  rows the fit never saw. The per-forest leaf scale follows its own
-  K-dependent calibration (the K = 2 scale is the logistic scale
-  \\\pi\sqrt{3}\\ divided by \\\sqrt{2}\\, for the identified pairwise
-  log-odds); `k` is read from the usual leaf prior exactly as for any
-  other family, but the leaf prior's scale itself is NOT consulted - the
-  multinomial engine calibrates its own. The fit's class is
-  `"bartMultinomial"`, not `"bart"`: see ‘Value’ below and the
-  `extract`/`fitted`/`predict` methods for `bartMultinomial` objects.
+  an unnamed count-matrix fit matches offset columns by position,
+  whatever names they carry), for `predict`'s `offset` as well. A flat
+  `offset.test` is refused like a flat `offset`, and a missing or
+  non-finite value is refused as in `offset`. `yhat.test` then carries
+  the test offset and equals `predict`'s replay at `test` given
+  `offset = offset.test`. `test` is supported: an `x.test` of the same
+  column structure as `x.train` reports the K-category softmax
+  probabilities on the held-out rows as `yhat.test`, shaped and
+  levels-named exactly like `yhat.train` (see ‘Value’). `keepTrees` is
+  supported too: it retains every one of the K forests' trees so
+  `predict` can replay them at new predictors afterward, reproducing
+  `yhat.test` bitwise when `newdata` matches the fit-time `test`;
+  without `keepTrees`, `predict` errors. A fit trained with an `offset`
+  replays as well, given `predict`'s `offset` at the new rows, and
+  refuses by name without it: no resident offset describes rows the fit
+  never saw. The per-forest leaf scale follows its own K-dependent
+  calibration (the K = 2 scale is the logistic scale \\\pi\sqrt{3}\\
+  divided by \\\sqrt{2}\\, for the identified pairwise log-odds); `k` is
+  read from the usual leaf prior exactly as for any other family, but
+  the leaf prior's scale itself is NOT consulted - the multinomial
+  engine calibrates its own. The fit's class is `"bartMultinomial"`, not
+  `"bart"`: see ‘Value’ below and the `extract`/`fitted`/`predict`
+  methods for `bartMultinomial` objects.
 
   `family = "ordinal"` fits an ordered categorical response by a
   cumulative probit (a single forest, unlike multinomial's K): a latent
@@ -1333,9 +1335,11 @@ nobs(object, ...)
   the sampler's own sweep nothing. The surplus still feeds the test-fit
   pool and `predict`'s own fan-out, and a fit warns once, naming both
   counts, when an explicit budget exceeds the chain count. Defaults to
+  [`defaultNumThreads`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
+  the
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
-  capped at `n.chains`, or to one where the cores cannot be counted; a
-  stated `NA` is refused.
+  count capped at `n.chains`, or to one where the cores cannot be
+  counted; a stated `NA` is refused.
 
   On `predict`, `n.threads` is a per-call worker count for the
   saved-tree replay, defaulting to the fit's own: the replay is
@@ -2608,7 +2612,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001205
+#> total seconds in loop: 0.001882
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2645,7 +2649,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000605
+#> total seconds in loop: 0.000975
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2680,7 +2684,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000881
+#> total seconds in loop: 0.001495
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2734,7 +2738,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001282
+#> total seconds in loop: 0.002192
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

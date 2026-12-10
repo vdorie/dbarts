@@ -662,10 +662,11 @@ this recipe needs. A context is built PER RUN, because
 (and every <code>$run</code>, for a <code>dbartsSampler</code> driven
 directly) – reusing one context across two fits overwrites the first
 fit’s slots rather than extending them. And the return value is an ABORT
-switch, not an error channel: nonzero stops the whole run at that draw
-and discards every chain’s results immediately, so a callback that
-merely disagrees with a draw’s shape – the <code>if</code> above –
-records a <code>status</code> and returns 0, leaving the caller to check
+switch: nonzero, positive for a deliberate stop and negative for the
+callback’s own failure, stops the whole run at that draw and discards
+every chain’s results immediately, so a callback that merely disagrees
+with a draw’s shape – the <code>if</code> above – records a
+<code>status</code> and returns 0, leaving the caller to check
 <code>contextStatus(ctx)</code> (not shown; it reads
 <code>ctx-&gt;status</code> back) once the fit returns. Getting either
 of the last two wrong does not raise an R condition: it crashes the

@@ -73,11 +73,13 @@ samplePriorPredictive(
   `x.test`, the noise at each training row is drawn as the posterior
   `"ppd"` draws it. A precision-weighted gaussian or Student-t sampler
   draws sd \\\sigma / \sqrt{w}\\ at a row of weight \\w\\. A row of
-  weight 0, or one the sampler's active-row mask leaves out, is `NA`,
-  under either reading of the weights. Frequency weights, which count
-  copies of an observation, scale nothing: each draw is one observation.
-  Rows of an `x.test` are drawn at unit weight, as `predict` does given
-  no weights.
+  weight 0, or one the sampler's active-row mask leaves out, is `NA` on
+  every family, under either reading of the weights, as the posterior's
+  draw at it is; for a count-vector draw (a multinomial sampler whose
+  response was written as a count matrix) the `NA` runs across the row's
+  categories. Frequency weights, which count copies of an observation,
+  scale nothing: each draw is one observation. Rows of an `x.test` are
+  drawn at unit weight, as `predict` does given no weights.
 
 - offset.test:
 

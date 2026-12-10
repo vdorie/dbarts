@@ -1193,30 +1193,32 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   For `setCutPoints`, a numeric vector of cut points for the column
   named, or a list of such vectors, one for each column named; a data
   frame is taken as the list of its columns. A vector holds no `NA` or
-  `NaN` and is sorted if it is out of order. A cut point must be finite;
-  `-.Machine$double.xmax` separates values at `-Inf`. A point may appear
-  only once, so a grid with a repeated point is refused; for more splits
-  near a value, give a denser grid around it. No grid a sampler holds
-  repeats a point, so the grids it reports can be handed back to it
-  whole. A grid given here is unweighted, its cut points equally likely,
-  except the grid the column holds handed back bit for bit, which keeps
-  the weights the default rule gives a column with fewer distinct values
-  than `n.cuts`. With `column` missing, `cuts` is a list with one entry
-  for every column of the predictors, and the entries of factor columns
-  are not read, whatever they are. Cut points apply to numeric
-  predictors only: naming a factor column of either kind is refused,
-  naming the kind, its grid following its level table rather than any
-  externally chosen one. A later `setState` does not undo the change: a
-  state goes onto the cut points the sampler holds (see ‘Saving’). The
-  sampler records a grid set this way in its data object, so a later
-  `setData(sampler$data)` keeps it; a later `setData` that derives the
-  cut points, as one given a data object made by
+  `NaN` and is sorted if it is out of order. A cut point must be finite:
+  a cut at `Inf` never splits, and a cut at `.Machine$double.xmax`
+  separates values at `Inf`; `-.Machine$double.xmax` separates values at
+  `-Inf`. A point may appear only once, so a grid with a repeated point
+  is refused; for more splits near a value, give a denser grid around
+  it. No grid a sampler holds repeats a point, so the grids it reports
+  can be handed back to it whole. A grid given here is unweighted, its
+  cut points equally likely, except the grid the column holds handed
+  back bit for bit, which keeps the weights the default rule gives a
+  column with fewer distinct values than `n.cuts`. With `column`
+  missing, `cuts` is a list with one entry for every column of the
+  predictors, and the entries of factor columns are not read, whatever
+  they are. Cut points apply to numeric predictors only: naming a factor
+  column of either kind is refused, naming the kind, its grid following
+  its level table rather than any externally chosen one. A later
+  `setState` does not undo the change: a state goes onto the cut points
+  the sampler holds (see ‘Saving’). The sampler records a grid set this
+  way in its data object, so a later `setData(sampler$data)` keeps it; a
+  later `setData` that derives the cut points, as one given a data
+  object made by
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
   does, derives every numeric column's cut points again whatever grid
-  was set, at most as many as the `n.cuts` the sampler was created with:
-  with `useQuantiles`, a column with no more distinct values than
-  `n.cuts` gets one cut point fewer than it has distinct values, and a
-  constant column gets one.
+  was set, at most as many as the data object's own `n.cuts`, or the
+  sampler's where the object states none: with `useQuantiles`, a column
+  with no more distinct values than `n.cuts` gets one cut point fewer
+  than it has distinct values, and a constant column gets one.
 
 - column:
 
@@ -1817,36 +1819,36 @@ becomes a single leaf, along with everything beneath it, at the mean of
 the leaves it replaces, weighted by the rows each held under the stored
 thresholds; a split with a side no row reaches becomes a single leaf,
 along with everything beneath it, at the mean of the leaves it replaces,
-weighted by their rows; so does a split outside its range; a tree is cut
-back in the same way at the first split from its root that the forest's
-columns or its interaction limit do not allow, the splits above it kept;
-a rule stops recording a side its column cannot use; and a monotone tree
-whose values are out of order is merged where its order breaks, each
-merged part one leaf at the mean of the leaves it replaces weighted by
-their rows. DART's split weights in such a state start fresh, equal over
-the columns the forest may split on, as `installTrees` starts them, with
-a drawn concentration restarted at its initial value and the delay
-counter restarted, the next sweep drawing the weights from the trees
-installed. After a `setState`, forced or not, the `state` field holds
-the chain the sampler holds after the install, the one state of its
-random walk, not the state as it was given: repairs, the sides drawn for
-missing values (see ‘Missing values in predictors’) and a change in the
-number of kept draws are in it. Installing the field again without
-`forceUpdate` returns `TRUE`, and a `copy` or a reload starts from the
-chain the sampler held. An install that repaired nothing stores a state
-identical to the one given only where the sampler's store of kept draws
-(`keepTrees`) holds the same number as the state's; otherwise the newest
-that fit are kept and the stored state differs in them. `storeState()`
-stores what the sampler now holds. Forcing checks nothing first, so a
-loop that restores its own state onto rows it has already put back,
-where nothing can need repair, can pass `forceUpdate = TRUE` and skip
-the check, which costs about as much as one iteration of the sampler. To
-undo a predictor change exactly, put the old predictor back first, with
-`setPredictor(..., forceUpdate = TRUE)`, and then call `setState`. An
-unforced `setPredictor` can be refused, returning `FALSE` and leaving
-the changed predictor in place; `setState` then judges the state against
-the changed predictor, as it does when called before the predictor is
-put back.
+weighted by their rows; so does a split outside its range; a tree is
+pruned in the same way at the first split from its root that the
+forest's columns or its interaction limit do not allow, the splits above
+it kept; a rule stops recording a side its column cannot use; and a
+monotone tree whose values are out of order is merged where its order
+breaks, each merged part one leaf at the mean of the leaves it replaces
+weighted by their rows. DART's split weights in such a state start
+fresh, equal over the columns the forest may split on, as `installTrees`
+starts them, with a drawn concentration restarted at its initial value
+and the delay counter restarted, the next sweep drawing the weights from
+the trees installed. After a `setState`, forced or not, the `state`
+field holds the chain the sampler holds after the install, the one state
+of its random walk, not the state as it was given: repairs, the sides
+drawn for missing values (see ‘Missing values in predictors’) and a
+change in the number of kept draws are in it. Installing the field again
+without `forceUpdate` returns `TRUE`, and a `copy` or a reload starts
+from the chain the sampler held. An install that repaired nothing stores
+a state identical to the one given only where the sampler's store of
+kept draws (`keepTrees`) holds the same number as the state's; otherwise
+the newest that fit are kept and the stored state differs in them.
+`storeState()` stores what the sampler now holds. Forcing checks nothing
+first, so a loop that restores its own state onto rows it has already
+put back, where nothing can need repair, can pass `forceUpdate = TRUE`
+and skip the check, which costs about as much as one iteration of the
+sampler. To undo a predictor change exactly, put the old predictor back
+first, with `setPredictor(..., forceUpdate = TRUE)`, and then call
+`setState`. An unforced `setPredictor` can be refused, returning `FALSE`
+and leaving the changed predictor in place; `setState` then judges the
+state against the changed predictor, as it does when called before the
+predictor is put back.
 
 Some states are refused, with an error, whether forced or not, and the
 sampler is left exactly as it was: one that is not a `bartcoreState` or
@@ -2121,6 +2123,16 @@ There is no other R-level path to that boundary: the low-level `.Call`
 wrappers this class's methods delegate to are internal to the package
 and unexported, so a consumer below this reference class has `dbarts.h`
 and nothing else.
+
+Through `dbarts.h` a compiled consumer may also register a sweep hook
+(`dbarts_sampler_setSweepHook`) that sets each chain's own offset and
+sigma before every sweep of a run that header makes. Those per-chain
+offsets are the consumer's state: `copy`, a stored `state` and `data`
+carry the sampler-wide offset, and neither the hook nor the offsets it
+wrote survive a re-creation. While chains hold such offsets,
+`setResponse`, `setWeights` and `setActiveRows` at `updateScale = TRUE`
+are refused, since no one response transform fits chains on their own
+offsets; `setOffset` or `setData` hands every chain one offset again.
 
 ### Multi-forest and heteroscedastic predictor mutation
 
@@ -2899,18 +2911,18 @@ For `setForest`, `NULL` invisibly. It changes the forest named, and on
 it only the names given, each meaning what it means in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) on that
 forest at creation. It acts from the next sweep and leaves the trees,
-leaf values and coefficients already drawn as they are; a write changes
-the model. A name left out or `NULL` changes nothing, and so does a
-value equal to the one in force, which leaves the forest following what
-it followed: a forest taking its depth from the fitting function goes on
-taking it, a forest sharing one prior total stays in the group, and a
-numeric forest's default goes on being read from its column. Each name
-is compared with the value in force before the call, whatever else the
-call changes, so an `sd` handed back beside `amplitude = fixed()` is no
-change; to pin a forest at its `sd`, state a different one or, where k
-is drawn, the same in a second call. A forest that states its `sd` or
-its depth is changed by stating another; nothing returns it to following
-the fitting function, short of a new sampler.
+leaf values and coefficients already drawn as they are, but for a hold;
+a write changes the model. A name left out or `NULL` changes nothing,
+and so does a value equal to the one in force, which leaves the forest
+following what it followed: a forest taking its depth from the fitting
+function goes on taking it, a forest sharing one prior total stays in
+the group, and a numeric forest's default goes on being read from its
+column. Each name is compared with the value in force before the call,
+whatever else the call changes, so an `sd` handed back beside
+`amplitude = fixed()` is no change; to pin a forest at its `sd`, state a
+different one or, where k is drawn, the same in a second call. A forest
+that states its `sd` or its depth is changed by stating another; nothing
+returns it to following the fitting function, short of a new sampler.
 
 `sd` on a model of one forest is its size, written as
 `setLeafPrior(normal(sd = ))` writes it, in the terms of its leaf model.

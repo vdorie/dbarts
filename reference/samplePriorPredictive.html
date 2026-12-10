@@ -103,7 +103,9 @@
     With no <code>x.test</code>, the noise at each training row is drawn as the posterior <code>"ppd"</code> draws
     it. A precision-weighted gaussian or Student-t sampler draws sd
     \(\sigma / \sqrt{w}\) at a row of weight \(w\). A row of weight 0, or one
-    the sampler's active-row mask leaves out, is <code>NA</code>, under either reading of the weights.
+    the sampler's active-row mask leaves out, is <code>NA</code> on every family, under either reading of
+    the weights, as the posterior's draw at it is; for a count-vector draw (a multinomial sampler
+    whose response was written as a count matrix) the <code>NA</code> runs across the row's categories.
     Frequency weights, which count copies of an observation, scale nothing: each draw is one
     observation. Rows of an <code>x.test</code> are drawn at unit weight, as <code>predict</code> does given no
     weights.</p></dd>

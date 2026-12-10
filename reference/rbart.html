@@ -55,7 +55,7 @@ Fits a varying intercept/random effect BART model. A fallback this function make
 <span>    power <span class="op">=</span> <span class="fl">2.0</span>, base <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>    n.trees <span class="op">=</span> <span class="fl">75L</span>,</span>
 <span>    n.samples <span class="op">=</span> <span class="fl">1500L</span>, n.burn <span class="op">=</span> <span class="fl">1500L</span>,</span>
-<span>    n.chains <span class="op">=</span> <span class="fl">4L</span>, n.threads <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="guessNumCores.html">guessNumCores</a></span><span class="op">(</span><span class="op">)</span>, <span class="va">n.chains</span><span class="op">)</span>,</span>
+<span>    n.chains <span class="op">=</span> <span class="fl">4L</span>, n.threads <span class="op">=</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="guessNumCores.html">defaultNumThreads</a></span><span class="op">(</span><span class="va">n.chains</span><span class="op">)</span>,</span>
 <span>    combineChains <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>    n.cuts <span class="op">=</span> <span class="fl">100L</span>, useQuantiles <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>    n.thin <span class="op">=</span> <span class="fl">5L</span>, keepTrainingFits <span class="op">=</span> <span class="cn">TRUE</span>,</span>

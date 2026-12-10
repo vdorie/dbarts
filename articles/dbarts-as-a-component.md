@@ -599,23 +599,23 @@ nothing this recipe needs. A context is built PER RUN, because
 [`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) call (and
 every `$run`, for a `dbartsSampler` driven directly) – reusing one
 context across two fits overwrites the first fit’s slots rather than
-extending them. And the return value is an ABORT switch, not an error
-channel: nonzero stops the whole run at that draw and discards every
-chain’s results immediately, so a callback that merely disagrees with a
-draw’s shape – the `if` above – records a `status` and returns 0,
-leaving the caller to check `contextStatus(ctx)` (not shown; it reads
-`ctx->status` back) once the fit returns. Getting either of the last two
-wrong does not raise an R condition: it crashes the session outright,
-with nothing to `tryCatch`. Under all four sits the rule the header
-states in these terms: NO R API inside the callback, ever – not
-`Rf_allocVector`, not `PROTECT`, not `Rf_error`, and in C++ not the
-construction or destruction of an `Rcpp` proxy type, since
-`Rcpp::NumericVector` and its siblings touch R’s protection stack on
-both, allocation visible or not. R’s evaluator, allocator and protection
-stack belong to the main thread, and `Rf_error` would longjmp out of a
-context that thread established. That is the whole reason `REAL(acc)` is
-taken in `makeMeanContext` and only a raw `double*` crosses into
-`meanCallback`.
+extending them. And the return value is an ABORT switch: nonzero,
+positive for a deliberate stop and negative for the callback’s own
+failure, stops the whole run at that draw and discards every chain’s
+results immediately, so a callback that merely disagrees with a draw’s
+shape – the `if` above – records a `status` and returns 0, leaving the
+caller to check `contextStatus(ctx)` (not shown; it reads `ctx->status`
+back) once the fit returns. Getting either of the last two wrong does
+not raise an R condition: it crashes the session outright, with nothing
+to `tryCatch`. Under all four sits the rule the header states in these
+terms: NO R API inside the callback, ever – not `Rf_allocVector`, not
+`PROTECT`, not `Rf_error`, and in C++ not the construction or
+destruction of an `Rcpp` proxy type, since `Rcpp::NumericVector` and its
+siblings touch R’s protection stack on both, allocation visible or not.
+R’s evaluator, allocator and protection stack belong to the main thread,
+and `Rf_error` would longjmp out of a context that thread established.
+That is the whole reason `REAL(acc)` is taken in `makeMeanContext` and
+only a raw `double*` crosses into `meanCallback`.
 
 Supplying `callback` defaults `keepFits` to `FALSE` automatically, so
 this fit returns no `yhat.train` at all – `means` above, not a component

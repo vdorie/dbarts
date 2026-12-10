@@ -96,7 +96,8 @@ The constructor is not exported: it resolves by bare name inside the
 <dl><dt id="arg-vars">vars<a class="anchor" aria-label="anchor" href="#arg-vars"></a></dt>
 <dd><p>The predictors this forest splits on. In short:</p><ul><li><p>It is the one argument given without its name:
         <code>forest(x1 + x2)</code>. Every other argument is given by name.</p></li>
-<li><p>Left out, the forest splits on every predictor of the fit.</p></li>
+<li><p>Left out, the forest splits on every predictor the formula names
+        elsewhere; <code>forest(.)</code> is every column of <code>data</code>.</p></li>
 <li><p>In a formula it is terms joined by <code>+</code>, as on the right of
         any model formula: <code>forest(x1 + x2)</code>,
         <code>forest(log(x1) + factor(g))</code>, <code>forest(. - z)</code>.</p></li>
@@ -747,8 +748,8 @@ The constructor is not exported: it resolves by bare name inside the
     <code>$setForest(forest, proposal.probs = )</code> and its siblings, not by
     <code>$setControl</code>, which refuses a mixture or window no forest would take.
     Creation refuses it too: a <code>dbartsControl</code> that states a mixture or
-    window where every forest states its own is refused, as nothing would read
-    it.
+    window where every forest states its own is refused, whatever its value,
+    the default's included, as nothing would read it.
     A stated <code>proposal.probs</code> is a whole mixture, filled against the
     package defaults as <code><a href="dbartsControl.html">dbartsControl()</a></code>'s is and not edits to the
     control's, so an omitted <code>birth</code> is 0.5. A forest frozen by its own
@@ -961,7 +962,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000421</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000690</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 2 5 2 3 2 </span>

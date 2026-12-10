@@ -13,8 +13,8 @@ xbart(
     formula, data, subset, weights, offset, verbose = FALSE, n.samples = 200L,
     method = c("k-fold", "random subsample"), n.test = c(5, 0.2),
     n.reps = 40L, n.burn = c(200L, 150L),
-    loss = c("rmse", "log", "mcr"), n.threads = dbarts::guessNumCores(), n.trees = 75L,
-    k = NULL, sd = NULL, power = 2, base = 0.95,
+    loss = c("rmse", "log", "mcr"), n.threads = dbarts::defaultNumThreads(),
+    n.trees = 75L, k = NULL, sd = NULL, power = 2, base = 0.95,
     split.probs = NULL, drop = TRUE,
     sigest = NULL,
     seed = NULL,
@@ -203,9 +203,11 @@ xbart(
   `n.threads > 1` the units are divided into approximately equal chunks
   and executed on that many parallel workers (see `parallel`). A
   `k`-fold run of a single replication therefore uses up to `k` workers.
-  The default uses
-  [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
-  which should work across the most common operating system/hardware
+  The default is
+  [`defaultNumThreads`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
+  which uses
+  [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
+  and should work across the most common operating system/hardware
   pairs, and is one where the cores cannot be counted; a stated `NA` is
   refused. Warnings raised while fitting or scoring, including by a
   supplied `loss` function, are collected from every unit and signaled
