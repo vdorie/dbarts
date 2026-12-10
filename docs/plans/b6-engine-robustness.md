@@ -1,9 +1,10 @@
 # b6-engine-robustness: refusals, messages, a tally and tests the engine owes, no draw moved
 
-Status: PLANNED 2026-12-10, on the stack top 1976d6ecb (threaded-chains, batches e and f, the 2026-12-08
-close-out fixes; B5 landed); revised the same day after its blind critique. No question for the maintainer:
-the one message the slice writes is worded as an agent call ([Calls made in planning](#calls-made-in-planning),
-call 11). Two of the nine items close without a build ([Closed without a build](#closed-without-a-build)).
+Status: LANDED 2026-12-10 (landed with a71f3027d; dec-A514). Planned the same day on the stack top 1976d6ecb
+(threaded-chains, batches e and f, the 2026-12-08 close-out fixes; B5 landed) and revised after its blind
+critique. No question for the maintainer: the one message the slice writes is worded as an agent call
+([Calls made in planning](#calls-made-in-planning), call 11). Two of the nine items close without a build
+([Closed without a build](#closed-without-a-build)).
 
 agent: one opus implementer; one opus reviewer who runs the mutants under Verification.
 rng: NEUTRAL for every commit, bit for bit; [What moves](#what-moves) says how each claim is checked.
@@ -321,3 +322,21 @@ hours of wall time, not concurrent with another suite.
     leaves texts that misname the cause for any other caller of the engine.
 14. The trio and the snapshot files once on the tip, bisecting on a failure, and no local TSan; the
     alternative, a reference rebuild per commit, repeats work for NEUTRAL commits.
+
+## Landing note
+
+- The commits, in order: a3be9f6eb (tests/cpp warning-free), 3e96ab83f (factory refusals), 4eca458cc (the
+  tally), 2971d8081 (the out-of-memory sentences), fc23ba9a1 (trials in the data call), 5120d42dc (the
+  refused warm start), 0450e1caf (the fuzzer's kept-draw completion), 9177c0265 (doc freshness), a71f3027d
+  (the fix round after review). No draw moves: the 70 fuzz digests match the base, the equivalence trio is
+  bitwise identical (55, 19 and 11) and the four snapshot files pass on a reference build.
+- The review ran 12 mutants plus its own and found no defect in package code. Two survived tests/cpp (the
+  trials passed to `setDataInScale`, and `what()` ignoring the site); the fix round pinned both, and the one
+  equivalent mutant (the move pair outside the try, which allocates nothing) led to a reworded comment.
+- The review's finding 4 was answered by moving `createConstantLeafSampler` into `bartcore::detail`, its only
+  caller being `createSampler`, rather than adding a refusal to it.
+- The review noted, and the slice leaves, that `createSampler`'s monotone branch ignores `fp32Residual` (the
+  bridge refuses that combination first), and that R's `a[["counts"]] == 0` merge branch is unreachable and
+  kept only to match the engine.
+- The board's gp-kept-draw-kernel paragraph moved to its own item (call 10). partial-update-missing-gauge
+  closed as stale under dec-B321; engine-sd-install-repeat-check was already Done.
