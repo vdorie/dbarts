@@ -1,5 +1,6 @@
 \name{dbartsControl}
 \alias{dbartsControl}
+\alias{show,dbartsControl-method}
 \title{Discrete Bayesian Additive Regression Trees Sampler Control}
 \description{
   Convenience function to create a control object for use with a \code{\link{dbarts}} sampler.

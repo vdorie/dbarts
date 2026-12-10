@@ -1,5 +1,6 @@
 \name{dbartsData}
 \alias{dbartsData}
+\alias{show,dbartsData-method}
 \title{Discrete Bayesian Additive Regression Trees Sampler Data}
 \description{
   Convenience function to create a data object for use with a \code{\link{dbarts}} sampler.
