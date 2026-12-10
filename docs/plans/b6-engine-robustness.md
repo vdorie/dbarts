@@ -61,7 +61,7 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   through [`buildMonotoneLeafOrder`](../../src/bartcore/model.hpp)) and
   [`monotoneDrawPriorLeaves`](../../src/bartcore/model.hpp), the exact prior leaf draw, still surface
   "std::bad_alloc"; test-monotone.R pins that text for `$sampleLeafParametersFromPrior()`
-  (["bad_alloc"](../../inst/tinytest/test-monotone.R)). The item's second half, a store half-written when the
+  (`"bad_alloc"`, a pin this plan's step 4 replaces). The item's second half, a store half-written when the
   fits are re-summed, was fixed by the engine-03 settle (e65f64473, 06abf964b, 97809caad;
   [`settleAfterAllocationFailure`](../../src/bartcore/chain.hpp)), after the item was filed on 2026-09-30.
   The prior leaf draw counts under both priors, "leaf" and "joint", so the count's sentence, which names

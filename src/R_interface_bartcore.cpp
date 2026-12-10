@@ -4842,9 +4842,10 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
                  : "invalid sampler specification: the leaf covariate "
                    "designation is not one the leaf models can take, a "
                    "monotone direction sits on a categorical predictor or "
-                   "beside leaf covariates, or a variance forest is combined "
-                   "with a family other than gaussian or aft, Student-t "
-                   "residuals, leaf covariates, or a monotone constraint");
+                   "beside leaf covariates, or a "
+                   "variance forest is combined with a family other than "
+                   "gaussian or aft, Student-t residuals, leaf covariates, or "
+                   "a monotone constraint");
     }
     if (proposalMixIsRefused(sampler->shape().leafModel, model)) {
       sampler.reset();  // a body local, which the raise would leak
