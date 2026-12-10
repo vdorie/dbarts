@@ -1824,8 +1824,8 @@ struct MonotoneConstantGaussianLeaf {
   // ---- NormalizedLeafModel: the Z_T ratio, "leaf" prior only --------------
   bool normalizerIsActive() const { return prior == MonotonePrior::leaf; }
   /// Builds the tree's leaf order and the move pair the count that follows
-  /// reads; an allocation failure in either reads as the move's
-  /// CountOutOfMemory, as one in the count does.
+  /// reads. An allocation failure in the order build reads as the move's
+  /// CountOutOfMemory, as one in the count does; the pair allocates nothing.
   double prepareLogNormalizerRatio(const Tree& tree,
                                    std::int32_t parent) const {
     try {

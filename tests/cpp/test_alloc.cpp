@@ -1313,6 +1313,15 @@ void runMonotoneMessageArm(const HarnessData& data) {
     "monotone out-of-memory sentence, a move's order and count");
 
   const CountOutOfMemory drawFailure(CountOutOfMemory::Site::priorDraw);
+  // each site's own sentence, read off the type: the move's names the
+  // move's prior, the draw's the draw from the prior
+  const std::string moveText(moveFailure.what()), drawText(drawFailure.what());
+  check(moveText != drawText &&
+          moveText.find("under prior = \"leaf\"") != std::string::npos &&
+          drawText.find("to draw its leaf values from the prior") !=
+            std::string::npos,
+        "monotone out-of-memory sentence: the move and the prior draw each "
+        "read as their own site");
   std::vector<double> mu(tree->nodes.size(), 0.0);
   for (MonotonePrior prior : {MonotonePrior::leaf, MonotonePrior::joint})
     everyFailureReads(

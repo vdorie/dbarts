@@ -1044,8 +1044,12 @@ inline std::unique_ptr<SamplerBase> makeIngestingFacade(Args&&... args) {
   return sampler;
 }
 
-/// The constant-leaf instantiation over the response families. rngs supplies
-/// one generator per chain (options.numChains of them).
+namespace detail {
+
+/// createSampler's constant-leaf branch over the response families, reached
+/// only after its refusals and its monotone dispatch, so it reads no
+/// direction; not a factory of its own. rngs supplies one generator per
+/// chain (options.numChains of them).
 ///
 /// The opt-in fp32 running residual (options.fp32Residual) mints ONE extra
 /// instantiation - the gaussian constant leaf with ResidT = float - and only
@@ -1065,6 +1069,8 @@ inline std::unique_ptr<SamplerBase> createConstantLeafSampler(
     x, y, numObservations, numPredictors, weights, offset, family,
     sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
 }
+
+}  // namespace detail
 
 /// Shared designation check for the leaf-covariate dispatchers: every
 /// designated column must be in range, non-categorical, and able to serve
@@ -1167,9 +1173,9 @@ inline std::unique_ptr<SamplerBase> createSampler(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
   if (options.numLeafCovariates == 0)
-    return createConstantLeafSampler(x, y, numObservations, numPredictors,
-                                     weights, offset, family, sigmaEstimate,
-                                     sigmaDf, sigmaRawScale, options, rngs);
+    return detail::createConstantLeafSampler(
+      x, y, numObservations, numPredictors, weights, offset, family,
+      sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
 
   // CSC-backed columns hold no contiguous raw values for a leaf model: a
   // design whose every column is CSC-backed is refused outright, a mixed one

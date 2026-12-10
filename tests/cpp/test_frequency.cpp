@@ -2346,39 +2346,44 @@ void testBinomialWarmStartRanking() {
 void testBinomialSetDataTrials() {
   const std::size_t n = 40;
   BinomialFixture b(n, false);
-  for (std::size_t rows : {n, n + 13}) {
-    BinomialFixture c(rows, false);
-    bool trialsMoved = rows != n;
-    for (std::size_t i = 0; i < std::min(rows, n); ++i)
-      trialsMoved = trialsMoved || c.trials[i] != b.trials[i];
-    ext_rng* rngA = seededRng(7951u);
-    ext_rng* rngB = seededRng(7952u);
-    auto replaced = makeBinomialSampler(b.x.data(), b.k.data(), n, b.p,
-                                        b.w.data(), b.trials.data(), &rngA);
-    DataReplacement replacement;
-    replacement.trials = c.trials.data();
-    bool took = replaced->setData(c.x.data(), c.k.data(), rows, c.w.data(),
-                                  nullptr, nullptr, 0, nullptr, replacement);
-    auto created = makeBinomialSampler(c.x.data(), c.k.data(), rows, c.p,
-                                       c.w.data(), c.trials.data(), &rngB);
-    std::vector<double> fits(rows), atReplaced(rows), atCreated(rows);
-    for (std::size_t i = 0; i < rows; ++i)
-      fits[i] = 0.8 * std::sin(3.0 * static_cast<double>(i));
-    TestPeer::response(replaced->chain(0))
-      .computeLogLikelihood(fits.data(), 1.0, rows, atReplaced.data());
-    TestPeer::response(created->chain(0))
-      .computeLogLikelihood(fits.data(), 1.0, rows, atCreated.data());
-    check(took && trialsMoved &&
-            std::memcmp(atReplaced.data(), atCreated.data(),
-                        rows * sizeof(double)) == 0,
-          rows == n ? "a binomial setData's new trials, at the same row "
-                      "count, give the log-likelihood of a sampler created "
-                      "on them"
-                    : "a binomial setData's new trials, at a larger row "
-                      "count, give the log-likelihood of a sampler created "
-                      "on them");
-    ext_rng_destroy(rngA);
-    ext_rng_destroy(rngB);
+  // the derived range takes the response's setData, a held one its
+  // setDataInScale
+  for (DerivedValueChoice range :
+       {DerivedValueChoice::derive, DerivedValueChoice::keep}) {
+    for (std::size_t rows : {n, n + 13}) {
+      BinomialFixture c(rows, false);
+      bool trialsMoved = rows != n;
+      for (std::size_t i = 0; i < std::min(rows, n); ++i)
+        trialsMoved = trialsMoved || c.trials[i] != b.trials[i];
+      ext_rng* rngA = seededRng(7951u);
+      ext_rng* rngB = seededRng(7952u);
+      auto replaced = makeBinomialSampler(b.x.data(), b.k.data(), n, b.p,
+                                          b.w.data(), b.trials.data(), &rngA);
+      DataReplacement replacement;
+      replacement.trials = c.trials.data();
+      replacement.range = range;
+      bool took = replaced->setData(c.x.data(), c.k.data(), rows, c.w.data(),
+                                    nullptr, nullptr, 0, nullptr, replacement);
+      auto created = makeBinomialSampler(c.x.data(), c.k.data(), rows, c.p,
+                                         c.w.data(), c.trials.data(), &rngB);
+      std::vector<double> fits(rows), atReplaced(rows), atCreated(rows);
+      for (std::size_t i = 0; i < rows; ++i)
+        fits[i] = 0.8 * std::sin(3.0 * static_cast<double>(i));
+      TestPeer::response(replaced->chain(0))
+        .computeLogLikelihood(fits.data(), 1.0, rows, atReplaced.data());
+      TestPeer::response(created->chain(0))
+        .computeLogLikelihood(fits.data(), 1.0, rows, atCreated.data());
+      check(took && trialsMoved &&
+              std::memcmp(atReplaced.data(), atCreated.data(),
+                          rows * sizeof(double)) == 0,
+            (std::string("a binomial setData's new trials, ") +
+             (rows == n ? "at the same row count" : "at a larger row count") +
+             (range == DerivedValueChoice::keep ? " and the range held" : "") +
+             ", give the log-likelihood of a sampler created on them")
+              .c_str());
+      ext_rng_destroy(rngA);
+      ext_rng_destroy(rngB);
+    }
   }
 }
 
