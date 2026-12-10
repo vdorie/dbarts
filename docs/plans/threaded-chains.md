@@ -1,6 +1,8 @@
 # threaded-chains: stan4bart's chains on dbarts' threads, one sampler for every chain
 
-Status: PLANNED 2026-11-11, revised after its blind critique (round 1). Route (b), the cores default and the
+Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
+stan4bart S1 builds and passes against the landed header with no source change there; S2 to S4 and B1 are not
+landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). One conditional call remains ([Open calls](#open-calls)).
 
@@ -664,3 +666,81 @@ A18. **The Student-t log-likelihood is the engine's own density** (`misc::Studen
   89af617 install in a separate library, then the thread-count, pairwise, unseeded and chunk gates, then the
   0.0-13.1 run, then `R CMD check --as-cran` with the same variables.
 - bartCause: its suite against both branch libraries, then its check with the same variables.
+
+## Landing note
+
+The dbarts branch merges once, with D1 to D3 (2ad93e34f to 7e0776372). It was rebased onto main d71c6381f, whose
+engine changed since the branch's earlier base: B5's leaf-standardization slice and its follow-ups touched the
+chain, facade, model and sampler headers, the bridge and the exceptions header. The rebase had no conflicts and
+`git range-diff` shows no patch changed; main's engine edits touch no offset logic, and every door to the
+offset rederivation still passes `refuseChainOffsetRederivation`. A fix round since the earlier note added the
+test fix (26f5ba9a3) and the M04, M12 and M14 fixes (267c8df6a, 44f11c64d, 7e0776372). RNG class NEUTRAL: no draw
+moves with no hook registered. Calls made at the landing are in dec-A508.
+
+What the landing did, beyond the slices above:
+
+- `DBARTS_DRAW_ALL` is the OR of `DBARTS_DRAW_CHANNEL_LIST` and the engine's `drawAllChannels` matches (dec-B810,
+  revising dec-A453 call 5); the token re-bakes.
+- Every flat entry called on a sampler during its own run is refused in every build, on any thread, at the
+  registration guard (dec-B811, revising dec-A453 call 6). A status entry answers `DBARTS_INVALID_ARGUMENT`;
+  any other does nothing and is recorded, and the run raises an R error naming the first once every chain has
+  joined, its results and saved trees standing; an interrupt is raised in its place. The debug assertion and
+  `DrawCallbackProtection`'s nesting go as unreachable.
+- The offset-rederivation refusal reads as ruled (dec-A454 call 5, revised) in the error, the code comments, the
+  class help and the architecture; test-capi.R pins its words.
+- `misc::StudentTLogDensity` is in `src/include/misc/studentT.hpp` beside `misc_logGamma`, its text unchanged.
+- The architecture's "One sweep" has the collapsed rescaling move as step 2 (dec-A456). The plan's S2 above
+  records where S1 showed the plan wrong and that a sweep hook is registered only after the creation draw
+  (dec-A455). The treatSens question is in [Later items](#later-items).
+
+Reviews at the landing. One independent engine review with its own mutants, one fix round; the reviewer asked
+only for a coordinator's read of the fix diff. The earlier tcsan round 2's owed review of `StudentTLogDensity` was
+done by the same engine review: the class text is byte for byte the old one, and a 4 million point sweep (nu 1e-8
+to 1e12) is worst at 3.8e-15 relative to R's `dt`, inside the 1e-14 pinned.
+
+- Verdict FIX FIRST, tests and text only; no wrong draw, race or guard defect on any use the header allows. Of 28
+  mutants 23 were killed; the survivors were three pieces of item 2's behavior without a failing test:
+  `bartcore_runWithCallback` calling `sampler.run` for `runHolder` (the closure route silently loses the
+  recorded misuse), the closure's own error no longer coming before the run's, and `runHolder` clearing the
+  record at the post-join load instead of at the start (a stale record would raise on the next clean run).
+  Fixed with tests (test-capi.R and tests/cpp, inline and on a worker); the three mutants now die.
+- The header's `dbarts_results` logLikelihood paragraph said a run with a draw callback computes the skipped
+  channel for every saved draw; with the channel mask it does so only where the callback is registered for
+  `DBARTS_DRAW_LOG_LIKELIHOOD`. Fixed, no token moves.
+- A sweep hook that raises an R error on an inline run abandons the run by a longjmp and leaves it in flight for
+  good: every later entry on the sampler is refused and `dbarts_sampler_run` returns with its buffers unwritten.
+  Its trigger breaks the header's no-R rule, so the review did not block on it. The header now says so in DURING A
+  RUN and in the sweep hook's contract. Not built: calling the sweep hook under `R_UnwindProtect` on the run's
+  own thread, as the draw hook's protected call does, at one setjmp per inline sweep.
+- The closure route of `bartcore_runWithCallback`: a flat entry called from its R closure is refused while the R
+  method beside it works. DURING A RUN and the architecture say so.
+- Low findings fixed with no behavior change: `runHolder` takes `bool& stoppedByCallback`; the holder's refusal
+  is `refuseIfRunning` and the guard's free function `refuseDuringRun`; a status entry that does not return `int`
+  fails a `static_assert`; `DrawCallbackProtection`'s comment says a nested run never arms its hook; one include
+  comment out of column.
+
+Gates, run on 7e0776372, each log naming its sha and library: installs shipped and reference, no compiler
+warning; the equivalence trio bitwise (55, 19 and 11 identical, strict coverage); the four snapshot files, 27
+assertions with none failed; the full suite in one process, 46258 results with no failure; tests/cpp plain 575 ok,
+also clean under ASan and UBSan and under macOS ThreadSanitizer (sampler, facade, capi, model, no report); the lint
+chain, check-doc-freshness and verify-anchors. The exact gates did not run: no fit object's contents change.
+
+Not done: the Linux ThreadSanitizer arm did not run locally; CI's cpp-tests-tsan job runs the sampler, facade and
+capi suites, not model. No gcc build ran locally; the qualified variable-template specializations in
+`src/R_interface.cpp` have been compiled by clang only, and CI compiles them first.
+
+Speed gates (run 2026-11-28 on the x86 bench box, shipped builds, the earlier tip against the main of that day, a
+copy of main's library as the A/A control; not rerun after the rebase, the patches being unchanged). bench-sampler.R's compare passed on two runs with nothing past 5 percent
+slower; 15 interleaved rounds put the tip at 0.99 to 1.00 of main on every metric, and the control, the same binary,
+shows the same excursions. Single-chain `bart()` fits, gaussian and binary at n = 1000 and 10000 and `n.threads` 1
+and 4, are level (medians 1.000 to 1.007 of main, none of 72 pairs past 1.05). The stan4bart S1 row, one chain,
+`cores = 1`, binary, n = 5000, is faster, not slower: 0.948 of 89af617 over 21 seeds, draws identical on every
+build. Naming every draw channel for a no-op callback costs 23 to 24 percent of a sweep (1.24 of no callback), the
+same on main (the only form there) and the tip; naming `train` alone costs nothing. Not run: the callback, biggrid
+and restore grids of bench-sampler.R, multi-chain dbarts fits with no hook, and stan4bart from lme4's starting
+values (lme4 was absent on the box).
+
+stan4bart against the landed header (f98d148, with this tip): it builds with no source change (it names its channels explicitly, calls no
+sampler entry inside a run, tests `setSweepHook` between runs and checks major and minor rather than the
+token); its suite is 2236 results with no failure, and its one-chain gate is identical to S1's saved fit. A caller that tests a swap status and may call from inside a run tests `> 0`, not nonzero, and the
+header says so.
