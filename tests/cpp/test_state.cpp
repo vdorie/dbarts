@@ -7317,11 +7317,10 @@ static void testWarmStartForms() {
                        seed % 5 == 3 ? 1 : 0);
       if (seed % 5 == 2) pair->setPredictor(xOther.data(), true, false);
       WarmStartResult result;
-      bool altered;
-      agree = agree &&
-        warmVerdictMatchesInstall(*pair, state, liveMap, rows.data(), result,
-                                  altered) &&
-        result == WarmStartResult::ok;
+      bool altered = false;
+      bool matched = warmVerdictMatchesInstall(*pair, state, liveMap,
+                                               rows.data(), result, altered);
+      agree = agree && matched && result == WarmStartResult::ok;
       ++(altered ? changed : taken);
     }
     check(agree && taken >= 8 && changed >= 8,

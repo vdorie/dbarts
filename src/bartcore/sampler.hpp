@@ -3998,6 +3998,9 @@ private:
   /// WholeMatrixUpdate swaps the whole code storage aside; SubsetUpdate
   /// journals a named subset column by column.
   struct WholeMatrixUpdate {
+    WholeMatrixUpdate(ColumnStore& data, const PredictorSource& source)
+      : data(data), source(source) {}
+
     ColumnStore& data;
     PredictorSource source;
     const size_t* columns = nullptr;
@@ -4072,6 +4075,10 @@ private:
   };
 
   struct SubsetUpdate {
+    SubsetUpdate(ColumnStore& data, const PredictorSource& source,
+                 const size_t* columns, size_t count)
+      : data(data), source(source), columns(columns), count(count) {}
+
     ColumnStore& data;
     PredictorSource source;
     const size_t* columns;

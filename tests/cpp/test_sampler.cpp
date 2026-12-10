@@ -12623,7 +12623,6 @@ static void testForestSdUnit() {
       bool divided = true;
       for (size_t c = 0; c < numChains; ++c) {
         for (size_t f = 0; f < K; ++f) {
-          ForestCalibration a = anchored.sampler->forestCalibration(c, f);
           divided = divided &&
                     TestPeer::mapEntry(anchored.sampler->chain(c), f)
                         .nodeScaleFactor == stated[f] / ownUnit;

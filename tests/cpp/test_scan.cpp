@@ -37,7 +37,7 @@ void bruteForcePerCut(const ColumnStore& store, size_t variable,
   size_t numCuts = store.numCuts[variable];
   out.assign(numCuts, 0.0);
   for (size_t cut = 0; cut < numCuts; ++cut) {
-    double lw = 0.0, lwz = 0.0, lwz2 = 0.0, rw = 0.0, rwz = 0.0, rwz2 = 0.0;
+    double lw = 0.0, lwz = 0.0, rw = 0.0, rwz = 0.0;
     size_t lc = 0, rc = 0;
     for (size_t i = 0; i < numMembers; ++i) {
       size_t obs = indices[i];
@@ -46,9 +46,9 @@ void bruteForcePerCut(const ColumnStore& store, size_t variable,
       double w = weights == nullptr ? 1.0 : weights[obs];
       double wz = w * y[obs];
       if (static_cast<size_t>(code) <= cut) {
-        ++lc; lw += w; lwz += wz; lwz2 += wz * y[obs];
+        ++lc; lw += w; lwz += wz;
       } else {
-        ++rc; rw += w; rwz += wz; rwz2 += wz * y[obs];
+        ++rc; rw += w; rwz += wz;
       }
     }
     if (lc == 0 || rc == 0) {
