@@ -242,6 +242,38 @@ expect_identical(
   ),
   weightOne
 )
+# a continuous rbart fit reads no weights at test or new rows, even where the
+# weights were a column and the frame holds it, so the text names no column
+rbartColumn <- suppressWarnings(dbarts::rbart_vi(
+  y ~ x1 + x2,
+  dat,
+  group.by = grp,
+  test = cbind(testGrp, w = dat$w[1:8]),
+  group.by.test = grp,
+  weights = w,
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+))
+expect_identical(
+  tryCatch(
+    extract(rbartColumn, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+expect_identical(
+  tryCatch(
+    predict(rbartColumn, testGrp, dat$grp[1:8], type = "ppd"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+
 hurdleFit <- dbarts::bart(
   pos ~ x1 + x2,
   dat,
@@ -335,6 +367,7 @@ expect_warning(
 )
 
 rm(
+  rbartColumn,
   fitFrequency,
   fitLogistic,
   fitSoftmax,

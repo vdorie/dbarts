@@ -2359,7 +2359,7 @@ fitPpdReadsWeight <- function(object) {
 }
 
 ## The warning for predictive draws at a weighted fit's test rows that hold no
-## weights. The fit does not record which columns of a test frame were absent,
+## weights. An rbart fit reads none at its test rows, so names no column. The fit does not record which columns of a test frame were absent,
 ## so a single weights column is named, and several are left unnamed.
 warnPredictiveTestRowsWeightOne <- function(object, source = object) {
   if (
@@ -2370,7 +2370,7 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
   ) {
     return(invisible(NULL))
   }
-  columns <- fitWeightsColumns(source)
+  columns <- if (!inherits(source, "rbart")) fitWeightsColumns(source)
   warnPredictiveWeightOne("test", if (length(columns) == 1L) columns)
   invisible(NULL)
 }
@@ -2383,7 +2383,8 @@ warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
   if (is.null(object[["weights"]]) || !fitPpdReadsWeight(object)) {
     return(invisible(NULL))
   }
-  columns <- fitWeightsColumns(source)
+  # an rbart fit reads no weights at new rows, so no column would change them
+  columns <- if (!inherits(source, "rbart")) fitWeightsColumns(source)
   have <- if (is.data.frame(newdata) || is.list(newdata)) {
     names(newdata)
   } else {
