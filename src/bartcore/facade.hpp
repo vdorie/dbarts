@@ -1086,19 +1086,30 @@ inline bool leafCovariateDesignationIsValid(const SamplerOptions& options,
 
 /// Whether any predictor carries a nonzero monotone direction (the constrained
 /// leaf's construction-time selector); a null spec or an all-zero vector keeps
-/// the unchanged constant-leaf path. A direction on a subset-splitting column
-/// is refused (monotonicity is undefined on unordered codes); an ordered
-/// factor accepts one, its level codes being ordered.
+/// the unchanged constant-leaf path. A factory that cannot honor an active
+/// constraint refuses it rather than build a sampler without it.
 inline bool monotoneConstraintIsActive(const SamplerOptions& options,
                                        std::size_t numPredictors) {
   if (options.monotoneDirections == nullptr) return false;
-  bool active = false;
-  for (std::size_t j = 0; j < numPredictors; ++j) {
-    if (options.monotoneDirections[j] == 0) continue;
-    if (options.predictors.splitsBySubset(j)) return false;
-    active = true;
-  }
-  return active;
+  for (std::size_t j = 0; j < numPredictors; ++j)
+    if (options.monotoneDirections[j] != 0) return true;
+  return false;
+}
+
+/// Whether createSampler refuses the monotone directions: a nonzero direction
+/// on a subset-splitting column, whose category codes are unordered, so that
+/// monotonicity is undefined on them (an ordered factor takes one, its level
+/// codes being ordered); or any nonzero direction beside leaf covariates, as
+/// the monotone leaf is the constant one alone.
+inline bool monotoneDirectionsAreRefused(const SamplerOptions& options,
+                                         std::size_t numPredictors) {
+  if (!monotoneConstraintIsActive(options, numPredictors)) return false;
+  if (options.numLeafCovariates != 0) return true;
+  for (std::size_t j = 0; j < numPredictors; ++j)
+    if (options.monotoneDirections[j] != 0 &&
+        options.predictors.splitsBySubset(j))
+      return true;
+  return false;
 }
 
 /// Whether a heteroscedastic variance forest is refused for this model. The
@@ -1131,13 +1142,15 @@ inline bool trialsAreRefused(const SamplerOptions& options,
 }
 
 /// Dispatch on the leaf model: designated leaf covariates select the
-/// linear-leaf instantiation - or the GP one under options.gpLeaves -
-/// anything else the constant leaf. Returns null on an invalid
-/// designation - a column out of range, or a subset-splitting column (its
-/// category codes are unordered; interact through splits instead) - which the
-/// host turns into its own error. An ordered factor is admissible, entering
-/// as its standardized level codes, i.e. as equally-spaced interval data.
-/// Null also on a refused ingestion: a factor cell the store cannot represent
+/// linear-leaf instantiation - or the GP one under options.gpLeaves - an
+/// active monotone constraint the monotone constant leaf, and anything else
+/// the constant leaf. Returns null on an invalid designation - a column out of
+/// range, or a subset-splitting column (its category codes are unordered;
+/// interact through splits instead) - which the host turns into its own
+/// error. An ordered factor is admissible, entering as its standardized level
+/// codes, i.e. as equally-spaced interval data. Null also on refused monotone
+/// directions (monotoneDirectionsAreRefused), a refused variance forest or
+/// trials, and a refused ingestion: a factor cell the store cannot represent
 /// (see makeIngestingFacade).
 inline std::unique_ptr<SamplerBase> createSampler(
   const double* x, const double* y, std::size_t numObservations,
@@ -1146,10 +1159,10 @@ inline std::unique_ptr<SamplerBase> createSampler(
   double sigmaRawScale, const SamplerOptions& options, ext_rng* const* rngs) {
   // refused before any Chain is built
   if (varianceForestIsRefused(options, family, numPredictors) ||
-      trialsAreRefused(options, family))
+      trialsAreRefused(options, family) ||
+      monotoneDirectionsAreRefused(options, numPredictors))
     return nullptr;
-  if (options.numLeafCovariates == 0 &&
-      monotoneConstraintIsActive(options, numPredictors))
+  if (monotoneConstraintIsActive(options, numPredictors))
     return makeIngestingFacade<MonotoneConstantGaussianLeaf>(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
@@ -1185,7 +1198,9 @@ inline std::unique_ptr<SamplerBase> createSampler(
 /// select the linear-leaf instantiation exactly as createSampler does, with
 /// one extra requirement: the store must serve raw values for every
 /// designated column (a view gathers them when built with the designation).
-/// Returns null on an invalid designation, or on a refused variance forest.
+/// Returns null on an invalid designation, on a refused variance forest or
+/// trials, and on any active monotone constraint, which no instantiation here
+/// honors.
 inline std::unique_ptr<SamplerBase> createSamplerOverStore(
   ColumnStore&& store, const double* y, const double* weights,
   const double* offset, ResponseFamily family, double sigmaEstimate,
@@ -1194,7 +1209,8 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
   // as createSampler: the same refusal, so a view cannot build a composition
   // the full-data factory declines
   if (varianceForestIsRefused(options, family, store.numPredictors) ||
-      trialsAreRefused(options, family))
+      trialsAreRefused(options, family) ||
+      monotoneConstraintIsActive(options, store.numPredictors))
     return nullptr;
   if (options.numLeafCovariates == 0)
     return std::make_unique<SamplerFacade<ConstantGaussianLeaf>>(
@@ -1219,16 +1235,20 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
 /// being its K = 2 instance: constant-leaf only, so the single instantiation -
 /// the family rides the spec and selects a runtime response model, exactly as
 /// it does on the single-forest path. rngs supplies one generator per chain.
+/// Returns null on any active monotone constraint, which the instantiation
+/// does not honor.
 inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
   const double* x, const double* y, std::size_t numObservations,
   std::size_t numPredictors, const double* weights, const double* offset,
   double sigmaEstimate, double sigmaDf, double sigmaRawScale,
   const SamplerOptions& options, const AmplitudeSpec& spec,
   ext_rng* const* rngs) {
-  // only the single-forest chain builds a variance forest, so accepting the
-  // option at these two factories would drop it silently; refuse it as
-  // createSampler does
-  if (options.numVarianceTrees > 0) return nullptr;
+  // only the single-forest chain builds a variance forest and only
+  // createSampler a monotone leaf, so accepting either at these two factories
+  // would drop it silently
+  if (options.numVarianceTrees > 0 ||
+      monotoneConstraintIsActive(options, numPredictors))
+    return nullptr;
   // the doors: aft draws sigma and needs its censoring status threaded here,
   // ordinal its threshold block and nbinom its shape block shown to
   // interleave with the amplitude block. Each is refused rather than built as
@@ -1244,14 +1264,15 @@ inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
 }
 
 /// A K-forest multinomial (softmax) sampler: constant-leaf only, so the
-/// single instantiation. rngs supplies one
-/// generator per chain.
+/// single instantiation. rngs supplies one generator per chain. Returns null
+/// on any active monotone constraint, as createAmplitudeSampler does.
 inline std::unique_ptr<SamplerBase> createMultinomialSampler(
   const double* x, std::size_t numObservations, std::size_t numPredictors,
   const SamplerOptions& options, const MultinomialSpec& spec,
   ext_rng* const* rngs) {
   // as createAmplitudeSampler; its counts ride the spec, never trials
-  if (options.numVarianceTrees > 0 || options.trials != nullptr)
+  if (options.numVarianceTrees > 0 || options.trials != nullptr ||
+      monotoneConstraintIsActive(options, numPredictors))
     return nullptr;
   return makeIngestingFacade<ConstantGaussianLeaf>(
     x, numObservations, numPredictors, options, spec, rngs);

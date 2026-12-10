@@ -2855,6 +2855,145 @@ static void testMonotoneCollapse() {
   }
 }
 
+// Every factory refuses a monotone direction it cannot honor rather than
+// build a sampler without it: createSampler a direction on a subset-splitting
+// column (alone or beside a variance forest) and any direction beside leaf
+// covariates; the store-view, amplitude and multinomial factories, which have
+// no monotone instantiation, any direction. An ordered factor's direction and
+// a numeric column's beside an unconstrained factor build the monotone leaf.
+static void testMonotoneFactoryRefusal() {
+  const size_t n = 40, p = 2;
+  std::vector<double> x(n * p), y(n), z(n, 0.0);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i % 4);
+    x[n + i] = static_cast<double>(i) / static_cast<double>(n);
+    y[i] = x[n + i] + (i % 4 == 1 ? 0.5 : 0.0);
+    if (i >= n / 2) z[i] = 1.0;
+  }
+  const ColumnKind factor[p] = {ColumnKind::categorical, ColumnKind::numeric};
+  const ColumnKind ordered[p] = {ColumnKind::orderedFactor,
+                                 ColumnKind::numeric};
+  const std::uint32_t levels[p] = {4, 0};
+  const std::int8_t onFactor[p] = {1, 0}, onNumeric[p] = {0, 1};
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20261210u);
+  ext_rng* rngs[1] = {rng};
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.birthOrDeathProbability = 1.0;
+  options.swapProbability = 0.0;
+  options.changeProbability = 0.0;
+  options.predictors.columnTypes = factor;
+  options.predictors.categoryCounts = levels;
+  auto create = [&](const SamplerOptions& o) {
+    return createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                         ResponseFamily::gaussian, 1.0, 3.0, 0.378, o, rngs);
+  };
+  auto buildsMonotone = [&](const SamplerOptions& o) {
+    std::unique_ptr<SamplerBase> sampler = create(o);
+    return sampler != nullptr &&
+           sampler->shape().leafModel == LeafModelKind::monotone;
+  };
+
+  SamplerOptions refused = options;
+  refused.monotoneDirections = onFactor;
+  check(create(refused) == nullptr,
+        "monotone factories: createSampler refuses a direction on a "
+        "subset-splitting column");
+  refused.numVarianceTrees = 4;
+  check(create(refused) == nullptr,
+        "monotone factories: createSampler refuses a direction on a "
+        "subset-splitting column beside a variance forest");
+
+  SamplerOptions accepted = options;
+  accepted.monotoneDirections = onNumeric;
+  check(buildsMonotone(accepted),
+        "monotone factories: a numeric column's direction beside an "
+        "unconstrained factor builds the monotone leaf");
+  SamplerOptions orderedOptions = options;
+  orderedOptions.predictors.columnTypes = ordered;
+  orderedOptions.monotoneDirections = onFactor;
+  check(buildsMonotone(orderedOptions),
+        "monotone factories: an ordered factor's direction builds the "
+        "monotone leaf");
+
+  size_t covariate[] = {1};
+  for (bool gp : {false, true}) {
+    SamplerOptions leaf = accepted;
+    leaf.leafCovariateColumns = covariate;
+    leaf.numLeafCovariates = 1;
+    leaf.gpLeaves = gp;
+    check(create(leaf) == nullptr,
+          gp ? "monotone factories: createSampler refuses a direction beside "
+               "a gp leaf covariate"
+             : "monotone factories: createSampler refuses a direction beside "
+               "a linear leaf covariate");
+    leaf.monotoneDirections = nullptr;
+    check(create(leaf) != nullptr,
+          "monotone factories: the leaf covariate fixture builds without a "
+          "direction");
+  }
+
+  // the store-view factory, over an all-numeric view of the same rows
+  {
+    ColumnStore parent;
+    built(parent.build(x.data(), n, p, options.maxNumCuts, false));
+    std::vector<size_t> rows(n);
+    for (size_t i = 0; i < n; ++i) rows[i] = i;
+    SamplerOptions viewOptions = accepted;
+    viewOptions.predictors = PredictorSource();
+    for (bool constrained : {true, false}) {
+      ColumnStore view;
+      view.buildFromParent(parent, rows.data(), n, nullptr, 0);
+      viewOptions.monotoneDirections = constrained ? onNumeric : nullptr;
+      bool made = createSamplerOverStore(std::move(view), y.data(), nullptr,
+                                         nullptr, ResponseFamily::gaussian,
+                                         1.0, 3.0, 0.378, viewOptions,
+                                         rngs) != nullptr;
+      check(made != constrained,
+            constrained ? "monotone factories: the store-view factory "
+                          "refuses a direction"
+                        : "monotone factories: the store-view fixture builds "
+                          "without a direction");
+    }
+  }
+
+  AmplitudeSpec bcfSpec;
+  bcfSpec.mu.numTrees = 5;
+  bcfSpec.tau.numTrees = 5;
+  bcfSpec.z = z.data();
+  const size_t K = 2;
+  std::vector<int> counts(n * K, 0), trials(n, 1);
+  for (size_t i = 0; i < n; ++i) counts[i + (i % K) * n] = 1;
+  MultinomialSpec multinomialSpec;
+  multinomialSpec.numCategories = K;
+  multinomialSpec.counts = counts.data();
+  multinomialSpec.trials = trials.data();
+  multinomialSpec.forest.numTrees = 5;
+  for (bool constrained : {true, false}) {
+    SamplerOptions o = options;
+    o.monotoneDirections = constrained ? onNumeric : nullptr;
+    bool amplitude = createAmplitudeSampler(x.data(), y.data(), n, p, nullptr,
+                                            nullptr, 1.0, 3.0, 0.378, o,
+                                            bcfSpec, rngs) != nullptr;
+    bool multinomial = createMultinomialSampler(x.data(), n, p, o,
+                                                multinomialSpec,
+                                                rngs) != nullptr;
+    check(amplitude != constrained,
+          constrained ? "monotone factories: the amplitude factory refuses a "
+                        "direction"
+                      : "monotone factories: the amplitude fixture builds "
+                        "without a direction");
+    check(multinomial != constrained,
+          constrained ? "monotone factories: the multinomial factory refuses "
+                        "a direction"
+                      : "monotone factories: the multinomial fixture builds "
+                        "without a direction");
+  }
+  ext_rng_destroy(rng);
+  printf("ok: monotone factories refuse a direction they cannot honor\n");
+}
+
 void runMonotoneTests() {
   std::uint64_t saved = rngState;
   rngState = 7071u;
@@ -2897,5 +3036,6 @@ void runMonotoneTests() {
     testMonotoneRatioRandom(store, dirs, " with factors and missing values");
   }
   testMonotoneCollapse();
+  testMonotoneFactoryRefusal();
   rngState = saved;
 }

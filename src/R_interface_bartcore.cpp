@@ -4695,11 +4695,10 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
     applyVarianceRecord(modelExpr, data.numPredictors, options,
                         varianceColumns);
     // opt-in fp32 residual (storage = "single") is v1-scoped to the gaussian
-    // PLAIN constant-leaf path; refuse
-    // every other model rather than silently ignore the request. The monotone
-    // constrained leaf is a distinct (double-only) instantiation the factory
-    // dispatches ahead of the fp32 branch, so refuse it here too (it is not yet
-    // R-exposed, but this keeps the flag from being silently dropped).
+    // PLAIN constant-leaf path; refuse every other model rather than silently
+    // ignore the request. The monotone constrained leaf is a distinct
+    // (double-only) instantiation the factory dispatches ahead of the fp32
+    // branch, so refuse it here too.
     if (options.fp32Residual) {
       bool monotoneActive = false;
       for (std::int8_t d : model.monotoneDirections)
@@ -4834,16 +4833,18 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
     if (basisRefused)
       throw std::runtime_error(basisScaleMessage(modelExpr, *basisRefused));
     if (sampler == NULL) {
-      // the R surface refuses these first, so only an entrance that skips it
-      // (the flat C API) reaches this
+      // the R surface refuses each of these first, so this is the backstop
+      // for a caller of the engine that skips it; the flat C API creates no
+      // sampler and never reaches it
       Rf_error("%s",
                carriesAmplitudes
                  ? "invalid forest specification"
-                 : "invalid sampler specification: either the leaf covariate "
-                   "designation is not one the leaf models can take, or a "
-                   "variance forest is combined with a family other than "
-                   "gaussian or aft, Student-t residuals, leaf covariates, or "
-                   "a monotone constraint");
+                 : "invalid sampler specification: the leaf covariate "
+                   "designation is not one the leaf models can take, a "
+                   "monotone direction sits on a categorical predictor or "
+                   "beside leaf covariates, or a variance forest is combined "
+                   "with a family other than gaussian or aft, Student-t "
+                   "residuals, leaf covariates, or a monotone constraint");
     }
     if (proposalMixIsRefused(sampler->shape().leafModel, model)) {
       sampler.reset();  // a body local, which the raise would leak
@@ -5049,13 +5050,14 @@ static std::unique_ptr<bartcore::SamplerBase> buildMultinomialSampler(
                                                 spec, rngs.data());
     });
   // the factory returns null on a composition it cannot build - a variance
-  // forest, whose precision channel the softmax's own augmentation owns.
-  // Storing that unchecked would hand back a live external pointer wrapping a
-  // null sampler, which every entry dereferences. The R surface refuses it
-  // first; this is the backstop for the callers that reach here without one.
+  // forest, whose precision channel the softmax's own augmentation owns, or a
+  // monotone constraint, which its constant leaf does not honor. Storing that
+  // unchecked would hand back a live external pointer wrapping a null sampler,
+  // which every entry dereferences. The R surface refuses both first; this is
+  // the backstop for the callers that reach here without one.
   if (sampler == NULL) {
     Rf_error("a multinomial (softmax) model does not support a "
-             "heteroscedastic variance forest");
+             "heteroscedastic variance forest or a monotone constraint");
   }
   if (proposalMixIsRefused(sampler->shape().leafModel, model)) {
     sampler.reset();  // a body local, which the raise would leak
@@ -5592,11 +5594,17 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
         options.gpLeaves, bartcore_bridge::LeafRefusalDoor::fold,
         bartcore_bridge::LeafConstantsSource::sampler));
     if (sampler == NULL) {
-      // R-side resolution validates column legality first, so what lands here
-      // is a covariate the handle did not gather raw for at creation
-      Rf_error("invalid leaf covariate designation; a view's leaf covariate "
-               "columns must be among those the data handle was told to "
-               "gather raw values for at creation");
+      // R-side resolution validates column legality and the composition
+      // first, so what lands here from R is a covariate the handle did not
+      // gather raw for at creation; another caller of the engine may also
+      // reach it with a composition the view's factory refuses
+      Rf_error("invalid fold specification: either a leaf covariate column "
+               "is not among those the data handle was told to gather raw "
+               "values for at creation, or the fold's sampler cannot take the "
+               "composition: a monotone constraint, trials outside the "
+               "logistic family, or a variance forest combined with a family "
+               "other than gaussian or aft, Student-t residuals, or leaf "
+               "covariates");
     }
 
     // owned until the pointer publishes it, so a throw on the way frees it
