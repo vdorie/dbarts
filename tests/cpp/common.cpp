@@ -70,10 +70,13 @@ bool sendFirstOrdinalRuleMissingRight(
 // beside the fuzz snapshot exists as well.
 static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 384,
               "ChainStateData gained or lost a field; add its comparison to "
-              "statesAgree below and update this size");
+              "statesAgree and statesIdentical below and update this size");
 static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 224,
               "ForestStateData gained or lost a field; add its comparison to "
-              "statesAgree below and update this size");
+              "statesAgree and statesIdentical below and update this size");
+static_assert(sizeof(void*) != 8 || sizeof(SamplerStateData) == 112,
+              "SamplerStateData gained or lost a field; add its comparison to "
+              "statesIdentical below and update this size");
 
 // a scalar a state holds only where it is drawn is NaN, absent, otherwise;
 // two absent values agree
@@ -87,6 +90,84 @@ static bool sameScales(const std::vector<double>& x,
   if (x.size() != y.size()) return false;
   for (size_t j = 0; j < x.size(); ++j)
     if (!sameScalar(x[j], y[j])) return false;
+  return true;
+}
+
+// The bit patterns of two doubles, so that NaN matches NaN of the same
+// payload and 0 does not match -0, and of runs of them (common.hpp's sameBits
+// over one run).
+static bool sameBits(double x, double y) {
+  return std::bit_cast<std::uint64_t>(x) == std::bit_cast<std::uint64_t>(y);
+}
+static bool sameBits(const std::vector<std::vector<double>>& x,
+                     const std::vector<std::vector<double>>& y) {
+  if (x.size() != y.size()) return false;
+  for (size_t k = 0; k < x.size(); ++k)
+    if (!sameBits(x[k], y[k])) return false;
+  return true;
+}
+// a flat node's payload compares as its raw word, a leaf's value included
+static bool sameBits(const std::vector<std::vector<FlatNode>>& a,
+                     const std::vector<std::vector<FlatNode>>& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t t = 0; t < a.size(); ++t) {
+    if (a[t].size() != b[t].size()) return false;
+    for (size_t i = 0; i < a[t].size(); ++i) {
+      const FlatNode& x(a[t][i]);
+      const FlatNode& y(b[t][i]);
+      if (x.variable != y.variable || x.numMaskWords != y.numMaskWords ||
+          x.flags != y.flags || x.mask != y.mask)
+        return false;
+    }
+  }
+  return true;
+}
+
+bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
+  if (a.chains.size() != b.chains.size() ||
+      !sameBits(a.cutPoints, b.cutPoints) || !sameBits(a.cutMass, b.cutMass) ||
+      a.currentSampleNum != b.currentSampleNum ||
+      a.recordedDraws != b.recordedDraws ||
+      a.missingColumns != b.missingColumns)
+    return false;
+  for (size_t c = 0; c < a.chains.size(); ++c) {
+    const ChainStateData& x(a.chains[c]);
+    const ChainStateData& y(b.chains[c]);
+    if (x.forests.size() != y.forests.size()) return false;
+    for (size_t f = 0; f < x.forests.size(); ++f) {
+      const ForestStateData& xf(x.forests[f]);
+      const ForestStateData& yf(y.forests[f]);
+      if (!sameBits(xf.trees, yf.trees) ||
+          !sameBits(xf.savedTrees, yf.savedTrees) ||
+          !sameBits(xf.treeParams, yf.treeParams) ||
+          !sameBits(xf.savedTreeParams, yf.savedTreeParams) ||
+          xf.treeMasks != yf.treeMasks ||
+          xf.savedTreeMasks != yf.savedTreeMasks || !sameBits(xf.k, yf.k) ||
+          !sameBits(xf.leafCovariateCenters, yf.leafCovariateCenters) ||
+          !sameBits(xf.leafCovariateScales, yf.leafCovariateScales) ||
+          !sameBits(xf.leafLengthscales, yf.leafLengthscales))
+        return false;
+    }
+    if (!sameBits(x.sigma, y.sigma) || !sameBits(x.fitMin, y.fitMin) ||
+        !sameBits(x.fitMax, y.fitMax) || !sameBits(x.latents, y.latents) ||
+        !sameBits(x.residualDf, y.residualDf) ||
+        !sameBits(x.ordinalThresholds, y.ordinalThresholds) ||
+        !sameBits(x.shape, y.shape) ||
+        !sameBits(x.dartProbabilities, y.dartProbabilities) ||
+        !sameBits(x.dartAlpha, y.dartAlpha) ||
+        x.dartNumUpdatesSkipped != y.dartNumUpdatesSkipped ||
+        x.rngState != y.rngState || x.hasAmplitudes != y.hasAmplitudes ||
+        x.amplitudeWidths != y.amplitudeWidths ||
+        !sameBits(x.amplitudes, y.amplitudes) ||
+        !sameBits(x.amplitudeVariances, y.amplitudeVariances) ||
+        !sameBits(x.a, y.a) || !sameBits(x.aVariance, y.aVariance) ||
+        !sameBits(x.b0, y.b0) || !sameBits(x.b1, y.b1) ||
+        !sameBits(x.varianceTrees, y.varianceTrees) ||
+        !sameBits(x.savedVarianceTrees, y.savedVarianceTrees) ||
+        x.varianceTreeMasks != y.varianceTreeMasks ||
+        x.savedVarianceTreeMasks != y.savedVarianceTreeMasks)
+      return false;
+  }
   return true;
 }
 

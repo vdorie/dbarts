@@ -172,6 +172,10 @@ inline std::vector<ForestAmplitudePrior> amplitudePriors(
 bool sameFlatTrees(const std::vector<std::vector<FlatNode>>& a,
                    const std::vector<std::vector<FlatNode>>& b);
 bool statesAgree(const SamplerStateData& a, const SamplerStateData& b);
+// Every field of the two states, bit for bit: each chain's trees, leaf
+// values, slopes, scalars, latents, generator and variance forest, its kept
+// draws, and the sampler's grid, write position and missing-value columns.
+bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b);
 
 // Gate (a): a state re-captured from the restored sampler reproduces the
 // saved one, so restore reconstructs the model, not the accumulation history.

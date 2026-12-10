@@ -352,6 +352,97 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
   return tally;
 }
 
+/// Whether \p sampler is bit for bit \p twin: the whole state getState reads
+/// (statesIdentical), and again after one sweep of each, so the next draws
+/// are the twin's too.
+template <typename S>
+bool isTheTwin(S& sampler, S& twin) {
+  SamplerStateData mine, theirs;
+  sampler.getState(mine);
+  twin.getState(theirs);
+  if (!statesIdentical(mine, theirs)) return false;
+  Results none;
+  sampler.run(0, 1, none);
+  twin.run(0, 1, none);
+  sampler.getState(mine);
+  twin.getState(theirs);
+  return statesIdentical(mine, theirs);
+}
+
+/// A warm start leaves the sampler as it was whenever it fails: the sampler
+/// \p make builds and given \p start, failed at each of \p step's
+/// allocations in turn, is its twin (isTheTwin), one given \p start the same
+/// way and never the step. The twin is built as the failed one was, since
+/// the warm start's restore installs each chain's state from its flattened
+/// trees, as setState does.
+template <typename Make, typename Step>
+void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
+                               Step&& step, const std::string& name) {
+  long allocations = 0;
+  {
+    auto sampler = make();
+    sampler->setState(start, nullptr);
+    allocations = countAllocations([&]() { step(*sampler); });
+  }
+  long failed = 0, twins = 0;
+  bool otherException = false;
+  for (long n = 1; n <= allocations; ++n) {
+    auto sampler = make();
+    sampler->setState(start, nullptr);
+    auto twin = make();
+    twin->setState(start, nullptr);
+    bool reached = false;
+    if (!failsAt(n, [&]() { step(*sampler); }, otherException, reached))
+      continue;
+    ++failed;
+    if (isTheTwin(*sampler, *twin)) ++twins;
+  }
+  check(failed > 0 && !otherException,
+        (name + ": allocation failures reach the caller").c_str());
+  check(twins == failed,
+        (name + ": after each failure the sampler is bit for bit one never "
+                "given the call, and its next sweep draws the same")
+          .c_str());
+  printf("ok: %s, the sampler as it was (%ld failures)\n", name.c_str(),
+         failed);
+}
+
+/// The warm start's restore after a rebuild that fails once checks have
+/// passed: the install fault (TestInstallFault) armed at each forest install
+/// in turn, until the warm start makes fewer installs than the count, refuses
+/// as rebuildFailed and leaves the sampler its twin, as
+/// checkFailuresLeaveTheTwin has it. Over two chains the later counts fail
+/// one chain with another already installed.
+template <typename Make, typename Install>
+void checkInstallFaultsLeaveTheTwin(Make&& make, const SamplerStateData& start,
+                                    Install&& install,
+                                    const std::string& name) {
+  long fired = 0, refused = 0, twins = 0;
+  for (long n = 1; n <= 64; ++n) {
+    auto sampler = make();
+    sampler->setState(start, nullptr);
+    auto twin = make();
+    twin->setState(start, nullptr);
+    testInstallFault.countdown.store(n, std::memory_order_relaxed);
+    WarmStartResult result = install(*sampler);
+    if (testInstallFault.countdown.exchange(0, std::memory_order_relaxed) != 0)
+      break;
+    ++fired;
+    refused += result == WarmStartResult::rebuildFailed;
+    if (isTheTwin(*sampler, *twin)) ++twins;
+  }
+  check(fired >= 2 && refused == fired,
+        (name + ": a rebuild failed at each forest install refuses the warm "
+                "start")
+          .c_str());
+  check(twins == fired,
+        (name + ": after each failed rebuild the sampler is bit for bit one "
+                "never given the call, and its next sweep draws the same")
+          .c_str());
+  printf("ok: %s, a failed rebuild at each of %ld installs\n", name.c_str(),
+         fired);
+}
+
 void report(const HarnessTally& tally, const std::string& name) {
   // a step from a grown state may allocate nothing, as the linear leaf's
   // prior draw does, and then has no failure to test
@@ -542,12 +633,14 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                             [&](Sampler<L>& s) { s.setState(grown, nullptr); }),
          "allocation failure in a state install, " + leaf + " leaf");
   const std::vector<std::pair<std::size_t, int>> live = {{0, -1}};
-  report(failEachAllocation(make, stumps,
-                            [&](Sampler<L>& s) {
-                              (void) s.installForests(grown, live,
-                                                      data.x.data());
-                            }),
+  auto warmStart = [&](Sampler<L>& s) {
+    (void) s.installForests(grown, live, data.x.data());
+  };
+  report(failEachAllocation(make, stumps, warmStart),
          "allocation failure in a warm start, " + leaf + " leaf");
+  checkFailuresLeaveTheTwin(make, stumps, warmStart,
+                            "allocation failure in a warm start, " + leaf +
+                              " leaf");
   if constexpr (!L::hasVectorParams && !L::hasFunctionParams)
     report(failEachAllocation(make, grown,
                               [](Sampler<L>& s) { s.growFromRoot(1); }),
@@ -753,13 +846,25 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
   std::vector<std::pair<std::size_t, int>> live;
   for (std::size_t c = 0; c < options.numChains; ++c)
     live.push_back({c, -1});
-  report(failEachAllocation(
-           make, grown,
-           [&](S& s) {
-             (void) s.installForests(otherGrid, live, data.x.data());
-           },
-           RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
+  auto acrossGrids = [&](S& s) {
+    return s.installForests(otherGrid, live, data.x.data());
+  };
+  report(failEachAllocation(make, grown, acrossGrids, RowsIn::ownStore,
+                            data.x.data(), nullptr, moved.x.data()),
          "allocation failure in a warm start across grids, " + name);
+  checkFailuresLeaveTheTwin(make, grown, acrossGrids,
+                            "allocation failure in a warm start across "
+                            "grids, " + name);
+  if (options.numChains > 1) {
+    SamplerStateData stumps;
+    make()->getState(stumps);
+    checkInstallFaultsLeaveTheTwin(
+      make, stumps,
+      [&](S& s) { return s.installForests(grown, live, data.x.data()); },
+      "warm start, " + name);
+    checkInstallFaultsLeaveTheTwin(make, grown, acrossGrids,
+                                   "warm start across grids, " + name);
+  }
   if (options.numChains > 1) {
     report(failEachAllocation(
              make, grown, [&](S& s) { moved.setCutPoints(s, data); },

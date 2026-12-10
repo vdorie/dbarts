@@ -47,6 +47,26 @@ struct TestFitPartitionChannel {
 };
 inline TestFitPartitionChannel testFitPartition;
 
+#ifdef BARTCORE_TEST_INSTALL_FAULT
+/// Test scaffolding, compiled only where BARTCORE_TEST_INSTALL_FAULT is
+/// defined, which tests/cpp's Makefile does and the package build never does:
+/// a warm start's install of one forest of one chain (Chain::installForest)
+/// reports a failed rebuild at the armed count, after that forest is written,
+/// so that a test can reach the warm start's restore of a half-written chain,
+/// which no donor that passes the warm start's checks reaches. A countdown of
+/// 0 never fires; set only between runs.
+struct TestInstallFault {
+  std::atomic<long> countdown{0};
+
+  /// Whether this install is the armed one, which disarms it.
+  bool fires() {
+    return countdown.load(std::memory_order_relaxed) > 0 &&
+           countdown.fetch_sub(1, std::memory_order_relaxed) == 1;
+  }
+};
+inline TestInstallFault testInstallFault;
+#endif
+
 struct SamplerOptions {
   size_t numTrees = 200;
   size_t numChains = 1;
@@ -6487,6 +6507,9 @@ public:
       if (fs.trees.size() != forests_[f].numTrees) return false;
       if (!rebuildLiveForest(f, fs, params, altered))
         return false;
+#ifdef BARTCORE_TEST_INSTALL_FAULT
+      if (testInstallFault.fires()) return false;
+#endif
       if (forests_[f].updateK && !std::isnan(fs.k)) forests_[f].k = fs.k;
     }
     installDrawnScalars(state);

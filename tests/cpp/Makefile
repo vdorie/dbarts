@@ -11,6 +11,10 @@ CPPFLAGS += -I../../src/include -I../../src -I../../inst/include $(R_CPPFLAGS)
 # CPPFLAGS, which a command-line assignment would replace wholesale:
 #   make EXTRA_CPPFLAGS=-DBARTCORE_MOVE_CENSUS
 CPPFLAGS += $(EXTRA_CPPFLAGS)
+# The warm start's install fault (chain.hpp's TestInstallFault): every build
+# here has it, so the alloc suite always reaches the restore after a failed
+# rebuild; the package build never defines it.
+CPPFLAGS += -DBARTCORE_TEST_INSTALL_FAULT
 # -Werror=switch is a gate, not a style: the engine's switches over
 # ResponseFamily carry no default arm, so a new family that is not
 # classified at every one of them must break this build rather than
