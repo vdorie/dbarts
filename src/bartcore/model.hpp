@@ -102,26 +102,31 @@ struct GPFallbackTally {
 };
 
 /// The counts of a run that took longer than the threshold: how many, and
-/// the slowest one's seconds, pair-union size and down-sets.
+/// the slowest one's seconds, pair-union size and down-sets. A tally that has
+/// noted any count holds the sizes of one, whatever the clock read: the first
+/// noted keeps its sizes, and only a strictly slower one replaces them.
 struct SlowCountTally {
   std::size_t slowCounts = 0;
   double slowestSeconds = 0.0;
   std::size_t slowestLeaves = 0, slowestDownSets = 0;
 
   void note(double seconds, std::size_t leaves, std::size_t downSets) {
-    ++slowCounts;
-    if (seconds <= slowestSeconds) return;
+    if (slowCounts++ != 0 && seconds <= slowestSeconds) return;
     slowestSeconds = seconds;
     slowestLeaves = leaves;
     slowestDownSets = downSets;
   }
+  /// Sums \p other into this tally: the counts add, and the slowest count's
+  /// fields are other's where it is strictly slower or this tally has noted
+  /// none.
   void add(const SlowCountTally& other) {
-    slowCounts += other.slowCounts;
-    if (other.slowestSeconds > slowestSeconds) {
+    if (other.slowCounts == 0) return;
+    if (slowCounts == 0 || other.slowestSeconds > slowestSeconds) {
       slowestSeconds = other.slowestSeconds;
       slowestLeaves = other.slowestLeaves;
       slowestDownSets = other.slowestDownSets;
     }
+    slowCounts += other.slowCounts;
   }
 };
 

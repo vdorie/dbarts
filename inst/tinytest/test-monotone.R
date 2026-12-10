@@ -1152,6 +1152,31 @@ expect_equal(length(warnings), 1L)
 expect_inherits(warnings[[1L]], "dbartsSlowCountWarning")
 rm(warnings, sampler, model, other, freeSlow, constrained)
 
+# the merge of two runs' tallies takes the sizes of a tally that noted a count
+# over one that noted none, whatever the clock read, as the engine's sum does;
+# otherwise the strictly slower count's
+tally <- function(counts, seconds, leaves, downSets) {
+  c(
+    counts = counts,
+    slowest.seconds = seconds,
+    slowest.leaves = leaves,
+    slowest.down.sets = downSets
+  )
+}
+expect_identical(
+  dbarts:::mergeSlowCountTallies(tally(0, 0, 0, 0), tally(2, 0, 3, 5)),
+  tally(2, 0, 3, 5)
+)
+expect_identical(
+  dbarts:::mergeSlowCountTallies(tally(2, 0, 3, 5), tally(1, 0, 7, 11)),
+  tally(3, 0, 3, 5)
+)
+expect_identical(
+  dbarts:::mergeSlowCountTallies(tally(2, 0, 3, 5), tally(1, 0.5, 7, 11)),
+  tally(3, 0.5, 7, 11)
+)
+rm(tally)
+
 # ---- exact one-cut distribution against contrary data ----
 
 # One row 4.2 below a 200-row cell on an increasing axis, sigma fixed at 0.5:

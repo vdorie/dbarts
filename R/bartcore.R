@@ -632,7 +632,8 @@ signalInterrupt <- function() {
   }
 }
 
-# Sums slow-count tallies: counts add, the slowest count wins.
+# Sums slow-count tallies: counts add, the slowest count wins, and a tally
+# that has noted no count takes the other's, as the engine's own sum does.
 mergeSlowCountTallies <- function(a, b) {
   if (is.null(a)) {
     return(b)
@@ -640,7 +641,13 @@ mergeSlowCountTallies <- function(a, b) {
   if (is.null(b)) {
     return(a)
   }
-  merged <- if (b[["slowest.seconds"]] > a[["slowest.seconds"]]) b else a
+  merged <- if (
+    a[["counts"]] == 0 || b[["slowest.seconds"]] > a[["slowest.seconds"]]
+  ) {
+    b
+  } else {
+    a
+  }
   merged[["counts"]] <- a[["counts"]] + b[["counts"]]
   merged
 }

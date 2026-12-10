@@ -2481,19 +2481,6 @@ static void testMonotoneCountInterrupt() {
   check(chainMatchesItsTrees(*sampler, 0, dir, 1e-9),
         "monotone count allocation failure: the next run is valid");
 
-  // the tally: every count over a negative threshold, and none over a huge
-  // one, since each run starts it afresh
-  hooks.slowSeconds.store(-1.0);
-  sampler->run(20, 0, none);
-  SlowCountTally tally = sampler->slowCountTally();
-  check(tally.slowCounts > 0 && tally.slowestLeaves >= 2 &&
-            tally.slowestDownSets > 0 && tally.slowestSeconds >= 0.0,
-        "monotone slow counts: a lowered threshold tallies counts and sizes");
-  hooks.slowSeconds.store(1e9);
-  sampler->run(20, 0, none);
-  check(sampler->slowCountTally().slowCounts == 0,
-        "monotone slow counts: the tally resets at the next run");
-  hooks.slowSeconds.store(1.0);
   ext_rng_destroy(rng);
 
   // workers: one chain's allocation failure stops the other and is rethrown
@@ -2542,8 +2529,79 @@ static void testMonotoneCountInterrupt() {
           "monotone count allocation failure on a worker: the next run is "
           "valid");
   for (int c = 0; c < 2; ++c) ext_rng_destroy(rngs[c]);
+
+  // the tally: every count over a negative threshold, and none over a huge
+  // one, since each run starts it afresh. Both predictors constrained, so a
+  // move pair's two leaves always share a component of the order and every
+  // noted count, whichever the clock reads as slowest, has at least two
+  // leaves and a down-set. Its data are drawn from rngState, which is put
+  // back after, so the suites that follow see the stream they always have
+  const std::int8_t bothConstrained[2] = {1, 1};
+  const std::uint64_t streamBefore = rngState;
+  ext_rng* tallyRng =
+    ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(tallyRng, 20261017u);
+  std::vector<double> xTally, yTally;
+  auto tallied =
+    makeCountingSampler(xTally, yTally, bothConstrained, 1, 1, &tallyRng);
+  rngState = streamBefore;
+  tallied->run(200, 0, none);
+  hooks.slowSeconds.store(-1.0);
+  tallied->run(20, 0, none);
+  SlowCountTally tally = tallied->slowCountTally();
+  char tallyLine[256];
+  std::snprintf(tallyLine, sizeof tallyLine,
+                "monotone slow counts: a lowered threshold tallies counts and "
+                "sizes (%zu counts, slowest %.3g s, %zu leaves, %zu down-sets)",
+                tally.slowCounts, tally.slowestSeconds, tally.slowestLeaves,
+                tally.slowestDownSets);
+  check(tally.slowCounts > 0 && tally.slowestLeaves >= 2 &&
+            tally.slowestDownSets > 0 && tally.slowestSeconds >= 0.0,
+        tallyLine);
+  hooks.slowSeconds.store(1e9);
+  tallied->run(20, 0, none);
+  check(tallied->slowCountTally().slowCounts == 0,
+        "monotone slow counts: the tally resets at the next run");
+  hooks.slowSeconds.store(1.0);
+  ext_rng_destroy(tallyRng);
   printf("ok: monotone count cancel, allocation failure and slow-count "
          "tally\n");
+}
+
+// The tally's fields without a clock: a count noted at 0 seconds keeps its
+// sizes, a sum into an empty tally takes them, and only a strictly slower
+// count replaces them, in a note or a sum.
+static void testSlowCountTally() {
+  SlowCountTally first;
+  first.note(0.0, 3, 5);
+  check(first.slowCounts == 1 && first.slowestSeconds == 0.0 &&
+          first.slowestLeaves == 3 && first.slowestDownSets == 5,
+        "slow-count tally: a count noted at 0 seconds keeps its sizes");
+  first.note(0.0, 7, 11);
+  check(first.slowCounts == 2 && first.slowestLeaves == 3 &&
+          first.slowestDownSets == 5,
+        "slow-count tally: a count no slower keeps the sizes noted");
+  SlowCountTally sum;
+  sum.add(first);
+  check(sum.slowCounts == 2 && sum.slowestSeconds == 0.0 &&
+          sum.slowestLeaves == 3 && sum.slowestDownSets == 5,
+        "slow-count tally: a sum into an empty tally takes the other's sizes");
+  sum.add(SlowCountTally());
+  check(sum.slowCounts == 2 && sum.slowestLeaves == 3 &&
+          sum.slowestDownSets == 5,
+        "slow-count tally: a sum of an empty tally keeps this one's sizes");
+  first.note(0.5, 13, 17);
+  check(first.slowCounts == 3 && first.slowestSeconds == 0.5 &&
+          first.slowestLeaves == 13 && first.slowestDownSets == 17,
+        "slow-count tally: a strictly slower count replaces the sizes");
+  SlowCountTally slower;
+  slower.note(0.75, 19, 23);
+  first.add(slower);
+  check(first.slowCounts == 4 && first.slowestSeconds == 0.75 &&
+          first.slowestLeaves == 19 && first.slowestDownSets == 23,
+        "slow-count tally: a sum with a strictly slower count takes its "
+        "sizes");
+  printf("ok: slow-count tally keeps sizes whatever the clock reads\n");
 }
 
 // The cut on var that sends the number of node's rows nearest want left.
@@ -3026,6 +3084,7 @@ void runMonotoneTests() {
   testMonotoneJointTreePrior();
   testMonotoneJointAcceptIsConeTest();
   testMonotoneCountInterrupt();
+  testSlowCountTally();
   testMonotoneCountFailureKeptDraws();
   {  // factor splits and missing values, in free and constrained predictors
     ColumnStore store;
