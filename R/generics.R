@@ -2336,10 +2336,17 @@ warnPredictiveWeightOne <- function(where, columns = character()) {
   )
 }
 
-## Whether a fit's weights only mark rows in or out (probit, ordinal, nbinom),
-## so that a row's predictive draw does not depend on its weight and nothing
-## is assumed of a row that holds none.
+## Whether a fit's weights only mark rows in or out, so that a row's
+## predictive draw does not depend on its weight and nothing is assumed of a row
+## that holds none: probit, ordinal and nbinom, a binary rbart fit (no sigma),
+## and a hurdle, whose parts read only a 0 as out (finishHurdle).
 fitWeightsAreMembership <- function(object) {
+  if (inherits(object, "bartHurdle")) {
+    return(TRUE)
+  }
+  if (inherits(object, "rbart")) {
+    return(is.null(object[["sigma"]]))
+  }
   isTRUE(tryCatch(
     isMaskedWeightFamily(fitEngineFamily(object)),
     error = function(e) FALSE

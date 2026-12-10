@@ -209,7 +209,63 @@ for (spec in list(
 expect_silent(fitted(masked, "ppd", "test"))
 
 rm(masked, maskedFit, spec)
+# a binary rbart fit and a hurdle read weights as membership too, a continuous
+# rbart fit as a precision
+dat$grp <- rep_len(1:4, n)
+dat$pos <- ifelse(dat$mask == 0, 0, exp(dat$y / 2))
+testGrp <- cbind(testNoW, grp = dat$grp[1:8])
+rbartFit <- function(response, weightsName) {
+  suppressWarnings(dbarts::rbart_vi(
+    stats::reformulate(c("x1", "x2"), response),
+    dat,
+    group.by = grp,
+    test = testGrp,
+    group.by.test = grp,
+    weights = dat[[weightsName]],
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  ))
+}
+rbartBinary <- rbartFit("bin", "mask")
+expect_silent(extract(rbartBinary, "ppd", "test"))
+expect_silent(fitted(rbartBinary, "ppd", "test"))
+rbartContinuous <- rbartFit("y", "w")
+expect_identical(
+  tryCatch(
+    extract(rbartContinuous, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+hurdleFit <- dbarts::bart(
+  pos ~ x1 + x2,
+  dat,
+  test = testNoW,
+  weights = mask,
+  family = "hurdle.lognormal",
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_silent(extract(hurdleFit, "ppd", "test"))
+expect_silent(fitted(hurdleFit, "ppd", "test"))
+expect_silent(predict(hurdleFit, testNoW, type = "ppd"))
+
 rm(
+  rbartBinary,
+  rbartContinuous,
+  rbartFit,
+  hurdleFit,
+  testGrp,
   fitColumn,
   fitHeld,
   fitVector,
