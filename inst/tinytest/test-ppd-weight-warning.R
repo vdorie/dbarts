@@ -175,16 +175,19 @@ expect_warning(
   fixed = TRUE
 )
 
-# a count family reads its test rows' weights as every other does
+# a weight that only marks rows in or out (probit, ordinal, nbinom) leaves a
+# row's predictive draw as it is, so nothing is assumed and nothing is said
 dat$count <- rpois(n, 3)
 dat$mask <- rep(c(1, 1, 1, 0), length.out = n)
-expect_silent(
-  fitCount <- dbarts::bart(
-    count ~ x1 + x2,
+dat$cls <- factor(sample(1:3, n, TRUE), ordered = TRUE)
+dat$bin <- as.integer(dat$y > 0)
+maskedFit <- function(response, family) {
+  dbarts::bart(
+    stats::reformulate(c("x1", "x2"), response),
     dat,
     test = testNoW,
     weights = mask,
-    family = "nbinom",
+    family = family,
     n.samples = 6L,
     n.burn = 3L,
     n.chains = 1L,
@@ -193,16 +196,19 @@ expect_silent(
     keepTrees = TRUE,
     verbose = FALSE
   )
-)
-expect_silent(extract(fitCount, "ev", "test"))
-expect_identical(
-  tryCatch(
-    extract(fitCount, "ppd", "test"),
-    warning = function(w) conditionMessage(w)
-  ),
-  paste0(weightOne, "; add the column 'mask' to 'test'")
-)
+}
+for (spec in list(
+  c("count", "nbinom"),
+  c("cls", "ordinal"),
+  c("bin", "probit")
+)) {
+  masked <- maskedFit(spec[1L], spec[2L])
+  expect_silent(extract(masked, "ppd", "test"), info = spec[2L])
+  expect_silent(predict(masked, testNoW, type = "ppd"), info = spec[2L])
+}
+expect_silent(fitted(masked, "ppd", "test"))
 
+rm(masked, maskedFit, spec)
 rm(
   fitColumn,
   fitHeld,
@@ -211,7 +217,6 @@ rm(
   fitPlain,
   fitTwo,
   fitLean,
-  fitCount,
   weightOne,
   columnOf
 )

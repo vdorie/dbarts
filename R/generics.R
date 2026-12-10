@@ -2336,6 +2336,16 @@ warnPredictiveWeightOne <- function(where, columns = character()) {
   )
 }
 
+## Whether a fit's weights only mark rows in or out (probit, ordinal, nbinom),
+## so that a row's predictive draw does not depend on its weight and nothing
+## is assumed of a row that holds none.
+fitWeightsAreMembership <- function(object) {
+  isTRUE(tryCatch(
+    isMaskedWeightFamily(fitEngineFamily(object)),
+    error = function(e) FALSE
+  ))
+}
+
 ## The warning for predictive draws at a weighted fit's test rows that hold no
 ## weights. The fit does not record which columns of a test frame were absent,
 ## so a single weights column is named, and several are left unnamed.
@@ -2343,7 +2353,8 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
   if (
     is.null(object[["weights"]]) ||
       !is.null(object[["weights.test"]]) ||
-      !is.null(object[["trials.test"]])
+      !is.null(object[["trials.test"]]) ||
+      fitWeightsAreMembership(object)
   ) {
     return(invisible(NULL))
   }
@@ -2357,7 +2368,7 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
 ## lacks being named. The caller gives it when no weights were stated and none
 ## were read from newdata.
 warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
-  if (is.null(object[["weights"]])) {
+  if (is.null(object[["weights"]]) || fitWeightsAreMembership(object)) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)

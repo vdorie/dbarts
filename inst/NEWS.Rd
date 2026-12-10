@@ -181,7 +181,8 @@
             at rows with no weights assume weight 1". Where the weights were
             a column of the data it ends "; add the column 'w' to 'test'"
             (or 'newdata'). A fit whose test rows are never drawn as
-            \code{"ppd"} is no longer told.
+            \code{"ppd"} is no longer told. A probit, ordinal or nbinom fit,
+            whose weights only mark rows in or out, never warns.
       \item New predictors for a fit with a factor column come as a data
             frame, coded by label: \code{setPredictor(x)} with no
             \code{column} takes one (0.9-34 stopped on it), as do
