@@ -390,10 +390,7 @@ contCases <- list(
   ),
   probit = list(y = as.numeric(yCont > 0.8), weights = NULL, family = "probit")
 )
-contWarnings <- c(
-  "'weights' are ignored for test data",
-  "rows with 'weights' of 0 are left out of the likelihood"
-)
+contWarnings <- "rows with 'weights' of 0 are left out of the likelihood"
 contFile <- tempfile(fileext = ".rds")
 for (contName in names(contCases)) {
   contCase <- contCases[[contName]]
@@ -447,7 +444,7 @@ for (contName in names(contCases)) {
     }
   )
   expect_true(all(gaps < 1e-8), info = paste(contName, toString(gaps)))
-  numExpected <- if (is.null(contCase$weights)) 0L else 2L * numCreated
+  numExpected <- if (is.null(contCase$weights)) 0L else numCreated
   expect_equal(length(seen), numExpected, info = contName)
   expect_true(
     all(vapply(

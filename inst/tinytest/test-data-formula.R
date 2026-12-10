@@ -136,22 +136,22 @@ data <- dbarts::dbartsData(
 )
 expect_equal(data@weights.test, testData_df$weights)
 
-# and a weights expression that 'test' cannot answer is warned of, not read
+# and a weights expression that 'test' cannot answer is not read, and is not
+# warned of here: predictive draws at the test rows say so
 trainData$cases <- trainData$weights + 1
-expect_warning(
+expect_silent(
   data <- dbarts::dbartsData(
     modelFormula,
     trainData,
     test = noResponse,
     weights = cases
-  ),
-  "weights specified but not found in test data"
+  )
 )
 expect_null(data@weights.test)
 
 # a variable of the weights column's name outside the test frame is not the
-# column, even with the test rows' count: they are read at weight 1, with the
-# warning naming the remedy, as predict reads them from the new data alone
+# column, even with the test rows' count: they are read at weight 1, as predict
+# reads them from the new data alone
 lookalike <- rep(100, nrow(noResponse))
 trainData$lookalike <- trainData$weights
 # a warning ends an expression under expect_warning before its value is
@@ -176,32 +176,25 @@ readWithWarning <- function(weightsExpr) {
   list(data = built, warnings = caught)
 }
 read <- readWithWarning(quote(lookalike))
-expect_identical(
-  read$warnings,
-  "weights specified but not found in test data - ignoring; add the column 'lookalike' to 'test'"
-)
+expect_identical(read$warnings, character())
 expect_null(read$data@weights.test)
 expect_equal(read$data@weights, trainData$lookalike)
 # an expression naming a column of the data beside one that is not is judged on
 # the columns it names
 read <- readWithWarning(quote(lookalike * weights))
-expect_identical(
-  read$warnings,
-  "weights specified but not found in test data - ignoring; add the column 'lookalike' to 'test'"
-)
+expect_identical(read$warnings, character())
 expect_null(read$data@weights.test)
 rm(lookalike, read, readWithWarning)
 
 # nor is a variable of another length than the test rows
 wrongLength <- trainData$weights
-expect_warning(
+expect_silent(
   data <- dbarts::dbartsData(
     modelFormula,
     trainData,
     test = noResponse,
     weights = wrongLength
-  ),
-  "weights specified but not found in test data"
+  )
 )
 expect_null(data@weights.test)
 

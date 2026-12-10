@@ -487,32 +487,25 @@ for (fold in seq_len(numFolds)) {
   trainRows <- setdiff(seq_len(n), testRows)
   # the test rows' weights do not reach a sampler built from a matrix; the
   # held-out rows are scored by hand below
-  sampler <- withCallingHandlers(
-    dbarts::dbarts(
-      x[trainRows, , drop = FALSE],
-      y[trainRows],
-      weights = w[trainRows],
-      test = x[testRows, , drop = FALSE],
-      family = "probit",
-      control = dbarts::dbartsControl(
-        n.chains = 1L,
-        n.threads = 1L,
-        n.samples = n.samples,
-        keepTrees = FALSE,
-        keepTrainingFits = FALSE,
-        updateState = FALSE,
-        verbose = FALSE,
-        seed = seeds[1L + fold]
-      ),
-      n.trees = n.trees,
-      n.cuts = 4L,
-      useQuantiles = FALSE
+  sampler <- dbarts::dbarts(
+    x[trainRows, , drop = FALSE],
+    y[trainRows],
+    weights = w[trainRows],
+    test = x[testRows, , drop = FALSE],
+    family = "probit",
+    control = dbarts::dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      n.samples = n.samples,
+      keepTrees = FALSE,
+      keepTrainingFits = FALSE,
+      updateState = FALSE,
+      verbose = FALSE,
+      seed = seeds[1L + fold]
     ),
-    warning = function(cond) {
-      if (grepl("ignored for test data", conditionMessage(cond))) {
-        invokeRestart("muffleWarning")
-      }
-    }
+    n.trees = n.trees,
+    n.cuts = 4L,
+    useQuantiles = FALSE
   )
   draws <- sampler$run(n.burn[1L], n.samples)$test
   call <- captured$calls[[fold]]

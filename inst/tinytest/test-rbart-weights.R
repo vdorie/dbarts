@@ -27,15 +27,15 @@ testData$g <- g
 testData$b <- b
 rm(b, sigma.b, g, n.g)
 
-# test that rbart issues a warning for weights only in training data
+# a fit with weights only in the training data is silent, and its predictive
+# draws at the test rows say they assume weight 1
 n.train <- 80L
 data <- as.data.frame(testData)
 trainData <- data[seq_len(n.train), ]
 
 trainData$w <- 1 / nrow(trainData)
 
-# check that predict works when we've fit with missing levels
-expect_warning(
+expect_silent(
   rbartFit <- dbarts::rbart_vi(
     y ~ x.1 + x.2 + x.3 + x.4 + x.5 + x.6 + x.7 + x.8 + x.9 + x.10,
     data = trainData,
@@ -50,10 +50,33 @@ expect_warning(
     n.trees = 25L,
     n.threads = 1L,
     verbose = FALSE
-  ),
-  pattern = "weights specified but not found in test data"
+  )
 )
 expect_inherits(rbartFit, "rbart")
+weightOne <- "predictive draws at rows with no weights assume weight 1"
+expect_silent(extract(rbartFit, "ev", "test"))
+expect_warning(
+  extract(rbartFit, "ppd", "test"),
+  weightOne,
+  fixed = TRUE
+)
+expect_warning(
+  fitted(rbartFit, "ppd", "test"),
+  weightOne,
+  fixed = TRUE
+)
+expect_silent(extract(rbartFit, "ppd", "train"))
+expect_warning(
+  predict(
+    rbartFit,
+    data[seq.int(n.train + 1L, nrow(data)), ],
+    data$g[seq.int(n.train + 1L, nrow(data))],
+    type = "ppd"
+  ),
+  weightOne,
+  fixed = TRUE
+)
+rm(weightOne)
 
 rm(rbartFit, trainData, data, n.train)
 

@@ -4446,18 +4446,14 @@ dbartsData <- function(
   # a multinomial fit's test weights are read where its formula is, before
   # the count response reaches here; a binomial's are read here, as a binary
   # fit's are
+  # (a matrix interface reads none: its test rows carry no weights)
   if (
     !is.null(x.test) &&
       !is.null(matchedCall$weights) &&
       !is.null(weights) &&
       (is.null(counts) || binomialResponse)
   ) {
-    if (!is.formula(formula)) {
-      warning(
-        "'weights' are ignored for test data when model is not specified as a formula; this only impacts extracting samples from the posterior predictive distribution of the test data",
-        call. = FALSE
-      )
-    } else {
+    if (is.formula(formula)) {
       # the weights alone are read, in the test rows as model.frame reads
       # them: 'test' first, then the formula's environment. A frame built
       # from the predictors would need columns 'test' need not hold (the
@@ -4494,12 +4490,11 @@ dbartsData <- function(
         tryResult[["(weights)"]]
       }
       # as many weights as test rows, as model.frame requires of a column
+      # (otherwise the test rows carry none, and predictive draws there say so)
       if (
-        inherits(tryResult, "error") ||
-          (!is.null(testWeights) && length(testWeights) != nrow(x.test))
+        !inherits(tryResult, "error") &&
+          (is.null(testWeights) || length(testWeights) == nrow(x.test))
       ) {
-        warning(testWeightsNotFoundWarning(absentColumns), call. = FALSE)
-      } else {
         # the training weights' own checks and coding
         if (!is.null(testWeights)) {
           testWeights <- as.vector(testWeights)

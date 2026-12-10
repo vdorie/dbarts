@@ -1621,6 +1621,9 @@ predict.bart <- function(
   column <- NULL
   if (type == "ppd" && is.null(weights)) {
     column <- newdataWeightsColumn(object, newdata)
+    if (is.null(column) && is.null(trials)) {
+      warnPredictiveNewdataWeightOne(object, newdata)
+    }
   }
   rows <- preparePredictRows(
     newdata,
@@ -2247,6 +2250,9 @@ extract.bart <- function(
         "heteroscedastic fit that stores no 's.test' draws"
       )
     }
+    if (sample == "test") {
+      warnPredictiveTestRowsWeightOne(object)
+    }
     result <- sampleFromPPD(
       result,
       object,
@@ -2295,6 +2301,73 @@ fitPpdWeights <- function(object, sample) {
     trials = FALSE,
     out = if (any(out)) out
   )
+}
+
+## The columns of its data a fit's weights named, as predict reads them from
+## new rows; none where the weights were a value, a vector or an outside
+## variable.
+fitWeightsColumns <- function(object) {
+  argument <- attr(object$fit$data, "weights.argument")
+  if (is.null(argument)) {
+    argument <- object[["weights.argument"]]
+  }
+  if (is.null(argument)) character() else all.vars(argument[[2L]])
+}
+
+## Says once that predictive draws at rows holding no weights took weight 1,
+## on a fit that was weighted: 'where' is the frame the rows came in ("test"
+## or "newdata") and 'columns' the weights' columns the frame lacks, named as
+## what to add when they are known.
+warnPredictiveWeightOne <- function(where, columns = character()) {
+  warning(
+    "predictive draws at rows with no weights assume weight 1",
+    if (length(columns) > 0L) {
+      paste0(
+        "; add the column",
+        if (length(columns) > 1L) "s",
+        " ",
+        paste0("'", columns, "'", collapse = ", "),
+        " to '",
+        where,
+        "'"
+      )
+    },
+    call. = FALSE
+  )
+}
+
+## The warning for predictive draws at a weighted fit's test rows that hold no
+## weights. The fit does not record which columns of a test frame were absent,
+## so a single weights column is named, and several are left unnamed.
+warnPredictiveTestRowsWeightOne <- function(object, source = object) {
+  if (
+    is.null(object[["weights"]]) ||
+      !is.null(object[["weights.test"]]) ||
+      !is.null(object[["trials.test"]])
+  ) {
+    return(invisible(NULL))
+  }
+  columns <- fitWeightsColumns(source)
+  warnPredictiveWeightOne("test", if (length(columns) == 1L) columns)
+  invisible(NULL)
+}
+
+## The warning for predictive draws at new rows that hold no weights on a
+## weighted fit, where 'newdata' lacks the weights' columns, as many as it
+## lacks being named. The caller gives it when no weights were stated and none
+## were read from newdata.
+warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
+  if (is.null(object[["weights"]])) {
+    return(invisible(NULL))
+  }
+  columns <- fitWeightsColumns(source)
+  have <- if (is.data.frame(newdata) || is.list(newdata)) {
+    names(newdata)
+  } else {
+    colnames(newdata)
+  }
+  warnPredictiveWeightOne("newdata", setdiff(columns, have))
+  invisible(NULL)
 }
 
 ## The rows of 'nObs' whose predictive draws are NA under fitPpdWeights'
@@ -3231,6 +3304,9 @@ categoryPpd <- function(object, probs, n.chains, sample) {
   d <- dim(probs)
   nObs <- d[length(d) - 1L]
   ppd <- fitPpdWeights(object, sample)
+  if (sample == "test") {
+    warnPredictiveTestRowsWeightOne(object)
+  }
   countFit <- isTRUE(ppd$trials) ||
     (inherits(object, "bartMultinomial") && !is.factor(object[["y"]]))
   result <- if (isTRUE(ppd$trials)) {
@@ -3554,6 +3630,9 @@ predict.bartMultinomial <- function(
   # unroutable predictor is (dec-A89)
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
+  }
+  if (type == "ppd" && is.null(weights) && is.null(column) && is.null(trials)) {
+    warnPredictiveNewdataWeightOne(object, newdata)
   }
   rows <- preparePredictRows(
     newdata,
@@ -3986,6 +4065,9 @@ predict.bartOrdinal <- function(
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
   }
+  if (type == "ppd" && is.null(weights) && is.null(column)) {
+    warnPredictiveNewdataWeightOne(object, newdata)
+  }
   rows <- preparePredictRows(
     newdata,
     object$fit$data@x,
@@ -4184,6 +4266,9 @@ extract.bartNegbin <- function(
   muSplit <- combineOrUncombineChains(mu, n.chains, FALSE)
   disp <- heldOrDrawnVec(object, "shape", n.chains, length(muSplit))
   ppd <- fitPpdWeights(object, sample)
+  if (sample == "test") {
+    warnPredictiveTestRowsWeightOne(object)
+  }
   result <- negbinPpd(muSplit, disp, if (isTRUE(ppd$trials)) ppd$weights)
   # a row the fit's own weight holds out, or one out of the likelihood, has
   # NA draws, drawn first so the stream is the one without it
@@ -4361,6 +4446,9 @@ predict.bartNegbin <- function(
   # predictor is (dec-A89)
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
+  }
+  if (type == "ppd" && is.null(weights) && is.null(column)) {
+    warnPredictiveNewdataWeightOne(object, newdata)
   }
   rows <- preparePredictRows(
     newdata,
@@ -5077,6 +5165,9 @@ extract.bartHurdle <- function(
       combineChains
     ))
   }
+  if (type == "ppd" && sample == "test") {
+    warnPredictiveTestRowsWeightOne(object, object$zero)
+  }
   finishHurdle(
     hurdleParts(object, sample = sample),
     type,
@@ -5245,6 +5336,9 @@ predict.bartHurdle <- function(
   if (fromColumn) {
     weights <- newdataWeightsColumn(object$zero, newdata)
     fromColumn <- !is.null(weights)
+    if (!fromColumn) {
+      warnPredictiveNewdataWeightOne(object, newdata, object$zero)
+    }
   }
   rows <- preparePredictRows(
     newdata,

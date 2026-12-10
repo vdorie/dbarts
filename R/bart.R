@@ -336,13 +336,20 @@ withFitWeights <- function(result, sampler) {
 ## and, on a gaussian-type fit, their reading, as a list of the fit's
 ## elements. Where the fit was given none the element is there as NULL, on
 ## every family, so fit$weights matches it exactly and never partially matches
-## weights.test or weights.type.
+## weights.test or weights.type. A weights expression naming columns of the
+## fit's data rides along as weights.argument.
 fitWeightsRecord <- function(sampler) {
   data <- sampler$data
   weights <- if (length(data@weights) > 0L) {
     data@weights
   }
   record <- list(weights = weights)
+  # the weights' columns, which a fit without its trees could not otherwise
+  # name to a caller whose rows hold none
+  argument <- attr(data, "weights.argument")
+  if (!is.null(argument)) {
+    record$weights.argument <- argument
+  }
   if (identical(sampler$model@family, "gaussian")) {
     record$weights.type <- sampler$model@weights.type
   }
@@ -1808,11 +1815,6 @@ bart <- function(
           formulaDataNames(data)
         )
         multinomialTestWeights <- testRead$weights
-        # as every other family's formula fit says where the test rows hold
-        # none to read
-        if (is.null(multinomialTestWeights) && !is.null(matchedCall$test)) {
-          warning(testWeightsNotFoundWarning(testRead$absent), call. = FALSE)
-        }
         multinomialWeightsArgument <- weightsArgumentFormula(
           matchedCall$weights,
           environment(formula),
@@ -1837,16 +1839,6 @@ bart <- function(
         )
       }
       y <- data
-      # as every other family's matrix fit says, the test rows' weights being
-      # read from a formula's data alone
-      if (!is.null(matchedCall$test) && !is.null(matchedCall$weights)) {
-        warning(
-          "'weights' are ignored for test data when model is not specified ",
-          "as a formula; this only impacts extracting samples from the ",
-          "posterior predictive distribution of the test data",
-          call. = FALSE
-        )
-      }
     }
     # a data frame of counts is its numeric matrix and a one-column character
     # matrix its labels, as dbarts() reads them
@@ -2267,18 +2259,16 @@ extractMultinomialFormulaData <- function(
 
 # The weights of a multinomial fit's test rows on the formula route, read
 # from 'test' as the training weights were read from 'data': a list of the
-# weights, NULL where there is no test frame or it does not hold them, and the
-# columns of 'data' that the expression names and 'test' lacks.
+# weights, NULL where there is no test frame or it does not hold them.
 formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   test <- if (!is.null(matchedCall$test)) eval(matchedCall$test, callingEnv)
   if (!is.data.frame(test)) {
-    return(list(weights = NULL, absent = character()))
+    return(list(weights = NULL))
   }
   # a column of the data that the expression names has to be in the test
   # frame: a variable of that name elsewhere is not the column
-  absent <- absentTestWeightColumns(matchedCall$weights, dataNames, test)
-  if (length(absent) > 0L) {
-    return(list(weights = NULL, absent = absent))
+  if (length(absentTestWeightColumns(matchedCall$weights, dataNames, test))) {
+    return(list(weights = NULL))
   }
   frameCall <- as.call(list(
     quote(stats::model.frame),
@@ -2290,12 +2280,12 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) NULL)
   weights <- if (!is.null(frame)) frame[["(weights)"]]
   if (is.null(weights) || length(weights) != nrow(test)) {
-    return(list(weights = NULL, absent = character()))
+    return(list(weights = NULL))
   }
   weights <- as.double(weights)
   refuseMissingTestWeights(weights)
   refuseFamilyWeightValues(weights, "multinomial", "'weights.test'")
-  list(weights = weights, absent = character())
+  list(weights = weights)
 }
 
 # A packaged multinomial fit with its test rows' weights, which its test

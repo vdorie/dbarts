@@ -168,6 +168,20 @@
             and every other row draws one 0/1 observation, where 0.9-34 gave
             \code{NA} at every row of a fit with any weight of 0 and drew a
             test row as its weight times a 0/1 draw.
+      \item A test sample's rows that hold no weights, on a weighted fit,
+            no longer draw a warning at the fit. 0.9-34 warned at fit time
+            "weights specified but not found in test data - ignoring" (and
+            on the matrix interface "'weights' are ignored for test data")
+            whenever the test frame lacked the weights, whether or not a
+            posterior predictive draw was ever asked there. The test rows
+            still read weight 1, and now the warning comes with the draws:
+            \code{extract} and \code{fitted} at \code{sample = "test"}, and
+            \code{predict} at \code{newdata} given no \code{weights}, warn
+            once per call, for \code{type = "ppd"} only, "predictive draws
+            at rows with no weights assume weight 1". Where the weights were
+            a column of the data it ends "; add the column 'w' to 'test'"
+            (or 'newdata'). A fit whose test rows are never drawn as
+            \code{"ppd"} is no longer told.
       \item New predictors for a fit with a factor column come as a data
             frame, coded by label: \code{setPredictor(x)} with no
             \code{column} takes one (0.9-34 stopped on it), as do

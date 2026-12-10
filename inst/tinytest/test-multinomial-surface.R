@@ -880,9 +880,11 @@ expect_error(
   fixed = TRUE
 )
 # test rows' weights the matrix route cannot read, or a test frame without the
-# weights column, are dropped with a warning, as every other family says
-expect_warning(
-  bart(
+# weights column, are not warned of at the fit; predictive draws at the test
+# rows say they assume weight 1, and name the column where the weights were one
+weightOne <- "predictive draws at rows with no weights assume weight 1"
+expect_silent(
+  fitMatrix <- bart(
     x2,
     y2,
     test = x2[1:5, , drop = FALSE],
@@ -894,35 +896,17 @@ expect_warning(
     n.chains = 1L,
     n.threads = 1L,
     verbose = FALSE
-  ),
-  "'weights' are ignored for test data when model is not specified as a formula",
+  )
+)
+expect_silent(extract(fitMatrix, "ev", "test"))
+expect_warning(
+  extract(fitMatrix, "ppd", "test"),
+  weightOne,
   fixed = TRUE
 )
 weighted2 <- data.frame(x2, y = y2, w = 1)
-expect_warning(
-  bart(
-    y ~ .,
-    weighted2,
-    test = weighted2[1:5, setdiff(names(weighted2), "w")],
-    weights = w,
-    family = "multinomial",
-    n.trees = 5L,
-    n.burn = 5L,
-    n.samples = 5L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE
-  ),
-  "weights specified but not found in test data - ignoring",
-  fixed = TRUE
-)
-# a variable of the weights column's name outside the test frame is not the
-# column, even with the test rows' count: the warning names the remedy and the
-# test rows are not read at that variable's values
-w <- rep(100, 5L)
-caught <- character()
-fitLookalike <- withCallingHandlers(
-  bart(
+expect_silent(
+  fitFormula <- bart(
     y ~ X1 + X2,
     weighted2,
     test = weighted2[1:5, setdiff(names(weighted2), "w")],
@@ -934,18 +918,58 @@ fitLookalike <- withCallingHandlers(
     n.chains = 1L,
     n.threads = 1L,
     verbose = FALSE
-  ),
-  warning = function(cond) {
-    caught <<- c(caught, conditionMessage(cond))
-    invokeRestart("muffleWarning")
-  }
+  )
 )
-expect_identical(
-  caught,
-  "weights specified but not found in test data - ignoring; add the column 'w' to 'test'"
+expect_null(fitFormula$weights.test)
+expect_silent(extract(fitFormula, "ev", "test"))
+expect_warning(
+  extract(fitFormula, "ppd", "test"),
+  paste0(weightOne, "; add the column 'w' to 'test'"),
+  fixed = TRUE
+)
+# a variable of the weights column's name outside the test frame is not the
+# column, even with the test rows' count: the test rows are not read at that
+# variable's values
+w <- rep(100, 5L)
+expect_silent(
+  fitLookalike <- bart(
+    y ~ X1 + X2,
+    weighted2,
+    test = weighted2[1:5, setdiff(names(weighted2), "w")],
+    weights = w,
+    family = "multinomial",
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
 )
 expect_null(fitLookalike$weights.test)
-rm(weighted2, w, fitLookalike, caught)
+expect_warning(
+  extract(fitLookalike, "ppd", "test"),
+  paste0(weightOne, "; add the column 'w' to 'test'"),
+  fixed = TRUE
+)
+# and a test frame holding the column is read as the training rows are
+expect_silent(
+  fitHeld <- bart(
+    y ~ X1 + X2,
+    weighted2,
+    test = weighted2[1:5, ],
+    weights = w,
+    family = "multinomial",
+    n.trees = 5L,
+    n.burn = 5L,
+    n.samples = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
+)
+expect_silent(extract(fitHeld, "ppd", "test"))
+rm(weighted2, w, fitLookalike, fitMatrix, fitFormula, fitHeld, weightOne)
 expect_error(
   dbarts(x2, factor(rep("only", n2)), family = "multinomial"),
   "at least 2 levels; to declare levels that no row takes, give the response as factor(y, levels = ...)",

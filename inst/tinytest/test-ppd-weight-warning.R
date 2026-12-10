@@ -1,0 +1,217 @@
+# Predictive draws at rows that hold no weights, on a weighted fit, say they
+# assume weight 1: test rows through extract() and fitted(), new data through
+# predict(). Nothing is said at the fit, at "ev" or the other types, for an
+# unweighted fit, or at training rows.
+
+weightOne <- "predictive draws at rows with no weights assume weight 1"
+columnOf <- function(where) {
+  paste0(weightOne, "; add the column 'w' to '", where, "'")
+}
+
+set.seed(20261210)
+n <- 60L
+dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), w = runif(n, 1, 3))
+dat$y <- dat$x1 + rnorm(n)
+testNoW <- dat[1:8, c("x1", "x2")]
+testWithW <- dat[1:8, c("x1", "x2", "w")]
+wVector <- dat$w
+
+fitWith <- function(...) {
+  dbarts::bart(
+    y ~ x1 + x2,
+    dat,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE,
+    ...
+  )
+}
+
+# a weights column the test frame lacks: silent at the fit, named at "ppd"
+expect_silent(fitColumn <- fitWith(test = testNoW, weights = w))
+expect_null(fitColumn$weights.test)
+expect_silent(extract(fitColumn, "ev", "test"))
+expect_silent(extract(fitColumn, "bart", "test"))
+expect_warning(
+  extract(fitColumn, "ppd", "test"),
+  columnOf("test"),
+  fixed = TRUE
+)
+expect_warning(
+  fitted(fitColumn, "ppd", "test"),
+  columnOf("test"),
+  fixed = TRUE
+)
+expect_silent(fitted(fitColumn, "ev", "test"))
+# training rows are never told
+expect_silent(extract(fitColumn, "ppd", "train"))
+expect_silent(fitted(fitColumn, "ppd", "train"))
+expect_silent(predict(fitColumn, type = "ppd"))
+# new data: the column named where newdata lacks it, silent where it holds it
+expect_warning(
+  predict(fitColumn, testNoW, type = "ppd"),
+  columnOf("newdata"),
+  fixed = TRUE
+)
+expect_silent(predict(fitColumn, testNoW, type = "ev"))
+expect_silent(predict(fitColumn, testWithW, type = "ppd"))
+expect_silent(predict(fitColumn, testNoW, type = "ppd", weights = rep(1, 8L)))
+
+# the test frame holds the column: nothing to say
+expect_silent(fitHeld <- fitWith(test = testWithW, weights = w))
+expect_silent(extract(fitHeld, "ppd", "test"))
+expect_silent(fitted(fitHeld, "ppd", "test"))
+
+# weights that were not a column read at no rows but the training rows': the
+# base text, with no column to name
+expect_silent(fitVector <- fitWith(test = testNoW, weights = wVector))
+expect_warning(
+  extract(fitVector, "ppd", "test"),
+  weightOne,
+  fixed = TRUE
+)
+expect_identical(
+  tryCatch(
+    extract(fitVector, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+expect_identical(
+  tryCatch(
+    predict(fitVector, testWithW, type = "ppd"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+expect_silent(extract(fitVector, "ev", "test"))
+expect_silent(extract(fitVector, "ppd", "train"))
+
+# a matrix interface reads no test weights either, and says nothing at the fit
+expect_silent(
+  fitMatrix <- dbarts::bart(
+    as.matrix(dat[, c("x1", "x2")]),
+    dat$y,
+    test = as.matrix(testNoW),
+    weights = dat$w,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+)
+expect_identical(
+  tryCatch(
+    extract(fitMatrix, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+
+# an unweighted fit has nothing to assume
+expect_silent(fitPlain <- fitWith(test = testNoW))
+expect_silent(extract(fitPlain, "ppd", "test"))
+expect_silent(fitted(fitPlain, "ppd", "test"))
+expect_silent(predict(fitPlain, testNoW, type = "ppd"))
+
+# a weights expression of several columns the test frame lacks is not named,
+# the fit not recording which of them the frame held
+dat$v <- dat$w + 1
+expect_silent(
+  fitTwo <- dbarts::bart(
+    y ~ x1 + x2,
+    dat,
+    test = testNoW,
+    weights = w * v,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+)
+expect_identical(
+  tryCatch(
+    extract(fitTwo, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  weightOne
+)
+expect_identical(
+  tryCatch(
+    predict(fitTwo, testNoW, type = "ppd"),
+    warning = function(w) conditionMessage(w)
+  ),
+  paste0(weightOne, "; add the columns 'w', 'v' to 'newdata'")
+)
+
+# a fit kept without its trees names the column too
+expect_silent(
+  fitLean <- dbarts::bart(
+    y ~ x1 + x2,
+    dat,
+    test = testNoW,
+    weights = w,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
+)
+expect_warning(
+  extract(fitLean, "ppd", "test"),
+  columnOf("test"),
+  fixed = TRUE
+)
+
+# a count family reads its test rows' weights as every other does
+dat$count <- rpois(n, 3)
+dat$mask <- rep(c(1, 1, 1, 0), length.out = n)
+expect_silent(
+  fitCount <- dbarts::bart(
+    count ~ x1 + x2,
+    dat,
+    test = testNoW,
+    weights = mask,
+    family = "nbinom",
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+)
+expect_silent(extract(fitCount, "ev", "test"))
+expect_identical(
+  tryCatch(
+    extract(fitCount, "ppd", "test"),
+    warning = function(w) conditionMessage(w)
+  ),
+  paste0(weightOne, "; add the column 'mask' to 'test'")
+)
+
+rm(
+  fitColumn,
+  fitHeld,
+  fitVector,
+  fitMatrix,
+  fitPlain,
+  fitTwo,
+  fitLean,
+  fitCount,
+  weightOne,
+  columnOf
+)

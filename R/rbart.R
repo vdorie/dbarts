@@ -1424,6 +1424,8 @@ predict.rbart <- function(
   }
 
   if (type == "ppd") {
+    # rbart reads no weights at new rows
+    warnPredictiveNewdataWeightOne(object, newdata)
     result <- sampleFromPPD(result, object, NULL, n.chains)
   }
 
@@ -1586,6 +1588,9 @@ extract.rbart <- function(
   }
 
   if (type == "ppd") {
+    if (sample == "test") {
+      warnPredictiveTestRowsWeightOne(object)
+    }
     result <- sampleFromPPD(result, object, NULL, n.chains)
   }
 

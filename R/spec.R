@@ -698,23 +698,6 @@ absentTestWeightColumns <- function(weights, dataNames, test) {
   setdiff(intersect(all.vars(weights), dataNames), testNames)
 }
 
-## The warning for test rows whose weights cannot be read, naming the columns
-## to add where the test frame lacks some.
-testWeightsNotFoundWarning <- function(absent = character()) {
-  paste0(
-    "weights specified but not found in test data - ignoring",
-    if (length(absent) > 0L) {
-      paste0(
-        "; add the column",
-        if (length(absent) > 1L) "s",
-        " ",
-        paste0("'", absent, "'", collapse = ", "),
-        " to 'test'"
-      )
-    }
-  )
-}
-
 ## The values 'family' takes as weights, 'what' naming whose they are.
 refuseFamilyWeightValues <- function(w, family, what) {
   # a data object's slot can be edited past its validity check, and a gaussian
