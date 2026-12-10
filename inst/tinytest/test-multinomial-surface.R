@@ -880,9 +880,8 @@ expect_error(
   fixed = TRUE
 )
 # test rows' weights the matrix route cannot read, or a test frame without the
-# weights column, are not warned of at the fit; predictive draws at the test
-# rows say they assume weight 1, and name the column where the weights were one
-weightOne <- "predictive draws at rows with no weights assume weight 1"
+# weights column, are not warned of at the fit, nor at predictive draws, which
+# a multinomial fit makes without reading a weight
 expect_silent(
   fitMatrix <- bart(
     x2,
@@ -899,11 +898,7 @@ expect_silent(
   )
 )
 expect_silent(extract(fitMatrix, "ev", "test"))
-expect_warning(
-  extract(fitMatrix, "ppd", "test"),
-  weightOne,
-  fixed = TRUE
-)
+expect_silent(extract(fitMatrix, "ppd", "test"))
 weighted2 <- data.frame(x2, y = y2, w = 1)
 expect_silent(
   fitFormula <- bart(
@@ -922,11 +917,7 @@ expect_silent(
 )
 expect_null(fitFormula$weights.test)
 expect_silent(extract(fitFormula, "ev", "test"))
-expect_warning(
-  extract(fitFormula, "ppd", "test"),
-  paste0(weightOne, "; add the column 'w' to 'test'"),
-  fixed = TRUE
-)
+expect_silent(extract(fitFormula, "ppd", "test"))
 # a variable of the weights column's name outside the test frame is not the
 # column, even with the test rows' count: the test rows are not read at that
 # variable's values
@@ -947,11 +938,7 @@ expect_silent(
   )
 )
 expect_null(fitLookalike$weights.test)
-expect_warning(
-  extract(fitLookalike, "ppd", "test"),
-  paste0(weightOne, "; add the column 'w' to 'test'"),
-  fixed = TRUE
-)
+expect_silent(extract(fitLookalike, "ppd", "test"))
 # and a test frame holding the column is read as the training rows are
 expect_silent(
   fitHeld <- bart(
@@ -969,7 +956,7 @@ expect_silent(
   )
 )
 expect_silent(extract(fitHeld, "ppd", "test"))
-rm(weighted2, w, fitLookalike, fitMatrix, fitFormula, fitHeld, weightOne)
+rm(weighted2, w, fitLookalike, fitMatrix, fitFormula, fitHeld)
 expect_error(
   dbarts(x2, factor(rep("only", n2)), family = "multinomial"),
   "at least 2 levels; to declare levels that no row takes, give the response as factor(y, levels = ...)",

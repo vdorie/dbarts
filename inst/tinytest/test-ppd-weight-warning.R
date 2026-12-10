@@ -153,6 +153,19 @@ expect_identical(
   ),
   paste0(weightOne, "; add the columns 'w', 'v' to 'newdata'")
 )
+# newdata holding some of the columns is told only of the rest
+expect_identical(
+  tryCatch(
+    predict(fitTwo, cbind(testNoW, w = dat$w[1:8]), type = "ppd"),
+    warning = function(w) conditionMessage(w)
+  ),
+  paste0(weightOne, "; add the column 'v' to 'newdata'")
+)
+expect_silent(predict(
+  fitTwo,
+  cbind(testNoW, dat[1:8, c("w", "v")]),
+  type = "ppd"
+))
 
 # a fit kept without its trees names the column too
 expect_silent(
