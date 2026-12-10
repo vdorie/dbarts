@@ -2333,6 +2333,48 @@ expect_error(
   fixed = TRUE
 )
 
+# a fold whose view takes a subset of the columns names the leaf covariate by
+# the data object's column, not by its place in the view
+viewX <- cbind(
+  a = runif(n),
+  b = runif(n),
+  z = rep(c(1, 2), each = n / 2L)
+)
+viewSpec <- function(leaf.prior) {
+  dbartsSpec(
+    dbartsData(viewX, y),
+    control = controlWith(n.chains = 1L),
+    leaf.prior = leaf.prior,
+    n.trees = 10L
+  )
+}
+for (leaf.prior in list(dbartsPriors$linear("z"), dbartsPriors$gp("z"))) {
+  spec <- viewSpec(leaf.prior)
+  handle <- dbarts:::bartcoreDataHandle(spec$control, spec$data, 3L)
+  # the view's training rows hold z at one value
+  for (viewColumns in list(NULL, 2:3, 3L, c(3L, 1L))) {
+    text <- tryCatch(
+      dbarts:::bartcoreSamplerFromHandle(
+        handle,
+        spec$control,
+        spec$model,
+        spec$data,
+        seq_len(n / 2L),
+        seq(n / 2L + 1L, n),
+        columns = viewColumns
+      ),
+      error = conditionMessage
+    )
+    expect_true(
+      startsWith(
+        text,
+        "in a fold of xbart, the leaf covariate \"z\" holds one value over "
+      ),
+      info = paste(class(leaf.prior)[1L], deparse(viewColumns))
+    )
+  }
+}
+
 # ---- updateStandardization on setWeights and setActiveRows ---------------------
 
 # rows that move: some out come in, some in go out
