@@ -711,6 +711,10 @@ public:
     if (onDraw.fn != nullptr)
       provideObserverScratch(chainResults, onDraw.channels, observerScratch,
                              observerCounts);
+    // a sweep hook's view may draw the shared level, which allocates nothing
+    // only once each chain's buffers are sized, here, before any worker starts
+    if (onSweep.fn != nullptr)
+      for (auto& chain : chains_) chain->prepareSharedLevelShift();
 
     if (options_.verbose) ext_printf("Running mcmc loop:\n");
     std::chrono::steady_clock::time_point startTime =
@@ -2290,11 +2294,6 @@ public:
     for (auto& chain : chains_)
       if (chain->offset() != sharedOffset_)
         chain->setOffset(sharedOffset_, false);
-  }
-  /// Readies every chain for a run whose sweep hook may draw the shared level
-  /// (Chain::prepareSharedLevelShift), on the calling thread before the run.
-  void prepareSharedLevelShift() {
-    for (auto& chain : chains_) chain->prepareSharedLevelShift();
   }
   ResponseUpdateResult setResponse(const double* y, bool updateScale) {
     bool keep = updateScale && chains_[0]->lacksDistinctRowsIn(

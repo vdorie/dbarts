@@ -1364,7 +1364,8 @@ int countLevelShiftAllocations(void* context, dbarts_chain_view* view,
 /// The shared level move allocates nothing: its buffers are sized before
 /// the first hook call (the run's warm pass, each tree's move scratch, the
 /// sweep's own monotone leaf draw). Over a hooked run of 200 sweeps, on a
-/// constant and a monotone forest: from a fresh sampler; after a state
+/// constant and a monotone forest: from a fresh sampler, of one chain and of
+/// two on one thread, so the warm pass readies every chain; after a state
 /// install, whose trees no sweep of this sampler has met; and after a draw of
 /// every tree from the prior under a mixture that freezes the structure, so
 /// every tree sits out the first call and is eligible at the second, with no
@@ -1374,26 +1375,31 @@ void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
                       const std::string& leaf) {
   using S = Sampler<L>;
   std::vector<ext_rng*> rngs;
+  // one generator per chain, seeds from seed up
   auto make = [&](SamplerOptions o, std::uint32_t seed) {
-    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, seed);
-    rngs.push_back(rng);
-    return makeHarnessSampler<L>(data, o, &rngs.back());
+    std::size_t first = rngs.size();
+    for (std::size_t c = 0; c < o.numChains; ++c) {
+      ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rng, seed + static_cast<std::uint32_t>(c));
+      rngs.push_back(rng);
+    }
+    return makeHarnessSampler<L>(data, o, rngs.data() + first);
   };
   auto hookedRun = [&](S& sampler) {
     LevelShiftTally tally;
+    std::size_t numChains = sampler.numChains();
     bartcore_bridge::ShippedSweepHook hook;
-    hook.set(&countLevelShiftAllocations, &tally, 1, HarnessData::n);
-    SweepHook engine = hook.prepareRun(1, HarnessData::n, false);
-    // as the bridge's run entry does after preparing the hook
-    sampler.prepareSharedLevelShift();
+    hook.set(&countLevelShiftAllocations, &tally, numChains, HarnessData::n);
+    SweepHook engine = hook.prepareRun(numChains, HarnessData::n, false);
     Results none;
     sampler.run(100, 100, none, {}, engine);
     return tally;
   };
-  auto report = [&](const LevelShiftTally& tally, const char* when) {
+  auto report = [&](const LevelShiftTally& tally, const char* when,
+                    long numChains = 1) {
     std::string name = "shared level move, " + leaf + " leaf, " + when;
-    check(tally.calls == 200 && tally.failures == 0 && tally.drawn > 0,
+    check(tally.calls == 200 * numChains && tally.failures == 0 &&
+            tally.drawn > 0,
           (name + ": every call answers, and some draw").c_str());
     check(tally.allocations == 0,
           (name + ": no call allocates").c_str());
@@ -1404,6 +1410,13 @@ void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
   {
     auto sampler = make(options, 20261211u);
     report(hookedRun(*sampler), "from a fresh sampler");
+  }
+  {
+    SamplerOptions two = options;
+    two.numChains = 2;
+    two.numThreads = 1;
+    auto sampler = make(two, 20261215u);
+    report(hookedRun(*sampler), "from a fresh sampler of two chains", 2);
   }
   {
     SamplerStateData grown;

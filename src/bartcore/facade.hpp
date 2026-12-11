@@ -171,9 +171,6 @@ public:
   /// Puts every chain back on the sampler-wide offset
   /// (Sampler::restoreSharedOffset).
   virtual void restoreSharedOffset() = 0;
-  /// Readies every chain for a run whose sweep hook may call the chain view's
-  /// shared level move (Sampler::prepareSharedLevelShift).
-  virtual void prepareSharedLevelShift() = 0;
   virtual void setWeights(const double* weights) = 0;
   /// The case weights in force, borrowed, null for none.
   virtual const double* weights() const = 0;
@@ -654,7 +651,6 @@ public:
     return impl_.chainsHoldOwnOffsets();
   }
   void restoreSharedOffset() override { impl_.restoreSharedOffset(); }
-  void prepareSharedLevelShift() override { impl_.prepareSharedLevelShift(); }
   void setWeights(const double* weights) override {
     impl_.setWeights(weights);
   }

@@ -213,9 +213,9 @@ concept ParamScoringLeafModel =
 /// value that bounds its occupied neighbors, so a shift restricted to the
 /// occupied ones can leave the cone. priorSdsForTree calls
 /// visit(node, sd) for each leaf of \p bottoms in order and allocates
-/// nothing once its scratch has held a tree of that many leaves. No
-/// unconstrained leaf declares it, and the seam compiles out to the common
-/// scale / k.
+/// nothing once the scratch it reuses has been sized to this tree, by the
+/// tree's own leaf draw or by an earlier call on it. No unconstrained leaf
+/// declares it, and the seam compiles out to the common scale / k.
 template <typename L>
 concept ConstrainedLeafModel =
   requires(const L leaf, const Tree& tree,

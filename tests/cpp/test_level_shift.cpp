@@ -689,7 +689,6 @@ int viewStatus(S& sampler, double precision, double location,
   hook.set(&callSharedLevelShift, &probe, sampler.numChains(), n);
   std::fill(hook.chainOffsets[0].begin(), hook.chainOffsets[0].end(), -3.0);
   SweepHook engine = hook.prepareRun(sampler.numChains(), n, false);
-  sampler.prepareSharedLevelShift();
   SamplerStateData before, after;
   sampler.getState(before);
   const double* offset = sampler.chain(0).offset();
@@ -771,6 +770,13 @@ void runStatusCases() {
                                         nullptr, ResponseFamily::gaussian, 1.0,
                                         3.0, 0.37804942330213542, linear, &r);
     expectRefused(sampler, "a linear leaf", DBARTS_UNSUPPORTED);
+    // the arguments are refused before the sampler is asked
+    expectRefused(sampler, "a linear leaf, location Inf",
+                  DBARTS_INVALID_ARGUMENT, 1.0,
+                  std::numeric_limits<double>::infinity());
+    expectRefused(sampler, "a linear leaf, precision Inf",
+                  DBARTS_INVALID_ARGUMENT,
+                  std::numeric_limits<double>::infinity());
   }
   {
     SamplerOptions gp = linear;
@@ -830,10 +836,20 @@ void runStatusCases() {
   expectRefused(sampler, "precision 1e308 at rho 4", DBARTS_INVALID_ARGUMENT,
                 1e308, 1.0);
 
-  // no tree eligible: every map marked for rebuild, as after a prior draw
+  // no tree eligible: every map marked for rebuild, as after a prior draw;
+  // the arguments are refused before the trees are read
   {
     for (std::size_t t = 0; t < options.numTrees; ++t)
       TestPeer::markLeafOfStale(sampler.chain(0), t);
+    bool untouched = false;
+    int status = viewStatus(sampler, 1.0, inf, untouched);
+    check(status == DBARTS_INVALID_ARGUMENT && untouched,
+          "shared level status, no tree eligible, location Inf: -2 with "
+          "nothing drawn or touched");
+    status = viewStatus(sampler, inf, 0.0, untouched);
+    check(status == DBARTS_INVALID_ARGUMENT && untouched,
+          "shared level status, no tree eligible, precision Inf: -2 with "
+          "nothing drawn or touched");
     ShippedSweepHook hook;
     StatusProbe probe;
     hook.set(&callSharedLevelShift, &probe, 1, n);
@@ -847,13 +863,15 @@ void runStatusCases() {
           "shared level status, no tree eligible: 0 with S = 0 and nothing "
           "drawn");
   }
-  // and a move that runs writes its shift and the chain's own buffer
+  // and a move that runs writes its shift and the chain's own buffer, from
+  // the chain's offset (none, so 0) and not from what the buffer held
   {
     sampler.run(1, 0, none);
     ShippedSweepHook hook;
     StatusProbe probe;
     hook.set(&callSharedLevelShift, &probe, 1, n);
     SweepHook engine = hook.prepareRun(1, n, false);
+    std::fill(hook.chainOffsets[0].begin(), hook.chainOffsets[0].end(), -3.0);
     engine.fn(engine.context, sampler.chain(0), 0, 0, false);
     bool lowered = sampler.chain(0).offset() == hook.chainOffsets[0].data();
     for (double value : hook.chainOffsets[0])
@@ -922,7 +940,6 @@ std::vector<double> hookedRunDraws(std::size_t numThreads,
   ShippedSweepHook hook;
   hook.set(&lowerHostLevel, &hooked, numChains, n);
   SweepHook engine = hook.prepareRun(numChains, n, false);
-  sampler.prepareSharedLevelShift();
   const std::size_t numSamples = 20;
   std::vector<double> train(numChains * numSamples * n);
   Results results;
