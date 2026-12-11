@@ -164,6 +164,18 @@ struct SuppliedStandardization {
   const double* lengthscales = nullptr;
 };
 
+/// A multinomial coupling's response over a whole-data replacement's rows
+/// (DataReplacement::categoryCounts), each borrowed for the sampler's life
+/// as y is: the n x K counts, category-major, their per-row trials, the
+/// n x K category offset and the nTest x K category test offset, each offset
+/// null for none. The case weights ride the replacement's own weights.
+struct CategoryCounts {
+  const int* counts = nullptr;
+  const int* trials = nullptr;
+  const double* offset = nullptr;
+  const double* testOffset = nullptr;
+};
+
 /// What a whole-data replacement does with a value the sampler derived from
 /// its data: derives it again over the new data, keeps the one in force, or
 /// takes the one the host supplies.
@@ -182,10 +194,12 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// is read from, the replacement dropping every mask in force. Borrowed for
 /// the call; the host checks the values. maxNumCuts, one per column, and
 /// useQuantiles are what a grid is derived at by this call and by any refresh
-/// after it; a null maxNumCuts keeps both of those in force. trials are a
-/// binomial response's new per-row trials, the successes in the new y,
-/// borrowed for the sampler's life as y is: non-null exactly where the
-/// response holds trials.
+/// after it; a null maxNumCuts keeps both of those in force. Each family
+/// reads its own trials: trials are a binomial response's new per-row
+/// trials, the successes in the new y, borrowed for the sampler's life as y
+/// is and non-null exactly where the response holds trials; categoryCounts
+/// are a multinomial coupling's new rows, their int trials among them,
+/// non-null exactly where the coupling owns its counts.
 struct DataReplacement {
   DerivedValueChoice grid = DerivedValueChoice::derive;
   SplitPlacement placement = SplitPlacement::byValue;
@@ -199,6 +213,7 @@ struct DataReplacement {
   const std::uint32_t* maxNumCuts = nullptr;
   bool useQuantiles = false;
   const double* trials = nullptr;
+  const CategoryCounts* categoryCounts = nullptr;
 };
 
 /// The leaf covariate constants a predictor update leaves in force, which

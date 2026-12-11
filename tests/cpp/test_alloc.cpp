@@ -1131,6 +1131,83 @@ void runPooledFactorArm() {
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// A multinomial sampler's whole-data replacement at another row count,
+/// with weights and a category offset: every allocation the swap makes fails
+/// in turn, each failure is a bad_alloc, and the sampler it leaves is
+/// destroyed. No settle is pinned: a coupling's per-row buffers are sized at
+/// either count.
+void runMultinomialSetDataArm(const HarnessData& data) {
+  constexpr std::size_t K = 3, nNew = 53;
+  const std::size_t n = HarnessData::n, p = HarnessData::p;
+  auto countsFor = [](std::size_t rows, std::vector<int>& counts,
+                      std::vector<int>& trials) {
+    counts.assign(rows * K, 0);
+    trials.assign(rows, 0);
+    for (std::size_t i = 0; i < rows; ++i) {
+      trials[i] = 1 + static_cast<int>(i % 2);
+      counts[((i * 7) % K) * rows + i] += 1;
+      counts[((i * 5) % K) * rows + i] += trials[i] - 1;
+    }
+  };
+  std::vector<int> counts, trials, newCounts, newTrials;
+  countsFor(n, counts, trials);
+  countsFor(nNew, newCounts, newTrials);
+  std::vector<double> newX(nNew * p), weights(nNew), offset(nNew * K);
+  for (std::size_t m = 0; m < newX.size(); ++m)
+    newX[m] = static_cast<double>((m * 13) % 29) / 29.0;
+  for (std::size_t i = 0; i < nNew; ++i) weights[i] = 1.0 + (i % 3);
+  for (std::size_t m = 0; m < offset.size(); ++m)
+    offset[m] = 0.1 * static_cast<double>(m % 7) - 0.3;
+  CategoryCounts view{newCounts.data(), newTrials.data(), offset.data()};
+  DataReplacement replacement;
+  replacement.categoryCounts = &view;
+
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  auto make = [&]() {
+    ext_rng_setSeed(rng, 20261211u);
+    SamplerOptions options;
+    options.keepTrees = true;
+    options.numSamplesToStore = 2;
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    spec.forest.numTrees = 4;
+    auto sampler = std::make_unique<Sampler<ConstantGaussianLeaf>>(
+      data.x.data(), n, p, options, spec, &rng);
+    Results none;
+    sampler->run(3, 2, none);
+    return sampler;
+  };
+  auto swap = [&](Sampler<ConstantGaussianLeaf>& s) {
+    (void) s.setData(newX.data(), nullptr, nNew, weights.data(), nullptr,
+                     nullptr, 0, nullptr, replacement);
+  };
+  long allocations;
+  {
+    auto sampler = make();
+    allocations = countAllocations([&]() { swap(*sampler); });
+  }
+  long failed = 0;
+  bool otherException = false;
+  for (long k = 1; k <= allocations; ++k) {
+    auto sampler = make();
+    bool reached = false;
+    if (failsAt(k, [&]() { swap(*sampler); }, otherException, reached))
+      ++failed;
+  }
+  if (allocations > 0 && failed > 0 && !otherException)
+    printf("ok: allocation failure in a multinomial data replacement at "
+           "another row count (%ld allocations, %ld failures)\n",
+           allocations, failed);
+  else
+    check(false,
+          "allocation failure in a multinomial data replacement at another "
+          "row count: each is a bad_alloc, and the sampler it leaves is "
+          "destroyed");
+  ext_rng_destroy(rng);
+}
+
 /// A full ring of kept draws: a sweep that fails part way drops the slot it
 /// began, and the store serves the others, oldest first, as run 1 wrote
 /// them.
@@ -1370,4 +1447,5 @@ void runAllocTests() {
   runMaskPoolCompactionArm();
   runPooledFactorArm();
   runSavedRingArm(data);
+  runMultinomialSetDataArm(data);
 }

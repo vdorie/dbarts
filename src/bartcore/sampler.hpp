@@ -2707,10 +2707,17 @@ public:
   /// the replacement first raises draws its rules' directions
   /// (Chain::applyNewData). Gaussian chains keep sigma and the variance prior
   /// fixed on the original scale. The retained draws stay the functions they
-  /// were (Chain::applyNewData), a gp leaf's excepted.
+  /// were (Chain::applyNewData), a gp leaf's excepted. Every forest is
+  /// replaced so; a coupling that owns its counts takes the new rows' counts
+  /// and category offsets from replacement.categoryCounts, the y handed here
+  /// unread, and leaves every live split where its value puts it and every
+  /// saved split as stored.
   ///
-  /// False REFUSES the replacement and the sampler is UNTOUCHED: a factor
-  /// cell on one side or the other is not a level code of its column's table.
+  /// False REFUSES the replacement and the sampler is UNTOUCHED: a coupling
+  /// carries amplitudes; trials or counts are given to a sampler whose
+  /// response holds none, or missing on one whose response holds them; or a
+  /// factor cell on one side or the other is not a level code of its column's
+  /// table.
   /// Everything either build can refuse is decided here, before either is
   /// installed - the level table is fixed at creation and a replacement does
   /// not move it, so the answer does not depend on the order they run in.
@@ -2749,8 +2756,13 @@ public:
                              const double* testOffset = nullptr,
                              const DataReplacement& replacement = {}) {
     bool hasTest = x_test != nullptr && numTestObservations > 0;
-    // a binomial response's trials come with its successes, and only to one
+    // a binomial response's trials come with its successes, and only to one;
+    // a coupling's counts come to the coupling that owns them, and only to
+    // one; amplitude bases are held at the rows they were installed at
     if (holdsTrials() != (replacement.trials != nullptr)) return false;
+    if (supportsCountsMutation() != (replacement.categoryCounts != nullptr))
+      return false;
+    if (totalAmplitudes() > 0) return false;
     if (!data_.replacementLevelCodesAreValid(x, numObservations)) return false;
     if (hasTest &&
         !data_.testSourceIsIngestible(x_test, numTestObservations))
@@ -2793,7 +2805,8 @@ public:
     // moves; the old cut values drive the split remap. The variance forest's
     // factors ride the same phase: their per-observation slab is strided by
     // the store's observation count, which the replacement moves.
-    std::vector<typename Chain<L, ResidT>::TreeParameters> params(chains_.size());
+    std::vector<typename Chain<L, ResidT>::ForestParameters> params(
+      chains_.size());
     std::vector<typename Chain<L, ResidT>::TreeParameters>
       varianceParams(chains_.size());
     for (size_t c = 0; c < chains_.size(); ++c) {

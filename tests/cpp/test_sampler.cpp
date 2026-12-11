@@ -8606,6 +8606,489 @@ static void testMultinomialSetCounts() {
   printf("ok: multinomial counts channel\n");
 }
 
+// ---- multinomial whole-data replacement (Sampler::setData with counts) ----
+
+/// Rows for the multinomial replacement suite: n rows of two uniform
+/// predictors, 1 to 3 trials a row drawn from a softmax in x, nTest test rows
+/// and, at \p extras, whole weights of 1 to 3, an n x K category offset and an
+/// nTest x K test offset that vary by row and are not symmetric in the
+/// categories. Draws from the shared runif01 stream.
+struct MultinomialRows {
+  static constexpr std::size_t K = 3, p = 2;
+  std::size_t n, nTest;
+  std::vector<double> x, xTest, weights, offset, testOffset;
+  std::vector<int> counts, trials;
+
+  MultinomialRows(std::size_t n_, std::size_t nTest_, bool extras)
+      : n(n_), nTest(nTest_), x(n_ * p), xTest(nTest_ * p), counts(n_ * K, 0),
+        trials(n_, 0) {
+    for (double& v : x) v = runif01();
+    for (double& v : xTest) v = runif01();
+    for (std::size_t i = 0; i < n; ++i) {
+      double eta[K] = {2.0 * x[i], 2.0 * x[i + n] - 1.0, 0.0};
+      double total = 0.0;
+      for (double e : eta) total += std::exp(e);
+      trials[i] = 1 + static_cast<int>(3.0 * runif01());
+      for (int r = 0; r < trials[i]; ++r) {
+        double u = runif01() * total, mass = 0.0;
+        std::size_t k = 0;
+        while (k + 1 < K && (mass += std::exp(eta[k])) <= u) ++k;
+        ++counts[k * n + i];
+      }
+    }
+    if (!extras) return;
+    weights.resize(n);
+    offset.resize(n * K);
+    testOffset.resize(nTest * K);
+    for (std::size_t i = 0; i < n; ++i) {
+      weights[i] = static_cast<double>(1 + i % 3);
+      for (std::size_t k = 0; k < K; ++k)
+        offset[k * n + i] = 0.3 * static_cast<double>(k * k) -
+                            0.2 * static_cast<double>(i % 5);
+    }
+    for (std::size_t i = 0; i < nTest; ++i)
+      for (std::size_t k = 0; k < K; ++k)
+        testOffset[k * nTest + i] = 0.5 * static_cast<double>(k) -
+                                    0.1 * static_cast<double>(i % 4);
+  }
+  static const double* orNull(const std::vector<double>& v) {
+    return v.empty() ? nullptr : v.data();
+  }
+  CategoryCounts view() const {
+    return {counts.data(), trials.data(), orNull(offset), orNull(testOffset)};
+  }
+  /// Overwrites every buffer a sampler may borrow but the predictors, so a
+  /// read of one after the rows are replaced shows.
+  void scribble() {
+    std::fill(counts.begin(), counts.end(), -1);
+    std::fill(trials.begin(), trials.end(), -1);
+    for (std::vector<double>* v : {&weights, &offset, &testOffset})
+      std::fill(v->begin(), v->end(), std::nan(""));
+  }
+};
+
+using MultinomialSwapSampler = Sampler<ConstantGaussianLeaf>;
+
+/// A sampler of six trees a category, keeping three draws, on \p rows, with
+/// the grid and the missing-value flags a twin is created under.
+static std::unique_ptr<MultinomialSwapSampler> makeMultinomialSwapSampler(
+    const MultinomialRows& rows, ext_rng** rng,
+    const SuppliedCutGrid& grid = {},
+    const std::uint8_t* missingSeen = nullptr) {
+  SamplerOptions options;
+  options.keepTrees = true;
+  options.numSamplesToStore = 3;
+  options.suppliedCutGrid = grid;
+  options.missingSeen = missingSeen;
+  MultinomialSpec spec;
+  spec.numCategories = MultinomialRows::K;
+  spec.counts = rows.counts.data();
+  spec.trials = rows.trials.data();
+  spec.weights = MultinomialRows::orNull(rows.weights);
+  spec.offset = MultinomialRows::orNull(rows.offset);
+  spec.forest.numTrees = 6;
+  auto sampler = std::make_unique<MultinomialSwapSampler>(
+    rows.x.data(), rows.n, MultinomialRows::p, options, spec, rng);
+  if (rows.nTest > 0) {
+    sampler->setTestPredictors(rows.xTest.data(), rows.nTest);
+    (void) sampler->setCategoryTestOffset(
+      MultinomialRows::orNull(rows.testOffset));
+  }
+  return sampler;
+}
+
+/// \p rows into \p sampler by setData, as \p replacement says.
+static bool swapMultinomialRows(MultinomialSwapSampler& sampler,
+                                const MultinomialRows& rows,
+                                DataReplacement replacement = {}) {
+  CategoryCounts view = rows.view();
+  replacement.categoryCounts = &view;
+  return sampler.setData(rows.x.data(), nullptr, rows.n,
+                         MultinomialRows::orNull(rows.weights), nullptr,
+                         rows.nTest > 0 ? rows.xTest.data() : nullptr,
+                         rows.nTest, nullptr, replacement);
+}
+
+/// \p numSamples recorded draws, the training probabilities followed by the
+/// test ones.
+static std::vector<double> multinomialSwapDraws(
+    MultinomialSwapSampler& sampler, const MultinomialRows& rows,
+    std::size_t numSamples) {
+  const std::size_t K = MultinomialRows::K;
+  std::vector<double> train(rows.n * K * numSamples),
+    test(rows.nTest * K * numSamples);
+  Results results;
+  results.numReportedLocations = K;
+  results.trainingFits = train.data();
+  if (rows.nTest > 0) results.testFits = test.data();
+  sampler.run(0, numSamples, results);
+  train.insert(train.end(), test.begin(), test.end());
+  return train;
+}
+
+/// Sampler A runs on \p first and takes each of \p later in turn by setData
+/// with a derived grid, running between; twin B, created on the last rows
+/// with A's grid and missing-value flags, takes A's state at the last switch,
+/// its totals summed from the leaves. Every row set A leaves is overwritten
+/// before A runs on, so a buffer A still borrows from one shows. Whether the
+/// two then draw, and end, bit for bit alike.
+static bool multinomialSwapMatchesTwin(MultinomialRows first,
+                                       std::vector<MultinomialRows> later,
+                                       unsigned int seed) {
+  ext_rng* rngA = makeSeamRng(seed);
+  ext_rng* rngB = makeSeamRng(seed + 1u);
+  auto a = makeMultinomialSwapSampler(first, &rngA);
+  (void) multinomialSwapDraws(*a, first, 5);
+  bool took = true;
+  MultinomialRows* left = &first;
+  for (std::size_t s = 0; s < later.size(); ++s) {
+    took = swapMultinomialRows(*a, later[s]) && took;
+    left->scribble();
+    left = &later[s];
+    if (s + 1 < later.size()) (void) multinomialSwapDraws(*a, later[s], 2);
+  }
+  const MultinomialRows& last = later.back();
+  DerivedRecords records;
+  a->derivedRecords(records);
+  std::vector<std::uint8_t> seen(a->data().hasMissing);
+  SamplerStateData state;
+  a->getState(state);
+  auto b = makeMultinomialSwapSampler(
+    last, &rngB, SuppliedCutGrid{&records.cutPoints, &records.cutMass},
+    seen.data());
+  bool installed = b->setState(state, last.x.data());
+  bool same = sameBits(multinomialSwapDraws(*a, last, 6),
+                       multinomialSwapDraws(*b, last, 6));
+  SamplerStateData endA, endB;
+  a->getState(endA);
+  b->getState(endB);
+  ext_rng_destroy(rngA);
+  ext_rng_destroy(rngB);
+  return took && installed && same && statesIdentical(endA, endB);
+}
+
+/// Whether two flat trees are the same to the bit: rules, payloads (a leaf's
+/// value or a rule's cut or mask word) and flags.
+static bool sameFlatBits(const std::vector<std::vector<FlatNode>>& a,
+                         const std::vector<std::vector<FlatNode>>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t t = 0; t < a.size(); ++t) {
+    if (a[t].size() != b[t].size()) return false;
+    for (std::size_t i = 0; i < a[t].size(); ++i)
+      if (a[t][i].variable != b[t][i].variable ||
+          a[t][i].numMaskWords != b[t][i].numMaskWords ||
+          a[t][i].flags != b[t][i].flags || a[t][i].mask != b[t][i].mask)
+        return false;
+  }
+  return true;
+}
+
+/// A multinomial sampler takes new rows, their number free, each category
+/// forest replaced as a one-forest sampler's forest is (E1 to E10 of the
+/// plan): a swapped sampler draws as a twin created on the new rows and
+/// given its state, through one swap at more rows, the same rows back, and a
+/// grow then a shrink with weights and both category offsets; live splits
+/// move by value while saved ones and what the saved draws predict stay; new
+/// rows that empty every node collapse every forest; a zero-trial row and a
+/// row of weight 0 past the old rows draw finite fits; a mask goes with the
+/// rows; a column's first missing value draws its directions once over all
+/// forests; and a replacement the sampler cannot take is refused untouched.
+static void testMultinomialSetData() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 20261211u;
+  const std::size_t K = MultinomialRows::K, p = MultinomialRows::p;
+
+  // E1, E5: more rows, with a missing value the old rows hold and the new do
+  // not, so the twin needs the flags; the left rows overwritten
+  {
+    MultinomialRows first(40, 10, true), more(57, 12, true);
+    first.x[3 + first.n] = std::nan("");
+    check(multinomialSwapMatchesTwin(first, {more}, 81u),
+          "multinomial setData: a swap to more rows draws as a twin created "
+          "on them, the old buffers overwritten");
+  }
+  // E2: the same rows back. At an unchanged row count each tree keeps its
+  // rows' order, so the swapped sampler and its twin both start from an
+  // install of one state, which routes the rows in the same order
+  {
+    MultinomialRows rows(40, 10, true);
+    ext_rng* rngRun = makeSeamRng(82u);
+    ext_rng* rngA = makeSeamRng(1u);
+    ext_rng* rngB = makeSeamRng(2u);
+    auto run = makeMultinomialSwapSampler(rows, &rngRun);
+    (void) multinomialSwapDraws(*run, rows, 5);
+    SamplerStateData state, endA, endB;
+    run->getState(state);
+    auto a = makeMultinomialSwapSampler(rows, &rngA);
+    auto b = makeMultinomialSwapSampler(rows, &rngB);
+    bool installed = a->setState(state, rows.x.data()) &&
+                     b->setState(state, rows.x.data());
+    bool took = swapMultinomialRows(*a, rows);
+    bool same = sameBits(multinomialSwapDraws(*a, rows, 6),
+                         multinomialSwapDraws(*b, rows, 6));
+    a->getState(endA);
+    b->getState(endB);
+    check(installed && took && same && statesIdentical(endA, endB),
+          "multinomial setData: the same rows back draw as the state they "
+          "left");
+    ext_rng_destroy(rngRun);
+    ext_rng_destroy(rngA);
+    ext_rng_destroy(rngB);
+  }
+  // E8: more rows then fewer, under weights and both category offsets
+  {
+    MultinomialRows first(40, 10, true), more(70, 15, true),
+      fewer(25, 6, true);
+    check(multinomialSwapMatchesTwin(first, {more, fewer}, 83u),
+          "multinomial setData: a grow then a shrink, with weights and both "
+          "offsets, draws as a twin created on the last rows");
+  }
+
+  // E3, E10: a grid the new rows move; live root splits go to the new cut
+  // nearest in value, saved splits stay to the bit, and the saved draws
+  // predict what they predicted
+  {
+    MultinomialRows first(60, 0, false), moved(45, 0, false);
+    for (double& v : moved.x) v *= v;
+    std::vector<double> xNew(20 * p);
+    for (double& v : xNew) v = runif01();
+    ext_rng* rng = makeSeamRng(84u);
+    auto sampler = makeMultinomialSwapSampler(first, &rng);
+    (void) multinomialSwapDraws(*sampler, first, 6);
+    std::size_t numDraws = sampler->filledSavedDraws();
+    std::vector<double> before(20 * K * numDraws), after(before.size());
+    sampler->predict(xNew.data(), 20, 1, before.data());
+    SamplerStateData was, now;
+    sampler->getState(was);
+    bool took = swapMultinomialRows(*sampler, moved);
+    sampler->getState(now);
+    sampler->predict(xNew.data(), 20, 1, after.data());
+    const std::vector<std::vector<double>>& grid = sampler->data().cutPoints;
+    bool savedKept = true, liveByValue = true;
+    std::size_t movedPast0 = 0;
+    for (std::size_t f = 0; f < K; ++f) {
+      const ForestStateData& old = was.chains[0].forests[f];
+      const ForestStateData& cur = now.chains[0].forests[f];
+      savedKept = savedKept && sameFlatBits(old.savedTrees, cur.savedTrees);
+      for (std::size_t t = 0; t < old.trees.size(); ++t) {
+        const FlatNode& root = old.trees[t][0];
+        if (root.variable == invalidVariable || cur.trees[t].size() < 2)
+          continue;
+        const std::vector<double>& cuts =
+          grid[static_cast<std::size_t>(root.variable)];
+        double nearest = cuts[0];
+        for (double c : cuts)
+          if (std::fabs(c - root.value) < std::fabs(nearest - root.value))
+            nearest = c;
+        double gap = std::fabs(nearest - root.value);
+        double value = cur.trees[t][0].value;
+        liveByValue = liveByValue &&
+                      cur.trees[t][0].variable == root.variable &&
+                      std::fabs(value - root.value) == gap;
+        if (f > 0 && value != root.value) ++movedPast0;
+      }
+    }
+    check(took && numDraws > 0 && savedKept,
+          "multinomial setData: every forest's saved splits stay to the bit");
+    check(liveByValue && movedPast0 > 0,
+          "multinomial setData: every forest's live root splits go to the new "
+          "cut nearest in value, past forest 0 among them");
+    check(sameBits(before, after),
+          "multinomial setData: the saved draws predict across a changed grid "
+          "what they predicted");
+    ext_rng_destroy(rng);
+  }
+
+  // E4: the grid kept and every row at each column's least value, so every
+  // rule sends every row left: every tree of every forest collapses to a leaf
+  {
+    MultinomialRows first(50, 0, false);
+    MultinomialRows corner = first;
+    for (std::size_t j = 0; j < p; ++j) {
+      double least = *std::min_element(first.x.begin() + j * first.n,
+                                       first.x.begin() + (j + 1) * first.n);
+      std::fill(corner.x.begin() + j * first.n,
+                corner.x.begin() + (j + 1) * first.n, least);
+    }
+    ext_rng* rng = makeSeamRng(85u);
+    auto sampler = makeMultinomialSwapSampler(first, &rng);
+    (void) multinomialSwapDraws(*sampler, first, 6);
+    SamplerStateData was, now;
+    sampler->getState(was);
+    std::size_t splitPast0 = 0;
+    for (std::size_t f = 1; f < K; ++f)
+      for (const std::vector<FlatNode>& tree : was.chains[0].forests[f].trees)
+        splitPast0 += tree.size() > 1 ? 1 : 0;
+    DataReplacement keep;
+    keep.grid = DerivedValueChoice::keep;
+    bool took = swapMultinomialRows(*sampler, corner, keep);
+    sampler->getState(now);
+    bool leaves = true;
+    for (std::size_t f = 0; f < K; ++f)
+      for (const std::vector<FlatNode>& tree : now.chains[0].forests[f].trees)
+        leaves = leaves && tree.size() == 1;
+    check(took && splitPast0 > 0 && leaves,
+          "multinomial setData: rows that empty every node collapse every "
+          "forest's trees to one leaf, past forest 0 among them");
+    ext_rng_destroy(rng);
+  }
+
+  // E6: a row of no trials and a row of weight 0, both past the old rows
+  {
+    MultinomialRows first(30, 0, true), more(48, 0, true);
+    for (std::size_t k = 0; k < K; ++k) more.counts[k * more.n + 40] = 0;
+    more.trials[40] = 0;
+    more.weights[44] = 0.0;
+    ext_rng* rng = makeSeamRng(86u);
+    auto sampler = makeMultinomialSwapSampler(first, &rng);
+    (void) multinomialSwapDraws(*sampler, first, 3);
+    bool took = swapMultinomialRows(*sampler, more);
+    std::vector<double> draws = multinomialSwapDraws(*sampler, more, 4);
+    bool finite = true;
+    for (double v : draws) finite = finite && std::isfinite(v);
+    for (std::size_t f = 0; f < K; ++f)
+      for (double v : TestPeer::totalFitsInForest(sampler->chain(0), f))
+        finite = finite && std::isfinite(v);
+    check(took && finite,
+          "multinomial setData: a row of no trials and one of weight 0 past "
+          "the old rows draw finite fits");
+    ext_rng_destroy(rng);
+  }
+
+  // E7: a mask installed before a swap at the same row count goes with it
+  {
+    MultinomialRows first(40, 0, false), next(40, 0, false);
+    std::vector<double> mask(first.n, 1.0);
+    for (std::size_t i = 0; i < first.n; i += 3) mask[i] = 0.0;
+    ext_rng* rngMasked = makeSeamRng(87u);
+    ext_rng* rngPlain = makeSeamRng(87u);
+    auto masked = makeMultinomialSwapSampler(first, &rngMasked);
+    auto plain = makeMultinomialSwapSampler(first, &rngPlain);
+    (void) multinomialSwapDraws(*masked, first, 3);
+    (void) multinomialSwapDraws(*plain, first, 3);
+    bool installed = masked->setActiveRows(mask.data());
+    bool took = swapMultinomialRows(*masked, next) &&
+                swapMultinomialRows(*plain, next);
+    check(installed && took &&
+            sameBits(multinomialSwapDraws(*masked, next, 4),
+                     multinomialSwapDraws(*plain, next, 4)),
+          "multinomial setData: a mask in force before a swap at the same "
+          "row count goes with the old rows");
+    ext_rng_destroy(rngMasked);
+    ext_rng_destroy(rngPlain);
+  }
+
+  // E9: the swap first gives column 0 a missing value; its directions are
+  // drawn once over every forest, live and saved, as one draw of the chain's
+  // over all of them draws them
+  {
+    MultinomialRows first(50, 0, false);
+    MultinomialRows holed = first;
+    holed.x[7] = std::nan("");
+    ext_rng* rngSwap = makeSeamRng(88u);
+    ext_rng* rngOnce = makeSeamRng(88u);
+    auto swapped = makeMultinomialSwapSampler(first, &rngSwap);
+    auto once = makeMultinomialSwapSampler(first, &rngOnce);
+    (void) multinomialSwapDraws(*swapped, first, 6);
+    (void) multinomialSwapDraws(*once, first, 6);
+    DataReplacement keep;
+    keep.grid = DerivedValueChoice::keep;
+    bool took = swapMultinomialRows(*swapped, holed, keep);
+    const std::uint8_t raised[p] = {1, 0};
+    Chain<ConstantGaussianLeaf>& onceChain = once->chain(0);
+    onceChain.drawMissingDirections(raised, once->savedDrawSlots());
+    SamplerStateData a, b;
+    swapped->getState(a);
+    once->getState(b);
+    bool sameDirections = true;
+    std::size_t rulesPast0 = 0;
+    for (std::size_t f = 0; f < K; ++f) {
+      const ForestStateData& fa = a.chains[0].forests[f];
+      const ForestStateData& fb = b.chains[0].forests[f];
+      sameDirections =
+        sameDirections && sameFlatBits(fa.savedTrees, fb.savedTrees);
+      for (std::size_t t = 0; t < fa.trees.size(); ++t) {
+        if (fa.trees[t].size() != fb.trees[t].size()) continue;
+        for (std::size_t i = 0; i < fa.trees[t].size(); ++i) {
+          if (fa.trees[t][i].variable != 0) continue;
+          sameDirections =
+            sameDirections && fa.trees[t][i].flags == fb.trees[t][i].flags;
+          if (f > 0) ++rulesPast0;
+        }
+      }
+    }
+    check(took && rulesPast0 > 0 && sameDirections &&
+            sameStreamPosition(TestPeer::rng(onceChain),
+                               TestPeer::rng(swapped->chain(0))),
+          "multinomial setData: a column's first missing value draws its "
+          "directions once over every forest, live and saved");
+    ext_rng_destroy(rngSwap);
+    ext_rng_destroy(rngOnce);
+  }
+
+  // the refusals, each leaving the sampler as it was: a multinomial sampler
+  // given no counts, a one-forest sampler given counts, and a sampler whose
+  // coupling carries amplitudes, with or without them
+  {
+    MultinomialRows rows(40, 0, false), other(30, 0, false);
+    ext_rng* rng = makeSeamRng(89u);
+    auto sampler = makeMultinomialSwapSampler(rows, &rng);
+    (void) multinomialSwapDraws(*sampler, rows, 3);
+    SamplerStateData was, now;
+    sampler->getState(was);
+    bool refused = !sampler->setData(other.x.data(), nullptr, other.n,
+                                     nullptr, nullptr, nullptr, 0);
+    sampler->getState(now);
+    check(refused && sampler->numObservations() == rows.n &&
+            statesIdentical(was, now),
+          "multinomial setData: a replacement without counts is refused, the "
+          "sampler untouched");
+
+    std::vector<double> y(other.n);
+    for (std::size_t i = 0; i < other.n; ++i) y[i] = other.x[i];
+    CategoryCounts view = other.view();
+    DataReplacement withCounts;
+    withCounts.categoryCounts = &view;
+    ext_rng* rngOne = makeSeamRng(90u);
+    MultinomialSwapSampler one(other.x.data(), y.data(), other.n, p, nullptr,
+                               nullptr, ResponseFamily::gaussian, 1.0, 3.0,
+                               1.0, SamplerOptions(), &rngOne);
+    one.getState(was);
+    refused = !one.setData(other.x.data(), y.data(), other.n, nullptr, nullptr,
+                           nullptr, 0, nullptr, withCounts);
+    one.getState(now);
+    check(refused && statesIdentical(was, now),
+          "multinomial setData: counts given to a one-forest sampler are "
+          "refused, the sampler untouched");
+
+    std::vector<double> z(other.n);
+    for (std::size_t i = 0; i < other.n; ++i) z[i] = i % 2 == 0 ? 1.0 : 0.0;
+    AmplitudeSpec bcf;
+    bcf.mu.numTrees = 4;
+    bcf.tau.numTrees = 3;
+    bcf.z = z.data();
+    ext_rng* rngBCF = makeSeamRng(91u);
+    MultinomialSwapSampler amplitudes(other.x.data(), y.data(), other.n, p,
+                                      nullptr, nullptr, 1.0, 3.0, 1.0,
+                                      SamplerOptions(), bcf, &rngBCF);
+    amplitudes.getState(was);
+    refused = !amplitudes.setData(other.x.data(), y.data(), other.n, nullptr,
+                                  nullptr, nullptr, 0) &&
+              !amplitudes.setData(other.x.data(), y.data(), other.n, nullptr,
+                                  nullptr, nullptr, 0, nullptr, withCounts);
+    amplitudes.getState(now);
+    check(refused && statesIdentical(was, now),
+          "multinomial setData: a sampler whose coupling carries amplitudes "
+          "refuses a replacement, untouched");
+    ext_rng_destroy(rng);
+    ext_rng_destroy(rngOne);
+    ext_rng_destroy(rngBCF);
+  }
+
+  rngState = savedRngState;
+  printf("ok: multinomial setData\n");
+}
+
 // The category offset on the combiner: the latent is f_ik + o_ik, so the offset
 // enters the margin, is SUBTRACTED back out of the working response, and rides
 // the reported blend. Four facts are under test, each of which a plausible
@@ -17662,6 +18145,7 @@ void runSamplerTests(ext_rng* rng) {
   testMultinomialGrowForestFromRoot();
   testMultinomialCountGrowForestFromRoot();
   testMultinomialSetCounts();
+  testMultinomialSetData();
   testMultinomialCategoryOffset();
   testActiveRowsMultinomialKernel();
   testZeroTrialsMultinomialKernel();

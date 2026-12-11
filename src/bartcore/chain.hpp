@@ -1843,12 +1843,12 @@ public:
 
   /// Installs a BORROWED replacement count matrix (n x K, category-major) and
   /// its per-observation trials; false, installing nothing, when the coupling
-  /// owns no counts. n and K are fixed at creation - every combiner buffer and
-  /// every forest allocation is sized by them - so the host validates the shape
-  /// and this swaps two pointers and recomposes the coupling's zero-trial rows
-  /// into its effective mask, an O(n) pass. The trees carry over, fitted to the
-  /// previous counts; the next sweep forms every per-forest response against
-  /// the new ones.
+  /// owns no counts. K is fixed at creation and n between whole-data
+  /// replacements - every combiner buffer and every forest allocation is sized
+  /// by them - so the host validates the shape and this swaps two pointers
+  /// and recomposes the coupling's zero-trial rows into its effective mask,
+  /// an O(n) pass. The trees carry over, fitted to the previous counts; the
+  /// next sweep forms every per-forest response against the new ones.
   bool setCounts(const int* counts, const int* trials) {
     if (!supportsCountsMutation()) return false;
     combiner_->setCounts(counts, trials);
@@ -1880,7 +1880,8 @@ public:
   /// Installs a BORROWED n x K category offset (category-major, like the
   /// counts) on the coupling's linear predictor, or clears it at a null
   /// pointer; false, installing nothing, when the coupling owns no such
-  /// predictor. n and K are fixed at creation, so the host validates the shape.
+  /// predictor. K is fixed at creation and n between whole-data replacements,
+  /// so the host validates the shape.
   ///
   /// The capability is the counts one: a coupling whose response is an n x K
   /// count matrix is exactly a coupling with an n x K linear predictor to
@@ -4506,22 +4507,25 @@ public:
         tree.repartitionSubtree(data_, 0);
   }
 
-  /// First phase of a whole-data replacement: recover every tree's leaf
-  /// parameters against the current fits and partitions, before the store or
-  /// any per-observation storage moves.
+  /// First phase of a whole-data replacement: recover every forest's leaf
+  /// parameters, one set per forest in forest order, against the current
+  /// fits and partitions, before the store or any per-observation storage
+  /// moves.
   ///
-  /// SINGLE FOREST ONLY, as applyNewData is. A multi-forest lift is not a loop
-  /// over forests_: each forest's amplitude basis is held at the observation
-  /// count it was installed at, so a replacement that moves n would over-read
-  /// every basis and a fixed-n one would re-pair old bases with new rows. The
-  /// bases have to arrive in the same call, so the caller refuses the shape
-  /// instead.
-  void recoverTreeParameters(TreeParameters& params) {
-    assert(forests_.size() == 1);
-    Forest<L, ResidT>& forest = forests_[0];
-    params.resize(forest.numTrees);
-    for (size_t t = 0; t < forest.numTrees; ++t)
-      recoverLeafParameters(forest, t, params[t]);
+  /// Not for a coupling that carries amplitudes, as applyNewData is not: each
+  /// forest's amplitude basis is held at the observation count it was
+  /// installed at, so a replacement that moves n would over-read every basis
+  /// and a fixed-n one would re-pair old bases with new rows. The bases would
+  /// have to arrive in the same call, so the caller refuses the shape.
+  void recoverTreeParameters(ForestParameters& params) {
+    assert(combiner_ == nullptr || combiner_->totalAmplitudes() == 0);
+    params.resize(forests_.size());
+    for (size_t f = 0; f < forests_.size(); ++f) {
+      Forest<L, ResidT>& forest = forests_[f];
+      params[f].resize(forest.numTrees);
+      for (size_t t = 0; t < forest.numTrees; ++t)
+        recoverLeafParameters(forest, t, params[f][t]);
+    }
   }
 
   /// Companion first phase for the variance forest: the node-indexed leaf
@@ -4542,10 +4546,13 @@ public:
   /// freshly rebuilt cuts: swap the response state (sigma is preserved on
   /// the original scale), resize per-observation storage, remap split
   /// indices onto the new cut grid, re-route, and collapse anything left
-  /// invalid or empty. Node averages are left stale; run() recomputes them.
-  /// varianceParams carries recoverVarianceParameters' factors and is read
-  /// only under a variance forest. SINGLE FOREST ONLY; recoverTreeParameters
-  /// states what a multi-forest lift would take.
+  /// invalid or empty, in every forest. Node averages are left stale; run()
+  /// recomputes them. \p params holds recoverTreeParameters' sets, one per
+  /// forest. varianceParams carries recoverVarianceParameters' factors and is
+  /// read only under a variance forest. Not for a coupling that carries
+  /// amplitudes (recoverTreeParameters). A coupling that owns its counts
+  /// takes the new rows' counts, weights and category offsets from
+  /// replacement.categoryCounts and the weights (ForestCombiner::resizeRows).
   ///
   /// A whole-data replacement ALWAYS re-anchors the gaussian transform - there
   /// is no updateScale to pin it with - so a variance forest is re-anchored
@@ -4577,31 +4584,34 @@ public:
   /// every one after it a single leaf (settleAfterAllocationFailure), the
   /// leaf covariates gathered again from the store. Where it changed, that
   /// storage, the response's and the leaf covariates are sized in turn, and
-  /// an exception between them is not settled.
+  /// an exception between them is not settled; nor is one out of a
+  /// coupling's per-row buffers, which can allocate at either count.
   void applyNewData(const double* y, const double* weights,
                     const double* offset,
                     const std::vector<std::vector<double>>& oldCutPoints,
-                    TreeParameters& params,
+                    ForestParameters& params,
                     const TreeParameters& varianceParams,
                     SavedDrawSlots kept = SavedDrawSlots(),
                     const std::uint8_t* raisedMissing = nullptr,
                     const DataReplacement& replacement = {},
                     const ReplacementLeafRows& leafRows = {}) {
-    assert(forests_.size() == 1);
-    Forest<L, ResidT>& forest = forests_[0];
+    assert(combiner_ == nullptr || combiner_->totalAmplitudes() == 0);
     size_t n = data_.numObservations;
-    bool numObservationsChanged =
-      n * forest.numTrees != forest.indexBuffer.size();
+    // every forest's totals are sized to the chain's rows, a forest of no
+    // trees included
+    bool numObservationsChanged = forests_[0].totalFits.size() != n;
     bool varianceCountChanged =
       varianceForest_ && varianceForest_->numObservations() != n;
     if (numObservationsChanged) {
-      forest.indexBuffer.resize(n * forest.numTrees);
-      if constexpr (leafIsConstant)
-        forest.leafOf.assign(n * forest.numTrees, 0);
-      else
-        forest.treeFits.resize(n * forest.numTrees);
-      forest.totalFits.resize(n);
-      forest.treeY.resize(n);
+      for (Forest<L, ResidT>& forest : forests_) {
+        forest.indexBuffer.resize(n * forest.numTrees);
+        if constexpr (leafIsConstant)
+          forest.leafOf.assign(n * forest.numTrees, 0);
+        else
+          forest.treeFits.resize(n * forest.numTrees);
+        forest.totalFits.resize(n);
+        forest.treeY.resize(n);
+      }
     }
     // the variance forest lives outside forests_ and pins seven n-sized
     // allocations at the creation count, so a replacement data set of a
@@ -4616,7 +4626,8 @@ public:
       // before the leaf was reinitialized do not
       if constexpr (L::hasVectorParams || L::hasFunctionParams)
         if (!numObservationsChanged)
-          forest.leaf.regatherTrainingCovariates(data_);
+          for (Forest<L, ResidT>& forest : forests_)
+            forest.leaf.regatherTrainingCovariates(data_);
       settleAfterAllocationFailure();
       throw;
     }
@@ -4628,21 +4639,22 @@ public:
   void replaceData(const double* y, const double* weights,
                    const double* offset,
                    const std::vector<std::vector<double>>& oldCutPoints,
-                   TreeParameters& params,
+                   ForestParameters& params,
                    const TreeParameters& varianceParams, SavedDrawSlots kept,
                    const std::uint8_t* raisedMissing,
                    const DataReplacement& replacement,
                    const ReplacementLeafRows& leafRows,
                    bool numObservationsChanged, bool varianceCountChanged) {
-    Forest<L, ResidT>& forest = forests_[0];
     size_t n = data_.numObservations;
     // every tree indexes rows the store no longer holds until it is re-routed
     markRebuildAt(0, 0);
 
-    // the old standardization, its mark read at the old rows in
-    LeafStandardization previousStandardization;
+    // each forest's old standardization, its mark read at the old rows in
+    std::vector<LeafStandardization> previousStandardizations;
     if constexpr (L::hasVectorParams)
-      previousStandardization = forest.leaf.standardization(leafRows.before);
+      for (Forest<L, ResidT>& forest : forests_)
+        previousStandardizations.push_back(
+          forest.leaf.standardization(leafRows.before));
 
     weights_ = weights;
     double previousSigmaScale = varianceScaleAnchor();
@@ -4664,8 +4676,15 @@ public:
     // the data's scale moved with the transform
     translateNamedSds();
 
-    misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-    forest.totalFitsScale = 1.0;
+    // a coupling that owns its counts takes the new rows' buffers; the host
+    // installs their mask afterward, as on every family
+    if (const CategoryCounts* rows = replacement.categoryCounts) {
+      combiner_->resizeRows();
+      combiner_->setCounts(rows->counts, rows->trials);
+      combiner_->setWeights(weights);
+      combiner_->setCategoryOffset(rows->offset);
+      combiner_->setCategoryTestOffset(rows->testOffset);
+    }
 
     // standardization constants derived over the replacement data, kept or
     // taken, as the grid is, and the covariates gathered for its rows under
@@ -4676,44 +4695,54 @@ public:
     // cold-start at zero instead (the next sweep's draws replace them);
     // structures still carry through the split remap.
     std::vector<double> held;
-    if constexpr (L::hasVectorParams) {
-      forest.leaf.reinitialize(
-        data_, replacementStandardization(forest.leaf, replacement, held),
-        leafRows.derive);
-      convertLinearForest(forest, params, previousStandardization, kept,
-                          leafRows.after);
-    } else if constexpr (L::hasFunctionParams) {
-      forest.leaf.reinitialize(
-        data_, replacementStandardization(forest.leaf, replacement, held),
-        leafRows.derive);
-      for (size_t t = 0; t < forest.numTrees; ++t)
-        params[t].assign(forest.trees[t].nodes.size(), 0.0);
+    for (size_t f = 0; f < forests_.size(); ++f) {
+      Forest<L, ResidT>& forest = forests_[f];
+      misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
+      forest.totalFitsScale = 1.0;
+      if constexpr (L::hasVectorParams) {
+        forest.leaf.reinitialize(
+          data_, replacementStandardization(forest.leaf, replacement, held),
+          leafRows.derive);
+        convertLinearForest(forest, params[f], previousStandardizations[f],
+                            kept, leafRows.after);
+      } else if constexpr (L::hasFunctionParams) {
+        forest.leaf.reinitialize(
+          data_, replacementStandardization(forest.leaf, replacement, held),
+          leafRows.derive);
+        for (size_t t = 0; t < forest.numTrees; ++t)
+          params[f][t].assign(forest.trees[t].nodes.size(), 0.0);
+      }
     }
     (void) leafRows;
 
-    size_t paramStride = 1;
-    if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
-
+    // once over every forest and saved draw, so the generator advances as a
+    // single draw over them all
     if (raisedMissing != nullptr) drawMissingDirections(raisedMissing, kept);
-    for (size_t t = 0; t < forest.numTrees; ++t) {
-      markRebuildAt(0, t);
-      forest.trees[t].mapOldCutPointsOntoNew(data_, oldCutPoints, params[t],
-                                             paramStride,
-                                             replacement.placement);
-      if (numObservationsChanged)
-        forest.trees[t].resetObservations(forest.indexBuffer.data() + t * n, n);
-      forest.trees[t].repartitionSubtree(data_, 0);
-      forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                         params[t], paramStride);
-      repairInfeasibleMonotoneTree(forest, t, params[t]);
-      if constexpr (!L::hasVectorParams) {
-        setTreeFitsFromParameters(forest, t, params[t]);
-      } else {
-        forest.paramsByTree[t] = params[t];
-        setTreeFitsFromParameterBlocks(forest, t, params[t]);
+    for (size_t f = 0; f < forests_.size(); ++f) {
+      Forest<L, ResidT>& forest = forests_[f];
+      size_t paramStride = 1;
+      if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
+      for (size_t t = 0; t < forest.numTrees; ++t) {
+        markRebuildAt(f, t);
+        forest.trees[t].mapOldCutPointsOntoNew(data_, oldCutPoints,
+                                               params[f][t], paramStride,
+                                               replacement.placement);
+        if (numObservationsChanged)
+          forest.trees[t].resetObservations(forest.indexBuffer.data() + t * n,
+                                            n);
+        forest.trees[t].repartitionSubtree(data_, 0);
+        forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
+                                           params[f][t], paramStride);
+        repairInfeasibleMonotoneTree(forest, t, params[f][t]);
+        if constexpr (!L::hasVectorParams) {
+          setTreeFitsFromParameters(forest, t, params[f][t]);
+        } else {
+          forest.paramsByTree[t] = params[f][t];
+          setTreeFitsFromParameterBlocks(forest, t, params[f][t]);
+        }
+        if constexpr (leafIsConstant) rebuildLeafOf(forest, t);
+        addTreeFitsToTotal(forest, t);
       }
-      if constexpr (leafIsConstant) rebuildLeafOf(forest, t);
-      addTreeFitsToTotal(forest, t);
     }
     // the variance trees still index rows the store no longer holds
     if (varianceForest_)
@@ -4725,7 +4754,7 @@ public:
 
     // re-anchor the variance forest, sized above, through the rebuilt grid
     // with the factors recovered before the store moved. Appended after the
-    // forest-0 body: nothing above it moves, so a homoscedastic chain draws
+    // mean forests: nothing above it moves, so a homoscedastic chain draws
     // what it drew.
     if (varianceForest_) {
       refreshVarianceForest(&oldCutPoints, &varianceParams,

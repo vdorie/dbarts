@@ -748,13 +748,41 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
           fuzzFillColumn(opRng, spec.cols[j], nullptr, n2,
                          spec.cols[j].type == ColumnKind::categorical ? 0 : 2,
                          nx.data() + j * n2);
-        fuzzFillResponse(opRng, spec.family, nx.data(), n2, p, ny.data());
         double* xb = arena.keep(std::move(nx));
-        double* yb = arena.keep(std::move(ny));
         // the fuzzer's factor values are drawn from each column's own level
         // table, so the replacement is always ingestible
-        check(s.setData(xb, yb, n2, nullptr, nullptr, nullptr, 0),
-              "fuzz setData ingests the replacement");
+        if (s.supportsCountsMutation()) {
+          // a counts-owning coupling takes its rows' counts, trials and,
+          // half the time, a category offset, all at the new row count; a
+          // row is sometimes left with no trials
+          size_t K = s.numReportedLocations();
+          std::vector<int> counts(n2 * K, 0), trials(n2, 0);
+          for (size_t i = 0; i < n2; ++i)
+            for (size_t k = 0; k < K; ++k) {
+              counts[k * n2 + i] = static_cast<int>(fuzzInt(opRng, 3));
+              trials[i] += counts[k * n2 + i];
+            }
+          const double* offset = nullptr;
+          if (fuzzUnif(opRng) < 0.5) {
+            std::vector<double> values(n2 * K);
+            for (double& v : values) v = 0.8 * (fuzzUnif(opRng) - 0.5);
+            offset = arena.keep(std::move(values));
+          }
+          liveCounts = arena.keep(std::move(counts));
+          liveTrials = arena.keep(std::move(trials));
+          liveCategoryOffset = offset;
+          CategoryCounts rows{liveCounts, liveTrials, offset};
+          DataReplacement replacement;
+          replacement.categoryCounts = &rows;
+          check(s.setData(xb, nullptr, n2, nullptr, nullptr, nullptr, 0,
+                          nullptr, replacement),
+                "fuzz setData ingests the replacement");
+        } else {
+          fuzzFillResponse(opRng, spec.family, xb, n2, p, ny.data());
+          double* yb = arena.keep(std::move(ny));
+          check(s.setData(xb, yb, n2, nullptr, nullptr, nullptr, 0),
+                "fuzz setData ingests the replacement");
+        }
         if (!currentX.empty()) currentX.assign(xb, xb + n2 * p);
         snprintf(line, sizeof line, "op%d setData n=%zu", op, n2);
         record(line);
@@ -968,10 +996,10 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
       // sometimes empty so the zero-trial composition runs under the fuzz
       // invariants - because the contract is host-enforced; the hostile-input
       // arm belongs at the bridge, which probes it.
-      // n and K are read from the LIVE sampler at op time, so a later widening
-      // of the multi-forest mask admitting setData could not meet a
-      // stale-sized buffer here. NEITHER new op has an oracle for its own
-      // EFFECT: the draws move and the fuzz compares draws to nothing, so
+      // n and K are read from the LIVE sampler at op time, so a setData that
+      // moved n leaves no stale-sized buffer here. NEITHER new op has an
+      // oracle for its own EFFECT: the draws move and the fuzz compares draws
+      // to nothing, so
       // these are REACHABILITY ops whose oracles are I1, the ASAN leg, and
       // I4 - the counts ride no wire block, so a later OP_STATE in the same
       // stream is the state round trip across a swap.
@@ -1133,9 +1161,10 @@ static void fuzzRunConstant(const ConfigSpec& spec, std::uint32_t seed,
 // The multi-forest op surface: the transactional predictor paths, the
 // per-observation session in both its committing and its abandoned flavor, the
 // forced refresh, setCutPoints, run, the state round trip and the warm-start
-// grow-from-root initializer. setData, setResponse, setWeights and setOffset
-// are refused for a multi-forest sampler at the bridge
-// (test-multi-forest-seam.R). OP_PER_OBS asserts, across the whole surface,
+// grow-from-root initializer. setResponse, setWeights and setOffset are
+// refused for a multi-forest sampler at the bridge (test-multi-forest-seam.R),
+// and so is setData but on the multinomial runs, which add it with the counts.
+// OP_PER_OBS asserts, across the whole surface,
 // that finalize never returns false - the guarded set is always a subset of
 // the revalidated set, so an empty leaf it did not catch cannot occur - and
 // OP_SESSION_ABANDON asserts that a dropped session leaves the sampler
@@ -2210,18 +2239,18 @@ static void testMutationFuzzer(int numSeeds) {
                  fuzzMultiForestMask};
   ConfigSpec bcfCat{"bcf-categorical", ResponseFamily::gaussian,
                     {ord, cat4, ord}, 2, fuzzMultiForestMask};
-  // the multinomial rows carry the response-side ops on top of that mask;
-  // the two-chain row is what drives Sampler::setCounts' and
+  // the multinomial rows carry the response-side ops and setData on top of
+  // that mask; the two-chain row is what drives Sampler::setCounts' and
   // setCategoryOffset's per-chain fan-out and I1's chain stride
+  const unsigned multinomialOps =
+    fuzzMultiForestMask | fuzzCountsOps | (1u << OP_SET_DATA);
   ConfigSpec multinomial{"multinomial", ResponseFamily::logistic,
-                         {ord, ord, ord}, 1,
-                         fuzzMultiForestMask | fuzzCountsOps};
+                         {ord, ord, ord}, 1, multinomialOps};
   ConfigSpec multinomialMiss{"multinomial-missing", ResponseFamily::logistic,
-                             {ordMiss, cat3Miss, ord}, 1,
-                             fuzzMultiForestMask | fuzzCountsOps};
+                             {ordMiss, cat3Miss, ord}, 1, multinomialOps};
   ConfigSpec multinomialChains{"multinomial-multichain",
                                ResponseFamily::logistic, {ord, ord, ord}, 2,
-                               fuzzMultiForestMask | fuzzCountsOps};
+                               multinomialOps};
 
   const int numOps = 40;
   for (int sd = 0; sd < numSeeds; ++sd) {

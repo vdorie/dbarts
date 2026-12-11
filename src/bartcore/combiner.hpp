@@ -1032,9 +1032,10 @@ struct ForestCombiner {
   }
 
   /// Whether this coupling OWNS its response as a count matrix that can be
-  /// replaced on a live sampler at fixed n and K. True only for a combiner
-  /// whose response is the borrowed counts it reads directly - the chain's y
-  /// is not that response, so the response-side conduit
+  /// replaced on a live sampler at fixed K, n fixed between whole-data
+  /// replacements (resizeRows). True only for a combiner whose response is
+  /// the borrowed counts it reads directly - the chain's y is not that
+  /// response, so the response-side conduit
   /// (supportsResponseMutation) cannot express the swap and must not be
   /// widened to it. Defaults false so a future coupling stays refused at the
   /// bridge until it is audited.
@@ -1045,6 +1046,15 @@ struct ForestCombiner {
   /// lifetime, as the constructed pair is, and both are re-read from scratch on
   /// the next sweep - the coupling caches nothing derived from either.
   virtual void setCounts(const int*, const int*) {}
+
+  /// Sizes the per-row scratch to the store's observation count after a
+  /// whole-data replacement and drops every borrowed per-row buffer and
+  /// the mask, which describe the old rows; inert unless a subclass carries
+  /// them. Composes nothing: the chain then installs the new rows' buffers
+  /// through setCounts, setWeights, setCategoryOffset and
+  /// setCategoryTestOffset, in that order, and the host the new rows' mask.
+  /// Reached only where supportsCountsMutation holds.
+  virtual void resizeRows() {}
 
   /// Swaps the borrowed n x K offset on the coupling's own linear predictor,
   /// clearing it at a null pointer; inert unless a subclass carries one. It is
@@ -1953,8 +1963,9 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   bool testFitsAreDefined() const override { return true; }
   bool logLikelihoodIsDefined() const override { return false; }
 
-  /// The response IS the count matrix here, so it is replaceable at fixed n and
-  /// K: every quantity derived from it (the margins, omega, the working
+  /// The response IS the count matrix here, so it is replaceable at fixed K,
+  /// and at fixed n between whole-data replacements (resizeRows): every
+  /// quantity derived from it (the margins, omega, the working
   /// response) is per-sweep scratch the next sweep rebuilds, and the leaf
   /// calibration is the data-independent pi*sqrt(3)/sqrt(2) anchor, so nothing
   /// carries an old count forward. The trees do carry over, fitted to the
@@ -1962,7 +1973,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   bool supportsCountsMutation() const override { return true; }
 
   /// Installs a replacement count matrix and its per-observation trials, both
-  /// borrowed and both sized to the constructed n and K (the host validates the
+  /// borrowed and both sized to the current n and K (the host validates the
   /// shape; nothing here can grow a buffer). Not a pointer swap alone: the
   /// zero-trial rows are recomposed into the effective mask, an O(n) pass, so a
   /// row the new counts empty leaves the likelihood and one they fill
@@ -1980,8 +1991,31 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     composeEffectiveRows();
   }
 
+  /// The per-row scratch sized to the new n: omega at creation's 1/4 on every
+  /// row, since formForestResponse divides by the omega of a row whose
+  /// precision is 0, and the margins, suffix, prefix, blend and per-forest
+  /// handoffs. The mask, the effective mask and the borrowed weights, offset
+  /// and test offset go, as they name the old rows; setCounts installs the
+  /// new trials before setWeights recomposes against them. raw_ is sized by
+  /// setCategoryOffset, and the test slabs on first use.
+  void resizeRows() override {
+    std::size_t n = data_.numObservations;
+    omega_.assign(n * numCategories_, 0.25);
+    margins_.resize(n);
+    suffix_.resize(n * numCategories_);
+    prefix_.resize(n);
+    combined_.resize(n * numCategories_);
+    forestResponse_.resize(n);
+    forestWeights_.resize(n);
+    activeRows_.clear();
+    effectiveRows_.clear();
+    weights_ = nullptr;
+    offset_ = nullptr;
+    testOffset_ = nullptr;
+  }
+
   /// Installs a replacement n x K category offset, borrowed and sized to the
-  /// constructed n and K, or clears it at a null pointer. The latent becomes
+  /// current n and K, or clears it at a null pointer. The latent becomes
   /// f_ik + o_ik: the margins C_ik are formed over the OFFSET fits, the working
   /// response subtracts o_if back off (forest f estimates f_if, not the sum),
   /// and the reported softmax is taken over the offset fits, so the offset
@@ -2029,11 +2063,11 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// category f only" restricts no likelihood at all. Only the global mask is
   /// well-posed here, which is why this takes no forest index.
   ///
-  /// The mask is length-n and n is fixed at creation for a multi-forest chain
-  /// (whole-data replacement is refused outright), so an installed mask cannot
-  /// go stale. A count or offset swap leaves it standing: it names rows, not
-  /// responses. Clearing it does not re-admit a zero-trial row, which stays
-  /// out through the composed effective mask.
+  /// The mask is length-n and n is fixed between whole-data replacements,
+  /// which drop it (resizeRows), so an installed mask cannot go stale. A count
+  /// or offset swap leaves it standing: it names rows, not responses.
+  /// Clearing it does not re-admit a zero-trial row, which stays out through
+  /// the composed effective mask.
   ///
   /// A row the mask switches back in needs no redraw here: omega is per-sweep
   /// scratch, each category's column drawn against the current margins by
@@ -2045,7 +2079,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     composeEffectiveRows();
   }
 
-  /// Installs the whole counts, borrowed and sized to the constructed n, or
+  /// Installs the whole counts, borrowed and sized to the current n, or
   /// clears them at a null pointer: the next sweep draws PG(w_i n_i, .) and
   /// forms kappa w_i (y_if - n_i/2), and a count of 0 is composed into the
   /// effective mask beside the zero-trial rows. omega is per-sweep scratch, so
