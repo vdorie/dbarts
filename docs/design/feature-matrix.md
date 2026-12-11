@@ -74,7 +74,7 @@ combined out-of-sample fit defined at all
 | logistic | S [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) [f8] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`LogisticResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | ordinal | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`OrdinalResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | nbinom | R, but 0/1 [`isMaskedWeightFamily`](../../R/spec.R) / S, bridge [`NBResponse::setWeights`](../../src/bartcore/model.hpp) [f14] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`NBResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| multinom | R [`refuseCountsMutation`](../../R/bartcore.R) / S, bridge [`MultinomialForestCombiner::setWeights`](../../src/bartcore/combiner.hpp) [f9] [f14] | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | R ["reports nothing, by a DECIDED decline"](multinomial.md) | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| multinom | S [`MultinomialForestCombiner::setWeights`](../../src/bartcore/combiner.hpp) [f14] | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | R ["reports nothing, by a DECIDED decline"](multinomial.md) | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | aft | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | S, no variance forest [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) / R, variance forest [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`AFTResponse::latents`](../../src/bartcore/model.hpp) | S [`AFTResponse::setOffset`](../../src/bartcore/model.hpp), a variance forest re-anchored with it [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | hazard | as probit [f5] | as probit | as probit | as probit | as probit |
 | hurdle | - [f10] | - | - | - | - |
@@ -84,7 +84,8 @@ combined out-of-sample fit defined at all
 Mutation channels and row subsetting read off the table: `setWeights`/`setSigma`/`getLatents`
 follow their columns; `updateScale = TRUE`, on `setResponse`, `setOffset`, `setWeights` and
 `setActiveRows`, follows the unit-scale column (a no-op where the transform is fixed, refused
-where a re-anchor would break a coupling's or a variance forest's calibration); test predictors, offsets and `predict()` follow the test-fits column;
+where a re-anchor would break a coupling's or a variance forest's calibration), except multinomial's `setWeights` and
+`setActiveRows`, which take it and derive nothing; test predictors, offsets and `predict()` follow the test-fits column;
 `setResponse`/`setOffset`/`setPredictor` (+ per-observation) are open wherever a sampler
 exists, except multinomial takes `setResponse` only as its count matrix and blocks `setOffset` ([f9]) and hurdle has
 none. Three exceptions
@@ -96,7 +97,8 @@ follow from no column:
   although the channel is open ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
 - Whole-data `setData` (n free) is narrower than `setPredictor`: it needs a sampler that owns
   its predictors ([`refusePredictorMutation`](../../src/R_interface_bartcore.cpp) refuses a data-handle view and a CSC-built
-  design), and is refused above one forest ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) and, since a
+  design), and is refused above one forest ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) but on multinomial,
+  whose data carry the n x K count matrix ([`takeDataCounts`](../../R/bartcore.R)), and, since a
   replacement may change n, for aft too
   (["fix the censoring structure at creation"](../../src/R_interface_bartcore.cpp) on that conduit; the status itself moves
   through `$setResponse(y, status = )`).
@@ -223,7 +225,7 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | SBC at full chain length (r/agg.psi ridge) | nbinom | docs/plans/sbc-family-tiers.md |
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
-| Whole-data `setData` | bcf, multinomial | docs/design/model-space-survey.md, Doors 1 and 3 |
+| Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 
 **Not gaps** - structurally impossible or settled by decision, not open work:
@@ -302,11 +304,12 @@ leaves in.
 model change: [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) redraws omega against the new counts, and
 the creation-time positive-integer policy holds on every conduit.
 
-[f9] Multinomial carries a counts response: the R surface refuses a weight vector, and the shared counts guard, keyed
-on `samplerCarriesCounts`, blocks every mutation conduit that would touch the response ([`refuseCountsMutation`](../../R/bartcore.R); full
+[f9] Multinomial carries a counts response: the shared counts guard, keyed on `samplerCarriesCounts`, blocks every
+mutation conduit that would touch the response ([`refuseCountsMutation`](../../R/bartcore.R); full
 inventory [1. Problem statement and inventory](multinomial-mutation-arc.md#1-problem-statement-and-inventory)), except
 `setResponse`, which takes the response as its formula writes it, the n x K count matrix, and refuses a vector
-([`bartcoreSamplerSetCounts`](../../R/bartcore.R); dec-B628). A binomial sampler, a logistic one whose data carry
+([`bartcoreSamplerSetCounts`](../../R/bartcore.R); dec-B628), `setData`, whose data carry that matrix
+([`takeDataCounts`](../../R/bartcore.R); dec-B640), and `setWeights`, which takes whole counts ([f14]). A binomial sampler, a logistic one whose data carry
 counts of successes and failures, takes `setResponse` as the n x 2 matrix or a vector of successes, and `setData`
 ([`bartcoreSamplerSetBinomialResponse`](../../R/bartcore.R)).
 
@@ -338,6 +341,6 @@ refused under aft as always, since a whole-data replacement may change n
 through `$setResponse(y, status = )`.
 
 [f14] The bridge and engine take nbinom and multinomial weights as counts, a row of count w drawn as its w copies and
-a count of 0 a row out ([frequency-weights.md](../plans/frequency-weights.md)); the R surface refuses them, but nbinom's
-0/1, until that plan's R slice.
+a count of 0 a row out ([frequency-weights.md](../plans/frequency-weights.md)); the R surface takes multinomial's, and
+refuses nbinom's but 0/1, until that plan's R slice.
 

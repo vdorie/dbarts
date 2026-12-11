@@ -144,12 +144,28 @@ validCategoryNames <- function(names) {
 ## are partial or repeat (a hand-built data object) unless it carries those
 ## names in their places. The sampler's record is only ever written with the
 ## names it already holds, so a reordered or renamed matrix cannot relabel its
-## categories.
-matchCountColumns <- function(counts, recorded) {
-  given <- colnames(counts)
-  if (is.null(given)) {
+## categories. 'order' is countColumnOrder's, for a caller that puts other
+## matrices in the same order.
+matchCountColumns <- function(
+  counts,
+  recorded,
+  order = countColumnOrder(counts, recorded)
+) {
+  counts <- counts[, order, drop = FALSE]
+  if (is.null(colnames(counts))) {
     colnames(counts) <- recorded
-    return(counts)
+  }
+  counts
+}
+
+## The columns of 'counts' in the order of the categories the sampler records,
+## by matchCountColumns' rule: their positions, or a permutation where the
+## matrix is matched by name.
+countColumnOrder <- function(counts, recorded) {
+  given <- colnames(counts)
+  positions <- seq_len(ncol(counts))
+  if (is.null(given)) {
+    return(positions)
   }
   # a record that is itself partial or repeats a name has no names to match
   # by: the matrix must be its own names in their places
@@ -160,7 +176,7 @@ matchCountColumns <- function(counts, recorded) {
         "or none"
       )
     }
-    return(counts)
+    return(positions)
   }
   if (!validCategoryNames(given)) {
     stop(
@@ -170,7 +186,7 @@ matchCountColumns <- function(counts, recorded) {
     )
   }
   if (is.null(recorded)) {
-    return(counts)
+    return(positions)
   }
   foreign <- setdiff(given, recorded)
   if (length(foreign) > 0L) {
@@ -181,7 +197,51 @@ matchCountColumns <- function(counts, recorded) {
       quotedLabels(recorded)
     )
   }
-  counts[, match(recorded, given), drop = FALSE]
+  match(recorded, given)
+}
+
+## The data object a multinomial sampler's $setData takes, the number of rows
+## free: its n x K counts, refused where it carries none, held to the rules
+## $setResponse holds a count matrix to and put in the sampler's category
+## order, both category offsets put in that same order, as dbartsData() lines
+## them up with the counts' own columns, and y their row sums. The object's
+## record of how the response was written is its own.
+takeDataCounts <- function(sampler, newData) {
+  current <- dataCounts(sampler$data)
+  counts <- dataCounts(newData)
+  if (is.null(counts)) {
+    carriesFactor <- newData@response.type %in%
+      c("factor", "ordered factor", "character")
+    stop(
+      "$setData: a multinomial sampler's data carry its response as the ",
+      "n x K count matrix, which 'newData' does not; ",
+      if (carriesFactor) {
+        "'newData' carries a factor; give its n x K count matrix, built "
+      } else {
+        "build it "
+      },
+      "with dbartsData(x, counts = )"
+    )
+  }
+  if (ncol(counts) != ncol(current)) {
+    stop("$setData: 'counts' must have ", ncol(current), " categories")
+  }
+  counts <- validateMultinomialCounts(
+    counts,
+    nrow(newData@x),
+    seq_len(nrow(newData@x))
+  )
+  order <- countColumnOrder(counts, colnames(current))
+  newData@counts <- matchCountColumns(counts, colnames(current), order)
+  if (!is.null(newData@offset.category)) {
+    newData@offset.category <- newData@offset.category[, order, drop = FALSE]
+  }
+  if (!is.null(newData@offset.category.test)) {
+    newData@offset.category.test <-
+      newData@offset.category.test[, order, drop = FALSE]
+  }
+  newData@y <- as.double(rowSums(newData@counts))
+  newData
 }
 
 ## 'labels' as a quoted, comma-separated list for a refusal
@@ -1990,6 +2050,9 @@ bartcoreSamplerSetData <- function(
   )
   if (ncol(newData@x) != ncol(sampler$data@x)) {
     stop("$setData: requires the same predictors")
+  }
+  if (samplerCarriesCounts(sampler)) {
+    newData <- takeDataCounts(sampler, newData)
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
   newData <- alignDataFactorLevels(newData, sampler$data@x)

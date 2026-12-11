@@ -33,6 +33,7 @@ test-run-k-after-setleafprior.R   # setLeafPrior then run, k per draw
 test-bcf-mutation-pins.R          # bcf two-forest mutation and reporting
 test-fits-without-offset.R        # one fit of each family: gaussian, probit, logistic, ordinal, aft, student-t, nbinom, bcf, heteroscedastic
 test-multinomial-r5-surface.R     # multinomial sampler, copy, predict, save/load
+test-multinomial-setdata.R        # multinomial setData: owned counts, weights and category buffers change hands
 test-hurdle-surface.R             # hurdle.lognormal fit
 test-binomial-bridge.R            # binomial counts through the bridge
 test-hazard-grid-horizon.R        # discrete-time hazard fit, predict, survival

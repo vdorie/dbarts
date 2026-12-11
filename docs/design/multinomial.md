@@ -345,18 +345,22 @@ both supported (below).
   rows is not consent - and refuses a no-offset call outright while
   EITHER resident offset (train or test) is installed, rather than
   silently reporting the offset-free surface; an explicit all-zero matrix
-  asks for that surface on purpose. setResponse, setWeights and setData
-  otherwise stay refused on the multi-forest grounds every K >= 2 forest
-  sampler shares (refuseMultiForestMutation /
-  refuseMultiForestResponseMutation): applyNewData and revalidateTrees
-  rebuild only forest 0, and multinomial never opts into
-  supportsResponseMutation, so their refusal messages point at the
-  channels above by name rather than reporting a response "fixed at
-  creation", which it no longer is. Case weights are whole counts of the
+  asks for that surface on purpose. setData takes a whole data object
+  whose response is the n x K count matrix, n free: its columns are
+  matched to the categories by name, with both category offsets, and
+  every category forest is replaced as a one-forest sampler's forest is,
+  live splits moving to the new grid by value, saved ones kept as stored,
+  and a column's first missing value drawing its directions once over all
+  forests; data without counts, a factor data object included, are
+  refused. A flat setResponse or setOffset stays refused
+  (refuseMultiForestResponseMutation): multinomial never opts into
+  supportsResponseMutation, so the refusal messages point at the channels
+  above by name. Case weights are whole counts of the
   rows (frequency-weights.md): a row of count w draws PG(w_i n_i, .) with
   kappa w_i (y_ik - n_i/2), a count of 0 composed into the effective mask
-  beside the zero-trial rows; setWeights takes them at updateScale =
-  FALSE, and a non-integer weight stays refused, having no exact sampler.
+  beside the zero-trial rows; setWeights takes them at either updateScale,
+  deriving nothing, and a non-integer weight stays refused, having no
+  exact sampler.
   bartcoreForestFits (a forest's per-observation totalFits) stays
   OFFSET-FREE under either report; softmax_k(bartcoreForestFits(bc, k) +
   offset[, k]) reproduces the reported channel, not

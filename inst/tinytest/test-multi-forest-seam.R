@@ -54,9 +54,10 @@ expect_equal(dim(result.many$test), c(nTest, numSamples, numChains))
 expect_null(dimnames(result.many$train))
 expect_null(dimnames(result.many$test))
 
-# --- multi-forest mutation guard. setData rebuilds forest 0 only
-# (applyNewData), so it is refused outright on a BCF (two-forest) sampler, as
-# is setModel. setResponse is a whole-data
+# --- multi-forest mutation guard. setData is refused outright on a BCF
+# (two-forest) sampler, whose bases are held at the rows they were installed
+# at, as is setModel; a multinomial sampler takes it with its counts
+# (test-multinomial-setdata.R). setResponse is a whole-data
 # mutation that is opt-in rather than refused: BCF's combiner re-derives every
 # per-forest residual from y each sweep and the gaussian response re-maps y
 # through the pinned transform, so at updateScale = FALSE the swap leaves
@@ -291,13 +292,12 @@ expect_error(
   bc.mn$setOffset(rep(0.5, n), updateScale = NA),
   "null direction"
 )
-# case weights are refused at multinomial creation and stay refused after it:
-# the opt-in that opens them for BCF is the combiner's, and this one does not
-# take it - and an integer case weight is row-wise count replication the
-# response matrix already expresses, which is why the hint names it
+# case weights are whole observation counts, at creation and after it: each
+# is that many Polya-Gamma draws, so a fractional one has no meaning
+# (test-multinomial-setdata.R takes whole ones)
 expect_error(
   bc.mn$setWeights(runif(n, 0.5, 1.5)),
-  "row-wise replication"
+  "non-negative whole numbers"
 )
 # the basis column is defined only as the contrast the amplitudes form
 # b_{z_i} against; the capability probe catches a K-forest multinomial that a

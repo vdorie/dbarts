@@ -83,8 +83,8 @@ matrixPath <- file.path(
 
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
-pinNonDash <- c(table1 = 53L, table2 = 24L)
-pinChecks <- c(table1 = 63L, table2 = 27L, prose = 183L)
+pinNonDash <- c(table1 = 52L, table2 = 24L)
+pinChecks <- c(table1 = 62L, table2 = 27L, prose = 184L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -668,7 +668,8 @@ mutate <- list(
         "a draw on count weights"
       ))
     }
-    w <- if (grepl("logistic", v, fixed = TRUE)) {
+    # logistic and multinomial weights are whole counts
+    w <- if (grepl("logistic", v, fixed = TRUE) || v == "multinom") {
       sample(1:3, nr, replace = TRUE)
     } else {
       runif(nr, 0.5, 1.5)
@@ -710,7 +711,8 @@ mutate <- list(
   },
   updateScaleWeights = function(s, v) {
     nr <- length(s$data@y)
-    w <- if (grepl("logistic", v, fixed = TRUE)) {
+    # logistic and multinomial weights are whole counts
+    w <- if (grepl("logistic", v, fixed = TRUE) || v == "multinom") {
       sample(1:3, nr, replace = TRUE)
     } else {
       runif(nr, 0.5, 1.5)
@@ -797,7 +799,6 @@ qualifierVariants <- list(
   "hetero|setWeights|aft" = "aft.var",
   "nbinom|setWeights|but 0/1" = "nbinom",
   "nbinom|setWeights|bridge" = "nbinom.bridge",
-  "multinom|setWeights|bridge" = "multinom.bridge",
   "hetero|getLatents|gaussian" = "hetero",
   "hetero|getLatents|aft" = "aft.var",
   "hazard|flatc|as probit" = c("hazard", "hazard.logistic")
@@ -817,7 +818,6 @@ tableText <- c(
   "hazard|setWeights" = caseWeightsText,
   "aft|setWeights" = "aft \\(survival\\) models do not support case weights",
   "hetero|setWeights|aft" = "aft \\(survival\\) models do not support case weights",
-  "multinom|setWeights" = multinomText,
   "probit|setSigma" = fixedSigmaText,
   "logistic|setSigma" = fixedSigmaText,
   "ordinal|setSigma" = fixedSigmaText,
@@ -1453,20 +1453,22 @@ for (v in samplerVariants) {
 
 # -- prose: updateScale = TRUE on setActiveRows (every variant) and setWeights
 # (where the case-weights cell is S) follows the unit-scale cell: run where it
-# is a no-op or a re-anchor, refused on multinomial and bcf
+# is a no-op or a re-anchor, refused on bcf; multinomial takes it on both and
+# derives nothing
 scaleAnchor <- paste0(
   "`updateScale = TRUE`, on `setResponse`, `setOffset`, `setWeights` and ",
   "`setActiveRows`, follows the unit-scale column"
 )
 for (v in samplerVariants) {
-  refused <- v %in% c("multinom", "bcf")
   for (probe in c("updateScaleActiveRows", "updateScaleWeights")) {
     if (
       probe == "updateScaleWeights" &&
-        !v %in% c("gaussian", "student", "logistic", "hetero", "bcf")
+        !v %in%
+          c("gaussian", "student", "logistic", "hetero", "bcf", "multinom")
     ) {
       next
     }
+    refused <- v == "bcf"
     addMutation(
       "prose",
       sprintf("%-8s %s", v, probe),
@@ -1474,12 +1476,8 @@ for (v in samplerVariants) {
       v,
       probe,
       anchor = scaleAnchor,
-      msg = if (v == "multinom") {
-        multinomText
-      } else if (refused) {
+      msg = if (refused) {
         "does not support a sampler that carries forest amplitudes"
-      } else {
-        NULL
       }
     )
   }
@@ -1517,11 +1515,10 @@ addMutation(
 addMutation(
   "prose",
   "setData multinom",
-  "R",
+  "S",
   "multinom",
   "setData",
-  anchor = dataAnchor,
-  msg = multinomText
+  anchor = dataAnchor
 )
 
 # -- prose: bcf "only" cells, the third hazard spelling

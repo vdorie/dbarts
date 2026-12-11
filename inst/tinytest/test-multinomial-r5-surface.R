@@ -265,14 +265,13 @@ expect_error(
 
 # --- the refusal matrix ------------------------------------------------------
 # every refusal names the CAPABILITY and, where one exists, the channel that
-# serves the caller instead - never a C entry point, which R cannot call
+# serves the caller instead - never a C entry point, which R cannot call.
+# $setData and $setWeights are taken (test-multinomial-setdata.R)
 expect_error(sampler$setResponse(rep(1.0, n)), "n x K count matrix")
 expect_error(sampler$setResponse(rep(1.0, n)), "n x K count matrix")
 expect_error(sampler$setOffset(rep(0.1, n)), "\\$setCategoryOffset")
 expect_error(sampler$setOffset(rep(0.1, n)), "null direction")
-expect_error(sampler$setWeights(rep(1.0, n)), "row-wise replication")
 expect_error(sampler$setSigma(1.0), "no residual scale")
-expect_error(sampler$setData(sampler$data), "fix their data at creation")
 expect_silent(sampler$setModel(sampler$model))
 # a fixed k is the one spread it restates, on every category forest; the
 # write back to the default leaves the draws below as they were
@@ -283,7 +282,7 @@ expect_error(sampler$setLeafPrior(normal(sd = 1)), "softmax calibration map")
 expect_error(sampler$setForestWeights(1L, rep(1.0, n)), "log-sum-exp")
 expect_error(sampler$setForestBasis(1L, rep(1.0, n)), "carry no amplitudes")
 expect_error(sampler$getFitsWithoutOffset(), "softmax probabilities")
-# the four channels whose refusal is R-canonical - raised before the .Call, so
+# the three channels whose refusal is R-canonical - raised before the .Call, so
 # the caller is told which R method serves them - name no C entry point. The
 # rest are the bridge's own backstops and keep its caller-name prefix, which is
 # the shared-guard convention, not a leak.
@@ -291,7 +290,6 @@ multinomialRefusals <- vapply(
   list(
     function() sampler$setResponse(rep(1.0, n)),
     function() sampler$setOffset(rep(0.1, n)),
-    function() sampler$setWeights(rep(1.0, n)),
     function() sampler$setSigma(1.0)
   ),
   function(call) {

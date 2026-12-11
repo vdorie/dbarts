@@ -1,0 +1,256 @@
+# $setData on a multinomial sampler: the rows, and their number, change; the
+# count matrix rides the data object, matched to the sampler's categories by
+# name with both category offsets; the trees are kept, live splits move with
+# a derived grid and the saved draws predict what they predicted. What the
+# softmax cannot take is refused before anything moves.
+
+set.seed(2026)
+K <- 3L
+p <- 3L
+categories <- c("low", "mid", "high")
+rowsOf <- function(n) {
+  x <- matrix(runif(n * p), n, p, dimnames = list(NULL, paste0("x", 1:p)))
+  eta <- cbind(2 * x[, 1L], 2 * x[, 2L] - 1, 0)
+  prob <- exp(eta) / rowSums(exp(eta))
+  trials <- sample.int(3L, n, replace = TRUE)
+  counts <- t(vapply(
+    seq_len(n),
+    function(i) tabulate(sample.int(K, trials[i], TRUE, prob[i, ]), K),
+    integer(K)
+  ))
+  dimnames(counts) <- list(NULL, categories)
+  # not symmetric in the categories, and varying by row
+  offset <- outer(seq_len(n) %% 5 / 10, c(0, 0.3, 1.2), "+")
+  list(x = x, counts = counts, offset = offset)
+}
+d1 <- rowsOf(60L)
+d2 <- rowsOf(45L)
+x.test <- matrix(runif(12L * p), 12L, p, dimnames = list(NULL, colnames(d1$x)))
+offset.test <- outer(seq_len(12L) %% 4 / 10, c(0.5, 0, -0.4), "+")
+labels <- factor(
+  categories[max.col(d1$counts, ties.method = "first")],
+  levels = categories
+)
+# a missing value the new rows do not hold, so the twin needs the flags
+d1$x[5L, 2L] <- NA
+
+control <- dbartsControl(
+  n.chains = 1L,
+  n.samples = 6L,
+  n.burn = 0L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  updateState = FALSE,
+  verbose = FALSE,
+  seed = 11L
+)
+fromFactor <- function() {
+  dbarts(d1$x, labels, family = "multinomial", control = control, n.trees = 8L)
+}
+data2 <- dbartsData(
+  d2$x,
+  counts = d2$counts,
+  offset = d2$offset,
+  test = x.test,
+  offset.test = offset.test
+)
+
+# --- the twin: created on the new data object, given the state -------------
+a <- fromFactor()
+invisible(a$run(4L, 6L))
+a$setData(data2)
+a$storeState()
+b <- new("dbartsSampler", a$control, a$model, a$data)
+b$setState(a$state)
+expect_identical(a$run(), b$run())
+
+# --- the record ---------------------------------------------------------------
+expect_identical(dim(a$run(0L, 3L)$train), c(45L, K, 3L))
+expect_identical(dim(a$run(0L, 3L)$test), c(12L, K, 3L))
+expect_identical(a$data@counts, d2$counts)
+expect_identical(a$data@y, as.double(rowSums(d2$counts)))
+expect_false(a$data@counts.as.factor)
+expect_identical(a$data@offset.category, d2$offset)
+expect_identical(dim(a$predict(x.test, offset.test)), c(12L, K, 6L))
+s <- fromFactor()
+invisible(s$run(0L, 2L))
+s$setData(s$data)
+expect_true(s$data@counts.as.factor)
+
+# --- column order: counts named in another order, with both offsets --------
+permuted <- c(3L, 1L, 2L)
+# dbartsData() lines the offsets up with the counts' own columns
+dataPermuted <- dbartsData(
+  d2$x,
+  counts = d2$counts[, permuted],
+  offset = d2$offset[, permuted],
+  test = x.test,
+  offset.test = offset.test[, permuted]
+)
+ordered <- fromFactor()
+reordered <- fromFactor()
+invisible(ordered$run(2L, 2L))
+invisible(reordered$run(2L, 2L))
+ordered$setData(data2)
+reordered$setData(dataPermuted)
+expect_identical(reordered$data@counts, ordered$data@counts)
+expect_identical(reordered$run(), ordered$run())
+
+# --- the saved draws, across another n and a grid that moves splits ---------
+s <- fromFactor()
+invisible(s$run(4L, 6L))
+before <- s$predict(x.test, offset.test)
+gridBefore <- s$data@cutPoints
+s$setData(dbartsData(d2$x^2, counts = d2$counts))
+expect_false(identical(s$data@cutPoints, gridBefore))
+expect_identical(s$predict(x.test, offset.test), before)
+
+# --- the same data back --------------------------------------------------------
+s$storeState()
+kept <- s$state
+s$setData(s$data)
+s$storeState()
+expect_identical(s$state, kept)
+expect_identical(s$predict(x.test, offset.test), before)
+
+# --- a cleared category test offset leaves the test rows open ---------------
+s <- dbarts(data2, family = "multinomial", control = control, n.trees = 8L)
+s$setData(dbartsData(d1$x[-5L, ], counts = d1$counts[-5L, ], test = x.test))
+expect_null(s$data@offset.category.test)
+expect_null(s$data@offset.category)
+expect_silent(s$setTestPredictor(x.test[1:7, ]))
+expect_identical(dim(s$run(0L, 2L)$test), c(7L, K, 2L))
+
+# --- a save and load re-creates the new data --------------------------------
+s <- fromFactor()
+invisible(s$run(0L, 2L))
+s$setData(data2)
+s$storeState()
+serialized <- tempfile(fileext = ".rds")
+saveRDS(s, serialized)
+restored <- readRDS(serialized)
+unlink(serialized)
+expect_identical(restored$data@counts, d2$counts)
+expect_identical(restored$data@offset.category, d2$offset)
+expect_identical(restored$data@offset.category.test, offset.test)
+expect_identical(
+  restored$predict(x.test, offset.test),
+  s$predict(x.test, offset.test)
+)
+
+# --- refusals, each before anything moves -------------------------------------
+s <- fromFactor()
+invisible(s$run(0L, 2L))
+s$storeState()
+stateBefore <- s$state
+dataBefore <- s$data
+refusedUntouched <- function(call, pattern) {
+  message <- tryCatch(
+    {
+      call()
+      ""
+    },
+    error = conditionMessage
+  )
+  expect_true(grepl(pattern, message, fixed = TRUE), info = message)
+  expect_false(grepl("cannot fit", message, fixed = TRUE))
+  s$storeState()
+  expect_identical(s$state, stateBefore)
+  expect_identical(s$data, dataBefore)
+}
+refusedUntouched(
+  function() s$setData(dbartsData(d2$x, rowSums(d2$counts))),
+  "which 'newData' does not; build it with dbartsData(x, counts = )"
+)
+refusedUntouched(
+  function() s$setData(dbartsData(d2$x, labels[1:45])),
+  "'newData' carries a factor; give its n x K count matrix"
+)
+refusedUntouched(
+  function() s$setData(dbartsData(d2$x, counts = d2$counts[, 1:2])),
+  "$setData: 'counts' must have 3 categories"
+)
+renamed <- d2$counts
+colnames(renamed)[2L] <- "middle"
+refusedUntouched(
+  function() s$setData(dbartsData(d2$x, counts = renamed)),
+  "'middle'"
+)
+refusedUntouched(
+  function() {
+    s$setData(dbartsData(d2$x, counts = d2$counts, weights = rep(1.5, 45L)))
+  },
+  "whole numbers"
+)
+# a J < K matrix past the R checks is refused at the bridge, at both doors
+short <- s$data
+short@counts <- short@counts[, 1:2]
+refusedUntouched(
+  function() {
+    .Call(
+      dbarts:::C_dbarts_bartcore_setData,
+      s$getPointer(),
+      short,
+      "derive",
+      "derive",
+      "derive",
+      NULL,
+      NULL
+    )
+  },
+  "$setData: multinomial counts must be an integer matrix of 60 observations"
+)
+refusedUntouched(
+  function() {
+    .Call(
+      dbarts:::C_dbarts_bartcore_setCounts,
+      s$getPointer(),
+      d1$counts[, 1:2]
+    )
+  },
+  "$setResponse: multinomial counts must be an integer matrix of 60"
+)
+
+# --- zero-trial rows warn once --------------------------------------------------
+onceKeys <- dbarts:::onceWarnState
+spent <- onceKeys[["multinomialZeroTrials"]]
+onceKeys[["multinomialZeroTrials"]] <- NULL
+emptied <- d2$counts
+emptied[1:2, ] <- 0L
+seen <- character()
+withCallingHandlers(
+  {
+    s$setData(dbartsData(d2$x, counts = emptied))
+    s$setData(dbartsData(d2$x, counts = emptied))
+  },
+  warning = function(w) {
+    seen <<- c(seen, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(length(seen), 1L)
+expect_true(grepl("zero trials (2 of 45)", seen, fixed = TRUE))
+onceKeys[["multinomialZeroTrials"]] <- spent
+
+# --- $setWeights: whole counts --------------------------------------------------
+s <- fromFactor()
+invisible(s$run(0L, 2L))
+weights <- rep(c(1, 2, 3), 20L)
+s$setWeights(weights)
+expect_identical(s$data@weights, weights)
+expect_identical(dim(s$run(0L, 2L)$train), c(60L, K, 2L))
+s$setWeights(weights, updateScale = TRUE)
+expect_identical(s$data@weights, weights)
+# all ones run as none
+ones <- fromFactor()
+none <- fromFactor()
+ones$setWeights(rep(1, 60L))
+expect_identical(ones$run(), none$run())
+expect_error(s$setWeights(rep(1.5, 60L)), "whole numbers")
+expect_error(
+  s$setWeights(rep(.Machine$integer.max, 60L)),
+  "row totals no larger than"
+)
+expect_identical(s$data@weights, weights)
+
+rm(a, b, s, ordered, reordered, restored, ones, none)
