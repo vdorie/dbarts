@@ -24,12 +24,14 @@
 # against its closed form at 4e4 calls); here a move that leaves the chain's
 # offset unlowered, or a factor on the wrong scale, moves the joint off its
 # posterior (a precision of K / Sigma_11 in place of K (Sigma^-1)_11 reads
-# the sds 31 to 54 standard errors out). This larger sampler redraws every
-# effect from its full conditional before reading it again, so its own
-# lowering of the intercepts by S is seen only in the intercepts recorded;
-# a larger sampler that keeps its effects across sweeps is for its own
-# tests. A chain without the move is still exact, only slower along the
-# level.
+# the sds 31 to 54 standard errors out). The larger sampler holds its
+# effects on odd sweeps, an identity step, so a larger sampler that does not
+# lower its intercepts by S writes an offset the move did not leave and reads
+# the sds off too. A chain without the move would still be exact, so the run
+# stops if any call after the first returns S = 0: the move must run. What
+# it cannot see is the split of the shift across trees: the fit sums over
+# them, and the zero-sum step that follows redraws the split. tests/cpp
+# carries the split.
 #
 # Sizes. One chain, 20 batches; the standard errors are batch-means errors
 # over them, and each statistic must lie within 5 of them: a t_19 tail of
@@ -75,7 +77,8 @@ typedef struct {
   const double *slope, *y;
   double sigma, Sinv[4];
   double *b, *offset, *fit, *record;
-  int hasDraw, failed;
+  int hasDraw, failed, stalled;
+  size_t calls;
   uint64_t state;
 } host;
 
@@ -99,12 +102,14 @@ static int hostSweep(void* context, dbarts_chain_view* view, size_t sweep,
                      int isBurnIn) {
   host* h = (host*) context;
   double s2 = h->sigma * h->sigma, precision, location = 0.0, S;
-  (void) sweep;
+  /* odd sweeps hold the effects, an identity step, so the offset set below
+   * is the one the last sweep left only if that sweep lowered them by S */
+  int hold = sweep % 2 == 1;
   (void) isBurnIn;
   if (!h->hasDraw) return 0;
   /* each level's effects given the forest's fit: precision
    * P = Sigma^-1 + X'X / sigma^2, mean P^-1 X'r / sigma^2 */
-  for (size_t j = 0; j < h->K; ++j) {
+  for (size_t j = 0; j < h->K && !hold; ++j) {
     double xx0 = 0.0, xx1 = 0.0, xx2 = 0.0, xr0 = 0.0, xr1 = 0.0;
     for (size_t i = 0; i < h->n; ++i) {
       if ((size_t) h->level[i] != j) continue;
@@ -142,6 +147,11 @@ static int hostSweep(void* context, dbarts_chain_view* view, size_t sweep,
   if (view->drawSharedLevelShift(view, precision, location, &S) != DBARTS_OK) {
     h->failed = 1;
     return -1;
+  }
+  /* a move that runs never returns exactly 0; the first call is spared */
+  if (h->calls++ > 0 && S == 0.0) {
+    h->stalled = 1;
+    return 1;
   }
   for (size_t j = 0; j < h->K; ++j) h->b[2 * j] -= S;
   for (size_t i = 0; i < h->n; ++i) h->offset[i] -= S;
@@ -186,7 +196,8 @@ SEXP level_gate_run(SEXP ptrExpr, SEXP yExpr, SEXP levelExpr, SEXP slopeExpr,
   h->fit = (double*) R_alloc(h->n, sizeof(double));
   for (size_t k = 0; k < 2 * h->K; ++k) h->b[k] = 0.0;
   for (size_t i = 0; i < h->n; ++i) h->offset[i] = 0.0;
-  h->hasDraw = h->failed = 0;
+  h->hasDraw = h->failed = h->stalled = 0;
+  h->calls = 0;
   h->state = (uint64_t) Rf_asReal(seedExpr);
   record = PROTECT(Rf_allocMatrix(REALSXP, 4, (int) h->numDraws));
   h->record = REAL(record);
@@ -197,6 +208,7 @@ SEXP level_gate_run(SEXP ptrExpr, SEXP yExpr, SEXP levelExpr, SEXP slopeExpr,
   dbarts_sampler_setSweepHook(sampler, NULL, NULL);
   dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0);
   Rf_setAttrib(record, Rf_install("failed"), Rf_ScalarLogical(h->failed));
+  Rf_setAttrib(record, Rf_install("stalled"), Rf_ScalarLogical(h->stalled));
   UNPROTECT(1);
   return record;
 }
@@ -362,6 +374,11 @@ record <- .Call(
 )
 elapsed <- proc.time()[3L] - started
 stopifnot(!isTRUE(attr(record, "failed")))
+if (isTRUE(attr(record, "stalled"))) {
+  stop(
+    "the shared level move returned S = 0 after its first call: it never ran"
+  )
+}
 treesAfter <- sampler$getTrees(current = TRUE)
 stopifnot(identical(structureOf(treesBefore), structureOf(treesAfter)))
 
