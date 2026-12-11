@@ -1,7 +1,7 @@
 # Deterministic correctness gates for the bartcore MCMC engine: the balance
 # gates (birth/death, change, swap, perturb and rule_gibbs detailed balance)
 # and the exact-posterior / reference gates (aft, bcf, blocks, categorical, frequency, hazard,
-# heteroscedastic, hurdle, linear, mask-redraw, multinomial, negbin, ordinal,
+# heteroscedastic, hurdle, level-shift, linear, mask-redraw, multinomial, negbin, ordinal,
 # outer-step, probit-k-scale, split-probs, t, logistic, monotone), and the negbin mixing gate, which checks at realistic n that the
 # shape, started apart in the two chains, moves and agrees between them and the
 # predictive distribution covers fresh counts. Each script drives a long MCMC
@@ -172,7 +172,7 @@ jobs:
             categorical-exact.R frequency-exact.R heteroscedastic-exact.R linear-exact.R
             hazard-exact.R hurdle-exact.R mask-redraw-exact.R
             multinomial-exact.R negbin-exact.R negbin-mixing.R ordinal-exact.R
-            outer-step-exact.R split-probs-exact.R t-exact.R
+            outer-step-exact.R split-probs-exact.R t-exact.R level-shift-exact.R
             logistic-reference.R monotone-reference.R
             hazard-reduction.R hurdle-reduction.R
           "
