@@ -7429,6 +7429,14 @@ The rule: (b). The report rests on the stored runs and a new fixed-truth treatme
 See also: [dec-B624], [dec-B623], [dec-B462], [dec-B455], [dec-A252], [dec-A442], [dec-B591].
 Record: board item k-fixed-truth-effects-study; scratch/kdec-1210/message-final.md; scratch/rulings-2026-12-10.md. Marked: ruled by the maintainer, 2026-12-10; no calls (dec-B893), 2026-12-10. [dec-B904]
 
+**Valgrind runs a targeted list of bridge test files nightly, the full suite weekly and on landings that change memory handling**
+The valgrind workflow ran every tinytest file (351) under memcheck each night, as four shards of 63 to 180 minutes, about 7 runner-hours a night; one shard reached its 180-minute timeout on 3e2b230c9 when a new test file shifted the split, so that night gave no verdict. Its one class of finding so far is leaks on R errors raised across live C++ owners in the bridge (dec-A195, dec-A229), plus uninitialized reads, which the per-push sanitizer legs cannot see on the R-loaded path; most of the suite's files check arguments in R or run statistics, which give memcheck little to find. The maintainer asked: "Do we run more than we should valgrind? Would it make sense to have a targeted test suite?"
+Shown (in chat, answering his question): every night, one job over a short list of the files that reach the bridge's allocation and unwind paths (sampler creation, the set* refusals, save and load, predict, threads, callbacks, interrupts, each family once), about an hour; the full suite once a week; the full run kept on landings that change memory handling, recommended; against the nightly full suite as it ran. The risk named: a new test reaching a new path left off the list, covered by the weekly full run.
+The maintainer, 2026-12-11: "OK, do that for valgrind.", then: "I won't be here to make a decision, as I mentioned."
+The rule: the nightly valgrind run takes a targeted list of bridge test files; the full suite runs weekly and on dispatch for a landing that changes memory handling. Which files the list holds, how it is kept and how the workflow selects the run are the harness's calls, recorded at the build. The alternative was the nightly full suite. The cost is a workflow change and a kept list; a leak reached only by a file off the list waits up to a week. Not built.
+See also: [dec-A195], [dec-A229], [dec-B769].
+Record: board item valgrind-targeted-nightly; scratch/vg-target/; scratch/rulings-2026-12-11.md. Marked: ruled by the maintainer, 2026-12-11. [dec-B905]
+
 
 ## C. Agent-made decisions with no identified cost
 
