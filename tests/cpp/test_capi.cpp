@@ -151,14 +151,17 @@ struct ChainSpy final : ChainView {
     sigma = value;
     ++sigmaWrites;
   }
-  /// Answers outcome, writing levelShift and naming the offset buffer only
-  /// where that is done.
+  /// Records the factor it is handed and answers outcome, writing levelShift
+  /// and naming the offset buffer only where that is done.
   LevelShiftOutcome outcome = LevelShiftOutcome::done;
-  double levelShift = 0.0;
+  double levelShift = 0.0, precision = 0.0, location = 0.0;
   int levelCalls = 0;
-  LevelShiftOutcome drawSharedLevelShift(double, double, double* buffer,
+  LevelShiftOutcome drawSharedLevelShift(double factorPrecision,
+                                         double factorLocation, double* buffer,
                                          double* shift) override {
     ++levelCalls;
+    precision = factorPrecision;
+    location = factorLocation;
     if (outcome != LevelShiftOutcome::done) return outcome;
     offset = buffer;
     *shift = levelShift;
@@ -189,6 +192,19 @@ int probeSweep(void* context, dbarts_chain_view* view, std::size_t sweepIndex,
                      view->setOffset(view, good), view->setSigma(view, 0.0),
                      view->setSigma(view, inf), view->setSigma(view, 2.0) };
   return 7;
+}
+
+/// The shared level call a probing hook makes, and what it got back.
+struct LevelProbe {
+  double precision = 1.0, location = 0.0, shift = -7.0;
+  int status = 1;
+};
+
+int callLevelShift(void* context, dbarts_chain_view* view, std::size_t, int) {
+  LevelProbe& probe = *static_cast<LevelProbe*>(context);
+  probe.status = view->drawSharedLevelShift(view, probe.precision,
+                                            probe.location, &probe.shift);
+  return 0;
 }
 
 // The view a registered hook is handed: its chain, its own buffer, and each
@@ -228,6 +244,55 @@ void testSweepHookView() {
           pinned.sigmaWrites == 0 && probe.isBurnIn == 0 &&
           pinned.offset == hook.chainOffsets[0].data(),
         "capi sweep: a pinned sigma answers unsupported and writes nothing");
+
+  // the shared level move: a refused factor never reaches the chain, the
+  // chain's own refusals map to their statuses with the shift untouched, and
+  // a move hands the chain this chain's buffer and the caller its shift
+  {
+    LevelProbe level;
+    hook.set(&callLevelShift, &level, 3, 4);
+    engine = hook.prepareRun(3, 4, false);
+    ChainSpy mover;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const double refusedFactors[][2] = {
+      { -1.0, 0.0 }, { nan, 0.0 }, { inf, 0.0 }, { 1.0, nan }, { 1.0, inf }
+    };
+    bool refused = true;
+    for (const auto& factor : refusedFactors) {
+      level.precision = factor[0];
+      level.location = factor[1];
+      engine.fn(engine.context, mover, 1, 0, false);
+      refused = refused && level.status == DBARTS_INVALID_ARGUMENT &&
+                level.shift == -7.0;
+    }
+    check(refused && mover.levelCalls == 0 && mover.offset == nullptr,
+          "capi sweep, shared level: a precision negative or not finite or a "
+          "location not finite answers invalid and never reaches the chain");
+
+    level.precision = 2.5;
+    level.location = -0.5;
+    mover.outcome = LevelShiftOutcome::unsupported;
+    engine.fn(engine.context, mover, 1, 0, false);
+    int unsupported = level.status;
+    mover.outcome = LevelShiftOutcome::invalid;
+    engine.fn(engine.context, mover, 1, 0, false);
+    check(unsupported == DBARTS_UNSUPPORTED &&
+            level.status == DBARTS_INVALID_ARGUMENT && level.shift == -7.0 &&
+            mover.levelCalls == 2 && mover.offset == nullptr,
+          "capi sweep, shared level: the chain's unsupported and invalid "
+          "answer -1 and -2 with the shift untouched");
+
+    mover.outcome = LevelShiftOutcome::done;
+    mover.levelShift = 0.25;
+    engine.fn(engine.context, mover, 1, 0, false);
+    check(level.status == DBARTS_OK && level.shift == 0.25 &&
+            mover.levelCalls == 3 && mover.precision == 2.5 &&
+            mover.location == -0.5 &&
+            mover.offset == hook.chainOffsets[1].data(),
+          "capi sweep, shared level: a move hands the chain the factor as "
+          "passed and the chain's own buffer, and the caller its shift");
+  }
 
   // a run after the sampler's rows grew sizes every chain's buffer to them
   hook.prepareRun(3, 44, false);
