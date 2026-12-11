@@ -296,7 +296,7 @@ found <- FALSE
 for (seed in 1:40) {
   donor <- stored(make(holedF, seed = seed))
   holder <- make()
-  holder$setState(donor, forceUpdate = TRUE)
+  expect_null(holder$setState(donor, forceUpdate = TRUE))
   if (length(unlist(aloneRight(holder))) > 0L) {
     found <- TRUE
     break
