@@ -2698,9 +2698,10 @@ inline size_t flatSubtreeLength(const FlatNode* flatNodes) {
   return 1 + numOnLeft + flatSubtreeLength(flatNodes + 1 + numOnLeft);
 }
 
-/// cutBackFlatTree's walk over one flattened tree: where each record's
-/// subtree ends, its parent, and how this store's rows route through the
-/// splits it can read.
+/// The walk over one flattened tree that cutBackFlatTree and
+/// flatTreeContradictsMissingRecord read: where each record's subtree ends,
+/// its parent, and how this store's rows route through the splits it can
+/// read.
 class FlatTreeCutBack {
 public:
   FlatTreeCutBack(const ColumnStore& data, const std::vector<FlatNode>& tree,
