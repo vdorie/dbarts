@@ -217,12 +217,14 @@ static void testPolyaGamma(ext_rng* rng) {
           ext_rng_simulatePolyaGamma(referenceRng, 1.5),
         "polya-gamma draw at a non-finite psi consumes no generator draw");
   // past |psi| = 1e154 the draw is its limit, 0.5 / |psi|, without drawing.
-  // The squeeze still ends at 1e160, but its draws there stray from the
-  // limit, and from about 1.27e162 it never ends, so twenty draws at 1e160
-  // short-circuit the larger psi for a draw without the limit.
+  // The squeeze still ends from 1e155 to 1e160, but about half its draws
+  // there stray from the limit, and from about 1.27e162 it never ends, so
+  // twenty draws at each of 1e155 and 1e160 short-circuit the larger psi for
+  // a draw without the limit, or with it moved up that band.
   bool atLimit = true;
   for (int i = 0; i < 20 && atLimit; ++i)
-    atLimit = ext_rng_simulatePolyaGamma(guardRng, 1e160) == 0.5 / 1e160;
+    atLimit = ext_rng_simulatePolyaGamma(guardRng, 1e155) == 0.5 / 1e155 &&
+              ext_rng_simulatePolyaGamma(guardRng, 1e160) == 0.5 / 1e160;
   check(atLimit && ext_rng_simulatePolyaGamma(guardRng, 1e170) == 0.5 / 1e170 &&
           ext_rng_simulatePolyaGamma(guardRng, -DBL_MAX) == 0.5 / DBL_MAX,
         "polya-gamma draw past 1e154 is the limit 0.5 / |psi|");
