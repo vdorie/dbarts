@@ -213,7 +213,7 @@ mutants is run against the base's code:
   predictor change that empties a leaf, then its older state unforced: FALSE, its generators, stored state and
   next 20 draws a twin's; an aft twin. Mutant: the decline returned after a reconciliation.
 - G3, test-state-missing-direction.R: the three expectations after
-  ["status <- tryCatch(other$setState(stale)"](../../inst/tinytest/test-state-missing-direction.R) and the
+  ["withVisible(other$setState(stale))"](../../inst/tinytest/test-state-missing-direction.R) and the
   forced one in `checkRestores` for the sparse-backed column never run (ran by me: the first call is refused as
   malformed, the second is TRUE). Each arm gets a searched seed and an assertion that it ran. Mutants: a forced
   install keeping a direction its column cannot route; a forced value visible.
