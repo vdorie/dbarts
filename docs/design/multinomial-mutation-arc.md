@@ -9,10 +9,10 @@ tree-extraction or augmentation entries - each is a method on the R sampler obje
 handle is now read from. The `retired:` cites below name constructs that are gone; what
 this record says about the R and engine sides still holds.
 
-Amended by [multinomial-setdata](../plans/multinomial-setdata.md#multinomial-setdata-a-multinomial-sampler-takes-setdata-the-number-of-rows-free):
-a multinomial sampler takes `$setData`, the number of rows free, from a data object carrying its
-n x K count matrix, every category forest replaced, and `$setWeights` with whole counts; the
-REFUSE rows for both in the channel table below are superseded. `$setModel` stays refused.
+Amended by [multinomial-setdata: a multinomial sampler takes $setData, the number of rows free](../plans/multinomial-setdata.md#multinomial-setdata-a-multinomial-sampler-takes-setdata-the-number-of-rows-free):
+the data object carries its n x K count matrix or a factor of its categories, every category forest
+is replaced, and `$setWeights` takes whole counts; the REFUSE rows for both in the channel table
+below are superseded. `$setModel` stays refused.
 
 Sections 1 through 4 describe the tree BEFORE the arc landed - the
 proposal's inventory, its forks and its prices - and are not statements

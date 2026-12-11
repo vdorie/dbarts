@@ -3113,6 +3113,49 @@ resolveMultinomialCounts <- function(y) {
   counts
 }
 
+# Whether a data object's response is labels a multinomial sampler can read as
+# its categories: a factor, ordered or not, or a character vector. A logical
+# names no category and is not.
+dataCarriesLabels <- function(data) {
+  data@response.type %in% c("factor", "ordered factor", "character")
+}
+
+# A data object whose response is labels (dataCarriesLabels) as the one a
+# multinomial sampler takes: the single-trial count matrix, one column per
+# entry of 'categories' in that order, each label matched to its column by
+# name, a missing label a row of NA as resolveMultinomialCounts writes it, y
+# the trials, and the response recorded as written as a factor. A label not
+# among 'categories' is refused by name, after 'where'.
+dataLabelsAsCounts <- function(data, categories, where) {
+  labels <- data@response.levels[data@y + 1]
+  foreign <- setdiff(unique(labels[!is.na(labels)]), categories)
+  if (length(foreign) > 0L) {
+    stop(
+      where,
+      "the response has the labels ",
+      quotedLabels(foreign),
+      " that the sampler lacks; its categories are ",
+      quotedLabels(categories)
+    )
+  }
+  counts <- matrix(
+    0L,
+    length(labels),
+    length(categories),
+    dimnames = list(NULL, categories)
+  )
+  complete <- !is.na(labels)
+  counts[cbind(which(complete), match(labels[complete], categories))] <- 1L
+  counts[!complete, ] <- NA_integer_
+  data@counts <- counts
+  data@counts.as.factor <- TRUE
+  data@y <- as.double(rowSums(counts))
+  data@response.type <- "numeric"
+  data@response.levels <- NULL
+  data@response.n.levels <- NA_integer_
+  data
+}
+
 # Validate and subset a multinomial count response for dbartsData: an n x K
 # matrix of non-negative whole numbers with at least two categories. A row with
 # no trial is accepted, entering no likelihood, and this stays silent about it:

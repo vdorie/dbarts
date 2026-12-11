@@ -800,6 +800,23 @@ resolveSamplerSpec <- function(
   autoDescription <- if (identical(requestedFamily, "auto")) {
     describeAutoResponse(data, survivalStatus)
   }
+  # a data object whose response is labels is, under family = "multinomial",
+  # the single-trial count matrix of its levels, as a factor handed to
+  # dbarts() directly is
+  if (
+    identical(family, "multinomial") &&
+      is.null(dataCounts(data)) &&
+      dataCarriesLabels(data)
+  ) {
+    if (data@response.n.levels < 2L) {
+      stop(multinomialOneLevelMessage, call. = FALSE)
+    }
+    data <- dataLabelsAsCounts(
+      data,
+      data@response.levels,
+      "family \"multinomial\": "
+    )
+  }
   family <- resolveClassificationFamily(
     data,
     family,
@@ -831,9 +848,9 @@ resolveSamplerSpec <- function(
   }
   if (identical(family, "multinomial") && is.null(counts)) {
     stop(
-      "family \"multinomial\" needs an n x K count-matrix response; build ",
-      "the data with dbartsData(counts = ), or pass a factor or count ",
-      "matrix as the response to dbarts()"
+      "family \"multinomial\" needs an n x K count-matrix or a factor ",
+      "response; build the data with dbartsData(counts = ) or with a factor ",
+      "response, or pass a factor or count matrix as the response to dbarts()"
     )
   }
   # a logistic family on two count columns is the binomial: successes and

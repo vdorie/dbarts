@@ -346,13 +346,15 @@ both supported (below).
   EITHER resident offset (train or test) is installed, rather than
   silently reporting the offset-free surface; an explicit all-zero matrix
   asks for that surface on purpose. setData takes a whole data object
-  whose response is the n x K count matrix, n free: its columns are
-  matched to the categories by name, with both category offsets, and
+  whose response is the n x K count matrix, or a factor read as one
+  trial per row, n free: its columns or labels are matched to the
+  categories by name, with both category offsets, and
   every category forest is replaced as a one-forest sampler's forest is,
   live splits moving to the new grid by value, saved ones kept as stored,
   and a column's first missing value drawing its directions once over all
-  forests; data without counts, a factor data object included, are
-  refused. A flat setResponse or setOffset stays refused
+  forests; data carrying neither are refused, and so is a label the
+  sampler lacks. Creation builds from a factor data object too, its
+  levels the categories. A flat setResponse or setOffset stays refused
   (refuseMultiForestResponseMutation): multinomial never opts into
   supportsResponseMutation, so the refusal messages point at the channels
   above by name. Case weights are whole counts of the

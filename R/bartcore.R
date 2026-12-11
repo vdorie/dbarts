@@ -201,26 +201,30 @@ countColumnOrder <- function(counts, recorded) {
 }
 
 ## The data object a multinomial sampler's $setData takes, the number of rows
-## free: its n x K counts, refused where it carries none, held to the rules
-## $setResponse holds a count matrix to and put in the sampler's category
-## order, both category offsets put in that same order, as dbartsData() lines
-## them up with the counts' own columns, and y their row sums. The object's
-## record of how the response was written is its own.
+## free: its n x K counts, or labels read as one trial per row in the column
+## of the sampler's category of that name, refused where it carries neither,
+## held to the rules $setResponse holds a count matrix to and put in the
+## sampler's category order, both category offsets put in that same order, as
+## dbartsData() lines them up with the counts' own columns, and y their row
+## sums. The object's record of how the response was written is its own.
 takeDataCounts <- function(sampler, newData) {
   current <- dataCounts(sampler$data)
+  if (is.null(dataCounts(newData)) && dataCarriesLabels(newData)) {
+    if (is.null(colnames(current))) {
+      stop(
+        "$setData: this sampler records no category names to match a ",
+        "factor's labels to; give the n x K count matrix"
+      )
+    }
+    newData <- dataLabelsAsCounts(newData, colnames(current), "$setData: ")
+  }
   counts <- dataCounts(newData)
   if (is.null(counts)) {
-    carriesFactor <- newData@response.type %in%
-      c("factor", "ordered factor", "character", "logical")
     stop(
       "$setData: a multinomial sampler's data carry its response as the ",
-      "n x K count matrix, which 'newData' does not; ",
-      if (carriesFactor) {
-        "'newData' carries a factor; give its n x K count matrix, built "
-      } else {
-        "build it "
-      },
-      "with dbartsData(x, counts = )"
+      "n x K count matrix or a factor of its categories, which 'newData' ",
+      "does not; build it with dbartsData(x, counts = ) or with a factor ",
+      "response"
     )
   }
   if (ncol(counts) != ncol(current)) {

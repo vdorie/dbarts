@@ -1,6 +1,6 @@
 # $setData on a multinomial sampler: the rows, and their number, change; the
-# count matrix rides the data object, matched to the sampler's categories by
-# name with both category offsets; the trees are kept, live splits move with
+# count matrix, or a factor of one trial per row, rides the data object,
+# matched to the sampler's categories by name with both category offsets; the trees are kept, live splits move with
 # a derived grid and the saved draws predict what they predicted. What the
 # softmax cannot take is refused before anything moves.
 
@@ -162,13 +162,17 @@ refusedUntouched(
   function() s$setData(dbartsData(d2$x, rowSums(d2$counts))),
   "which 'newData' does not; build it with dbartsData(x, counts = )"
 )
-refusedUntouched(
-  function() s$setData(dbartsData(d2$x, labels[1:45])),
-  "'newData' carries a factor; give its n x K count matrix"
-)
+# a logical names no category
 refusedUntouched(
   function() s$setData(dbartsData(d2$x, labels[1:45] == labels[1L])),
-  "'newData' carries a factor; give its n x K count matrix"
+  "which 'newData' does not; build it with dbartsData(x, counts = )"
+)
+# a label the sampler lacks is named
+refusedUntouched(
+  function() {
+    s$setData(dbartsData(d2$x, factor(c(rep("low", 43L), "none", "mid"))))
+  },
+  "$setData: the response has the labels 'none' that the sampler lacks"
 )
 refusedUntouched(
   function() s$setData(dbartsData(d2$x, counts = d2$counts[, 1:2])),
@@ -242,6 +246,78 @@ refusedUntouched(
   "$setResponse: multinomial counts must be an integer matrix of 60"
 )
 
+# --- a factor data object, at both doors --------------------------------------
+oneHot <- function(f) {
+  counts <- vapply(
+    categories,
+    function(l) as.integer(f == l),
+    integer(length(f))
+  )
+  dimnames(counts) <- list(NULL, categories)
+  counts
+}
+# labels listed in another order than the sampler's categories, matched by name
+labels2 <- factor(
+  categories[max.col(d2$counts, ties.method = "first")],
+  levels = rev(categories)
+)
+byLabel <- fromFactor()
+byCount <- fromFactor()
+invisible(byLabel$run(2L, 2L))
+invisible(byCount$run(2L, 2L))
+byLabel$setData(dbartsData(d2$x, labels2))
+byCount$setData(dbartsData(d2$x, counts = oneHot(labels2)))
+expect_identical(byLabel$data@counts, oneHot(labels2))
+expect_identical(byLabel$data@y, rep(1, 45L))
+expect_true(byLabel$data@counts.as.factor)
+expect_identical(byLabel$run(), byCount$run())
+# a character response is labels too
+byLabel$setData(dbartsData(d2$x, as.character(labels2)))
+expect_identical(byLabel$data@counts, oneHot(labels2))
+# creation from a factor data object: its levels are the categories, and it
+# builds the sampler the factor handed to dbarts() directly builds
+viaData <- dbarts(
+  dbartsData(d1$x, labels),
+  family = "multinomial",
+  control = control,
+  n.trees = 8L
+)
+direct <- fromFactor()
+expect_identical(viaData$data@counts, direct$data@counts)
+expect_true(viaData$data@counts.as.factor)
+expect_identical(viaData$run(), direct$run())
+expect_identical(
+  colnames(
+    dbarts(
+      dbartsData(d1$x, factor(labels, levels = rev(categories))),
+      family = "multinomial",
+      control = control,
+      n.trees = 8L
+    )$data@counts
+  ),
+  rev(categories)
+)
+# predictive draws are categories at both doors, as a factor response's are,
+# and count vectors from a count matrix
+for (sampler in list(viaData, byLabel)) {
+  draws <- samplePriorPredictive(sampler, x.test, n.samples = 3L, type = "ppd")
+  expect_identical(dim(draws), c(3L, 12L))
+  expect_true(all(draws %in% seq_len(K)))
+}
+expect_identical(
+  dim(samplePriorPredictive(byCount, x.test, n.samples = 3L, type = "ppd")),
+  c(3L, 12L, K)
+)
+expect_error(
+  dbarts(
+    dbartsData(d1$x, factor(rep("low", 60L))),
+    family = "multinomial",
+    control = control,
+    n.trees = 8L
+  ),
+  "requires a response with at least 2 levels"
+)
+
 # --- zero-trial rows warn once --------------------------------------------------
 onceKeys <- dbarts:::onceWarnState
 spent <- onceKeys[["multinomialZeroTrials"]]
@@ -285,4 +361,5 @@ expect_error(
 )
 expect_identical(s$data@weights, weights)
 
-rm(a, b, s, ordered, reordered, restored, ones, none)
+rm(a, b, s, ordered, reordered, restored, ones, none, byLabel, byCount)
+rm(viaData, direct, sampler, draws)
