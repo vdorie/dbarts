@@ -573,6 +573,9 @@ void runStateTests(ext_rng* rng);
 void runEnsembleTests();
 // The monotone leaf-order counter; own rng, restores the runif01 stream.
 void runMonotoneTests();
+// The chain view's shared level move against closed forms; own rngs, draws
+// nothing from the runif01 stream.
+void runLevelShiftTests();
 // Allocation failures in a sweep, through the binary's replaced allocation
 // functions; own rngs, draws nothing from the runif01 stream.
 void runAllocTests();

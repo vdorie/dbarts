@@ -3191,12 +3191,6 @@ public:
       return LevelShiftOutcome::unsupported;
     } else {
       if (!sharedLevelShiftApplies()) return LevelShiftOutcome::unsupported;
-      double rho = response_->fitScale();
-      double precisionInternal = precision * rho * rho;
-      double linearInternal = rho * precision * location;
-      if (!std::isfinite(precisionInternal) || !std::isfinite(linearInternal))
-        return LevelShiftOutcome::invalid;
-
       Forest<L, ResidT>& forest = forests_[0];
       if (accumulateLevelFactors(forest) == 0) {
         *shift = 0.0;
@@ -3208,9 +3202,12 @@ public:
         sumMean += levelDraw_[t];
         sumVariance += levelVariance_[t];
       }
-      double orbitPrecision = 1.0 / sumVariance + precisionInternal;
+      // a finite factor can still overflow here: a precision near DBL_MAX
+      // times rho^2
+      double rho = response_->fitScale();
+      double orbitPrecision = 1.0 / sumVariance + precision * rho * rho;
       double orbitMean =
-        (sumMean / sumVariance + linearInternal) / orbitPrecision;
+        (sumMean / sumVariance + rho * precision * location) / orbitPrecision;
       if (!std::isfinite(orbitPrecision) || !std::isfinite(orbitMean))
         return LevelShiftOutcome::invalid;
 
