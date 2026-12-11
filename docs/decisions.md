@@ -7749,6 +7749,14 @@ The rule: stan4bart's R callback is `function(draw)`, called with one named list
 See also: [dec-B807], [dec-B801], [dec-B916], [dec-B137].
 Record: board item stan4bart-r-callback-draw-object; scratch/close-out-2026-12-11/rulings.md. Marked: ruled by the maintainer, 2026-12-11. [dec-B918]
 
+**A retrospective runs only when the maintainer asks for one; nothing offers it**
+The maintainer asked on 2026-12-11 for a retrospective kit modeled on alcove's, a project whose retros run on a fixed fortnight that slipped to 35 days during his absence. A retro reads the transcripts and records since the last retro's cut and walks the improvement areas with him one issue per message; its cost was estimated at $45 to $75 and 15 to 30 of his turns, against about 50 landings and $2,070 over 8 active days since the 2026-11-29 harness restore. Retros had been a wish set aside for release pressure (dec-B836). Shown: (a) offered when due, run on his word: /follow-ups ends a close-out with one line once about two weeks and 40 landings have passed since the last retro's cut, recommended; (b) a fixed fortnight, the close-out of that Friday's session running /retro; (c) only when he asks, nothing offered.
+The maintainer, 2026-12-11: "Only when I'll ask. I'll probably run it about every two weeks when I'm doing active development, but that isn't always."
+The rule: (c). /retro runs only when the maintainer invokes it; no command, hook or close-out step offers or schedules it. The alternatives were (a) and (b). The cost is that nothing prompts a retro, so a window can grow long; the kit reads any window length. Not built (the kit is being built).
+See also: [dec-B836], [dec-B630].
+Record: board item harness-retros; scratch/rulings-2026-12-11.md. Marked: ruled by the maintainer, 2026-12-11. [dec-B919]
+
+
 
 ## C. Agent-made decisions with no identified cost
 
@@ -7841,3 +7849,42 @@ Two calls the orchestrator made on 2026-12-11 that no other entry carries.
 1. [The orchestrator] The panel's synthesis for test-mutations drafted four decisions, one per message; the first (the fit-level result shape, dec-B907) was sent while the maintainer was away, and the four were answered one at a time (dec-B906 to dec-B909). The alternative was to hold all four for his return.
 2. [The orchestrator] The multinomial-setdata build was sized within dec-B640's estimate: package code about 280 lines against about 260, the excess being tests (330 against 150), so dec-B640's condition that a size well above the estimate goes back to the maintainer was read as not met. The alternative was to bring the sizing to the maintainer.
 Record: scratch/rulings-2026-12-11.md; scratch/tm-panel/synthesis/decisions.md. Marked: no calls (dec-B893), 2026-12-11. See also: [dec-B640], [dec-B907]. [dec-A534]
+
+**The retro kit built 2026-12-11: the orchestrator's dispositions of the design reviews, the design's and builder's calls, two ruleset fixes, and the transcript archive**
+The maintainer asked on 2026-12-11 for a retrospective kit modeled on alcove's, reviewed by independent agents. A planner designed it; a blind dbarts critic and the alcove session that had just run alcove's retro reviewed the design; a builder built it, an independent reviewer and the alcove session checked it, and it was fixed twice and installed in the untracked harness (`.claude/commands/retro.md`, `.claude/scripts/retro/`, a Retro state in `session-state.mjs`, the two compaction hooks). The maintainer's ruling on cadence is dec-B919. No package code, no draws.
+Units and rows (the orchestrator's dispositions)
+1. [The orchestrator] A landing is a builder-run prefix stem with at least one builder commit on main or on a consumer's main; ledger entries are witnesses (calls per landing), the suffix list is longer on both sides, and main-seat dollars are a ratio of totals, not allocated. The alternative was to count ledger entries as landings.
+2. [The orchestrator] Landed size is the changed lines of the landed commits, matched by hash where the output shows one, else by subject and author date; a 10-landing hand pilot keeps at 8 of 10. The alternative was the entry's own size claim.
+3. [The orchestrator] Rows are descriptive: each prints its value, an interval and the smallest change it could detect, and "moved" is tested only for a row a ruling predicted. The alternative was a moved/unmoved verdict on every row.
+4. [The orchestrator] The window-against-baseline step (bootstrap intervals) is not built for the first retro, which has no same-process baseline; a per-window rows step is built now. The alternative was building the trend step first.
+5. [The orchestrator] A row governed by a ruling made inside the window is split at its date (dec-B871, dec-B892, dec-B893). The alternative was one undivided row.
+6. [The orchestrator] Throughput rows (landings per active day, hours from first spawn to landing, by tier) and a rework row are added; the usage-log allowance step is dropped because the log is account-wide, so the retro is priced in dollars alone. The alternative was keeping the allowance step.
+7. [The orchestrator] Escapes are counted first from "fix owed" Marked lines, follow-up board items and auditor or measurement findings joined to a landed prefix; blame-based follow-up tracing is deferred. The alternative was building it now.
+8. [The orchestrator] The call profile (dollars by tool kind and by run phase, per agent type) is ported from alcove as a kit step, with the cache-read caveat. The alternative was leaving it to a walk-time measurement.
+9. [The orchestrator] Review rounds are reviewer runs per stem, counts only; "LAND after fixes" is not a first-round LAND. The alternative was a first-round pass rate with a trend.
+10. [The orchestrator] The ratify rows state the counting unit (a call part with its own verdict) and a grammar for the Marked wording. The alternative was matching free text.
+Scouts, walk and lifecycle (the orchestrator's dispositions)
+11. [The orchestrator] The scout of the maintainer's turns is the core scout, and the owed-readings scout starts at the second retro; no automatic dimension-scout trigger, the walk measures where an issue needs a number, largest unexplained dollars first. The alternative was a trigger on any row that moved.
+12. [The orchestrator] The upstream scan reads alcove's latest scan where it covers the window and does only the dbarts half; the replay re-derives by a second route each number the maintainer hears, net of the change's own effect. The alternative was a standalone replay of everything.
+13. [The orchestrator] The walk is the default shape, citing his words at alcove's second retro as his stated preference there, not a dbarts ruling; it opens with the areas, their dollars, his turns and elapsed hours, and a recommended order. The alternative was a written report first.
+14. [The orchestrator] /retro sets a Retro session state so the compaction and resume hooks point to its state file, which ends with a resume block. The alternative was the board as the resume point.
+15. [The orchestrator] The compaction row is a printed guard with no scout time, the harness-use row a count, the review and ruling rows counts; CI rows stay cut because CI on the tip is the landing gate (9 failures in 394 runs since the cut, nothing to decide). The alternative was scouting each.
+16. [The orchestrator] Each retro archives its window's session files compressed into its own directory so a later retro can re-run a step whose input changed. The alternative was relying on the transcript stores.
+The design's own calls
+17. [The planner] The window starts at 2026-11-29T14:57Z, the harness restore. The alternative was the last close-out or a fixed span.
+18. [The planner] Invoked in a Working session with agents live, /retro says so and waits for the maintainer's word; it never refuses. The alternative was setting Retro at once and letting live work finish under it.
+19. [The planner] The close sets Closed out because session-state carries the ledger base into the next session for any other state. The alternative was a bespoke state. (Superseded by call 21.)
+20. [The planner] The escapes row counts each call or finding once across all its sources, since auditors at /ratify can file the same defects as "fix owed" lines. The alternative was one count per source.
+The builder's calls
+21. [The builder] `restore` puts back any prior state as it was, including Wind-down, Ratify or Follow-ups and the prior session id. The alternative was Closed out if it was Closed out, else Working, which drops an interrupted close-out phase.
+22. [The builder] A fix round's verdict time is the start of the last /ratify sitting before the commit that first wrote the clause, falling back to the commit time. The alternatives were the day-level guard, which keeps chi-inf-land, and the commit time alone, which drops fix rounds started between the ruling and the marking commit.
+23. [The builder] A turn is bare only when every word is an option letter or a go-ahead word; the rest go to the turns scout. The alternative was a length cutoff, which let "Yeah, measure first." through.
+24. [The builder] Unjoined agent dollars are ordered close-out, harness and board, not landed, study, other. The alternative was one "other" bucket.
+25. [The builder] Ported alcove code with no use here is removed, diverging from alcove's copy. The alternative was keeping it for ease of syncing.
+26. [The builder, final round] Prefixes run only by records writers are left out of the rework join, and a part with no call number joins only when its stem built and landed. The alternative was joining such parts only through their board item.
+27. [The builder, final round] Notifications are two rows, woke an idle session and queued while busy, each with its own span. The alternative was one wake row.
+Harness fixes and retention
+28. [The orchestrator] The ruleset's clause "past about 600k context, hand off" is removed: agents compact at the 350k window, and the peak was 317k over 422 agents in the pilot window. The alternative was leaving it.
+29. [The orchestrator] The ruleset's deletion grant for scratch folders now excludes `scratch/retro-*/` and `scratch/transcript-archive/`. The alternative was a per-retro exception.
+30. [The orchestrator] Both transcript stores are archived to `scratch/transcript-archive/stores-2026-12-11.tgz` (779 MB) so the first retro's baseline survives the 60-day cleanup; the alternative was raising `cleanupPeriodDays`, a global setting.
+Record: scratch/retro-design/design.md; scratch/retro-design/revision.md; scratch/retro-design/report.md; scratch/retro-build/report-20261211T222421.md; scratch/retro-build/fix-round.md; scratch/retro-build/report-20261211T223708.md; board item harness-retros. Marked: [dec-A535]
