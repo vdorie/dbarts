@@ -19,18 +19,21 @@ descriptive" was picked with the results in view; it describes where an effect s
   (0.002) at 1 or more. In the long runs, the shipped logistic sampler's k reaches below 0.05 (a cut chosen after the
   data, descriptive) in 2 of the 36 runs where the move's does; under probit, in 30 of 36. Probit has a rescaling step that moves k; logistic has none.
 - **Under probit, the shipped sampler, the told fit and the move agree within about a point in the interior and on
-  effects.** All three cover interior probabilities about 1 to 2 points under 0.90 per fit (0.879 (0.004),
-  0.884 (0.004), 0.879 (0.005)), so that shortfall is not k's; the told fit reaches 0.895 (0.005) per fit at ten
+  individual, average and treated effects.** Subgroup effects are the exception for the move: move minus shipped
+  reads -0.020 (0.007) at moderate prevalence and +0.019 (0.009) with propensity and weights. All three arms cover
+  interior probabilities about 1 point under 0.90 pooled over rows (0.891 (0.003), 0.894 (0.002), 0.890 (0.003))
+  and 1 to 2 points under per fit (0.879 (0.004), 0.884 (0.004), 0.879 (0.005)), so that shortfall is not k's; the told fit reaches 0.895 (0.005) per fit at ten
   times the length. Near 0 or 1 the told fit cannot separate k from the trees, since fixing k also turns off
   probit's rescaling step. There the move minus the shipped sampler reads at most +0.034 (0.014), 95 percent
   interval +0.007 to +0.062, near separation. That is the largest of nine such contrasts, chosen as the largest,
   so it carries selection; the other eight run from 0.000 to +0.013.
 - **The largest miss is not k's.** Both samplers cover the contrasts of multiple treatments at 0.57 to 0.72 against
   0.90, on 10 replications of each design, and the move adds at most about 2 points.
-- **In the bulk of use, long runs show small shortfalls.** The largest are interior probabilities under logistic:
-  0.015 (0.004), 95 percent interval 0.006 to 0.024, in moderate control over 6 passing long runs, and 0.013
-  (0.005), 0.002 to 0.024, in the sampler loop over the 8 of 12 that passed; over all 12 of the sampler loop's runs,
-  read after the data, 0.035 (0.013), with the move at 0.005.
+- **In the bulk of use, long runs show small shortfalls.** Interior probabilities under logistic read 0.015
+  (0.004), 95 percent interval 0.006 to 0.024, in moderate control over 6 passing long runs, and 0.013 (0.005),
+  0.002 to 0.024, in the sampler loop over the 8 of 12 that passed; over all 12 of the sampler loop's runs, read
+  after the data, 0.035 (0.013), with the move at 0.005. Bands read more: the overall band on multiple treatments'
+  null design reads 0.048 (0.008) under logistic.
 - **Stopping early did not bend the estimates.** Replaying the study's staged stopping on its stored replications
   moves no estimate by more than 0.6 of its own standard error, and the intervals need no widening for it.
 - The finding opened the pricing of the move, a separate plan (section 12).
@@ -43,20 +46,23 @@ the shipped sampler; a companion *told* the true k, holding k fixed with the sam
 collapsed *move*, which rescales the leaves and k together. Shipped minus told reads how much of a shortfall
 getting k right would close with today's tree moves; move minus told checks the move. Coverage is pooled over the
 rows of a replication and then over replications, as the study fixed in advance. Coverage per fit, each
-replication counted once, is given where it changes a statement; any weighting by the data keeps an exact sampler
-at 0.90, so neither weighting is privileged. Rows are labeled near 0 or 1 when their probability, as the data
+replication counted once, is a weighting added after the data; it is given beside the pooled figure where the two
+differ, and never alone. Any weighting by the data keeps an exact sampler at 0.90, so neither is privileged. Rows are labeled near 0 or 1 when their probability, as the data
 estimate it, falls outside 0.01 to 0.99, and interior otherwise.
 
 **Long runs.** For simulated, designed and real data alike, a default interval is also scored against a long run:
 16 or 20 chains of up to 20,000 sweeps, half from the shipped sampler and half from the move. The *shortfall* is
 0.90 minus the share of the long run's draws inside the default interval. A long run passes acceptance when its
-two halves agree and its precision checks hold. The study read only passing runs; the reading over every run, each
-scored against the worse of its two halves, was made after the data.
+two halves agree and its precision checks hold. The study read only passing runs. The reading over every run was made
+after the data: for each regime and estimand it scores every run against one half, whichever of the shipped and
+move halves gives the larger mean shortfall over all of that regime's runs (the worse half).
 
 **Errors and intervals.** Standard errors come from a bootstrap of 4,000 resamples over replications, with the
 study's binomial floor for estimands that have one value a fit. Where the study stored none (the told fit and the
 move against 0.90, and move minus shipped) they are computed over replications from the same per-replication
-records by the delta method. Calibration intervals are the estimate plus or minus 1.96 standard errors;
+records by the delta method, and for estimands with one value a fit the same binomial floor applies to the told
+fit's and the move's errors. The told fit's errors at the default length come from that one source everywhere in
+this document, appendix A included. Calibration intervals are the estimate plus or minus 1.96 standard errors;
 long-run intervals use Student's t on the number of runs less one. This is how published sampler comparisons
 report: each sampler's coverage against nominal with its Monte Carlo standard error (Morris, White and Crowther
 2019), sampler against sampler on the same replications (Hahn, Murray and Carvalho 2020; He and Hahn 2023). The
@@ -101,8 +107,7 @@ reading:
 
 The shipped sampler falls behind the told fit in the regimes with strong signal and near 0 or 1; the move tracks the
 told fit or covers a little more everywhere. Pooled over every logistic replication, interior probabilities read 0.900 (0.004) shipped,
-0.901 (0.003) told and 0.908 (0.004) the move, but per fit 0.854 (0.006), 0.891 (0.004) and 0.896 (0.004): fits with
-few interior rows are the most harmed and count for more per fit. Per fit, shipped minus told is -0.037 (0.005)
+0.901 (0.003) told and 0.908 (0.004) the move, but per fit 0.854 (0.006), 0.891 (0.004) and 0.896 (0.004). Per fit, shipped minus told is -0.037 (0.005)
 overall, -0.037 (0.007) in small samples, -0.116 (0.024) near separation and -0.046 (0.022) for rare outcomes at
 500 rows, whose pooled figure is +0.010 (0.016).
 
@@ -148,12 +153,15 @@ against the shipped sampler:
 
 **Interior and effects.** Across regimes, shipped minus told runs from -0.011 to +0.003 in the interior and move
 minus shipped from -0.007 to +0.009. Pooled over every probit replication the three arms read 0.891 (0.003), 0.894
-(0.002) and 0.891 (0.003); per fit 0.879 (0.004), 0.884 (0.004) and 0.879 (0.005), with shipped minus told -0.005
+(0.002) and 0.890 (0.003); per fit 0.879 (0.004), 0.884 (0.004) and 0.879 (0.005), with shipped minus told -0.005
 (0.002) per fit. The 1 to 2 points under 0.90 per fit are shared by all three arms, so they are the trees' or the
 model's, and they are what a user sees on the default link. On the 233 fits with a long told fit, ten times the
 length moves the told fit per fit from 0.876 (0.007) to 0.895 (0.005), a climb of +0.018 (0.005), which points to
 the trees' cost at the default length. Individual effects read 0.905 (0.008), 0.906 (0.008) and 0.902 (0.008) per
-fit.
+fit. Subgroup effects differ for the move: move minus shipped reads -0.020 (0.007), 95 percent interval -0.034 to
+-0.006, at moderate prevalence and +0.019 (0.009), +0.001 to +0.037, with propensity and weights; the band on
+individual effects at rare prevalence reads -0.090 (0.043), -0.174 to -0.006. These are 3 of the 28 move-minus-shipped
+contrasts on effects and groups under probit, where about 1 or 2 would fall outside by chance (appendix C).
 
 **Near 0 or 1, the told fit's blind spot.** Fixing k also turns off probit's rescaling step, so under probit the
 told fit is not "the shipped sampler with k right". Near 0 or 1 it covers well below its logistic counterpart:
@@ -167,13 +175,16 @@ largest of the nine is +0.034 (0.014), 95 percent interval +0.007 to +0.062, nea
 it is the largest, so it carries selection, and an interval for the largest of nine contrasts covers less than its
 nominal share. The other eight run from 0.000 to +0.013. Against 0.90, the shipped sampler covers 0.797 (0.024)
 near separation, 0.841 (0.018) and 0.818 (0.046) for rare outcomes at 500 and 10,000 rows, and 0.808 (0.031) with
-many predictors; the move covers 0.831 (0.023), 0.853 (0.018), 0.830 (0.047) and 0.812 (0.030). Every arm climbs
-with length there (appendix A), which points to the trees.
+many predictors; the move covers 0.831 (0.023), 0.853 (0.018), 0.830 (0.047) and 0.812 (0.030). The told fit climbs
+with length there (appendix A), which points to the trees; the shipped sampler and the move were not run longer in
+calibration.
 
 ## 5. Treatment effects and groups
 
-For individual effects, the average and treated effects, subgroups and ratio effects, shipped minus told is within
-noise in every regime under both links (appendix C). Bands on individual effects are noisier and differ in both
+For individual effects, the average and treated effects, subgroups, ratio effects and the group and weighting
+estimands, shipped minus told is within noise in 40 of 41 readings under both links (appendix C). The exception is
+the log risk ratio for rare outcomes at 500 rows under logistic, +0.060 (0.030), 95 percent interval +0.001 to
++0.119; about 2 of 41 would fall outside by chance. Bands on individual effects are noisier and differ in both
 directions under probit: -0.100 (0.039) with propensity and weights and +0.080 (0.037) at rare prevalence. Individual
 effects per fit read 0.885 (0.012) shipped, 0.888 (0.011)
 told and 0.893 (0.011) the move under logistic. stan4bart's group intercepts read 0.914 (0.008) with twins data and
@@ -203,7 +214,7 @@ none has a long-run reading.
 ## 7. Long runs in the bulk of use
 
 Tier 1 readings against long runs: the shortfall over passing runs, as the study read it, and over every run, each
-run scored against the worse of its two halves (chosen after the data, descriptive). Positive means the default
+scored against the regime's worse half (section 2; chosen after the data, descriptive). Positive means the default
 interval holds less than 90 percent of the long run:
 
 | link | regime | estimand | long runs passed | passing runs | 95% interval | every run, worse half | 95% interval  | the move, every run |
@@ -261,7 +272,8 @@ it is a question for stan4bart's group scale. The largest weight reads -0.100 be
 and is not a reading of coverage.
 
 A failed run is not a verified posterior: two halves can agree and both be off, most of all where the same trees hold
-both. In the tails, pooled over rows, runs that failed with little disagreement cover the truth at 0.880 under
+both. In the tails, pooled over rows, runs that failed with little disagreement (under 1 percent of quantities, a
+cut chosen after the data, descriptive; section 9) cover the truth at 0.880 under
 logistic and 0.863 under probit, against 0.913 and 0.900 for passing runs (no standard error was stored for these
 pooled figures); counted once per run the gap goes, 0.906 (0.017) and 0.912 (0.014) against 0.891 (0.024) and 0.911
 (0.015), so it sits in a few runs with many tail rows. Read the tails over every run (appendix D) with that in
@@ -283,8 +295,9 @@ Some loss under 1 is expected of any sampler that does not know k: the move and 
 interior. The excess under shipped logistic is the slow k. Counting each replication once makes it larger: -0.110
 (0.010) in the interior, against -0.011 (0.007) for the move. Within regime, per fit and under a true k of 1, it is
 -0.136 (0.027) near separation, -0.167 (0.037) for rare outcomes at 500 rows and -0.094 (0.012) in small samples,
-and it reaches regimes not built for strong signal, rarely: -0.089 (0.023) over the 27 such replications in moderate
-control, the sampler loop and many predictors together. Individual effects show it within noise: -0.018 (0.023)
+and it reaches regimes not built for strong signal, rarely: -0.089 (0.023) per fit over the 27 such replications
+in moderate control, the sampler loop and many predictors pooled together (a pooling chosen after the data,
+descriptive). Individual effects show it within noise: -0.018 (0.023)
 over 21 replications at moderate prevalence and -0.013 (0.032) over 32 at rare prevalence.
 
 The long runs show the same directly. Of the 36 logistic long runs whose move half reaches a k under 0.05 (a cut
@@ -298,7 +311,8 @@ Failing is mostly a demand for precision: with 16 or 20 chains, an R-hat limit o
 that is stationary but short of about 2,000 effective draws. By the share of quantities on which the two halves
 disagree (cuts at 1 and 5 percent chosen after the data, descriptive), 23 disagree on 5 percent or more, 21 of them
 logistic; 10 on 1 to 5 percent; and 108 on less than 1 percent. Of the 16 simulated runs disagreeing on 1 percent
-or more, 15 are logistic and 13 of those have a true k under 1; of the 16 logistic long runs with a true k under
+or more, 15 are logistic and 13 of those have a true k under 1 (chosen after the data, descriptive); of the 13
+disagreeing on 5 percent or more, all are logistic with a true k under 1; of the 16 logistic long runs with a true k under
 0.5 (chosen after the data, descriptive), 1 passed.
 
 Of the 22 real prediction datasets, 8 have long runs whose halves disagree on 20 percent or more of quantities under
@@ -336,7 +350,7 @@ Exploratory. Across every calibration replication, shipped minus told was modele
 outcome rate, events, a separation score (a cross-validated tree's AUC, from the data alone) and the shipped run's
 own k R-hat. Under probit there is nothing to find: 2 percent of the interior's variation is explained. Under
 logistic the separation score is the one steady signal; R-hat adds nothing once the score is in (11.6 percent of the
-interior explained with it and without it), and only 18 of 2,160 fits have a k R-hat under 1.05, harmed or not.
+interior explained with it and without it), and only 2 of 1,040 logistic fits have a k R-hat under 1.05 (18 of 2,160 over both links), harmed or not.
 
 A threshold of 0.8 on the score (chosen after the data, descriptive) separates these regimes under logistic:
 interior shipped minus told -0.031 (0.004) on the 443 of 765 fits at or above it and +0.004 (0.002) below; near 0 or
@@ -365,7 +379,8 @@ replications:
   slightly nearer 0.90 than their full sets, and regimes that went on slightly farther, as such a rule would.
 - **Intervals.** For the deciding readings, a 95 percent interval for shipped minus told contained the value of the
   full stored set in 0.91 to 1.00 of replays at the stop, against 0.92 to 1.00 at a fixed count equal to the second
-  look. No widening is owed to the stopping.
+  look. The one regime where the stop costs visibly is rare outcomes at 10,000 rows under logistic: 0.91 at the
+  stop against 0.93 at a fixed 40 replications. Otherwise no widening is owed to the stopping.
 - **Small counts.** Where intervals are short, near 0 or 1 at 50 or fewer replications, they are just as short at a
   fixed count of that size: as low as 0.64 near 0 or 1 under probit for rare outcomes at 10,000 rows (20
   replications), at the stop and at a fixed 20 alike. The count is the cause, not the stop.
@@ -390,7 +405,8 @@ fit:
 4. An opt-in if both fail.
 
 The first step matters because the tail is barely checked. Under calibration the mean posterior share of k under a
-cutoff should match the share of true k under it. For the logistic move over 90 long runs it is 0.84 percent under
+cutoff should match the share of true k under it. At a cutoff of 0.05 (chosen after the data, descriptive), for
+the logistic move over 90 long runs it is 0.84 percent under
 0.05 (0.35), against 1 of 90 true values (5 of 1,040 over all replications), where the shipped sampler has 0.005
 percent. Among the 36 logistic long runs whose move reaches that tail, the move spends a mean of 7.7 percent of its
 draws under 0.05, and most of them on some real data. Latent values reach the hundreds there, so a log risk or odds
@@ -410,24 +426,24 @@ error:
 | regime | link | estimand | told, default length | replications | told, default, on the long run's replications | told, ten times | 95% interval | replications  | standard errors from 0.90 |
 |---|---|---|---|---|---|---|---|---|---|
 | near separation | logistic | interior probability | 0.897 (0.008) | 77 | 0.904 | 0.916 (0.010) | 0.895 to 0.936 | 18 | +1.5 |
-| near separation | logistic | probability near 0 or 1 | 0.883 (0.011) | 100 | 0.871 | 0.906 (0.014) | 0.878 to 0.935 | 25 | +0.4 |
+| near separation | logistic | probability near 0 or 1 | 0.883 (0.012) | 100 | 0.871 | 0.906 (0.014) | 0.878 to 0.935 | 25 | +0.4 |
 | near separation | probit | interior probability | 0.877 (0.007) | 76 | 0.877 | 0.888 (0.006) | 0.876 to 0.900 | 76 | -1.9 |
 | near separation | probit | probability near 0 or 1 | 0.741 (0.028) | 100 | 0.741 | 0.854 (0.012) | 0.830 to 0.878 | 100 | -3.7 |
 | rare outcomes, 500 rows | logistic | interior probability | 0.884 (0.009) | 91 | 0.893 | 0.885 (0.021) | 0.845 to 0.926 | 22 | -0.7 |
 | rare outcomes, 500 rows | logistic | probability near 0 or 1 | 0.891 (0.006) | 100 | 0.902 | 0.906 (0.009) | 0.889 to 0.923 | 25 | +0.7 |
-| rare outcomes, 500 rows | probit | interior probability | 0.895 (0.010) | 82 | 0.911 | 0.909 (0.013) | 0.884 to 0.934 | 22 | +0.7 |
+| rare outcomes, 500 rows | probit | interior probability | 0.895 (0.009) | 82 | 0.911 | 0.909 (0.013) | 0.884 to 0.934 | 22 | +0.7 |
 | rare outcomes, 500 rows | probit | probability near 0 or 1 | 0.819 (0.021) | 100 | 0.892 | 0.900 (0.011) | 0.879 to 0.921 | 25 | +0.0 |
-| rare outcomes, 10,000 rows | logistic | interior probability | 0.906 (0.007) | 40 | 0.905 | 0.915 (0.006) | 0.903 to 0.927 | 25 | +2.4 |
-| rare outcomes, 10,000 rows | logistic | probability near 0 or 1 | 0.840 (0.029) | 40 | 0.825 | 0.863 (0.026) | 0.811 to 0.915 | 25 | -1.4 |
-| rare outcomes, 10,000 rows | probit | interior probability | 0.878 (0.011) | 20 | 0.878 | 0.899 (0.008) | 0.883 to 0.915 | 20 | -0.1 |
-| rare outcomes, 10,000 rows | probit | probability near 0 or 1 | 0.794 (0.046) | 20 | 0.794 | 0.849 (0.040) | 0.770 to 0.928 | 20 | -1.3 |
+| rare outcomes, 10,000 rows | logistic | interior probability | 0.906 (0.006) | 40 | 0.905 | 0.915 (0.006) | 0.903 to 0.927 | 25 | +2.4 |
+| rare outcomes, 10,000 rows | logistic | probability near 0 or 1 | 0.840 (0.030) | 40 | 0.825 | 0.863 (0.026) | 0.811 to 0.915 | 25 | -1.4 |
+| rare outcomes, 10,000 rows | probit | interior probability | 0.878 (0.010) | 20 | 0.878 | 0.899 (0.008) | 0.883 to 0.915 | 20 | -0.1 |
+| rare outcomes, 10,000 rows | probit | probability near 0 or 1 | 0.794 (0.048) | 20 | 0.794 | 0.849 (0.040) | 0.770 to 0.928 | 20 | -1.3 |
 | small samples, strong signal | logistic | interior probability | 0.894 (0.004) | 361 | 0.888 | 0.889 (0.008) | 0.872 to 0.905 | 23 | -1.4 |
 | small samples, strong signal | logistic | probability near 0 or 1 | 0.890 (0.005) | 400 | 0.911 | 0.916 (0.013) | 0.891 to 0.941 | 25 | +1.3 |
 | small samples, strong signal | probit | interior probability | 0.889 (0.008) | 86 | 0.894 | 0.896 (0.015) | 0.867 to 0.926 | 20 | -0.3 |
 | small samples, strong signal | probit | probability near 0 or 1 | 0.876 (0.009) | 100 | 0.864 | 0.893 (0.014) | 0.867 to 0.920 | 25 | -0.5 |
 | many predictors | logistic | interior probability | 0.889 (0.006) | 46 | 0.875 | 0.881 (0.007) | 0.867 to 0.896 | 24 | -2.6 |
 | many predictors | logistic | probability near 0 or 1 | 0.874 (0.010) | 36 | 0.870 | 0.901 (0.007) | 0.888 to 0.913 | 19 | +0.1 |
-| many predictors | probit | interior probability | 0.898 (0.004) | 87 | 0.881 | 0.889 (0.007) | 0.875 to 0.902 | 21 | -1.6 |
+| many predictors | probit | interior probability | 0.898 (0.005) | 87 | 0.881 | 0.889 (0.007) | 0.875 to 0.902 | 21 | -1.6 |
 | many predictors | probit | probability near 0 or 1 | 0.815 (0.030) | 67 | 0.870 | 0.891 (0.008) | 0.875 to 0.908 | 20 | -1.0 |
 | moderate control | logistic | interior probability | 0.905 (0.005) | 50 | 0.901 | 0.903 (0.006) | 0.891 to 0.915 | 25 | +0.5 |
 | moderate control | logistic | probability near 0 or 1 | 0.897 (0.010) | 32 | 0.888 | 0.892 (0.016) | 0.859 to 0.924 | 14 | -0.5 |
@@ -441,14 +457,14 @@ error:
 | propensity and weights | probit | propensity | 0.864 (0.012) | 100 | 0.850 | 0.881 (0.009) | 0.864 to 0.898 | 25 | -2.2 |
 | propensity and weights | probit | inverse weights | 0.934 (0.004) | 100 | 0.929 | 0.929 (0.007) | 0.915 to 0.944 | 25 | +3.9 |
 | stan4bart, twins | probit | interior probability | 0.896 (0.004) | 100 | 0.880 | 0.881 (0.007) | 0.867 to 0.896 | 25 | -2.6 |
-| stan4bart, twins | probit | probability near 0 or 1 | 0.888 (0.007) | 90 | 0.862 | 0.894 (0.009) | 0.876 to 0.912 | 24 | -0.6 |
+| stan4bart, twins | probit | probability near 0 or 1 | 0.888 (0.008) | 90 | 0.862 | 0.894 (0.009) | 0.876 to 0.912 | 24 | -0.6 |
 | stan4bart, twins | probit | group intercepts | 0.910 (0.008) | 100 | 0.885 | 0.889 (0.023) | 0.843 to 0.934 | 25 | -0.5 |
-| stan4bart, census regions | probit | interior probability | 0.895 (0.006) | 99 | 0.901 | 0.901 (0.011) | 0.879 to 0.924 | 24 | +0.1 |
+| stan4bart, census regions | probit | interior probability | 0.895 (0.005) | 99 | 0.901 | 0.901 (0.011) | 0.879 to 0.924 | 24 | +0.1 |
 | stan4bart, census regions | probit | probability near 0 or 1 | 0.848 (0.016) | 100 | 0.843 | 0.886 (0.015) | 0.857 to 0.915 | 25 | -1.0 |
 | stan4bart, census regions | probit | group intercepts | 0.870 (0.017) | 100 | 0.876 | 0.907 (0.026) | 0.857 to 0.957 | 25 | +0.3 |
 
-Under logistic, in the three regimes where section 3's largest gaps sit, the told fit at ten times is within about
-1.5 standard errors of 0.90; over 100 replications it reads 0.908 (0.008) and 0.900 (0.007) near separation, interior
+Under logistic, in the three regimes where section 3's largest gaps sit, the told fit at ten times is within 1.5
+standard errors of 0.90 on its first 25 replications or fewer, and within 1.9 over 100 replications; over 100 it reads 0.908 (0.008) and 0.900 (0.007) near separation, interior
 and near 0 or 1, 0.896 (0.007) and 0.907 (0.007) in small samples, and 0.883 (0.009) and 0.894 (0.007) for rare
 outcomes at 500 rows.
 
@@ -464,8 +480,8 @@ fit reads 0.881 (0.006) under probit over 259 fits and 0.887 (0.011) under logis
 ## Appendix B. Accepted long runs as a class
 
 Under calibration, long runs that pass acceptance should themselves cover the truth at 0.90. Pooled over regimes
-they do: 0.894 (0.017) under logistic and 0.915 (0.010) under probit over row quantities, on 41 and 75 runs.
-Regime by regime, with 2 to 9 runs each, three of 67 readings sit more than 3 standard errors from 0.90, all
+they do: pooled over row quantities, 0.894 (0.022) under logistic and 0.915 (0.008) under probit, on 41 and 75
+runs; counted once per run, 0.893 (0.017) and 0.913 (0.010). Regime by regime, with 2 to 20 runs each, three of 67 readings sit more than 3 standard errors from 0.90, all
 over-covering: the sampler loop's interior under probit, 0.958 (0.006) over 6 runs; individual effects at rare
 prevalence under probit, 0.987 (0.007) over 5; and rare outcomes at 500 rows under logistic near 0 or 1, 0.941
 (0.009) over 4. On the same replications the shipped and told fits over-cover too (0.958 and 0.939; 0.980 and
@@ -575,8 +591,9 @@ their estimates plus or minus 1.96 standard errors. Where the move ran on fewer 
 
 ## Appendix D. Every long-run reading
 
-Simulated and designed regimes. "Passing runs" is the study's reading; "every run, worse half" was chosen after the
-data and is descriptive; the move's own figure is its default scored over every run. Intervals are 95 percent,
+Simulated and designed regimes. "Long runs passed" counts runs attempted. "Passing runs" is the study's reading;
+"every run, worse half" scores every run against the regime's worse half (section 2), was chosen after the data
+and is descriptive; the move's own figure is its default scored over every run. Intervals are 95 percent,
 Student's t on runs less one. A blank interval means one passing run.
 
 | link | regime | estimand | tier | long runs passed | shortfall, passing runs | 95% interval | shortfall, every run, worse half | 95% interval | the move's own, every run |
@@ -591,7 +608,7 @@ Student's t on runs less one. A blank interval means one passing run.
 | logistic | rare outcomes, 500 rows | probability near 0 or 1 | 3 | 4 of 12 | +0.018 (0.013) | -0.024 to +0.060 | +0.077 (0.036) | -0.002 to +0.156 | +0.002 |
 | logistic | rare outcomes, 500 rows | band on probabilities | 3 | 4 of 12 | +0.087 (0.035) | -0.025 to +0.198 |  |  |  |
 | logistic | rare outcomes, 500 rows | log risk ratio | 2 | 4 of 12 | +0.000 (0.006) | -0.020 to +0.020 | +0.005 (0.007) | -0.010 to +0.019 | -0.000 |
-| logistic | rare outcomes, 10,000 rows | interior probability | 2 | 0 of 5 |  |  | +0.003 (0.003) | -0.007 to +0.012 | +0.008 |
+| logistic | rare outcomes, 10,000 rows | interior probability | 2 | 0 of 6 |  |  | +0.003 (0.003) | -0.007 to +0.012 | +0.008 |
 | logistic | rare outcomes, 10,000 rows | probability near 0 or 1 | 3 | 0 of 6 |  |  | +0.150 (0.148) | -0.230 to +0.529 | +0.056 |
 | logistic | rare outcomes, 10,000 rows | log risk ratio | 2 | 0 of 6 |  |  | -0.009 (0.009) | -0.033 to +0.015 | -0.007 |
 | logistic | many predictors | interior probability | 2 | 3 of 6 | -0.003 (0.006) | -0.030 to +0.025 | +0.023 (0.017) | -0.023 to +0.069 | +0.015 |
@@ -783,31 +800,38 @@ Where each number comes from:
 - Section 4 table (`out/table-probit.md`): as section 3, with move minus shipped from R2 (recomputed; it equals R3's
   `moveMinusShip`, near separation +0.034 with R3's standard error 0.014). Pooled and per-fit figures: R2. The told
   fit per fit at ten times, 233 fits: R5 `c1.rds` (recomputed).
-- Section 5: R1 and R2 (`out/calibration.csv`, rows ranef, iw, bandIte, ite).
+- Section 5 and the subgroup and band contrasts of section 4: R1 and R2 (`out/calibration.csv`); the count of 41
+  readings with one interval excluding zero, and of 28 move-minus-shipped contrasts with three, printed in the
+  "second round" block of `out/estimates.txt` (recomputed).
 - Section 6 table (`out/table-d1.md`): R6; intervals recomputed with t on 9 degrees of freedom.
 - Section 7 table (`out/table-longrun-tier1.md`): passing runs from R1 (`S`, `seS`; passing count `refs` times
-  `passShare`), every run from R4; intervals recomputed with t on runs less one. Tail coverage of failed and passing
+  `passShare`, runs attempted `refs`), every run from R4 (`Sworse`: the half with the larger mean shortfall over all
+  of a regime's runs, chosen once per regime and estimand); intervals recomputed with t on runs less one. Tail coverage of failed and passing
   runs: R7 `f8-refcover.out` (fTail block: pooled and per-run mean with its standard error).
 - Section 8 table (`out/table-truek.md`) and every figure by true k, per fit within regime and equally weighted: R2
   (recomputed). Lowest k in long runs: R9 `fc6.rds` (recomputed).
 - Section 9: counts of failed runs, kinds, and real datasets disagreeing on 20 percent or more: R8 (recomputed).
   The precision demand of R-hat at 1.01 over 16 or 20 chains: `kmn-fin2/f5-rhat.out`, taken from the record.
   Real-data table (`out/table-realdata.md`): R1 `$bPooled`, intervals recomputed with t on passing datasets less one.
-- Section 10: the shares of variation explained (2 and 11.6 percent) are from the study's earlier finding text and
-  its script `kmn-run/where/where.R`, whose output was not stored; not recomputed. The 18 of 2,160 fits with a k
-  R-hat under 1.05, the threshold table and where the fits at or above 0.8 sit: R2 (recomputed). Real datasets'
+- Section 10: 2 of 1,040 logistic fits and 18 of 2,160 over both links with a k R-hat under 1.05, R2 (recomputed,
+  "second round" block). The shares of variation explained (2 and 11.6 percent) are from the study's earlier finding text and
+  its script `kmn-run/where/where.R`, whose output was not stored; not recomputed. The threshold table and where the fits at or above 0.8 sit: R2 (recomputed). Real datasets'
   scores and acceptance: R10 and R8 (recomputed).
 - Section 11 and appendix E: R11. Bias at the stop (`covBiasAtActual`, `DBiasAtActual`) over `covmeanSe` and
   `DmeanSe`, largest 0.62; deciding readings' largest bias 0.31 and 0.28 points; interval coverage at the stop
   (`DCovSeq`) and at fixed counts (`DCovFix`, `DCovFirst`, `covCovFirst`); the 39 decisions and 173 of 174
-  readings from `report.md`. Small samples' three interior figures: R2 (recomputed), equal to R11's.
+  readings from `report.md`. The one regime where the stop costs visibly: `summary2.rds`, rare outcomes at 10,000
+  rows, logistic, interior, `DCovSeq` 0.907 against `DCovFix` 0.928. Small samples' three interior figures: R2 (recomputed), equal to R11's.
 - Section 12: the small-k tail check (0.84 percent, se 0.35; 1 of 90; 5 of 1,040; 0.005 percent) from R9
   `final.md`, taken from the record; the 7.7 percent mean share, R9 `fc6.rds` (recomputed).
-- Appendix A table (`out/table-toldlong.md`): R5 `c3-table.rds`; intervals and standard errors from 0.90
-  recomputed. The 100-replication logistic figures and the inverse weights' own mass: R5 `c7.out`. Forty times:
+- Appendix A table (`out/table-toldlong.md`): R5 `c3-table.rds` for every coverage; the told fit's standard error at
+  the default length from R2 by the delta method, as in appendix C (the coverages agree exactly with R2); intervals
+  and standard errors from 0.90 recomputed. The 100-replication logistic figures and the inverse weights' own mass: R5 `c7.out`. Forty times:
   R5 `c6-s1p.out`. Per fit at ten times: R5 `c1.rds` (recomputed).
-- Appendix B: R7 (`readings-refclass.rds` columns `coverage`, `se`, `refs`, `told`, `shipped`; pooled figures from
-  `f8-refcover.out`, "all row classes", accepted).
+- Appendix B: R7 (`readings-refclass.rds` columns `coverage`, `se`, `refs`, `told`, `shipped`). Pooled figures
+  from `f8-refcover.out`: the pooled coverage from the "all row classes" block, accepted rows, and its bootstrap
+  error from the lines "logistic accepted pooled 0.894 boot se by run 0.0224" and "probit accepted pooled 0.915 boot
+  se by run 0.00805"; the per-run means and their errors from the same block's `runMean` and `se`.
 - Appendix C (`out/appendix-calibration.md`): R1 and R2, as section 3.
 - Appendix D (`out/appendix-longrun.md`): R1 and R4, as section 7.
 

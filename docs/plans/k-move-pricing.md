@@ -73,7 +73,8 @@ the data.
   where the signal is strong, the shipped sampler's k does not reach the small values the data want in a default
   run and intervals come out too narrow; the move closes the gap to the fit told the true k in every logistic
   probability reading (the gaps are on probabilities and bands on them, none on an effect). Under probit the arms
-  agree within about a point in the interior and on effects; near 0 or 1 the told fit cannot separate k from the
+  agree within about a point in the interior and on
+  individual, average and treated effects; near 0 or 1 the told fit cannot separate k from the
   trees, and the move's largest gain over the shipped sampler there, +0.034 (0.014), is the largest of nine.
   Its plan: [binary-k-mixing-need.md](binary-k-mixing-need.md), whose regimes, selection bands and per-fit
   times this plan reuses ([Regimes](binary-k-mixing-need.md#regimes),
