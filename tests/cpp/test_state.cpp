@@ -6154,8 +6154,9 @@ static void testStaleMissingDirectionRestores() {
 /// missing contradicts a record saying the column could hold none; it does
 /// not where the record says the column could, nor where the store's column
 /// has held one whatever the record, not even a rule sending everything one
-/// way, which the build refuses. A split of the levels contradicts no
-/// record, and a tree walk() cannot read is passed over. The factor is
+/// way, which the build refuses. A split of the levels and an ordinal split,
+/// even at a threshold of 0, contradict no record, and a tree walk() cannot
+/// read is passed over. The factor is
 /// column 1 of three, beside a second at column 2, and the records differ by
 /// column.
 static void testMissingRecordContradiction() {
@@ -6194,6 +6195,10 @@ static void testMissingRecordContradiction() {
     everything = {subset(1, 0xf, true), leaf, leaf},
     otherFactor = {cut, subset(2, 0x0, true), leaf, leaf, leaf},
     truncated = {subset(1, 0x0, true), leaf};
+  // a threshold of 0, whose bits read as an empty mask
+  FlatNode zero = cut;
+  zero.value = 0.0;
+  const std::vector<FlatNode> zeroCut = {zero, leaf, leaf};
   const std::uint8_t factorCouldNot[] = {1, 0, 1}, factorCould[] = {0, 1, 0};
   auto contradicts = [](const ColumnStore& onto,
                         const std::vector<FlatNode>& tree,
@@ -6216,9 +6221,10 @@ static void testMissingRecordContradiction() {
           !contradicts(store, otherFactor, factorCouldNot),
         "missing record: each split reads its own column's entry");
   check(!contradicts(store, levelsSplit, factorCouldNot) &&
-          !contradicts(store, truncated, factorCouldNot),
-        "missing record: a split of the levels, or a tree that is not one, "
-        "contradicts no record");
+          !contradicts(store, truncated, factorCouldNot) &&
+          !contradicts(store, zeroCut, factorCould),
+        "missing record: a split of the levels, an ordinal split, or a tree "
+        "that is not one, contradicts no record");
   printf("ok: a split of the missing value alone is judged by the record\n");
 }
 
@@ -6401,6 +6407,121 @@ static void testForeignMissingAloneSplit() {
   for (ext_rng* r : rngs) ext_rng_destroy(r);
   rngState = savedRngState;
   printf("ok: a foreign split of the missing values alone merges\n");
+}
+
+/// The record is judged in every chain, in every mean forest and through a
+/// tree's mask channel: a state whose live trees are single leaves but for
+/// one split of a factor's missing values alone - in chain 1 of two, on a
+/// pooled factor of 70 levels, or in the second forest of a two-forest
+/// sampler - is declined where the record says the factor could be missing
+/// and refused in both forms, the sampler untouched, where it says not.
+static void testMissingRecordEveryTree() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 4713u;
+  const size_t n = 200, p = 3, numLevels = 70;
+  std::vector<double> x(n * p), y(n), z(n);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = runif01();
+    x[i + n] = static_cast<double>(i % numLevels);
+    x[i + 2 * n] = runif01();
+    y[i] = x[i] + 0.01 * static_cast<double>(i % numLevels) +
+      0.2 * runif01();
+    z[i] = i % 2 == 0 ? 1.0 : 0.0;
+  }
+  std::vector<double> xNarrow(x);
+  for (size_t i = 0; i < n; ++i) xNarrow[i + n] = static_cast<double>(i % 4);
+  ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::categorical,
+                        ColumnKind::numeric};
+  std::vector<ext_rng*> rngs;  // each sampler holds its rngs; outlive them all
+  auto newRngs = [&](size_t count, std::uint32_t seed) {
+    std::vector<ext_rng*> chainRngs(count);
+    for (size_t c = 0; c < count; ++c) {
+      chainRngs[c] =
+        ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+      ext_rng_setSeed(chainRngs[c], seed + static_cast<std::uint32_t>(c));
+      rngs.push_back(chainRngs[c]);
+    }
+    return chainRngs;
+  };
+  SamplerOptions options;
+  options.numTrees = 10;
+  options.predictors.columnTypes = kinds;
+  Results empty;
+
+  // the state of a sampler, every live tree a single leaf
+  auto leavesOf = [](auto& sampler) {
+    SamplerStateData state;
+    sampler.getState(state);
+    for (ChainStateData& chain : state.chains)
+      for (ForestStateData& forest : chain.forests) {
+        for (std::vector<FlatNode>& tree : forest.trees) tree = {FlatNode()};
+        for (std::vector<std::uint64_t>& masks : forest.treeMasks)
+          masks.clear();
+      }
+    return state;
+  };
+  // installed clean as leaves, then with the split under each record
+  auto judged = [&](auto& sampler, const SamplerStateData& leaves,
+                    const SamplerStateData& split, const double* xData) {
+    SamplerStateData could(split), couldNot(split);
+    could.missingColumns = {0, 1, 0};
+    couldNot.missingColumns = {1, 0, 1};
+    return installsClean(sampler, leaves, xData) &&
+           declinesUntouched(sampler, could, xData) &&
+           refusesUntouched(sampler, couldNot, xData);
+  };
+  FlatNode alone, leaf;
+  alone.variable = 1;
+  alone.flags |= flatMissingGoesRight;
+
+  // two chains, a pooled factor, the split in chain 1 alone
+  {
+    SamplerOptions twoChains(options);
+    twoChains.numChains = 2;
+    std::vector<ext_rng*> chainRngs = newRngs(2, 51u);
+    ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                                ResponseFamily::gaussian, 1.0, 3.0,
+                                0.37804942330213542, twoChains,
+                                chainRngs.data());
+    sampler.run(5, 0, empty);
+    const ColumnStore& data = sampler.data();
+    size_t numWords = maskWordsForCount(data.categoryCounts[1]);
+    SamplerStateData leaves = leavesOf(sampler), split(leaves);
+    ForestStateData& forest = split.chains[1].forests[0];
+    FlatNode pooled = alone;
+    setFlatKind(pooled, FlatKind::categoricalPooled);
+    pooled.numMaskWords = static_cast<std::uint32_t>(numWords);
+    forest.trees[0] = {pooled, leaf, leaf};
+    forest.treeMasks.resize(forest.trees.size());
+    forest.treeMasks[0].assign(numWords, 0);
+    check(data.columnIsPooled(1) && data.hasMissing[1] == 0 &&
+            judged(sampler, leaves, split, x.data()),
+          "missing record, every tree: a pooled split in the second chain");
+  }
+  // two forests, the split in the second
+  {
+    AmplitudeSpec spec;
+    spec.mu.numTrees = 10;
+    spec.tau.numTrees = 4;
+    spec.z = z.data();
+    std::vector<ext_rng*> chainRngs = newRngs(1, 61u);
+    ConstantLeafSampler sampler(xNarrow.data(), y.data(), n, p, nullptr,
+                                nullptr, 1.0, 3.0, 0.37804942330213542,
+                                options, spec, chainRngs.data());
+    sampler.run(5, 0, empty);
+    SamplerStateData leaves = leavesOf(sampler), split(leaves);
+    FlatNode inlineAlone = alone;
+    setFlatKind(inlineAlone, FlatKind::categoricalInline);
+    split.chains[0].forests[1].trees[0] = {inlineAlone, leaf, leaf};
+    check(split.chains[0].forests.size() == 2 &&
+            !sampler.data().columnIsPooled(1) &&
+            sampler.data().hasMissing[1] == 0 &&
+            judged(sampler, leaves, split, xNarrow.data()),
+          "missing record, every tree: a split in the second forest");
+  }
+  for (ext_rng* r : rngs) ext_rng_destroy(r);
+  rngState = savedRngState;
+  printf("ok: the record is judged in every chain, forest and channel\n");
 }
 
 /// A forced install collapses a tree at the first split on each path from the
@@ -9909,6 +10030,7 @@ void runStateTests(ext_rng* rng) {
   testStaleMissingDirectionRestores();
   testMissingRecordContradiction();
   testForeignMissingAloneSplit();
+  testMissingRecordEveryTree();
   testVarianceForestPriorDraw();
   testCurrentVarianceRead();
   testVarianceSavedTreeState();
