@@ -83,11 +83,27 @@ expect_warning(
   fixed = TRUE
 )
 
-# a binary fit's draws take no weights, and predict says so
+# NA weights are refused, as bart's predict does
+wNA <- rep(1, 60L)
+wNA[2L] <- NA
+expect_error(
+  predict(fit, nd[, c("x", "g")], nd$g, type = "ppd", weights = wNA),
+  "'weights' has missing values",
+  fixed = TRUE
+)
+
+# a binary fit's weights mark rows in (1) or out (0): a 0 gives NA at the
+# training rows, the test frame, newdata's column and 'weights', and any other
+# weight given to predict is said to be unused
+d$m <- rep_len(c(1, 1, 0), n)
+tst$m <- rep_len(c(1, 1, 0), 60L)
 bin <- suppressWarnings(dbarts::rbart_vi(
   as.integer(y > 0) ~ x,
   d,
+  test = tst,
   group.by = g,
+  group.by.test = g,
+  weights = m,
   n.samples = 20L,
   n.burn = 10L,
   n.chains = 1L,
@@ -96,8 +112,16 @@ bin <- suppressWarnings(dbarts::rbart_vi(
   keepTrees = TRUE,
   verbose = FALSE
 ))
+out <- d$m == 0
+expect_silent(ppd <- extract(bin, "ppd"))
+expect_true(all(is.na(ppd[, out])) && !anyNA(ppd[, !out]))
+expect_silent(ppd <- extract(bin, "ppd", "test"))
+expect_true(all(is.na(ppd[, tst$m == 0])) && !anyNA(ppd[, tst$m == 1]))
+expect_silent(ppd <- predict(bin, tst, tst$g, type = "ppd"))
+expect_true(all(is.na(ppd[, tst$m == 0])) && !anyNA(ppd[, tst$m == 1]))
 expect_warning(
-  predict(bin, nd, nd$g, type = "ppd", weights = 2),
+  ppd <- predict(bin, tst[, c("x", "g")], tst$g, type = "ppd", weights = tst$m),
   "not used by a binary rbart_vi fit",
   fixed = TRUE
 )
+expect_true(all(is.na(ppd[, tst$m == 0])) && !anyNA(ppd[, tst$m == 1]))

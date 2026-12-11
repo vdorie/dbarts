@@ -1199,19 +1199,11 @@ refuseLegacyRbart <- function(object) {
   invisible(NULL)
 }
 
-## The weights of a continuous fit's predictive draws at the rows of 'newdata':
-## those stated, else the fit's weights column found there (or, lacking it,
-## weight 1, said once). A binary fit's draw takes none.
+## The weights of a fit's predictive draws at the rows of 'newdata': those
+## stated, else the fit's weights column found there (or, lacking it, weight 1,
+## said once). A binary fit's weights only mark rows in or out, so a stated one
+## is warned of and its 0 gives NA, as the fit's own and a column's do.
 rbartNewdataWeights <- function(object, newdata, weights, nObs) {
-  if (fitIsBinary(object)) {
-    if (!is.null(weights)) {
-      warning(
-        "'weights' are not used by a binary rbart_vi fit's predictive draws",
-        call. = FALSE
-      )
-    }
-    return(NULL)
-  }
   refusePredictWeightsForm(weights)
   if (!is.null(weights)) {
     if (length(weights) %not_in% c(1L, nObs)) {
@@ -1220,14 +1212,25 @@ rbartNewdataWeights <- function(object, newdata, weights, nObs) {
         call. = FALSE
       )
     }
+    if (anyNA(weights)) {
+      stop("'weights' has missing values", call. = FALSE)
+    }
     weights <- rep_len(as.double(weights), nObs)
+    if (fitIsBinary(object)) {
+      warning(
+        "'weights' other than 0 are not used by a binary rbart_vi fit's ",
+        "predictive draws; a 0 gives NA",
+        call. = FALSE
+      )
+      return(weights)
+    }
   } else {
     weights <- newdataWeightsColumn(object, newdata)
     if (is.null(weights)) {
       warnPredictiveNewdataWeightOne(object, newdata)
     }
   }
-  if (!is.null(weights)) {
+  if (!is.null(weights) && !fitIsBinary(object)) {
     refuseUnfitPredictiveWeights(object, weights)
   }
   weights
@@ -1628,8 +1631,7 @@ extract.rbart <- function(
     if (sample == "test") {
       warnPredictiveTestRowsWeightOne(object)
     }
-    # a binary fit's draw takes no weights
-    ppd <- if (!fitIsBinary(object)) fitPpdWeights(object, sample)
+    ppd <- fitPpdWeights(object, sample)
     result <- sampleFromPPD(
       result,
       object,
