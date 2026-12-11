@@ -3692,11 +3692,17 @@ void parseBinomialCounts(ParsedData& data, SEXP dataExpr,
 // All-ones weights run as no weights: the data object keeps them as given, and
 // the engine is handed none. That holds for probit, ordinal, nbinom and
 // multinomial, where a vector of ones is the unweighted model; logistic and
-// gaussian keep an all-ones vector, which they treat as weights.
+// gaussian keep an all-ones vector, which they treat as weights. A multinomial
+// sampler reports the logistic family, so a live sampler is asked through its
+// shape; its creation drops them itself (parseMultinomialData).
 static bool dropsUnitWeights(bartcore::ResponseFamily family) {
   return family == bartcore::ResponseFamily::probit ||
          family == bartcore::ResponseFamily::ordinal ||
          family == bartcore::ResponseFamily::nbinom;
+}
+
+static bool dropsUnitWeights(const bartcore::SamplerShape& shape) {
+  return shape.supportsCountsMutation || dropsUnitWeights(shape.family);
 }
 
 static bool allOnes(const double* weights, size_t n) {
@@ -3890,7 +3896,9 @@ void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
 // asks for the transform to be re-derived over the rows the weights leave in.
 // A mask is no response conduit - every coupling takes one - so it is held to
 // the scale half alone, on the same request, and so are the case weights of a
-// coupling that owns its counts, which reads them as counts of its rows.
+// coupling that owns its counts, which reads them as counts of its rows. That
+// coupling has no response scale, so on it both take the request and derive
+// nothing.
 // External linkage: the flat C API reuses this guard's SCALE arm on its own
 // setResponse and setOffset entries, and answers the conduit arm - a fixed
 // property of the sampler, so no argument would have worked - through the
@@ -3931,11 +3939,10 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
     Rf_error("%s: this multi-forest sampler %s; make a new sampler instead",
              caller, fixed);
   }
-  // the K-forest softmax has no response scale to move, so its mask takes
-  // the request and derives nothing
-  bool maskOnCounts =
-    conduit == ResponseConduit::activeRows && shape.supportsCountsMutation;
-  if (shape.numForests >= 2 && updateScale != FALSE && !maskOnCounts) {
+  // the K-forest softmax has no response scale to move, so its mask and its
+  // case weights take the request and derive nothing
+  bool rowsOnCounts = scaleHalfOnly && shape.supportsCountsMutation;
+  if (shape.numForests >= 2 && updateScale != FALSE && !rowsOnCounts) {
     const char* what = "a response swap";
     if (conduit == ResponseConduit::offset) what = "an offset swap";
     else if (conduit == ResponseConduit::weights) what = "a case-weight swap";
@@ -4148,8 +4155,9 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
 // histogram holds maxCount + 1 doubles, so y = 1e9 asks for 8 GB where no R
 // error can be raised - at creation and at every mutation alike. A
 // multinomial sampler reports the logistic family, but the multi-forest
-// response guard refuses every conduit that reaches this ahead of it, so its
-// counts are never read against the binary rule.
+// response guard refuses every conduit that reaches this ahead of it and
+// $setData's multinomial branch does not call it, so its counts are never
+// read against the binary rule.
 // External linkage: the creation prologue and the flat C API both call this, so
 // creation and every mutation conduit state one rule.
 void validateResponseSupport(bartcore::ResponseFamily family,
@@ -4938,6 +4946,20 @@ static void enforceMultinomialWeightPolicy(const double* weights, size_t n,
   refuseMultinomialWeightsOverCap(weights, n, trials, caller);
 }
 
+// The softmax is invariant to a common per-observation shift, so a data
+// object's flat offset points exactly along the null direction and is
+// identically inert; the meaningful ones are the n x K category offset and
+// its nTest x K test twin. Creation and $setData refuse both alike.
+static void refuseMultinomialFlatOffsets(const ParsedData& data) {
+  if (data.offset != NULL)
+    Rf_error("multinomial (softmax) models do not support a flat offset; the "
+             "category offset is an n x K matrix");
+  if (data.testOffset != NULL)
+    Rf_error("multinomial (softmax) models do not support a flat test "
+             "offset; the category test offset is an nTest x K matrix "
+             "($setCategoryTestOffset)");
+}
+
 // The parse and validation both multinomial entries share: parse the sampler
 // spec, refuse the response combinations the single-trial softmax cannot carry
 // (an offset, a test offset, a mixed test store), and require
@@ -4962,22 +4984,7 @@ static void parseMultinomialData(SEXP controlExpr, SEXP modelExpr,
   validateCategoricalPredictors(data);
   if (!data.predictors.isDenseColumnar())
     Rf_error("multinomial requires dense predictors");
-  // the softmax is invariant to a common per-observation shift, so the HOST
-  // data object's flat offset points exactly along the null direction and is
-  // identically inert; the meaningful one is the n x K category offset the
-  // creation entries take separately
-  if (data.offset != NULL)
-    Rf_error("multinomial (softmax) models do not support a flat offset; the "
-             "category offset is an n x K matrix");
-  // same reasoning as the train-side flat offset above: the meaningful test
-  // offset is the nTest x K category test offset, an internal-channel-only
-  // capability (this creation entry's own categoryTestOffsetExpr argument, or
-  // bartcore_setCategoryTestOffset after) - never this HOST data object's flat
-  // one, which is the same null direction the train side is
-  if (data.testOffset != NULL)
-    Rf_error("multinomial (softmax) models do not support a flat test "
-             "offset; the category test offset is an nTest x K matrix "
-             "($setCategoryTestOffset)");
+  refuseMultinomialFlatOffsets(data);
   if (data.numTestObservations > 0 && data.testIsMixed)
     Rf_error("multinomial (softmax) models require a dense test matrix");
   if (numCategories < 2)
@@ -5105,6 +5112,41 @@ static void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
     }
 }
 
+// The n x K count matrix at countsExpr, copied category-major into counts, its
+// trials summed into trials (sumMultinomialTrials): the one parse creation,
+// $setResponse and $setData share. The strict integer TYPE is kept rather
+// than a value test, since a double matrix of whole numbers is still the wrong
+// buffer to borrow (NA_INTEGER is INT_MIN, so the trials' sign test catches
+// NA). Both DIMENSIONS are checked: a transposed matrix has exactly n*K
+// entries and would place every count in the wrong cell, and a narrower one
+// would be read past its end. K is the matrix's own column count at creation
+// and the sampler's at a swap. The refusal reports the matrix's actual shape,
+// which is what tells a caller that theirs is transposed.
+static void parseMultinomialCounts(SEXP countsExpr, size_t n, size_t K,
+                                   std::vector<int>& counts,
+                                   std::vector<int>& trials,
+                                   const char* caller) {
+  // dims is an attribute of the rooted countsExpr, so the PROTECT is
+  // redundant to that rooting and is what the PROTECT-balance analyzer reads
+  SEXP dimsExpr = PROTECT(Rf_getAttrib(countsExpr, R_DimSymbol));
+  bool isMatrix = Rf_isInteger(countsExpr) && Rf_xlength(dimsExpr) == 2;
+  int numRowsGiven = isMatrix ? INTEGER(dimsExpr)[0] : 0;
+  int numColumnsGiven = isMatrix ? INTEGER(dimsExpr)[1] : 0;
+  UNPROTECT(1);
+  if (!isMatrix)
+    Rf_error("%s: multinomial counts must be an n x K integer matrix",
+             caller);
+  if (static_cast<size_t>(numRowsGiven) != n ||
+      static_cast<size_t>(numColumnsGiven) != K)
+    Rf_error("%s: multinomial counts must be an integer matrix of %lu "
+             "observations x %lu categories, and the matrix is %d x %d",
+             caller, static_cast<unsigned long>(n),
+             static_cast<unsigned long>(K), numRowsGiven, numColumnsGiven);
+  const int* src = INTEGER(countsExpr);
+  counts.assign(src, src + n * K);
+  sumMultinomialTrials(counts, n, K, trials, caller);
+}
+
 // A K-forest multinomial (softmax) sampler over a GROUPED-COUNT response: Y is
 // an n x K nonnegative integer matrix, category-major (R column-major = the
 // combiner's counts_ layout, so the buffer copies directly), and the trials
@@ -5139,27 +5181,8 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
     parseMoveRecord(moveRecord, controlExpr, modelExpr);
 
     size_t n = data.numObservations;
-    // The DIMENSIONS are checked, not just the length, exactly as
-    // bartcore_setCounts checks them: a transposed matrix has exactly n*K
-    // entries and would place every count in the wrong cell. Each refusal
-    // reports the matrix's ACTUAL shape, which is what tells a caller that
-    // theirs is transposed. dims is an attribute of the rooted countsExpr, so
-    // the PROTECT is redundant to that rooting and is what the PROTECT-balance
-    // analyzer reads; the refusals below longjmp past it
-    SEXP dimsExpr = PROTECT(Rf_getAttrib(countsExpr, R_DimSymbol));
-    if (!Rf_isInteger(countsExpr) || Rf_xlength(dimsExpr) != 2)
-      Rf_error("multinomial counts must be an n x K integer matrix");
-    int numRowsGiven = INTEGER(dimsExpr)[0];
-    int numColumnsGiven = INTEGER(dimsExpr)[1];
-    UNPROTECT(1);
-    if (static_cast<size_t>(numRowsGiven) != n)
-      Rf_error("multinomial counts must have one row per observation: %lu are "
-               "needed and the matrix is %d x %d",
-               static_cast<unsigned long>(n), numRowsGiven, numColumnsGiven);
-    const int* src = INTEGER(countsExpr);
-    counts.assign(src, src + n * numCategories);
-    sumMultinomialTrials(counts, n, numCategories, trials,
-                         "sampler creation");
+    parseMultinomialCounts(countsExpr, n, numCategories, counts, trials,
+                           "sampler creation");
     enforceMultinomialWeightPolicy(data.weights, n, trials.data(),
                                    "sampler creation");
     // sized whether or not the data carry weights, so a later set copies into
@@ -5682,9 +5705,9 @@ static SEXP setBinomialCounts(BartcoreHolder& holder,
 // cannot serve, since the combiner names the chain's y out and reads these
 // counts directly.
 //
-// n and K are fixed: every combiner buffer and every forest allocation is
-// sized by them, and K is the forest count, which no live sampler can change.
-// A length mismatch is refused naming both.
+// K is fixed, being the forest count, and so is n: every combiner buffer and
+// every forest allocation is sized by it, and only $setData moves it. A shape
+// mismatch is refused naming both (parseMultinomialCounts).
 //
 // COST: the sweep draws n_i Polya-Gamma variates per observation per category
 // (combiner.hpp drawForestGlue sums n_i PG(1, psi)), so a swap to large row
@@ -5711,25 +5734,8 @@ SEXP bartcore_setCounts(SEXP ptrExpr, SEXP countsExpr) {
 
   return unwindProtect([&, counts = std::vector<int>{},
                         trials = std::vector<int>{}]() mutable -> SEXP {
-    // the strict TYPE check creation applies, kept rather than a value test:
-    // a double matrix of whole numbers is still the wrong buffer to borrow.
-    // NA_INTEGER is INT_MIN, so the nonnegativity test below catches NA too.
-    // The DIMENSIONS are checked, not just the length: a transposed matrix has
-    // exactly n*K entries and would install every count in the wrong cell
-    // dims is an attribute of the rooted countsExpr, so the PROTECT is
-    // redundant to that rooting and is what the PROTECT-balance analyzer reads;
-    // the refusal below longjmps, which unwinds the stack past it
-    SEXP dimsExpr = PROTECT(Rf_getAttrib(countsExpr, R_DimSymbol));
-    if (!Rf_isInteger(countsExpr) || Rf_xlength(dimsExpr) != 2 ||
-        static_cast<size_t>(INTEGER(dimsExpr)[0]) != n ||
-        static_cast<size_t>(INTEGER(dimsExpr)[1]) != K)
-      Rf_error("$setResponse: requires an integer matrix of %lu "
-               "observations x %lu categories",
-               static_cast<unsigned long>(n), static_cast<unsigned long>(K));
-    UNPROTECT(1);
-    const int* src = INTEGER(countsExpr);
-    counts.assign(src, src + n * K);
-    bartcore_bridge::sumMultinomialTrials(counts, n, K, trials, "$setResponse");
+    bartcore_bridge::parseMultinomialCounts(countsExpr, n, K, counts, trials,
+                                            "$setResponse");
     bartcore_bridge::refuseMultinomialWeightsOverCap(
       holder.sampler->weights(), n, trials.data(), "$setResponse");
 
@@ -7464,7 +7470,10 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
   refusePredictorMutation(sampler, "$setData");
-  refuseMultiForestMutation(sampler, "$setData");
+  // a coupling that owns its counts takes new rows with their counts; every
+  // other coupling of several forests fixes its data
+  const bool ownsCounts = shape.supportsCountsMutation;
+  if (!ownsCounts) refuseMultiForestMutation(sampler, "$setData");
   // the whole-data conduit may change the number of observations, which the
   // status is stated over, so it stays refused; the response conduit takes a
   // status of its own at a fixed n
@@ -7484,13 +7493,39 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
                        ownedOffset = std::vector<double>{},
                        ownedTestOffset = std::vector<double>{},
                        ownedTrials = std::vector<double>{},
+                       counts = std::vector<int>{},
+                       countTrials = std::vector<int>{},
+                       categoryOffset = std::vector<double>{},
+                       categoryTestOffset = std::vector<double>{},
                        refused =
                          std::optional<bartcore::LeafStandardizationError>{},
                        failure = std::string{}]() mutable -> SEXP {
     parseData(data, dataExpr);
-    // a binomial sampler's new data state its successes and failures, the
-    // number of rows free; a binary one's state none
-    if (shape.holdsTrials) {
+    // a multinomial sampler's new data state its n x K counts and its
+    // category offsets, the number of rows free, and its weights are counts
+    // of its rows; a binomial sampler's state its successes and failures; a
+    // binary one's state none
+    if (ownsCounts) {
+      size_t K = shape.numReportedLocations;
+      SEXP countsExpr = bartcore_bridge::readNullableSlot(dataExpr, "counts");
+      if (Rf_isNull(countsExpr))
+        Rf_error("$setData: a multinomial sampler's data carry its response "
+                 "as the n x K count matrix, which 'newData' does not");
+      bartcore_bridge::parseMultinomialCounts(
+        countsExpr, data.numObservations, K, counts, countTrials, "$setData");
+      bartcore_bridge::refuseMultinomialFlatOffsets(data);
+      bartcore_bridge::enforceMultinomialWeightPolicy(
+        data.weights, data.numObservations, countTrials.data(), "$setData");
+      if (dropsUnitWeights(shape)) dropUnitWeights(data);
+      // empty where the data carry none, which is the sampler's record of
+      // having none (bartcore_setTestPredictor reads it)
+      parseCategoryOffset(
+        bartcore_bridge::readNullableSlot(dataExpr, "offset.category"),
+        data.numObservations, K, categoryOffset, "$setData");
+      parseCategoryTestOffset(
+        bartcore_bridge::readNullableSlot(dataExpr, "offset.category.test"),
+        data.numTestObservations, K, categoryTestOffset, "$setData");
+    } else if (shape.holdsTrials) {
       parseBinomialCounts(data, dataExpr, "$setData");
       if (data.binomialTrials.empty())
         Rf_error("$setData: a binomial sampler's data carry its response as "
@@ -7531,17 +7566,20 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     // directly, where a zero or negative count becomes a phantom row carrying
     // a full PG(1, psi) precision. Replacement data given WITHOUT weights is
     // unweighted, exactly as at creation and as it is for gaussian - for
-    // logistic that reads as single-trial rows, unit counts.
-    if (data.weights != NULL) {
+    // logistic that reads as single-trial rows, unit counts. A multinomial
+    // sampler, which reports the logistic family, held its weights and its
+    // counts to its own rules above, and its y is unread.
+    if (data.weights != NULL && !ownsCounts) {
       refuseBinaryWeightChange(sampler);
       enforceBinaryWeightPolicy(shape.family, data.weights,
                                 data.numObservations, "$setData");
-      if (dropsUnitWeights(shape.family)) dropUnitWeights(data);
+      if (dropsUnitWeights(shape)) dropUnitWeights(data);
     }
     // the whole-data conduit swaps y too, so it carries the same support rule
-    validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1,
-                            data.y, data.numObservations,
-                            "$setData", newTrials);
+    if (!ownsCounts)
+      validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1,
+                              data.y, data.numObservations,
+                              "$setData", newTrials);
     bartcore_bridge::refuseWeightedTrialsOverCap(
       "$setData", data.weights, newTrials, data.numObservations);
     // and the counts' cap, r kept across the swap
@@ -7675,11 +7713,15 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     // the engine was handed: the engine refuses a derivation before it
     // installs anything, and the buffers the sampler borrows until then must
     // not move under it.
-    ownedResponse.resize(data.numObservations);
+    // A multinomial sampler's response is its counts, borrowed from the
+    // closure's buffers, as are its category offsets, each left empty where
+    // the data carry none; it holds no y.
+    if (!ownsCounts) ownedResponse.resize(data.numObservations);
     ownedWeights.resize(data.numObservations);
     ownedOffset.resize(data.numObservations);
     ownedTestOffset.resize(data.numTestObservations);
-    const double* y = adoptVector(ownedResponse, data.y, data.numObservations);
+    const double* y = ownsCounts
+      ? NULL : adoptVector(ownedResponse, data.y, data.numObservations);
     const double* weights =
       adoptVector(ownedWeights, data.weights, data.numObservations);
     const double* offset =
@@ -7691,6 +7733,11 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       replacement.trials =
         adoptVector(ownedTrials, newTrials, data.numObservations);
     }
+    bartcore::CategoryCounts categoryCounts{
+      counts.data(), countTrials.data(),
+      categoryOffset.empty() ? NULL : categoryOffset.data(),
+      categoryTestOffset.empty() ? NULL : categoryTestOffset.data()};
+    if (ownsCounts) replacement.categoryCounts = &categoryCounts;
     // the loop above bounds every factor cell on both sides against the same
     // fixed level table the engine re-tests, so this refusal is the backstop
     // a header-only host meets rather than a live arm here
@@ -7734,13 +7781,20 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     holder.ownedOffset = std::move(ownedOffset);
     holder.ownedTestOffset = std::move(ownedTestOffset);
     if (newTrials != NULL) holder.ownedBinomialTrials = std::move(ownedTrials);
+    if (ownsCounts) {
+      holder.ownedCounts = std::move(counts);
+      holder.ownedTrials = std::move(countTrials);
+      holder.ownedCategoryOffset = std::move(categoryOffset);
+      holder.ownedCategoryTestOffset = std::move(categoryTestOffset);
+    }
     // a family whose augmentation is STATED against the counts takes them
     // through the weight conduit as well, so the latents are drawn against the
     // counts now in force rather than left at the deterministic cold start a
     // data swap installs - a null weight vector being unit counts. Without
     // this a sampler created with counts and handed weightless data would
-    // carry omega = 1/4 into the next sweep's tree moves.
-    if (shape.family == bartcore::ResponseFamily::logistic)
+    // carry omega = 1/4 into the next sweep's tree moves. A multinomial
+    // coupling took its weights with its counts and holds no latents.
+    if (shape.family == bartcore::ResponseFamily::logistic && !ownsCounts)
       sampler.setWeights(weights);
 
     // nothing to hold: this door refuses a CSC-built sampler and sparse data,
@@ -7943,7 +7997,7 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
   }
   // all ones is no weights where the data conduits hand the engine none
   const bool asNone =
-    dropsUnitWeights(shape.family) && allOnes(weights, numObservations);
+    dropsUnitWeights(shape) && allOnes(weights, numObservations);
   holder.sampler->setWeights(
     adoptVector(holder.ownedWeights, asNone ? NULL : weights, numObservations));
   return rederiveAfterInstall(holder, "$setWeights", updateScale,
