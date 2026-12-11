@@ -9,22 +9,28 @@ build starts with S1, whose two gates (the close-call floor and the timing) deci
 the per-row threshold's dependence on |psi| comes back to the maintainer with S1's timings. S1 is built on the
 branch, 2026-11-07, its referee's fixes taken and its timing gate read: b* 645 at |psi| 0 and 628 at 8, the
 cache material, the step never at half the sum's cost at |psi| 50 and 150 ([S1 as built](#s1-as-built)); its
-review's fixes are in ([The review's fix round](#the-reviews-fix-round)). The defaults come from a study run before 1.0-0, right after the build (dec-B592).
+review's fixes are in ([The review's fix round](#the-reviews-fix-round)), and its review returned LAND at e50e1145a. The defaults come from a study run before 1.0-0, right after the build (dec-B592).
+Amended 2026-12-11 for what was ruled or landed since ([The amendment of 2026-12-11](#the-amendment-of-2026-12-11)):
+dec-B636 (the threshold at break-even, timed in S2 with the cache built), dec-B740 (a one-time count-time warning in
+place of the count cap), the latent-freshness rule (dec-A472) and the frequency-weights landing on main. Open to the
+maintainer before S2: calls 28 and 29 (rows stuck under the route) and how the collapsed scale move meets the route,
+which waits on k-move-pricing (dec-B623).
 
 agent: opus for each engine slice; one opus review that runs mutants per engine slice; sonnet for the R-surface
 slice and its review.
 rng: the density, neutral; the exact accept-or-keep route, shifting where it is selected; real-shape weights, a
 new capability; approximate settings, posterior-changing where selected. Until the defaults study a fit draws by
-dec-B590's per-row rule, its threshold set from S1's timings once ruled and never below 64
-([The per-row rule](#the-per-row-rule)); a fit whose shapes are all whole numbers of 64 or less draws as the build
-before it. The latents-first engine slices S2 waits on landed on main on 2026-11-05; the branch rebases onto main
-before S1. S3 lands after frequency-weights.
+the per-row rule of dec-B590 as revised by dec-B636, the step where it costs less than the sum, timed in S2 and never
+below 64 ([The per-row rule](#the-per-row-rule)); a fit whose shapes are all whole numbers of 64 or less draws as the
+build before it. The latents-first engine slices landed on main on 2026-11-05 and frequency-weights on 2026-11-08
+(dec-A276), so S2 and S3 wait on nothing but the branch's rebase onto main, which comes before S2.
 window: everything built here ships in 1.0-0, the approximate settings opt-in (dec-B592); the defaults study runs
 before 1.0-0, right after the build.
-budget: the sizing ran at 970 lines in a scratch build and 1.6 core-hours. The build, with every survivor, about
-5,070 written lines over five slices (the proof's source and scripts, moved into the tree, not counted) and about
-78 agent-hours without the cache, 5,170 and 79.5 with it, with about 12 to 15 core-hours of local gates and about
-20 of scheduled CI ([What is built](#what-is-built)); before the proof, 2,350 lines and 40 agent-hours.
+budget: the sizing ran at 970 lines in a scratch build and 1.6 core-hours. S1 as built, about 3,620 written lines
+against its 2,130 planned (1.7 times). S2 to S5 as re-sized on 2026-12-11, about 3,390 written lines and 57
+agent-hours, about 5,800 lines if they overrun as S1 did, besides 3 to 5 hours for call 28's bound and its referee
+if ruled; about 12 to 15 core-hours of local gates and about 20 of scheduled CI ([What is built](#what-is-built));
+before the proof, 2,350 lines and 40 agent-hours.
 
 ## Summary for the maintainer
 
@@ -65,21 +71,22 @@ work alone costs about 30 to 110 microseconds a row at log-odds up to 8 and shap
 your 64 was set by, only from about 500 to 800 trials at log-odds up to 8 and 16,000 to 24,000 at log-odds 50. At
 fractional weights, where there is no sum, a step costs 40 to 90 microseconds, and about 320 at log-odds 150,
 against the sizing's 7. A cheaper bound, proven but not yet built, might bring the route to twice the sum's speed
-from about 1,000 trials at log-odds up to 50. So the first slice builds that bound and times the route. The
-threshold between the sum and the route is then set from those timings, where the route measures twice the sum's
-speed, by log-odds as well as by shape, never below your 64, and its dependence on log-odds comes back to you with
-them. A close call, too close to decide
+from about 1,000 trials at log-odds up to 50. So the first slice builds that bound and times the route. Built and
+timed (2026-11-07), the route costs less than the sum from about 300 to 330 trials at log-odds up to 8, only between about
+6,400 and 11,600 trials at log-odds 50, and never at 150. You ruled the threshold at break-even, where the route
+costs less than the sum, by log-odds as well as by shape, never below your 64, timed again in the second slice with
+the cache built and on a finer grid (dec-B636). A close call, too close to decide
 within the bound, came at most about once in 160 billion steps where tested.
 
 What it builds. The certified density; the exact route for logistic, binomial, logistic hazard and negative
 binomial; fractional weights under the route; the approximation as a setting, for every Polya-Gamma family
 including multinomial; and the setting at the doors users reach.
 
-What comes back to you: the threshold's dependence on log-odds, with the first slice's timings; that slice itself if
-the route does not reach twice the sum's speed by 1,000 trials at small log-odds, or if its close calls are more
-frequent than its gate allows and tighter rounding does not fix that; whether the C header packages build against
-gains a reader of the close-call count; and, with the setting's names, which your ruling left to the build, four
-smaller calls on what a user is told or refused.
+What comes back to you: before the second slice, what a row does when the route cannot move it (calls 28 and 29),
+and how the collapsed scale move on k meets the route, with k-move-pricing's results; whether the C header packages
+build against gains a reader of the close-call count; and, with the setting's names, which your ruling left to the
+build, three smaller calls on what a user is told or refused. The count cap's message is no longer one of them: you
+ruled a one-time warning naming the projected cost in its place (dec-B740), built in the last slice.
 
 ## Goal
 
@@ -108,9 +115,12 @@ Rulings, quoted, not reopened:
   sweep draws the latents from the kept values.
 - dec-B590: until the study, the route where a row's shape is above 64 or not a whole number, the exact sum
   otherwise; "And yes, you can use your recommendation." The 64 was where the route measured twice the sum's speed
-  on one x86 machine, erring toward the sum, and S1's timed threshold keeps that criterion. It may raise the
-  threshold by |psi|, never below 64 ([The per-row rule](#the-per-row-rule)); that dependence comes back to the
-  maintainer.
+  on one x86 machine, erring toward the sum. Its criterion is revised by dec-B636; its 64 stays as the floor.
+- dec-B636, revising dec-B590's criterion and this plan's twice-speed rule: at a whole-number row the step is taken
+  where it costs less than the sum, the crossover b*(|psi|) read on the x86 box in S2 with the cache in place, on a
+  grid finer than S1's between 64 and 1,000 trials, fixed as constants in the code, never below 64; fractional rows
+  take the step. The maintainer, 2026-11-07: "Why not the break even? I'm now skeptical of criterion you're
+  citing. Was that wrong?", then "Use (a)." ([The per-row rule](#the-per-row-rule)).
 - dec-B592: every sampler built ships in 1.0-0, the approximate ones opt-in, revising dec-B14's 1.0 clause and
   dec-B143's "for 1.0-0"; the defaults study runs before 1.0-0, right after the build: "Sure, we can do that."
 - dec-B593: the method by name, NULL the automatic rule, and a separate tolerance, the target total variation
@@ -127,19 +137,38 @@ Rulings, quoted, not reopened:
   the documentation carries a short example. The maintainer, 2026-11-06: "Yes, as long
   as there is a way of doing it correctly with the tools we have (or are cheap to build) and we can document it,
   that seems enough for me."
+- dec-B740, revising dec-B202 in part: the time cap on counts, weights, trials, their products, a fixed shape and
+  multinomial totals becomes a one-time warning naming the projected sweep time when it is long, the interrupt
+  kept, built at this plan's slice so the projection reads the route's cost; the negative binomial table's bound
+  stays. The maintainer, 2026-11-10: "(b), and I thought we were evaluating approximate samplers which would make
+  this obsolete. (b) is fine for now, and we'll likely replace it later." Built in S5 (board item
+  count-time-warning).
+- The latent-freshness rule (the k-move-pricing plan's amendment of 2026-12-02, recorded in dec-A472, an agent
+  call kept by both lenses, not a ruling): a step that moves a row's conditional between latent draws owes that
+  row an exact fresh draw before anything reads its latent. On main the collapsed scale move on k, landed
+  2026-11-11 (dec-A442) and run in every logistic fit that draws k, comes before the sweep's
+  [`drawAugmentation`](../../src/bartcore/chain.hpp), so it holds; under the route it would fail at unmarked rows.
+  How the move meets the route is the maintainer's, with dec-B623's look at the move's pricing
+  ([Setters and marked rows](#setters-and-marked-rows), the move). dec-B619 puts count-weighted logistic and
+  hazard.logistic fits in the move's reach.
 - dec-B14: "Every draw in 1.0 stays exact: an approximate Polya-Gamma draw ... is declined", revised by dec-B592
   for opt-in settings.
 - dec-B568: real frequency weights where the draw is exact; the Polya-Gamma families whole numbers "until a
   real-shape draw exists". dec-B607 reads "where the draw is exact" at the setters as exact for a larger sampler
   that reads the latents.
 - dec-B567 (the binomial response, shape n w per row), dec-B563 (frequency weights as shape times w on the
-  Polya-Gamma families), dec-B143, dec-B15 (integer dispersion), dec-B202 (the one-million cap, a consequence to
-  revisit, not in scope).
+  Polya-Gamma families), dec-B143, dec-B15 (integer dispersion), dec-B202 (the one-million cap, its time cap
+  replaced by dec-B740's warning).
 
 Engine: the seam [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp) sums round(b) draws of
 [`ext_rng_simulatePolyaGamma`](../../src/external/random.c). [`LogisticResponse::refreshLatents`](../../src/bartcore/model.hpp)
 (logistic, binomial, hazard.logistic) and [`MultinomialForestCombiner::drawForestGlue`](../../src/bartcore/combiner.hpp)
-sum in their own loops. [`NBResponse::refreshLatents`](../../src/bartcore/model.hpp) draws r collapsed over omega
+sum in their own loops. Main has moved under these since the branch's base (980bc50f9), and the cites here are the
+branch's until the rebase before S2: on main LogisticResponse carries a binomial response's trials beside the
+weights and draws numUnitDraws(i) units a row (the count times the trials), NBResponse takes whole count weights
+(shape w (y + r)) through the polling seam, a row of count 0 is out of the likelihood and consumes no variate as a
+masked row does, and every log-gamma goes through misc_logGamma, the C library's reentrant lgamma_r, a dbarts.so
+calling lgamma being refused by a check target (commit 17ec03908 on main). [`NBResponse::refreshLatents`](../../src/bartcore/model.hpp) draws r collapsed over omega
 ([`NBShapePrior`](../../src/bartcore/model.hpp)), then [`NBResponse::drawOmega`](../../src/bartcore/model.hpp) at the
 new r. Since latents-first the setters draw nothing and every active row's latent is drawn at the sweep's start;
 no per-row mark exists (the latents-first plan's section on accept-or-keep latents: "Not built here"), so S2 builds
@@ -167,10 +196,10 @@ lands beside it, as
 [RNG classes and their gates](README.md#rng-classes-and-their-gates) asks of the posterior-changing class (S4);
 Verification cites both there. dec-B591's teensy vignette stays S5's.
 
-Order with frequency-weights (on its branch; its interaction section with this plan): S3 lands after
-frequency-weights, since it reads weights.type, the binomial row and that plan's Refusal 5; S1 and S2 may land on
-either side. S3 edits that plan's interaction paragraph for dec-B607 (no refusal of setters at fractional rows)
-and for the certified costs (it still quotes 3 to 9 us a row and a threshold of plain 64).
+Order with frequency-weights: landed on main 2026-11-08 (dec-A276), so S3's precondition (weights.type, the
+binomial row, that plan's Refusal 5) is met and the binomial arms of S2's gates no longer wait for S3. That plan's
+interaction paragraph still quotes 3 to 9 us a row and a plain 64; it is a landed record and is not edited (this
+plan's earlier call to edit it in S3 is withdrawn); the design note and the help carry the current rule.
 
 Background: [nbinom-large-shape-pg.md](nbinom-large-shape-pg.md), the exact construction designed in September
 (saddle-point envelope, certified density, WPS Conjecture 15), not built. Probes: scratch/apx-design/probes
@@ -256,7 +285,7 @@ remainder's (alpha, beta); K from D's closed form (the K rule below); the K + 1 
 saddle solve; f and q with their enclosures; the ratio's enclosure; and a step on one row, proposal to decision,
 which the timing harness times. S2 wires that step into the sampler: called at the sweep's start from
 LogisticResponse::refreshLatents and NBResponse::drawOmega, the per-row rule and the marks deciding which rows
-take it, the interval uniform drawn from the chain's own generator, the close-call count, the cache if built, the
+take it, the interval uniform drawn from the chain's own generator, the close-call count, the cache, the
 cancel between rows, the moved-r rule, the internal switch, and the R pieces.
 
 The ratio (S1 forms it, S2 uses it). It is evaluated in the tilted, cancellation-free form: log f and log q
@@ -274,16 +303,15 @@ lambda = log cosh, carried in double-double (two double-double exponentials and 
 operations). So a step makes three density evaluations and one update when the row's previous step left a valid
 cache entry, and four otherwise; without the cache, always four, which the proof allows ("equivalent").
 
-The cache (S2, conditional). It saves at most one of four evaluations, so it moves b* by at most a factor of 4/3,
-and it costs the double-double update, about 56 bytes a row per chain, and a broken build and a mutant of its own.
-It is built only if S1's three- and four-evaluation timings move b* materially. The threshold, fixed here before
-any timing runs: the move is material if, at |psi| 0 or 8, the b* the per-row rule's criterion gives from the
-three-evaluation cost is at least 10 percent below the b* it gives from the four-evaluation cost (the most the
-cache can move it is 25 percent). The threshold was committed in 438de939d (ac8de7b16 before the branch's
-rebases), which S1's timing record cites. The lead needs four double-double functions (exp, log, log1p, sine)
-whether or not the cache is built; S1 also builds and gates the square root, which nothing calls ([S1 as
-built](#s1-as-built), call 13). The cache adds only double-double arithmetic over them, and dec-B606's
-"cached density in double-double" applies only if it is built. As specified, if built: per row: log f at a point, in double-double, with its enclosure, its refinement level, the point
+The cache (S2, built). It saves one of four evaluations, and it costs the double-double update, about 56 bytes a
+row per chain, and a broken build and a mutant of its own. It was to be built only if S1's three- and
+four-evaluation timings moved b* materially, by a threshold committed in 438de939d before any timing ran (at |psi|
+0 or 8, the three-evaluation b* at least 10 percent below the four-evaluation one). S1 read it material (22.9 and
+26.0 percent; the saved evaluation is 23 to 33 percent of c_R, log f costing more than log q at small K), and
+dec-B636 has the threshold timed with the cache built, so S2 builds it. The lead needs four double-double functions
+(exp, log, log1p, sine); S1 also builds and gates the square root, which nothing calls ([S1 as
+built](#s1-as-built), call 13). The cache adds only double-double arithmetic over them, and is dec-B606's "cached
+density in double-double". As specified: per row: log f at a point, in double-double, with its enclosure, its refinement level, the point
 as an exact double and the (b, psi) it was computed at. It is used only when the point equals the row's omega_i
 bit for bit and b is unchanged, and is then moved to the current psi; otherwise it is ignored and the step makes
 four evaluations. Keying on (b, psi) alone would be wrong: setData with only the response changed, setState, a
@@ -434,6 +462,9 @@ multinomial sections, with exact finite-state examples):
   variation, each kernel alone exact). The rule below reads b_i and psi_i, not omega_i.
 - Any starting value is valid: a start needs no exact draw, only a chain that converges from it, with convergence
   from a fixed start assumed as for today's sampler.
+- A move inside a sweep that integrates the latents out, the collapsed scale move on k, does not hold at a row it
+  moves that then takes the step from its pre-move omega: the freshness rule owes that row a fresh draw, and how
+  the move meets the route is open ([Setters and marked rows](#setters-and-marked-rows), the move).
 - Multinomial does not hold: [`MultinomialForestCombiner::drawForestGlue`](../../src/bartcore/combiner.hpp) draws
   each category's omega as a temporary latent against the current margins just before that category's forest,
   and with persistent latents the forest steps are not invariant for the target the step needs (an exact example:
@@ -443,20 +474,36 @@ multinomial sections, with exact finite-state examples):
 
 ### The per-row rule
 
-dec-B590 ruled the route at a row whose shape is above 64 or not a whole number, the sum otherwise. The 64 was
-where the sizing's uncertified route was twice the sum's speed (dec-B590: "The threshold is where the route
-measured twice the sum's speed on one x86 machine, erring toward the sum"); under the certified cost the route
-loses to the sum at 64 at every |psi| measured, while a cheap certificate could bring it near twice the sum's speed
-there (the main sum alone costs 3.6 us at b 64, psi 0, against the sum's 8.7 to 10). S1's timed rule refines the
-threshold (the proof,
-"Changes the design needs", item 8, of the note dec-B606 rules on): at a whole-number row, the step if and only if
-b_i > b*(|psi_i|), the sum otherwise; a fractional row always takes the step. b*(|psi|) is the timed value or 64,
-whichever is larger, so dec-B590's guarantee, that a fit whose shapes are all whole numbers of 64 or less draws as
-the build before it, holds whatever S1 measures; the proof's counts put the timed value at about 490 and up. The
-dependence on |psi| revises dec-B590's rule, so it comes back to the maintainer with S1's timings before S2 makes
-it the default.
+dec-B590 ruled the route at a row whose shape is above 64 or not a whole number, the sum otherwise, the 64 where the
+sizing's uncertified route measured twice the sum's speed. This plan then kept twice-speed and timed it by |psi| in
+S1. dec-B636 revises the criterion to break-even: at a whole-number row the step is taken where it costs less than
+the sum, read on the x86 box in S2 with the cache in place, on a grid finer than S1's between 64 and 1,000 trials,
+fixed as constants in the code, never below 64; a fractional row always takes the step. The guarantee stands: a
+fit whose shapes are all whole numbers of 64 or less draws as the build before it.
 
-S1's timing gate. S1 times, on the x86 bench box, quiet, one core (arm64 reported, not used: the constants are fixed
+The rule's shape (an agent call under dec-B636's words "where it costs less"). S1's timings show the step cheaper
+than the sum above a crossover at |psi| 0 and 8 (log-interpolated, about 327 and 300 trials) but only in a band at
+|psi| 50 (c_R / c_S 1.44 at 1e3, 0.92 at 1e4 and 3.60 at 1e5, so cheaper between about 6,400 and 11,600), and
+nowhere at 150, the proposal's K + 1 terms entering every cell bound as b grows. So the rule is a region, not one
+threshold per |psi|: at a whole-number row the step if and only if b_i > 64 and (b_i, |psi_i|) lies where the timed
+table has c_R < c_S at every bracketing grid corner, the sum otherwise and at every |psi_i| above the grid. Leaning
+to the sum at the region's edge costs little, the two costs being near equal there. The alternative, a single b*
+per |psi| with the step everywhere above it, would send rows at |psi| 50 and b 1e5 to a step 3.6 times dearer than
+the sum. The rule reads b_i and psi_i, never omega_i ([The exact accept-or-keep
+route](#the-exact-accept-or-keep-route), where the route keeps the posterior).
+
+S2's timing (dec-B636). The harness S1 built ([S1 as built](#s1-as-built)), on the x86 box, quiet, one core, at S2's
+tip with the cache built. c_R is now the step with a valid cache entry, three evaluations and the double-double
+update, the maximum over z in {-3, 0, 3}, since a row the rule keeps on the route makes that step at every sweep
+after its first; the four-evaluation cost, a row's first step after a sum draw, is reported beside it (an agent
+call; the alternative, the four-evaluation cost as in S1, leans every crossover toward the sum by up to a quarter,
+which dec-B636's "with the cache built" does not ask). The grid: b in {64, 96, 128, 192, 256, 384, 512, 768, 1e3}
+as ruled, and, where S1 found the band, b in {1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5}; |psi| in {0, 2, 4, 8, 16, 32,
+50, 75, 100, 150}; about 0.3 core-hours. The table and the region go to benchmarks/README.md with the commit timed,
+and the constants into the code. What S1's grid showed is no longer a gate: S1's timing gate passed and the
+threshold is ruled.
+
+S1's timing gate, as planned (a record; it passed on 2026-11-07 and dec-B636 replaced its criterion). S1 times, on the x86 bench box, quiet, one core (arm64 reported, not used: the constants are fixed
 in the code for every user, and dec-B590's 64 was set on that box), the route's per-row cost c_R(b, psi) and the
 sum's c_S(b) at |psi| in {0, 8, 50, 150} and b in {0.2, 1, 2.5, 16, 64, 1e3, 1e4, 1e5} (0.2 and 2.5 for the
 fractional-shape budget). c_R is the four-evaluation cost of a step (no valid cache entry): the density part with
@@ -477,9 +524,9 @@ and S1 goes back to the maintainer before S2. Fractional shapes have no sum to f
 whatever it costs; no inexact fallback is introduced. If c_R there exceeds 70 us a row step, ten times the sizing's
 figure, S1 reports the cells that do (in the proof's counts, |psi| >= 50) for the help of real weights.
 
-psi_i moves every sweep, so a row near b* moves between the sum and the step, starting each stepped sweep after a
-sum draw with no valid cache entry, which the four-evaluation c_R already prices; the rule's table is fixed
-constants in the code, so which draws a seed produces does not depend on the machine.
+psi_i moves every sweep, so a row near the region's edge moves between the sum and the step, starting each stepped
+sweep after a sum draw with no valid cache entry, at the four-evaluation cost reported beside c_R; the rule's table
+is fixed constants in the code, so which draws a seed produces does not depend on the machine.
 
 ### Setters and marked rows
 
@@ -512,6 +559,41 @@ is exact with fresh draws at changed rows, and the step at a changed fractional 
 proof's exact example, a stationary distribution 0.0154 from the target in total variation). Only a fresh draw
 would correct that, and none exists at fractional shapes. An update that reads the latents while targeting the
 conditional without them is exact in neither case, fresh draws or not.
+
+The freshness rule and the collapsed scale move (S2; the branch open to the maintainer). The rule (Context;
+dec-A472's held text, applied here with one correction below): a step that moves a row's conditional between latent
+draws, a setter or a move inside a sweep, owes that row an exact fresh draw before anything reads its latent. A
+setter meets it by marking the row. The collapsed scale move on k, on main and run in every logistic fit that
+draws k, on a quarter of sweeps (a coin independent of the state), multiplies the occupied leaves by a factor drawn
+with the latents integrated out, before the sweep's [`drawAugmentation`](../../src/bartcore/chain.hpp); it is a
+step of the second kind above, so a row it moves that then takes the step from its pre-move omega loses the joint
+target. Logistic, binomial and hazard.logistic fits meet it (the move is logistic-family only; nbinom never does),
+with count weights or trials above 64 or fractional weights (dec-B619 keeps those fits in the move's reach).
+
+Correction to the held text: it says declining "depends on the weights alone". Under dec-B636's region whether a
+row takes the step reads |psi_i|, which the move changes, and a decline keeps the posterior only if it reads what
+the move leaves invariant (on main every decline of the move reads only such quantities). So a decline must read
+the shapes alone: any row whose shape is above 64 or not a whole number, whether or not the region would send it
+to the step at its current psi.
+
+Options, for the maintainer with dec-B623's look at the move's pricing (k-move-pricing, which decides whether 1.0-0
+keeps the move, dec-B624 and dec-B904; this choice waits on it), none chosen here:
+
+- (a) On a sweep the move takes, every row is marked, and the move declines in any fit with a fractional shape.
+  Exact: whole-number rows are drawn by the sum on move sweeps; a fractional row has no fresh draw, and the step
+  from its pre-move omega after an integrating move is the inexact case above, hence the decline. Cost: at large
+  counts the sum on a quarter of sweeps caps the route's gain near 4 times (at b 1e4, |psi| 0, from about 31 to
+  3.6 times, S1's timings); fractional-weight logistic fits lose the move. About 40 lines.
+- (b) The move declines in any fit with a row whose shape is above 64 or not a whole number. Exact, the route's
+  speed kept whole; count-weighted and binomial fits with any count above 64 and fractional-weight fits lose the
+  move, narrowing dec-B619. About 20 lines.
+- (c) A scale move conditional on the latents in place of the collapsed one for such fits: exact with the step and
+  needing no fresh draw, as a latent-reading update is; a new kernel, not proven or priced, likely mixing worse
+  since the latents pin the scale the collapsed move frees; k-move-pricing's to judge, not sized here.
+
+Whichever is ruled, S2 carries the rule's gates: a tests/cpp pin that the sweep's draw after the move gives every
+row the move reached an exact fresh draw (or that the move declined, under (a) at a fractional shape and under (b)),
+and a mutant that lets an unmarked row keep its pre-move omega, which the pin must catch.
 
 dec-B607 takes every setter at fractional shapes and documents this (S3). The help of setOffset, setPredictor,
 setForestBasis, setResponse, setWeights, setActiveRows, setModel, setData and setState, and of getLatents, says:
@@ -549,9 +631,10 @@ engine on main):
 - On nbinom the route needs r fixed: with r estimated, g_j depends on r, the r conditional gains a factor from each
   inactive row that the engine's r step ignores, and the route is not exact. With whole-number counts and r every
   shape is whole and fresh draws already make reactivation exact. The help says so.
-- A weight toggled between 0 and a fixed w_j takes the same route only if the frequency-weights plan's weight 0
-  skips the latent draw as the mask does; S3 checks that on that plan's build and says so in the help, or leaves the
-  toggle out of it.
+- A weight toggled between 0 and a fixed w_j takes the same route only if weight 0 skips the latent draw as the
+  mask does. On main it does (read 2026-12-11: a row of count 0 is out of the likelihood, consumes no variate and
+  keeps its last omega, in LogisticResponse and NBResponse), so the help includes the toggle; S3's pseudo-prior
+  tinytest runs one toggled row.
 
 The help carries the pseudo-prior route with a two-line example of the membership step; a tinytest runs it on a
 small logistic and an nbinom fit (r fixed) and checks its log factor at each row against the same factor computed
@@ -692,7 +775,7 @@ Limits of the verdict:
 - Trees: the grid has 75 and 200. With fewer trees the latent is a larger share of the sweep. Scaling the other
   work by the tree count (arithmetic, not measured), at 2,000 rows the gamma would pass against series 1 below
   about 30 to 50 trees and the normal against the gamma below about 17 to 48 (drop-threshold.R). Dropping them
-  holds for 75 trees and up; a timing check at 2,000 rows with 25 and 50 trees precedes S4 (step 10).
+  holds for 75 trees and up; a timing check at 2,000 rows with 25 and 50 trees precedes S4 (step 12).
 - Series 5 and 1 clear the bar by 6 to 18 percent, robust to timing noise, but only at 75 trees (they fail at
   200) and at the cost of R's gamma generator: halving its cost would bring them to about 1.26 (arithmetic).
 - ESS at 2,000 rows with large shapes: 5 to 23 effective draws per 5,000 sweeps, BART itself mixing slowly
@@ -716,13 +799,40 @@ dec-B593's.
 
 | slice | content | tier | lines | agent-hours |
 |---|---|---|---|---|
-| S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 | 29.5 |
-| S2 | the per-row marks, with tests of each setter's mark set, marks copied with the sampler and a cancel leaving them set; S1's step wired in at the sweep's start through LogisticResponse (logistic and hazard.logistic, and binomial rows once frequency-weights brings them) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r); marked rows at whole shapes by the sum; the per-row rule by b*(\|psi_i\|) once ruled; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights and fixed- and estimated-r nbinom; an equivalence scenario of logistic rows with whole count weights above b*; the cache keyed on the point only if S1's timings call for it (not in the figures: about 100 lines and 1.5 hours more); the rule for a current point log f cannot decide and the capped-K proposal, once ruled (calls 28 and 29; not in the figures: about 80 lines and 1.5 hours, the bound's referee besides) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,510 | 21.5 |
-| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows served by the step; setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; the binomial arms of the joint-distribution check, the single-tree exact posterior and simulation-based calibration, which need frequency-weights' binomial rows; an equivalence scenario at fractional weights; the frequency-weights plan's interaction paragraph brought up to date | engine plus R surface | 630 | 13 |
-| S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 10's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
-| S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the four calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B202's cap message corrected; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 500 | 8 |
+| S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 planned; about 3,620 built (1.7 times) | 29.5 planned |
+| S2 | the per-row marks, with tests of each setter's mark set, marks copied with the sampler and a cancel leaving them set; S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the cache keyed on the point (dec-B636); the break-even timing on the x86 box with the cache built, on the finer grid, and the region's constants (dec-B636); the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutant and the branch ruled for the collapsed scale move; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as recommended, (b); about 80 lines and 1.5 hours, the bound's proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,930 | 29 |
+| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows served by the step; setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
+| S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 12's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
+| S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the three calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B740's one-time warning naming the projected sweep time in place of the count cap (board item count-time-warning), read from the route's and the sum's per-row costs, multinomial totals included, the negative binomial table's bound kept, with its tests and help; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 640 | 10 |
 
-The sizing, re-audited after the conformance check: about 5,070 written lines and 78 agent-hours without the cache,
+The sizing, revised 2026-12-11. S1 overran: about 3,620 written lines against 2,130 planned, 1.7 times (the engine
+headers 2,386 alone; the referee's and the review's fix rounds added tests and charges the plan had not foreseen),
+besides the 3,174-line generated table. The figures below are estimates on the same basis as S1's, so read them
+against that ratio: S2 to S5 come to about 3,390 lines and 57 agent-hours, about 5,800 lines if they overrun as S1
+did. Each figure is the sum of its items:
+
+- S2, 1,930 lines and 29 hours (was 1,510 and 21.5 without the cache). Added: the cache, now built (dec-B636; about
+  100 lines, 1.5 hours); the break-even timing with the cache, on the finer grid, and the region's constants (about
+  50 lines, 1 hour); the binomial arms moved from S3, since frequency-weights is on main (about 100 lines, 1 hour);
+  the freshness rule's pin and mutant and the branch ruled for the collapsed scale move (about 90 lines, 1.5 hours;
+  20 to 40 of them the branch); calls 28 and 29 as recommended (about 80 lines, 1.5 hours, the math-library test's
+  log-gamma included; 0 under (a)); wiring the step into main's count, trials and count-0 loops after the rebase (no
+  net lines, 1 hour). 1,510 + 100 + 50 + 100 + 90 + 80 = 1,930 lines; 21.5 + 1.5 + 1 + 1 + 1.5 + 1.5 + 1 = 29 hours.
+  Besides S2: call 28's bound below shape 1 and its rounding, proven and refereed before S2 builds it, about 3 to 5
+  hours, if (b) is ruled.
+- S3, 520 lines and 12 hours (was 630 and 13): the binomial arms to S2 (100 lines, 1 hour less); the edit of the
+  landed frequency-weights plan withdrawn (about 10 lines). The toggle through weight 0 joins the pseudo-prior
+  tinytest within its 30 lines.
+- S4, 300 lines and 6 hours, unchanged.
+- S5, 640 lines and 10 hours (was 500 and 8): the cap message's correction out (about 10 lines); dec-B740's
+  warning in, about 40 to 80 lines of projection and warning by the ruling's estimate, with the bridge's refusals
+  removed and their tests and help reworked, about 150 lines and 2 hours in all.
+
+Totals for S2 to S5: 1,930 + 520 + 300 + 640 = 3,390 lines; 29 + 12 + 6 + 10 = 57 hours. With S1 as built, about
+7,000 written lines; at S1's ratio for the rest, about 9,400. Under (a) for calls 28 and 29, 80 lines and 1.5 hours
+fewer and no proof.
+
+The sizing as re-audited after the conformance check, kept as the record: about 5,070 written lines and 78 agent-hours without the cache,
 5,170 and 79.5 with it, against the second amendment's 5,000 and 76 (with the cache), the critic's 4,450 and 69
 and the previous 3,700 and 56. Per slice, each figure the sum of the items it lists:
 
@@ -762,8 +872,9 @@ and 79.5.
 
 The defaults study is not sized here.
 
-Compute per gate, one core unless named; about 2.3 core-hours in S1, 5 in S2, 4.4 to 6.9 in S3 and 0.7 before
-and in S4, about 12 to 15 locally, and about 20 in CI:
+Compute per gate, one core unless named; about 2.3 core-hours in S1 (spent), 6 in S2, 3.7 to 6.2 in S3 and 0.7
+before and in S4, about 13 to 15 locally, and about 20 in CI (revised 2026-12-11: the binomial arms' 0.7 moved
+from S3 to S2 and S2's break-even timing, about 0.3, added):
 
 | slice | gate | compute |
 |---|---|---|
@@ -773,12 +884,13 @@ and in S4, about 12 to 15 locally, and about 20 in CI:
 | S2 | joint-distribution checks, three arms (logistic at unit weights, fixed- and estimated-r nbinom) at quick size (300 chains of 100 refreshes, 3 sweeps between, about 100 rows at 40 us a row step under the forced route): about 10 minutes an arm; the five broken builds again, each a build | about 1.5 core-hours |
 | S2 | KS cells, 84 cells of 1e5 steps each, dominated by the 48 cells at \|psi\| 80 and up at 0.3 to 1.7 ms a step | about 1 core-hour |
 | S2 | the single-tree exact posterior with logistic rows of whole count weight b under the forced route | about 0.5 core-hours |
-| S2, S3 | simulation-based calibration under the forced route, logistic at unit weights from S2 and binomial rows from S3: at its default 150 rows, about 6 ms a sweep, some 20 core-hours at the logistic arm's size; CI's scheduled run, not a local gate, its size set in S2 and again in S3 so both arms together stay near that | about 20 core-hours, in CI |
+| S2 | the binomial arms (moved from S3): the joint-distribution check (about 10 minutes, with its control) and the single-tree exact posterior | about 0.7 core-hours |
+| S2 | break-even timing on the x86 box with the cache built, the finer grid (dec-B636) | about 0.3 core-hours |
+| S2 | simulation-based calibration under the forced route, logistic at unit weights and binomial rows: at its default 150 rows, about 6 ms a sweep, some 20 core-hours at the logistic arm's size; CI's scheduled run, not a local gate, its size set in S2 so both arms together stay near that | about 20 core-hours, in CI |
 | S2, S3 | the engine tier's battery and the exact gates, quick | about 2 core-hours each |
 | S3 | outer-step gate, five arm runs at fractional weights in quick mode, 20 to 50 minutes each | 1.7 to 4.2 core-hours |
-| S3 | the binomial arms: the joint-distribution check (about 10 minutes, with its control) and the single-tree exact posterior | about 0.7 core-hours |
 | S4 | the table of terms by inversion, and TV per row in tests/cpp | about 0.5 core-hours |
-| before S4 | step 10's timing at 25 and 50 trees | about 0.2 core-hours |
+| before S4 | step 12's timing at 25 and 50 trees | about 0.2 core-hours |
 
 S1's design, for its builder (the proof's sections hold the mathematics; what follows fixes what would otherwise
 be asked):
@@ -850,29 +962,29 @@ Gates for S1:
   codoc and Windows-drift checks only if it touches R/, man/ or the *.win files; S2 on run them all.
 
 Gates for S2 and S3 (exactness), each with the exact sum as control, passing first. Every gate forces the method
-to the route through S2's internal switch: at b 16, say, the rule picks the sum. S2's gates use only what main
-has when S2 lands: logistic takes whole-number count weights there and binomial rows come with frequency-weights,
-and a 0/1 response under a count weight above 1 has no generative model (weight w is w copies of one outcome), so
-S2's joint-distribution and calibration arms run logistic at unit weights with the route forced (the step is exact
-at every b > 0) and nbinom, whose counts give large shapes; the arms with binomial rows are S3's, which lands
-after frequency-weights.
+to the route through S2's internal switch: at b 16, say, the rule picks the sum. Main has whole-number count
+weights and binomial rows since frequency-weights landed (2026-11-08), and a 0/1 response under a count weight
+above 1 has no generative model (weight w is w copies of one outcome), so S2's joint-distribution and calibration
+arms run logistic at unit weights with the route forced (the step is exact at every b > 0), logistic with binomial
+rows, whose trials give large shapes and a generative model, and nbinom (revised 2026-12-11: the binomial arms
+were S3's while frequency-weights was unlanded).
 - joint-distribution check (Geweke 2004), extended from [geweke-mc.R](../../benchmarks/R/geweke-mc.R) (gaussian
-  only) to logistic at unit weights and fixed- and estimated-r nbinom (S2), and to logistic with binomial rows (S3):
+  only) to logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom (S2):
   the successive-conditional arm runs m >= 3
   sweeps between refreshes of y, with the method forced to the route, so sweeps 2 to m take the step from a
   sum-drawn or stepped omega (a refresh through setResponse marks every row, so with one sweep between refreshes the
   check would never run the step); broken builds, each shown to fail: the step applied after r moved, the point
-  match removed (b alone; if the cache is built), q tilted from psi = 0, a marked whole-number row taking the step
+  match removed (b alone), q tilted from psi = 0, a marked whole-number row taking the step
   in place of a fresh draw, the per-row choice read from omega_i;
 - two-sample KS of the route's omega at fixed (b, psi) against the exact sum (an independent reference at
   fractional b), and moments to the third cumulant, on b in {0.2, 0.5, 1, 2, 2.5, 4, 8, 11.5, 12.5, 16, 64, 1e3}
   by |psi| in {0, 8, 50, 80, 100, 120, 150}, with the close-call count zero in every cell; a broken build with q on
   the scratch build's uncertified contour must fail at b 8, |psi| 100 and b 2.5, |psi| 150;
 - the exact single-tree posterior of [logistic-reference.R](../../benchmarks/R/logistic-reference.R) part 1
-  with logistic rows of whole count weight b, the posterior's log-likelihood w times a row's (S2), and with
-  binomial rows (S3);
+  with logistic rows of whole count weight b, the posterior's log-likelihood w times a row's, and with
+  binomial rows (S2);
 - simulation-based calibration through [sbc.R](../../benchmarks/R/sbc.R)'s logistic machinery, logistic at unit
-  weights (S2) and binomial rows (S3), its exact arm passing first; run in CI on its schedule, sized against its
+  weights and binomial rows (S2), its exact arm passing first; run in CI on its schedule, sized against its
   compute (below);
 - marks, in tests/cpp (S2): after each setter the marked set equals the plan's list for it, inside the per-sweep
   hook as well; a copied sampler carries its marks; a cancel before a marked row's draw leaves the mark set and the
@@ -881,14 +993,19 @@ after frequency-weights.
 - the uniform's words (S2): the route asserts that the chain's generator is the Mersenne Twister before it takes
   words from it, as only that algorithm's uniform is a 32-bit word times 2^-32 (a user-supplied uniform is not),
   with a test that another generator is refused;
-- no row stuck (S2; calls 28 and 29, once ruled): a fractional row whose omega setState puts past log f's decided
+- the freshness rule (S2, whichever branch is ruled for the collapsed scale move): in tests/cpp, on a logistic
+  fit with drawn k and rows in the route's reach, every row the move reached holds an exact fresh draw after the
+  sweep's draw, or the move declined where the branch says it must; a mutant letting an unmarked row keep its
+  pre-move omega fails it ([Setters and marked rows](#setters-and-marked-rows), the move);
+- no row stuck (S2; calls 28 and 29, as recommended, if ruled so): a fractional row whose omega setState puts past log f's decided
   range (omega 1e5 at b 0.5) moves at the next sweep, with no close call; a fractional row at |psi| 1e5 steps on a
   proposal at the capped K, its close calls counted; mutants: the bound's (4/pi)^b factor dropped, the rule off,
   the cap applied to a K the rule found;
 - the math library (S2): a cheap test of the S1 note's (A2s) in its weaker form, every function it names: exp,
   expm1, log, log1p, sinh, cosh, tanh and atan2 within 2^-51 relative at normal results, sin and cos within 2^-51
   absolutely at arguments up to the evaluator's, sin on |x| <= 1/2 and cos and tan on [0, pi/2 - 2^-15] within
-  2^-51 relative, against references at 200 digits; run on every CI platform, Windows included: the check-standard
+  2^-51 relative, against references at 200 digits, and, if call 28's bound is built, log-gamma through
+  misc_logGamma (on main) within the bound its proof assumes; run on every CI platform, Windows included: the check-standard
   matrix through a tinytest, since tests/cpp does not run on Windows;
 - S3: the outer-step gate's fractional arms and the mutant arms, the real step's largest |z| under the integrating
   outer step reported (these carry the example's exactness); the example's tinytest at fractional weights, the
@@ -897,22 +1014,23 @@ after frequency-weights.
   row count and a whole-number fit's draws unchanged ([Setters and marked rows](#setters-and-marked-rows)); a large
   shape drop, a fractional row at b 4e4 + 0.5 run for some sweeps and then set to 0.5 by setWeights, so its omega
   (near 1e4) lands past log f's decided range: the row moves at the next sweep, its omega below 10, and the
-  close-call count stays zero (call 28);
+  close-call count stays zero (call 28, if ruled as recommended; under (a), the count positive and the row unmoved,
+  as built);
 - close calls: under the test-only setting that inflates every enclosure, the count, its report on the sampler and
   the fits, and the warning, each tested, the warnings counted with withCallingHandlers: bart2, bart and rbart
   each warn exactly once a fit, and a user's run() of a sampler, a fit's kept one included, warns once a run;
-- RNG and baselines: S2 is bitwise on every current baseline (checked: no scenario's shapes reach 64; logistic
-  weights are 1 to 3, the nbinom counts small; the four snapshot files are probit, gaussian and xbart); S2 adds an
-  equivalence scenario of logistic rows with whole count weights above b* drawn by the route and S3 one at
+- RNG and baselines: S2 is bitwise on every current baseline (checked 2026-11-06 at the branch's base: no
+  scenario's shapes reach 64; logistic weights are 1 to 3, the nbinom counts small; the four snapshot files are
+  probit, gaussian and xbart; to be checked again on main at S2's start, which has added frequency-weights'
+  scenarios since); S2 adds an equivalence scenario of logistic rows with whole count weights in the region drawn by the route and S3 one at
   fractional weights, each recorded
   with its oracle under the baselines MANIFEST's rule P17;
 - the engine tier's battery: tests/cpp, full tinytest, sanitizers on tests/cpp and the R-loaded path, R CMD
   check, the arm64 snapshots, bench-sampler.R compare on a quiet machine (maintainer-run) for the hot path; and,
   since the fit carries the close-call count, the exact gates the workflow lists, quick;
 - mutants: the review runs the mutation battery's anchors plus mutants of the accept comparison, the K rule (a
-  cap at 48), a non-finite ratio decided on, the cache's point match (if built), the moved-r branch, the
-  marked-row branch, a mark cleared before the row's draw, the per-row rule and the close-call count (with power
-  under the test-only setting).
+  cap at 48), a non-finite ratio decided on, the cache's point match, the moved-r branch, the
+  marked-row branch, a mark cleared before the row's draw, the per-row rule, the freshness rule (above) and the close-call count (with power under the test-only setting).
 
 S4's gates: its TV per row against inversion in tests/cpp, the chosen K meeting the tolerance at every grid cell of
 the screen's table and between; the exact gates stay on exact settings.
@@ -934,7 +1052,7 @@ referees first.
 
 ## Decision
 
-The three open calls this plan put are ruled. Their records stay here, in short; the ledger entries carry the
+The three open calls this plan put are ruled, and the threshold S1 brought back (dec-B636). Their records stay here, in short; the ledger entries carry the
 options and the maintainer's words.
 
 ### Open call 1: the default until the defaults study
@@ -942,10 +1060,10 @@ options and the maintainer's words.
 Ruled, dec-B590 (2026-11-05): per row, the route where the shape is above 64 or not a whole number, the sum
 otherwise; the route takes this place only once proven (dec-B591) and its gates pass. The options as put: (a) that
 rule, recommended; (b) the sum wherever it can draw, the route by setting and for fractional shapes; (c) the
-approximation above a shape. S1's timed rule keeps the ruling's criterion, the route at twice the sum's speed, and
-may raise the threshold by |psi|, never below 64, and that dependence comes back to the maintainer ([The per-row
-rule](#the-per-row-rule)); the per-row form, the guarantee for shapes of 64 or less, the fractional rows and the
-forcing setting stand.
+approximation above a shape. Its criterion, twice the sum's speed, was revised by dec-B636 (2026-11-07) to
+break-even, timed in S2 with the cache built on a finer grid, by |psi| as well as by shape, never below 64 ([The
+per-row rule](#the-per-row-rule)); the per-row form, the guarantee for shapes of 64 or less, the fractional rows
+and the forcing setting stand.
 
 ### Open call 2: what ships in 1.0-0
 
@@ -975,36 +1093,47 @@ Ruled, dec-B606 (2026-11-06): what exact means in floating point, as the proof's
 
 To the maintainer, each when its evidence exists:
 
-- With S1's timings, before S2 makes it the default: the threshold's dependence on |psi|, b*(|psi|) where the
-  route measures twice the sum's speed, never below dec-B590's 64. Recommendation then: adopt it as timed.
-- From S1, if its timing gate fails (the timed b* above 1e3 at |psi| <= 8): the step has no case at whole-number
-  shapes; before S2.
-- From S1, if its floor gate fails after the rounding is tightened: before taking B' (dec-B606).
+- Before S2 (the decision message is drafted): calls 28 and 29, what a row does when the route cannot move it
+  ([S1 as built](#s1-as-built), the second fix round, calls 28 and 29). Options: (a) keep the row's value, every
+  step a counted close call, as built; (b) free both rows exactly, a certified upper bound on f past log f's decided
+  range (28) and a proposal at a capped K of 1,024 (29), recommended; (c) the capped K only (29), the row past the
+  edge kept as built (28); (d) accept the proposal outright past the edge, inexact. A fresh draw is not an option:
+  none exists at a fractional shape, where the stuck rows are.
+- With k-move-pricing's results (dec-B623's look at its step 2), before S2 builds the freshness rule: how the
+  collapsed scale move meets the route. Options: (a) mark every row on the move's sweeps and decline the move at
+  fractional shapes; (b) decline the move wherever a shape is above 64 or not whole, narrowing dec-B619; (c) a scale
+  move conditional on the latents for such fits, unproven and unpriced ([Setters and marked rows](#setters-and-marked-rows),
+  the move). No recommendation here: it turns on what pricing finds the move is worth.
 - At S2: whether the shipped C header, dbarts.h, gains a reader of the close-call count, for packages that build
-  against it. An ABI event, as dec-B601's accessor was. Recommendation: yes, named as the header's other readers
-  are, since a consumer running chains through the C API otherwise sees no close call at all.
-- At S5, with the setting's names and the tolerance's default (dec-B593), four smaller calls, each with its
+  against it. An ABI event, as dec-B601's accessor was; level-shift-capi, in flight, also edits dbarts.h, so the
+  two events are best taken together. Recommendation: yes, named as the header's other readers are, since a consumer
+  running chains through the C API otherwise sees no close call at all.
+- At S5, with the setting's names and the tolerance's default (dec-B593), three smaller calls, each with its
   recommendation:
   - a forced route on multinomial, which has no exact route: refuse, naming the method (recommended), against
     quietly drawing by the sum;
   - a forced sum at fractional weights, which has no draw: refuse, naming the method (recommended), against
     quietly taking the route;
-  - dec-B202's cap message ("each unit of a count is a Polya-Gamma draw per row per sweep"), false once the route
-    serves large counts: correct the message, the cap itself unchanged (recommended);
   - the help saying the floor is unmeasured above |psi| 150, outside the pins, where the count still runs: say so
     (recommended).
 
+Ruled since and closed here: the threshold's dependence on |psi| (dec-B636, break-even); S1's timing gate (passed,
+b* 645 and 628 at |psi| 0 and 8) and its floor gate (passed, 9.52e-12 against 2.3e-11), neither failing; dec-B202's
+cap message, replaced by dec-B740's warning, which S5 builds.
+
 Left to the build, with the evidence named:
 
-- Whether the cache is built: only if the three- and four-evaluation timings move b* by the threshold this plan
-  fixes before timing (10 percent at |psi| 0 or 8; [The exact accept-or-keep route](#the-exact-accept-or-keep-route),
-  the cache).
+- The cache: built (S1 read it material; dec-B636 times the threshold with it).
+- The rule's shape under dec-B636 (a region where the step costs less, leaning to the sum at its edges), S2's c_R
+  (the step with a valid cache entry) and its grid ([The per-row rule](#the-per-row-rule)): agent calls.
 - dec-B591's vignette is the agents' judgment by its own words; decided once S1's timings show where the route
   pays, and written in S5 if it does.
 
 Checks by independent referees (dec-B591), before the step they gate: S1's own proofs, before its timing gate is
 read. The pseudo-prior route for rows that re-enter at fractional weights is checked by two referees and cited as
-proven. Call 28's bound on f past its decided range, if ruled, before S2 builds it.
+proven. Call 28's bound on f past its decided range, if ruled, before S2 builds it: for shape 1 and up it is
+stated and checked by the S1 review; below shape 1 only a direction exists (the remainder split at x / 2), and its
+evaluation needs log-gamma (misc_logGamma on main) and an outward rounding, neither yet stated.
 
 The 53-bit uniform formed from the Mersenne-Twister words is a build detail, not a call.
 
@@ -1012,8 +1141,9 @@ The 53-bit uniform formed from the Mersenne-Twister words is a build detail, not
 
 - No package code from the sizing lands; slices follow their tier.
 - Until the defaults study, a fit whose shapes are all whole numbers of 64 or less draws as the build before it:
-  b* is never below 64.
-- Draws come only from the chain's RNG, the uniform's extra bits included; the cache, if built, is scratch, never
+  the step is never taken at a whole shape of 64 or less (dec-B590, dec-B636).
+- A decline of the collapsed scale move, if ruled, reads the shapes alone, never psi or omega.
+- Draws come only from the chain's RNG, the uniform's extra bits included; the cache is scratch, never
   state, and is read only on a bit-for-bit match of the point.
 - No new system dependency (dec-B606's option A).
 - The cancel is polled between rows, never inside a row's step.
@@ -1021,11 +1151,11 @@ The 53-bit uniform formed from the Mersenne-Twister words is a build detail, not
   the fit's creator or by a user's run().
 - S2 builds the marks and meets the latents-first marked-row constraint; the marks are never state and a cancel
   leaves them set.
-- Order: S3 lands after frequency-weights; S1 and S2 on either side. Whichever of S2 and frequency-weights lands
-  second rebases over the other's LogisticResponse and NBResponse hunks.
+- Order: frequency-weights is on main; the branch rebases onto main before S2 and S2 wires the step into main's
+  LogisticResponse and NBResponse loops (counts, trials, rows of count 0).
 - Nothing from BayesLogit's source (GPL 3; dbarts is GPL 2 or later).
 - Out of scope: the probit binomial, real negative binomial dispersion and the r step that reads omega (recorded
-  for that plan), the dec-B202 cap, B' and a precision ladder.
+  for that plan), the nbinom table's bound that dec-B740 keeps, B' and a precision ladder.
 
 ## Steps
 
@@ -1037,16 +1167,21 @@ The 53-bit uniform formed from the Mersenne-Twister words is a build detail, not
 5. Done: the proof of dec-B591, checked by two independent referees; its two questions ruled (dec-B606,
    dec-B607); the amendment for them; the blind critique of that amendment and the second amendment; the proof's
    referee on rows that re-enter the fit; the conformance check and the third amendment.
-6. Rebase the branch onto main.
-7. S1 through its tier: the proof and the design note into docs/design/; its own proofs checked by an independent
-   referee; its double-double, floor and timing gates; then to the maintainer with the timings for the threshold's
-   dependence on |psi|, and for S1 itself if either of its two decision gates fails.
-8. S2 through its tier, with the C-header call put at its start.
-9. frequency-weights landed; then S3 through its tier.
-10. Before S4: time 2,000 rows at 25 and 50 trees on the scratch build (about 0.2 core-hours); the normal is
+6. Done: S1 through its tier (2026-11-07): the proof and the design note into docs/design/, its own proofs
+   refereed, its double-double, floor and timing gates passed, its review LAND at e50e1145a; the threshold ruled
+   (dec-B636).
+7. This amendment (2026-12-11), then a blind critique of S2 to S5 as amended (engine tier).
+8. Calls 28 and 29 to the maintainer; if (b) is ruled, call 28's bound below shape 1 and its rounding written and
+   checked by an independent referee (dec-B591), before S2 builds it.
+9. Rebase the branch onto main (three textual conflicts expected: tests/cpp/Makefile, tests/cpp/main.cpp and the
+   plans index); tests/cpp rerun plain and under the sanitizers.
+10. S2 through its tier, with the C-header call put at its start and the collapsed scale move's branch ruled after
+    k-move-pricing's look (dec-B623); the break-even timing on the x86 box with the cache built.
+11. S3 through its tier.
+12. Before S4: time 2,000 rows at 25 and 50 trees on the scratch build (about 0.2 core-hours); the normal is
     built in S4 if it passes the rule there (about 30 lines).
-11. S4, then S5, with S5's calls put to the maintainer.
-12. The defaults study, planned once the build lands and run before 1.0-0.
+13. S4, then S5 (with dec-B740's warning), with S5's calls put to the maintainer.
+14. The defaults study, planned once the build lands and run before 1.0-0.
 
 ## Verification
 
@@ -1077,7 +1212,8 @@ The 53-bit uniform formed from the Mersenne-Twister words is a build detail, not
   with three replaced: its item 12, where dec-B607 takes every setter and setState at fractional shapes, nothing
   refused, the help saying when that is exact and the narrowing for rows that enter the fit stated; its fallback to
   B' on a failed floor gate, which dec-B606 makes a return to the maintainer; and its item 8's break-even
-  threshold, where dec-B590's twice the sum's speed binds.
+  threshold, where dec-B590's twice the sum's speed bound until dec-B636 ruled break-even, timed in S2 with the
+  cache built.
 - From the blind critique of the amended plan: all 18 amendments ([The second critique](#the-second-critique)).
 - From the conformance check of the second amendment: all 13 items ([The conformance check](#the-conformance-check)).
 - From the two referees on rows that re-enter the fit: the critic's claim confirmed for rows setData adds and
@@ -1174,12 +1310,13 @@ Each item of the proof's "Changes the design needs", and where it is built:
 5. The decision counts all four densities and the ratio's arithmetic; enclosures intersected; non-finite values
    undecided: S2 (the decision).
 6. The uniform, at least 53 bits held as an interval: S2 (the decision).
-7. The cache keyed bit for bit on omega_i and b, moved in double-double: S2 (the cache), built only if S1's timings
-   call for it.
+7. The cache keyed bit for bit on omega_i and b, moved in double-double: S2 (the cache), built (dec-B636; S1's timings
+   read it material).
 8. The cost figures, the cheaper certificate built and timed in S1, the timing gate and its pass rule, b* infinite
    above |psi| 150: S1 (the cost, [The per-row rule](#the-per-row-rule)), with c_R the four-evaluation cost at the
    worst z and b* never below 64; the note's break-even (c_R <= c_S) replaced by dec-B590's twice the sum's speed
-   (c_R <= c_S / 2); the dependence on |psi| to the maintainer.
+   (c_R <= c_S / 2) through S1, then restored by dec-B636 for S2's timing with the cache built, as a region in
+   (b, |psi|).
 9. The K rule as a cost choice; the table at |psi| 150 of 140 to 560; about 23 us of gammas at the extreme: S1
    builds it and tests it at the table, S2 applies it per row (the K rule).
 10. A fresh draw on an undecided decision stays declined: S2 (the decision).
@@ -1212,16 +1349,20 @@ Each item of the proof's "Changes the design needs", and where it is built:
   accuracy are assumed, not proven for a particular library.
 - That 53 bits make every enclosure finite and narrow at every reachable point: checked at the pins, not proven.
 - A sharp certified bound on f/q, so the rate of convergence has no usable number.
-- The crossover between the sum and the route, and every timing on arm64; the twice-speed thresholds above are
-  interpolated from the proof's lower-estimate counts, not timed.
+- The break-even region with the cache built and on S2's finer grid (S2 times it); S1's crossovers are
+  log-interpolated between grid points 64 and 1e3 and 1e3 to 1e5; every timing on arm64 beyond the fix round's
+  check.
 - K past |psi| 64 is from the closed form of D, not from chains at those K.
-- Gamma and normal below 75 trees: arithmetic only, until step 10.
+- Gamma and normal below 75 trees: arithmetic only, until step 12.
 - That effective draws per sweep match across arms beyond the two high-ESS cells and theory.
 - The cost of the table of terms behind the tolerance, estimated, not built.
 - How large the real step's bias under the integrating outer step is in the gate's design: S3 measures and
   reports it, and the help quotes it.
-- The pseudo-prior route at a fixed-weight toggle: it holds only if the frequency-weights plan's weight 0 skips the
-  latent draw as the mask does, which S3 checks on that plan's build.
+- The pseudo-prior route at a fixed-weight toggle: it needs weight 0 to skip the latent draw as the mask does, read
+  on main's code (2026-12-11), not yet run; S3's tinytest runs it.
+- That no current equivalence baseline on main reaches a shape above 64 (checked at the branch's base only).
+- The k move's interaction: the cost figures for options (a) and (b) are arithmetic from S1's timings, and which
+  fits draw k by default is main's today, before k-move-pricing reports.
 - The compute figures per gate: arithmetic from the proof's per-step costs and the harnesses' sizes, not runs; the
   simulation-based calibration figure assumes the logistic arm's sizes.
 - The saddle-point sampler's cost (WPS Table 1) and BayesLogit's switching points (the critique's reading).
@@ -1555,3 +1696,49 @@ Calls made in the second fix round, each with its alternative:
 30. Finding A's test at 2^31 in two slots of opposite sign, mid 0. Alternative: one large mid in a slot alone, as
     the review worded it; then log r is that mid, which cannot lie between thresholds -1e-6 and -1, so a level
     decides with or without the charge and the test pins nothing.
+
+## The amendment of 2026-12-11
+
+What was ruled or landed since 2026-11-07, each read from the ledger or main's source, and where it is taken in:
+
+1. dec-B636 (ruled 2026-11-07): the threshold at break-even, timed in S2 with the cache built on a finer grid
+   between 64 and 1,000 trials, never below 64: Context, [The per-row rule](#the-per-row-rule), Open call 1, Calls
+   left open, The proof's changes item 8, the slice table, S2's sizing and compute.
+2. The cache built in S2, since dec-B636 times the threshold with it and S1 read it material: [The exact
+   accept-or-keep route](#the-exact-accept-or-keep-route), the cache; S2's figures gain its 100 lines and 1.5 hours.
+3. dec-B740 (ruled 2026-11-10): a one-time warning naming the projected sweep time replaces the count cap, built at
+   this plan's slice; S5 builds it in place of the cap message's correction, which leaves S5's calls: Context, the
+   slice table, Calls left open, Constraints.
+4. The latent-freshness rule (the k-move-pricing amendment of 2026-12-02, dec-A472's held text in
+   scratch/b8-docs/approximate-draws-S2-text.md, applied here): [Setters and marked rows](#setters-and-marked-rows),
+   the move, with S2's pin and mutant; the held text's "depends on the weights alone" corrected, since the region
+   reads |psi|, so a decline reads the shapes alone. How the move meets the route is open with three options and
+   waits on k-move-pricing (dec-B623).
+5. frequency-weights landed on main (2026-11-08, dec-A276): S3's precondition met; the binomial arms of the
+   joint-distribution check, the single-tree posterior and calibration move to S2; S3 no longer edits that landed
+   plan; the weight-0 toggle reads true on main (a row of count 0 consumes no variate): Context, the gates, the slice
+   table, Not verified.
+6. Main moved under S2's future paths: LogisticResponse's numUnitDraws and trials, NBResponse's count weights, rows
+   of count 0, and every log-gamma through misc_logGamma (which call 28's bound would use, and which S2's
+   math-library test gains if it is built); cited in prose until the rebase, since the branch's own files lack
+   them: Context, the gates.
+7. Calls 28 and 29 put to the maintainer, the decision message drafted (scratch/apx-amend/decision-28-29.md): Calls
+   left open.
+8. Sizes: S1 as built 1.7 times its plan; S2 1,930 lines and 29 hours, S3 520 and 12, S4 300 and 6, S5 640 and
+   10 ([What is built](#what-is-built)).
+9. S1's calls 1 to 30 and its LAND drafted as one ledger entry for a records writer
+   (scratch/apx-amend/a-entry-s1.md).
+
+Calls made in this amendment, each with its alternative:
+
+- The per-row rule a region in (b, |psi|), from S1's band at |psi| 50, leaning to the sum at its edges.
+  Alternative: one b* per |psi|, which would send rows at |psi| 50 and b 1e5 to a step 3.6 times dearer.
+- S2's c_R the step with a valid cache entry, the four-evaluation cost reported beside. Alternative: the
+  four-evaluation cost, as S1 timed, leaning every crossover toward the sum.
+- S2's grid finer in |psi| and above 1e3 trials as well as between 64 and 1e3. Alternative: the ruled range alone,
+  which cannot place the |psi| 50 band.
+- The binomial arms in S2. Alternative: leave them in S3, which no longer has a reason to hold them.
+- The landed frequency-weights plan not edited. Alternative: edit its interaction paragraph as planned, rewriting a
+  landing record.
+- dec-B740's warning in S5. Alternative: S2, where the per-row costs land; S5 holds the surface's messages and
+  help, and nothing merges before the end.
