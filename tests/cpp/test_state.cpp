@@ -5744,8 +5744,10 @@ static void testRestoreStatus() {
 
 /// A flat tree from a sampler whose column could hold a missing value builds
 /// against a store whose column never has: the direction is dropped, a rule
-/// that sends every level one way is refused, and a mask malformed in the
-/// donor's own gauge is still refused. Against a store whose column has held
+/// that splits the missing value from every level builds, inline or pooled,
+/// and is staged for the merge that leaves its subtree one leaf at the rows'
+/// mean, while a rule sending everything one way and a mask malformed in the
+/// donor's own gauge are still refused. Against a store whose column has held
 /// one and is complete again, the rule that splits the missing value from
 /// every level builds with its direction.
 static void testStaleMissingDirectionBuild() {
@@ -5800,12 +5802,53 @@ static void testStaleMissingDirectionBuild() {
           builds({levels(0x6, true), plain, leaf, leaf, leaf}) && dropped,
         "stale direction: a build reports a drop of either kind, and none "
         "where the tree carries none");
-  check(!builds({levels(0x0, true), leaf, leaf}) &&
-          !builds({levels(0xf, false), leaf, leaf}) &&
-          !builds({levels(0x6, false), leaf, levels(0x6, false), leaf, leaf}) &&
-          !builds({levels(0x6, true), leaf, levels(0x0, true), leaf, leaf}),
-        "stale direction: on a column never missing, a rule sending every "
-        "level that reaches it one way is refused");
+  // the split of the missing value alone, every level left with missing
+  // right or every level right, at the root and beneath a rule passing
+  // missing values down to it
+  check(builds({levels(0x0, true), leaf, leaf}) && dropped &&
+          tree.at(0).rule.categoryDirections() == 0 &&
+          builds({levels(0xf, false), leaf, leaf}) && !dropped &&
+          builds({levels(0x6, true), leaf, levels(0x0, true), leaf, leaf}),
+        "stale direction: on a column never missing, a split of the missing "
+        "value alone builds");
+  check(!builds({levels(0x6, false), leaf, levels(0x6, false), leaf, leaf}),
+        "stale direction: one beneath a rule sending missing values the other "
+        "way is refused");
+  // staged, it reports the merge, which leaves one leaf at the mean of the
+  // leaves beneath weighted by their rows
+  FlatNode low = leaf, high = leaf, far = leaf;
+  low.value = 1.0;
+  high.value = 5.0;
+  far.value = 100.0;
+  size_t numLow = 0;
+  for (size_t i = 0; i < n; ++i)
+    numLow += x[i + n] <= store.cutPoints[1][4] ? 1u : 0u;
+  const double rowMean =
+    (static_cast<double>(numLow) * 1.0 +
+     static_cast<double>(n - numLow) * 5.0) / static_cast<double>(n);
+  auto mergesToMean = [&](const ColumnStore& onto, index_t* rows,
+                          size_t numRows, const std::vector<FlatNode>& flat,
+                          const std::uint64_t* masks, size_t numMaskWords,
+                          double expected) {
+    tree.initialize(rows, numRows);
+    bool needsMerge = false;
+    if (!tree.stageFromFlat(onto, flat.data(), flat.size(), params, 1,
+                            nullptr, masks, numMaskWords, needsMerge))
+      return false;
+    double merged = 0.0;
+    tree.subtreeMergedParameter(0, nullptr, params, 1, &merged);
+    tree.collapseEmptyNodes(onto, nullptr, params);
+    return needsMerge && tree.at(0).isBottom() && params[0] == merged &&
+           std::fabs(merged - expected) <= 1e-12 * std::fabs(expected);
+  };
+  check(numLow > 0 && numLow < n &&
+          mergesToMean(store, indices.data(), n,
+                       {levels(0x0, true), plain, low, high, far}, nullptr, 0,
+                       rowMean) &&
+          mergesToMean(store, indices.data(), n,
+                       {levels(0xf, false), far, plain, low, high}, nullptr, 0,
+                       rowMean),
+        "stale direction: staged, it merges into one leaf at the rows' mean");
   // the same column once it has held a missing value, complete again
   std::vector<double> xOnceMissing(x);
   xOnceMissing[0] = std::nan("");
@@ -5867,13 +5910,38 @@ static void testStaleMissingDirectionBuild() {
         "stale direction: a pooled bit past the missing position is refused");
   // every level left with missing right, and every level right
   words.assign(words.size(), 0);
-  bool nothingRight = !buildsWide();
+  bool nothingRight = buildsWide();
   for (std::uint32_t level = 0; level < K; ++level)
     maskSetBit(words.data(), level);
   flat[0].flags &= static_cast<std::uint8_t>(~flatMissingGoesRight);
-  check(nothingRight && !buildsWide(),
-        "stale direction: on a pooled column never missing, a rule sending "
-        "every level one way is refused");
+  check(nothingRight && buildsWide(),
+        "stale direction: on a pooled column never missing, a split of the "
+        "missing value alone builds");
+  // and merges: beneath the one sending no level right, a rule sending the
+  // lower half of the levels right; beneath the one sending every level
+  // right, the same rule on the right
+  size_t numWords = words.size();
+  std::vector<std::uint64_t> halves(2 * numWords, 0);
+  for (std::uint32_t level = 0; level < K / 2; ++level)
+    maskSetBit(halves.data() + numWords, level);
+  FlatNode alone = rule(0, FlatKind::categoricalPooled, true), half = alone;
+  alone.numMaskWords = half.numMaskWords = static_cast<std::uint32_t>(numWords);
+  half.flags &= static_cast<std::uint8_t>(~flatMissingGoesRight);
+  half.maskOffset = numWords;
+  const double wideMean = 0.5 * (1.0 + 5.0);
+  bool noneRightMerges =
+    mergesToMean(pooled, wideIndices.data(), wide.size(),
+                 {alone, half, high, low, far}, halves.data(), halves.size(),
+                 wideMean);
+  for (std::uint32_t level = 0; level < K; ++level)
+    maskSetBit(halves.data(), level);
+  alone.flags &= static_cast<std::uint8_t>(~flatMissingGoesRight);
+  check(noneRightMerges &&
+          mergesToMean(pooled, wideIndices.data(), wide.size(),
+                       {alone, far, half, high, low}, halves.data(),
+                       halves.size(), wideMean),
+        "stale direction: staged, a pooled one merges into one leaf at the "
+        "rows' mean");
   flat[0].flags |= flatMissingGoesRight;
   // levels 2 and 3 right at the root, level 2 and missing right beneath it
   FlatNode below = flat[0];
@@ -6079,6 +6147,257 @@ static void testStaleMissingDirectionRestores() {
   for (ext_rng* r : rngs) ext_rng_destroy(r);
   rngState = savedRngState;
   printf("ok: a filled column's directions are kept on install\n");
+}
+
+/// flatTreeContradictsMissingRecord: a split of the missing value alone, in
+/// either form and at any depth, on a column the store has never seen
+/// missing contradicts a record saying the column could hold none; it does
+/// not where the record says the column could, nor where the store's column
+/// has held one whatever the record. A split of the levels contradicts no
+/// record, and a tree walk() cannot read is passed over. The factor is
+/// column 1 of three, beside a second at column 2, and the records differ by
+/// column.
+static void testMissingRecordContradiction() {
+  const size_t n = 12, p = 3;
+  std::vector<double> x(n * p);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i) / (n - 1.0);
+    x[i + n] = static_cast<double>(i % 4);
+    x[i + 2 * n] = static_cast<double>(i % 3);
+  }
+  ColumnKind types[] = {ColumnKind::numeric, ColumnKind::categorical,
+                        ColumnKind::categorical};
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 10, false, types));
+  std::vector<double> xOnceMissing(x);
+  xOnceMissing[n] = std::nan("");
+  ColumnStore seen;
+  built(seen.build(xOnceMissing.data(), n, p, 10, false, types));
+  seen.setPredictors(x.data(), false);
+
+  auto subset = [](int32_t variable, std::uint64_t mask, bool missingRight) {
+    FlatNode node;
+    node.variable = variable;
+    setFlatKind(node, FlatKind::categoricalInline);
+    node.mask = mask;
+    if (missingRight) node.flags |= flatMissingGoesRight;
+    return node;
+  };
+  FlatNode leaf, cut;
+  cut.variable = 0;
+  setFlatKind(cut, FlatKind::ordinal);
+  cut.value = store.cutPoints[0][4];
+  const std::vector<FlatNode> noneRight = {subset(1, 0x0, true), leaf, leaf},
+    allRight = {cut, leaf, subset(1, 0xf, false), leaf, leaf},
+    levelsSplit = {subset(1, 0x6, true), leaf, leaf},
+    otherFactor = {cut, subset(2, 0x0, true), leaf, leaf, leaf},
+    truncated = {subset(1, 0x0, true), leaf};
+  const std::uint8_t factorCouldNot[] = {1, 0, 1}, factorCould[] = {0, 1, 0};
+  auto contradicts = [](const ColumnStore& onto,
+                        const std::vector<FlatNode>& tree,
+                        const std::uint8_t* record) {
+    return flatTreeContradictsMissingRecord(onto, tree, nullptr, record);
+  };
+  check(contradicts(store, noneRight, factorCouldNot) &&
+          contradicts(store, allRight, factorCouldNot) &&
+          !contradicts(store, noneRight, factorCould) &&
+          !contradicts(store, allRight, factorCould),
+        "missing record: a split of the missing value alone contradicts a "
+        "record saying its column could hold none, and only that");
+  bool onceMissing =
+    seen.hasMissing[0] == 0 && seen.hasMissing[1] != 0 && seen.hasMissing[2] == 0;
+  check(onceMissing && !contradicts(seen, noneRight, factorCouldNot) &&
+          !contradicts(seen, allRight, factorCouldNot),
+        "missing record: none where the store's column has held one");
+  check(contradicts(store, otherFactor, factorCould) &&
+          !contradicts(store, otherFactor, factorCouldNot),
+        "missing record: each split reads its own column's entry");
+  check(!contradicts(store, levelsSplit, factorCouldNot) &&
+          !contradicts(store, truncated, factorCouldNot),
+        "missing record: a split of the levels, or a tree that is not one, "
+        "contradicts no record");
+  printf("ok: a split of the missing value alone is judged by the record\n");
+}
+
+/// Whether two reads of a sampler hold the same live trees, mean and
+/// variance, every chain: the same records, splits word for word, and leaf
+/// values within a relative 1e-12, since a warm start's cut back and a
+/// state's collapse compose a nested merge's means in other orders.
+static bool liveTreesAgreeToRounding(const SamplerStateData& a,
+                                     const SamplerStateData& b) {
+  auto agree = [](const std::vector<std::vector<FlatNode>>& x,
+                  const std::vector<std::vector<FlatNode>>& y) {
+    if (x.size() != y.size()) return false;
+    for (size_t t = 0; t < x.size(); ++t) {
+      if (x[t].size() != y[t].size()) return false;
+      for (size_t i = 0; i < x[t].size(); ++i) {
+        const FlatNode& u = x[t][i];
+        const FlatNode& v = y[t][i];
+        if (u.variable != v.variable || u.flags != v.flags ||
+            u.numMaskWords != v.numMaskWords)
+          return false;
+        if (u.variable != invalidVariable ? u.mask != v.mask
+            : std::fabs(u.value - v.value) >
+                1e-12 * std::max(std::fabs(u.value), std::fabs(v.value)))
+          return false;
+      }
+    }
+    return true;
+  };
+  if (a.chains.size() != b.chains.size()) return false;
+  for (size_t c = 0; c < a.chains.size(); ++c) {
+    const ChainStateData& x(a.chains[c]);
+    const ChainStateData& y(b.chains[c]);
+    if (x.forests.size() != y.forests.size()) return false;
+    for (size_t f = 0; f < x.forests.size(); ++f)
+      if (!agree(x.forests[f].trees, y.forests[f].trees)) return false;
+    if (!agree(x.varianceTrees, y.varianceTrees)) return false;
+  }
+  return true;
+}
+
+/// Whether \p sampler, offered a state it did not install, draws on as
+/// \p twin, built and run alike and offered nothing, does: both run a few
+/// sweeps and are then one sampler (samplerStatesAgree).
+template <typename S>
+static bool drawsAsTwin(S& sampler, S& twin) {
+  Results empty;
+  sampler.run(3, 0, empty);
+  twin.run(3, 0, empty);
+  SamplerStateData a, b;
+  sampler.getState(a);
+  twin.getState(b);
+  return samplerStatesAgree(a, b);
+}
+
+/// A state from a sampler whose factor, column 1 of three, held missing
+/// values, one of whose live trees splits them alone off every level, into a
+/// sampler whose column never has. Without force it is declined, the sampler
+/// and its next draws untouched; forced, the split's subtree becomes one
+/// leaf at the mean of its leaves weighted by their rows, and the trees are
+/// those a forced warm start from the same state installs. With the record
+/// saying the factor could hold no missing value, the others that they
+/// could, the state contradicts it: both forms refuse it, the sampler and
+/// its next draws untouched. The same on a heteroscedastic sampler whose
+/// variance tree holds the split and whose mean trees are single leaves,
+/// merged at the rows' geometric mean.
+static void testForeignMissingAloneSplit() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 4711u;
+  const size_t n = 200, p = 3;
+  std::vector<double> xFilled(n * p), y(n);
+  for (size_t i = 0; i < n; ++i) {
+    xFilled[i] = runif01();
+    xFilled[i + n] = static_cast<double>(i % 4);
+    xFilled[i + 2 * n] = runif01();
+    y[i] = xFilled[i] + 0.5 * static_cast<double>(i % 4) +
+      (i % 5 == 0 ? -2.0 : 0.0) + 0.2 * (runif01() - 0.5);
+  }
+  std::vector<double> xHoled(xFilled);
+  for (size_t i = 0; i < n; i += 5) xHoled[i + n] = std::nan("");
+  ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::categorical,
+                        ColumnKind::numeric};
+  std::vector<ext_rng*> rngs;  // each sampler holds its rng; outlive them all
+  auto make = [&](const std::vector<double>& data, std::uint32_t seed,
+                  size_t numVarianceTrees) {
+    SamplerOptions options;
+    options.numTrees = 10;
+    options.numVarianceTrees = numVarianceTrees;
+    options.predictors.columnTypes = kinds;
+    ext_rng* r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng_setSeed(r, seed);
+    rngs.push_back(r);
+    return std::make_unique<ConstantLeafSampler>(
+      data.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+      1.0, 3.0, 0.37804942330213542, options, &r);
+  };
+  Results empty;
+  for (size_t numVarianceTrees : {size_t(0), size_t(5)}) {
+    bool variance = numVarianceTrees > 0;
+    auto donor = make(xHoled, 31u, numVarianceTrees);
+    donor->run(30, 0, empty);
+    SamplerStateData state;
+    donor->getState(state);
+    auto recipient = make(xFilled, 32u, numVarianceTrees);
+    auto twin = make(xFilled, 32u, numVarianceTrees);
+    recipient->run(10, 0, empty);
+    twin->run(10, 0, empty);
+    const ColumnStore& data = recipient->data();
+
+    // the factor's missing values right of every level, and the levels'
+    // rows split on x0 beneath
+    FlatNode alone, split, low, high, far;
+    alone.variable = 1;
+    setFlatKind(alone, FlatKind::categoricalInline);
+    alone.flags |= flatMissingGoesRight;
+    split.variable = 0;
+    setFlatKind(split, FlatKind::ordinal);
+    split.value = data.cutPoints[0][data.numCuts[0] / 2];
+    size_t numLow = 0;
+    for (size_t i = 0; i < n; ++i)
+      numLow += xFilled[i] <= split.value ? 1u : 0u;
+    double fracLow = static_cast<double>(numLow) / static_cast<double>(n);
+    double expected;
+    ChainStateData& chain = state.chains[0];
+    if (!variance) {
+      low.value = 1.0;
+      high.value = 5.0;
+      far.value = 100.0;
+      chain.forests[0].trees[0] = {alone, split, low, high, far};
+      expected = fracLow * 1.0 + (1.0 - fracLow) * 5.0;
+    } else {
+      low.value = 0.5;
+      high.value = 2.0;
+      far.value = 9.0;
+      for (std::vector<FlatNode>& tree : chain.forests[0].trees)
+        tree = {FlatNode()};
+      chain.varianceTrees[0] = {alone, split, low, high, far};
+      expected = std::exp(fracLow * std::log(0.5) +
+                          (1.0 - fracLow) * std::log(2.0));
+    }
+    bool neverMissing = true;
+    for (std::uint8_t flag : data.hasMissing)
+      neverMissing = neverMissing && flag == 0;
+    SamplerStateData edited(state);
+    edited.missingColumns = {1, 0, 1};
+
+    char line[200];
+    auto report = [&](bool ok, const char* what) {
+      snprintf(line, sizeof line, "foreign missing split, %s: %s",
+               variance ? "variance tree" : "mean tree", what);
+      check(ok, line);
+    };
+    report(state.cutPoints == data.cutPoints && neverMissing &&
+             state.missingColumns == std::vector<std::uint8_t>({0, 1, 0}) &&
+             numLow > 0 && numLow < n,
+           "the fixture");
+    report(declinesUntouched(*recipient, state, xFilled.data()) &&
+             drawsAsTwin(*recipient, *twin),
+           "declined without force, the sampler and its next draws untouched");
+    report(refusesUntouched(*recipient, edited, xFilled.data()) &&
+             drawsAsTwin(*recipient, *twin),
+           "refused under a record saying the factor could not be missing, "
+           "the sampler and its next draws untouched");
+    bool altered = false;
+    bool installed =
+      recipient->setState(state, xFilled.data(), nullptr, &altered);
+    bool warmed = twin->installForests(state, {{0, -1}}, xFilled.data()) ==
+      WarmStartResult::ok;
+    SamplerStateData forced, warm;
+    recipient->getState(forced);
+    twin->getState(warm);
+    const std::vector<FlatNode>& merged = variance
+      ? forced.chains[0].varianceTrees[0]
+      : forced.chains[0].forests[0].trees[0];
+    report(installed && altered && merged.size() == 1 &&
+             std::fabs(merged[0].value - expected) <= 1e-12 * expected,
+           "forced, the split's subtree is one leaf at the rows' mean");
+    report(warmed && liveTreesAgreeToRounding(forced, warm),
+           "forced, the trees a forced warm start installs");
+  }
+  for (ext_rng* r : rngs) ext_rng_destroy(r);
+  rngState = savedRngState;
+  printf("ok: a foreign split of the missing values alone merges\n");
 }
 
 /// A forced install collapses a tree at the first split on each path from the
@@ -9585,6 +9904,8 @@ void runStateTests(ext_rng* rng) {
   testRederiveStandardization();
   testStaleMissingDirectionBuild();
   testStaleMissingDirectionRestores();
+  testMissingRecordContradiction();
+  testForeignMissingAloneSplit();
   testVarianceForestPriorDraw();
   testCurrentVarianceRead();
   testVarianceSavedTreeState();

@@ -1406,7 +1406,10 @@ public:
   /// (Chain::drawnScalarsAreValid), a generator no chain could run from
   /// (Chain::generatorStateIsValid), ordinal cutpoints out of order,
   /// saved-tree blocks that name different draw counts, a record of
-  /// missable columns of another length, a live
+  /// missable columns of another length, a live rule that sends every level
+  /// reaching it one way on a column this sampler has never seen missing and
+  /// the record says could not hold a missing value
+  /// (Chain::liveTreesContradictMissingRecord), a live
   /// threshold that is no point of the grid the state itself records, and,
   /// on a column the store holds as an ordered factor, whose grid its level
   /// count fixes, a recorded grid other than the store's. lengthscaleRefused
@@ -1433,7 +1436,9 @@ public:
   /// mean or variance, cannot stand in this sampler as its flat form holds
   /// it:
   /// - a bottom node no row of the current data reaches, as a state stored
-  ///   before setPredictor(forceUpdate) leaves;
+  ///   before setPredictor(forceUpdate) leaves, or a split of a column's
+  ///   missing values alone from another sampler where this sampler's column
+  ///   has never held one;
   /// - a split outside the interval its ancestors leave;
   /// - a missing direction on a column, not pooled, that has never held a
   ///   missing value here;
@@ -1557,6 +1562,13 @@ public:
     // read; stateIsValid judges them again
     for (size_t c = 0; c < chains_.size(); ++c)
       if (!chains_[c]->generatorStateIsValid(state.chains[c])) return false;
+    // a live tree that contradicts the state's record of the columns that
+    // could hold a missing value, judged before any grid or verdict
+    if (!state.missingColumns.empty())
+      for (size_t c = 0; c < chains_.size(); ++c)
+        if (chains_[c]->liveTreesContradictMissingRecord(
+              state.chains[c], state.missingColumns.data()))
+          return false;
     // the directions the state was stored without, drawn on a copy of its
     // chains that stands in for them from here on. Nothing of the sampler
     // has been written and each chain's generator is back where it was, so

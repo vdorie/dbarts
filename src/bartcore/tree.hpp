@@ -1447,12 +1447,16 @@ public:
   /// would compare unequal on it. A pooled mask keeps its bit in the pool
   /// words, outside reachableCategoriesWide, where swap and change take the
   /// subtree holding it for invalid until the rule is pruned or redrawn;
-  /// routing is unaffected. On such a column a categorical rule must still
-  /// split the categories reaching it: one that sends them all one way,
-  /// with or without a missing direction, is malformed, there being no
-  /// missing value it could have split them from. On a column whose flag is
-  /// up that rule is built, and where no row is missing now it is left with a
-  /// side nothing reaches, which the caller's collapse merges. An ordinal
+  /// routing is unaffected. A rule that splits the missing value from every
+  /// category reaching it, sending them all right or none, is built on
+  /// either kind of column, and where no row is missing now it is left with
+  /// a side nothing reaches, which the caller's collapse merges. On a column
+  /// whose flag is down the inline form sending none right then holds no
+  /// direction at all (categoryDirections() == 0) until that merge; only the
+  /// partition, the occupancy and constraint walks and a staging's monotone
+  /// check read it in between. Whether the column could hold a missing value
+  /// where the tree was drawn, so that the rule split one off, is the
+  /// caller's to judge (flatTreeContradictsMissingRecord). An ordinal
   /// split is placed on the position holding its value
   /// whether or not that position lies inside the interval the node's
   /// ancestors leave; one outside marks the tree (holdsSplitOutsideInterval)
@@ -1888,17 +1892,11 @@ private:
       if ((flat.flags & flatMissingGoesRight) != 0)
         maskSetBit(directions, numCategories);
       reachableCategoryWords(data, nodeIndex, flat.variable, reachableScratch_);
-      if (!data.hasMissing[variable]) {
-        // a column that has never held a missing value: the categories alone
-        // must be split
-        if (maskIsZero(words, numWords) ||
-            maskEquals(words, reachableScratch_.data(), numWords))
-          return false;
-        // the gauge of the sampler the tree was drawn in, whose column may
-        // have held one
-        if (missingReaches(data, nodeIndex, flat.variable))
-          maskSetBit(reachableScratch_.data(), numCategories);
-      }
+      // on a column that has never held a missing value, the gauge of the
+      // sampler the tree was drawn in, whose column may have held one
+      if (!data.hasMissing[variable] &&
+          missingReaches(data, nodeIndex, flat.variable))
+        maskSetBit(reachableScratch_.data(), numCategories);
       if (maskIsZero(directions, numWords) ||
           !maskIsSubsetOf(directions, reachableScratch_.data(), numWords) ||
           maskEquals(directions, reachableScratch_.data(), numWords))
@@ -1914,14 +1912,10 @@ private:
         directions |= Rule::missingDirectionBit;
       std::uint64_t reachable =
         reachableCategories(data, nodeIndex, flat.variable);
-      if (!data.hasMissing[variable]) {
-        // as for a pooled mask: the categories alone must be split, and the
-        // missing position is reachable in the gauge of the sampler the tree
-        // was drawn in
-        if (flat.mask == 0 || flat.mask == reachable) return false;
-        if (missingReaches(data, nodeIndex, flat.variable))
-          reachable |= Rule::missingDirectionBit;
-      }
+      // as for a pooled mask
+      if (!data.hasMissing[variable] &&
+          missingReaches(data, nodeIndex, flat.variable))
+        reachable |= Rule::missingDirectionBit;
       // canonical gauge: bits confined to reachable, neither side empty
       if (directions == 0 || (directions & ~reachable) != 0 ||
           directions == reachable)
@@ -2623,7 +2617,8 @@ inline bool flatMaskTestBit(const FlatNode& flat, const std::uint64_t* masks,
 /// the missing value alone (flatRuleSplitsMissingAlone) keeps its direction,
 /// in reach or out, and takes no coin; the rules beneath it read the
 /// direction it holds. No live tree of a column whose flag is down holds
-/// such a rule (Tree::buildFromFlat), so the live draw has no such case.
+/// such a rule, none surviving an install's merge (Tree::buildFromFlat), so
+/// the live draw has no such case.
 /// \p masks is the tree's mask side channel, null where it has none.
 /// \p onChange is called as onChange(record, flags) with the flags a record
 /// held before its direction moved. Returns the number of records the
@@ -2871,6 +2866,32 @@ private:
   std::vector<size_t> leaf_;
   size_t numLeaves_ = 0;
 };
+
+/// Whether flattened tree \p tree holds a subset split that sends every
+/// level reaching it one way (FlatTreeCutBack::isOneSided, no side drawn and
+/// no level unseen) on a column that has never held a missing value in
+/// \p data and that \p missingColumns, a state's record by predictor
+/// (SamplerStateData::missingColumns), says could hold none where the tree
+/// was drawn. There the split has no missing value to have split off, and
+/// the tree contradicts the record; where the record says the column could
+/// hold one, the build takes the split and the caller's collapse merges it.
+/// \p masks is the tree's mask channel, null where it has none. A tree
+/// walk() cannot read is passed over, for the build to refuse.
+inline bool flatTreeContradictsMissingRecord(
+    const ColumnStore& data, const std::vector<FlatNode>& tree,
+    const std::vector<std::uint64_t>* masks,
+    const std::uint8_t* missingColumns) {
+  FlatTreeCutBack walked(data, tree, masks);
+  if (!walked.walk()) return false;
+  for (size_t pos = 0; pos < tree.size(); ++pos) {
+    if (tree[pos].variable < 0) continue;
+    size_t j = static_cast<size_t>(tree[pos].variable);
+    if (data.splitsBySubset(j) && data.hasMissing[j] == 0 &&
+        missingColumns[j] == 0 && walked.isOneSided(pos, nullptr, nullptr))
+      return true;
+  }
+  return false;
+}
 
 /// A warm start's cut back of a donor's flattened tree, as read or as its
 /// caller relabeled it onto this store's columns: each topmost split that is

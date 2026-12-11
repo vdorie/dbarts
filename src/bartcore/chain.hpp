@@ -5892,6 +5892,27 @@ public:
     return true;
   }
 
+  /// Whether a live tree of \p state, a mean tree of any forest or a
+  /// variance tree, contradicts \p missingColumns, the state's record of the
+  /// columns that could hold a missing value
+  /// (flatTreeContradictsMissingRecord). The kept draws are not read.
+  bool liveTreesContradictMissingRecord(
+      const ChainStateData& state, const std::uint8_t* missingColumns) const {
+    auto contradicts =
+      [&](const std::vector<std::vector<FlatNode>>& trees,
+          const std::vector<std::vector<std::uint64_t>>& masks) {
+        for (std::size_t t = 0; t < trees.size(); ++t)
+          if (flatTreeContradictsMissingRecord(
+                data_, trees[t], t < masks.size() ? &masks[t] : nullptr,
+                missingColumns))
+            return true;
+        return false;
+      };
+    for (const ForestStateData& fs : state.forests)
+      if (contradicts(fs.trees, fs.treeMasks)) return true;
+    return contradicts(state.varianceTrees, state.varianceTreeMasks);
+  }
+
   /// One live mean tree of a state as stateIsValid judges it: tree \p t of
   /// \p fs built on \p scratch, which is initialized over \p scratchIndices
   /// (one index per row) and given forest \p forest's interaction constraint
