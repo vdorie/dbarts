@@ -240,15 +240,15 @@ expect_error(
 
 # the bridge's own memory-safety backstop on a multi-forest sampler's
 # setData/setModel (refuseMultiForestMutation) has no route left through
-# either R5 method: a multinomial sampler's own $setData/$setModel refuse
-# R-side first (below, "not available on a multinomial sampler"), and a BCF
+# either R5 method: a multinomial sampler takes $setData with its counts
+# (test-multinomial-setdata.R) and refuses $setModel R-side first, and a BCF
 # sampler's refuse R-side too (refuseAmplitudeMutation, test-bcf-mutation-pins.R).
 # Pinned here directly on the raw pointer, the one route still able to reach it.
 expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_setData,
-    sampler.mn$getPointer(),
-    sampler.mn$data,
+    sampler.bcf$getPointer(),
+    sampler.bcf$data,
     "value",
     "derive",
     "derive",
@@ -362,12 +362,11 @@ expect_identical(arm.refused$train, arm.untouched$train)
 expect_identical(arm.refused$forestFits, arm.untouched$forestFits)
 expect_identical(arm.refused$runVarcount, arm.untouched$runVarcount)
 
-# the response-side conduits stay refused - a flat y cannot express an n x K
-# count matrix, a flat offset points exactly along the softmax's null
-# direction, and the case weights an integer weight would express are already
-# row-wise count replication - but each refusal now names the channel that
-# works instead of reporting a response fixed at creation, which it no longer
-# is.
+# the flat response-side conduits stay refused - a flat y cannot express an
+# n x K count matrix, a flat offset points exactly along the softmax's null
+# direction, and a fractional case weight has no exact sampler - and each
+# refusal names the channel that works instead of reporting a response fixed
+# at creation, which it no longer is.
 expect_error(
   sampler.mn$setResponse(as.double(labels)),
   "n x K count matrix"
@@ -376,7 +375,10 @@ expect_error(
   sampler.mn$setOffset(rep(0.5, n)),
   "n x K matrix"
 )
-expect_error(sampler.mn$setWeights(runif(n, 0.5, 1.5)), "row-wise")
+expect_error(
+  sampler.mn$setWeights(runif(n, 0.5, 1.5)),
+  "non-negative whole numbers"
+)
 # and a BCF sampler, which DOES opt into the response conduit, refuses an
 # updateScale that is neither TRUE nor FALSE ahead of its amplitude guard
 # (test-bcf-mutation-pins.R pins that guard at updateScale = TRUE)
@@ -385,10 +387,14 @@ expect_error(
   "'updateScale' must be TRUE or FALSE"
 )
 
-# the whole-data mutation the multinomial battery had never pinned, and the
-# pinned-sigma refusal: neither is opened by the counts channel, which
-# replaces the response and nothing else; the sampler's own model is taken
-expect_error(sampler.mn$setData(sampler.mn$data), "not available")
+# the whole-data mutation takes data carrying the count matrix
+# (test-multinomial-setdata.R) and refuses data without it; the pinned-sigma
+# refusal is not opened by the counts channel, which replaces the response and
+# nothing else; the sampler's own model is taken
+expect_error(
+  sampler.mn$setData(dbartsData(x, as.double(labels))),
+  "n x K count matrix"
+)
 expect_silent(sampler.mn$setModel(sampler.mn$model))
 expect_error(
   sampler.mn$setSigma(5),

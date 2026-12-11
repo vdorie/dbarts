@@ -709,8 +709,8 @@ for (prior in burnLoop$priors) {
 expect_identical(burnLoop$draws, plainLoop$draws)
 expect_identical(burnLoop$active, plainLoop$active)
 expect_false(is.null(burnLoop$active))
-# the bridge takes the request on the mask alone: weights, response and offset
-# keep their refusals on the same sampler
+# the bridge takes the request on the mask and on the weights, deriving
+# nothing on either; response and offset keep their refusals
 expect_silent(
   .Call(
     dbarts:::C_dbarts_bartcore_setActiveRows,
@@ -721,7 +721,7 @@ expect_silent(
     NULL
   )
 )
-expect_error(
+expect_silent(
   .Call(
     dbarts:::C_dbarts_bartcore_setWeights,
     mkMultinomial()$getPointer(),
@@ -729,15 +729,16 @@ expect_error(
     TRUE,
     FALSE,
     NULL
-  ),
-  "updateScale"
+  )
 )
-expectRefused(
-  mkMultinomial,
-  function(s) s$setWeights(w01, updateScale = TRUE),
-  "is not available on a multinomial sampler",
-  "multinomial, weights"
-)
+burned <- mkMultinomial()
+plain <- mkMultinomial()
+burned$setWeights(w01, updateScale = TRUE)
+plain$setWeights(w01)
+expect_identical(burned$data@weights, w01)
+expect_identical(readers(burned), readers(plain))
+expect_identical(burned$run(0L, 3L), plain$run(0L, 3L))
+rm(burned, plain)
 expectRefused(
   mkGpSaved,
   function(s) s$setWeights(w01, updateScale = TRUE),
