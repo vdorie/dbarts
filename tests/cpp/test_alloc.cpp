@@ -11,6 +11,8 @@
 
 #include "common.hpp"
 
+#include "R_interface_bartcore_common.hpp"
+
 #include <cstdlib>
 #include <initializer_list>
 #include <new>
@@ -1336,6 +1338,105 @@ void runMonotoneMessageArm(const HarnessData& data) {
   ext_rng_destroy(rng);
 }
 
+/// The shared level move's calls through a registered view: the allocations
+/// each makes, how many drew, and whether the second drew.
+struct LevelShiftTally {
+  long allocations = 0, calls = 0, drawn = 0;
+  bool secondDrew = false;
+  int failures = 0;
+};
+
+int countLevelShiftAllocations(void* context, dbarts_chain_view* view,
+                               std::size_t, int) {
+  LevelShiftTally& tally = *static_cast<LevelShiftTally*>(context);
+  double S = 0.0;
+  int status = DBARTS_OK;
+  tally.allocations += countAllocations([&]() {
+    status = view->drawSharedLevelShift(view, 1.0, 0.0, &S);
+  });
+  if (status != DBARTS_OK) ++tally.failures;
+  ++tally.calls;
+  tally.drawn += S != 0.0;
+  if (tally.calls == 2) tally.secondDrew = S != 0.0;
+  return 0;
+}
+
+/// The shared level move allocates nothing: its buffers are sized before
+/// the first hook call (the run's warm pass, each tree's move scratch, the
+/// sweep's own monotone leaf draw). Over a hooked run of 200 sweeps, on a
+/// constant and a monotone forest: from a fresh sampler; after a state
+/// install, whose trees no sweep of this sampler has met; and after a draw of
+/// every tree from the prior under a mixture that freezes the structure, so
+/// every tree sits out the first call and is eligible at the second, with no
+/// sweep to have grown a structure since.
+template <typename L>
+void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
+                      const std::string& leaf) {
+  using S = Sampler<L>;
+  std::vector<ext_rng*> rngs;
+  auto make = [&](SamplerOptions o, std::uint32_t seed) {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, seed);
+    rngs.push_back(rng);
+    return makeHarnessSampler<L>(data, o, &rngs.back());
+  };
+  auto hookedRun = [&](S& sampler) {
+    LevelShiftTally tally;
+    bartcore_bridge::ShippedSweepHook hook;
+    hook.set(&countLevelShiftAllocations, &tally, 1, HarnessData::n);
+    SweepHook engine = hook.prepareRun(1, HarnessData::n, false);
+    // as the bridge's run entry does after preparing the hook
+    sampler.prepareSharedLevelShift();
+    Results none;
+    sampler.run(100, 100, none, {}, engine);
+    return tally;
+  };
+  auto report = [&](const LevelShiftTally& tally, const char* when) {
+    std::string name = "shared level move, " + leaf + " leaf, " + when;
+    check(tally.calls == 200 && tally.failures == 0 && tally.drawn > 0,
+          (name + ": every call answers, and some draw").c_str());
+    check(tally.allocations == 0,
+          (name + ": no call allocates").c_str());
+    printf("ok: %s (%ld calls, %ld drew, %ld allocations)\n", name.c_str(),
+           tally.calls, tally.drawn, tally.allocations);
+  };
+  Results none;
+  {
+    auto sampler = make(options, 20261211u);
+    report(hookedRun(*sampler), "from a fresh sampler");
+  }
+  {
+    SamplerStateData grown;
+    {
+      auto source = make(options, 20261212u);
+      source->run(60, 0, none);
+      source->getState(grown);
+    }
+    auto sampler = make(options, 20261213u);
+    check(sampler->setState(grown, nullptr),
+          ("shared level move, " + leaf + " leaf: the state installs").c_str());
+    report(hookedRun(*sampler), "after a state install");
+  }
+  {
+    SamplerOptions frozen = options;
+    frozen.birthOrDeathProbability = 0.0;
+    frozen.changeProbability = 0.0;
+    frozen.swapProbability = 0.0;
+    frozen.perturbProbability = 0.0;
+    frozen.ruleGibbsProbability = 0.0;
+    auto sampler = make(frozen, 20261214u);
+    sampler->run(5, 0, none);
+    sampler->sampleTreesFromPrior();
+    LevelShiftTally tally = hookedRun(*sampler);
+    check(tally.secondDrew,
+          ("shared level move, " + leaf + " leaf, after a prior draw under "
+           "a frozen structure: the trees are eligible at the second call")
+            .c_str());
+    report(tally, "after a prior draw under a frozen structure");
+  }
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+}
+
 }  // namespace
 
 void runAllocTests() {
@@ -1370,4 +1471,6 @@ void runAllocTests() {
   runMaskPoolCompactionArm();
   runPooledFactorArm();
   runSavedRingArm(data);
+  runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant");
+  runLevelShiftArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone");
 }
