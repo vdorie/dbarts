@@ -2876,6 +2876,8 @@ private:
 /// was drawn. There the split has no missing value to have split off, and
 /// the tree contradicts the record; where the record says the column could
 /// hold one, the build takes the split and the caller's collapse merges it.
+/// \p missingColumns holds an entry per predictor of \p data, which the
+/// caller ensures (Sampler::setState checks the record's length first).
 /// \p masks is the tree's mask channel, null where it has none. A tree
 /// walk() cannot read is passed over, for the build to refuse.
 inline bool flatTreeContradictsMissingRecord(

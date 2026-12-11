@@ -5895,7 +5895,8 @@ public:
   /// Whether a live tree of \p state, a mean tree of any forest or a
   /// variance tree, contradicts \p missingColumns, the state's record of the
   /// columns that could hold a missing value
-  /// (flatTreeContradictsMissingRecord). The kept draws are not read.
+  /// (flatTreeContradictsMissingRecord), an entry per predictor of the store,
+  /// which the caller ensures. The kept draws are not read.
   bool liveTreesContradictMissingRecord(
       const ChainStateData& state, const std::uint8_t* missingColumns) const {
     auto contradicts =
