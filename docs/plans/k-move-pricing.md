@@ -71,8 +71,10 @@ the data.
 
 - The finding that opened pricing: [binary-k-mixing-need.md](../design/binary-k-mixing-need.md). Under logistic,
   where the signal is strong, the shipped sampler's k does not reach the small values the data want in a default
-  run and intervals come out too narrow; the move removes that harm in every cell where it is shown (seven
-  readings, all on probabilities and bands on them, none on an effect). Under probit no harm from k is shown.
+  run and intervals come out too narrow; the move closes the gap to the fit told the true k in every logistic
+  probability reading (the gaps are on probabilities and bands on them, none on an effect). Under probit the arms
+  agree within about a point in the interior and on effects; near 0 or 1 the told fit cannot separate k from the
+  trees, and the move's largest gain over the shipped sampler there, +0.034 (0.014), is the largest of nine.
   Its plan: [binary-k-mixing-need.md](binary-k-mixing-need.md), whose regimes, selection bands and per-fit
   times this plan reuses ([Regimes](binary-k-mixing-need.md#regimes),
   [Pre-registration](binary-k-mixing-need.md#pre-registration)).
@@ -864,8 +866,8 @@ mid-chain, and both kernels are exact.
 rest of step 3 (the need-the-move rule, the refutation rule and R3's size), is committed before
 any R2 reading is opened, so that R2's datasets can join the test ([The real-data guard](#the-real-data-guard)).**
 The candidates are the separation score at or above t (t from 0.70 to 0.95 by 0.01), the smaller class's count at
-or below e (e in 10, 20, 40, 80), since the score misses rare outcomes (the k study's [Could a rule find the fits
-that need it?](../design/binary-k-mixing-need.md#could-a-rule-find-the-fits-that-need-it)), and the union of one of
+or below e (e in 10, 20, 40, 80), since the score misses rare outcomes (the k study's [A rule on the data that finds
+the fits that need it](../design/binary-k-mixing-need.md#10-a-rule-on-the-data-that-finds-the-fits-that-need-it)), and the union of one of
 each. A replication's gain is d(shipped at equal time) minus d(move) on the row classes. For each candidate the
 gain is pooled over the replications it fires on and, apart, over those it spares, so noise in single replications
 cancels rather than being truncated into gain. The trigger is the candidate that fires on the fewest of B's fits
