@@ -1,7 +1,8 @@
 # threaded-chains: stan4bart's chains on dbarts' threads, one sampler for every chain
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
-stan4bart S1 builds and passes against the landed header with no source change there; S2 to S4 and B1 are not
+stan4bart S1 builds and passes against the landed header with no source change there; S2 is built and reviewed
+(LAND), stan4bart commits 1552f05 to 19ff892, landing on stan4bart main after its CI; S3, S4 and B1 are not
 landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). One conditional call remains ([Open calls](#open-calls)).
@@ -744,3 +745,26 @@ stan4bart against the landed header (f98d148, with this tip): it builds with no 
 sampler entry inside a run, tests `setSweepHook` between runs and checks major and minor rather than the
 token); its suite is 2236 results with no failure, and its one-chain gate is identical to S1's saved fit. A caller that tests a swap status and may call from inside a run tests `> 0`, not nonzero, and the
 header says so.
+
+S2 (stan4bart, one sampler holding every chain; threaded predictions; the kept-trees readers). Built on stan4bart
+9337c70, reviewed by one Opus reviewer with its own mutants over a first round and fix rounds, verdict LAND at
+19ff892; calls in dec-A518. RNG class: no draw moves, every seeded fit identical to main's. Where the plan was
+wrong or silent:
+
+- 0.0-13.1 stored no state: it saved only an external pointer, so "a 0.0-13.1 fit, written through
+  `C_stan4bart_exportBARTState`" never reached a saved fit. A 0.0-13 or 0.0-13.1 fit loads with no `state.bart`
+  and cannot predict or give trees on any version; the per-chain range branch of the restore went, and the old-fit
+  message says to refit.
+- The 1e-10 gate does not test threading: the default `predictParallelCutoff` keeps small predictions on one
+  thread, so a test must force the split (cutoff 1) and read dbarts' partition record to see the thread count
+  reach the engine.
+- The hook-order rule is met by registering no hook in the restore, so its only mutant crashes the process rather
+  than failing a test cleanly; a test pins that a creation draw on the fit's sampler equals one on a fresh restore.
+- The fit rebuilds its sampler from the stored state, so a mutant that keeps the sampler that ran is caught only
+  by `n.samples` and a liveness check after `gc()`.
+- Not in the plan: `keep_fits = FALSE` with kept trees (its `indiv.bart` rebuilds from the trees; the other types
+  stop with a message) and `extract(type = "callback")`, which read the wrong element.
+
+Gates: the full suite 3299 results, 0 failures; seeded draws identical to main on 16 shapes; the reproducibility
+snapshot on a reference build; ASan and UBSan on both packages from the first build; the saved file at three chains
+0.84 to 0.89 of main's. No C change after the first build.
