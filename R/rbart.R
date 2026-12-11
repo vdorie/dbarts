@@ -947,8 +947,7 @@ packageRbartResults <- function(
   # the weights and the rows in the likelihood, kept under a bart fit's names
   # and conditions
   sampler <- chainResults[[1L]]$sampler
-  record <- fitWeightsRecord(sampler)
-  result[names(record)] <- record
+  result <- withFitWeights(result, sampler)
   result$active <- fitActiveRows(sampler)
   if (!is.null(group.by.test)) {
     result[["group.by.test"]] <- group.by.test
@@ -1200,6 +1199,40 @@ refuseLegacyRbart <- function(object) {
   invisible(NULL)
 }
 
+## The weights of a continuous fit's predictive draws at the rows of 'newdata':
+## those stated, else the fit's weights column found there (or, lacking it,
+## weight 1, said once). A binary fit's draw takes none.
+rbartNewdataWeights <- function(object, newdata, weights, nObs) {
+  if (fitIsBinary(object)) {
+    if (!is.null(weights)) {
+      warning(
+        "'weights' are not used by a binary rbart_vi fit's predictive draws",
+        call. = FALSE
+      )
+    }
+    return(NULL)
+  }
+  refusePredictWeightsForm(weights)
+  if (!is.null(weights)) {
+    if (length(weights) %not_in% c(1L, nObs)) {
+      stop(
+        "'weights' must be one number or one per row of 'newdata'",
+        call. = FALSE
+      )
+    }
+    weights <- rep_len(as.double(weights), nObs)
+  } else {
+    weights <- newdataWeightsColumn(object, newdata)
+    if (is.null(weights)) {
+      warnPredictiveNewdataWeightOne(object, newdata)
+    }
+  }
+  if (!is.null(weights)) {
+    refuseUnfitPredictiveWeights(object, weights)
+  }
+  weights
+}
+
 predict.rbart <- function(
   object,
   newdata,
@@ -1207,6 +1240,7 @@ predict.rbart <- function(
   offset,
   type = c("ev", "ppd", "bart", "ranef"),
   combineChains = TRUE,
+  weights = NULL,
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
@@ -1424,9 +1458,12 @@ predict.rbart <- function(
   }
 
   if (type == "ppd") {
-    # rbart reads no weights at new rows
-    warnPredictiveNewdataWeightOne(object, newdata)
-    result <- sampleFromPPD(result, object, NULL, n.chains)
+    result <- sampleFromPPD(
+      result,
+      object,
+      rbartNewdataWeights(object, newdata, weights, length(group.by)),
+      n.chains
+    )
   }
 
   if (exists("unmeasuredRanef", inherits = FALSE)) {
@@ -1591,7 +1628,15 @@ extract.rbart <- function(
     if (sample == "test") {
       warnPredictiveTestRowsWeightOne(object)
     }
-    result <- sampleFromPPD(result, object, NULL, n.chains)
+    # a binary fit's draw takes no weights
+    ppd <- if (!fitIsBinary(object)) fitPpdWeights(object, sample)
+    result <- sampleFromPPD(
+      result,
+      object,
+      ppd$weights,
+      n.chains,
+      out = ppd$out
+    )
   }
 
   result

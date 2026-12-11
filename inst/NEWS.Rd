@@ -186,6 +186,12 @@
             logistic, ordinal, nbinom, multinomial, binary
             \code{rbart_vi} and hurdle fits, and a gaussian fit with
             \code{weights.type = "frequency"}.
+      \item A weighted continuous \code{rbart_vi} fit's \code{"ppd"} draws
+            now use its weights at every route, as \code{bart}'s do:
+            at the training rows the fit's (\code{NA} at 0), at test rows
+            the test frame's, and in \code{predict} the weights column of
+            \code{newdata} or the new argument \code{weights}. They drew at
+            weight 1 before, without a word at the training rows.
       \item New predictors for a fit with a factor column come as a data
             frame, coded by label: \code{setPredictor(x)} with no
             \code{column} takes one (0.9-34 stopped on it), as do
