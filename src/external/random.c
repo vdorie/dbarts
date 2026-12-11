@@ -614,6 +614,9 @@ static double simulateTruncatedInverseGaussian(ext_rng* generator, double z) {
 }
 
 double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi) {
+  // a non-finite psi leaves the series bounds NaN, which neither accept nor
+  // reject, so the squeeze would never end
+  if (!isfinite(psi)) return NAN;
   double z = 0.5 * fabs(psi);
   double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
   double tailProbability = pgTailProbability(z);

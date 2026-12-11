@@ -4843,7 +4843,8 @@ private:
 /// draw is exact and uncapped: under an infinite scale the posterior is
 /// improper, and with little signal k can reach infinity, where the leaf
 /// models pin every leaf at zero and the k draw is skipped for want of a
-/// nonzero sum of squares.
+/// nonzero sum of squares. An infinite df puts all of the prior's mass, and
+/// so the posterior's, at an infinite k.
 struct ChiKHyperprior {
   double degreesOfFreedom = 1.5;
   double scale = HUGE_VAL;  // infinite = flat in the rate term
@@ -4862,10 +4863,11 @@ struct ChiKHyperprior {
     // classic form: numTrees * s_sq / nodeScale^2 == s_sq / leafScale^2
     double rate = 0.5 * sumSquaredParams / (leafScale * leafScale);
     if (std::fabs(scale) <= DBL_MAX) rate += 0.5 / (scale * scale);
-    // a rate below 1 / DBL_MAX leaves the gamma scale infinite, which the
-    // gamma draw refuses with a NaN; the draw's limit there is an infinite k
+    // an infinite shape (df), or a rate below 1 / DBL_MAX leaving the gamma
+    // scale infinite, is refused by the gamma draw with a NaN; the draw's
+    // limit in either is an infinite k
     double gammaScale = 1.0 / rate;
-    if (!(gammaScale <= DBL_MAX)) return HUGE_VAL;
+    if (!(shape <= DBL_MAX) || !(gammaScale <= DBL_MAX)) return HUGE_VAL;
     return std::sqrt(ext_rng_simulateGamma(rng, shape, gammaScale));
   }
 };

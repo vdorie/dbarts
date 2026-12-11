@@ -201,6 +201,23 @@ static void testPolyaGamma(ext_rng* rng) {
               "polya-gamma variance");
   }
 
+  // a non-finite psi returns NaN without drawing, where the squeeze on NaN
+  // series bounds would never end
+  ext_rng* guardRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* referenceRng =
+    ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(guardRng, 7);
+  ext_rng_setSeed(referenceRng, 7);
+  check(std::isnan(ext_rng_simulatePolyaGamma(guardRng, NAN)) &&
+          std::isnan(ext_rng_simulatePolyaGamma(guardRng, HUGE_VAL)) &&
+          std::isnan(ext_rng_simulatePolyaGamma(guardRng, -HUGE_VAL)),
+        "polya-gamma draw at a non-finite psi is NaN");
+  check(ext_rng_simulatePolyaGamma(guardRng, 1.5) ==
+          ext_rng_simulatePolyaGamma(referenceRng, 1.5),
+        "polya-gamma draw at a non-finite psi consumes no generator draw");
+  ext_rng_destroy(referenceRng);
+  ext_rng_destroy(guardRng);
+
   printf("ok: polya-gamma sampler\n");
 }
 
@@ -270,6 +287,17 @@ static void testChiKHyperprior(ext_rng* rng) {
   // draw refuses with a NaN; the draw takes its limit, an infinite k
   check(runaway.draw(drawRng, 1e-320, 1.0, 1.0) == HUGE_VAL,
         "chi-k draw with an infinite gamma scale is infinite");
+  // an infinite df is an infinite gamma shape, which the gamma draw refuses
+  // with a NaN; under a finite scale and a finite or zero leaf sum the draw
+  // takes the limit, an infinite k, as do the prior median and a prior draw
+  ChiKHyperprior pointMass;
+  pointMass.degreesOfFreedom = HUGE_VAL;
+  pointMass.scale = 2.0;
+  check(pointMass.draw(drawRng, sumSquaredParams, numLeaves, leafScale) ==
+            HUGE_VAL &&
+          pointMass.draw(drawRng, 0.0, 0.0, leafScale) == HUGE_VAL &&
+          pointMass.median() == HUGE_VAL,
+        "chi-k draw and median with an infinite df are infinite");
   ext_rng_destroy(drawRng);
 
   // an infinite k pins a constant leaf at zero: its marginal takes the limit
