@@ -64,6 +64,7 @@ predict(
     object, newdata, group.by, offset,
     type = c("ev", "ppd", "bart", "ranef"),
     combineChains = TRUE,
+    weights = NULL,
     ...)
 
 # S3 method for class 'rbart'
@@ -146,9 +147,21 @@ nobs(object, ...)
   `n.threads`, while one thread runs the chains in turn on R's stream.
   `weights` are precisions, so a row's residual variance is \\\sigma^2 /
   w_i\\, and a binary response takes only weights of 0 and 1; other
-  weights are refused. A `dbartsData` object carrying `bases`, the data
-  of a sampler of several forests, fits one forest here, the bases left
-  out, as
+  weights are refused. A continuous fit's `"ppd"` draws read the weights
+  as [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s do: a
+  training row at the fit's weight (`NA` at 0), a test row at its `test`
+  weight, and, in `predict`, a row of `newdata` at the `weights` column
+  of its data where `newdata` holds it, or at `weights` where `predict`
+  is given them, one value or one per row of `newdata`; rows with none
+  are drawn at weight 1 under a warning. A binary fit's weights only
+  mark rows in (1) or out (0), so its draws are `NA` at a row of weight
+  0 by every route, unlike a binary
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) fit, whose
+  `predict` reads `weights` as trials and draws a zero count there, and
+  `predict` warns that a `weights` it is given are not otherwise used.
+  Missing `weights` are refused. A `dbartsData` object carrying `bases`,
+  the data of a sampler of several forests, fits one forest here, the
+  bases left out, as
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) does
   given no `forests`.
 
