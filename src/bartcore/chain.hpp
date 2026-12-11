@@ -6033,27 +6033,33 @@ public:
     }
   }
 
-  /// Whether a k drawn under \p prior can be +Inf. Under an infinite scale
-  /// that is the draw's limit (ChiKHyperprior::draw), and the chain keeps it.
-  /// Under a finite one the prior's rate term bounds k^2 by 2 scale^2 times
-  /// a unit-scale gamma draw, which overflows only where scale^2 is within
-  /// 2^53 of the largest double - 2^53 standing above any gamma draw a forest
-  /// of fewer than 2^52 leaves can make.
+  /// Whether a k drawn under \p prior can be +Inf. Under an infinite scale or
+  /// an infinite df that is the draw's limit (ChiKHyperprior::draw), and the
+  /// chain keeps it. Under finite ones the prior's rate term bounds k^2 by
+  /// 2 scale^2 times a unit-scale gamma draw at shape (df + leaves) / 2. For
+  /// a forest of fewer than 2^52 leaves that draw stays below
+  /// (df + 2^53) / 2 up to a factor of 1 + O(df^-1/2), so k^2 overflows only
+  /// where scale^2 (df + 2^53) is within that factor, taken as 2, of the
+  /// largest double.
   static bool kDrawCanBeInfinite(const ChiKHyperprior& prior) {
-    return !(prior.scale * prior.scale <= 0x1p970);
+    return !(prior.scale * prior.scale * (0x1p53 + prior.degreesOfFreedom) <=
+             0x1p1023);
   }
 
   /// Whether a k drawn under \p prior can be 0, kDrawCanBeInfinite's mirror.
   /// Where scale^2 is below 2^-1025 the rate term 0.5 / scale^2 overflows and
   /// every draw is 0. Above that, while the leaves' sum of squares in units
   /// of the leaf scale stays under 1 / scale^2, the gamma scale is at least
-  /// scale^2, and a unit-scale gamma draw at a forest's shape (above 1/2) is
-  /// 0 only by an exact cancellation and otherwise at least 2^-106 (the GD
+  /// scale^2. A unit-scale gamma draw at a forest's shape (above 1/2) is 0
+  /// only by an exact cancellation and otherwise at least 2^-106 (the GD
   /// algorithm squares a difference of doubles above 1/2, the GS algorithm
-  /// raises a uniform above 2^-34 to a power under 2), so k^2 rounds to 0
-  /// only where scale^2 is below 2^-969; 2^-960 covers the rate's rounding.
+  /// raises a uniform above 2^-34 to a power under 2); the prior draw, with
+  /// no leaves, has shape df / 2, and below 1/2 the GS power 2 / df leaves it
+  /// at least 2^(-68 / df). So k^2 rounds to 0 only where log2(scale^2) is
+  /// below max(106, 68 / df) - 1075, and 9 more cover the rate's rounding.
   static bool kDrawCanBeZero(const ChiKHyperprior& prior) {
-    return !(prior.scale * prior.scale >= 0x1p-960);
+    double log2MinUnitDraw = -std::max(106.0, 68.0 / prior.degreesOfFreedom);
+    return !(std::log2(prior.scale * prior.scale) + log2MinUnitDraw >= -1066.0);
   }
 
   /// The k prior forest f's draw is made under: the first sharer's for the
@@ -8989,10 +8995,12 @@ private:
   /// prior along the orbit, which is proper, and the move runs.
   ///
   /// Declines, consuming no generator draw, where collapsedRescaleApplies
-  /// does not hold and where the log density at v = 0 is not finite, which
-  /// only a state of zero prior density gives. Every decline reads only
-  /// quantities the group leaves invariant, so mixing the move with the
-  /// identity keeps the posterior. The leaves, k and totalFits move by
+  /// does not hold, which reads only quantities the group leaves invariant,
+  /// so that mixing the move with the identity keeps the posterior, and where
+  /// the log density at v = 0 is not finite: in real arithmetic only at zero
+  /// prior density, but in floating point also where (k / s)^2 overflows, a
+  /// decline not constant along the orbit, on states of prior mass about
+  /// exp(-9e307). The leaves, k and totalFits move by
   /// scaleOrbitForests, kept first with the latents for undoCollapsedRescale.
   /// factorOut, when non-null, receives r, 1 on a decline.
   bool drawCollapsedRescale(double* factorOut = nullptr) {

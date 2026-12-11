@@ -202,19 +202,37 @@ static void testPolyaGamma(ext_rng* rng) {
   }
 
   // a non-finite psi returns NaN without drawing, where the squeeze on NaN
-  // series bounds would never end
+  // series bounds would never end. The infinities go first and short-circuit
+  // the NaN, so a draw without the guard fails here rather than spinning.
   ext_rng* guardRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* referenceRng =
     ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(guardRng, 7);
   ext_rng_setSeed(referenceRng, 7);
-  check(std::isnan(ext_rng_simulatePolyaGamma(guardRng, NAN)) &&
-          std::isnan(ext_rng_simulatePolyaGamma(guardRng, HUGE_VAL)) &&
-          std::isnan(ext_rng_simulatePolyaGamma(guardRng, -HUGE_VAL)),
+  check(std::isnan(ext_rng_simulatePolyaGamma(guardRng, HUGE_VAL)) &&
+          std::isnan(ext_rng_simulatePolyaGamma(guardRng, -HUGE_VAL)) &&
+          std::isnan(ext_rng_simulatePolyaGamma(guardRng, NAN)),
         "polya-gamma draw at a non-finite psi is NaN");
   check(ext_rng_simulatePolyaGamma(guardRng, 1.5) ==
           ext_rng_simulatePolyaGamma(referenceRng, 1.5),
         "polya-gamma draw at a non-finite psi consumes no generator draw");
+  // past |psi| = 1e154 the draw is its limit, 0.5 / |psi|, without drawing.
+  // The squeeze still ends at 1e160, but its draws there stray from the
+  // limit, and from about 1.27e162 it never ends, so twenty draws at 1e160
+  // short-circuit the larger psi for a draw without the limit.
+  bool atLimit = true;
+  for (int i = 0; i < 20 && atLimit; ++i)
+    atLimit = ext_rng_simulatePolyaGamma(guardRng, 1e160) == 0.5 / 1e160;
+  check(atLimit && ext_rng_simulatePolyaGamma(guardRng, 1e170) == 0.5 / 1e170 &&
+          ext_rng_simulatePolyaGamma(guardRng, -DBL_MAX) == 0.5 / DBL_MAX,
+        "polya-gamma draw past 1e154 is the limit 0.5 / |psi|");
+  check(ext_rng_simulatePolyaGamma(guardRng, 1.5) ==
+          ext_rng_simulatePolyaGamma(referenceRng, 1.5),
+        "polya-gamma draw past 1e154 consumes no generator draw");
+  check(ext_rng_simulatePolyaGamma(guardRng, 1e154) == 0.5 / 1e154 &&
+          ext_rng_simulatePolyaGamma(guardRng, 1.5) !=
+            ext_rng_simulatePolyaGamma(referenceRng, 1.5),
+        "polya-gamma draw at 1e154 draws, landing on the limit");
   ext_rng_destroy(referenceRng);
   ext_rng_destroy(guardRng);
 
@@ -298,6 +316,13 @@ static void testChiKHyperprior(ext_rng* rng) {
           pointMass.draw(drawRng, 0.0, 0.0, leafScale) == HUGE_VAL &&
           pointMass.median() == HUGE_VAL,
         "chi-k draw and median with an infinite df are infinite");
+  // a finite df of 1e308 under a scale of 2 and a zero leaf sum puts the
+  // gamma draw near 5e307 times a gamma scale of 8, which overflows k^2
+  ChiKHyperprior hugeDf;
+  hugeDf.degreesOfFreedom = 1e308;
+  hugeDf.scale = 2.0;
+  check(hugeDf.draw(drawRng, 0.0, 1.0, leafScale) == HUGE_VAL,
+        "chi-k draw with a df of 1e308 under a scale of 2 overflows to +Inf");
   ext_rng_destroy(drawRng);
 
   // an infinite k pins a constant leaf at zero: its marginal takes the limit

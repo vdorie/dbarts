@@ -1347,6 +1347,21 @@ static void testStateValueFloors() {
     check(belowRefused, "value floors: a k that is not positive is refused "
                         "under each of these scales");
   }
+  // a df of 1e308 lets a draw under a scale of 2 overflow k^2 to +Inf
+  // (ChiKHyperprior::draw), so a state holding k = +Inf installs under it
+  {
+    SamplerOptions options = finiteK;
+    options.kHyperprior.degreesOfFreedom = 1e308;
+    auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261211u);
+    sampler->run(5, 0, empty);
+    SamplerStateData state;
+    sampler->getState(state);
+    SamplerStateData infinite(state);
+    infinite.chains[0].forests[0].k = inf;
+    check(installs(*sampler, infinite),
+          "value floors: k = +Inf installs under a df whose draw can overflow "
+          "it");
+  }
 
   // k = 0 is what a draw reaches where the prior's rate term overflows, as
   // under a scale of 1e-160: the sampler's own state installs at setState,
@@ -1386,6 +1401,23 @@ static void testStateValueFloors() {
             "value floors: k = 0 is refused under a scale no draw "
             "underflows");
     }
+  }
+  // a prior draw has no leaves, so its gamma shape is df / 2, and at a df of
+  // 0.001 the GS algorithm's power of 2000 underflows most draws to k = 0
+  // under a scale of 2: the sampler's own state then installs
+  {
+    SamplerOptions options = finiteK;
+    options.kHyperprior.degreesOfFreedom = 0.001;
+    auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261213u);
+    SamplerStateData state;
+    bool zero = false;
+    for (int attempt = 0; attempt < 20 && !zero; ++attempt) {
+      sampler->sampleHyperparametersFromPrior(0);
+      sampler->getState(state);
+      zero = state.chains[0].forests[0].k == 0.0;
+    }
+    check(zero && installs(*sampler, state),
+          "value floors: k = 0 a prior draw at a small df writes installs");
   }
 
   // the generator: the twister's index in [0, N] and its essential bits not

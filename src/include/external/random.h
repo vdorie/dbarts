@@ -134,8 +134,9 @@ double ext_rng_simulateExponential(ext_rng* generator, double scale);
 double ext_rng_simulateGamma(ext_rng* generator, double shape, double scale);
 
 // Polya-Gamma PG(1, psi), using the exact alternating-series method of
-// Devroye (2009) as adapted by Polson, Scott, and Windle (2013); NaN, drawing
-// nothing, for a non-finite psi
+// Devroye (2009) as adapted by Polson, Scott, and Windle (2013). Draws nothing
+// for a non-finite psi, returning NaN, or past |psi| = 1e154, returning the
+// limit 0.5 / |psi|, exact in double precision there
 double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi);
 
 #define ext_rng_simulateChiSquared(_GENERATOR_, _DF_)                          \

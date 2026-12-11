@@ -617,6 +617,11 @@ double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi) {
   // a non-finite psi leaves the series bounds NaN, which neither accept nor
   // reject, so the squeeze would never end
   if (!isfinite(psi)) return NAN;
+  // from |psi| = 2^512, about 1.34e154, the proposal's reflection underflows,
+  // so the draws go wrong and further out the squeeze never ends; past 1e154
+  // PG(1, psi)'s relative sd, sqrt(2 / |psi|), is below 1e-76, so its mean,
+  // 0.5 / |psi|, is the draw in double precision
+  if (fabs(psi) > 1e154) return 0.5 / fabs(psi);
   double z = 0.5 * fabs(psi);
   double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
   double tailProbability = pgTailProbability(z);
