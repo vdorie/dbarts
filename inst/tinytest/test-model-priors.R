@@ -261,6 +261,10 @@ expect_equal(fit.spec$fit$model@tree.prior@update.delay, 5)
 # the argument's own name: NA of either type, two values, a string and the
 # range's ends, each in one line, never R's slot-class or condition error
 dfKind <- "positive finite number; to hold sigma at a value, use fixed()"
+chiDfKind <- paste0(
+  "positive finite number; an infinite df puts k at infinity, which k = Inf ",
+  "states"
+)
 refusedScalars <- list(
   list(function(v) dbartsPriors$chisq(df = v), "df", dfKind, c(0, -1, Inf)),
   list(
@@ -275,7 +279,7 @@ refusedScalars <- list(
     "positive finite number",
     c(0, -1, Inf)
   ),
-  list(dbartsPriors$chi, "df", "positive number", c(0, -1)),
+  list(dbartsPriors$chi, "df", chiDfKind, c(0, -1, Inf)),
   list(
     function(v) dbartsPriors$chi(1.5, scale = v),
     "scale",
@@ -336,6 +340,23 @@ expect_error(dbartsPriors$dart(rho = NA), "'rho' must not be NA")
 # infinite chi() scale is the improper limit
 expect_identical(dbartsPriors$chisq(1e6, 0.9)@df, 1e6)
 expect_identical(dbartsPriors$chi(1.5, Inf)@scale, Inf)
+# an infinite chi() df is refused as invchi()'s is, by every spelling: its
+# limit puts k at infinity, which the message names as k = Inf
+chiInfiniteDf <- paste0("'df' must be a single ", chiDfKind)
+expect_error(dbartsPriors$chi(Inf, Inf), chiInfiniteDf, fixed = TRUE)
+expect_error(dbartsPriors$normal("chi(Inf)"), chiInfiniteDf, fixed = TRUE)
+expect_error(
+  dbarts(
+    matrix(seq_len(12) / 12, 12, 1),
+    rep(c(1, 0, 1), 4),
+    family = "logistic",
+    leaf.prior = normal(chi(Inf)),
+    control = dbartsControl(n.chains = 1L, n.threads = 1L)
+  ),
+  chiInfiniteDf,
+  fixed = TRUE
+)
+expect_identical(dbartsPriors$chi(1e300)@degreesOfFreedom, 1e300)
 expect_identical(dbartsPriors$cgm(power = 3L)@power, 3)
 # a class built directly is held to the same checks, length first
 expect_error(
@@ -350,11 +371,16 @@ expect_error(
 )
 expect_error(
   new("dbartsChiHyperprior", degreesOfFreedom = c(1, 2), scale = 2),
-  "'df' must be a single positive number",
+  "'df' must be a single positive finite number",
   fixed = TRUE
 )
 expect_error(new("dbartsFixedHyperprior", k = c(1, 2)), "'k' must be positive")
 # and to its range: an infinite df, a quantile at 1, an infinite held value
+expect_error(
+  new("dbartsChiHyperprior", degreesOfFreedom = Inf, scale = 2),
+  "'df' must be a single positive finite number; an infinite df puts k at",
+  fixed = TRUE
+)
 expect_error(
   new("dbartsChiSqPrior", df = Inf, quantile = 0.9),
   "'df' must be a single positive finite number; to hold sigma at a value",

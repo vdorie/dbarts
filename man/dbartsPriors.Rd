@@ -186,7 +186,10 @@
       of freedom and scale \code{scale}. The default, \code{chi(1.5, 2)},
       centers the sampled \code{k} near the field-standard fixed value of
       2 (prior median 1.9) while letting it adapt to the data. It is the
-      same prior as \code{sd = invchi(df, k.scale / scale)}. \code{scale =
+      same prior as \code{sd = invchi(df, k.scale / scale)}. \code{df} is a
+      single positive finite number: an infinite \code{df} puts all of the
+      prior's mass at an infinite \code{k}, which \code{k = Inf} states, and
+      is refused. \code{scale =
       Inf} remains accepted, but the posterior it gives \code{k} is
       improper: with little signal, few trees or many degrees of freedom,
       \code{k} can drift to infinity, where every leaf is zero and the

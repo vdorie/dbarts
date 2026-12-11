@@ -406,6 +406,9 @@
             \code{bart(sigdf = Inf)}, is refused, naming \code{fixed()},
             which holds \eqn{\sigma}{sigma} at a value; 0.9-34 returned
             \code{NaN}.
+      \item A \code{chi()} hyperprior on \code{k} with infinite degrees of
+            freedom is refused, naming \code{k = Inf}, where all of its mass
+            lies; 0.9-34 returned \code{NaN}.
       \item Results differ from 0.9-34, including seeded ones. The new
             engine draws a different random stream, and the corrections
             under BUG FIXES change the posterior itself. Every chain now

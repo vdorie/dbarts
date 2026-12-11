@@ -135,8 +135,8 @@ methods::setValidity("dbartsChiHyperprior", function(object) {
     priorScalarRefusal(
       object@degreesOfFreedom,
       "df",
-      isPositiveNumber,
-      "positive number"
+      isPositiveFinite,
+      chiDfKind
     ),
     priorScalarRefusal(
       object@scale,

@@ -3177,6 +3177,13 @@ isOpenUnitInterval <- function(x) x > 0 && x < 1
 ## holds sigma at a point, which fixed() writes.
 chisqDfKind <- "positive finite number; to hold sigma at a value, use fixed()"
 
+## The words a refused chi() df is given: an infinite df puts all of k's prior
+## mass at infinity, which a fixed k = Inf writes.
+chiDfKind <- paste0(
+  "positive finite number; an infinite df puts k at infinity, which k = Inf ",
+  "states"
+)
+
 chisq <- function(df = 3, quant = 0.9) {
   refusePriorScalar(df, "df", isPositiveFinite, chisqDfKind)
   refusePriorScalar(
@@ -3270,7 +3277,7 @@ chi <- function(df = 1.5, scale = 2.0, degreesOfFreedom) {
     df <- degreesOfFreedom
   }
   # an infinite scale is the improper limit, which sd = invchi(df, 0) maps to
-  refusePriorScalar(df, "df", isPositiveNumber, "positive number")
+  refusePriorScalar(df, "df", isPositiveFinite, chiDfKind)
   refusePriorScalar(scale, "scale", isPositiveNumber, "positive number")
   newValidated(
     "dbartsChiHyperprior",
