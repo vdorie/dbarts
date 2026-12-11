@@ -129,7 +129,9 @@ A numeric vector of length \\n\\. `dbartsDrawLatents` carries a
 `"aft"`) or `"precision"` (`"logistic"`, `"nbinom"`, `"student"`),
 matching what
 [`getLatents`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-reports for that family.
+reports for that family. For `"logistic"` and `"nbinom"`, a row whose
+Polya-Gamma log-odds is not finite, as when `fit + offset` overflows,
+gets a latent of `NaN`.
 
 ## See also
 

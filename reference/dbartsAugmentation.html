@@ -149,7 +149,9 @@
     <p>A numeric vector of length \(n\). <code>dbartsDrawLatents</code> carries a <code>"quantity"</code>
   attribute of <code>"location"</code> (<code>"probit"</code>, <code>"ordinal"</code>, <code>"aft"</code>) or
   <code>"precision"</code> (<code>"logistic"</code>, <code>"nbinom"</code>, <code>"student"</code>), matching what
-  <code><a href="dbartsSampler-class.html">getLatents</a></code> reports for that family.</p>
+  <code><a href="dbartsSampler-class.html">getLatents</a></code> reports for that family. For <code>"logistic"</code> and
+  <code>"nbinom"</code>, a row whose Polya-Gamma log-odds is not finite, as when <code>fit + offset</code>
+  overflows, gets a latent of <code>NaN</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

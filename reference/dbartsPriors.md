@@ -190,12 +190,14 @@ A list of functions:
   `scale`. The default, `chi(1.5, 2)`, centers the sampled `k` near the
   field-standard fixed value of 2 (prior median 1.9) while letting it
   adapt to the data. It is the same prior as
-  `sd = invchi(df, k.scale / scale)`. `scale = Inf` remains accepted,
-  but the posterior it gives `k` is improper: with little signal, few
-  trees or many degrees of freedom, `k` can drift to infinity, where
-  every leaf is zero and the trees add nothing to the fit. The first
-  argument was `degreesOfFreedom` in 0.9-x; that name is accepted, with
-  a warning, until dbarts 1.1-0.
+  `sd = invchi(df, k.scale / scale)`. `df` is a single positive finite
+  number: an infinite `df` puts all of the prior's mass at an infinite
+  `k`, which `k = Inf` states, and is refused. `scale = Inf` remains
+  accepted, but the posterior it gives `k` is improper: with little
+  signal, few trees or many degrees of freedom, `k` can drift to
+  infinity, where every leaf is zero and the trees add nothing to the
+  fit. The first argument was `degreesOfFreedom` in 0.9-x; that name is
+  accepted, with a warning, until dbarts 1.1-0.
 
 - `invchi(df = 1.5, scale)`:
 

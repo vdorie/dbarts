@@ -842,10 +842,12 @@ The amount of shrinkage of the leaf parameters is controlled by `k`. `k`
 can be given as either a fixed, positive number, or as any value that
 can be used to build a supported hyperprior. At present, only
 \\\chi\_\nu s\\ priors are supported, where \\\nu\\ is a degrees of
-freedom and \\s\\ is a scale. Both values must be positive, however the
-scale can be infinite which yields an improper prior, which is
-interpreted as just the polynomial part of the distribution. If \\\nu\\
-is 1 and \\s\\ is \\\infty\\, the prior is “flat”.
+freedom and \\s\\ is a scale. Both values must be positive and the
+degrees of freedom finite (an infinite \\\nu\\ would put `k` at
+infinity, which `k = Inf` states); the scale can be infinite, which
+yields an improper prior, which is interpreted as just the polynomial
+part of the distribution. If \\\nu\\ is 1 and \\s\\ is \\\infty\\, the
+prior is “flat”.
 
 For BART on binary outcomes, the degree of overfitting can be highly
 sensitive to `k` so it is encouraged to consider a number of values. The
@@ -1489,7 +1491,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.167480
+#> total seconds in loop: 0.220317
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 
