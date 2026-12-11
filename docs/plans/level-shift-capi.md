@@ -1,6 +1,6 @@
 # level-shift-capi: the engine draws the level a forest shares with the group intercepts around it
 
-Status: PLANNED 2026-12-11, before its blind critique. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
+Status: PLANNED 2026-12-11, critiqued blind (build after fixes); S3 waits on call C16. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
 entry, added before 1.0-0. Everything else here is a call ([Calls](#calls)), including the orchestrator's calls
 recorded with the ruling (on by default with an off switch, C-only, sampling not warmup, an exact test against a
 closed form), which this plan keeps with reasons. It revises one of the proof's calls, its call 2 (call C2 here).
@@ -10,9 +10,10 @@ runs mutants on S1 and S2; a sonnet implementer and reviewer for S3 and S4.
 rng: NEUTRAL for dbarts: no existing path calls the new operation, and the zero-sum level step keeps its stream,
 so no baseline in benchmarks/baselines/MANIFEST, no snapshot and no exact gate moves. SHIFTING for stan4bart
 fits with a random-effect block that has a level direction, in the sampling phase only: their seeded draws move,
-their posterior does not. S3 changes what a `0 + f` fit reports (call C16).
+their posterior does not. S3 changes what a `0 + f` fit reports (call C16, the maintainer's); stan4bart's
+posterior baseline is re-recorded ([Draws: RNG class and baselines](#draws-rng-class-and-baselines)).
 window: before 1.0-0 (dec-B891), after threaded-chains S3 (stan4bart 2295f0e, landed 2026-12-11).
-budget: dbarts ~195 lines of package code (header text included), ~640 of tests; stan4bart ~280 package, ~270
+budget: dbarts ~240 lines of package code (header text included), ~740 of tests; stan4bart ~325 package, ~390
 tests. Forecast and stop rule under [Slices and sizes](#slices-and-sizes).
 
 ## Goal
@@ -66,7 +67,8 @@ the forest's level and the common part of `ranef` get usable Monte Carlo error.
   `(0 + f | g)` on a factor `f`, on a continuous or binary response, with no user offset or with
   `offset_type = "default"`. A block like `(0 + x | g)` sits out; a fit with only such blocks, or none, draws
   exactly as before. Linear and gp leaves (`bart_args = list(leaf.prior = linear(...))`) get no move: the engine
-  answers unsupported and the fit runs as today.
+  answers unsupported and the fit runs as today. A step whose numbers are not finite (a group sd near 0) skips the
+  move for that iteration and the fit goes on.
 - On by default, turned off with `options(stan4bart.level_move = FALSE)`, as the scale's ridge move is turned off
   with `options(stan4bart.ridge_move = FALSE)` (stan4bart's own precedent: an option, not a formal argument, since
   it is a switch for measuring what the move buys and changes no estimate; base R keeps such switches in
@@ -74,10 +76,11 @@ the forest's level and the common part of `ranef` get usable Monte Carlo error.
 - Cost: one O(leaves + n) pass per chain per iteration in the engine and an O(q) step in stan4bart; the frozen
   sampler's rebuild is shared with the ridge move's when both run. S4 records the wall time per fit, on and off,
   from the bar's own fits; no bar, a slowdown above 5 percent reported.
-- S3 (call C16): a fixed-effect design that is rank deficient once centered, the common case being `0 + f`, is
-  handled one way under both `QR` settings. Today the call runs with `QR = FALSE` (three coefficients for a
-  three-level `f`, their common level held only by their prior) and stops in `qr.solve` with "singular matrix 'a'
-  in solve" under `QR = TRUE`; stan4bart 0.0-13.1 did the same (both run here, see [Fixed effects with a rank lost to centering](#fixed-effects-with-a-rank-lost-to-centering)).
+- S3 (call C16, the maintainer's, waiting): a fixed-effect design that loses a rank to stan4bart's centering, the
+  common case being `0 + f`, gets one answer under both `QR` settings. Today the call runs with `QR = FALSE` (three
+  coefficients for a three-level `f`, their common level held only by their prior) and stops in `qr.solve` with
+  "singular matrix 'a' in solve" under `QR = TRUE`; stan4bart 0.0-13.1 did the same (see
+  [Fixed effects with a rank lost to centering](#fixed-effects-with-a-rank-lost-to-centering)).
 
 ## Design
 
@@ -88,25 +91,33 @@ One operation appended to the chain view, so one new last member of `dbarts_chai
     #define DBARTS_CHAIN_VIEW_OPS(X) \
       X(int, setOffset, (dbarts_chain_view* view, const double* offset)) \
       X(int, setSigma, (dbarts_chain_view* view, double sigma)) \
-      X(int, drawLevelShift, (dbarts_chain_view* view, double precision, \
-                              double location, double* shift))
+      X(int, drawSharedLevelShift, (dbarts_chain_view* view, \
+                                    double precision, double location, \
+                                    double* shift))
 
 Its header text, in the view's own block (the contract the builder writes; wording may tighten):
 
-    drawLevelShift draws, from this chain's generator, the shared level between
-    the forest and a Gaussian level the caller holds, and moves the forest by
-    it. precision and location are the caller's Gaussian factor on the amount
-    S its own level falls by, on the original response scale (the latent's,
-    for a binary response); precision 0 is a flat factor. On DBARTS_OK the
-    chain has added S to the forest's fit on every training row, lowered its
-    offset by S, so that fit plus offset is unchanged on every row, and
+    drawSharedLevelShift draws, from this chain's generator, the level the
+    forest shares with a Gaussian level the caller holds, and moves the forest
+    by it. precision and location are the caller's Gaussian factor on the
+    amount S its own level falls by, on the original response scale (the
+    latent's, for a binary response), computed from the caller's state at the
+    call, along exactly the levels it will lower by S; precision 0 is a flat
+    factor on such a level. A caller with no level to lower must not call:
+    the forest would rise by S with nothing to compensate it. On DBARTS_OK
+    the chain has added S to the forest's fit on every training row, lowered
+    its offset by S, so that fit plus offset is unchanged on every row, and
     written S to *shift; the caller then lowers its own level by exactly S
-    before it next conditions on the forest. S is 0, with nothing drawn, when
-    no tree can move this sweep. DBARTS_UNSUPPORTED, nothing drawn or
-    touched, where the sampler has a combiner or more than one mean forest,
-    or a leaf other than the constant and the monotone constant leaf: a
-    property fixed at creation. DBARTS_INVALID_ARGUMENT, nothing drawn or
-    touched, on a precision negative or not finite or a location not finite.
+    before it next conditions on the forest. The lowered offset is the
+    chain's own, as after setOffset, until the hook writes it again or a
+    sampler-wide offset replaces it. S is 0, with nothing drawn, when no tree
+    can move this sweep. DBARTS_UNSUPPORTED, nothing drawn or touched, unless
+    the sampler has one mean forest of constant or monotone constant leaves,
+    no combiner, no variance forest, double residual storage, and a gaussian
+    response with normal errors or a probit response: properties fixed at
+    creation. DBARTS_INVALID_ARGUMENT, nothing drawn or touched, on a
+    precision negative or not finite, a location not finite, or a factor
+    that is not finite once converted to the forest's internal scale.
 
 - Statuses: the three of [`DBARTS_STATUS_LIST`](../../inst/include/dbarts/dbarts.h) as they stand; no new code.
 - ABI note. Before 1.0-0: the member appends after `setSigma`, under the view's "1.0-0 field boundary" comment,
@@ -116,8 +127,9 @@ Its header text, in the view's own block (the contract the builder writes; wordi
   follows from the list with no edit; the version constants do not move; DBARTS_C_API_LIST is untouched, so no
   stub, registration or `R_GetCCallable` name is added. A consumer built against the old header runs unchanged (it
   never reads the member). A consumer built against the new header on a library without it reads past the view's
-  `structSize`, so stan4bart guards with `DBARTS_HAS_FIELD(dbarts_chain_view, view, drawLevelShift)` and treats
-  absence as unsupported, the header's documented route. After 1.0-0 the same append would be a minor bump.
+  `structSize`, so stan4bart guards with `DBARTS_HAS_FIELD(dbarts_chain_view, view, drawSharedLevelShift)` and
+  treats absence as unsupported, the header's documented route; S2's run test fails where the move silently does
+  not run. After 1.0-0 the same append would be a minor bump.
   Only stan4bart registers a sweep hook among the consumers we maintain; it rebuilds in lockstep.
 
 ### How it fits dec-B902
@@ -141,46 +153,63 @@ stan4bart's parametric step lives.
 
 - [`Chain::drawLevelShift`](../../src/bartcore/chain.hpp): its per-tree accumulation (eligibility, P_t, m_t into
   `levelVariance_` and `levelDraw_`) moves into one private helper both moves call. The zero-sum step keeps its
-  arithmetic and draw order exactly, so its stream does not move (tests/cpp's existing level tests and
-  verify-anchors pin it). The helper does not carry the zero-sum step's "fewer than two trees" exits, which belong
-  to that step.
+  arithmetic, its `!(sd > 0.0)` predicate and its draw order exactly, so its stream does not move (tests/cpp's
+  existing level tests and verify-anchors pin it). The helper does not carry the zero-sum step's "fewer than two
+  trees" exits, which belong to that step.
+- The helper reads a tree's leaf prior sds through one per-tree seam beside
+  [`priorSdForLeaf`](../../src/bartcore/model.hpp), `priorSdsForTree(tree, bottoms, k, sdOut)`: the constant leaf
+  writes its one sd per leaf; [`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp) builds its geometry
+  once per tree into `scratch.geometry` and reads each leaf's constrained verdict with
+  [`monotoneBoundsFromGeometry`](../../src/bartcore/model.hpp), as its `drawParametersForTree` does, instead of
+  `monotoneNeighborBounds`' per-leaf copy into `MonotoneNeighborScratch::leaves` and rebuild. The sds are the same
+  values (the verdict is a function of the structure), so the zero-sum step's stream holds, and the per-tree cost
+  drops from O(L^2) to the geometry build.
 - [`ChainView`](../../src/bartcore/chain.hpp) gains a pure virtual, `drawSharedLevelShift(double precision, double
-  location, double* offsetBuffer, double* shift)`, returning an engine outcome (done or unsupported; the bridge
-  maps it). The `Chain` override, all on internal units with rho = `ResponseModel::fitScale` ([`ResponseModel`](../../src/bartcore/model.hpp)):
-  1. unsupported when the leaf is not constant (`leafIsConstant` false), a combiner is installed, or there is more
-     than one forest; nothing touched;
-  2. the helper over forest 0: a tree sits out when its leaf map is stale, a leaf's prior sd is not positive and
-     finite, or (monotone) it has an empty leaf; no tree eligible: `*shift = 0`, done, no draw;
-  3. one normal for S_int from N((M/V + rho precision location)/Pi, 1/Pi), Pi = 1/V + rho^2 precision, then one
-     per eligible tree in tree order for the split c = X - v (1'X - S_int)/V (call C3);
-  4. adds c_t to every occupied leaf of tree t ([`Tree::leafIsEmpty`](../../src/bartcore/tree.hpp) false), sums
+  location, double* offsetBuffer, double* shift)`, returning an engine outcome (done, unsupported or invalid; the
+  bridge maps it). Its class comment, which says its operations never draw from the generator and that a write
+  between two runs has the same effect, is revised: this operation draws, and it exists only inside a run. The
+  `Chain` override, all on internal units with rho = `ResponseModel::fitScale` ([`ResponseModel`](../../src/bartcore/model.hpp)):
+  1. unsupported unless the leaf is constant (`leafIsConstant`), no combiner is installed, there is one forest, no
+     variance forest (`hasVarianceForest` false), `ResidT` is double, and the response is a `GaussianResponse` or
+     a `ProbitResponse` (a flag set where the constructor picks the response model; `TResponse`, the logistic,
+     AFT, ordinal and negative binomial models answer unsupported, call C10); nothing touched;
+  2. Pi = 1/V + rho^2 precision and the mean (M/V + rho precision location)/Pi computed after the helper; either
+     not finite: invalid, nothing drawn or touched (a finite precision near DBL_MAX times rho^2 overflows);
+  3. the helper over forest 0: a tree sits out when its leaf map is stale, a leaf's prior sd fails
+     `!(sd > 0.0)`, or (monotone) it has an empty leaf; no tree eligible: `*shift = 0`, done, no draw;
+  4. one normal for S_int from N(mean, 1/Pi), then one per eligible tree in tree order for the split
+     c = X - v (1'X - S_int)/V (call C3);
+  5. adds c_t to every occupied leaf of tree t ([`Tree::leafIsEmpty`](../../src/bartcore/tree.hpp) false), sums
      the applied c_t in tree order into s, adds s to `totalFits` on every training row, writes `*shift = rho s`
      (call C4);
-  5. writes `offsetBuffer[i] = offset[i] - *shift` (offset from `ResponseModel::offset`, 0 where it is null; in
+  6. writes `offsetBuffer[i] = offset[i] - *shift` (offset from `ResponseModel::offset`, 0 where it is null; in
      place when the chain already borrows that buffer) and installs it as
      [`ChainView::setOffsetHoldingScale`](../../src/bartcore/chain.hpp) does (call C2).
   Test fits, the k statistic, node statistics and saved trees are not touched: the sweep rewrites or re-derives
   each before any reader (the proof's Composition section lists each). The latents are drawn after the hook from
   `totalFits` plus the offset, which the move leaves fixed.
-- No allocation inside the operation (call C8): the run's hook preparation calls an engine
-  `prepareSharedLevelShift()` per chain on the main thread, which reserves `levelVariance_` and `levelDraw_` to the
-  tree count and runs the helper once without drawing or writing, so every tree's `bottomScratch` and the
-  monotone leaf's bound scratch hold the capacity the current trees need. Trees change shape only inside
-  sweeps, whose own moves and leaf draws size the same scratch ([`reserveForMove`](../../src/bartcore/chain.hpp)
-  and the monotone draw), and capacity never shrinks, so a later call allocates nothing. One SamplerBase virtual
-  forwards it: `--preclean` after the facade change.
-- Families: every family a hook can reach (single mean forest, offset conduit open) is accepted; the proof's
-  invariance needs only that rows read the forest and the offset through their sum, which holds by construction of
-  the offset in every response model (call C10). A variance forest is accepted and untouched.
+- No allocation inside the operation (call C8). It relies on four buffers, each sized before the hook can call:
+  `levelVariance_` and `levelDraw_`, reserved to the tree count by an engine `prepareSharedLevelShift()` that the
+  run's hook preparation calls per chain on the main thread; each tree's `bottomScratch`, reserved to nodes + 2 by
+  [`reserveForMove`](../../src/bartcore/chain.hpp) before any tree grows; and the monotone leaf's
+  `scratch.geometry`, which the per-tree seam builds for the same leaf set the sweep's own
+  `drawParametersForTree` built for that tree earlier in the sweep (capacity never shrinks). The seam never
+  touches `MonotoneNeighborScratch::leaves`, the vector a stale tree's first eligible call would otherwise grow
+  after `sampleTreesFromPrior` under a frozen structural mixture. The warm pass runs the helper once without
+  drawing or writing, so a run's first hook call meets warm buffers too. One SamplerBase virtual forwards it:
+  `--preclean` after the facade change.
+- A variance forest, fp32 residual storage and every family but gaussian (normal errors) and probit answer
+  unsupported (call C10): the proof checks only those two, and widening the set later changes no signature.
 
 ### Bridge (S1)
 
-- `chainViewDrawLevelShift` beside [`chainViewSetOffset`](../../src/R_interface_bartcore_common.hpp): refuses a
-  precision negative or not finite and a location not finite with DBARTS_INVALID_ARGUMENT before touching
-  anything (call C7: infinite precision is refused), then calls the chain with
+- `chainViewDrawSharedLevelShift` beside [`chainViewSetOffset`](../../src/R_interface_bartcore_common.hpp):
+  refuses a precision negative or not finite and a location not finite with DBARTS_INVALID_ARGUMENT before
+  touching anything (call C7: infinite precision is refused), then calls the chain with
   [`ChainViewTarget`](../../src/R_interface_bartcore_common.hpp)'s `offset` buffer, the one `setOffset` already
-  writes, allocated at registration; maps the outcome; writes `*shift` only on DBARTS_OK.
-- [`shippedSweepTrampoline`](../../src/R_interface_bartcore_common.hpp) fills `view.drawLevelShift`;
+  writes, allocated at registration; maps the outcome (unsupported to DBARTS_UNSUPPORTED, invalid to
+  DBARTS_INVALID_ARGUMENT); writes `*shift` only on DBARTS_OK.
+- [`shippedSweepTrampoline`](../../src/R_interface_bartcore_common.hpp) fills `view.drawSharedLevelShift`;
   [`ShippedSweepHook::prepareRun`](../../src/R_interface_bartcore_common.hpp)'s caller runs the warm pass above.
 - The header text and the token, as above. docs: the design note (the proof, moved and revised), a sentence in
   [Callbacks and errors](../architecture.md#callbacks-and-errors), a row in
@@ -208,13 +237,23 @@ stan4bart's parametric step lives.
   |G| = 1), z_gj -= d_g w_g for every level of every block in G, `offset_` += S, and a rebuild marked pending.
 - `WalnutsSampler` (src/walnuts_sampler.cpp): `levelShift`; one rebuild serves both moves (the pending mark makes
   `ridgeMove` rebuild when it did not move, and `run` rebuild when the ridge move is off), with an NDEBUG-gated
-  check beside `ridgeMove`'s that the linear predictor is unchanged to 1e-10 relative.
+  check beside `ridgeMove`'s that the linear predictor is unchanged to 1e-10 relative (an extra; the gate is
+  test (c) part 2's hook).
+- Test entries, internal, beside the three of src/logdensity_export.cpp: `stan4bart_level_factor(data, par)`
+  returns per block in G its v_g, w_g, omega_g and a_g, stan4bart's (precision, location), and the position moved
+  by a given (S, d) with `offset_` raised by S; `stan4bart_level_move_check(data, par, seed, shift)` builds a
+  WalnutsSampler at the position, applies `levelShift`, and returns the frozen sampler's position and cached log
+  density beside the moved position's and its freshly evaluated log density (test (c) parts 1 and 2).
 - `stepParametric` (src/init.cpp), at the top of the parametric step, before `ridgeMove`: when not warmup, the
   option on, the chain's move still active, the view carries the member, and `levelFactor` returns true, call
-  `view->drawLevelShift`; on DBARTS_OK apply `levelShift(S)` and add S to `chain.stanOffset` (S = 0 holds z); on
-  DBARTS_UNSUPPORTED clear the chain's flag, no move, not a failure; on a negative value otherwise,
-  `recordFailure` naming the move. The hook's existing `setOffset` at its end still runs; after call C2 it
-  installs what the engine already holds, plus whatever the later transitions changed.
+  `view->drawSharedLevelShift`, unless the precision or location `levelFactor` returned is not finite (a block's
+  tau underflowing sends omega_g to Inf), which skips the move for that iteration, not a failure; on DBARTS_OK apply
+  `levelShift(S)` (its `offset_ += S` is the update; `chain.stanOffset` is only handOff's staging buffer and is not
+  written; S = 0 holds z); on DBARTS_UNSUPPORTED clear the chain's flag, no move, not a failure; on
+  DBARTS_INVALID_ARGUMENT after stan4bart's own finite check (the engine's conversion overflowed) skip the move
+  for that iteration as well; on any other negative value, `recordFailure` naming
+  the move. The hook's existing `setOffset` at its end still runs; after call C2 it installs what the engine
+  already holds, plus whatever the later transitions changed.
 - Help and NEWS: the option's sentence; NEWS against 0.0-13 (the move, on by default, seeded draws of
   intercept fits change, the option).
 
@@ -222,26 +261,25 @@ stan4bart's parametric step lives.
 
 The proof's Fixed-effects paragraph shows the move needs no fixed-effect direction: stan4bart centers every
 fixed-effect column (`center_x`), so no coefficient vector moves the linear predictor by a constant. What it
-leaves is a separate defect of the same rank: under `0 + f` the centered design loses one rank, the coefficients'
-common level is held by their prior alone (a flat direction inside the parametric block), and `QR = TRUE` stops in
-`qr.solve`. Run here (scratchpad probe, 120 rows, a three-level `f`, `(1 | g) + bart(x)`): stan4bart 0.0-13.1 with
-dbarts 0.9-34 and stan4bart 0.0.14 from the user library both ran with `QR = FALSE`, reporting `fa fb fc`, and
-both stopped with "singular matrix 'a' in solve" with `QR = TRUE`. One answer for both settings (S3, call C16):
-after centering, a pivoted QR of the centered design at lm's tolerance, the tool stan4bart's `range_fixed_block`
-already uses; aliased columns are dropped with lme4's message ("fixed-effect model matrix is rank deficient so
-dropping 1 column / coefficient", run here from lme4 on a collinear design) plus a clause naming the cause where
-it is the forest's level ("the BART component carries the overall level"), the first of each dependent set kept,
-so `0 + f` reports `fa fb` against `fc`. The alternative refuses the fit naming the cause and the repair (write
-`f`, not `0 + f`).
+leaves is a separate defect: under `0 + f` the centered indicators sum to zero on every row, so the design loses
+one rank to stan4bart's own centering, the coefficients' common level is held by their prior alone, and
+`QR = TRUE` stops in `qr.solve`. Run on 120 rows, a three-level `f`, `(1 | g) + bart(x)`, stan4bart 0.0-13.1
+with dbarts 0.9-34 and stan4bart 0.0.14 with dbarts 1.0.0: `y ~ 0 + f` runs with `QR = FALSE` reporting
+`fa fb fc` and stops with "singular matrix 'a' in solve" with `QR = TRUE`; `y ~ f` reports `fb fc` under both.
+A design collinear before centering (z and 2z) is already dropped by lme4's own check, with its message, in both
+releases; lme4 itself keeps `fa fb fc` for `0 + f`, whose uncentered design has full rank. So only the rank lost
+to centering is open. It is the maintainer's (call C16), drafted as one decision (fit `0 + f` as `f`, keep the
+first of each dependent set as lm does with aliased columns, refuse, or keep today's `QR = FALSE` behavior);
+S3 builds the ruling and waits on it.
 
 ## Open points answered
 
 | open point (board items) | answer |
 |---|---|
 | setOffset then a sweep rebuilds the residual | Verified in the code: the view's `setOffset` installs through [`ChainView::setOffsetHoldingScale`](../../src/bartcore/chain.hpp), which rebuilds the working response with the transform held; the next sweep's [`rollTreeResidual`](../../src/bartcore/chain.hpp) forms tree 0's residual as y_w - totalFits + mu_0[leaf], and [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) forms it with the same expressions, so no residual is carried across sweeps. Under call C2 the operation itself lowers the chain's offset, so the engine is consistent after the call whether or not the hook writes an offset afterwards. |
-| which leaves hold rows under weights and an active-rows mask | Membership, [`Tree::leafIsEmpty`](../../src/bartcore/tree.hpp): a row routes to its leaf whatever its weight or mask ([Why: the prior over trees must not read the mask](../design/empty-leaf-veto.md#why-the-prior-over-trees-must-not-read-the-mask)). A leaf of only masked or zero-weight rows is occupied: it is a coordinate drawn from its prior, it moves, and its precision is in P_t. The same predicate pins an empty leaf at 0 and skips it in the k statistic, so the leaves moved are exactly the coordinates. tests/cpp fixture: such a leaf moves, an empty leaf stays 0. |
-| the monotone leaf and priorSdForLeaf | [`MonotoneConstantGaussianLeaf::priorSdForLeaf`](../../src/bartcore/model.hpp) reads mu only for bounds it discards; the constrained verdict that sets the sd comes from the geometry ([`monotoneBoundsFromGeometry`](../../src/bartcore/model.hpp)), so each sd is a function of the structure and k, which the move fixes. The cone is invariant under a per-tree constant. A tree with an empty leaf sits out (its empty leaves are coordinates the occupied-only shift would leave behind); call C6. The test's reference sds come from the model's definition, not from `priorSdForLeaf`. Allocation: call C8. |
-| level direction among fixed effects under `0 + f` and `QR = TRUE` | None for the move (centered design). The rank deficiency itself: S3, one answer for both settings, call C16. |
+| which leaves hold rows under weights and an active-rows mask | Membership, [`Tree::leafIsEmpty`](../../src/bartcore/tree.hpp): a row routes to its leaf whatever its weight or mask ([Why: the prior over trees must not read the mask](../design/empty-leaf-veto.md#why-the-prior-over-trees-must-not-read-the-mask)). A leaf of only masked or zero-weight rows is occupied: it is a coordinate drawn from its prior, it moves, and its precision is in P_t. The same predicate pins an empty leaf at 0 and skips it in the k statistic, so the leaves moved are exactly the coordinates. tests/cpp fixture: a leaf of only masked rows and a leaf of only zero-weight rows each move, an empty leaf stays 0. |
+| the monotone leaf and priorSdForLeaf | [`MonotoneConstantGaussianLeaf::priorSdForLeaf`](../../src/bartcore/model.hpp) reads mu only for bounds it discards; the constrained verdict that sets the sd comes from the geometry ([`monotoneBoundsFromGeometry`](../../src/bartcore/model.hpp)), so each sd is a function of the structure and k, which the move fixes; the operation reads them through the per-tree seam, one geometry build per tree. The cone is invariant under a per-tree constant. A tree with an empty leaf sits out (its empty leaves are coordinates the occupied-only shift would leave behind); call C6. The test's reference sds come from the model's definition, not from `priorSdForLeaf`. Allocation: call C8. |
+| level direction among fixed effects under `0 + f` and `QR = TRUE` | None for the move (centered design). The rank lost to centering itself: S3, one answer for both settings, the maintainer's call C16. |
 | the size of the gain | A hypothesis until the bar runs: [The mixing bar (S4)](#the-mixing-bar-s4). |
 | the bar's scope (binary, varying slopes, several grouping factors, distinct chain starts) | Measured in S4, each its own cell, on and off. |
 | the papers not reached (Hobert and Roman 2011; Yu and Meng's rejoinder) | Not needed: the proof rests on Liu and Sabatti's Theorem 1, read by both referees. Their citations stay on the board item. |
@@ -256,10 +294,17 @@ so `0 + f` reports `fa fb` against `fc`. The alternative refuses the fit naming 
 - stan4bart, SHIFTING. Fits with a block in G draw differently from the first sampling iteration on (warmup
   draws are unchanged); fits without one, and every fit under `options(stan4bart.level_move = FALSE)`, draw as
   before bit for bit. Moves: inst/tinytest/test-reproducibility.R (replayed as a whole file on dbarts' reference
-  build, arm64 macOS) and any seeded value in test-05-rng.R and the other files a builder finds pinned; the
-  statistical gate is compare-posterior.R against posterior-baselines-c1198b5 (current in stan4bart's
-  benchmarks/baselines/MANIFEST), which must pass; re-scale-BASELINE.csv gains a new row recorded with the move
-  (its level columns are the point), the old row kept as superseded.
+  build, arm64 macOS) and any seeded value in test-05-rng.R and the other files a builder finds pinned.
+- stan4bart's posterior gate. compare-posterior.R runs against posterior-baselines-c1198b5 (current in
+  stan4bart's benchmarks/baselines/MANIFEST), whose row records that its medians and MADs guard against one chain
+  carrying the shared level far away: its ranef summaries, and its per-run sds of them, carry the very error the
+  move removes. Fixed now, before the run: fixef, sigma and Sigma must pass as gated. A failure confined to the
+  level-confounded summaries (the ranef intercepts and the forest's level; a mean outside the old band or a
+  per-run sd outside [0.80, 1.25]) is not a failure of S2: those summaries are settled by test (c) part 3, the
+  on/off comparison at long runs, and pass there or S2 stops. Either way, as a SHIFTING change, S2 re-records the
+  posterior baseline with the move as a new MANIFEST row, posterior-baselines-<S2 commit>, the c1198b5 row marked
+  superseded and kept; later gates compare against the new row. re-scale-BASELINE.csv gains a new row recorded
+  with the move (its level columns are the point), the old row kept as superseded.
 
 ## Gates
 
@@ -272,16 +317,18 @@ untouched and the refactored accumulation runs only under a frozen structural mi
 
 | gate | slice | expected |
 |---|---|---|
-| tests/cpp (a), the orbit alone (the proof's test (a)): frozen trees, fixed k, the test playing the code that runs the BART sampler inside a larger sampler, with two blocks (an intercept with a correlated slope, and a scalar intercept) in the non-centered chart, N = 4 x 10^4 calls with the test's step 3 after each; reference the orbit Gaussian from the joint precision, (E' Lambda E)^-1, computed without the factorization, its sds from the model's definition | S1 | each coordinate's mean within 5 standard errors and each variance ratio within 5 sds of chi^2_(N-1)/(N-1) (bound 0.035), for any seed; the design annihilates E |
-| (a)'s fixture also: gaussian with range not 1; probit; blocks() factors; a plain tree with an empty leaf (stays 0) and a leaf holding only masked rows (moves); a stale tree (does not move); a monotone forest with and without an empty leaf; returned S = rho times the applied sum, `totalFits` moved by that sum; y_w - totalFits unchanged on every row to rounding (call C2); [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp) after a following sweep | S1 | as stated |
-| tests/cpp: statuses: a combiner sampler, a two-forest sampler, a linear and a gp leaf; precision -1, NaN, Inf; location NaN; no tree eligible | S1 | -1, -1, -1, -1 with nothing drawn (the generator's state compared) or touched; -2, -2, -2, -2 likewise; 0 with S = 0 and no draw |
-| tests/cpp, tests/cpp/test_alloc.cpp's counter: the operation through a hook on constant and monotone forests over 200 sweeps, from a fresh sampler and after a state install | S1 | zero allocations inside the operation (call C8) |
+| tests/cpp (a), the orbit alone (the proof's test (a)): frozen trees, fixed k, the test playing the code that runs the BART sampler inside a larger sampler, with two blocks (an intercept with a correlated slope, and a scalar intercept) in the non-centered chart, N = 4 x 10^4 calls with the test's step 3 after each; reference the orbit Gaussian from the joint precision, (E' Lambda E)^-1, computed without the factorization, its sds from the model's definition | S1 | each coordinate's mean within 5 standard errors and each variance ratio within 5 sds of chi^2_(N-1)/(N-1) (bound 0.035), for any seed; the same for the variance of 1'c and of each block's d, so a split error that keeps the marginals is seen; the design annihilates E |
+| (a)'s fixture also: gaussian with range not 1 and with weights; probit; blocks() factors; a plain tree with an empty leaf (stays 0), a leaf holding only masked rows and a leaf holding only zero-weight rows (each moves); a stale tree (does not move); a monotone forest with and without an empty leaf; returned S = rho times the applied sum, `totalFits` moved by that sum; y_w - totalFits unchanged on every row to rounding (call C2); [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp) after a following sweep | S1 | as stated |
+| tests/cpp: precision 0 (a flat factor) | S1 | S / rho over 4 x 10^4 calls matches the forest's own N(M, V), mean and variance within the bounds of (a) |
+| tests/cpp: statuses: a combiner sampler, a two-forest sampler, a linear and a gp leaf, a variance forest, fp32 residual storage, Student-t errors, logistic; precision -1, NaN, Inf; location NaN, Inf; precision 1e300 with rho 4 (Pi overflows); no tree eligible | S1 | -1 for each of the first eight with nothing drawn (the generator's state compared) or touched; -2 for each of the next six likewise; 0 with S = 0 and no draw |
+| tests/cpp, tests/cpp/test_alloc.cpp's counter: the operation through a hook on constant and monotone forests over 200 sweeps, from a fresh sampler, after a state install, and after `sampleTreesFromPrior` under the structure-freezing mixture (stale trees becoming eligible at the second hook call) | S1 | zero allocations inside the operation (call C8) |
 | tests/cpp: the zero-sum step's stream after the refactor | S1 | the existing level tests in tests/cpp/test_ensemble.cpp and verify-anchors unchanged |
 | tests/cpp: the operation at 1 and 4 threads | S1 | bitwise equal draws (per-chain generators) |
-| exact gate (b), benchmarks/R/level-shift-exact.R, in .github/workflows/exact-gates.yaml (the proof's test (b)): a consumer compiled through the C API helper (inst/common/capiConsumer.R), frozen structures, gaussian, sigma and k fixed by the model, a test sampler around the forest, with a random intercept and slope at fixed Sigma drawing its effects from their Gaussian conditional, the move in the hook; closed form of (mu^o, b) | S1 | the forest's level at one row, each intercept mean and their sds within 5 batch-means standard errors, quick mode in seconds (call C20) |
+| exact gate (b), benchmarks/R/level-shift-exact.R, in .github/workflows/exact-gates.yaml (the proof's test (b)): a consumer compiled through the C API helper (inst/common/capiConsumer.R), frozen structures, gaussian, sigma and k fixed by the model, a test sampler around the forest, with a random intercept and slope at fixed Sigma drawing its effects from their Gaussian conditional, the move in the hook; closed form of (mu^o, b) | S1 | 8 quantities (the forest's level at one row, three intercept means, and their four sds), each within 5 batch-means standard errors over 20 batches: per quantity a t_19 tail of 8e-5, about 6e-4 per run, so it holds at any seed for practical purposes (call C20); quick mode in seconds |
 | test-capi.R with inst/tinytest/capi/consumer.c: the operation from a compiled hook; S returned, fit plus offset unchanged; the three statuses; `structSize` covering the member; the token moved from 0x69badf29e16961a9 | S1 | as stated |
-| stan4bart (c) part 1, stan4bart's half (the proof's test (c)): through `logdensity_export` at a fixed position, per block (an intercept-and-slope block, one with p = 3 for the onion T, a scalar block), log p(d) - log p(0) along stan4bart's own move with `offset_` raised by d | S2 | -omega_g d^2/2 + omega_g a_g d to rounding (four points); the linear predictor unmoved; stan4bart's (precision, location) the stated sums; the step-3 split's log density change equal to the product of the per-block Gaussians |
-| stan4bart (c) part 2: after a move, the frozen sampler's position and cached log density equal the moved position's | S2 | equal (an NDEBUG-gated assert beside `ridgeMove`'s or a test hook) |
+| stan4bart (c) part 1, stan4bart's half (the proof's test (c)): through `stan4bart_level_factor` and `logdensity_export` at a fixed position, per block (an intercept-and-slope block, one with p = 3 for the onion T, a scalar block, a `(0 + f \| g)` block on a three-level f), log p(d) - log p(0) along stan4bart's own move with `offset_` raised by d; a `(0 + x \| g)` block in the same fit | S2 | -omega_g d^2/2 + omega_g a_g d to rounding (four points); the linear predictor unmoved, the `(0 + f \| g)` block's included (a v_g of e_1 there moves it); `(0 + x \| g)` gets no direction and is never moved; stan4bart's (precision, location) the stated sums; the step-3 split's log density change equal to the product of the per-block Gaussians |
+| stan4bart (c) part 2, through the test hook `stan4bart_level_move_check` (no NDEBUG dependence): after a move, the frozen sampler's position and cached log density against the moved position's | S2 | equal; the NDEBUG check beside `ridgeMove`'s stays as an extra |
+| stan4bart: the move runs (the pattern test-05-rng.R uses for `stan4bart.ridge_move`): a seeded `(1 \| g)` fit, on against `options(stan4bart.level_move = FALSE)` | S2 | warmup draws and the frozen adaptation equal; the stored draws differ from the first sampling iteration on; S4's harness asserts the same per on-arm cell before it counts |
 | stan4bart (c) part 3, on/off: the noise-0.5 cell of the bar, move on against off, per-fit posterior means of the fixed effects, the log group sd, sigma, the intercepts' mean and the mean fit | S4 | Welch z within the equivalence harnesses' statistical threshold |
 
 ### Identity where the move is off
@@ -290,8 +337,10 @@ untouched and the refactored accumulation runs only under a frozen structural mi
 |---|---|---|
 | dbarts equivalence trio, `--bitwise --strict-coverage`, reference build, against MANIFEST's current files; the four snapshot files | S1 | 55 identical-draws lines and no max \|z\| line; BCF and multinomial all identical; snapshots pass unchanged |
 | exact gates of exact-gates.yaml, quick | S1 | all pass, plus the new one |
+| dbarts, the warm pass (the trio registers no hook, so it never runs it): test-capi.R's consumer registers a hook that never calls the operation, on a constant and a monotone forest, against the same sampler run unhooked | S1 | bitwise equal draws, so the warm pass writes no state |
 | stan4bart: `options(stan4bart.level_move = FALSE)` against the base build (reference build), continuous and binary, chains 1 and 3 | S2 | bitwise equal every stored block |
-| stan4bart, move on: a fit with no random effects, one with only `(0 + x \| g)`, one with a user offset of type "bart", one with a linear leaf | S2 | bitwise equal to the base build |
+| stan4bart, move on: a fit with no random effects, one with only `(0 + x \| g)`, one each with a user offset of type "bart", "ranef", "fixef" and "parametric", one with a linear leaf | S2 | bitwise equal to the base build |
+| stan4bart: a monotone fit (`bart_args = list(monotone = ...)`) with `options(stan4bart.level_move = FALSE)`, against the base build (stan4bart's hook runs the warm pass on the monotone leaf's scratch) | S2 | bitwise equal every stored block |
 | stan4bart, move on: warmup draws (`keep_fits` with warmup stored, or the callback) | S2 | equal to the base build through warmup |
 
 ### The mixing bar (S4)
@@ -305,7 +354,9 @@ counts used the classic unsplit form, so the off arm is re-measured (call C17). 
 
 Design, from the diagnosis's harness (`mk` in scratch/s4b-level-diag/p2/farrate.R): n 500, 20 groups (group sd
 0.7), two fixed-effect covariates and a forest on one smooth term, 50 trees, 4 chains, 1000 warmup, 4000 kept, cores 1
-inside each fit, two fits at a time; the data fixed (seed 7), the sampler seed 1 to 100.
+inside each fit, two fits at a time; the data fixed (seed 7), the sampler seed 1 to 100. The bar's operating
+characteristic: a cell whose true rate is exactly 5 percent passes "at most 5 of 100" with probability 0.62, so the
+bar is set for a move that brings the rate well under 5 percent, not to it.
 
 | cell | formula change | noise cells | quantity barred |
 |---|---|---|---|
@@ -316,10 +367,13 @@ inside each fit, two fits at a time; the data fixed (seed 7), the sampler seed 1
 | distinct starts | primary, uncentered uniform start (a scratch prototype, call C18) | 0.02, 0.1, 0.5 | intercepts' mean |
 
 Arms and stopping (13 cells): move on, 100 fits per cell, a cell stopping as failed at its sixth fit over 1.01;
-move off, 25 fits per cell, extended to 100 where the on arm passes 5 or the off count at 25 is under 10 (the
-noise-0.5 primary cell runs 100 off either way, for the on/off posterior gate). Decision rule, fixed now: S2's
-default-on stands when the three primary cells pass and no scope cell is worse on than off (one-sided Fisher p <
-0.05); a scope cell over the bar but not worse is reported as the move's limit (the proof's "second flat
+move off, 25 fits per cell, extended to 100 where the on arm's count exceeds 5 or the off count at 25 is under
+10 (the noise-0.5 primary cell runs 100 off either way, for the on/off posterior gate). Before any count, the
+harness checks in each on-arm cell that the move ran (the first sampling draw differs from the off arm's at the
+same seed). Decision rule, fixed now: S2's default-on stands when the three primary cells pass and no scope cell
+is worse on than off (one-sided Fisher p < 0.05, one test per scope cell and barred quantity, uncorrected: correction would matter only where
+on and off are close, and a close cell is reported either way); a scope cell over the bar but not worse is
+reported as the move's limit (the proof's "second flat
 direction", a leaf whose rows are whole groups, is the first suspect); a primary cell over the bar goes to the
 maintainer with its counts before stan4bart merges.
 
@@ -341,38 +395,52 @@ true rate is 11.3 percent; at 20 of 400, 7.6), and an x86 reading; neither chang
 
 From the proof's (a): drop the factor the caller passes; omit the rho conversion; flip the sign of S; the uniform split with
 the per-tree P_t; skip the `totalFits` update; count an empty leaf in P_t (on a small tree, two or three leaves,
-one empty); shift an empty leaf (caught by the assertion it stays 0). Added here: skip the offset write of call C2
-(caught by the y_w - totalFits check and by (b)); move a monotone tree that has an empty leaf; in stan4bart, w_g taken as e_1/T_00 instead of T_g^-1 v_g (referee 1: the linear predictor moves by 1.42 on
-its fixture), stan4bart's precision as K/Sigma_11, the step-3 split passing one block's factor and moving both, and
-the rebuild skipped. Each must fail a gate above.
+one empty); shift an empty leaf (caught by the assertion it stays 0). Added here, in dbarts: skip the offset write
+of call C2 (caught by the y_w - totalFits check and by (b)); move a monotone tree that has an empty leaf; read the
+monotone sds through `monotoneNeighborBounds` again (caught by the allocation case after `sampleTreesFromPrior`);
+drop the finite check on Pi (caught by the 1e300 status case). In stan4bart, against (c) parts 1 and 2: w_g taken
+as e_1/T_00 instead of T_g^-1 v_g (referee 1: the linear predictor moves by 1.42 on its fixture), and e_1 as the
+`(0 + f | g)` block's direction; stan4bart's precision as K/Sigma_11; the step-3 split passing one block's factor
+and moving both; the rebuild skipped. Against (c) part 3 at its planned size (the noise-0.5 cell, 100 fits per
+arm), the hook glue, which parts 1 and 2 cannot see: the move placed after `run()` but before `setBartOffset`;
+`levelShift(-S)`; the factor computed from `sample_writer.x_curr` instead of the position. Each must fail a gate
+above. If one of the last three survives part 3, S2 adds an exact end-to-end check: (b)'s closed form through
+stan4bart with the BART structure frozen through `bart_args`, if it can be frozen there, and otherwise reports the
+surviving mutant before merging.
 
 ## Slices and sizes
 
 Planned lines, then the forecast at the house's record (tests at 2.5 times, the rest at 1.3, as
-threaded-chains): dbarts ~195 package, ~640 tests, forecast ~1850; stan4bart ~280 package, ~270 tests,
-forecast ~1040. The board's "about 150 lines in dbarts and 150 in stan4bart" counted package code without the
-header text, the warm pass, the fixed-effect slice or the R-side level directions. Stop and report when package
-code passes 1.5 times its figure (dbarts ~290, stan4bart ~420).
+threaded-chains): dbarts ~240 package, ~740 tests, forecast ~2160; stan4bart ~325 package, ~390 tests,
+forecast ~1400. The board's "about 150 lines in dbarts and 150 in stan4bart" counted package code without the
+header text, the warm pass, the per-tree seam, the refusals, the fixed-effect slice, the test entries or the
+R-side level directions. Stop and report when package code passes 1.5 times its figure (dbarts ~360, stan4bart
+~490).
 
 | slice | tier | package code | tests | docs, help, records |
 |---|---|---|---|---|
-| S1 dbarts: helper, operation, warm pass, bridge, header | engine | engine ~110, bridge ~45, header ~40 | tests/cpp ~300, consumer and test-capi.R ~120, exact gate ~220 | design note (the proof moved, ~470), architecture and bart-as-a-component ~15, NEWS ~3 |
-| S2 stan4bart's half | engine | C++ ~200, R ~50 | ~220 (part 1 and 2 of (c), statuses, identities, option) | help and NEWS ~25, snapshots replayed |
-| S3 stan4bart fixed-effect rank | R surface | R ~30 | ~50 | help and NEWS ~15 |
-| S4 the bar | gate-only | harness ~180 (stan4bart benchmarks/R/bench-level.R) | runs ~1 hour, laptop | results here and in re-scale-mixing.md, MANIFEST rows ~60 |
+| S1 dbarts: helper, per-tree seam, operation, refusals, warm pass, bridge, header | engine | engine ~145, bridge ~45, header ~50 | tests/cpp ~380, consumer and test-capi.R ~140, exact gate ~220 | design note (the proof moved, ~470), architecture and bart-as-a-component ~15, NEWS ~3 |
+| S2 stan4bart's half | engine | C++ ~245 (test entries ~40), R ~50 | ~340 ((c) parts 1 and 2, the run test, statuses, identities, option) | help and NEWS ~25, snapshots replayed, posterior baseline re-recorded |
+| S3 stan4bart fixed-effect rank, waiting on call C16 | R surface | R ~30 (~15 under the recommended option) | ~50 | help and NEWS ~15 |
+| S4 the bar | gate-only | harness ~200 (stan4bart benchmarks/R/bench-level.R) | runs ~1 hour, plus ~7 minutes for S2's three part-3 mutants, laptop | results here and in re-scale-mixing.md, MANIFEST rows ~60 |
 
 ## Order
 
 1. S1 on dbarts branch `level-shift-capi` off main; review with mutants; gates; the proof moves to
    docs/design/level-shift-capi.md and its calls go to the ledger with this plan's.
-2. S2 on a stan4bart branch building against S1's library; review with mutants; gates. A defect S2 finds in the
-   operation is fixed on the dbarts branch and re-gated there.
+2. S2 on a stan4bart branch building against S1's library; review with mutants; gates. S4's harness is written
+   alongside, since the review runs the three hook-glue mutants through its noise-0.5 cell. A defect S2 finds in
+   the operation is fixed on the dbarts branch and re-gated there.
 3. The dbarts branch merges once, green, after S2's gates pass against it (as threaded-chains did: a release never
    freezes an operation no consumer has run).
 4. S4 against S2's tip; its decision rule settles default-on before stan4bart merges.
-5. S3 any time on its own stan4bart branch (file-disjoint from S2 but for `stan4bart_fit.R`, where it touches
-   `center_x`'s caller and S2 the control list; rebase in order).
-6. stan4bart merges once, S2, S3 and S4's records together.
+5. S3 once the maintainer rules call C16, on its own stan4bart branch (file-disjoint from S2 but for
+   `stan4bart_fit.R`, where it touches `center_x`'s caller and S2 the control list; rebase in order). If the
+   ruling has not come by the close-out, stan4bart merges S2 and S4 without it.
+6. stan4bart merges once, S2, S3 (when ruled) and S4's records together.
+7. Against capi-sampler-info (dec-B902, board order 54, after this item's 44): S1 lands first. Both rewrite
+   dbarts.h before 1.0-0; capi-sampler-info rebases onto S1, re-bakes `DBARTS_C_API_HASH` and updates
+   test-capi.R's token check. The view operation is outside its DBARTS_C_API_LIST changes.
 
 ## Calls
 
@@ -393,33 +461,43 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
   leaving a rounding gap between the two sides.
 - C5. Stale trees sit out one by one (the proof's call 5). Alternative: refuse the call when any tree is stale.
 - C6. The monotone leaf is accepted, a tree with an empty leaf sitting out (the proof's call 6). Alternatives:
-  UNSUPPORTED for the monotone leaf (the board item's original text), losing the move for stan4bart's
-  `bart(monotone())`; or moving every leaf of a monotone tree, empty ones included, which changes what a test row
+  UNSUPPORTED for the monotone leaf (the board item's original text), losing the move for stan4bart's monotone
+  fits; or moving every leaf of a monotone tree, empty ones included, which changes what a test row
   in an empty leaf reads.
 - C7. Infinite precision is refused (the proof's call 7). Alternative: treat it as the zero-sum step.
-- C8. No allocation by construction (the warm pass, capacity that never shrinks), pinned by tests/cpp's
-  allocation counter. Alternative: allow allocation, catch it before any write and return a new status, an ABI
+- C8. No allocation by construction: the four buffers named under [Engine (S1), by symbol](#engine-s1-by-symbol),
+  each sized before the hook can call (the warm pass, `reserveForMove`, the sweep's own monotone leaf draw), with
+  the monotone sds read through the per-tree seam; pinned by tests/cpp's allocation counter, including the case
+  after `sampleTreesFromPrior` under a frozen mixture. Alternative: allow allocation, catch it before any write and return a new status, an ABI
   addition for a failure the construction rules out.
-- C9. Names: `drawLevelShift` for the view member; `drawSharedLevelShift` for the engine virtual, keeping the
-  zero-sum step's `Chain::drawLevelShift` name and calls unchanged. Alternative: one name for both, or renaming the
-  zero-sum step.
-- C10. Every family a hook reaches is accepted, tested on gaussian and probit (stan4bart's two). Alternative:
-  UNSUPPORTED outside gaussian and probit until a consumer needs more.
+- C9. Names: `drawSharedLevelShift` for the view member and the engine virtual alike, so one name means one move
+  everywhere; the zero-sum step keeps `Chain::drawLevelShift`, which no consumer sees. Alternatives: the shorter
+  `drawLevelShift` in the header, which is the zero-sum step's name inside the engine; or renaming the zero-sum
+  step.
+- C10. Accepted only where the proof was checked: a gaussian response with normal errors (weights allowed) or a
+  probit response, one mean forest, double residual storage, no variance forest; everything else answers
+  UNSUPPORTED. The proof's invariance argument reads as if it covers every family whose rows read the forest and
+  offset through their sum, but it was checked only for gaussian and probit, and the latent families (logistic,
+  ordinal, negative binomial, AFT, Student-t) rebuild working responses from latents that no gate here exercises;
+  widening later changes no signature. Alternative: accept every family a hook reaches, with each family, the
+  variance forest and fp32 storage added to (a)'s fixture and, for a latent family, an invariance check on its log
+  likelihood at f + o.
 - C11. stan4bart moves every block with a level direction, found by solving the block's design for the constant,
   so `(0 + f | g)` is included. Alternative: only blocks with an "(Intercept)" column (both exact; the proof).
-- C12 (maintainer). On by default in stan4bart; `options(stan4bart.level_move = FALSE)` turns it off. Every seeded
-  fit with such a block changes its draws; no estimate changes in expectation. Alternatives: opt-in; a formal
-  argument; the name `stan4bart.level_shift`.
+- C12 (maintainer, recorded as a call at the build). On by default in stan4bart;
+  `options(stan4bart.level_move = FALSE)` turns it off. Every seeded fit with such a block changes its draws; no
+  estimate changes in expectation. Alternatives: opt-in; a formal argument; the name `stan4bart.level_shift`.
 - C13. Sampling only. Alternative: warmup too, which needs a position setter on AdaptiveWalnuts (a vendored
   patch); the first sampling iteration redraws the level from its orbit conditional anyway.
 - C14. C only: no R method on `dbartsSampler`. Alternative: an R method for R loops, a later separate call.
 - C15. stan4bart calls only with no user offset or `offset_type = "default"` (the proof's table). Alternative: none
   exact; the other types break invariance or leave no joint target.
-- C16 (maintainer). A fixed-effect design rank deficient once centered drops its aliased columns with lme4's
-  message, under both `QR` settings, so `0 + f` reports one coefficient fewer. Alternative: refuse naming the
-  cause and the repair. Recommended: drop, because the `QR = FALSE` call ran in stan4bart 0.0-13.1 (run here) and should keep
-  running, lme4 (whose formula semantics stan4bart mirrors) drops with that message, and stan4bart's initial fit
-  already keeps the first of a dependent set.
+- C16 (maintainer, waiting; S3 builds the ruling). What a fixed-effect design that loses a rank to stan4bart's
+  centering reports, `0 + f` its common case. Options drafted for the maintainer: fit `0 + f` as `f` (reports
+  `fb fc`, the same as `y ~ f`, with a message), recommended; keep the first of each dependent set, as lm does
+  with aliased columns (`fa fb`); refuse naming the cause and the repair; keep today's `QR = FALSE` behavior
+  (`fa fb fc`, their common level set by the prior) with only the `QR = TRUE` error replaced by a message. lme4 is
+  no precedent here: it keeps `fa fb fc` for `0 + f`, whose uncentered design has full rank.
 - C17. Rank-normalized split R-hat for the bar, the off arm re-measured. Alternative: the diagnosis's classic
   unsplit form, keeping its counts comparable but not the published form.
 - C18. Distinct starts measured with a scratch prototype build (centering of the start disabled), no package
@@ -430,14 +508,20 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
   5-standard-error bounds hold at any seed, so it needs no pinning. Alternative: a tinytest pinned to the
   reference build, as the snapshots are, which CRAN never runs.
 - C21. dbarts merges after S2's gates pass against it. Alternative: merge S1 on its own gates.
+- C22. stan4bart skips the move for an iteration whose factor is not finite, or that the engine refuses as not
+  finite after conversion, and goes on; only an unexpected status fails the fit. Alternative: fail the fit, which
+  ends a run over a step that leaves the posterior intact when skipped (a skipped step is the identity).
+- C23. A failure of stan4bart's posterior gate confined to level-confounded summaries is settled by test (c)
+  part 3, and the posterior baseline is re-recorded with the move. Alternative: hold S2 to the c1198b5 bands,
+  which were set by runs whose level did not mix.
 
 ## Risks and what I am least sure of
 
 - The bar may fail: the level also couples to tau and to the leaves through their priors, and the second flat
   direction is not drawn. The exact gates do not depend on it; the decision rule says what happens.
-- Call C8's premise, that the monotone leaf's bound scratch never needs more room at the hook than the previous
-  sweep's draws gave it, is read from the code, not run; the allocation gate is what settles it, and C8's
-  alternative is the fallback.
+- Call C8's premise, that the sweep's own monotone leaf draw has built each tree's geometry before the hook
+  fires in that sweep, is read from the code, not run; the allocation gate, with its case after
+  `sampleTreesFromPrior`, is what settles it, and C8's alternative is the fallback.
 - The block-design reconstruction from lme4's `Zt` (coefficient order within a level) is the most likely place
   for an error in stan4bart; test (c) part 1 and the mutant on w_g are what catch it.
 - At 1.01 the split R-hat flags a fit when the level's ESS is a few hundred or less; if the move lifts it to about
@@ -458,7 +542,8 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
     # S2, stan4bart against S1's library
     R_LIBS=<S1 lib> R CMD INSTALL --preclean -l <s4b lib> .
     tinytest::test_package("stan4bart")                # test-reproducibility.R replayed on the reference build
-    Rscript benchmarks/R/compare-posterior.R           # against posterior-baselines-c1198b5, pass
+    Rscript benchmarks/R/compare-posterior.R           # against posterior-baselines-c1198b5: fixef, sigma, Sigma
+                                                       # pass; then a new baseline row recorded with the move
 
     # S4
-    Rscript benchmarks/R/bench-level.R <cell> <arm> <seeds>   # counts per cell against the decision rule
+    Rscript benchmarks/R/bench-level.R <cell> <arm> <seeds>   # move-ran check, then counts per cell
