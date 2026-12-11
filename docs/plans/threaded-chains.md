@@ -2,7 +2,7 @@
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
-19ff892; bartCause B1 LANDED (bartCause ce3bc08); S3 and S4 are not landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 is not landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). One conditional call remains ([Open calls](#open-calls)).
 
@@ -326,7 +326,9 @@ one sonnet review.
 - S3, the R callback, as ruled. While `callback` is given, chunks end every 100 iterations, or at `refresh`
   when verbose. After each run the main thread evaluates the callback chain by chain, iteration by iteration,
   over the chunk's buffered draws: train and test fits and the parameter row, from the fit's arrays when
-  `keep_fits` is TRUE, else from a chunk buffer of 100 x chains draws. The results keep today's shape and
+  `keep_fits` is TRUE, else from a chunk buffer sized by the run: at `keep_fits = FALSE` a run is
+  min(100, max(1, floor(1e6 / ((n_train + n_test) * chains)))) iterations, so the buffer of fits stays near a
+  million doubles across chains; at `keep_fits = TRUE` it is 100. The results keep today's shape and
   per-chain order. Only the interleaving across chains differs: serial fits used to run chain 1 to the end
   first.
 - S4, the compiled callback (the maintainer's request), after S3:
@@ -767,3 +769,26 @@ wrong or silent:
 Gates: the full suite 3299 results, 0 failures; seeded draws identical to main on 16 shapes; the reproducibility
 snapshot on a reference build; ASan and UBSan on both packages from the first build; the saved file at three chains
 0.84 to 0.89 of main's. No C change after the first build.
+
+S3 (stan4bart, the R callback). Built on stan4bart 19ff892, rebased onto the closeout's 90a1268, reviewed by one Opus
+reviewer with its own mutants and a fix round, verdict LAND at 2295f0e, landed 2026-12-11 on stan4bart main, commits
+1691dc3 to 2295f0e; calls in dec-A524. RNG class: no draw moves, every seeded fit identical to main's. Where the plan
+was wrong or silent:
+
+- The run loop is C++ in `src/init.cpp`, not R: the R side is about 10 lines of the plan's ~120.
+- The parametric draws need the same buffer: at `keep_fits = FALSE` the writer's rows wrap as a ring of the run's
+  length, which removed the `keep_fits` special cases.
+- A fixed 100-draw buffer at `keep_fits = FALSE` costs about 3.2 GB at a million rows and four chains, so the run is
+  sized by rows times chains (the rule in the S3 bullet above).
+- The fit's first callback result fixes the length for every chain, warmup included; a NULL first, a different length
+  later or a factor is refused. Each call gets fresh argument vectors, since 0.0-13 reused them and a callback that
+  kept one saw it overwritten.
+- A three-argument callback with a formal named `chain` or `iteration` is refused, where 0.0-13 ran it.
+
+Gates: seeded draws `identical()` to 19ff892 on 96 of 96 shapes (continuous and binary, chains 1 and 3, cores 1 and 2,
+`keep_fits` both ways, with and without a callback, test rows, `save_warmup`), the 230-iteration fits 12 of 12, and
+the sized fits (runs of 71 iterations at 6000 training and 1000 test rows and two chains, of 1 at 300000 rows); the
+full suite in one process, 3369 results, 0 failures at the tip (3351 at the sizing commit, 3358 after the fix round);
+the reproducibility snapshot on a reference build, 3 of 3; ASan and UBSan on both packages, no report; mutants: the
+builder's 11 of 11 caught and the fix round's 4 survivors of the review caught by new tests; CI on 2295f0e green
+(R-CMD-check, sanitizers, gates).
