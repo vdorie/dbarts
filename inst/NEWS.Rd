@@ -1133,7 +1133,9 @@
             and print trees, and register a per-draw callback, which names
             the draw's values it reads so that no other is computed, and a
             per-sweep hook, which sets each chain's offset and residual
-            scale on the thread running that chain; saving state,
+            scale on the thread running that chain and can draw the level
+            the forest shares with group intercepts the caller holds,
+            trading one against the other; saving state,
             reading trees and changing predictors or weights go through the
             R methods. See \code{\link{dbarts-embedding}}.
     }

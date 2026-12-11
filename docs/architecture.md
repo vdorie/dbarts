@@ -619,7 +619,13 @@ every chain on the thread that owns the chain - a worker when chains run on
 workers - after the cancel check. It receives a `ChainView` of that chain
 alone, whose two writes set the chain's offset with the response transform
 held and its sigma, so the code that runs the BART sampler inside a larger
-sampler changes conditioning state between sweeps without a round trip. The
+sampler changes conditioning state between sweeps without a round trip. Its
+one draw, `drawSharedLevelShift`, trades the forest's level against a
+Gaussian level the caller holds: from the caller's factor on that level it
+draws the shift along the orbit from the chain's generator, moves the
+occupied leaves and `totalFits` up and the chain's offset down by it, and
+returns it for the caller to lower its own level by
+([level-shift-capi.md](design/level-shift-capi.md)). The
 sweep draws nothing before the hook, and its first draws, the collapsed
 rescaling move where that applies and then the augmentation variables, read
 the state the hook leaves, so every change made there reaches them, and
@@ -645,8 +651,10 @@ fires on runs through `dbarts_sampler_run` only. The bridge's
 `ShippedSweepHook` holds it with one offset buffer per chain, allocated at
 registration, and hands the compiled function a `dbarts_chain_view` filled
 on the chain's own thread, whose operations, function pointers rather than
-entries of the API list, copy into that chain's buffer or set its sigma and
-return a status, since nothing on a worker may raise. The engine tracks the
+entries of the API list, copy into that chain's buffer, set its sigma or draw
+the shared level shift into that buffer, and return a status, since nothing on
+a worker may raise. Once a hook is registered the run entry sizes every
+chain's level-shift scratch before the run, so the draw allocates nothing. The engine tracks the
 sampler-wide offset each install hands every chain
 (`Sampler::chainsHoldOwnOffsets`, `Sampler::restoreSharedOffset`): a
 sampler-wide `setOffset` or `setData` puts every chain back on it, clearing
