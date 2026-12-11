@@ -5,9 +5,9 @@
 # than a CRAN bounce. The component tests (tests/cpp) already pass native
 # ASAN+UBSAN builds locally; this widens coverage to the bridge, the support
 # libraries, and the full tinytest scenario set under instrumented R builds.
-# valgrind memcheck (20-50x slower - ~an hour, and it grows with the suite)
-# is split into valgrind.yaml, run nightly + on demand instead of per-push,
-# so this fast gate stays under ~10 min. The ASAN legs are the per-push
+# valgrind memcheck (20-50x slower, hours for the whole suite) is split into
+# valgrind.yaml, run on a schedule (listed files nightly, the suite weekly)
+# and on demand instead of per-push, so this fast gate stays under ~10 min. The ASAN legs are the per-push
 # memory-safety gate; valgrind adds uninitialized-read coverage that does
 # not need to block every push.
 name: sanitizers

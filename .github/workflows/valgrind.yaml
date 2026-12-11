@@ -1,45 +1,85 @@
 # valgrind memcheck over the compiled engine, the .Call bridge, and the
 # support libraries under an instrumented R-devel build (r-hub valgrind
-# container). memcheck runs 20-50x slower than native (~an hour, and rising
-# with the tinytest suite), so it does not gate every push - the fast
-# clang/gcc ASAN legs in sanitizers.yaml are the per-push memory-safety
-# gate; valgrind adds uninitialized-read (--track-origins) coverage on a
-# nightly cadence plus on demand.
+# container). memcheck runs 20-50x slower than native, so it does not gate
+# every push - the fast clang/gcc ASAN legs in sanitizers.yaml are the
+# per-push memory-safety gate; valgrind adds uninitialized-read
+# (--track-origins) and leak coverage on a schedule plus on demand.
+#
+# Two modes. "targeted" runs the files listed in .github/valgrind-targeted.txt
+# as one job (about 20 minutes of tests): the test files that reach the
+# bridge's allocation and unwind paths, each model family once. "full" runs
+# every tinytest file as six shards (the suite took three hours as one job,
+# then as four shards one reached the timeout). Which runs when:
+#   - nightly, Sunday to Friday: targeted
+#   - weekly, Saturday: full (no other scheduled workflow runs that day)
+#   - workflow_dispatch: the 'run' input, default full; dispatch full for a
+#     landing that changes memory handling (the bridge's owners across an R
+#     error, engine resources reached from R), on the branch
+#   - push to main touching this file or the list: targeted
+# A leak reached only by a file off the list waits for Saturday's full run.
 #
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
-# is main, so the nightly cron runs there. A run also comes from a push to
-# main that touches this file or from `gh workflow run valgrind`. Validate the
-# schedules after main becomes the working branch, alongside the other
-# scheduled workflows.
+# is main, so the crons run there. A dispatch runs from any branch carrying the
+# file (`gh workflow run valgrind.yaml --ref <branch> -f run=targeted`).
 name: valgrind
 
 on:
   schedule:
-    - cron: '0 7 * * *'   # ~nightly; fires from the default branch only
+    - cron: '0 7 * * 0-5'   # nightly: targeted
+    - cron: '0 7 * * 6'     # weekly: full
   workflow_dispatch:
+    inputs:
+      run:
+        description: 'targeted (the listed files, one job) or full (the whole suite, six shards)'
+        type: choice
+        options: [full, targeted]
+        default: full
   push:
     branches: [main]
     paths:
       - '.github/workflows/valgrind.yaml'
+      - '.github/valgrind-targeted.txt'
 
 permissions: read-all
 
 jobs:
-  valgrind:
+  plan:
     runs-on: ubuntu-latest
-    name: valgrind (shard ${{ matrix.shard }} of 6)
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          CHOSEN: ${{ inputs.run }}
+        run: |
+          mode=targeted
+          if [ "$EVENT" = schedule ] && [ "$CRON" = '0 7 * * 6' ]; then mode=full; fi
+          if [ "$EVENT" = workflow_dispatch ]; then mode="$CHOSEN"; fi
+          if [ "$mode" = full ]; then
+            echo 'shards=[1,2,3,4,5,6]' >> "$GITHUB_OUTPUT"; echo count=6 >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=[1]' >> "$GITHUB_OUTPUT"; echo count=1 >> "$GITHUB_OUTPUT"
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  valgrind:
+    needs: plan
+    runs-on: ubuntu-latest
+    name: valgrind (${{ needs.plan.outputs.mode }}, shard ${{ matrix.shard }} of ${{ needs.plan.outputs.count }})
     # memcheck's instruction-level emulation runs 20-50x slower than native;
     # a generous explicit timeout keeps a genuine hang from just riding out
-    # the default job timeout unexplained. The suite under memcheck passed
-    # three hours as one job, then as four shards (one shard reached the
-    # timeout), so it runs as six shards, each taking every sixth test file
-    # in the order test_package runs them; the shards are whole files, so
-    # each file still runs start to end in one process
+    # the default job timeout unexplained. A full shard takes every sixth
+    # test file in the order test_package runs them; the shards are whole
+    # files, so each file still runs start to end in one process
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
 
     container:
       image: ghcr.io/r-hub/containers/valgrind:latest
@@ -76,8 +116,10 @@ jobs:
       - name: Unit tests under valgrind
         shell: bash
         env:
+          MODE: ${{ needs.plan.outputs.mode }}
           SHARD: ${{ matrix.shard }}
-          SHARDS: 6
+          SHARDS: ${{ needs.plan.outputs.count }}
+          LIST: .github/valgrind-targeted.txt
         run: |
           set -eo pipefail
           export VALGRIND_OPTS="--track-origins=yes --leak-check=full \
@@ -87,17 +129,28 @@ jobs:
           # again (a test of one mclapply printed its last line twice), and
           # a pipe cannot be read twice
           cat > valgrind-shard.R <<'EOF'
-          # this shard takes every SHARDS-th file of the listing
-          # run_test_dir makes, so the shards cover the suite once
+          # full: this shard takes every SHARDS-th file of the listing
+          # run_test_dir makes, so the shards cover the suite once.
+          # targeted: the files of the list, which must all exist
           shard <- as.integer(Sys.getenv("SHARD"))
           shards <- as.integer(Sys.getenv("SHARDS"))
           files <- dir(
             system.file("tinytest", package = "dbarts"),
             pattern = "^test.*[.][rR]$"
           )
+          if (Sys.getenv("MODE") == "targeted") {
+            listed <- trimws(sub("#.*$", "", readLines(Sys.getenv("LIST"))))
+            listed <- listed[nzchar(listed)]
+            absent <- setdiff(listed, files)
+            if (length(absent) > 0L || length(listed) == 0L) {
+              cat("listed test files not installed:", absent, "\n")
+              quit(status = 1L, save = "no")
+            }
+            files <- listed
+          }
           files <- files[(seq_along(files) - 1L) %% shards == shard - 1L]
           if (length(files) == 0L) quit(status = 1L, save = "no")
-          cat("shard", shard, "of", shards, "runs", length(files), "files\n")
+          cat(Sys.getenv("MODE"), "shard", shard, "of", shards, "runs", length(files), "files\n")
           res <- tinytest::test_package(
             "dbarts",
             pattern = paste0("^(", paste(gsub(".", "[.]", files, fixed = TRUE), collapse = "|"), ")$")

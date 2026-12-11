@@ -249,8 +249,10 @@ The procedure around those edits, as practiced:
    workflow including the cpp-leak job (tests/cpp under ASAN and UBSAN with
    the leak sanitizer), sanitizers and equivalence.yaml; a slice that
    changes who owns memory in the bridge, or engine resources reached from
-   R, also dispatches valgrind.yaml on the branch, the only check that
-   sees a leak on the R-loaded path. There is no x86 leg: the x86 bench
+   R, also dispatches valgrind.yaml on the branch with its default input,
+   `run=full` (the whole suite; nightly runs only the files in
+   `.github/valgrind-targeted.txt`), the only check that sees a leak on the
+   R-loaded path. There is no x86 leg: the x86 bench
    box is for timings, new SIMD kernels, and statistical readings that
    must be taken on x86 (a mixing bound read on both machines, say), not
    for landing gates (dec-B769). When they are green and the feature is
@@ -434,7 +436,7 @@ So a docs-only push (the TODO pointer file counts as docs) fires doc-freshness a
 freshness guard locally and that is the whole gate. Any `.github/` touch
 fires the workflows that do not ignore it. equivalence, rchk, revdep-smoke,
 sbc, valgrind and exact-gates-weekly are schedule and dispatch only, and each
-also runs on a push to main touching its own file. GitHub binds only `schedule` to the default branch, which is
+also runs on a push to main touching its own file (valgrind: its file or its list of targeted test files). GitHub binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).
 

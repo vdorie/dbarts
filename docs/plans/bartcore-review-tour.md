@@ -251,7 +251,7 @@ scheduled in section 6.
 | `exact-gates-weekly` | weekly, from main | the gates of `exact-gates` in full mode on longer limits, the monotone enumeration in full beside them; the BCF latent gate stays quick |
 | `sbc` | weekly, from main | simulation-based calibration over eleven arms - gaussian, probit with `k` drawn, ordinal, nbinom, Student-t, multinomial, aft, heteroscedastic gaussian, heteroscedastic aft, and the two monotone priors - and 84 functionals, Bonferroni-corrected, no functional waived; a twelfth job checks the rank test on discrete functionals |
 | `rchk` | weekly, from main | PROTECT balance in all compiled code |
-| `valgrind` | nightly, from main | the whole suite under memcheck, with no leak or invalid access |
+| `valgrind` | nightly (listed files) and weekly (whole suite), from main | the bridge-reaching test files nightly, the whole suite on Saturdays, under memcheck, with no leak or invalid access |
 | `revdep-smoke` | monthly, from main | stan4bart, bartCause and treatSens pass `R CMD check` from their compat branches |
 
 Reproducibility. On one host a seed gives bitwise-identical draws at every
@@ -285,7 +285,7 @@ when dispatched by hand or when a push touched its own file. `equivalence`,
 ran green; a `valgrind` run before that found two leaks in the bridge's
 error paths, which the green run's commit fixes. rchk reads all compiled code except the bridge's state-restore
 entry, too large for it to analyze (as it will be for CRAN's run); valgrind
-runs the whole suite (`docs/plans/valgrind-xbart.md`).
+runs the whole suite weekly and a listed subset nightly (`docs/plans/valgrind-xbart.md`).
 
 Things that could be wrong and would not be caught:
 

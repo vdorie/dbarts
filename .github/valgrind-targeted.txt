@@ -1,0 +1,50 @@
+# Test files the nightly valgrind run takes (.github/workflows/valgrind.yaml).
+# One file per line, then a comment naming the bridge path it covers; blank
+# lines and lines starting with # are skipped. The run fails when a listed
+# file is not in the installed tinytest directory, so a rename cannot shrink
+# the list unseen. The weekly run takes the whole suite.
+#
+# A file belongs here when it reaches an allocation or unwind path of the
+# bridge that valgrind can see: sampler creation, the set* refusals, save and
+# load, predict, threads, callbacks, interrupts, or a model family. Under the
+# run's settings (at_home() FALSE) a file whose paths sit behind at_home() or
+# an early exit_file() does not count; test-interrupt-signal.R is such a file,
+# and its child R process is not run under valgrind either.
+#
+# Add a file when a leak or an uninitialized read turns up that none of these
+# reaches.
+
+test-capi.R                       # flat C API: consumer predict/canary, callbacks, conditional-sampling workout (leaks 2026-09-06 refuseTestMissingness, 2026-10-09 canary)
+test-sweep-order.R                # runWithCallback entry: result-buffer refusals, hook error and stop (leak 2026-10-09 sweep std::function)
+test-interrupt-saved-trees.R      # runWithCallback stops: callback return, closure TRUE, error; saved trees kept
+test-monotone.R                   # interrupt poll hook on both run routes (stands in for the signal test); monotone trees
+test-callback-example.R           # C callback consumer recipe (compiled consumer)
+test-gp-updatescale-families.R    # gp leaves with saved draws: setData refusal across live DerivedRecords (leak 2026-10-23)
+test-frequency-engine.R           # creation refusal with basisScaleMessage live (leak 2026-10-23); frequency weights
+test-forest-surface-small.R       # multi-forest creation refusal, family branch (leak 2026-11-03 amplitude composition)
+test-bcf-creation.R               # multi-forest creation refusals, offender branches; bcf creation
+test-sampler-saveLoad.R           # save/load of a sampler
+test-sampler-setData.R            # setData success
+test-setstate-dart-zero.R         # setState refusal and forced install under DART
+test-sampler-bridge-errors.R      # bridge Rf_error paths, setControl creation-fixed counts
+test-sampler-boundary-refusals.R  # set* refusals leave the sampler as it was
+test-sampler-updateState.R        # mutators resolve updateState
+test-run-k-after-setleafprior.R   # setLeafPrior then run, k per draw
+test-bcf-mutation-pins.R          # bcf two-forest mutation and reporting
+test-fits-without-offset.R        # one fit of each family: gaussian, probit, logistic, ordinal, aft, student-t, nbinom, bcf, heteroscedastic
+test-multinomial-r5-surface.R     # multinomial sampler, copy, predict, save/load
+test-hurdle-surface.R             # hurdle.lognormal fit
+test-binomial-bridge.R            # binomial counts through the bridge
+test-hazard-grid-horizon.R        # discrete-time hazard fit, predict, survival
+test-hazard-setdata-surv.R        # hazard setData with survival data, copy
+test-pdbart-keeptrees.R           # pdbart/pd2bart from saved trees
+test-variance-forest-mixture.R    # variance forest: setControl, copy
+test-aft-heteroscedastic.R        # aft with a variance forest, callback, interrupt
+test-copy-nsamples-edit.R         # copy() of a run sampler, state and trees
+test-data-sparse.R                # sparse predictors in fits, setters, xbart
+test-predict-code-channel.R       # predict on a test container with sparse block
+test-multithreaded.R              # n.threads > 1 fits
+test-rbart-multithreaded.R        # rbart_vi with threads
+test-bridge-exceptions.R          # C++ exception under a .Call entry becomes an R error
+test-rbart-error.R                # rbart_vi error paths
+test-xbart-error.R                # xbart error paths
