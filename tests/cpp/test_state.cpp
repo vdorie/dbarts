@@ -6153,7 +6153,8 @@ static void testStaleMissingDirectionRestores() {
 /// either form and at any depth, on a column the store has never seen
 /// missing contradicts a record saying the column could hold none; it does
 /// not where the record says the column could, nor where the store's column
-/// has held one whatever the record. A split of the levels contradicts no
+/// has held one whatever the record, not even a rule sending everything one
+/// way, which the build refuses. A split of the levels contradicts no
 /// record, and a tree walk() cannot read is passed over. The factor is
 /// column 1 of three, beside a second at column 2, and the records differ by
 /// column.
@@ -6190,6 +6191,7 @@ static void testMissingRecordContradiction() {
   const std::vector<FlatNode> noneRight = {subset(1, 0x0, true), leaf, leaf},
     allRight = {cut, leaf, subset(1, 0xf, false), leaf, leaf},
     levelsSplit = {subset(1, 0x6, true), leaf, leaf},
+    everything = {subset(1, 0xf, true), leaf, leaf},
     otherFactor = {cut, subset(2, 0x0, true), leaf, leaf, leaf},
     truncated = {subset(1, 0x0, true), leaf};
   const std::uint8_t factorCouldNot[] = {1, 0, 1}, factorCould[] = {0, 1, 0};
@@ -6207,7 +6209,8 @@ static void testMissingRecordContradiction() {
   bool onceMissing =
     seen.hasMissing[0] == 0 && seen.hasMissing[1] != 0 && seen.hasMissing[2] == 0;
   check(onceMissing && !contradicts(seen, noneRight, factorCouldNot) &&
-          !contradicts(seen, allRight, factorCouldNot),
+          !contradicts(seen, allRight, factorCouldNot) &&
+          !contradicts(seen, everything, factorCouldNot),
         "missing record: none where the store's column has held one");
   check(contradicts(store, otherFactor, factorCould) &&
           !contradicts(store, otherFactor, factorCouldNot),
