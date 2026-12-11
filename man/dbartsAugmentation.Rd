@@ -97,7 +97,9 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   A numeric vector of length \eqn{n}{n}. \code{dbartsDrawLatents} carries a \code{"quantity"}
   attribute of \code{"location"} (\code{"probit"}, \code{"ordinal"}, \code{"aft"}) or
   \code{"precision"} (\code{"logistic"}, \code{"nbinom"}, \code{"student"}), matching what
-  \code{\link[=dbartsSampler-class]{getLatents}} reports for that family.
+  \code{\link[=dbartsSampler-class]{getLatents}} reports for that family. For \code{"logistic"} and
+  \code{"nbinom"}, a row whose Polya-Gamma log-odds is not finite, as when \code{fit + offset}
+  overflows, gets a latent of \code{NaN}.
 }
 \seealso{
   \code{\link[=dbartsSampler-class]{dbartsSampler}}, whose \code{getLatents},

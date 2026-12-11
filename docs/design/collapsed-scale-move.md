@@ -51,7 +51,8 @@ density
 in which M cancels. It is proper for a finite s: as v -> -inf the k term goes to -inf like -e^(-2v), and as
 v -> +inf the term -nu v goes to -inf while each l_i <= 0. With every row out it is k's prior along the orbit.
 At s = inf it is improper (as v -> -inf the sum stays bounded and -nu v grows), so the move declines there.
-At nu = inf, which chi() admits, log p_x(0) is not finite and the move declines without drawing.
+At nu = inf, which chi() refuses and only an engine caller can state, log p_x(0) is not finite and the move
+declines without drawing.
 
 **The slice step and condition (1).** The move replaces Theorem 1's exact draw by one transition
 T_x(v, v') of [`sliceFromZero`](../../src/bartcore/chain.hpp) from v = 0, the identity. That transition is

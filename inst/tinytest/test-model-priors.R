@@ -262,8 +262,8 @@ expect_equal(fit.spec$fit$model@tree.prior@update.delay, 5)
 # range's ends, each in one line, never R's slot-class or condition error
 dfKind <- "positive finite number; to hold sigma at a value, use fixed()"
 chiDfKind <- paste0(
-  "positive finite number; an infinite df puts k at infinity, which k = Inf ",
-  "states"
+  "positive finite number; to hold k at a value, Inf included, give that ",
+  "number as k"
 )
 refusedScalars <- list(
   list(function(v) dbartsPriors$chisq(df = v), "df", dfKind, c(0, -1, Inf)),
@@ -341,7 +341,7 @@ expect_error(dbartsPriors$dart(rho = NA), "'rho' must not be NA")
 expect_identical(dbartsPriors$chisq(1e6, 0.9)@df, 1e6)
 expect_identical(dbartsPriors$chi(1.5, Inf)@scale, Inf)
 # an infinite chi() df is refused as invchi()'s is, by every spelling: its
-# limit puts k at infinity, which the message names as k = Inf
+# limit puts k at infinity, which a fixed k states
 chiInfiniteDf <- paste0("'df' must be a single ", chiDfKind)
 expect_error(dbartsPriors$chi(Inf, Inf), chiInfiniteDf, fixed = TRUE)
 expect_error(dbartsPriors$normal("chi(Inf)"), chiInfiniteDf, fixed = TRUE)
@@ -378,7 +378,7 @@ expect_error(new("dbartsFixedHyperprior", k = c(1, 2)), "'k' must be positive")
 # and to its range: an infinite df, a quantile at 1, an infinite held value
 expect_error(
   new("dbartsChiHyperprior", degreesOfFreedom = Inf, scale = 2),
-  "'df' must be a single positive finite number; an infinite df puts k at",
+  "'df' must be a single positive finite number; to hold k at a value",
   fixed = TRUE
 )
 expect_error(
@@ -504,6 +504,21 @@ expect_error(
   fixed = TRUE
 )
 expect_error(heldSampler$setModel(infiniteModel), infiniteDf, fixed = TRUE)
+# as it does a chi() df the constructor never saw
+chiSampler <- dbarts(
+  df[c("a", "b")],
+  df$y,
+  leaf.prior = normal(chi(1.5, 2)),
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE),
+  n.trees = 5L
+)
+infiniteChiModel <- chiSampler$model
+infiniteChiModel@leaf.hyperprior@degreesOfFreedom <- Inf
+expect_error(
+  new("dbartsSampler", chiSampler$control, infiniteChiModel, chiSampler$data),
+  chiInfiniteDf,
+  fixed = TRUE
+)
 # a forest's power and base, at creation and live, on a mean forest and the
 # variance forest, are held to the checks bart() makes of its own: a string, a
 # logical or a factor is refused by name, not read as the number it codes

@@ -3177,11 +3177,11 @@ isOpenUnitInterval <- function(x) x > 0 && x < 1
 ## holds sigma at a point, which fixed() writes.
 chisqDfKind <- "positive finite number; to hold sigma at a value, use fixed()"
 
-## The words a refused chi() df is given: an infinite df puts all of k's prior
-## mass at infinity, which a fixed k = Inf writes.
+## The words a refused chi() df is given: an infinite df is the limit that
+## puts all of k's prior mass at infinity, which a fixed k = Inf writes.
 chiDfKind <- paste0(
-  "positive finite number; an infinite df puts k at infinity, which k = Inf ",
-  "states"
+  "positive finite number; to hold k at a value, Inf included, give that ",
+  "number as k"
 )
 
 chisq <- function(df = 3, quant = 0.9) {

@@ -2172,6 +2172,10 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
       Rf_getAttrib(priorExpr, Rf_install("degreesOfFreedom")),
       "degreesOfFreedom", RC_LENGTH | RC_EQ, rc_asRLength(1),
       RC_VALUE | RC_GT, 0.0, RC_END);
+    // an infinite df puts all of k's prior mass at infinity
+    if (!std::isfinite(model.kDf))
+      Rf_error("'df' must be a single positive finite number; to hold k at a "
+               "value, Inf included, give that number as k");
     model.kScale = rc_getDouble(
       Rf_getAttrib(priorExpr, Rf_install("scale")), "scale",
       RC_LENGTH | RC_EQ, rc_asRLength(1), RC_VALUE | RC_GT, 0.0, RC_END);
