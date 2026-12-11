@@ -3824,23 +3824,20 @@ void requireResolvedSigmaEstimate(bartcore::ResponseFamily family,
 
 namespace bartcore_bridge {
 
-// A whole-data or whole-model mutation (setData, setWeights, setModel)
-// rebuilds or reprices only forest 0: applyNewData, the response/latent
-// refresh, and Chain::setModel's prior installation all touch forests_[0]
-// alone, so on a multi-forest sampler (BCF, and any future multi-forest model)
-// the other forests would keep fits - or, for setModel, a leaf scale - against
-// the old data or an uncalibrated prior. For setData the guard is also memory
-// safety, not just staleness: every per-forest amplitude basis is COPIED at the
-// width and observation count it was installed at, and combinedFits, the
-// reparameterization and the amplitude conditional all index it per row, so a
-// per-forest applyNewData that grew n would over-read every basis and a
-// fixed-n one would silently re-pair the old bases with new rows - a lifted
-// refusal must take the bases in the same call.
-// Refuse it; a multi-forest sampler
-// fixes its data and prior at creation, as sparse/aft samplers do.
-// setForestBasis, the one supported multi-forest data swap, routes through the
-// combiner and stays allowed; setResponse is opt-in and scale-pinned rather
-// than refused, and carries its own condition in
+// A whole-model mutation (setModel) reprices only forest 0: Chain::setModel's
+// prior installation touches forests_[0] alone, so on a multi-forest sampler
+// the other forests would keep a leaf scale against an uncalibrated prior.
+// A whole-data mutation (setData) replaces every forest, and a coupling that
+// owns its counts (supportsCountsMutation, the multinomial softmax) takes it
+// with the new rows' counts; it is refused on any other coupling of several
+// forests (BCF) because each forest's amplitude basis is COPIED at the width
+// and observation count it was installed at, and combinedFits, the
+// reparameterization and the amplitude conditional all index it per row, so
+// a replacement that grew n would over-read every basis and a fixed-n one
+// would silently re-pair the old bases with new rows - a lifted refusal must
+// take the bases in the same call. setForestBasis, the one supported basis
+// swap, routes through the combiner and stays allowed; setResponse is opt-in
+// and scale-pinned rather than refused, and carries its own condition in
 // refuseMultiForestResponseMutation below.
 // External linkage: the flat C API (C_interface.cpp) answers the same
 // condition on its own setTestOffset entry, through the predicate below.
@@ -7492,7 +7489,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
                        ownedWeights = std::vector<double>{},
                        ownedOffset = std::vector<double>{},
                        ownedTestOffset = std::vector<double>{},
-                       ownedTrials = std::vector<double>{},
+                       ownedBinomialTrials = std::vector<double>{},
                        counts = std::vector<int>{},
                        countTrials = std::vector<int>{},
                        categoryOffset = std::vector<double>{},
@@ -7516,7 +7513,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       bartcore_bridge::refuseMultinomialFlatOffsets(data);
       bartcore_bridge::enforceMultinomialWeightPolicy(
         data.weights, data.numObservations, countTrials.data(), "$setData");
-      if (dropsUnitWeights(shape)) dropUnitWeights(data);
+      dropUnitWeights(data);
       // empty where the data carry none, which is the sampler's record of
       // having none (bartcore_setTestPredictor reads it)
       parseCategoryOffset(
@@ -7729,9 +7726,9 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     const double* testOffset =
       adoptVector(ownedTestOffset, data.testOffset, data.numTestObservations);
     if (newTrials != NULL) {
-      ownedTrials.resize(data.numObservations);
+      ownedBinomialTrials.resize(data.numObservations);
       replacement.trials =
-        adoptVector(ownedTrials, newTrials, data.numObservations);
+        adoptVector(ownedBinomialTrials, newTrials, data.numObservations);
     }
     bartcore::CategoryCounts categoryCounts{
       counts.data(), countTrials.data(),
@@ -7780,7 +7777,8 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     holder.ownedWeights = std::move(ownedWeights);
     holder.ownedOffset = std::move(ownedOffset);
     holder.ownedTestOffset = std::move(ownedTestOffset);
-    if (newTrials != NULL) holder.ownedBinomialTrials = std::move(ownedTrials);
+    if (newTrials != NULL)
+      holder.ownedBinomialTrials = std::move(ownedBinomialTrials);
     if (ownsCounts) {
       holder.ownedCounts = std::move(counts);
       holder.ownedTrials = std::move(countTrials);

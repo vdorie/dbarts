@@ -3,7 +3,9 @@
 # train/test fits keep their single-location shape; this
 # file is the shape guard the bitwise anchors do not provide (equivalence reads
 # only summaries and never the train shape). It also pins the mutation guard
-# that closes a latent BCF hazard: a whole-data mutation rebuilds forest 0 only.
+# that closes a latent BCF hazard: a whole-data mutation would leave each
+# forest's basis at the rows it was installed at, and a whole-model mutation
+# reprices forest 0 only.
 
 set.seed(2718)
 n <- 120L
