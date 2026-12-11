@@ -4,11 +4,16 @@ Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
 19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 is not landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
-callback planned at the maintainer's request (S4). One conditional call remains ([Open calls](#open-calls)).
+callback planned at the maintainer's request (S4). Amended 2026-12-11 for dec-B801 and dec-B802: S4 was built
+on stan4bart branch compiled-callback (7170844) from the earlier S4 text and is reworked as listed under S4;
+bart()'s compiled callback is the new slice D4; both follow
+[The compiled callback in both packages (S4 and D4)](#the-compiled-callback-in-both-packages-s4-and-d4).
+Six calls are open for the maintainer ([Open calls](#open-calls)).
 
 agent: one opus implementer per repository line (dbarts D1 and D2, stan4bart S1), effort high; one opus
 reviewer who runs mutants on D1, D2 and S1; a sonnet implementer and reviewer for D3, S2, S3, S4 and the
-bartCause slice B1, with an opus read of S4's header and its worker-side C++ before commit.
+bartCause slice B1, with an opus read of S4's header and its worker-side C++ before commit. D4 (dbarts) takes
+the same: a sonnet implementer and reviewer, and an opus read of its header text and bridge wrapper.
 rng: NEUTRAL for dbarts: with no hook registered every run takes the path it takes today and no baseline,
 snapshot or exact gate moves; D3 changes thread counts only under R CMD check, and draws do not depend on the
 thread count. SHIFTING for chains 2 and on of a stan4bart fit (each chain's seeds derive from the seed and
@@ -17,8 +22,8 @@ the chain number, the same at every thread count; chain 1 is the one-chain fit);
 chain is today's.
 window: before the 1.0-0 release (scheduled by the maintainer 2026-11-11). The dbarts branch stays open until
 S1's gates pass against it, then merges once.
-budget: dbarts ~1610 lines planned (forecast 2900 to 3800); stan4bart ~1590 (forecast 2500 to 3300); bartCause
-~50. See [Sizes](#sizes).
+budget: dbarts ~1610 lines planned (forecast 2900 to 3800), plus D4 ~660 (forecast 950 to 1300); stan4bart
+~1590 (forecast 2500 to 3300), plus the S4 rework ~205; bartCause ~50. See [Sizes](#sizes).
 
 ## Goal
 
@@ -29,7 +34,8 @@ chain's offset and sigma through a view of that chain alone, which never calls R
 group's draw settles, the same worker calls stan4bart's draw callback, which records the draw and hands it to
 the parametric part. dbarts keeps all thread machinery. Chains run on min(cores, chains) threads under the
 ruled default. Seeded draws are bitwise identical at every thread count. The PSOCK and FORK code goes. A user's
-R callback runs on the main thread between chunks; a compiled one runs on the workers at every draw.
+R callback runs on the main thread between chunks; a compiled one runs on the workers at every draw. bart()'s
+callback takes a compiled function of the same form, whose values the fit keeps per chain and draw (D4).
 
 ## Context
 
@@ -50,6 +56,11 @@ The user's R callback, ruled 2026-11-11: "(a), although if there's a way to supp
 something like Rcpp, ideally compiled in an R script, that would be ideal." So the R callback is evaluated on
 the main thread between chunks over buffered draws (S3). The compiled callback is S4. It was answered feasible
 and is planned here as its own slice after the threading slices; the maintainer may still object to it.
+dec-B801 (2026-11-11) then ruled its surface: no helper that compiles, `callback =` takes an R function or a
+pointer to a compiled function the user builds with RcppXPtrUtils::cppXPtr or their own sourceCpp, with the
+count of values per draw in one further argument. dec-B802 ruled the same for bart()'s callback, its values
+kept in the fit, the list(fn, context) form replaced and no R function per draw; the count argument has one
+name in both packages, the maintainer's.
 
 Earlier rulings this rests on: dec-B419 (the maintainer's question whether one sampler could hold every
 chain); dec-B437 (stan4bart's response range is fixed at creation and shared, so chains have no transform to
@@ -176,7 +187,8 @@ it (call A13).
   `DBARTS_DRAW_ALL`, exactly the flags of the header the caller was built against (dec-B810). A run computes
   the channels it stores and the named ones; one neither stored nor named is NULL and not computed, the
   log-likelihood pass included. The flags and `DBARTS_DRAW_ALL`'s value fold into the token, and the R route
-  passes `DBARTS_DRAW_ALL` (ruled 2026-11-10; call A16).
+  passes `DBARTS_DRAW_ALL` (ruled 2026-11-10; call A16) until D4, under which it passes the channels the user
+  names.
 - `dbarts_draw` gains `latents`: the chain's n augmentation values this draw's trees were drawn from, null
   where the family augments none (the values `dbarts_sampler_getLatents` reports after a run). It is a
   pre-release field, so it goes above the 1.0-0 boundary marker, not below it, and moves no version constant.
@@ -331,31 +343,216 @@ one sonnet review.
   million doubles across chains; at `keep_fits = TRUE` it is 100. The results keep today's shape and
   per-chain order. Only the interleaving across chains differs: serial fits used to run chain 1 to the end
   first.
-- S4, the compiled callback (the maintainer's request), after S3:
-  - stan4bart ships `inst/include/stan4bart/callback.h`, plain C, versioned as dbarts.h versions its structs.
-    It holds a `STAN4BART_CALLBACK_MAJOR` and `_MINOR`, and a `stan4bart_draw` struct whose leading
-    `structSize` stan4bart fills, with fields appended below a marked boundary: chain, iteration, the warmup
-    flag, the three lengths, `yhatTrain`, `yhatTest`, the parameter row and the parameter names. The
-    signature is `typedef int (*stan4bart_callback)(void* context, const stan4bart_draw* draw, double* result,
-    size_t resultLength)`. Under R headers the header also gives a macro that builds the external pointer with
-    `R_MakeExternalPtrFn` and tags it with the major version, since a function pointer is not a `void*`.
-    The pointer is valid only while the user's `sourceCpp` library stays loaded, so the help says to create
-    it right before the fit and not to keep it across sessions.
-  - The user writes the function in an R script with `Rcpp::sourceCpp(code = )` and
-    `// [[Rcpp::depends(stan4bart)]]`, exports a function returning that pointer, and passes `callback =
-    compiled_callback(ptr, length = 1)`. stan4bart refuses a pointer whose tag's major differs.
-  - It runs inside stan4bart's draw callback, on the chain's worker, at every draw, after the record and the
-    hand-off. It sees what the R callback sees, plus chain and iteration, and writes `length` values into a
-    slot stan4bart gives it. The results land in `fit$callback` in the R callback's shape.
-  - Contract: no R and no Rcpp R types inside (RcppParallel's rule). Exceptions follow call A6. stan4bart
-    catches anything the call throws, and a nonzero return stops the fit with one R error naming the chain and
-    iteration.
-  - A test-only callback compiled into stan4bart (an unexported entry returning its pointer) drives the tests,
-    so CRAN tests compile nothing. A worked example in the help is under `\dontrun{}`; it needs a compiler and
-    Rcpp, which becomes Suggests.
-  - A helper taking only the body and writing the boilerplate (signature, `noexcept` wrapper, the export) is
-    an agent call (call A15).
+- S4, the compiled callback (the maintainer's request; its surface ruled by dec-B801), after S3. The form,
+  the pointer check, the contract and the test rule are shared with D4:
+  [The compiled callback in both packages (S4 and D4)](#the-compiled-callback-in-both-packages-s4-and-d4).
+  stan4bart's part:
+  - What the user writes (the count's name is provisional, open call O1):
+
+    ```r
+    cb <- RcppXPtrUtils::cppXPtr("int testMean(const stan4bart_draw& draw, stan4bart_draw_result& result) {
+      double s = 0.0;
+      for (size_t i = 0; i < draw.numTestObservations; ++i) s += draw.yhatTest[i];
+      result.values[0] = s / draw.numTestObservations;
+      return 0;
+    }", depends = "stan4bart", includes = "#include <stan4bart/callback.h>")
+    fit <- stan4bart(y ~ bart(x1 + x2) + (1 | g), df, test = df.test, chains = 2,
+                     callback = cb, n.callback.values = 1)
+    ```
+
+  - The header, `inst/include/stan4bart/callback.h`, keeps what was built: `STAN4BART_CALLBACK_MAJOR` 1 and
+    `_MINOR` 0, and `stan4bart_draw` (structSize, chain and iteration counted from 1 as dec-B807 has them, the
+    warmup flag, the three lengths, `yhatTrain`, `yhatTest`, the parameter row and the parameter names, appends
+    below the marked boundary, `STAN4BART_DRAW_HAS`). It gains `stan4bart_draw_result` and retypes
+    `stan4bart_callback` to `int (*)(const stan4bart_draw& draw, stan4bart_draw_result& result)`;
+    `stan4bart_makeCallbackPointer(callback, context)` stays, for that type.
+  - It runs inside stan4bart's draw callback, on the chain's worker, at every draw, warmup included, after the
+    record and the hand-off, and sees what the R callback sees plus chain and iteration. The values land in
+    `fit$callback`, an array of count x sampling iterations x chains, and with `save_warmup = TRUE` the warmup
+    draws' in `fit$warmup$callback`: the R callback's shape (call A24). A failure's error names the chain, the
+    iteration and the value or the exception's message, as built.
+  - Refusals, at `stan4bart()` before the model frame is built, with the words of the shared check: a
+    `callback` that is neither a function nor an external pointer ("callback must be a function or an external
+    pointer to a compiled callback"); the shared check's four; a compiled callback without the count; a count
+    that is not one positive whole number; the count beside an R function or with no callback (open call O5).
+  - Help: the text of `man/compiled_callback.Rd` moves into `man/stan4bart.Rd`, the callback item and the
+    Callbacks section, beside a new item for the count; the example under `\dontrun{}` shows the cppXPtr form
+    and the sourceCpp form with `stan4bart_makeCallbackPointer`. RcppXPtrUtils joins Rcpp in Suggests. NEWS
+    (against 0.0-13): `callback` takes a compiled function, with the count; no `compiled_callback()`.
+  - Changes to the built branch (stan4bart compiled-callback, 7170844), the review's F1 to F5 included:
+    1. `callback.h`: add `stan4bart_draw_result`; retype `stan4bart_callback` (C++ only, outside the
+       `extern "C"` block, as cppXPtr compiles the function); the helper takes the new type and needs C++ and
+       R's headers; RETURN says 0 continues, negative fails, positive is reserved (F4, call A22); the context is
+       "the address the external pointer given as context holds", read once when the fit starts (F4); the
+       boundary comment tells whoever appends to end the struct on a pointer or a size, so no tail padding
+       falls inside a later field (F4). The major stays 1: nothing has been released.
+    2. R: delete `R/compiled_callback.R`, its NAMESPACE export and `man/compiled_callback.Rd`. `stan4bart()`
+       gains the count argument after `callback` and passes both on; `stan4bart_fit` takes an external pointer
+       as a compiled callback (`compiled` read from `typeof(callback) == "externalptr"`, not a class), checks
+       it through `C_stan4bart_checkCallback` and the count in R, and passes `compiled_callback` and
+       `callback_length` as now.
+    3. `src/init.cpp`: `compiledCallbackFromPointer` implements the shared check: a tag with the
+       `STAN4BART_CALLBACK_TAG_PREFIX` is read as built (the address is the function), anything else as a
+       heap copy, `*static_cast<stan4bart_callback*>(R_ExternalPtrAddr(p))`, with the `type` and `args`
+       attributes compared where present (call A20). `callCompiledCallback` builds a `stan4bart_draw_result`
+       of {sizeof, length, `compiledResults + iter * length`, context} and calls `function(draw, result)`.
+       F5: `recordDraw` tests `sampler.compiledCallback.function`, not `compiledResults`, which the review
+       found left pointing at a finished run's vector, and `compiledResults` is cleared after the run loop;
+       `Sampler` holds one `CompiledCallback` carrying function, context and length, not that struct beside
+       two loose fields.
+    4. `src/callback_test.cpp`: every test callback takes the new type; `stan4bart_testCallback(kind)` returns
+       "copy" in three shapes (tagged by the helper; a heap copy carrying cppXPtr's attributes; a bare heap
+       copy), "text" (a heap copy whose `args` name the pointer form), "major" (a wrong-major tag),
+       "negative" (returns -1, F3), "positive" (returns 3), "throw".
+    5. `test-36`: drop `compiled_callback()`; pass the pointer and the count; the three "copy" shapes give
+       identical `fit$callback`, at cores 1 and 2, with and without `keep_fits`, `save_warmup` both ways; a
+       pointer passed through `serialize()` and back is refused by name (F2's case, now reached through the
+       argument itself); "text" and "major" refused; "negative", "positive" and "throw" each give one error
+       naming chain, iteration and value or message (F3); O5's refusals; draws identical to a fit without a
+       callback.
+    6. Help, NEWS and DESCRIPTION as above.
+  - Size of the rework: header ~30, R ~-10 net, C++ ~45, test callbacks ~40; tests ~60; help ~40 net.
   - No dbarts change: everything the callback needs reaches stan4bart's draw callback already.
+
+### The compiled callback in both packages (S4 and D4)
+
+Amended 2026-12-11 for dec-B801 and dec-B802. One form serves stan4bart's `callback =` (S4) and bart()'s (D4).
+Header names are provisional; the implementer settles them in review, as for the hook.
+
+- The function is C++ with two arguments, references to two C structs of the package's header:
+  `int f(const <pkg>_draw& draw, <pkg>_draw_result& result)`. stan4bart reads `stan4bart_draw`; dbarts reads
+  [`dbarts_draw`](../../inst/include/dbarts/dbarts.h) exactly as the flat API passes it. Each package adds
+  `<pkg>_draw_result`: `structSize` (the package's sizeof; appends below a marked boundary; the struct ends on
+  a pointer, so no tail padding), `length` (the count the user gave), `values` (`length` doubles for this
+  draw, filled with NA before the run and kept in the fit) and `context` (from the helper below, else NULL).
+  There is no pointer in the argument list because RcppXPtrUtils::cppXPtr refuses one (call A19). The typedef
+  is C++ only, with C++ linkage as cppXPtr compiles the function; the structs stay C.
+- Two ways to build the pointer, as ruled:
+  - `RcppXPtrUtils::cppXPtr(code, depends = "<pkg>", includes = "#include <<pkg header>>")` in an R script.
+    Its external pointer holds a heap copy of the function's address and records the types as text in the
+    attributes `type` and `args`; its tag is NULL. A probe on 2026-12-11 (scratch/cb-amend/probe/, not
+    tracked) found that cppXPtr 0.1.3 builds this form against the installed dbarts.h, and that the function
+    runs from two threads with no R.
+  - The user's own `sourceCpp` code, or a package's C++, either with the header's helper
+    `<pkg>_makeCallbackPointer(fn, context)` (C++, under R's headers), which calls `R_MakeExternalPtrFn` on
+    the function, tags it with the header's major, and keeps `context`, an external pointer or R_NilValue,
+    in the protected slot, or by hand in Rcpp's idiom `Rcpp::XPtr<T>(new T(&f))`, which is cppXPtr's shape
+    with nothing recorded.
+- One check, in C, run at the argument before the model is set up and again where the fit reads the pointer:
+  1. A value that is not an external pointer is refused.
+  2. A tag with the package's prefix: its major must be the header's, else refused naming both; the address
+     is the function.
+  3. Any other pointer: the address holds the function's address. Where the `type` and `args` attributes
+     exist they must read `int` and the two expected types, compared with white space removed, a leading
+     `static` or `inline` dropped and `T const&` read as `const T&`; else refused, the message quoting the
+     expected signature and the recorded one. With neither a tag nor the attributes, the pointer is taken as
+     handed (dec-B801: "checks the pointer's types where the pointer records them"), and the help says what
+     shape it must have.
+  4. A NULL address, as a pointer saved and restored has: refused, "points to no function; create it again in
+     this session".
+  A later major renames both structs, so a cppXPtr pointer built against the old header, which has no tag,
+  fails the text check.
+- The count is one further argument: one positive whole number, required with a compiled callback. Its name
+  is the maintainer's (open call O1; provisional `n.callback.values`), and one name serves both packages
+  (dec-B802).
+- The contract, in each header and help. No R of any kind inside, at any thread count: no allocation, no
+  printing, no error, no random numbers, no interrupt check, and no Rcpp type that holds an R object. Calls for
+  different chains may run at once with no lock: shared state reached through context synchronizes itself,
+  and writes to `result.values` need no lock. Within a chain, calls come in draw order. On return, 0
+  continues and a negative value is a failure. A positive value is reserved for a later deliberate stop
+  (dec-B581's sign) and today stops the fit as a failure does (call A22). Either stops every chain and raises
+  one R error after the join, naming the chain, the draw (stan4bart: the iteration) and the value. No partial
+  fit is returned. No exception should escape (call A6). The user's try and catch go inside the body, since
+  cppXPtr's pattern admits no `noexcept`. The package catches one that does escape and raises its what() the
+  same way.
+- Lifetime: a pointer is valid only while the library that defines the function stays loaded, so the help
+  says to create it in the session that fits, right before the fit. A fit does not keep it.
+- Tests compile nothing: each package compiles test-only callbacks into itself, behind an unexported entry
+  that returns a pointer of each shape. The help's example sits under `\dontrun{}` because it needs a
+  compiler. RcppXPtrUtils (which imports only Rcpp) and Rcpp go in Suggests for it.
+
+### bart()'s compiled callback (D4)
+
+dec-B802; after S4's rework, whose count name it shares. dbarts 0.9-34 took no callback in `bart()`,
+`dbarts()` or the sampler's `run` (run 2026-12-11 against a 0.9-34 library), and no package we maintain passes
+one, so nothing is owed to the list form.
+
+- What the user writes (names of the count and the channels argument provisional, open calls O1 and O2):
+
+  ```r
+  cb <- RcppXPtrUtils::cppXPtr("int trainMean(const dbarts_draw& draw, dbarts_draw_result& result) {
+    double s = 0.0;
+    for (size_t i = 0; i < draw.numObservations; ++i) s += draw.train[i];
+    result.values[0] = s / draw.numObservations;
+    return 0;
+  }", depends = "dbarts", includes = "#include <dbarts/dbarts.h>")
+  fit <- bart(x, y, n.chains = 2, callback = cb, n.callback.values = 1, callback.channels = "train")
+  dim(fit$callback)  # 2 x 1000 x 1: chains, draws, values
+  ```
+
+- Header, in dbarts.h (call A21). This is a pre-release addition, so it goes above the 1.0-0 boundary marker
+  and no version constant moves. It adds the `dbarts_draw_result` struct, the C++ typedef
+  `dbarts_fit_callback`, and the helper `dbarts_makeFitCallbackPointer(fn, context)`, under C++ and R's
+  headers, whose tag carries `DBARTS_C_API_MAJOR`. The typedef comes from a one-entry list, as
+  `DBARTS_DRAW_CALLBACK_TYPE` does; its text is stringized in C and C++ alike and the typedef emitted only in
+  C++. That text and the struct's layout fold into
+  [`DBARTS_C_API_HASH`](../../inst/include/dbarts/dbarts.h), so the token re-bakes, test-capi.R's expected
+  values move, and the header still compiles as C99 `-pedantic`. The text says the R route counts chain and
+  draw from 0, as the flat API does (call A25).
+- Bridge. [`bartcore_drawHook`](../../src/R_interface_bartcore.cpp) is replaced. It reads the pointer through
+  the shared check and registers a bridge wrapper, a `noexcept` `dbarts_draw_callback`, whose context is a
+  per-run record: the user's function and context, the count, the result array's base (REAL() taken on the
+  main thread), numSamples and a failure slot per chain. At each draw the wrapper fills `dbarts_draw_result`
+  with {sizeof, count, base + (chainIndex * numSamples + drawIndex) * count, context} and calls the function
+  inside try and catch. A nonzero return or a throw records chain, draw and value, or the what(), in the
+  chain's slot and returns -1. After the join the run raises one R error for the first chain that failed, its
+  chain and draw counted from 1: "the compiled callback returned -3 at chain 2, draw 15", or "... threw:
+  <what>". The array is a REALSXP of count x numSamples (x numChains), NA-filled before the run, and the
+  run's list gains `callback`. The channels are the user's, passed to the hook as
+  [`dbarts_sampler_setDrawCallback`](../../inst/include/dbarts/dbarts.h) takes them. The .Call takes the
+  pointer, the count and the channels in place of fn and context. The engine does not change. The route as
+  built lets a callback raise an R error on an inline run; under the shared contract no callback calls R, and
+  the help says so.
+- R:
+  - [`validateCallback`](../../R/bartcore.R) checks (callback, count, channels). A callback is NULL or an
+    external pointer, then passes the C check. The count follows the shared rule. The channels are NULL
+    (every channel, `DBARTS_DRAW_ALL`, as the route passes today) or a character vector of the draw's field
+    names: "train", "test", "varianceFits" (the variance pair; "varianceTestFits" names the same flag),
+    "forestFits", "glue", "splitProbabilities", "logLikelihood", "ordinalThresholds", "varcount" and
+    "latents". An unknown name is refused with the list. The scalars are always filled. A channel the fit
+    stores is filled whether named or not; one neither named nor stored is NULL in the draw (open call O2).
+  - `bart()` takes `callback`, the count and the channels argument together. The burn-in run takes no
+    callback, as [`runWithBurnIn`](../../R/bart.R) has it now, so drawIndex counts the kept draws.
+    `fit$callback` is the run's array reshaped as `yhat.train` is, through
+    [`convertSamplesFromDbartsToBart`](../../R/bart.R): n.samples x count at one chain; n.chains x n.samples
+    x count with `combineChains = FALSE`; (n.samples * n.chains) x count, chain-major, with
+    `combineChains = TRUE`. The values axis stays at a count of 1, as [`rbart_vi()`](../../R/rbart.R) keeps
+    its callback's (call A24). There is no element without a callback.
+  - `keepFits`' default with a callback is open call O3.
+  - The sampler's `run` (`dbartsSampler$run`) takes the same three arguments and returns `callback` in the
+    run's raw shape, count x n.samples (x n.chains), as `train` is.
+  - `dbarts()`'s callback argument is open call O4. With `samplerOnly = TRUE` the callback is checked and
+    never run.
+- Refusals, all before the sampler is built: a callback that is not an external pointer ("'callback' must be
+  an external pointer to a compiled function; see ?bart"); the shared check's four; a missing or malformed
+  count; an unknown channel; the count or the channels with no callback (O5).
+- Help: `bart`'s `callback` item is rewritten to cover the form, the two ways to build it, the contract, the
+  values in `fit$callback`, and the two warnings that stand (a crash takes the session; Ctrl-C cannot land
+  during a call). It gains items for the count and the channels, and its Value section names
+  `fit$callback`. The sampler class page's `run` item and `dbarts`'s item follow (O4). Recipe 7 of
+  [dbarts-as-a-component.Rmd](../../vignettes/dbarts-as-a-component.Rmd) is rewritten with cppXPtr, no
+  context, and the means read from `fit$callback`, still not evaluated, and its introduction's sentence on
+  the plain-C copy goes. NEWS: the 1.0-0 item on `callback` describes this form.
+- Tests (they compile nothing): test-only callbacks compiled into dbarts behind an unexported entry: "mean"
+  (the train mean) in the three shapes; "index" (writes chain and draw into its values); "loglik" (writes
+  whether `logLikelihood` was NULL); "text"; "major"; "negative"; "positive"; "throw". test-callback.R is
+  rewritten for the new surface. test-callback-example.R becomes the "mean" check against `yhat.train`'s
+  row means with `keepFits = TRUE`, at chains 1 and 2, threads 1 and 2 and `combineChains` both ways.
+  test-capi.R's four uses of the list form (the counting consumer through `bart()`, and the in-run refusal
+  through `$run`) move to the C++ consumer test-capi.R already compiles, in the new form.
+- Not changed: `dbarts_sampler_setDrawCallback` (dec-B802) and `rbart_vi()`'s R callback.
+- Size: header ~60 (mostly the contract), bridge ~110, R ~90, test callbacks ~80; tests ~200; help, vignette
+  and NEWS ~120.
 
 ### bartCause (B1)
 
@@ -369,7 +566,8 @@ most 2.
 
 ## Draws at a fixed seed
 
-- dbarts: none move. No hook, no new path.
+- dbarts: none move. No hook, no new path. D4's callback reads a draw and writes only its own array, and a
+  channel it names consumes no random numbers, so a fit with a callback draws as one without (gated).
 - stan4bart, one chain: today's serial order is "parametric seed by `sample.int(max, 1)`, then the sampler's
   one chain seed", and the new order at C = 1 is the same. Today's iteration order is kept step for step
   inside a group. So a one-chain fit is expected to reproduce stan4bart main 89af617 bit for bit, and S1 gates
@@ -391,7 +589,9 @@ Tiers by [Process by risk](README.md#process-by-risk). D1 and D2 change the engi
 an opus review that runs mutants, the RNG class's battery for NEUTRAL, the full tinytest suite, sanitizers on
 tests/cpp and on the R-loaded path (the chain view is new code reachable from a `.Call`), `R CMD check`, the
 arm64 reproducibility snapshots, which must not move, and bench-sampler.R compare for the hot-path change. S1
-changes stan4bart's draws: the same tier on stan4bart's side. D3, S2, S3, S4 and B1 are R-surface tier.
+changes stan4bart's draws: the same tier on stan4bart's side. D3, S2, S3, S4 and B1 are R-surface tier. D4
+is R-surface tier too, with an opus read of its header text and bridge wrapper, since it is worker-side C++ and
+an ABI event.
 
 | gate | slice | expected |
 |---|---|---|
@@ -430,8 +630,19 @@ changes stan4bart's draws: the same tier on stan4bart's side. D3, S2, S3, S4 and
 | stan4bart: audit of the parametric code and its headers for mutable statics, `Rprintf` and R API on the hook's and the draw callback's paths | S1, review | none, or each removed |
 | stan4bart: predict, extract (all types), fitted, saveRDS round trip, `getBartSampler` rebuild | S2 | equal to the stored blocks to 1e-10, as test-19 does today |
 | stan4bart: an R callback at cores = 1 and 2; with and without `keep_fits` | S3 | results equal to each other and in today's shape |
-| stan4bart: the test-only compiled callback at cores = 1 and 2; a wrong-major pointer; a throwing and a nonzero-returning test callback | S4 | equal results in the R callback's shape; a refusal at registration; one R error each |
-| CRAN: every test and example asks at most 2 threads; test-01's `cores = 4` becomes 2 | S1 to S4, B1 | `R CMD check --as-cran` clean |
+| stan4bart: the "copy" test callback in its three pointer shapes at cores = 1 and 2, `keep_fits` and `save_warmup` both ways | S4 | `fit$callback` identical across shapes and core counts, in the R callback's shape; draws identical to a fit without a callback |
+| stan4bart: a non-pointer, "text", "major", a pointer through `serialize()` and back, a missing or malformed count, O5's cases | S4 | each refused at `stan4bart()` with its own message |
+| stan4bart: "negative", "positive" and "throw", inline and at 2 threads | S4 | one R error each, naming chain, iteration and value or message |
+| stan4bart mutants: the review's `fit-start-unchecked` and `negative-ignored`; the text check skipped; a heap copy read as a function address | S4 | each caught |
+| dbarts: the "mean" test callback in its three shapes at chains 1 and 2, threads 1 and 2, `combineChains` both ways, `keepFits = TRUE` | D4 | `fit$callback` equals `yhat.train`'s row means in `yhat.train`'s layout; draws identical to a fit without a callback |
+| dbarts: "index" at 2 chains, `n.thin` 2 | D4 | each slot holds its own chain and kept draw; NA in the slots a count of 3 leaves unwritten |
+| dbarts: "loglik" with `callback.channels = "train"` and with NULL, `keepFits = FALSE` | D4 | NULL, then not NULL |
+| dbarts: a non-pointer, "text", "major", a pointer through `serialize()` and back, a bad count, an unknown channel, O5's cases | D4 | each refused before the sampler is built |
+| dbarts: "negative", "positive" and "throw", inline and at 2 threads; `$run` again afterwards | D4 | one R error each naming chain, draw and value or what(); a later `$run` succeeds |
+| dbarts: `$run` with "mean" at 2 chains | D4 | `callback` of count x n.samples x n.chains, equal to the reshaped `fit$callback` of the same seeded fit |
+| dbarts: `capi_hash` expectations and the header compiled as C99 `-pedantic` | D4 | the token moved; clean |
+| dbarts mutants: the slot offset by drawIndex alone; every chain writing chain 0's slot; the channels ignored (ALL passed); the major check skipped | D4 | each caught |
+| CRAN: every test and example asks at most 2 threads; test-01's `cores = 4` becomes 2 | S1 to S4, D4, B1 | `R CMD check --as-cran` clean |
 | timing thresholds: dbarts, stan4bart and bartCause checked with `_R_CHECK_EXAMPLE_TIMING_CPU_TO_ELAPSED_THRESHOLD_=2.5`, `_R_CHECK_TEST_TIMING_CPU_TO_ELAPSED_THRESHOLD_=2.5` and `_R_CHECK_LIMIT_CORES_=TRUE` | D3, S1, B1 | no timing NOTE |
 | bartCause: its stan4bart tests | B1 | pass; re-recorded values only where a seed moved |
 
@@ -457,6 +668,8 @@ there, tests are assumed at 2.5 times and the rest at 1.3.
 | S2 restore and readers | R ~120 | ~100 | ~20 |
 | S3 R callback | ~120 | ~50 | ~20 |
 | S4 compiled callback | header ~80, C++ ~120, R ~60, test-only callback ~30 | ~150 | help and example ~60 |
+| S4 rework (amendment of 2026-12-11) | header ~30, C++ ~45, R ~-10 net, test callbacks ~40 | ~60 | help ~40 net |
+| D4 bart()'s compiled callback | header ~60, bridge ~110, R ~90, test callbacks ~80 | ~200 | help, vignette, NEWS ~120 |
 | B1 bartCause | ~15 | ~30 | NEWS ~5 |
 
 dbarts: package ~560, tests ~870, the rest ~180; ~1610 planned, forecast ~3140 (2900 to 3800). stan4bart:
@@ -464,6 +677,10 @@ package ~830 net, tests ~600, the rest ~160; ~1590 planned, forecast ~2790 (2500
 plus the header against the ~250 plus header the maintainer was told. Stop and report when a repository's diff
 passes the top of its forecast, or its package code passes 1.5 times its figure (dbarts ~840, stan4bart
 ~1250). An overrun in tests is expected; one in package code means the design moved.
+
+The amendment adds, by the same rule: the S4 rework ~205 planned, forecast ~340, on top of S4 as built (673
+lines over 16 files at 7170844); D4 ~660 planned (package ~340, tests ~200, the rest ~120), forecast ~1100
+(950 to 1300). D4 stops and reports when its package code passes ~510.
 
 ## Order
 
@@ -474,8 +691,12 @@ passes the top of its forecast, or its package code passes 1.5 times its figure 
    in the hook or the view is fixed on the dbarts branch and re-gated there.
 5. The dbarts branch merges to main once, green, with its records, after S1's gates pass against it. A release
    cut never freezes a hook no consumer has run.
-6. S2, S3, then S4; one R-surface review each; stan4bart merges once.
+6. S2, S3, then S4; one R-surface review each; stan4bart merges once. S4 as built (7170844) takes the rework
+   listed under S4 before it lands, reviewed by the reviewer of its first round.
 7. B1 in bartCause after stan4bart merges.
+8. D4 on a dbarts branch from main, after the S4 rework, using the same provisional count name; one sonnet
+   review and an opus read of the header and the wrapper; merges once. A different name from the maintainer
+   (O1) is a rename in both packages; the open calls O2 to O5 are built as recommended until ruled.
 
 ## Per-chain values on a copy (ruled)
 
@@ -493,9 +714,41 @@ state, since each chain's state records its sigma, so only the offset was in que
 
 ## Open calls
 
-For the maintainer; the design fits either answer.
+For the maintainer; the design fits either answer. The exception rule for compiled hooks, once conditional here,
+is settled by dec-B581 (call A6). From the amendment of 2026-12-11, each changing what a user sees; the builders
+use the recommendation until ruled.
 
-None. The exception rule for compiled hooks, once conditional here, is settled by dec-B581 (call A6).
+O1. **The count argument's name**, one in `bart()` and `stan4bart()` (dec-B801, dec-B802 leave it to the
+    maintainer). Drafted for him with its options and precedents (scratch/cb-amend/decision-name.md, not
+    tracked). Recommended `n.callback.values`, used provisionally.
+O2. **How a `bart()` user states the channels the callback reads** (dec-B810's agent call has the R route
+    name them). (a) `callback.channels =`, the draw's field names, NULL meaning every channel, as the route
+    does today; recommended, since the user names what their code reads, beside the code, and a cppXPtr
+    pointer can carry nothing more. (b) The header's helper records them on the pointer; a cppXPtr pointer
+    then always names every channel. (c) No statement: every channel, always; the landing measured a no-op
+    callback naming every channel at 1.24 times a sweep with no callback, and one naming train alone at no
+    cost. stan4bart has no such question: its own draw callback names the channels it reads.
+O3. **`keepFits`' default beside a callback.** Built so far: `keepFits = is.null(callback)`, so a fit given a
+    callback keeps no fitted values unless told, and the multinomial, ordinal, negative binomial and hurdle
+    families refuse a callback unless `keepFits = TRUE` is written. (a) The default is TRUE whatever the
+    callback, as `stan4bart()`'s `keep_fits`; recommended, because the callback's values now land in the
+    fit, so passing one no longer says the fitted values are unwanted, and the two packages read alike;
+    `keepFits = FALSE` saves the memory on request. (b) Keep `is.null(callback)`.
+O4. **`dbarts()`'s callback argument.** Built so far: it is checked and never used, since `dbarts()` never
+    runs the sampler. (a) It goes, and the sampler's `run` takes the callback; recommended. (b) It becomes
+    the sampler's standing callback for every `run` that names none. (c) Kept as now, in the new form.
+O5. **The count where it counts nothing.** (a) Refused when given with no callback, and beside a stan4bart R
+    function taken as the stated length, its results checked against it; recommended, since a stated count
+    with nothing to count is a mistake and one beside an R function states what that function returns.
+    (b) Refused whenever there is no compiled callback. (c) Ignored without a compiled callback, as
+    deSolve's `nout` is ignored without a compiled model. The channels argument with no callback is refused
+    under (a) and (b) alike.
+O6. **The callback's form** (call A19). (a) The two-reference form above, which cppXPtr builds and the
+    user's own sourceCpp builds alike; recommended, since it keeps both ways the rulings named and a
+    cppXPtr callback is one R call. (b) The pointer form S4 was built with, which cppXPtr cannot build: the
+    route narrows to the user's own sourceCpp with an exported function returning the helper's pointer.
+    Under (a) a callback is C++ only; under (b) it may be C. A note for the maintainer:
+    scratch/cb-amend/cppxptr-note.md (not tracked).
 
 ## Agent calls
 
@@ -579,7 +832,11 @@ A15. **A body-only helper for the compiled callback** (`compile_callback(body, l
     the export written for the user). Cost ~50 lines and a Suggests on Rcpp, which S4 takes anyway for its
     example. Alternative: the header and a documented template only. Recommended: build it. A user's
     exception then never crosses a library boundary, which makes call A6's doubt moot for this path. Marked
-    for close-out.
+    for close-out. Closed by dec-B801 (the maintainer, 2026-11-11, "Yes, do that."): no helper that
+    compiles; `callback =` takes the pointer the user builds with Rcpp's tools. The held item C142 of
+    dec-A438 (the helper's exported name and shape, one function taking a body or a pointer) is closed by the
+    same ruling, and the `compiled_callback()` wrapper S4 built from this plan's earlier text goes (S4's
+    rework).
 A16. **The callback names the channels it reads** (ruled 2026-11-10, "Use your recommendation for this item"):
     `dbarts_sampler_setDrawCallback` takes a channel mask, so stan4bart, which reads train and the latents,
     pays for no log-likelihood or test pass it never reads. The scalars are always filled, being free and
@@ -605,6 +862,39 @@ A18. **The Student-t log-likelihood is the engine's own density** (`misc::Studen
     Of R's routines a chain then calls only `pnorm`, `dnorm` and `qnorm`, pure arithmetic; `qt`, `qchisq` and
     `lchoose`, which can reach `lgamma` (the last never at whole counts), run on R's thread, at construction and
     in setters.
+A19. **The cppXPtr finding** (the amendment of 2026-12-11; marked for the maintainer as O6). dec-B801 and
+    dec-B802 rest on a pointer "built with RcppXPtrUtils::cppXPtr or the user's own sourceCpp". The S4
+    review found that cppXPtr cannot build the planned form: RcppXPtrUtils 0.1.3 stops unless its
+    `isFunction()` pattern matches, and the pattern admits no `*` in the argument list (nor `[]`, nor
+    `noexcept`, nor anything before the signature). Its pointers carry no tag: they hold a heap copy of the
+    function's address, with the types recorded as text. Probed again on 2026-12-11 (scratch/cb-amend/probe/,
+    not tracked): the pattern passes `int f(const T& draw, U& result)`, the reference form; cppXPtr 0.1.3
+    compiles it, against a stand-in header and against the installed dbarts.h through `depends = "dbarts"`;
+    `checkXPtr` accepts the right types and refuses the pointer form's; the function runs from two
+    `std::thread`s with no R. So the route stands with the form changed, not narrowed to sourceCpp.
+    Alternative (O6 (b)): keep the pointer form and narrow the route. The cost of the reference form: a
+    callback is C++ only; the check reads a second pointer shape; a later major renames the structs.
+A20. **The tag decides the pointer's shape**: a pointer the header's helper made holds the function's
+    address, as built; every other pointer holds a heap copy of it, as cppXPtr's and Rcpp's
+    `XPtr<T>(new T(&f))` do. Alternative: the helper also builds a heap copy, so there is one shape, but a
+    finalizer compiled into the user's library then runs whenever the pointer is collected.
+A21. **dbarts' result struct, typedef and helper live in dbarts.h**, beside `dbarts_draw`, under the token.
+    Alternative: a second header, `dbarts/callback.h`, as stan4bart's; the token would then need to reach a
+    second file.
+A22. **Positive returns are reserved** (the review's F4): today any nonzero return stops the fit with an
+    error, and the headers ask for a negative value on failure, leaving positive values free for a later
+    deliberate stop (dec-B581's sign). Alternative: a positive return as a deliberate stop now, which would
+    need a partial fit that neither package returns today.
+A23. **The context is kept**, through the helper's protected slot; NULL from cppXPtr. It lets a callback
+    read a user's vector (the treated rows of a subgroup, say) without a global. Alternative: no context,
+    the same for every way of building the pointer, with constants written into the code instead.
+A24. **Each package keeps the values as its own fit keeps draws.** dbarts keeps them as `yhat.train`, draws
+    first, with the values axis kept at a count of 1 as `rbart_vi()`'s callback values are kept; stan4bart
+    as its R callback's, values first. Alternative: one layout in both, which would make one package's
+    callback array unlike its own fit's.
+A25. **dbarts' callback reads `dbarts_draw` unchanged**, so chain and draw count from 0 there, as in the flat
+    API, while stan4bart's count from 1 (dec-B807); errors name them from 1 in both. Alternative: a second
+    dbarts draw struct counting from 1 for the R route, two structs for one draw.
 
 ## Risks and the objections answered
 
@@ -668,6 +958,15 @@ A18. **The Student-t log-likelihood is the engine's own density** (`misc::Studen
   89af617 install in a separate library, then the thread-count, pairwise, unseeded and chunk gates, then the
   0.0-13.1 run, then `R CMD check --as-cran` with the same variables.
 - bartCause: its suite against both branch libraries, then its check with the same variables.
+- S4 rework: stan4bart's test-36, then its full suite in one process, against a dbarts main library; the
+  seeded comparison against stan4bart main with and without a callback; the review's mutants and those in
+  the gates; ASan and UBSan on test-36. `R CMD check --as-cran` runs in CI.
+- D4: `R CMD INSTALL --preclean -l <lib> .` (the header changes); test-callback.R, test-callback-example.R and
+  test-capi.R, then the full suite in one process; the snapshot files, which must not move; `lintr::lint_package()`,
+  `air format --check .`, `tools/check-rc-codoc.R` (the sampler's `run` changes), `tools/check-win-drift.R`
+  (a new source file goes in `Makevars.in` and `Makevars.win` alike), `tools/check-doc-freshness.R` and
+  `benchmarks/R/mutation-battery.R verify-anchors`, each on its own exit status. stan4bart's suite against the
+  D4 library, since the token re-bakes. CI runs check and the sanitizers.
 
 ## Landing note
 
