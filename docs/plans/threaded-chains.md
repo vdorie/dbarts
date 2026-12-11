@@ -1,9 +1,8 @@
 # threaded-chains: stan4bart's chains on dbarts' threads, one sampler for every chain
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
-stan4bart S1 builds and passes against the landed header with no source change there; S2 is built and reviewed
-(LAND), stan4bart commits 1552f05 to 19ff892, landing on stan4bart main after its CI; S3, S4 and B1 are not
-landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
+19ff892; bartCause B1 LANDED (bartCause ce3bc08); S3 and S4 are not landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). One conditional call remains ([Open calls](#open-calls)).
 
