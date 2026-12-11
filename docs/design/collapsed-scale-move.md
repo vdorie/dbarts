@@ -94,7 +94,16 @@ above omits.
 state. The move declines with no draw where the family, the forest shape, whether k is drawn or an
 infinite s says so; each of these is constant on an orbit. It also declines on a stale leaf map, which is
 history rather than state: a stale map comes only from a prior draw the caller asks for, so the sweeps on
-which the move declines for it are fixed by the call sequence and independent of the state. Last, it
-declines where k is not finite and positive or where log p_x(0) is not finite, which happens only on a null
-set. A mixture of the move and the
-identity, weighted by a function constant on orbits, keeps the marginal.
+which the move declines for it are fixed by the call sequence and independent of the state. A mixture of the
+move and the identity, weighted by a function constant on orbits, keeps the marginal. Last, it declines where
+k is not finite and positive or where log p_x(0) is not finite. In real arithmetic only a state of zero
+density gives either, but in floating point the k term (k / s)^2 overflows once k / s passes sqrt(DBL_MAX),
+about 1.3e154, and that decline is not constant along the move's path: v moves k / s across the threshold.
+The states it holds still have mass about exp(-9e307) under k's prior (the chi tail beyond sqrt(DBL_MAX)),
+and no more than a bounded multiple of that under the posterior. That set is not null; a chain reaches it
+only from a start placed there.
+
+**Floating point.** The move is exact up to floating-point rounding, not bitwise. On the sharers u_i is
+formed by subtraction, the combined location less the sharers' summed fit (`gatherSharedOrbitFits`), so it
+carries the rounding of both. The cached fits the density reads differ from a fit re-derived from the leaves
+by accumulated rounding, and that gap carries through the move's scaling of them (`scaleOrbitForests`).

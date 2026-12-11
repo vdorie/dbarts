@@ -136,9 +136,10 @@ Which rows. A row is in the likelihood when its weight is positive and no mask s
 sense [response-scale-rows.md](response-scale-rows.md) fixed. For these two families that is the response
 model's own active-row test and nothing else, the test the latent refresh and `computeLogLikelihood`
 already apply: probit carries no weight channel, and a 0/1 weight vector given to it installs as the mask
-([`isMaskedWeightFamily`](../../R/spec.R)); a logistic weight is a count, refused unless a positive integer
-at creation and at `setWeights` ([`refuseNonCountWeights`](../../R/spec.R)), so no logistic row sits at
-weight 0, and a count enters as the multiplier w_i. A row out contributes no term to the sum, keeps its
+([`isMaskedWeightFamily`](../../R/spec.R)); a logistic weight is a count, refused unless a non-negative
+whole number ([`refuseLogisticWeights`](../../R/spec.R)). A count of 0 is a row left out, which the move and
+the latent refresh both leave out, and a positive count enters as the multiplier w_i. A row out contributes
+no term to the sum, keeps its
 leaf's occupancy (so its leaf is scaled with the rest) and keeps its latent as it stood. The sum is never
 taken over every row while a mask is installed: [Mutants](#mutants), 5. Neither family derives anything
 from the response, so no response range, center or kept scale enters the move, and a `setResponse` or
@@ -308,7 +309,7 @@ Reached through, where k is drawn (the default for binary families,
 - logistic: `bart`, `dbarts` and `xbart` on a 0/1 response with family logistic (`xbart` where its k is
   left at the default or given as `chi()`), count-weighted fits and fits under a mask or an offset
   included, and `hazard.logistic`, the hazard family's third spelling, which is a logistic fit on the
-  person-period rows (one forest; its subject weights are counts, so a subject at weight 0 is refused).
+  person-period rows (one forest; its subject weights are counts, a subject at weight 0 left out).
   On main also a binomial response (successes out of trials), whose row term carries its trials and log
   choose constant and whose row with no trials is out, and the forests of a logistic fit that share one
   prior total (dec-B618). hazard.logistic and count-weighted fits are in reach and timed by pricing, not
