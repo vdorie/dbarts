@@ -211,7 +211,7 @@ takeDataCounts <- function(sampler, newData) {
   counts <- dataCounts(newData)
   if (is.null(counts)) {
     carriesFactor <- newData@response.type %in%
-      c("factor", "ordered factor", "character")
+      c("factor", "ordered factor", "character", "logical")
     stop(
       "$setData: a multinomial sampler's data carry its response as the ",
       "n x K count matrix, which 'newData' does not; ",

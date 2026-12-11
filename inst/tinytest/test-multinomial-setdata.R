@@ -167,6 +167,10 @@ refusedUntouched(
   "'newData' carries a factor; give its n x K count matrix"
 )
 refusedUntouched(
+  function() s$setData(dbartsData(d2$x, labels[1:45] == labels[1L])),
+  "'newData' carries a factor; give its n x K count matrix"
+)
+refusedUntouched(
   function() s$setData(dbartsData(d2$x, counts = d2$counts[, 1:2])),
   "$setData: 'counts' must have 3 categories"
 )
@@ -181,6 +185,33 @@ refusedUntouched(
     s$setData(dbartsData(d2$x, counts = d2$counts, weights = rep(1.5, 45L)))
   },
   "whole numbers"
+)
+# one fractional weight among whole ones, checked on every row
+refusedUntouched(
+  function() {
+    s$setData(dbartsData(
+      d2$x,
+      counts = d2$counts,
+      weights = c(rep(1, 44L), 1.5)
+    ))
+  },
+  "whole numbers"
+)
+# the cap reads the new rows' totals, not the old ones
+heavy <- d2$counts
+heavy[1L, ] <- c(600000L, 0L, 0L)
+refusedUntouched(
+  function() {
+    s$setData(dbartsData(d2$x, counts = heavy, weights = rep(2, 45L)))
+  },
+  "row totals no larger than 1000000"
+)
+# a flat offset written into the slot, past dbartsData()'s own refusal
+flat <- dbartsData(d2$x, counts = d2$counts)
+flat@offset <- rnorm(45L)
+refusedUntouched(
+  function() s$setData(flat),
+  "do not support a flat offset"
 )
 # a J < K matrix past the R checks is refused at the bridge, at both doors
 short <- s$data
@@ -241,7 +272,8 @@ expect_identical(s$data@weights, weights)
 expect_identical(dim(s$run(0L, 2L)$train), c(60L, K, 2L))
 s$setWeights(weights, updateScale = TRUE)
 expect_identical(s$data@weights, weights)
-# all ones run as none
+# all ones are taken and run as a sampler with no weights; unit weights draw
+# the same whether dropped or installed, so this pins only that they are taken
 ones <- fromFactor()
 none <- fromFactor()
 ones$setWeights(rep(1, 60L))
