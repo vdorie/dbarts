@@ -207,11 +207,15 @@ first, is retired.
 `dbarts_sampler_setSweepHook` ([`dbarts_sampler_setSweepHook`](../../inst/include/dbarts/dbarts.h))
 registers a compiled `dbarts_sweep_hook` that fires before every sweep of
 every chain of a `dbarts_sampler_run`, on the thread that owns the chain,
-with that chain's `dbarts_chain_view`. Its two operations set the chain's own
-offset, the response transform held, and its sigma, and are the only
-mutations legal inside a run: they reach that chain alone, allocate nothing
-and call no R API, and a refused value answers a status rather than an
-error. The chains' own offsets are the larger sampler's state, written again
+with that chain's `dbarts_chain_view`. Its three operations set the chain's
+own offset, the response transform held, set its sigma, and draw the level
+the forest shares with a Gaussian level the larger sampler holds
+(`drawSharedLevelShift`: the occupied leaves and the fits rise by the drawn
+S, the chain's offset falls by it, and the larger sampler lowers its own
+level by S; [level-shift-capi.md](level-shift-capi.md) proves it exact). They
+are the only mutations legal inside a run: they reach that chain alone,
+allocate nothing and call no R API, and a refused value answers a status
+rather than an error. The chains' own offsets are the larger sampler's state, written again
 before each sweep; a copy, a stored state and `sampler$data` carry the
 sampler-wide offset, which a sampler-wide `setOffset` or a clear of the hook
 reinstalls in every chain. While chains hold their own, a re-derivation of
