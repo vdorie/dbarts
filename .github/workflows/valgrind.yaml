@@ -27,18 +27,19 @@ permissions: read-all
 jobs:
   valgrind:
     runs-on: ubuntu-latest
-    name: valgrind (shard ${{ matrix.shard }} of 4)
+    name: valgrind (shard ${{ matrix.shard }} of 6)
     # memcheck's instruction-level emulation runs 20-50x slower than native;
     # a generous explicit timeout keeps a genuine hang from just riding out
     # the default job timeout unexplained. The suite under memcheck passed
-    # three hours as one job, so it runs as four shards, each taking every
-    # fourth test file in the order test_package runs them; the shards are
-    # whole files, so each file still runs start to end in one process
+    # three hours as one job, then as four shards (one shard reached the
+    # timeout), so it runs as six shards, each taking every sixth test file
+    # in the order test_package runs them; the shards are whole files, so
+    # each file still runs start to end in one process
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     container:
       image: ghcr.io/r-hub/containers/valgrind:latest
@@ -76,7 +77,7 @@ jobs:
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
-          SHARDS: 4
+          SHARDS: 6
         run: |
           set -eo pipefail
           export VALGRIND_OPTS="--track-origins=yes --leak-check=full \
