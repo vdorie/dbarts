@@ -1,9 +1,9 @@
 # setstate-foreign-missing-split: setState repairs a split of the missing values alone
 
-Status: PLANNED 2026-12-11; critiqued blind (build after fixes, within the rulings), revised. A builder's slice
-under dec-B305 and dec-B398. Its reading of dec-B378, by the state's record of missing columns, reverses the
-reading the landed setstate-force-update plan stated (its A4), and is recorded as an agent call at landing
-([Calls made in planning](#calls-made-in-planning)).
+Status: LANDED 2026-12-11 (branch setstate-missing; calls in dec-A529; [Landing note](#landing-note)). Planned
+2026-12-11; critiqued blind (build after fixes, within the rulings), revised. A builder's slice under dec-B305 and
+dec-B398. Its reading of dec-B378, by the state's record of missing columns, reverses the reading the landed
+setstate-force-update plan stated (its A4), and is recorded as an agent call ([Calls made in planning](#calls-made-in-planning)).
 
 agent: one opus implementer; one opus reviewer who runs the mutants under Verification.
 rng: NEUTRAL by construction: the change removes a refusal under a condition and adds one refusal before
@@ -213,4 +213,21 @@ free function and about 15 of doc; chain.hpp about 20; sampler.hpp about 10. Tes
   occupied child in the split's place would keep every row's fit and the subtree's splits. No entry records
   that alternative; it would change all of those paths and is the maintainer's to open.
 - On a column that first becomes able to hold a missing value, a kept form (a) rule can be flipped into one
-  sending everything right (the critique's N4); drafted as a board item, not built here.
+  sending everything right (the critique's N4); filed as the board item missing-first-seen-form-a, not built here.
+
+## Landing note
+
+Built by one Opus implementer and reviewed by one Opus reviewer with mutants; the review's verdict was LAND after
+fixes, then LAND on the fix round. Calls in dec-A529. RNG class neutral: the four arm64 snapshot files and the
+equivalence trio are bitwise. Where the plan was wrong or silent:
+
+- It named one tinytest file to rewrite and missed the loop in test-state-missing-direction.R, which the blind
+  critique found; the loop now meets "declined, with a missing-alone split" and "declined, without one".
+- The plan's M4 (the pre-pass keyed on the record alone) is equivalent at the setState level: the store-flag
+  condition in `flatTreeContradictsMissingRecord` is pinned by a tests/cpp unit check instead.
+- The reviewer's mutants R2 (chain 0 only), R3 (forest 0 only) and R5 (no mask channel) passed every first-build
+  test; `testMissingRecordEveryTree` now pins them, and R7 (an ordinal split at a threshold of 0 read as an empty
+  mask) in `testMissingRecordContradiction`.
+- Size: engine 86 lines added and 31 removed against about 80; tests/cpp 336 added against about 130, for the twin
+  and tolerance helpers and the merge pins.
+- Not built: the flip of a kept form (a) rule on a column's first missing value (board item missing-first-seen-form-a).
