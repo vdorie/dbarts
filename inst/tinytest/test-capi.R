@@ -2513,6 +2513,67 @@ expect_identical(
 softmaxProbe <- CALL("capi_view_probe", multinomialW()$getPointer(), 2L)
 expect_identical(softmaxProbe$status, c(0L, NA, NA, NA, NA))
 
+# the shared level move from a compiled hook, on chain 0's first sweep of a
+# run it then stops: the view carries the member; a factor the move refuses
+# answers -2 and leaves the shift; one it takes answers 0, and the trees' fit
+# rises on every row by the S returned; a linear leaf answers -1, with no
+# shift written, after the same refusal
+for (binary in c(FALSE, TRUE)) {
+  levelPtr <- hookSampler(1L, 1L, binary)$getPointer()
+  invisible(CALL("capi_run", levelPtr, 0L, 5L, TRUE, FALSE))
+  fitBefore <- CALL("capi_predict", levelPtr, xH, NULL)
+  level <- CALL("capi_level_shift", levelPtr)
+  fitAfter <- CALL("capi_predict", levelPtr, xH, NULL)
+  info <- paste("binary", binary)
+  expect_identical(level$registered, 1L, info = info)
+  expect_identical(level$carries, 1L, info = info)
+  expect_identical(level$status, c(-2L, 0L), info = info)
+  expect_identical(level$shift[1L], -7, info = info)
+  expect_true(level$shift[2L] != 0, info = info)
+  expect_equal(
+    fitAfter - fitBefore,
+    rep(level$shift[2L], nH),
+    tolerance = 1e-10,
+    info = info
+  )
+}
+xNamed <- xH
+colnames(xNamed) <- c("x1", "x2", "z")
+linearLevel <- CALL(
+  "capi_level_shift",
+  dbarts(
+    xNamed,
+    yH,
+    control = dbartsControl(updateState = FALSE, seed = 7L),
+    n.trees = 10L,
+    leaf.prior = dbartsPriors$linear("z")
+  )$getPointer()
+)
+expect_identical(linearLevel$status, c(-2L, -1L))
+expect_identical(linearLevel$shift, c(-7, -7))
+rm(levelPtr, fitBefore, fitAfter, level, info, xNamed, linearLevel)
+
+# a hook that never calls the move leaves the draws as they are, though its
+# registration prepares the move's buffers: on a constant and a monotone
+# forest, bitwise the draws of the same sampler run with no hook
+for (monotone in list(NULL, c(1, 0, 0))) {
+  idleSampler <- function() {
+    dbarts(
+      xH,
+      yH,
+      control = dbartsControl(updateState = FALSE, seed = 11L),
+      n.trees = 10L,
+      monotone = monotone
+    )
+  }
+  expect_identical(
+    CALL("capi_idle_hook_run", idleSampler()$getPointer(), 8L),
+    CALL("capi_run", idleSampler()$getPointer(), 0L, 8L, TRUE, FALSE)$train,
+    info = paste("monotone", !is.null(monotone))
+  )
+}
+rm(idleSampler, monotone)
+
 # a hook's nonzero return stops the run, which returns normally: a positive
 # value, a deliberate stop, and a negative one, the hook's failure
 for (stopStatus in c(1L, -1L)) {

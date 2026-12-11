@@ -1766,3 +1766,94 @@ SEXP capi_view_probe(SEXP ptrExpr, SEXP numSweepsExpr) {
   UNPROTECT(1);
   return result;
 }
+
+/* ------------------------------------------------------------------------
+ * The shared level move from a compiled hook. On chain 0's first sweep the
+ * hook asks whether its view carries the member, calls the move once with a
+ * factor it refuses (precision -1), then once at precision 2 and location
+ * 0.3, and stops the run before that sweep, so the caller reads the move
+ * alone off the trees. The shifts start at a sentinel no draw takes.
+ * ------------------------------------------------------------------------ */
+
+typedef struct {
+  int carries;
+  int status[2];
+  double shift[2];
+} capi_level;
+
+static capi_level capi_levelCtx;
+
+static int capi_levelSweep(void* context, dbarts_chain_view* view,
+                           size_t sweepIndex, int isBurnIn) {
+  capi_level* level = (capi_level*) context;
+  (void) sweepIndex;
+  (void) isBurnIn;
+  if (view->chainIndex != 0) return 0;
+  level->carries =
+    DBARTS_HAS_FIELD(dbarts_chain_view, view, drawSharedLevelShift);
+  if (!level->carries) return 1;
+  level->status[0] =
+    view->drawSharedLevelShift(view, -1.0, 0.3, &level->shift[0]);
+  level->status[1] =
+    view->drawSharedLevelShift(view, 2.0, 0.3, &level->shift[1]);
+  return 1;
+}
+
+/* the registration's status, whether the view carries the member, the two
+ * statuses and the two shifts, from a run stopped at its first sweep */
+SEXP capi_level_shift(SEXP ptrExpr) {
+  const char* names[] = { "registered", "carries", "status", "shift", "" };
+  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  SEXP result = PROTECT(Rf_mkNamed(VECSXP, names));
+  int registered;
+  capi_levelCtx.carries = NA_INTEGER;
+  for (int i = 0; i < 2; ++i) {
+    capi_levelCtx.status[i] = NA_INTEGER;
+    capi_levelCtx.shift[i] = -7.0;
+  }
+  registered =
+    dbarts_sampler_setSweepHook(sampler, &capi_levelSweep, &capi_levelCtx);
+  dbarts_sampler_run(sampler, 0, 1, &results);
+  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
+  SET_VECTOR_ELT(result, 0, Rf_ScalarInteger(registered));
+  SET_VECTOR_ELT(result, 1, Rf_ScalarInteger(capi_levelCtx.carries));
+  SET_VECTOR_ELT(result, 2, Rf_allocVector(INTSXP, 2));
+  SET_VECTOR_ELT(result, 3, Rf_allocVector(REALSXP, 2));
+  for (int i = 0; i < 2; ++i) {
+    INTEGER(VECTOR_ELT(result, 2))[i] = capi_levelCtx.status[i];
+    REAL(VECTOR_ELT(result, 3))[i] = capi_levelCtx.shift[i];
+  }
+  UNPROTECT(1);
+  return result;
+}
+
+static int capi_idleSweep(void* context, dbarts_chain_view* view,
+                          size_t sweepIndex, int isBurnIn) {
+  (void) context;
+  (void) view;
+  (void) sweepIndex;
+  (void) isBurnIn;
+  return 0;
+}
+
+/* train from a run of numSweeps sweeps under a hook that never calls the
+ * view: a registered hook alone prepares the move's buffers, which must leave
+ * the draws as they are */
+SEXP capi_idle_hook_run(SEXP ptrExpr, SEXP numSweepsExpr) {
+  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
+  size_t numSweeps = (size_t) Rf_asInteger(numSweepsExpr);
+  size_t n = dbarts_sampler_numObservations(sampler);
+  size_t chains = dbarts_sampler_numChains(sampler);
+  size_t fitted = dbarts_sampler_numFittedValuesPerObservation(sampler);
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  SEXP train = PROTECT(
+    Rf_allocVector(REALSXP, (R_xlen_t) (n * fitted * numSweeps * chains)));
+  results.train = REAL(train);
+  if (dbarts_sampler_setSweepHook(sampler, &capi_idleSweep, NULL) != 1)
+    Rf_error("capi_idle_hook_run: the hook did not register");
+  dbarts_sampler_run(sampler, 0, numSweeps, &results);
+  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
+  UNPROTECT(1);
+  return train;
+}
