@@ -34,8 +34,7 @@ namespace {
 /// One enumerator per SamplerBase pure virtual, in declaration order.
 enum class FacadeVirtual {
   shape, run, isRunning, setOffset, setResponse, chainsHoldOwnOffsets,
-  restoreSharedOffset, prepareSharedLevelShift, setWeights, weights,
-  setSurvivalStatus,
+  restoreSharedOffset, setWeights, weights, setSurvivalStatus,
   setSigma, setTestData, setTestOffset, setData, rederiveStandardization,
   setPredictor,
   updatePredictor, setCutPoints, updatePredictorPerObservation,
@@ -114,7 +113,6 @@ public:
           (y, u))
   SPY_RET(bool, chainsHoldOwnOffsets, () const, ())
   SPY_VOID(restoreSharedOffset, (), ())
-  SPY_VOID(prepareSharedLevelShift, (), ())
   SPY_VOID(setWeights, (const double* w), (w))
   SPY_RET(const double*, weights, () const, ())
   SPY_VOID(setSurvivalStatus, (const double* s), (s))
@@ -731,14 +729,6 @@ const Row rows[] = {
             f.g.impl().sumOfSquaredResiduals(0) != residuals,
           "facade restoreSharedOffset: chain 0 leaves the offset its hook "
           "wrote for the sampler-wide one");
-  }},
-  {FacadeVirtual::prepareSharedLevelShift, "prepareSharedLevelShift",
-   [](Fixtures& f) {
-    auto& chain = f.g.impl().chain(0);
-    f.g.base().prepareSharedLevelShift();
-    check(TestPeer::levelFactorCount(chain) == chain.numTreesInForest(0),
-          "facade prepareSharedLevelShift: the impl sizes the chain's level "
-          "factors to its forest");
   }},
   {FacadeVirtual::setWeights, "setWeights", [](Fixtures& f) {
     f.g.base().setWeights(f.weights.data());
