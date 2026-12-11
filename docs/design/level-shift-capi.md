@@ -286,8 +286,8 @@ that iteration, or fail the chain, as the hook does for a non-finite offset.
 
 **No allocation.** The operation allocates nothing, as every view operation must. Its buffers are sized
 before the hook can call: the per-tree factors `levelVariance_` and `levelDraw_` by
-[`Chain::prepareSharedLevelShift`](../../src/bartcore/chain.hpp), which the run entry calls on every chain
-once a hook is registered and which runs the accumulation once without drawing or writing; each tree's
+[`Chain::prepareSharedLevelShift`](../../src/bartcore/chain.hpp), which `Sampler::run` calls on every chain
+whenever a sweep hook is set and which runs the accumulation once without drawing or writing; each tree's
 bottom-node scratch, reserved before any tree grows; and the monotone leaf's geometry scratch, which the seam
 builds for the same leaf set the sweep's own leaf draw built for that tree (its capacity never shrinks).
 
@@ -324,8 +324,9 @@ offset the chain borrows; the caches match the leaves after the calls and a swee
 holds precision 0 against the forest's own N(M, V), every status through the flat C API's view (the
 generator's state compared), and a hooked run of four chains bitwise equal at one and two threads. tests/cpp's
 allocation counter holds every call at zero allocations over hooked runs of 200 sweeps on a constant and a
-monotone forest, from a fresh sampler, after a state install, and after a prior draw of every tree under a
-structure-freezing mixture (the trees sit out the first call and are eligible at the second).
+monotone forest, from a fresh sampler of one chain and of two, after a state install, and after a prior draw
+of every tree under a structure-freezing mixture (the trees sit out the first call and are eligible at the
+second).
 
 **(b) End to end, through the C API consumer** (benchmarks/R/level-shift-exact.R, an exact gate). A frozen-structure forest, gaussian, sigma and k fixed, a caller compiled against the
 installed header with a random intercept and slope at fixed Sigma (so the slope-adjusted location is
@@ -338,7 +339,10 @@ Gaussian: with D = [A, Z] (A the occupied-leaf indicators), W the weights,
 
 Compared: the forest's fit at one row and each intercept, means and sds, within 5 batch-means standard
 errors over 20 batches. Without the move the same chain is still exact but mixes slower along the level,
-which is why (a) carries the power and (b) the composition. test-capi.R's compiled consumer adds the
+which is why (a) carries the power and (b) the composition; the run stops if any call after the first
+returns S = 0, so a move that never runs fails. The caller holds its effects on odd sweeps, an identity
+step, so one that does not lower its intercepts by S writes an offset the move did not leave and fails too.
+(b) cannot see the split across trees, which the zero-sum step redraws; (a) carries it. test-capi.R's compiled consumer adds the
 operation from a hook: the statuses, S against the trees' fit, and a hook that never calls it leaving the
 draws bitwise those of an unhooked run.
 
@@ -407,3 +411,6 @@ draws bitwise those of an unhooked run.
 10. The engine checks Pi and the mean once, after the trees are known; no tree eligible answers S = 0 before
     that check (Pi is not defined without V). Alternative: a separate check on the converted factor before
     the trees, which cannot catch an overflow in Pi's sum and duplicates the later check.
+11. The warm pass runs inside `Sampler::run` whenever a sweep hook is set, so the engine owns the
+    no-allocation guarantee. Alternative: a sampler operation the bridge's run entry calls after preparing
+    the hook, one more facade virtual every caller of `run` with a hook must remember.
