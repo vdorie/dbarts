@@ -2291,6 +2291,11 @@ public:
       if (chain->offset() != sharedOffset_)
         chain->setOffset(sharedOffset_, false);
   }
+  /// Readies every chain for a run whose sweep hook may draw the shared level
+  /// (Chain::prepareSharedLevelShift), on the calling thread before the run.
+  void prepareSharedLevelShift() {
+    for (auto& chain : chains_) chain->prepareSharedLevelShift();
+  }
   ResponseUpdateResult setResponse(const double* y, bool updateScale) {
     bool keep = updateScale && chains_[0]->lacksDistinctRowsIn(
                                  IncomingVector::response, y);

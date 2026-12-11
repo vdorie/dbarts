@@ -233,6 +233,32 @@ inline int chainViewSetSigma(dbarts_chain_view* view, double sigma) {
   return DBARTS_OK;
 }
 
+/// dbarts_chain_view's drawSharedLevelShift: the caller's factor refused
+/// before anything is touched where it is not a factor at all, an infinite
+/// precision included; then the move on the chain, which writes the lowered
+/// offset into the buffer setOffset writes and installs it. The shift is
+/// written only on success.
+inline int chainViewDrawSharedLevelShift(dbarts_chain_view* view,
+                                         double precision, double location,
+                                         double* shift) {
+  ChainViewTarget& target = *static_cast<ChainViewTarget*>(view->internal);
+  if (!std::isfinite(precision) || precision < 0.0 ||
+      !std::isfinite(location))
+    return DBARTS_INVALID_ARGUMENT;
+  double drawn;
+  switch (target.chain.drawSharedLevelShift(precision, location,
+                                            target.offset, &drawn)) {
+  case bartcore::LevelShiftOutcome::done:
+    *shift = drawn;
+    return DBARTS_OK;
+  case bartcore::LevelShiftOutcome::unsupported:
+    return DBARTS_UNSUPPORTED;
+  case bartcore::LevelShiftOutcome::invalid:
+    return DBARTS_INVALID_ARGUMENT;
+  }
+  return DBARTS_INVALID_ARGUMENT;
+}
+
 /// A registered flat-C sweep hook, its context, and the per-chain offset
 /// buffers its chain views write. Nothing here calls R: the hook and the
 /// view's operations run on whichever thread owns the chain.
@@ -298,6 +324,7 @@ inline int shippedSweepTrampoline(void* context, bartcore::ChainView& chain,
   view.internal = &target;
   view.setOffset = &chainViewSetOffset;
   view.setSigma = &chainViewSetSigma;
+  view.drawSharedLevelShift = &chainViewDrawSharedLevelShift;
   return hook.fn(hook.context, &view, sweepIndex, isBurnIn ? 1 : 0);
 }
 

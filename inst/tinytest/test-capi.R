@@ -105,9 +105,12 @@ expect_false(identical(hashes$text, "0x392cdda1d6bcba23"))
 expect_false(identical(hashes$text, "0x2f7fe00e6d31f2df"))
 # the token before the statuses carried their words, which it now folds
 expect_false(identical(hashes$text, "0x7220b30db0d94fd4"))
+# the token before the chain view's shared level move: an operation appended
+# to the view moves both its operations' text and its layout
+expect_false(identical(hashes$text, "0x69badf29e16961a9"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x69badf29e16961a9")
+expect_identical(hashes$text, "0x53203d6daa08b4f7")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and

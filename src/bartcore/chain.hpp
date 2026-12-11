@@ -658,11 +658,18 @@ struct Results {
   }
 };
 
-/// One chain's conditioning state, as a sweep hook reaches it: the two writes
-/// a Gibbs step outside the sampler makes between sweeps, on this chain alone.
-/// Neither re-derives the response transform, draws from the generator,
-/// allocates or touches the shared tree store, so a write here and the same
-/// write made between two runs leave the chain in the same state.
+/// What ChainView::drawSharedLevelShift did: drew and moved (done), refused
+/// on a property of the sampler fixed at creation (unsupported), or refused
+/// its arguments (invalid). A refusal draws nothing and touches nothing.
+enum class LevelShiftOutcome : std::uint8_t { done, unsupported, invalid };
+
+/// One chain's conditioning state, as a sweep hook reaches it, on this chain
+/// alone. The two writes a Gibbs step outside the sampler makes between
+/// sweeps neither re-derive the response transform, draw from the generator,
+/// allocate nor touch the shared tree store, so a write here and the same
+/// write made between two runs leave the chain in the same state. The shared
+/// level move draws from the chain's generator and exists only inside a run;
+/// it too allocates nothing and leaves the shared store alone.
 class ChainView {
 public:
   /// Installs \p offset, numObservations values borrowed until the next
@@ -674,6 +681,23 @@ public:
   /// chain's next sigma draw. Unguarded: the caller refuses a family that pins
   /// sigma, and a variance forest drops the write.
   virtual void setSigma(double sigmaOriginalScale) = 0;
+  /// Draws, from the chain's generator, the level the forest shares with a
+  /// Gaussian level the caller holds, and moves the forest by it. \p precision
+  /// (finite, nonnegative) and \p location (finite) are the caller's factor
+  /// on the amount S its level falls by, on the original response scale. On
+  /// done the chain has added S to the forest's fit on every training row,
+  /// written its offset less S to \p offsetBuffer (numObservations values,
+  /// the buffer the chain may already borrow) and installed that as
+  /// setOffsetHoldingScale does, and written S to \p shift; S is 0, with
+  /// nothing drawn, when no tree can move; invalid where the factor overflows
+  /// on the forest's internal scale. The caller has refused a precision
+  /// negative or not finite and a location not finite, and has prepared the
+  /// chain for the run (prepareSharedLevelShift), which is what lets the move
+  /// allocate nothing.
+  virtual LevelShiftOutcome drawSharedLevelShift(double precision,
+                                                 double location,
+                                                 double* offsetBuffer,
+                                                 double* shift) = 0;
 
 protected:
   ~ChainView() = default;
@@ -3113,6 +3137,98 @@ public:
   void setOffsetHoldingScale(const double* offset) override {
     setOffset(offset, false);
   }
+
+  /// Whether drawSharedLevelShift can apply, on properties fixed at creation:
+  /// one plain constant-leaf mean forest (the monotone leaf included) with no
+  /// combiner and no variance forest, double residual storage, and a
+  /// gaussian response with normal errors or a probit one - the families
+  /// whose rows read the forest and the offset only through their sum, with
+  /// no latent rebuilt from them at an offset write.
+  bool sharedLevelShiftApplies() const {
+    if constexpr (!leafIsConstant || !std::is_same_v<ResidT, double>) {
+      return false;
+    } else {
+      return !combiner_ && forests_.size() == 1 && !hasVarianceForest() &&
+             (family_ == ResponseFamily::probit ||
+              (family_ == ResponseFamily::gaussian &&
+               !response_->carriesResidualDf()));
+    }
+  }
+
+  /// Readies the chain for a run whose sweep hook may call
+  /// drawSharedLevelShift, on the run's own thread before it starts: one
+  /// pass of the factor accumulation, drawing nothing and writing no state,
+  /// sizes the per-tree buffers to the forest and warms the leaf model's
+  /// scratch for the trees as they stand. Every tree's bottom list is
+  /// reserved before the tree grows (reserveForMove) and the monotone
+  /// geometry by the sweep's own leaf draw of that tree, so no call inside
+  /// the run allocates.
+  void prepareSharedLevelShift() {
+    if constexpr (leafIsConstant)
+      if (sharedLevelShiftApplies()) accumulateLevelFactors(forests_[0]);
+  }
+
+  /// The ChainView move, on the forest's internal scale with rho = fitScale:
+  /// the caller's factor becomes precision rho^2 on S_int = S / rho with
+  /// linear term rho precision location, and S_int's conditional along the
+  /// orbit is N(M, V) times that factor, M and V the sums of the per-tree
+  /// m_t and v_t (accumulateLevelFactors). One normal draws S_int, then
+  /// drawLevelSplit splits it across the trees. totalFits rises by the
+  /// applied sum s and S = rho s is what the offset falls by and the caller
+  /// is handed, so both sides move by the same number to rounding. Test fits,
+  /// the k statistic, node statistics and saved trees are left to the sweep,
+  /// which rewrites or re-derives each before any reader, and the latents
+  /// are drawn after the hook from totalFits plus the offset, which the move
+  /// holds.
+  LevelShiftOutcome drawSharedLevelShift(double precision, double location,
+                                         double* offsetBuffer,
+                                         double* shift) override {
+    if constexpr (!leafIsConstant) {
+      (void) precision;
+      (void) location;
+      (void) offsetBuffer;
+      (void) shift;
+      return LevelShiftOutcome::unsupported;
+    } else {
+      if (!sharedLevelShiftApplies()) return LevelShiftOutcome::unsupported;
+      double rho = response_->fitScale();
+      double precisionInternal = precision * rho * rho;
+      double linearInternal = rho * precision * location;
+      if (!std::isfinite(precisionInternal) || !std::isfinite(linearInternal))
+        return LevelShiftOutcome::invalid;
+
+      Forest<L, ResidT>& forest = forests_[0];
+      if (accumulateLevelFactors(forest) == 0) {
+        *shift = 0.0;
+        return LevelShiftOutcome::done;
+      }
+      double sumMean = 0.0, sumVariance = 0.0;
+      for (size_t t = 0; t < forest.numTrees; ++t) {
+        if (!(levelVariance_[t] > 0.0)) continue;
+        sumMean += levelDraw_[t];
+        sumVariance += levelVariance_[t];
+      }
+      double orbitPrecision = 1.0 / sumVariance + precisionInternal;
+      double orbitMean =
+        (sumMean / sumVariance + linearInternal) / orbitPrecision;
+      if (!std::isfinite(orbitPrecision) || !std::isfinite(orbitMean))
+        return LevelShiftOutcome::invalid;
+
+      double target = orbitMean + ext_rng_simulateStandardNormal(rng_) /
+                                    std::sqrt(orbitPrecision);
+      double applied = drawLevelSplit(forest, target, nullptr);
+      size_t n = data_.numObservations;
+      misc_addScalarToVectorInPlace(forest.totalFits.data(), n, applied);
+      *shift = rho * applied;
+
+      const double* offset = response_->offset();
+      for (size_t i = 0; i < n; ++i)
+        offsetBuffer[i] = (offset != nullptr ? offset[i] : 0.0) - *shift;
+      setOffsetHoldingScale(offsetBuffer);
+      return LevelShiftOutcome::done;
+    }
+  }
+
   /// A vector zeroing rows a GROWN forest already split on can leave leaves
   /// that hold only zero-weight rows. That is a legal state under every vector:
   /// emptiness is membership, so such a leaf enters no likelihood term, scores
@@ -8668,7 +8784,8 @@ private:
   /// in the arithmetic, sum_t c_t being zero only to the projection's accuracy,
   /// and that residual rides in totalFits for the rest of the run rather than
   /// clearing at the next sweep. All of it holds only where tree t's
-  /// obs-to-leaf map is current, which is what the decline below is for.
+  /// obs-to-leaf map is current, which is what accumulateLevelFactors'
+  /// decline of a stale tree is for.
   ///
   /// A no-op consuming no rng below two eligible trees. shiftOut, when
   /// non-null, receives numTrees shifts, zero for a tree that declined.
@@ -8686,83 +8803,109 @@ private:
       // m = 1 is a zero-dimensional fiber
       if (m < 2) return false;
 
-      levelVariance_.assign(m, 0.0);
-      levelDraw_.assign(m, 0.0);
-      size_t numEligible = 0;
-      for (size_t t = 0; t < m; ++t) {
-        // A tree marked for rebuild declines. The step is fit-preserving only
-        // because the roll reads tree t's cached old fits as mu[leafOf], and a
-        // stale map does not name this tree's leaves at all: it is all-root,
-        // which the roll reads as a cached zero. Shifting the leaves under it
-        // would leave a constant in the residual that totalFits then carries
-        // for the rest of the run. Rebuilding here instead is refused - it
-        // clears the mark, which makes the fused suffstat pass eligible a
-        // sweep early and moves every draw after it.
-        if (forest.leafOfStale[t] != 0) continue;
-        // each leaf's prior sd is its tree's, the group's under blocks()
-        TreeLeafScale<L, ResidT> treeScale(forest, t);
-        Tree& tree(forest.trees[t]);
-        const std::vector<double>& mu(forest.muByTree[t]);
-        assert(mu.size() >= tree.nodes.size());
-        // the bottom lists are left in each tree's scratch for the apply pass
-        tree.bottomScratch.clear();
-        tree.fillBottom(0, tree.bottomScratch);
-        double precisionSum = 0.0, weightedSum = 0.0;
-        bool eligible = true;
-        for (int32_t nodeIndex : tree.bottomScratch) {
-          if (tree.at(nodeIndex).numObservations() == 0) {
-            if constexpr (ConstrainedLeafModel<L>) {
-              // a hard bound on its occupied neighbors, so an occupied-only
-              // shift can leave the cone: the tree sits out
-              eligible = false;
-              break;
-            }
-            continue;
-          }
-          double sd;
-          if constexpr (ConstrainedLeafModel<L>)
-            sd = forest.leaf.priorSdForLeaf(tree, tree.bottomScratch, nodeIndex,
-                                            mu.data(), forest.k);
-          else
-            sd = forest.leaf.scale / forest.k;
-          if (!(sd > 0.0)) {
-            eligible = false;
-            break;
-          }
-          double precision = 1.0 / (sd * sd);
-          precisionSum += precision;
-          weightedSum += mu[static_cast<size_t>(nodeIndex)] * precision;
-        }
-        if (!eligible || !(precisionSum > 0.0)) continue;
-        // v_t doubles as the eligibility mark: a declined tree keeps zero
-        levelVariance_[t] = 1.0 / precisionSum;
-        levelDraw_[t] = -weightedSum / precisionSum;
-        ++numEligible;
-      }
-      if (numEligible < 2) return false;
-
-      double sumDraw = 0.0, sumVariance = 0.0;
-      for (size_t t = 0; t < m; ++t) {
-        if (!(levelVariance_[t] > 0.0)) continue;
-        levelDraw_[t] += std::sqrt(levelVariance_[t]) *
-                         ext_rng_simulateStandardNormal(rng_);
-        sumDraw += levelDraw_[t];
-        sumVariance += levelVariance_[t];
-      }
-
-      double ratio = sumDraw / sumVariance;
-      for (size_t t = 0; t < m; ++t) {
-        if (!(levelVariance_[t] > 0.0)) continue;
-        double shift = levelDraw_[t] - levelVariance_[t] * ratio;
-        if (shiftOut != nullptr) shiftOut[t] = shift;
-        Tree& tree(forest.trees[t]);
-        std::vector<double>& mu(forest.muByTree[t]);
-        for (int32_t nodeIndex : tree.bottomScratch)
-          if (tree.at(nodeIndex).numObservations() != 0)
-            mu[static_cast<size_t>(nodeIndex)] += shift;
-      }
+      if (accumulateLevelFactors(forest) < 2) return false;
+      drawLevelSplit(forest, 0.0, shiftOut);
       return true;
     }
+  }
+
+  /// Each tree's factor on the forest's level, over its occupied leaves: tree
+  /// t's leaves move together by c_t, and their prior gives c_t the
+  /// independent factor N(m_t, v_t) with v_t = 1 / P_t, P_t = sum_l 1/tau_l^2
+  /// and m_t = -(sum_l mu_l/tau_l^2) / P_t, tau_l the leaf's prior sd (its
+  /// tree's, its group's under blocks() of unequal counts). Writes v_t to
+  /// levelVariance_ and m_t to levelDraw_, v_t = 0 marking a tree that sits
+  /// out, and leaves each visited tree's bottom list in its scratch for
+  /// drawLevelSplit. Returns the number of trees that can move. Draws
+  /// nothing and writes no state: the warm pass runs it for the scratch it
+  /// sizes alone.
+  ///
+  /// A tree sits out when its obs-to-leaf map is marked for rebuild, when a
+  /// leaf's prior sd is not positive, and, for a constrained leaf, when it has
+  /// an empty leaf (ConstrainedLeafModel). The first, because a move is
+  /// fit-preserving only where the roll reads tree t's cached old fits as
+  /// mu[leafOf], and a stale map does not name this tree's leaves at all: it
+  /// is all-root, which the roll reads as a cached zero, so shifting the
+  /// leaves under it would leave a constant in the residual that totalFits
+  /// then carries for the rest of the run. Rebuilding here instead is refused
+  /// - it clears the mark, which makes the fused suffstat pass eligible a
+  /// sweep early and moves every draw after it.
+  std::size_t accumulateLevelFactors(Forest<L, ResidT>& forest) {
+    size_t m = forest.numTrees;
+    levelVariance_.assign(m, 0.0);
+    levelDraw_.assign(m, 0.0);
+    size_t numEligible = 0;
+    for (size_t t = 0; t < m; ++t) {
+      if (forest.leafOfStale[t] != 0) continue;
+      TreeLeafScale<L, ResidT> treeScale(forest, t);
+      Tree& tree(forest.trees[t]);
+      const std::vector<double>& mu(forest.muByTree[t]);
+      assert(mu.size() >= tree.nodes.size());
+      tree.bottomScratch.clear();
+      tree.fillBottom(0, tree.bottomScratch);
+      double precisionSum = 0.0, weightedSum = 0.0;
+      bool eligible = true;
+      auto accumulate = [&](int32_t nodeIndex, double sd) {
+        if (!eligible || tree.leafIsEmpty(nodeIndex)) return;
+        if (!(sd > 0.0)) {
+          eligible = false;
+          return;
+        }
+        double precision = 1.0 / (sd * sd);
+        precisionSum += precision;
+        weightedSum += mu[static_cast<size_t>(nodeIndex)] * precision;
+      };
+      if constexpr (ConstrainedLeafModel<L>) {
+        for (int32_t nodeIndex : tree.bottomScratch)
+          if (tree.leafIsEmpty(nodeIndex)) eligible = false;
+        if (eligible)
+          forest.leaf.priorSdsForTree(tree, tree.bottomScratch, mu.data(),
+                                      forest.k, accumulate);
+      } else {
+        for (int32_t nodeIndex : tree.bottomScratch)
+          accumulate(nodeIndex, forest.leaf.scale / forest.k);
+      }
+      if (!eligible || !(precisionSum > 0.0)) continue;
+      levelVariance_[t] = 1.0 / precisionSum;
+      levelDraw_[t] = -weightedSum / precisionSum;
+      ++numEligible;
+    }
+    return numEligible;
+  }
+
+  /// The split across trees of a level move whose total is \p target, after
+  /// accumulateLevelFactors: X_t ~ N(m_t, v_t) for each tree that can move,
+  /// one normal each in tree order, then c = X - v (1'X - target) / V with
+  /// V = 1'v, the conditional of c given 1'c = target. Adds c_t to every
+  /// occupied leaf of tree t and returns the c_t applied, summed in tree
+  /// order. shiftOut, when non-null, receives c (numTrees values, 0 for a
+  /// tree that sat out). Leaves totalFits to the caller.
+  double drawLevelSplit(Forest<L, ResidT>& forest, double target,
+                        double* shiftOut) {
+    size_t m = forest.numTrees;
+    double sumDraw = 0.0, sumVariance = 0.0;
+    for (size_t t = 0; t < m; ++t) {
+      if (!(levelVariance_[t] > 0.0)) continue;
+      levelDraw_[t] += std::sqrt(levelVariance_[t]) *
+                       ext_rng_simulateStandardNormal(rng_);
+      sumDraw += levelDraw_[t];
+      sumVariance += levelVariance_[t];
+    }
+
+    double ratio = (sumDraw - target) / sumVariance;
+    double applied = 0.0;
+    for (size_t t = 0; t < m; ++t) {
+      if (!(levelVariance_[t] > 0.0)) continue;
+      double shift = levelDraw_[t] - levelVariance_[t] * ratio;
+      if (shiftOut != nullptr) shiftOut[t] = shift;
+      applied += shift;
+      Tree& tree(forest.trees[t]);
+      std::vector<double>& mu(forest.muByTree[t]);
+      for (int32_t nodeIndex : tree.bottomScratch)
+        if (!tree.leafIsEmpty(nodeIndex))
+          mu[static_cast<size_t>(nodeIndex)] += shift;
+    }
+    return applied;
   }
 
   /// The forests a move along the scale orbit (mu, k) -> (r mu, k / r) acts
@@ -10159,8 +10302,9 @@ private:
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and
-  // the unconstrained draw u_t. Chain-owned so the step allocates nothing
-  // after the first sweep.
+  // the per-tree mean m_t, then the unconstrained draw X_t. Chain-owned so
+  // neither level move allocates once sized: the zero-sum step after its
+  // first sweep, the shared move after prepareSharedLevelShift.
   std::vector<double> levelVariance_, levelDraw_;
   // Whether each forest's structural mixture proposes nothing, refreshed once
   // per sweep before the level step. Chain-owned so the sweep allocates

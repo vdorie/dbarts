@@ -208,18 +208,21 @@ concept ParamScoringLeafModel =
 /// so a per-leaf prior sd varies within the tree (the monotone leaf's
 /// c-inflation: a leaf with a constrained neighbor draws at
 /// cInflation * scale / k and the rest at scale / k). A leaf-level shift
-/// reads the per-leaf sd through it, and a tree carrying an empty leaf is
-/// out of its reach: the empty leaf is pinned at zero and bounds its
-/// occupied neighbors, so a shift restricted to the occupied ones can leave
-/// the cone. No unconstrained leaf declares it, and the seam compiles out to
-/// the common scale / k.
+/// reads the per-leaf sds through it, one tree at a time, and a tree
+/// carrying an empty leaf is out of its reach: the empty leaf carries a
+/// value that bounds its occupied neighbors, so a shift restricted to the
+/// occupied ones can leave the cone. priorSdsForTree calls
+/// visit(node, sd) for each leaf of \p bottoms in order and allocates
+/// nothing once its scratch has held a tree of that many leaves. No
+/// unconstrained leaf declares it, and the seam compiles out to the common
+/// scale / k.
 template <typename L>
 concept ConstrainedLeafModel =
   requires(const L leaf, const Tree& tree,
-           const std::vector<std::int32_t>& bottoms, std::int32_t node,
-           const double* mu, double k) {
-    { leaf.priorSdForLeaf(tree, bottoms, node, mu, k) }
-      -> std::same_as<double>;
+           const std::vector<std::int32_t>& bottoms, const double* mu,
+           double k, void (*visit)(std::int32_t, double)) {
+    { leaf.priorSdsForTree(tree, bottoms, mu, k, visit) }
+      -> std::same_as<void>;
   };
 
 /// Optional seam for a leaf whose prior over leaf values is normalized per
@@ -1865,18 +1868,26 @@ struct MonotoneConstantGaussianLeaf {
   double priorSd(double k, bool constrained) const {
     return (constrained ? cInflation : 1.0) * scale / k;
   }
-  /// The ConstrainedLeafModel seam: leaf `node`'s own prior sd, read off the
-  /// cone geometry rather than assumed common over the tree. `mu` supplies
-  /// the neighbor values the bound walk reads; only the constrained/free
-  /// verdict is used here, and that is a function of the structure alone.
-  double priorSdForLeaf(const Tree& tree,
-                        const std::vector<std::int32_t>& bottoms,
-                        std::int32_t node, const double* mu, double k) const {
-    double a, b;
-    bool constrained;
-    monotoneNeighborBounds(tree, *data, directions.data(), bottoms, node, mu,
-                           nullptr, 0, scratch, &a, &b, &constrained);
-    return priorSd(k, constrained);
+  /// The ConstrainedLeafModel seam: each leaf's own prior sd, read off the
+  /// cone geometry rather than assumed common over the tree. The geometry is
+  /// built once for the tree, as drawParametersForTree builds it, so the
+  /// scratch it reuses is the one the tree's own leaf draw sized. `mu`
+  /// supplies the neighbor values the bound walk reads; only the
+  /// constrained/free verdict is used here, and that is a function of the
+  /// structure alone.
+  template <typename Visit>
+  void priorSdsForTree(const Tree& tree,
+                       const std::vector<std::int32_t>& bottoms,
+                       const double* mu, double k, Visit&& visit) const {
+    scratch.geometry.build(tree, *data, bottoms);
+    for (std::size_t row = 0; row < bottoms.size(); ++row) {
+      double a, b;
+      bool constrained;
+      monotoneBoundsFromGeometry(scratch.geometry, directions.data(),
+                                 bottoms.size(), row, mu, nullptr, 0, &a, &b,
+                                 &constrained);
+      visit(bottoms[row], priorSd(k, constrained));
+    }
   }
   void posterior(double sumWeights, double sumWeightedResponse,
                  double residualVariance, double priorStdDev, double* mean,

@@ -206,7 +206,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x69badf29e16961a9ULL
+#  define DBARTS_C_API_HASH 0x53203d6daa08b4f7ULL
 #endif
 
 #ifdef __cplusplus
@@ -717,6 +717,28 @@ typedef enum {
 /// answers 0; DBARTS_INVALID_ARGUMENT on a sigma that is not finite and
 /// positive.
 ///
+/// drawSharedLevelShift draws, from this chain's generator, the level the
+/// forest shares with a Gaussian level the caller holds, and moves the forest
+/// by it. precision and location are the caller's Gaussian factor on the
+/// amount S its own level falls by, on the original response scale (the
+/// latent's, for a binary response): its exact conditional along exactly the
+/// levels it will lower by S, computed from its state at the call. Precision
+/// 0 is a flat factor on such a level. A caller with no level to lower must
+/// not call: the forest would rise by S with nothing to compensate it. On
+/// DBARTS_OK the chain has added S to the forest's fit on every training row
+/// and lowered its offset by S, so that fit plus offset is unchanged on every
+/// row, and has written S to *shift; the caller then lowers its own level by
+/// exactly S before it next conditions on the forest. The lowered offset is
+/// the chain's own, as after setOffset, until the hook writes it again or a
+/// sampler-wide offset replaces it. S is 0, with nothing drawn, when no tree
+/// can move this sweep. DBARTS_UNSUPPORTED, nothing drawn or touched, unless
+/// the sampler has one mean forest of constant or monotone constant leaves,
+/// no combiner, no variance forest, double residual storage, and a gaussian
+/// response with normal errors or a probit response: properties fixed at
+/// creation. DBARTS_INVALID_ARGUMENT, nothing drawn or touched, on a
+/// precision negative or not finite, a location not finite, or a factor that
+/// is not finite once converted to the forest's internal scale.
+///
 /// The library sets structSize to its own sizeof, as it does in dbarts_draw,
 /// so a consumer reads a member appended after the header it was built against
 /// through DBARTS_HAS_FIELD(dbarts_chain_view, view, member). internal is the
@@ -727,7 +749,9 @@ typedef enum {
 typedef struct dbarts_chain_view_t dbarts_chain_view;
 #define DBARTS_CHAIN_VIEW_OPS(X) \
   X(int, setOffset, (dbarts_chain_view* view, const double* offset)) \
-  X(int, setSigma, (dbarts_chain_view* view, double sigma))
+  X(int, setSigma, (dbarts_chain_view* view, double sigma)) \
+  X(int, drawSharedLevelShift, (dbarts_chain_view* view, double precision, \
+                                double location, double* shift))
 #define DBARTS_CHAIN_VIEW_MEMBER(ret, name, params) ret (*name) params;
 struct dbarts_chain_view_t {
   size_t structSize; ///< the library sets it

@@ -665,6 +665,9 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
       bartcore::SweepHook onSweep = sampler->sweepHook.prepareRun(
         shape.numChains, shape.numObservations,
         sigmaIsPinned(samplerOf(sampler)));
+      // a hook's views may draw the shared level, which allocates nothing
+      // only on buffers sized here, on this thread, before any worker starts
+      if (onSweep.fn != nullptr) samplerOf(sampler).prepareSharedLevelShift();
       // The registered observer is adapted to the shipped draw struct one draw
       // at a time; an empty hook when nothing is registered. The interrupt
       // poll is the R route's, so a pending interrupt cancels the run at the
