@@ -19,7 +19,7 @@ descriptive" was picked with the results in view; it describes where an effect s
   (0.002) at 1 or more. In the long runs, the shipped logistic sampler's k reaches below 0.05 (a cut chosen after the
   data, descriptive) in 2 of the 36 runs where the move's does; under probit, in 30 of 36. Probit has a rescaling step that moves k; logistic has none.
 - **Under probit, the shipped sampler, the told fit and the move agree within about a point in the interior and on
-  individual, average and treated effects.** Subgroup effects are the exception for the move: move minus shipped
+  individual effects, and within noise on average and treated effects.** Subgroup effects are the exception for the move: move minus shipped
   reads -0.020 (0.007) at moderate prevalence and +0.019 (0.009) with propensity and weights. All three arms cover
   interior probabilities about 1 point under 0.90 pooled over rows (0.891 (0.003), 0.894 (0.002), 0.890 (0.003))
   and 1 to 2 points under per fit (0.879 (0.004), 0.884 (0.004), 0.879 (0.005)), so that shortfall is not k's; the told fit reaches 0.895 (0.005) per fit at ten
@@ -47,7 +47,7 @@ collapsed *move*, which rescales the leaves and k together. Shipped minus told r
 getting k right would close with today's tree moves; move minus told checks the move. Coverage is pooled over the
 rows of a replication and then over replications, as the study fixed in advance. Coverage per fit, each
 replication counted once, is a weighting added after the data; it is given beside the pooled figure where the two
-differ, and never alone. Any weighting by the data keeps an exact sampler at 0.90, so neither is privileged. Rows are labeled near 0 or 1 when their probability, as the data
+differ. Any weighting by the data keeps an exact sampler at 0.90, so neither is privileged. Rows are labeled near 0 or 1 when their probability, as the data
 estimate it, falls outside 0.01 to 0.99, and interior otherwise.
 
 **Long runs.** For simulated, designed and real data alike, a default interval is also scored against a long run:
