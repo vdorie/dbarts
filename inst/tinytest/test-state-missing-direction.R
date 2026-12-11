@@ -144,31 +144,41 @@ local({
       next
     }
     met[[arm]] <- TRUE
-    other <- make(filled, seed)
-    invisible(other$run(5L, 1L))
-    # a state does not bring its cut points, and the filled column derives
-    # others than the holed one, so the state's are set by hand first
-    other$setCutPoints(attr(stale, "cutPoints"))
+    recipientOf <- function() {
+      sampler <- make(filled, seed)
+      invisible(sampler$run(5L, 1L))
+      # a state does not bring its cut points, and the filled column derives
+      # others than the holed one, so the state's are set by hand first
+      sampler$setCutPoints(attr(stale, "cutPoints"))
+      sampler
+    }
+    other <- recipientOf()
     expect_identical(
       withVisible(other$setState(stale)),
       list(value = FALSE, visible = TRUE),
       info = arm
     )
     if (arm == "alone") {
+      # refused, the sampler left its twin that made no call: its state
+      # field, the state its engine holds and its next draws
       contradicting <- stale
       attr(contradicting, "missing.columns")[2L] <- FALSE
-      other$storeState()
-      before <- other$state
+      refusing <- recipientOf()
+      twin <- recipientOf()
+      field <- refusing$state
       for (force in c(FALSE, TRUE)) {
         expect_error(
-          other$setState(contradicting, forceUpdate = force),
+          refusing$setState(contradicting, forceUpdate = force),
           "state is not consistent with this sampler",
           fixed = TRUE,
           info = arm
         )
       }
-      other$storeState()
-      expect_identical(other$state, before, info = arm)
+      expect_identical(refusing$state, field, info = arm)
+      refusing$storeState()
+      twin$storeState()
+      expect_identical(refusing$state, twin$state, info = arm)
+      expect_identical(refusing$run(0L, 3L), twin$run(0L, 3L), info = arm)
     }
     fill(source)
     source$storeState()

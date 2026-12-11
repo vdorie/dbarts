@@ -292,10 +292,12 @@ local({
     warm$getTrees(current = TRUE)
   )
 
-  # the answers of an unforced and then a forced setState of a state, or the
-  # error of each, the sampler as it was after an error
-  answersOf <- function(state, sampler = recipientOf()) {
-    before <- stateOf(sampler)
+  # the answers of an unforced and then a forced setState of a state into a
+  # sampler `build` makes, or the error of each; after an error the sampler
+  # is its twin that made no call: its state field, the state its engine
+  # holds and its next draws
+  answersOf <- function(state, build = recipientOf) {
+    sampler <- build()
     field <- sampler$state
     answers <- lapply(c(FALSE, TRUE), function(force) {
       tryCatch(
@@ -304,8 +306,10 @@ local({
       )
     })
     if (identical(answers[[1L]], inconsistent)) {
-      expect_identical(stateOf(sampler), before)
+      twin <- build()
       expect_identical(sampler$state, field)
+      expect_identical(stateOf(sampler), stateOf(twin))
+      expect_identical(sampler$run(0L, 3L), twin$run(0L, 3L))
     }
     answers
   }
@@ -324,8 +328,8 @@ local({
   )
   expect_identical(answersOf(recordedAs(NULL)), list(declined, forced))
 
-  # across grids: the sampler's points on a are three of its own, and a
-  # threshold the state holds on a is none of them
+  # across grids: the sampler's points on a are three of its own, and not
+  # every threshold the state holds on a is one of them
   coarseOf <- function() {
     sampler <- recipientOf()
     points <- attr(stateOf(sampler), "cutPoints")[[1L]][c(25L, 50L, 75L)]
@@ -338,10 +342,10 @@ local({
   expect_identical(length(coarse), 3L)
   expect_false(all(values[forest$tree.vars == 1L] %in% coarse))
   expect_identical(
-    answersOf(recordedAs(c(FALSE, FALSE)), coarseOf()),
+    answersOf(recordedAs(c(FALSE, FALSE)), coarseOf),
     list(inconsistent, inconsistent)
   )
-  expect_identical(answersOf(st, coarseOf()), list(declined, forced))
+  expect_identical(answersOf(st, coarseOf), list(declined, forced))
 })
 
 # ---- columns -----------------------------------------------------------------
