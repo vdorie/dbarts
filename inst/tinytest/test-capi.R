@@ -111,9 +111,12 @@ expect_false(identical(hashes$text, "0x69badf29e16961a9"))
 # this header's with the fit callback's result taken const: a token blind to
 # that type's parameter list would read it
 expect_false(identical(hashes$text, "0x68dd56c5fa1d1b78"))
+# the token before the chain view's shared level move: an operation appended
+# to the view moves both its operations' text and its layout
+expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0xf41da14c3deb350d")
+expect_identical(hashes$text, "0x8a9c14b4c33496fb")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and

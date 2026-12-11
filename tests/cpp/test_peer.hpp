@@ -408,7 +408,19 @@ struct TestPeer {
   static bool drawLevelShift(Chain<L, R>& chain, double* shiftOut) {
     return chain.drawLevelShift(chain.forests_[0], shiftOut);
   }
-  /// The same step on forest f.
+  /// The per-tree level factors the last accumulation sized (prepared for
+  /// the shared level move, or written by either level move).
+  template <IntegrableLeafModel L, typename R>
+  static std::size_t levelFactorCount(const Chain<L, R>& chain) {
+    return chain.levelVariance_.size();
+  }
+  /// Marks forest 0's tree t for a rebuild of its obs-to-leaf map, as a prior
+  /// draw does, leaving the map and the leaves as they are.
+  template <IntegrableLeafModel L, typename R>
+  static void markLeafOfStale(Chain<L, R>& chain, std::size_t t) {
+    chain.forests_[0].leafOfStale[t] = 1;
+  }
+  /// The zero-sum step on forest f.
   template <IntegrableLeafModel L, typename R>
   static bool drawForestLevelShift(Chain<L, R>& chain, std::size_t f) {
     return chain.drawLevelShift(chain.forests_[f]);

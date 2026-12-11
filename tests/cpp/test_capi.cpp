@@ -151,6 +151,19 @@ struct ChainSpy final : ChainView {
     sigma = value;
     ++sigmaWrites;
   }
+  /// Answers outcome, writing levelShift and naming the offset buffer only
+  /// where that is done.
+  LevelShiftOutcome outcome = LevelShiftOutcome::done;
+  double levelShift = 0.0;
+  int levelCalls = 0;
+  LevelShiftOutcome drawSharedLevelShift(double, double, double* buffer,
+                                         double* shift) override {
+    ++levelCalls;
+    if (outcome != LevelShiftOutcome::done) return outcome;
+    offset = buffer;
+    *shift = levelShift;
+    return outcome;
+  }
 };
 
 /// What a probing hook saw, and each operation's status in call order.
