@@ -296,11 +296,8 @@ found <- FALSE
 for (seed in 1:40) {
   donor <- stored(make(holedF, seed = seed))
   holder <- make()
-  taken <- tryCatch(
-    is.null(holder$setState(donor, forceUpdate = TRUE)),
-    error = function(e) FALSE
-  )
-  if (taken && length(unlist(aloneRight(holder))) > 0L) {
+  holder$setState(donor, forceUpdate = TRUE)
+  if (length(unlist(aloneRight(holder))) > 0L) {
     found <- TRUE
     break
   }

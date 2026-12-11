@@ -294,11 +294,13 @@ expect_equal(
 
 # ---- a rule sending every level one way (dec-B378) ----
 
-# One tree, split once on f: no level right, a missing value right. On a
-# sampler whose f has never held one the rule is malformed. Where f holds
-# one it installs as stored; where f has held one and is complete again it
-# is built, declined for its empty side and, forced, installed with that
-# side merged.
+# One tree, split once on f: no level right, a missing value right. In a
+# state whose record says f could not be missing, into a sampler whose f has
+# never held one, the rule contradicts the record and the state is refused.
+# Where f holds one it installs as stored; where f has held one and is
+# complete again it is built, declined for its empty side and, forced,
+# installed with that side merged, the state's record saying f could not be
+# missing or not.
 oneWay <- function(sampler) {
   sampler$storeState()
   state <- sampler$state
@@ -347,6 +349,8 @@ expect_identical(held$state, field)
 expect_false(identical(field, refilled))
 expect_true(held$setState(field))
 expect_identical(nrow(held$getTrees()), 1L)
+expect_identical(attr(oneWay(never), "missing.columns"), c(FALSE, FALSE, FALSE))
+expect_identical(held$setState(oneWay(never)), FALSE)
 
 # ---- row by row, a first missing value that would empty a leaf ----
 

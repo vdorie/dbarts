@@ -217,7 +217,11 @@ expect_identical(
 
 # a donor factor that held missing values, into a recipient of the same
 # columns that holds none: its split of the missing values alone is cut
-# back, and the donor reads the same in either order of the columns
+# back, and the donor reads the same in either order of the columns. Its
+# state goes in by setState the same way: declined, the sampler as it was,
+# and forced, that split merged into one leaf, the trees the forced warm
+# start's; refused only where the state's record says f could not be
+# missing, on the sampler's grid or across grids
 local({
   set.seed(4L, sample.kind = "Rejection")
   n <- 200L
@@ -251,6 +255,93 @@ local({
   expect_false(inOrder[[1L]])
   expect_true(grepl("pruned", inOrder[[2L]], fixed = TRUE))
   expect_identical(outcome(c("f", "a")), inOrder)
+
+  donor$storeState()
+  st <- donor$state
+  expect_identical(attr(st, "missing.columns"), c(FALSE, TRUE))
+  # built twice the same way, two recipients are the same sampler
+  recipientOf <- function() {
+    dbarts::dbarts(
+      y ~ .,
+      noMissing,
+      n.trees = 30L,
+      control = control,
+      seed = 5L
+    )
+  }
+  declined <- list(value = FALSE, visible = TRUE)
+  forced <- list(value = NULL, visible = FALSE)
+  inconsistent <- "state is not consistent with this sampler"
+  recipient <- recipientOf()
+  twin <- recipientOf()
+  field <- recipient$state
+  expect_identical(withVisible(recipient$setState(st)), declined)
+  expect_identical(recipient$state, field)
+  expect_identical(stateOf(recipient), stateOf(twin))
+  expect_identical(recipient$run(0L, 3L), twin$run(0L, 3L))
+  expect_identical(
+    withVisible(recipient$setState(st, forceUpdate = TRUE)),
+    forced
+  )
+  expect_true(recipient$setState(recipient$state))
+  # the donor's last kept draw, its live trees, which the state holds
+  warm <- recipientOf()
+  expect_null(warm$installTrees(donor, samples = 3L, forceUpdate = TRUE))
+  expect_equal(
+    recipient$getTrees(current = TRUE),
+    warm$getTrees(current = TRUE)
+  )
+
+  # the answers of an unforced and then a forced setState of a state, or the
+  # error of each, the sampler as it was after an error
+  answersOf <- function(state, sampler = recipientOf()) {
+    before <- stateOf(sampler)
+    field <- sampler$state
+    answers <- lapply(c(FALSE, TRUE), function(force) {
+      tryCatch(
+        withVisible(sampler$setState(state, forceUpdate = force)),
+        error = conditionMessage
+      )
+    })
+    if (identical(answers[[1L]], inconsistent)) {
+      expect_identical(stateOf(sampler), before)
+      expect_identical(sampler$state, field)
+    }
+    answers
+  }
+  recordedAs <- function(record) {
+    state <- st
+    attr(state, "missing.columns") <- record
+    state
+  }
+  expect_identical(
+    answersOf(recordedAs(c(TRUE, FALSE))),
+    list(inconsistent, inconsistent)
+  )
+  expect_identical(
+    answersOf(recordedAs(c(FALSE, TRUE))),
+    list(declined, forced)
+  )
+  expect_identical(answersOf(recordedAs(NULL)), list(declined, forced))
+
+  # across grids: the sampler's points on a are three of its own, and a
+  # threshold the state holds on a is none of them
+  coarseOf <- function() {
+    sampler <- recipientOf()
+    points <- attr(stateOf(sampler), "cutPoints")[[1L]][c(25L, 50L, 75L)]
+    sampler$setCutPoints(points, 1L)
+    sampler
+  }
+  forest <- st[[1L]]$forests[[1L]]
+  values <- readBin(forest$tree.values, "double", length(forest$tree.vars))
+  coarse <- attr(stateOf(coarseOf()), "cutPoints")[[1L]]
+  expect_identical(length(coarse), 3L)
+  expect_false(all(values[forest$tree.vars == 1L] %in% coarse))
+  expect_identical(
+    answersOf(recordedAs(c(FALSE, FALSE)), coarseOf()),
+    list(inconsistent, inconsistent)
+  )
+  expect_identical(answersOf(st, coarseOf()), list(declined, forced))
 })
 
 # ---- columns -----------------------------------------------------------------

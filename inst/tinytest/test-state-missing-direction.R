@@ -5,8 +5,9 @@
 # leaves the fill emptied as the forced update merged them; without force the
 # state is declined where a leaf would merge and installed as stored where
 # none would. A sampler built over the filled rows has never seen the columns
-# missing: it refuses the state, or declines it and, forced, installs it with
-# the directions dropped.
+# missing: it declines the state and, forced, installs it with the directions
+# dropped and a split of the missing values alone merged, and refuses it only
+# where the state's own record says the column could not be missing.
 source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
@@ -92,51 +93,102 @@ sampler$storeState()
 expect_identical(sampler$state, forced)
 expect_null(sampler$setState(stale, forceUpdate = TRUE))
 expect_identical(dbarts:::dataMissingSeen(sampler$data), c(TRUE, TRUE, FALSE))
-# a rule that sends every level one way is malformed where the column has
-# never held a missing value, and a state holding one is refused; a state
-# without one is declined for the directions the column cannot route and,
-# forced, installs with them dropped. Which of the two a fit stores is its
-# draws', so seeds are tried until each has been met
+# rules on a factor column of `levels` levels, in a getTrees listing, that
+# split its missing values alone: every level reaching one sent one way, and
+# the missing values, which reach it, the other
+aloneSplits <- function(trees, column, levels) {
+  count <- 0L
+  for (rows in split(seq_len(nrow(trees)), trees$tree)) {
+    node <- 0L
+    walk <- function(reaching, missingReaches) {
+      node <<- node + 1L
+      row <- trees[rows[node], ]
+      if (row$var < 0L) {
+        return(invisible())
+      }
+      if (row$var != column) {
+        walk(reaching, missingReaches)
+        walk(reaching, missingReaches)
+        return(invisible())
+      }
+      sides <- strsplit(row$directions, "", fixed = TRUE)[[1L]]
+      reached <- unique(sides[reaching])
+      if (missingReaches && length(reached) == 1L && reached != row$missing) {
+        count <<- count + 1L
+      }
+      walk(reaching & sides == "L", missingReaches && row$missing == "L")
+      walk(reaching & sides == "R", missingReaches && row$missing == "R")
+    }
+    walk(rep(TRUE, levels), TRUE)
+  }
+  count
+}
+# a state from a sampler whose columns held missing values is declined for
+# the directions the columns cannot route and, forced, installs with them
+# dropped and every split of f's missing values alone merged into one leaf,
+# whether it holds such a split or not; with its record saying f could not
+# be missing, a state holding one contradicts the record and is refused.
+# Which of the two a fit stores is its draws', so seeds are tried until each
+# has been met
 forcedValue <- list(value = NULL, visible = FALSE)
 local({
-  met <- c(declined = FALSE, refused = FALSE)
+  met <- c(alone = FALSE, none = FALSE)
   for (seed in 17:60) {
     source <- make(holed, seed)
     invisible(source$run(50L, 3L))
     source$storeState()
     stale <- source$state
+    alone <- aloneSplits(source$getTrees(current = TRUE), 2L, nlevels(filled$f))
+    arm <- if (alone > 0L) "alone" else "none"
+    if (met[[arm]]) {
+      next
+    }
+    met[[arm]] <- TRUE
     other <- make(filled, seed)
     invisible(other$run(5L, 1L))
     # a state does not bring its cut points, and the filled column derives
     # others than the holed one, so the state's are set by hand first
     other$setCutPoints(attr(stale, "cutPoints"))
-    status <- tryCatch(other$setState(stale), error = conditionMessage)
-    arm <- if (isFALSE(status)) "declined" else "refused"
-    if (met[[arm]]) {
-      next
-    }
-    met[[arm]] <- TRUE
-    if (arm == "refused") {
-      expect_identical(status, "state is not consistent with this sampler")
-    } else {
-      fill(source)
-      source$storeState()
-      expect_identical(
-        withVisible(other$setState(stale, forceUpdate = TRUE)),
-        forcedValue
-      )
+    expect_identical(
+      withVisible(other$setState(stale)),
+      list(value = FALSE, visible = TRUE),
+      info = arm
+    )
+    if (arm == "alone") {
+      contradicting <- stale
+      attr(contradicting, "missing.columns")[2L] <- FALSE
       other$storeState()
-      expect_false(any(sendsRight(other$state)))
-      expect_identical(
-        other$state[[1L]]$forests[[1L]]$tree.vars,
-        source$state[[1L]]$forests[[1L]]$tree.vars
-      )
+      before <- other$state
+      for (force in c(FALSE, TRUE)) {
+        expect_error(
+          other$setState(contradicting, forceUpdate = force),
+          "state is not consistent with this sampler",
+          fixed = TRUE,
+          info = arm
+        )
+      }
+      other$storeState()
+      expect_identical(other$state, before, info = arm)
     }
+    fill(source)
+    source$storeState()
+    expect_identical(
+      withVisible(other$setState(stale, forceUpdate = TRUE)),
+      forcedValue,
+      info = arm
+    )
+    other$storeState()
+    expect_false(any(sendsRight(other$state)), info = arm)
+    expect_identical(
+      other$state[[1L]]$forests[[1L]]$tree.vars,
+      source$state[[1L]]$forests[[1L]]$tree.vars,
+      info = arm
+    )
     if (all(met)) {
       break
     }
   }
-  expect_identical(met, c(declined = TRUE, refused = TRUE))
+  expect_identical(met, c(alone = TRUE, none = TRUE))
 })
 for (route in list(sampler, duplicate, reloaded)) {
   route$storeState()
