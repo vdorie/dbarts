@@ -458,7 +458,14 @@ run <- sampler$run(
 )
 expect_identical(dim(run$callback), c(3L, 5L, 2L))
 expect_identical(aperm(run$callback, c(3L, 2L, 1L)), fit$callback)
-expect_identical(run$callback[1L, , ], colMeans(run$train))
+# the mean callback sums in a double in row order, as Reduce does; colMeans
+# sums in a long double, which on some platforms rounds differently
+expect_identical(
+  run$callback[1L, , ],
+  apply(run$train, c(2L, 3L), function(fits) {
+    Reduce(`+`, fits, 0) / length(fits)
+  })
+)
 
 # ---- failures ----
 
