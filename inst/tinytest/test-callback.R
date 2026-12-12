@@ -87,7 +87,7 @@ for (refusal in refusals) {
   )
   expect_true(
     grepl(refusal$pattern, fitError$message, fixed = TRUE),
-    info = fitError$message
+    info = refusal$pattern
   )
   expect_null(fitError$call)
   expect_error(
@@ -284,6 +284,10 @@ for (family in c("multinomial", "ordinal", "nbinom")) {
 indexArms <- list(
   gaussian = list(response = y, family = "gaussian"),
   multinomial = list(response = y.multi, family = "multinomial"),
+  multinomial.counts = list(
+    response = cbind(a = rpois(n, 2), b = rpois(n, 2), c = rpois(n, 2) + 1),
+    family = "multinomial"
+  ),
   ordinal = list(response = y.ordinal, family = "ordinal"),
   nbinom = list(response = y.count, family = "nbinom")
 )
