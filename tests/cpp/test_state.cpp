@@ -1280,7 +1280,7 @@ static void testStateValueFloors() {
     edited.chains[0].sigma = value;
     sigmaFloor = sigmaFloor && refused(*gaussian, own, edited);
   }
-  for (double value : {-1.0, inf, -inf}) {
+  for (double value : {-1.0, -inf}) {
     SamplerStateData edited(own);
     edited.chains[0].forests[0].k = value;
     kFloor = kFloor && refused(*gaussian, own, edited);
@@ -1294,8 +1294,7 @@ static void testStateValueFloors() {
   }
   check(sigmaFloor, "value floors: a sigma that is not positive and finite "
                     "is refused");
-  check(kFloor, "value floors: under a finite-scale prior a k that is "
-                "negative or infinite is refused");
+  check(kFloor, "value floors: a negative k is refused");
   check(transformFloor, "value floors: a response transform that is not "
                         "finite is refused");
   {
@@ -1312,32 +1311,17 @@ static void testStateValueFloors() {
           "value floors: the smallest positive sigma and k install");
   }
 
-  // k = +Inf is what a draw under an infinite scale reaches, and a scale
-  // whose square is past 2^970 can overflow a draw to it too
-  for (double scale : {inf, 1e150, 1e140}) {
+  // k = +Inf installs under any prior and is the k the sampler holds. A
+  // sweep from it pins every leaf at zero; k's conditional given them is
+  // proper under a finite scale, so the sweep's k draw leaves infinity, and
+  // has no finite draw under an infinite scale, where k stays
+  for (double scale : {inf, 1e140, 2.0}) {
     SamplerOptions options = finiteK;
     options.kHyperprior.scale = scale;
     auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261107u);
     sampler->run(5, 0, empty);
     SamplerStateData state;
     sampler->getState(state);
-    SamplerStateData infinite(state);
-    infinite.chains[0].forests[0].k = inf;
-    bool reachable = scale * scale > 0x1p970;
-    if (reachable) {
-      check(installs(*sampler, infinite),
-            "value floors: k = +Inf installs where the prior's scale lets a "
-            "draw reach it");
-      SamplerStateData held;
-      sampler->getState(held);
-      check(std::isinf(held.chains[0].forests[0].k) && sampler->setState(
-              state, nullptr),
-            "value floors: and is the k the sampler holds");
-    } else {
-      check(refused(*sampler, state, infinite),
-            "value floors: k = +Inf is refused under a scale no draw "
-            "overflows");
-    }
     bool belowRefused = true;
     for (double value : {-1.0, -inf}) {
       SamplerStateData edited(state);
@@ -1346,21 +1330,27 @@ static void testStateValueFloors() {
     }
     check(belowRefused, "value floors: a negative k is refused under each of "
                         "these scales");
-  }
-  // a df of 1e308 lets a draw under a scale of 2 overflow k^2 to +Inf
-  // (ChiKHyperprior::draw), so a state holding k = +Inf installs under it
-  {
-    SamplerOptions options = finiteK;
-    options.kHyperprior.degreesOfFreedom = 1e308;
-    auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261211u);
-    sampler->run(5, 0, empty);
-    SamplerStateData state;
-    sampler->getState(state);
     SamplerStateData infinite(state);
     infinite.chains[0].forests[0].k = inf;
-    check(installs(*sampler, infinite),
-          "value floors: k = +Inf installs under a df whose draw can overflow "
-          "it");
+    bool installed = installs(*sampler, infinite);
+    SamplerStateData held;
+    sampler->getState(held);
+    check(installed && std::isinf(held.chains[0].forests[0].k),
+          "value floors: k = +Inf installs under any prior and is the k the "
+          "sampler holds");
+    sampler->run(1, 0, empty);
+    sampler->getState(held);
+    double k = held.chains[0].forests[0].k;
+    if (std::isinf(scale)) {
+      sampler->run(3, 0, empty);
+      sampler->getState(held);
+      check(std::isinf(k) && std::isinf(held.chains[0].forests[0].k),
+            "value floors: under an infinite scale k stays at +Inf");
+    } else {
+      check(k > 0.0 && std::isfinite(k) && std::isfinite(held.chains[0].sigma),
+            "value floors: under a finite scale the first sweep draws k off "
+            "+Inf");
+    }
   }
 
   // k = 0 is what a draw writes once k^2 underflows, under any prior: where
@@ -1619,7 +1609,7 @@ static void testStateValueFloors() {
     for (int field = 0; field < 3; ++field) {
       SamplerStateData donor(own);
       if (field == 0) donor.chains[0].sigma = 0.0;
-      if (field == 1) donor.chains[0].forests[0].k = inf;
+      if (field == 1) donor.chains[0].forests[0].k = -1.0;
       if (field == 2) donor.chains[0].fitMax = inf;
       valueRefused = valueRefused &&
         warmVerdictMatchesInstall(*gaussian, donor, live, x.data(), result,

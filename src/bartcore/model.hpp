@@ -4887,9 +4887,9 @@ private:
 /// 0.5 (M + nu); a finite prior scale adds 0.5 / scale^2 to the rate. The
 /// draw is exact and uncapped: under an infinite scale the posterior is
 /// improper, and with little signal k can reach infinity, where the leaf
-/// models pin every leaf at zero and the k draw is skipped for want of a
-/// nonzero sum of squares. An infinite df puts all of the prior's mass, and
-/// so the posterior's, at an infinite k.
+/// models pin every leaf at zero and k's conditional has no finite draw
+/// (update). An infinite df puts all of the prior's mass, and so the
+/// posterior's, at an infinite k.
 struct ChiKHyperprior {
   double degreesOfFreedom = 1.5;
   double scale = HUGE_VAL;  // infinite = flat in the rate term
@@ -4914,6 +4914,23 @@ struct ChiKHyperprior {
     double gammaScale = 1.0 / rate;
     if (!(shape <= DBL_MAX) || !(gammaScale <= DBL_MAX)) return HUGE_VAL;
     return std::sqrt(ext_rng_simulateGamma(rng, shape, gammaScale));
+  }
+
+  /// The k a sweep leaves, from the current \p k and the leaves' statistics:
+  /// a draw from k's full conditional (draw) wherever that is defined and
+  /// proper, whatever \p k is, and \p k unchanged elsewhere, consuming no
+  /// variate. A finite scale makes the conditional proper at any sum of
+  /// squares, zero included, so a k at infinity moves off on the next sweep.
+  double update(ext_rng* rng, double k, double sumSquaredParams,
+                double totalNumLeaves, double leafScale) const {
+    // a NaN sum of squares, which an overflowed leaf quadratic form gives,
+    // defines no conditional
+    if (std::isnan(sumSquaredParams)) return k;
+    // under an infinite scale with every leaf at zero the gamma rate is zero
+    // and the conditional has no finite draw: with no information, k stays,
+    // so a chain at k = Inf there stays at infinity
+    if (sumSquaredParams == 0.0 && !(std::fabs(scale) <= DBL_MAX)) return k;
+    return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
   }
 };
 

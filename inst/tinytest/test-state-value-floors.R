@@ -1,9 +1,8 @@
 # A state holds values no chain could run from only when edited or damaged:
 # setState refuses one with a sigma that is not positive, a k that is
-# negative or is infinite where no draw of its prior reaches it, a
-# response transform that is not finite, a generator whose index is out of
-# range or whose bits are all zero, DART weights that weigh nothing where
-# the forest may split, or ordinal cutpoints out of order, with the message
+# negative, a response transform that is not finite, a generator whose index
+# is out of range or whose bits are all zero, DART weights that weigh nothing
+# where the forest may split, or ordinal cutpoints out of order, with the message
 # every refusal gives and the sampler left as it was; a reload of one is
 # refused the same way, not a crash; and a warm-start donor holding one is
 # refused by its own message. The gamma memo the generator block carries is
@@ -47,10 +46,6 @@ edits <- list(
   },
   "k -1" = function(s) {
     s[[1L]]$forests[[1L]]$k <- -1
-    s
-  },
-  "k Inf under a finite scale" = function(s) {
-    s[[1L]]$forests[[1L]]$k <- Inf
     s
   },
   "fit.scale NA" = function(s) {
@@ -138,7 +133,6 @@ donorRefused <- paste(
 donorEdits <- c(
   "sigma 0",
   "k -1",
-  "k Inf under a finite scale",
   "fit.scale Inf"
 )
 for (edit in donorEdits) {
@@ -152,14 +146,49 @@ for (edit in donorEdits) {
   )
 }
 
-# k = Inf is what a draw under an infinite scale reaches, and installs there
+# a k of NaN is absent, as a state of a sampler holding k fixed records it:
+# the sampler keeps its own k and runs as an unedited copy does
+absent <- own
+absent[[1L]]$forests[[1L]]$k <- NaN
+a <- sampler$copy()
+b <- sampler$copy()
+expect_true(a$setState(absent))
+expect_identical(a$run(0L, 2L), b$run(0L, 2L))
+
+# k = Inf installs under any prior (below for a finite scale), and a sweep from
+# it holds every tree at 0. Under an infinite scale k's conditional given those
+# leaves has no finite draw, so k stays and the fit is one constant
 flat <- make(leaf.prior = normal(chi(1.5, Inf)))
 invisible(flat$run(5L, 1L))
 flat$storeState()
 infinite <- flat$state
 infinite[[1L]]$forests[[1L]]$k <- Inf
-expect_true(flat$copy()$setState(infinite))
 expect_true(flat$copy()$installTrees(infinite))
+stuck <- flat$copy()
+expect_true(stuck$setState(infinite))
+run <- stuck$run(0L, 3L)
+expect_identical(run$k, rep(Inf, 3L))
+expect_equal(as.vector(run$train), rep(mean(range(y)), 3L * n))
+
+# that sampler, diverged under chi(1.5, Inf), warm-starts a fit under
+# chi(1.5, 2), whose first sweep draws k off infinity
+fit <- bart(
+  y ~ x1 + x2 + x3,
+  df,
+  k = chi(1.5, 2),
+  n.trees = 5L,
+  n.samples = 3L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  warm.start = stuck,
+  verbose = FALSE,
+  seed = 1L
+)
+expect_true(
+  all(is.finite(fit$k) & fit$k > 0),
+  info = paste(fit$k, collapse = " ")
+)
 
 # k = 0 is what a draw reaches where the prior's rate term overflows: the
 # sampler's own state installs, a copy and a reload run from it, and it
@@ -272,13 +301,25 @@ offset$storeState()
 expect_true(offset$setState(offset$state))
 expect_true(all(is.finite(offset$run(0L, 2L)$train)))
 
-# a k of 0 installs under any prior, at setState on one forest and on two
-# probit forests that share one k, and as a warm-start donor on one forest
-# (installTrees takes no sampler of several forests), the chain running on
-# from it with its next k positive
+# a k of 0 or Inf installs under any prior, at setState on one forest, one
+# probit forest and two probit forests that share one k, and as a warm-start
+# donor on one forest (installTrees takes no sampler of several forests), the
+# chain running on from it with its next k positive and finite: from Inf a
+# sweep holds every tree at 0, and under a finite scale k's conditional given
+# those leaves is proper
 df.binary <- data.frame(x, y = as.double(y > median(y)))
 forms <- list(
   "one forest" = function(nu) make(leaf.prior = normal(chi(nu, 2))),
+  "one probit forest" = function(nu) {
+    dbarts(
+      y ~ x1 + x2 + x3,
+      df.binary,
+      family = "probit",
+      n.trees = 5L,
+      control = control,
+      leaf.prior = normal(chi(nu, 2))
+    )
+  },
   "two probit forests" = function(nu) {
     dbarts(
       y ~ forest(x1) + forest(x2 + x3),
@@ -292,21 +333,23 @@ forms <- list(
 )
 for (form in names(forms)) {
   for (nu in c(1.5, 0.5)) {
-    info <- paste(form, nu)
     ordinary <- forms[[form]](nu)
     invisible(ordinary$run(5L, 1L))
     ordinary$storeState()
-    zero <- ordinary$state
-    for (f in seq_along(zero[[1L]]$forests)) {
-      zero[[1L]]$forests[[f]]$k <- 0
+    for (value in c(0, Inf)) {
+      info <- paste(form, nu, value)
+      edited <- ordinary$state
+      for (f in seq_along(edited[[1L]]$forests)) {
+        edited[[1L]]$forests[[f]]$k <- value
+      }
+      if (form == "one forest") {
+        expect_true(forms[[form]](nu)$installTrees(edited), info = info)
+      }
+      expect_true(ordinary$setState(edited), info = info)
+      after <- ordinary$run(0L, 2L)
+      expect_true(all(after$k > 0 & is.finite(after$k)), info = info)
+      expect_true(all(is.finite(after$train)), info = info)
     }
-    if (form == "one forest") {
-      expect_true(forms[[form]](nu)$installTrees(zero), info = info)
-    }
-    expect_true(ordinary$setState(zero), info = info)
-    after <- ordinary$run(0L, 2L)
-    expect_true(all(after$k > 0 & is.finite(after$k)), info = info)
-    expect_true(all(is.finite(after$train)), info = info)
   }
 }
 

@@ -3077,15 +3077,7 @@ public:
 
       for (std::size_t f = 0; f < forests_.size(); ++f) {
         Forest<L, ResidT>& forest = forests_[f];
-        // a zero sum of squares under an infinite prior scale would make the
-        // gamma rate zero and k infinite; with no information, keep k. The
-        // sharers draw one k, at the first of them
-        if (!sharers_.empty() && isSharer(f)) {
-          if (f == sharers_.front()) drawSharedK();
-        } else if (forest.updateK && forest.kSumSquaredParams > 0.0) {
-          forest.k = forest.kHyperprior.draw(rng_, forest.kSumSquaredParams,
-                                             forest.kNumLeaves, forest.leaf.scale);
-        }
+        drawForestK(f);
 
         if (forest.useDart) {
           std::memset(forest.splitCounts.data(), 0,
@@ -4069,13 +4061,7 @@ public:
 
         for (std::size_t f = 0; f < forests_.size(); ++f) {
           Forest<L, ResidT>& forest = forests_[f];
-          if (!sharers_.empty() && isSharer(f)) {
-            if (f == sharers_.front()) drawSharedK();
-          } else if (forest.updateK && forest.kSumSquaredParams > 0.0) {
-            forest.k = forest.kHyperprior.draw(rng_, forest.kSumSquaredParams,
-                                               forest.kNumLeaves,
-                                               forest.leaf.scale);
-          }
+          drawForestK(f);
           if (forest.useDart) {
             std::memset(forest.splitCounts.data(), 0,
                         forest.splitCounts.size() * sizeof(std::uint32_t));
@@ -6178,26 +6164,6 @@ public:
     }
   }
 
-  /// Whether a k drawn under \p prior can be +Inf. Under an infinite scale or
-  /// an infinite df that is the draw's limit (ChiKHyperprior::draw), and the
-  /// chain keeps it. Under finite ones the prior's rate term bounds k^2 by
-  /// 2 scale^2 times a unit-scale gamma draw at shape (df + leaves) / 2. For
-  /// a forest of fewer than 2^52 leaves that draw stays below
-  /// (df + 2^53) / 2 up to a factor of 1 + O(df^-1/2), so k^2 overflows only
-  /// where scale^2 (df + 2^53) is within that factor, taken as 2, of the
-  /// largest double.
-  static bool kDrawCanBeInfinite(const ChiKHyperprior& prior) {
-    return !(prior.scale * prior.scale * (0x1p53 + prior.degreesOfFreedom) <=
-             0x1p1023);
-  }
-
-  /// The k prior forest f's draw is made under: the first sharer's for the
-  /// forests that share one total (drawSharedK), else its own.
-  const ChiKHyperprior& kPriorOf(size_t f) const {
-    return !sharers_.empty() && isSharer(f)
-      ? forests_[sharers_.front()].kHyperprior : forests_[f].kHyperprior;
-  }
-
   /// Whether \p weights, one per predictor, could be a DART forest's split
   /// weights: every one finite and not negative, and not all zero.
   static bool dartWeightsAreWellFormed(const std::vector<double>& weights) {
@@ -6236,15 +6202,16 @@ public:
   /// Whether the scalars of \p state that an install writes into this chain
   /// are values it can run from, judged only where it draws them and the
   /// state holds one (NaN is absent): sigma positive and finite; each
-  /// forest's k not negative, 0 included, which a draw writes under any prior
-  /// once k^2 underflows (as leaves fit to a huge offset make it), and finite
-  /// except where its prior lets a draw reach +Inf (kDrawCanBeInfinite), as
-  /// an infinite scale does; the DART split weights well formed and positive
-  /// on every column the forest may split on, and the concentration positive
-  /// and finite; weights that are 0 on a column the forest may split on are
-  /// not a refusal here (dartWeightsStartFresh). The response transform it
-  /// records is finite. A state this package writes fails none of these:
-  /// each refusal is a value no draw of this chain's priors reaches.
+  /// forest's k not negative, 0 and +Inf included under any prior: a draw
+  /// writes 0 once k^2 underflows (as leaves fit to a huge offset make it) and
+  /// +Inf under an infinite scale, and the sweep draws k afresh from either
+  /// wherever its conditional is proper (ChiKHyperprior::update); the DART
+  /// split weights well formed and positive on every column the forest may
+  /// split on, and the concentration positive and finite; weights that are 0
+  /// on a column the forest may split on are not a refusal here
+  /// (dartWeightsStartFresh). The response transform it records is finite. A
+  /// state this package writes fails none of these: each refusal is a value
+  /// no draw of this chain's priors reaches.
   bool drawnScalarsAreValid(const ChainStateData& state) const {
     if (drawsSigma() && !std::isnan(state.sigma) &&
         !(state.sigma > 0.0 && std::isfinite(state.sigma)))
@@ -6253,7 +6220,6 @@ public:
       double k = state.forests[f].k;
       if (!forests_[f].updateK || std::isnan(k)) continue;
       if (!(k >= 0.0)) return false;
-      if (!std::isfinite(k) && !kDrawCanBeInfinite(kPriorOf(f))) return false;
     }
     const Forest<L, ResidT>& forest = forests_[0];
     if (forest.useDart && !state.dartProbabilities.empty()) {
@@ -7580,10 +7546,28 @@ private:
     writeSharedLeafPrior(forest, kInForce);
   }
 
+  /// Forest f's k draw at the end of a sweep, from the leaves the sweep just
+  /// drew (ChiKHyperprior::update): the sharers draw one k, at the first of
+  /// them (drawSharedK), and a forest whose k is fixed draws nothing. A
+  /// monotone forest's k is held: its constrained draw gathers no k statistic
+  /// (sampleParametersAndSetFits).
+  void drawForestK(std::size_t f) {
+    if constexpr (TreeDrawLeafModel<L>) return;
+    if (!sharers_.empty() && isSharer(f)) {
+      if (f == sharers_.front()) drawSharedK();
+      return;
+    }
+    Forest<L, ResidT>& forest = forests_[f];
+    if (forest.updateK)
+      forest.k = forest.kHyperprior.update(rng_, forest.k,
+                                           forest.kSumSquaredParams,
+                                           forest.kNumLeaves, forest.leaf.scale);
+  }
+
   /// The group's k draw: one k from every sharer's leaves, each sharer's sum
   /// of squares standardized by its own leaf scale, so the draw stands on unit
-  /// scale, and written to every sharer. Keeps k where the sum is zero, as
-  /// the single forest does.
+  /// scale, and written to every sharer, under the rule the single forest
+  /// draws by (ChiKHyperprior::update).
   void drawSharedK() {
     const Forest<L, ResidT>& first = forests_[sharers_.front()];
     if (!first.updateK) return;
@@ -7594,8 +7578,8 @@ private:
         forest.kSumSquaredParams / (forest.leaf.scale * forest.leaf.scale);
       numLeaves += forest.kNumLeaves;
     }
-    if (!(sumSquares > 0.0)) return;
-    double k = first.kHyperprior.draw(rng_, sumSquares, numLeaves, 1.0);
+    double k =
+      first.kHyperprior.update(rng_, first.k, sumSquares, numLeaves, 1.0);
     for (std::size_t f : sharers_) forests_[f].k = k;
   }
 

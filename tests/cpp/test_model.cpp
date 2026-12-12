@@ -325,6 +325,41 @@ static void testChiKHyperprior(ext_rng* rng) {
   hugeDf.scale = 2.0;
   check(hugeDf.draw(drawRng, 0.0, 1.0, leafScale) == HUGE_VAL,
         "chi-k draw with a df of 1e308 under a scale of 2 overflows to +Inf");
+
+  // update is draw wherever k's conditional is defined and proper, the same
+  // value from the same stream, and keeps k elsewhere consuming no variate:
+  // a NaN sum of squares defines no conditional, and under an infinite scale
+  // a zero sum leaves it with no finite draw. Under a finite scale a zero sum
+  // is an ordinary draw, so a k at +Inf leaves it
+  ChiKHyperprior finiteScale;
+  finiteScale.scale = 2.0;
+  auto drawsAsDraw = [&](const ChiKHyperprior& p, double k, double sumSq) {
+    ext_rng_setSeed(drawRng, 7);
+    double expected = p.draw(drawRng, sumSq, numLeaves, leafScale);
+    ext_rng_setSeed(drawRng, 7);
+    double got = p.update(drawRng, k, sumSq, numLeaves, leafScale);
+    return got == expected && std::isfinite(got) && got > 0.0;
+  };
+  auto keeps = [&](const ChiKHyperprior& p, double k, double sumSq) {
+    ext_rng_setSeed(drawRng, 7);
+    double expected = ext_rng_simulateContinuousUniform(drawRng);
+    ext_rng_setSeed(drawRng, 7);
+    double got = p.update(drawRng, k, sumSq, numLeaves, leafScale);
+    return got == k && ext_rng_simulateContinuousUniform(drawRng) == expected;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  check(drawsAsDraw(finiteScale, 3.0, sumSquaredParams) &&
+          drawsAsDraw(healthy, 3.0, sumSquaredParams),
+        "chi-k update draws given a positive sum of squares");
+  check(drawsAsDraw(finiteScale, HUGE_VAL, 0.0) &&
+          drawsAsDraw(finiteScale, 3.0, 0.0),
+        "chi-k update draws given a zero sum under a finite scale, leaving "
+        "+Inf");
+  check(keeps(healthy, HUGE_VAL, 0.0) && keeps(healthy, 3.0, 0.0),
+        "chi-k update keeps k given a zero sum under an infinite scale");
+  check(keeps(finiteScale, 3.0, nan) && keeps(healthy, 3.0, nan) &&
+          keeps(finiteScale, HUGE_VAL, nan),
+        "chi-k update keeps k given a NaN sum of squares");
   ext_rng_destroy(drawRng);
 
   // an infinite k pins a constant leaf at zero: its marginal takes the limit
