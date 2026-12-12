@@ -118,6 +118,50 @@ kfixBase <- function(set, r) {
   )
 }
 
+# ACIC's spread factor: of the input's factors, the one whose largest level
+# is the smallest share of the 4,802 rows (x_21, 53 percent), with its six
+# largest levels there. The first factor, x_2, which subgroupsOf reads, is
+# 98.5 percent one level. Fixed on the whole input, so every replication
+# names the same groups.
+acicSpreadFactor <- local({
+  cache <- NULL
+  function() {
+    if (!is.null(cache)) {
+      return(cache)
+    }
+    x <- acic2016Input()
+    fac <- names(x)[vapply(
+      x,
+      function(c) is.factor(c) || is.character(c),
+      logical(1L)
+    )]
+    top <- vapply(fac, function(f) max(table(x[[f]])) / nrow(x), 0)
+    name <- fac[which.min(top)]
+    lv <- sort(table(x[[name]]), decreasing = TRUE)
+    cache <<- list(
+      name = name,
+      levels = names(lv)[seq_len(min(6L, length(lv)))]
+    )
+    cache
+  }
+})
+
+# The k study's subgroupsOf, and on ACIC the spread factor's six levels, each
+# kept where it has at least 5 units as subgroupsOf keeps its own.
+kfixSubgroups <- function(base) {
+  g <- subgroupsOf(base)
+  if (identical(base$dataset, "acic")) {
+    f <- acicSpreadFactor()
+    extra <- lapply(f$levels, function(l) {
+      s <- base$x[[f$name]] == l
+      s & !is.na(s)
+    })
+    names(extra) <- paste0(f$name, "=", f$levels)
+    g <- c(g, Filter(function(s) sum(s) >= 5L, extra))
+  }
+  g
+}
+
 # One cell's data set: covariates, assignment, outcome, the true
 # probabilities and the cell's subgroups.
 kfixCellData <- function(set, regime, r, base = kfixBase(set, r)) {
@@ -145,7 +189,7 @@ kfixCellData <- function(set, regime, r, base = kfixBase(set, r)) {
     p0 = p[[1L]],
     p1 = p[[2L]],
     noComparison = base$noComparison,
-    subgroups = subgroupsOf(base),
+    subgroups = kfixSubgroups(base),
     lowE = base$lowE,
     inBoth = mean(inside(p[[1L]]) & inside(p[[2L]]))
   )
