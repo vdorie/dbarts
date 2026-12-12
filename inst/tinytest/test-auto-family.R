@@ -406,3 +406,23 @@ expect_error(
   dbarts(x, yFac3),
   "or dbarts\\(x, y, family = \"multinomial\"\\)"
 )
+
+# --- a pre-built dbartsData holding an ordered factor is ordinal under auto,
+# the same fit as the raw ordered response ---
+ordData <- dbartsData(x, yOrd)
+set.seed(11)
+fitOrdRaw <- quiet(bart(x, yOrd, control = ctl, seed = 11L))
+fitOrdData <- quiet(bart(ordData, control = ctl, seed = 11L))
+expect_true(inherits(fitOrdData, "bartOrdinal"))
+expect_identical(class(fitOrdData), class(fitOrdRaw))
+expect_identical(fitted(fitOrdData), fitted(fitOrdRaw))
+expect_identical(extract(fitOrdData), extract(fitOrdRaw))
+expect_identical(
+  autoLines(bart(ordData, control = ctl)),
+  expected("3-level ordered factor response", "ordinal")
+)
+# a continuous response in a data object stays on the standard path
+expect_false(inherits(
+  quiet(bart(dbartsData(x, yCont), control = ctl)),
+  "bartOrdinal"
+))

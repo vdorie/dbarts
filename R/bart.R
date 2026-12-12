@@ -2468,7 +2468,16 @@ detectAutoMultinomial <- function(formula, data, dataIsMissing, callingEnv) {
 # so ordinal and unordered multinomial never
 # overlap; everything else stays on the standard path.
 detectAutoOrdinal <- function(formula, data, dataIsMissing, callingEnv) {
-  info <- detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+  # a pre-built dbartsData holds no raw response to classify; it recorded the
+  # response's type and level count when it was built
+  info <- if (inherits(formula, "dbartsData")) {
+    list(
+      type = formula@response.type,
+      n.levels = formula@response.n.levels
+    )
+  } else {
+    detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+  }
   if (
     !is.null(info) &&
       identical(info$type, "ordered factor") &&
