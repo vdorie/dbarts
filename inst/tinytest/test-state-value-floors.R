@@ -309,3 +309,39 @@ for (form in names(forms)) {
     expect_true(all(is.finite(after$train)), info = info)
   }
 }
+
+# the leaf prior has infinite variance at k = 0, so a draw of leaf values from
+# it is refused there, before anything is drawn, and the chain runs on from the
+# state it held; samplePriorPredictive, whose k draws can be 0, keeps drawing
+# on its own copy
+for (leaf in c("normal", "gp")) {
+  held <- make(
+    leaf.prior = if (leaf == "gp") {
+      gp("x1", k = chi(1.5, 2))
+    } else {
+      normal(chi(1.5, 2))
+    }
+  )
+  invisible(held$run(5L, 1L))
+  held$storeState()
+  zero <- held$state
+  zero[[1L]]$forests[[1L]]$k <- 0
+  expect_true(held$setState(zero), info = leaf)
+  trees <- held$getTrees()
+  expect_error(
+    held$sampleLeafParametersFromPrior(),
+    "cannot draw leaf values from their prior when k is 0",
+    fixed = TRUE,
+    info = leaf
+  )
+  expect_identical(held$getTrees(), trees, info = leaf)
+  after <- held$run(0L, 2L)
+  expect_true(all(after$k > 0 & is.finite(after$train)), info = leaf)
+}
+predictive <- samplePriorPredictive(
+  make(leaf.prior = normal(chi(0.001, 2))),
+  n.samples = 5L
+)
+expect_identical(dim(predictive), c(5L, n))
+# a k drawn as 0 gives that draw infinite leaves, the limit
+expect_true(any(!is.finite(predictive)))

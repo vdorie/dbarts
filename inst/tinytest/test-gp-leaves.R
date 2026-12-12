@@ -456,3 +456,49 @@ for (contName in names(contCases)) {
   )
 }
 unlink(contFile)
+
+# At k = 0, which a chain writes once k^2 underflows and a state may hold, the
+# gp leaf takes its limit, the flat-prior posterior, so every fit stays finite:
+# under a k prior whose draws are all 0, at a logistic offset whose leaves
+# drive k to 0, and from a k of 0 set by hand, where the next k draw leaves 0.
+set.seed(7L)
+n.zero <- 30L
+df.zero <- data.frame(x1 = runif(n.zero), x2 = runif(n.zero))
+df.zero$y <- df.zero$x1 + rnorm(n.zero, 0, 0.3)
+df.zero$z <- rbinom(n.zero, 1L, 0.5)
+control.zero <- dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.samples = 1L,
+  updateState = FALSE
+)
+makeZero <- function(formula, ...) {
+  dbarts(
+    formula,
+    df.zero,
+    n.trees = 5L,
+    control = control.zero,
+    ...
+  )
+}
+tiny <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 1e-160)))
+tiny <- tiny$run(0L, 10L)
+expect_true(all(tiny$k == 0))
+expect_true(all(is.finite(tiny$sigma)) && all(is.finite(tiny$train)))
+huge <- makeZero(
+  z ~ x1 + x2,
+  leaf.prior = gp("x1", k = chi(1.5, 2)),
+  family = "logistic",
+  offset = rep(1e154, n.zero)
+)$run(0L, 10L)
+expect_true(any(huge$k == 0))
+expect_true(all(is.finite(huge$train)))
+held <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 2)))
+invisible(held$run(5L, 1L))
+held$storeState()
+zero <- held$state
+zero[[1L]]$forests[[1L]]$k <- 0
+expect_true(held$setState(zero))
+after <- held$run(0L, 2L)
+expect_true(all(after$k > 0 & is.finite(after$k)))
+expect_true(all(is.finite(after$sigma)) && all(is.finite(after$train)))

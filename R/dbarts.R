@@ -2759,6 +2759,22 @@ leafPriorIsImproper <- function(model) {
     !is.finite(hyperprior@scale)
 }
 
+# Refuses, before anything is drawn, a draw of leaf values from their prior on
+# the sampler at 'ptr' where some chain holds a k of 0 in some forest: the
+# leaf prior has infinite variance there, and its draws, infinite leaves, would
+# leave the chain unable to run on.
+refuseLeafPriorDrawAtZeroK <- function(ptr) {
+  for (forest in seq_len(bartcoreNumForests(ptr)) - 1L) {
+    k <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, forest)[, "k"]
+    if (any(k == 0)) {
+      stop(
+        "cannot draw leaf values from their prior when k is 0",
+        call. = FALSE
+      )
+    }
+  }
+}
+
 # The projected length, in seconds, of a call whose DART draws earn one
 # warning. An unexported, undocumented option, read fresh per call, sets it
 # instead, so a test can force the warning at any seed.
@@ -2904,7 +2920,10 @@ drawPriorForests <- function(
     if (!drawn$forests.drawn) {
       draw$sampleTreesFromPrior(updateState = FALSE)
     }
-    draw$sampleLeafParametersFromPrior(updateState = FALSE)
+    # past the method's refusal of a k of 0: a k drawn as 0 gives the
+    # private copy infinite leaves, the draw's limit, and the copy runs no
+    # further
+    .Call(C_dbarts_bartcore_sampleLeafParametersFromPrior, ptr)
     fit <- withCodedPredictors(draw$predict(xt, offset.test, n.threads))
     # one chain's fit, as a vector of rows; a multinomial sampler's rows
     # carry K probabilities, kept as rows x K
@@ -4090,6 +4109,7 @@ dbartsSampler <- setRefClass(
       "Draws leaf values from their prior; does not change tree structure."
       updateState <- checkUpdateState(updateState)
       ptr <- getPointer()
+      refuseLeafPriorDrawAtZeroK(ptr)
       .Call(C_dbarts_bartcore_sampleLeafParametersFromPrior, ptr)
 
       if (resolveUpdateState(updateState, control)) {
