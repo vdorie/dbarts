@@ -41,6 +41,8 @@ expect_error(
     2L,
     NULL,
     NULL,
+    NULL,
+    0L,
     TRUE
   ),
   "number of burn-in steps must be greater than or equal to 0"
@@ -53,6 +55,8 @@ expect_error(
     0L,
     NULL,
     NULL,
+    NULL,
+    0L,
     TRUE
   ),
   "either number of burn-in or samples must be positive"

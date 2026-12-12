@@ -42,8 +42,9 @@ SEXP bartcore_setForestCoefficient(SEXP ptr, SEXP forest, SEXP held,
 SEXP bartcore_setForestTreePrior(SEXP ptr, SEXP forest, SEXP base,
                                  SEXP power);
 SEXP bartcore_getForestVariableCounts(SEXP ptr, SEXP forest);
-SEXP bartcore_run(SEXP ptr, SEXP numBurnIn, SEXP numSamples,
-                  SEXP callbackFn, SEXP callbackContext, SEXP keepFits);
+SEXP bartcore_run(SEXP ptr, SEXP numBurnIn, SEXP numSamples, SEXP callback,
+                  SEXP numCallbackValues, SEXP callbackChannels,
+                  SEXP firstCallbackDraw, SEXP keepFits);
 SEXP bartcore_runWithCallback(SEXP ptr, SEXP numBurnIn, SEXP numSamples,
                               SEXP results, SEXP callback, SEXP rho);
 SEXP bartcore_setMonotoneCountHooks(SEXP slowSeconds, SEXP failNextCount,

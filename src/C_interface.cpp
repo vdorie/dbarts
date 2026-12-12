@@ -378,6 +378,15 @@ static_assert(offsetof(dbarts_chain_view, internal) == 3 * sizeof(size_t));
 static_assert(offsetof(dbarts_chain_view, setOffset) ==
               3 * sizeof(size_t) + sizeof(void*));
 
+// The result a compiled fit callback writes through: two counts and two
+// pointers, all one width, ending on a pointer so no tail padding can hide an
+// appended field from a size test.
+static_assert(offsetof(dbarts_draw_result, values) == 2 * sizeof(size_t));
+static_assert(sizeof(dbarts_draw_result) ==
+                offsetof(dbarts_draw_result, context) + sizeof(void*),
+              "dbarts_draw_result layout changed; update these offsets, and "
+              "bump DBARTS_C_API_MINOR if a field was appended after 1.0-0");
+
 // Compile-time ABI token, checked against the baked DBARTS_C_API_HASH: FNV-1a
 // over the stringized DBARTS_C_API_LIST signatures, then the ABI enums'
 // enumerator lists, then the stringized callback types and chain view
@@ -422,8 +431,8 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
 // field's NAME and OFFSET are folded from one token, so the two cannot drift
 // apart and a rename moves the token as surely as a reorder does; offsets and
 // sizes fold in POINTER UNITS, identical on ILP32, LP64 and LLP64, which is
-// what keeps a platform out of the token. Every member of both is
-// pointer-width, which the alignment asserts hold a future author to.
+// what keeps a platform out of the token. Every member, dbarts_draw's scalars
+// aside, is pointer-width, which the alignment asserts hold a future author to.
 #define DBARTS_RESULTS_FIELDS(X) \
   X(structSize) X(sigma) X(train) X(test) X(varcount) X(k) X(varprobs) \
   X(logLikelihood) X(shape) X(residualDf)
@@ -453,6 +462,8 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
   DBARTS_CHAIN_VIEW_OPS(DBARTS_CHAIN_VIEW_OP_FIELD)
 #define DBARTS_DRAW_SCALAR_FIELDS(X) \
   X(sigma, 0) X(k, 1) X(shape, 2) X(residualDf, 3)
+#define DBARTS_DRAW_RESULT_FIELDS(X) \
+  X(structSize) X(length) X(values) X(context)
 #define DBARTS_ALIGN_ASSERT(type, field) \
   static_assert(offsetof(type, field) % sizeof(void*) == 0, \
                 "flat C API field is not pointer-aligned; the token folds " \
@@ -468,6 +479,9 @@ DBARTS_DRAW_POINTER_FIELDS(X)
 #undef X
 #define X(field) DBARTS_ALIGN_ASSERT(dbarts_chain_view, field)
 DBARTS_CHAIN_VIEW_FIELDS(X)
+#undef X
+#define X(field) DBARTS_ALIGN_ASSERT(dbarts_draw_result, field)
+DBARTS_DRAW_RESULT_FIELDS(X)
 #undef X
 #define DBARTS_FOLD_STRUCT(hash, type) \
   dbarts_fnv1aValue(dbarts_fnv1a(hash, #type), sizeof(type) / sizeof(void*))
@@ -515,6 +529,10 @@ constexpr std::uint64_t dbarts_foldLayout(std::uint64_t hash) {
 #define X(field) hash = DBARTS_FOLD_FIELD(hash, dbarts_chain_view, field);
   DBARTS_CHAIN_VIEW_FIELDS(X)
 #undef X
+  hash = DBARTS_FOLD_STRUCT(hash, dbarts_draw_result);
+#define X(field) hash = DBARTS_FOLD_FIELD(hash, dbarts_draw_result, field);
+  DBARTS_DRAW_RESULT_FIELDS(X)
+#undef X
   return hash;
 }
 
@@ -549,6 +567,7 @@ constexpr std::uint64_t dbarts_apiToken() {
     dbarts_fnv1a(hash, DBARTS_DRAW_CALLBACK_TYPE(DBARTS_FUNCTION_TYPE_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPE_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_CHAIN_VIEW_OPS(DBARTS_FUNCTION_TYPE_TEXT));
+  hash = dbarts_fnv1a(hash, DBARTS_FIT_CALLBACK_TYPE(DBARTS_FUNCTION_TYPE_TEXT));
   return dbarts_foldLayout(hash);
 }
 } // namespace

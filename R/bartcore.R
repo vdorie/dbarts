@@ -508,36 +508,55 @@ bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
   invisible(ptr)
 }
 
-# Validates a 'callback' argument's shape - NULL, or a list carrying 'fn'
-# and 'context' elements, 'fn' an external pointer and 'context' an external
-# pointer or NULL - and returns list(fn = , context = ) with both NULL when
-# 'callback' itself is NULL, the shape .Call's two separate arguments take.
-# Nothing else is checked: the address is dereferenced exactly as handed, on
-# the chain's own worker thread, so a callback pointing at the wrong kind of
-# function crashes the session with no condition to catch.
-validateCallback <- function(callback) {
+# Checks a compiled callback and its two companion arguments where they are
+# given, before a sampler is built or run, and returns the run's form of them:
+# NULL without a callback, else list(pointer, count, channels). The pointer and
+# the channel names are checked in C (C_dbarts_checkFitCallback), which keeps
+# the one list of the draw's channels; the count goes only with a callback.
+validateCallback <- function(
+  callback,
+  n.callback.values = NULL,
+  callback.channels = NULL
+) {
   if (is.null(callback)) {
-    return(list(fn = NULL, context = NULL))
+    if (!is.null(n.callback.values)) {
+      stop("'n.callback.values' is given with no callback", call. = FALSE)
+    }
+    if (!is.null(callback.channels)) {
+      stop("'callback.channels' is given with no callback", call. = FALSE)
+    }
+    return(NULL)
   }
-  if (!is.list(callback) || !all(c("fn", "context") %in% names(callback))) {
+  .Call(C_dbarts_checkFitCallback, callback, callback.channels)
+  if (is.null(n.callback.values)) {
     stop(
-      "'callback' must be NULL or a list with 'fn' and 'context' elements"
+      "a compiled callback requires 'n.callback.values', the count of ",
+      "values it writes at each draw",
+      call. = FALSE
     )
   }
-  fn <- callback$fn
-  context <- callback$context
-  if (is.null(fn) || typeof(fn) != "externalptr") {
-    stop("'callback$fn' must be an external pointer")
+  count <- n.callback.values
+  if (
+    !is.numeric(count) ||
+      length(count) != 1L ||
+      is.na(count) ||
+      count < 1 ||
+      count != round(count) ||
+      count > .Machine$integer.max
+  ) {
+    stop("'n.callback.values' must be one positive whole number", call. = FALSE)
   }
-  if (!is.null(context) && typeof(context) != "externalptr") {
-    stop("'callback$context' must be an external pointer or NULL")
-  }
-  list(fn = fn, context = context)
+  list(
+    pointer = callback,
+    count = as.integer(count),
+    channels = callback.channels
+  )
 }
 
 # Drives a dbartsSampler (the R-level sampler layer), reading its control
 # defaults and delegating through its external pointer; cf. bartcoreRun,
-# which drives a low-level bartcore handle directly.
+# which drives a low-level bartcore handle directly. 'callback' is
+# validateCallback's result.
 bartcoreSamplerRun <- function(
   sampler,
   numBurnIn,
@@ -577,8 +596,6 @@ bartcoreSamplerRun <- function(
     stop("either number of burn-in or samples must be positive", call. = FALSE)
   }
 
-  resolved <- validateCallback(callback)
-
   # keepFits is a per-RUN argument at the .Call boundary, but this layer's
   # own callers all read it off the control slot rather than passing an
   # independent value: the sampler's run method takes 'callback' but not
@@ -589,8 +606,10 @@ bartcoreSamplerRun <- function(
     sampler$getPointer(),
     numBurnIn,
     numSamples,
-    resolved$fn,
-    resolved$context,
+    callback$pointer,
+    callback$count,
+    callback$channels,
+    0L,
     control@keepFits
   )
   # a burn-only run returns NULL, or an empty list carrying only the
@@ -3523,14 +3542,24 @@ bartcoreSetMoveSettings <- function(ptr, control, model) {
 
 # Drives a low-level bartcore handle (a bcSampler env holding $ptr) directly,
 # not a dbartsSampler; cf. bartcoreSamplerRun, the R-level sampler-layer entry.
-bartcoreRun <- function(bcSampler, numBurnIn = 0L, numSamples = 1L) {
+# 'callback' is validateCallback's result, and firstCallbackDraw the index in
+# the fit, from 0, of the run's first kept draw.
+bartcoreRun <- function(
+  bcSampler,
+  numBurnIn = 0L,
+  numSamples = 1L,
+  callback = NULL,
+  firstCallbackDraw = 0L
+) {
   .Call(
     C_dbarts_bartcore_run,
     bcSampler$ptr,
     as.integer(numBurnIn),
     as.integer(numSamples),
-    NULL,
-    NULL,
+    callback$pointer,
+    callback$count,
+    callback$channels,
+    as.integer(firstCallbackDraw),
     TRUE
   )
 }

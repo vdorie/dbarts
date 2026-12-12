@@ -53,6 +53,8 @@ run <- function(pointer, numSamples = 5L) {
     numSamples,
     NULL,
     NULL,
+    NULL,
+    0L,
     TRUE
   )
 }

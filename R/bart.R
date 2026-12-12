@@ -754,6 +754,12 @@ packageBartResults <- function(
   # above a quarter is raised at the run, not here; these are the counts behind
   # it, so any other threshold can be checked by hand.
   result$gp.fallback <- attr(samples, "gp.fallback")
+  # the compiled callback's values, in yhat.train's layout; absent without one
+  result$callback <- convertSamplesFromDbartsToBart(
+    samples$callback,
+    n.chains,
+    combineChains
+  )
   result$n.chains <- n.chains
   descriptors <- fitDescriptors(fit, samples)
   result$leaf.prior <- descriptors$leaf.prior
@@ -884,12 +890,11 @@ buildHostSamplerCall <- function(
 # after burn when requested. Returns the kept samples plus the burn-in
 # sigma/k channels.
 #
-# 'callback' is installed on the KEPT-sample run only. Every burn-in sweep is
-# a recorded draw at this layer (the burn phase is its own sampler$run(...)
-# call, so nothing here tells the engine those draws are burn-in), so a hook
-# installed for both calls would see - and average - burn-in draws into
-# whatever it accumulates; the engine's own rule ("fires on saved draws") is
-# left exactly as stated, the split just never hands it the burn call.
+# 'callback', validateCallback's result, is installed on the KEPT-sample run
+# only. Every burn-in sweep is a recorded draw at this layer (the burn phase is
+# its own run call, so nothing here tells the engine those draws are burn-in),
+# so a callback installed for both calls would see burn-in draws and count the
+# kept ones from the wrong place; the split never hands it the burn call.
 runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
   burnInSigma <- NULL
   burnInK <- NULL
@@ -943,22 +948,11 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
       control@keepTrees <- TRUE
     }
     sampler$setControl(control)
-
-    samples <- withCallingHandlers(
-      sampler$run(
-        0L,
-        control@n.samples,
-        updateState = FALSE,
-        callback = callback
-      ),
-      dbartsSlowCountWarning = keepSlowCount
-    )
-  } else {
-    samples <- withCallingHandlers(
-      sampler$run(updateState = FALSE, callback = callback),
-      dbartsSlowCountWarning = keepSlowCount
-    )
   }
+  samples <- withCallingHandlers(
+    bartcoreSamplerRun(sampler, 0L, control@n.samples, callback),
+    dbartsSlowCountWarning = keepSlowCount
+  )
   warnOnSlowCount(structure(list(), slow.count = slowCountTally))
   list(samples = samples, burnInSigma = burnInSigma, burnInK = burnInK)
 }
@@ -1192,6 +1186,8 @@ bart <- function(
   updateState = TRUE,
   keepFits = is.null(callback),
   callback = NULL,
+  n.callback.values = NULL,
+  callback.channels = NULL,
   control = dbarts::dbartsControl(),
   ...
 ) {
@@ -1256,9 +1252,13 @@ bart <- function(
   ) {
     refuseGivenTwiceInFormula(formula, givenPlain)
   }
-  # ahead of sampler construction below, so a malformed pair fails here
+  # ahead of sampler construction below, so a callback refused fails here
   # rather than after the (possibly expensive) sampler is already built
-  validateCallback(callback)
+  fitCallback <- validateCallback(
+    callback,
+    n.callback.values,
+    callback.channels
+  )
   # refused by name, as the control's own flags (keepTrees, verbose) are,
   # before anything branches on it
   combineChains <- checkFlag(combineChains, "combineChains")
@@ -1894,7 +1894,8 @@ bart <- function(
         keepSampler = keepSampler,
         samplerOnly = samplerOnly,
         warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps
+        n.grow.sweeps = n.grow.sweeps,
+        callback = fitCallback
       )
       if (inherits(result, "bartMultinomial")) {
         result[names(countTrials)] <- countTrials
@@ -1939,7 +1940,8 @@ bart <- function(
           keepSampler = keepSampler,
           samplerOnly = samplerOnly,
           warm.start = warm.start,
-          n.grow.sweeps = n.grow.sweeps
+          n.grow.sweeps = n.grow.sweeps,
+          callback = fitCallback
         ),
         multinomialTestWeights,
         multinomialWeightsArgument
@@ -1973,7 +1975,8 @@ bart <- function(
         keepSampler = keepSampler,
         samplerOnly = samplerOnly,
         warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps
+        n.grow.sweeps = n.grow.sweeps,
+        callback = fitCallback
       )
     ))
   }
@@ -2003,7 +2006,8 @@ bart <- function(
         keepSampler = keepSampler,
         samplerOnly = samplerOnly,
         warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps
+        n.grow.sweeps = n.grow.sweeps,
+        callback = fitCallback
       )
     ))
   }
@@ -2016,6 +2020,14 @@ bart <- function(
   # distinct. family is always explicit: a semicontinuous response has no
   # unambiguous auto class.
   if (family == "hurdle.lognormal") {
+    # its draw spans the two parts' samplers, and a callback sees one's draw
+    if (!is.null(fitCallback)) {
+      stop(
+        "family = \"hurdle.lognormal\" does not take a 'callback': the fit is ",
+        "two models, and a callback sees the draws of one",
+        call. = FALSE
+      )
+    }
     # the two-sampler composition has no amplitude-coupled slot for a forest()
     # term either; caught here for the same reason as the multinomial guard
     # above, and before the matrix-interface-only check below would otherwise
@@ -2133,7 +2145,7 @@ bart <- function(
 
   initializeForests(sampler, warm.start, n.grow.sweeps)
 
-  burn <- runWithBurnIn(sampler, control, keepTrees, callback)
+  burn <- runWithBurnIn(sampler, control, keepTrees, fitCallback)
   samples <- burn$samples
   burnInSigma <- burn$burnInSigma
   burnInK <- burn$burnInK
@@ -2564,7 +2576,8 @@ bart2Multinomial <- function(
   keepSampler = FALSE,
   samplerOnly = FALSE,
   warm.start = NULL,
-  n.grow.sweeps = 0L
+  n.grow.sweeps = 0L,
+  callback = NULL
 ) {
   K <- nlevels(y)
   if (!is.null(warm.start)) {
@@ -2607,7 +2620,12 @@ bart2Multinomial <- function(
   refuseUnsplittableFit(sampler$data)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
-  samples <- sampler$run(control@n.burn, control@n.samples, updateState = FALSE)
+  samples <- bartcoreSamplerRun(
+    sampler,
+    control@n.burn,
+    control@n.samples,
+    callback
+  )
 
   # 'subset' is refused for family = "multinomial" (above), so the sampler's
   # own na.action indices index straight into this un-subsetted y; reduce it
@@ -2665,7 +2683,8 @@ bart2MultinomialCounts <- function(
   keepSampler = FALSE,
   samplerOnly = FALSE,
   warm.start = NULL,
-  n.grow.sweeps = 0L
+  n.grow.sweeps = 0L,
+  callback = NULL
 ) {
   K <- ncol(y)
   if (!is.null(warm.start)) {
@@ -2710,7 +2729,12 @@ bart2MultinomialCounts <- function(
   refuseUnsplittableFit(sampler$data)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
-  samples <- sampler$run(control@n.burn, control@n.samples, updateState = FALSE)
+  samples <- bartcoreSamplerRun(
+    sampler,
+    control@n.burn,
+    control@n.samples,
+    callback
+  )
 
   # 'subset' is refused for family = "multinomial" (above), so the sampler's
   # own na.action indices index straight into this un-subsetted y; reduce it
@@ -2901,6 +2925,12 @@ packageMultinomialResults <- function(
   if (!is.null(data) && !is.null(data@offset.category)) {
     result$offset <- data@offset.category
   }
+  # the compiled callback's values, in yhat.train's layout; absent without one
+  result$callback <- convertSamplesFromDbartsToBart(
+    samples$callback,
+    control@n.chains,
+    combineChains
+  )
   result <- withFitWeights(result, sampler)
   # a fit kept without its call carries none, as a bart fit does
   result <- dropAbsentCall(result)
@@ -2944,7 +2974,8 @@ bart2Ordinal <- function(
   keepSampler = FALSE,
   samplerOnly = FALSE,
   warm.start = NULL,
-  n.grow.sweeps = 0L
+  n.grow.sweeps = 0L,
+  callback = NULL
 ) {
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -2986,7 +3017,7 @@ bart2Ordinal <- function(
   # one run drives the whole chain; the thresholds ride their own run channel
   # (r$thresholds, present because the ordinal family carries them), aligned with
   # each kept sweep's latent draw, so no per-sample state read is needed
-  r <- sampler$run(control@n.burn, n.samples, updateState = FALSE)
+  r <- bartcoreSamplerRun(sampler, control@n.burn, n.samples, callback)
   # the run's own k channel, present only when drawn; one run drives burn-in
   # and samples both, so there is no burn-in channel to keep
   kRaw <- r[["k"]]
@@ -3045,6 +3076,12 @@ bart2Ordinal <- function(
     varcountRaw,
     combineChains,
     kRaw
+  )
+  # the compiled callback's values, in yhat.train's layout; absent without one
+  result$callback <- convertSamplesFromDbartsToBart(
+    r$callback,
+    n.chains,
+    combineChains
   )
   # keepTrees retains the saved trees predict.bartOrdinal replays through (the
   # sweeps wrote them regardless), and the sampler codes newdata to the
@@ -3225,7 +3262,8 @@ bart2Negbin <- function(
   keepSampler = FALSE,
   samplerOnly = FALSE,
   warm.start = NULL,
-  n.grow.sweeps = 0L
+  n.grow.sweeps = 0L,
+  callback = NULL
 ) {
   priors <- buildSamplerPriors(matchedCall, nodeK = matchedCall[["k"]])
 
@@ -3265,6 +3303,10 @@ bart2Negbin <- function(
   shapeRaw <- matrix(0, n.samples, n.chains)
   kRaw <- NULL
   varcountRaw <- NULL
+  # the compiled callback's values, a run's draw at a time
+  callbackRaw <- if (!is.null(callback)) {
+    array(NA_real_, c(callback$count, n.samples, n.chains))
+  }
   # one run call per kept sample goes
   # through the quiet bartcoreRun, not $run, which would warn once per sample;
   # the per-call tallies are summed here and warned on once below
@@ -3274,7 +3316,13 @@ bart2Negbin <- function(
 
   for (s in seq_len(n.samples)) {
     # the first kept sample absorbs the burn-in, so every run keeps one sample
-    r <- bartcoreRun(bc, if (s == 1L) control@n.burn else 0L, 1L)
+    r <- bartcoreRun(
+      bc,
+      if (s == 1L) control@n.burn else 0L,
+      1L,
+      callback,
+      s - 1L
+    )
     tally <- attr(r, "gp.fallback")
     if (!is.null(tally)) {
       gpFallbackTally <- if (is.null(gpFallbackTally)) {
@@ -3289,6 +3337,9 @@ bart2Negbin <- function(
     )
     # sigma-shaped, so a single-sample run's channel is exactly this row
     shapeRaw[s, ] <- r$shape
+    if (!is.null(callbackRaw)) {
+      callbackRaw[, s, ] <- r$callback
+    }
     if (!is.null(r[["k"]])) {
       if (is.null(kRaw)) {
         kRaw <- matrix(0, n.samples, n.chains)
@@ -3345,6 +3396,14 @@ bart2Negbin <- function(
     combineChains,
     kRaw
   )
+  # the compiled callback's values, in yhat.train's layout; absent without one
+  if (!is.null(callbackRaw)) {
+    result$callback <- convertSamplesFromDbartsToBart(
+      if (n.chains == 1L) matrix(callbackRaw, callback$count) else callbackRaw,
+      n.chains,
+      combineChains
+    )
+  }
   # keepTrees retains the saved trees predict.bartNegbin replays through (the
   # sweeps wrote them regardless), and shape.raw supplies predict's
   # per-draw r in the raw n.samples x n.chains layout that pairs with the

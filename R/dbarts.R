@@ -1114,7 +1114,6 @@ dbarts <- function(
   sigma = NULL,
   node.prior = NULL,
   tree.prior = NULL,
-  callback = NULL,
   ...
 ) {
   matchedCall <- match.call()
@@ -1179,12 +1178,6 @@ dbarts <- function(
   ) {
     refuseCollidingMixture(control)
   }
-
-  # dbarts() never runs the sampler itself, so 'callback' has nothing to
-  # drive here; it is validated anyway, ahead of the (possibly expensive)
-  # sampler construction below, so a malformed pair fails at THIS call
-  # rather than silently doing nothing until a later $run()
-  validateCallback(callback)
 
   # the creation-time estimate is 'sigest' here as everywhere; the 0.9-x
   # spelling is folded in before the shared validator, which knows one name
@@ -4057,11 +4050,18 @@ dbartsSampler <- setRefClass(
       numSamples = NULL,
       updateState = NULL,
       ...,
-      callback = NULL
+      callback = NULL,
+      n.callback.values = NULL,
+      callback.channels = NULL
     ) {
       "Runs the posterior sampler and returns a list with the results. NULL burn-in or sample counts take the control's."
       updateState <- checkUpdateState(updateState)
       ignoreRunThreadCount(...)
+      callback <- validateCallback(
+        callback,
+        n.callback.values,
+        callback.channels
+      )
       numBurnIn <- resolveRunCount(numBurnIn, "numBurnIn")
       numSamples <- resolveRunCount(numSamples, "numSamples")
 

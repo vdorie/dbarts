@@ -30,6 +30,7 @@
 #include "bartcore/bartcore.hpp"
 
 #include "R_interface_bartcore_common.hpp"
+#include "R_interface_fitCallback.hpp"
 
 using std::size_t;
 using std::uint32_t;
@@ -43,7 +44,6 @@ using bartcore_bridge::captureExceptions;
 using bartcore_bridge::computeWorkingResponse;
 using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
-using bartcore_bridge::DrawCallbackProtection;
 using bartcore_bridge::enforceBinaryWeightPolicy;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
@@ -62,7 +62,6 @@ using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
 using bartcore_bridge::supportFamily;
-using bartcore_bridge::UnwindJump;
 using bartcore_bridge::validateColumnValues;
 using bartcore_bridge::validateResponseSupport;
 using bartcore_bridge::validateTestContainerAgainstStore;
@@ -6657,57 +6656,39 @@ static void readRunCounts(SEXP numBurnInExpr, SEXP numSamplesExpr,
     Rf_error("either number of burn-in or samples must be positive");
 }
 
-// The per-draw observer's two halves, read out of external pointers: the
-// function address (R_MakeExternalPtrFn, so no function-to-object-pointer cast
-// crosses the boundary) and the caller's context, handed back untouched. A
-// null function clears the hook. The address is dereferenced exactly as handed
-// - nothing here can check that it points at a callable of the right shape.
-//
-// The callback may RAISE, but only where the run is inline on this thread
-// (min(numThreads, numChains) <= 1): the call is then made under
-// R_UnwindProtect, which turns the jump into a C++ unwind, and this entry
-// frees its own buffers and resumes the jump. From a worker thread a raise
-// would unwind a setjmp context this (the main) thread established, which is
-// undefined behavior and in practice a crash, so a callback that cannot know
-// which run it is in records its own status and returns nonzero.
-//
-// The observer is registered for every channel, since this route does not
-// know which it reads: the engine run gives it scratch for each one the fit
-// carries and this entry does not keep, the log-likelihood included.
-// With no test rows the test channel's NATURAL per-draw stride is zero, which
-// is also the opt-out sentinel - harmless, because the same condition leaves
-// the pointer null and nothing addresses it.
-static bartcore_bridge::ShippedDrawHook bartcore_drawHook(SEXP fnExpr,
-                                                          SEXP contextExpr) {
-  bartcore_bridge::ShippedDrawHook hook;
-  if (Rf_isNull(fnExpr)) return hook;
-  if (TYPEOF(fnExpr) != EXTPTRSXP)
-    Rf_error("callback function must be an external pointer");
-  if (!Rf_isNull(contextExpr) && TYPEOF(contextExpr) != EXTPTRSXP)
-    Rf_error("callback context must be an external pointer or NULL");
-  DL_FUNC address = R_ExternalPtrAddrFn(fnExpr);
-  if (address == NULL) return hook;
-  // the SHIPPED signature, not the engine's: this route and
-  // dbarts_sampler_setDrawCallback hand the same struct to the same kind of
-  // function, so one compiled callback serves both
-  hook.set(reinterpret_cast<dbarts_draw_callback>(address),
-           Rf_isNull(contextExpr) ? NULL : R_ExternalPtrAddr(contextExpr),
-           DBARTS_DRAW_ALL);
-  return hook;
-}
-
+// A run of the sampler, its draws returned as a named list. callbackExpr, when
+// not NULL, is a compiled fit callback checked where it was given
+// (bartcore_checkFitCallback), writing numCallbackValues values per kept draw
+// into the list's "callback" array, values x draws (x chains), NA where it
+// writes nothing. firstCallbackDraw is the index in the fit of the run's first
+// kept draw, which the callback and its errors count from. The callback is
+// registered for the channels callbackChannels names (fitCallbackChannels),
+// and is never called with R in reach, so nothing here protects a raise.
 SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
-                  SEXP callbackFnExpr, SEXP callbackContextExpr,
+                  SEXP callbackExpr, SEXP numCallbackValuesExpr,
+                  SEXP callbackChannelsExpr, SEXP firstCallbackDrawExpr,
                   SEXP keepFitsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
 
   size_t numBurnIn, numSamples;
   readRunCounts(numBurnInExpr, numSamplesExpr, numBurnIn, numSamples);
-  // per RUN, and the engine hook below borrows it, so it lives in this frame
-  // for as long as the run does
-  bartcore_bridge::ShippedDrawHook drawHook =
-    bartcore_drawHook(callbackFnExpr, callbackContextExpr);
+  bool hasCallback = !Rf_isNull(callbackExpr);
+  size_t numCallbackValues = 0, firstCallbackDraw = 0;
+  unsigned int callbackChannels = 0;
+  if (hasCallback) {
+    if (TYPEOF(callbackExpr) != EXTPTRSXP)
+      Rf_error("internal error: a run's callback is not an external pointer");
+    numCallbackValues = static_cast<size_t>(
+      rc_getInt(numCallbackValuesExpr, "n.callback.values", RC_LENGTH | RC_EQ,
+                rc_asRLength(1), RC_VALUE | RC_GT, 0, RC_END));
+    firstCallbackDraw = static_cast<size_t>(
+      rc_getInt(firstCallbackDrawExpr, "first callback draw",
+                RC_LENGTH | RC_EQ, rc_asRLength(1), RC_VALUE | RC_GEQ, 0,
+                RC_END));
+    callbackChannels =
+      bartcore_bridge::fitCallbackChannels(callbackChannelsExpr);
+  }
   // FALSE keeps no per-observation channel: each becomes a per-chain one-draw
   // scratch buffer the observer reads and the next draw overwrites, and the
   // run returns no R array for it. The counts and the scalars are kilobytes
@@ -6820,7 +6801,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   int numResultSlots = 5 + (hasSigma ? 1 : 0) +
                        (hasOrdinalThresholds ? 1 : 0) +
                        (hasShape ? 1 : 0) + (hasResidualDf ? 1 : 0) +
-                       (hasVariance ? 2 : 0) + (hasForestReporting ? 2 : 0);
+                       (hasVariance ? 2 : 0) + (hasForestReporting ? 2 : 0) +
+                       (hasCallback ? 1 : 0);
 
   // several chains add a trailing chain dimension. Every column roots in the
   // protected container the moment it is allocated (installChannel), so there
@@ -6912,6 +6894,26 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     glueExpr =
       installChannel("glue", allocChannel(REALSXP, {shape.numAmplitudes}));
   }
+  // the compiled callback's values, last, NA wherever it writes none
+  SEXP callbackValuesExpr = R_NilValue;
+  if (hasCallback) {
+    callbackValuesExpr = installChannel(
+      "callback", allocChannel(REALSXP, {numCallbackValues}));
+    std::fill_n(REAL(callbackValuesExpr), XLENGTH(callbackValuesExpr),
+                NA_REAL);
+  }
+  // the callback's run and its registration live in this frame for as long as
+  // the run does, the engine hook borrowing both; built before GetRNGstate,
+  // since its allocation can throw
+  std::optional<bartcore_bridge::FitCallbackRun> callbackRun;
+  bartcore_bridge::ShippedDrawHook drawHook;
+  if (hasCallback) {
+    callbackRun.emplace(callbackExpr, numCallbackValues,
+                        REAL(callbackValuesExpr), numSamples, numChains,
+                        firstCallbackDraw);
+    drawHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
+                 callbackChannels);
+  }
 
   // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
   // precedes the two owning buffers below; nothing between here and the run
@@ -6996,21 +6998,12 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   bool stoppedByCallback = false;
   bool canceled = false;
   bartcore_bridge::CapturedError error;
-  SEXP continuation = NULL;
-  // The R route's callback gets the same protection the flat one's does: a
-  // raise inside it jumps at the leaf and arrives here as an UnwindJump, the
-  // engine's own frames already unwound.
-  try {
-    DrawCallbackProtection armed(drawHook);
-    captureExceptions(error, [&]() {
-      canceled = runHolder(holder, numBurnIn, numSamples, results,
-                           bartcore_userInterrupted, bartcore::SweepHook(),
-                           drawHook.engineHook(), stoppedByCallback);
-    });
-  } catch (const UnwindJump& jump) {
-    continuation = jump.continuation;
-  }
-  if (continuation == NULL && !error.failed && !canceled) {
+  captureExceptions(error, [&]() {
+    canceled = runHolder(holder, numBurnIn, numSamples, results,
+                         bartcore_userInterrupted, bartcore::SweepHook(),
+                         drawHook.engineHook(), stoppedByCallback);
+  });
+  if (!error.failed && !canceled) {
     int* varcountOut = INTEGER(varcountExpr);
     for (size_t i = 0;
          i < numPredictors * numVCForests * numSamples * numChains; ++i)
@@ -7019,19 +7012,18 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // freed by hand before anything below can longjmp (PutRNGstate and the
   // tallies allocate, and every exit path raises): a longjmp runs no
   // destructor in this frame
+  bartcore_bridge::CapturedError callbackFailure;
+  if (callbackRun) callbackRun->takeFailure(callbackFailure);
   std::vector<std::uint32_t>().swap(variableCounts);
   std::vector<double>().swap(scratch);
   PutRNGstate();
-  // the handler is left before the jump resumes: a longjmp out of a live catch
-  // block strands the exception on this thread's caught-exception stack, the
-  // same reason captureExceptions copies its message out before raising
-  if (continuation != NULL) R_ContinueUnwind(continuation); // does not return
   if (error.failed) Rf_error("%s", error.message);
   if (canceled) {
-    // an abort the observer asked for is not an interrupt, and the two are
-    // told apart the way the sweep-callback entry tells its own stop from one:
-    // the sampler reports which arm set the flag
-    if (stoppedByCallback) Rf_error("sampler run stopped by the callback");
+    // a stop the callback asked for is not an interrupt, and the two are told
+    // apart the way the sweep-callback entry tells its own stop from one: the
+    // sampler reports which arm set the flag; the callback's is a failure
+    if (stoppedByCallback)
+      Rf_errorcall(R_NilValue, "%s", callbackFailure.message);
     bartcore_bridge::raiseInterrupt();
   }
 

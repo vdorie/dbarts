@@ -170,9 +170,10 @@
 /// It folds, in fixed order: the stringized DBARTS_C_API_LIST signatures
 /// (return types, names, parameter lists), the six ABI enums' enumerator names
 /// and values, the statuses' words, the value of DBARTS_DRAW_ALL, the
-/// stringized signatures of the two callback types and of the chain view's
+/// stringized signatures of the three callback types and of the chain view's
 /// operations, and the LAYOUT of every struct that crosses the ABI -
-/// dbarts_results, dbarts_predictor_source, dbarts_draw, dbarts_chain_view - as
+/// dbarts_results, dbarts_predictor_source, dbarts_draw, dbarts_chain_view,
+/// dbarts_draw_result - as
 /// the compiler reports it: each struct's size, and each field's name paired
 /// with its offset, both in pointer units so the token is one number on every
 /// supported platform. dbarts_draw is the exception that rule needs: it is the
@@ -206,7 +207,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x69badf29e16961a9ULL
+#  define DBARTS_C_API_HASH 0xf41da14c3deb350dULL
 #endif
 
 #ifdef __cplusplus
@@ -477,6 +478,33 @@ typedef struct dbarts_draw_t {
   X(int, dbarts_draw_callback, (void* context, const dbarts_draw* draw))
 #define DBARTS_FUNCTION_TYPEDEF(ret, name, params) typedef ret (*name) params;
 DBARTS_DRAW_CALLBACK_TYPE(DBARTS_FUNCTION_TYPEDEF)
+
+/// Where a compiled fit callback (dbarts_fit_callback, declared for C++ after
+/// this file's C declarations) writes one draw's values, valid only during the
+/// call. The library sets structSize to its own sizeof, so a callback built
+/// against a newer header compares it with a field's end before reading a
+/// field appended later. values holds length doubles, the count given in R as
+/// n.callback.values, at the draw's place in the values the fit keeps; a value
+/// the callback does not write is kept as NA. context is the address held by
+/// the external pointer given to dbarts_makeFitCallbackPointer as its context,
+/// or NULL, as it is for a pointer from RcppXPtrUtils::cppXPtr().
+typedef struct dbarts_draw_result_t {
+  size_t structSize; ///< the library sets it to sizeof(dbarts_draw_result)
+  size_t length;     ///< the values the callback writes
+  double* values;    ///< length values, this draw's place in the fit
+  void* context;     ///< the pointer's context, NULL without one
+  /* 1.0-0 field boundary: every future append goes below this line, never
+     above, and bumps DBARTS_C_API_MINOR after 1.0-0. The struct ends on a
+     pointer, so it has no tail padding an appended field could fall into. */
+} dbarts_draw_result;
+
+/// The compiled fit callback's type as a one-entry list, whose text the
+/// compile-time token folds in C and C++ alike; its typedef,
+/// dbarts_fit_callback, is emitted for C++ alone, after this file's C
+/// declarations.
+#define DBARTS_FIT_CALLBACK_TYPE(X) \
+  X(int, dbarts_fit_callback, \
+    (const dbarts_draw& draw, dbarts_draw_result& result))
 
 /// A predictor column's type. Ordinal columns are cut on their values;
 /// categorical ones carry 0-based category codes and split by subset mask;
@@ -1303,6 +1331,92 @@ size_t dbarts_sampler_numVariableCountForests(const dbarts_sampler* sampler);
 #endif // DBARTS_USE_STUBS
 
 #ifdef __cplusplus
+}
+
+/// A compiled fit callback: a C++ function that bart() and a dbartsSampler's
+/// run take from R as `callback`, with the count of values it writes at each
+/// draw as `n.callback.values` and the channels it reads as
+/// `callback.channels`. It is called at every kept draw of every chain, on the
+/// thread that runs the chain, and writes the draw's values to result.values,
+/// which the fit keeps per chain and draw. It takes references, the form
+/// RcppXPtrUtils::cppXPtr() compiles (its argument list admits no pointer), so
+/// it is C++ with C++ linkage:
+/// \code
+///   int f(const dbarts_draw& draw, dbarts_draw_result& result)
+/// \endcode
+///
+/// THE POINTER. R takes the function as an external pointer built in one of
+/// two ways: RcppXPtrUtils::cppXPtr(code, depends = "dbarts", includes =
+/// "#include <dbarts/dbarts.h>"), whose recorded types dbarts reads, or
+/// dbarts_makeFitCallbackPointer below, in the caller's own sourceCpp code or
+/// package, whose tag carries this header's DBARTS_C_API_MAJOR. dbarts refuses
+/// any other pointer.
+///
+/// THE DRAW is the one a dbarts_draw_callback sees, with chainIndex and
+/// drawIndex counted from 0 and drawIndex over the kept draws of the fit, or
+/// of the sampler's run. A channel is non-NULL where the fit stores it or
+/// callback.channels names it (dbarts_draw's PRESENCE AND ABSENCE).
+/// DBARTS_DRAW_HAS takes a pointer, so a callback holding the reference writes
+/// DBARTS_DRAW_HAS(&draw, latents).
+///
+/// THE CONTRACT. No R of any kind, at any thread count: no allocation, no
+/// printing, no error, no random numbers, no interrupt check, and no Rcpp type
+/// that holds an R object. Calls for different chains may run at once and
+/// dbarts takes no lock around them: shared state reached through the context
+/// synchronizes itself, while writes to result.values need none. Calls within
+/// one chain come in draw order.
+///
+/// RETURN. 0 continues and a negative value reports the callback's failure;
+/// positive values are reserved for a later meaning. For now either nonzero
+/// value stops every chain, and the fit returns nothing and raises one R error
+/// naming the chain, the draw (both from 1) and the value. No C++ exception
+/// should escape: catch it inside the body, since cppXPtr's form admits no
+/// noexcept, and return a negative value. dbarts catches one that escapes and
+/// raises its what() the same way, but an exception need not unwind across
+/// separately built libraries on every platform.
+///
+/// LIFETIME. The pointer holds the address of a function in the library that
+/// defines it, so it is valid only while that library stays loaded: create it
+/// in the session that fits, right before the fit, and restart R after
+/// reinstalling dbarts. A fit does not keep it, and a pointer restored from a
+/// saved session points nowhere and is refused.
+#define DBARTS_FIT_CALLBACK_TYPEDEF(ret, name, params) \
+  typedef ret (*name) params;
+DBARTS_FIT_CALLBACK_TYPE(DBARTS_FIT_CALLBACK_TYPEDEF)
+#undef DBARTS_FIT_CALLBACK_TYPEDEF
+#endif // __cplusplus
+
+/// The tag of a pointer from dbarts_makeFitCallbackPointer: the prefix, then
+/// the DBARTS_C_API_MAJOR it was built against.
+#define DBARTS_FIT_CALLBACK_TAG_PREFIX "dbarts_fit_callback "
+#define DBARTS_FIT_CALLBACK_STRINGIZE_(x) #x
+#define DBARTS_FIT_CALLBACK_STRINGIZE(x) DBARTS_FIT_CALLBACK_STRINGIZE_(x)
+#define DBARTS_FIT_CALLBACK_TAG \
+  DBARTS_FIT_CALLBACK_TAG_PREFIX \
+  DBARTS_FIT_CALLBACK_STRINGIZE(DBARTS_C_API_MAJOR)
+
+#if defined(__cplusplus) && defined(R_INTERNALS_H_)
+#include <string.h> // memcpy
+
+/// The external pointer to pass as `callback` for a function cppXPtr does not
+/// build: \p callback, tagged with this header's major version. \p context is
+/// an external pointer, which the result keeps alive and whose address the
+/// callback receives as result.context, or R_NilValue for a NULL context. As
+/// a pointer from cppXPtr does, the result points at a copy of the function's
+/// address, held here in R's memory beside the context, so no finalizer runs
+/// in the library that defines the callback. Include R's headers (Rcpp.h,
+/// say) before this one to have it.
+static inline SEXP dbarts_makeFitCallbackPointer(dbarts_fit_callback callback,
+                                                 SEXP context) {
+  SEXP address = PROTECT(Rf_allocVector(RAWSXP, sizeof(dbarts_fit_callback)));
+  memcpy(RAW(address), &callback, sizeof(dbarts_fit_callback));
+  SEXP held = PROTECT(Rf_allocVector(VECSXP, 2));
+  SET_VECTOR_ELT(held, 0, address);
+  SET_VECTOR_ELT(held, 1, context);
+  SEXP result = R_MakeExternalPtr(RAW(address),
+                                  Rf_install(DBARTS_FIT_CALLBACK_TAG), held);
+  UNPROTECT(2);
+  return result;
 }
 #endif
 

@@ -113,6 +113,8 @@ expect_error(
     as.integer(numSamples),
     NULL,
     NULL,
+    NULL,
+    0L,
     "yes"
   ),
   "'keepFits' must be TRUE or FALSE"

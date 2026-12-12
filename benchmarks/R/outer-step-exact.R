@@ -258,7 +258,7 @@ runChain <- function(arm, seed) {
   g <- 1L
   step <- function() {
     .Call(offsetEntry, pointer, grid[g] * v, FALSE)
-    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, keepFits)
+    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, NULL, 0L, keepFits)
     f <- as.numeric(.Call(fitEntry, pointer))
     if (needsLatent) {
       latent <<- as.numeric(.Call(latentEntry, pointer, NULL))

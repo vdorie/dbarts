@@ -350,7 +350,17 @@ runChain <- function(d, seed, numBatches) {
     membershipSum <- numeric(n)
     fitSum <- numeric(K)
     for (i in seq_len(batchSize)) {
-      f <- .Call(runEntry, pointer, 0L, 1L, NULL, NULL, keepFits)$train
+      f <- .Call(
+        runEntry,
+        pointer,
+        0L,
+        1L,
+        NULL,
+        NULL,
+        NULL,
+        0L,
+        keepFits
+      )$train
       p <- 1 / (1 + exp(-logOdds(f)))
       .Call(maskEntry, pointer, as.double(runif(n) < p), FALSE, FALSE, NULL)
       membershipSum <- membershipSum + p

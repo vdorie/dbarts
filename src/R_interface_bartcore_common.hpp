@@ -67,9 +67,9 @@ inline void fillShippedDraw(dbarts_draw& draw, const bartcore::DrawInfo& info) {
 
 /// A registered flat-C draw callback and the context handed back to it: what
 /// dbarts_sampler_setDrawCallback copies into the sampler, and what the R run
-/// entry builds for the length of one run out of its two external pointers.
-/// BOTH routes go through it, so a callback sees one layout however it was
-/// registered.
+/// entry builds for the length of one run around a compiled fit callback's
+/// wrapper. BOTH routes go through it, so a callback sees one layout however
+/// it was registered.
 struct ShippedDrawHook {
   dbarts_draw_callback fn = nullptr;
   void* context = nullptr;
