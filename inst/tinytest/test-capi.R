@@ -105,9 +105,15 @@ expect_false(identical(hashes$text, "0x392cdda1d6bcba23"))
 expect_false(identical(hashes$text, "0x2f7fe00e6d31f2df"))
 # the token before the statuses carried their words, which it now folds
 expect_false(identical(hashes$text, "0x7220b30db0d94fd4"))
+# the token before the compiled fit callback: its type's text and its
+# result's layout joined the fold
+expect_false(identical(hashes$text, "0x69badf29e16961a9"))
+# this header's with the fit callback's result taken const: a token blind to
+# that type's parameter list would read it
+expect_false(identical(hashes$text, "0x68dd56c5fa1d1b78"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x69badf29e16961a9")
+expect_identical(hashes$text, "0xf41da14c3deb350d")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -388,13 +394,35 @@ expect_equal(sum(reportChains$status), 0L)
 rm(ptrChains, specChains)
 invisible(gc(FALSE))
 
-# THE R ROUTE. bart()'s own 'callback' argument builds a per-run hook from
-# the SAME two pointers, independent of dbarts_sampler_setDrawCallback above:
-# a hook registered through that C entry does not fire here, and one
-# registered through 'callback' does not fire through capi_run's own
-# 'callback' slot either - the two channels never see each other's draws.
-callbackFn <- CALL("capi_draw_function")
-callbackContext <- CALL("capi_draw_context")
+# THE R ROUTE. bart()'s own 'callback' argument takes a compiled fit callback,
+# here the C++ consumer's, which calls the counting draw callback above. It is
+# independent of dbarts_sampler_setDrawCallback: a hook registered through
+# that C entry does not fire here, and one given as 'callback' does not fire
+# through capi_run's own 'callback' slot either.
+throwingDir <- tempfile("capi-throwing")
+dir.create(throwingDir)
+file.copy(
+  system.file("tinytest", "capi", "throwing.cpp", package = "dbarts"),
+  file.path(throwingDir, "throwing.cpp")
+)
+writeLines(
+  sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
+  file.path(throwingDir, "Makevars")
+)
+throwingLib <- compileCapiSource(
+  throwingDir,
+  "throwing.cpp",
+  "the throwing C++ consumer"
+)
+throwingDll <- dyn.load(throwingLib)
+THROW <- function(name, ...) {
+  .Call(getNativeSymbolInfo(name, throwingDll), ...)
+}
+countingCallback <- THROW(
+  "throwing_adapt",
+  CALL("capi_draw_function"),
+  CALL("capi_draw_context")
+)
 
 # exactly n.samples calls at bart()'s own n.burn/n.samples defaults (500,
 # 500): the burn-in regression. A hook that saw the burn phase too would
@@ -412,7 +440,8 @@ fitBurnIn <- bart(
   n.chains = 1L,
   n.threads = 1L,
   n.trees = 5L,
-  callback = list(fn = callbackFn, context = callbackContext),
+  callback = countingCallback,
+  n.callback.values = 1L,
   verbose = FALSE
 )
 reportBurnIn <- CALL("capi_draw_report")
@@ -436,7 +465,8 @@ fitMulti <- bart(
   n.trees = 5L,
   n.burn = 3L,
   n.samples = 6L,
-  callback = list(fn = callbackFn, context = callbackContext),
+  callback = countingCallback,
+  n.callback.values = 1L,
   verbose = FALSE
 )
 reportMulti <- CALL("capi_draw_report")
@@ -445,9 +475,9 @@ expect_equal(sum(reportMulti$calls), 12L)
 expect_equal(reportMulti$last.draw.index[1:2], c(5L, 5L))
 expect_equal(sum(reportMulti$status), 0L)
 
-# a stop-flag run: the callback aborts partway through the kept-sample run,
-# and bart() surfaces that as an error distinct from an interrupt, exactly as
-# capi_run does above
+# a stop-flag run: the callback returns 1 partway through the kept-sample run,
+# which a fit callback may not, and bart() surfaces that as an error distinct
+# from an interrupt
 nStop <- 20L
 xStop <- matrix(runif(nStop * 2L), nStop, 2L)
 yStop <- xStop[, 1L] + rnorm(nStop, 0, 0.2)
@@ -461,13 +491,20 @@ stopped <- tryCatch(
     n.trees = 5L,
     n.burn = 0L,
     n.samples = 6L,
-    callback = list(fn = callbackFn, context = callbackContext),
+    callback = countingCallback,
+    n.callback.values = 1L,
     verbose = FALSE
   ),
   interrupt = function(cond) "an interrupt",
   error = conditionMessage
 )
-expect_true(is.character(stopped) && grepl("callback", stopped))
+expect_identical(
+  stopped,
+  paste(
+    "the compiled callback returned 1 at chain 1, draw 3",
+    "(positive values are reserved)"
+  )
+)
 expect_equal(sum(CALL("capi_draw_report")$calls), 3L)
 CALL("capi_draw_reset", -1L)
 
@@ -2197,9 +2234,10 @@ channelArms <- list(
     channels = c("train", "forestFits", "glue", "varcount")
   )
 )
-recordingCallback <- list(
-  fn = CALL("capi_recording_function"),
-  context = CALL("capi_recording_context")
+recordingCallback <- THROW(
+  "throwing_adapt",
+  CALL("capi_recording_function"),
+  CALL("capi_recording_context")
 )
 # chain 2's draw 2 of an array whose leading extent is perDraw, draws and then
 # chains varying slowest
@@ -2216,7 +2254,12 @@ flatRecording <- function(sampler, every, channels = NA_integer_) {
 }
 rRecording <- function(sampler) {
   CALL("capi_recording_reset", 1L, 1L)
-  stored <- sampler$run(5L, 3L, callback = recordingCallback)
+  stored <- sampler$run(
+    5L,
+    3L,
+    callback = recordingCallback,
+    n.callback.values = 1L
+  )
   list(stored = stored, report = CALL("capi_recording_report", 2L, 3L))
 }
 for (armName in names(channelArms)) {
@@ -2752,10 +2795,12 @@ expect_error(
   sampler$run(
     0L,
     2L,
-    callback = list(
-      fn = CALL("capi_in_run_function"),
-      context = CALL("capi_in_run_context")
-    )
+    callback = THROW(
+      "throwing_adapt",
+      CALL("capi_in_run_function"),
+      CALL("capi_in_run_context")
+    ),
+    n.callback.values = 1L
   ),
   paste("^dbarts_sampler_setVerbose", misused)
 )
@@ -2801,25 +2846,6 @@ rm(closureRun, status, shown)
 # a C++ consumer's exceptions, from its sweep hook and its draw callback,
 # inline and on a worker, come back to R as errors carrying their what(), and
 # the sampler runs on
-throwingDir <- tempfile("capi-throwing")
-dir.create(throwingDir)
-file.copy(
-  system.file("tinytest", "capi", "throwing.cpp", package = "dbarts"),
-  file.path(throwingDir, "throwing.cpp")
-)
-writeLines(
-  sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
-  file.path(throwingDir, "Makevars")
-)
-throwingLib <- compileCapiSource(
-  throwingDir,
-  "throwing.cpp",
-  "the throwing C++ consumer"
-)
-throwingDll <- dyn.load(throwingLib)
-THROW <- function(name, ...) {
-  .Call(getNativeSymbolInfo(name, throwingDll), ...)
-}
 for (threads in 1:2) {
   for (which in 1:2) {
     info <- paste("threads", threads, "callback", which)
@@ -2835,6 +2861,8 @@ for (threads in 1:2) {
     expect_true(CALL("capi_run_plain", ptr, 0L, 2L), info = info)
   }
 }
-dyn.unload(throwingLib)
-rm(sampler, ptr, throwingDll)
+# the adapters' finalizers live in the library, so they run before it goes
+rm(sampler, ptr, countingCallback, recordingCallback)
 invisible(gc(FALSE))
+dyn.unload(throwingLib)
+rm(throwingDll)

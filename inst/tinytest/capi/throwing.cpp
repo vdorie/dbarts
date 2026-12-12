@@ -1,9 +1,10 @@
-// A C++ consumer of the flat C API whose sweep hook and draw callback throw,
-// against the header's rule, compiled by test-capi.R with R CMD SHLIB against
-// the installed headers: dbarts' safety net catches an exception thrown in this
-// library and hands it back to R as an error carrying its what(), from the
-// calling thread and from a worker. Both libraries share one C++ runtime here,
-// which the net needs and the header does not promise.
+// A C++ consumer of dbarts.h, compiled by test-capi.R with R CMD SHLIB against
+// the installed headers. Its sweep hook and draw callback throw, against the
+// header's rule: dbarts' safety net catches an exception thrown in this library
+// and hands it back to R as an error carrying its what(), from the calling
+// thread and from a worker. Both libraries share one C++ runtime here, which
+// the net needs and the header does not promise. It also hands a C draw
+// callback to bart() and $run as a compiled fit callback.
 
 #define R_NO_REMAP
 #include <R.h>
@@ -34,7 +35,37 @@ int throwingDraw(void* context, const dbarts_draw* draw) {
 
 size_t numChains = 0;
 
+/// A C draw callback and its context, called by a fit callback.
+struct DrawAdapter {
+  dbarts_draw_callback function;
+  void* context;
+};
+
+int adaptDraw(const dbarts_draw& draw, dbarts_draw_result& result) {
+  const DrawAdapter* adapter = static_cast<const DrawAdapter*>(result.context);
+  return adapter->function(adapter->context, &draw);
+}
+
+void freeDrawAdapter(SEXP adapterExpr) {
+  delete static_cast<DrawAdapter*>(R_ExternalPtrAddr(adapterExpr));
+  R_ClearExternalPtr(adapterExpr);
+}
+
 }  // namespace
+
+// a compiled fit callback that calls the C draw callback at functionExpr, an
+// R_MakeExternalPtrFn pointer, with the context at contextExpr; the pointer
+// holds the context's external pointer, so the context lives as long as it
+extern "C" SEXP throwing_adapt(SEXP functionExpr, SEXP contextExpr) {
+  DrawAdapter* adapter = new DrawAdapter{
+    reinterpret_cast<dbarts_draw_callback>(R_ExternalPtrAddrFn(functionExpr)),
+    R_ExternalPtrAddr(contextExpr)};
+  SEXP adapterExpr = PROTECT(R_MakeExternalPtr(adapter, R_NilValue, contextExpr));
+  R_RegisterCFinalizer(adapterExpr, &freeDrawAdapter);
+  SEXP result = dbarts_makeFitCallbackPointer(&adaptDraw, adapterExpr);
+  UNPROTECT(1);
+  return result;
+}
 
 // which: 1 registers the throwing sweep hook, 2 the throwing draw callback,
 // 0 clears both

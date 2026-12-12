@@ -316,8 +316,8 @@ expect_true(sameDraws(defaultedNaAction, explicitNaAction))
 # with monotone
 expect_silent(fit2(y.gaussian, monotone = c(a = "increasing")))
 
-# callback/control are the last two NAMED formals, added after
-# storage/updateState; the trailing '...' exists for the transition release
+# the callback's channels and control are the last two NAMED formals, after
+# callback and its count; the trailing '...' exists for the transition release
 # alone, to carry a retired spelling to a message naming its successor
 # rather than to R's own "unused argument".
 
@@ -325,7 +325,10 @@ lastTwoNamed <- function(fn) {
   fnFormals <- setdiff(names(formals(fn)), "...")
   fnFormals[length(fnFormals) - c(1L, 0L)]
 }
-expect_equal(lastTwoNamed(dbarts::bart), c("callback", "control"))
+expect_equal(
+  lastTwoNamed(dbarts::bart),
+  c("callback.channels", "control")
+)
 expect_identical(
   names(formals(dbarts::bart))[length(formals(dbarts::bart))],
   "..."

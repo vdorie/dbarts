@@ -1,68 +1,188 @@
-# The R surface of the per-draw callback: 'callback' on bart(), dbarts() and
-# the sampler's run method, the paired 'keepFits' control slot, its automatic
-# default, the four family refusals, and what a keepFits = FALSE fit costs
-# the returned object. No compiled callback is registered here - a fake but
-# genuinely-typed external pointer stands in wherever a shape check is what's
-# under test, and every run in this file either never fires a callback
-# (samplerOnly, or no callback at all) or runs with keepFits = FALSE and NO
-# callback, so nothing here ever dereferences a bogus function address; the
-# compiled counting consumer that actually fires one lives in test-capi.R.
+# The compiled fit callback: 'callback', 'n.callback.values' and
+# 'callback.channels' on bart() and the sampler's run method, the pointer's
+# check, where the values land, the failures a callback reports, the paired
+# 'keepFits' control slot and its default, and what a keepFits = FALSE fit
+# costs the returned object. The callbacks are dbarts' own test callbacks,
+# compiled into the package, so nothing here compiles code.
+
+testCallback <- function(kind) .Call(dbarts:::C_dbarts_testFitCallback, kind)
 
 set.seed(7, sample.kind = "Rejection")
 n <- 24L
 x <- matrix(runif(n * 2L), n, 2L)
 y <- x[, 1L] + rnorm(n, 0, 0.2)
 
-# a real, but non-function, external pointer: fine wherever the callback is
-# validated-but-never-invoked (typeof() is all 'callback' checks)
-fakePtr <- dbarts(x, y)$getPointer()
-expect_equal(typeof(fakePtr), "externalptr")
-validCallback <- list(fn = fakePtr, context = NULL)
+y.multi <- factor(sample(letters[1:3], n, replace = TRUE))
+y.ordinal <- factor(sample(1:3, n, replace = TRUE), ordered = TRUE)
+y.count <- rpois(n, 4)
+y.hurdle <- c(rep(0, n %/% 2L), abs(rnorm(n - n %/% 2L)) + 0.1)
 
-# ---- argument validation, on all three surfaces ----
+# a small fit at 2 chains, its draws seeded, with the arguments given
+smallFit <- function(response, ..., threads = 2L, samples = 5L) {
+  bart(
+    x,
+    response,
+    ...,
+    n.chains = 2L,
+    n.threads = threads,
+    n.trees = 5L,
+    n.burn = 3L,
+    n.samples = samples,
+    seed = 11L,
+    verbose = FALSE
+  )
+}
+errorOf <- function(expr) {
+  tryCatch(expr, error = function(e) {
+    list(message = conditionMessage(e), call = conditionCall(e))
+  })
+}
 
-expect_error(
-  bart(x, y, callback = "not a list", samplerOnly = TRUE),
-  "'callback'"
+# ---- refusals, on bart() and on the sampler's run ----
+
+notPointer <- "'callback' must be an external pointer to a compiled function"
+cannotCall <- "external pointer that dbarts cannot call"
+compiledAs <- paste0(
+  "and dbarts calls ",
+  "'int f(const dbarts_draw& draw, dbarts_draw_result& result)'"
 )
-expect_error(
-  bart(x, y, callback = list(context = NULL), samplerOnly = TRUE),
-  "'callback'"
+refusals <- list(
+  list(callback = "a function", pattern = notPointer),
+  list(callback = list(fn = testCallback("mean")), pattern = notPointer),
+  list(callback = dbarts(x, y)$getPointer(), pattern = cannotCall),
+  list(callback = testCallback("foreign"), pattern = cannotCall),
+  list(callback = testCallback("bare"), pattern = cannotCall),
+  list(
+    callback = testCallback("text"),
+    pattern = paste0(
+      "was compiled as 'int f(void* context, const dbarts_draw* draw)', ",
+      compiledAs
+    )
+  ),
+  list(
+    callback = testCallback("recorded-double"),
+    pattern = paste0(
+      "was compiled as ",
+      "'double f(const dbarts_draw& draw, dbarts_draw_result& result)', ",
+      compiledAs
+    )
+  ),
+  list(
+    callback = testCallback("recorded-three"),
+    pattern = compiledAs
+  ),
+  list(
+    callback = testCallback("major"),
+    pattern = "'callback' was built against version 2 of dbarts.h, and this "
+  ),
+  list(
+    callback = unserialize(serialize(testCallback("mean"), NULL)),
+    pattern = "'callback' points to no function"
+  )
 )
+sampler <- dbarts(x, y, control = dbartsControl(n.chains = 1L, n.threads = 1L))
+for (refusal in refusals) {
+  fitError <- errorOf(
+    bart(x, y, callback = refusal$callback, n.callback.values = 1L)
+  )
+  expect_true(
+    grepl(refusal$pattern, fitError$message, fixed = TRUE),
+    info = fitError$message
+  )
+  expect_null(fitError$call)
+  expect_error(
+    sampler$run(0L, 1L, callback = refusal$callback, n.callback.values = 1L),
+    refusal$pattern,
+    fixed = TRUE
+  )
+}
+
+meanCallback <- testCallback("mean")
 expect_error(
-  bart(x, y, callback = list(fn = 1, context = NULL), samplerOnly = TRUE),
-  "'callback\\$fn'"
+  bart(x, y, callback = meanCallback),
+  "a compiled callback requires 'n.callback.values'",
+  fixed = TRUE
 )
+for (count in list(0, -1L, 1.5, NA_real_, "1", c(1, 2), 2^31)) {
+  expect_error(
+    bart(x, y, callback = meanCallback, n.callback.values = count),
+    "'n.callback.values' must be one positive whole number",
+    fixed = TRUE,
+    info = deparse(count)
+  )
+  expect_error(
+    sampler$run(0L, 1L, callback = meanCallback, n.callback.values = count),
+    "'n.callback.values' must be one positive whole number",
+    fixed = TRUE,
+    info = deparse(count)
+  )
+}
+for (channels in list("trains", c("train", NA))) {
+  expect_error(
+    bart(
+      x,
+      y,
+      callback = meanCallback,
+      n.callback.values = 1L,
+      callback.channels = channels
+    ),
+    "which is not a channel; the channels are train, test,",
+    fixed = TRUE
+  )
+}
 expect_error(
   bart(
     x,
     y,
-    callback = list(fn = fakePtr, context = "nope"),
-    samplerOnly = TRUE
+    callback = meanCallback,
+    n.callback.values = 1L,
+    callback.channels = 1L
   ),
-  "'callback\\$context'"
+  "'callback.channels' must be NULL or a character vector of channel names",
+  fixed = TRUE
 )
-# NULL fn inside a supplied list is refused too - "no callback" is spelled
-# callback = NULL at the top, not a list with a null fn
 expect_error(
-  bart(x, y, callback = list(fn = NULL, context = NULL), samplerOnly = TRUE),
-  "'callback\\$fn'"
+  bart(x, y, n.callback.values = 1L),
+  "'n.callback.values' is given with no callback",
+  fixed = TRUE
 )
+expect_error(
+  bart(x, y, callback.channels = "train"),
+  "'callback.channels' is given with no callback",
+  fixed = TRUE
+)
+expect_error(
+  sampler$run(0L, 1L, n.callback.values = 1L),
+  "'n.callback.values' is given with no callback",
+  fixed = TRUE
+)
+# dbarts() runs nothing, so it takes no callback
+expect_error(dbarts(x, y, callback = meanCallback), "'callback'")
 
-expect_error(
-  dbarts(x, y, callback = list(fn = 1, context = NULL)),
-  "'callback\\$fn'"
+# the hurdle fit is two models, and refuses a callback before it fits either:
+# nothing is printed
+printed <- capture.output(
+  hurdleError <- errorOf(bart(
+    x,
+    y.hurdle,
+    family = "hurdle.lognormal",
+    callback = testCallback("index"),
+    n.callback.values = 2L,
+    keepFits = TRUE,
+    n.trees = 5L,
+    n.burn = 2L,
+    n.samples = 2L,
+    verbose = TRUE
+  ))
 )
-
-samplerForRun <- dbarts(
-  x,
-  y,
-  control = dbartsControl(n.chains = 1L, n.threads = 1L)
+expect_identical(
+  hurdleError$message,
+  paste0(
+    "family = \"hurdle.lognormal\" does not take a 'callback': the fit is ",
+    "two models, and a callback sees the draws of one"
+  )
 )
-expect_error(
-  samplerForRun$run(0L, 1L, callback = list(fn = 1, context = NULL)),
-  "'callback\\$fn'"
-)
+expect_identical(printed, character())
 
 # ---- the control slot: validity ----
 
@@ -77,13 +197,20 @@ expect_false(dbartsControl(keepFits = FALSE)@keepFits)
 specNoCallback <- bart(x, y, samplerOnly = TRUE)
 expect_true(specNoCallback$control@keepFits)
 
-specAuto <- bart(x, y, callback = validCallback, samplerOnly = TRUE)
+specAuto <- bart(
+  x,
+  y,
+  callback = meanCallback,
+  n.callback.values = 1L,
+  samplerOnly = TRUE
+)
 expect_false(specAuto$control@keepFits)
 
 specExplicitTrue <- bart(
   x,
   y,
-  callback = validCallback,
+  callback = meanCallback,
+  n.callback.values = 1L,
   keepFits = TRUE,
   samplerOnly = TRUE
 )
@@ -97,11 +224,6 @@ expect_false(specExplicitFalse$control@keepFits)
 expect_true(dbartsControl()@keepFits)
 
 # ---- the four family refusals: automatic and explicit alike ----
-
-y.multi <- factor(sample(letters[1:3], n, replace = TRUE))
-y.ordinal <- factor(sample(1:3, n, replace = TRUE), ordered = TRUE)
-y.count <- rpois(n, 4)
-y.hurdle <- c(rep(0, n %/% 2L), abs(rnorm(n - n %/% 2L)) + 0.1)
 
 expect_error(
   bart(
@@ -131,22 +253,202 @@ expect_error(
   ),
   "keepFits"
 )
-# the automatic path, not just the explicit one, is named - a callback that
-# nobody asked to disable keepFits for still gets refused rather than
-# silently breaking the multinomial packager
-expect_error(
-  bart(
-    x,
-    y.multi,
-    family = "multinomial",
-    callback = validCallback,
-    samplerOnly = TRUE
+# the automatic path, not just the explicit one, is named: a callback on these
+# families needs keepFits = TRUE written
+for (family in c("multinomial", "ordinal", "nbinom")) {
+  response <- switch(
+    family,
+    multinomial = y.multi,
+    ordinal = y.ordinal,
+    nbinom = y.count
+  )
+  expect_error(
+    bart(
+      x,
+      response,
+      family = family,
+      callback = meanCallback,
+      n.callback.values = 1L,
+      samplerOnly = TRUE
+    ),
+    "callback",
+    info = family
+  )
+}
+
+# ---- where the values land ----
+
+# each slot holds its own chain's and draw's values, the draw counted over the
+# 5 kept draws alone (10 at n.thin 2), and a value the callback does not
+# write stays NA; a callback fit draws as the same fit without one
+indexArms <- list(
+  gaussian = list(response = y, family = "gaussian"),
+  multinomial = list(response = y.multi, family = "multinomial"),
+  ordinal = list(response = y.ordinal, family = "ordinal"),
+  nbinom = list(response = y.count, family = "nbinom")
+)
+expectedIndex <- array(NA_real_, c(2L, 5L, 3L))
+expectedIndex[,, 1L] <- 0:1
+expectedIndex[,, 2L] <- rep(0:4, each = 2L)
+for (armName in names(indexArms)) {
+  arm <- indexArms[[armName]]
+  withIndex <- smallFit(
+    arm$response,
+    family = arm$family,
+    samples = 10L,
+    n.thin = 2L,
+    keepFits = TRUE,
+    combineChains = FALSE,
+    callback = testCallback("index"),
+    n.callback.values = 3L
+  )
+  expect_identical(withIndex$callback, expectedIndex, info = armName)
+  plain <- smallFit(
+    arm$response,
+    family = arm$family,
+    samples = 10L,
+    n.thin = 2L,
+    combineChains = FALSE
+  )
+  expect_identical(withIndex$yhat.train, plain$yhat.train, info = armName)
+  expect_identical(withIndex$varcount, plain$varcount, info = armName)
+}
+# combined, the chains stack chain-major, as yhat.train's draws do
+combined <- smallFit(
+  y,
+  callback = testCallback("index"),
+  n.callback.values = 2L
+)
+expect_identical(
+  combined$callback,
+  cbind(rep(0:1, each = 5L), rep(0:4, 2L)) + 0
+)
+expect_null(combined$yhat.train)
+# at one chain, a draw for each row
+oneChain <- bart(
+  x,
+  y,
+  n.chains = 1L,
+  n.threads = 1L,
+  n.trees = 5L,
+  n.burn = 3L,
+  n.samples = 5L,
+  callback = testCallback("index"),
+  n.callback.values = 2L,
+  verbose = FALSE
+)
+expect_identical(oneChain$callback, cbind(0, 0:4) + 0)
+
+# the channels named are the ones the draw carries
+logLikelihoodSeen <- function(channels) {
+  as.vector(
+    smallFit(
+      y,
+      callback = testCallback("loglik"),
+      n.callback.values = 1L,
+      callback.channels = channels
+    )$callback
+  )
+}
+expect_identical(logLikelihoodSeen("train"), rep(0, 10L))
+expect_identical(logLikelihoodSeen(NULL), rep(1, 10L))
+expect_identical(logLikelihoodSeen(c("train", "logLikelihood")), rep(1, 10L))
+
+# the sampler's run returns the values in the run's own shape, count x draws x
+# chains, and a fit's are the same values in yhat.train's layout
+fit <- smallFit(
+  y,
+  keepFits = TRUE,
+  combineChains = FALSE,
+  callback = meanCallback,
+  n.callback.values = 3L
+)
+sampler <- smallFit(y, samplerOnly = TRUE)
+dbarts:::initializeForests(sampler, NULL, 0L)
+invisible(sampler$run(0L, 3L, updateState = FALSE))
+run <- sampler$run(
+  0L,
+  5L,
+  updateState = FALSE,
+  callback = meanCallback,
+  n.callback.values = 3L
+)
+expect_identical(dim(run$callback), c(3L, 5L, 2L))
+expect_identical(aperm(run$callback, c(3L, 2L, 1L)), fit$callback)
+expect_identical(run$callback[1L, , ], colMeans(run$train))
+
+# ---- failures ----
+
+# a callback's failure is one error, naming the chain and draw from 1, raised
+# with no call, inline and on a worker; the sampler then runs again
+failures <- c(
+  negative = "the compiled callback returned -1 at chain 2, draw 3",
+  positive = paste(
+    "the compiled callback returned 3 at chain 2, draw 3",
+    "(positive values are reserved)"
   ),
-  "callback"
+  throw = paste(
+    "the compiled callback threw at chain 2, draw 3:",
+    "a failure thrown for testing"
+  )
+)
+for (kind in names(failures)) {
+  for (threads in 1:2) {
+    info <- paste(kind, "threads", threads)
+    failure <- errorOf(
+      smallFit(
+        y,
+        threads = threads,
+        callback = testCallback(kind),
+        n.callback.values = 1L
+      )
+    )
+    expect_identical(failure$message, failures[[kind]], info = info)
+    expect_null(failure$call, info = info)
+
+    sampler <- dbarts(
+      x,
+      y,
+      control = dbartsControl(n.chains = 2L, n.threads = threads)
+    )
+    expect_error(
+      sampler$run(
+        0L,
+        4L,
+        callback = testCallback(kind),
+        n.callback.values = 1L
+      ),
+      failures[[kind]],
+      fixed = TRUE,
+      info = info
+    )
+    after <- sampler$run(
+      0L,
+      2L,
+      callback = testCallback("index"),
+      n.callback.values = 2L
+    )
+    expect_identical(
+      after$callback,
+      array(c(0, 0, 0, 1, 1, 0, 1, 1), c(2L, 2L, 2L)),
+      info = info
+    )
+  }
+}
+# the negative binomial fit runs a draw at a time, and still counts its draws
+# over the fit
+expect_identical(
+  errorOf(smallFit(
+    y.count,
+    family = "nbinom",
+    keepFits = TRUE,
+    callback = testCallback("negative"),
+    n.callback.values = 1L
+  ))$message,
+  failures[["negative"]]
 )
 
-# ---- the returned object under keepFits = FALSE, no callback: a REAL run,
-# small enough to be fast and safe (nothing here ever calls a callback) ----
+# ---- the returned object under keepFits = FALSE, no callback: a REAL run ----
 
 fitDropped <- bart(
   x,
@@ -162,6 +464,8 @@ fitDropped <- bart(
 # absent, not NULL-within-the-list, which is the stronger of the two claims
 expect_false("yhat.train" %in% names(fitDropped))
 expect_false("yhat.train.mean" %in% names(fitDropped))
+# and a fit without a callback has no values
+expect_false("callback" %in% names(fitDropped))
 
 expect_error(plot(fitDropped), "keepFits")
 expect_error(extract(fitDropped, sample = "train"), "keepFits")

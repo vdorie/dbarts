@@ -126,7 +126,7 @@ expect_false(hazardFit(noTrees)$fit$control@keepTrees)
 
 # keepFits beside a callback: left out, bart() keeps none; edited to TRUE, kept.
 # The callback is never fired: the sampler is returned unrun.
-callback <- list(fn = dbarts::dbarts(x, y)$getPointer(), context = NULL)
+callback <- .Call(dbarts:::C_dbarts_testFitCallback, "mean")
 withFits <- untouched
 withFits@keepFits <- TRUE
 callbackSampler <- function(control) {
@@ -136,6 +136,7 @@ callbackSampler <- function(control) {
     n.trees = 5L,
     verbose = FALSE,
     callback = callback,
+    n.callback.values = 3L,
     samplerOnly = TRUE,
     control = control
   )

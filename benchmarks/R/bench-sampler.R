@@ -243,13 +243,12 @@ runBigGrid <- function(quick) {
   rows
 }
 
-# The per-draw callback's own cost: an indirect call plus whatever the
+# The compiled fit callback's own cost: an indirect call plus whatever the
 # callback does, once per saved draw. Three variants per shape isolate that
-# cost from the sweep it rides on - none (today's path), a no-op C callback
-# (the indirect call alone), and the running-mean recipe the component
-# vignette carries. The last two come out of inst/tinytest/capi/consumer.c,
-# compiled ONCE here, so the timed callback is the same copy
-# test-callback-example.R checks against yhat.train.mean and not a stand-in.
+# cost from the sweep it rides on - none, a callback that writes nothing (the
+# call alone), and one that writes each draw's mean of the training fits, the
+# component vignette's recipe. The two are dbarts' own test callbacks, so the
+# timed callback is the one test-callback-example.R checks against yhat.train.
 # The shapes are the memory note's two reference cases, n = 1e5/p = 20 and
 # n = 1e6/p = 50 at T = 200; keepFits stays at newSampler's default TRUE
 # throughout, so the callback is the only thing that varies. Opt-in like the
@@ -257,30 +256,7 @@ runBigGrid <- function(quick) {
 runCallbackScenarios <- function(quick) {
   reps <- if (quick) 1L else 7L
   n.samps <- if (quick) 50L else 500L
-
-  consumerSource <-
-    system.file("tinytest", "capi", "consumer.c", package = "dbarts")
-  if (consumerSource == "") {
-    stop("consumer source (inst/tinytest/capi/consumer.c) not installed")
-  }
-  includeDir <- system.file("include", package = "dbarts")
-  buildDir <- tempfile("bench-callback")
-  dir.create(buildDir)
-  file.copy(consumerSource, file.path(buildDir, "consumer.c"))
-  writeLines(
-    sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
-    file.path(buildDir, "Makevars")
-  )
-  owd <- setwd(buildDir)
-  system2(
-    file.path(R.home("bin"), "R"),
-    c("CMD", "SHLIB", "consumer.c"),
-    stdout = FALSE,
-    stderr = FALSE
-  )
-  setwd(owd)
-  dll <- dyn.load(file.path(buildDir, paste0("consumer", .Platform$dynlib.ext)))
-  CALL <- function(name, ...) .Call(getNativeSymbolInfo(name, dll), ...)
+  testCallback <- function(kind) .Call(dbarts:::C_dbarts_testFitCallback, kind)
 
   shapes <- list(
     list(name = "n1e5-p20", n = if (quick) 1e4 else 1e5, p = 20L),
@@ -294,23 +270,24 @@ runCallbackScenarios <- function(quick) {
     sampler <- newSampler(data$x, data$y, 200L)
     invisible(sampler$run(200L, 1L))
 
-    # one context per shape, reused across this shape's repetitions: only the
-    # timing is read off, never the accumulator, and the incremental update
-    # costs the same whatever the running draw count has reached
-    acc <- numeric(shape$n)
     variants <- list(
       none = NULL,
-      noop = list(fn = CALL("capi_noop_function"), context = NULL),
-      mean = list(
-        fn = CALL("capi_mean_function"),
-        context = CALL("capi_mean_context_new", acc, shape$n, 1L)
-      )
+      noop = testCallback("noop"),
+      mean = testCallback("mean")
     )
 
     for (variant in names(variants)) {
       callback <- variants[[variant]]
+      count <- if (!is.null(callback)) 1L
       elapsed <- timeMedian(
-        function() invisible(sampler$run(0L, n.samps, callback = callback)),
+        function() {
+          invisible(sampler$run(
+            0L,
+            n.samps,
+            callback = callback,
+            n.callback.values = count
+          ))
+        },
         reps
       )
       rows <- rbind(
