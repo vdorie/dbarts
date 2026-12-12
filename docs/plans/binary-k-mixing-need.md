@@ -1289,7 +1289,8 @@ bounded 20, measured 52, problem 7, unresolved 159.
 - **The link in the use tiers**: ruled, dec-B463. A logistic cell counts as the same cell under probit.
 - **Pricing**: ruled, dec-B530: a sequence with its rules written first; see Amendment 6.
 - **Real data**: ruled, dec-B532: single-dataset verdicts, with the pooled figures beside them labeled as covering
-  only those that passed.
+  only those that passed (10 datasets for the interior; near 0 or 1 the pooled figure covers 9 under probit and 7 under
+  logistic, the others having no rows of that class).
 - **One-value estimands**: ruled, dec-B533: read on long runs alone, calibration's figure beside them, a large
   problem there still counting against the reading.
 - **Accepted references that over-cover**: ruled, dec-B534: the readings are kept with a note, departing from the
