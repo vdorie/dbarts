@@ -490,8 +490,9 @@ huge <- makeZero(
   leaf.prior = gp("x1", k = chi(1.5, 2)),
   family = "logistic",
   offset = rep(1e154, n.zero)
-)$run(0L, 10L)
-expect_true(any(huge$k == 0))
+)$run(0L, 15L)
+# k reaches 0 before the last sweep, so a sweep draws its leaves at k = 0
+expect_true(any(head(huge$k, -1L) == 0))
 expect_true(all(is.finite(huge$train)))
 held <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 2)))
 invisible(held$run(5L, 1L))
