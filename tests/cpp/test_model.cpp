@@ -5785,6 +5785,153 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   printf("ok: gp leaf zero weights\n");
 }
 
+// log det A, and A^-1 b in place of b, for a symmetric positive definite A, by
+// Gaussian elimination: independent of the engine's Cholesky.
+static double eliminate(std::vector<double> a, size_t n,
+                        std::vector<double>& b) {
+  double logDet = 0.0;
+  for (size_t p = 0; p < n; ++p) {
+    logDet += std::log(a[p * n + p]);
+    for (size_t r = p + 1; r < n; ++r) {
+      double factor = a[r * n + p] / a[p * n + p];
+      for (size_t c = p; c < n; ++c) a[r * n + c] -= factor * a[p * n + c];
+      b[r] -= factor * b[p];
+    }
+  }
+  for (size_t p = n; p-- > 0;) {
+    for (size_t c = p + 1; c < n; ++c) b[p] -= a[p * n + c] * b[c];
+    b[p] /= a[p * n + p];
+  }
+  return logDet;
+}
+
+// The gp leaf where (scale / k)^2 overflows, k = 0 included, against the limit
+// k -> 0 derived in precision form. The score is its expansion,
+// -n log(scale / k) - 0.5 log det C + 0.5 log det(sigma^2 W^-1)
+// + 0.5 z'Wz / sigma^2, which the covariance form meets below the overflow and
+// which is -Inf at k = 0; over positive-weight members it is the subset
+// leaf's. The draw is Matheron's rule's limit for the same normals,
+// f = z - e0, the flat-prior posterior N(z, sigma^2 W^-1), consuming 2 n
+// normals; f' C^-1 f and the test fits c(x)' C^-1 f are their k-free
+// formulas at that f. C and its solves are coded here.
+static void testGPLeafVagueLimit() {
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1, f.theta, 256);
+
+  double center = leaf.covariateMeans()[0], spread = leaf.covariateSds()[0];
+  auto standardized = [&](double x) { return (x - center) / spread; };
+  std::vector<double> kernel(n * n);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t j = 0; j < n; ++j) {
+      double d = (standardized(f.x[i + n]) - standardized(f.x[j + n])) /
+                 f.theta[0];
+      kernel[i * n + j] =
+        std::exp(-0.5 * d * d) + (i == j ? GPGaussianLeaf::nugget : 0.0);
+    }
+  std::vector<double> unused(n, 0.0);
+  double logDetC = eliminate(kernel, n, unused);
+  double logDetNoise = 0.0, zwz = 0.0;
+  for (size_t i = 0; i < n; ++i) {
+    logDetNoise += std::log(f.sigmaSq / f.w[i]);
+    zwz += f.w[i] * f.z[i] * f.z[i];
+  }
+  auto expansion = [&](double k) {
+    return -static_cast<double>(n) * std::log(f.scale / k) - 0.5 * logDetC +
+           0.5 * logDetNoise + 0.5 * zwz / f.sigmaSq;
+  };
+  auto score = [&](const double* w, double k) {
+    return leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), w, k,
+                                               f.sigmaSq, 0);
+  };
+
+  // (scale / k)^2 is 1e320 and overflows; at 1e300 the covariance form runs
+  double kVague = f.scale * 1.0e-160, kNear = f.scale * 1.0e-150;
+  checkNear(score(f.w.data(), kVague), expansion(kVague), 1e-8,
+            "vague gp marginal is the k -> 0 expansion");
+  checkNear(score(f.w.data(), kNear), expansion(kNear), 1e-8,
+            "covariance-form gp marginal meets the expansion below overflow");
+  check(score(f.w.data(), 0.0) == -HUGE_VAL,
+        "gp marginal at k = 0 is -Inf, its limit");
+
+  // over the positive-weight members, the subset leaf's score
+  std::vector<double> wZero(f.w);
+  wZero[2] = 0.0;
+  wZero[5] = 0.0;
+  Tree positiveTree;
+  std::vector<index_t> positiveIndices(6);
+  positiveTree.initialize(positiveIndices.data(), 6);
+  index_t positives[] = {0, 1, 3, 4, 6, 7};
+  for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
+  check(score(wZero.data(), kVague) ==
+          leaf.logIntegratedLikelihoodForNode(positiveTree, f.z.data(),
+                                              f.w.data(), kVague, f.sigmaSq,
+                                              0),
+        "vague zero-weight gp marginal is the positive-subset leaf's");
+  check(score(wZero.data(), 0.0) == -HUGE_VAL,
+        "zero-weight gp marginal at k = 0 is -Inf");
+
+  const size_t numTest = 3;
+  const size_t testRows[numTest] = {0, 3, 6};
+  std::vector<double> xTest(numTest * 3);
+  for (size_t j = 0; j < 3; ++j)
+    for (size_t t = 0; t < numTest; ++t)
+      xTest[t + j * numTest] = f.x[testRows[t] + j * n] + 0.05;
+  built(f.store.buildTest(xTest.data(), numTest));
+  leaf.rebuildTestCovariates(f.store);
+
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261212);
+  ext_rng_setSeed(replayRng, 20261212);
+  std::vector<double> fits(n, 0.0), expected(n), alpha(n);
+  for (double k : {0.0, kVague}) {
+    leaf.beginTreeDraw(f.tree);
+    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
+      drawRng, f.tree, f.z.data(), f.w.data(), k, f.sigmaSq, 0, fits.data());
+    for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
+    bool pathwise = true;
+    for (size_t i = 0; i < n; ++i) {
+      expected[i] = f.z[i] - std::sqrt(f.sigmaSq / f.w[i]) *
+                               ext_rng_simulateStandardNormal(replayRng);
+      pathwise &= withinUlps(fits[i], expected[i], 2);
+    }
+    check(pathwise, "vague gp draw is f = z - e0 for the same normals");
+    alpha = expected;
+    eliminate(kernel, n, alpha);
+    double quadratic = 0.0;
+    for (size_t i = 0; i < n; ++i) quadratic += expected[i] * alpha[i];
+    check(stats.numParams == static_cast<double>(n),
+          "vague gp draw counts its members");
+    checkNear(stats.sumSquaredParams, quadratic, 1e-6 * quadratic,
+              "vague gp chi-k contribution is f' C^-1 f");
+    bool testFitsMatch = true;
+    for (size_t t = 0; t < numTest; ++t) {
+      double fit = 0.0;
+      for (size_t i = 0; i < n; ++i) {
+        double d = (standardized(xTest[t + numTest]) -
+                    standardized(f.x[i + n])) /
+                   f.theta[0];
+        fit += std::exp(-0.5 * d * d) * alpha[i];
+      }
+      double served = leaf.fitForTestObservationForNode(f.tree, 0, t);
+      testFitsMatch &= std::isfinite(served) &&
+                       std::fabs(served - fit) <= 1e-6 * (1.0 + std::fabs(fit));
+    }
+    check(testFitsMatch, "vague gp test fits are c(x)' C^-1 f");
+  }
+  check(ext_rng_simulateStandardNormal(drawRng) ==
+          ext_rng_simulateStandardNormal(replayRng),
+        "vague gp draw consumes 2 n normals");
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: gp leaf vague limit\n");
+}
+
 static void testGPLeafDraw(ext_rng* rng) {
   GPLeafFixture f;
   GPGaussianLeaf leaf;
@@ -11546,6 +11693,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafMemberOrder();
   testGPLeafSortedMembers();
   testGPLeafZeroWeights(rng);
+  testGPLeafVagueLimit();
   testSparseTestDataEndToEnd();
   testMonotoneFeasibility();
   testMonotoneInteractionCoexistence();

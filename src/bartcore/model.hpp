@@ -3456,6 +3456,12 @@ struct GPGaussianLeaf {
   /// the model-free part of z'V^-1 z by Woodbury, added back explicitly
   /// here); a constant kernel reduces this to the constant leaf's formula by
   /// Sherman-Morrison, keeping the maxLeafSize fallback below coherent.
+  ///
+  /// Where (scale / k)^2 overflows, k = 0 included, the score is its
+  /// expansion as k -> 0, -n log(scale / k) - 0.5 log det C
+  /// + 0.5 log det(sigma^2 W^-1) + 0.5 z'Wz / sigma^2, which the formula
+  /// above meets to rounding at the threshold and which is -Inf at k = 0, the
+  /// constant leaf's value there.
   double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
                                         const double* weights, double k,
                                         double residualVariance,
@@ -3477,17 +3483,21 @@ struct GPGaussianLeaf {
         tree, members, y, weights, k, residualVariance, nodeIndex, numObs);
 
     double s2 = (scale / k) * (scale / k);
+    // the prior covariance s2 C is infinite, so the factor below is of C alone
+    bool vague = !(s2 <= DBL_MAX);
+    double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
       cachedKernelForNode(tree, members, nodeIndex, numObs);
     if (entry != nullptr) {
       cholV_.resize(numObs * numObs);
       for (std::size_t a = 0; a < numObs * numObs; ++a)
-        cholV_[a] = entry->kernel[a] * s2;
+        cholV_[a] = entry->kernel[a] * kernelScale;
     } else {
       gatherLeafCovariates(members, numObs);
       buildKernel(numObs, cholV_);
-      for (std::size_t a = 0; a < numObs * numObs; ++a) cholV_[a] *= s2;
+      for (std::size_t a = 0; a < numObs * numObs; ++a)
+        cholV_[a] *= kernelScale;
     }
     double logDetNoise = 0.0, responseSumOfSquares = 0.0;
     for (std::size_t r = 0; r < numObs; ++r) {
@@ -3495,25 +3505,14 @@ struct GPGaussianLeaf {
       double w = weights == nullptr ? 1.0 : weights[i];
       double noise = residualVariance / w;
       logDetNoise += std::log(noise);
-      cholV_[r * numObs + r] += noise;
+      if (!vague) cholV_[r * numObs + r] += noise;
       responseSumOfSquares += w * y[i] * y[i];
     }
-    choleskyDecompose(cholV_.data(), numObs);
-
-    double halfLogDetV = 0.0;
-    for (std::size_t r = 0; r < numObs; ++r)
-      halfLogDetV += std::log(cholV_[r * numObs + r]);
-
     vectorScratch_.resize(numObs);
     for (std::size_t r = 0; r < numObs; ++r)
       vectorScratch_[r] = y[members[r]];
-    solveLowerTriangular(cholV_.data(), numObs, vectorScratch_.data());
-    double quadraticForm = 0.0;
-    for (std::size_t r = 0; r < numObs; ++r)
-      quadraticForm += vectorScratch_[r] * vectorScratch_[r];
-
-    return -halfLogDetV + 0.5 * logDetNoise -
-           0.5 * (quadraticForm - responseSumOfSquares / residualVariance);
+    return scoreFromKernel(numObs, vague, k, residualVariance, logDetNoise,
+                           responseSumOfSquares);
   }
 
   /// Draws f | z into fits at the leaf's member observations by Matheron's
@@ -3525,6 +3524,11 @@ struct GPGaussianLeaf {
   /// consume none and cache a zero constant. Caches the prediction weights
   /// alpha = C^-1 f with their members for the node and returns the chi-k
   /// contribution (f' alpha over n_leaf coordinates).
+  ///
+  /// Where s^2 overflows, k = 0 included, the draw is the rule's limit as
+  /// s -> inf for the same normals, f = z - e0: the flat-prior posterior
+  /// N(z, sigma^2 W^-1). f0's normals are drawn and left unused, as their term
+  /// vanishes in that limit.
   FunctionLeafDrawStats drawFromPosteriorForNode(
     ext_rng* rng, const Tree& tree, const double* y, const double* weights,
     double k, double residualVariance, int32_t nodeIndex,
@@ -3558,6 +3562,23 @@ struct GPGaussianLeaf {
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
+
+    // f0 = s L_C eps, drawn first in member order, then e0 member by member
+    epsScratch_.resize(numObs);
+    for (std::size_t r = 0; r < numObs; ++r)
+      epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
+    fScratch_.resize(numObs);
+    // s^2 overflows: the limit f = z - e0
+    if (!(s2 <= DBL_MAX)) {
+      for (std::size_t r = 0; r < numObs; ++r) {
+        double w = weights == nullptr ? 1.0 : weights[members[r]];
+        fScratch_[r] = y[members[r]] - std::sqrt(residualVariance / w) *
+                                         ext_rng_simulateStandardNormal(rng);
+        fits[members[r]] = fScratch_[r];
+      }
+      return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
+    }
+
     cholV_.resize(numObs * numObs);
     for (std::size_t a = 0; a < numObs * numObs; ++a)
       cholV_[a] = s2 * kernel[a];
@@ -3567,11 +3588,6 @@ struct GPGaussianLeaf {
     }
     choleskyDecompose(cholV_.data(), numObs);
 
-    // f0 = s L_C eps, drawn first in member order, then e0 member by member
-    epsScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r)
-      epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
-    fScratch_.resize(numObs);
     for (std::size_t r = 0; r < numObs; ++r) {
       double value = 0.0;
       for (std::size_t a = 0; a <= r; ++a)
@@ -4145,6 +4161,8 @@ private:
     if (numPos == 0) return 0.0;
 
     double s2 = (scale / k) * (scale / k);
+    bool vague = !(s2 <= DBL_MAX);
+    double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
       cachedKernelForNode(tree, members, nodeIndex, numObs);
@@ -4160,7 +4178,8 @@ private:
     for (std::size_t a = 0; a < numPos; ++a)
       for (std::size_t b = 0; b < numPos; ++b)
         cholV_[a * numPos + b] =
-          kernel[positiveScratch_[a] * numObs + positiveScratch_[b]] * s2;
+          kernel[positiveScratch_[a] * numObs + positiveScratch_[b]] *
+          kernelScale;
     // zero-weight members add nothing to z'Wz, so the positive subset's sum
     // is the full member set's
     double logDetNoise = 0.0, responseSumOfSquares = 0.0;
@@ -4169,24 +4188,42 @@ private:
       double w = weights[i];
       double noise = residualVariance / w;
       logDetNoise += std::log(noise);
-      cholV_[a * numPos + a] += noise;
+      if (!vague) cholV_[a * numPos + a] += noise;
       responseSumOfSquares += w * y[i] * y[i];
     }
-    choleskyDecompose(cholV_.data(), numPos);
-
-    double halfLogDetV = 0.0;
-    for (std::size_t a = 0; a < numPos; ++a)
-      halfLogDetV += std::log(cholV_[a * numPos + a]);
-
     vectorScratch_.resize(numPos);
     for (std::size_t a = 0; a < numPos; ++a)
       vectorScratch_[a] = y[members[positiveScratch_[a]]];
-    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
-    double quadraticForm = 0.0;
-    for (std::size_t a = 0; a < numPos; ++a)
-      quadraticForm += vectorScratch_[a] * vectorScratch_[a];
+    return scoreFromKernel(numPos, vague, k, residualVariance, logDetNoise,
+                           responseSumOfSquares);
+  }
 
-    return -halfLogDetV + 0.5 * logDetNoise -
+  /// The score of a leaf's \p numRows scored rows from cholV_, holding
+  /// s^2 C + sigma^2 W^-1 over them, or C alone where \p vague (s^2
+  /// overflowing), and vectorScratch_, holding their responses;
+  /// \p logDetNoise and \p responseSumOfSquares are log det(sigma^2 W^-1) and
+  /// z'Wz over the same rows. Factors cholV_ and solves vectorScratch_ in
+  /// place.
+  double scoreFromKernel(std::size_t numRows, bool vague, double k,
+                         double residualVariance, double logDetNoise,
+                         double responseSumOfSquares) const {
+    choleskyDecompose(cholV_.data(), numRows);
+
+    double halfLogDet = 0.0;
+    for (std::size_t r = 0; r < numRows; ++r)
+      halfLogDet += std::log(cholV_[r * numRows + r]);
+
+    if (vague)
+      return -static_cast<double>(numRows) * std::log(scale / k) -
+             halfLogDet + 0.5 * logDetNoise +
+             0.5 * responseSumOfSquares / residualVariance;
+
+    solveLowerTriangular(cholV_.data(), numRows, vectorScratch_.data());
+    double quadraticForm = 0.0;
+    for (std::size_t r = 0; r < numRows; ++r)
+      quadraticForm += vectorScratch_[r] * vectorScratch_[r];
+
+    return -halfLogDet + 0.5 * logDetNoise -
            0.5 * (quadraticForm - responseSumOfSquares / residualVariance);
   }
 
@@ -4195,7 +4232,9 @@ private:
   /// the correction only the positive rows (numPos more normals), so
   /// zero-weight rows draw from the correct conditional distribution and the
   /// prediction cache stays defined over the full member list. With no
-  /// positive members the draw is the prior draw.
+  /// positive members the draw is the prior draw. Where s^2 overflows, k = 0
+  /// included, a zero-weight member's conditional variance is infinite, so
+  /// the draw has no finite limit and none is taken.
   FunctionLeafDrawStats drawFromPosteriorOverPositiveWeights(
     ext_rng* rng, const Tree& tree, const index_t* members,
     std::size_t numObs, const double* y, const double* weights, double k,
