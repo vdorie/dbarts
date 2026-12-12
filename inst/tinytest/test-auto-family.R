@@ -368,6 +368,28 @@ expect_error(
   rbart_vi(cbind(a, b, c) ~ x1, frame, group.by = g, n.threads = 1L),
   "rbart_vi\\(\\) takes a single-column response.*use bart\\(\\)"
 )
+# an ordered factor is ordinal, which rbart_vi cannot fit: refused before the
+# chains run, raw or in a data object
+frameOrd <- data.frame(x1 = x[, 1L], yOrd = yOrd)
+gOrd <- rep_len(1:3, n)
+ordMessage <- "3-level ordered factor response is ordinal.*rbart_vi\\(\\) fits only"
+expect_error(
+  suppressWarnings(rbart_vi(
+    yOrd ~ x1,
+    frameOrd,
+    group.by = gOrd,
+    n.threads = 1L
+  )),
+  ordMessage
+)
+expect_error(
+  suppressWarnings(rbart_vi(
+    dbartsData(yOrd ~ x1, frameOrd),
+    group.by = gOrd,
+    n.threads = 1L
+  )),
+  ordMessage
+)
 
 # a threaded bart announces once too
 expect_identical(

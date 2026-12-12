@@ -467,6 +467,15 @@ rbart_vi <- function(
     }
   )
   refuseUnsplittableFit(validationSampler$data)
+  if (identical(validationSampler$model@family, "ordinal")) {
+    stop(
+      "a ",
+      validationSampler$data@response.n.levels,
+      "-level ordered factor response is ordinal; fit it with ",
+      "bart(x, y, family = \"ordinal\") - rbart_vi() fits only binary and ",
+      "continuous responses"
+    )
+  }
   writeGlobalSeed(streamBefore)
   # "auto" resolved (and was announced) once, above; the chains take the
   # resolved family so none of them announces it again, without the
