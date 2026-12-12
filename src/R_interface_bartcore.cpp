@@ -11928,11 +11928,10 @@ bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
                "predictors); nothing was installed");
     case bartcore::WarmStartResult::valueMismatch:
       Rf_error("warm-start donor holds a value this sampler cannot run from: "
-               "sigma must be positive and finite, k not negative and "
-               "finite (infinite only where its prior can draw an infinite "
-               "k), the DART split weights finite, not negative and not all "
-               "zero, the DART concentration positive and finite, and the "
-               "response transform finite; nothing was installed");
+               "sigma must be positive and finite, k not negative, the DART "
+               "split weights finite, not negative and not all zero, the "
+               "DART concentration positive and finite, and the response "
+               "transform finite; nothing was installed");
   }
   return true;
 }
