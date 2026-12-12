@@ -53,7 +53,8 @@ Each is reported beside the main reading, not instead of it.
 
 One look, after replications 1 to 100 of every cell, for faults and spreads only (the design's 6.3). It reads, per
 cell: failed and non-finite fits; warnings; the achieved time ratio, the median over the pairs of the outcome
-fit's seconds with the step over without it, a fault if it is off 1 by more than 2 percent; the generator, through
+fit's seconds with the step over without it, over the pairs where both fits ran (amended before any main fit,
+after the review), a fault if it is off 1 by more than 2 percent; the generator, through
 the per-fit truths check; the paired sds of individual-effect 90 percent coverage and of the sample average's 90
 percent cover, against 1.5 times the design's spreads (0.034 and 0.165), which restate the precision and are not a
 stop; and posterior k per arm, which gives the ACIC premise table the design's 2.3 could not. It also counts fits

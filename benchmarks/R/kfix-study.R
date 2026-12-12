@@ -926,8 +926,8 @@ runLook <- function(reps) {
         )
       ),
       warnings = sum(vapply(c(m, s), function(o) length(o$warnings), 0L)),
-      timeRatio = stats::median(outRatio),
-      timeFault = abs(stats::median(outRatio) - 1) > 0.02,
+      timeRatio = stats::median(outRatio, na.rm = TRUE),
+      timeFault = abs(stats::median(outRatio, na.rm = TRUE) - 1) > 0.02,
       kMove = q3(km),
       kShipped = q3(ks),
       kUnder1 = sprintf(
