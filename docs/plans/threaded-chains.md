@@ -2,7 +2,7 @@
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
-19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)); D4 LANDED 2026-12-12 on dbarts main, commits 24bbda567 to 823a0b2c9 (bart()'s compiled callback; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). Amended 2026-12-11 for dec-B801 and dec-B802: S4 was built
 on stan4bart branch compiled-callback (tip 745460f) from the earlier S4 text and is reworked as listed under S4;
@@ -1171,3 +1171,30 @@ which the sanitizer job had counted); CI on c165d4b green (R-CMD-check, gates, s
 Gates: seeded draws `identical()` to main on 96 of 96 cases; the full suite in one process, 3628 results, 0 failures at
 2c5cd5b; R CMD check --no-manual Status OK at 41f86f3; ASan and UBSan on test-36 at 745460f and 41f86f3, no report;
 mutants: the build's 18 of 18 caught and the reviewer's four survivors of round 2 failing at 2c5cd5b.
+
+D4 (dbarts, bart()'s compiled callback). Built on dbarts main b7bdfc5ac in a first build (five commits) and a fix round
+(two commits on main 1215a750f, then one test-only commit), 24bbda567 to 823a0b2c9; reviewed by one reviewer with its own mutants over
+three rounds, verdict LAND at its tip before the rebase onto main 8bba85f30; landed 2026-12-12; calls in dec-A545. RNG class:
+no draw moves; fits are `identical()` to b7bdfc5ac with and without a callback on seven families. Rulings built:
+dec-B802, dec-B810, dec-B910 (`n.callback.values`), dec-B911 (`keepFits = is.null(callback)` stays, so O3 is closed
+as (b)) and dec-B916 (two C++ references). Live defects on main fixed: the multinomial, ordinal and negative binomial
+fits ran no callback and gave no `fit$callback`, silently; the hurdle fit ran it twice per draw and now refuses it.
+Where the plan was wrong or silent:
+
+- The stripping of a leading `static` or `inline` could never run, as in S4; the check compares with "int" exactly.
+- test-capi.R had a fifth use of the old list form; all five go through an adapter in the C++ consumer.
+- The `\dontrun` example in `?bart` was not built; recipe 7 of the component vignette is the worked example.
+- On this route only the log-likelihood and the latents follow `callback.channels`; the help says so.
+- The pointer check and the test callbacks were undercounted, as S4's were.
+
+Size: package code (src, R, inst/include) +965/-155 at the tip against 1215a750f (+940/-152 at the first build), whole
+diff +1743/-537 over 33 files; the plan had package code about 410 and the whole about 770 (forecast about 1290, 1100
+to 1500), with the stop line where package code passes about 615.
+
+Gates: at the branch tip before the rebase, the full suite in one process, 47008 results, 0 failures; tests/cpp plain and
+under ASan and UBSan, 594 ok; R-loaded ASan and UBSan on the callback tests, no report; R CMD check without --as-cran, Status OK; stan4bart
+9aa04c9 built against the first build's header, test-36 and test-11 pass; a real `cppXPtr` pointer gives the row means
+of `yhat.train`; mutants: the build's 8 and the review's new ones, each caught.
+After the rebase onto main 8bba85f30 (823a0b2c9): the full suite in one process, 47027 results, 0 failures; tests/cpp plain,
+594 ok; test-callback.R, test-capi.R and test-state-value-floors.R pass; lintr, air, rc-codoc, win-drift, doc-freshness
+and verify-anchors clean.
