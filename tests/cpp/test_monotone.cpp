@@ -2202,6 +2202,40 @@ static void testMonotoneJointTreePrior() {
          stat[0][0], stat[1][1]);
 }
 
+// The constrained leaf draw gathers no k statistic, so a monotone sampler
+// given a k hyperprior holds k where it starts, at +Inf as at a finite value,
+// rather than drawing it from its prior every sweep. Own rng.
+static void testMonotoneHoldsK() {
+  const size_t n = 90;
+  std::vector<double> x(n), y(n);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i) / static_cast<double>(n);
+    y[i] = x[i] + 0.1 * std::sin(static_cast<double>(i));
+  }
+  std::vector<std::int8_t> dir = {1};
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 8200);
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.updateK = true;
+  options.kHyperprior.degreesOfFreedom = 1.5;
+  options.kHyperprior.scale = 2.0;
+  options.monotoneDirections = dir.data();
+  Sampler<MonotoneConstantGaussianLeaf> sampler(
+    x.data(), y.data(), n, 1, nullptr, nullptr, ResponseFamily::gaussian, 1.0,
+    3.0, 0.37804942330213542, options, &rng);
+  Results none;
+  bool held = true;
+  for (double k : {2.5, std::numeric_limits<double>::infinity()}) {
+    TestPeer::forestK(sampler.chain(0)) = k;
+    sampler.run(5, 0, none);
+    held = held && TestPeer::forestK(sampler.chain(0)) == k;
+  }
+  check(held, "monotone: a k hyperprior holds k where it starts");
+  ext_rng_destroy(rng);
+  printf("ok: monotone holds k\n");
+}
+
 // The joint prior's accept step keeps a tree exactly when the iid leaves it
 // drew lie in the cone, read here off the point oracle's required pairs. The
 // tree distribution alone cannot see a reversed test: negating iid draws of
@@ -3101,6 +3135,7 @@ void runMonotoneTests() {
   testMonotoneSeamDeepTail();
   testMonotoneFreeBound();
   testMonotoneJointTreePrior();
+  testMonotoneHoldsK();
   testMonotoneJointAcceptIsConeTest();
   testMonotoneCountInterrupt();
   testSlowCountTally();
