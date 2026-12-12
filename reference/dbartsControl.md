@@ -60,8 +60,7 @@ dbartsControl(
   unaffected by this one. `FALSE` allocates a per-chain one-draw SCRATCH
   buffer for each opted-out channel instead of an `n.samples`-wide
   array, which a per-draw `callback` (see
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md), and
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and
   [`run`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md))
   can read as each draw is produced without the run ever materializing
   the full array; variable counts and the scalar channels (`sigma`, `k`,

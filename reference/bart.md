@@ -51,6 +51,7 @@ bart(
     leaf.prior = NULL,
     storage = c("double", "single"), updateState = TRUE,
     keepFits = is.null(callback), callback = NULL,
+    n.callback.values = NULL, callback.channels = NULL,
     control = dbarts::dbartsControl(), ...)
 
 # S3 method for class 'bartMultinomial'
@@ -1618,33 +1619,74 @@ nobs(object, ...)
 
 - callback:
 
-  `NULL` (the default, no hook) or a list with two elements, `fn` and
-  `context`, each an R external pointer (`externalptr`): `fn` the
-  address of a compiled `dbarts_draw_callback`
-  (`inst/include/dbarts/dbarts.h`) and `context` an opaque pointer
-  handed back to it unchanged, or `NULL`. Only that both are external
-  pointers is checked - the address is dereferenced exactly as handed,
-  on the worker thread that owns the draw's chain, so the callback and
-  its context must already be alive and of the right shape; nothing here
-  can verify either. Registering one is a compiled task (Rcpp or plain
-  C), not an R closure: see
+  `NULL` (the default) or a compiled function called at every kept draw
+  of every chain, which writes `n.callback.values` numbers of its own
+  for each draw; the fit returns them as `callback` (see ‘Value’). It is
+  a C++ function of the form
+  `int f(const dbarts_draw& draw, dbarts_draw_result& result)`, the two
+  types declared in `dbarts/dbarts.h`
+  (`system.file("include", package = "dbarts")`), passed as an R
+  external pointer made in one of two ways:
+
+  - `RcppXPtrUtils::cppXPtr(code, depends = "dbarts", includes = "#include <dbarts/dbarts.h>")`,
+    where `code` is the function's text. RcppXPtrUtils reads the
+    signature from that text, so the code must start with it, written in
+    the form above with nothing before it, not even a comment: no `*`,
+    no `noexcept`, no default values. A helper function or an `#include`
+    line goes in `includes`.
+
+  - `dbarts_makeFitCallbackPointer(f, context)` from `dbarts/dbarts.h`,
+    called in compiled code of your own
+    ([`Rcpp::sourceCpp`](https://rdrr.io/pkg/Rcpp/man/sourceCpp.html) or
+    a package), which can hand the function a context: an external
+    pointer whose address the function receives as `result.context`.
+
+  `draw` holds the draw: its chain and draw numbers (from 0, the draw
+  counted over the kept draws), its sizes and the arrays the fit carries
+  or `callback.channels` names; the header describes each.
+  `result.values` points to this draw's `result.length` numbers, which
+  start as `NA`. The function returns 0 to continue. A negative value
+  reports a failure: every chain stops, and `bart` raises an error
+  naming the chain, the draw and the value. Positive values are reserved
+  and stop the fit the same way. A C++ exception should not escape the
+  function; one that does is reported as a failure carrying its message.
+  The function runs on the thread that runs the chain, so it must not
+  use R at all: no R objects, no allocation through R, no printing, no
+  errors through R and no random numbers. Calls for different chains may
+  run at once, so anything they share through the context must be safe
+  to use from several threads; each call's `result.values` is its own.
+  **Three warnings.** A function that crashes takes the R session with
+  it: there is no R error to catch. An interrupt (`Ctrl-C`) cannot land
+  while the function runs, so one that loops hangs the session. And a
+  pointer is valid only in the session that made it: a pointer saved and
+  restored, or one made before dbarts was reinstalled, is refused or
+  worse, so make it right before the fit. The callback runs on every
+  family but `"hurdle.lognormal"`, which refuses it since that fit is
+  two models, and on heteroscedastic fits; `multinomial`, `ordinal` and
+  `nbinom` take it when `keepFits = TRUE` is written. On the hazard
+  families `draw.numObservations` counts the expanded person-period
+  rows, not the subjects.
+  [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) does
+  not take a callback. See
   [`vignette("dbarts-as-a-component")`](https://vdorie.github.io/dbarts/articles/dbarts-as-a-component.md)
-  for a worked example and the recipe for building the two pointers.
-  **Three warnings.** A callback that crashes takes the whole R session
-  down with it - no R condition is raised, there is nothing to
-  `tryCatch`. An interrupt (`Ctrl-C`) cannot land while a call is
-  running, so a callback that blocks or loops hangs the session. And the
-  automatic `keepFits = FALSE` this argument triggers means a fit built
-  with only the default settings and a `callback` returns NO fitted
-  values at all (no `yhat.train`, no `yhat.test`, ...) - whatever the
-  callback itself accumulated is the only answer, unless
-  `keepFits = TRUE` is also given explicitly. On
-  `family = "hazard"`/`"hazard.probit"`/`"hazard.logistic"`, the draw
-  struct's `numObservations` counts the person-period-EXPANDED rows the
-  R layer builds (one per subject per at-risk period), not the original
-  subjects - the row-to-(subject, period) mapping is R-side and is not
-  carried across to the callback. `bartBT` (the 0.9-34 legacy door) does
-  not take this argument.
+  for an example.
+
+- n.callback.values:
+
+  The count of numbers `callback` writes at each draw: one positive
+  whole number, required with a callback and refused without one.
+
+- callback.channels:
+
+  `NULL` (the default), for every channel the model has, or a character
+  vector naming the channels the callback reads: `"train"`, `"test"`,
+  `"varianceFits"`, `"varianceTestFits"`, `"forestFits"`, `"glue"`,
+  `"splitProbabilities"`, `"logLikelihood"`, `"ordinalThresholds"`,
+  `"varcount"` and `"latents"`. A channel the model has none of stays
+  `NULL`. Only the log-likelihood and the latent variables follow the
+  names: dbarts fills them for the callback only when named, so naming
+  fewer spares that work. Every other channel the model has is always
+  filled.
 
 - control:
 
@@ -2137,6 +2179,14 @@ with its settings, which `family(fit)` returns (see
 components are present: a run's options decide which draw channels it
 keeps.
 
+A fit with a `callback`, of any class below, carries `callback`: the
+numbers the callback wrote, laid out as `yhat.train`'s draws are, with
+the values in place of the observations. That is a matrix of draws by
+`n.callback.values` at one chain or with `combineChains = TRUE` (the
+chains' draws stacked in chain order), and an array of chains by draws
+by values with `combineChains = FALSE`. A number the callback did not
+write is `NA`. A fit without a callback has no `callback` element.
+
 Every fit answers `sigma(fit)` and `nobs(fit)`, as an
 [`lm`](https://rdrr.io/r/stats/lm.html) or
 [`glm`](https://rdrr.io/r/stats/glm.html) fit does. `sigma` is the
@@ -2625,7 +2675,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001413
+#> total seconds in loop: 0.001309
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2662,7 +2712,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000708
+#> total seconds in loop: 0.000632
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2697,7 +2747,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001123
+#> total seconds in loop: 0.000945
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2751,7 +2801,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001626
+#> total seconds in loop: 0.001350
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

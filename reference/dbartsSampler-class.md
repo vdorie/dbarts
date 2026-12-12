@@ -9,7 +9,8 @@ started all while maintaining its own state.
 ``` r
 # S4 method for class 'dbartsSampler'
 run(
-  numBurnIn = NULL, numSamples = NULL, updateState = NULL, ..., callback = NULL
+  numBurnIn = NULL, numSamples = NULL, updateState = NULL, ...,
+  callback = NULL, n.callback.values = NULL, callback.channels = NULL
 )
 # S4 method for class 'dbartsSampler'
 sampleTreesFromPrior(updateState = NULL)
@@ -177,43 +178,20 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   control object; an explicit `NA` reads as `NULL` for one release, with
   a once-per-session warning.
 
-- callback:
+- callback, n.callback.values, callback.channels:
 
-  `NULL` (the default) or a list with two elements, `fn` and `context`,
-  each an R external pointer (`externalptr`): `fn` the address of a
-  compiled `dbarts_draw_callback` (`inst/include/dbarts/dbarts.h`) and
-  `context` an opaque pointer handed back to it unchanged, or `NULL`. It
-  fires once per SAVED draw of this call, per chain, on the thread that
-  owns that chain, over const pointers into this run's own result
-  buffers or, for a channel this run does not keep, into a per-chain
-  one-draw scratch buffer the chain's next draw overwrites: the
-  per-observation channels under `control@keepFits == FALSE`, and always
-  the draw's log-likelihood, which this run never returns and computes
-  only for the callback. A nonzero return aborts the run. A draw's sigma
-  is `NaN` on a sampler with a variance forest, which reports the
-  variance channels instead. Only that both list elements are external
-  pointers is checked - the address is dereferenced exactly as handed,
-  so a malformed pair or a stale pointer crashes the session with no
-  condition to catch. Registering one is a compiled task (Rcpp or plain
-  C), not an R closure: see
-  [`vignette("dbarts-as-a-component")`](https://vdorie.github.io/dbarts/articles/dbarts-as-a-component.md).
-  **Three warnings.** A callback that crashes takes the whole session
-  down with it. An interrupt (`Ctrl-C`) cannot land while a call is
-  running, so a callback that blocks or loops hangs the session. And
-  under `control@keepFits == FALSE` the per-observation channels this
-  call returns are `NULL` - present in the returned list, holding
-  nothing - so whatever the callback itself accumulated is the only
-  record of the run's per-observation fits. On a
-  `family = "hazard"`/`"hazard.probit"`/`"hazard.logistic"` sampler the
-  draw struct's `numObservations` counts the person-period-EXPANDED
-  rows, one per subject per at-risk period, not the original subjects;
-  the row-to-(subject, period) mapping is built in R and is not carried
-  across to the callback. A hook set through the flat C entry
-  `dbarts_sampler_setDrawCallback` does NOT fire on this route:
-  `bartcore_run` (which this method calls) builds its own per-run hook
-  from THIS argument, so the two channels are independent - a C caller
-  mixing both must register the same callback on each to see it fire on
-  both.
+  A compiled function called at every kept draw of this call, the count
+  of numbers it writes at each draw, and the channels it reads, as
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
+  arguments of the same names describe: the same pointer, the same rules
+  and the same three warnings. The draw numbers count from 0 within this
+  call. A channel this run does not keep is filled for the callback
+  alone, in memory the chain's next draw reuses. A draw's sigma is `NaN`
+  on a sampler with a variance forest, which reports the variance
+  channels instead. The numbers come back as the run's `callback`
+  element. A hook set through the flat C entry
+  `dbarts_sampler_setDrawCallback` does not fire on this route, and this
+  callback does not fire on that one.
 
 - updateState:
 
@@ -1573,8 +1551,8 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `numThreads` or the one unnamed argument after `updateState`, which is
   ignored with a once-per-session warning until dbarts 1.1-0
   ([`dbarts-deprecated`](https://vdorie.github.io/dbarts/reference/dbarts-deprecated.md));
-  anything else is refused. A `callback` to `run` must therefore be
-  named.
+  anything else is refused. A `callback` to `run` and its two companions
+  must therefore be named.
 
 ## Fields
 
@@ -2435,12 +2413,16 @@ interrupt, it offers no `"resume"` restart: the run is over. Under
 carries them) the variance and forest channels come back `NULL` rather
 than an array - present in the list, holding nothing, unlike
 `shape`/`resid.df` above, which are absent outright when inapplicable;
-see `callback` above and
+see
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
-`keepFits`. A `callback` that returns nonzero ABORTS the run the same
-way an interrupt does: the results and the saved trees the call wrote
-are discarded and `run` signals an error, naming that a callback stopped
-it; that is an error, where an interrupt is not.
+`keepFits`. With a `callback`, the list adds `callback`, the numbers it
+wrote: an array of n.callback.values x n.samples x n.chains, the chain
+dimension dropped at one chain as `train`'s is, holding `NA` where the
+callback wrote nothing. A `callback` that returns nonzero or throws
+stops the run the same way an interrupt does: the results and the saved
+trees the call wrote are discarded, and `run` raises an error naming the
+chain, the draw and the value; that is an error, where an interrupt is
+not.
 
 For `setCutPoints`, `NULL` invisibly. The change is always made, as in
 0.9-x: there is no unforced form and no `forceUpdate` argument, and a

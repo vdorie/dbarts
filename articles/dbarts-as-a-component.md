@@ -23,9 +23,8 @@ to completion can still be sampling the wrong posterior. The seventh
 recipe is different in kind: it drives
 [`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) itself
 through a compiled per-draw callback rather than a `dbartsSampler` loop,
-and is not evaluated here – it needs a C++ compiler `dbarts` does not
-depend on – so its own check is a plain-C copy of the same callback
-under `inst/tinytest`, not a chunk in this file.
+and is not evaluated here, since it needs a C++ compiler and packages
+`dbarts` does not depend on.
 
 Throughout, `run(0L, 1L)` advances the sampler exactly one sweep, and
 every recipe builds its sampler the same way:
@@ -503,128 +502,78 @@ at all.
 
 Every recipe above drives a `dbartsSampler` from R, one sweep at a time.
 This one drives
-[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) itself and
-reads no returned fit back at all. `callback` fires a *compiled*
-function once per saved draw per chain, over `const` pointers into the
-engine’s own buffers, on the thread that owns that chain – so a
-reduction is taken as each draw is produced instead of over the `n` x
-`S` x `C` array
+[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) itself.
+`callback` takes a *compiled* function that
+[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) calls at
+every kept draw of every chain, on the thread that runs the chain, and
+that writes a few numbers of its own for the draw. The fit keeps those
+numbers as `fit$callback`, so a summary of each draw is taken as the
+draw is made, instead of from the `n` x `S` x `C` array of fitted values
 [`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) would
-otherwise build only to have the caller reduce it afterward. The shape
-is the one a compiled consumer wants: raw pointers and an opaque `void*`
-context, no `SEXP` crossing into the callback and nothing blocking on R.
-`Rcpp` is not a dependency of `dbarts`, so the code below does not run
-as part of building this vignette;
+otherwise build only to have the caller reduce it afterward. The code
+below needs a C++ compiler and the `RcppXPtrUtils` package, so it does
+not run as part of building this vignette;
 [`?bart`](https://vdorie.github.io/dbarts/reference/bart.md)’s
-`callback` and `keepFits` entries document the contract in full, and
-`inst/tinytest/capi/consumer.c` carries a plain-C copy of the same
-callback, checked against a fit’s own `yhat.train.mean`.
+`callback` entry documents the contract in full.
 
-The task: a running posterior mean of the training fit, over `x`/`y` as
-in the recipes above, without ever holding the training draws at all.
+The task: the posterior of the sample average of the fit,
+$`\bar f = n^{-1} \sum_i f(x_i)`$, over `x`/`y` as in the recipes above,
+without holding the training draws at all.
 
 ``` r
 
-Rcpp::sourceCpp("drawMean.cpp")     # makeMeanContext, meanCallbackPtr
-
-nChains <- 4L
-acc <- numeric(nrow(x) * nChains)   # the ONLY per-observation allocation
-ctx <- makeMeanContext(acc, nrow(x), nChains)
-
-fit <- bart(x, y, n.chains = nChains,
-            callback = list(fn = meanCallbackPtr(), context = ctx))
-means <- rowMeans(matrix(acc, nrow(x), nChains))
-stopifnot(contextStatus(ctx) == 0L)
-```
-
-``` cpp
-#include <Rcpp.h>
-#include <dbarts/dbarts.h>   // dbarts_draw; PKG_CPPFLAGS -I the include dir
-
-struct MeanContext {
-  double* out;           // REAL() of the R vector, taken BEFORE the run
-  std::size_t n, numChains;
-  std::size_t* counts;   // per chain: no chain reads another's counter
-  int status;            // set here, read from R after the run
-};
-
-extern "C" int meanCallback(void* context, const dbarts_draw* draw) {
-  MeanContext* ctx = static_cast<MeanContext*>(context);
-  if (draw->train == nullptr || draw->numObservations != ctx->n ||
-      draw->numFittedValuesPerObservation != 1 ||  // train is n x F; F = 1 here
-      draw->chainIndex >= ctx->numChains) {
-    ctx->status = 1;     // record and continue; nonzero would ABORT the run
+meanFit <- RcppXPtrUtils::cppXPtr(
+  "int meanFit(const dbarts_draw& draw, dbarts_draw_result& result) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < draw.numObservations; ++i)
+      sum += draw.train[i];
+    result.values[0] = sum / static_cast<double>(draw.numObservations);
     return 0;
-  }
-  double* out = ctx->out + draw->chainIndex * ctx->n;    // disjoint slice
-  const double m = static_cast<double>(++ctx->counts[draw->chainIndex]);
-  for (std::size_t i = 0; i < ctx->n; ++i)
-    out[i] += (draw->train[i] - out[i]) / m;             // running mean
-  return 0;
-}
+  }",
+  depends = "dbarts",
+  includes = "#include <dbarts/dbarts.h>"
+)
 
-// freeMeanContext (not shown) deletes counts and the context
-
-// [[Rcpp::export]]
-SEXP meanCallbackPtr() {   // ...PtrFn: casting a function pointer to void* is
-                           // what -Wpedantic flags under R CMD check
-  return R_MakeExternalPtrFn(reinterpret_cast<DL_FUNC>(&meanCallback),
-                             R_NilValue, R_NilValue);
-}
-
-// [[Rcpp::export]]
-SEXP makeMeanContext(Rcpp::NumericVector acc, std::size_t n, std::size_t C) {
-  MeanContext* ctx = new MeanContext{REAL(acc), n, C, new std::size_t[C](), 0};
-  // acc goes in the PROTECTED slot (third argument): that is what keeps the
-  // array alive as long as the context is
-  SEXP ptr = PROTECT(R_MakeExternalPtr(ctx, R_NilValue, acc));
-  R_RegisterCFinalizerEx(ptr, &freeMeanContext, TRUE);
-  UNPROTECT(1);
-  return ptr;
-}
+fit <- bart(x, y, callback = meanFit, n.callback.values = 1L,
+            callback.channels = "train")
+c(mean = mean(fit$callback), quantile(fit$callback, c(0.025, 0.975)))
 ```
 
-Four rules make this recipe correct rather than merely running, and
-every one is the caller’s to keep, not the engine’s. `REAL(acc)` is read
-exactly ONCE, before the fit starts: a later reassignment of `acc` in R
-builds a DIFFERENT vector, and the callback goes on writing the old one,
-so nothing between `makeMeanContext` and
-[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) may touch
-`acc`. Chains write DISJOINT slices – `draw->chainIndex * ctx->n` onward
-– which is what lets every chain’s calls run concurrently with no lock
-at all; two chains sharing a slice would need an atomic or a lock,
-giving up the bitwise reproducibility `dbarts` otherwise guarantees, for
-nothing this recipe needs. A context is built PER RUN, because
-`drawIndex` restarts at 0 on every
-[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) call (and
-every `$run`, for a `dbartsSampler` driven directly) – reusing one
-context across two fits overwrites the first fit’s slots rather than
-extending them. And the return value is an ABORT switch: nonzero,
-positive for a deliberate stop and negative for the callback’s own
-failure, stops the whole run at that draw and discards every chain’s
-results immediately, so a callback that merely disagrees with a draw’s
-shape – the `if` above – records a `status` and returns 0, leaving the
-caller to check `contextStatus(ctx)` (not shown; it reads `ctx->status`
-back) once the fit returns. Getting either of the last two wrong does
-not raise an R condition: it crashes the session outright, with nothing
-to `tryCatch`. Under all four sits the rule the header states in these
-terms: NO R API inside the callback, ever – not `Rf_allocVector`, not
-`PROTECT`, not `Rf_error`, and in C++ not the construction or
-destruction of an `Rcpp` proxy type, since `Rcpp::NumericVector` and its
-siblings touch R’s protection stack on both, allocation visible or not.
-R’s evaluator, allocator and protection stack belong to the main thread,
-and `Rf_error` would longjmp out of a context that thread established.
-That is the whole reason `REAL(acc)` is taken in `makeMeanContext` and
-only a raw `double*` crosses into `meanCallback`.
+`cppXPtr()` compiles the function and returns an external pointer to it,
+recording the function’s types as text, which
+[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) checks
+against the form it calls before it builds anything. `cppXPtr()` reads
+the signature from the text, so the code must start with it, written as
+above with nothing before it, not even a comment, and with no `*`, no
+`noexcept` and no default values. A helper function or an `#include`
+line goes in `includes =`: a helper written first would become the
+pointer’s function. `draw` holds the draw: its chain and draw numbers,
+its sizes, and the arrays `callback.channels` names, here the training
+fits alone, an `n` x 1 array on this model. `result.values` points to
+this draw’s `n.callback.values` numbers, which `fit$callback` lays out
+as `yhat.train` lays out its draws: one row per draw, the chains
+stacked.
 
-Supplying `callback` defaults `keepFits` to `FALSE` automatically, so
-this fit returns no `yhat.train` at all – `means` above, not a component
-of `fit`, is the only fitted value there is; passing `keepFits = TRUE`
-alongside `callback` keeps the array too, at the memory cost the
-callback exists to avoid. A strided variant that keeps every draw rather
-than reducing it on the fly is the same shape with a `numDraws` field
-added to `MeanContext` and the loop body replaced by one `memcpy` into
-`out + (draw->chainIndex * numDraws + draw->drawIndex) * ctx->n`.
+Three rules make this correct rather than merely running. The function
+must not use R at all: no R objects, no allocation through R, no
+printing, no errors through R, no random numbers. It runs on a worker
+thread, where none of those is safe. Calls for different chains run at
+once, so anything they share must be safe to use from several threads;
+each call’s `result.values` is its own, so this callback shares nothing.
+And the return value is a stop switch: 0 continues, while a negative
+value, or a C++ exception that escapes, stops every chain and makes
+[`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) raise an
+error naming the chain and the draw. A function that crashes takes the R
+session with it, with nothing to `tryCatch`.
+
+Supplying `callback` defaults `keepFits` to `FALSE`, so this fit returns
+no `yhat.train` at all: `fit$callback` is its only per-draw record of
+the fit. Passing `keepFits = TRUE` alongside `callback` keeps the array
+too, at the memory cost the callback exists to avoid. A pointer from
+`cppXPtr()` is valid only in the session that made it, so make it in the
+session that fits. A package that builds its own callbacks makes the
+pointer with `dbarts_makeFitCallbackPointer()` from `dbarts/dbarts.h`
+instead, which can also hand the function a context of its own.
 
 ## Where to look next
 
