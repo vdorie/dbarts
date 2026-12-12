@@ -327,17 +327,49 @@ for (leaf in c("normal", "gp")) {
   zero <- held$state
   zero[[1L]]$forests[[1L]]$k <- 0
   expect_true(held$setState(zero), info = leaf)
-  trees <- held$getTrees()
+  # a gp leaf's values are functions, which getTrees does not show, so the
+  # leaves held are compared by what they predict
+  fits <- held$predict(x)
   expect_error(
     held$sampleLeafParametersFromPrior(),
     "cannot draw leaf values from their prior when k is 0",
     fixed = TRUE,
     info = leaf
   )
-  expect_identical(held$getTrees(), trees, info = leaf)
+  expect_identical(held$predict(x), fits, info = leaf)
   after <- held$run(0L, 2L)
   expect_true(all(after$k > 0 & is.finite(after$train)), info = leaf)
 }
+# k is 0 in one chain of two, in the forest that draws k, standing second
+z <- rbinom(n, 1L, 0.5)
+twoForests <- dbarts(
+  x,
+  y + z,
+  forests = list(
+    dbartsForests$forest(basis = ~ factor(z)),
+    dbartsForests$forest()
+  ),
+  control = dbartsControl(
+    n.chains = 2L,
+    n.threads = 1L,
+    n.samples = 1L,
+    updateState = FALSE
+  ),
+  n.trees = 5L,
+  leaf.prior = normal(chi(1.5, 2))
+)
+invisible(twoForests$run(3L, 1L))
+twoForests$storeState()
+zero <- twoForests$state
+zero[[2L]]$forests[[2L]]$k <- 0
+expect_true(twoForests$setState(zero))
+trees <- twoForests$getTrees()
+expect_error(
+  twoForests$sampleLeafParametersFromPrior(),
+  "cannot draw leaf values from their prior when k is 0",
+  fixed = TRUE
+)
+expect_identical(twoForests$getTrees(), trees)
 predictive <- samplePriorPredictive(
   make(leaf.prior = normal(chi(0.001, 2))),
   n.samples = 5L
