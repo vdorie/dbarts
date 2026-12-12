@@ -56,27 +56,18 @@ public:
   /// The registered dbarts_draw_callback, its context a FitCallbackRun: calls
   /// the user's function on the draw with its place in the values, and returns
   /// -1, which stops the run, where that function returns nonzero or throws,
-  /// recording which in the chain's failure slot.
+  /// writing the error that names which into the chain's failure slot.
   static int call(void* context, const dbarts_draw* draw) noexcept;
 
-  /// Writes the error for the lowest chain whose call failed into \p into,
+  /// Copies the error of the lowest chain whose call failed into \p into,
   /// leaving it unset where none did, and frees the failure slots, so a raise
   /// after it leaks nothing.
   void takeFailure(CapturedError& into);
 
 private:
-  /// What stopped one chain: its return value, or the what() of an exception.
-  struct Failure {
-    bool failed = false;
-    bool threw = false;
-    int status = 0;
-    std::size_t drawIndex = 0;
-    char what[256] = "";
-  };
-
-  /// Records a failure at \p draw unless its chain already failed: a return
-  /// of \p status, or a throw where \p what, its message, is not NULL.
-  /// Returns -1.
+  /// Writes the error of a failure at \p draw into its chain's slot unless the
+  /// chain already failed: a return of \p status, or a throw where \p what,
+  /// its message, is not NULL. Allocates nothing. Returns -1.
   int recordFailure(const dbarts_draw& draw, int status,
                     const char* what) noexcept;
 
@@ -86,7 +77,7 @@ private:
   double* values_;
   std::size_t numSamples_;
   std::size_t firstDraw_;
-  std::vector<Failure> failures_;
+  std::vector<CapturedError> failures_;
 };
 
 } // namespace bartcore_bridge

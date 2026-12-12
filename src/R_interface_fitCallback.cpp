@@ -177,9 +177,10 @@ unsigned int fitCallbackChannels(SEXP namesExpr) {
       char known[512] = "";
       size_t used = 0;
       for (const ChannelName& channel : channelNames)
-        used += static_cast<size_t>(std::snprintf(
-          known + used, sizeof known - used, "%s%s", used == 0 ? "" : ", ",
-          channel.name));
+        if (used < sizeof known)
+          used += static_cast<size_t>(std::snprintf(
+            known + used, sizeof known - used, "%s%s", used == 0 ? "" : ", ",
+            channel.name));
       Rf_errorcall(R_NilValue, "'callback.channels' has '%s', which is not a "
                    "channel; the channels are %s",
                    name == NULL ? "NA" : name, known);
@@ -230,34 +231,29 @@ int FitCallbackRun::call(void* context, const dbarts_draw* draw) noexcept {
 
 int FitCallbackRun::recordFailure(const dbarts_draw& draw, int status,
                                   const char* what) noexcept {
-  Failure& failure = failures_[draw.chainIndex];
-  if (!failure.failed) {
-    failure.failed = true;
-    failure.threw = what != NULL;
-    failure.status = status;
-    failure.drawIndex = draw.drawIndex;
-    if (what != NULL)
-      std::snprintf(failure.what, sizeof failure.what, "%s", what);
-  }
+  CapturedError& failure = failures_[draw.chainIndex];
+  if (failure.failed) return -1;
+  if (what != NULL)
+    std::snprintf(failure.message, sizeof failure.message,
+                  "the compiled callback threw at chain %zu, draw %zu: %s",
+                  draw.chainIndex + 1, draw.drawIndex + 1, what);
+  else
+    std::snprintf(failure.message, sizeof failure.message,
+                  "the compiled callback returned %d at chain %zu, draw %zu%s",
+                  status, draw.chainIndex + 1, draw.drawIndex + 1,
+                  status > 0 ? " (positive values are reserved)" : "");
+  failure.failed = true;
   return -1;
 }
 
 void FitCallbackRun::takeFailure(CapturedError& into) {
-  for (size_t chain = 0; chain < failures_.size() && !into.failed; ++chain) {
-    const Failure& failure = failures_[chain];
-    if (!failure.failed) continue;
-    if (failure.threw)
-      std::snprintf(into.message, sizeof into.message,
-                    "the compiled callback threw at chain %zu, draw %zu: %s",
-                    chain + 1, failure.drawIndex + 1, failure.what);
-    else
-      std::snprintf(into.message, sizeof into.message,
-                    "the compiled callback returned %d at chain %zu, draw "
-                    "%zu%s", failure.status, chain + 1, failure.drawIndex + 1,
-                    failure.status > 0 ? " (positive values are reserved)" : "");
-    into.failed = true;
+  for (const CapturedError& failure : failures_) {
+    if (failure.failed) {
+      into = failure;
+      break;
+    }
   }
-  std::vector<Failure>().swap(failures_);
+  std::vector<CapturedError>().swap(failures_);
 }
 
 } // namespace bartcore_bridge

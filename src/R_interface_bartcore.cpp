@@ -6902,9 +6902,15 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     std::fill_n(REAL(callbackValuesExpr), XLENGTH(callbackValuesExpr),
                 NA_REAL);
   }
+  // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
+  // precedes the owning buffers and the callback's run below; nothing between
+  // here and the run touches R's stream
+  GetRNGstate();
+  std::vector<std::uint32_t> variableCounts(numPredictors * numVCForests *
+                                            numSamples * numChains);
+
   // the callback's run and its registration live in this frame for as long as
-  // the run does, the engine hook borrowing both; built before GetRNGstate,
-  // since its allocation can throw
+  // the run does, the engine hook borrowing both
   std::optional<bartcore_bridge::FitCallbackRun> callbackRun;
   bartcore_bridge::ShippedDrawHook drawHook;
   if (hasCallback) {
@@ -6914,13 +6920,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     drawHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
                  callbackChannels);
   }
-
-  // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
-  // precedes the two owning buffers below; nothing between here and the run
-  // touches R's stream
-  GetRNGstate();
-  std::vector<std::uint32_t> variableCounts(numPredictors * numVCForests *
-                                            numSamples * numChains);
 
   // Every opted-out per-observation channel's C scratch, in ONE allocation:
   // per channel, numChains one-draw buffers laid out contiguously, which is

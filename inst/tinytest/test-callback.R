@@ -316,6 +316,19 @@ for (armName in names(indexArms)) {
   )
   expect_identical(withIndex$yhat.train, plain$yhat.train, info = armName)
   expect_identical(withIndex$varcount, plain$varcount, info = armName)
+  # combined, the chains stack chain-major, as yhat.train's draws do
+  combinedIndex <- smallFit(
+    arm$response,
+    family = arm$family,
+    keepFits = TRUE,
+    callback = testCallback("index"),
+    n.callback.values = 3L
+  )
+  expect_identical(
+    combinedIndex$callback,
+    cbind(rep(0:1, each = 5L), rep(0:4, 2L), NA) + 0,
+    info = armName
+  )
 }
 # combined, the chains stack chain-major, as yhat.train's draws do
 combined <- smallFit(
@@ -343,20 +356,86 @@ oneChain <- bart(
 )
 expect_identical(oneChain$callback, cbind(0, 0:4) + 0)
 
-# the channels named are the ones the draw carries
-logLikelihoodSeen <- function(channels) {
-  as.vector(
-    smallFit(
-      y,
-      callback = testCallback("loglik"),
-      n.callback.values = 1L,
-      callback.channels = channels
-    )$callback
-  )
+# the channels named are the ones the draw carries: each name alone adds its
+# own field to the ones the fit fills anyway, and no other. The fields the
+# "channels" callback reports, in the header's order:
+drawFields <- c(
+  "train",
+  "test",
+  "varianceFits",
+  "varianceTestFits",
+  "forestFits",
+  "glue",
+  "splitProbabilities",
+  "logLikelihood",
+  "ordinalThresholds",
+  "varcount",
+  "latents"
+)
+xTest <- matrix(runif(6L * 2L), 6L, 2L)
+dfCoupled <- data.frame(
+  y = y,
+  x1 = x[, 1L],
+  x2 = x[, 2L],
+  z = rbinom(n, 1L, 0.5)
+)
+# a fit of each model, keepFits = FALSE where the family allows it
+channelArms <- list(
+  gaussian = quote(bart(x, y, test = xTest, keepFits = FALSE)),
+  probit = quote(bart(x, as.integer(y > 0.5), keepFits = FALSE)),
+  ordinal = quote(bart(x, y.ordinal, family = "ordinal", keepFits = TRUE)),
+  variance = quote(bart(x, y, test = xTest, variance = TRUE, keepFits = FALSE)),
+  coupled = quote(bart(
+    y ~ x1 + x2 + forest(x1 + x2, basis = ~z),
+    data = dfCoupled,
+    keepFits = FALSE
+  )),
+  dart = quote(bart(x, y, split.probs = dart(), keepFits = FALSE))
+)
+fieldsSeen <- function(arm, channels) {
+  fit <- eval(as.call(c(
+    as.list(arm),
+    list(
+      callback = testCallback("channels"),
+      n.callback.values = 11L,
+      callback.channels = channels,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 5L,
+      n.burn = 2L,
+      n.samples = 2L,
+      verbose = FALSE
+    )
+  )))
+  drawFields[fit$callback[1L, ] == 1]
 }
-expect_identical(logLikelihoodSeen("train"), rep(0, 10L))
-expect_identical(logLikelihoodSeen(NULL), rep(1, 10L))
-expect_identical(logLikelihoodSeen(c("train", "logLikelihood")), rep(1, 10L))
+# the fields a name reaches: the variance pair shares one flag
+namedFields <- function(name) {
+  if (startsWith(name, "variance")) {
+    c("varianceFits", "varianceTestFits")
+  } else {
+    name
+  }
+}
+for (armName in names(channelArms)) {
+  arm <- channelArms[[armName]]
+  filled <- fieldsSeen(arm, character())
+  every <- fieldsSeen(arm, NULL)
+  for (name in drawFields) {
+    expect_identical(
+      fieldsSeen(arm, name),
+      intersect(drawFields, union(filled, intersect(namedFields(name), every))),
+      info = paste(armName, name)
+    )
+  }
+}
+# a name the fit does not fill is one it carries only when named
+expect_true("logLikelihood" %in% fieldsSeen(channelArms$gaussian, NULL))
+expect_false(
+  "logLikelihood" %in% fieldsSeen(channelArms$gaussian, character())
+)
+expect_true("latents" %in% fieldsSeen(channelArms$probit, NULL))
+expect_false("latents" %in% fieldsSeen(channelArms$probit, character()))
 
 # the sampler's run returns the values in the run's own shape, count x draws x
 # chains, and a fit's are the same values in yhat.train's layout
@@ -439,6 +518,20 @@ for (kind in names(failures)) {
     )
   }
 }
+# where both chains fail, the error names the lower: at 2 threads both fail,
+# chain 2 first, and inline chain 1 fails before chain 2 runs
+for (threads in 1:2) {
+  expect_identical(
+    errorOf(smallFit(
+      y,
+      threads = threads,
+      callback = testCallback("both"),
+      n.callback.values = 1L
+    ))$message,
+    "the compiled callback returned -1 at chain 1, draw 3",
+    info = paste("threads", threads)
+  )
+}
 # the negative binomial fit runs a draw at a time, and still counts its draws
 # over the fit
 expect_identical(
@@ -478,7 +571,6 @@ expect_error(residuals(fitDropped), "keepFits")
 
 # a keepFits = FALSE fit with test data also loses yhat.test/yhat.test.mean,
 # unlike keepTrainingFits = FALSE, which never touched the test channel
-xTest <- matrix(runif(6L * 2L), 6L, 2L)
 fitDroppedWithTest <- bart(
   x,
   y,
@@ -542,12 +634,6 @@ expect_error(
 # stays, and every arm that reads the training rows - extract and predict
 # alike - names keepFits rather than reporting "this fit has none" (it had
 # one).
-dfCoupled <- data.frame(
-  y = y,
-  x1 = x[, 1L],
-  x2 = x[, 2L],
-  z = rbinom(n, 1L, 0.5)
-)
 fitCoupled <- bart(
   y ~ x1 + x2 + forest(x1 + x2, basis = ~z),
   data = dfCoupled,
