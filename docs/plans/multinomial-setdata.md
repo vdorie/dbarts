@@ -1,8 +1,8 @@
 # multinomial-setdata: a multinomial sampler takes $setData, the number of rows free
 
-Status: PLANNED 2026-12-11 on main fc959b74a, revised the same day after its blind critique; not built. One call
-is open for the maintainer ([Calls for the maintainer](#calls-for-the-maintainer), MC1); the build does (a)
-unless told otherwise. The sizing ([Size](#size)) is the orchestrator's call, recorded: package code is about 280
+Status: LANDED 2026-12-12 (see [Landing note](#landing-note)); planned 2026-12-11 on main fc959b74a, revised the
+same day after its blind critique. MC1 was ruled (c) by the maintainer on 2026-12-11 (dec-B913), and the build
+does (c). The sizing ([Size](#size)) is the orchestrator's call, recorded: package code is about 280
 lines against the ruling's 260, the excess is in the tests, so it is not brought back under dec-B640. This plan
 replaces the scratch draft of 2026-12-08 (dec-A504), which was written on the B5 branch before B5, the
 count-column fix and threaded-chains landed. Every premise below was checked again on main.
@@ -67,7 +67,7 @@ Refused, each before anything moves:
 | category names differ | refused by name ([`matchCountColumns`](../../R/bartcore.R)) | same rule as `$setResponse` |
 | predictor factor levels | as every family: read by label against the creation table ([`alignDataFactorLevels`](../../R/bartcore.R)) | the model does not differ here |
 | no counts (bare numbers) | "$setData: a multinomial sampler's data carry its response as the n x K count matrix, which 'newData' does not; build it with dbartsData(x, counts = )" | dec-B573, dec-B536; worded as the binomial `$setData` refusal |
-| a factor data object, `dbartsData(x2, f2)` | the same refusal, adding "'newData' carries a factor; give its n x K count matrix" | MC1 (a), dec-A504 call 1; its own words, not creation's self-contradicting message |
+| a factor data object, `dbartsData(x2, f2)` | taken: one trial per row, labels matched by name to the sampler's categories in any order, a label the sampler lacks refused by name, the response recorded as a factor; a sampler that records no category names refuses it | MC1 (c), dec-B913 |
 | flat offset or flat test offset | creation's words | a common shift is the softmax's null direction |
 | weights not whole counts, or weights times trials over the cap | creation's words, with "$setData" as the caller | the Polya-Gamma draw count |
 | sparse predictors | the existing refusal | unchanged |
@@ -245,8 +245,8 @@ R:
 - `drawMissingDirections` runs once per chain per swap, over every forest and saved draw, never once per forest.
 - Out of scope: BCF $setData; a donor warm start with several forests; the formula interface and the C API
   creation path (multinomial-doors); masking per forest (refused on model grounds). A factor data object is in
-  scope only if MC1 says so; under MC1 (b) a factor naming fewer than K labels would be taken (the counts get a
-  zero column), unlike a named count matrix missing a category, which the K check refuses.
+  scope under MC1 (c), dec-B913: a factor naming fewer than K labels is taken (the counts get a zero column),
+  unlike a named count matrix missing a category, which the K check refuses.
 
 ## Steps
 
@@ -311,8 +311,8 @@ tinytest (test-multinomial-setdata.R, new):
   new counts and offsets. A raw `.Call` with a J < K matrix is refused at `$setData` and at `$setResponse` (A5).
 - Test offset cleared (S3): a swap from data with a category test offset to data with `x.test` and none, then
   `$setTestPredictor(x3)` is taken.
-- Each refusal in the table, each leaving the sampler as it was (state and data compared); the factor data
-  object's message does not contain "cannot fit". The zero-trial warning fires once, counted with
+- Each refusal in the table, each leaving the sampler as it was (state and data compared); a factor data object
+  is taken at both doors (MC1 (c)), and creation's message no longer contains "cannot fit". The zero-trial warning fires once, counted with
   `withCallingHandlers`.
 - `$setWeights`: whole counts are taken and mirrored, all ones run as none, non-whole or over-cap weights are
   refused, and `updateScale = TRUE` is taken.
@@ -381,7 +381,7 @@ the tests, so the sizing is not brought back under dec-B640. MC1 (b) or (c) woul
 
 ## Calls for the maintainer
 
-MC1. A factor data object at `$setData`. dec-A504 call 1, kept at the 2026-12-08 close-out, refuses
+MC1 (ruled (c), the maintainer, 2026-12-11, dec-B913; the options below are as shown). A factor data object at `$setData`. dec-A504 call 1, kept at the 2026-12-08 close-out, refuses
 `s$setData(dbartsData(x2, f2))`. Its reason was that creation's data-object door refuses `dbartsData(x, f)`, and
 it moved the question to multinomial-doors (whose board body does not record it). A user who built the sampler
 from a factor, `dbarts(x, f, family = "multinomial")`, would write new data that way. The binary sibling takes
@@ -398,8 +398,7 @@ it at both doors (finding 11), and `$setResponse` takes the factor itself (dec-B
   the self-contradicting message goes. About 25 R and 40 test lines. The two doors move together, which was the
   reason given for (a).
 
-Recommendation: (c). The decision message is drafted for the orchestrator; until it is answered the build does
-(a), which (b) or (c) extend without undoing.
+Recommendation: (c). Ruled (c), dec-B913.
 
 ## Agent calls (the reviewer checks them)
 
@@ -439,3 +438,25 @@ Recommendation: (c). The decision message is drafted for the orchestrator; until
 - A11: no new exact-posterior arm. E1's bitwise twin reduces a swapped sampler to a fresh one, which arms 1 to 8 of
   multinomial-exact.R already check. Alternative: an arm 9, arm 3's enumeration reached through a $setData from
   other rows, at about 40 lines and one more quadrature in the weekly run.
+
+## Landing note
+
+Landed 2026-12-12 on branch mn-setdata, rebased onto main b7bdfc5ac and fast-forwarded; the rebase had no conflicts. A multinomial sampler takes `$setData`
+with the number of rows free and `$setWeights` with whole counts, and takes a factor data object at both doors (MC1
+(c), dec-B913). Commits, in order: the plan (53e9c03f3) and its revision after the critique (ef69ca9a6); the engine
+(25fbd5607), where [src/bartcore/combiner.hpp:1057](https://github.com/vdorie/dbarts/blob/25fbd56079d7b670823f88cf31308c80aaac46a0/src/bartcore/combiner.hpp#L1057)
+declares `resizeRows`; the bridge (882a56a1b), where [src/R_interface_bartcore.cpp:7466](https://github.com/vdorie/dbarts/blob/882a56a1b32fb31d76269ac0da0c8d441dd135b9/src/R_interface_bartcore.cpp#L7466)
+starts `bartcore_setData`; R (8159cbb99), where [R/bartcore.R:209](https://github.com/vdorie/dbarts/blob/8159cbb99082040e417d756d989bfaddb61a2188/R/bartcore.R#L209)
+defines `takeDataCounts`; the pins that held both refused (5c2204c74); the first review's fixes F1 and N1 (78e5fd554)
+and F2, N3 and N4 (a04ddda5d); MC1 (c) (657841b83), where [R/data.R:3129](https://github.com/vdorie/dbarts/blob/657841b83c127e9ddffcdeeb1a8fdc95674acbf5/R/data.R#L3129)
+defines `dataLabelsAsCounts`; and the second review's fixes (92e428283). The calls made are recorded in dec-A541.
+
+RNG class neutral: the equivalence trio is bitwise identical (55, 19 and 11) and the four snapshot files pass. Gates
+on 657841b83 (the builder, audited by the second review): the full suite in one process 46739 results, 0 failed;
+tests/cpp 594 ok plain and under ASan and UBSan; multinomial-exact quick; lint, air, codoc, win-drift,
+doc-freshness and verify-anchors clean. On 92e428283, an R and tests round: the full suite 46741, 0 failed, and the
+same lint and doc gates. Package code is 493 lines added against the 420 stop line, about 67 of them the scope dec-B913
+added, so it was not brought back to the maintainer. Two reviews: the first LAND after fixes (F1 to F3, N1 to N5),
+the second LAND after fixes (six, all made and checked). Not in scope here: `bart()` with a factor data object under
+`family = "multinomial"` stays refused, its message naming the formula and matrix interfaces, which `bart()` takes.
+CI: dispatched on the branch tip with valgrind run=full; result recorded at the fast-forward.
