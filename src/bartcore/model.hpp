@@ -3457,8 +3457,8 @@ struct GPGaussianLeaf {
   /// here); a constant kernel reduces this to the constant leaf's formula by
   /// Sherman-Morrison, keeping the maxLeafSize fallback below coherent.
   ///
-  /// Where (scale / k)^2 overflows, k = 0 included, the score is its
-  /// expansion as k -> 0, -n log(scale / k) - 0.5 log det C
+  /// Where the prior is vague (priorIsVague), k = 0 included, the score is
+  /// its expansion as k -> 0, -n log(scale / k) - 0.5 log det C
   /// + 0.5 log det(sigma^2 W^-1) + 0.5 z'Wz / sigma^2, which the formula
   /// above meets to rounding at the threshold and which is -Inf at k = 0, the
   /// constant leaf's value there.
@@ -3483,8 +3483,8 @@ struct GPGaussianLeaf {
         tree, members, y, weights, k, residualVariance, nodeIndex, numObs);
 
     double s2 = (scale / k) * (scale / k);
-    // the prior covariance s2 C is infinite, so the factor below is of C alone
-    bool vague = !(s2 <= DBL_MAX);
+    // a vague prior's covariance s2 C is infinite: the factor below is of C
+    bool vague = priorIsVague(k);
     double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
@@ -3516,19 +3516,13 @@ struct GPGaussianLeaf {
   }
 
   /// Draws f | z into fits at the leaf's member observations by Matheron's
-  /// rule - f = f0 + s^2 C V^-1 (z - f0 - e0) with f0 ~ N(0, s^2 C) and
-  /// e0 ~ N(0, sigma^2 W^-1) - which has exactly the posterior distribution
-  /// and needs only the two factorizations already in hand. Consumes 2 n_leaf
-  /// standard normals (n_leaf + n_positive when zero-weight members are
-  /// present), assigned to members in observation-index order; empty leaves
-  /// consume none and cache a zero constant. Caches the prediction weights
-  /// alpha = C^-1 f with their members for the node and returns the chi-k
-  /// contribution (f' alpha over n_leaf coordinates).
-  ///
-  /// Where s^2 overflows, k = 0 included, the draw is the rule's limit as
-  /// s -> inf for the same normals, f = z - e0: the flat-prior posterior
-  /// N(z, sigma^2 W^-1). f0's normals are drawn and left unused, as their term
-  /// vanishes in that limit.
+  /// rule (drawByMatheronsRule), which has exactly the posterior distribution
+  /// and needs only the two factorizations already in hand. Consumes n_leaf
+  /// standard normals plus one per positive-weight member, assigned to
+  /// members in observation-index order; empty leaves consume none and cache
+  /// a zero constant. Caches the prediction weights alpha = C^-1 f with their
+  /// members for the node and returns the chi-k contribution (f' alpha over
+  /// n_leaf coordinates).
   FunctionLeafDrawStats drawFromPosteriorForNode(
     ext_rng* rng, const Tree& tree, const double* y, const double* weights,
     double k, double residualVariance, int32_t nodeIndex,
@@ -3552,65 +3546,13 @@ struct GPGaussianLeaf {
       return FunctionLeafDrawStats{value * value, 1.0};
     }
     const index_t* members = sortedMembers(tree, node);
-    if (weights != nullptr && anyZeroWeight(members, numObs, weights))
-      return drawFromPosteriorOverPositiveWeights(
-        rng, tree, members, numObs, y, weights, k, residualVariance,
-        nodeIndex, fits);
-
-    double s = scale / k, s2 = s * s;
-
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
-
-    // f0 = s L_C eps, drawn first in member order, then e0 member by member
-    epsScratch_.resize(numObs);
+    drawByMatheronsRule(rng, members, numObs, y, weights, k, residualVariance,
+                        kernel, cholK);
     for (std::size_t r = 0; r < numObs; ++r)
-      epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
-    fScratch_.resize(numObs);
-    // s^2 overflows: the limit f = z - e0
-    if (!(s2 <= DBL_MAX)) {
-      for (std::size_t r = 0; r < numObs; ++r) {
-        double w = weights == nullptr ? 1.0 : weights[members[r]];
-        fScratch_[r] = y[members[r]] - std::sqrt(residualVariance / w) *
-                                         ext_rng_simulateStandardNormal(rng);
-        fits[members[r]] = fScratch_[r];
-      }
-      return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
-    }
-
-    cholV_.resize(numObs * numObs);
-    for (std::size_t a = 0; a < numObs * numObs; ++a)
-      cholV_[a] = s2 * kernel[a];
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double w = weights == nullptr ? 1.0 : weights[members[r]];
-      cholV_[r * numObs + r] += residualVariance / w;
-    }
-    choleskyDecompose(cholV_.data(), numObs);
-
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double value = 0.0;
-      for (std::size_t a = 0; a <= r; ++a)
-        value += cholK[r * numObs + a] * epsScratch_[a];
-      fScratch_[r] = s * value;
-    }
-    vectorScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double w = weights == nullptr ? 1.0 : weights[members[r]];
-      vectorScratch_[r] = y[members[r]] - fScratch_[r] -
-                          std::sqrt(residualVariance / w) *
-                            ext_rng_simulateStandardNormal(rng);
-    }
-    solveLowerTriangular(cholV_.data(), numObs, vectorScratch_.data());
-    solveLowerTriangularTransposed(cholV_.data(), numObs, vectorScratch_.data());
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double value = 0.0;
-      for (std::size_t a = 0; a < numObs; ++a)
-        value += kernel[r * numObs + a] * vectorScratch_[a];
-      fScratch_[r] += s2 * value;
       fits[members[r]] = fScratch_[r];
-    }
-
     return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
   }
 
@@ -4161,7 +4103,7 @@ private:
     if (numPos == 0) return 0.0;
 
     double s2 = (scale / k) * (scale / k);
-    bool vague = !(s2 <= DBL_MAX);
+    bool vague = priorIsVague(k);
     double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
@@ -4227,33 +4169,65 @@ private:
            0.5 * (quadraticForm - responseSumOfSquares / residualVariance);
   }
 
-  /// Matheron's rule conditioning only on the positive-weight members: f0
-  /// covers every member (numObs normals, member order, as always), e0 and
-  /// the correction only the positive rows (numPos more normals), so
-  /// zero-weight rows draw from the correct conditional distribution and the
-  /// prediction cache stays defined over the full member list. With no
-  /// positive members the draw is the prior draw. Where s^2 overflows, k = 0
-  /// included, a zero-weight member's conditional variance is infinite, so
-  /// the draw has no finite limit and none is taken.
-  FunctionLeafDrawStats drawFromPosteriorOverPositiveWeights(
-    ext_rng* rng, const Tree& tree, const index_t* members,
-    std::size_t numObs, const double* y, const double* weights, double k,
-    double residualVariance, int32_t nodeIndex, double* fits) const {
+  /// True where a leaf value's prior variance (scale / k)^2 (1 + nugget)
+  /// overflows, k = 0 included: the prior is vague and the leaf takes its
+  /// k -> 0 limit. False for a NaN k, which the covariance form propagates.
+  bool priorIsVague(double k) const {
+    double s = scale / k;
+    return s * s * (1.0 + nugget) > DBL_MAX;
+  }
+
+  /// Matheron's rule, f = f0 + s^2 C V^-1 (z - f0 - e0), conditioning on the
+  /// positive-weight members P (every member when none has zero weight), as
+  /// zero-weight rows carry no likelihood: f0 ~ N(0, s^2 C) covers every
+  /// member (numObs normals in member order), e0 ~ N(0, sigma^2 W_P^-1) and
+  /// V = s^2 C_PP + sigma^2 W_P^-1 cover P (numPos more normals). On P the
+  /// update is evaluated as (z - e0) - sigma^2 W_P^-1 V^-1 (z - f0 - e0), the
+  /// same value since s^2 C_PP V^-1 = I - sigma^2 W_P^-1 V^-1, wherever the
+  /// prior variance s^2 (1 + nugget) exceeds the smallest noise variance on
+  /// P. There the covariance form cancels f0, of size s, and loses accuracy
+  /// as s grows, while the noise form errs by rounding of z alone; below it
+  /// the covariance form is the more accurate. Zero-weight rows keep
+  /// f0 + s^2 C_ZP V^-1 (z - f0 - e0), and with P empty the draw is the
+  /// prior's.
+  ///
+  /// Where the prior is vague (priorIsVague), the draw on P is the rule's
+  /// limit for the same normals, f = z - e0, the flat-prior posterior
+  /// N(z, sigma^2 W_P^-1), with f0's normals drawn and left unused; a
+  /// zero-weight row's conditional variance is infinite there, so it has no
+  /// finite limit and is NaN.
+  ///
+  /// \p kernel and \p cholK are the members' C and its lower Cholesky
+  /// factor; the draw is left in fScratch_ in member order.
+  void drawByMatheronsRule(ext_rng* rng, const index_t* members,
+                           std::size_t numObs, const double* y,
+                           const double* weights, double k,
+                           double residualVariance, const double* kernel,
+                           const double* cholK) const {
+    auto isPositive = [&](std::size_t r) {
+      return weights == nullptr || weights[members[r]] > 0.0;
+    };
     positiveScratch_.clear();
     for (std::size_t r = 0; r < numObs; ++r)
-      if (weights[members[r]] > 0.0)
-        positiveScratch_.push_back(r);
+      if (isPositive(r)) positiveScratch_.push_back(r);
     std::size_t numPos = positiveScratch_.size();
 
     double s = scale / k, s2 = s * s;
 
-    const double* kernel;
-    const double* cholK;
-    kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
-
     epsScratch_.resize(numObs);
     for (std::size_t r = 0; r < numObs; ++r)
       epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
+
+    if (priorIsVague(k)) {
+      fScratch_.assign(numObs, std::numeric_limits<double>::quiet_NaN());
+      for (std::size_t r : positiveScratch_) {
+        double w = weights == nullptr ? 1.0 : weights[members[r]];
+        fScratch_[r] = y[members[r]] - std::sqrt(residualVariance / w) *
+                                         ext_rng_simulateStandardNormal(rng);
+      }
+      return;
+    }
+
     fScratch_.resize(numObs);
     for (std::size_t r = 0; r < numObs; ++r) {
       double value = 0.0;
@@ -4261,42 +4235,54 @@ private:
         value += cholK[r * numObs + a] * epsScratch_[a];
       fScratch_[r] = s * value;
     }
+    if (numPos == 0) return;
 
-    if (numPos > 0) {
-      cholV_.resize(numPos * numPos);
-      for (std::size_t a = 0; a < numPos; ++a)
-        for (std::size_t b = 0; b < numPos; ++b)
-          cholV_[a * numPos + b] =
-            s2 * kernel[positiveScratch_[a] * numObs + positiveScratch_[b]];
-      for (std::size_t a = 0; a < numPos; ++a) {
-        double w = weights[members[positiveScratch_[a]]];
-        cholV_[a * numPos + a] += residualVariance / w;
-      }
-      choleskyDecompose(cholV_.data(), numPos);
+    cholV_.resize(numPos * numPos);
+    for (std::size_t a = 0; a < numPos; ++a)
+      for (std::size_t b = 0; b < numPos; ++b)
+        cholV_[a * numPos + b] =
+          s2 * kernel[positiveScratch_[a] * numObs + positiveScratch_[b]];
+    double minNoise = HUGE_VAL;
+    for (std::size_t a = 0; a < numPos; ++a) {
+      double w =
+        weights == nullptr ? 1.0 : weights[members[positiveScratch_[a]]];
+      double noise = residualVariance / w;
+      cholV_[a * numPos + a] += noise;
+      minNoise = std::min(minNoise, noise);
+    }
+    choleskyDecompose(cholV_.data(), numPos);
+    bool noiseForm = s2 * (1.0 + nugget) > minNoise;
 
-      vectorScratch_.resize(numPos);
+    // z - f0 - e0 over P, solved in place to V^-1 (z - f0 - e0); f0's
+    // normals are spent, so epsScratch_ holds z - e0 at P's rows
+    vectorScratch_.resize(numPos);
+    for (std::size_t a = 0; a < numPos; ++a) {
+      std::size_t r = positiveScratch_[a];
+      double w = weights == nullptr ? 1.0 : weights[members[r]];
+      double sd = std::sqrt(residualVariance / w);
+      double normal = ext_rng_simulateStandardNormal(rng);
+      vectorScratch_[a] = y[members[r]] - fScratch_[r] - sd * normal;
+      epsScratch_[r] = y[members[r]] - sd * normal;
+    }
+    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
+    solveLowerTriangularTransposed(cholV_.data(), numPos,
+                                   vectorScratch_.data());
+
+    if (noiseForm) {
       for (std::size_t a = 0; a < numPos; ++a) {
         std::size_t r = positiveScratch_[a];
-        double w = weights[members[r]];
-        vectorScratch_[a] = y[members[r]] - fScratch_[r] -
-                            std::sqrt(residualVariance / w) *
-                              ext_rng_simulateStandardNormal(rng);
-      }
-      solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
-      solveLowerTriangularTransposed(cholV_.data(), numPos,
-                               vectorScratch_.data());
-      for (std::size_t r = 0; r < numObs; ++r) {
-        double value = 0.0;
-        for (std::size_t a = 0; a < numPos; ++a)
-          value += kernel[r * numObs + positiveScratch_[a]] *
-                   vectorScratch_[a];
-        fScratch_[r] += s2 * value;
+        double w = weights == nullptr ? 1.0 : weights[members[r]];
+        fScratch_[r] =
+          epsScratch_[r] - (residualVariance / w) * vectorScratch_[a];
       }
     }
-    for (std::size_t r = 0; r < numObs; ++r)
-      fits[members[r]] = fScratch_[r];
-
-    return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
+    for (std::size_t r = 0; r < numObs; ++r) {
+      if (noiseForm && isPositive(r)) continue;
+      double value = 0.0;
+      for (std::size_t a = 0; a < numPos; ++a)
+        value += kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
+      fScratch_[r] += s2 * value;
+    }
   }
 
   /// Drop entries whose node no longer exists, is no longer a bottom node,

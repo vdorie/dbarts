@@ -5805,8 +5805,26 @@ static double eliminate(std::vector<double> a, size_t n,
   return logDet;
 }
 
-// The gp leaf where (scale / k)^2 overflows, k = 0 included, against the limit
-// k -> 0 derived in precision form. The score is its expansion,
+// The fixture's correlation kernel C over its members on covariate 1, as the
+// leaf standardizes it, nugget included: coded here, independent of the leaf.
+static std::vector<double> gpFixtureKernel(const GPLeafFixture& f,
+                                           const GPGaussianLeaf& leaf) {
+  const size_t n = GPLeafFixture::n;
+  double center = leaf.covariateMeans()[0], spread = leaf.covariateSds()[0];
+  auto standardized = [&](double x) { return (x - center) / spread; };
+  std::vector<double> kernel(n * n);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t j = 0; j < n; ++j) {
+      double d = (standardized(f.x[i + n]) - standardized(f.x[j + n])) /
+                 f.theta[0];
+      kernel[i * n + j] =
+        std::exp(-0.5 * d * d) + (i == j ? GPGaussianLeaf::nugget : 0.0);
+    }
+  return kernel;
+}
+
+// The gp leaf where its prior variance (scale / k)^2 (1 + nugget) overflows,
+// k = 0 included, against the limit k -> 0 derived in precision form. The score is its expansion,
 // -n log(scale / k) - 0.5 log det C + 0.5 log det(sigma^2 W^-1)
 // + 0.5 z'Wz / sigma^2, which the covariance form meets below the overflow and
 // which is -Inf at k = 0; over positive-weight members it is the subset
@@ -5824,14 +5842,7 @@ static void testGPLeafVagueLimit() {
 
   double center = leaf.covariateMeans()[0], spread = leaf.covariateSds()[0];
   auto standardized = [&](double x) { return (x - center) / spread; };
-  std::vector<double> kernel(n * n);
-  for (size_t i = 0; i < n; ++i)
-    for (size_t j = 0; j < n; ++j) {
-      double d = (standardized(f.x[i + n]) - standardized(f.x[j + n])) /
-                 f.theta[0];
-      kernel[i * n + j] =
-        std::exp(-0.5 * d * d) + (i == j ? GPGaussianLeaf::nugget : 0.0);
-    }
+  std::vector<double> kernel = gpFixtureKernel(f, leaf);
   std::vector<double> unused(n, 0.0);
   double logDetC = eliminate(kernel, n, unused);
   double logDetNoise = 0.0, zwz = 0.0;
@@ -5856,6 +5867,12 @@ static void testGPLeafVagueLimit() {
             "covariance-form gp marginal meets the expansion below overflow");
   check(score(f.w.data(), 0.0) == -HUGE_VAL,
         "gp marginal at k = 0 is -Inf, its limit");
+  // s^2 is finite but s^2 (1 + nugget), the prior variance, is not
+  double kBand = f.scale / (std::sqrt(DBL_MAX) * (1.0 - 1.0e-7));
+  checkNear(score(f.w.data(), kBand), expansion(kBand), 1e-8,
+            "gp marginal where only s^2 (1 + nugget) overflows is the expansion");
+  double nan = std::numeric_limits<double>::quiet_NaN();
+  check(std::isnan(score(f.w.data(), nan)), "gp marginal at a NaN k is NaN");
 
   // over the positive-weight members, the subset leaf's score
   std::vector<double> wZero(f.w);
@@ -5923,13 +5940,190 @@ static void testGPLeafVagueLimit() {
     }
     check(testFitsMatch, "vague gp test fits are c(x)' C^-1 f");
   }
+  // zero weights at k = 0: the positive rows take the limit, a zero-weight
+  // row has none and is NaN
+  leaf.beginTreeDraw(f.tree);
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), wZero.data(), 0.0,
+                                f.sigmaSq, 0, fits.data());
+  for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
+  bool zeroWeightLimit = true;
+  for (size_t i = 0; i < n; ++i) {
+    if (wZero[i] == 0.0) {
+      zeroWeightLimit &= std::isnan(fits[i]);
+      continue;
+    }
+    double limit = f.z[i] - std::sqrt(f.sigmaSq / wZero[i]) *
+                              ext_rng_simulateStandardNormal(replayRng);
+    zeroWeightLimit &= withinUlps(fits[i], limit, 2);
+  }
+  check(zeroWeightLimit,
+        "vague gp draw with zero weights is z - e0 on the positive rows, NaN on "
+        "the rest");
+  // a NaN k is not taken for a vague prior: no fit comes out finite
+  leaf.beginTreeDraw(f.tree);
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), nan,
+                                f.sigmaSq, 0, fits.data());
+  for (size_t i = 0; i < 2 * n; ++i) ext_rng_simulateStandardNormal(replayRng);
+  bool noneFinite = true;
+  for (size_t i = 0; i < n; ++i) noneFinite &= !std::isfinite(fits[i]);
+  check(noneFinite, "gp draw at a NaN k has no finite fit");
   check(ext_rng_simulateStandardNormal(drawRng) ==
           ext_rng_simulateStandardNormal(replayRng),
-        "vague gp draw consumes 2 n normals");
+        "vague gp draws consume n plus one normal per positive-weight member");
   ext_rng_destroy(replayRng);
   ext_rng_destroy(drawRng);
 
   printf("ok: gp leaf vague limit\n");
+}
+
+// The lower Cholesky factor of a symmetric positive definite A, coded here.
+static std::vector<double> lowerCholesky(std::vector<double> a, size_t n) {
+  for (size_t j = 0; j < n; ++j) {
+    for (size_t p = 0; p < j; ++p) a[j * n + j] -= a[j * n + p] * a[j * n + p];
+    a[j * n + j] = std::sqrt(a[j * n + j]);
+    for (size_t i = j + 1; i < n; ++i) {
+      for (size_t p = 0; p < j; ++p) a[i * n + j] -= a[i * n + p] * a[j * n + p];
+      a[i * n + j] /= a[j * n + j];
+    }
+    for (size_t c = j + 1; c < n; ++c) a[j * n + c] = 0.0;
+  }
+  return a;
+}
+
+// The gp leaf's posterior draw at every k, against Matheron's rule for the same
+// normals in precision form, coded here: with u = L eps (L C's lower Cholesky
+// over every member, f0 = s u), P the positive-weight rows and N their noise,
+// f_P = Q^-1 (N^-1 (z - e0) + s^-1 C_PP^-1 u_P), Q = s^-2 C_PP^-1 + N^-1, and
+// at a zero-weight row f_Z = s u_Z + C_ZP C_PP^-1 (f_P - s u_P). Q tends to
+// N^-1 as k -> 0, so the reference holds its accuracy where the covariance
+// form f0 + s^2 C V^-1 (z - f0 - e0) cancels f0, of size s (k / scale of
+// 1e-8, 1e-12, 1e-100 and the band where s^2 is finite but s^2 (1 + nugget)
+// overflows); at k / scale = 1e8, where s is far below the noise sd, the
+// noise form (z - e0) - N V^-1 (z - f0 - e0) errs by rounding of z, a large
+// fraction of s, and the leaf keeps the covariance form. Both draw paths, all
+// weights positive and two zero; in the band the prior is vague, so a
+// zero-weight row, of size s, takes no limit and is NaN.
+static void testGPLeafDrawAtEveryK() {
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1, f.theta, 256);
+  std::vector<double> kernel = gpFixtureKernel(f, leaf);
+  std::vector<double> cholC = lowerCholesky(kernel, n);
+
+  std::vector<double> wZero(f.w);
+  wZero[2] = 0.0;
+  wZero[5] = 0.0;
+
+  // s = sqrt(DBL_MAX) (1 - 1e-7): s^2 is finite, s^2 (1 + nugget) is not
+  double kBand = f.scale / (std::sqrt(DBL_MAX) * (1.0 - 1.0e-7));
+  double sBand = f.scale / kBand;
+  check(sBand * sBand <= DBL_MAX &&
+          sBand * sBand * (1.0 + GPGaussianLeaf::nugget) > DBL_MAX,
+        "gp draw test reaches the band where only s^2 (1 + nugget) overflows");
+
+  struct Case {
+    double kOverScale;
+    const char* label;
+    bool vague;
+  };
+  const Case cases[] = {{1.0e8, "1e8", false},
+                        {f.k / f.scale, "ordinary", false},
+                        {1.0e-8, "1e-8", false},
+                        {1.0e-12, "1e-12", false},
+                        {1.0e-100, "1e-100", false},
+                        {kBand / f.scale, "band", true}};
+
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261213);
+  ext_rng_setSeed(replayRng, 20261213);
+  std::vector<double> fits(n);
+  for (const std::vector<double>* weights : {&f.w, &wZero}) {
+    const double* w = weights->data();
+    std::vector<size_t> positive, zero;
+    for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
+    size_t numPos = positive.size();
+
+    // C_PP^-1, column by column
+    std::vector<double> cPP(numPos * numPos), cPPInverse(numPos * numPos);
+    for (size_t a = 0; a < numPos; ++a)
+      for (size_t b = 0; b < numPos; ++b)
+        cPP[a * numPos + b] = kernel[positive[a] * n + positive[b]];
+    for (size_t b = 0; b < numPos; ++b) {
+      std::vector<double> column(numPos, 0.0);
+      column[b] = 1.0;
+      eliminate(cPP, numPos, column);
+      for (size_t a = 0; a < numPos; ++a) cPPInverse[a * numPos + b] = column[a];
+    }
+
+    for (const Case& c : cases) {
+      double k = c.kOverScale * f.scale, s = f.scale / k;
+      leaf.beginTreeDraw(f.tree);
+      leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), w, k,
+                                    f.sigmaSq, 0, fits.data());
+
+      std::vector<double> eps(n), u(n, 0.0), zMinusE0(n, 0.0);
+      for (size_t i = 0; i < n; ++i)
+        eps[i] = ext_rng_simulateStandardNormal(replayRng);
+      for (size_t i = 0; i < n; ++i)
+        for (size_t a = 0; a <= i; ++a) u[i] += cholC[i * n + a] * eps[a];
+      for (size_t i : positive)
+        zMinusE0[i] = f.z[i] - std::sqrt(f.sigmaSq / w[i]) *
+                                 ext_rng_simulateStandardNormal(replayRng);
+
+      std::vector<double> q(numPos * numPos), fP(numPos);
+      for (size_t a = 0; a < numPos; ++a) {
+        double priorTerm = 0.0;
+        for (size_t b = 0; b < numPos; ++b) {
+          q[a * numPos + b] = cPPInverse[a * numPos + b] / s / s;
+          priorTerm += cPPInverse[a * numPos + b] * u[positive[b]];
+        }
+        size_t i = positive[a];
+        q[a * numPos + a] += w[i] / f.sigmaSq;
+        fP[a] = w[i] / f.sigmaSq * zMinusE0[i] + priorTerm / s;
+      }
+      eliminate(q, numPos, fP);
+      std::vector<double> expected(n);
+      std::vector<double> correction(numPos);
+      for (size_t a = 0; a < numPos; ++a) {
+        expected[positive[a]] = fP[a];
+        correction[a] = fP[a] - s * u[positive[a]];
+      }
+      eliminate(cPP, numPos, correction);
+      for (size_t i : zero) {
+        expected[i] = s * u[i];
+        for (size_t a = 0; a < numPos; ++a)
+          expected[i] += kernel[i * n + positive[a]] * correction[a];
+      }
+
+      // positive rows to 1e-11 of the response's size, or of s where s is the
+      // smaller; zero-weight rows, of size about s, to 1e-8 relative
+      double positiveTolerance = 1.0e-11 * std::min(1.0, s);
+      double zeroSize = 0.0;
+      for (size_t i : zero) zeroSize = std::max(zeroSize, std::fabs(expected[i]));
+      bool match = true;
+      for (size_t i : positive)
+        match &= std::fabs(fits[i] - expected[i]) <= positiveTolerance;
+      for (size_t i : zero)
+        match &= c.vague ? std::isnan(fits[i])
+                         : std::fabs(fits[i] - expected[i]) <= 1.0e-8 * zeroSize;
+      char what[160];
+      snprintf(what, sizeof(what),
+               "gp draw at k / scale = %s matches the precision form (%s)",
+               c.label, zero.empty() ? "positive weights" : "zero weights");
+      check(match, what);
+    }
+  }
+  check(ext_rng_simulateStandardNormal(drawRng) ==
+          ext_rng_simulateStandardNormal(replayRng),
+        "gp draws consume n plus one normal per positive-weight member");
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: gp leaf draw at every k\n");
 }
 
 static void testGPLeafDraw(ext_rng* rng) {
@@ -11694,6 +11888,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafSortedMembers();
   testGPLeafZeroWeights(rng);
   testGPLeafVagueLimit();
+  testGPLeafDrawAtEveryK();
   testSparseTestDataEndToEnd();
   testMonotoneFeasibility();
   testMonotoneInteractionCoexistence();
