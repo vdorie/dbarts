@@ -1874,22 +1874,23 @@ with every point held once a stored split's value names one position. A
 Student-t, logistic or negative-binomial sampler also refuses a state
 whose latent variables are not all positive and finite. So is one
 holding a value no chain could run from, which no sampler writes: a
-`sigma` that is not positive and finite; a `k` that is negative, or is 0
-or infinite under a prior whose scale could not draw that value (a draw
-reaches 0 only under a scale below about 3e-145 and infinity only under
-an infinite scale or one above about 1e146); a response transform that
-is not finite; a random-number generator state out of range or all zero;
-DART split weights that are negative, missing, not finite or all zero,
-or a DART concentration that is not positive and finite; and ordinal
-cutpoints whose first is not 0 or that do not increase. Beyond that a
-state is not checked against the response family of the sampler that
-stored it: one whose contents fit this sampler is installed, and what
-the sampler then holds of another family's state is not promised. To
-start a sampler from a fit of another family, use `installTrees`, which
-takes the donor's trees and, where this sampler draws them, its `sigma`,
-`k` and DART state, and none of its latent variables. A state's `k` is
-installed as recorded, whatever leaf prior this sampler holds; the leaf
-sd is then `k.scale / k` against this sampler's `k.scale`.
+`sigma` that is not positive and finite; a `k` that is negative, or is
+infinite under a prior that could not draw that value (a draw reaches
+infinity only under an infinite scale, a scale above about 1e146, or a
+squared scale times degrees of freedom above about 9e307); a response
+transform that is not finite; a random-number generator state out of
+range or all zero; DART split weights that are negative, missing, not
+finite or all zero, or a DART concentration that is not positive and
+finite; and ordinal cutpoints whose first is not 0 or that do not
+increase. Beyond that a state is not checked against the response family
+of the sampler that stored it: one whose contents fit this sampler is
+installed, and what the sampler then holds of another family's state is
+not promised. To start a sampler from a fit of another family, use
+`installTrees`, which takes the donor's trees and, where this sampler
+draws them, its `sigma`, `k` and DART state, and none of its latent
+variables. A state's `k` is installed as recorded, whatever leaf prior
+this sampler holds; the leaf sd is then `k.scale / k` against this
+sampler's `k.scale`.
 
 Assigning the field directly (`sampler$state <- newState`) does *not*
 restore the sampler - it only overwrites the R-side cache, leaving the
