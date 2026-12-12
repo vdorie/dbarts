@@ -834,7 +834,10 @@ dbarts(
   since an unordered categorical response is equally a candidate for
   several models. The response rides
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)'s
-  `counts` argument, and `data@y` is the derived trials vector; the
+  `counts` argument, and `data@y` is the derived trials vector; a data
+  object built from a factor or character response,
+  `dbarts(dbartsData(x, f), family = "multinomial")`, is read as the
+  one-hot matrix of its levels, as the factor given directly is; the
   per-category shift is an \\n \times K\\ matrix `offset` (entering the
   values before the softmax), never a flat one, which the blend is
   invariant to and which is therefore refused. Fits and predictions are
@@ -842,20 +845,21 @@ dbarts(
   dimension. A row with no trial contributes nothing to the likelihood
   and still receives fitted probabilities, as `glm` fits a row of zero
   prior weight; the first such row a sampler takes in a session warns.
-  Like probit there is no residual scale to draw, and weights are not
-  supported: an integer case weight is already row-wise replication in
-  the count response, and a non-integer one has no exact augmentation
+  Like probit there is no residual scale to draw, and weights are whole
+  counts of identical rows: a non-integer one has no exact augmentation
   sampler. The sampler is an ordinary
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   whose response and per-category offsets are mutable through
-  `$setResponse`, which takes the count matrix, `$setCategoryOffset` and
-  `$setCategoryTestOffset`; see
+  `$setResponse`, which takes the count matrix, `$setData`, whose data
+  carry it, the number of rows free, `$setWeights`, `$setCategoryOffset`
+  and `$setCategoryTestOffset`; see
   [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   for what the softmax refuses and why. `monotone`, a non-uniform
   `split.probs` (a vector or `dart()`), a linear or Gaussian-process
   leaf prior, a `k` hyperprior, a named `prior.scale`, `variance` and
   `storage = "single"` are refused at creation rather than dropped, and
-  the response uses the matrix (`x.train`/`y.train`) interface.
+  the response uses the matrix (`x.train`/`y.train`) interface or a data
+  object.
 
   `"ordinal"` fits an ordered categorical response by a cumulative
   probit: a latent \\z = f(x) + \epsilon\\, \\\epsilon \sim N(0, 1)\\,

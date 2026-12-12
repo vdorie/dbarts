@@ -382,28 +382,40 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   the data are taken either way. A hazard sampler refuses a hand-built
   person-period matrix whose last column is not named period, at setData
   and at creation; give it survival data, or fit the rows with
-  `family = "binomial"`, the period a predictor. Columns are matched by
-  name: the new data carry the sampler's names, in any order, and names
-  that are not the sampler's are refused, as `predict` refuses them,
-  leaving the sampler as it was. A matrix with no column names is read
-  by position, with no message, as is any data handed to a sampler that
-  has none, whose record then takes the data's names, which `predict`
-  needs; a sampler whose names repeat takes the same names in the same
-  places only. A factor column is read by label against the levels the
-  sampler was created with, which it keeps: fewer levels, the levels in
-  another order and declared levels no row has are taken, each row at
-  its own label; a row, training or test, at a label the sampler never
-  had is refused by name, as `predict` refuses one, and so is a factor
-  column given as numbers with no level table. A factor whose labels
-  were changed on purpose is relabeled to the sampler's labels first,
-  with `levels<-`, or given to a new sampler. A column that could hold
-  missing values before the call still can, and one the new data first
-  give a missing value becomes able to, as ‘Missing values in
-  predictors’ in ‘Details’ describes. The cut points, the response range
-  and a `linear` or `gp` leaf's covariate standardization follow
-  `updateCutPoints`, `updateScale` and `updateStandardization`; with
-  each left at `NULL`, a value `newData` records (its `cutPoints`,
-  `response.range` and `standardization` slots, see
+  `family = "binomial"`, the period a predictor. A multinomial sampler
+  takes data carrying its \\n \times K\\ count matrix, built with
+  `dbartsData(x, counts = )`, or a factor (or character) response,
+  `dbartsData(x, f)`, read as one trial per row, the number of rows
+  free, and refuses data carrying neither; the matrix's columns, or the
+  factor's labels, are matched by name to the sampler's categories as
+  `setResponse` matches them, a label the sampler lacks refused by name,
+  the category offsets the data carry put in the same order, and weights
+  or a category offset the data leave out are cleared. Its trees are
+  kept, fitted to the old counts, and the record of how the response was
+  written (`counts.as.factor`) is the new data's, so after data built
+  from counts `predict(type = "ppd")` draws counts and after a factor it
+  draws categories. Columns are matched by name: the new data carry the
+  sampler's names, in any order, and names that are not the sampler's
+  are refused, as `predict` refuses them, leaving the sampler as it was.
+  A matrix with no column names is read by position, with no message, as
+  is any data handed to a sampler that has none, whose record then takes
+  the data's names, which `predict` needs; a sampler whose names repeat
+  takes the same names in the same places only. A factor column is read
+  by label against the levels the sampler was created with, which it
+  keeps: fewer levels, the levels in another order and declared levels
+  no row has are taken, each row at its own label; a row, training or
+  test, at a label the sampler never had is refused by name, as
+  `predict` refuses one, and so is a factor column given as numbers with
+  no level table. A factor whose labels were changed on purpose is
+  relabeled to the sampler's labels first, with `levels<-`, or given to
+  a new sampler. A column that could hold missing values before the call
+  still can, and one the new data first give a missing value becomes
+  able to, as ‘Missing values in predictors’ in ‘Details’ describes. The
+  cut points, the response range and a `linear` or `gp` leaf's covariate
+  standardization follow `updateCutPoints`, `updateScale` and
+  `updateStandardization`; with each left at `NULL`, a value `newData`
+  records (its `cutPoints`, `response.range` and `standardization`
+  slots, see
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md))
   is used, a cut grid or standardization it does not record is derived
   from it, and a response range it does not record is the sampler's own,
@@ -521,45 +533,44 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   \sum_k\\ `y[i, ]` at least 0 and no larger than \\10^6\\: a row with
   no trial enters no likelihood and still receives fitted probabilities,
   and the first such row in a session warns. Both \\n\\ and \\K\\ are
-  fixed at creation - every combiner buffer is sized by \\n\\, and \\K\\
-  is the forest count - so only the values may change; a matrix of the
-  wrong shape is refused naming the count in force. The trees carry
-  over, fitted to the previous counts exactly as `setResponse` leaves
-  any sampler's, and the next `run` forms every category's working
-  response against the new matrix. The matrix is written to both the
-  engine and `data@counts` (its row sums to `data@y`), so `getPointer`'s
-  transparent re-creation after save and load carries the current
-  response rather than the one the sampler was created with. Cost, not a
-  defect: the sweep draws \\n_i\\ Polya-Gamma variates per observation
-  per category, so replacing single-trial labels with grouped counts
-  multiplies sweep cost by `mean(n_i)`. A missing count is refused, as a
-  missing response is; to leave a row out of the likelihood mid-chain,
-  mark it inactive with `setActiveRows`, as in every family, or write
-  zeros into it, which is the same as far as the likelihood goes. A
-  vector of numbers is refused there, since with each row's trials held
-  it cannot say how they split among the categories. A factor, or a
-  character vector read as one, is taken where every row holds one
-  trial, as in a sampler built from a factor: its labels are matched by
-  name to the categories the sampler records, in any order, a label it
-  lacks is refused by name, the response is then recorded as written as
-  a factor, so `predict(type = "ppd")` draws categories, and where any
-  row holds more than one trial the factor is refused, naming the count
-  matrix. On a `probit` or `logistic` sampler whose response was written
-  as a two-level factor, a factor or character vector is taken the same
-  way, its labels matched by name to the two levels the sampler
-  recorded, the first coded 0 and the second 1 whatever order the new
-  factor lists its levels in (unlike `glm`, which reads level position,
-  so a releveled factor does not flip the model); a label the sampler
-  lacks is refused by name, and a sampler whose response was written as
-  numbers records no levels and takes only 0 and 1. On a binomial
-  sampler, a `logistic` one whose data carry the response as counts of
-  successes and failures, `y` is the \\n \times 2\\ matrix of successes
-  and failures, or a vector of successes with each row's trials held, a
-  count above its row's trials refused; `setData` takes new data whose
-  counts give both, the number of rows free. A count sampler has no
-  response scale to re-anchor and ignores `updateScale`. This draws
-  nothing; the next sweep draws the augmentation variables against the
-  change.
+  fixed here - \\K\\ is the forest count, and only `setData` moves
+  \\n\\ - so only the values may change; a matrix of the wrong shape is
+  refused naming the count in force. The trees carry over, fitted to the
+  previous counts exactly as `setResponse` leaves any sampler's, and the
+  next `run` forms every category's working response against the new
+  matrix. The matrix is written to both the engine and `data@counts`
+  (its row sums to `data@y`), so `getPointer`'s transparent re-creation
+  after save and load carries the current response rather than the one
+  the sampler was created with. Cost, not a defect: the sweep draws
+  \\n_i\\ Polya-Gamma variates per observation per category, so
+  replacing single-trial labels with grouped counts multiplies sweep
+  cost by `mean(n_i)`. A missing count is refused, as a missing response
+  is; to leave a row out of the likelihood mid-chain, mark it inactive
+  with `setActiveRows`, as in every family, or write zeros into it,
+  which is the same as far as the likelihood goes. A vector of numbers
+  is refused there, since with each row's trials held it cannot say how
+  they split among the categories. A factor, or a character vector read
+  as one, is taken where every row holds one trial, as in a sampler
+  built from a factor: its labels are matched by name to the categories
+  the sampler records, in any order, a label it lacks is refused by
+  name, the response is then recorded as written as a factor, so
+  `predict(type = "ppd")` draws categories, and where any row holds more
+  than one trial the factor is refused, naming the count matrix. On a
+  `probit` or `logistic` sampler whose response was written as a
+  two-level factor, a factor or character vector is taken the same way,
+  its labels matched by name to the two levels the sampler recorded, the
+  first coded 0 and the second 1 whatever order the new factor lists its
+  levels in (unlike `glm`, which reads level position, so a releveled
+  factor does not flip the model); a label the sampler lacks is refused
+  by name, and a sampler whose response was written as numbers records
+  no levels and takes only 0 and 1. On a binomial sampler, a `logistic`
+  one whose data carry the response as counts of successes and failures,
+  `y` is the \\n \times 2\\ matrix of successes and failures, or a
+  vector of successes with each row's trials held, a count above its
+  row's trials refused; `setData` takes new data whose counts give both,
+  the number of rows free. A count sampler has no response scale to
+  re-anchor and ignores `updateScale`. This draws nothing; the next
+  sweep draws the augmentation variables against the change.
 
 - status:
 
@@ -712,13 +723,14 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   creation - whatever its response family, and whether or not there is a
   transform to re-anchor - and is never restated; the response and a
   basis scale may span different rows, which is why. A multinomial
-  sampler takes `setActiveRows(updateScale = TRUE)` and derives nothing,
-  its leaf scale and center being the same whatever rows are in. A
-  heteroscedastic (`variance`) sampler takes it: the variance forest's
-  leaf prior is re-derived from the residual prior on the new scale,
-  exactly as creation on the new response would have stated it, and the
-  drawn \\s^2(x)\\ is carried into the same units, so the surface keeps
-  its meaning in response units across the swap. `setData` carries that
+  sampler takes `setActiveRows(updateScale = TRUE)` and
+  `setWeights(updateScale = TRUE)` and derives nothing, its leaf scale
+  and center being the same whatever rows are in. A heteroscedastic
+  (`variance`) sampler takes it: the variance forest's leaf prior is
+  re-derived from the residual prior on the new scale, exactly as
+  creation on the new response would have stated it, and the drawn
+  \\s^2(x)\\ is carried into the same units, so the surface keeps its
+  meaning in response units across the swap. `setData` carries that
   restatement too wherever the scale moves. On `setData` the argument
   defaults to `NULL`, which takes the `response.range` the new data
   object records and otherwise keeps the sampler's, as `setResponse`
@@ -853,18 +865,18 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   the weights then in force, so an outer sampler that draws the weight
   given the scales and one that draws it with the scales integrated out
   are both exact. `setWeights` sets a weighted likelihood on gaussian-,
-  `logistic`- and `nbinom`-family samplers. A logistic or nbinom swap is
-  a model change with a defined meaning rather than a reweighting: the
-  counts multiply the shape of the Polya-Gamma latents, which the next
-  sweep draws against the new counts, so an outer sampler can vary
-  exposure between runs. `probit`, `ordinal` and `aft` refuse a weighted
-  likelihood by identification: a weighted probit has no tractable
-  latent-variable form, `ordinal` inherits that, and `aft` fixes its
-  censoring structure at creation. On a `probit`, `ordinal` or `nbinom`
-  sampler a vector of 0s and 1s is accepted all the same: it names the
-  rows in the data set rather than a precision, is held in the data
-  object's `weights` slot as given, an all-ones vector running as no
-  weights, and composes with `active` below, a row being in when its
+  `logistic`-, `nbinom`- and `multinomial`-family samplers. A logistic
+  or nbinom swap is a model change with a defined meaning rather than a
+  reweighting: the counts multiply the shape of the Polya-Gamma latents,
+  which the next sweep draws against the new counts, so an outer sampler
+  can vary exposure between runs. `probit`, `ordinal` and `aft` refuse a
+  weighted likelihood by identification: a weighted probit has no
+  tractable latent-variable form, `ordinal` inherits that, and `aft`
+  fixes its censoring structure at creation. On a `probit`, `ordinal` or
+  `nbinom` sampler a vector of 0s and 1s is accepted all the same: it
+  names the rows in the data set rather than a precision, is held in the
+  data object's `weights` slot as given, an all-ones vector running as
+  no weights, and composes with `active` below, a row being in when its
   weight is 1 and the mask keeps it; any other value keeps the refusal
   on `probit` and `ordinal`, and is a count on `nbinom`. `setData`
   carries the same rule on the whole-data conduit, the next sweep
@@ -1687,21 +1699,22 @@ state or from stored draws:
 
 A multinomial (softmax) sampler reads and writes a strict subset of this
 surface, by the model rather than by omission. Its response channels are
-`$setResponse`, which takes the \\n \times K\\ count matrix,
-`$setCategoryOffset` and `$setCategoryTestOffset`; the predictor family
-(`$setPredictor` in all four shapes, `$setCutPoints`,
-`$setTestPredictor`) and the global `$setActiveRows`, with or without
-`updateScale = TRUE`, are open, and `$predict` answers with the \\K\\
-category probabilities and takes the matching per-category offset.
-Everything else on the mutation surface is refused, each by a message
-naming the capability and, where one exists, the channel that serves the
-caller instead: `$setResponse` given a vector of numbers and
-`$setOffset` (a flat vector cannot express the matrix, and a flat shift
-is the softmax's null direction), `$setWeights` (an integer case weight
-is already row-wise replication in the count response, and a non-integer
-one has no exact augmentation sampler), `$setSigma` (no residual scale),
-`$setData` and `$setModel` (the K category forests fix their data and
-their calibration at creation), a named sd or a `k` hyperprior on
+`$setResponse`, which takes the \\n \times K\\ count matrix, `$setData`,
+whose data carry that matrix, built with `dbartsData(x, counts = )`, or
+a factor of its categories, the number of rows free, `$setWeights`,
+which takes whole counts of identical rows, `$setCategoryOffset` and
+`$setCategoryTestOffset`; the predictor family (`$setPredictor` in all
+four shapes, `$setCutPoints`, `$setTestPredictor`) and the global
+`$setActiveRows`, with or without `updateScale = TRUE`, are open, and
+`$predict` answers with the \\K\\ category probabilities and takes the
+matching per-category offset. Everything else on the mutation surface is
+refused, each by a message naming the capability and, where one exists,
+the channel that serves the caller instead: `$setResponse` given a
+vector of numbers and `$setOffset` (a flat vector cannot express the
+matrix, and a flat shift is the softmax's null direction), `$setData`
+given data carrying neither a count matrix nor a factor, `$setSigma` (no
+residual scale), `$setModel` (the K category forests fix their
+calibration at creation), a named sd or a `k` hyperprior on
 `$setLeafPrior`, which takes `normal(k = )` with a fixed `k` (the
 softmax map owns every category forest's leaf scale),
 `$setForestWeights` and `$setForestBasis` (its forests are its
