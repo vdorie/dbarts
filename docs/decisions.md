@@ -3558,6 +3558,17 @@ Harness fixes and retention
 30. [The orchestrator] Both transcript stores are archived to `scratch/transcript-archive/stores-2026-12-11.tgz` (779 MB) so the first retro's baseline survives the 60-day cleanup; the alternative was raising `cleanupPeriodDays`, a global setting.
 Record: scratch/retro-design/design.md; scratch/retro-design/revision.md; scratch/retro-design/report.md; scratch/retro-build/report-20261211T222421.md; scratch/retro-build/fix-round.md; scratch/retro-build/report-20261211T223708.md; board item harness-retros. Marked: no calls (dec-B893), 2026-12-11. [dec-A535]
 
+**The first retrospective, 2026-12-11: the orchestrator's calls in running it and the harness fixes made without asking**
+The maintainer ran /retro on 2026-12-11 over the window 2026-11-29T14:57Z to 2026-12-11T22:58Z ($2,119.89, 8 active days, 293 of his turns), against B0 (2026-10-17 to 2026-11-13, another harness). Scout B labeled 922 of his turns, an independent replay re-derived the walk's 42 numbers (37 held, 4 revised, 1 refuted), and an in-walk measurement read the agents' compaction cost. His rulings are dec-B920 to dec-B923. No package code, no draws.
+1. [The orchestrator] No upstream scout: alcove's scan of Claude Code 2.1.319 to 2.1.345 covered the window, and the dbarts half was mapped by hand (the project's 350000 compaction window governs; the status-line pair disagrees since 2.1.336; hooks fail open on a crash). The alternative was a Sonnet scout.
+2. [The orchestrator] The walk's areas 2 (close-out), 3 (review), 4 (main-session wake-ups) and part of 5 went as records, not decisions: the close-out has cost $8 to $26 a sitting since dec-B871; a fix-round re-review still found more to fix in 26 of 65 rounds; an earlier main-session compaction nets about $15 to $40 a window against twice the compactions of the session holding the meta-context; the remaining frictions were fixed at their incidents. The alternative was a decision per area.
+3. [The orchestrator] Scout B's "grew" verdicts for low-value asks and over-asking were read as dating artifacts: the rules written for them (follow-ups.md's do-without-asking, 2026-12-03; dec-B892 and dec-B893, 2026-12-08) came at the incidents and neither recurred after 2026-12-08. The alternative was to bring them as rules needing revision.
+4. [The orchestrator] Process by risk's re-review figure is restated from the window by reviewer type (15 of 35 R-surface fix-round checks owed a further fix, 11 leaving out wording-only fixes), beside the 2026-10-08 figure. The alternative was tiering by the landed diff.
+5. [The orchestrator] The agents' wait loop is 270 s (`seq 1 9`), one wait per message, because subagents' prompt cache lives 5 minutes and the 570 s loop forced 26 full-context rewrites ($20.53) in the window; the orchestrator's own loop stays at 570 s under its 1-hour cache. The alternative was leaving it.
+6. [The orchestrator] The retro kit's counting fixes: a reviewer's verdict is read per round (each SendMessage resumption), a verdict owing no fix ("LAND after one optional fix", "LAND after one call from the maintainer") reads as LAND, a SendMessage counts as work in a wake span, a fix-round builder or audit counts as review and fix, and the not-landed stems print with their unjoined row. The alternative was leaving the replay's corrections as notes.
+7. [The orchestrator] The agents' compaction option that alcove is trialing (no compaction, or commit and hand off near a limit) was dropped from the first draft of the area 6-7 decision and named only after the maintainer asked; recorded as a miss of the walk's rule that a dropped option is named.
+Record: scratch/retro-2026-12-11/ (STATE.md, B.md, REPLAY.md, M.md); scratch/retro-kitfix/; board item harness-retros. Marked: blank. [dec-A536]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -7833,6 +7844,13 @@ The maintainer, 2026-12-11: "Use your recommendation, but generally the StopTask
 The rule: (b). TaskStop comes first, a finished agent's leftover shell included; a stuck process no task reaches that `ps` shows running from this checkout's scratch/ or a worktree as one of its runs, the orchestrator may stop with one `kill <pid> ...` call naming each PID literally; never by pattern or name, never an application, never a process outside those directories; agents send no signal. The alternatives were (a) and (c). The cost is the rule text. Prediction, read at the next retro: turns in which the maintainer stops, or is asked to stop, a run of ours fall from 2 to 0. Built: .claude/orchestration/ruleset.md, "Capacity", and the memory note no-killing-processes.
 See also: [dec-B919].
 Record: scratch/retro-2026-12-11/STATE.md; scratch/rulings-2026-12-11.md. Marked: ruled by the maintainer, 2026-12-11. [dec-B922]
+
+**Agents keep compacting at the project's window; dbarts waits for alcove's compaction trial**
+Every agent type compacts at about 317K tokens (the 350000 window in roles.json). The first retrospective (2026-12-11) measured a compaction at about $0.58 ($1.67 if its summary read is not cached) and found no redone work inside a run after one; a lower trigger of about 200K for engine and R builders would net about $107 a window ($57 at the higher cost) for some 46 more compactions. Shown: (a) no change; (b) engine and R builders compact at about 200K, recommended first; (c) builders, engine reviewers and planners at about 200K. The maintainer asked, 2026-12-11: "We rejected that for Alcove and are testing having no compaction - why would 200k work here instead?" Alcove's size-matched comparison had found compacted builder runs followed by about 1.1 more fix runs and $7 more builder spend per change, confounded by difficulty, and alcove is trialing three arms (as now, compaction blocked, commit and hand off near 250K); the orchestrator withdrew (b) and recommended (a).
+The maintainer, 2026-12-11: "(a)"
+The rule: (a); every agent keeps the project's compaction window. The alternatives were (b) and (c), and alcove's trial arms, not shown as options here. The cost is none. Descriptive. Not built: nothing to build.
+See also: [dec-B919], [dec-A536].
+Record: scratch/retro-2026-12-11/M.md; scratch/retro-2026-12-11/STATE.md; scratch/rulings-2026-12-11.md. Marked: ruled by the maintainer, 2026-12-11. [dec-B923]
 
 
 
