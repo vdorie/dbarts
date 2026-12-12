@@ -2182,7 +2182,10 @@ leaf's factor from the calibrated inverse-chi-squared scale prior, then
 rebuilding \\s^2(x)\\ from the drawn factors. A caller wanting a whole
 heteroscedastic chain at its prior calls all three; on a homoscedastic
 sampler this one draws nothing and returns, so a loop over families
-needs no guard.
+needs no guard. `sampleLeafParametersFromPrior` stops with an error,
+before drawing anything, if `k` is 0 in any forest (a draw of `k` or a
+restored state can leave it there): the leaf prior then has infinite
+variance.
 
 ### Warm starts
 
