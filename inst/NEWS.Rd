@@ -752,10 +752,16 @@
             extra copy of the training and test draws, which lowers peak
             memory by 1.6 GB on a 100,000-observation, four-chain, 500-draw
             fit. \code{\link{dbarts-package}} has a \sQuote{Memory} section
-            giving a fit's footprint and the options that control it. A
-            per-draw compiled \code{callback} with \code{keepFits = FALSE}
-            (\code{bart}, \code{dbarts}, \code{$run}) lets a caller reduce
-            draws as they are made without storing them.
+            giving a fit's footprint and the options that control it.
+      \item \code{bart} and a sampler's \code{$run} take a compiled
+            \code{callback}: a C++ function, built with
+            \code{RcppXPtrUtils::cppXPtr()} or in compiled code against
+            \file{dbarts/dbarts.h}, that is called at every kept draw and
+            writes a few numbers of its own, which the fit returns as
+            \code{callback}. A fit can so summarize each draw as it is made
+            without storing the fitted values, which a callback's
+            \code{keepFits = FALSE} default drops. See \code{bart}'s
+            \code{callback}.
       \item Response families. \code{bart}, \code{dbarts} and \code{xbart}
             take a \code{family}, as a name or as a family object with its
             own settings (not every family on every function);

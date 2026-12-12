@@ -655,21 +655,28 @@ chain holds its own is refused, since no one response transform fits chains on
 their own offsets. A copy, a stored state and the R object's data carry the
 sampler-wide offset only.
 
-**Per-draw callback.** A compiled function of the shipped
-`dbarts_draw_callback` type, registered through
-`dbarts_sampler_setDrawCallback` in the C API or passed from R as the
-`callback` argument of `bart` and the sampler's `run`. It fires once per kept
-draw, on the thread running that chain - a worker thread when chains run in
-parallel - and sees each channel the fit carries that the run stores or the
-registration names (`DrawHook::channels`; the R route names every one):
+**Per-draw callback.** Two forms reach one engine hook. A compiled function of
+the shipped `dbarts_draw_callback` type is registered through
+`dbarts_sampler_setDrawCallback` in the C API. From R, the `callback`
+argument of `bart` and the sampler's `run` takes a compiled fit callback, the
+C++ `dbarts_fit_callback`, as an external pointer from
+`RcppXPtrUtils::cppXPtr` or `dbarts_makeFitCallbackPointer`. The bridge
+checks the pointer before anything is built (`checkFitCallbackPointer`) and
+wraps it for one run (`FitCallbackRun`), which hands it the draw and the
+draw's slot in a values array the run returns and the fit keeps as `callback`.
+Either fires once per kept draw, on the thread running that chain - a worker
+thread when chains run in parallel - and sees each channel the fit carries
+that the run stores or the registration names (`DrawHook::channels`; the R
+route names those in `callback.channels`, every one by default):
 `Sampler::run` gives each named channel the caller leaves unstored one draw
 of scratch per chain, and a channel neither stored nor named is null and not
 computed, the log-likelihood included. `dbarts_draw` carries the
 chain's latents, null where the family augments none, and its sigma is NaN
 on a sampler with a variance forest, which reports the variance channels
-instead. A nonzero return stops the run, a positive one deliberately and a
-negative one as the callback's failure
-(docs/design/per-draw-callbacks.md).
+instead. A nonzero return stops the run. On the C route a positive one stops
+it deliberately and a negative one as the callback's failure
+(docs/design/per-draw-callbacks.md); on the R route either is a failure, which
+the run raises as one R error naming the chain and the draw.
 
 **Errors.** The engine reports every error as a C++ exception. Every `.Call`
 entry is registered through one guard (`GuardedEntry`) that catches it,
@@ -685,9 +692,9 @@ raises as an R error once every chain has joined (`runHolder`).
 `unwindProtect` runs its closure under the same conversion, since
 `R_UnwindProtect` is a C frame of its own. An entry that must act between
 the failure and the raise (hand back R's stream, release a sampler left
-part-way, word the message) catches for itself first. A per-draw callback
-may itself raise an R error only when its run is inline on the thread that
-entered it: there the call is made under `R_UnwindProtect`, which turns the
+part-way, word the message) catches for itself first. A draw callback on
+the C route may itself raise an R error only when its run is inline on the
+thread that entered it: there the call is made under `R_UnwindProtect`, which turns the
 jump into a C++ unwind through the engine's frames, and the entry resumes
 the jump once they are gone. A callback lets no C++ exception escape: it
 catches its own, returns a negative value and re-raises after the run. One
@@ -695,7 +702,9 @@ that escapes all the same is caught at the call on every thread, a safety
 net rather than a contract across separately built C++ runtimes, and on the
 inline path held until `R_UnwindProtect`'s own frame has returned and then
 rethrown along the same path. On a worker thread the callback must not raise; it returns
-nonzero instead. A run that stops early - an error, an interrupt, a nonzero
+nonzero instead. The R route's fit callback may raise no R error on any
+thread: its wrapper is `noexcept`, catches what the callback throws, and
+records the first failure per chain for the run to raise after the join. A run that stops early - an error, an interrupt, a nonzero
 return, a sweep closure's stop - does not advance the sample cursor and
 drops the saved trees it wrote: the store keeps the earlier runs' draws in
 the slots no chain of the stopped run began writing, and the sampler stays
