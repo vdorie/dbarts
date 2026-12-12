@@ -640,13 +640,14 @@ their estimates plus or minus 1.96 standard errors. Where the move ran on fewer 
 Simulated and designed regimes. "Long runs passed" counts runs attempted. "Passing runs" is the study's reading;
 "every run, worse half" scores every run against the regime's worse half (section 2), was chosen after the data
 and is descriptive; the move's own figure is its default scored over every run. Intervals are 95 percent,
-Student's t on runs less one. A blank interval means one passing run.
+Student's t on the runs with a value less one; a passing run with no rows of a class adds nothing to that reading.
+A blank interval means one passing run.
 
 | link | regime | estimand | tier | long runs passed | shortfall, passing runs | 95% interval | shortfall, every run, worse half | 95% interval | the move's own, every run |
 |---|---|---|---|---|---|---|---|---|---|
 | logistic | small samples, strong signal | interior probability | 2 | 9 of 24 | +0.018 (0.007) | +0.002 to +0.034 | +0.041 (0.010) | +0.020 to +0.062 | +0.003 |
 | logistic | small samples, strong signal | probability near 0 or 1 | 3 | 9 of 24 | +0.031 (0.012) | +0.004 to +0.058 | +0.085 (0.018) | +0.047 to +0.123 | +0.002 |
-| logistic | small samples, strong signal | band on probabilities | 3 | 9 of 24 | +0.087 (0.027) | +0.025 to +0.148 |  |  |  |
+| logistic | small samples, strong signal | band on probabilities | 3 | 9 of 24 | +0.087 (0.027) | +0.002 to +0.172 |  |  |  |
 | logistic | near separation | interior probability | 3 | 2 of 12 | +0.043 (0.004) | -0.006 to +0.092 | +0.109 (0.031) | +0.035 to +0.184 | +0.008 |
 | logistic | near separation | probability near 0 or 1 | 3 | 2 of 12 | +0.051 (0.009) | -0.062 to +0.164 | +0.233 (0.059) | +0.103 to +0.363 | +0.006 |
 | logistic | near separation | band on probabilities | 3 | 2 of 12 | +0.292 (0.047) | -0.309 to +0.893 |  |  |  |
@@ -658,13 +659,13 @@ Student's t on runs less one. A blank interval means one passing run.
 | logistic | rare outcomes, 10,000 rows | probability near 0 or 1 | 3 | 0 of 6 |  |  | +0.150 (0.148) | -0.230 to +0.529 | +0.056 |
 | logistic | rare outcomes, 10,000 rows | log risk ratio | 2 | 0 of 6 |  |  | -0.009 (0.009) | -0.033 to +0.015 | -0.007 |
 | logistic | many predictors | interior probability | 2 | 3 of 6 | -0.003 (0.006) | -0.030 to +0.025 | +0.023 (0.017) | -0.023 to +0.069 | +0.015 |
-| logistic | many predictors | probability near 0 or 1 | 3 | 3 of 6 | +0.001 (0.010) | -0.042 to +0.045 | +0.088 (0.044) | -0.033 to +0.209 | +0.014 |
+| logistic | many predictors | probability near 0 or 1 | 3 | 3 of 6 | +0.001 (0.010) | -0.128 to +0.131 | +0.088 (0.044) | -0.033 to +0.209 | +0.014 |
 | logistic | many predictors | band on probabilities | 3 | 3 of 6 | +0.070 (0.028) | -0.051 to +0.191 |  |  |  |
 | logistic | moderate control | interior probability | 1 | 6 of 6 | +0.015 (0.004) | +0.006 to +0.024 | +0.016 (0.004) | +0.006 to +0.026 | +0.005 |
-| logistic | moderate control | probability near 0 or 1 | 3 | 6 of 6 | +0.014 (0.004) | +0.005 to +0.023 | +0.018 (0.003) | +0.011 to +0.025 | +0.002 |
+| logistic | moderate control | probability near 0 or 1 | 3 | 6 of 6 | +0.014 (0.004) | +0.004 to +0.024 | +0.018 (0.003) | +0.011 to +0.025 | +0.002 |
 | logistic | moderate control | band on probabilities | 3 | 6 of 6 | +0.096 (0.025) | +0.031 to +0.162 |  |  |  |
 | logistic | sampler loop | interior probability | 1 | 8 of 12 | +0.013 (0.005) | +0.002 to +0.024 | +0.035 (0.013) | +0.006 to +0.065 | +0.005 |
-| logistic | sampler loop | probability near 0 or 1 | 3 | 8 of 12 | +0.019 (0.006) | +0.006 to +0.033 | +0.073 (0.030) | +0.004 to +0.142 | +0.003 |
+| logistic | sampler loop | probability near 0 or 1 | 3 | 8 of 12 | +0.019 (0.006) | +0.005 to +0.034 | +0.073 (0.030) | +0.004 to +0.142 | +0.003 |
 | logistic | sampler loop | band on probabilities | 3 | 8 of 12 | +0.072 (0.013) | +0.042 to +0.102 |  |  |  |
 | logistic | effects, moderate prevalence | individual effects | 2 | 5 of 6 | +0.003 (0.002) | -0.003 to +0.008 | +0.004 (0.001) | +0.001 to +0.007 | -0.001 |
 | logistic | effects, moderate prevalence | band on individual effects | 3 | 5 of 6 | +0.023 (0.010) | -0.006 to +0.052 |  |  |  |
@@ -686,7 +687,7 @@ Student's t on runs less one. A blank interval means one passing run.
 | logistic | multiple treatments, null design | overall band | 1 | 4 of 4 | +0.048 (0.008) | +0.022 to +0.075 |  |  |  |
 | probit | small samples, strong signal | interior probability | 2 | 20 of 24 | +0.011 (0.006) | -0.002 to +0.023 | +0.013 (0.006) | +0.000 to +0.027 | +0.014 |
 | probit | small samples, strong signal | probability near 0 or 1 | 3 | 20 of 24 | +0.015 (0.007) | +0.001 to +0.029 | +0.034 (0.013) | +0.008 to +0.060 | +0.012 |
-| probit | small samples, strong signal | band on probabilities | 3 | 20 of 24 | +0.112 (0.021) | +0.068 to +0.157 |  |  |  |
+| probit | small samples, strong signal | band on probabilities | 3 | 20 of 24 | +0.112 (0.021) | +0.066 to +0.159 |  |  |  |
 | probit | near separation | interior probability | 3 | 3 of 6 | +0.002 (0.005) | -0.018 to +0.022 | +0.006 (0.005) | -0.006 to +0.019 | +0.029 |
 | probit | near separation | probability near 0 or 1 | 3 | 3 of 6 | +0.012 (0.008) | -0.021 to +0.044 | +0.064 (0.026) | -0.003 to +0.131 | +0.021 |
 | probit | near separation | band on probabilities | 3 | 3 of 6 | +0.168 (0.051) | -0.052 to +0.389 |  |  |  |
@@ -698,16 +699,16 @@ Student's t on runs less one. A blank interval means one passing run.
 | probit | rare outcomes, 10,000 rows | probability near 0 or 1 | 3 | 0 of 6 |  |  | +0.140 (0.097) | -0.110 to +0.390 | +0.129 |
 | probit | rare outcomes, 10,000 rows | log risk ratio | 2 | 0 of 6 |  |  | +0.034 (0.024) | -0.026 to +0.095 | +0.034 |
 | probit | many predictors | interior probability | 2 | 3 of 6 | -0.004 (0.008) | -0.040 to +0.032 | +0.009 (0.010) | -0.019 to +0.038 | +0.005 |
-| probit | many predictors | probability near 0 or 1 | 3 | 3 of 6 | -0.006 (0.005) | -0.028 to +0.015 | +0.029 (0.020) | -0.028 to +0.085 | +0.003 |
+| probit | many predictors | probability near 0 or 1 | 3 | 3 of 6 | -0.006 (0.005) | -0.069 to +0.056 | +0.029 (0.020) | -0.028 to +0.085 | +0.003 |
 | probit | many predictors | band on probabilities | 3 | 3 of 6 | +0.100 (0.011) | +0.051 to +0.149 |  |  |  |
 | probit | moderate control | interior probability | 1 | 6 of 6 | -0.003 (0.003) | -0.011 to +0.005 | -0.003 (0.003) | -0.012 to +0.006 | +0.000 |
-| probit | moderate control | probability near 0 or 1 | 3 | 6 of 6 | +0.004 (0.006) | -0.012 to +0.019 | +0.004 (0.007) | -0.016 to +0.023 | -0.001 |
+| probit | moderate control | probability near 0 or 1 | 3 | 6 of 6 | +0.004 (0.006) | -0.014 to +0.021 | +0.004 (0.007) | -0.016 to +0.023 | -0.001 |
 | probit | moderate control | band on probabilities | 3 | 6 of 6 | +0.033 (0.014) | -0.004 to +0.070 |  |  |  |
 | probit | sampler loop | interior probability | 1 | 6 of 6 | +0.004 (0.003) | -0.005 to +0.012 | +0.004 (0.004) | -0.006 to +0.013 | +0.007 |
-| probit | sampler loop | probability near 0 or 1 | 3 | 6 of 6 | -0.003 (0.006) | -0.018 to +0.012 | -0.002 (0.005) | -0.016 to +0.013 | +0.008 |
+| probit | sampler loop | probability near 0 or 1 | 3 | 6 of 6 | -0.003 (0.006) | -0.019 to +0.013 | -0.002 (0.005) | -0.016 to +0.013 | +0.008 |
 | probit | sampler loop | band on probabilities | 3 | 6 of 6 | +0.075 (0.026) | +0.007 to +0.142 |  |  |  |
 | probit | stan4bart, twins | interior probability | 1 | 6 of 6 | +0.002 (0.002) | -0.003 to +0.008 | +0.002 (0.002) | -0.003 to +0.008 | +0.002 |
-| probit | stan4bart, twins | probability near 0 or 1 | 3 | 6 of 6 | -0.003 (0.005) | -0.016 to +0.010 | +0.002 (0.004) | -0.010 to +0.014 | +0.009 |
+| probit | stan4bart, twins | probability near 0 or 1 | 3 | 6 of 6 | -0.003 (0.005) | -0.018 to +0.011 | +0.002 (0.004) | -0.010 to +0.014 | +0.009 |
 | probit | stan4bart, twins | group intercepts | 1 | 6 of 6 | +0.002 (0.001) | -0.001 to +0.006 | +0.003 (0.001) | -0.000 to +0.006 | +0.001 |
 | probit | stan4bart, twins | group sd | 1 | 6 of 6 | +0.002 (0.005) | -0.010 to +0.014 | +0.002 (0.005) | -0.011 to +0.016 | +0.001 |
 | probit | stan4bart, census regions | interior probability | 1 | 9 of 24 | +0.008 (0.003) | +0.001 to +0.014 | +0.010 (0.003) | +0.003 to +0.017 | +0.007 |
@@ -858,7 +859,7 @@ Where each number comes from:
 - Section 6 table (`out/table-d1.md`): R6; intervals recomputed with t on 9 degrees of freedom.
 - Section 7 table (`out/table-longrun-tier1.md`): passing runs from R1 (`S`, `seS`; passing count `refs` times
   `passShare`, runs attempted `refs`), every run from R4 (`Sworse`: the half with the larger mean shortfall over all
-  of a regime's runs, chosen once per regime and estimand); intervals recomputed with t on runs less one. Tail coverage of failed and passing
+  of a regime's runs, chosen once per regime and estimand); intervals recomputed with t on the runs with a value less one. Tail coverage of failed and passing
   runs: R7 `f8-refcover.out` (fTail block: pooled and per-run mean with its standard error).
 - Section 8 table (`out/table-truek.md`) and every figure by true k, per fit within regime and equally weighted: R2
   (recomputed); the pooled figures beside the per-fit ones within regime, R2 through `kmn-readings/extract.R`. Lowest
@@ -889,7 +890,8 @@ Where each number comes from:
   error from the lines "logistic accepted pooled 0.894 boot se by run 0.0224" and "probit accepted pooled 0.915 boot
   se by run 0.00805"; the per-run means and their errors from the same block's `runMean` and `se`.
 - Appendix C (`out/appendix-calibration.md`): R1 and R2, as section 3.
-- Appendix D (`out/appendix-longrun.md`): R1 and R4, as section 7.
+- Appendix D (`out/appendix-longrun.md`): R1 and R4, as section 7; the count of passing runs with a value, from the
+  per-run score files `kmn-run/box-copy/t2/refscore/<link>/<regime>/r<run>.rds`, through `kmn-readings/extract.R`.
 
 Other records name the seven calibration readings that the study's written rule flagged as problems; they are the
 seven rows of section 3 for interior, near 0 or 1 and band in small samples and near separation,
