@@ -508,7 +508,8 @@ one, so nothing is owed to the list form.
   [`DBARTS_C_API_HASH`](../../inst/include/dbarts/dbarts.h), so the token re-bakes, test-capi.R's expected
   values move, and the header still compiles as C99 `-pedantic`. `dbarts_draw` does not change. The text
   says the R route counts chain and draw from 0, as the flat API does (call A25).
-- Bridge. [`bartcore_drawHook`](../../src/R_interface_bartcore.cpp) is replaced. It decodes the pointer the R
+- Bridge. The run entry's `bartcore_drawHook` is replaced by
+  [`FitCallbackRun`](../../src/R_interface_fitCallback.hpp). It decodes the pointer the R
   side checked (call A28) and registers a bridge wrapper, a `noexcept` `dbarts_draw_callback`, whose context
   is a per-run record: the user's function and context, the count, the result array's base (REAL() taken on
   the main thread), numSamples, the run's first kept draw's index in the fit (0 except in the negative
