@@ -108,7 +108,7 @@ reading:
 The shipped sampler falls behind the told fit in the regimes with strong signal and near 0 or 1; the move tracks the
 told fit or covers a little more everywhere. Pooled over every logistic replication, interior probabilities read 0.900 (0.004) shipped,
 0.901 (0.003) told and 0.908 (0.004) the move, but per fit 0.854 (0.006), 0.891 (0.004) and 0.896 (0.004). Per fit, shipped minus told is -0.037 (0.005)
-overall, -0.037 (0.007) in small samples, -0.116 (0.024) near separation and -0.046 (0.022) for rare outcomes at
+overall, whose pooled figure is -0.001 (0.002), -0.037 (0.007) in small samples, -0.116 (0.024) near separation and -0.046 (0.022) for rare outcomes at
 500 rows, whose pooled figure is +0.010 (0.016).
 
 In small samples the interior reading went on from 100 replications to 400 under the study's staged rule (95, 266 and
