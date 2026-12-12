@@ -1,6 +1,6 @@
 # A state holds values no chain could run from only when edited or damaged:
 # setState refuses one with a sigma that is not positive, a k that is
-# negative or is 0 or infinite where no draw of its prior reaches it, a
+# negative or is infinite where no draw of its prior reaches it, a
 # response transform that is not finite, a generator whose index is out of
 # range or whose bits are all zero, DART weights that weigh nothing where
 # the forest may split, or ordinal cutpoints out of order, with the message
@@ -43,10 +43,6 @@ edits <- list(
   },
   "sigma Inf" = function(s) {
     s[[1L]]$sigma <- Inf
-    s
-  },
-  "k 0" = function(s) {
-    s[[1L]]$forests[[1L]]$k <- 0
     s
   },
   "k Inf under a finite scale" = function(s) {
@@ -248,3 +244,33 @@ for (thresholds in broken) {
   )
 }
 expect_true(ordinal$copy()$setState(ordinal.own))
+
+# a sampler whose k^2 underflows under an ordinary prior, as leaves fit to a
+# huge offset make it, writes k = 0 too and its own state installs; a k of 0
+# installs under any prior, the chain running on from it with its next k
+# positive
+set.seed(1L)
+y.binary <- rbinom(30L, 1L, 0.5)
+offset <- dbarts(
+  x[1L:30L, ],
+  y.binary,
+  family = "logistic",
+  offset = rep(1e154, 30L),
+  n.trees = 5L,
+  control = control
+)
+expect_true(any(offset$run(0L, 30L)$k == 0))
+offset$storeState()
+expect_true(offset$setState(offset$state))
+expect_true(all(is.finite(offset$run(0L, 2L)$train)))
+for (nu in c(1.5, 0.5)) {
+  ordinary <- make(leaf.prior = normal(chi(nu, 2)))
+  invisible(ordinary$run(5L, 1L))
+  ordinary$storeState()
+  zero <- ordinary$state
+  zero[[1L]]$forests[[1L]]$k <- 0
+  expect_true(ordinary$setState(zero), info = nu)
+  after <- ordinary$run(0L, 2L)
+  expect_true(all(after$k > 0 & is.finite(after$k)), info = nu)
+  expect_true(all(is.finite(after$train)), info = nu)
+}

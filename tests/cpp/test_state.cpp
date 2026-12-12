@@ -1280,7 +1280,7 @@ static void testStateValueFloors() {
     edited.chains[0].sigma = value;
     sigmaFloor = sigmaFloor && refused(*gaussian, own, edited);
   }
-  for (double value : {0.0, -1.0, inf, -inf}) {
+  for (double value : {-1.0, inf, -inf}) {
     SamplerStateData edited(own);
     edited.chains[0].forests[0].k = value;
     kFloor = kFloor && refused(*gaussian, own, edited);
@@ -1294,8 +1294,8 @@ static void testStateValueFloors() {
   }
   check(sigmaFloor, "value floors: a sigma that is not positive and finite "
                     "is refused");
-  check(kFloor, "value floors: under a finite-scale prior a k that is not "
-                "positive and finite is refused");
+  check(kFloor, "value floors: under a finite-scale prior a k that is "
+                "negative or infinite is refused");
   check(transformFloor, "value floors: a response transform that is not "
                         "finite is refused");
   {
@@ -1339,13 +1339,13 @@ static void testStateValueFloors() {
             "overflows");
     }
     bool belowRefused = true;
-    for (double value : {0.0, -1.0, -inf}) {
+    for (double value : {-1.0, -inf}) {
       SamplerStateData edited(state);
       edited.chains[0].forests[0].k = value;
       belowRefused = belowRefused && refused(*sampler, state, edited);
     }
-    check(belowRefused, "value floors: a k that is not positive is refused "
-                        "under each of these scales");
+    check(belowRefused, "value floors: a negative k is refused under each of "
+                        "these scales");
   }
   // a df of 1e308 lets a draw under a scale of 2 overflow k^2 to +Inf
   // (ChiKHyperprior::draw), so a state holding k = +Inf installs under it
@@ -1363,44 +1363,57 @@ static void testStateValueFloors() {
           "it");
   }
 
-  // k = 0 is what a draw reaches where the prior's rate term overflows, as
-  // under a scale of 1e-160: the sampler's own state installs at setState,
-  // on a new sampler as a copy or a reload builds one, and as a warm-start
-  // donor; under a scale whose square is above 2^-960 no draw reaches 0
-  for (double scale : {1e-160, 1e-140}) {
+  // k = 0 is what a draw writes once k^2 underflows, under any prior: where
+  // the prior's rate term overflows, as under a scale of 1e-160, and where
+  // the leaves' sum of squares is huge, as leaves fit to a huge offset make
+  // it. The sampler's own such state installs at setState, on a new sampler
+  // as a copy or a reload builds one, and as a warm-start donor
+  {
     SamplerOptions options = finiteK;
-    options.kHyperprior.scale = scale;
+    options.kHyperprior.scale = 1e-160;
     auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261111u);
     sampler->run(5, 0, empty);
     SamplerStateData state;
     sampler->getState(state);
-    if (scale * scale < 0x1p-960) {
-      check(state.chains[0].forests[0].k == 0.0,
-            "value floors: a draw under a scale past the rate's overflow "
-            "writes k = 0");
-      auto fresh = make(options, ResponseFamily::gaussian, y.data(), 20261112u);
-      const std::vector<std::pair<size_t, int>> live = {{0, -1}};
-      WarmStartResult result;
-      bool altered = false;
-      check(installs(*sampler, state) && installs(*fresh, state) &&
-              warmVerdictMatchesInstall(*fresh, state, live, x.data(), result,
-                                        altered) &&
-              result == WarmStartResult::ok,
-            "value floors: and that state installs at setState, on a new "
-            "sampler and as a warm-start donor");
-      fresh->run(2, 0, empty);
-      SamplerStateData after;
-      fresh->getState(after);
-      check(std::isfinite(after.chains[0].sigma),
-            "value floors: and the chain runs on from it");
-    } else {
-      SamplerStateData zero(state);
-      zero.chains[0].forests[0].k = 0.0;
-      check(state.chains[0].forests[0].k > 0.0 &&
-              refused(*sampler, state, zero),
-            "value floors: k = 0 is refused under a scale no draw "
-            "underflows");
-    }
+    check(state.chains[0].forests[0].k == 0.0,
+          "value floors: a draw under a scale past the rate's overflow "
+          "writes k = 0");
+    auto fresh = make(options, ResponseFamily::gaussian, y.data(), 20261112u);
+    const std::vector<std::pair<size_t, int>> live = {{0, -1}};
+    WarmStartResult result;
+    bool altered = false;
+    check(installs(*sampler, state) && installs(*fresh, state) &&
+            warmVerdictMatchesInstall(*fresh, state, live, x.data(), result,
+                                      altered) &&
+            result == WarmStartResult::ok,
+          "value floors: and that state installs at setState, on a new "
+          "sampler and as a warm-start donor");
+    fresh->run(2, 0, empty);
+    SamplerStateData after;
+    fresh->getState(after);
+    check(std::isfinite(after.chains[0].sigma),
+          "value floors: and the chain runs on from it");
+  }
+  // so k = 0 installs whatever the prior, under a scale of 2 at a df of 1.5
+  // and at one of 0.5, whose prior draws are never 0, and the chain runs on
+  // from it, its next k draw positive and finite
+  for (double df : {1.5, 0.5}) {
+    SamplerOptions options = finiteK;
+    options.kHyperprior.degreesOfFreedom = df;
+    auto sampler = make(options, ResponseFamily::gaussian, y.data(), 20261214u);
+    sampler->run(5, 0, empty);
+    SamplerStateData state;
+    sampler->getState(state);
+    SamplerStateData zero(state);
+    zero.chains[0].forests[0].k = 0.0;
+    check(state.chains[0].forests[0].k > 0.0 && installs(*sampler, zero),
+          "value floors: k = 0 installs under a prior whose draws are not 0");
+    sampler->run(2, 0, empty);
+    SamplerStateData after;
+    sampler->getState(after);
+    double k = after.chains[0].forests[0].k;
+    check(k > 0.0 && std::isfinite(k) && std::isfinite(after.chains[0].sigma),
+          "value floors: and the chain runs on from it, k leaving 0");
   }
   // a prior draw has no leaves, so its gamma shape is df / 2, and at a df of
   // 0.001 the GS algorithm's power of 2000 underflows most draws to k = 0

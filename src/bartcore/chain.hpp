@@ -6097,22 +6097,6 @@ public:
              0x1p1023);
   }
 
-  /// Whether a k drawn under \p prior can be 0, kDrawCanBeInfinite's mirror.
-  /// Where scale^2 is below 2^-1025 the rate term 0.5 / scale^2 overflows and
-  /// every draw is 0. Above that, while the leaves' sum of squares in units
-  /// of the leaf scale stays under 1 / scale^2, the gamma scale is at least
-  /// scale^2. A unit-scale gamma draw at a forest's shape (above 1/2) is 0
-  /// only by an exact cancellation and otherwise at least 2^-106 (the GD
-  /// algorithm squares a difference of doubles above 1/2, the GS algorithm
-  /// raises a uniform above 2^-34 to a power under 2); the prior draw, with
-  /// no leaves, has shape df / 2, and below 1/2 the GS power 2 / df leaves it
-  /// at least 2^(-68 / df). So k^2 rounds to 0 only where log2(scale^2) is
-  /// below max(106, 68 / df) - 1075, and 9 more cover the rate's rounding.
-  static bool kDrawCanBeZero(const ChiKHyperprior& prior) {
-    double log2MinUnitDraw = -std::max(106.0, 68.0 / prior.degreesOfFreedom);
-    return !(std::log2(prior.scale * prior.scale) + log2MinUnitDraw >= -1066.0);
-  }
-
   /// The k prior forest f's draw is made under: the first sharer's for the
   /// forests that share one total (drawSharedK), else its own.
   const ChiKHyperprior& kPriorOf(size_t f) const {
@@ -6158,14 +6142,14 @@ public:
   /// Whether the scalars of \p state that an install writes into this chain
   /// are values it can run from, judged only where it draws them and the
   /// state holds one (NaN is absent): sigma positive and finite; each
-  /// forest's k positive and finite, except 0 where its prior lets a draw
-  /// reach 0 (kDrawCanBeZero), as a scale past the rate's overflow does, and
-  /// +Inf where it lets a draw reach +Inf (kDrawCanBeInfinite), as an
-  /// infinite scale does; the DART split weights well formed and positive on
-  /// every column the forest may split on, and the concentration positive and
-  /// finite; weights that are 0 on a column the forest may split on are not a
-  /// refusal here (dartWeightsStartFresh). The response transform it records
-  /// is finite. A state this package writes fails none of these: each refusal
+  /// forest's k not negative, 0 included, which a draw writes under any prior
+  /// once k^2 underflows (as leaves fit to a huge offset make it), and finite
+  /// except where its prior lets a draw reach +Inf (kDrawCanBeInfinite), as
+  /// an infinite scale does; the DART split weights well formed and positive
+  /// on every column the forest may split on, and the concentration positive
+  /// and finite; weights that are 0 on a column the forest may split on are
+  /// not a refusal here (dartWeightsStartFresh). The response transform it
+  /// records is finite. A state this package writes fails none of these: each refusal
   /// is a value no draw of this chain's priors reaches.
   bool drawnScalarsAreValid(const ChainStateData& state) const {
     if (drawsSigma() && !std::isnan(state.sigma) &&
@@ -6175,7 +6159,6 @@ public:
       double k = state.forests[f].k;
       if (!forests_[f].updateK || std::isnan(k)) continue;
       if (!(k >= 0.0)) return false;
-      if (k == 0.0 && !kDrawCanBeZero(kPriorOf(f))) return false;
       if (!std::isfinite(k) && !kDrawCanBeInfinite(kPriorOf(f))) return false;
     }
     const Forest<L, ResidT>& forest = forests_[0];
