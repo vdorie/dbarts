@@ -6149,8 +6149,8 @@ public:
   /// on every column the forest may split on, and the concentration positive
   /// and finite; weights that are 0 on a column the forest may split on are
   /// not a refusal here (dartWeightsStartFresh). The response transform it
-  /// records is finite. A state this package writes fails none of these: each refusal
-  /// is a value no draw of this chain's priors reaches.
+  /// records is finite. A state this package writes fails none of these:
+  /// each refusal is a value no draw of this chain's priors reaches.
   bool drawnScalarsAreValid(const ChainStateData& state) const {
     if (drawsSigma() && !std::isnan(state.sigma) &&
         !(state.sigma > 0.0 && std::isfinite(state.sigma)))

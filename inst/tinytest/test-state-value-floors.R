@@ -45,6 +45,10 @@ edits <- list(
     s[[1L]]$sigma <- Inf
     s
   },
+  "k -1" = function(s) {
+    s[[1L]]$forests[[1L]]$k <- -1
+    s
+  },
   "k Inf under a finite scale" = function(s) {
     s[[1L]]$forests[[1L]]$k <- Inf
     s
@@ -131,7 +135,13 @@ expect_error(reloaded$run(0L, 1L), refused)
 donorRefused <- paste(
   "warm-start donor holds a value this sampler cannot run from"
 )
-for (edit in c("sigma 0", "k Inf under a finite scale", "fit.scale Inf")) {
+donorEdits <- c(
+  "sigma 0",
+  "k -1",
+  "k Inf under a finite scale",
+  "fit.scale Inf"
+)
+for (edit in donorEdits) {
   recipient <- sampler$copy()
   donor <- edits[[edit]](own)
   expect_error(recipient$installTrees(donor), donorRefused, info = edit)
@@ -246,9 +256,7 @@ for (thresholds in broken) {
 expect_true(ordinal$copy()$setState(ordinal.own))
 
 # a sampler whose k^2 underflows under an ordinary prior, as leaves fit to a
-# huge offset make it, writes k = 0 too and its own state installs; a k of 0
-# installs under any prior, the chain running on from it with its next k
-# positive
+# huge offset make it, writes k = 0 too and its own state installs
 set.seed(1L)
 y.binary <- rbinom(30L, 1L, 0.5)
 offset <- dbarts(
@@ -263,14 +271,41 @@ expect_true(any(offset$run(0L, 30L)$k == 0))
 offset$storeState()
 expect_true(offset$setState(offset$state))
 expect_true(all(is.finite(offset$run(0L, 2L)$train)))
-for (nu in c(1.5, 0.5)) {
-  ordinary <- make(leaf.prior = normal(chi(nu, 2)))
-  invisible(ordinary$run(5L, 1L))
-  ordinary$storeState()
-  zero <- ordinary$state
-  zero[[1L]]$forests[[1L]]$k <- 0
-  expect_true(ordinary$setState(zero), info = nu)
-  after <- ordinary$run(0L, 2L)
-  expect_true(all(after$k > 0 & is.finite(after$k)), info = nu)
-  expect_true(all(is.finite(after$train)), info = nu)
+
+# a k of 0 installs under any prior, at setState on one forest and on two
+# probit forests that share one k, and as a warm-start donor on one forest
+# (installTrees takes no sampler of several forests), the chain running on
+# from it with its next k positive
+df.binary <- data.frame(x, y = as.double(y > median(y)))
+forms <- list(
+  "one forest" = function(nu) make(leaf.prior = normal(chi(nu, 2))),
+  "two probit forests" = function(nu) {
+    dbarts(
+      y ~ forest(x1) + forest(x2 + x3),
+      df.binary,
+      family = "probit",
+      n.trees = 5L,
+      control = control,
+      leaf.prior = normal(chi(nu, 2))
+    )
+  }
+)
+for (form in names(forms)) {
+  for (nu in c(1.5, 0.5)) {
+    info <- paste(form, nu)
+    ordinary <- forms[[form]](nu)
+    invisible(ordinary$run(5L, 1L))
+    ordinary$storeState()
+    zero <- ordinary$state
+    for (f in seq_along(zero[[1L]]$forests)) {
+      zero[[1L]]$forests[[f]]$k <- 0
+    }
+    if (form == "one forest") {
+      expect_true(forms[[form]](nu)$installTrees(zero), info = info)
+    }
+    expect_true(ordinary$setState(zero), info = info)
+    after <- ordinary$run(0L, 2L)
+    expect_true(all(after$k > 0 & is.finite(after$k)), info = info)
+    expect_true(all(is.finite(after$train)), info = info)
+  }
 }
