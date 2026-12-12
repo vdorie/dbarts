@@ -6002,7 +6002,11 @@ static std::vector<double> lowerCholesky(std::vector<double> a, size_t n) {
 // noise form (z - e0) - N V^-1 (z - f0 - e0) errs by rounding of z, a large
 // fraction of s, and the leaf keeps the covariance form. Both draw paths, all
 // weights positive and two zero; in the band the prior is vague, so a
-// zero-weight row, of size s, takes no limit and is NaN.
+// zero-weight row, of size s, takes no limit and is NaN. Weights 1e-10 to 1e8
+// put s^2 = 1e8 between the smallest noise variance and the largest at
+// k / scale = 1e-4, where the switch, set by the smallest, takes the noise
+// form: the covariance form would err there by about 1e-7 of a well-measured
+// row's posterior sd.
 static void testGPLeafDrawAtEveryK() {
   GPLeafFixture f;
   const size_t n = GPLeafFixture::n;
@@ -6016,6 +6020,9 @@ static void testGPLeafDrawAtEveryK() {
   std::vector<double> wZero(f.w);
   wZero[2] = 0.0;
   wZero[5] = 0.0;
+  std::vector<double> wSpread(n, 1.0e-10);
+  wSpread[0] = 1.0e8;
+  wSpread[3] = 1.0e6;
 
   // s = sqrt(DBL_MAX) (1 - 1e-7): s^2 is finite, s^2 (1 + nugget) is not
   double kBand = f.scale / (std::sqrt(DBL_MAX) * (1.0 - 1.0e-7));
@@ -6031,6 +6038,7 @@ static void testGPLeafDrawAtEveryK() {
   };
   const Case cases[] = {{1.0e8, "1e8", false},
                         {f.k / f.scale, "ordinary", false},
+                        {1.0e-4, "1e-4", false},
                         {1.0e-8, "1e-8", false},
                         {1.0e-12, "1e-12", false},
                         {1.0e-100, "1e-100", false},
@@ -6041,7 +6049,7 @@ static void testGPLeafDrawAtEveryK() {
   ext_rng_setSeed(drawRng, 20261213);
   ext_rng_setSeed(replayRng, 20261213);
   std::vector<double> fits(n);
-  for (const std::vector<double>* weights : {&f.w, &wZero}) {
+  for (const std::vector<double>* weights : {&f.w, &wZero, &wSpread}) {
     const double* w = weights->data();
     std::vector<size_t> positive, zero;
     for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
@@ -6099,21 +6107,26 @@ static void testGPLeafDrawAtEveryK() {
           expected[i] += kernel[i * n + positive[a]] * correction[a];
       }
 
-      // positive rows to 1e-11 of the response's size, or of s where s is the
-      // smaller; zero-weight rows, of size about s, to 1e-8 relative
-      double positiveTolerance = 1.0e-11 * std::min(1.0, s);
+      // a positive row to 3e-10 of its posterior sd, about the smaller of s
+      // and its noise sd (the reference itself errs by up to about 5e-11 of
+      // it under the weights' spread of 1e18); zero-weight rows, of size about
+      // s, to 1e-8 relative
       double zeroSize = 0.0;
       for (size_t i : zero) zeroSize = std::max(zeroSize, std::fabs(expected[i]));
       bool match = true;
       for (size_t i : positive)
-        match &= std::fabs(fits[i] - expected[i]) <= positiveTolerance;
+        match &= std::fabs(fits[i] - expected[i]) <=
+                 3.0e-10 * std::min(s, std::sqrt(f.sigmaSq / w[i]));
       for (size_t i : zero)
         match &= c.vague ? std::isnan(fits[i])
                          : std::fabs(fits[i] - expected[i]) <= 1.0e-8 * zeroSize;
       char what[160];
       snprintf(what, sizeof(what),
                "gp draw at k / scale = %s matches the precision form (%s)",
-               c.label, zero.empty() ? "positive weights" : "zero weights");
+               c.label,
+               weights == &f.w  ? "positive weights"
+               : zero.empty()   ? "weights 1e-10 to 1e8"
+                                : "zero weights");
       check(match, what);
     }
   }
