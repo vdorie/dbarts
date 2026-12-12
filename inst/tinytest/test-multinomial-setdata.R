@@ -1,8 +1,9 @@
 # $setData on a multinomial sampler: the rows, and their number, change; the
 # count matrix, or a factor of one trial per row, rides the data object,
-# matched to the sampler's categories by name with both category offsets; the trees are kept, live splits move with
-# a derived grid and the saved draws predict what they predicted. What the
-# softmax cannot take is refused before anything moves.
+# matched to the sampler's categories by name with both category offsets; the
+# trees are kept, live splits move with a derived grid and the saved draws
+# predict what they predicted. What the softmax cannot take is refused before
+# anything moves.
 
 set.seed(2026)
 K <- 3L
@@ -174,6 +175,19 @@ refusedUntouched(
   },
   "$setData: the response has the labels 'none' that the sampler lacks"
 )
+# a sampler built from an unnamed count matrix has no labels to match
+unnamedCounts <- unname(d1$counts)
+unnamedSampler <- dbarts(
+  dbartsData(d1$x, counts = unnamedCounts),
+  family = "multinomial",
+  control = control,
+  n.trees = 8L
+)
+expect_error(
+  unnamedSampler$setData(dbartsData(d2$x, factor(rep(categories, 15L)))),
+  "records no category names",
+  fixed = TRUE
+)
 refusedUntouched(
   function() s$setData(dbartsData(d2$x, counts = d2$counts[, 1:2])),
   "$setData: 'counts' must have 3 categories"
@@ -284,6 +298,7 @@ viaData <- dbarts(
 )
 direct <- fromFactor()
 expect_identical(viaData$data@counts, direct$data@counts)
+expect_identical(viaData$data, direct$data)
 expect_true(viaData$data@counts.as.factor)
 expect_identical(viaData$run(), direct$run())
 expect_identical(

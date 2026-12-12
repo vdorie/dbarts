@@ -848,9 +848,8 @@ resolveSamplerSpec <- function(
   }
   if (identical(family, "multinomial") && is.null(counts)) {
     stop(
-      "family \"multinomial\" needs an n x K count-matrix or a factor ",
-      "response; build the data with dbartsData(counts = ) or with a factor ",
-      "response, or pass a factor or count matrix as the response to dbarts()"
+      "family \"multinomial\" needs a factor or an n x K count matrix as the ",
+      "response; a number or a logical names no category"
     )
   }
   # a logistic family on two count columns is the binomial: successes and

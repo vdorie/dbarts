@@ -63,7 +63,11 @@ foreign <- replace(labelsTwo, 3L, "zzz")
 expect_error(sampler$setResponse(factor(foreign)), "'zzz'", fixed = TRUE)
 expect_identical(sampler$data@counts, twin$data@counts)
 expect_identical(sampler$run(2L, 3L), twin$run(2L, 3L))
-expect_error(sampler$setResponse(foreign), "not among them", fixed = TRUE)
+expect_error(
+  sampler$setResponse(foreign),
+  "that the sampler lacks; its categories are",
+  fixed = TRUE
+)
 expect_error(
   sampler$setResponse(factor(replace(labelsTwo, 1L, NA))),
   "missing values"
@@ -153,7 +157,7 @@ for (family in c("probit", "logistic")) {
   )
   expect_error(
     sampler$setResponse(replace(binaryOther, 3L, "maybe")),
-    "not among them",
+    "that the sampler lacks; its levels are",
     fixed = TRUE,
     info = family
   )

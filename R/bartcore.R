@@ -257,7 +257,7 @@ quotedLabels <- function(labels) {
 ## $setResponse, refused when one is NA, when it is not one per row, or when a
 ## label is not among 'levels', the sampler's own, matched by name and never
 ## by position.
-responseLabels <- function(y, levels, n, where) {
+responseLabels <- function(y, levels, n, where, kind) {
   labels <- as.character(y)
   if (length(labels) != n) {
     stop(
@@ -275,13 +275,12 @@ responseLabels <- function(y, levels, n, where) {
   foreign <- setdiff(unique(labels), levels)
   if (length(foreign) > 0L) {
     stop(
-      "$setResponse: ",
-      where,
-      " has the levels ",
-      quotedLabels(levels),
-      "; the labels ",
+      "$setResponse: the response has the labels ",
       quotedLabels(foreign),
-      " are not among them"
+      " that the sampler lacks; its ",
+      kind,
+      " are ",
+      quotedLabels(levels)
     )
   }
   labels
@@ -318,7 +317,8 @@ factorAsCounts <- function(sampler, y) {
     y,
     levels,
     nrow(current),
-    "a multinomial sampler"
+    "a multinomial sampler",
+    "categories"
   )
   counts <- matrix(
     0L,
@@ -348,7 +348,8 @@ factorAsBinaryCodes <- function(sampler, y) {
     y,
     levels,
     length(sampler$data@y),
-    "a binary sampler"
+    "a binary sampler",
+    "levels"
   )
   as.double(match(labels, levels) - 1L)
 }

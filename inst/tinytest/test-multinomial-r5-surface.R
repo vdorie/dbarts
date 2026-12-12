@@ -201,7 +201,7 @@ expect_error(
     family = "multinomial",
     n.trees = 25L
   ),
-  "needs an n x K count-matrix or a factor response"
+  "needs a factor or an n x K count matrix as the response"
 )
 # a formula LHS carries no count matrix
 formulaFrame <- data.frame(y = labels, x1 = x[, 1L], x2 = x[, 2L])

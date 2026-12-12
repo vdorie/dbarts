@@ -3123,12 +3123,12 @@ dataCarriesLabels <- function(data) {
 # A data object whose response is labels (dataCarriesLabels) as the one a
 # multinomial sampler takes: the single-trial count matrix, one column per
 # entry of 'categories' in that order, each label matched to its column by
-# name, a missing label a row of NA as resolveMultinomialCounts writes it, y
-# the trials, and the response recorded as written as a factor. A label not
-# among 'categories' is refused by name, after 'where'.
+# name, y the trials, and the response recorded as written as a factor. A data
+# object holds no missing response, so every row has a label. A label not among
+# 'categories' is refused by name, after 'where'.
 dataLabelsAsCounts <- function(data, categories, where) {
   labels <- data@response.levels[data@y + 1]
-  foreign <- setdiff(unique(labels[!is.na(labels)]), categories)
+  foreign <- setdiff(unique(labels), categories)
   if (length(foreign) > 0L) {
     stop(
       where,
@@ -3138,15 +3138,7 @@ dataLabelsAsCounts <- function(data, categories, where) {
       quotedLabels(categories)
     )
   }
-  counts <- matrix(
-    0L,
-    length(labels),
-    length(categories),
-    dimnames = list(NULL, categories)
-  )
-  complete <- !is.na(labels)
-  counts[cbind(which(complete), match(labels[complete], categories))] <- 1L
-  counts[!complete, ] <- NA_integer_
+  counts <- resolveMultinomialCounts(factor(labels, levels = categories))
   data@counts <- counts
   data@counts.as.factor <- TRUE
   data@y <- as.double(rowSums(counts))
