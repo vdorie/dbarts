@@ -156,8 +156,9 @@ minus shipped from -0.007 to +0.009. Pooled over every probit replication the th
 (0.002) and 0.890 (0.003); per fit 0.879 (0.004), 0.884 (0.004) and 0.879 (0.005), with shipped minus told -0.005
 (0.002) per fit. The 1 to 2 points under 0.90 per fit are shared by all three arms, so they are the trees' or the
 model's, and they are what a user sees on the default link. On the 233 fits with a long told fit, ten times the
-length moves the told fit per fit from 0.876 (0.007) to 0.895 (0.005), a climb of +0.018 (0.005), which points to
-the trees' cost at the default length. Individual effects read 0.905 (0.008), 0.906 (0.008) and 0.902 (0.008) per
+length moves the told fit per fit from 0.876 (0.007) to 0.895 (0.005), a climb of +0.018 (0.005), and pooled over
+rows from 0.882 (0.005) to 0.894 (0.004), a climb of +0.012 (0.002); either way it points to the trees' cost at the
+default length. Individual effects read 0.905 (0.008), 0.906 (0.008) and 0.902 (0.008) per
 fit. Subgroup effects differ for the move: move minus shipped reads -0.020 (0.007), 95 percent interval -0.034 to
 -0.006, at moderate prevalence and +0.019 (0.009), +0.001 to +0.037, with propensity and weights; the band on
 individual effects at rare prevalence reads -0.090 (0.043), -0.174 to -0.006. These are 3 of the 28 move-minus-shipped
@@ -293,10 +294,11 @@ not at each k, so no group has a nominal guarantee). Small k means strong signal
 
 Some loss under 1 is expected of any sampler that does not know k: the move and probit share about -0.02 in the
 interior. The excess under shipped logistic is the slow k. Counting each replication once makes it larger: -0.110
-(0.010) in the interior, against -0.011 (0.007) for the move. Within regime, per fit and under a true k of 1, it is
--0.136 (0.027) near separation, -0.167 (0.037) for rare outcomes at 500 rows and -0.094 (0.012) in small samples,
-and it reaches regimes not built for strong signal, rarely: -0.089 (0.023) per fit over the 27 such replications
-in moderate control, the sampler loop and many predictors pooled together (a pooling chosen after the data,
+(0.010) in the interior, against -0.011 (0.007) for the move. Within regime and under a true k of 1, it is -0.136
+(0.027) per fit and -0.080 (0.013) pooled over rows near separation, -0.167 (0.037) and -0.132 (0.033) for rare
+outcomes at 500 rows, and -0.094 (0.012) and -0.082 (0.009) in small samples. It reaches regimes not built for
+strong signal, rarely: -0.089 (0.023) per fit and -0.069 (0.013) pooled over rows, over the 27 such replications in
+moderate control, the sampler loop and many predictors taken together (a grouping chosen after the data,
 descriptive). Individual effects show it within noise: -0.018 (0.023)
 over 21 replications at moderate prevalence and -0.013 (0.032) over 32 at rare prevalence.
 
@@ -320,29 +322,72 @@ logistic and 2 under probit (a cut chosen after the data, descriptive): mushroom
 percent under probit, both with k near 0.05 to 0.07. These fits have no reading, and they look like the same harm
 the calibration shows.
 
-Each real dataset has one long run and no known truth, so its default interval can at most agree with that run, and
-one run cannot supply its own error; per-dataset figures are therefore not printed here. Twelve of the 22 prediction
-datasets failed acceptance. Pooled over the datasets that passed, each counted once (they leave out the fits in
-question, which mostly have strong signal):
+Each real dataset has one long run and no known truth, so its default interval can at most agree with that run. The
+real datasets are read one at a time, with the figures pooled over those that passed beside them. Twelve of the 22
+prediction datasets failed acceptance under both links and have no reading; the other 10 passed under both, as did
+the 3 effects datasets. A dataset's shortfall is the mean over 6 seeds of the default fit, each scored against the
+one long run. Its standard error is the spread over those seeds (a bootstrap), with Student's t on 5 degrees of
+freedom. That error leaves out the long run's own error, which all 6 seeds share and which acceptance limits but does
+not measure, so a dataset's interval is narrower than its whole uncertainty. The pooled figures count each passing
+dataset once, with a bootstrap over datasets and Student's t on the datasets less one. They cover only the datasets
+that passed, and so leave out the fits in question, which mostly have strong signal. Positive means the default
+interval holds less than 90 percent of the long run. A blank near 0 or 1 means the dataset has no rows there, so the
+pooled figure near 0 or 1 covers 9 datasets under probit and 7 under logistic.
 
-| link | datasets | estimand | passed of all | shortfall | 95% interval |
-|---|---|---|---|---|---|
-| probit | prediction | interior probability | 10 of 22 | +0.003 (0.001) | +0.001 to +0.006 |
-| probit | prediction | probability near 0 or 1 | 10 of 22 | +0.007 (0.001) | +0.004 to +0.009 |
-| probit | prediction | band on probabilities | 10 of 22 | +0.060 (0.016) | +0.023 to +0.097 |
-| logistic | prediction | interior probability | 10 of 22 | +0.007 (0.002) | +0.003 to +0.011 |
-| logistic | prediction | probability near 0 or 1 | 10 of 22 | +0.012 (0.003) | +0.005 to +0.019 |
-| logistic | prediction | band on probabilities | 10 of 22 | +0.058 (0.014) | +0.027 to +0.089 |
-| probit | effects | individual effects | 3 of 3 | -0.001 (0.001) | -0.007 to +0.005 |
-| probit | effects | band on individual effects | 3 of 3 | +0.014 (0.001) | +0.010 to +0.017 |
-| probit | effects | average effect | 3 of 3 | +0.002 (0.003) | -0.011 to +0.014 |
-| probit | effects | effect on the treated | 3 of 3 | -0.001 (0.003) | -0.013 to +0.011 |
-| probit | effects | subgroup effects | 3 of 3 | +0.001 (0.001) | -0.005 to +0.008 |
-| logistic | effects | individual effects | 3 of 3 | -0.003 (0.006) | -0.029 to +0.022 |
-| logistic | effects | band on individual effects | 3 of 3 | +0.011 (0.014) | -0.051 to +0.074 |
-| logistic | effects | average effect | 3 of 3 | +0.004 (0.001) | -0.000 to +0.009 |
-| logistic | effects | effect on the treated | 3 of 3 | +0.004 (0.001) | +0.000 to +0.008 |
-| logistic | effects | subgroup effects | 3 of 3 | +0.003 (0.003) | -0.008 to +0.015 |
+| dataset | link | long run | interior probability | 95% interval | probability near 0 or 1 | 95% interval | band on probabilities | 95% interval |
+|---|---|---|---|---|---|---|---|---|
+| birthwt | probit | passed | +0.001 (0.003) | -0.008 to +0.009 | +0.007 (0.004) | -0.003 to +0.017 | +0.017 (0.009) | -0.007 to +0.040 |
+| birthwt | logistic | passed | +0.001 (0.005) | -0.012 to +0.015 |  |  | +0.015 (0.015) | -0.024 to +0.054 |
+| cleveland | probit | passed | +0.003 (0.003) | -0.005 to +0.010 | +0.003 (0.004) | -0.007 to +0.012 | +0.054 (0.013) | +0.021 to +0.088 |
+| cleveland | logistic | passed | +0.002 (0.004) | -0.008 to +0.012 | +0.005 (0.004) | -0.006 to +0.016 | +0.038 (0.011) | +0.011 to +0.065 |
+| credit approval | probit | passed | +0.014 (0.004) | +0.003 to +0.024 | +0.014 (0.005) | +0.001 to +0.028 | +0.192 (0.017) | +0.147 to +0.237 |
+| credit approval | logistic | passed | +0.020 (0.007) | +0.002 to +0.038 | +0.029 (0.008) | +0.008 to +0.049 | +0.163 (0.026) | +0.095 to +0.230 |
+| german | probit | passed | +0.003 (0.001) | +0.002 to +0.005 | +0.004 (0.001) | +0.003 to +0.006 | +0.096 (0.007) | +0.078 to +0.114 |
+| german | logistic | passed | +0.005 (0.001) | +0.003 to +0.008 | +0.005 (0.002) | +0.000 to +0.009 | +0.079 (0.007) | +0.061 to +0.096 |
+| haberman | probit | passed | +0.001 (0.002) | -0.003 to +0.006 | +0.010 (0.003) | +0.001 to +0.019 | +0.024 (0.005) | +0.012 to +0.036 |
+| haberman | logistic | passed | +0.005 (0.002) | +0.000 to +0.011 |  |  | +0.021 (0.004) | +0.011 to +0.031 |
+| infert | probit | passed | +0.003 (0.002) | -0.001 to +0.007 |  |  | +0.039 (0.007) | +0.022 to +0.056 |
+| infert | logistic | passed | +0.001 (0.003) | -0.007 to +0.010 |  |  | +0.025 (0.010) | -0.001 to +0.052 |
+| kyphosis | probit | passed | -0.001 (0.001) | -0.005 to +0.002 | +0.008 (0.002) | +0.004 to +0.013 | +0.012 (0.002) | +0.005 to +0.018 |
+| kyphosis | logistic | passed | +0.015 (0.005) | +0.004 to +0.027 | +0.020 (0.008) | +0.001 to +0.039 | +0.038 (0.015) | +0.000 to +0.076 |
+| pbc | probit | passed | +0.002 (0.002) | -0.004 to +0.007 | +0.005 (0.004) | -0.006 to +0.015 | +0.041 (0.007) | +0.022 to +0.059 |
+| pbc | logistic | passed | +0.001 (0.004) | -0.010 to +0.012 | +0.005 (0.004) | -0.006 to +0.016 | +0.037 (0.012) | +0.006 to +0.069 |
+| pima | probit | passed | +0.004 (0.001) | +0.001 to +0.007 | +0.003 (0.002) | -0.002 to +0.007 | +0.088 (0.004) | +0.077 to +0.099 |
+| pima | logistic | passed | +0.010 (0.008) | -0.010 to +0.031 | +0.013 (0.009) | -0.011 to +0.037 | +0.100 (0.032) | +0.018 to +0.183 |
+| transfusion | probit | passed | +0.004 (0.002) | -0.001 to +0.009 | +0.005 (0.003) | -0.002 to +0.013 | +0.037 (0.007) | +0.019 to +0.054 |
+| transfusion | logistic | passed | +0.008 (0.004) | -0.002 to +0.019 | +0.007 (0.005) | -0.007 to +0.020 | +0.065 (0.014) | +0.029 to +0.102 |
+| pooled over the 10 that passed | probit | 10 of 22 passed | +0.003 (0.001) | +0.001 to +0.006 | +0.007 (0.001) | +0.004 to +0.009 | +0.060 (0.016) | +0.023 to +0.097 |
+| pooled over the 10 that passed | logistic | 10 of 22 passed | +0.007 (0.002) | +0.003 to +0.011 | +0.012 (0.003) | +0.004 to +0.020 | +0.058 (0.014) | +0.027 to +0.089 |
+| adult | both | failed |  |  |  |  |  |  |
+| bank | both | failed |  |  |  |  |  |  |
+| banknote | both | failed |  |  |  |  |  |  |
+| biopsy | both | failed |  |  |  |  |  |  |
+| climate | both | failed |  |  |  |  |  |  |
+| ionosphere | both | failed |  |  |  |  |  |  |
+| magic | both | failed |  |  |  |  |  |  |
+| mushroom | both | failed |  |  |  |  |  |  |
+| sonar | both | failed |  |  |  |  |  |  |
+| spambase | both | failed |  |  |  |  |  |  |
+| tic-tac-toe | both | failed |  |  |  |  |  |  |
+| wdbc | both | failed |  |  |  |  |  |  |
+
+Interior readings run from -0.001 to +0.014 under probit and from +0.001 to +0.020 under logistic; credit approval
+reads the most under both links.
+
+The effects datasets, each beside the figure pooled over all 3:
+
+| link | estimand | lindner | 95% interval | ACTG 175 | 95% interval | lalonde | 95% interval | pooled over the 3 | 95% interval |
+|---|---|---|---|---|---|---|---|---|---|
+| probit | individual effects | -0.003 (0.002) | -0.008 to +0.003 | +0.003 (0.002) | -0.002 to +0.008 | -0.002 (0.003) | -0.010 to +0.006 | -0.001 (0.001) | -0.007 to +0.005 |
+| probit | band on individual effects | +0.011 (0.005) | -0.001 to +0.024 | +0.015 (0.005) | +0.002 to +0.028 | +0.015 (0.009) | -0.008 to +0.037 | +0.014 (0.001) | +0.010 to +0.017 |
+| probit | average effect | -0.005 (0.002) | -0.010 to -0.001 | +0.006 (0.004) | -0.004 to +0.015 | +0.005 (0.003) | -0.003 to +0.014 | +0.002 (0.003) | -0.011 to +0.014 |
+| probit | effect on the treated | -0.006 (0.003) | -0.013 to +0.000 | +0.006 (0.003) | -0.003 to +0.014 | -0.001 (0.001) | -0.005 to +0.002 | -0.001 (0.003) | -0.013 to +0.011 |
+| probit | subgroup effects | -0.002 (0.002) | -0.007 to +0.002 | +0.003 (0.002) | -0.001 to +0.008 | +0.003 (0.003) | -0.005 to +0.011 | +0.001 (0.001) | -0.005 to +0.008 |
+| logistic | individual effects | -0.018 (0.001) | -0.021 to -0.014 | +0.001 (0.002) | -0.003 to +0.006 | +0.006 (0.003) | -0.002 to +0.014 | -0.003 (0.006) | -0.029 to +0.022 |
+| logistic | band on individual effects | -0.023 (0.003) | -0.030 to -0.016 | +0.021 (0.002) | +0.014 to +0.027 | +0.037 (0.011) | +0.010 to +0.064 | +0.011 (0.014) | -0.051 to +0.074 |
+| logistic | average effect | +0.002 (0.002) | -0.003 to +0.006 | +0.006 (0.001) | +0.003 to +0.009 | +0.006 (0.002) | +0.002 to +0.010 | +0.004 (0.001) | -0.000 to +0.009 |
+| logistic | effect on the treated | +0.003 (0.002) | -0.002 to +0.008 | +0.007 (0.001) | +0.004 to +0.009 | +0.003 (0.003) | -0.003 to +0.010 | +0.004 (0.001) | +0.000 to +0.008 |
+| logistic | subgroup effects | -0.003 (0.002) | -0.009 to +0.003 | +0.006 (0.001) | +0.002 to +0.009 | +0.008 (0.002) | +0.004 to +0.012 | +0.003 (0.003) | -0.008 to +0.015 |
 
 ## 10. A rule on the data that finds the fits that need it
 
@@ -475,7 +520,8 @@ reads 0.854 (0.012) at ten times, -3.7 standard errors, and 0.885 (0.008) at for
 the data, descriptive) at forty times, 0.899 (0.009) with a true k of 0.5 or more and 0.869 (0.013) under it. A
 small k makes latent values large and the told fit has no rescaling step to reach them, so it is slow there rather
 than wrong; whether it reaches 0.90 under a true k of 0.5 was not run. Per fit at ten times, near 0 or 1, the told
-fit reads 0.881 (0.006) under probit over 259 fits and 0.887 (0.011) under logistic over 133.
+fit reads 0.881 (0.006) under probit over 259 fits and 0.887 (0.011) under logistic over 133; pooled over rows, it
+reads 0.860 (0.025) and 0.871 (0.022).
 
 ## Appendix B. Accepted long runs as a class
 
@@ -744,15 +790,17 @@ replay sizes it directly.
 - Pricing follows the sequence of section 12 (dec-B530).
 - The colleagues' multiple-treatments case did not run; an amendment's slot stays, about 5 core-hours (dec-B529).
 - The readings are given as estimates with standard errors and intervals, without pass or fail classes; groupings
-  chosen after the data are labeled so; probit evidence is given arm by arm against nominal (dec-A252, calls 7, 8 and
-  24, 2026-12-10).
+  chosen after the data are labeled so; probit evidence is given arm by arm against nominal; coverage per fit is
+  given beside the pooled figure where the two differ (dec-A252, calls 7, 8, 24 and 25, 2026-12-10).
 
 ## Appendix G. Evidence
 
 All paths are under `scratch/` in the main checkout (not shipped, not tracked). One script recomputes every
 estimate, standard error and interval below from the stored records and checks them against the study's stored
 readings: `kfae-writer/estimates.R`, whose printed output is `kfae-writer/out/estimates.txt` and whose tables are
-`kfae-writer/out/*.md` and `*.csv`. It refits nothing.
+`kfae-writer/out/*.md` and `*.csv`. It refits nothing. A second script, `kmn-readings/extract.R`, whose output is
+`kmn-readings/out.txt`, gives the real datasets' single-dataset readings and the pooled figures beside per-fit ones
+in sections 4 and 8 and appendix A, also without fits.
 
 The stored records:
 
@@ -760,7 +808,10 @@ The stored records:
   estimand's shipped coverage less 0.90 (`gSigned`) and its bootstrap standard error (`seG`), shipped minus told
   (`D`, `seD`), replications (`sbcReps`), the long-run shortfall over passing runs (`S`, `seS`), long runs attempted
   (`refs`) and the share passing (`passShare`); `$moveSbc` the move's coverage and move minus told (`D`, `seD`);
-  `$bPooled` real data pooled over passing datasets.
+  `$bPooled` real data pooled over passing datasets. Each real dataset's rows in `$table` carry its shortfall
+  (`S`, the mean over its 6 seeds) and the bootstrap standard error over those seeds (`seS`); a failed dataset's
+  rows are empty. The seed counts and the datasets without rows near 0 or 1 are read from the per-seed score files,
+  `kmn-run/box-copy/t2/refscore/<link>/<dataset>/r001.rds`.
 - [R2] `kmn-run/where/perrep-D.rds`: per replication and estimand, the rows (`nr`) and the coverage of the shipped
   sampler (`cs`), the told fit (`co`) and the move (`cm`), the true k (`k0`) and the separation score (`score`).
   Pooled over replications it reproduces every coverage and shipped minus told in R1 exactly (92 readings) and every
@@ -799,7 +850,8 @@ Where each number comes from:
   `DCovSeq` for near 0 or 1 at a stop of 50 or fewer).
 - Section 4 table (`out/table-probit.md`): as section 3, with move minus shipped from R2 (recomputed; it equals R3's
   `moveMinusShip`, near separation +0.034 with R3's standard error 0.014). Pooled and per-fit figures: R2. The told
-  fit per fit at ten times, 233 fits: R5 `c1.rds` (recomputed).
+  fit per fit at ten times, 233 fits: R5 `c1.rds` (recomputed); the same pooled over rows, with the climb's standard
+  error linearized over the paired fits: R5 `c1.rds` through `kmn-readings/extract.R`.
 - Section 5 and the subgroup and band contrasts of section 4: R1 and R2 (`out/calibration.csv`); the count of 41
   readings with one interval excluding zero, and of 28 move-minus-shipped contrasts with three, printed in the
   "second round" block of `out/estimates.txt` (recomputed).
@@ -809,10 +861,13 @@ Where each number comes from:
   of a regime's runs, chosen once per regime and estimand); intervals recomputed with t on runs less one. Tail coverage of failed and passing
   runs: R7 `f8-refcover.out` (fTail block: pooled and per-run mean with its standard error).
 - Section 8 table (`out/table-truek.md`) and every figure by true k, per fit within regime and equally weighted: R2
-  (recomputed). Lowest k in long runs: R9 `fc6.rds` (recomputed).
+  (recomputed); the pooled figures beside the per-fit ones within regime, R2 through `kmn-readings/extract.R`. Lowest
+  k in long runs: R9 `fc6.rds` (recomputed).
 - Section 9: counts of failed runs, kinds, and real datasets disagreeing on 20 percent or more: R8 (recomputed).
   The precision demand of R-hat at 1.01 over 16 or 20 chains: `kmn-fin2/f5-rhat.out`, taken from the record.
-  Real-data table (`out/table-realdata.md`): R1 `$bPooled`, intervals recomputed with t on passing datasets less one.
+  Real-data tables, through `kmn-readings/extract.R`: each dataset's reading from R1 `$table` (`S`, `seS`), its 6
+  seeds and its rows near 0 or 1 from the per-seed score files, intervals with t on 5 degrees of freedom; the pooled
+  figures from R1 `$bPooled`, intervals with t on the datasets with a value less one; acceptance by link from R8.
 - Section 10: 2 of 1,040 logistic fits and 18 of 2,160 over both links with a k R-hat under 1.05, R2 (recomputed,
   "second round" block). The shares of variation explained (2 and 11.6 percent) are from the study's earlier finding text and
   its script `kmn-run/where/where.R`, whose output was not stored; not recomputed. The threshold table and where the fits at or above 0.8 sit: R2 (recomputed). Real datasets'
@@ -827,7 +882,8 @@ Where each number comes from:
 - Appendix A table (`out/table-toldlong.md`): R5 `c3-table.rds` for every coverage; the told fit's standard error at
   the default length from R2 by the delta method, as in appendix C (the coverages agree exactly with R2); intervals
   and standard errors from 0.90 recomputed. The 100-replication logistic figures and the inverse weights' own mass: R5 `c7.out`. Forty times:
-  R5 `c6-s1p.out`. Per fit at ten times: R5 `c1.rds` (recomputed).
+  R5 `c6-s1p.out`. Per fit at ten times: R5 `c1.rds` (recomputed); pooled over rows at ten times, R5 `c1.rds`
+  through `kmn-readings/extract.R`.
 - Appendix B: R7 (`readings-refclass.rds` columns `coverage`, `se`, `refs`, `told`, `shipped`). Pooled figures
   from `f8-refcover.out`: the pooled coverage from the "all row classes" block, accepted rows, and its bootstrap
   error from the lines "logistic accepted pooled 0.894 boot se by run 0.0224" and "probit accepted pooled 0.915 boot
