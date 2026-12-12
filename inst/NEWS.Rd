@@ -758,9 +758,9 @@
             \code{RcppXPtrUtils::cppXPtr()} or in compiled code against
             \file{dbarts/dbarts.h}, that is called at every kept draw and
             writes a few numbers of its own, which the fit returns as
-            \code{callback}. A fit can so summarize each draw as it is made
-            without storing the fitted values, which a callback's
-            \code{keepFits = FALSE} default drops. See \code{bart}'s
+            \code{callback}. So a fit can summarize each draw as it is made
+            without storing the fitted values: with a callback,
+            \code{keepFits} defaults to \code{FALSE}. See \code{bart}'s
             \code{callback}.
       \item Response families. \code{bart}, \code{dbarts} and \code{xbart}
             take a \code{family}, as a name or as a family object with its
