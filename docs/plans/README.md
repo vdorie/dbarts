@@ -175,9 +175,10 @@ tiers takes the higher.
   gate (dec-B769).
 - R surface, no draw change (arguments, messages, return shapes, help): a
   short plan, or none where the ruling states the change; one sonnet
-  review, whose reviewer also checks the fix round (over the twelve
-  landings measured on 2026-10-08, 8 of 13 re-reviews found something
-  blocking, 6 of them package defects); locally the test files the change touches, the snapshots, lint,
+  review, whose reviewer also checks the fix round (from 2026-11-29 to
+  2026-12-11, 15 of 35 R-surface reviewers' fix-round checks owed a
+  further fix, 11 leaving out wording-only fixes; 8 of 13 over the twelve
+  landings measured on 2026-10-08); locally the test files the change touches, the snapshots, lint,
   air, doc-freshness and the codoc checks. CI runs the full suite, check
   and sanitizers.
 - Docs, text, workflows, records: no review; lint, air and doc-freshness.
