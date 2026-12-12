@@ -2,7 +2,7 @@
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
-19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)); D4 LANDED 2026-12-12 on dbarts main, commits 24bbda567 to 823a0b2c9 (bart()'s compiled callback; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)); D4 LANDED 2026-12-12 on dbarts main, commits 24bbda567 to 87d922588 (bart()'s compiled callback; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). Amended 2026-12-11 for dec-B801 and dec-B802: S4 was built
 on stan4bart branch compiled-callback (tip 745460f) from the earlier S4 text and is reworked as listed under S4;
@@ -1173,7 +1173,7 @@ Gates: seeded draws `identical()` to main on 96 of 96 cases; the full suite in o
 mutants: the build's 18 of 18 caught and the reviewer's four survivors of round 2 failing at 2c5cd5b.
 
 D4 (dbarts, bart()'s compiled callback). Built on dbarts main b7bdfc5ac in a first build (five commits) and a fix round
-(two commits on main 1215a750f, then one test-only commit), 24bbda567 to 823a0b2c9; reviewed by one reviewer with its own mutants over
+(two commits on main 1215a750f, then one test-only commit), 24bbda567 to 87d922588; reviewed by one reviewer with its own mutants over
 three rounds, verdict LAND at its tip before the rebase onto main 8bba85f30; landed 2026-12-12; calls in dec-A545. RNG class:
 no draw moves; fits are `identical()` to b7bdfc5ac with and without a callback on seven families. Rulings built:
 dec-B802, dec-B810, dec-B910 (`n.callback.values`), dec-B911 (`keepFits = is.null(callback)` stays, so O3 is closed
