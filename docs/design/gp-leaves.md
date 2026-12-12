@@ -627,6 +627,38 @@ rule's two boundaries and the bitmap's allocation; a repeated member or
 one past the row count is outside the walk's contract and is caught by
 its assertions, which the shipped build compiles out.
 
+## Stage 4 addendum: the k -> 0 limit (2026-12-12)
+
+A chain writes k = 0 once its k^2 draw underflows (a tiny k prior scale, a
+logistic offset near 1e154), and a state may hold it. The covariance form
+then builds V = (scale / k)^2 C + sigma^2 W^-1 with infinite entries, and
+every gp fit was NaN with k never leaving 0. Where (scale / k)^2 overflows,
+k = 0 included, the leaf takes the limit k -> 0, in precision form, the
+whole prior covariance vague (Rasmussen and Williams 2006, section 2.7):
+
+- [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp)
+  draws Matheron's rule's limit for the same 2 n normals, f = z - e0: the
+  flat-prior posterior N(z, sigma^2 W^-1).
+- The score, through
+  [`GPGaussianLeaf::scoreFromKernel`](../../src/bartcore/model.hpp), is its
+  expansion -n log(scale / k) - 0.5 log det C + 0.5 log det(sigma^2 W^-1) +
+  0.5 z'Wz / sigma^2, which the covariance form meets to rounding below the
+  overflow and which is -Inf at k = 0, the constant leaf's value there: a move
+  between two such branches is rejected, as with the constant leaf.
+- The test fits c(x)' C^-1 f and the k statistic f' C^-1 f read no k and are
+  finite at that f, so the next k draw leaves 0 under any prior whose own
+  scale term does not overflow.
+
+Two cases have no limit and take none: a member of zero weight, whose
+conditional variance given the others diverges (its draw is not finite at
+k = 0), and the prior draw, N(0, infinity). `$sampleLeafParametersFromPrior`
+refuses where a forest's k is 0, before drawing;
+`samplePriorPredictive`, whose own k draws can be 0, draws past the refusal
+on its private copy. Draws at every k where (scale / k)^2 is finite are
+unchanged. `testGPLeafVagueLimit` checks the score, draw, k statistic and test
+fits against the limit coded independently; test-gp-leaves.R and
+test-state-value-floors.R pin the routes and the refusal.
+
 ## Status
 
 Stages 1 (engine), 2 (formats), and 3 (R surface) LANDED, and stage
