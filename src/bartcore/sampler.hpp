@@ -541,9 +541,9 @@ public:
   /// ask whether the user requested cancellation; run returns true if it
   /// stopped early, having joined every worker first so nothing outlives the
   /// call. It is called once before any chain draws, on both paths, so a
-  /// pending interrupt stops every run however short, and then at most every
-  /// ~100ms, so a normal run pays only a clock read per sweep and stays
-  /// bitwise identical. With worker chains the
+  /// pending interrupt stops every run however short, one of no sweeps
+  /// included, and then at most every ~100ms, so a normal run pays only a
+  /// clock read per sweep and stays bitwise identical. With worker chains the
   /// call returns as soon as the last chain finishes, not at the next poll,
   /// so a one-sweep run in a host's outer loop costs no added latency.
   ///
@@ -731,15 +731,17 @@ public:
                              onDraw.channels};
     const SweepHook* onSweepPtr = onSweep.fn != nullptr ? &relaySweep : nullptr;
     const DrawHook* onDrawPtr = onDraw.fn != nullptr ? &relayDraw : nullptr;
-    bool canceled = false;
+    // every run polls once before any chain draws, on both paths and however
+    // short, a run of no sweeps included, so a pending interrupt stops it
+    // however the threads are scheduled; later polls come at most every ~100ms
+    bool canceled = pollInterrupt && pollInterrupt();
     if (numWorkers <= 1) {
       // chains run on the main thread, so progress prints directly and the
       // interrupt poll runs inline between sweeps, throttled to ~100ms so a
-      // fast problem is not dominated by the poll
+      // fast problem is not dominated by the poll; a canceled run starts no
+      // chain
       DirectProgressSink progress;
-      // start one interval in the past so the first sweep polls immediately
-      auto lastPoll =
-        std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+      auto lastPoll = std::chrono::steady_clock::now();
       std::function<bool()> shouldCancel;
       if (pollInterrupt) {
         shouldCancel = [&pollInterrupt, &lastPoll]() -> bool {
@@ -770,12 +772,11 @@ public:
       std::mutex chainsMutex;
       std::condition_variable chainsDone;
       size_t numChainsRunning = numChains;
-      // the run's first poll comes before any worker starts, as the inline
-      // path's comes before its first sweep, so every run polls however the
-      // threads are scheduled - chains done before this thread reaches the
-      // wait would otherwise leave a short run unpolled - and a pending
-      // interrupt stops each chain at its first sweep boundary
-      std::atomic<bool> cancelFlag(pollInterrupt && pollInterrupt());
+      // the first poll came before any worker starts: chains done before
+      // this thread reaches the wait would otherwise leave a short run
+      // unpolled. A pending interrupt stops each chain at its first sweep
+      // boundary.
+      std::atomic<bool> cancelFlag(canceled);
       // the first exception a chain throws, rethrown on this thread after
       // the join; guarded by chainsMutex
       std::exception_ptr firstError;

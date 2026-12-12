@@ -1590,9 +1590,11 @@ static void testRunCancellation(ext_rng* rng) {
   // would otherwise leave the run unpolled. The poll lingers before it
   // answers, so a poll made only once the workers had started would see the
   // sweep hook fire meanwhile. Nothing is drawn, so the sampler then draws
-  // what a fresh one does.
-  for (size_t numThreads : {size_t(1), numChains}) {
-    std::string path = numThreads == 1 ? "inline" : "workers";
+  // what a fresh one does. A run of no sweeps is polled too. Two threads run
+  // two chains each, four one each.
+  for (size_t numThreads : {size_t(1), size_t(2), numChains}) {
+    std::string path =
+      numThreads == 1 ? "inline" : std::to_string(numThreads) + " workers";
     SamplerOptions options = workerOptions;
     options.numThreads = numThreads;
     std::vector<ext_rng*> rngs = makeRngs(6000), freshRngs = makeRngs(6000);
@@ -1620,6 +1622,13 @@ static void testRunCancellation(ext_rng* rng) {
     check(canceled && polls == 1 && sweeps.load() == 0,
           (path + ": a pending interrupt stops a one-sweep run before any "
                   "chain sweeps").c_str());
+    size_t zeroPolls = 0;
+    std::function<bool()> pendingAtZero = [&zeroPolls]() {
+      ++zeroPolls;
+      return true;
+    };
+    check(sampler.run(0, 0, none, pendingAtZero) && zeroPolls == 1,
+          (path + ": a pending interrupt stops a run of no sweeps").c_str());
     const size_t numSamples = 3;
     std::vector<double> after(numChains * numSamples),
       fromFresh(numChains * numSamples);
