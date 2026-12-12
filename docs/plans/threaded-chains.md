@@ -2,7 +2,7 @@
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
-19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 is not landed. Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12, stan4bart commits 3240dfe to 2c5cd5b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). Amended 2026-12-11 for dec-B801 and dec-B802: S4 was built
 on stan4bart branch compiled-callback (tip 745460f) from the earlier S4 text and is reworked as listed under S4;
@@ -754,7 +754,7 @@ O1. **The count argument's name**, one in `bart()` and `stan4bart()` (dec-B801, 
     maintainer). The two packages name arguments differently (dbarts `n.trees`, `keepFits`; stan4bart
     `keep_fits`, `bart_args`, bare-word counts), so one style loses. Drafted for him with each option
     written in both calls (scratch/cb-amend/decision-name.md, not tracked). Recommended `n.callback.values`,
-    used provisionally.
+    used provisionally. Ruled 2026-12-11: `n.callback.values` (dec-B910), built in S4.
 O3. **`keepFits`' default beside a callback.** Built so far: `keepFits = is.null(callback)`, so a fit given a
     callback keeps no fitted values unless told, and the multinomial, ordinal and negative binomial families
     refuse a callback unless `keepFits = TRUE` is written. (a) The default is TRUE whatever the callback, as
@@ -1150,3 +1150,23 @@ full suite in one process, 3369 results, 0 failures at the tip (3351 at the sizi
 the reproducibility snapshot on a reference build, 3 of 3; ASan and UBSan on both packages, no report; mutants: the
 builder's 11 of 11 caught and the fix round's 4 survivors of the review caught by new tests; CI on 2295f0e green
 (R-CMD-check, sanitizers, gates).
+
+S4 (stan4bart, the compiled callback). Built on stan4bart 29b54d9 in two builds: the first (f28e56e to 745460f) from the
+earlier S4 text, the second (3240dfe, 41f86f3, 2c5cd5b) from this amendment's change list against 745460f; reviewed by
+one reviewer with its own mutants over three rounds, verdict LAND at 2c5cd5b; to land by fast-forward of stan4bart main to
+2c5cd5b after CI on the branch, which was dispatched at the tip, its result recorded at the fast-forward; calls in
+dec-A540. RNG class: no draw moves, every seeded fit identical to main's. Where the plan was wrong or silent:
+
+- cppXPtr cannot build the first build's pointer-argument signature (call A19); the form became two C++ references
+  (dec-B916) and `compiled_callback()` went.
+- The plan's stripping of a leading `static` or `inline` from the return type could never run: cppXPtr's wrapper
+  writes `typedef static int (*funcPtr)(...)`, which does not compile; the check compares with "int" exactly.
+- The refusals run in `stan4bart()`, not `stan4bart_fit`, which is after the model frame the plan says they precede.
+- The draw struct ends on a pointer, the warmup flag moved after the iteration, so a later append cannot fall into
+  tail padding where `STAN4BART_DRAW_HAS` would call it filled.
+- The test-only callback is larger than the plan's size for it; package code came to about 420 lines against 290.
+- Not taken: a `_HAS` macro for the result struct; the foreign-tag test text goes to D4.
+
+Gates: seeded draws `identical()` to main on 96 of 96 cases; the full suite in one process, 3628 results, 0 failures at
+the tip; R CMD check --no-manual Status OK at 41f86f3; ASan and UBSan on test-36 at 745460f and 41f86f3, no report;
+mutants: the build's 18 of 18 caught and the reviewer's four survivors of round 2 failing at 2c5cd5b.
