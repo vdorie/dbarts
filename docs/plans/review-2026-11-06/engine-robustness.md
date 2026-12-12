@@ -207,10 +207,8 @@ replaced; the catch now gathers them again.
 ### bridge-01 and bridge-V-01: values no chain can run from are refused
 
 `Chain::drawnScalarsAreValid`, judged only where the chain draws the value and the state holds one: sigma
-positive and finite; each forest's k positive and finite, except 0 where its prior lets a draw reach 0
-(`Chain::kDrawCanBeZero`, a squared scale below 2^-960: the draw's rate overflows below 2^-1025, and
-below 2^-969 a gamma draw can round to 0) and +Inf where it lets a draw reach +Inf
-(`Chain::kDrawCanBeInfinite`, amendment 1); DART weights finite, not negative, not all zero, and positive
+positive and finite; each forest's k not negative and finite, except +Inf where its prior lets a draw reach +Inf
+(`Chain::kDrawCanBeInfinite`, amendment 1); k = 0 is accepted under every prior; DART weights finite, not negative, not all zero, and positive
 on every column the forest may split on, the masked columns free (amendment 3), the concentration
 positive and finite; the response transform finite. `Chain::generatorStateIsValid` wraps
 `ext_rng_serializedStateIsValid`: the Mersenne Twister index in [0, N] and not every essential bit zero
@@ -275,7 +273,7 @@ Run on arm64 macOS against the branch's own libraries (shipped and reference bui
   | the slot counted after the saved writes (amendment 2) | `testMonotoneCountFailureKeptDraws` and the alloc suite's kept-draws arm |
   | `if constexpr (NormalizedLeafModel<L>)` restored in `Chain::run`'s catch | the alloc suite's constant, linear and gp sweep arms |
   | each floor of `drawnScalarsAreValid` removed: sigma; k negative; k infinite; transform; DART well formed; DART positive where the forest splits; DART concentration | its own check in `testStateValueFloors`, the two DART weight floors each by the weights check |
-  | k = 0 accepted under every scale; k = 0 refused under every scale (`kDrawCanBeZero` false) | the refusal under 1e-140; the acceptance of a chi(1.5, 1e-160) sampler's own state |
+  | k = 0 refused under some prior (the removed `kDrawCanBeZero`) | the k = 0 acceptance block of `testStateValueFloors` and of test-state-value-floors.R |
   | the in-flight marker removed from the grow from the root | the engine's map assertion in the constant grow arm; with `-DNDEBUG`, a segfault there |
   | the marker removed from the prior tree draw; from the install | with `-DNDEBUG`, a trap in the constant prior tree draw arm; a segfault in the constant install arm |
   | the variance marker removed from the prior draw; from the install | with `-DNDEBUG`, the variance prior draw arm's state check; the variance install arm's state and routed checks |
@@ -336,11 +334,11 @@ Run on arm64 macOS against the branch's own libraries (shipped and reference bui
    not only under an infinite scale as amendment 1 states: under chi(df, 1e150) the draw's bound
    can overflow too, and the amendment's test would refuse a state such a sampler writes. Its mirror
    came in the review's fix round: under chi(1.5, 1e-160) the draw's rate overflows and the chain
-   writes k = 0, so k = 0 is accepted wherever a draw can reach it, a squared scale below 2^-960
-   (`Chain::kDrawCanBeZero`: below 2^-969 the smallest gamma draw the generator makes, 2^-106, times the
-   gamma scale rounds to 0), at every door the floor reaches. Under a prior whose draw cannot reach the
-   value it is refused, even in the own state of a sampler under another prior, since the floor is
-   judged against the receiving chain's prior. Alternative: refuse such scales when the prior is built, a change to
+   writes k = 0, so k = 0 was accepted wherever a draw could reach it. That predicate
+   (`Chain::kDrawCanBeZero`) is gone: `drawnScalarsAreValid` accepts k = 0 under every prior, as a state
+   a user sets or a restore carries, since the next sweep's draw leaves 0 in every model that draws k
+   (the maintainer's ruling, dec-A526 call 4; the Gaussian-process leaf is the exception, board item
+   gp-leaf-k-zero). A negative k is still refused. Alternative: refuse such scales when the prior is built, a change to
    what a user may pass.
 3. A warm-start donor whose DART weights are well formed but hold 0 on a column this forest may split on
    starts the recipient's DART fresh; setState refuses the same weights. Such a donor is package-written
