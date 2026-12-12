@@ -83,8 +83,9 @@ All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
    [`GPGaussianLeaf::cachedKernelForNode`](../../src/bartcore/model.hpp) (the entry key is the sorted list),
    [`GPGaussianLeaf::kernelAndFactorForNode`](../../src/bartcore/model.hpp),
    [`GPGaussianLeaf::logIntegratedLikelihoodOverPositiveWeights`](../../src/bartcore/model.hpp) and
-   [`GPGaussianLeaf::drawFromPosteriorOverPositiveWeights`](../../src/bartcore/model.hpp) (`positiveScratch_`
-   offsets index the sorted list). `anyZeroWeight` is order-free and may keep reading the span. Keep the two
+   retired: [`GPGaussianLeaf::drawFromPosteriorOverPositiveWeights`](../../src/bartcore/model.hpp) (`positiveScratch_`
+   offsets index the sorted list; that draw is gone, folded into
+   [`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp) on 2026-12-12). `anyZeroWeight` is order-free and may keep reading the span. Keep the two
    lines mutation-battery.R's ["poison 16"](../../benchmarks/R/mutation-battery.R) matches
    (`double w = ... weights[i];` then `double noise = residualVariance / w;`) textually intact, or re-match m16.
 4. Draw cache. A `mutable std::vector<index_t> memberBuffer_` parallel to `alphaBuffer_`:

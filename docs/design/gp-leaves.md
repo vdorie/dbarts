@@ -632,31 +632,61 @@ its assertions, which the shipped build compiles out.
 A chain writes k = 0 once its k^2 draw underflows (a tiny k prior scale, a
 logistic offset near 1e154), and a state may hold it. The covariance form
 then builds V = (scale / k)^2 C + sigma^2 W^-1 with infinite entries, and
-every gp fit was NaN with k never leaving 0. Where (scale / k)^2 overflows,
-k = 0 included, the leaf takes the limit k -> 0, in precision form, the
-whole prior covariance vague (Rasmussen and Williams 2006, section 2.7):
+every gp fit was NaN with k never leaving 0. Well before that, from k / scale
+of about 1e-8 down, the draw f = f0 + s^2 C V^-1 (z - f0 - e0), s = scale / k,
+cancels f0, of size s, and lost all accuracy: finite fits millions away from
+the data under chi(1.5, 1e-20). The fix draws by the same rule rearranged and
+takes the limit k -> 0 in precision form, the whole prior covariance vague
+(Rasmussen and Williams 2006, section 2.7):
 
-- [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp)
-  draws Matheron's rule's limit for the same 2 n normals, f = z - e0: the
-  flat-prior posterior N(z, sigma^2 W^-1).
+- [`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp) holds
+  both draw paths, conditioning on the positive-weight members P (every member
+  when no weight is zero). On P it evaluates the update as
+  f = (z - e0) - sigma^2 W^-1 V^-1 (z - f0 - e0), the same value since
+  s^2 C V^-1 = I - sigma^2 W^-1 V^-1 (the second form is also Matheron's rule
+  for the noise given z; Wilson et al. 2020, Theorem 1), wherever the prior
+  variance s^2 (1 + nugget) exceeds the smallest noise variance on P; below
+  that it keeps the covariance form, whose error the noise form exceeds there
+  (the noise form errs by rounding of z, a large fraction of the posterior sd
+  when s is small). Same normals, same order: the draw's distribution is
+  unchanged, and only rounding moves where the noise form is chosen. Rows of
+  zero weight keep f0 + s^2 C_ZP V^-1 (z - f0 - e0).
+- [`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp), true where
+  s^2 (1 + nugget) overflows, k = 0 included, decides the limit for the score
+  and the draw alike; a NaN k is not vague and stays NaN. There the draw on P is
+  the rule's limit for the same normals, f = z - e0, the flat-prior posterior
+  N(z, sigma^2 W^-1), which the noise form meets exactly in double before the
+  switch.
 - The score, through
   [`GPGaussianLeaf::scoreFromKernel`](../../src/bartcore/model.hpp), is its
   expansion -n log(scale / k) - 0.5 log det C + 0.5 log det(sigma^2 W^-1) +
   0.5 z'Wz / sigma^2, which the covariance form meets to rounding below the
-  overflow and which is -Inf at k = 0, the constant leaf's value there: a move
-  between two such branches is rejected, as with the constant leaf.
+  overflow and which is -Inf at k = 0, the constant leaf's value there.
 - The test fits c(x)' C^-1 f and the k statistic f' C^-1 f read no k and are
   finite at that f, so the next k draw leaves 0 under any prior whose own
-  scale term does not overflow.
+  scale term does not overflow and with no zero weight (below).
 
-Two cases have no limit and take none: a member of zero weight, whose
-conditional variance given the others diverges (its draw is not finite at
-k = 0), and the prior draw, N(0, infinity). `$sampleLeafParametersFromPrior`
-refuses where a forest's k is 0, before drawing;
-`samplePriorPredictive`, whose own k draws can be 0, draws past the refusal
-on its private copy. Draws at every k where (scale / k)^2 is finite are
-unchanged. `testGPLeafVagueLimit` checks the score, draw, k statistic and test
-fits against the limit coded independently; test-gp-leaves.R and
+At k = 0 the trees do not move: every branch with a positive-weight member
+scores -Inf, the acceptance ratio is NaN, and every move is rejected, as the
+constant leaf's are on main and as dec-A526 records. The limit of the exact
+ratio for such moves (a ratio of kernel determinants) would be a construction
+of ours, as GPML eq. 2.45's renormalized score would, and is not built.
+
+Two cases have no limit and take none. A member of zero weight has a
+conditional variance given the others that diverges, so where the prior is
+vague its draw is NaN; sigma is then NaN for good and k stays at 0, even from a
+k of 0 set by hand under chi(1.5, 2). The prior draw is N(0, infinity):
+`$sampleLeafParametersFromPrior` refuses where a forest's k is 0, before
+drawing; `samplePriorPredictive`, whose own k draws can be 0, draws past the
+refusal on its private copy.
+
+Draws move only where the switch picks the noise form, by rounding (about
+1e-12 on fits at ordinary priors with few trees); constant leaves and gp leaves
+on the covariance form draw bit for bit as before. `testGPLeafDrawAtEveryK`
+checks both paths at k / scale of 1e8, ordinary, 1e-8, 1e-12, 1e-100 and the
+band where only s^2 (1 + nugget) overflows against the rule in precision form,
+coded independently; `testGPLeafVagueLimit` checks the score, draw, k statistic
+and test fits against the limit; test-gp-leaves.R and
 test-state-value-floors.R pin the routes and the refusal.
 
 ## Status
