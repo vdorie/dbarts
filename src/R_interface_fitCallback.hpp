@@ -26,6 +26,10 @@ SEXP bartcore_checkFitCallback(SEXP callback, SEXP channels);
 /// the check meets (callbackTest.cpp).
 SEXP bartcore_testFitCallback(SEXP kind);
 
+/// Test-only: the error of a run of the callback whose calls fail on chain 2
+/// and then on chain 1, which names the lower chain (callbackTest.cpp).
+SEXP bartcore_testFitCallbackFailure(void);
+
 }
 
 namespace bartcore_bridge {

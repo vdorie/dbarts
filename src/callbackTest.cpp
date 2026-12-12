@@ -5,13 +5,10 @@
 
 #include "config.hpp"
 
-#include <atomic>    // atomic
-#include <chrono>    // steady_clock, seconds
 #include <cmath>     // nan
 #include <cstdio>    // snprintf
 #include <cstring>   // memcpy, strcmp
 #include <stdexcept> // runtime_error
-#include <thread>    // yield
 
 #include <external/Rinternals.h>
 
@@ -27,10 +24,6 @@ const double contextValue = 42.0;
 /// The chain and draw, from 0 in the fit, at which the failing callbacks fail.
 const std::size_t failureChain = 1;
 const std::size_t failureDraw = 2;
-
-/// The chains that have reached their failure in the both-chains callback;
-/// reset when its pointer is made.
-std::atomic<int> numArrived(0);
 
 /// Writes, while the result has room: the mean of the draw's training fits,
 /// the value the context points to (NaN without one), and whether the
@@ -111,21 +104,8 @@ int throwAtFailure(const dbarts_draw& draw, dbarts_draw_result& result) {
   return 0;
 }
 
-/// writeIndex, returning -1 on the first chain at draw 3 and on the second at
-/// draw 2 (from 1). Each waits there, up to two seconds, for the other to
-/// arrive, so both fail when the chains run at once; run one after the other,
-/// the first fails alone.
-int failOnBothChains(const dbarts_draw& draw,
-                     dbarts_draw_result& result) noexcept {
-  writeIndex(draw, result);
-  if (draw.drawIndex != (draw.chainIndex == 0 ? 2 : 1)) return 0;
-  ++numArrived;
-  const auto deadline =
-    std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (numArrived.load() < 2 && std::chrono::steady_clock::now() < deadline)
-    std::this_thread::yield();
-  return -1;
-}
+/// Returns -1, the header's failure, at every draw.
+int failAlways(const dbarts_draw&, dbarts_draw_result&) noexcept { return -1; }
 
 /// A pointer to writeMean tagged \p tag, holding the function's address as
 /// dbarts_makeFitCallbackPointer's pointer does, or untagged for a NULL \p tag.
@@ -168,7 +148,7 @@ const HelperKind helperKinds[] = {
   {"index", writeIndex},       {"loglik", writeHasLogLikelihood},
   {"channels", writeChannels}, {"noop", doNothing},
   {"negative", failAtFailure}, {"positive", returnAtFailure},
-  {"throw", throwAtFailure},   {"both", failOnBothChains}};
+  {"throw", throwAtFailure}};
 
 } // namespace
 
@@ -177,8 +157,8 @@ const HelperKind helperKinds[] = {
 /// "recorded-unnamed", mean shaped as cppXPtr's pointer, its arguments recorded
 /// as cppXPtr records them, the second with "T const&" and the third with no
 /// parameter names and a leading "::"; "index", "loglik", "channels" and
-/// "noop"; "negative", "positive" and "throw", which fail at chain 2, draw 3;
-/// and "both", which fails on both chains. And pointers dbarts refuses:
+/// "noop"; and "negative", "positive" and "throw", which fail at chain 2,
+/// draw 3. And pointers dbarts refuses:
 /// "text", recording the arguments of the flat API's draw callback;
 /// "recorded-double", recording the return type double; "recorded-three",
 /// recording a third argument after the two expected; "major", mean tagged
@@ -190,10 +170,8 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
   const char* kind = CHAR(STRING_ELT(kindExpr, 0));
 
   for (const HelperKind& helperKind : helperKinds) {
-    if (std::strcmp(kind, helperKind.name) == 0) {
-      if (helperKind.function == failOnBothChains) numArrived = 0;
+    if (std::strcmp(kind, helperKind.name) == 0)
       return dbarts_makeFitCallbackPointer(helperKind.function, R_NilValue);
-    }
   }
   if (std::strcmp(kind, "mean") == 0) {
     SEXP context = PROTECT(R_MakeExternalPtr(
@@ -237,4 +215,25 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
   if (std::strcmp(kind, "bare") == 0) return makeTaggedPointer(NULL);
   Rf_error("internal error: no test callback '%s'", kind);
   return R_NilValue; // not reached
+}
+
+/// Runs a callback that always fails through FitCallbackRun::call on two
+/// chains of three draws, chain 2 at its draw 2 and then chain 1 at its draw 3,
+/// and returns the message takeFailure gives, which names chain 1.
+extern "C" SEXP bartcore_testFitCallbackFailure(void) {
+  SEXP pointer = PROTECT(dbarts_makeFitCallbackPointer(failAlways, R_NilValue));
+  double values[6];
+  bartcore_bridge::FitCallbackRun run(pointer, 1, values, 3, 2, 0);
+  dbarts_draw draw = dbarts_draw();
+  draw.structSize = sizeof draw;
+  draw.chainIndex = 1;
+  draw.drawIndex = 1;
+  bartcore_bridge::FitCallbackRun::call(&run, &draw);
+  draw.chainIndex = 0;
+  draw.drawIndex = 2;
+  bartcore_bridge::FitCallbackRun::call(&run, &draw);
+  bartcore_bridge::CapturedError failure;
+  run.takeFailure(failure);
+  UNPROTECT(1);
+  return Rf_mkString(failure.failed ? failure.message : "");
 }

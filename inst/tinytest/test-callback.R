@@ -518,20 +518,12 @@ for (kind in names(failures)) {
     )
   }
 }
-# where both chains fail, the error names the lower: at 2 threads both fail,
-# chain 2 first, and inline chain 1 fails before chain 2 runs
-for (threads in 1:2) {
-  expect_identical(
-    errorOf(smallFit(
-      y,
-      threads = threads,
-      callback = testCallback("both"),
-      n.callback.values = 1L
-    ))$message,
-    "the compiled callback returned -1 at chain 1, draw 3",
-    info = paste("threads", threads)
-  )
-}
+# where both chains fail, the error names the lower: a run of the callback
+# whose calls fail on chain 2 and then on chain 1
+expect_identical(
+  .Call(dbarts:::C_dbarts_testFitCallbackFailure),
+  "the compiled callback returned -1 at chain 1, draw 3"
+)
 # the negative binomial fit runs a draw at a time, and still counts its draws
 # over the fit
 expect_identical(

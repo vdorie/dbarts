@@ -320,6 +320,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_run", bartcore_run, 8),
   DEF_FUNC("dbarts_checkFitCallback", bartcore_checkFitCallback, 2),
   DEF_FUNC("dbarts_testFitCallback", bartcore_testFitCallback, 1),
+  DEF_FUNC("dbarts_testFitCallbackFailure", bartcore_testFitCallbackFailure, 0),
   DEF_FUNC("dbarts_bartcore_runWithCallback", bartcore_runWithCallback, 6),
   DEF_FUNC("dbarts_bartcore_setMonotoneCountHooks",
            bartcore_setMonotoneCountHooks, 3),
