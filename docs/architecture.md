@@ -585,12 +585,13 @@ inside a chain:
 
 - **Inline** (one worker or fewer): chains run sequentially on the calling
   thread; progress prints directly and the interrupt poll runs between
-  sweeps, throttled to roughly every 100ms.
+  sweeps, from the first sweep on, throttled to roughly every 100ms.
 - **Worker threads** (more than one): each of W workers runs every W-th
   chain. Workers never call into R, so progress lines are queued
   (`QueuedProgressSink`) for the main thread to print, and cancellation is an
   atomic flag the main thread sets after polling for an interrupt. The main
-  thread waits on a condition variable the last chain signals, so the call
+  thread polls once before the workers start, so a run polls however short,
+  then waits on a condition variable the last chain signals, so the call
   returns as soon as the chains finish; the wait wakes every 100ms only so
   the main thread can print progress and poll. On POSIX platforms `SIGINT` is blocked in worker threads, so a Ctrl-C
   reaches only the main thread, whose poll turns it into a cooperative cancel

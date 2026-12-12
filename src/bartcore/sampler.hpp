@@ -540,8 +540,10 @@ public:
   /// pollInterrupt, if set, is called only on this (the caller's) thread to
   /// ask whether the user requested cancellation; run returns true if it
   /// stopped early, having joined every worker first so nothing outlives the
-  /// call. It is called at most every ~100ms, so a normal run pays only a
-  /// clock read per sweep and stays bitwise identical. With worker chains the
+  /// call. It is called once before any chain draws, on both paths, so a
+  /// pending interrupt stops every run however short, and then at most every
+  /// ~100ms, so a normal run pays only a clock read per sweep and stays
+  /// bitwise identical. With worker chains the
   /// call returns as soon as the last chain finishes, not at the next poll,
   /// so a one-sweep run in a host's outer loop costs no added latency.
   ///
@@ -755,9 +757,8 @@ public:
                                    onDrawPtr);
     } else {
       // workers never call into R: progress lines queue and the main thread
-      // flushes them and polls for interrupts at least every 0.1 seconds,
-      // setting the cancel flag the workers read (a relaxed atomic load per
-      // sweep)
+      // flushes them and polls for interrupts, setting the cancel flag the
+      // workers read (a relaxed atomic load per sweep)
       QueuedProgressSink progress;
       // the caller blocks on chainsDone rather than on a timer: a worker takes
       // chainsMutex for its decrement, and wait_for re-tests the count under
@@ -769,7 +770,12 @@ public:
       std::mutex chainsMutex;
       std::condition_variable chainsDone;
       size_t numChainsRunning = numChains;
-      std::atomic<bool> cancelFlag(false);
+      // the run's first poll comes before any worker starts, as the inline
+      // path's comes before its first sweep, so every run polls however the
+      // threads are scheduled - chains done before this thread reaches the
+      // wait would otherwise leave a short run unpolled - and a pending
+      // interrupt stops each chain at its first sweep boundary
+      std::atomic<bool> cancelFlag(pollInterrupt && pollInterrupt());
       // the first exception a chain throws, rethrown on this thread after
       // the join; guarded by chainsMutex
       std::exception_ptr firstError;
@@ -821,21 +827,22 @@ public:
         cancelFlag.store(true, std::memory_order_relaxed);
       });
       {
+        // a wait that times out with chains still running, about every 0.1
+        // seconds, is followed by a flush and a poll
         std::unique_lock<std::mutex> lock(chainsMutex);
-        while (numChainsRunning > 0) {
+        while (!chainsDone.wait_for(lock, std::chrono::milliseconds(100),
+                                    [&numChainsRunning]() {
+                                      return numChainsRunning == 0;
+                                    })) {
           // the flush prints and the poll may re-enter the host (R's interrupt
-          // check), so both run off the lock, exactly as the timer tick did;
-          // the wait re-tests the count on reacquiring it
+          // check), so both run off the lock; the wait re-tests the count on
+          // reacquiring it
           lock.unlock();
           if (options_.verbose) progress.flush();
           if (pollInterrupt && !cancelFlag.load(std::memory_order_relaxed) &&
               pollInterrupt())
             cancelFlag.store(true, std::memory_order_relaxed);
           lock.lock();
-          chainsDone.wait_for(lock, std::chrono::milliseconds(100),
-                              [&numChainsRunning]() {
-                                return numChainsRunning == 0;
-                              });
         }
       }
       for (std::thread& worker : workers) worker.join();

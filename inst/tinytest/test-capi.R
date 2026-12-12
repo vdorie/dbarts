@@ -2566,7 +2566,9 @@ for (stopStatus in c(1L, -1L)) {
 }
 
 # an interrupt in a loop of one-sweep hooked runs on two threads raises the
-# interrupt condition, and a fresh sampler then draws what one did before it
+# interrupt condition, and a fresh sampler then draws what one did before it;
+# every run polls before its workers start, so the third poll falls within the
+# five runs however the threads are scheduled
 setInterruptAfter <- function(polls) {
   .Call(
     dbarts:::C_dbarts_bartcore_setMonotoneCountHooks,

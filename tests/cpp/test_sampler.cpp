@@ -1517,8 +1517,8 @@ static void testRunCancellation(ext_rng* rng) {
   };
 
   // multi-chain: the poll fires, every worker stops, and run returns true.
-  // The poll fires before the first wait and every worker tests the flag once
-  // a sweep, so the run unwinds at once rather than at a fixed tick.
+  // The poll fires before the workers start and every worker tests the flag
+  // once a sweep, so the run unwinds at once rather than at a fixed tick.
   //
   // This arm and the latency one below bound the return at 75ms, well under a
   // tick: the wait a tick regression would reintroduce costs its full 100ms
@@ -1584,6 +1584,57 @@ static void testRunCancellation(ext_rng* rng) {
           "latency: multi-chain run returns without a tick wait");
   }
 
+  // a run polls once before any chain sweeps, on both paths, so a pending
+  // interrupt stops even a one-sweep run however the threads are scheduled:
+  // with workers, chains that finish before the main thread reaches its wait
+  // would otherwise leave the run unpolled. The poll lingers before it
+  // answers, so a poll made only once the workers had started would see the
+  // sweep hook fire meanwhile. Nothing is drawn, so the sampler then draws
+  // what a fresh one does.
+  for (size_t numThreads : {size_t(1), numChains}) {
+    std::string path = numThreads == 1 ? "inline" : "workers";
+    SamplerOptions options = workerOptions;
+    options.numThreads = numThreads;
+    std::vector<ext_rng*> rngs = makeRngs(6000), freshRngs = makeRngs(6000);
+    ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                                ResponseFamily::gaussian, 1.0, 3.0,
+                                0.37804942330213542, options, rngs.data());
+    ConstantLeafSampler fresh(x.data(), y.data(), n, p, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, freshRngs.data());
+    std::atomic<size_t> sweeps(0);
+    SweepCallback countSweep = [](void* context, ChainView&, size_t, size_t,
+                                  bool) {
+      static_cast<std::atomic<size_t>*>(context)->fetch_add(1);
+      return 0;
+    };
+    size_t polls = 0;
+    std::function<bool()> pending = [&polls]() {
+      if (++polls == 1)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      return true;
+    };
+    Results none;
+    bool canceled =
+      sampler.run(0, 1, none, pending, SweepHook{countSweep, &sweeps});
+    check(canceled && polls == 1 && sweeps.load() == 0,
+          (path + ": a pending interrupt stops a one-sweep run before any "
+                  "chain sweeps").c_str());
+    const size_t numSamples = 3;
+    std::vector<double> after(numChains * numSamples),
+      fromFresh(numChains * numSamples);
+    Results afterResults, freshResults;
+    afterResults.sigma = after.data();
+    freshResults.sigma = fromFresh.data();
+    sampler.run(0, numSamples, afterResults);
+    fresh.run(0, numSamples, freshResults);
+    check(after == fromFresh,
+          (path + ": a run canceled before its first sweep draws nothing")
+            .c_str());
+    destroyRngs(freshRngs);
+    destroyRngs(rngs);
+  }
+
   // verbose: every chain's queued lines reach the console, whatever the
   // workers' interleaving - the flush after the join prints whatever the
   // ticks did not. Nothing here is timed.
@@ -1625,12 +1676,12 @@ static void testRunCancellation(ext_rng* rng) {
   // leaving nothing flushed before the join. Here the run asks for more
   // samples than any host draws in the time the arm takes, so every poll
   // happens with chains still running and the capture can only grow through a
-  // flush the loop itself ran. The first poll follows the loop's first flush,
-  // so a line appearing after it was flushed on a later pass - and a later
-  // pass is reached only when wait_for times out, since the predicate re-tests
-  // the count under the lock and the chains are nowhere near done. Load can
-  // only delay that pass, never skip it. The poll cancels as soon as it sees
-  // the line, so the arm costs one tick.
+  // flush the loop itself ran. The first poll comes before any worker starts,
+  // so a line appearing after it was flushed by the loop - which flushes only
+  // when wait_for times out, since the predicate re-tests the count under the
+  // lock and the chains are nowhere near done. Load can only delay that
+  // flush, never skip it. The poll cancels as soon as it sees the line, so
+  // the arm costs one tick.
   {
     SamplerOptions options = workerOptions;
     options.verbose = true;
