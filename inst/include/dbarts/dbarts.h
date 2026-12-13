@@ -749,14 +749,14 @@ typedef enum {
 /// forest shares with a Gaussian level the caller holds, and moves the forest
 /// by it. precision and location are the caller's Gaussian factor on the
 /// amount S its own level falls by, on the original response scale (the
-/// latent's, for a binary response): its exact conditional along exactly the
-/// levels it will lower by S, computed from its state at the call. For K
-/// group intercepts, each the first coordinate of an effect b_j with prior
-/// N(0, Sigma), that is precision = K (Sigma^-1)_11 and location =
-/// sum_j (Sigma^-1 b_j)_1 / precision, not K / Sigma_11 when an intercept is
-/// correlated with the effect's other coordinates. Precision 0 is a flat
-/// factor on such a level. A caller with no level to lower must not call:
-/// the forest would rise by S with nothing to compensate it. On
+/// probit latent's, or the log-odds for a logistic response): its exact
+/// conditional along exactly the levels it will lower by S, computed from its
+/// state at the call. For K group intercepts, each the first coordinate of an
+/// effect b_j with prior N(0, Sigma), that is precision = K (Sigma^-1)_11 and
+/// location = sum_j (Sigma^-1 b_j)_1 / precision, not K / Sigma_11 when an
+/// intercept is correlated with the effect's other coordinates. Precision 0 is
+/// a flat factor on such a level. A caller with no level to lower must not
+/// call: the forest would rise by S with nothing to compensate it. On
 /// DBARTS_OK the chain has added S to the forest's fit on every training row
 /// and lowered its offset by S, so that fit plus offset is unchanged on every
 /// row, and has written S to *shift; the caller then lowers its own level by
@@ -766,13 +766,14 @@ typedef enum {
 /// can move this sweep. DBARTS_UNSUPPORTED, nothing drawn or touched, unless
 /// the sampler has one mean forest of constant or monotone constant leaves,
 /// no combiner, no variance forest, double residual storage, and a gaussian
-/// response with normal errors or a probit response: properties fixed at
-/// creation. DBARTS_INVALID_ARGUMENT, nothing drawn or touched, on a
-/// precision negative or not finite, a location not finite, or a factor that
-/// is not finite once converted to the forest's internal scale. The checks
-/// run in that order: the arguments (DBARTS_INVALID_ARGUMENT), then the
-/// sampler (DBARTS_UNSUPPORTED), then whether a tree can move (S = 0), then
-/// the converted factor (DBARTS_INVALID_ARGUMENT).
+/// response with normal errors, a probit response or a logistic response,
+/// binary or binomial: properties fixed at creation. DBARTS_INVALID_ARGUMENT,
+/// nothing drawn or touched, on a precision negative or not finite, a location
+/// not finite, or a factor that is not finite once converted to the forest's
+/// internal scale. The checks run in that order: the arguments
+/// (DBARTS_INVALID_ARGUMENT), then the sampler (DBARTS_UNSUPPORTED), then
+/// whether a tree can move (S = 0), then the converted factor
+/// (DBARTS_INVALID_ARGUMENT).
 ///
 /// The library sets structSize to its own sizeof, as it does in dbarts_draw,
 /// so a consumer reads a member appended after the header it was built against

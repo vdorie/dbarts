@@ -8929,15 +8929,22 @@ private:
   /// Whether drawSharedLevelShift can apply, on properties fixed at creation:
   /// one plain constant-leaf mean forest (the monotone leaf included) with no
   /// combiner and no variance forest, double residual storage, and a
-  /// gaussian response with normal errors or a probit one - the families
-  /// whose rows read the forest and the offset only through their sum, with
-  /// no latent rebuilt from them at an offset write.
+  /// gaussian response with normal errors, a probit one or a logistic one,
+  /// binary or binomial, with counts and the mask - the families whose rows
+  /// read the forest and the offset only through their sum, with no latent
+  /// rebuilt from them at an offset write. A logistic row's augmented term
+  /// reads that sum and its held Polya-Gamma latent only, and an offset write
+  /// rebuilds the working response from the held latents and draws none, so
+  /// the latents stay a draw from their conditional across the move. A
+  /// multinomial chain also carries the logistic family, and the combiner and
+  /// forest-count checks refuse it.
   bool sharedLevelShiftApplies() const {
     if constexpr (!leafIsConstant || !std::is_same_v<ResidT, double>) {
       return false;
     } else {
       return !combiner_ && forests_.size() == 1 && !hasVarianceForest() &&
              (family_ == ResponseFamily::probit ||
+              family_ == ResponseFamily::logistic ||
               (family_ == ResponseFamily::gaussian &&
                !response_->carriesResidualDf()));
     }
