@@ -582,5 +582,7 @@ void runAllocTests();
 // its own generators; restores rngState
 void runFrequencyTests();
 void runFuzzTests(int numSeeds);
+// The certified Polya-Gamma evaluator against its reference tables; own rng.
+void runPgdensityTests();
 
 #endif  // TESTS_CPP_COMMON_HPP
