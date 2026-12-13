@@ -1,6 +1,6 @@
 # non-finite-sweep-check: a sweep that leaves a value not finite stops the fit; a diverged k warns; unread test predictions are skipped
 
-Status: PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
+Status: LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
 blind critique (scratch/nfsc-crit/report.md, [Critique and revision](#critique-and-revision)). One engine slice
 holding two board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions
 (dec-B790), as the 2026-12-12 close-out ordered. Five calls change what a user sees; with the maintainer away they
