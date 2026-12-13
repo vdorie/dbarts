@@ -402,7 +402,7 @@ for (token in c("gaussian", "probit")) {
       n.trees = 10L,
       verbose = FALSE
     ),
-    "does not support a data object carrying an n x K count matrix"
+    "cannot fit a data object of counts"
   )
 }
 expect_error(
@@ -415,7 +415,7 @@ expect_error(
     n.trees = 10L,
     verbose = FALSE
   ),
-  "fit it with family = \"multinomial\""
+  "use family = \"multinomial\""
 )
 for (token in c("multinomial", "auto")) {
   expect_true(inherits(
@@ -442,13 +442,13 @@ expect_error(
     n.threads = 1L,
     verbose = FALSE
   ),
-  "does not support a data object carrying an n x K count matrix"
+  "cannot fit a data object of counts"
 )
 # bart(), the frozen shim, reaches the same dispatch through dbartsData's
 # passthrough branch and is gated at its own entry too
 expect_error(
   bartBT(countsData, ndpost = 4L, nskip = 2L, ntree = 10L, verbose = FALSE),
-  "does not support a data object carrying an n x K count matrix"
+  "cannot fit a data object of counts"
 )
 # an ordinary data object is untouched by the gate
 expect_silent(invisible(bart(
@@ -583,6 +583,8 @@ sameFit <- function(a, b, offset = NULL) {
   expect_identical(a$yhat.train, b$yhat.train)
   expect_identical(a$yhat.test, b$yhat.test)
   expect_identical(a$levels, b$levels)
+  expect_equal(a$y, b$y, check.attributes = FALSE)
+  expect_identical(is.factor(a$y), is.factor(b$y))
   expect_identical(fitted(a), fitted(b))
   expect_identical(extract(a), extract(b))
   expect_identical(
@@ -699,3 +701,29 @@ expect_error(
   fitBart(dbartsData(x, labels), subset = 1:20, family = "multinomial"),
   "does not support 'subset'"
 )
+
+# a sampler's own data, which holds a factor as single-trial counts, is read
+# back as the factor, explicitly and under auto
+samplerFactor <- dbarts(
+  x,
+  labels,
+  family = "multinomial",
+  control = control,
+  n.trees = 10L
+)
+for (token in c("multinomial", "auto")) {
+  sameFit(
+    fitBart(samplerFactor$data, family = token),
+    fitBart(x, labels, family = "multinomial")
+  )
+}
+# counts objects with a missing predictor, rows dropped by na.action
+for (action in list(na.omit, na.exclude)) {
+  sameFit(
+    fitBart(
+      dbartsData(xMissing, counts = oneHot, na.action = action),
+      family = "multinomial"
+    ),
+    fitBart(xMissing, oneHot, na.action = action, family = "multinomial")
+  )
+}

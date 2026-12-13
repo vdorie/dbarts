@@ -2412,16 +2412,17 @@ refuseCountsCarryingData <- function(
   if (!is.null(counts)) {
     stop(
       caller,
-      " does not support a data object carrying an n x K count matrix; fit ",
-      "it with ",
+      " cannot fit a data object of counts",
+      if (is.character(family) && family != "auto") {
+        paste0(" with family = \"", family, "\"")
+      },
+      "; use ",
       if (fitsMultinomial) {
         "family = \"multinomial\""
       } else {
         "dbarts(family = \"multinomial\")"
       },
-      ", whose ",
-      if (fitsMultinomial) "fit" else "sampler",
-      " reports the K category probabilities"
+      call. = FALSE
     )
   }
   invisible(NULL)
