@@ -2,7 +2,8 @@
 # One file per line, then a comment naming the bridge path it covers; blank
 # lines and lines starting with # are skipped. The run fails when a listed
 # file is not in the installed tinytest directory, so a rename cannot shrink
-# the list unseen. The weekly run takes the whole suite. Add a file here in the same pull request that adds memory handling or an error path in the R-to-C++ layer.
+# the list unseen. The weekly run takes the whole suite. A pull request that adds memory
+# handling or an error path in the R-to-C++ layer adds a file reaching it here.
 #
 # A file belongs here when it reaches an allocation or unwind path of the
 # bridge that valgrind can see: sampler creation, the set* refusals, save and

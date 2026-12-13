@@ -3,7 +3,8 @@
 # container). memcheck runs 20-50x slower than native, so it does not gate
 # every push - the fast clang/gcc ASAN legs in sanitizers.yaml are the
 # per-push memory-safety gate; valgrind adds uninitialized-read
-# (--track-origins) and leak coverage on a schedule plus on demand.
+# (--track-origins) and leak coverage on a schedule, on pull requests that
+# change package code or tests, and on demand.
 #
 # Two modes. "targeted" runs the files listed in .github/valgrind-targeted.txt
 # as one job (13 to 24 minutes): the test files that reach the bridge's

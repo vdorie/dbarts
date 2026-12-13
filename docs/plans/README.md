@@ -458,13 +458,16 @@ do not ignore it. equivalence also runs on a pull request to main whose diff
 touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
 `equivalence-*.rds` baseline or its own file (a concurrency group by ref, as
-the others). valgrind also runs its short list on a pull request to main whose diff touches `R/**`, `src/**`,
-`inst/**`, `DESCRIPTION`, `NAMESPACE`, `configure`, `configure.ac`, `tools/m4/**`, its file or its
-list (a concurrency group per pull request); its scheduled runs skip when none of those changed on
-main since the last scheduled run of the same mode that succeeded, except the first Saturday of a
-month. rchk, revdep-smoke, sbc and exact-gates-weekly are
-schedule and dispatch only (equivalence also, apart from that pull request), and each
-also runs on a push to main touching its own file (valgrind: its file or its list of targeted test files). GitHub binds only `schedule` to the default branch, which is
+the others). valgrind also runs its short list on a pull request to main
+whose diff touches `R/**`, `src/**`, `inst/**`, `DESCRIPTION`, `NAMESPACE`,
+`configure`, `configure.ac`, `tools/m4/**`, its file or its list (a
+concurrency group per pull request); its scheduled runs skip when none of
+those changed on main since the last scheduled run of the same mode that
+succeeded, except the first Saturday of a month. rchk, revdep-smoke, sbc and
+exact-gates-weekly are schedule and dispatch only (equivalence also, apart
+from that pull request), and each also runs on a push to main touching its
+own file (valgrind: its file or its list of targeted test files). GitHub
+binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).
 
