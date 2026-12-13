@@ -448,3 +448,74 @@ expect_false(inherits(
   quiet(bart(dbartsData(x, yCont), control = ctl)),
   "bartOrdinal"
 ))
+
+# --- a pre-built dbartsData holding an unordered factor of 3 or more levels,
+# or a count matrix of 3 or more columns, is multinomial under auto, the same
+# fit as the raw response ---
+facData <- dbartsData(x, yFac3)
+fitFacRaw <- quiet(bart(x, yFac3, control = ctl, seed = 13L))
+fitFacData <- quiet(bart(facData, control = ctl, seed = 13L))
+expect_true(inherits(fitFacData, "bartMultinomial"))
+expect_identical(class(fitFacData), class(fitFacRaw))
+expect_identical(fitFacData$levels, fitFacRaw$levels)
+expect_identical(fitFacData$yhat.train, fitFacRaw$yhat.train)
+expect_identical(fitted(fitFacData), fitted(fitFacRaw))
+expect_identical(extract(fitFacData), extract(fitFacRaw))
+expect_identical(
+  autoLines(bart(facData, control = ctl)),
+  expected("3-level factor response", "multinomial")
+)
+countsData <- dbartsData(x, counts = counts)
+fitCountsRaw <- quiet(bart(x, counts, control = ctl, seed = 13L))
+fitCountsData <- quiet(bart(countsData, control = ctl, seed = 13L))
+expect_true(inherits(fitCountsData, "bartMultinomial"))
+expect_identical(fitCountsData$levels, fitCountsRaw$levels)
+expect_identical(fitCountsData$yhat.train, fitCountsRaw$yhat.train)
+expect_identical(fitted(fitCountsData), fitted(fitCountsRaw))
+expect_identical(extract(fitCountsData), extract(fitCountsRaw))
+expect_identical(
+  autoLines(bart(countsData, control = ctl)),
+  expected("3-column count matrix response", "multinomial")
+)
+# two levels or two count columns read as they do on the raw response
+yFac2 <- factor(sample(c("p", "q"), n, TRUE))
+expect_identical(
+  class(quiet(bart(dbartsData(x, yFac2), control = ctl, seed = 13L))),
+  class(quiet(bart(x, yFac2, control = ctl, seed = 13L)))
+)
+expect_error(
+  bart(dbartsData(x, counts = counts[, 1:2]), control = ctl),
+  "leaves ambiguous - successes and failures need family = binomial"
+)
+# any other family keeps refusing a count-carrying object
+expect_error(
+  bart(countsData, family = "gaussian", control = ctl),
+  "bart() does not support a data object carrying an n x K count matrix",
+  fixed = TRUE
+)
+
+# --- what is left of the auto refusal names the function that was called ---
+expect_error(
+  dbarts(facData),
+  "dbarts() fits only binary and continuous responses",
+  fixed = TRUE
+)
+expect_error(
+  dbarts(x, yFac3),
+  "dbarts() fits only binary and continuous responses",
+  fixed = TRUE
+)
+expect_false(grepl(
+  "bartBT",
+  tryCatch(dbarts(facData), error = conditionMessage),
+  fixed = TRUE
+))
+expect_error(
+  suppressWarnings(rbart_vi(
+    dbartsData(yFac3 ~ x1, data.frame(x1 = x[, 1L], yFac3 = yFac3)),
+    group.by = rep_len(1:3, n),
+    n.threads = 1L
+  )),
+  "rbart_vi() fits only binary and continuous responses",
+  fixed = TRUE
+)

@@ -774,7 +774,8 @@ resolveSamplerSpec <- function(
   basisRecords = NULL,
   sigestRule = "auto",
   treePrior = NULL,
-  weightsType = NA_character_
+  weightsType = NA_character_,
+  door = "dbarts()"
 ) {
   # a data object handed in whole is held to its own record here, at
   # dbarts() and at dbartsSpec() alike
@@ -824,7 +825,8 @@ resolveSamplerSpec <- function(
     c("gaussian", "aft", "nbinom"),
     splitMultinomialMessage = TRUE,
     allowOrdinal = TRUE,
-    shownFamily = requestedFamily
+    shownFamily = requestedFamily,
+    door = door
   )
   # multinomial (K-forest softmax): the response is
   # the n x K count matrix on the data object, so the family is DECLARED by the
@@ -2078,6 +2080,7 @@ dbartsSpec <- function(
     basisRecords = basisRecords,
     sigestRule = sigestRule,
     treePrior = retiredTreePrior$record,
-    weightsType = validateWeightsType(weights.type)
+    weightsType = validateWeightsType(weights.type),
+    door = "dbartsSpec()"
   )
 }

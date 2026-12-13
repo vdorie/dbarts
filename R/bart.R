@@ -1384,14 +1384,12 @@ bart <- function(
   validateWeightsType(weights.type)
 
   # A data object carrying an n x K count matrix declares the multinomial
-  # (softmax) model, whose fitted quantity is K probabilities per observation
-  # rather than one location. Everything this function does after the fit -
-  # the chain/sample reshaping, the sigma channel, the loss and interval
-  # readers - is written against one location, so the slab would be reshaped
-  # as if it were n rows and reported without a word. Refuse the object here,
-  # ahead of every family branch, since family = "auto" resolves it downstream
-  # and no branch below would see the token.
-  refuseCountsCarryingData(formula, "bart()", family)
+  # (softmax) model, which family = "multinomial" and, for three or more
+  # columns, family = "auto" fit as the matrix interface does. Under any other
+  # family the single-location packaging after the fit would reshape the K
+  # columns as if they were n rows and report them without a word, so the
+  # object is refused here, ahead of every family branch.
+  refuseCountsCarryingData(formula, "bart()", family, fitsMultinomial = TRUE)
   refuseResponseFreeFormula(formula, "bart()")
   noteFrontDoorDefaults(formula, callingEnv)
 
@@ -1715,8 +1713,12 @@ bart <- function(
       if (!is.numeric(offset)) {
         stop("family = \"multinomial\" 'offset' must be a numeric n x K matrix")
       }
-      multinomialOffset <- offset
-      matchedCall$offset <- NULL
+      # beside a data object it is ignored with the warning dbarts() gives
+      # every argument written beside one, which the call still carries
+      if (!inherits(formula, "dbartsData")) {
+        multinomialOffset <- offset
+        matchedCall$offset <- NULL
+      }
     }
     # offset.test: the m x K category offset of the m fit-time test rows,
     # installed through $setCategoryTestOffset after creation and, like
@@ -1726,9 +1728,15 @@ bart <- function(
     # (resolveMultinomialTestOffset). An explicit NULL means no test offset,
     # and skips the reuse.
     multinomialOffsetTest <- NULL
-    if (!missing(offset.test) && is.null(offset.test)) {
+    if (
+      !missing(offset.test) &&
+        is.null(offset.test) &&
+        !inherits(formula, "dbartsData")
+    ) {
       multinomialOffsetTest <- FALSE
       matchedCall$offset.test <- NULL
+    } else if (!missing(offset.test) && is.null(offset.test)) {
+      # beside a data object: left in the call for dbarts()'s warning
     } else if (!missing(offset.test)) {
       if (!is.matrix(offset.test) && !is.data.frame(offset.test)) {
         refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
@@ -1740,8 +1748,10 @@ bart <- function(
           "matrix"
         )
       }
-      multinomialOffsetTest <- offset.test
-      matchedCall$offset.test <- NULL
+      if (!inherits(formula, "dbartsData")) {
+        multinomialOffsetTest <- offset.test
+        matchedCall$offset.test <- NULL
+      }
     }
     if (!missing(subset)) {
       stop(
@@ -1784,14 +1794,13 @@ bart <- function(
     if (control@n.samples <= 0L) {
       stop("family = \"multinomial\" requires a positive 'n.samples'")
     }
-    if (inherits(formula, "dbartsData")) {
-      stop(
-        "family = \"multinomial\" does not support a pre-built dbartsData ",
-        "object; use the formula interface or the matrix ",
-        "interface: bart(x, y, family = \"multinomial\")"
-      )
-    }
-    if (is.formula(formula)) {
+    # a pre-built data object holds the response, and the sampler is built
+    # from the object itself by dbarts(), which refuses what it carries that a
+    # softmax cannot use (a flat offset)
+    dataObject <- inherits(formula, "dbartsData")
+    if (dataObject) {
+      y <- multinomialObjectResponse(formula)
+    } else if (is.formula(formula)) {
       if (missing(data) || is.null(data)) {
         stop(
           "family = \"multinomial\" requires 'data' when 'formula' is a formula"
@@ -1895,7 +1904,8 @@ bart <- function(
         samplerOnly = samplerOnly,
         warm.start = warm.start,
         n.grow.sweeps = n.grow.sweeps,
-        callback = fitCallback
+        callback = fitCallback,
+        dataObject = dataObject
       )
       if (inherits(result, "bartMultinomial")) {
         result[names(countTrials)] <- countTrials
@@ -1941,7 +1951,8 @@ bart <- function(
           samplerOnly = samplerOnly,
           warm.start = warm.start,
           n.grow.sweeps = n.grow.sweeps,
-          callback = fitCallback
+          callback = fitCallback,
+          dataObject = dataObject
         ),
         multinomialTestWeights,
         multinomialWeightsArgument
@@ -2367,12 +2378,25 @@ formulaHasOffsetTerm <- function(formula) {
 # response, so this evaluates the formula LHS directly rather than building a
 # model frame.
 # A dbartsData carrying the n x K count response is a multinomial
-# declaration, and the single-forest packaging of the entry
-# points below cannot read a K-location fit. The refusal is at the ENTRY, not
-# at a family branch: family = "auto" resolves counts to multinomial during
-# spec resolution, so a branch keyed on the token never sees it.
-refuseCountsCarryingData <- function(formula, caller, family = NULL) {
+# declaration, and the single-location packaging of the entry points below
+# cannot read a K-location fit. The refusal is at the ENTRY, not at a family
+# branch: family = "auto" resolves counts to multinomial during spec
+# resolution, so a branch keyed on the token never sees it. bart() alone, with
+# 'fitsMultinomial', fits it: explicitly, and under "auto" at three or more
+# columns; two columns under "auto" go on to dbarts()'s refusal, which names
+# both readings.
+refuseCountsCarryingData <- function(
+  formula,
+  caller,
+  family = NULL,
+  fitsMultinomial = FALSE
+) {
   counts <- if (inherits(formula, "dbartsData")) dataCounts(formula)
+  if (
+    fitsMultinomial && !is.null(counts) && family %in% c("multinomial", "auto")
+  ) {
+    return(invisible(NULL))
+  }
   # two columns under a logistic family are a binomial's successes and
   # failures, one location per row
   if (identical(family, "logistic") && NCOL(counts) == 2L) {
@@ -2389,11 +2413,40 @@ refuseCountsCarryingData <- function(formula, caller, family = NULL) {
     stop(
       caller,
       " does not support a data object carrying an n x K count matrix; fit ",
-      "it with dbarts(family = \"multinomial\"), whose sampler reports the K ",
-      "category probabilities"
+      "it with ",
+      if (fitsMultinomial) {
+        "family = \"multinomial\""
+      } else {
+        "dbarts(family = \"multinomial\")"
+      },
+      ", whose ",
+      if (fitsMultinomial) "fit" else "sampler",
+      " reports the K category probabilities"
     )
   }
   invisible(NULL)
+}
+
+# The response a pre-built data object holds, as the matrix interface would
+# have been given it: the count matrix, or the factor of a response written as
+# labels (one the object was built from, or a sampler's data, which holds the
+# labels as single-trial counts). A response of numbers or logicals names no
+# category.
+multinomialObjectResponse <- function(data) {
+  counts <- dataCounts(data)
+  if (!is.null(counts)) {
+    if (!isTRUE(dataCountsAsFactor(data))) {
+      return(counts)
+    }
+    return(factor(
+      colnames(counts)[max.col(counts, ties.method = "first")],
+      levels = colnames(counts)
+    ))
+  }
+  if (!dataCarriesLabels(data)) {
+    stop(multinomialResponseMessage)
+  }
+  factor(data@response.levels[data@y + 1], levels = data@response.levels)
 }
 
 # A one-sided formula (~ x1 + x2) names no response. dbartsData() defaults a
@@ -2443,14 +2496,33 @@ detectAutoResponse <- function(formula, data, dataIsMissing, callingEnv) {
 # family = "auto" reads an n x K (K >= 3) numeric matrix of non-negative whole
 # numbers as multinomial counts. A row with a missing cell is a missing
 # response, routed through na.action as the explicit multinomial path does,
-# so only the complete rows are checked. Returns list(K) or NULL.
+# so only the complete rows are checked. A pre-built dbartsData holds no raw
+# response to read; it recorded the counts when it was built, checked then.
+# Returns list(K) or NULL.
 detectAutoCounts <- function(formula, data, dataIsMissing, callingEnv) {
+  if (inherits(formula, "dbartsData")) {
+    counts <- dataCounts(formula)
+    return(if (!is.null(counts) && ncol(counts) >= 3L) list(K = ncol(counts)))
+  }
   response <- autoRawResponse(formula, data, dataIsMissing, callingEnv)
   if (isAutoCountMatrix(response)) list(K = ncol(response)) else NULL
 }
 
+# A 3+-level unordered factor or character response selects multinomial. A
+# pre-built dbartsData recorded the response's type and level count when it
+# was built, as it does for detectAutoOrdinal below; one that carries counts
+# holds no labels and is detectAutoCounts'.
 detectAutoMultinomial <- function(formula, data, dataIsMissing, callingEnv) {
-  info <- detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+  info <- if (inherits(formula, "dbartsData")) {
+    if (is.null(dataCounts(formula))) {
+      list(
+        type = formula@response.type,
+        n.levels = formula@response.n.levels
+      )
+    }
+  } else {
+    detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+  }
   if (
     !is.null(info) &&
       info$type %in% c("factor", "character") &&
@@ -2586,7 +2658,8 @@ bart2Multinomial <- function(
   samplerOnly = FALSE,
   warm.start = NULL,
   n.grow.sweeps = 0L,
-  callback = NULL
+  callback = NULL,
+  dataObject = FALSE
 ) {
   K <- nlevels(y)
   if (!is.null(warm.start)) {
@@ -2606,7 +2679,11 @@ bart2Multinomial <- function(
     family = "multinomial",
     sigest = sigest
   )
-  samplerCall$data <- y
+  # a data object is the sampler's own data and holds the response; one the
+  # sampler's data was cut from is already cut to the rows it kept
+  if (!dataObject) {
+    samplerCall$data <- y
+  }
 
   sampler <- eval(samplerCall, envir = callingEnv)
   # no store: the fresh sampler's state stays the promise read at first use;
@@ -2640,7 +2717,7 @@ bart2Multinomial <- function(
   # own na.action indices index straight into this un-subsetted y; reduce it
   # the same way before it is stored, so object$y and the fitted channels
   # agree on length under na.omit/na.exclude
-  if (!is.null(sampler$data@na.action)) {
+  if (!dataObject && !is.null(sampler$data@na.action)) {
     y <- y[-unclass(sampler$data@na.action)]
   }
 
@@ -2693,7 +2770,8 @@ bart2MultinomialCounts <- function(
   samplerOnly = FALSE,
   warm.start = NULL,
   n.grow.sweeps = 0L,
-  callback = NULL
+  callback = NULL,
+  dataObject = FALSE
 ) {
   K <- ncol(y)
   if (!is.null(warm.start)) {
@@ -2709,7 +2787,11 @@ bart2MultinomialCounts <- function(
     family = "multinomial",
     sigest = sigest
   )
-  samplerCall$data <- y
+  # a data object is the sampler's own data and holds the response; one the
+  # sampler's data was cut from is already cut to the rows it kept
+  if (!dataObject) {
+    samplerCall$data <- y
+  }
 
   sampler <- eval(samplerCall, envir = callingEnv)
   # no store: the fresh sampler's state stays the promise read at first use;
@@ -2749,7 +2831,7 @@ bart2MultinomialCounts <- function(
   # own na.action indices index straight into this un-subsetted y; reduce it
   # the same way before it is stored, so object$y and the fitted channels
   # agree on length under na.omit/na.exclude
-  if (!is.null(sampler$data@na.action)) {
+  if (!dataObject && !is.null(sampler$data@na.action)) {
     y <- y[-unclass(sampler$data@na.action), , drop = FALSE]
   }
 

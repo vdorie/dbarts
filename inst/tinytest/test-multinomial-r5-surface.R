@@ -383,48 +383,55 @@ expect_error(
 )
 
 # --- the single-location entry points refuse a count-carrying data object ----
-# every channel bart() and xbart() report - the chain/sample reshaping, the
-# sigma vector, the losses - is written against ONE location per observation,
-# and a K-location fit would be reshaped and scored without a word. The refusal
-# is at the entry, not at a family branch: family = "auto" resolves counts to
-# multinomial during spec resolution, so no branch keyed on the token sees it.
+# every channel bart() reports for another family and xbart() reports - the
+# chain/sample reshaping, the sigma vector, the losses - is written against ONE
+# location per observation, and a K-location fit would be reshaped and scored
+# without a word. The refusal is at the entry, not at a family branch: family =
+# "auto" resolves counts to multinomial during spec resolution, so no branch
+# keyed on the token sees it. bart() alone fits such an object, as a
+# multinomial fit, under "multinomial" and under "auto" at 3 or more columns.
 countsData <- dbartsData(x, counts = oneHot)
+for (token in c("gaussian", "probit")) {
+  expect_error(
+    bart(
+      countsData,
+      family = token,
+      n.samples = 4L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.trees = 10L,
+      verbose = FALSE
+    ),
+    "does not support a data object carrying an n x K count matrix"
+  )
+}
 expect_error(
   bart(
     countsData,
+    family = "gaussian",
     n.samples = 4L,
     n.burn = 2L,
     n.chains = 1L,
     n.trees = 10L,
     verbose = FALSE
   ),
-  "does not support a data object carrying an n x K count matrix"
+  "fit it with family = \"multinomial\""
 )
-expect_error(
-  bart(
-    countsData,
-    n.samples = 4L,
-    n.burn = 2L,
-    n.chains = 1L,
-    n.trees = 10L,
-    verbose = FALSE
-  ),
-  "dbarts\\(family = \"multinomial\"\\)"
-)
-# and under an explicit token, which reaches a different refusal but must also
-# never fit
-expect_error(
-  bart(
-    countsData,
-    family = "multinomial",
-    n.samples = 4L,
-    n.burn = 2L,
-    n.chains = 1L,
-    n.trees = 10L,
-    verbose = FALSE
-  ),
-  "count matrix"
-)
+for (token in c("multinomial", "auto")) {
+  expect_true(inherits(
+    bart(
+      countsData,
+      family = token,
+      n.samples = 4L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.trees = 10L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    "bartMultinomial"
+  ))
+}
 expect_error(
   xbart(
     countsData,
@@ -551,3 +558,144 @@ expect_error(duplicate$setResponse(rep(1.0, n)), "n x K count matrix")
 expect_identical(dim(duplicate$run(0L, 4L)$train), c(n, K, 4L))
 
 rm(sampler, groupedSampler, roundTrip, restored, duplicate, plain)
+
+# --- bart() fits a pre-built data object, a factor or counts ---------------
+# the same model as the matrix interface at the same seed: draws, class,
+# labels, and what test rows, a category offset, weights, a subset and missing
+# predictors in the object do
+fitArgs <- list(
+  n.samples = 6L,
+  n.burn = 3L,
+  n.chains = 1L,
+  n.trees = 10L,
+  n.threads = 1L,
+  verbose = FALSE,
+  keepTrees = TRUE,
+  seed = 17L
+)
+fitBart <- function(...) {
+  suppressMessages(do.call(bart, c(list(...), fitArgs)))
+}
+sameFit <- function(a, b, offset = NULL) {
+  expect_true(inherits(a, "bartMultinomial"))
+  expect_identical(class(a), class(b))
+  expect_identical(names(a), names(b))
+  expect_identical(a$yhat.train, b$yhat.train)
+  expect_identical(a$yhat.test, b$yhat.test)
+  expect_identical(a$levels, b$levels)
+  expect_identical(fitted(a), fitted(b))
+  expect_identical(extract(a), extract(b))
+  expect_identical(
+    predict(a, x, offset = offset),
+    predict(b, x, offset = offset)
+  )
+}
+sameFit(
+  fitBart(dbartsData(x, labels), family = "multinomial"),
+  fitBart(x, labels, family = "multinomial")
+)
+sameFit(
+  fitBart(dbartsData(x, counts = oneHot), family = "multinomial"),
+  fitBart(x, oneHot, family = "multinomial")
+)
+# an unnamed count matrix keeps its positional categories
+sameFit(
+  fitBart(dbartsData(x, counts = unname(oneHot)), family = "multinomial"),
+  fitBart(x, unname(oneHot), family = "multinomial")
+)
+frame <- data.frame(x, labels = labels)
+sameFit(
+  fitBart(dbartsData(labels ~ ., frame), family = "multinomial"),
+  fitBart(labels ~ ., frame, family = "multinomial")
+)
+# test rows, weights and a subset carried in the object
+sameFit(
+  fitBart(dbartsData(x, labels, test = x.test), family = "multinomial"),
+  fitBart(x, labels, test = x.test, family = "multinomial")
+)
+weights2 <- rep(2, n)
+sameFit(
+  fitBart(dbartsData(x, labels, weights = weights2), family = "multinomial"),
+  fitBart(x, labels, weights = weights2, family = "multinomial")
+)
+sameFit(
+  fitBart(dbartsData(x, labels, subset = 1:80), family = "multinomial"),
+  fitBart(x[1:80, ], labels[1:80], family = "multinomial")
+)
+# a category offset and a test offset in a counts object
+offsetCat <- matrix(rep(c(0, 0.3, 0.8), each = n), n, K)
+colnames(offsetCat) <- levels(labels)
+offsetTest <- offsetCat[seq_len(nTest), ]
+sameFit(
+  fitBart(
+    dbartsData(
+      x,
+      counts = oneHot,
+      offset = offsetCat,
+      test = x.test,
+      offset.test = offsetTest
+    ),
+    family = "multinomial"
+  ),
+  fitBart(
+    x,
+    oneHot,
+    offset = offsetCat,
+    test = x.test,
+    offset.test = offsetTest,
+    family = "multinomial"
+  ),
+  offset = offsetCat
+)
+# rows a predictor's missing value drops
+xMissing <- x
+xMissing[4L, 2L] <- NA
+for (action in list(na.omit, na.exclude)) {
+  sameFit(
+    fitBart(
+      dbartsData(xMissing, labels, na.action = action),
+      family = "multinomial"
+    ),
+    fitBart(xMissing, labels, na.action = action, family = "multinomial")
+  )
+}
+# a flat offset in the object is refused, as dbarts() refuses it
+expect_error(
+  fitBart(dbartsData(x, labels, offset = rep(0.1, n)), family = "multinomial"),
+  "requires an n x K matrix \"offset\""
+)
+expect_error(
+  fitBart(
+    dbartsData(x, labels, test = x.test, offset.test = rep(0.1, nTest)),
+    family = "multinomial"
+  ),
+  "requires an n x K matrix \"offset.test\""
+)
+# fractional weights are refused as on the matrix interface
+expect_error(
+  fitBart(
+    dbartsData(x, labels, weights = rep(1.5, n)),
+    family = "multinomial"
+  ),
+  "observation counts"
+)
+# a response of numbers names no category
+expect_error(
+  fitBart(dbartsData(x, rnorm(n)), family = "multinomial"),
+  "requires a factor (or character) response",
+  fixed = TRUE
+)
+# an argument written beside the object is ignored with the word every family
+# gives, and a subset, refused for this family, is refused
+expect_warning(
+  fitBart(dbartsData(x, labels), test = x.test, family = "multinomial"),
+  "remaining arguments are ignored: 'test'"
+)
+expect_warning(
+  fitBart(dbartsData(x, labels), offset = offsetCat, family = "multinomial"),
+  "remaining arguments are ignored: 'offset'"
+)
+expect_error(
+  fitBart(dbartsData(x, labels), subset = 1:20, family = "multinomial"),
+  "does not support 'subset'"
+)
