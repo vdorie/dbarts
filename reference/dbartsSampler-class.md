@@ -2543,19 +2543,23 @@ the draw number asked for), `tree`, `n` (the number of observations in
 the node), `var` (the splitting variable, or -1 at a leaf), and `value`
 (the split value, or the leaf prediction). An ordinal rule's value is
 its cut point and observations with values less than or equal to it go
-left; on an ordered-factor column that cut point is an exact
-half-integer at a level boundary, so `levels(x)[floor(value) + 1]` is
-the last level going left (the split value is a 0-based code, R's
-`levels` is 1-based); a categorical rule carries no data value (its
-`value` is `NA`) and its split is reported in the `directions` column
-instead. When the sampler has any categorical predictors the result
-gains a `directions` column decoding each categorical rule into one
-`"L"`/`"R"` character per level, in level order (level `k` goes right
-when its character is `"R"`); ordinal rules and leaves are `NA`. When
-any predictor contains missing values the result gains a `missing`
-column giving the branch (`"L"`/`"R"`) each rule sends missing values
-down; rules on complete columns and leaves are `NA`. Under a `linear`
-leaf prior each leaf's `value` is its intercept and the result gains one
+left. An ordered-factor rule is also reported in the `directions`
+column, as an unordered factor's is, and its `value` counts the levels
+from 1, as `as.integer(x)` does: `as.integer(x) <= value` is the
+observations that go left, and `levels(x)[floor(value)]` is the last
+level that goes left. What the sampler stores for an ordered factor
+counts levels from 0 (its level codes, its `data@cutPoints`, its
+`data@x`), so `value` is one more than the cut point stored. A
+categorical rule carries no data value (its `value` is `NA`) and its
+split is reported in the `directions` column instead. When the sampler
+has any categorical or ordered-factor predictors the result gains a
+`directions` column decoding each such rule into one `"L"`/`"R"`
+character per level, in level order (level `k` goes right when its
+character is `"R"`); ordinal rules and leaves are `NA`. When any
+predictor contains missing values the result gains a `missing` column
+giving the branch (`"L"`/`"R"`) each rule sends missing values down;
+rules on complete columns and leaves are `NA`. Under a `linear` leaf
+prior each leaf's `value` is its intercept and the result gains one
 `beta.<column>` column per designated covariate holding that leaf's
 slope on the internal standardized scale; internal nodes are `NA`.
 

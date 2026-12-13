@@ -997,7 +997,14 @@ The result of `extract` will be a data frame with columns:
 
 - `value` - either the value such that observations less than or equal
   to it are sent down the left path of the tree or the predicted value
-  for a leaf node
+  for a leaf node; for a split on an ordered factor, the levels counted
+  from 1 as `as.integer(x)` counts them, so `as.integer(x) <= value`
+  replays it
+
+- `directions` - present when a predictor is a factor: for a split on an
+  unordered or ordered factor, one `"L"` or `"R"` character per level,
+  in level order, giving the branch that level is sent down; `NA` for
+  other splits and for leaves
 
 The order of nodes in the result corresponds to a depth-first traversal,
 going down the left-side first. The names of variables used in splitting
@@ -1491,7 +1498,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.212779
+#> total seconds in loop: 0.200544
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

@@ -302,7 +302,8 @@ bartBT is the BayesTree-compatible surface: 0.9-34's argument list exactly, no n
 <li><p><code>chain</code>, <code>sample</code>, <code>tree</code> - index variables; <code>chain</code> is always present, 1 on a single-chain fit, since tree draws cannot be combined across chains (the sampler's own <code>getTrees</code> omits it at one chain)</p></li>
 <li><p><code>n</code> - number of observations in node, drawn from the training data or from <code>newdata</code> when supplied</p></li>
 <li><p><code>var</code> - either the index of the variable used for splitting or -1 if the node is a leaf</p></li>
-<li><p><code>value</code> - either the value such that observations less than or equal to it are sent down the left path of the tree or the predicted value for a leaf node</p></li>
+<li><p><code>value</code> - either the value such that observations less than or equal to it are sent down the left path of the tree or the predicted value for a leaf node; for a split on an ordered factor, the levels counted from 1 as <code>as.integer(x)</code> counts them, so <code>as.integer(x) &lt;= value</code> replays it</p></li>
+<li><p><code>directions</code> - present when a predictor is a factor: for a split on an unordered or ordered factor, one <code>"L"</code> or <code>"R"</code> character per level, in level order, giving the branch that level is sent down; <code>NA</code> for other splits and for leaves</p></li>
 </ul><p>The order of nodes in the result corresponds to a depth-first traversal, going down the left-side first. The names of variables used in splitting can be recovered by examining the column names of the <code>fit$data@x</code> element of a fitted <code>bartBT</code> or <code>bart</code> model. See the package vignette “Working with dbarts Saved Trees”.</p>
 <p>A fit made with <code>keeptrees</code>/<code>keepTrees</code> <code>FALSE</code> but a sampler kept anyway (<code>keepSampler = TRUE</code>, or a <code>bart</code> fit with <code>fit</code> present per ‘Value’ below) still answers <code>extract(fit, "trees")</code>, the same fallback <code><a href="plotTree.html">plotTree</a></code> uses: the frame holds the sampler's CURRENT trees rather than a saved history, so it carries no <code>sample</code> column and reflects whatever predictors and structure the sampler holds at the time of the call, not a fixed draw.</p>
 </div>
@@ -504,7 +505,7 @@ their own MCMC loop, while <code><a href="dbarts.html">dbarts</a></code> returns
 <span class="r-out co"><span class="r-pr">#&gt;</span> iteration: 800 (of 1000)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> iteration: 900 (of 1000)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> iteration: 1000 (of 1000)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.212779</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.200544</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 </span>

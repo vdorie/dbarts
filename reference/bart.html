@@ -659,7 +659,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001822</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001750</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 </span>
@@ -696,7 +696,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000945</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000941</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 </span>
@@ -731,7 +731,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001356</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001421</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 </span>
@@ -785,7 +785,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.002191</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.002008</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 2 2 2 2 3 3 2 </span>
@@ -797,6 +797,57 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-in"><span><span class="va">fit.bcf</span><span class="op">$</span><span class="va">n.forests</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2</span>
 <span class="r-in"><span><span class="va">modulatingFit</span> <span class="op">&lt;-</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="bartBT.html">extract</a></span><span class="op">(</span><span class="va">fit.bcf</span>, type <span class="op">=</span> <span class="st">"forest"</span>, forest <span class="op">=</span> <span class="fl">2L</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
+<span class="r-in"><span><span class="co">## A compiled callback, by either route: the mean of the training fits at</span></span></span>
+<span class="r-in"><span><span class="co">## each draw, compiled in this session right before the fit. Nothing in it</span></span></span>
+<span class="r-in"><span><span class="co">## may call R.</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">x.cb</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="fl">100</span><span class="op">)</span>, <span class="fl">50</span>, <span class="fl">2</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">y.cb</span> <span class="op">&lt;-</span> <span class="va">x.cb</span><span class="op">[</span>,<span class="fl">1</span><span class="op">]</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">50</span>, <span class="fl">0</span>, <span class="fl">0.2</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co">## 1. RcppXPtrUtils::cppXPtr, which reads the signature from the text</span></span></span>
+<span class="r-in"><span><span class="va">mean.fit</span> <span class="op">&lt;-</span> <span class="fu">RcppXPtrUtils</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/RcppXPtrUtils/man/cppXPtr.html" class="external-link">cppXPtr</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  <span class="st">"int meanFit(const dbarts_draw&amp; draw, dbarts_draw_result&amp; result) {</span></span></span>
+<span class="r-in"><span><span class="st">    double sum = 0.0;</span></span></span>
+<span class="r-in"><span><span class="st">    for (std::size_t i = 0; i &lt; draw.numObservations; ++i)</span></span></span>
+<span class="r-in"><span><span class="st">      sum += draw.train[i];</span></span></span>
+<span class="r-in"><span><span class="st">    result.values[0] = sum / static_cast&lt;double&gt;(draw.numObservations);</span></span></span>
+<span class="r-in"><span><span class="st">    return 0;</span></span></span>
+<span class="r-in"><span><span class="st">  }"</span>,</span></span>
+<span class="r-in"><span>  depends <span class="op">=</span> <span class="st">"dbarts"</span>,</span></span>
+<span class="r-in"><span>  includes <span class="op">=</span> <span class="st">"#include &lt;dbarts/dbarts.h&gt;"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">bart</span><span class="op">(</span><span class="va">x.cb</span>, <span class="va">y.cb</span>, callback <span class="op">=</span> <span class="va">mean.fit</span>, n.callback.values <span class="op">=</span> <span class="fl">1L</span>,</span></span>
+<span class="r-in"><span>            callback.channels <span class="op">=</span> <span class="st">"train"</span>, n.chains <span class="op">=</span> <span class="fl">2L</span>, n.threads <span class="op">=</span> <span class="fl">1L</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">fit</span><span class="op">$</span><span class="va">callback</span><span class="op">)</span> <span class="co"># one row per draw, the chains stacked</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co">## 2. dbarts_makeFitCallbackPointer, which can hand the function a context:</span></span></span>
+<span class="r-in"><span><span class="co">## here an external pointer to a number the function adds to the mean</span></span></span>
+<span class="r-in"><span><span class="fu">Rcpp</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/Rcpp/man/sourceCpp.html" class="external-link">sourceCpp</a></span><span class="op">(</span>code <span class="op">=</span> <span class="st">"</span></span></span>
+<span class="r-in"><span><span class="st">// [[Rcpp::depends(dbarts)]]</span></span></span>
+<span class="r-in"><span><span class="st">#include &lt;Rcpp.h&gt;</span></span></span>
+<span class="r-in"><span><span class="st">#include &lt;dbarts/dbarts.h&gt;</span></span></span>
+<span class="r-in"><span><span class="st">static double shift = 100.0;</span></span></span>
+<span class="r-in"><span><span class="st">int meanShifted(const dbarts_draw&amp; draw, dbarts_draw_result&amp; result) {</span></span></span>
+<span class="r-in"><span><span class="st">  double sum = 0.0;</span></span></span>
+<span class="r-in"><span><span class="st">  for (std::size_t i = 0; i &lt; draw.numObservations; ++i)</span></span></span>
+<span class="r-in"><span><span class="st">    sum += draw.train[i];</span></span></span>
+<span class="r-in"><span><span class="st">  result.values[0] = sum / static_cast&lt;double&gt;(draw.numObservations) +</span></span></span>
+<span class="r-in"><span><span class="st">    *static_cast&lt;const double*&gt;(result.context);</span></span></span>
+<span class="r-in"><span><span class="st">  return 0;</span></span></span>
+<span class="r-in"><span><span class="st">}</span></span></span>
+<span class="r-in"><span><span class="st">// [[Rcpp::export]]</span></span></span>
+<span class="r-in"><span><span class="st">SEXP meanShiftedCallback() {</span></span></span>
+<span class="r-in"><span><span class="st">  SEXP context = PROTECT(R_MakeExternalPtr(&amp;shift, R_NilValue, R_NilValue));</span></span></span>
+<span class="r-in"><span><span class="st">  SEXP result = dbarts_makeFitCallbackPointer(meanShifted, context);</span></span></span>
+<span class="r-in"><span><span class="st">  UNPROTECT(1);</span></span></span>
+<span class="r-in"><span><span class="st">  return result;</span></span></span>
+<span class="r-in"><span><span class="st">}"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">bart</span><span class="op">(</span><span class="va">x.cb</span>, <span class="va">y.cb</span>, callback <span class="op">=</span> <span class="fu">meanShiftedCallback</span><span class="op">(</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>            n.callback.values <span class="op">=</span> <span class="fl">1L</span>, callback.channels <span class="op">=</span> <span class="st">"train"</span>,</span></span>
+<span class="r-in"><span>            n.chains <span class="op">=</span> <span class="fl">2L</span>, n.threads <span class="op">=</span> <span class="fl">1L</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/range.html" class="external-link">range</a></span><span class="op">(</span><span class="va">fit</span><span class="op">$</span><span class="va">callback</span><span class="op">)</span> <span class="co"># near 100 plus the mean of y.cb</span></span></span>
+<span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

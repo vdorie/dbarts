@@ -588,7 +588,7 @@ documents the contract in full.</p>
 over <code>x</code>/<code>y</code> as in the recipes above, without
 holding the training draws at all.</p>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">meanFit</span> <span class="op">&lt;-</span> <span class="fu">RcppXPtrUtils</span><span class="fu">::</span><span class="fu">cppXPtr</span><span class="op">(</span></span>
+<code class="sourceCode R"><span><span class="va">meanFit</span> <span class="op">&lt;-</span> <span class="fu">RcppXPtrUtils</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/RcppXPtrUtils/man/cppXPtr.html" class="external-link">cppXPtr</a></span><span class="op">(</span></span>
 <span>  <span class="st">"int meanFit(const dbarts_draw&amp; draw, dbarts_draw_result&amp; result) {</span></span>
 <span><span class="st">    double sum = 0.0;</span></span>
 <span><span class="st">    for (std::size_t i = 0; i &lt; draw.numObservations; ++i)</span></span>

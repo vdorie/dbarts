@@ -112,15 +112,17 @@ The columns refer to:
 - `var` - either the index of the variable used for splitting or -1 if
   the node is a leaf
 - `value` - the cut point for an ordinal split (observations less than
-  or equal to it go left); `NA` for a categorical split (see
-  “Categorical Splits” below); otherwise the leaf’s fitted value, which
-  is its intercept under a linear leaf and `NA` under a Gaussian-process
-  leaf (its fit is a function of the leaf’s covariates rather than a
-  scalar - see `predict` for those)
-- `directions` - present when the sampler has any categorical predictor:
-  for a categorical split, one `"L"`/`"R"` character per level in level
-  order, giving the branch that level is sent down; `NA` for ordinal
-  splits and for leaves
+  or equal to it go left); for an ordered-factor split, the last level
+  that goes left counted from 1 plus a half, so `as.integer(x) <= value`
+  replays it (see “Ordered Factors” below); `NA` for a categorical split
+  (see “Categorical Splits” below); otherwise the leaf’s fitted value,
+  which is its intercept under a linear leaf and `NA` under a
+  Gaussian-process leaf (its fit is a function of the leaf’s covariates
+  rather than a scalar - see `predict` for those)
+- `directions` - present when the sampler has any categorical or
+  ordered-factor predictor: for a categorical or ordered-factor split,
+  one `"L"`/`"R"` character per level in level order, giving the branch
+  that level is sent down; `NA` for ordinal splits and for leaves
 - `missing` - present when any predictor has missing values: `"L"`/`"R"`
   giving the branch an `NA` on the split variable follows; `NA` where
   the rule has no missing values to route
@@ -162,6 +164,54 @@ print(subset(catTrees, var != -1))
 tree’s `directions` of `"LLRR"` sends `a` and `b` left and `c` and `d`
 right; `plotTree` labels the same rule with the levels its left branch
 takes, `"g in {a,b}"`.
+
+## Ordered Factors
+
+An ordered factor is cut between its levels, so its split is read by
+level name. `directions` has one `"L"`/`"R"` character per level, as it
+does for an unordered factor, and `value` counts the levels from 1, as
+`as.integer(x)` does: observations with `as.integer(x) <= value` go
+left, and `levels(x)[floor(value)]` is the last level that goes left.
+The sampler itself stores an ordered factor’s level codes and cut points
+counting from 0, as `fit$data@x` and `fit$data@cutPoints` show, so
+`value` is one more than the cut point stored there; `plotTree` labels
+the rule with the level, as in `size <= medium`.
+
+``` r
+
+set.seed(78)
+n.ord <- 80
+size <- factor(sample(c("small", "medium", "large"), n.ord, replace = TRUE),
+               levels = c("small", "medium", "large"), ordered = TRUE)
+y.ord <- ifelse(size == "large", 5, -5) + rnorm(n.ord, 0, 0.5)
+
+ordFit <- bart(y ~ size, data.frame(y = y.ord, size = size),
+               n.trees = 3L, n.samples = 1L, n.burn = 20L, n.chains = 1L,
+               n.threads = 1L, keepTrees = TRUE, seed = 0, verbose = FALSE)
+ordTrees <- dbarts::extract(ordFit, "trees")
+firstSplit <- subset(ordTrees, var != -1)[1L, ]
+print(firstSplit)
+```
+
+    ##   chain sample tree  n var value directions
+    ## 1     1      1    1 80   1   2.5        LLR
+
+``` r
+
+levels(size)[floor(firstSplit$value)]
+```
+
+    ## [1] "medium"
+
+``` r
+
+table(goesLeft = as.integer(size) <= firstSplit$value, size)
+```
+
+    ##         size
+    ## goesLeft small medium large
+    ##    FALSE     0      0    21
+    ##    TRUE     32     27     0
 
 ## Tree Traversal
 
@@ -352,13 +402,15 @@ while going down the branches, and populates a vector giving the
 predicted value of that tree on input data. It requires data in the same
 format as the fitted bart model so that it can evaluate the splits. As
 written it assumes an ordinal split and a constant leaf; a categorical
-split’s condition instead reads `directions`, and a linear or gp leaf’s
-fitted value depends on the leaf’s covariates rather than being a single
+split’s condition instead reads `directions`, and a column of an ordered
+factor, which `data@x` holds as level codes from 0 where `value` counts
+from 1, is named in `orderedColumns`, and a linear or gp leaf’s fitted
+value depends on the leaf’s covariates rather than being a single
 number - use `predict` for those.
 
 ``` r
 
-getPredictionsForTree <- function(tree, x) {
+getPredictionsForTree <- function(tree, x, orderedColumns = integer(0)) {
     predictions <- rep(NA_real_, nrow(x))
     
     getPredictionsForTreeRecursive <- function(tree, indices) {
@@ -368,7 +420,9 @@ getPredictionsForTree <- function(tree, x) {
             return(1)
         }
 
-        goesLeft <- x[indices, tree$var[1]] <= tree$value[1]
+        # an ordered factor's codes count from 0, its value from 1
+        shift <- if (tree$var[1] %in% orderedColumns) 1 else 0
+        goesLeft <- x[indices, tree$var[1]] + shift <= tree$value[1]
         headOfLeftBranch <- tree[-1,]
         n_nodes.left <- getPredictionsForTreeRecursive(
             headOfLeftBranch, indices[goesLeft])
