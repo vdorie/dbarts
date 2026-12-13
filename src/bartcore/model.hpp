@@ -2351,15 +2351,20 @@ static_assert(ParamScoringLeafModel<MonotoneConstantGaussianLeaf>);
 
 // ---- Dense linear-algebra primitives shared by the conjugate leaf models ---
 //
-// LinearGaussianLeaf's ridge normal equations and GPGaussianLeaf's kernel
-// solves run the identical dense factorization and triangular solves over
-// row-major p x p storage; they live here so both leaves share one copy. The
+// GPGaussianLeaf's kernel solves and LinearGaussianLeaf's ridge normal
+// equations, above that leaf's switch (LinearGaussianLeaf::choleskyIsAccurate),
+// run the identical dense factorization and triangular solves over row-major
+// p x p storage; they live here so both leaves share one copy. Below the
+// switch the linear leaf factors its ridge regression by
+// ridgeRegressionFactor, last here, whose factor the same solves read. The
 // amplitude conditional (combiner.hpp) shares the storage convention through
 // the square-root-free pair below.
 
 /// In-place lower Cholesky of a symmetric positive-definite matrix; callers
-/// guarantee definiteness (a ridge, or a nugget/noise diagonal), so there is
-/// no failure path.
+/// guarantee definiteness - a nugget or noise diagonal, or the linear leaf's
+/// ridge where it is large enough against the leaf's sums of squares that
+/// rounding cannot cancel it (LinearGaussianLeaf::choleskyIsAccurate) - so
+/// there is no failure path.
 inline void choleskyDecompose(double* m, std::size_t p) {
   for (std::size_t j = 0; j < p; ++j) {
     double diagonal = m[j * p + j];
@@ -2443,6 +2448,140 @@ inline void solveUnitLowerTriangularTransposed(const double* m, std::size_t p,
     double value = x[i - 1];
     for (std::size_t a = i; a < p; ++a) value -= m[a * p + (i - 1)] * x[a];
     x[i - 1] = value;
+  }
+}
+
+/// The square-root factor of a linear leaf's ridge regression, by Householder
+/// QR (Gill, Golub, Murray and Saunders 1974, eq. (6)) of the stacked system
+///
+///   [ W^1/2 X | W^1/2 z ]
+///   [ rho0 I  | 0       ]
+///
+/// over the \p numMembers rows \p members names: X's row i is (1, u_i), u_i
+/// the \p numCovariates values in row i of \p covariates (row-major), z_i is
+/// \p y[i], w_i is \p weights[i] (1 where \p weights is null), and rho0 is
+/// (k / scale) sigma. With p = numCovariates + 1 the reduction leaves [R c]
+/// on top, R upper triangular, and in exact arithmetic R'R = X'WX + rho0^2 I
+/// = M and R'c = X'Wz = b: R' is M's lower Cholesky factor and c = R'^-1 b,
+/// what the normal equations' Cholesky and forward solve give, without
+/// forming M. The response rides along as the last column (section 5.2,
+/// eq. (26)); the reflections preserve its length, so ||c||^2 is z'Wz less
+/// the squares left below c, at most z'Wz up to rounding: the quadratic form
+/// stays bounded however ill-conditioned M is.
+///
+/// Row order moves the rounding, not the value:
+/// - Rows of weight 0 are rows of zeros and are skipped.
+/// - The row of largest weight goes first, the rest following in member
+///   order. A light row first leads every reflector, and the heavy rows are
+///   then updated by differences of nearly equal numbers, losing about
+///   eps sqrt(w) |x| where the exact remainder is about rho0. Measured: one
+///   data row behind a row of weight 1e-300 erred by 8e-2 at k / scale =
+///   1e-16, and with the heavy row first by nothing measurable to 1e-20.
+/// - The ridge rows go last. Measured: first, a one-row leaf at k / scale =
+///   1e-12 erred by 1.1e-5; last, by 3.6e-15. No reflector before step j
+///   touches ridge row j, which therefore holds rho0 until step j folds it
+///   into |R_jj| >= rho0, to one rounding: wherever rho0 > 0, no pivot is
+///   zero, negative or NaN.
+///
+/// A column's norm is the root of its sum of squares where that sum is a
+/// normal double, and otherwise is taken on the column scaled by its largest
+/// entry (page 508), which leaves the reflector unchanged. A row of R with a
+/// negative diagonal is negated together with its entry of c, which is
+/// exact, so the factor's diagonal is positive.
+///
+/// \param scratch at least (numMembers + p) (p + 1) doubles; overwritten.
+/// \param lower receives R' in the row-major lower p x p layout
+///   choleskyDecompose leaves, which the triangular solves above read; its
+///   strict upper triangle is not written.
+/// \param c receives c, p doubles.
+inline void ridgeRegressionFactor(const index_t* members,
+                                  std::size_t numMembers,
+                                  const double* covariates,
+                                  std::size_t numCovariates, const double* y,
+                                  const double* weights, double rho0,
+                                  double* scratch, double* lower, double* c) {
+  std::size_t p = numCovariates + 1, ld = numMembers + p;
+  auto weightOf = [&](std::size_t m) {
+    return weights == nullptr ? 1.0 : weights[members[m]];
+  };
+
+  std::size_t heaviest = 0;
+  for (std::size_t m = 1; m < numMembers; ++m)
+    if (weightOf(m) > weightOf(heaviest)) heaviest = m;
+
+  // [W^1/2 X | W^1/2 z] column-major, the heaviest row first, then the ridge
+  std::size_t numRows = 0;
+  auto gather = [&](std::size_t m) {
+    double w = weightOf(m);
+    if (!(w > 0.0)) return;
+    std::size_t i = members[m];
+    double root = std::sqrt(w);
+    scratch[numRows] = root;
+    for (std::size_t j = 0; j < numCovariates; ++j)
+      scratch[(j + 1) * ld + numRows] =
+        root * covariates[i * numCovariates + j];
+    scratch[p * ld + numRows] = root * y[i];
+    ++numRows;
+  };
+  if (numMembers > 0) gather(heaviest);
+  for (std::size_t m = 0; m < numMembers; ++m)
+    if (m != heaviest) gather(m);
+  for (std::size_t column = 0; column <= p; ++column)
+    for (std::size_t j = 0; j < p; ++j)
+      scratch[column * ld + numRows + j] = column == j ? rho0 : 0.0;
+  numRows += p;
+
+  // four partial sums, which bound a long column's rounding by about a
+  // quarter of one running sum's and let the loop keep four products in flight
+  auto dot = [&](const double* a, const double* b, std::size_t from) {
+    double partial[4] = {};
+    std::size_t r = from;
+    for (; r + 4 <= numRows; r += 4)
+      for (std::size_t t = 0; t < 4; ++t) partial[t] += a[r + t] * b[r + t];
+    double sum = 0.0;
+    for (; r < numRows; ++r) sum += a[r] * b[r];
+    for (std::size_t t = 0; t < 4; ++t) sum += partial[t];
+    return sum;
+  };
+  for (std::size_t j = 0; j < p; ++j) {
+    double* v = scratch + j * ld;
+    double sumOfSquares = dot(v, v, j), scaledBy = 1.0;
+    if (!std::isnormal(sumOfSquares)) {
+      double largest = 0.0;
+      for (std::size_t r = j; r < numRows; ++r)
+        largest = std::max(largest, std::fabs(v[r]));
+      if (largest > 0.0 && largest <= DBL_MAX) {
+        for (std::size_t r = j; r < numRows; ++r) v[r] /= largest;
+        scaledBy = largest;
+        sumOfSquares = dot(v, v, j);
+      }
+    }
+    double norm = std::sqrt(sumOfSquares);
+    if (norm == 0.0) {
+      // nothing to reduce: only at rho0 = 0
+      lower[j * p + j] = 0.0;
+      continue;
+    }
+    // the reflector I - 2 v v' / v'v with v = x - alpha e_j maps the column x
+    // to alpha e_j; alpha takes the sign opposite x_j, so v_j does not cancel
+    double alpha = v[j] > 0.0 ? -norm : norm;
+    double head = v[j] - alpha;
+    double vtv = sumOfSquares - v[j] * v[j] + head * head;
+    v[j] = head;
+    for (std::size_t column = j + 1; column <= p; ++column) {
+      double* x = scratch + column * ld;
+      double f = 2.0 * dot(v, x, j) / vtv;
+      for (std::size_t r = j; r < numRows; ++r) x[r] -= f * v[r];
+    }
+    lower[j * p + j] = alpha * scaledBy;
+  }
+
+  for (std::size_t j = 0; j < p; ++j) {
+    double sign = lower[j * p + j] < 0.0 ? -1.0 : 1.0;
+    lower[j * p + j] *= sign;
+    for (std::size_t column = j + 1; column < p; ++column)
+      lower[column * p + j] = sign * scratch[column * ld + j];
+    c[j] = sign * scratch[p * ld + j];
   }
 }
 
@@ -2937,7 +3076,10 @@ struct LinearGaussianLeaf {
   /// tau = (k / scale)^2:
   ///   0.5 (q+1) log(tau sigma^2) - 0.5 log det M
   ///     + 0.5 b'M^-1 b / sigma^2,  b = U'Wz,
-  /// which reduces exactly to the constant leaf's formula at q = 0.
+  /// which reduces exactly to the constant leaf's formula at q = 0. M is
+  /// factored by Cholesky or, below the switch choleskyIsAccurate draws, by
+  /// the square-root factor (scoreBelowSwitch); the draw takes the same
+  /// side.
   double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
                                         const double* weights, double k,
                                         double residualVariance,
@@ -2951,35 +3093,27 @@ struct LinearGaussianLeaf {
                              projection);
     // the leading entry of U'WU is the members' total weight: with none, no
     // likelihood term reaches the leaf and its marginal is exactly 0, which
-    // the formula below reaches only to rounding
+    // Cholesky reaches only to rounding and neither factor reaches at k = 0
     if (!(crossproduct[0] > 0.0)) return 0.0;
 
+    double rho0 = (k / scale) * std::sqrt(residualVariance);
+    if (pinsCoefficientsAtZero(rho0)) return 0.0;
     double ridge = (k / scale) * (k / scale) * residualVariance;
-    // an infinite ridge (k infinite, or large enough that it overflows) pins
-    // the coefficients at zero, so the marginal takes its limit, 0; the
-    // formula below gives Inf - Inf
-    if (!(ridge <= DBL_MAX)) return 0.0;
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
-    choleskyDecompose(crossproduct, p);
-
-    double halfLogDet = 0.0;
-    for (std::size_t a = 0; a < p; ++a)
-      halfLogDet += std::log(crossproduct[a * p + a]);
-
-    // b' M^-1 b through the forward half-solve alone
-    solveLowerTriangular(crossproduct, p, projection);
-    double quadraticForm = 0.0;
-    for (std::size_t a = 0; a < p; ++a)
-      quadraticForm += projection[a] * projection[a];
-
-    return 0.5 * static_cast<double>(p) * std::log(ridge) - halfLogDet +
-           0.5 * quadraticForm / residualVariance;
+    if (!choleskyIsAccurate(crossproduct, p, ridge))
+      return scoreBelowSwitch(tree, y, weights, residualVariance, nodeIndex,
+                              rho0);
+    return scoreAboveSwitch(ridge, residualVariance);
   }
 
   /// (b0, b) | z ~ N(M^-1 b, sigma^2 M^-1): with M = LL' and v = L^-1 b, the
   /// draw is L'^-1 (v + sigma eps) for eps standard normal, drawn in
-  /// coordinate order (intercept first). Empty leaves zero the block without
-  /// consuming generator draws, like the constant leaf's empty-leaf zero.
+  /// coordinate order (intercept first). L and v come from Cholesky or,
+  /// below the switch choleskyIsAccurate draws, from the square-root factor
+  /// (factorBelowSwitch), for the same normals. Empty leaves zero the block
+  /// without consuming generator draws, like the constant leaf's empty-leaf
+  /// zero; at an infinite k the block is 0 after the p normals a finite k
+  /// spends.
   void drawFromPosteriorForNode(ext_rng* rng, const Tree& tree,
                                 const double* y, const double* weights,
                                 double k, double residualVariance,
@@ -2997,15 +3131,22 @@ struct LinearGaussianLeaf {
     double* crossproduct = crossproductScratch_.data();
     accumulateNodeStatistics(tree, y, weights, nodeIndex, crossproduct, out);
 
+    double sigma = std::sqrt(residualVariance);
+    double rho0 = (k / scale) * sigma;
+    if (pinsCoefficientsAtZero(rho0)) {
+      for (std::size_t a = 0; a < p; ++a) {
+        ext_rng_simulateStandardNormal(rng);
+        out[a] = 0.0;
+      }
+      return;
+    }
     double ridge = (k / scale) * (k / scale) * residualVariance;
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
-    choleskyDecompose(crossproduct, p);
-
-    solveLowerTriangular(crossproduct, p, out);
-    double sigma = std::sqrt(residualVariance);
-    for (std::size_t a = 0; a < p; ++a)
-      out[a] += sigma * ext_rng_simulateStandardNormal(rng);
-    solveLowerTriangularTransposed(crossproduct, p, out);
+    if (choleskyIsAccurate(crossproduct, p, ridge))
+      factorAboveSwitch(crossproduct, out);
+    else
+      factorBelowSwitch(tree, y, weights, nodeIndex, rho0, crossproduct, out);
+    drawGivenFactor(rng, sigma, crossproduct, out);
   }
 
   void drawFromPrior(ext_rng* rng, double k, double* out) const {
@@ -3016,6 +3157,110 @@ struct LinearGaussianLeaf {
 
 private:
   friend struct TestPeer;
+
+  /// theta*, the smallest ridge relative to M's largest diagonal entry at
+  /// which the leaf factors M by Cholesky. Below it rounding of U'WU, of
+  /// order eps times its largest entry, is no longer small against the ridge
+  /// that keeps M definite: its pivots lose accuracy, and on a leaf whose
+  /// covariates have no spread go negative near theta = 1e-16. Cholesky's
+  /// score erred by at most 8.2 eps / theta over 92 tied and generic leaves
+  /// measured, so by at most about 3.3e-10 at theta* = 25 eps / 1e-9; no
+  /// leaf of twelve ordinary fits came within twenty times of it.
+  static constexpr double minCholeskyRelativeRidge = 25.0 * DBL_EPSILON / 1e-9;
+
+  /// Whether M, \p m (row-major p x p, holding U'WU + \p ridge I), is
+  /// factored by Cholesky: where the ridge is finite and theta = ridge /
+  /// max_a M_aa is at least minCholeskyRelativeRidge. Elsewhere the leaf
+  /// takes the square-root factor, which a NaN k or sigma reaches too and
+  /// propagates through.
+  static bool choleskyIsAccurate(const double* m, std::size_t p,
+                                 double ridge) {
+    double largest = 0.0;
+    for (std::size_t a = 0; a < p; ++a)
+      largest = std::max(largest, m[a * p + a]);
+    return ridge <= DBL_MAX && ridge / largest >= minCholeskyRelativeRidge;
+  }
+
+  /// Whether rho0 = (k / scale) sigma is infinite, k infinite included: the
+  /// prior pins the coefficients at zero, so the score takes its limit, 0,
+  /// and the draw is 0. A NaN rho0 is not, and propagates.
+  static bool pinsCoefficientsAtZero(double rho0) { return std::isinf(rho0); }
+
+  /// Above the switch, L and v = L^-1 b in place of M, \p m (row-major
+  /// p x p), and b, \p b: Cholesky and the forward half-solve.
+  void factorAboveSwitch(double* m, double* b) const {
+    std::size_t p = numParams();
+    choleskyDecompose(m, p);
+    solveLowerTriangular(m, p, b);
+  }
+
+  /// The score above the switch from M in crossproductScratch_ and b in
+  /// projectionScratch_, both overwritten: 0.5 p log(ridge) - log det L
+  /// + 0.5 |v|^2 / sigma^2 from factorAboveSwitch.
+  double scoreAboveSwitch(double ridge, double residualVariance) const {
+    std::size_t p = numParams();
+    double* crossproduct = crossproductScratch_.data();
+    double* projection = projectionScratch_.data();
+    factorAboveSwitch(crossproduct, projection);
+
+    double halfLogDet = 0.0;
+    for (std::size_t a = 0; a < p; ++a)
+      halfLogDet += std::log(crossproduct[a * p + a]);
+    // its own loop, as the sum's rounding depends on how it vectorizes
+    double quadraticForm = 0.0;
+    for (std::size_t a = 0; a < p; ++a)
+      quadraticForm += projection[a] * projection[a];
+
+    return 0.5 * static_cast<double>(p) * std::log(ridge) - halfLogDet +
+           0.5 * quadraticForm / residualVariance;
+  }
+
+  /// The score below the switch from the node's square-root factor R'R = M,
+  /// R'c = b (factorBelowSwitch): sum_j (log rho0 - log R_jj)
+  /// + 0.5 ||c||^2 / sigma^2, the prior term taken per coordinate so a rho0
+  /// near the bottom of the doubles does not underflow against R_jj.
+  /// Overwrites crossproductScratch_ and projectionScratch_.
+  double scoreBelowSwitch(const Tree& tree, const double* y,
+                          const double* weights, double residualVariance,
+                          int32_t nodeIndex, double rho0) const {
+    std::size_t p = numParams();
+    double* lower = crossproductScratch_.data();
+    double* c = projectionScratch_.data();
+    factorBelowSwitch(tree, y, weights, nodeIndex, rho0, lower, c);
+    double logRho0 = std::log(rho0), priorTerm = 0.0, quadraticForm = 0.0;
+    for (std::size_t a = 0; a < p; ++a) {
+      priorTerm += logRho0 - std::log(lower[a * p + a]);
+      quadraticForm += c[a] * c[a];
+    }
+    return priorTerm + 0.5 * quadraticForm / residualVariance;
+  }
+
+  /// The node's square-root factor by ridgeRegressionFactor: R' into
+  /// \p lower, row-major p x p as choleskyDecompose leaves L, and c = R'^-1 b
+  /// into \p c. Its scratch is sized at first use, so a fit none of whose
+  /// leaves crosses the switch holds none.
+  void factorBelowSwitch(const Tree& tree, const double* y,
+                         const double* weights, int32_t nodeIndex, double rho0,
+                         double* lower, double* c) const {
+    const Node& node(tree.at(nodeIndex));
+    std::size_t numObs = node.numObservations(), p = numParams();
+    std::size_t size = (numObs + p) * (p + 1);
+    if (factorScratch_.size() < size) factorScratch_.resize(size);
+    ridgeRegressionFactor(tree.indices + node.begin, numObs, u_.data(),
+                          numCovariates_, y, weights, rho0,
+                          factorScratch_.data(), lower, c);
+  }
+
+  /// The draw from either side's factor: L'^-1 (v + sigma eps) in place of
+  /// v, \p out, for L in \p lower (row-major lower triangle) and eps
+  /// standard normal in coordinate order.
+  void drawGivenFactor(ext_rng* rng, double sigma, const double* lower,
+                       double* out) const {
+    std::size_t p = numParams();
+    for (std::size_t a = 0; a < p; ++a)
+      out[a] += sigma * ext_rng_simulateStandardNormal(rng);
+    solveLowerTriangularTransposed(lower, p, out);
+  }
 
   /// Bytes the crossproduct cache holds resident in member lists - vector
   /// capacity, not the live member count the budget prices. A footprint read
@@ -3249,6 +3494,10 @@ private:
   mutable std::vector<double> crossproductScratch_ = std::vector<double>(1),
     projectionScratch_ = std::vector<double>(1),
     rowScratch_ = std::vector<double>(1);
+  // The square-root factor's stacked system, (n_leaf + q + 1) (q + 2)
+  // doubles at the largest leaf below the switch so far; empty in a fit with
+  // none.
+  mutable std::vector<double> factorScratch_;
 };
 
 static_assert(VectorLeafModel<LinearGaussianLeaf>);

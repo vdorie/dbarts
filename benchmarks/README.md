@@ -18,6 +18,16 @@ Notes: `partitionIndices` rows include a per-rep index-array memcpy; subtract
 the `memcpyBaseline` rows. Instruction-set sweep covers scalar C through the
 host's maximum.
 
+`make linear_leaf_factor && ./linear_leaf_factor [accuracy|timing|all]` times
+one linear-leaf score call under the shipped leaf, cached and not, against a
+copy of its Cholesky path, that copy with fixed-size accumulators, and the
+square-root factor it takes below its switch, applied to every leaf; and
+prints each one's score error on the same build. It compiles with R's own
+C++20 flags and exits nonzero when a self-check fails.
+`make LAYOUT_PAD=<bytes>` moves its code by that much padding, to read a
+timing across code layouts; `BENCH_CELLS=g5:64,t9:512` times only those
+cells.
+
 ## kernels/pg_step - the accept-or-keep Polya-Gamma step against the exact sum
 
 Times one row's certified accept-or-keep step (src/bartcore/pgdensity.hpp) against today's exact sum of b

@@ -36,8 +36,23 @@ special case and keeps its own code path untouched.
   b_j ~ N(0, (scale / k)^2) on the standardized covariates. scale is
   node.scale / sqrt(numTrees) as today. No cross-coordinate prior
   correlation; the posterior is the usual ridge normal with
-  V = (U'WU / sigma^2 + P)^-1 solved by Cholesky of a (q+1) x (q+1)
-  block.
+  V = (U'WU / sigma^2 + P)^-1. With M = U'WU + ridge I, ridge =
+  (k / scale)^2 sigma^2, the leaf factors M by Cholesky of a (q+1) x (q+1)
+  block where theta = ridge / max_a M_aa is at least theta* = 25 eps /
+  1e-9 = 5.55e-6 (LinearGaussianLeaf::choleskyIsAccurate). Below it the
+  rounding of U'WU is no longer small against the ridge: on a leaf whose
+  covariates have no spread, Cholesky's pivots go negative near theta =
+  1e-16, and from k / scale near 1e-8 such leaves scored NaN. There the
+  leaf takes the square-root factor of the stacked system
+  [W^1/2 U, W^1/2 z; rho0 I, 0], rho0 = (k / scale) sigma, by Householder
+  reflections (ridgeRegressionFactor; Gill, Golub, Murray and Saunders
+  1974, eq. (6) and section 5.2), whose diagonal is at least rho0 and whose
+  quadratic form is at most z'Wz at any k. The bound on theta* is
+  measured: Cholesky's score erred by at most 8.2 eps / theta over 92 tied
+  and generic leaves, so by about 3e-10 at theta*, and no leaf of twelve
+  ordinary gaussian and logistic fits came within twenty times of it
+  (smallest theta 1.3e-4). Above theta* every value is as before, bit for
+  bit.
 
 Stage-4 (R surface) notes:
 
@@ -203,7 +218,9 @@ Original proposal follows.
   by birth/refreshSubtree. Accumulation is one pass over the leaf's
   index segment reading q raw columns.
 - Draws stay at tree granularity (sampleParametersAndSetFits): per leaf,
-  posterior mean/Cholesky solve plus q+1 standard normals. paramByNode
+  posterior mean by the factor of the Model section (Cholesky above
+  theta*, the square-root factor below) plus q+1 standard normals in the
+  same order on either side. paramByNode
   becomes (q+1) doubles per node (flat vector, stride q+1). Fits change
   from set-to-constant to a dot product per member observation; test
   fits and predict route as today then evaluate b0 + b'u.
@@ -261,6 +278,14 @@ O(n_leaf) today; q is expected to be 1-4 (a treatment arm, a running
 variable). Sampler<LinearGaussianLeaf> is a second template
 instantiation; compile time and .so size are the bounded risk from
 core-generalization.md and get measured at landing.
+
+Below theta* a leaf pays a gather of its members into a scratch of
+(n_leaf + q + 1)(q + 2) doubles and the reflections, about 1.2 to 1.9 times
+today's uncached score on x86 (the kernel bench,
+benchmarks/kernels/linear_leaf_factor.cpp); above it the cost is today's
+plus one division and a compare per score and draw. theta falls about as
+1 / rows, so at the default k a gaussian leaf crosses near 240,000 rows and a
+logistic one near 7 million (extrapolated, not run).
 
 ## Gates
 

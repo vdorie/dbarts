@@ -391,3 +391,54 @@ for (family in c("gaussian", "student")) {
   )
 }
 rm(family, live, twin)
+
+# A small k leaves a linear leaf whose rows share one covariate value close to
+# singular: a logistic fit with k near 1e-8 on a four-level leaf covariate the
+# trees also split on, and one at an offset of 1e9, whose leaves take tiny
+# weights. Both used to give non-finite fits on most draws.
+local({
+  set.seed(20261211L)
+  n <- 80L
+  x <- data.frame(
+    x1 = runif(n),
+    x2 = runif(n),
+    x3 = runif(n),
+    xd = sample(0:3, n, TRUE)
+  )
+  control <- dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    n.samples = 1L,
+    updateState = FALSE
+  )
+  set.seed(1)
+  data <- cbind(x, y = rbinom(n, 1, 0.5))
+  sampler <- dbarts(
+    y ~ .,
+    data,
+    family = "logistic",
+    n.trees = 5L,
+    control = control,
+    leaf.prior = linear("xd", k = chi(1.5, 1e-8))
+  )
+  expect_true(
+    all(is.finite(sampler$run(0L, 200L)$train)),
+    info = "logistic fit at a small k on a discrete leaf covariate"
+  )
+
+  set.seed(1)
+  data <- cbind(x[c("x1", "x2", "x3")], y = rbinom(n, 1, 0.5))
+  sampler <- dbarts(
+    y ~ .,
+    data,
+    family = "logistic",
+    offset = rep(1e9, n),
+    n.trees = 5L,
+    control = control,
+    leaf.prior = linear("x1", k = chi(1.5, 2))
+  )
+  expect_true(
+    all(is.finite(sampler$run(0L, 100L)$train)),
+    info = "logistic fit at a large offset"
+  )
+})

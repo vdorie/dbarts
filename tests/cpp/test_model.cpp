@@ -2130,7 +2130,7 @@ static void testLinearLeafDraw(ext_rng* rng) {
   checkNear(sumSq[2] / numDraws - mean1 * mean1, expectedCov[2], 1e-4,
             "posterior draw variance, slope");
 
-  // an infinite k pins the coefficients at zero through the infinite ridge
+  // an infinite k pins the coefficients at zero
   leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), HUGE_VAL,
                                 f.sigmaSq, 0, draw);
   check(draw[0] == 0.0 && draw[1] == 0.0, "linear leaf draw at infinite k");
@@ -2150,6 +2150,668 @@ static void testLinearLeafDraw(ext_rng* rng) {
   check(draw[0] == 0.0 && draw[1] == 0.0, "empty leaf draws a zero block");
 
   printf("ok: linear leaf draw\n");
+}
+
+// ---- The linear leaf below its switch: the square-root factor ----
+
+// Rows of a linear leaf as ridgeRegressionFactor reads them: covariates
+// row-major, q to a row, with the members in row order.
+struct FactorRows {
+  size_t q = 0;
+  std::vector<double> u, z, w;
+  std::vector<index_t> members;
+
+  explicit FactorRows(size_t numCovariates) : q(numCovariates) {}
+  size_t n() const { return z.size(); }
+  void add(const std::vector<double>& row, double weight, double response) {
+    members.push_back(static_cast<index_t>(z.size()));
+    u.insert(u.end(), row.begin(), row.end());
+    w.push_back(weight);
+    z.push_back(response);
+  }
+  // design row i, (1, u_i)
+  std::vector<double> design(size_t i) const {
+    std::vector<double> x(1, 1.0);
+    x.insert(x.end(), u.begin() + i * q, u.begin() + (i + 1) * q);
+    return x;
+  }
+  // Sum w |x|^2, the leaf's total weighted squared design
+  double weightedSquares() const {
+    double sum = 0.0;
+    for (size_t i = 0; i < n(); ++i)
+      for (double x : design(i)) sum += w[i] * x * x;
+    return sum;
+  }
+  double weightedResponseSquares() const {
+    double sum = 0.0;
+    for (size_t i = 0; i < n(); ++i) sum += w[i] * z[i] * z[i];
+    return sum;
+  }
+};
+
+// The factor of a leaf's rows and the score the leaf takes from it,
+// sum_j (log rho0 - log R_jj) + 0.5 ||c||^2 / sigma^2.
+struct RowsFactor {
+  std::vector<double> lower, c;
+  double score;
+};
+static RowsFactor factorRows(const FactorRows& rows, double rho0,
+                             double sigmaSq) {
+  size_t p = rows.q + 1;
+  RowsFactor result{std::vector<double>(p * p, 0.0), std::vector<double>(p),
+                    0.0};
+  std::vector<double> scratch((rows.n() + p) * (p + 1));
+  ridgeRegressionFactor(rows.members.data(), rows.n(), rows.u.data(), rows.q,
+                        rows.z.data(), rows.w.data(), rho0, scratch.data(),
+                        result.lower.data(), result.c.data());
+  double quadraticForm = 0.0;
+  for (size_t j = 0; j < p; ++j) {
+    result.score += std::log(rho0) - std::log(result.lower[j * p + j]);
+    quadraticForm += result.c[j] * result.c[j];
+  }
+  result.score += 0.5 * quadraticForm / sigmaSq;
+  return result;
+}
+
+// log det A and v'A^-1 v for a symmetric positive definite A (row-major n x
+// n), by L D L' in double-double: independent of the engine's factors.
+static void ddLogDetAndQuadratic(std::vector<ddouble::DD> a,
+                                 std::vector<ddouble::DD> v, size_t n,
+                                 double* logDet, double* quadratic) {
+  using namespace ddouble;
+  std::vector<DD> d(n);
+  for (size_t j = 0; j < n; ++j) {
+    DD pivot = a[j * n + j];
+    for (size_t k = 0; k < j; ++k)
+      pivot = sub(pivot, mul(mul(a[j * n + k], a[j * n + k]), d[k]));
+    d[j] = pivot;
+    for (size_t i = j + 1; i < n; ++i) {
+      DD value = a[i * n + j];
+      for (size_t k = 0; k < j; ++k)
+        value = sub(value, mul(mul(a[i * n + k], a[j * n + k]), d[k]));
+      a[i * n + j] = div(value, pivot);
+    }
+  }
+  *logDet = 0.0;
+  DD sum = fromDouble(0.0);
+  for (size_t i = 0; i < n; ++i) {
+    for (size_t k = 0; k < i; ++k) v[i] = sub(v[i], mul(a[i * n + k], v[k]));
+    sum = add(sum, div(mul(v[i], v[i]), d[i]));
+    *logDet += std::log(d[i].hi) + d[i].lo / d[i].hi;
+  }
+  *quadratic = toDouble(sum);
+}
+
+// The leaf's score in double-double from its normal equations, M = X'WX +
+// rho0^2 I, accurate wherever X'WX is well conditioned (full rank):
+// p log rho0 - 0.5 log det M + 0.5 b'M^-1 b / sigma^2.
+static double referenceScoreFullRank(const FactorRows& rows, double rho0,
+                                     double sigmaSq) {
+  using namespace ddouble;
+  size_t p = rows.q + 1;
+  std::vector<DD> m(p * p, fromDouble(0.0)), b(p, fromDouble(0.0));
+  for (size_t i = 0; i < rows.n(); ++i) {
+    std::vector<double> x = rows.design(i);
+    for (size_t a = 0; a < p; ++a) {
+      DD wx = twoProd(rows.w[i], x[a]);
+      b[a] = add(b[a], mul(wx, rows.z[i]));
+      for (size_t c = 0; c < p; ++c) m[a * p + c] = add(m[a * p + c], mul(wx, x[c]));
+    }
+  }
+  for (size_t a = 0; a < p; ++a) m[a * p + a] = add(m[a * p + a], twoProd(rho0, rho0));
+  double logDet, quadratic;
+  ddLogDetAndQuadratic(m, b, p, &logDet, &quadratic);
+  return static_cast<double>(p) * std::log(rho0) - 0.5 * logDet +
+         0.5 * quadratic / sigmaSq;
+}
+
+// The same score through the n x n dual, for fewer rows than coefficients:
+// with A = W^1/2 X, G = A A' and y = W^1/2 z, det M = rho0^(2 (p - n))
+// det(G + rho0^2 I) and b'M^-1 b = y'y - rho0^2 y'(G + rho0^2 I)^-1 y, so
+// n log rho0 - 0.5 log det(G + rho0^2 I)
+//   + 0.5 (y'y - rho0^2 y'(G + rho0^2 I)^-1 y) / sigma^2,
+// G full rank for rows in general position. G_ij is sqrt(w_i) sqrt(w_j)
+// x_i'x_j, each root in double-double: at a weight of 1e-300, w_i w_j
+// underflows, and log det W + log det(X X' + rho0^2 W^-1) cancels.
+static double referenceScoreDual(const FactorRows& rows, double rho0,
+                                 double sigmaSq) {
+  using namespace ddouble;
+  size_t n = rows.n();
+  std::vector<DD> root(n), g(n * n), y(n);
+  DD yy = fromDouble(0.0);
+  for (size_t i = 0; i < n; ++i) {
+    root[i] = ddouble::sqrt(fromDouble(rows.w[i]));
+    y[i] = mul(root[i], rows.z[i]);
+    yy = add(yy, mul(twoProd(rows.w[i], rows.z[i]), rows.z[i]));
+  }
+  for (size_t i = 0; i < n; ++i) {
+    std::vector<double> xi = rows.design(i);
+    for (size_t j = 0; j < n; ++j) {
+      std::vector<double> xj = rows.design(j);
+      DD dot = fromDouble(0.0);
+      for (size_t a = 0; a < xi.size(); ++a)
+        dot = add(dot, twoProd(xi[a], xj[a]));
+      g[i * n + j] = mul(mul(dot, root[i]), root[j]);
+    }
+    g[i * n + i] = add(g[i * n + i], twoProd(rho0, rho0));
+  }
+  double logDet, quadratic;
+  ddLogDetAndQuadratic(g, y, n, &logDet, &quadratic);
+  double fitted = toDouble(sub(yy, mul(twoProd(rho0, rho0), quadratic)));
+  return static_cast<double>(n) * std::log(rho0) - 0.5 * logDet +
+         0.5 * fitted / sigmaSq;
+}
+
+// The closed form for rows sharing one design row x, the one-row leaf
+// included: with W = Sum w and S = Sum w z, M = W x x' + rho0^2 I, so
+// log rho0 - 0.5 log(W |x|^2 + rho0^2)
+//   + 0.5 S^2 |x|^2 / (sigma^2 (W |x|^2 + rho0^2)).
+// Rows of weight 0 may sit anywhere in the leaf with any covariates.
+static double referenceScoreTied(const FactorRows& rows, double rho0,
+                                 double sigmaSq) {
+  using namespace ddouble;
+  DD weight = fromDouble(0.0), sum = fromDouble(0.0), squares = fromDouble(0.0);
+  std::vector<double> x;
+  for (size_t i = 0; i < rows.n(); ++i) {
+    if (rows.w[i] == 0.0) continue;
+    if (x.empty()) x = rows.design(i);
+    weight = add(weight, rows.w[i]);
+    sum = add(sum, twoProd(rows.w[i], rows.z[i]));
+  }
+  for (double value : x) squares = add(squares, twoProd(value, value));
+  DD denominator = add(mul(weight, squares), twoProd(rho0, rho0));
+  DD quadratic = div(mul(mul(sum, sum), squares), denominator);
+  return std::log(rho0) -
+         0.5 * (std::log(denominator.hi) + denominator.lo / denominator.hi) +
+         0.5 * toDouble(quadratic) / sigmaSq;
+}
+
+// How far a factor's score may lie from its reference: 64 eps of the terms
+// it sums (the score itself, p log rho0 and 0.5 z'Wz / sigma^2, any of which
+// may dwarf a score that cancels), and on a leaf whose rows do not span its
+// coefficients 64 eps sqrt(Sum w |x|^2) / rho0 more, the rounding of its data
+// against the ridge that separates it from singular, which no factor removes.
+// The measured errors stay below a tenth of it.
+static double factorTolerance(const FactorRows& rows, double rho0,
+                              double sigmaSq, double reference,
+                              bool rankDeficient) {
+  double size = std::max({1.0, std::fabs(reference),
+                          static_cast<double>(rows.q + 1) *
+                            std::fabs(std::log(rho0)),
+                          0.5 * rows.weightedResponseSquares() / sigmaSq});
+  double tolerance = 64.0 * DBL_EPSILON * size;
+  if (rankDeficient)
+    tolerance += 64.0 * DBL_EPSILON * std::sqrt(rows.weightedSquares()) / rho0;
+  return tolerance;
+}
+
+// Uniform on (lo, hi) from the test's own stream.
+static double uniformIn(ext_rng* rng, double lo, double hi) {
+  return lo + (hi - lo) * ext_rng_simulateContinuousUniform(rng);
+}
+
+// tied rows: count rows at one covariate row near u = -1
+static void addTiedRows(FactorRows& rows, size_t count, ext_rng* rng) {
+  std::vector<double> tie(rows.q);
+  for (size_t j = 0; j < rows.q; ++j) tie[j] = uniformIn(rng, -1.1, -0.9);
+  for (size_t i = 0; i < count; ++i)
+    rows.add(tie, uniformIn(rng, 0.2, 1.0),
+             ext_rng_simulateStandardNormal(rng));
+}
+
+static void addGenericRows(FactorRows& rows, size_t count, ext_rng* rng) {
+  for (size_t i = 0; i < count; ++i) {
+    std::vector<double> row(rows.q);
+    for (double& value : row) value = ext_rng_simulateStandardNormal(rng);
+    rows.add(row, uniformIn(rng, 0.2, 1.0), ext_rng_simulateStandardNormal(rng));
+  }
+}
+
+// A linear leaf over one node holding all n rows, its q covariate columns
+// given column-major and standardized by the leaf over every row; rows of
+// weight 0 give a tied leaf's columns their spread.
+struct LinearNodeFixture {
+  ColumnStore store;
+  std::vector<index_t> indexBuffer;
+  Tree tree;
+  LinearGaussianLeaf leaf;
+  std::vector<double> z, w;
+
+  LinearNodeFixture(const std::vector<double>& x, size_t n, size_t q,
+                    std::vector<double> response, std::vector<double> weights,
+                    double scale)
+    : indexBuffer(n), z(std::move(response)), w(std::move(weights)) {
+    std::vector<size_t> columns(q);
+    for (size_t j = 0; j < q; ++j) columns[j] = j;
+    built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(), q));
+    tree.initialize(indexBuffer.data(), n);
+    leaf.scale = scale;
+    leaf.initialize(store, columns.data(), q);
+  }
+  // the node's rows as the leaf reads them
+  FactorRows rows() const {
+    size_t q = leaf.numCovariates(), n = z.size();
+    FactorRows result(q);
+    const double* u = TestPeer::linearCovariates(leaf);
+    for (size_t i = 0; i < n; ++i)
+      result.add(std::vector<double>(u + i * q, u + (i + 1) * q), w[i], z[i]);
+    return result;
+  }
+};
+
+// The linear leaf's square-root factor at k / scale from 1 to 1e-300, on the
+// free function and through the leaf, against references accurate at the
+// tested k: the closed form for one-row and tied leaves, the one-column leaf
+// with its column scaled by sqrt 2 for a duplicated column, the dual form
+// for fewer rows than coefficients (and for a one-row leaf behind a lighter
+// row), and the normal equations in double-double for full-rank leaves. At
+// every k the factor's diagonal is at least rho0 to rounding, ||c||^2 is at
+// most z'Wz to rounding, and the score is finite and within factorTolerance
+// of the reference.
+static void testLinearLeafFactorAtEveryK() {
+  const double kOverScales[] = {1.0,   1e-2,  1e-4,  1e-6,   1e-8,
+                                1e-9,  1e-10, 1e-12, 1e-14,  1e-16,
+                                1e-20, 1e-100, 1e-160, 1e-200, 1e-300};
+  const double sigmaSqs[] = {1.0, 0.04};
+  const bool calibrate = std::getenv("LLO_CALIBRATE") != nullptr;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261213);
+
+  enum class Reference { tied, dual, fullRank, duplicated };
+  struct Leaf {
+    const char* label;
+    FactorRows rows;
+    Reference reference;
+    bool rankDeficient;
+  };
+  std::vector<Leaf> leaves;
+  {
+    FactorRows rows(1);
+    rows.add({-0.7}, 0.6, 0.8);
+    leaves.push_back({"one row", rows, Reference::tied, false});
+  }
+  for (double first : {0.0, 1.0e-300, 1.0e-4}) {
+    FactorRows rows(1);
+    rows.add({0.4}, first, 1.3);
+    rows.add({-0.7}, 0.6, 0.8);
+    leaves.push_back({first == 0.0      ? "one row behind weight 0"
+                      : first < 1.0e-10 ? "one row behind weight 1e-300"
+                                        : "one row behind weight 1e-4",
+                      rows, first == 0.0 ? Reference::tied : Reference::dual,
+                      false});
+  }
+  for (size_t q : {1, 4})
+    for (size_t count : {24, 1000, 10000}) {
+      FactorRows rows(q);
+      addTiedRows(rows, count, rng);
+      leaves.push_back({count == 24     ? (q == 1 ? "24 tied rows, q = 1"
+                                                  : "24 tied rows, q = 4")
+                        : count == 1000 ? (q == 1 ? "1000 tied rows, q = 1"
+                                                  : "1000 tied rows, q = 4")
+                        : (q == 1       ? "10000 tied rows, q = 1"
+                                        : "10000 tied rows, q = 4"),
+                        rows, Reference::tied, true});
+    }
+  {
+    FactorRows rows(2);
+    for (size_t i = 0; i < 40; ++i) {
+      double u = ext_rng_simulateStandardNormal(rng);
+      rows.add({u, u}, uniformIn(rng, 0.2, 1.0),
+               ext_rng_simulateStandardNormal(rng));
+    }
+    leaves.push_back({"duplicated column", rows, Reference::duplicated, true});
+  }
+  {
+    FactorRows rows(8);
+    addGenericRows(rows, 5, rng);
+    leaves.push_back({"5 rows, q = 8", rows, Reference::dual, false});
+  }
+  for (size_t q : {1, 16}) {
+    FactorRows rows(q);
+    addGenericRows(rows, q == 1 ? 40 : 200, rng);
+    leaves.push_back({q == 1 ? "40 rows, q = 1" : "200 rows, q = 16", rows,
+                      Reference::fullRank, false});
+  }
+
+  for (const Leaf& leaf : leaves) {
+    size_t p = leaf.rows.q + 1;
+    double zwz = leaf.rows.weightedResponseSquares();
+    bool finite = true, diagonalHeld = true, bounded = true, accurate = true;
+    for (double sigmaSq : sigmaSqs)
+      for (double kOverScale : kOverScales) {
+        double rho0 = kOverScale * std::sqrt(sigmaSq);
+        RowsFactor factor = factorRows(leaf.rows, rho0, sigmaSq);
+        double reference = 0.0;
+        switch (leaf.reference) {
+        case Reference::tied:
+          reference = referenceScoreTied(leaf.rows, rho0, sigmaSq);
+          break;
+        case Reference::dual:
+          reference = referenceScoreDual(leaf.rows, rho0, sigmaSq);
+          break;
+        case Reference::fullRank:
+          reference = referenceScoreFullRank(leaf.rows, rho0, sigmaSq);
+          break;
+        case Reference::duplicated: {
+          FactorRows scaled(1);
+          for (size_t i = 0; i < leaf.rows.n(); ++i)
+            scaled.add({std::sqrt(2.0) * leaf.rows.u[2 * i]}, leaf.rows.w[i],
+                       leaf.rows.z[i]);
+          reference = referenceScoreFullRank(scaled, rho0, sigmaSq);
+          break;
+        }
+        }
+        double cSquared = 0.0;
+        for (size_t j = 0; j < p; ++j) {
+          diagonalHeld &= factor.lower[j * p + j] >= rho0 * (1.0 - 4.0 * DBL_EPSILON);
+          cSquared += factor.c[j] * factor.c[j];
+        }
+        bounded &= cSquared <= zwz * (1.0 + static_cast<double>(leaf.rows.n() * p) * DBL_EPSILON);
+        finite &= std::isfinite(factor.score);
+        double error = std::fabs(factor.score - reference);
+        double tolerance = factorTolerance(leaf.rows, rho0, sigmaSq, reference,
+                                           leaf.rankDeficient);
+        accurate &= error <= tolerance;
+        if (calibrate)
+          printf("CAL;%s;%g;%g;%.17g;%.3e;%.3e\n", leaf.label, sigmaSq,
+                 kOverScale, reference, error, error / tolerance);
+      }
+    char what[160];
+    snprintf(what, sizeof(what), "linear factor of %s is finite at every k",
+             leaf.label);
+    check(finite, what);
+    snprintf(what, sizeof(what), "linear factor of %s keeps R_jj >= rho0",
+             leaf.label);
+    check(diagonalHeld, what);
+    snprintf(what, sizeof(what), "linear factor of %s keeps ||c||^2 <= z'Wz",
+             leaf.label);
+    check(bounded, what);
+    snprintf(what, sizeof(what),
+             "linear factor of %s scores to its reference at every k",
+             leaf.label);
+    check(accurate, what);
+  }
+  ext_rng_destroy(rng);
+
+  printf("ok: linear leaf factor at every k\n");
+}
+
+// Leaves whose rows share one covariate row, through the leaf: a one-row leaf
+// and tied leaves of 24 rows at q = 1 and 4, each beside as many rows of
+// weight 0 at another value, which give the leaf's columns their spread and
+// put the tied value near u = -1. Below the switch the leaf's score lies
+// within the factor's tolerance of the closed form, and score and draw are
+// finite at every k; above it (k / scale = 1) Cholesky scores as accurately.
+static void testLinearLeafFactorThroughTheLeaf() {
+  const double kOverScales[] = {1.0,   1e-4,   1e-8,   1e-12,  1e-20,
+                                1e-100, 1e-160, 1e-200, 1e-300};
+  const double scale = 0.5 / std::sqrt(10.0);
+  const bool calibrate = std::getenv("LLO_CALIBRATE") != nullptr;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261214);
+  struct Case {
+    size_t rows, q;
+  };
+  for (Case c : {Case{1, 1}, Case{24, 1}, Case{24, 4}}) {
+    size_t n = 2 * c.rows;
+    std::vector<double> x(n * c.q), z(n), w(n);
+    for (size_t j = 0; j < c.q; ++j) {
+      double tie = uniformIn(rng, -1.0, 1.0);
+      for (size_t i = 0; i < n; ++i) x[i + j * n] = i < c.rows ? tie : tie + 1.0;
+    }
+    for (size_t i = 0; i < n; ++i) {
+      z[i] = ext_rng_simulateStandardNormal(rng);
+      w[i] = i < c.rows ? uniformIn(rng, 0.2, 1.0) : 0.0;
+    }
+    LinearNodeFixture f(x, n, c.q, z, w, scale);
+    FactorRows rows = f.rows();
+    bool finite = true, accurate = true;
+    std::vector<double> draw(c.q + 1);
+    for (double sigmaSq : {1.0, 0.04})
+      for (double kOverScale : kOverScales) {
+        double k = kOverScale * scale, rho0 = kOverScale * std::sqrt(sigmaSq);
+        double score = f.leaf.logIntegratedLikelihoodForNode(
+          f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+                                        k, sigmaSq, 0, draw.data());
+        double reference = referenceScoreTied(rows, rho0, sigmaSq);
+        finite &= std::isfinite(score);
+        for (double value : draw) finite &= std::isfinite(value);
+        double error = std::fabs(score - reference);
+        double tolerance =
+          factorTolerance(rows, rho0, sigmaSq, reference, c.rows > 1);
+        accurate &= error <= tolerance;
+        if (calibrate)
+          printf("CAL;through the leaf, %zu rows, q = %zu;%g;%g;%.17g;%.3e;%.3e\n",
+                 c.rows, c.q, sigmaSq, kOverScale, reference, error,
+                 error / tolerance);
+      }
+    char what[160];
+    snprintf(what, sizeof(what),
+             "linear leaf of %zu tied rows, q = %zu, scores and draws finite "
+             "values at every k",
+             c.rows, c.q);
+    check(finite, what);
+    snprintf(what, sizeof(what),
+             "linear leaf of %zu tied rows, q = %zu, scores to the closed form "
+             "at every k",
+             c.rows, c.q);
+    check(accurate, what);
+  }
+  ext_rng_destroy(rng);
+
+  printf("ok: linear leaf factor through the leaf\n");
+}
+
+// A one-row linear leaf (q = 1) below the switch against its closed forms.
+// With x = (1, u), weight w, response z and r = rho0^2, M = w x x' + r I has
+// the Cholesky factor L_11 = sqrt(w + r), L_21 = w u / L_11 and
+// L_22 = rho0 sqrt((w |x|^2 + r) / (w + r)), c = L^-1 b with b = w z x is
+// (w z / L_11, w z u rho0 / ((w + r) sqrt((w |x|^2 + r) / (w + r)))), and the
+// posterior mean is w z x / (r + w |x|^2): no closed form cancels, so each
+// holds its accuracy at any k. The factor's R' and c match them, and the
+// leaf's draw at seeded normals is the mean plus sigma R^-1 eps, at k / scale
+// from 1e-8 to 1e-12, 1e-160 and 1e-300, sigma^2 1 and 0.04.
+static void testLinearLeafOneRowPosterior() {
+  const double scale = 0.5 / std::sqrt(10.0);
+  // the data row, then a row of weight 0 that gives the column its spread
+  std::vector<double> x = {0.3, 1.1}, z = {0.8, -0.4}, w = {0.6, 0.0};
+  LinearNodeFixture f(x, 2, 1, z, w, scale);
+  double u = TestPeer::linearCovariates(f.leaf)[0];
+  double weight = w[0], response = z[0], squares = 1.0 + u * u;
+  FactorRows rows = f.rows();
+
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261215);
+  ext_rng_setSeed(replayRng, 20261215);
+  bool factorMatches = true, drawMatches = true;
+  for (double sigmaSq : {1.0, 0.04})
+    for (double kOverScale :
+         {1e-8, 1e-9, 1e-10, 1e-11, 1e-12, 1e-160, 1e-300}) {
+      double sigma = std::sqrt(sigmaSq), rho0 = kOverScale * sigma;
+      double r = rho0 * rho0;
+      double l11 = std::sqrt(weight + r), l21 = weight * u / l11;
+      double root = std::sqrt((weight * squares + r) / (weight + r));
+      double l22 = rho0 * root;
+      double c0 = weight * response / l11;
+      double c1 = weight * response * u * rho0 / ((weight + r) * root);
+      RowsFactor factor = factorRows(rows, rho0, sigmaSq);
+      auto near = [](double a, double b) {
+        return std::fabs(a - b) <= 1e-13 * std::fabs(b);
+      };
+      factorMatches &= near(factor.lower[0], l11) &&
+                       near(factor.lower[2], l21) &&
+                       near(factor.lower[3], l22) && near(factor.c[0], c0) &&
+                       near(factor.c[1], c1);
+
+      double out[2];
+      f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(),
+                                      kOverScale * scale, sigmaSq, 0, out);
+      double e0 = ext_rng_simulateStandardNormal(replayRng);
+      double e1 = ext_rng_simulateStandardNormal(replayRng);
+      // R = L' upper: back solve R d = e
+      double d1 = e1 / l22, d0 = (e0 - l21 * d1) / l11;
+      double meanScale = weight * response / (r + weight * squares);
+      double expected[2] = {meanScale + sigma * d0, meanScale * u + sigma * d1};
+      for (int a = 0; a < 2; ++a)
+        drawMatches &= std::fabs(out[a] - expected[a]) <=
+                       1e-12 * (std::fabs(expected[a]) + sigma * std::fabs(d1));
+    }
+  check(factorMatches, "one-row linear factor matches its closed form");
+  check(drawMatches,
+        "one-row linear draw is the closed-form mean plus sigma R^-1 eps");
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: linear leaf one-row posterior\n");
+}
+
+// The linear leaf's switch between Cholesky and the square-root factor,
+// pinned from both sides. The predicate at theta = theta* (1 -/+ 2^-50) on an
+// M whose diagonal entries differ, so theta must be taken against the
+// largest. A one-row leaf a relative 2^-30 either side of theta*, and one far
+// above it, scored and drawn: each bit for bit its side's path, run here
+// through the leaf's own arithmetic with the switch overridden, the two paths
+// differing there, so the leaf's agreement shows which ran.
+static void testLinearLeafSwitch() {
+  const double thetaStar = TestPeer::minCholeskyRelativeRidge();
+  {
+    // M's largest diagonal entry 1, first and then last, so theta = ridge
+    // exactly, a relative 2^-50 (four units in the last place) from theta*
+    for (double side : {1.0 - 0x1p-50, 1.0 + 0x1p-50})
+      for (bool largestFirst : {true, false}) {
+        double m[4] = {largestFirst ? 1.0 : 1.0 / 3.0, 0.0, 0.0,
+                       largestFirst ? 1.0 / 3.0 : 1.0};
+        check(TestPeer::choleskyIsAccurate(m, 2, thetaStar * side) ==
+                (side > 1.0),
+              "linear switch is theta = ridge / max M_aa against theta*");
+      }
+    double m[4] = {1.0 + 1e-300, 0.0, 0.0, 1.0};
+    check(!TestPeer::choleskyIsAccurate(m, 2, 1e-300) &&
+            TestPeer::choleskyIsAccurate(m, 2, 0.5),
+          "linear switch sends small ridges to the factor, large to Cholesky");
+    double overflow[4] = {HUGE_VAL, 0.0, 0.0, HUGE_VAL};
+    check(!TestPeer::choleskyIsAccurate(overflow, 2, HUGE_VAL),
+          "linear switch sends an overflowing ridge to the factor");
+  }
+
+  const double scale = 0.5 / std::sqrt(10.0), sigmaSq = 0.04;
+  std::vector<double> x = {0.3, 1.1}, z = {0.8, -0.4}, w = {0.6, 0.0};
+  LinearNodeFixture f(x, 2, 1, z, w, scale);
+  double u = TestPeer::linearCovariates(f.leaf)[0];
+  // U'WU's largest diagonal entry is w (u^2 < 1); theta = ridge / (w + ridge)
+  check(u * u < 1.0, "switch fixture's intercept carries M's largest entry");
+  auto kAt = [&](double theta) {
+    double ridge = theta * w[0] / (1.0 - theta);
+    return std::sqrt(ridge / sigmaSq) * scale;
+  };
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261216);
+  ext_rng_setSeed(replayRng, 20261216);
+  struct Side {
+    double theta;
+    bool cholesky;
+    const char* label;
+  };
+  for (Side side : {Side{thetaStar * (1.0 + 0x1p-30), true, "just above"},
+                    Side{thetaStar * (1.0 - 0x1p-30), false, "just below"},
+                    Side{1e-2, true, "far above"}}) {
+    double k = kAt(side.theta);
+    check(TestPeer::linearTakesCholesky(f.leaf, f.tree, f.z.data(), f.w.data(),
+                                        k, sigmaSq, 0) == side.cholesky,
+          "switch fixture lies on the side it names");
+    double score = f.leaf.logIntegratedLikelihoodForNode(
+      f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+    double byCholesky = TestPeer::linearScoreByPath(
+      f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0, true);
+    double byFactor = TestPeer::linearScoreByPath(
+      f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0, false);
+    double draw[2], drawCholesky[2], drawFactor[2];
+    f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), k,
+                                    sigmaSq, 0, draw);
+    ext_rng_setSeed(replayRng, 20261216);
+    TestPeer::linearDrawByPath(f.leaf, replayRng, f.tree, f.z.data(),
+                               f.w.data(), k, sigmaSq, 0, true, drawCholesky);
+    ext_rng_setSeed(replayRng, 20261216);
+    TestPeer::linearDrawByPath(f.leaf, replayRng, f.tree, f.z.data(),
+                               f.w.data(), k, sigmaSq, 0, false, drawFactor);
+    ext_rng_setSeed(drawRng, 20261216);
+    char what[160];
+    if (side.theta < 1e-3) {
+      snprintf(what, sizeof(what), "linear paths differ %s the switch",
+               side.label);
+      check(byCholesky != byFactor && (drawCholesky[0] != drawFactor[0] ||
+                                       drawCholesky[1] != drawFactor[1]),
+            what);
+    }
+    const double* expected = side.cholesky ? drawCholesky : drawFactor;
+    snprintf(what, sizeof(what), "linear leaf %s the switch takes %s",
+             side.label, side.cholesky ? "Cholesky" : "the factor");
+    check(score == (side.cholesky ? byCholesky : byFactor) &&
+            draw[0] == expected[0] && draw[1] == expected[1],
+          what);
+  }
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: linear leaf switch\n");
+}
+
+// The linear leaf's limits: at an infinite k the score is 0 and the draw 0
+// after its p normals, on both sides of where the switch would fall; a NaN k
+// or sigma gives a NaN score and draw rather than a limit.
+static void testLinearLeafLimits() {
+  LinearLeafFixture f;
+  LinearGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1);
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261217);
+  ext_rng_setSeed(replayRng, 20261217);
+
+  double draw[2] = {1.0, 1.0};
+  check(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+                                            HUGE_VAL, f.sigmaSq, 0) == 0.0,
+        "linear score at infinite k is 0");
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(),
+                                HUGE_VAL, f.sigmaSq, 0, draw);
+  ext_rng_simulateStandardNormal(replayRng);
+  ext_rng_simulateStandardNormal(replayRng);
+  check(draw[0] == 0.0 && draw[1] == 0.0 &&
+          ext_rng_simulateStandardNormal(drawRng) ==
+            ext_rng_simulateStandardNormal(replayRng),
+        "linear draw at infinite k is 0 after p normals");
+
+  // k / scale = 1e160: the ridge overflows, rho0 does not, and the factor
+  // gives the score its finite value
+  double kHuge = 1e160 * f.scale;
+  double score = leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(),
+                                                     f.w.data(), kHuge,
+                                                     f.sigmaSq, 0);
+  check(std::isfinite(score) && std::fabs(score) < 1e-300,
+        "linear score where only the ridge overflows is finite, near 0");
+
+  double nan = std::numeric_limits<double>::quiet_NaN();
+  for (bool nanK : {true, false}) {
+    double k = nanK ? nan : f.k, sigmaSq = nanK ? f.sigmaSq : nan;
+    check(std::isnan(leaf.logIntegratedLikelihoodForNode(
+            f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0)),
+          nanK ? "linear score at a NaN k is NaN"
+               : "linear score at a NaN sigma is NaN");
+    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), k,
+                                  sigmaSq, 0, draw);
+    check(std::isnan(draw[0]) && std::isnan(draw[1]),
+          nanK ? "linear draw at a NaN k is NaN"
+               : "linear draw at a NaN sigma is NaN");
+  }
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: linear leaf limits\n");
 }
 
 // The U'WU crossproduct cache must be invisible: a warm score or draw is
@@ -12136,6 +12798,11 @@ void runModelTests(ext_rng* rng) {
   testSampleFromPrior(rng);
   testLinearLeafMarginal();
   testLinearLeafDraw(rng);
+  testLinearLeafFactorAtEveryK();
+  testLinearLeafFactorThroughTheLeaf();
+  testLinearLeafOneRowPosterior();
+  testLinearLeafSwitch();
+  testLinearLeafLimits();
   testLinearLeafStatisticsCache();
   testLinearLeafStatisticsCachePrune();
   testLinearLeafWide(rng);

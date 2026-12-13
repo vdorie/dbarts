@@ -783,6 +783,76 @@ struct TestPeer {
   static std::size_t statisticsCacheUsedBytes(const LinearGaussianLeaf& leaf) {
     return leaf.statisticsCacheUsedBytes_;
   }
+  /// The linear leaf's standardized training covariates, row-major.
+  static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
+    return leaf.u_.data();
+  }
+  static double minCholeskyRelativeRidge() {
+    return LinearGaussianLeaf::minCholeskyRelativeRidge;
+  }
+  static bool choleskyIsAccurate(const double* m, std::size_t p,
+                                 double ridge) {
+    return LinearGaussianLeaf::choleskyIsAccurate(m, p, ridge);
+  }
+  /// The linear leaf's M for a node, U'WU + ridge I, into its crossproduct
+  /// scratch and b into \p b, as the score and the draw form them; returns
+  /// the ridge.
+  static double linearNodeSystem(const LinearGaussianLeaf& leaf,
+                                 const Tree& tree, const double* y,
+                                 const double* weights, double k,
+                                 double residualVariance, int32_t nodeIndex,
+                                 double* b) {
+    std::size_t p = leaf.numParams();
+    double* crossproduct = leaf.crossproductScratch_.data();
+    leaf.accumulateNodeStatistics(tree, y, weights, nodeIndex, crossproduct,
+                                  b);
+    double ridge = (k / leaf.scale) * (k / leaf.scale) * residualVariance;
+    for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
+    return ridge;
+  }
+  /// Which side of the switch a node's M falls on.
+  static bool linearTakesCholesky(const LinearGaussianLeaf& leaf,
+                                  const Tree& tree, const double* y,
+                                  const double* weights, double k,
+                                  double residualVariance, int32_t nodeIndex) {
+    double ridge = linearNodeSystem(leaf, tree, y, weights, k,
+                                    residualVariance, nodeIndex,
+                                    leaf.projectionScratch_.data());
+    return LinearGaussianLeaf::choleskyIsAccurate(
+      leaf.crossproductScratch_.data(), leaf.numParams(), ridge);
+  }
+  /// A node's score by the path \p cholesky names, whichever side of the
+  /// switch it lies on, through the leaf's own arithmetic.
+  static double linearScoreByPath(const LinearGaussianLeaf& leaf,
+                                  const Tree& tree, const double* y,
+                                  const double* weights, double k,
+                                  double residualVariance, int32_t nodeIndex,
+                                  bool cholesky) {
+    double ridge = linearNodeSystem(leaf, tree, y, weights, k,
+                                    residualVariance, nodeIndex,
+                                    leaf.projectionScratch_.data());
+    double rho0 = (k / leaf.scale) * std::sqrt(residualVariance);
+    return cholesky ? leaf.scoreAboveSwitch(ridge, residualVariance)
+                    : leaf.scoreBelowSwitch(tree, y, weights, residualVariance,
+                                            nodeIndex, rho0);
+  }
+  /// A node's draw by the path \p cholesky names, as linearScoreByPath.
+  static void linearDrawByPath(const LinearGaussianLeaf& leaf, ext_rng* rng,
+                               const Tree& tree, const double* y,
+                               const double* weights, double k,
+                               double residualVariance, int32_t nodeIndex,
+                               bool cholesky, double* out) {
+    linearNodeSystem(leaf, tree, y, weights, k, residualVariance, nodeIndex,
+                     out);
+    double* crossproduct = leaf.crossproductScratch_.data();
+    double sigma = std::sqrt(residualVariance);
+    if (cholesky)
+      leaf.factorAboveSwitch(crossproduct, out);
+    else
+      leaf.factorBelowSwitch(tree, y, weights, nodeIndex,
+                             (k / leaf.scale) * sigma, crossproduct, out);
+    leaf.drawGivenFactor(rng, sigma, crossproduct, out);
+  }
   /// A gp leaf's member sort: the dispatch, each method on its own, the rule
   /// that picks between them and the bitmap (empty where the rule refuses
   /// every gp leaf of the data), writable so a test can leave a member's bit
