@@ -3427,6 +3427,8 @@ bart2Negbin <- function(
   bc <- list(ptr = sampler$getPointer())
   gpFallbackTally <- NULL
   slowCountTally <- NULL
+  # the engine reports a k that grew without bound once per sampler
+  kDivergence <- NULL
 
   for (s in seq_len(n.samples)) {
     # the first kept sample absorbs the burn-in, so every run keeps one sample
@@ -3449,6 +3451,9 @@ bart2Negbin <- function(
       slowCountTally,
       attr(r, "slow.count")
     )
+    if (is.null(kDivergence)) {
+      kDivergence <- attr(r, "k.diverged")
+    }
     # sigma-shaped, so a single-sample run's channel is exactly this row
     shapeRaw[s, ] <- r$shape
     if (!is.null(callbackRaw)) {
@@ -3484,6 +3489,7 @@ bart2Negbin <- function(
     warnOnGPFallback(structure(list(), "gp.fallback" = gpFallbackTally))
   }
   warnOnSlowCount(structure(list(), slow.count = slowCountTally))
+  warnOnKDivergence(structure(list(), k.diverged = kDivergence))
 
   # drop the trailing singleton chain margin so the reshapers see the
   # n.chains == 1 layout their gaussian siblings emit (shapeRaw keeps its

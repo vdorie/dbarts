@@ -6602,6 +6602,34 @@ void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler) {
   UNPROTECT(2);
 }
 
+bool attachKDivergence(SEXP target, BartcoreHolder& holder) {
+  bartcore::KDivergenceReport report = holder.sampler->kDivergence();
+  if (report.chains.empty() ||
+      (holder.kDivergenceWarned &&
+       holder.kDivergenceRevision == report.priorRevision))
+    return false;
+  holder.kDivergenceWarned = true;
+  holder.kDivergenceRevision = report.priorRevision;
+  SEXP info = PROTECT(Rf_allocVector(VECSXP, 3));
+  SEXP names = Rf_allocVector(STRSXP, 3);
+  Rf_setAttrib(info, R_NamesSymbol, names);
+  SET_STRING_ELT(names, 0, Rf_mkChar("chains"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("n.chains"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("df"));
+  SEXP chains =
+    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.chains.size()));
+  SET_VECTOR_ELT(info, 0, chains);
+  for (std::size_t i = 0; i < report.chains.size(); ++i)
+    INTEGER(chains)[i] = static_cast<int>(report.chains[i] + 1);
+  SET_VECTOR_ELT(
+    info, 1,
+    Rf_ScalarInteger(static_cast<int>(holder.sampler->shape().numChains)));
+  SET_VECTOR_ELT(info, 2, Rf_ScalarReal(report.degreesOfFreedom));
+  Rf_setAttrib(target, Rf_install("k.diverged"), info);
+  UNPROTECT(1);
+  return true;
+}
+
 namespace {
 SEXP nonFiniteSweepInfo(const CapturedError& error) {
   SEXP info = PROTECT(Rf_allocVector(VECSXP, 5));
@@ -6645,6 +6673,7 @@ void raiseNonFiniteSweep(const CapturedError& error) {
 
 extern "C" {
 
+using bartcore_bridge::attachKDivergence;
 using bartcore_bridge::attachSlowCountTally;
 using bartcore_bridge::nonFiniteSweepCarrier;
 static bool bartcore_userInterrupted() {
@@ -6839,11 +6868,13 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     if (error.failed) Rf_error("%s", error.message);
     if (canceled) bartcore_bridge::raiseInterrupt();
     // a burn-only run returns NULL, or an empty list carrying the tally
-    // when a count was slow
-    if (sampler.slowCountTally().slowCounts == 0) return R_NilValue;
+    // when a count was slow and the chains whose k grew without bound
     SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
     attachSlowCountTally(carrier, sampler);
+    bool diverged = attachKDivergence(carrier, holder);
     UNPROTECT(1);
+    if (sampler.slowCountTally().slowCounts == 0 && !diverged)
+      return R_NilValue;
     return carrier;
   }
 
@@ -7125,6 +7156,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     UNPROTECT(2);
   }
   attachSlowCountTally(resultExpr, sampler);
+  attachKDivergence(resultExpr, holder);
 
   UNPROTECT(1);
   return resultExpr;

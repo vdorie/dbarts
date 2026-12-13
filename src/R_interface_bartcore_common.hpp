@@ -471,11 +471,16 @@ struct dbarts_sampler_t {
   std::vector<double> ownedCategoryTestOffset{};
 
   // whether the flat run has raised its slow-count warning on this holder,
-  // which lives as long as the engine handle. The two flags are LAST, because
+  // which lives as long as the engine handle. The flags are LAST, because
   // the creation sites build the holder by positional aggregate
   // initialization: a member placed anywhere else would shift every
   // initializer after it.
   bool slowCountWarned = false;
+  // whether a run has reported a k that grew without bound, and the engine's
+  // k-prior revision it reported under: a later change to k's prior re-arms
+  // the report. Both routes read them, since they share the holder.
+  bool kDivergenceWarned = false;
+  std::size_t kDivergenceRevision = 0;
   // whether the R setters have said that a re-derivation kept a scale in
   // force (the response's, a leaf covariate's or a numeric basis's), which
   // they say once per holder. Only the R entries read or set
@@ -792,6 +797,14 @@ extern std::atomic<int> interruptAfterPolls;
 /// vector on its "slow.count" attribute, absent when no count was slow; R
 /// warns from it (warnOnSlowCount).
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler);
+
+/// Attaches the last run's chains whose k grew without bound to \p target as
+/// its "k.diverged" attribute, a list of the chains counted from 1, the number
+/// of chains and the degrees of freedom of k's prior, where any chain did and
+/// \p holder has not reported them under the k priors in force; marks them
+/// reported. Returns whether it attached them; R warns from them
+/// (warnOnKDivergence).
+bool attachKDivergence(SEXP target, BartcoreHolder& holder);
 
 /// What the sweep check reported, carried by \p error (captureExceptions), as
 /// an empty list whose "nonfinite.sweep" attribute holds the message, the

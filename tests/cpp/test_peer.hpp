@@ -737,6 +737,16 @@ struct TestPeer {
   static double& kSumSquares(Chain<L, R>& chain, std::size_t f) {
     return chain.forests_[f].kSumSquaredParams;
   }
+  template <IntegrableLeafModel L, typename R>
+  static double& kNumLeaves(Chain<L, R>& chain, std::size_t f) {
+    return chain.forests_[f].kNumLeaves;
+  }
+  /// Forest f's k prior, writable, as a change to the model writes it.
+  template <IntegrableLeafModel L, typename R>
+  static ChiKHyperprior& mutableKHyperpriorAt(Chain<L, R>& chain,
+                                              std::size_t f) {
+    return chain.forests_[f].kHyperprior;
+  }
   /// Whether forest f's k draw reads a statistic of its own (kStatisticOf).
   template <IntegrableLeafModel L, typename R>
   static bool readsKStatistic(const Chain<L, R>& chain, std::size_t f) {

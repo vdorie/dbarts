@@ -617,10 +617,12 @@ bartcoreSamplerRun <- function(
   # slow-count tally
   if (length(result) == 0L) {
     warnOnSlowCount(result)
+    warnOnKDivergence(result)
     return(invisible(NULL))
   }
   warnOnGPFallback(result)
   warnOnSlowCount(result)
+  warnOnKDivergence(result)
   result
 }
 
@@ -729,6 +731,49 @@ withFitCall <- function(expr, call) {
       stop(e)
     }
   )
+}
+
+# Under a k prior of infinite scale, a sweep whose leaves are all exactly 0
+# leaves k no finite draw, and the chain holds every leaf at 0 from then on.
+# The engine reports the chains that reached it, once per sampler and again
+# after a change to k's prior, and this says so. The report rides the
+# condition.
+warnOnKDivergence <- function(result) {
+  report <- attr(result, "k.diverged")
+  if (is.null(report)) {
+    return(invisible(NULL))
+  }
+  chains <- report[["chains"]]
+  where <- if (length(chains) == report[["n.chains"]]) {
+    "k grew without bound, so the trees add nothing to the fit."
+  } else if (length(chains) == 1L) {
+    sprintf(
+      "k grew without bound in chain %d, so its trees add nothing to the fit.",
+      chains
+    )
+  } else {
+    sprintf(
+      paste0(
+        "k grew without bound in chains %s and %d, so their trees add ",
+        "nothing to the fit."
+      ),
+      paste(chains[-length(chains)], collapse = ", "),
+      chains[length(chains)]
+    )
+  }
+  warning(warningCondition(
+    paste0(
+      where,
+      " k's prior, chi(",
+      format(report[["df"]]),
+      ", Inf), is improper; give it a finite scale, such as chi(",
+      format(report[["df"]]),
+      ", 2)."
+    ),
+    class = c("dbartsKDivergenceWarning", "dbartsWarning"),
+    report = report
+  ))
+  invisible(NULL)
 }
 
 # What the bridge evaluates once a canceled run has joined its workers and

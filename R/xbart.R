@@ -1406,6 +1406,7 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       # call here is one complete cell/fold fit, so this is that fit's one
       # warning, not a per-sweep one
       warnOnGPFallback(samples)
+      warnOnKDivergence(samples)
       lossValue <- spec$lossFunction(y.test, samples$test, weights.test)
 
       if (

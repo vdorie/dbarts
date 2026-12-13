@@ -357,3 +357,124 @@ expect_identical(conditionCall(caught), rbartCall)
 
 armSweepCheck(NULL)
 rm(sampler, after, caught, counter)
+
+# ---- a k that grew without bound warns once per sampler ----
+
+improper <- dbartsPriors$normal(dbartsPriors$chi(1.5, Inf))
+proper <- dbartsPriors$normal(dbartsPriors$chi(1.5, 2))
+countDivergence <- function(expr) {
+  seen <- list()
+  value <- withCallingHandlers(
+    expr,
+    dbartsKDivergenceWarning = function(w) {
+      seen[[length(seen) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(value = value, warnings = seen)
+}
+flatControl <- dbartsControl(
+  n.chains = 2L,
+  n.threads = 1L,
+  updateState = FALSE,
+  n.samples = 2L
+)
+# a sampler whose chain 2 holds k = Inf, under the k prior given
+infiniteInChain2 <- function(prior) {
+  sampler <- dbarts(
+    y ~ x1 + x2,
+    d,
+    n.trees = 5L,
+    leaf.prior = prior,
+    control = flatControl
+  )
+  invisible(sampler$run(0L, 1L))
+  sampler$storeState()
+  state <- sampler$state
+  state[[2L]]$forests[[1L]]$k <- Inf
+  expect_true(sampler$setState(state))
+  sampler
+}
+
+sampler <- infiniteInChain2(improper)
+runs <- countDivergence({
+  sampler$run(0L, 2L)
+  sampler$run(0L, 2L)
+  sampler$run(0L, 2L)
+})
+expect_identical(length(runs$warnings), 1L)
+expect_inherits(runs$warnings[[1L]], "dbartsKDivergenceWarning")
+expect_identical(
+  conditionMessage(runs$warnings[[1L]]),
+  paste0(
+    "k grew without bound in chain 2, so its trees add nothing to the fit. ",
+    "k's prior, chi(1.5, Inf), is improper; give it a finite scale, such as ",
+    "chi(1.5, 2)."
+  )
+)
+expect_identical(runs$warnings[[1L]]$report$chains, 2L)
+# a run under another k prior re-arms it; a prior equal to the one in force
+# does not
+sampler$setLeafPrior(proper)
+again <- countDivergence({
+  sampler$run(0L, 1L)
+  sampler$setLeafPrior(improper)
+  sampler$storeState()
+  state <- sampler$state
+  state[[1L]]$forests[[1L]]$k <- Inf
+  state[[2L]]$forests[[1L]]$k <- Inf
+  sampler$setState(state)
+  sampler$run(0L, 2L)
+  sampler$setLeafPrior(improper)
+  sampler$run(0L, 2L)
+})
+expect_identical(length(again$warnings), 1L)
+expect_true(startsWith(
+  conditionMessage(again$warnings[[1L]]),
+  "k grew without bound, so the trees add nothing to the fit."
+))
+
+# no warning under a finite scale from the same state or under a fixed k = Inf
+# (a monotone forest takes no k prior to draw from)
+for (prior in list(proper, dbartsPriors$normal(Inf))) {
+  quiet <- countDivergence(infiniteInChain2(prior)$run(0L, 3L))
+  expect_identical(length(quiet$warnings), 0L)
+}
+# bart() from a donor holding k = Inf warns once across its burn-in and kept
+# runs
+donor <- infiniteInChain2(improper)
+fit <- countDivergence(bart(
+  y ~ x1 + x2,
+  d,
+  k = chi(1.5, Inf),
+  warm.start = donor,
+  n.trees = 5L,
+  n.chains = 2L,
+  n.threads = 1L,
+  n.burn = 3L,
+  n.samples = 3L,
+  verbose = FALSE
+))
+expect_identical(length(fit$warnings), 1L)
+expect_identical(fit$warnings[[1L]]$report$chains, 2L)
+
+# rbart_vi with one tree and no signal under an improper k prior: k grows
+# until every leaf is 0, and the fit, a run of one draw at each of its steps,
+# warns once
+set.seed(3L)
+noise <- data.frame(y = rnorm(n), x1 = runif(n))
+rbartFit <- countDivergence(rbart_vi(
+  y ~ x1,
+  noise,
+  group.by = group,
+  k = dbartsPriors$chi(1.5, Inf),
+  n.trees = 1L,
+  n.samples = 1500L,
+  n.burn = 1500L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+expect_identical(length(rbartFit$warnings), 1L)
+
+rm(sampler, runs, again, quiet, donor, fit, rbartFit, noise)

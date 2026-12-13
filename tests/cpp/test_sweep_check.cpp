@@ -610,6 +610,138 @@ void testGrowSweeps() {
   printf("ok: grow sweeps are checked and counted on their own\n");
 }
 
+bool reportsChains(const KDivergenceReport& report,
+                   std::vector<std::size_t> chains) {
+  return report.chains == chains;
+}
+
+/// The chain flag the divergence warning reads: set where a sweep leaves a
+/// drawn k with no finite draw, its leaves all exactly 0 under a k prior of
+/// infinite scale, and only there; cleared by the next run; and the revision
+/// that re-arms the warning, moved by a run under other k priors.
+void testDivergence() {
+  SweepData data;
+  SamplerOptions flat = drawnKOptions();
+  flat.kHyperprior.scale = HUGE_VAL;
+  flat.numChains = 2;
+
+  // chain 2 from k = Inf, where its leaves draw exactly 0
+  auto fromInfiniteK = [&](auto& sampler) {
+    Results none;
+    sampler.run(0, 1, none);
+    TestPeer::forestKAt(sampler.chain(1), 0) = HUGE_VAL;
+    sampler.run(0, 1, none);
+    return sampler.kDivergence();
+  };
+  {
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, flat, rngs, 170);
+    KDivergenceReport report = fromInfiniteK(*sampler);
+    check(reportsChains(report, {1}) && report.degreesOfFreedom == 1.5 &&
+            report.priorRevision == 0,
+          "divergence: only chain 2, from k = Inf under chi(1.5, Inf), is "
+          "flagged, with its prior's df");
+    check(std::isinf(TestPeer::forestK(sampler->chain(1))),
+          "divergence: and its k stays where it was");
+
+    // a finite scale on both chains: the next run clears the flag and moves
+    // the revision, and a run under the same priors does not move it again
+    for (size_t c = 0; c < 2; ++c)
+      TestPeer::mutableKHyperpriorAt(sampler->chain(c), 0).scale = 2.0;
+    Results none;
+    sampler->run(0, 1, none);
+    report = sampler->kDivergence();
+    check(report.chains.empty() && report.priorRevision == 1,
+          "divergence: a run under a finite scale clears the flag and moves "
+          "the revision");
+    sampler->run(0, 1, none);
+    check(sampler->kDivergence().priorRevision == 1,
+          "divergence: a run under the same priors leaves the revision");
+    destroyRngs(rngs);
+  }
+  {
+    SamplerOptions finite = flat;
+    finite.kHyperprior.scale = 2.0;
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, finite, rngs, 171);
+    check(fromInfiniteK(*sampler).chains.empty(),
+          "divergence: not under a finite scale from the same k");
+    destroyRngs(rngs);
+  }
+  {
+    SamplerOptions fixed = flat;
+    fixed.updateK = false;
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, fixed, rngs, 172);
+    check(fromInfiniteK(*sampler).chains.empty(),
+          "divergence: not under a fixed k = Inf");
+    destroyRngs(rngs);
+  }
+  {
+    const std::int8_t directions[] = {1, 0, 0};
+    SamplerOptions monotone = flat;
+    monotone.monotoneDirections = directions;
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<Sampler<MonotoneConstantGaussianLeaf>>(
+      data, data.y.data(), ResponseFamily::gaussian, monotone, rngs, 173);
+    check(fromInfiniteK(*sampler).chains.empty(),
+          "divergence: not on a monotone forest, whose k is held");
+    destroyRngs(rngs);
+  }
+  {
+    // a forest of no trees counts no leaf
+    SamplerOptions empty = flat;
+    empty.numTrees = 0;
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, empty, rngs, 174);
+    Results none;
+    sampler->run(0, 2, none);
+    check(sampler->kDivergence().chains.empty(),
+          "divergence: not on a forest of no trees");
+    destroyRngs(rngs);
+  }
+  {
+    // two forests sharing k: flagged where both sharers' leaves are 0, not
+    // where one sharer's are not
+    SamplerOptions options = drawnKOptions();
+    AmplitudeSpec spec;
+    spec.family = ResponseFamily::gaussian;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 5;
+    spec.forests[1].forest.numTrees = 15;
+    std::vector<ext_rng*> rngs = seededRngs(1, 175);
+    ConstantLeafSampler sampler(data.x.data(), data.y.data(), SweepData::n,
+                                SweepData::p, nullptr, nullptr, 1.0, 3.0,
+                                0.37804942330213542, options, spec,
+                                rngs.data());
+    Results none;
+    sampler.run(0, 1, none);
+    Chain<ConstantGaussianLeaf>& chain = sampler.chain(0);
+    std::size_t first = TestPeer::sharers(chain).front();
+    TestPeer::mutableKHyperpriorAt(chain, first).scale = HUGE_VAL;
+    for (size_t f = 0; f < 2; ++f) {
+      TestPeer::kSumSquares(chain, f) = f == 0 ? 0.0 : 1.0;
+      TestPeer::kNumLeaves(chain, f) = 4.0;
+    }
+    chain.clearKDivergence();
+    TestPeer::drawSharedK(chain);
+    bool oneNonzero = !chain.kDiverged();
+    TestPeer::kSumSquares(chain, 1) = 0.0;
+    TestPeer::drawSharedK(chain);
+    check(oneNonzero,
+          "divergence: not where one sharer's leaves are nonzero");
+    check(chain.kDiverged(),
+          "divergence: but where every sharer's leaves are 0");
+    destroyRngs(rngs);
+  }
+  printf("ok: a chain's k flagged as grown without bound where it has no "
+         "finite draw\n");
+}
+
 }  // namespace
 
 void runSweepCheckTests() {
@@ -618,4 +750,5 @@ void runSweepCheckTests() {
   testRunStops();
   testPlacedFailure();
   testGrowSweeps();
+  testDivergence();
 }

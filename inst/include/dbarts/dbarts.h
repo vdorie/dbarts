@@ -1103,6 +1103,14 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 /// turns it into a jump out of this entry; the run's results are complete
 /// and the sampler consistent when it happens.
 ///
+/// A run in which a chain's k grew without bound - under a k prior of
+/// infinite scale, a sweep whose leaves were all exactly 0, which leaves k no
+/// finite draw - raises R's dbartsKDivergenceWarning, after the run returns
+/// and with nothing of the library's live, naming the chains of the run that
+/// first reached it. It is raised once per sampler, and again after a run
+/// under a changed k prior; a handler that exits on it leaves the results and
+/// the sampler as the slow-count warning's does.
+///
 /// A sweep that leaves a chain's fitted values, sigma, fitted variances or the
 /// statistic k is drawn from not finite stops the run and, once every chain
 /// has joined, raises an R error of class dbartsNonFiniteSweepError, without a

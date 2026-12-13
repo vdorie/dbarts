@@ -584,17 +584,32 @@ static_assert(dbarts_apiToken() == DBARTS_C_API_HASH,
               "DBARTS_C_API_MINOR as the change warrants)");
 
 namespace {
-// R's own dbartsSlowCountWarning, raised by evaluating warnOnSlowCount from the
-// dbarts namespace on the carrier the R run builds, so the class, sentence and
-// tally are the R route's.
+// Evaluates the dbarts namespace's R function \p warner on \p carrier, as the R
+// run's own result, so the class, sentence and fields are the R route's.
+void warnFromCarrier(const char* warner, SEXP carrier) {
+  PROTECT(carrier);
+  SEXP name = PROTECT(Rf_mkString("dbarts"));
+  SEXP ns = PROTECT(R_FindNamespace(name));
+  SEXP call = PROTECT(Rf_lang2(Rf_install(warner), carrier));
+  Rf_eval(call, ns);
+  UNPROTECT(4);
+}
+
+// R's own dbartsSlowCountWarning (warnOnSlowCount).
 void raiseSlowCountWarning(const bartcore::SamplerBase& sampler) {
   SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
   bartcore_bridge::attachSlowCountTally(carrier, sampler);
-  SEXP name = PROTECT(Rf_mkString("dbarts"));
-  SEXP ns = PROTECT(R_FindNamespace(name));
-  SEXP call = PROTECT(Rf_lang2(Rf_install("warnOnSlowCount"), carrier));
-  Rf_eval(call, ns);
-  UNPROTECT(4);
+  warnFromCarrier("warnOnSlowCount", carrier);
+  UNPROTECT(1);
+}
+
+// R's own dbartsKDivergenceWarning (warnOnKDivergence), where the holder has
+// chains to report.
+void raiseKDivergenceWarning(dbarts_sampler& holder) {
+  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
+  if (bartcore_bridge::attachKDivergence(carrier, holder))
+    warnFromCarrier("warnOnKDivergence", carrier);
+  UNPROTECT(1);
 }
 } // namespace
 
@@ -719,6 +734,7 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
     sampler->slowCountWarned = true;
     raiseSlowCountWarning(samplerOf(sampler));
   }
+  raiseKDivergenceWarning(*sampler);
 }
 
 /// The setter copies the registration into the sampler and nothing else: no
