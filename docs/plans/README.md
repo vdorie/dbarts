@@ -253,27 +253,30 @@ The procedure around those edits, as practiced:
    Nothing is dispatched by hand except a workflow the merge script reports
    never started, and valgrind: a slice that changes who owns memory in the
    bridge, or engine resources reached from R, also dispatches valgrind.yaml
-   on the branch with its default input, `run=full` (the whole suite;
-   nightly runs only the files in `.github/valgrind-targeted.txt`), the only
-   check that sees a leak on the R-loaded path, before the merge script
-   starts; valgrind is dispatched by hand until it runs on pull requests.
+   on the branch, before the merge script starts, with its default input,
+   `run=full` (the whole suite; nightly runs only the files in
+   `.github/valgrind-targeted.txt`), the only check that sees a leak on the
+   R-loaded path. Valgrind is dispatched by hand until it runs on pull
+   requests.
    There is no x86 leg: the x86 bench box is for timings, new SIMD kernels,
    and statistical readings that must be taken on x86 (a mixing bound read
    on both machines, say), not for landing gates (dec-B769). Land with
    `.claude/scripts/land-pr.mjs`: it fast-forwards main to the head and
    pushes main only when main is an ancestor of the head and every owed
    check passed on that head; GitHub then marks the pull request merged. If
-   main moved by records commits only, rebase, rewrite the records commit
-   for the new hashes, push the result as a new branch `<branch>-r<k>` and
-   land with `--carry-from <the pull request's head>`: a check whose filter
-   ignores every file that differs keeps its result, the rest rerun. The old
-   branch holds a records commit rewritten only for its hashes, a pre-rebase
-   copy that counts as merged, so it is deleted without asking (Git, pushes
-   and deletion in the ruleset). If main moved by code, the rebased branch
-   takes a new pull request, the old one closed naming it; every owed check
-   runs again (valgrind dispatched again where owed). Records cite only
-   hashes that end up ancestors of `origin/main` (`git merge-base
-   --is-ancestor`); a rebase renames them.
+   main moved meanwhile, rebase (re-gating what the rebase touches),
+   rewrite the records commit for the new hashes and push the result as a
+   new branch `<branch>-r<k>`. When main moved by records commits only,
+   land on the same pull request with `--carry-from <the pull request's
+   head>`: a check whose filter ignores every file that differs keeps its
+   result, and the rest rerun. When main moved by code, open a new pull
+   request for the new branch and close the old one naming it; every owed
+   check runs again (valgrind dispatched again where owed). Either way the
+   old branch holds a records commit rewritten only for its hashes, a
+   pre-rebase copy that counts as merged, so it is deleted without asking
+   (Git, pushes and deletion in the ruleset). Records cite only hashes that
+   end up ancestors of `origin/main` (`git merge-base --is-ancestor`); a
+   rebase renames them.
 4. Clean up the worktree and its library only after the merge script
    landed it (exit 0, "landed: <sha> is pushed to main"), each deletion its
    own command on a literal path; never read a merge's or push's status
@@ -465,7 +468,8 @@ main; a dispatch runs from any branch the file is on
 Reading a red run: "cancelled" usually means a step hit its
 `timeout-minutes`: a job that hits its limit leaves its step cancelled, not
 failed. A timeout is never rerun to green: compare the duration to the
-limit and read the step timings. A red that goes green on a same-commit rerun is the runner-hardware class,
+limit and read the step timings. A red that goes green on a
+same-commit rerun is the runner-hardware class,
 and the same-commit rerun is the first probe. A Linux-only red with macOS
 and Windows green is the BLAS/platform class. Either way the fix is
 host-independent code, never a retry, and the red run stays red in
