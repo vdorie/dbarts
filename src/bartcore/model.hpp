@@ -3495,7 +3495,7 @@ struct GPGaussianLeaf {
 
     double s2 = (scale / k) * (scale / k);
     // a vague prior's covariance s2 C is infinite: the factor below is of C
-    bool vague = priorIsVague(k);
+    bool vague = priorIsVague(priorVariance(s2));
     double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
@@ -4114,7 +4114,7 @@ private:
     if (numPos == 0) return 0.0;
 
     double s2 = (scale / k) * (scale / k);
-    bool vague = priorIsVague(k);
+    bool vague = priorIsVague(priorVariance(s2));
     double kernelScale = vague ? 1.0 : s2;
 
     const CachedLeafKernel* entry =
@@ -4180,12 +4180,22 @@ private:
            0.5 * (quadraticForm - responseSumOfSquares / residualVariance);
   }
 
-  /// True where a leaf value's prior variance (scale / k)^2 (1 + nugget)
-  /// overflows, k = 0 included: the prior is vague and the leaf takes its
-  /// k -> 0 limit. False for a NaN k, which the covariance form propagates.
-  bool priorIsVague(double k) const {
-    double s = scale / k;
-    return s * s * (1.0 + nugget) > DBL_MAX;
+  /// A leaf value's prior variance s^2 (1 + nugget), from \p s2 =
+  /// (scale / k)^2.
+  static double priorVariance(double s2) { return s2 * (1.0 + nugget); }
+
+  /// True where the prior variance \p priorVariance overflows, k = 0
+  /// included: the prior is vague and the leaf takes its k -> 0 limit. False
+  /// for a NaN k, which the covariance form propagates.
+  static bool priorIsVague(double priorVariance) {
+    return priorVariance > DBL_MAX;
+  }
+
+  /// True where the draw takes the noise form: the prior variance
+  /// \p priorVariance exceeds \p minNoise, the smallest noise variance on the
+  /// positive-weight members (drawByMatheronsRule).
+  static bool takesNoiseForm(double priorVariance, double minNoise) {
+    return priorVariance > minNoise;
   }
 
   /// Matheron's rule, f = f0 + s^2 C V^-1 (z - f0 - e0), conditioning on the
@@ -4196,11 +4206,11 @@ private:
   /// update is evaluated as (z - e0) - sigma^2 W_P^-1 V^-1 (z - f0 - e0), the
   /// same value since s^2 C_PP V^-1 = I - sigma^2 W_P^-1 V^-1, wherever the
   /// prior variance s^2 (1 + nugget) exceeds the smallest noise variance on
-  /// P. There the covariance form cancels f0, of size s, and loses accuracy
-  /// as s grows, while the noise form errs by rounding of z alone; below it
-  /// the covariance form is the more accurate. Zero-weight rows keep
-  /// f0 + s^2 C_ZP V^-1 (z - f0 - e0), and with P empty the draw is the
-  /// prior's.
+  /// P (takesNoiseForm). There the covariance form cancels f0, of size s,
+  /// and loses accuracy as s grows, while the noise form errs by rounding of
+  /// z alone; below it the covariance form is the more accurate. Zero-weight
+  /// rows keep f0 + s^2 C_ZP V^-1 (z - f0 - e0), and with P empty the draw
+  /// is the prior's.
   ///
   /// Where the prior is vague (priorIsVague), the draw on P is the rule's
   /// limit for the same normals, f = z - e0, the flat-prior posterior
@@ -4223,13 +4233,13 @@ private:
       if (isPositive(r)) positiveScratch_.push_back(r);
     std::size_t numPos = positiveScratch_.size();
 
-    double s = scale / k, s2 = s * s;
+    double s = scale / k, s2 = s * s, variance = priorVariance(s2);
 
     epsScratch_.resize(numObs);
     for (std::size_t r = 0; r < numObs; ++r)
       epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
 
-    if (priorIsVague(k)) {
+    if (priorIsVague(variance)) {
       fScratch_.assign(numObs, std::numeric_limits<double>::quiet_NaN());
       for (std::size_t r : positiveScratch_) {
         double w = weights == nullptr ? 1.0 : weights[members[r]];
@@ -4262,18 +4272,18 @@ private:
       minNoise = std::min(minNoise, noise);
     }
     choleskyDecompose(cholV_.data(), numPos);
-    bool noiseForm = s2 * (1.0 + nugget) > minNoise;
+    bool noiseForm = takesNoiseForm(variance, minNoise);
 
-    // z - f0 - e0 over P, solved in place to V^-1 (z - f0 - e0); f0's
-    // normals are spent, so epsScratch_ holds z - e0 at P's rows
+    // z - f0 - e0 over P, solved in place to V^-1 (z - f0 - e0), and z - e0
     vectorScratch_.resize(numPos);
+    responseLessNoiseScratch_.resize(numPos);
     for (std::size_t a = 0; a < numPos; ++a) {
       std::size_t r = positiveScratch_[a];
       double w = weights == nullptr ? 1.0 : weights[members[r]];
       double sd = std::sqrt(residualVariance / w);
       double normal = ext_rng_simulateStandardNormal(rng);
       vectorScratch_[a] = y[members[r]] - fScratch_[r] - sd * normal;
-      epsScratch_[r] = y[members[r]] - sd * normal;
+      responseLessNoiseScratch_[a] = y[members[r]] - sd * normal;
     }
     solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
     solveLowerTriangularTransposed(cholV_.data(), numPos,
@@ -4283,8 +4293,8 @@ private:
       for (std::size_t a = 0; a < numPos; ++a) {
         std::size_t r = positiveScratch_[a];
         double w = weights == nullptr ? 1.0 : weights[members[r]];
-        fScratch_[r] =
-          epsScratch_[r] - (residualVariance / w) * vectorScratch_[a];
+        fScratch_[r] = responseLessNoiseScratch_[a] -
+                       (residualVariance / w) * vectorScratch_[a];
       }
     }
     // with no zero weight P is every member and C's row is read in place: a
@@ -4370,6 +4380,8 @@ private:
   mutable std::vector<double> leafU_;    // row-major numObs x q, / theta
   mutable std::vector<double> kernel_, cholK_, cholV_;
   mutable std::vector<double> epsScratch_, fScratch_, vectorScratch_;
+  // z - e0 over the positive-weight members, the noise form's leading term
+  mutable std::vector<double> responseLessNoiseScratch_;
   mutable std::vector<std::size_t> positiveScratch_;  // w > 0 member offsets
   // sortedMembers' scratch; capacity kept across calls
   mutable std::vector<index_t> memberScratch_;

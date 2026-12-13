@@ -806,6 +806,10 @@ struct TestPeer {
   static std::vector<std::uint64_t>& memberBits(const GPGaussianLeaf& leaf) {
     return leaf.memberBits_;
   }
+  /// The gp draw's switch between its covariance and noise forms.
+  static bool takesNoiseForm(double priorVariance, double minNoise) {
+    return GPGaussianLeaf::takesNoiseForm(priorVariance, minNoise);
+  }
   /// Whether the kernel cache holds an entry for the tree's node. Read it
   /// before the node's next score or draw, whose lookup rebuilds a dropped
   /// entry.

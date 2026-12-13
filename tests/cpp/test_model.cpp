@@ -6195,15 +6195,77 @@ static std::vector<double> lowerCholesky(std::vector<double> a, size_t n) {
   return a;
 }
 
+// The gp leaf's posterior draw by Matheron's rule in precision form, for the
+// normals \p replay draws next in the leaf's order (n for f0, one per
+// positive-weight member for e0), coded here: with u = L eps (L C's lower
+// Cholesky over every member, f0 = s u), P the positive-weight rows and N
+// their noise, f_P = Q^-1 (N^-1 (z - e0) + s^-1 C_PP^-1 u_P),
+// Q = s^-2 C_PP^-1 + N^-1, and at a zero-weight row
+// f_Z = s u_Z + C_ZP C_PP^-1 (f_P - s u_P). Q tends to N^-1 as k -> 0, so it
+// holds its accuracy where either form the leaf evaluates loses it.
+static std::vector<double> matheronPrecisionForm(
+  const GPLeafFixture& f, const std::vector<double>& kernel,
+  const std::vector<double>& cholC, const double* w, double s, double sigmaSq,
+  ext_rng* replay) {
+  const size_t n = GPLeafFixture::n;
+  std::vector<size_t> positive, zero;
+  for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
+  size_t numPos = positive.size();
+
+  // C_PP^-1, column by column
+  std::vector<double> cPP(numPos * numPos), cPPInverse(numPos * numPos);
+  for (size_t a = 0; a < numPos; ++a)
+    for (size_t b = 0; b < numPos; ++b)
+      cPP[a * numPos + b] = kernel[positive[a] * n + positive[b]];
+  for (size_t b = 0; b < numPos; ++b) {
+    std::vector<double> column(numPos, 0.0);
+    column[b] = 1.0;
+    eliminate(cPP, numPos, column);
+    for (size_t a = 0; a < numPos; ++a) cPPInverse[a * numPos + b] = column[a];
+  }
+
+  std::vector<double> eps(n), u(n, 0.0), zMinusE0(n, 0.0);
+  for (size_t i = 0; i < n; ++i)
+    eps[i] = ext_rng_simulateStandardNormal(replay);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t a = 0; a <= i; ++a) u[i] += cholC[i * n + a] * eps[a];
+  for (size_t i : positive)
+    zMinusE0[i] = f.z[i] - std::sqrt(sigmaSq / w[i]) *
+                             ext_rng_simulateStandardNormal(replay);
+
+  std::vector<double> q(numPos * numPos), fP(numPos);
+  for (size_t a = 0; a < numPos; ++a) {
+    double priorTerm = 0.0;
+    for (size_t b = 0; b < numPos; ++b) {
+      q[a * numPos + b] = cPPInverse[a * numPos + b] / s / s;
+      priorTerm += cPPInverse[a * numPos + b] * u[positive[b]];
+    }
+    size_t i = positive[a];
+    q[a * numPos + a] += w[i] / sigmaSq;
+    fP[a] = w[i] / sigmaSq * zMinusE0[i] + priorTerm / s;
+  }
+  eliminate(q, numPos, fP);
+  std::vector<double> expected(n);
+  std::vector<double> correction(numPos);
+  for (size_t a = 0; a < numPos; ++a) {
+    expected[positive[a]] = fP[a];
+    correction[a] = fP[a] - s * u[positive[a]];
+  }
+  eliminate(cPP, numPos, correction);
+  for (size_t i : zero) {
+    expected[i] = s * u[i];
+    for (size_t a = 0; a < numPos; ++a)
+      expected[i] += kernel[i * n + positive[a]] * correction[a];
+  }
+  return expected;
+}
+
 // The gp leaf's posterior draw at every k, against Matheron's rule for the same
-// normals in precision form, coded here: with u = L eps (L C's lower Cholesky
-// over every member, f0 = s u), P the positive-weight rows and N their noise,
-// f_P = Q^-1 (N^-1 (z - e0) + s^-1 C_PP^-1 u_P), Q = s^-2 C_PP^-1 + N^-1, and
-// at a zero-weight row f_Z = s u_Z + C_ZP C_PP^-1 (f_P - s u_P). Q tends to
-// N^-1 as k -> 0, so the reference holds its accuracy where the covariance
-// form f0 + s^2 C V^-1 (z - f0 - e0) cancels f0, of size s (k / scale of
-// 1e-8, 1e-12, 1e-100 and the band where s^2 is finite but s^2 (1 + nugget)
-// overflows); at k / scale = 1e8, where s is far below the noise sd, the
+// normals in precision form (matheronPrecisionForm), which holds its accuracy
+// where the covariance form f0 + s^2 C V^-1 (z - f0 - e0) cancels f0, of size
+// s (k / scale of 1e-8, 1e-12, 1e-100 and the band where s^2 is finite but
+// s^2 (1 + nugget) overflows); at k / scale = 1e8, where s is far below the
+// noise sd, the
 // noise form (z - e0) - N V^-1 (z - f0 - e0) errs by rounding of z, a large
 // fraction of s, and the leaf keeps the covariance form. Both draw paths, all
 // weights positive and two zero; in the band the prior is vague, so a
@@ -6258,59 +6320,14 @@ static void testGPLeafDrawAtEveryK() {
     const double* w = weights->data();
     std::vector<size_t> positive, zero;
     for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
-    size_t numPos = positive.size();
-
-    // C_PP^-1, column by column
-    std::vector<double> cPP(numPos * numPos), cPPInverse(numPos * numPos);
-    for (size_t a = 0; a < numPos; ++a)
-      for (size_t b = 0; b < numPos; ++b)
-        cPP[a * numPos + b] = kernel[positive[a] * n + positive[b]];
-    for (size_t b = 0; b < numPos; ++b) {
-      std::vector<double> column(numPos, 0.0);
-      column[b] = 1.0;
-      eliminate(cPP, numPos, column);
-      for (size_t a = 0; a < numPos; ++a) cPPInverse[a * numPos + b] = column[a];
-    }
 
     for (const Case& c : cases) {
       double k = c.kOverScale * f.scale, s = f.scale / k;
       leaf.beginTreeDraw(f.tree);
       leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), w, k,
                                     f.sigmaSq, 0, fits.data());
-
-      std::vector<double> eps(n), u(n, 0.0), zMinusE0(n, 0.0);
-      for (size_t i = 0; i < n; ++i)
-        eps[i] = ext_rng_simulateStandardNormal(replayRng);
-      for (size_t i = 0; i < n; ++i)
-        for (size_t a = 0; a <= i; ++a) u[i] += cholC[i * n + a] * eps[a];
-      for (size_t i : positive)
-        zMinusE0[i] = f.z[i] - std::sqrt(f.sigmaSq / w[i]) *
-                                 ext_rng_simulateStandardNormal(replayRng);
-
-      std::vector<double> q(numPos * numPos), fP(numPos);
-      for (size_t a = 0; a < numPos; ++a) {
-        double priorTerm = 0.0;
-        for (size_t b = 0; b < numPos; ++b) {
-          q[a * numPos + b] = cPPInverse[a * numPos + b] / s / s;
-          priorTerm += cPPInverse[a * numPos + b] * u[positive[b]];
-        }
-        size_t i = positive[a];
-        q[a * numPos + a] += w[i] / f.sigmaSq;
-        fP[a] = w[i] / f.sigmaSq * zMinusE0[i] + priorTerm / s;
-      }
-      eliminate(q, numPos, fP);
-      std::vector<double> expected(n);
-      std::vector<double> correction(numPos);
-      for (size_t a = 0; a < numPos; ++a) {
-        expected[positive[a]] = fP[a];
-        correction[a] = fP[a] - s * u[positive[a]];
-      }
-      eliminate(cPP, numPos, correction);
-      for (size_t i : zero) {
-        expected[i] = s * u[i];
-        for (size_t a = 0; a < numPos; ++a)
-          expected[i] += kernel[i * n + positive[a]] * correction[a];
-      }
+      std::vector<double> expected = matheronPrecisionForm(
+        f, kernel, cholC, w, s, f.sigmaSq, replayRng);
 
       // a positive row to 3e-10 of its posterior sd, about the smaller of s
       // and its noise sd (the reference itself errs by up to about 5e-11 of
@@ -6342,6 +6359,81 @@ static void testGPLeafDrawAtEveryK() {
   ext_rng_destroy(drawRng);
 
   printf("ok: gp leaf draw at every k\n");
+}
+
+// The gp draw's switch between its two forms of Matheron's rule, pinned from
+// both sides. takesNoiseForm holds at a prior variance a relative 2^-50
+// above the smallest noise variance and not 2^-50 below it. A leaf drawn a
+// relative 2^-40 either side of the switch, under weights 1e-10 to 1e8, shows
+// which form ran: there the noise form errs on a light row by rounding of
+// z - e0, whose sd is about 1e9 times the row's posterior sd s, so by about
+// 1e-7 of it, while the covariance form errs by rounding of f0, of size s.
+// Against the precision form, every row lies within 1e-9 of its posterior sd
+// below the switch, and some light row does not above it. The forms are not
+// replayed here bit for bit: whether a compiler fuses a dot product's
+// multiply-adds turns on whether it vectorizes the loop, so a replay in the
+// test can round apart from the leaf with the arithmetic intact.
+static void testGPLeafNoiseFormSwitch() {
+  const double minNoise = 0.3;
+  check(TestPeer::takesNoiseForm(minNoise * (1.0 + 0x1p-50), minNoise) &&
+          !TestPeer::takesNoiseForm(minNoise * (1.0 - 0x1p-50), minNoise),
+        "gp noise form taken exactly where the prior variance exceeds the "
+        "smallest noise variance");
+
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1, f.theta, 256);
+  std::vector<double> kernel = gpFixtureKernel(f, leaf);
+  std::vector<double> cholC = lowerCholesky(kernel, n);
+  const double maxWeight = 1.0e8;
+  std::vector<double> w(n, 1.0e-10);
+  w[0] = maxWeight;
+  w[3] = 1.0e6;
+
+  // the prior variance as the leaf computes it; sigma^2 / max w is the
+  // smallest noise variance
+  double s = f.scale / f.k;
+  double priorVariance = s * s * (1.0 + GPGaussianLeaf::nugget);
+
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261213);
+  ext_rng_setSeed(replayRng, 20261213);
+  std::vector<double> fits(n);
+  for (bool above : {true, false}) {
+    double sigmaSq =
+      priorVariance * maxWeight * (above ? 1.0 - 0x1p-40 : 1.0 + 0x1p-40);
+    check(TestPeer::takesNoiseForm(priorVariance, sigmaSq / maxWeight) ==
+            above,
+          "gp switch fixture lies on the side it names");
+
+    leaf.beginTreeDraw(f.tree);
+    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), w.data(), f.k,
+                                  sigmaSq, 0, fits.data());
+    std::vector<double> expected =
+      matheronPrecisionForm(f, kernel, cholC, w.data(), s, sigmaSq, replayRng);
+    double worst = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+      double sd = std::min(s, std::sqrt(sigmaSq / w[i]));
+      worst = std::max(worst, std::fabs(fits[i] - expected[i]) / sd);
+    }
+    if (above)
+      check(worst > 1.0e-9,
+            "gp draw takes the noise form just above the switch");
+    else
+      check(worst <= 1.0e-9,
+            "gp draw takes the covariance form just below the switch");
+  }
+  check(ext_rng_simulateStandardNormal(drawRng) ==
+          ext_rng_simulateStandardNormal(replayRng),
+        "gp switch draws consume n plus one normal per member");
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: gp leaf noise-form switch\n");
 }
 
 static void testGPLeafDraw(ext_rng* rng) {
@@ -12109,6 +12201,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafVagueLimit();
   testGPLeafAtInfiniteK();
   testGPLeafDrawAtEveryK();
+  testGPLeafNoiseFormSwitch();
   testSparseTestDataEndToEnd();
   testMonotoneFeasibility();
   testMonotoneInteractionCoexistence();
