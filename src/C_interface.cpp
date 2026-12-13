@@ -772,19 +772,15 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
                                 "dbarts_sampler_setResponse", updateScale);
   bartcore_bridge::refuseBinomialResponseSwap(samplerOf(sampler).shape(),
                                               "dbarts_sampler_setResponse");
-  // the one place minimal validation is not enough: an out-of-support y is a
-  // silently garbage latent draw for probit/ordinal and, for nbinom, an
-  // uncatchable crash inside the count histogram (see validateResponseSupport)
-  // or, past the weighted count cap, a sweep that never ends
-  // an ordinal sampler holds its categories from 1, as R codes them; this
-  // door counts them from 0, as every category code here does, so it checks
-  // the range its caller sees and hands the engine the shifted copy
-  std::vector<double> shifted;
   const bartcore::SamplerShape shape = samplerOf(sampler).shape();
   if (shape.family == bartcore::ResponseFamily::ordinal) {
+    // an ordinal sampler holds its categories from 1, as R codes them; this
+    // door counts them from 0, as every category code here does. The range
+    // its caller sees is checked in place, then the owned response, already
+    // sized for the swap, takes the codes shifted. Finiteness and support are
+    // all refuseSwappedResponse asks of an ordinal response.
     const size_t numCategories = shape.numOrdinalThresholds + 1;
-    shifted.resize(shape.numObservations);
-    for (size_t i = 0; i < shape.numObservations; ++i) {
+    for (size_t i = 0; i < shape.numObservations; ++i)
       if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 0.0 ||
           y[i] >= static_cast<double>(numCategories))
         Rf_error("dbarts_sampler_setResponse: an ordinal response must be an "
@@ -792,10 +788,16 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
                  "the sampler was created; make a new sampler to change the "
                  "category set",
                  static_cast<unsigned long>(numCategories - 1));
-      shifted[i] = y[i] + 1.0;
-    }
-    y = shifted.data();
+    double* owned = const_cast<double*>(
+      adoptVector(sampler->ownedResponse, y, shape.numObservations));
+    for (size_t i = 0; i < shape.numObservations; ++i) owned[i] += 1.0;
+    return swapStatus(
+      samplerOf(sampler).setResponse(owned, updateScale != 0));
   }
+  // the one place minimal validation is not enough: an out-of-support y is a
+  // silently garbage latent draw for probit/ordinal and, for nbinom, an
+  // uncatchable crash inside the count histogram (see validateResponseSupport)
+  // or, past the weighted count cap, a sweep that never ends
   refuseSwappedResponse(samplerOf(sampler), y, "dbarts_sampler_setResponse");
   return swapStatus(samplerOf(sampler).setResponse(
     adoptVector(sampler->ownedResponse, y, shape.numObservations),
