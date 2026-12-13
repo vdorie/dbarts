@@ -25,7 +25,7 @@ runStoppedAt <- function(sampler, numBurnIn, numSamples, stopAt) {
     numBurnIn,
     numSamples,
     list(),
-    function(i) i == stopAt,
+    function(i) i - 1L == stopAt, # the sweep comes counted from 1
     environment()
   )
 }

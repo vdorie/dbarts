@@ -58,7 +58,7 @@ inHook <- function(sampler, setter) {
     numSweeps,
     list(train = train),
     function(i) {
-      setter(sampler, i + 1L)
+      setter(sampler, i)
       FALSE
     },
     environment()
@@ -193,3 +193,19 @@ expect_null(
   )
 )
 expect_true(all(is.finite(train)) && all(train != 0))
+
+# the function is passed the sweep counted from 1, burn-in sweeps included
+seen <- integer(0L)
+.Call(
+  dbarts:::C_dbarts_bartcore_runWithCallback,
+  make(families$gaussian)$getPointer(),
+  2L,
+  3L,
+  list(),
+  function(i) {
+    seen <<- c(seen, i)
+    FALSE
+  },
+  environment()
+)
+expect_identical(seen, 1:5)

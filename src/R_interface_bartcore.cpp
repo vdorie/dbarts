@@ -7072,7 +7072,9 @@ struct SweepCall {
 };
 static void evalSweepCallback(void* data) {
   SweepCall& frame = *static_cast<SweepCall*>(data);
-  SEXP index = PROTECT(Rf_ScalarInteger(frame.sweepIndex));
+  // the engine counts sweeps from 0; the R function is passed the sweep
+  // counted from 1
+  SEXP index = PROTECT(Rf_ScalarInteger(frame.sweepIndex + 1));
   SEXP call = PROTECT(Rf_lang2(frame.callback, index));
   SEXP res = Rf_eval(call, frame.rho);
   frame.stop = res != R_NilValue && Rf_asLogical(res) == TRUE;
