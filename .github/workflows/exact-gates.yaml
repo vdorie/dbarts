@@ -197,6 +197,9 @@ jobs:
           #     widths, under each move mixture
           #   probit-k-scale-exact probit: the gate's probit arms; its
           #     logistic arms run in the logistic-k-scale job below
+          #   level-shift-exact logistic, logistic-latent: the level move on
+          #     a binomial logistic sampler, the larger sampler on the
+          #     likelihood or on the latents, against importance sampling
           arms="
             split-probs-exact.R vars
             bd-balance.R zeroweight
@@ -210,6 +213,8 @@ jobs:
             bd-balance.R weighted mix=perturb
             bd-balance.R weighted mix=gibbs
             probit-k-scale-exact.R probit
+            level-shift-exact.R logistic
+            level-shift-exact.R logistic-latent
           "
           fail=0
           for g in $gates; do
