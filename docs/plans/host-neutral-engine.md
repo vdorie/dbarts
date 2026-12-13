@@ -19,7 +19,8 @@ returns a status; during a run only reads of facts fixed for the run succeed), t
 level-shift-capi, the compiled fit callback and the index audit left it, the registration guards of dec-A426 and dec-B787
 (which change how S2a carries a refusal), dec-B768, dec-B920, dec-B931, and non-finite-sweep-check on its branch. Eight
 calls a C caller would see are taken by recommendation with the maintainer away and listed for him
-([Open calls](#open-calls)). The main feature is not built.
+([Open calls](#open-calls)); revised the same day after its seventh blind critique (eleven findings, all taken). The main
+feature is not built.
 Rulings, quoted where they settle a call: dec-B85
 (the staged route), dec-B84 (the header is pure C), dec-B119 (a status from every entry point, the unwind to the entry point staying), dec-A74 (printing chosen at build time, the
 run-time print pointers removed), dec-A73 (a plain-C sigma getter rides this header change), dec-B124 (the specification's
@@ -76,20 +77,22 @@ floor elsewhere; see [RNG class](#rng-class).
 window: before the 1.0-0 submission (dec-B85: "post merging into main, but before 1.0 since it might change a number of packages
 and is an interface change"). Two features. S1 (build-time math and printing) LANDED on main 2026-11-03. The main feature
 (branch host-neutral-engine: S2a, S2b, S3, then S5) starts after non-finite-sweep-check (in review on branch nfsc-plan),
-sampler-core-and-family-records' SC1 to SC3 (its plan's window: before S3, best before S2a) and approximate-draws merge;
+stan4bart's logistic-family S0 (a dbarts engine slice), sampler-core-and-family-records' SC1 to SC3 (its plan's window: before S3, best before S2a) and approximate-draws merge;
 frequency-weights, state-basis-levels, rchk-findings, small-rulings-1107, the dec-B640 slice (multinomial-setdata),
 threaded-chains and level-shift-capi have landed since the sixth amendment
 ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
 It merges once (dec-B494), the consumer ports (S4) merging right after it.
 budget: S1 as built ~910 lines written, 6,329 copied unedited from R's math library and 395 of reduced R headers
-(frequency weights' choose.c added 158 more, by S1's recipe). The rest ~6,490 lines written: S2a ~600, S2b ~1,790, S3
-~4,100; S4 ~130 in stan4bart and ~55 in treatSens. Agent time for what is left, estimated and not measured: S2a ~17, S2b
-~33, S3 ~41, S4 ~7.5, S5 ~1, rebases onto main ~5: ~104.5. Plans here run 1.5 to 2 times low, so 155 to 210 (S1's builder
+(frequency weights' choose.c added 158 more, by S1's recipe). The rest ~6,620 lines written: S2a ~520, S2b ~1,830, S3
+~4,270; S4 ~140 in stan4bart and ~50 in treatSens. Agent time for what is left, estimated and not measured: S2a ~16.5, S2b
+~33.5, S3 ~42.5, S4 ~8, S5 ~1, rebases onto main ~5: ~106.5. Plans here run 1.5 to 2 times low, so 160 to 215 (S1's builder
 reported about 3 hours against the ~5 planned, the simplest slice). The 2026-12-13 amendment moved S2a down (refusals
 thrown to the guards that landed under dec-A426 and dec-B787, no longer values wrapped at each site: about 400 lines and
 5.5 hours less) and S3 up (dec-B902's statuses on every sampler entry and the run-time rule, the sweep hook's statuses, the
 non-finite sweep's status, the guard moved into the exported symbols, and consumer.c and test-capi.R grown by threaded
-chains: about 770 lines and 6 hours more). The sampler-facts struct (dec-B615, with dec-B639's per-forest element) is
+chains: about 770 lines and 6 hours more); its revision after the seventh critique moved S2a down half an hour (a recount
+table in place of pins that could not fail) and S2b, S3 and S4 up by 0.5, 1.5 and 0.5 (the bare creation refusal, the
+jump type, the entry-kind trait, the run's snapshot, the two in-tree consumers, the finalizer's destroy). The sampler-facts struct (dec-B615, with dec-B639's per-forest element) is
 about 440 of S3's lines and 5.5 of its hours, and 35 lines and an hour of S4's. The callback statuses and the status words
 (dec-B579, dec-B581), now over the draw callback and the sweep hook, are about 360 of S3's lines and 3.5 of its hours.
 Counted under dec-B575's middle course, with the forward-compatibility work it asks for
@@ -128,18 +131,19 @@ exception can reach R's own code from any entry, which lets this plan report a r
 than by returning a value at about a hundred places: the same messages, about 400 fewer lines.
 
 Eight choices a C programmer would see were made by recommendation while you are away, each with its alternative in Open calls:
-whether the facts call works during a run (yes, the saved-draw count as the run began); a status of its own for a sweep that
+whether the facts call works during a run (yes, answering with the facts as the run began); a status of its own for a sweep that
 leaves values not finite, so a Python binding can raise its own error class as R does; the hook and the callback sharing the
 stopped and failed statuses, with words that name neither; messages that reach an R user through stan4bart naming no C entry
 and counting chains from 1, while messages about a wrong call keep the entry's name; the chain view's operations typed as
 statuses; the guard placed in the entry itself so a program without R gets it too; destroy returning a status like every
 other entry; and the hook's R-error case closed in the same slice.
 
-What is left costs about 6,500 lines and roughly 155 to 210 agent-hours. Before it: the non-finite sweep check (in review), the
-sampler-core rework (planned, its own window before this) and the approximate draws. The header and its token change once, at
-this plan's merge, and stan4bart and treatSens ports merge right after; a stan4bart binary built before stops at its first fit
-with an error naming a removed call, and a treatSens binary built before runs but no longer hears about refused calls, so both
-are rebuilt.
+What is left costs about 6,600 lines and roughly 160 to 215 agent-hours. Before it: the non-finite sweep check (in review),
+the small dbarts part of stan4bart's logistic family work, the sampler-core rework (planned, its own window before this) and
+the approximate draws. The header and its token change once, at this plan's merge, and stan4bart and treatSens ports merge
+right after. A stan4bart binary built before stops at its first fit with an error naming a removed call. A treatSens binary
+built before still runs, but it no longer hears about an interrupt or a failed run, and could read a failed run's empty
+results as draws. So both are rebuilt from source.
 
 ## Goal
 
@@ -532,24 +536,31 @@ error once the unwind has run, and since dec-B787 every flat entry runs under it
 thread's message. So no exception crosses an R frame by construction, as it did not before for an engine exception, and
 the shared code needs no R header.
 
-What S2a must hold, since a thrown refusal reaches R by a different path from today's `Rf_error`:
+What S2a must hold, since a thrown refusal reaches R by a different path from today's `Rf_error`. The seventh critique read
+every `captureExceptions` site in R_interface_bartcore.cpp at 0db6eb9cb and found each encloses engine calls only, the
+validators running in the parse before `createChainRngs` and before any `GetRNGstate` bracket (`validateColumnValues`
+among them), and ran a refusal through a .Call body (probit setResponse) and an `unwindProtect` body (probit setData, a
+weight of 2.5): each reached R bare, its call the R closure that made the .Call, `.Random.seed` unchanged. So S2a's check is a
+recount, not new pins:
 
-- The words. A refusal passes the catch sites that act between failure and raise (dec-A426, call 4) unchanged: each first
-  catches `Refusal` and rethrows it, or raises its text with no context prefix, so the context messages of setControl,
-  setState and installForests do not reach a refusal that raised bare before. Every message pin holds.
-- The R stream. A refusal raised by `Rf_error` inside a `GetRNGstate` bracket left `.Random.seed` as it was; a catch site
-  that calls `PutRNGstate` before raising would write the draws taken before the refusal. Each such site keeps today's
-  effect for a refusal (no `PutRNGstate` on a `Refusal`), pinned by a test per creation route: `set.seed`, a refused call,
-  then `runif(1)` equal to the base build's.
-- The call shown. An R error raised by the guard in the entry's C frame shows the same call as one raised in its body, and
-  one raised inside an `unwindProtect` body the same as now; the message pins compare text only, so S2a adds one
-  `conditionCall` pin per route kind (a .Call entry, an `unwindProtect` body).
+- The recount table. S2a's implementer writes, on the base S2a starts from, one row per validator call site (the 114 and
+  22 lines, recounted by one rule): its function, its enclosing guard (`GuardedEntry`, an `unwindProtect` body's
+  `callRaisingExceptions`, or the flat guard) and any catch site or `GetRNGstate` bracket between the call and that guard.
+  Every row must show none between; a row that shows one is fixed in S2a (the catch passes a `Refusal` bare, or the call
+  moves ahead of the bracket). The table goes in S2a's report and the reviewer re-derives five rows.
+- The words. Every message pin holds; the full suite in one process is the gate.
 - The protection stack. An exception unwinding past a `PROTECT` reaches `Rf_error`, whose jump resets the stack as
   today's did; rchk on the branch tip, as for every slice.
 
-Below the validators, `buildSampler` and the engine throw as before. The review checklist: no validator reaches R, no
-catch site turns a refusal into a context-prefixed or seed-writing raise, and the static check that no shared-core file
-includes an R header (S2a's split) passes.
+Where a refusal can meet a catch site and a bracket is S2b: `buildSampler`'s refusals run under `createSamplerOrRaise`, which
+prefixes "sampler creation failed: " after the creation route's `PutRNGstate`. S2b makes it raise a `Refusal` bare and
+shows each build-stage refusal unreachable from R or runs it before `createChainRngs` (Calls made, 63). bridge-rng-brackets
+(dec-B792, board Backlog, not built) deletes the brackets that draw nothing and the hand catch sites around them; whichever
+lands first, the other takes it as it stands ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
+
+Below the validators, `buildSampler` and the engine throw as before. The review checklist: no validator reaches R through a
+catch site or bracket (the recount table), and the static check that no shared-core file includes an R header (S2a's
+split) passes.
 
 ### Statuses
 
@@ -657,32 +668,52 @@ with `R_RegisterCCallable`, "written so that it returns a status once the neutra
 it from the registration into the entry: a program linking the standalone build calls `dbarts_sampler_run` itself, with no
 registration between, so the guard must be the exported symbol (Calls made, 51). Each entry's body becomes an internal
 function, and its `extern "C"` definition is generated from `DBARTS_C_API_LIST` as the guard over that body, in the R-free
-flat file; R_interface.cpp registers the exported symbols as they are. The guard, per call:
+flat file; R_interface.cpp registers the exported symbols as they are.
 
-1. refuses a call made during the sampler's own run with INVALID_ARGUMENT, writing the thread's message
-   (`"dbarts_sampler_setOffset: called during this sampler's run; a sweep hook changes its chain through the chain
-   view"`), unless the entry is marked a read of facts fixed for the run (`getInfo` alone; [During a run](#during-a-run));
-2. runs the body, catching every exception and mapping it as [Statuses](#statuses) has, its message written to the
-   thread's record;
-3. returns the body's status.
+What the guard does for an entry is read from a trait in the flat file, `entryKind<Name>`, which replaces today's
+`returnsStatus` table (Calls made, 61): VALUE (takes no sampler, returns its value, cannot fail: the version pair, the
+token, `lastErrorMessage`, `statusString`), STATUS (takes no sampler, returns a status: create, `spec_init`, `info_init`),
+SAMPLER (takes a sampler, refused during its run), RUN_READ (getInfo alone: answers during a run) and NULL_OK (destroy:
+a NULL handle is OK). The primary template is left undefined, so an entry added to the list without a kind fails the
+build. Per call, the guard:
 
-It catches no `UnwindJump`: under R an inline draw callback's R error still resumes its jump at the run's entry, after the
-unwind, as now. The `returnsStatus` table, the value and void branches and `refuseDuringRun`'s record (`recordAs`) go: every
-sampler entry returns a status.
+1. for SAMPLER, RUN_READ and NULL_OK, refuses a call made during the sampler's own run with INVALID_ARGUMENT, writing the
+   thread's message (`"dbarts_sampler_setOffset: called during this sampler's run; a sweep hook changes its chain through
+   the chain view"`), except RUN_READ, which answers from the run's snapshot ([During a run](#during-a-run));
+2. runs the body in a try block that first catches `bartcore_host::PendingJump`, then every exception, mapping each as
+   [Statuses](#statuses) has, its message written to the thread's record;
+3. after the try block has closed, so that no frame of the body is left: for a caught `PendingJump`, calls
+   `bartcore_host::resumeJump(token)`, which does not return; for a finished run, emits the run's warnings through the
+   build's warning routing ([Statuses](#statuses), the slow-count and k-divergence warnings);
+4. returns the body's status.
+
+`PendingJump` is an R-free, opaque exception holding a `void*` token (Calls made, 60). The R build's callback unit,
+src/host_r.cpp, throws it where it turns R's unwind into a C++ one today: the `R_UnwindProtect` cleanup around an inline
+draw callback or sweep hook ([The draw callback](#the-draw-callback)), the token being the continuation `UnwindJump` holds
+now; its `resumeJump` calls `R_ContinueUnwind` on it. The standalone build never throws it, and its `resumeJump` aborts.
+So an inline callback's R error still reaches R as its own error, after every frame of the run is destroyed, as
+`callRaisingExceptions` gives it today, and no C++ exception leaves an `extern "C"` entry into a C caller's frames (consumer.c,
+stan4bart's `R_UnwindProtect`). An R warning that `options(warn = 2)` turns into an error jumps from step 3, from the guard's
+frame alone, which owns nothing by then: it holds the status and the run's warning carrier, both trivially destructible.
 
 ### During a run
 
 dec-B902: "During a run, reads of facts fixed for the run succeed; every other entry returns the invalid-argument status and
-changes nothing. The deferred R error raised after the join is retired." The one read is `dbarts_sampler_getInfo`. Every
-field it writes is fixed for the run but `numSavedSamples`, which the run is overwriting; during a run it writes the count
-the store held when the run began, which the holder records as the run starts (Calls made, 52). The per-forest elements are
-written as at any other time. The rest - predict, printTrees, getSigmas and getLatents among the reads, since they read what
-chains change - return INVALID_ARGUMENT. What goes: the holder's misuse record, the run's raise of it after the join on the
-flat route and on R's own routes ($run, bartcore_runWithCallback; dec-A508's calls 1, 3 and 4), its tests/cpp pin of the
-record cleared at the post-join load and test-capi.R's arms that read the R error; what replaces them: each entry's
-INVALID_ARGUMENT read from a draw callback and from a sweep hook, at one and two threads, and getInfo's values read there.
-The header's DURING A RUN paragraph becomes three sentences: the rule, the one read, and that a hook changes its own chain
-through the view. dec-B902 names the cost: a hook ignoring the status is no longer told.
+changes nothing. The deferred R error raised after the join is retired." The one read is `dbarts_sampler_getInfo`. Its
+facts come from the sampler's shape, which reads chain 0's forest calibration, k included, and chain 0's worker writes k
+every sweep when k is sampled; so a hook on chain 1 reading the live shape races chain 0. During a run getInfo therefore
+answers from a snapshot of the info and the per-forest elements, which the run takes on the calling thread before the
+workers start and drops after the join (Calls made, 52). `numSavedSamples` needs nothing more: the store's count is written
+only after the join and by setters, so the snapshot holds the count as the run began. The rest - predict, printTrees,
+getSigmas and getLatents among the reads, since they read what chains change - return INVALID_ARGUMENT. What goes: the
+holder's misuse record, the run's raise of it after the join on the flat route and on R's own routes ($run,
+bartcore_runWithCallback; dec-A508's calls 1, 3 and 4), its tests/cpp pin of the record cleared at the post-join load and
+test-capi.R's arms that read the R error; what replaces them: each entry's INVALID_ARGUMENT read from a draw callback and
+from a sweep hook, at one and two threads, and getInfo's values read there, the two-thread getInfo arm run with k sampled
+under ThreadSanitizer. The header's DURING A RUN paragraph becomes four sentences: the rule, the one read, that a hook
+changes its own chain through the view, and that a stub consumer resolves every entry it will call during a run on the
+main R thread first, since a stub's first call resolves through R (the header's stub paragraph). dec-B902 names the cost:
+a hook ignoring the status is no longer told.
 
 ### The non-finite sweep
 
@@ -715,8 +746,8 @@ contract, which replaces the RETURN and RAISING paragraphs of `dbarts_draw_callb
   back to R as an error carrying its `what()` (threaded-chains); stan4bart's callback and hook are `noexcept` and catch
   their own, recording the failure and returning negative, which is the BINDING rule below.
 - R ERRORS. Under R, on an inline run (min(numThreads, numChains) <= 1), the callback MAY raise an R error: the call is made
-  under `R_UnwindProtect`, the jump becomes a C++ unwind at the callback, every frame to the entry is destroyed, and the entry
-  resumes R's jump, exactly as now; the run returns nothing, and the sampler is left as a stop leaves it. From a worker an R
+  under `R_UnwindProtect`, the jump becomes a C++ unwind at the callback (the build unit's `PendingJump`), every frame to the
+  entry is destroyed, and the entry's guard resumes R's jump after its try block ([The guard](#the-guard)), as now; the run returns nothing, and the sampler is left as a stop leaves it. From a worker an R
   raise stays undefined, as now: the header says to return negative instead.
 - A BINDING catches its own exception in its wrapper, keeps it in the context, returns -1, and re-raises it once the run returns
   CALLBACK_FAILED, as C callbacks from Python are written; libgit2's callbacks abort with a negative value the call returns.
@@ -731,7 +762,7 @@ The sweep hook (threaded-chains) follows the same contract, since its return alr
 chain %zu returned %d`, an escaping exception CALLBACK_FAILED with `the sweep hook for chain %zu threw: <what()>`, and the
 stop record names the callback that ended the run. Its R rule stays stricter: no R call of any kind. Its call goes through
 the same unit, under `R_UnwindProtect` on an inline run as the draw callback's is, so an R error out of a hook, which its
-contract forbids, unwinds to the entry and is resumed as the draw callback's is, where today it leaves the run in flight for
+contract forbids, unwinds to the entry as a `PendingJump` and is resumed by the guard as the draw callback's is, where today it leaves the run in flight for
 good (board item capi-unwind-protect, its sweep-hook arm; Calls made, 57). The compiled fit callback (`dbarts_fit_callback`)
 is R's, called through R's run, and keeps its contract; its reserved positive return is not given STOPPED's meaning here.
 
@@ -889,10 +920,10 @@ typedef struct dbarts_sampler_info_t {
   follow the model: `Sampler::kIsSampled` reads chain 0's forest calibrations, dec-A270). The header names those; every other
   field is fixed for the sampler's life as far as traced (setForest and setVarianceForest refuse `n.trees` by name, so an
   element's `numTrees` holds; see Not verified).
-- During a run (dec-B902) it is the one entry that answers: every field is fixed for the run but `numSavedSamples`, which
-  reads the count the store held when the run began ([During a run](#during-a-run)). Read from a sweep hook or a draw
-  callback it writes the same values as before the run, `numSavedSamples` included; read again after the run it gives the
-  run's count.
+- During a run (dec-B902) it is the one entry that answers, from a snapshot the run takes on the calling thread before its
+  workers start, since the live facts read chain 0's k, which chain 0's worker writes ([During a run](#during-a-run)).
+  Read from a sweep hook or a draw callback it writes the same values as before the run, `numSavedSamples` included (the
+  store's count moves only after the join); read again after the run it gives the run's count.
 - No latent-kind field at 1.0 (dec-B768): a caller derives what the latents are from `family` and `usesStudentResidual`,
   as getLatents' paragraph says. The header says, in about five lines beside `DBARTS_FAMILY_LIST` (the capi-sampler-info
   item's agent call, following dec-B768), that family values may be added in a minor version after 1.0 and that a caller
@@ -1062,10 +1093,12 @@ Development binaries: a stan4bart or treatSens binary built against today's head
 the version pair stays 1/0 and neither defines `DBARTS_REQUIRE_EXACT_ABI`. A stan4bart binary then stops at its first fit, at
 `dbarts_sampler_numChains`, a removed accessor its stub resolves by name and `R_GetCCallable` no longer finds (dec-B615
 removes them), with R's "function 'dbarts_sampler_numChains' not provided by package 'dbarts'". A treatSens binary calls
-none of them and runs, but a call the new library refuses now returns a status it ignores where the old library raised, so
-a refused response swap would go unseen; its return-type changes (void or int to the int-sized enum) are compatible at the
-call. Only shipped versions are owed compatibility (dec-B231), so nothing guards this: S4's ports merge right after the main
-feature, and any development install of either is rebuilt. See [ABI events and rebuild order](#abi-events-and-rebuild-order).
+none of them and runs, but every failure the old library raised now comes back as a status it ignores: an interrupt or a
+time limit is swallowed (its test-08-interrupt.R would fail); after NOT_FINITE, FAILED or OUT_OF_MEMORY it reads
+`results.train`, which the run did not write, as draws; and a refused response swap goes unseen. Its return-type changes
+(void or int to the int-sized enum) are compatible at the call. Only shipped versions are owed compatibility (dec-B231), so
+nothing guards this: S4's ports merge right after the main feature, S4 and revdep-smoke build both from source, and any
+development install of either is rebuilt from source, never from a cached binary. See [ABI events and rebuild order](#abi-events-and-rebuild-order).
 
 ### ABI events and rebuild order
 
@@ -1073,17 +1106,21 @@ The header changes in two places on this plan's way to the release, and a user r
 
 1. non-finite-sweep-check (nfsc-plan, before S2a): two comment paragraphs in `dbarts_sampler_run`; the token does not
    move (its plan read the fold: comments are not folded). No rebuild.
-2. sampler-core-and-family-records SC1 to SC3, if it lands before S2a as its plan's window has it: no header line, no
+2. stan4bart's logistic-family S0 (a dbarts engine slice, before S2a; Calls made, 62): two sentences of the chain view's
+   prose in dbarts.h (its plan), which the hash does not fold; its draws move only for a logistic sampler whose hook calls
+   the shared level move, which today returns UNSUPPORTED. No rebuild of a released consumer; stan4bart's branch re-records
+   its binary_logit pin (its plan).
+3. sampler-core-and-family-records SC1 to SC3, if it lands before S2a as its plan's window has it: no header line, no
    token move (its plan). No rebuild.
-3. This plan's merge (S2a to S3 merged once, dec-B494): the one ABI event. The token moves once, the version pair stays
+4. This plan's merge (S2a to S3 merged once, dec-B494): the one ABI event. The token moves once, the version pair stays
    1/0 (dec-B424). S2b's spec struct and S3's changes land together, so no intermediate header exists outside the branch.
-4. Right after it, S4's two ports merge: stan4bart (CRAN's only reverse LinkingTo) and treatSens (ours, dec-B501).
+5. Right after it, S4's two ports merge: stan4bart (CRAN's only reverse LinkingTo) and treatSens (ours, dec-B501).
 
 The order a user rebuilds in: install dbarts from the merge; reinstall stan4bart from its ported main (a stale binary stops
 at its first fit, naming `dbarts_sampler_numChains`); reinstall treatSens from its ported master (a stale binary runs but
-misses refusals); bartCause, bairrtt and every reverse import link nothing and need no rebuild, bartCause's suite running
+swallows interrupts and failures); bartCause, bairrtt and every reverse import link nothing and need no rebuild, bartCause's suite running
 against the rebuilt stan4bart. The joint CRAN submission ships dbarts 1.0-0 and stan4bart against the one header. A later
-change to dbarts.h before the freeze (the freeze's re-bake, release-freeze-sanitizers) repeats steps 3 and 4 with no
+change to dbarts.h before the freeze (the freeze's re-bake, release-freeze-sanitizers) repeats steps 4 and 5 with no
 source change in either consumer unless the header's text changes a call.
 
 ## Refusals
@@ -1393,14 +1430,19 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     one: the catch sites that act between failure and raise are audited for context prefixes and `PutRNGstate`
     ([Refusals inside the shared code](#refusals-inside-the-shared-code)), with a seed pin per creation route.
 51. (2026-12-13) The flat guard becomes each exported entry, generated from `DBARTS_C_API_LIST` over an internal body, so a
-    program linking the standalone build is guarded as R's registration is. Alternatives: the registration guard for R and
-    a second wrapper set for the standalone build, two homes for one conversion; or no guard standalone, letting an
-    exception reach a C caller's frames, which C cannot catch.
-52. (2026-12-13; for the maintainer, a C caller sees it) During a run `dbarts_sampler_getInfo` answers, `numSavedSamples`
-    reading the count the store held when the run began, every other field as at any time. Alternatives: (a) getInfo
-    refused during a run like the rest, which leaves dec-B902's "reads of facts fixed for the run succeed" with no entry to
-    apply to; (b) `numSavedSamples` moved to an entry of its own refused during a run, against dec-B615's one struct
-    holding every count; (c) the live count, read while workers write it, a number no caller can use.
+    program linking the standalone build is guarded as R's registration is; an R jump crosses it as call 60's
+    `PendingJump`. Alternatives: the registration guard for R and a second wrapper set for the standalone build, two homes
+    for one conversion; or no guard standalone, letting an exception reach a C caller's frames, which C cannot catch.
+    (Revised after the seventh critique, finding 1: the sixth amendment's text left the R jump to "no catch", which an
+    R-free file cannot give.)
+52. (2026-12-13, revised after the seventh critique, finding 2; for the maintainer, a C caller sees it) During a run
+    `dbarts_sampler_getInfo` answers from a snapshot the run takes on the calling thread before its workers start, so a hook
+    reads the facts as the run began, `numSavedSamples` included; the live facts read chain 0's k, which its worker writes
+    each sweep. Alternatives: (a) getInfo refused during a run like the rest, which leaves dec-B902's "reads of facts fixed
+    for the run succeed" with no entry to apply to; (b) a reader that never touches chain state, with `kIsSampled` cached
+    by every setter that can change it, a second copy of a fact to keep in step; (c) `numSavedSamples` moved to an entry
+    of its own, against dec-B615's one struct holding every count. The sixth draft's holder record of the count is dropped:
+    the store's count moves only after the join.
 53. (2026-12-13; for the maintainer) A sweep that leaves values not finite returns a status of its own, `DBARTS_NOT_FINITE`
     (-7, "a sweep left values that are not finite"), so a binding can raise its own error class as R raises
     `dbartsNonFiniteSweepError`; `DBARTS_R_CHECK` raises that class from the fields the thread's record keeps.
@@ -1417,7 +1459,9 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     counts chains and sweeps from 1, as non-finite-sweep-check's sentence does, under dec-B920 and dec-B931. Alternatives:
     the entry's name and 0-based chains on every message, as the sixth amendment had it and today's flat run does (an R
     user of stan4bart reading "dbarts_sampler_run: ... chain 0"); or no entry name anywhere, which leaves a C programmer to
-    find which of several calls failed.
+    find which of several calls failed. This amends error-style.md's R7, which has every flat entry's message name the
+    entry; S3 records the amendment there. A refused index stays quoted as passed, from 0: the header says that a caller
+    converting indices for its users (an R package's 1-based ones) validates them itself.
 57. (2026-12-13) S3 calls the sweep hook through the build's callback unit, under `R_UnwindProtect` on an inline run as
     the draw callback is, closing the sweep-hook arm of board item capi-unwind-protect: an R error out of a hook unwinds
     to the entry instead of leaving the run in flight for good. Alternative: leave it to that item, a second change to the
@@ -1430,6 +1474,25 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     move): a caller learns it from setSweepHook's UNSUPPORTED and the view's statuses, as stan4bart does. Alternative:
     fields such as `takesChainOffset`, two more facts for capabilities a probe answers once at setup.
 
+60. (2026-12-13, the seventh critique's finding 1) An R jump crosses the R-free guard as `bartcore_host::PendingJump`, an
+    opaque exception holding a `void*` token that only the R build's callback unit throws; the guard catches it first and,
+    after its try block closes, calls the build unit's `resumeJump`, which is `R_ContinueUnwind` under R and an abort in the
+    standalone build, which never throws it. The run's warnings are emitted after the try block too. Alternative: keep an R
+    registration wrapper whose only job is the resume, a second layer around each entry under R and an `UnwindJump` that
+    still crosses the exported symbol's frame as a C++ exception.
+61. (2026-12-13, finding 9) The guard reads each entry's kind (VALUE, STATUS, SAMPLER, RUN_READ, NULL_OK) from a trait in
+    the flat file, `entryKind<Name>`, the primary template undefined so a new entry without a kind fails the build.
+    Alternative: a fifth column in `DBARTS_C_API_LIST`, visible in the shipped header and to every consumer's stub
+    generation for a fact only the library reads.
+62. (2026-12-13, finding 5) stan4bart's logistic-family S0, a dbarts engine slice (the shared level move admits a logistic
+    response; two header sentences on the chain view; tests/cpp, test-capi.R's consumer and level-shift-exact.R's logistic
+    arms in exact-gates), lands after non-finite-sweep-check and before S2a. Alternative: after S3, at about the same rebase
+    cost, which holds stan4bart's family work back behind this plan.
+63. (2026-12-13, finding 4) S2b's `createSamplerOrRaise` raises a `Refusal` bare, without "sampler creation failed: ", and
+    S2b shows each build-stage refusal unreachable from R (the R parse refuses first, each with its pin) or runs it before
+    `createChainRngs`, so a refusal neither carries the prefix nor follows a `PutRNGstate` that wrote draws. Alternative: keep
+    the prefix on a build-stage refusal reached from R, the words then depending on the route.
+
 ## Open calls
 
 None is asked now: the maintainer is away, and the 2026-12-13 amendment takes each call a C caller or an R user of stan4bart
@@ -1439,7 +1502,7 @@ in [Calls made](#calls-made) with its alternatives; none changes what an R user 
 | call | what a caller sees | recommended | the alternative most worth his look |
 |---|---|---|---|
 | 51 | the guard in a program without R | the guard is the exported entry | a second wrapper set for that build |
-| 52 | getInfo during a run | answers; saved-draw count as the run began | refuse getInfo too |
+| 52 | getInfo during a run | answers from a snapshot taken as the run began | refuse getInfo too |
 | 53 | a non-finite sweep | its own status, NOT_FINITE (-7) | FAILED, told apart by text |
 | 54 | hook and callback outcomes | shared STOPPED and CALLBACK_FAILED, words naming neither | statuses of the hook's own |
 | 55 | chain view return type | `dbarts_status` | `int`, as now |
@@ -1449,7 +1512,9 @@ in [Calls made](#calls-made) with its alternatives; none changes what an R user 
 
 The words of 53, 54 and 56 ([Statuses](#statuses), [Refusals](#refusals)) are shown with them. One more is the
 planner's and internal, listed because it changes the plan's shape: call 50 (refusals thrown to the landed guards, not
-returned as values). Open call 8, the last of the earlier
+returned as values). Calls 60 to 63, from the seventh critique, are internal or ordering and change nothing a caller sees
+beyond what 51 and 52 state: the jump type, the entry-kind trait, logistic-family S0 before S2a, and the bare creation
+refusal. Open call 8, the last of the earlier
 rounds, was ruled on 2026-11-07 as (d) (dec-B639; [Ruled](#ruled), 9).
 
 ## Slices
@@ -1477,13 +1542,12 @@ Steps (revised 2026-12-13, Calls made, 50): `Refusal`, an exception carrying a s
 validators declared in R_interface_bartcore_common.hpp at 0db6eb9cb, `refuseCountOverCap` among them (Calls made, 36), and
 the flat file's `translateSource`, `validateTestSource` and `refuseTestMissingness`, throwing it where they call `Rf_error`;
 no call site changes (the validators' names stand on 114 non-comment bridge lines and 22 flat ones at 0db6eb9cb; the
-implementer recounts on S2a's base, by one rule, to audit, not to wrap). The catch sites that act between failure and raise
-(dec-A426's call 4: setControl, setState and installForests' context messages, the `PutRNGstate` brackets, the release of a
-part-built sampler) each pass a `Refusal` through as today's bare `Rf_error` left things: text unprefixed, R's stream not
-written. R_interface_bartcore_common.hpp split into the R-free core and the SEXP-facing half; `translateSource` moved into
+implementer recounts on S2a's base, by one rule, into the recount table of [Refusals inside the shared
+code](#refusals-inside-the-shared-code): each validator call site, its enclosing guard and any catch site or bracket between,
+the seventh critique having found none at 0db6eb9cb). R_interface_bartcore_common.hpp split into the R-free core and the SEXP-facing half; `translateSource` moved into
 the core, used by the R parse's views and the data handle,
 carrying the engine's per-column channels (the shipped field waits for S3); the creation routes' catch (the shape
-`createSamplerOrRaise` has) left as it is, a `Refusal` reaching it as any engine exception does. What it takes as it stands: forest-door's and coefficient-prior-live's live forest entries
+`createSamplerOrRaise` has) left as it is in S2a, no validator running under it; S2b changes it (Calls made, 63). What it takes as it stands: forest-door's and coefficient-prior-live's live forest entries
 (`bartcore_setForestSd`, `bartcore_setForestCoefficient`, `bartcore_setForestTreePrior`), which call no shared refusal and keep
 their R-only `Rf_error`s; frequency weights' lifted and widened refusals (`enforceBinaryWeightPolicy` taking 0/1 on probit and
 ordinal and a logistic 0, `refuseCountOverCap`'s product cap, `validateResponseSupport` taking successes up to the trials),
@@ -1510,16 +1574,14 @@ flat run's to a status); and, if it lands first as its plan's window asks, sampl
 whose engine moves S2a's split takes as they stand.
 
 Gates: tests/cpp, every target; the full tinytest suite in one process, every message pin unchanged (frequency weights' and
-hurdle-completion's new pins among them); new pins, one per creation route (bart, dbarts, the data handle, the R test
-setters) and one per kind of R site (a .Call entry, an `unwindProtect` body): a refused call's `conditionMessage` and
-`conditionCall` equal the base build's, and `set.seed(1)`, the refused call, then `runif(1)` equals the base build's; the
-trio bitwise; the four snapshots on the reference build; R CMD check --as-cran
+hurdle-completion's new pins among them); the recount table, every row with no catch site or bracket between the call and
+its guard; the trio bitwise; the four snapshots on the reference build; R CMD check --as-cran
 from a clean tarball, no standalone/ file in it; sanitizers on tests/cpp and the R-loaded ASan run over the creation and
 mutation suites; mutation-battery verify-anchors; rchk dispatched on the branch tip, no finding (main's are zero once
 rchk-findings lands); the x86 leg.
 
-Budget (2026-12-13): ~600 lines (the throw replaces the wrapping; the split and the move are as before; the pins about 80).
-Agent ~9, review ~4.5, gates ~3.5: ~17 hours.
+Budget (2026-12-13, after the seventh critique): ~520 lines (the throw replaces the wrapping; the split and the move are as
+before; the recount table in place of about 80 lines of pins). Agent ~8.5, review ~4.5, gates ~3.5: ~16.5 hours.
 
 ### S2b: the plain-C specification (bridge)
 
@@ -1555,8 +1617,15 @@ a sweep hook, and one with a shared level move, created through the spec against
 nothing else in S2b: no landing since the sixth amendment touched the creation routes' fields but the chain count's reading
 of `numThreads`, which threaded-chains left in the control the spec copies.
 
-Budget: ~1,790 lines (header ~220, extension ~300, build stage ~720 moved, parse rework ~430, tests/cpp ~290). Agent ~20.5,
-review ~7.5, gates ~5.
+Added after the seventh critique (finding 4; Calls made, 63): `createSamplerOrRaise` raises a `Refusal` with its own text,
+without "sampler creation failed: ", and a creation route's `PutRNGstate` is not reached by one; the implementer lists each
+build-stage refusal (the variance calibration in its own words, the weights table, the 1.0 reading rules, the engine's
+creation refusals) with the R parse's refusal that reaches the same input first and its pin, and any it cannot show
+unreachable from R runs before `createChainRngs`, its words pinned through R. Gate: that list in the report; for any
+refusal reached from R, `set.seed(1)`, the refused call, then `runif(1)` against the base build.
+
+Budget: ~1,830 lines (header ~220, extension ~300, build stage ~720 moved, parse rework ~430, tests/cpp ~290, the bare
+refusal and its list ~40). Agent ~21, review ~7.5, gates ~5: ~33.5 hours.
 
 ### S3: statuses, the creation entry, the sigma getter, the facts struct, the header (bridge, flat entry file, tests)
 
@@ -1620,8 +1689,10 @@ cpp-tests workflow runs both. Docs: dbarts-embedding.Rd's C section, the archite
 NEWS.
 
 Added on 2026-12-13 (dec-B902, dec-B787, threaded-chains, non-finite-sweep-check): the guard generated as each exported entry
-over an internal body ([The guard](#the-guard), Calls made, 51), its during-run refusal with getInfo marked the one read and
-the holder's run-start count of saved draws (Calls made, 52); `destroy`, `setDrawCallback`, `setNumThreads` and
+over an internal body, each entry's kind read from `entryKind<Name>` ([The guard](#the-guard), Calls made, 51, 61), its
+during-run refusal with getInfo marked the one read, answering from the run's snapshot taken before the workers start
+(Calls made, 52); `PendingJump` and `resumeJump` in the two build units, the guard catching the jump first and resuming
+it, and emitting the run's warnings, after its try block (Calls made, 60); `destroy`, `setDrawCallback`, `setNumThreads` and
 `setSweepHook` returning statuses (Calls made, 58); the chain view's operations typed `dbarts_status` (Calls made, 55);
 the sweep hook called through the build's callback unit with the draw callback's catch and, inline under R,
 `R_UnwindProtect` (Calls made, 54, 57); NOT_FINITE and the thread record's fields, `dbarts_R_raiseStatus` raising
@@ -1635,17 +1706,31 @@ process alive at two threads; under R an inline hook's `Rf_error` reaching R as 
 completing (capi-unwind-protect's arm); nfsc-plan's non-finite injection through the flat run returning NOT_FINITE with
 its sentence, and through `DBARTS_R_CHECK` raising `dbartsNonFiniteSweepError` with the fields nfsc's tests read; the
 chain view's three operations' statuses as threaded-chains pins them, under the new type; `dbarts_sampler_destroy(NULL)`
-returning OK.
+returning OK; getInfo from a hook at two threads with k sampled, under ThreadSanitizer (the snapshot); an inline draw
+callback's `Rf_error` reaching R as its own error through the generated guard, and a run under `options(warn = 2)` whose
+slow-count warning becomes an error with no leak under ASan (the jump and the warning after the try block). consumer.c
+resolves every entry it will call during a run on the main thread before the during-run arms, as the header's stub rule
+asks (the seventh critique's finding 8).
+
+The in-tree consumers outside consumer.c (the seventh critique's finding 3): benchmarks/R/level-shift-exact.R's compiled
+consumer (its `setSweepHook(...) != 1` test becomes `!= DBARTS_OK`, and its other calls take statuses) and
+inst/tinytest/capi/throwing.cpp (its `dbarts_sampler_numChains` read from getInfo, its calls taking statuses), under 40
+lines; S3's implementer recounts with `grep -rln dbarts_sampler_ benchmarks inst tests` on S3's base (at 0db6eb9cb:
+level-shift-exact.R, test-capi.R, consumer.c, throwing.cpp, tests/cpp/test_capi.cpp, and a comment in test-aft.R).
+Docs, added: error-style.md's R7 amended for the run-failure messages (Calls made, 56).
 
 Gates: as S2a, plus test-capi.R under ASan on the R-loaded path, tests/cpp's standalone consumer under ASan and ThreadSanitizer
-for the two-thread and worker-exception arms, on the x86 leg LeakSanitizer (C-created handles are new owners); the header-compiles target;
-`sh tools/check-api-hash.sh`.
+for the two-thread, worker-exception and getInfo-from-a-hook arms, on the x86 leg LeakSanitizer (C-created handles are new
+owners); the header-compiles target; `sh tools/check-api-hash.sh`; the exact gates of .github/workflows/exact-gates.yaml in
+`quick`, level-shift-exact.R's arms among them.
 
 Budget (2026-12-13): ~4,100 lines (header +800/-330 with the test-only append ~90, the weights and trials prose, the facts
 struct with its forest element and the during-run, hook and non-finite prose; C_interface.cpp ~700 with getInfo, the stride
 writes, the eleven accessors gone and the generated guard; build units ~330 with both callbacks' catch; engine stop record
 ~60; bridge ~180 with the misuse record's removal and the classed raise; consumer.c ~1,000 against its 1,778 lines;
-test-capi.R ~560 against its 2,979; tests/cpp ~720; workflow ~20; docs ~160). Agent ~26, review ~9, gates ~6: ~41 hours.
+test-capi.R ~560 against its 2,979; tests/cpp ~720; workflow ~20; docs ~170; after the seventh critique, the jump type,
+the entry-kind trait and the snapshot ~70, the two in-tree consumers ~40, the new arms ~60). Agent ~27, review ~9, gates
+~6.5: ~42.5 hours.
 The 2026-12-13 share is ~770 lines and ~6 hours: callback statuses for the hook and the run-time rule ~360 lines and 3.5
 hours, NOT_FINITE ~120 and 1, the guard's move ~90 and 0.5, the larger test files' rewrite ~200 and 1. The facts struct is ~420 of those lines and ~5 of those hours: the ~270 and 3.5
 of the fifth amendment, and dec-B639's element, ~150 lines and 1.5 hours (header ~25, library ~25, consumer.c and
@@ -1660,10 +1745,12 @@ treatSens' src).
 
 stan4bart: every call it makes on a sampler returns a status under dec-B902. The fallible calls in src/init.cpp (run, at
 the fit's start and in the sampler's step, sampleTreesFromPrior, setOffset, setSigma, predict, setTreeStorage twice,
-printTrees, setVerbose, setDrawCallback, destroy) wrapped in `DBARTS_R_CHECK`, except the run inside its own
-`R_UnwindProtect`, which keeps its `raiseChainFailure` for CALLBACK_FAILED (its callback and hook record their own failure,
-the BINDING rule) and passes any other failure to `DBARTS_R_CHECK`, so an interrupt and nfsc's classed condition reach its
-user as they do today; `setSweepHook`'s `== 0` test becomes `!= DBARTS_OK`; its twelve one-fact calls (numChains three
+printTrees, setVerbose, setDrawCallback) wrapped in `DBARTS_R_CHECK`, with two exceptions. Its only destroy is in
+`~Sampler()`, run by `samplerFinalizer` (`R_RegisterCFinalizerEx`), where an R jump must not start: there the status is
+tested and dropped, never raised (the seventh critique's finding 7). The run inside its own `R_UnwindProtect` keeps its
+`raiseChainFailure` for CALLBACK_FAILED (its callback and hook record their own failure, the BINDING rule); when no chain
+recorded a failure, `raiseChainFailure` falls through to `DBARTS_R_CHECK` on the run's status, so an interrupt and nfsc's
+classed condition reach its user as they do today; `setSweepHook`'s `== 0` test becomes `!= DBARTS_OK`; its twelve one-fact calls (numChains three
 times, numPredictors three, numSavedSamples twice, numObservations, numTestObservations, kIsSampled, numTrees of forest
 0) read from one `dbarts_sampler_getInfo` per function, printTrees' tree count through an array of one `dbarts_forest_info`
 (dec-B639): `dbarts_forest_info forest = DBARTS_FOREST_INFO_INIT;`, the INIT'd info's `forests = &forest` and
@@ -1671,17 +1758,21 @@ times, numPredictors three, numSavedSamples twice, numObservations, numTestObser
 (drawSharedLevelShift's switch on OK, UNSUPPORTED and INVALID_ARGUMENT, setSigma's and setOffset's `< 0` tests) compiles
 unchanged under the typed returns (Calls made, 55); getLatents it does not call. Its R code's empty-design check, which the
 fourth review's S-F moves ahead of the call (TODO stan4bart-empty-bart-guard), is R code beside this port, not in its files.
+The counts are main 6cdbe50's: S4's implementer recounts stan4bart's call sites at S4's start, since its logistic-family
+branch adds `levelMoveSupported`, a second `setSweepHook(...) == 0` test (inverted once OK is 0) and a run under
+`R_UnwindProtect` whose status is ignored, each ported as above.
 
-treatSens: run four times, setResponse four times, setOffset, setSigma, setVerbose twice, setNumThreads twice and destroy
-twice, wrapped likewise; it registers no callback and reads no fact.
+treatSens: run three times (bartTreatmentModel.cpp and twice in sensitivityAnalysis.cpp), setResponse four times, setOffset, setSigma, setVerbose twice, setNumThreads twice and destroy
+twice (both on normal paths, not finalizers), wrapped likewise; it registers no callback and reads no fact.
 
-Each suite run (stan4bart's tinytest, recompute-exactness and compare-posterior; treatSens' testthat), R CMD check, and
-revdep-smoke dispatched on the dbarts branch tip with both branches, bartCause included, all green. They merge right after
+Each suite run (stan4bart's tinytest, recompute-exactness and compare-posterior; treatSens' testthat, test-08-interrupt.R
+among them), R CMD check, and revdep-smoke dispatched on the dbarts branch tip with both branches, bartCause included, all
+green; S4 and revdep-smoke build both consumers from source against the S3 tip, never from a cached binary. They merge right after
 dbarts' merge, their dbarts reference back to main, in the order of
 [ABI events and rebuild order](#abi-events-and-rebuild-order).
 
-Budget: stan4bart ~130 lines, treatSens ~55. Agent ~4.5 and ~3, review folded into S3's reviewer reading both diffs: ~7.5
-hours.
+Budget: stan4bart ~140 lines, treatSens ~50. Agent ~4.75 and ~3, review folded into S3's reviewer reading both diffs, and
+the recount: ~8 hours.
 
 ### S5: records
 
@@ -1740,11 +1831,12 @@ its review and are recorded as run:
    36,093 points off; the 1e-13 floor passes it).
 4. S1: `ext_qnorm` mapped to the copy in the R build - no scenario moves (as run: 55 of 55 identical), so the gate is
    `r-math-symbols` reading the R build's symbols by `nm`, which fails.
-5. S2a (revised 2026-12-13, Calls made, 50): setControl's context catch left to prefix a `Refusal` as it prefixes an engine
-   exception - that refusal's tinytest message pin.
-6. S2a (revised 2026-12-13): one creation route's `PutRNGstate` bracket left to write R's stream on a `Refusal` - that
-   route's seed pin (`runif(1)` after the refused call differs from the base's). A second: `callRaisingExceptions` removed
-   from one `unwindProtect` body that calls a validator - the thrown refusal crosses R's frame (on arm64 macOS silently, the
+5. S2b (revised after the seventh critique, finding 4; Calls made, 63): `createSamplerOrRaise` left to prefix a `Refusal`
+   with "sampler creation failed: ", with the R parse's variance calibration refusal removed so the build stage's
+   refusal is reached from R - S-D's tinytest pin, which then reads the prefixed build-stage words. (The 2026-12-13 S2a
+   form, a context catch prefixing a refusal, cannot be built: no validator runs under such a catch.)
+6. S2a (revised after the seventh critique; its seed-pin half dropped, no validator running inside a bracket):
+   `callRaisingExceptions` removed from one `unwindProtect` body that calls a validator - the thrown refusal crosses R's frame (on arm64 macOS silently, the
    critic's probe: the cleanup never runs), caught by LeakSanitizer on the x86 leg and by a test-build counter of
    `unwindProtect` cleanups against bodies entered, read by a tinytest hook, on every host.
 7. S2a: a dense column read in the block its kind selects instead of through the channels - consumer.c's packed-blocks arm.
@@ -1777,9 +1869,9 @@ its review and are recorded as run:
 31. S2b: `trials` not handed to the engine, a binomial read as 0/1 - the field coverage suite, and S2b's binomial creation twin.
 32. S2b: a non-NULL `trials` accepted off LOGISTIC - a tests/cpp unit of the build stage (S2b) and consumer.c's trials refusal
     arm (S3).
-33. S2a (revised 2026-12-13): `refuseCountOverCap` throwing a plain `std::runtime_error` instead of a `Refusal` - the flat
-    route's status arm (FAILED where INVALID_ARGUMENT is read; S3) and, before S3, the cap's tinytest pin through the
-    context-message site that prefixes it.
+33. S2a (revised 2026-12-13 and after the seventh critique): `refuseCountOverCap` throwing a plain `std::runtime_error`
+    instead of a `Refusal` - the flat route's status arm (FAILED where INVALID_ARGUMENT is read), so it is S3's to kill;
+    on the R route before S3 the mutant is equivalent, `callRaisingExceptions` raising `what()` either way.
 34. S3: `usesVarianceForest` answering `usesDart` - test-capi.R's variance-forest arm (critique amendment 1's mutant, moved
     to the field).
 35. S3: `usesStudentResidual` reading `carriesShape` - the Student-t arm and the nbinom arm, against the preset
@@ -1808,8 +1900,10 @@ its review and are recorded as run:
     counted in the suite run that reaches it.
 48. S3 (added 2026-12-13): the guard's during-run check skipped for one entry (setOffset) - the hook arm that calls it at one
     and two threads, which reads INVALID_ARGUMENT and the chain's offset unchanged.
-49. S3: getInfo refused during a run - the hook arm reading getInfo; and its `numSavedSamples` read live - the same arm's
-    count against the count before the run.
+49. S3 (revised after the seventh critique, finding 2): getInfo refused during a run - the hook arm reading getInfo; and
+    getInfo calling the sampler's live shape during a run instead of the snapshot - the two-thread getInfo-from-a-hook arm
+    with k sampled, under ThreadSanitizer. (The earlier second half, `numSavedSamples` read live, is equivalent to the
+    correct code: the count moves only after the join.)
 50. S3: `bartcore::NonFiniteSweep` caught as a `std::runtime_error` (FAILED) because its catch is ordered after the base's -
     the flat non-finite arm reading NOT_FINITE, and test-capi.R's arm reading the classed condition.
 51. S3: the sweep hook's negative return mapped to STOPPED - the hook's -1 arm; its exception left uncaught on a worker -
@@ -1819,6 +1913,13 @@ its review and are recorded as run:
     chain 2 of two, which reads "chain 2" and no "dbarts_sampler_run:".
 54. S3: the inline sweep hook called outside `R_UnwindProtect` - the arm raising `Rf_error` from a hook, whose second run
     is refused as still in flight.
+55. S3 (finding 1): the guard's catch-all taking a `PendingJump` (the jump turned into FAILED) - the arm in which an inline
+    draw callback calls `Rf_error`, which then reads a status, not R's own error; and the run's warnings emitted inside the
+    guard's try block - the `options(warn = 2)` arm under ASan.
+56. S3 (finding 9): getInfo's `entryKind` set to SAMPLER - the getInfo-from-a-hook arm, which reads INVALID_ARGUMENT;
+    destroy's set to SAMPLER - the `dbarts_sampler_destroy(NULL)` arm, which reads INVALID_ARGUMENT; a list entry given no
+    kind - the build fails.
+57. S3 (finding 3): level-shift-exact.R's hook test left at `!= 1` - exact-gates in `quick`, which errors at setup.
 
 ## Interaction with the other pending plans, and order
 
@@ -1833,8 +1934,11 @@ this block that say "building", "in review" or "no plan yet" are the 2026-11-07 
   k-infinite-draw (dec-A558) and the index audit (dec-B931). What each puts where a slice writes is in
   [Context](#context) and the slices; none adds a shared refusal outside the twenty-two S2a counts, and the header's
   changes are the ones [The header diff](#the-header-diff) now starts from.
-- non-finite-sweep-check (branch nfsc-plan at 924098f7b, in review; board item non-finite-sweep-check, dec-B928,
-  dec-B935): lands before S2a. It adds `bartcore::NonFiniteSweep`, src/bartcore/sweep_check.hpp, `CapturedError`'s
+- non-finite-sweep-check (branch nfsc-plan, read at 924098f7b and re-read at its tip defbad17c after the seventh
+  critique: since 924098f7b its commits touch R (partialDependence.R, xbart.R), tests, sweep_check.hpp (the fields made
+  const, a quantity of none refused), combiner.hpp and seven lines of R_interface_bartcore.cpp, and leave dbarts.h,
+  C_interface.cpp, R_interface_exceptions.hpp, `stopNonFiniteSweep` and `raiseNonFiniteSweep` as read; in review; board
+  item non-finite-sweep-check, dec-B928, dec-B935): lands before S2a. It adds `bartcore::NonFiniteSweep`, src/bartcore/sweep_check.hpp, `CapturedError`'s
   fields, R's `dbartsNonFiniteSweepError` and `dbartsKDivergenceWarning`, and two comment paragraphs in dbarts.h with
   no token move; its flat run raises the classed error unprefixed, every other flat error keeping its prefix. S2a: no
   shared refusal; its R raise moves to the SEXP-facing half as it stands. S2b: none. S3: the flat run's raise becomes
@@ -1851,9 +1955,23 @@ this block that say "building", "in review" or "no plan yet" are the 2026-11-07 
   and S4's ports read it there (no consumer reads it today); if after, it appends the field. Either way no second ABI
   event before the release. Its marks touch the chain view's setOffset body, not its signature.
 - capi-unwind-protect (board, Backlog): its sweep-hook arm is S3's (Calls made, 57).
+- stan4bart's logistic-family S0 (stan4bart branch logistic-family at ccc1d4a, its plan docs/plans/logistic-family.md,
+  PLANNED 2026-12-13; dec-B925): a dbarts engine slice, under 40 engine lines (`sharedLevelShiftApplies` admits a logistic
+  response), two sentences of dbarts.h's chain-view prose, about 100 lines of tests/cpp, test-capi.R's compiled consumer
+  gaining a logistic sampler, and about 250 lines of logistic arms in benchmarks/R/level-shift-exact.R, run by
+  exact-gates. Placed after non-finite-sweep-check and before S2a (Calls made, 62). S2a: none. S2b: none. S3: its
+  level-shift-exact.R arms and test-capi.R's logistic sampler join the files S3 ports to statuses (finding 3), about a
+  quarter hour more; its header sentences are carried into the status form. Its S1, in stan4bart, adds
+  `levelMoveSupported`, which S4's recount takes.
+- bridge-rng-brackets (dec-B792, revising dec-A426's call 4; board Backlog, not built): deletes the R bridge's
+  `GetRNGstate`/`PutRNGstate` brackets that draw nothing and the hand catch sites around them, about 50 lines out, keeping
+  `createChainRngs` (unseeded) and the latent-variable helper. S2a: its recount table has fewer rows to show empty; landed
+  first, S2a takes the shorter bridge; after S2a, it rebases over the split, about half an hour. S2b: the creation brackets
+  it keeps are the ones Calls made 63 places the build-stage refusals ahead of. Either order works; before S2a is cheaper.
 
-Order on 2026-12-13: non-finite-sweep-check; sampler-core-and-family-records SC1 to SC3 if ready (else after S3, as a
-between-slice landing in the other direction); approximate-draws' S1 merge and its S2a and S2 when ready (before S2b if
+Order on 2026-12-13, as revised after the seventh critique: non-finite-sweep-check; then stan4bart's logistic-family S0
+(Calls made, 62); bridge-rng-brackets if it is built by then; sampler-core-and-family-records SC1 to SC3 if ready (else
+after S3, as a between-slice landing in the other direction); approximate-draws' S1 merge and its S2a and S2 when ready (before S2b if
 possible, so its settings meet the spec once); then S2a, S2b and S3, merged once, S4's ports right after; then the freeze.
 Nothing on the board now waits for this plan but python-bindings and release-reverify-sister-packages.
 
@@ -2089,8 +2207,9 @@ This works because every gate here is neutral: a rebase is checked against the b
 ## Cost
 
 S1, landed: about 910 lines written, 6,329 copied and 395 of reduced headers, none of them in the tarball. What is left on
-2026-12-13: about 6,490 lines written here and ~185 in the two consumers; ~104.5 agent-hours estimated (S2a ~17, S2b ~33,
-S3 ~41, S4 ~7.5, S5 ~1, rebases ~5), 155 to 210 by the record of plans here, S2b and S3 most of it. Against the sixth
+2026-12-13, after the seventh critique: about 6,620 lines written here and ~190 in the two consumers; ~106.5 agent-hours
+estimated (S2a ~16.5, S2b ~33.5, S3 ~42.5, S4 ~8, S5 ~1, rebases ~5), 160 to 215 by the record of plans here, S2b and S3
+most of it. The critique's findings moved S2a down 0.5 and S2b, S3 and S4 up 0.5, 1.5 and 0.5. Against the sixth
 amendment's ~103.5: S2a down ~5.5 (refusals thrown to the landed guards instead of wrapped at 136 lines, Calls made, 50;
 the seed and call pins added); S3 up ~6 (dec-B902's statuses on every sampler entry and the during-run rule, the sweep
 hook under the callback contract and capi-unwind-protect's arm, NOT_FINITE, the guard in the exported symbols, and
@@ -2101,10 +2220,10 @@ words ~360 and 3.5.
 | slice | state | lines written | agent-hours (was) |
 |---|---|---|---|
 | S1 | LANDED 2026-11-03 (dec-A260) | ~910 (+6,329 copied, 395 reduced) | builder ~3 (8 planned in all) |
-| S2a | planned, after non-finite-sweep-check, sampler-core SC1 to SC3 and approximate-draws' merge | ~600 | ~17 (22.5) |
-| S2b | planned | ~1,790 | ~33 (33) |
-| S3 | planned, with the facts struct, dec-B902's statuses, the hook and NOT_FINITE | ~4,100 | ~41 (35) |
-| S4 | planned, in stan4bart and treatSens | ~185 | ~7.5 (7) |
+| S2a | planned, after non-finite-sweep-check, logistic-family S0, sampler-core SC1 to SC3 and approximate-draws' merge | ~520 | ~16.5 (22.5) |
+| S2b | planned | ~1,830 | ~33.5 (33) |
+| S3 | planned, with the facts struct, dec-B902's statuses, the hook, NOT_FINITE and the jump type | ~4,270 | ~42.5 (35) |
+| S4 | planned, in stan4bart and treatSens | ~190 | ~8 (7) |
 | S5 | planned, records | - | ~1 (1) |
 | rebases | docs rebases before S2a, the recount, and between slices | - | ~5 (5) |
 
@@ -2148,16 +2267,18 @@ words ~360 and 3.5.
 - CRAN's dbarts page, read 2026-12-13, lists stan4bart as the only package linking to dbarts; treatSens, ours, is off CRAN
   (dec-B501). Packages off CRAN that link it are not known.
 - The thrown refusal's premise (Calls made, 50): that every R site that reaches a shared validator runs under
-  `callRaisingExceptions` or a flat guard, that the catch sites between failure and raise are the ones dec-A426's call 4
-  lists, and that an R error raised by the guard shows the same call as today's raise. Read in R_interface_exceptions.hpp
-  and the ledger, not traced site by site; S2a's recount and its call and seed pins are the check.
+  `callRaisingExceptions` or a flat guard with no catch site or bracket between. The seventh critique read every
+  `captureExceptions` site and ran two refusals (a .Call body, an `unwindProtect` body) at 0db6eb9cb: bare text, the R
+  closure as the call, the seed unchanged. Not traced site by site here; S2a's recount table is the check.
 - That generating each exported entry as the guard (Calls made, 51) costs nothing measurable per call: one thread-local
   read for the run check and one try block, against entries that each do far more work; not measured.
 - non-finite-sweep-check is in review; its `CapturedError` fields, R function names and the flat run's raise were read at
   924098f7b and may change before it lands. S3 follows whatever lands.
-- That `dbarts_sampler_getInfo` can run on a worker during a run without a race: every field but `numSavedSamples` is fixed
-  for the run, and the run-start count is written before the workers start; the read of the per-forest tree counts
-  during a run was not traced against threaded-chains' workers.
+- That the run's snapshot of the facts covers every field getInfo writes, the per-forest elements included, so no read
+  during a run touches chain state; the seventh critique traced the race on k (`kIsSampled` reading chain 0's forest
+  calibration, written by chain 0's worker each sweep when k is sampled), and S3's ThreadSanitizer arm is the check.
+- That `PendingJump`'s token can carry R's continuation through the R-free guard as `UnwindJump` carries it now, and that
+  the guard's frame owns nothing when it resumes or emits a warning; designed, not prototyped (Calls made, 60).
 - The sweep hook's call under `R_UnwindProtect` on an inline run costs one context per sweep; not measured, estimated
   against the draw callback's, which pays it now.
 
@@ -2256,3 +2377,19 @@ removed (S3, [The header diff](#the-header-diff)); stan4bart's calls moved in th
 status returns on every entry (S3, dec-B902). The host-neutral item's owed pieces: R-free engine below the bridge (S1 landed,
 S2a's split); a plain-C creation (S2b, S3); statuses in place of R errors (S3); the standalone build and its consumer (S3's
 `standalone-consumer`); the records (S5).
+
+Revised the same day after the seventh blind critique (sound with changes; eleven findings, all taken):
+
+| finding | how it closed |
+|---|---|
+| 1, high: the R-free guard cannot resume an R jump | `PendingJump`, an opaque R-free exception the guard catches first, resumed after its try block by the build unit's `resumeJump`; the run's warnings emitted after the try block; Calls made 60, call 51 revised; mutant 55 |
+| 2, high: getInfo during a threaded run races chain 0's k | getInfo answers from a snapshot taken on the calling thread before the workers start; the holder's count record and call 52's alternative (c) dropped (the store's count moves only after the join); a ThreadSanitizer arm; mutant 49 revised |
+| 3: two in-tree consumers missed | level-shift-exact.R and capi/throwing.cpp ported in S3, exact-gates `quick` in S3's gates, the implementer's grep recount; mutant 57 |
+| 4: S2a's checks target empty sets | S2a's audit is a recount table; S2b's `createSamplerOrRaise` raises a refusal bare and the build-stage refusals are shown unreachable from R or run before `createChainRngs` (Calls made 63); bridge-rng-brackets and dec-B792 in Interaction; mutants 5, 6 and 33 revised |
+| 5: logistic-family S0 not placed | the order is nfsc, then S0, then S2a (Calls made 62); S4 recounts stan4bart at its start; nfsc-plan re-read at defbad17c |
+| 6: a stale consumer binary described narrowly | a stale treatSens swallows interrupts and failures and can read unwritten results; both consumers built from source in S4 and revdep-smoke |
+| 7: destroy from a finalizer | stan4bart's `~Sampler()` destroy tests the status and never raises; `raiseChainFailure`'s fall-through to `DBARTS_R_CHECK` stated |
+| 8: stub resolution on workers | consumer.c resolves every entry on the main thread before the during-run arms; the header's during-run paragraph restates the stub rule |
+| 9: per-entry facts implicit | the `entryKind<Name>` trait (Calls made 61); mutant 56 |
+| 10: call 56 amends R7 | R7's amendment in S3's docs; the header says a caller converting indices validates them itself |
+| 11: treatSens runs three times | corrected |
