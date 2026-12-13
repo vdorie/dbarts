@@ -3,9 +3,11 @@
 // played by the test: (a) the orbit alone, frozen trees and fixed k, the move
 // called N times with the test's own step after each, against the Gaussian the
 // joint gives the orbit, computed from the joint precision rather than from
-// the per-tree factorization the move uses; precision 0 against the forest's
-// own factor; every status through the flat C API's view; and the draws of a
-// hooked run at one and two threads.
+// the per-tree factorization the move uses, on gaussian, probit and logistic
+// responses, the last with its Polya-Gamma latents held and its working
+// response rebuilt from them; precision 0 against the forest's own factor;
+// every status through the flat C API's view; and the draws of a hooked run
+// at one and two threads.
 //
 // Each case owns its generators and draws nothing from the shared runif01
 // stream.
@@ -166,11 +168,14 @@ struct Host {
 
 // ---- (a) the orbit alone ---------------------------------------------------
 
+/// One fixture of (a). weighted gives the rows weights, whole counts on a
+/// logistic response, and zeroes one leaf's; binomial (logistic only) gives
+/// the rows trials, one row none.
 struct OrbitCase {
   const char* label;
   ResponseFamily family = ResponseFamily::gaussian;
   bool weighted = false, masked = false, blocked = false, emptyLeaf = false,
-       stale = false;
+       stale = false, binomial = false;
   std::uint32_t seed = 1;
 };
 
@@ -203,19 +208,29 @@ struct Moments {
 template <IntegrableLeafModel L>
 void runOrbitCase(const OrbitCase& spec) {
   constexpr bool monotone = std::is_same_v<L, MonotoneConstantGaussianLeaf>;
-  const bool probit = spec.family == ResponseFamily::probit;
-  const std::size_t n = levelN, p = monotone ? 1 : 2;
+  const bool logistic = spec.family == ResponseFamily::logistic;
+  const std::size_t n = levelN, p = monotone ? 1 : 2, zeroTrialRow = 5;
   std::vector<double> x(n * p), y(n), offset(n), weights(n), active(n, 1.0),
-    slope(n);
+    slope(n), trials(spec.binomial ? n : 0);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
     if (p > 1) x[n + i] = static_cast<double>((i * 11) % n) / n;
     slope[i] = x[i] - 0.5;
     double f = 2.0 * x[i] + std::sin(6.0 * x[(p - 1) * n + i]);
     double noise = 0.3 * std::cos(static_cast<double>(7 * i));
-    y[i] = probit ? (f + noise > 1.0 ? 1.0 : 0.0) : 4.0 * (f + noise) + 10.0;
+    bool success = f + noise > 1.0;
+    if (spec.binomial) {
+      trials[i] = i == zeroTrialRow ? 0.0 : static_cast<double>(1 + i % 4);
+      y[i] = std::floor(trials[i] * (success ? 0.75 : 0.25));
+    } else {
+      y[i] = spec.family == ResponseFamily::gaussian ? 4.0 * (f + noise) + 10.0
+             : success                               ? 1.0
+                                                     : 0.0;
+    }
     offset[i] = 0.2 * std::cos(static_cast<double>(i));
-    weights[i] = 1.0 + 0.5 * std::sin(static_cast<double>(i));
+    // a logistic response reads its weights as whole counts
+    weights[i] = logistic ? static_cast<double>(1 + i % 3)
+                          : 1.0 + 0.5 * std::sin(static_cast<double>(i));
   }
   const std::int8_t directions[] = {1};
   const std::int32_t blockOfColumn[] = {0, 1};
@@ -223,6 +238,7 @@ void runOrbitCase(const OrbitCase& spec) {
   SamplerOptions options;
   options.numTrees = levelTrees;
   options.levelGibbs = LevelGibbsMode::off;
+  if (spec.binomial) options.trials = trials.data();
   if (monotone) options.monotoneDirections = directions;
   if (spec.blocked) {
     options.numBlocks = 2;
@@ -358,11 +374,14 @@ void runOrbitCase(const OrbitCase& spec) {
         D[i * Q + zStart[g] + block.level[i] * block.p + c] = entry;
       }
   }
-  // the joint precision: the likelihood's D'WD (rows out of it weigh 0) and
-  // the prior's diagonal, 1 / sd^2 on a leaf and 1 on a standardized effect
+  // the joint precision: the likelihood's D'WD, W the precisions the trees
+  // read (rows out of it weigh 0; a logistic response's are its held
+  // latents, so the joint is the one given them), and the prior's diagonal,
+  // 1 / sd^2 on a leaf and 1 on a standardized effect
+  const double* precisions = TestPeer::workingWeights(chain);
   std::vector<double> Lambda(Q * Q, 0.0);
   for (std::size_t i = 0; i < n; ++i) {
-    double weight = active[i] * (spec.weighted ? weights[i] : 1.0);
+    double weight = precisions != nullptr ? precisions[i] : 1.0;
     if (weight == 0.0) continue;
     for (std::size_t a = 0; a < Q; ++a) {
       if (D[i * Q + a] == 0.0) continue;
@@ -464,6 +483,25 @@ void runOrbitCase(const OrbitCase& spec) {
   bool everyCallDone = true, heldStill = true;
   double worstUniform = 0.0, worstShift = 0.0, worstTotal = 0.0,
          worstGap = 0.0, worstOffset = 0.0;
+  // a logistic response: its latents as the burn-in drew them; each row's
+  // kappa = q (y - n / 2), formed here from the counts q in force (a count
+  // of 0 stated at 1), the trials n (1 on a binary response) and y; and
+  // the log-odds and log-likelihood the move must hold
+  const ResponseModel& response = TestPeer::response(chain);
+  std::vector<double> latents, kappa, psi;
+  double logLikelihood = 0.0;
+  bool latentsHeld = true;
+  double worstWorkingUlps = 0.0, worstPsi = 0.0, worstLogLikelihood = 0.0;
+  if (logistic) {
+    latents.assign(TestPeer::latents(chain), TestPeer::latents(chain) + n);
+    for (std::size_t i = 0; i < n; ++i) {
+      double count = spec.weighted && weights[i] != 0.0 ? weights[i] : 1.0;
+      kappa.push_back(count * (y[i] - 0.5 * (spec.binomial ? trials[i] : 1.0)));
+      psi.push_back(totals[i] + offsetBuffer[i]);
+    }
+    logLikelihood = response.logLikelihoodAtScaledFits(totals.data(), nullptr,
+                                                       1.0);
+  }
   for (std::size_t call = 0; call < orbitCalls; ++call) {
     double precision, location, S = std::numeric_limits<double>::quiet_NaN();
     host.factor(precision, location);
@@ -510,6 +548,29 @@ void runOrbitCase(const OrbitCase& spec) {
       worstOffset = std::max(worstOffset, std::fabs(offsetBuffer[i] -
                                                     offset[i] - host.eta(i)));
     }
+    if (logistic) {
+      latentsHeld &= std::memcmp(TestPeer::latents(chain), latents.data(),
+                                 n * sizeof(double)) == 0;
+      const double* inForce = TestPeer::offset(chain);
+      for (std::size_t i = 0; i < n; ++i) {
+        double ratio = kappa[i] / latents[i];
+        double ulp = std::numeric_limits<double>::epsilon() *
+                     std::max({std::fabs(ratio), std::fabs(inForce[i]),
+                               std::numeric_limits<double>::min()});
+        worstWorkingUlps = std::max(
+          worstWorkingUlps, std::fabs(working[i] - (ratio - inForce[i])) / ulp);
+        double moved = now[i] + inForce[i];
+        worstPsi = std::max(worstPsi, std::fabs(moved - psi[i]) /
+                                        std::max(1.0, std::fabs(psi[i])));
+        psi[i] = moved;
+      }
+      double moved = response.logLikelihoodAtScaledFits(now.data(), nullptr,
+                                                        1.0);
+      worstLogLikelihood =
+        std::max(worstLogLikelihood,
+                 std::fabs(moved - logLikelihood) / std::fabs(logLikelihood));
+      logLikelihood = moved;
+    }
     totals = now;
     previous = c;
     std::vector<double> h(H);
@@ -548,6 +609,24 @@ void runOrbitCase(const OrbitCase& spec) {
   std::snprintf(what, sizeof what, "%s: the offset tracks the effects the "
                 "larger sampler lowered (worst %.3g)", spec.label, worstOffset);
   check(worstOffset < 1e-9, what);
+  if (logistic) {
+    std::snprintf(what, sizeof what, "%s: no call draws or moves a latent",
+                  spec.label);
+    check(latentsHeld, what);
+    std::snprintf(what, sizeof what, "%s: the working response is kappa / "
+                  "omega less the offset in force on every row (worst %.3g "
+                  "ulps)", spec.label, worstWorkingUlps);
+    check(worstWorkingUlps <= 4.0, what);
+    std::snprintf(what, sizeof what, "%s: totalFits plus the offset holds on "
+                  "every row (worst %.3g relative)", spec.label, worstPsi);
+    check(worstPsi < 1e-12, what);
+    std::snprintf(what, sizeof what, "%s: the log-likelihood holds (worst "
+                  "%.3g relative)", spec.label, worstLogLikelihood);
+    check(worstLogLikelihood < 1e-12, what);
+    printf("ok: shared level orbit, %s, latents held (working response %.3g "
+           "ulps, log-odds %.3g, log-likelihood %.3g relative)\n", spec.label,
+           worstWorkingUlps, worstPsi, worstLogLikelihood);
+  }
 
   double worstMeanZ = 0.0, worstVarianceZ = 0.0;
   for (std::size_t f = 0; f < functionals.size(); ++f) {
@@ -798,12 +877,18 @@ int viewStatus(S& sampler, double precision, double location,
 
 void runStatusCases() {
   const std::size_t n = 60, p = 2;
-  std::vector<double> x(n * p), y(n), yBinary(n), z(n), yRange(n);
+  std::vector<double> x(n * p), y(n), yBinary(n), z(n), yRange(n), yCount(n),
+    yOrdinal(n), survivalStatus(n);
+  std::vector<int> counts(3 * n, 0), categoryTrials(n, 1);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
     x[n + i] = static_cast<double>((i * 11) % n) / static_cast<double>(n);
     y[i] = 2.0 * x[i] + std::sin(6.0 * x[n + i]);
     yBinary[i] = y[i] > 1.0 ? 1.0 : 0.0;
+    yCount[i] = static_cast<double>(i % 4);
+    yOrdinal[i] = static_cast<double>(1 + i % 3);
+    survivalStatus[i] = i % 5 == 0 ? 0.0 : 1.0;
+    counts[(i % 3) * n + i] = 1;
     z[i] = i % 2 == 0 ? 1.0 : 0.0;
     // range exactly 4 and no offset, so rho is 4
     yRange[i] = 4.0 * static_cast<double>((i * 7) % n) /
@@ -829,6 +914,24 @@ void runStatusCases() {
     std::snprintf(what, sizeof what, "shared level status, %s: %d with "
                   "nothing drawn or touched", label, expected);
     check(status == expected && untouched, what);
+  };
+  // a move that runs writes its shift and the chain's own buffer, from the
+  // chain's offset (none, so 0) and not from what the buffer held
+  auto expectMoved = [&](auto& sampler, const char* label) {
+    sampler.run(1, 0, none);
+    ShippedSweepHook hook;
+    StatusProbe probe;
+    hook.set(&callSharedLevelShift, &probe, 1, n);
+    SweepHook engine = hook.prepareRun(1, n, false);
+    std::fill(hook.chainOffsets[0].begin(), hook.chainOffsets[0].end(), -3.0);
+    engine.fn(engine.context, sampler.chain(0), 0, 0, false);
+    bool lowered = sampler.chain(0).offset() == hook.chainOffsets[0].data();
+    for (double value : hook.chainOffsets[0])
+      lowered &= value == -probe.shift;
+    std::snprintf(what, sizeof what, "shared level status, %s: on success "
+                  "the shift is written and the chain borrows its lowered "
+                  "offset", label);
+    check(probe.status == DBARTS_OK && probe.shift != 0.0 && lowered, what);
   };
   SamplerOptions options;
   options.numTrees = 5;
@@ -911,7 +1014,46 @@ void runStatusCases() {
     ConstantLeafSampler sampler(x.data(), yBinary.data(), n, p, noWeights,
                                 nullptr, ResponseFamily::logistic, 1.0, 3.0,
                                 0.37804942330213542, options, &r);
-    expectRefused(sampler, "logistic", DBARTS_UNSUPPORTED);
+    expectMoved(sampler, "logistic");
+  }
+  // the latent families whose working response the move has not been
+  // derived for, and a multinomial chain, whose family is logistic too
+  {
+    SamplerOptions nbinom = options;
+    nbinom.shape = 2.5;
+    ext_rng* r = newRng(20u);
+    ConstantLeafSampler sampler(x.data(), yCount.data(), n, p, noWeights,
+                                nullptr, ResponseFamily::nbinom, 1.0, 3.0,
+                                0.37804942330213542, nbinom, &r);
+    expectRefused(sampler, "negative binomial", DBARTS_UNSUPPORTED);
+  }
+  {
+    SamplerOptions ordinal = options;
+    ordinal.numCategories = 3;
+    ext_rng* r = newRng(21u);
+    ConstantLeafSampler sampler(x.data(), yOrdinal.data(), n, p, noWeights,
+                                nullptr, ResponseFamily::ordinal, 1.0, 3.0,
+                                0.37804942330213542, ordinal, &r);
+    expectRefused(sampler, "ordinal", DBARTS_UNSUPPORTED);
+  }
+  {
+    SamplerOptions aft = options;
+    aft.survivalStatus = survivalStatus.data();
+    ext_rng* r = newRng(22u);
+    ConstantLeafSampler sampler(x.data(), y.data(), n, p, noWeights, nullptr,
+                                ResponseFamily::aft, 1.0, 3.0,
+                                0.37804942330213542, aft, &r);
+    expectRefused(sampler, "AFT", DBARTS_UNSUPPORTED);
+  }
+  {
+    MultinomialSpec spec;
+    spec.numCategories = 3;
+    spec.counts = counts.data();
+    spec.trials = categoryTrials.data();
+    spec.forest.numTrees = 5;
+    ext_rng* r = newRng(23u);
+    ConstantLeafSampler sampler(x.data(), n, p, SamplerOptions(), spec, &r);
+    expectRefused(sampler, "multinomial", DBARTS_UNSUPPORTED);
   }
 
   ext_rng* r = newRng(19u);
@@ -957,23 +1099,7 @@ void runStatusCases() {
           "shared level status, no tree eligible: 0 with S = 0 and nothing "
           "drawn");
   }
-  // and a move that runs writes its shift and the chain's own buffer, from
-  // the chain's offset (none, so 0) and not from what the buffer held
-  {
-    sampler.run(1, 0, none);
-    ShippedSweepHook hook;
-    StatusProbe probe;
-    hook.set(&callSharedLevelShift, &probe, 1, n);
-    SweepHook engine = hook.prepareRun(1, n, false);
-    std::fill(hook.chainOffsets[0].begin(), hook.chainOffsets[0].end(), -3.0);
-    engine.fn(engine.context, sampler.chain(0), 0, 0, false);
-    bool lowered = sampler.chain(0).offset() == hook.chainOffsets[0].data();
-    for (double value : hook.chainOffsets[0])
-      lowered &= value == -probe.shift;
-    check(probe.status == DBARTS_OK && probe.shift != 0.0 && lowered,
-          "shared level status: on success the shift is written and the "
-          "chain borrows its lowered offset");
-  }
+  expectMoved(sampler, "gaussian");
   for (ext_rng* generator : rngs) ext_rng_destroy(generator);
   printf("ok: shared level statuses through the view\n");
 }
@@ -1080,6 +1206,21 @@ void runLevelShiftTests() {
   monotoneEmpty.emptyLeaf = true;
   monotoneEmpty.seed = 7004u;
   runOrbitCase<MonotoneConstantGaussianLeaf>(monotoneEmpty);
+  OrbitCase logistic{"logistic"};
+  logistic.family = ResponseFamily::logistic;
+  logistic.weighted = logistic.masked = logistic.blocked = logistic.emptyLeaf =
+    logistic.stale = true;
+  logistic.seed = 7005u;
+  runOrbitCase<ConstantGaussianLeaf>(logistic);
+  OrbitCase binomial{"logistic, binomial"};
+  binomial.family = ResponseFamily::logistic;
+  binomial.binomial = binomial.weighted = true;
+  binomial.seed = 7006u;
+  runOrbitCase<ConstantGaussianLeaf>(binomial);
+  OrbitCase monotoneLogistic{"logistic, monotone, no empty leaf"};
+  monotoneLogistic.family = ResponseFamily::logistic;
+  monotoneLogistic.seed = 7007u;
+  runOrbitCase<MonotoneConstantGaussianLeaf>(monotoneLogistic);
   runFlatFactorCase();
   runExtremeKCase();
   runStatusCases();

@@ -480,13 +480,14 @@ void report(const HarnessTally& tally, const std::string& name) {
 
 struct HarnessData {
   static constexpr std::size_t n = 80, p = 2;
-  std::vector<double> x, y;
-  HarnessData() : x(n * p), y(n) {
+  std::vector<double> x, y, yBinary;
+  HarnessData() : x(n * p), y(n), yBinary(n) {
     for (std::size_t i = 0; i < n; ++i) {
       x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
       x[n + i] = static_cast<double>((i * 11) % n) / static_cast<double>(n);
       y[i] = 2.0 * x[i] + std::sin(6.0 * x[n + i]) +
              0.1 * std::cos(static_cast<double>(i));
+      yBinary[i] = y[i] > 1.0 ? 1.0 : 0.0;
     }
   }
 };
@@ -558,14 +559,15 @@ struct MovedData {
 };
 
 template <typename L>
-std::unique_ptr<Sampler<L>> makeHarnessSampler(const HarnessData& data,
-                                               SamplerOptions options,
-                                               ext_rng** rng) {
+std::unique_ptr<Sampler<L>> makeHarnessSampler(
+  const HarnessData& data, SamplerOptions options, ext_rng** rng,
+  ResponseFamily family = ResponseFamily::gaussian) {
   options.numTrees = 4;
+  const double* y =
+    family == ResponseFamily::gaussian ? data.y.data() : data.yBinary.data();
   return std::make_unique<Sampler<L>>(
-    data.x.data(), data.y.data(), HarnessData::n, HarnessData::p, nullptr,
-    nullptr, ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
-    rng);
+    data.x.data(), y, HarnessData::n, HarnessData::p, nullptr, nullptr,
+    family, 1.0, 3.0, 0.37804942330213542, options, rng);
 }
 
 /// Births and deaths only, from stumps, so the failures land around trees
@@ -1446,10 +1448,12 @@ int countLevelShiftAllocations(void* context, dbarts_chain_view* view,
 /// install, whose trees no sweep of this sampler has met; and after a draw of
 /// every tree from the prior under a mixture that freezes the structure, so
 /// every tree sits out the first call and is eligible at the second, with no
-/// sweep to have grown a structure since.
+/// sweep to have grown a structure since. On a logistic response too, whose
+/// offset write rebuilds the working response in place.
 template <typename L>
 void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
-                      const std::string& leaf) {
+                      const std::string& leaf,
+                      ResponseFamily family = ResponseFamily::gaussian) {
   using S = Sampler<L>;
   std::vector<ext_rng*> rngs;
   // one generator per chain, seeds from seed up
@@ -1460,7 +1464,7 @@ void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
       ext_rng_setSeed(rng, seed + static_cast<std::uint32_t>(c));
       rngs.push_back(rng);
     }
-    return makeHarnessSampler<L>(data, o, rngs.data() + first);
+    return makeHarnessSampler<L>(data, o, rngs.data() + first, family);
   };
   auto hookedRun = [&](S& sampler) {
     LevelShiftTally tally;
@@ -1564,4 +1568,7 @@ void runAllocTests() {
   runMultinomialSetDataArm(data);
   runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant");
   runLevelShiftArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone");
+  runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(),
+                                         "logistic constant",
+                                         ResponseFamily::logistic);
 }
