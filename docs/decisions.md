@@ -8190,6 +8190,13 @@ The rule: bartc refuses supplied propensity scores outside 0 to 1, with an error
 See also: [dec-B933], [dec-B917].
 Record: board item bartcause-closeout-1212-fixes; scratch/bc1212-build/prompt.md, item 2; scratch/rulings-2026-12-12.md. Marked: ruled by the maintainer, 2026-12-12. [dec-B936]
 
+**A saved tree's split on an ordered factor names its levels: directions as for an unordered factor, and a value counted from 1**
+In 1.0-0 a factor is one predictor column held as level codes from 0; 0.9-34 made indicator columns, so no level code reached a user. On main 60b3b1701 (scratch/idx-audit/evidence-levels.md, 200 rows, an ordered size of four levels), getTrees() gave an ordered split as value 1.5 (small and medium left, codes from 0), plotTree drew "size <= 1.5", the printouts showed the same codes and stan4bart's extract(fit, "trees") passed them through; read as R counts, levels(size)[floor(value)] gives the level one before, and as.integer(size) <= value sent 51 of 200 rows left where the tree sent 99. ?dbartsSampler stated the +1, the saved-trees vignette did not. An unordered split already showed directions ("RRL") and plotTree named its levels. Users cannot write codes (numbers for a factor column are refused), and extract(s, "predictors") and s$data@x are ruled away as readers (dec-B677, dec-B678). rpart and partykit name the levels; randomForest counts from 1, xgboost from 0. Found by the audit of index surfaces under dec-B931. Shown: (a) keep codes from 0 and document them; (b) count from 1 wherever a user reads them, stored codes from 0; (c) count from 1 everywhere, stored codes and cut points included, with a stan4bart fix whose miss makes predictions one level off; (d) name the levels, recommended.
+The maintainer, 2026-12-13: "(d)"
+The rule: on a split on an ordered factor, getTrees() (and every reader built on it, stan4bart's extract(fit, "trees") included) fills directions, one letter per level as for an unordered factor, and gives value counted from 1, so as.integer(x) <= value replays the split; plotTree labels it by level name ("size <= medium"); the printouts count from 1; the stored codes, cut points and data stay from 0, documented. The alternatives were (a), (b) and (c). The cost is about 40 lines, help, the saved-trees vignette and tests; no draw changes. Not built.
+See also: [dec-B931], [dec-B677], [dec-B678].
+Record: scratch/idx-audit/ (message.md, evidence-levels.md, table.md); scratch/cbfin-build/round2.md; board item threaded-chains; scratch/rulings-2026-12-13.md. Marked: ruled by the maintainer, 2026-12-13. [dec-B937]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
