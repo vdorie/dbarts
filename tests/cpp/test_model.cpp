@@ -374,6 +374,111 @@ static void testChiKHyperprior(ext_rng* rng) {
   printf("ok: chi-k hyperprior\n");
 }
 
+// The k draw under a finite prior scale large enough that, evaluated
+// directly, 1 / rate, k^2 or scale^2 overflows. Where every step of the direct
+// evaluation is finite and normal, the draw is that value bit for bit, at
+// scales whose gamma scale passes 2^512 as below it. Where the direct form
+// gave +Inf - scales from about 1e153 at a zero or tiny sum of squares - the
+// draw is finite, a k at +Inf moves off, and its distribution is the
+// conditional's: (k / scale)^2 (1 + t^2), t = scale sqrt(SS) / leafScale, is
+// chi-squared on M + nu degrees of freedom. Own rng.
+static void testChiKDrawAtHugeScale() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ChiKHyperprior prior;
+  const double nu = prior.degreesOfFreedom;
+
+  // the direct evaluation, coded here
+  auto direct = [&](double sumSq, double leaves, double leafScale) {
+    double rate = 0.5 * sumSq / (leafScale * leafScale);
+    rate += 0.5 / (prior.scale * prior.scale);
+    return std::sqrt(
+      ext_rng_simulateGamma(rng, 0.5 * (leaves + nu), 1.0 / rate));
+  };
+  size_t compared = 0, comparedPastThreshold = 0;
+  bool sameBits = true;
+  uint32_t seed = 1;
+  for (double scale : {2.0, 1e77, 1e100, 1e140, 1e150, 1e152, 1e153, 3e153}) {
+    prior.scale = scale;
+    for (double sumSq : {0.0, 1e-300, 1e-200, 1e-160, 1e-155, 1e-3})
+      for (double leaves : {1.0, 6.0, 400.0})
+        for (double leafScale : {1.0, 0.05}) {
+          ext_rng_setSeed(rng, ++seed);
+          double expected = direct(sumSq, leaves, leafScale);
+          double rate = 0.5 * sumSq / (leafScale * leafScale) +
+                        0.5 / (scale * scale);
+          if (!std::isnormal(expected) || !std::isnormal(rate) ||
+              !std::isnormal(0.5 / (scale * scale)))
+            continue;
+          ext_rng_setSeed(rng, seed);
+          sameBits &= prior.draw(rng, sumSq, leaves, leafScale) == expected;
+          ++compared;
+          if (1.0 / rate > 0x1p512) ++comparedPastThreshold;
+        }
+  }
+  check(sameBits && comparedPastThreshold > 20,
+        "chi-k draw is the direct evaluation bit for bit where that is "
+        "finite and normal, past a gamma scale of 2^512 too");
+
+  // finite where the direct form overflows, from k = +Inf
+  bool finite = true;
+  for (double scale : {3e153, 6e153, 1e155, 1e200, 1e300}) {
+    prior.scale = scale;
+    for (double sumSq : {0.0, 1e-310, 1e-300, 1e-160})
+      for (double leaves : {6.0, 400.0})
+        for (int draw = 0; draw < 50; ++draw) {
+          double k = prior.update(rng, HUGE_VAL, sumSq, leaves, 1.0);
+          finite &= std::isfinite(k) && k > 0.0;
+        }
+  }
+  check(finite,
+        "chi-k update from +Inf is finite under scales of 3e153 to 1e300");
+
+  // the distribution against the closed form, binned at multiples of the df
+  const double leaves = 6.0, df = leaves + nu;
+  const size_t numDraws = 20000;
+  const std::vector<double> edges = {0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5};
+  std::vector<double> probabilities;
+  double upper = 1.0;
+  for (double edge : edges) {
+    double tail = chiSquareUpperTail(edge * df, df);
+    probabilities.push_back(upper - tail);
+    upper = tail;
+  }
+  probabilities.push_back(upper);
+  bool calibrated = true;
+  struct Arm {
+    double scale, sumSq;
+  };
+  // at 1e300 and 1e-160 the sum's term, scaled by the scale's exponent alone,
+  // would overflow
+  for (Arm arm : {Arm{1e155, 0.0}, Arm{1e155, 1e-310}, Arm{1e200, 0.0},
+                  Arm{1e200, 1e-300}, Arm{1e300, 1e-160}}) {
+    prior.scale = arm.scale;
+    double t = arm.scale * std::sqrt(arm.sumSq);
+    std::vector<double> counts(probabilities.size(), 0.0);
+    for (size_t i = 0; i < numDraws; ++i) {
+      double k = prior.update(rng, HUGE_VAL, arm.sumSq, leaves, 1.0);
+      double standardized = k / arm.scale * std::hypot(1.0, t);
+      double statistic = standardized * standardized / df;
+      size_t bin = 0;
+      while (bin < edges.size() && statistic >= edges[bin]) ++bin;
+      counts[bin] += 1.0;
+    }
+    double pearson = chiSquareStatistic(counts, probabilities,
+                                        static_cast<double>(numDraws));
+    double p = chiSquareUpperTail(pearson, edges.size());
+    calibrated &= p > 1e-3;
+    printf("  chi-k at scale %g, sum of squares %g: p %.3g\n", arm.scale,
+           arm.sumSq, p);
+  }
+  check(calibrated, "chi-k draw past the overflow is the conditional's");
+  ext_rng_destroy(rng);
+
+  printf("ok: chi-k draw at a huge finite scale (%zu compared bit for bit, "
+         "%zu past 2^512)\n",
+         compared, comparedPastThreshold);
+}
+
 // A leaf that a data mutation strands empty is forced to a zero parameter; it
 // is not a draw from the k-scaled prior, so it must not enter the chi-k count
 // or sum of squares (the function-leaf path already excludes it, returning
@@ -11926,6 +12031,7 @@ void runModelTests(ext_rng* rng) {
   testPosteriorDraw(rng);
   testConstantLeafSuffstatEquivalence();
   testChiKHyperprior(rng);
+  testChiKDrawAtHugeScale();
   testChiKEmptyLeafAccounting(rng);
   testSigmaPosteriorDf(rng);
   testLogGammaIsLibmWithoutSigngam();

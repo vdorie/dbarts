@@ -4902,17 +4902,30 @@ struct ChiKHyperprior {
   /// The prior's median k: infinite under the flat prior.
   double median() const { return scale * medianOfChi(); }
 
+  /// A draw of k from k^2 ~ Gamma(shape, rate) with shape 0.5 (M + nu) and
+  /// rate A + B, A = 0.5 SS / leafScale^2 and B = 0.5 / scale^2 (0 under an
+  /// infinite scale), for \p sumSquaredParams SS over \p totalNumLeaves M.
+  /// Evaluated directly, k = sqrt(X / rate) with X the gamma draw at unit
+  /// rate, under an infinite scale and wherever the gamma scale 1 / rate is
+  /// at most 2^512: k^2 then stays below DBL_MAX for any shape below 2^511.
+  /// Above it under a finite scale, rescaledDraw.
   double draw(ext_rng* rng, double sumSquaredParams, double totalNumLeaves,
               double leafScale) const {
     double shape = 0.5 * (totalNumLeaves + degreesOfFreedom);
     // classic form: numTrees * s_sq / nodeScale^2 == s_sq / leafScale^2
     double rate = 0.5 * sumSquaredParams / (leafScale * leafScale);
-    if (std::fabs(scale) <= DBL_MAX) rate += 0.5 / (scale * scale);
-    // an infinite shape (df), or a rate below 1 / DBL_MAX leaving the gamma
-    // scale infinite, is refused by the gamma draw with a NaN; the draw's
-    // limit in either is an infinite k
+    bool finiteScale = std::fabs(scale) <= DBL_MAX;
+    if (finiteScale) rate += 0.5 / (scale * scale);
+    // an infinite shape (df) is refused by the gamma draw with a NaN; the
+    // draw's limit is an infinite k
+    if (!(shape <= DBL_MAX)) return HUGE_VAL;
     double gammaScale = 1.0 / rate;
-    if (!(shape <= DBL_MAX) || !(gammaScale <= DBL_MAX)) return HUGE_VAL;
+    if (finiteScale && gammaScale > 0x1p512)
+      return rescaledDraw(rng, shape, sumSquaredParams, leafScale);
+    // under an infinite scale a rate below 1 / DBL_MAX, leaving the gamma
+    // scale infinite, is refused by the gamma draw with a NaN; the draw's
+    // limit is an infinite k
+    if (!(gammaScale <= DBL_MAX)) return HUGE_VAL;
     return std::sqrt(ext_rng_simulateGamma(rng, shape, gammaScale));
   }
 
@@ -4920,7 +4933,9 @@ struct ChiKHyperprior {
   /// a draw from k's full conditional (draw) wherever that is defined and
   /// proper, whatever \p k is, and \p k unchanged elsewhere, consuming no
   /// variate. A finite scale makes the conditional proper at any sum of
-  /// squares, zero included, so a k at infinity moves off on the next sweep.
+  /// squares, zero included, so a k at infinity moves off on the next sweep
+  /// (to +Inf again only where the draw itself passes DBL_MAX, as it can
+  /// under a scale within a small factor of it).
   double update(ext_rng* rng, double k, double sumSquaredParams,
                 double totalNumLeaves, double leafScale) const {
     // a NaN sum of squares, which an overflowed leaf quadratic form gives,
@@ -4931,6 +4946,41 @@ struct ChiKHyperprior {
     // so a chain at k = Inf there stays at infinity
     if (sumSquaredParams == 0.0 && !(std::fabs(scale) <= DBL_MAX)) return k;
     return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
+  }
+
+private:
+  /// The draw where the scale is finite and the gamma scale 1 / (A + B) exceeds
+  /// 2^512, so that evaluated directly 1 / (A + B), k^2 or, past a scale of
+  /// about 1.3e154, scale^2 can overflow and leave k at +Inf. For any integer
+  /// j, k = 2^j sqrt(Y) with Y ~ Gamma(shape, rate 4^j (A + B)) has
+  /// k^2 ~ Gamma(shape, rate A + B), the same conditional. Its two terms are
+  /// formed already scaled, 4^j A = 0.5 (4^j SS) / leafScale^2 and
+  /// 4^j B = 0.5 / (scale 2^-j)^2. j = e_s, the binary exponent of scale,
+  /// puts 4^j B in (1/2, 2], and the largest j putting 4^j A below 2 puts it
+  /// at 1/8 or more; the smaller of the two holds both terms below 2 and one
+  /// at 1/8 or more, so Y's gamma scale lies in (1/4, 8] and no step
+  /// overflows short of k itself passing DBL_MAX. Scaling by a power of two
+  /// is exact in binary floating point, and the gamma draw's scale enters its
+  /// result only as a factor, so wherever every step of the direct evaluation
+  /// stays finite and normal this is the same k bit for bit.
+  double rescaledDraw(ext_rng* rng, double shape, double sumSquaredParams,
+                      double leafScale) const {
+    int exponent;
+    std::frexp(scale, &exponent);
+    if (sumSquaredParams > 0.0) {
+      int sumExponent, leafExponent;
+      std::frexp(sumSquaredParams, &sumExponent);
+      std::frexp(leafScale, &leafExponent);
+      exponent = std::min(
+        exponent, static_cast<int>(
+                    std::floor(-0.5 * (sumExponent - 2 * leafExponent))));
+    }
+    double rate = 0.5 * std::ldexp(sumSquaredParams, 2 * exponent) /
+                  (leafScale * leafScale);
+    double reducedScale = std::ldexp(scale, -exponent);
+    rate += 0.5 / (reducedScale * reducedScale);
+    return std::ldexp(std::sqrt(ext_rng_simulateGamma(rng, shape, 1.0 / rate)),
+                      exponent);
   }
 };
 
