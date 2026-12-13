@@ -1125,7 +1125,8 @@ srcCodedNA <- makeSource(
 )
 expect_error(
   CALL("capi_predict_source", ptrSrc, srcCodedNA),
-  "missing values but the training column had none"
+  "test column 1 (counted from 0) has missing values but the training column had none",
+  fixed = TRUE
 )
 
 # the negative half of that oracle: force the categorical column's implicit

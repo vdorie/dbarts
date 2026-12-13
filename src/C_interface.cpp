@@ -274,8 +274,9 @@ void refuseTestMissingness(const bartcore::ColumnStore& store,
     return source.numColumns;
   }();
   if (offending < source.numColumns)
-    Rf_error("%s: test column %zu has missing values but the training "
-             "column had none, so no rule routes them", caller, offending + 1);
+    Rf_error("%s: test column %zu (counted from 0) has missing values but "
+             "the training column had none, so no rule routes them", caller,
+             offending);
 }
 
 // The test-side entries' shared refusals, in the order the R bridge runs them:
