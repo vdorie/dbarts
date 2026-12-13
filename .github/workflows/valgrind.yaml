@@ -6,15 +6,23 @@
 # (--track-origins) and leak coverage on a schedule plus on demand.
 #
 # Two modes. "targeted" runs the files listed in .github/valgrind-targeted.txt
-# as one job (about 20 minutes of tests): the test files that reach the
-# bridge's allocation and unwind paths, each model family once. "full" runs
-# every tinytest file as six shards (the suite took three hours as one job,
-# then as four shards one reached the timeout). Which runs when:
+# as one job (13 to 24 minutes): the test files that reach the bridge's
+# allocation and unwind paths, each model family once. "full" runs every
+# tinytest file as six shards (the suite took three hours as one job, then as
+# four shards one reached the timeout). Which runs when:
+#   - pull request to main changing package code or tests: targeted. This is
+#     the landing check for memory handling: nothing dispatches valgrind by
+#     hand for a landing. A change that adds memory handling or an error path
+#     in the R-to-C++ layer adds a test file reaching it to the list in the
+#     same pull request, so the list grows with the layer. A newer push to
+#     the pull request cancels the older run.
 #   - nightly, Sunday to Friday: targeted
 #   - weekly, Saturday: full (no other scheduled workflow runs that day)
-#   - workflow_dispatch: the 'run' input, default full; dispatch full for a
-#     landing that changes memory handling (the bridge's owners across an R
-#     error, engine resources reached from R), on the branch
+#   - a scheduled run first asks whether package code or tests changed on
+#     main since the head of the last scheduled run of the same mode that
+#     succeeded, and skips the valgrind jobs when not. The first Saturday of
+#     each month runs full regardless: R-devel moves under the checker.
+#   - workflow_dispatch: the 'run' input, default full; always runs
 #   - push to main touching this file or the list: targeted
 # A leak reached only by a file off the list waits for Saturday's full run.
 #
@@ -39,6 +47,25 @@ on:
     paths:
       - '.github/workflows/valgrind.yaml'
       - '.github/valgrind-targeted.txt'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'R/**'
+      - 'src/**'
+      - 'inst/**'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'configure'
+      - 'configure.ac'
+      - 'tools/m4/**'
+      - '.github/workflows/valgrind.yaml'
+      - '.github/valgrind-targeted.txt'
+
+# A pull request's newer push supersedes its older run; every other run
+# keeps its own group, so a scheduled or pushed run is never cancelled.
+concurrency:
+  group: valgrind-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
 
@@ -49,25 +76,55 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       shards: ${{ steps.plan.outputs.shards }}
       count: ${{ steps.plan.outputs.count }}
+      skip: ${{ steps.plan.outputs.skip }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
           CHOSEN: ${{ inputs.run }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           mode=targeted
           if [ "$EVENT" = schedule ] && [ "$CRON" = '0 7 * * 6' ]; then mode=full; fi
           if [ "$EVENT" = workflow_dispatch ]; then mode="$CHOSEN"; fi
+          skip=false
+          # a scheduled run skips when no package code or test changed since
+          # the last scheduled run of its mode that succeeded; a skipped run
+          # succeeds too, so the chain of skips holds. Saturday's runs are
+          # the full ones; the first Saturday of the month never skips
+          if [ "$EVENT" = schedule ] && ! { [ "$mode" = full ] && [ "$(date -u +%-d)" -le 7 ]; }; then
+            last=$(gh run list --repo "$REPO" --workflow valgrind.yaml --event schedule \
+              --status success --limit 100 --json headSha,createdAt \
+              --jq '.[] | [.headSha, .createdAt] | @tsv' |
+              while IFS="$(printf '\t')" read -r sha at; do
+                d=$(date -u -d "$at" +%u)
+                if { [ "$mode" = full ] && [ "$d" = 6 ]; } ||
+                   { [ "$mode" = targeted ] && [ "$d" != 6 ]; }; then echo "$sha"; break; fi
+              done)
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null &&
+               git diff --quiet "$last" HEAD -- R src inst DESCRIPTION NAMESPACE \
+                 configure configure.ac tools/m4 .github/workflows/valgrind.yaml \
+                 .github/valgrind-targeted.txt; then
+              skip=true
+            fi
+          fi
           if [ "$mode" = full ]; then
             echo 'shards=[1,2,3,4,5,6]' >> "$GITHUB_OUTPUT"; echo count=6 >> "$GITHUB_OUTPUT"
           else
             echo 'shards=[1]' >> "$GITHUB_OUTPUT"; echo count=1 >> "$GITHUB_OUTPUT"
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode skip=$skip"
 
   valgrind:
     needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     name: valgrind (${{ needs.plan.outputs.mode }}, shard ${{ matrix.shard }} of ${{ needs.plan.outputs.count }})
     # memcheck's instruction-level emulation runs 20-50x slower than native;
