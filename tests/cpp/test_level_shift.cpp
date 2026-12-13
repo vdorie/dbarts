@@ -660,9 +660,15 @@ void runFlatFactorCase() {
 // ---- k at its ends -----------------------------------------------------------
 
 /// At k = +Inf every leaf's prior sd is 0, at k = 0 it is infinite, and at a
-/// finite k past about 1e154 leaf scales its square underflows, so its
-/// precision overflows: in each, no tree can move. The move is done with
-/// S = 0, nothing drawn and the state as it was, rather than refused.
+/// finite k past about 1.34e154 leaf scales its square underflows, so its
+/// precision overflows: in each, no tree can move, and the move is done with
+/// S = 0, nothing drawn and the state as it was, rather than refused. Then
+/// the two bands below that. At 1.2e154 leaf scales each leaf's precision is
+/// finite, about 0.8 DBL_MAX, and the sum over two or more leaves is not:
+/// every such tree sits out and keeps its leaves, any single-leaf tree
+/// moving. At 1.3e152 leaf scales no tree's precision sum overflows, and with
+/// every leaf set to 1e5 each tree's precision-weighted sum does: every tree
+/// sits out, and the move is again done with S = 0 and the state as it was.
 void runExtremeKCase() {
   const std::size_t n = levelN, p = 2;
   std::vector<double> x(n * p), y(n);
@@ -684,22 +690,64 @@ void runExtremeKCase() {
   auto& chain = sampler.chain(0);
   const double leafScale = TestPeer::leafScale(chain, 0);
   std::vector<double> buffer(n);
-  bool heldStill = true;
-  for (double k : {std::numeric_limits<double>::infinity(), 0.0,
-                   leafScale * 1e160}) {
+  auto occupiedLeaves = [&](std::size_t t) {
+    const Tree& tree = chain.treeInForest(0, t);
+    std::vector<std::int32_t> bottoms, occupied;
+    tree.fillBottom(0, bottoms);
+    for (std::int32_t b : bottoms)
+      if (!tree.leafIsEmpty(b)) occupied.push_back(b);
+    return occupied;
+  };
+  auto heldStillAt = [&](double k) {
     TestPeer::forestK(chain) = k;
     SamplerStateData before, after;
     sampler.getState(before);
     double S = -7.0;
-    heldStill &= chain.drawSharedLevelShift(1.0, 0.0, buffer.data(), &S) ==
-                   LevelShiftOutcome::done &&
-                 S == 0.0;
+    bool held = chain.drawSharedLevelShift(1.0, 0.0, buffer.data(), &S) ==
+                  LevelShiftOutcome::done &&
+                S == 0.0;
     sampler.getState(after);
-    heldStill &= statesIdentical(before, after);
-  }
+    return held && statesIdentical(before, after);
+  };
+
+  bool heldStill = true;
+  for (double k : {std::numeric_limits<double>::infinity(), 0.0,
+                   leafScale * 1e160})
+    heldStill &= heldStillAt(k);
   check(heldStill, "shared level at k = Inf, 0 and 1e160 leaf scales: done "
                    "with S = 0 and the state as it was");
-  printf("ok: shared level, k at its ends\n");
+
+  // each leaf's precision finite, a tree's sum over two or more not
+  TestPeer::forestK(chain) = leafScale * 1.2e154;
+  std::vector<std::vector<double>> muBefore(levelTrees);
+  std::size_t numSatOut = 0;
+  for (std::size_t t = 0; t < levelTrees; ++t)
+    muBefore[t] = TestPeer::muByTree(chain, t);
+  double S = -7.0;
+  bool sumBand = chain.drawSharedLevelShift(1.0, 0.0, buffer.data(), &S) ==
+                   LevelShiftOutcome::done &&
+                 std::isfinite(S);
+  for (std::size_t t = 0; t < levelTrees; ++t) {
+    if (occupiedLeaves(t).size() < 2) continue;
+    ++numSatOut;
+    sumBand &= TestPeer::muByTree(chain, t) == muBefore[t];
+  }
+  char what[200];
+  std::snprintf(what, sizeof what, "shared level at 1.2e154 leaf scales: "
+                "done, and the %zu trees of two or more leaves, whose "
+                "precision sums overflow, keep their leaves", numSatOut);
+  check(sumBand && numSatOut > 0, what);
+
+  // every precision sum finite, every precision-weighted sum not
+  for (std::size_t t = 0; t < levelTrees; ++t)
+    for (std::int32_t b : occupiedLeaves(t))
+      TestPeer::muByTree(chain, t)[static_cast<std::size_t>(b)] = 1e5;
+  check(heldStillAt(leafScale * 1.3e152),
+        "shared level at 1.3e152 leaf scales, every leaf 1e5: the weighted "
+        "sums overflow, and the move is done with S = 0 and the state as it "
+        "was");
+  printf("ok: shared level, k at its ends and the overflow bands (%zu of %zu "
+         "trees past the precision sum)\n", numSatOut, levelTrees);
   ext_rng_destroy(rng);
 }
 
