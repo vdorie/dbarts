@@ -694,6 +694,10 @@
             \code{$setResponse} on a probit sampler no longer redraws the
             latents, as it did in 0.9-34; \code{$getLatents()} returns the
             earlier values until the next sweep draws them.
+      \item A sampler's \code{$printTrees()} counts the split variable from
+            1, as \code{$getTrees()}' \code{var} does, and a live tree's
+            cut number from 1, its place in the variable's cut points.
+            0.9-34 printed both from 0.
     }
   }
   \subsection{NEW FEATURES}{

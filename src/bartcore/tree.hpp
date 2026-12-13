@@ -1373,7 +1373,7 @@ public:
                    ? 1u : 0u);
 
     if (!node.isBottom()) {
-      ext_printf(" var: %d ", node.rule.variableIndex);
+      ext_printf(" var: %d ", node.rule.variableIndex + 1);
       size_t variableIndex = static_cast<size_t>(node.rule.variableIndex);
       if (data.splitsBySubset(variableIndex)) {
         ext_printf("CATRule: ");
@@ -1389,7 +1389,7 @@ public:
                                 (node.rule.categoryDirections() >> i) & 1));
         }
       } else {
-        ext_printf("ORDRule: (%d)=%f", node.rule.splitIndex(),
+        ext_printf("ORDRule: (%d)=%f", node.rule.splitIndex() + 1,
                    data.cutPoints[variableIndex]
                                  [static_cast<size_t>(node.rule.splitIndex())]);
       }
@@ -3021,7 +3021,7 @@ inline void printFlatSubtree(const ColumnStore& data, const FlatNode* flatNodes,
   ext_printf("TBN: %u%u%u ", depth == 0 ? 1u : 0u, isBottom ? 1u : 0u,
              childrenAreBottom ? 1u : 0u);
   if (!isBottom) {
-    ext_printf(" var: %d ", flat.variable);
+    ext_printf(" var: %d ", flat.variable + 1);
     if (data.splitsBySubset(static_cast<size_t>(flat.variable))) {
       ext_printf("CATRule: ");
       std::uint32_t numCats =

@@ -1264,9 +1264,11 @@ int dbarts_sampler_predict(dbarts_sampler* sampler,
 /// re-creation from that state takes its capacity.
 void dbarts_sampler_setTreeStorage(dbarts_sampler* sampler, int keepTrees,
                                    size_t numSamplesToStore);
-/// Prints forest number forest's trees to R's console: pre-order, var 1-based
-/// with -1 marking leaves, leaf values on the engine's internal response
-/// scale. Every index here is 0-based. Saved trees are read unless
+/// Prints forest number forest's trees to R's console: pre-order, one line a
+/// node, a split's variable counted from 1 as getTrees' var is (a leaf prints
+/// no variable), a live tree's cut number counted from 1 as its place in the
+/// variable's cut points, and leaf values on the engine's internal response
+/// scale. The indices this function takes are 0-based. Saved trees are read unless
 /// useLiveTrees, which ignores sampleIndices; sampleIndices otherwise address
 /// RECORDED DRAWS on dbarts_sampler_predict's oldest-first axis, in
 /// [0, dbarts_sampler_numSavedSamples), not store slots. Carries no status: an
