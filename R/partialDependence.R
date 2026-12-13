@@ -1992,76 +1992,82 @@ pdbart <- function(
   )
 
   dataGiven <- !missing(data)
-  prologue <- pdbart.prologue(
-    pdbart.argument(
-      !missing(formula),
-      formula,
-      "x.train",
-      matchedCall,
-      callingEnv
-    ),
-    function() {
-      pdbart.argument(dataGiven, data, "y.train", matchedCall, callingEnv)
-    },
-    matchedCall,
-    callingEnv,
-    "pdbart",
-    type,
-    times
-  )
-  setup <- pdbart.setup(
-    prologue,
-    xind,
-    matchedCall,
-    type,
-    newdata,
-    n.average.rows,
-    average.weights,
-    "pdbart",
-    times
-  )
-  numVariables <- length(setup$xind)
-  massign[levs, levels] <- pdbart.grid(
-    setup,
-    levs,
-    levquants,
-    numVariables,
-    `<`
-  )
-  rows <- if (setup$isSampler) setup$frame$source else setup$frame$rows
-  values <- pdbart.levelValues(levs, levels, rows)
+  # the sweep check's stop shows this call, not the inner fit's
+  result <- withFitCall(
+    {
+      prologue <- pdbart.prologue(
+        pdbart.argument(
+          !missing(formula),
+          formula,
+          "x.train",
+          matchedCall,
+          callingEnv
+        ),
+        function() {
+          pdbart.argument(dataGiven, data, "y.train", matchedCall, callingEnv)
+        },
+        matchedCall,
+        callingEnv,
+        "pdbart",
+        type,
+        times
+      )
+      setup <- pdbart.setup(
+        prologue,
+        xind,
+        matchedCall,
+        type,
+        newdata,
+        n.average.rows,
+        average.weights,
+        "pdbart",
+        times
+      )
+      numVariables <- length(setup$xind)
+      massign[levs, levels] <- pdbart.grid(
+        setup,
+        levs,
+        levquants,
+        numVariables,
+        `<`
+      )
+      rows <- if (setup$isSampler) setup$frame$source else setup$frame$rows
+      values <- pdbart.levelValues(levs, levels, rows)
 
-  # every variable's settings in one pass, so that a sampler run without
-  # saved trees draws them all from one run
-  variable <- rep(seq_len(numVariables), lengths(values))
-  settings <- unlist(
-    lapply(seq_len(numVariables), function(j) {
-      lapply(values[[j]], function(value) {
-        list(keys = setup$keys[j], values = list(value))
+      # every variable's settings in one pass, so that a sampler run without
+      # saved trees draws them all from one run
+      variable <- rep(seq_len(numVariables), lengths(values))
+      settings <- unlist(
+        lapply(seq_len(numVariables), function(j) {
+          lapply(values[[j]], function(value) {
+            list(keys = setup$keys[j], values = list(value))
+          })
+        }),
+        recursive = FALSE
+      )
+      draws <- pdbart.draws(setup, settings)
+      fit <- pdbart.packageRun(setup$sampler, prologue$fit, draws$samples)
+      n.chains <- setup$sampler$control@n.chains
+      split <- pdbart.chainsSplit(fit, n.chains)
+      fdr <- lapply(seq_len(numVariables), function(j) {
+        fd <- if (setup$survival) {
+          draws$fd[,, variable == j, drop = FALSE]
+        } else {
+          draws$fd[, variable == j, drop = FALSE]
+        }
+        pdbart.shapeDraws(fd, split, n.chains, setup$times)
       })
-    }),
-    recursive = FALSE
-  )
-  draws <- pdbart.draws(setup, settings)
-  fit <- pdbart.packageRun(setup$sampler, prologue$fit, draws$samples)
-  n.chains <- setup$sampler$control@n.chains
-  split <- pdbart.chainsSplit(fit, n.chains)
-  fdr <- lapply(seq_len(numVariables), function(j) {
-    fd <- if (setup$survival) {
-      draws$fd[,, variable == j, drop = FALSE]
-    } else {
-      draws$fd[, variable == j, drop = FALSE]
-    }
-    pdbart.shapeDraws(fd, split, n.chains, setup$times)
-  })
 
-  result <- pdbart.buildResult(
-    setup,
-    fit,
-    fdr,
-    levs,
-    prologue$keepSampler,
-    "pdbart"
+      pdbart.buildResult(
+        setup,
+        fit,
+        fdr,
+        levs,
+        prologue$keepSampler,
+        "pdbart"
+      )
+    },
+    sys.call()
   )
 
   if (pl) {
@@ -2104,145 +2110,153 @@ pd2bart <- function(
   )
 
   dataGiven <- !missing(data)
-  prologue <- pdbart.prologue(
-    pdbart.argument(
-      !missing(formula),
-      formula,
-      "x.train",
-      matchedCall,
-      callingEnv
-    ),
-    function() {
-      pdbart.argument(dataGiven, data, "y.train", matchedCall, callingEnv)
-    },
-    matchedCall,
-    callingEnv,
-    "pd2bart",
-    type,
-    times
-  )
-  sampler <- prologue$sampler
-
-  # with two predictors and one offset for every row, each grid point is a
-  # whole row and every averaged row is that row, so its prediction is the
-  # average; a posterior predictive draw is the exception, each row drawing
-  # its own noise
-  offset <- sampler$data@offset
-  numPredictors <- if (!prologue$isSampler && pdbart.isFormulaFit(sampler)) {
-    length(pdbart.formulaVariables(sampler))
-  } else {
-    ncol(sampler$data@x)
-  }
-  survivalFit <- !prologue$isSampler &&
-    (identical(prologue$fit$family, "aft") || fitIsHazard(prologue$fit))
-  hurdleFit <- !prologue$isSampler && inherits(prologue$fit, "bartHurdle")
-  shortcut <- !survivalFit &&
-    numPredictors == 2L &&
-    (if (hurdleFit) {
-      pdbart.hurdleConstantOffset(prologue$fit)
-    } else {
-      length(offset) == 0L || all(offset == offset[1L])
-    }) &&
-    foldTypeAliases(type) != "ppd"
-  if (shortcut) {
-    unused <- c(
-      if (!is.null(n.average.rows)) "n.average.rows",
-      if (!is.null(average.weights)) "average.weights"
-    )
-    if (length(unused) > 0L) {
-      warning(
-        quotedNameList(unused),
-        " ha",
-        if (length(unused) > 1L) "ve" else "s",
-        " no effect on pd2bart over a fit's two predictors with one offset ",
-        "for every row, where each grid point is a whole row",
-        call. = FALSE
+  # the sweep check's stop shows this call, not the inner fit's
+  result <- withFitCall(
+    {
+      prologue <- pdbart.prologue(
+        pdbart.argument(
+          !missing(formula),
+          formula,
+          "x.train",
+          matchedCall,
+          callingEnv
+        ),
+        function() {
+          pdbart.argument(dataGiven, data, "y.train", matchedCall, callingEnv)
+        },
+        matchedCall,
+        callingEnv,
+        "pd2bart",
+        type,
+        times
       )
-    }
-    n.average.rows <- average.weights <- NULL
-  }
-  setup <- pdbart.setup(
-    prologue,
-    xind,
-    matchedCall,
-    type,
-    newdata,
-    n.average.rows,
-    average.weights,
-    "pd2bart",
-    times
-  )
-  massign[levs, levels] <- pdbart.grid(setup, levs, levquants, 2L, `<=`)
-  rows <- if (setup$isSampler) setup$frame$source else setup$frame$rows
-  values <- pdbart.levelValues(levs, levels, rows)
-  grid <- expand.grid(values[[1L]], values[[2L]], stringsAsFactors = FALSE)
-  keys <- setup$keys[1:2]
-  n.chains <- sampler$control@n.chains
+      sampler <- prologue$sampler
 
-  samples <- NULL
-  if (shortcut) {
-    if (setup$isSampler) {
-      gridRows <- pdbart.setVariables(
-        setup$frame$source[rep_len(1L, nrow(grid)), , drop = FALSE],
-        keys,
-        grid
-      )
-      if (sampler$control@keepTrees) {
-        fdr <- pdbart.drawsByRow(withCodedPredictors(
-          if (length(offset) == 0L) {
-            sampler$predict(gridRows)
-          } else {
-            sampler$predict(gridRows, rep_len(offset[1L], nrow(gridRows)))
-          }
-        ))
+      # with two predictors and one offset for every row, each grid point is a
+      # whole row and every averaged row is that row, so its prediction is the
+      # average; a posterior predictive draw is the exception, each row drawing
+      # its own noise
+      offset <- sampler$data@offset
+      numPredictors <- if (
+        !prologue$isSampler && pdbart.isFormulaFit(sampler)
+      ) {
+        length(pdbart.formulaVariables(sampler))
       } else {
-        withCodedPredictors(sampler$setTestPredictor(gridRows))
-        samples <- sampler$run(0L, sampler$control@n.samples)
-        fdr <- pdbart.drawsByRow(samples$test) +
-          if (length(offset) == 0L) 0 else offset[1L]
+        ncol(sampler$data@x)
       }
-    } else {
-      frame <- setup$frame
-      first <- rep_len(1L, nrow(grid))
-      gridRows <- pdbart.setVariables(
-        frame$rows[first, , drop = FALSE],
-        keys,
-        grid
-      )
-      fdr <- pdbart.predictDraws(
-        setup$fit,
-        gridRows,
-        setup$type,
-        if (hurdleFit) {
-          pdbart.hurdleGridOffset(setup$fit, gridRows)
+      survivalFit <- !prologue$isSampler &&
+        (identical(prologue$fit$family, "aft") || fitIsHazard(prologue$fit))
+      hurdleFit <- !prologue$isSampler && inherits(prologue$fit, "bartHurdle")
+      shortcut <- !survivalFit &&
+        numPredictors == 2L &&
+        (if (hurdleFit) {
+          pdbart.hurdleConstantOffset(prologue$fit)
         } else {
-          pdbart.gridOffset(sampler, gridRows)
+          length(offset) == 0L || all(offset == offset[1L])
+        }) &&
+        foldTypeAliases(type) != "ppd"
+      if (shortcut) {
+        unused <- c(
+          if (!is.null(n.average.rows)) "n.average.rows",
+          if (!is.null(average.weights)) "average.weights"
+        )
+        if (length(unused) > 0L) {
+          warning(
+            quotedNameList(unused),
+            " ha",
+            if (length(unused) > 1L) "ve" else "s",
+            " no effect on pd2bart over a fit's two predictors with one offset ",
+            "for every row, where each grid point is a whole row",
+            call. = FALSE
+          )
         }
+        n.average.rows <- average.weights <- NULL
+      }
+      setup <- pdbart.setup(
+        prologue,
+        xind,
+        matchedCall,
+        type,
+        newdata,
+        n.average.rows,
+        average.weights,
+        "pd2bart",
+        times
       )
-    }
-  } else {
-    settings <- lapply(seq_len(nrow(grid)), function(i) {
-      list(keys = keys, values = list(grid[[1L]][i], grid[[2L]][i]))
-    })
-    draws <- pdbart.draws(setup, settings)
-    samples <- draws$samples
-    fdr <- draws$fd
-  }
-  fit <- pdbart.packageRun(sampler, prologue$fit, samples)
-  fdr <- pdbart.shapeDraws(
-    fdr,
-    pdbart.chainsSplit(fit, n.chains),
-    n.chains,
-    setup$times
-  )
+      massign[levs, levels] <- pdbart.grid(setup, levs, levquants, 2L, `<=`)
+      rows <- if (setup$isSampler) setup$frame$source else setup$frame$rows
+      values <- pdbart.levelValues(levs, levels, rows)
+      grid <- expand.grid(values[[1L]], values[[2L]], stringsAsFactors = FALSE)
+      keys <- setup$keys[1:2]
+      n.chains <- sampler$control@n.chains
 
-  result <- pdbart.buildResult(
-    setup,
-    fit,
-    fdr,
-    levs,
-    prologue$keepSampler,
-    "pd2bart"
+      samples <- NULL
+      if (shortcut) {
+        if (setup$isSampler) {
+          gridRows <- pdbart.setVariables(
+            setup$frame$source[rep_len(1L, nrow(grid)), , drop = FALSE],
+            keys,
+            grid
+          )
+          if (sampler$control@keepTrees) {
+            fdr <- pdbart.drawsByRow(withCodedPredictors(
+              if (length(offset) == 0L) {
+                sampler$predict(gridRows)
+              } else {
+                sampler$predict(gridRows, rep_len(offset[1L], nrow(gridRows)))
+              }
+            ))
+          } else {
+            withCodedPredictors(sampler$setTestPredictor(gridRows))
+            samples <- sampler$run(0L, sampler$control@n.samples)
+            fdr <- pdbart.drawsByRow(samples$test) +
+              if (length(offset) == 0L) 0 else offset[1L]
+          }
+        } else {
+          frame <- setup$frame
+          first <- rep_len(1L, nrow(grid))
+          gridRows <- pdbart.setVariables(
+            frame$rows[first, , drop = FALSE],
+            keys,
+            grid
+          )
+          fdr <- pdbart.predictDraws(
+            setup$fit,
+            gridRows,
+            setup$type,
+            if (hurdleFit) {
+              pdbart.hurdleGridOffset(setup$fit, gridRows)
+            } else {
+              pdbart.gridOffset(sampler, gridRows)
+            }
+          )
+        }
+      } else {
+        settings <- lapply(seq_len(nrow(grid)), function(i) {
+          list(keys = keys, values = list(grid[[1L]][i], grid[[2L]][i]))
+        })
+        draws <- pdbart.draws(setup, settings)
+        samples <- draws$samples
+        fdr <- draws$fd
+      }
+      fit <- pdbart.packageRun(sampler, prologue$fit, samples)
+      fdr <- pdbart.shapeDraws(
+        fdr,
+        pdbart.chainsSplit(fit, n.chains),
+        n.chains,
+        setup$times
+      )
+
+      pdbart.buildResult(
+        setup,
+        fit,
+        fdr,
+        levs,
+        prologue$keepSampler,
+        "pd2bart"
+      )
+    },
+    sys.call()
   )
 
   if (pl) {

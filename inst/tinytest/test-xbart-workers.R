@@ -53,6 +53,28 @@ if (!windows) {
   )
 }
 
+# a socket worker's error keeps its class; the sweep check's stop shows
+# xbart's call
+boomClass <- function(y.test, y.test.hat, weights) {
+  stop(errorCondition("loss went boom", class = "xbartTestError"))
+}
+expect_inherits(
+  tryCatch(
+    run(n.threads = 2L, parallel = "socket", loss = boomClass),
+    error = identity
+  ),
+  "xbartTestError"
+)
+socketCall <- quote(run(
+  n.threads = 2L,
+  parallel = "socket",
+  offset = rep(1e300, length(y))
+))
+caught <- tryCatch(eval(socketCall), error = identity)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(caught$quantity, "sigma")
+rm(boomClass, socketCall, caught)
+
 old <- options(dbarts.parallel = "bogus")
 expect_error(run(n.threads = 2L), "arg")
 options(old)

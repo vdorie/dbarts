@@ -865,56 +865,53 @@ xbart <- function(
       chunkIndices,
       function(indices) unitSeeds[indices, , drop = FALSE]
     )
-    if (workerKind == "fork") {
-      # a worker that fails hands back its condition rather than a try-error,
-      # so a child that dies without one shows as a NULL result and mclapply's
-      # own warning about it is left to signal
-      results <- parallel::mclapply(
+    # a worker that fails hands back its condition rather than raising it, so
+    # its class survives the trip and it is raised here, where xbart's call
+    # is put on it
+    results <- if (workerKind == "fork") {
+      # a child that dies without a condition shows as a NULL result, and
+      # mclapply's own warning about it is left to signal
+      parallel::mclapply(
         seq_len(numChunks),
         function(i) {
-          tryCatch(
-            xbartRunChunk(spec, chunkRows[[i]], chunkSeeds[[i]]),
-            error = function(e) {
-              e$call <- NULL
-              e
-            }
-          )
+          xbartRunChunkCaught(spec, chunkRows[[i]], chunkSeeds[[i]])
         },
         mc.cores = numChunks,
         mc.preschedule = FALSE
       )
-      for (result in results) {
-        if (inherits(result, "condition")) {
-          stop(result)
-        }
-        if (!is.list(result) || is.null(result$loss)) {
-          stop(
-            "a forked worker exited without a result; ",
-            "try parallel = \"socket\""
-          )
-        }
-      }
-      return(results)
-    }
-    cluster <- if (workerKind == "cluster") {
-      cl
     } else {
-      made <- parallel::makeCluster(numChunks)
-      on.exit(parallel::stopCluster(made), add = TRUE)
-      made
+      cluster <- if (workerKind == "cluster") {
+        cl
+      } else {
+        made <- parallel::makeCluster(numChunks)
+        on.exit(parallel::stopCluster(made), add = TRUE)
+        made
+      }
+      # passing the namespace function itself serializes it by reference,
+      # loading dbarts on the workers without shipping this frame; a worker's
+      # own RNGkind() never matters, since every sampler it creates seeds off
+      # control's seed slot rather than that worker's stream
+      parallel::clusterMap(
+        cluster[seq_len(numChunks)],
+        xbartRunChunkCaught,
+        unitRows = chunkRows,
+        unitSeeds = chunkSeeds,
+        MoreArgs = list(spec = spec),
+        SIMPLIFY = FALSE
+      )
     }
-    # passing the namespace function itself serializes it by reference,
-    # loading dbarts on the workers without shipping this frame; a worker's
-    # own RNGkind() never matters, since every sampler it creates seeds off
-    # control's seed slot rather than that worker's stream
-    parallel::clusterMap(
-      cluster[seq_len(numChunks)],
-      xbartRunChunk,
-      unitRows = chunkRows,
-      unitSeeds = chunkSeeds,
-      MoreArgs = list(spec = spec),
-      SIMPLIFY = FALSE
-    )
+    for (result in results) {
+      if (inherits(result, "condition")) {
+        stop(result)
+      }
+      if (!is.list(result) || is.null(result$loss)) {
+        stop(
+          "a forked worker exited without a result; ",
+          "try parallel = \"socket\""
+        )
+      }
+    }
+    results
   }
 
   if (verbose) {
@@ -1498,6 +1495,18 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
     sigmaFallbacks = attr(loss, "sigmaFallbacks"),
     weightedSigmaFallbacks = attr(loss, "weightedSigmaFallbacks"),
     scaleFallbacks = attr(loss, "scaleFallbacks")
+  )
+}
+
+## xbartRunChunk on a worker: an error comes back as its condition, without
+## a call (which names the worker's frames), for the caller to raise.
+xbartRunChunkCaught <- function(spec, unitRows, unitSeeds) {
+  tryCatch(
+    xbartRunChunk(spec, unitRows, unitSeeds),
+    error = function(e) {
+      e$call <- NULL
+      e
+    }
   )
 }
 
