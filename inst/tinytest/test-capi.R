@@ -358,6 +358,32 @@ expect_true(startsWith(conditionMessage(caught), "the fit stopped at chain 1"))
 expect_false(grepl("dbarts_sampler_run", conditionMessage(caught)))
 expect_identical(caught$quantity, "sigma")
 rm(specNonFinite, caught)
+
+# a k that grew without bound warns once over two runs on one holder
+specDiverged <- dbarts(
+  x,
+  y,
+  control = control,
+  n.trees = 5L,
+  leaf.prior = dbartsPriors$normal(dbartsPriors$chi(1.5, Inf))
+)
+invisible(specDiverged$run(0L, 1L))
+specDiverged$storeState()
+stateDiverged <- specDiverged$state
+stateDiverged[[1L]]$forests[[1L]]$k <- Inf
+expect_true(specDiverged$setState(stateDiverged))
+divergenceWarnings <- 0L
+withCallingHandlers(
+  for (i in 1:2) {
+    CALL("capi_run", specDiverged$getPointer(), 0L, 2L, TRUE, FALSE)
+  },
+  dbartsKDivergenceWarning = function(w) {
+    divergenceWarnings <<- divergenceWarnings + 1L
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(divergenceWarnings, 1L)
+rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
 # and the same from a MULTI-CHAIN inline run: two chains on one thread, so
