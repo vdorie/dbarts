@@ -23,6 +23,25 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/equivalence.yaml'
+  # a landing's pull request starts it when the diff can change draws
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'R/**'
+      - 'inst/include/**'
+      - 'configure'
+      - 'configure.ac'
+      - 'tools/m4/**'
+      - 'benchmarks/R/equivalence.R'
+      - 'benchmarks/baselines/equivalence-*.rds'
+      - '.github/workflows/equivalence.yaml'
+
+# On main each commit is its own group; elsewhere a newer push supersedes
+# an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 name: equivalence
 

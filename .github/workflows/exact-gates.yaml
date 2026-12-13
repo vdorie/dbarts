@@ -11,9 +11,10 @@
 # quit(status=1L) on deviation; forests-blocks-equivalence.R holds two spellings
 # of one model to each other the same way, at a seed. That makes them deterministic regression
 # detectors that catch engine-math breakage without false-alarming, so they
-# gate push / pull_request -- unlike the STATISTICAL gates (sbc.yaml,
-# equivalence.yaml) whose rank-uniformity / z-mode tests occasionally
-# false-alarm at the nominal level and stay schedule / workflow_dispatch only.
+# gate push / pull_request -- unlike the STATISTICAL gate sbc.yaml, whose
+# rank-uniformity tests occasionally false-alarm at the nominal level and
+# stays schedule / workflow_dispatch only. equivalence.yaml's z-mode compare
+# runs on a pull request whose diff can change draws, and weekly.
 #
 # Because the target is derived in-script (not a machine-specific recorded
 # draw), the gates are host-portable, so this runs on the cheaper
@@ -71,7 +72,7 @@ on:
     branches: [main]
     # docs- and TODO-only pushes cannot change engine math or the gates;
     # MANIFEST is provenance prose, read by no script this workflow runs
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
@@ -79,6 +80,7 @@ on:
       - 'inst/NEWS.Rd'
   pull_request:
     branches: [main]
+    paths-ignore: *ignored
   workflow_dispatch:
     inputs:
       mode:

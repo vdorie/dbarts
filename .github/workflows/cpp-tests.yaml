@@ -23,7 +23,7 @@ on:
     # documentation-only pushes cannot change what this builds and runs
     # (src/ + tests/cpp); benchmarks/ is NOT ignored, since the reference arm
     # below runs the equivalence harnesses and their baselines from there
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
@@ -31,6 +31,7 @@ on:
       - 'man/**'
   pull_request:
     branches: [main]
+    paths-ignore: *ignored
   workflow_dispatch:
 
 # On main each commit is its own group, so a push never cancels the

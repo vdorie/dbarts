@@ -10,13 +10,14 @@ on:
     # configure/configure.ac directly, so only non-code trees are ignored;
     # neither configure nor configure.ac is in this list, so a
     # configure-only push still runs configure-stubs
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
       - 'benchmarks/baselines/**'
   pull_request:
     branches: [main]
+    paths-ignore: *ignored
   workflow_dispatch:
 
 # On main each commit is its own group, so a push never cancels the

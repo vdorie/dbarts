@@ -5,13 +5,14 @@ on:
     branches: [main]
     # documentation- and benchmark-only pushes cannot change what R CMD
     # check builds and tests (benchmarks/ and docs/ are .Rbuildignore'd)
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
       - 'benchmarks/**'
   pull_request:
     branches: [main]
+    paths-ignore: *ignored
   workflow_dispatch:
 
 # On main each commit is its own group, so a push never cancels the

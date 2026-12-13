@@ -387,7 +387,9 @@ for a change that cannot reach the engine.
 ## CI
 
 Per-push workflows and what they ignore (read the yaml for the current
-lists; this is the shape):
+lists; this is the shape). check-standard, cpp-tests, exact-gates, lint,
+pkgdown and sanitizers take the same list on a pull request to main as on
+a push, through a YAML anchor, so the two cannot drift:
 
 - check-standard, sanitizers: `docs/**`, `TODO`, `**.md`,
   `benchmarks/**`. sanitizers also ignores `inst/NEWS.Rd`.
@@ -435,8 +437,12 @@ lists; this is the shape):
 
 So a docs-only push (the TODO pointer file counts as docs) fires doc-freshness alone; run the
 freshness guard locally and that is the whole gate. Any `.github/` touch
-fires the workflows that do not ignore it. equivalence, rchk, revdep-smoke,
-sbc, valgrind and exact-gates-weekly are schedule and dispatch only, and each
+fires the workflows that do not ignore it. equivalence also runs on a pull
+request to main whose diff touches `src/**`, `R/**`, `inst/include/**`,
+`configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
+`equivalence-*.rds` baseline or its own file (a concurrency group by ref, as
+the others). rchk, revdep-smoke, sbc, valgrind and exact-gates-weekly are
+schedule and dispatch only (equivalence also, apart from that pull request), and each
 also runs on a push to main touching its own file (valgrind: its file or its list of targeted test files). GitHub binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).

@@ -17,7 +17,7 @@ on:
     branches: [main]
     # instrumented rebuilds cost ~an hour; documentation- and
     # benchmark-data-only pushes cannot change what they test
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
@@ -25,12 +25,7 @@ on:
       - 'inst/NEWS.Rd'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'benchmarks/**'
-      - 'inst/NEWS.Rd'
+    paths-ignore: *ignored
   workflow_dispatch:
 
 # On main each commit is its own group, so a push never cancels the
