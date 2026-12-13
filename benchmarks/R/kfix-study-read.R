@@ -177,7 +177,10 @@ armReading <- function(o, arm) {
     u$mean[m],
     tau[m]
   )
-  sub <- sc[grep("^sub[.]", rownames(sc)), , drop = FALSE]
+  # x_2's groups (a near copy of the sample average and groups of a few
+  # units) are read apart, not in the combined reading
+  inSet <- grepl("^sub[.]", rownames(sc)) & !grepl("^sub[.]x_2=", rownames(sc))
+  sub <- sc[inSet, , drop = FALSE]
   subErr <- sub[, "mean"] - sub[, "truth"]
   units$subgroups <- c(
     cover90 = mean(sub[, "cover90"]),
@@ -524,6 +527,32 @@ pooledArmSummary <- function(est, cellSummary) {
   do.call(rbind, rows)
 }
 
+# A paired difference of two 0/1 indicators over n pairs: the discordant
+# counts (only x holds, only y holds) and an exact interval for the
+# difference conditional on the d discordant pairs (McNemar-type): only x
+# holds in a discordant pair with probability q, the difference is
+# d / n (2 q - 1), and q's Clopper-Pearson 95 percent interval maps to it. No
+# discordant pair: no interval.
+exactPaired <- function(x, y) {
+  ok <- !is.na(x) & !is.na(y)
+  x <- x[ok] == 1
+  y <- y[ok] == 1
+  n <- length(x)
+  onlyX <- sum(x & !y)
+  onlyY <- sum(!x & y)
+  d <- onlyX + onlyY
+  if (!d) {
+    return(c(onlyA = onlyX, onlyB = onlyY, exactLo = NA, exactHi = NA))
+  }
+  q <- stats::binom.test(onlyX, d)$conf.int
+  c(
+    onlyA = onlyX,
+    onlyB = onlyY,
+    exactLo = d / n * (2 * q[1L] - 1),
+    exactHi = d / n * (2 * q[2L] - 1)
+  )
+}
+
 pairedMetrics <- c(
   "cover90",
   "cover95",
@@ -569,7 +598,15 @@ pairedSummary <- function(est, a, b) {
         v <- v[!is.na(v)]
         c(length(v), mean(v), seMean(v))
       })
+      binary <- kind == "scalar" && isCover(mt)
+      ex <- list()
       for (cl in names(per)) {
+        i <- ge$cell == cl
+        ex[[cl]] <- if (binary) {
+          exactPaired(ge[[paste0(mt, ".a")]][i], ge[[paste0(mt, ".b")]][i])
+        } else {
+          c(onlyA = NA, onlyB = NA, exactLo = NA, exactHi = NA)
+        }
         rows[[length(rows) + 1L]] <- data.frame(
           cell = cl,
           comparison = paste(a, b, sep = "-"),
@@ -578,10 +615,14 @@ pairedSummary <- function(est, a, b) {
           metric = label,
           n = per[[cl]][1L],
           diff = per[[cl]][2L],
-          mcse = per[[cl]][3L]
+          mcse = per[[cl]][3L],
+          t(ex[[cl]])
         )
       }
       if (e %in% readPooled && length(per) == nCells) {
+        # pooled: the summed discordant counts; the interval is the Wald one
+        # with the replication as the unit (an exact interval over the summed
+        # counts would take the cells' pairs as independent)
         rows[[length(rows) + 1L]] <- data.frame(
           cell = "pooled",
           comparison = paste(a, b, sep = "-"),
@@ -590,7 +631,11 @@ pairedSummary <- function(est, a, b) {
           metric = label,
           n = sum(vapply(per, `[`, 0, 1L)),
           diff = mean(vapply(per, `[`, 0, 2L)),
-          mcse = clusterSe(d, ge$rep)
+          mcse = clusterSe(d, ge$rep),
+          onlyA = sum(vapply(ex, `[[`, 0, "onlyA")),
+          onlyB = sum(vapply(ex, `[[`, 0, "onlyB")),
+          exactLo = NA,
+          exactHi = NA
         )
       }
     }
@@ -743,6 +788,33 @@ estimandTables <- function(est) {
   list(arms = arms, paired = paired, rmse = boots)
 }
 
+# The pooled band rate (the mean of the cell rates) resampled with the
+# replication as the unit: replications drawn with replacement, one draw of
+# replications for every cell.
+bandPooledBoot <- function(f) {
+  cells <- unique(f$cell)
+  reps <- sort(unique(f$rep))
+  held <- matrix(NA_real_, length(reps), length(cells))
+  held[cbind(match(f$rep, reps), match(f$cell, cells))] <- f$band90
+  set.seed(readSeed)
+  idx <- matrix(
+    sample.int(length(reps), readBootstraps * length(reps), replace = TRUE),
+    readBootstraps
+  )
+  boot <- rowMeans(vapply(
+    seq_along(cells),
+    function(j) rowMeans(matrix(held[idx, j], readBootstraps), na.rm = TRUE),
+    numeric(readBootstraps)
+  ))
+  c(
+    se = stats::sd(boot),
+    lo = stats::quantile(boot, 0.025, names = FALSE),
+    hi = stats::quantile(boot, 0.975, names = FALSE)
+  )
+}
+
+# Per arm: the band rate with its interval, exact binomial per cell and a
+# bootstrap over replications pooled.
 bandTable <- function(fits) {
   rows <- list()
   for (cl in c(cellsIn(fits$cell), "pooled")) {
@@ -752,20 +824,78 @@ bandTable <- function(fits) {
         next
       }
       x <- sum(f$band90)
-      ci <- stats::binom.test(x, nrow(f))$conf.int
+      if (cl == "pooled") {
+        b <- bandPooledBoot(f)
+        rate <- mean(tapply(f$band90, f$cell, mean))
+        ci <- b[c("lo", "hi")]
+        se <- b[["se"]]
+        method <- "bootstrap over replications"
+      } else {
+        rate <- x / nrow(f)
+        ci <- stats::binom.test(x, nrow(f))$conf.int
+        se <- sqrt(rate * (1 - rate) / nrow(f))
+        method <- "exact binomial"
+      }
       rows[[length(rows) + 1L]] <- data.frame(
         cell = cl,
         arm = a,
         fits = nrow(f),
         held = x,
-        rate = x / nrow(f),
-        lo = ci[1L],
-        hi = ci[2L],
+        rate = rate,
+        mcse = se,
+        lo = ci[[1L]],
+        hi = ci[[2L]],
+        interval = method,
         collapsed = mean(f$bandCollapsed)
       )
     }
   }
   do.call(rbind, rows)
+}
+
+# The band's paired difference, first arm minus second, per cell and pooled:
+# discordant counts, the Wald SE (pooled: the replication the unit) and per
+# cell the exact interval conditional on the discordant pairs.
+bandPaired <- function(fits) {
+  rows <- list()
+  for (p in readComparisons) {
+    m <- merge(
+      fits[fits$arm == p[1L], c("cell", "rep", "band90")],
+      fits[fits$arm == p[2L], c("cell", "rep", "band90")],
+      by = c("cell", "rep"),
+      suffixes = c(".a", ".b")
+    )
+    m$d <- m$band90.a - m$band90.b
+    cells <- cellsIn(m$cell)
+    ex <- list()
+    for (cl in cells) {
+      g <- m[m$cell == cl, ]
+      ex[[cl]] <- exactPaired(g$band90.a, g$band90.b)
+      rows[[length(rows) + 1L]] <- data.frame(
+        cell = cl,
+        comparison = paste(p, collapse = "-"),
+        n = nrow(g),
+        diff = mean(g$d),
+        mcse = seMean(g$d),
+        t(ex[[cl]])
+      )
+    }
+    rows[[length(rows) + 1L]] <- data.frame(
+      cell = "pooled",
+      comparison = paste(p, collapse = "-"),
+      n = nrow(m),
+      diff = mean(tapply(m$d, m$cell, mean)),
+      mcse = clusterSe(m$d, m$rep),
+      onlyA = sum(vapply(ex, `[[`, 0, "onlyA")),
+      onlyB = sum(vapply(ex, `[[`, 0, "onlyB")),
+      exactLo = NA,
+      exactHi = NA
+    )
+  }
+  out <- do.call(rbind, rows)
+  out$lo <- out$diff - stats::qnorm(0.975) * out$mcse
+  out$hi <- out$diff + stats::qnorm(0.975) * out$mcse
+  out
 }
 
 # Wrong-sign declarations (all units and interior units), the share of units
@@ -1046,6 +1176,7 @@ readTables <- function(x) {
     sens3Median = med,
     sens3Reps = c(low = length(lowReps), high = length(lowE) - length(lowReps)),
     band = bandTable(fits),
+    bandPaired = bandPaired(fits),
     declarations = declarationTables(fits, x$pairs),
     time = timeTable(fits, x$pairs, x$meta$ratios),
     convergence = convergenceTable(fits),
@@ -1266,8 +1397,34 @@ estimandMd <- function(t, e, a, b, metrics) {
       },
       ""
     )
+    if (isCover(mt) && any(!is.na(pr$onlyA[pr$metric == mt]))) {
+      df[[paste(mt, "discordant [exact]")]] <- vapply(
+        cells,
+        function(cl) {
+          r <- pr[pr$cell == cl & pr$metric == mt, ]
+          if (nrow(r)) discordantText(r) else ""
+        },
+        ""
+      )
+    }
   }
   mdTable(df)
+}
+
+# Discordant counts, first arm only / second arm only, and the exact
+# conditional interval; pooled rows carry the counts alone.
+discordantText <- function(r) {
+  if (is.na(r$onlyA)) {
+    return("")
+  }
+  counts <- sprintf("%d/%d", as.integer(r$onlyA), as.integer(r$onlyB))
+  if (r$cell == "pooled") {
+    return(counts)
+  }
+  if (is.na(r$exactLo)) {
+    return(paste(counts, "[none discordant]"))
+  }
+  sprintf("%s [%s, %s]", counts, fmt(r$exactLo, 3L), fmt(r$exactHi, 3L))
 }
 
 estimandsOf <- function(t) {
@@ -1357,15 +1514,20 @@ subgroupMd <- function(t) {
       s <- g("shipped")
       p <- pr[pr$cell == cl & pr$estimand == e & pr$metric == "cover90", ]
       r <- bt[bt$cell == cl & bt$estimand == e, ]
+      name <- sub("^sub[.]", "", e)
+      if (startsWith(name, "x_2=")) {
+        name <- paste(name, "(x_2, read apart)")
+      }
       rows[[length(rows) + 1L]] <- data.frame(
         cell = cl,
-        subgroup = sub("^sub[.]", "", e),
+        subgroup = name,
         fits = m$n,
         `cover90 move` = fmtSe(m$estimate, m$mcse, 3L),
         `cover90 shipped` = fmtSe(s$estimate, s$mcse, 3L),
         `cover90 diff` = fmtSe(p$diff, p$mcse, 3L),
-        `rmse move` = fmt(r$rmseA, 4L),
-        `rmse shipped` = fmt(r$rmseB, 4L),
+        `cover90 discordant [exact]` = discordantText(p),
+        `rmse move` = fmtSe(r$rmseA, r$seA, 4L),
+        `rmse shipped` = fmtSe(r$rmseB, r$seB, 4L),
         `rmse ratio [95% boot]` = sprintf(
           "%s [%s, %s]",
           fmt(r$ratio, 3L),
@@ -1441,6 +1603,7 @@ writeTables <- function(tabs, out) {
   w(tabs$main$paired, "paired.csv")
   w(tabs$main$rmse, "rmse-ratio.csv")
   w(tabs$band, "band.csv")
+  w(tabs$bandPaired, "band-paired.csv")
   w(tabs$declarations$perArm, "declarations.csv")
   w(tabs$declarations$paired, "declarations-paired.csv")
   w(tabs$time, "time.csv")
@@ -1505,7 +1668,16 @@ writeTables <- function(tabs, out) {
     "interval. RMSE of a one-value estimand: over replications, SE by the",
     "delta method (pooled: bootstrap); of a unit-level estimand: the mean of",
     "the fits' RMSEs. RMSE ratio: first arm over second, 4,000 bootstrap",
-    "resamples of replications, percentile interval. Effects on the",
+    "resamples of replications, percentile interval; the pooled RMSE ratio is",
+    "the mean of the 12 cell RMSEs of the first arm over the same mean of the",
+    "second (not the mean of the cell ratios). Beside each paired coverage",
+    "difference of a one-value estimand: the discordant pairs (covered by the",
+    "first arm only / by the second only) and, per cell, an exact 95 percent",
+    "interval for the difference conditional on the discordant pairs",
+    "(McNemar-type; none when no pair is discordant); pooled rows give the",
+    "summed counts, their interval being the Wald one with the replication",
+    "as the unit. subgroups (combined) leaves out x_2's groups, which are",
+    "read apart in the per-subgroup table. Effects on the",
     "risk-difference scale; logRR and logOR of the sample's mean",
     "probabilities, formed per draw.",
     "",
@@ -1540,11 +1712,22 @@ writeTables <- function(tabs, out) {
     "## Simultaneous 90 percent band over a fit's individual effects",
     "",
     "Rate of fits whose band holds every unit's true effect, with an exact",
-    "binomial (Clopper-Pearson) 95 percent interval; collapsed: share of fits",
-    "whose band reached the draws' range. pooled: all fits of an arm (equal",
-    "fits a cell).",
+    "binomial (Clopper-Pearson) 95 percent interval per cell; pooled, the",
+    "mean of the cell rates with a percentile interval from 4,000 bootstrap",
+    "resamples of replications (the replication the unit, as elsewhere);",
+    "collapsed: share of fits whose band reached the draws' range.",
     "",
     plainMd(tabs$band),
+    "",
+    "The band's paired difference, first arm minus second, is added per",
+    "dec-B625 (the maintainer's ruling asks for the difference between the",
+    "samplers with its interval; the pre-registration called the band \"not a",
+    "comparison\", and the ruling outranks it). onlyA / onlyB: fits whose band",
+    "held in the first arm only / the second only; mcse and lo, hi: Wald,",
+    "pooled with the replication as the unit; exactLo, exactHi: per cell, the",
+    "exact interval conditional on the discordant pairs.",
+    "",
+    plainMd(tabs$bandPaired),
     "",
     "## Declarations",
     "",
@@ -1695,6 +1878,54 @@ panelSetup <- function(xlim, cells, main, xlab, log = "") {
   y
 }
 
+pairedLegend <- c(
+  paste(
+    "One-value coverage and the band, per cell: exact 95% interval",
+    "conditional on the discordant pairs, counts (move only/shipped only) at"
+  ),
+  paste(
+    "right; open circle: no discordant pair. Other rows and pooled: Wald,",
+    "the replication the unit."
+  )
+)
+
+# One panel of paired differences: the exact conditional interval where a row
+# carries one, else the Wald interval; the discordant counts at the right.
+pairedPanel <- function(p, cells, main) {
+  hasExact <- !is.null(p$onlyA) && any(!is.na(p$onlyA))
+  lo <- p$lo
+  hi <- p$hi
+  none <- rep(FALSE, nrow(p))
+  if (hasExact) {
+    useExact <- !is.na(p$exactLo)
+    lo[useExact] <- p$exactLo[useExact]
+    hi[useExact] <- p$exactHi[useExact]
+    none <- p$cell != "pooled" & !is.na(p$onlyA) & p$onlyA + p$onlyB == 0
+  }
+  xlim <- range(c(0, lo, hi), na.rm = TRUE)
+  if (hasExact) {
+    xlim[2L] <- xlim[2L] + 0.2 * diff(xlim)
+  }
+  y <- panelSetup(xlim, cells, main, "move minus shipped, 95% interval")
+  graphics::abline(v = 0, lty = 2L)
+  graphics::segments(lo, y, hi, y)
+  graphics::points(p$diff, y, pch = ifelse(none, 1L, 19L), cex = 0.7)
+  if (hasExact) {
+    graphics::text(
+      xlim[2L],
+      y,
+      ifelse(
+        is.na(p$onlyA),
+        "",
+        sprintf("%d/%d", as.integer(p$onlyA), as.integer(p$onlyB))
+      ),
+      adj = 1,
+      cex = 0.55
+    )
+  }
+  invisible(y)
+}
+
 runFigures <- function(out) {
   tabs <- readRDS(file.path(out, "tables.rds"))
   t <- tabs$main
@@ -1702,7 +1933,11 @@ runFigures <- function(out) {
   # paired differences, move minus shipped
   grDevices::pdf(file.path(out, "fig-paired.pdf"), width = 8.5, height = 11)
   for (mt in c("cover90", "cover95", "width90", "bias")) {
-    graphics::par(mfrow = c(4L, 2L), mar = c(4, 9, 2.5, 1))
+    graphics::par(
+      mfrow = c(4L, 2L),
+      mar = c(4, 9, 2.5, 1),
+      oma = c(3, 0, 0, 0)
+    )
     for (e in figEstimands) {
       p <- t$paired[
         t$paired$estimand == e &
@@ -1710,17 +1945,26 @@ runFigures <- function(out) {
           t$paired$metric == mt,
       ]
       p <- p[match(cells, p$cell), ]
-      y <- panelSetup(
-        range(c(0, p$lo, p$hi), na.rm = TRUE),
-        cells,
-        paste(e, mt),
-        "move minus shipped, 95% interval"
-      )
-      graphics::abline(v = 0, lty = 2L)
-      graphics::segments(p$lo, y, p$hi, y)
-      graphics::points(p$diff, y, pch = 19L, cex = 0.7)
+      pairedPanel(p, cells, paste(e, mt))
     }
+    graphics::mtext(
+      pairedLegend,
+      side = 1L,
+      line = 1:2 - 0.5,
+      outer = TRUE,
+      cex = 0.65
+    )
   }
+  graphics::par(mfrow = c(4L, 2L), mar = c(4, 9, 2.5, 1), oma = c(3, 0, 0, 0))
+  bp <- tabs$bandPaired[tabs$bandPaired$comparison == "move-shipped", ]
+  pairedPanel(bp[match(cells, bp$cell), ], cells, "band90 held (dec-B625)")
+  graphics::mtext(
+    pairedLegend,
+    side = 1L,
+    line = 1:2 - 0.5,
+    outer = TRUE,
+    cex = 0.65
+  )
   grDevices::dev.off()
   # coverage against nominal, per arm
   grDevices::pdf(file.path(out, "fig-coverage.pdf"), width = 8.5, height = 11)
@@ -1838,15 +2082,27 @@ synthPair <- function(cell, r) {
     # to 7 (shipped) in cell A, always in cell B; catt at 1 to 8 in both
     # arms; each error the units' (the CATE's posterior mean is the units'
     # mean)
-    names <- c("cate", "catt", "catc", "sub.g1", "sub.g2", "logRR", "logOR")
-    truth <- c(0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.6)
+    # catc: move misses replication 2, shipped 5 and 6; x_2's group is never
+    # covered and stays out of the combined subgroup reading
+    names <- c(
+      "cate",
+      "catt",
+      "catc",
+      "sub.g1",
+      "sub.g2",
+      "sub.x_2=C",
+      "logRR",
+      "logOR"
+    )
+    truth <- c(0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.6)
     est <- truth + off
     cov <- c(
       cate = if (b) TRUE else r <= (if (move) 9L else 7L),
       catt = r <= 8L,
-      catc = TRUE,
+      catc = if (move) r != 2L else !r %in% 5:6,
       sub.g1 = TRUE,
       sub.g2 = move,
+      `sub.x_2=C` = FALSE,
       logRR = TRUE,
       logOR = TRUE
     )
@@ -1971,7 +2227,9 @@ runSelftest <- function() {
   x <- bindExtracts(xs)
   main <- estimandTables(x$est)
   misses <- character()
+  nExpect <- 0L
   expect <- function(got, want, what, tol = 1e-12) {
+    nExpect <<- nExpect + 1L
     if (length(got) != 1L || !isTRUE(abs(got - want) <= tol)) {
       misses <<- c(
         misses,
@@ -2052,6 +2310,38 @@ runSelftest <- function() {
   )
   expect(A("A:CS", "move", "subgroups", "cover90"), 1, "subgroups move")
   expect(A("A:CS", "shipped", "subgroups", "cover90"), 0.5, "subgroups shipped")
+  expect(A("A:CS", "move", "sub.x_2=C", "cover90"), 0, "x_2 group apart")
+  # discordant counts and the exact conditional interval
+  exactMap <- function(k, d, n) {
+    d / n * (2 * stats::binom.test(k, d)$conf.int - 1)
+  }
+  expect(P("A:CS", "cate", "cover90", "onlyA"), 2, "cate move only")
+  expect(P("A:CS", "cate", "cover90", "onlyB"), 0, "cate shipped only")
+  expect(
+    P("A:CS", "cate", "cover90", "exactLo"),
+    exactMap(2, 2, 10)[1L],
+    "cate exact lo"
+  )
+  expect(P("A:CS", "cate", "cover90", "exactHi"), 0.2, "cate exact hi")
+  expect(P("A:CS", "catc", "cover90"), 0.1, "catc diff")
+  expect(P("A:CS", "catc", "cover90", "onlyA"), 2, "catc move only")
+  expect(P("A:CS", "catc", "cover90", "onlyB"), 1, "catc shipped only")
+  expect(
+    P("A:CS", "catc", "cover90", "exactLo"),
+    exactMap(2, 3, 10)[1L],
+    "catc exact lo"
+  )
+  expect(
+    P("A:CS", "catc", "cover90", "exactHi"),
+    exactMap(2, 3, 10)[2L],
+    "catc exact hi"
+  )
+  expect(P("A:CS", "catt", "cover90", "onlyA"), 0, "catt no discordant")
+  if (!is.na(P("A:CS", "catt", "cover90", "exactLo"))) {
+    misses <- c(misses, "catt: an interval with no discordant pair")
+  }
+  expect(P("pooled", "catc", "cover90", "onlyA"), 4, "pooled catc move only")
+  expect(P("pooled", "catc", "cover90", "onlyB"), 2, "pooled catc shipped only")
   # pooled
   expect(A("pooled", "move", "cate", "cover90"), 0.95, "pooled cate move")
   expect(A("pooled", "shipped", "cate", "cover90"), 0.85, "pooled cate shipped")
@@ -2085,6 +2375,29 @@ runSelftest <- function() {
     0.5,
     "band collapsed shipped"
   )
+  # pooled band: the two cells are identical, so with the replication as the
+  # unit the SE is sqrt(0.3 0.7 / 10) = 0.145, not the 0.102 of 20
+  # independent fits; the bootstrap's own error is about 0.002
+  bp <- band[band$cell == "pooled" & band$arm == "move", ]
+  expect(bp$rate, 0.3, "pooled band rate")
+  expect(bp$mcse, sqrt(0.3 * 0.7 / 10), "pooled band se", tol = 0.008)
+  # the band's paired difference: move holds alone at replications 2 and 3
+  bpd <- bandPaired(x$fits)
+  bpd <- bpd[bpd$comparison == "move-shipped", ]
+  bA <- bpd[bpd$cell == "A:CS", ]
+  expect(bA$diff, 0.2, "band diff")
+  expect(bA$onlyA, 2, "band move only")
+  expect(bA$onlyB, 0, "band shipped only")
+  expect(
+    bA$mcse,
+    sqrt((2 * 0.8^2 + 8 * 0.2^2) / 9 / 10),
+    "band diff se"
+  )
+  expect(bA$exactLo, exactMap(2, 2, 10)[1L], "band exact lo")
+  bP <- bpd[bpd$cell == "pooled", ]
+  expect(bP$diff, 0.2, "pooled band diff")
+  expect(bP$onlyA, 4, "pooled band move only")
+  expect(bP$mcse, bA$mcse, "pooled band diff se")
   dec <- declarationTables(x$fits, x$pairs)
   dp <- dec$paired
   expect(
@@ -2169,7 +2482,7 @@ runSelftest <- function() {
   if (length(misses)) {
     stop("selftest:\n  ", paste(misses, collapse = "\n  "))
   }
-  cat("selftest: all known answers read back\n")
+  cat(sprintf("selftest: all %d known answers read back\n", nExpect))
   invisible(TRUE)
 }
 
