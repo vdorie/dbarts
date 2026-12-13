@@ -374,7 +374,12 @@ countDivergence <- function(expr) {
       invokeRestart("muffleWarning")
     }
   )
-  list(value = value, warnings = seen)
+  list(
+    value = value,
+    warnings = seen,
+    messages = vapply(seen, conditionMessage, ""),
+    chains = lapply(seen, function(w) w$report$chains)
+  )
 }
 flatControl <- dbartsControl(
   n.chains = 2L,
@@ -405,17 +410,25 @@ runs <- countDivergence({
   sampler$run(0L, 2L)
   sampler$run(0L, 2L)
 })
-expect_identical(length(runs$warnings), 1L)
-expect_inherits(runs$warnings[[1L]], "dbartsKDivergenceWarning")
+expect_true(all(vapply(
+  runs$warnings,
+  inherits,
+  TRUE,
+  "dbartsKDivergenceWarning"
+)))
 expect_identical(
-  conditionMessage(runs$warnings[[1L]]),
+  runs$messages,
   paste0(
     "k grew without bound in chain 2, so its trees add nothing to the fit. ",
     "k's prior, chi(1.5, Inf), is improper; give it a finite scale, such as ",
     "chi(1.5, 2)."
   )
 )
-expect_identical(runs$warnings[[1L]]$report$chains, 2L)
+expect_identical(runs$chains, list(2L))
+# a burn-in-only run, which keeps no draw, warns as well
+burnOnly <- countDivergence(infiniteInChain2(improper)$run(2L, 0L))
+expect_identical(burnOnly$chains, list(2L))
+
 # a run under another k prior re-arms it; a prior equal to the one in force
 # does not
 sampler$setLeafPrior(proper)
@@ -431,11 +444,13 @@ again <- countDivergence({
   sampler$setLeafPrior(improper)
   sampler$run(0L, 2L)
 })
-expect_identical(length(again$warnings), 1L)
-expect_true(startsWith(
-  conditionMessage(again$warnings[[1L]]),
-  "k grew without bound, so the trees add nothing to the fit."
-))
+expect_identical(
+  startsWith(
+    again$messages,
+    "k grew without bound, so the trees add nothing to the fit."
+  ),
+  TRUE
+)
 
 # no warning under a finite scale from the same state or under a fixed k = Inf
 # (a monotone forest takes no k prior to draw from)
@@ -458,8 +473,7 @@ fit <- countDivergence(bart(
   n.samples = 3L,
   verbose = FALSE
 ))
-expect_identical(length(fit$warnings), 1L)
-expect_identical(fit$warnings[[1L]]$report$chains, 2L)
+expect_identical(fit$chains, list(2L))
 
 # rbart_vi with one tree and no signal under an improper k prior: k grows
 # until every leaf is 0, and the fit, a run of one draw at each of its steps,
@@ -480,4 +494,4 @@ rbartFit <- countDivergence(rbart_vi(
 ))
 expect_identical(length(rbartFit$warnings), 1L)
 
-rm(sampler, runs, again, quiet, donor, fit, rbartFit, noise)
+rm(sampler, runs, burnOnly, again, quiet, donor, fit, rbartFit, noise)
