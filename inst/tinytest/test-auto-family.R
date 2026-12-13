@@ -490,7 +490,7 @@ expect_error(
 # any other family keeps refusing a count-carrying object
 expect_error(
   bart(countsData, family = "gaussian", control = ctl),
-  "bart() does not support a data object carrying an n x K count matrix",
+  "bart() cannot fit a data object of counts with family = \"gaussian\"; use family = \"multinomial\"",
   fixed = TRUE
 )
 
@@ -517,5 +517,12 @@ expect_error(
     n.threads = 1L
   )),
   "rbart_vi() fits only binary and continuous responses",
+  fixed = TRUE
+)
+
+# dbartsSpec() says the same of itself
+expect_error(
+  dbartsSpec(facData),
+  "dbartsSpec() fits only binary and continuous responses",
   fixed = TRUE
 )
