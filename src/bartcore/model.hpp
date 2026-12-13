@@ -4924,7 +4924,7 @@ struct ChiKHyperprior {
   double update(ext_rng* rng, double k, double sumSquaredParams,
                 double totalNumLeaves, double leafScale) const {
     // a NaN sum of squares, which an overflowed leaf quadratic form gives,
-    // defines no conditional
+    // defines no conditional: k stays, and the chain runs on with it
     if (std::isnan(sumSquaredParams)) return k;
     // under an infinite scale with every leaf at zero the gamma rate is zero
     // and the conditional has no finite draw: with no information, k stays,
