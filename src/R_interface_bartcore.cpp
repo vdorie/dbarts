@@ -6653,9 +6653,10 @@ SEXP nonFiniteSweepInfo(const CapturedError& error) {
 
 SEXP nonFiniteSweepCarrier(const CapturedError& error) {
   SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-  Rf_setAttrib(carrier, Rf_install("nonfinite.sweep"),
-               nonFiniteSweepInfo(error));
-  UNPROTECT(1);
+  // protected before the symbol is installed, which can allocate
+  SEXP info = PROTECT(nonFiniteSweepInfo(error));
+  Rf_setAttrib(carrier, Rf_install("nonfinite.sweep"), info);
+  UNPROTECT(2);
   return carrier;
 }
 
