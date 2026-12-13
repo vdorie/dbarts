@@ -14,9 +14,9 @@ donors are refused, and three cases main treats otherwise:
 - setState refuses a state whose DART weights hold 0 on a column this sampler's forest may split on, a
   restricted-DART sampler's own state given to an unrestricted sampler among them; main installs it
   ([Calls made](#calls-made), 15).
-- setState and a warm start refuse a k of 0 or +Inf under a prior whose draw cannot reach it, a
-  chi(1.25, 1e-160) or chi(1.25, Inf) sampler's own state given to a chi(1.25, 2) sampler among them;
-  main installs both, and its k = Inf chain stays at Inf on every later sweep (call 2).
+- setState and a warm start take a k of 0 or +Inf under every prior and refuse only a negative k, a
+  chi(1.25, 1e-160) or chi(1.25, Inf) sampler's own state given to a chi(1.25, 2) sampler among them
+  (call 2; dec-B927). Under a finite scale the next sweep draws a finite k.
 - An edited gamma memo in a generator state is corrected on read rather than refused; main draws from
   it as edited (call 1).
 
@@ -207,8 +207,8 @@ replaced; the catch now gathers them again.
 ### bridge-01 and bridge-V-01: values no chain can run from are refused
 
 `Chain::drawnScalarsAreValid`, judged only where the chain draws the value and the state holds one: sigma
-positive and finite; each forest's k not negative and finite, except +Inf where its prior lets a draw reach +Inf
-(`Chain::kDrawCanBeInfinite`, amendment 1); k = 0 is accepted under every prior; DART weights finite, not negative, not all zero, and positive
+positive and finite; each forest's k not negative (k = 0 and k = +Inf are accepted under every prior, amendment 1
+and call 2; dec-B927); DART weights finite, not negative, not all zero, and positive
 on every column the forest may split on, the masked columns free (amendment 3), the concentration
 positive and finite; the response transform finite. `Chain::generatorStateIsValid` wraps
 `ext_rng_serializedStateIsValid`: the Mersenne Twister index in [0, N] and not every essential bit zero
@@ -225,7 +225,7 @@ well-formed weights hold 0 on a column this forest may split on, as a forest und
 writes them, starts the recipient's DART fresh (`Chain::startDartFresh`) instead.
 
 Tests: `testStateValueFloors` (test_state.cpp) - each floor refused at its edge and its package-written
-value accepted, in both forms; k = +Inf accepted under scales Inf and 1e150, refused under 1e140 and 2;
+value accepted, in both forms; k = +Inf accepted under every scale, under 1e140 and 2 included;
 k = 0 written under 1e-160 and accepted by setState, a new sampler and a warm start, refused under 1e-140;
 the index at -1, -100000, N + 1 and N + 2 refused, 0 and N accepted; all-zero and low-bits-only words
 refused; a memo edit installed recomputed to the bit and running bitwise equal; the DART, ordinal and
@@ -330,16 +330,14 @@ Run on arm64 macOS against the branch's own libraries (shipped and reference bui
    makes a state installed and stored again differ from the one given until the next gamma draw, so an
    `identical()` round trip of a sampler's own state fails; a check that the memo equals its
    recomputation would refuse a state saved on a build that contracts the arithmetic differently.
-2. k = +Inf is accepted wherever a draw can overflow, `scale^2 > 2^970` (`Chain::kDrawCanBeInfinite`),
-   not only under an infinite scale as amendment 1 states: under chi(df, 1e150) the draw's bound
-   can overflow too, and the amendment's test would refuse a state such a sampler writes. Its mirror
-   came in the review's fix round: under chi(1.5, 1e-160) the draw's rate overflows and the chain
-   writes k = 0, so k = 0 was accepted wherever a draw could reach it. That predicate
-   (`Chain::kDrawCanBeZero`) is gone: `drawnScalarsAreValid` accepts k = 0 under every prior, as a state
+2. k = +Inf is accepted under every prior (dec-B927), not only under an infinite scale as amendment 1 states
+   and not only where the prior's own draw can overflow: a sampler's own state is always one it can be given back. k = 0 is accepted likewise, as a state
    a user sets or a restore carries, since the next sweep's draw leaves 0 in every model that draws k
    (the maintainer's ruling, dec-A526 call 4; the Gaussian-process leaf is the exception, board item
-   gp-leaf-k-zero). A negative k is still refused. Alternative: refuse such scales when the prior is built, a change to
-   what a user may pass.
+   gp-leaf-k-zero). Only a negative k is refused. The sweep draws k from its full conditional wherever the
+   conditional is proper, so under a finite scale a k of +Inf moves off on the next sweep; k stays at +Inf
+   only under an infinite scale, where the conditional is improper. Alternative: refuse such scales when the
+   prior is built, a change to what a user may pass.
 3. A warm-start donor whose DART weights are well formed but hold 0 on a column this forest may split on
    starts the recipient's DART fresh; setState refuses the same weights. Such a donor is package-written
    (a `forest(x1 + x2)` fit on the same three predictors, which the tinytest builds), and a warm start
