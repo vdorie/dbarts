@@ -459,6 +459,120 @@ expect_false(
 )
 expect_true("latents" %in% fieldsSeen(channelArms$probit, NULL))
 expect_false("latents" %in% fieldsSeen(channelArms$probit, character()))
+# under keepFits = FALSE a draw carries no per-observation channel it does not
+# name, and each name adds its own; a fit that keeps its fits carries them
+perObservation <- c(
+  "train",
+  "test",
+  "varianceFits",
+  "varianceTestFits",
+  "forestFits"
+)
+for (armName in setdiff(names(channelArms), "ordinal")) {
+  expect_identical(
+    intersect(fieldsSeen(channelArms[[armName]], character()), perObservation),
+    character(),
+    info = armName
+  )
+}
+expect_true("test" %in% fieldsSeen(channelArms$gaussian, "test"))
+expect_true("train" %in% fieldsSeen(channelArms$ordinal, character()))
+
+# keepFits = FALSE with test rows and no callback predicts nothing there and
+# says nothing about it
+warned <- 0L
+noTest <- withCallingHandlers(
+  bart(
+    x,
+    y,
+    test = xTest,
+    keepFits = FALSE,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.burn = 2L,
+    n.samples = 2L,
+    verbose = FALSE
+  ),
+  warning = function(w) {
+    warned <<- warned + 1L
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(warned, 0L)
+expect_null(noTest$yhat.test)
+
+# test rows change nothing a callback reads of the training fits: the mean of
+# each draw's fits is the same with them and without, for a constant, a linear
+# and a Gaussian-process leaf
+dfTest <- data.frame(x1 = xTest[, 1L], x2 = xTest[, 2L])
+for (prior in list(
+  NULL,
+  dbartsPriors$linear(columns = "x1"),
+  dbartsPriors$gp("x1")
+)) {
+  info <- if (is.null(prior)) "constant" else class(prior)[1L]
+  meanFit <- function(test) {
+    arguments <- list(
+      y ~ x1 + x2,
+      dfCoupled,
+      leaf.prior = prior,
+      callback = meanCallback,
+      n.callback.values = 1L,
+      callback.channels = "train",
+      n.chains = 1L,
+      n.trees = 5L,
+      n.burn = 3L,
+      n.samples = 4L,
+      seed = 21L,
+      verbose = FALSE
+    )
+    if (!is.null(test)) {
+      arguments$test <- test
+    }
+    do.call(bart, arguments)$callback
+  }
+  expect_identical(meanFit(dfTest), meanFit(NULL), info = info)
+}
+
+# a heteroscedastic fit under keepFits = FALSE still reads as one: its
+# predictive draws take the per-observation scale
+heteroscedastic <- bart(
+  y ~ x1 + x2,
+  dfCoupled,
+  variance = TRUE,
+  callback = meanCallback,
+  n.callback.values = 1L,
+  callback.channels = "train",
+  keepTrees = TRUE,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.burn = 3L,
+  n.samples = 4L,
+  verbose = FALSE
+)
+expect_true(is.array(predict(heteroscedastic, dfCoupled, type = "sigma")))
+expect_identical(
+  dim(predict(heteroscedastic, dfCoupled, type = "ppd")),
+  c(4L, n)
+)
+homoscedastic <- bart(
+  y ~ x1 + x2,
+  dfCoupled,
+  callback = meanCallback,
+  n.callback.values = 1L,
+  callback.channels = "train",
+  keepTrees = TRUE,
+  n.chains = 1L,
+  n.trees = 5L,
+  n.burn = 3L,
+  n.samples = 4L,
+  verbose = FALSE
+)
+expect_error(
+  predict(homoscedastic, dfCoupled, type = "sigma"),
+  "this fit's sigma is one scalar per draw"
+)
+rm(noTest, warned, dfTest, heteroscedastic, homoscedastic, perObservation)
 
 # the sampler's run returns the values in the run's own shape, count x draws x
 # chains, and a fit's are the same values in yhat.train's layout

@@ -2830,6 +2830,15 @@ public:
       bool record = (iteration + 1) % numThin == 0 &&
                     iteration / numThin >= numBurnIn;
       size_t sampleNum = record ? iteration / numThin - numBurnIn : 0;
+      // the test rows are predicted only for a draw that stores them or shows
+      // them to an observer, whose named channels Sampler::run has given
+      // buffers by now; a coupling with no test surface predicts none
+      const bool predictTest = record && data_.numTestObservations > 0 &&
+                               results.testFits != nullptr &&
+                               testFitsAreDefined();
+      const bool predictVarianceTest = record &&
+                                       data_.numTestObservations > 0 &&
+                                       results.varianceTestFits != nullptr;
       // counted before the sweep's first draw, so a sweep that stops part way
       // counts the ring slot it may have begun to overwrite
       if (record && savedTreeCapacity() > 0) keptDrawsThisRun_ = sampleNum + 1;
@@ -2969,7 +2978,7 @@ public:
         forest.kSumSquaredParams = 0.0;
         forest.kNumLeaves = 0.0;
 
-        if (record && data_.numTestObservations > 0)
+        if (predictTest)
           misc_setVectorToConstant(forest.totalTestFits.data(),
                                    data_.numTestObservations, 0.0);
 
@@ -3050,7 +3059,7 @@ public:
 
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
-          sampleParametersAndSetFits(forest, t, treeFits, record);
+          sampleParametersAndSetFits(forest, t, treeFits, predictTest);
           treeInFlight_ = noTreeInFlight;
 
           // flatten while the freshly drawn parameters are live
@@ -3060,7 +3069,7 @@ public:
               (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity,
               treeFits);
 
-          if (record && data_.numTestObservations > 0)
+          if (predictTest)
             misc_addVectorsInPlace(forest.currTestFits.data(),
                                    data_.numTestObservations,
                                    forest.totalTestFits.data());
@@ -3089,7 +3098,7 @@ public:
       // combined s^2(x) that next sweep's mean weights divide by.
       if (varianceForest_) {
         sweepVarianceForest(y, combined);
-        if (record && data_.numTestObservations > 0) refreshVarianceTestFits();
+        if (predictVarianceTest) refreshVarianceTestFits();
         if (record && varianceForest_->savedTreeCapacity > 0)
           storeVarianceSavedTrees(sampleNum);
       }

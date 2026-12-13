@@ -742,6 +742,123 @@ void testDivergence() {
          "finite draw\n");
 }
 
+/// What a run of three kept draws leaves: the draws' sigma, training fits and
+/// k, the chain's training totals, and the test rows' draws where stored or
+/// shown.
+struct PredictionRun {
+  std::vector<double> sigma, train, k, totals, test, shownTest;
+  bool sentinelKept = false;
+};
+
+struct TestCopy {
+  std::vector<double>* out;
+};
+int copyTest(void* context, const DrawInfo* draw) {
+  std::vector<double>& out = *static_cast<TestCopy*>(context)->out;
+  if (draw->test != nullptr)
+    out.insert(out.end(), draw->test,
+               draw->test + draw->numTestObservations);
+  return 0;
+}
+
+enum class TestRoute { none, stored, shown };
+
+/// A sampler with test rows, two warm-up sweeps, then a NaN written over its
+/// test predictions (and its variance surface's) and three kept draws, the
+/// test rows stored, shown to an observer naming them, or neither.
+template <typename S>
+PredictionRun predictionRun(const SweepData& data, const SamplerOptions& options,
+                            unsigned seed, TestRoute route) {
+  std::vector<ext_rng*> rngs;
+  auto sampler = buildSampler<S>(data, data.y.data(), ResponseFamily::gaussian,
+                                 options, rngs, seed);
+  sampler->setTestPredictors(data.xTest.data(), SweepData::nTest);
+  Results none;
+  sampler->run(0, 2, none);
+  auto& chain = sampler->chain(0);
+  const bool hasVariance = options.numVarianceTrees > 0;
+  TestPeer::forestTestTotals(chain, 0)[0] = nan;
+  if (hasVariance) TestPeer::varianceTestSurface(chain)[0] = nan;
+
+  const size_t numDraws = 3;
+  PredictionRun run;
+  run.sigma.assign(numDraws, 0.0);
+  run.k.assign(numDraws, 0.0);
+  run.train.assign(numDraws * SweepData::n, 0.0);
+  Results results;
+  results.sigma = hasVariance ? nullptr : run.sigma.data();
+  results.k = run.k.data();
+  results.trainingFits = run.train.data();
+  std::vector<double> varianceTrain(hasVariance ? numDraws * SweepData::n : 0);
+  std::vector<double> varianceTest(hasVariance ? numDraws * SweepData::nTest
+                                               : 0);
+  if (hasVariance) results.varianceFits = varianceTrain.data();
+  if (route == TestRoute::stored) {
+    run.test.assign(numDraws * SweepData::nTest, 0.0);
+    results.testFits = run.test.data();
+    if (hasVariance) results.varianceTestFits = varianceTest.data();
+  }
+  TestCopy copy{&run.shownTest};
+  DrawHook hook;
+  if (route == TestRoute::shown) hook = DrawHook{&copyTest, &copy, drawTest};
+  sampler->run(0, numDraws, results, {}, {}, hook);
+  run.totals = TestPeer::forestTotals(chain, 0);
+  run.sentinelKept = std::isnan(TestPeer::forestTestTotals(chain, 0)[0]) &&
+                     (!hasVariance ||
+                      std::isnan(TestPeer::varianceTestSurface(chain)[0]));
+  if (hasVariance) run.sigma = varianceTrain;
+  destroyRngs(rngs);
+  return run;
+}
+
+/// The test rows are predicted only for a draw that stores them or names them:
+/// with neither, the values written over them stay, and every other draw is
+/// bitwise the run's that stores them; an observer naming them sees the
+/// stored run's.
+template <typename S>
+void checkTestPredictions(const SweepData& data, const SamplerOptions& options,
+                          unsigned seed, const char* name) {
+  PredictionRun neither =
+    predictionRun<S>(data, options, seed, TestRoute::none);
+  PredictionRun stored =
+    predictionRun<S>(data, options, seed, TestRoute::stored);
+  PredictionRun shown = predictionRun<S>(data, options, seed, TestRoute::shown);
+  std::string label = std::string("test predictions, ") + name + ": ";
+  check(neither.sentinelKept && !stored.sentinelKept,
+        (label + "unstored and unnamed test rows are not predicted").c_str());
+  check(neither.sigma == stored.sigma && neither.train == stored.train &&
+          neither.k == stored.k && neither.totals == stored.totals,
+        (label + "and every other draw is the storing run's, bitwise")
+          .c_str());
+  check(shown.shownTest == stored.test && !shown.shownTest.empty(),
+        (label + "an observer naming them sees the stored draws").c_str());
+}
+
+void testTestPredictions() {
+  SweepData data;
+  SamplerOptions drawn = drawnKOptions();
+  checkTestPredictions<ConstantLeafSampler>(data, drawn, 180, "constant leaf");
+  const std::int8_t directions[] = {1, 0, 0};
+  SamplerOptions monotone = drawn;
+  monotone.monotoneDirections = directions;
+  checkTestPredictions<Sampler<MonotoneConstantGaussianLeaf>>(
+    data, monotone, 181, "monotone leaf");
+  const std::size_t covariates[] = {0};
+  SamplerOptions linear = drawn;
+  linear.leafCovariateColumns = covariates;
+  linear.numLeafCovariates = 1;
+  checkTestPredictions<Sampler<LinearGaussianLeaf>>(data, linear, 182,
+                                                    "linear leaf");
+  SamplerOptions gp = linear;
+  gp.gpMaxLeafSize = 100;
+  checkTestPredictions<Sampler<GPGaussianLeaf>>(data, gp, 183, "gp leaf");
+  SamplerOptions variance = drawn;
+  variance.numVarianceTrees = 3;
+  checkTestPredictions<ConstantLeafSampler>(data, variance, 184,
+                                            "variance forest");
+  printf("ok: test rows predicted only for a draw that stores or names them\n");
+}
+
 }  // namespace
 
 void runSweepCheckTests() {
@@ -751,4 +868,5 @@ void runSweepCheckTests() {
   testPlacedFailure();
   testGrowSweeps();
   testDivergence();
+  testTestPredictions();
 }

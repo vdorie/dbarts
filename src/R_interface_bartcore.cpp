@@ -6792,10 +6792,9 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     callbackChannels =
       bartcore_bridge::fitCallbackChannels(callbackChannelsExpr);
   }
-  // FALSE keeps no per-observation channel: each becomes a per-chain one-draw
-  // scratch buffer the observer reads and the next draw overwrites, and the
-  // run returns no R array for it. The counts and the scalars are kilobytes
-  // and are allocated either way. NA is refused rather than read as TRUE: it
+  // FALSE keeps no per-observation channel: the run returns no R array for
+  // one, and computes only those a callback names. The counts and the scalars
+  // are kilobytes and are allocated either way. NA is refused rather than read as TRUE: it
   // decides how much memory the run allocates and which slots come back null,
   // so a caller that does not know what it asked for must be told.
   int keepFitsFlag = Rf_asLogical(keepFitsExpr);
@@ -7027,44 +7026,13 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                  callbackChannels);
   }
 
-  // Every opted-out per-observation channel's C scratch, in ONE allocation:
-  // per channel, numChains one-draw buffers laid out contiguously, which is
-  // what a per-draw stride of zero makes Sampler::run address (chain c takes
-  // the c-th draw-sized block and every draw of that chain lands in it).
-  size_t trainDraw = numObservations * numLocations;
-  size_t testDraw = numTestObservations * numLocations;
-  size_t forestDraw = numObservations * numForests;
-  size_t scratchTrain = 0, scratchTest = 0, scratchVariance = 0,
-         scratchVarianceTest = 0, scratchForest = 0, scratchSize = 0;
-  if (!keepFits) {
-    auto claim = [&](size_t& offset, bool present, size_t drawExtent) {
-      offset = scratchSize;
-      if (present) scratchSize += drawExtent * numChains;
-    };
-    claim(scratchTrain, hasTrain, trainDraw);
-    claim(scratchTest, hasTest, testDraw);
-    claim(scratchVariance, hasVariance, numObservations);
-    claim(scratchVarianceTest, hasVariance && hasTest, numTestObservations);
-    claim(scratchForest, hasForestReporting, forestDraw);
-  }
-  std::vector<double> scratch(scratchSize);
-  auto scratchAt = [&](size_t offset) { return scratch.data() + offset; };
-
   bartcore::Results results;
   results.sigma = hasSigma ? REAL(sigmaExpr) : NULL;
-  results.trainingFits = !hasTrain ? NULL
-    : (keepFits ? REAL(trainExpr) : scratchAt(scratchTrain));
-  results.testFits = !hasTest ? NULL
-    : (keepFits ? REAL(testExpr) : scratchAt(scratchTest));
-  // zero is the whole of the opt-out at the engine seam: one draw per chain,
-  // overwritten in place, so the observer's pointer is live for its call alone
-  if (!keepFits) {
-    results.trainingFitsStride = 0;
-    results.testFitsStride = 0;
-    results.varianceFitsStride = 0;
-    results.varianceTestFitsStride = 0;
-    results.forestFitsStride = 0;
-  }
+  // a channel the run does not keep is null: the engine fills a callback's
+  // named channels from its own one-draw scratch (provideObserverScratch) and
+  // computes nothing for the rest, test predictions included
+  results.trainingFits = hasTrain && keepFits ? REAL(trainExpr) : NULL;
+  results.testFits = hasTest && keepFits ? REAL(testExpr) : NULL;
   results.variableCounts = variableCounts.data();
   results.k = kIsDrawn ? REAL(kExpr) : NULL;
   results.splitProbabilities = shape.usesDart ? REAL(varprobsExpr) : NULL;
@@ -7089,15 +7057,15 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // the residual df nu each draw is conditioned on; null off a Student-t error
   // distribution, the guard storeSample's write shares
   results.residualDf = hasResidualDf ? REAL(residualDfExpr) : NULL;
-  results.varianceFits = !hasVariance ? NULL
-    : (keepFits ? REAL(varianceTrainExpr) : scratchAt(scratchVariance));
-  results.varianceTestFits = !(hasVariance && hasTest) ? NULL
-    : (keepFits ? REAL(varianceTestExpr) : scratchAt(scratchVarianceTest));
+  results.varianceFits =
+    hasVariance && keepFits ? REAL(varianceTrainExpr) : NULL;
+  results.varianceTestFits =
+    hasVariance && hasTest && keepFits ? REAL(varianceTestExpr) : NULL;
   // each forest's own internal-scale fits and the (a, b0, b1) that recombines
   // them, per draw; both null unless the coupling defines the channels. The
   // glue is three doubles a draw, so it is kept either way.
-  results.forestFits = !hasForestReporting ? NULL
-    : (keepFits ? REAL(forestFitsExpr) : scratchAt(scratchForest));
+  results.forestFits =
+    hasForestReporting && keepFits ? REAL(forestFitsExpr) : NULL;
   results.glue = hasForestReporting ? REAL(glueExpr) : NULL;
 
   bool stoppedByCallback = false;
@@ -7120,7 +7088,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   bartcore_bridge::CapturedError callbackFailure;
   if (callbackRun) callbackRun->takeFailure(callbackFailure);
   std::vector<std::uint32_t>().swap(variableCounts);
-  std::vector<double>().swap(scratch);
   PutRNGstate();
   // the sweep check's stop is handed back for R to raise with the call the
   // user made; every other failure is raised here
