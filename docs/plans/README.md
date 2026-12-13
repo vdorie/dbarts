@@ -166,8 +166,8 @@ tiers takes the higher.
   suite, sanitizers on tests/cpp, and the arm64 reproducibility snapshots.
   The builder runs no local `R CMD check` (CI runs it on six
   configurations) and no local R-loaded ASan run (sanitizers.yaml runs the
-  whole suite instrumented). No x86 leg: the landing takes the per-push
-  workflows on the branch tip (Landing, step 3).
+  whole suite instrumented). No x86 leg: the landing takes its pull
+  request's workflows (Landing, step 3).
 - Small R-only fix (no draw moves; nothing a fit object carries changes; no
   argument, return shape or message changes beyond the fix's own; about 50
   lines of package code or fewer): no review agent. The orchestrator reads
@@ -244,31 +244,34 @@ The procedure around those edits, as practiced:
    probes, against the slice's own library. `--preclean` on every engine commit: a stale
    object silently fails the bitwise gates.
 3. Records commit on the branch (a fast-forward keeps its hashes), then
-   push the branch to origin and run the per-push workflows on its tip
-   by dispatch (`gh workflow run <workflow> --ref <branch>`; their push
-   filters name only main). For an engine landing that is every per-push
-   workflow including the cpp-leak job (tests/cpp under ASAN and UBSAN with
-   the leak sanitizer), sanitizers and equivalence.yaml; a slice that
-   changes who owns memory in the bridge, or engine resources reached from
-   R, also dispatches valgrind.yaml on the branch with its default input,
-   `run=full` (the whole suite; nightly runs only the files in
-   `.github/valgrind-targeted.txt`), the only check that sees a leak on the
-   R-loaded path. There is no x86 leg: the x86 bench
-   box is for timings, new SIMD kernels, and statistical readings that
-   must be taken on x86 (a mixing bound read on both machines, say), not
-   for landing gates (dec-B769). When they are green and the feature is
-   complete, rebase onto `origin/main` if it moved (re-gating what the
-   rebase touches) and fast-forward main to it; push main, not the rebased
-   branch (re-pushing the branch would be a force-push, which asks the
-   maintainer first). Records cite only hashes
-   that end up ancestors of `origin/main` (`git merge-base
+   push the branch and open its pull request into main (dec-B929). The pull
+   request's triggers and path filters start every workflow its diff owes,
+   the cpp-leak job (tests/cpp under ASAN and UBSAN with the leak
+   sanitizer), sanitizers and equivalence.yaml among them; nothing else is
+   dispatched by hand. A slice that changes who owns memory in the bridge,
+   or engine resources reached from R, also dispatches valgrind.yaml on the
+   branch with its default input, `run=full` (the whole suite; nightly runs
+   only the files in `.github/valgrind-targeted.txt`), the only check that
+   sees a leak on the R-loaded path; valgrind is dispatched by hand until
+   it runs on pull requests. There is no x86 leg: the x86 bench box is for
+   timings, new SIMD kernels, and statistical readings that must be taken
+   on x86 (a mixing bound read on both machines, say), not for landing
+   gates (dec-B769). Land with `.claude/scripts/land-pr.mjs`: it
+   fast-forwards main to the head and pushes main only when main is an
+   ancestor of the head and every owed check passed on that head; GitHub
+   then marks the pull request merged. If main moved by records commits
+   only, rebase, push the result as a new branch `<branch>-r<k>` and land
+   with `--carry-from <old head>`: a check whose filter ignores every file
+   that differs keeps its result, the rest rerun. If main moved by code, the
+   rebased branch takes a new pull request and a full run. Records cite only
+   hashes that end up ancestors of `origin/main` (`git merge-base
    --is-ancestor`); a rebase renames them.
 4. Clean up the worktree and its library only after the push succeeded,
    each deletion its own command on a literal path; never read a merge's or
    push's status through a pipe: `git merge --ff-only X | tail -1` reports
    tail's exit status, not the merge's.
-5. Watch CI on main to green (below), then ask the maintainer
-   before deleting the merged branch on origin. The next engine feature branches off a main whose engine CI is
+5. Watch CI on main to green (below), then delete the merged branch, and
+   any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). The next engine feature branches off a main whose engine CI is
    green; an R-surface feature need not wait.
 
 Each session closes out (dec-B629). The maintainer calls a wind-down: no
@@ -386,10 +389,10 @@ for a change that cannot reach the engine.
 
 ## CI
 
-Per-push workflows and what they ignore (read the yaml for the current
-lists; this is the shape). check-standard, cpp-tests, exact-gates, lint,
-pkgdown and sanitizers take the same list on a pull request to main as on
-a push, through a YAML anchor, so the two cannot drift:
+Workflows on a push to main and on a pull request into main, and what they
+ignore (read the yaml for the current lists; this is the shape).
+check-standard, cpp-tests, exact-gates, lint, pkgdown and sanitizers take
+one list for both, through a YAML anchor, so the two cannot drift:
 
 - check-standard, sanitizers: `docs/**`, `TODO`, `**.md`,
   `benchmarks/**`. sanitizers also ignores `inst/NEWS.Rd`.
@@ -435,10 +438,11 @@ a push, through a YAML anchor, so the two cannot drift:
   repo's pre-1.0-0 tags (`0.8-7`, `bartcore-pre-cran-rebase`) predate
   the major-1 line and do not match either pattern.
 
-So a docs-only push (the TODO pointer file counts as docs) fires doc-freshness alone; run the
-freshness guard locally and that is the whole gate. Any `.github/` touch
-fires the workflows that do not ignore it. equivalence also runs on a pull
-request to main whose diff touches `src/**`, `R/**`, `inst/include/**`,
+So a docs-only pull request or push (the TODO pointer file counts as docs)
+fires doc-freshness alone; run the freshness guard locally and that is the
+whole gate for a records push. Any `.github/` touch fires the workflows that
+do not ignore it. equivalence also runs on a pull request to main whose diff
+touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
 `equivalence-*.rds` baseline or its own file (a concurrency group by ref, as
 the others). rchk, revdep-smoke, sbc, valgrind and exact-gates-weekly are
@@ -448,7 +452,8 @@ main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).
 
 Reading a red run: "cancelled" usually means a step hit its
-`timeout-minutes`; compare the duration to the limit before rerunning. A
+`timeout-minutes`: a job that hits its limit leaves its step cancelled, not
+failed; it is a timeout, never rerun to green. Compare the duration to the limit before rerunning. A
 red that goes green on a same-commit rerun is the runner-hardware class,
 and the same-commit rerun is the first probe. A Linux-only red with macOS
 and Windows green is the BLAS/platform class. Either way the fix is
