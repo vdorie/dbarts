@@ -30,7 +30,11 @@ saved <- sampler$getTrees(treeNums = 1L, sampleNums = 1L)
 expect_true(any(saved$var > 0L))
 printed <- capture.output(sampler$printTrees(treeNums = 1L, sampleNums = 1L))
 expect_identical(printedVars(printed), saved$var[saved$var > 0L])
-printed.values <- as.numeric(sub(".*ORDRule: ([-0-9.e]+).*", "\\1", printed[grepl("ORDRule", printed)]))
+printed.values <- as.numeric(sub(
+  ".*ORDRule: ([-0-9.e]+).*",
+  "\\1",
+  printed[grepl("ORDRule", printed)]
+))
 expect_equal(printed.values, saved$value[saved$var > 0L], tolerance = 1e-5)
 
 # a sampler that keeps no trees prints its live ones
@@ -51,10 +55,22 @@ live <- sampler$getTrees(treeNums = 1L, current = TRUE)
 expect_true(any(live$var > 0L))
 printed.live <- capture.output(sampler$printTrees(treeNums = 1L))
 expect_identical(printedVars(printed.live), live$var[live$var > 0L])
-cut.number <- as.integer(sub(".*ORDRule: \\(([0-9]+)\\)=.*", "\\1", printed.live[grepl("ORDRule", printed.live)]))
-cut.value <- as.numeric(sub(".*ORDRule: \\([0-9]+\\)=([-0-9.e]+).*", "\\1", printed.live[grepl("ORDRule", printed.live)]))
+cut.number <- as.integer(sub(
+  ".*ORDRule: \\(([0-9]+)\\)=.*",
+  "\\1",
+  printed.live[grepl("ORDRule", printed.live)]
+))
+cut.value <- as.numeric(sub(
+  ".*ORDRule: \\([0-9]+\\)=([-0-9.e]+).*",
+  "\\1",
+  printed.live[grepl("ORDRule", printed.live)]
+))
 cut.points <- sampler$data@cutPoints[printedVars(printed.live)]
 expect_identical(
   cut.number,
-  mapply(function(cuts, value) which.min(abs(cuts - value)), cut.points, cut.value)
+  mapply(
+    function(cuts, value) which.min(abs(cuts - value)),
+    cut.points,
+    cut.value
+  )
 )

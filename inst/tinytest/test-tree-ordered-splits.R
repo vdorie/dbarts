@@ -59,7 +59,8 @@ for (row in orderedRoots) {
 for (row in unorderedRoots) {
   expect_identical(nchar(trees$directions[row]), nlevels(color))
   expect_true(is.na(trees$value[row]))
-  sentLeft <- strsplit(trees$directions[row], "")[[1L]][as.integer(color)] == "L"
+  sentLeft <- strsplit(trees$directions[row], "")[[1L]][as.integer(color)] ==
+    "L"
   expect_identical(sum(sentLeft), trees$n[row + 1L])
 }
 # ordinal rules and leaves carry no directions
@@ -76,12 +77,15 @@ expect_true(all((trees$value[orderedRoots] - 1) %in% cutPoints))
 # the sampler's current trees, and one for new data, read the same way
 current <- sampler$getTrees(current = TRUE)
 currentRoots <- which(current$var > 0L & current$n == n)
-currentOrdered <- currentRoots[variableNames[current$var[currentRoots]] == "size"]
-for (row in currentOrdered)
+currentOrdered <- currentRoots[
+  variableNames[current$var[currentRoots]] == "size"
+]
+for (row in currentOrdered) {
   expect_identical(
     sum(as.integer(size) <= current$value[row]),
     current$n[row + 1L]
   )
+}
 
 # plotTree labels an ordered rule with the level it ends at, where an
 # unordered one lists its levels. text() is the generic: its second and third
@@ -109,7 +113,11 @@ expect_true(
 )
 row <- unorderedRoots[1L]
 expect_true(
-  paste0("color in {", paste(leftLevels(row, levels(color)), collapse = ","), "}") %in%
+  paste0(
+    "color in {",
+    paste(leftLevels(row, levels(color)), collapse = ","),
+    "}"
+  ) %in%
     plotted(row)
 )
 invisible(dev.off())
@@ -137,6 +145,7 @@ rootsNA <- which(treesNA$var > 0L & treesNA$n == n)
 expect_true(length(rootsNA) > 0L)
 for (row in rootsNA) {
   observedLeft <- sum(as.integer(sizeNA) <= treesNA$value[row], na.rm = TRUE)
-  expected <- observedLeft + if (treesNA$missing[row] == "L") sum(is.na(sizeNA)) else 0L
+  expected <- observedLeft +
+    if (treesNA$missing[row] == "L") sum(is.na(sizeNA)) else 0L
   expect_identical(expected, treesNA$n[row + 1L])
 }
