@@ -114,3 +114,29 @@ expect_true(
 )
 invisible(dev.off())
 suppressMessages(untrace("text", where = asNamespace("graphics")))
+
+# where the ordered factor has missing values, the missing column keeps its
+# meaning: the rows the rule sends left count the missing ones where it says
+# "L" and leave them out where it says "R"
+sizeNA <- size
+sizeNA[sample(n, 20L)] <- NA
+fitNA <- dbarts::bart(
+  y ~ size,
+  data.frame(y = ifelse(is.na(sizeNA), 0, y), size = sizeNA),
+  n.trees = 5L,
+  n.samples = 3L,
+  n.burn = 20L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  seed = 1L,
+  verbose = FALSE
+)
+treesNA <- dbarts::extract(fitNA, "trees")
+rootsNA <- which(treesNA$var > 0L & treesNA$n == n)
+expect_true(length(rootsNA) > 0L)
+for (row in rootsNA) {
+  observedLeft <- sum(as.integer(sizeNA) <= treesNA$value[row], na.rm = TRUE)
+  expected <- observedLeft + if (treesNA$missing[row] == "L") sum(is.na(sizeNA)) else 0L
+  expect_identical(expected, treesNA$n[row + 1L])
+}
