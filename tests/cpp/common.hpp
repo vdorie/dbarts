@@ -581,6 +581,8 @@ void runLevelShiftTests();
 void runAllocTests();
 // its own generators; restores rngState
 void runFrequencyTests();
+// the end-of-sweep check; its own generators, restores rngState
+void runSweepCheckTests();
 void runFuzzTests(int numSeeds);
 // The certified Polya-Gamma evaluator against its reference tables; own rng.
 void runPgdensityTests();

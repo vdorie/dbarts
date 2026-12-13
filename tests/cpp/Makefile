@@ -44,7 +44,8 @@ SOURCES := main.cpp assert.cpp common.cpp test_data.cpp test_tree.cpp \
            test_state.cpp test_capi.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
            test_alloc.cpp test_fuzz.cpp \
-           test_nmath.cpp test_frequency.cpp test_pgdensity.cpp
+           test_nmath.cpp test_frequency.cpp test_pgdensity.cpp \
+           test_sweep_check.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d)
 
@@ -264,11 +265,13 @@ clean:
 	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
+	rm -f test_sweep_check.o
 	rm -f main.d assert.d common.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_facade.d test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
+	rm -f test_sweep_check.d
 	rm -rf test_bartcore.dSYM
 	rm -f build-standalone/nmath/bd0.o build-standalone/nmath/chebyshev.o
 	rm -f build-standalone/nmath/choose.o

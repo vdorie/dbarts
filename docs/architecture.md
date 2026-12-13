@@ -25,7 +25,8 @@ it are in docs/design/, anchored by core-generalization.md.
                                the type-erased boundary
                                |
                                v  one vtable hop per call thereafter
-    src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,data}.hpp
+    src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,data,
+                  sweep_check}.hpp
                                the header-only C++20 engine (bartcore.hpp
                                is the umbrella include)
                                |

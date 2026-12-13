@@ -31,6 +31,7 @@
 #include "model.hpp"
 #include "moves.hpp"
 #include "scan.hpp"
+#include "sweep_check.hpp"
 #include "tree.hpp"
 
 namespace bartcore {
@@ -2412,7 +2413,8 @@ public:
   /// state is valid though the sweep's earlier trees keep their new draws. A
   /// cancel returns true. An allocation failure anywhere in a sweep is
   /// rethrown after settleAfterAllocationFailure has made the totals those
-  /// of the trees.
+  /// of the trees. The sweep check's NonFiniteSweep (checkSweep) leaves with
+  /// the chain as the sweep left it.
   ///
   /// A Polya-Gamma latent refresh polls it too, inside its draws, and stops
   /// the sweep there: the refresh opens the sweep, so no tree of it is drawn,
@@ -2730,6 +2732,23 @@ public:
     if constexpr (NormalizedLeafModel<L>)
       for (Forest<L, ResidT>& forest : forests_)
         forest.leaf.resetSlowCountTally();
+  }
+
+  /// Whether a sweep of the current or last run left a forest's k with no
+  /// finite draw while its leaves were counted: under a k prior of infinite
+  /// scale, every leaf exactly 0 (ChiKHyperprior::hasNoFiniteDraw). The df is
+  /// that forest's prior's, read only where kDiverged holds.
+  bool kDiverged() const { return kDiverged_; }
+  double kDivergedDf() const { return kDivergedDf_; }
+  void clearKDivergence() { kDiverged_ = false; }
+
+  /// Each forest's k prior as a sweep reads it, appended to \p out in forest
+  /// order: whether k is drawn, and the df and scale it is drawn under.
+  void appendKPriors(std::vector<KPriorInForce>& out) const {
+    for (const Forest<L, ResidT>& forest : forests_)
+      out.push_back(KPriorInForce{forest.updateK,
+                                  forest.kHyperprior.degreesOfFreedom,
+                                  forest.kHyperprior.scale});
   }
 
   /// totalFits of every forest re-summed from its trees' cached fits, in
@@ -3074,6 +3093,10 @@ public:
         if (record && varianceForest_->savedTreeCapacity > 0)
           storeVarianceSavedTrees(sampleNum);
       }
+
+      // every value the sweep draws but k and the DART weights is settled,
+      // k's statistic included, and nothing of the sweep is stored or shown
+      checkSweep(chainIndex, ++sweepCount_, false);
 
       for (std::size_t f = 0; f < forests_.size(); ++f) {
         Forest<L, ResidT>& forest = forests_[f];
@@ -3952,14 +3975,17 @@ public:
   /// against the tree's residual. Constant leaf only (the scan's marginal);
   /// vector and function leaves are refused on the R surface and no-op here.
   /// An exception part way leaves the tree being grown a single leaf
-  /// (settleAfterAllocationFailure).
-  void growForestFromRoot(size_t numSweeps) {
+  /// (settleAfterAllocationFailure); the sweep check's, thrown with no tree in
+  /// flight, leaves every tree as grown.
+  void growForestFromRoot(size_t numSweeps, size_t chainIndex = 0) {
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
-      (void) numSweeps;  // non-constant leaves fall back to prior-grown init
+      // non-constant leaves fall back to prior-grown init
+      (void) numSweeps;
+      (void) chainIndex;
       return;
     } else {
       try {
-        growForestFromRootSweeps(numSweeps);
+        growForestFromRootSweeps(numSweeps, chainIndex);
       } catch (...) {
         settleAfterAllocationFailure();
         throw;
@@ -3967,9 +3993,11 @@ public:
     }
   }
 
-  /// The sweeps growForestFromRoot runs, the constant leaf's.
-  void growForestFromRootSweeps(size_t numSweeps) {
+  /// The sweeps growForestFromRoot runs, the constant leaf's, each checked as
+  /// a run's sweep is (checkSweep), counted from 1 within the call.
+  void growForestFromRootSweeps(size_t numSweeps, size_t chainIndex) {
     (void) numSweeps;
+    (void) chainIndex;
     if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
       size_t n = data_.numObservations;
       GrowScratch growScratch;
@@ -4058,6 +4086,8 @@ public:
           combiner_->drawGlue(rng_, sigma_, y, weights, forests_);
           combiner_->afterCombine(forests_, false, 0, rng_);
         }
+
+        checkSweep(chainIndex, sweep + 1, true);
 
         for (std::size_t f = 0; f < forests_.size(); ++f) {
           Forest<L, ResidT>& forest = forests_[f];
@@ -7135,6 +7165,7 @@ public:
     if (!state.rngState.empty() &&
         state.rngState.size() == ext_rng_getSerializedStateLength(rng_))
       ext_rng_readSerializedState(rng_, state.rngState.data());
+    sweepCount_ = 0;
     return true;
   }
 
@@ -7546,41 +7577,143 @@ private:
     writeSharedLeafPrior(forest, kInForce);
   }
 
-  /// Forest f's k draw at the end of a sweep, from the leaves the sweep just
-  /// drew (ChiKHyperprior::update): the sharers draw one k, at the first of
-  /// them (drawSharedK), and a forest whose k is fixed draws nothing. A
-  /// monotone forest's k is held: its constrained draw gathers no k statistic
-  /// (sampleParametersAndSetFits).
-  void drawForestK(std::size_t f) {
-    if constexpr (TreeDrawLeafModel<L>) return;
-    if (!sharers_.empty() && isSharer(f)) {
-      if (f == sharers_.front()) drawSharedK();
-      return;
+  /// The statistic k's draw reads at the end of a sweep, the leaves' sum of
+  /// squares over their count, and the leaf scale it is read against.
+  struct KStatistic {
+    double sumSquares = 0.0;
+    double numLeaves = 0.0;
+    double leafScale = 1.0;
+  };
+
+  /// The statistic forest \p f's k draw reads, false where forest f draws no
+  /// k of its own: a fixed k, a monotone forest's (its constrained draw
+  /// gathers no statistic, sampleParametersAndSetFits), or a sharer other than
+  /// the group's first. The first sharer reads the group's: every sharer's sum
+  /// of squares standardized by its own leaf scale, so the draw stands on unit
+  /// scale.
+  bool kStatisticOf(std::size_t f, KStatistic& statistic) const {
+    if constexpr (TreeDrawLeafModel<L>) {
+      (void) f;
+      (void) statistic;
+      return false;
+    } else {
+      const Forest<L, ResidT>& forest = forests_[f];
+      if (!forest.updateK) return false;
+      if (sharers_.empty() || !isSharer(f)) {
+        statistic = KStatistic{forest.kSumSquaredParams, forest.kNumLeaves,
+                               forest.leaf.scale};
+        return true;
+      }
+      if (f != sharers_.front()) return false;
+      statistic = KStatistic{};
+      for (std::size_t g : sharers_) {
+        const Forest<L, ResidT>& sharer = forests_[g];
+        statistic.sumSquares +=
+          sharer.kSumSquaredParams / (sharer.leaf.scale * sharer.leaf.scale);
+        statistic.numLeaves += sharer.kNumLeaves;
+      }
+      return true;
     }
-    Forest<L, ResidT>& forest = forests_[f];
-    if (forest.updateK)
-      forest.k = forest.kHyperprior.update(rng_, forest.k,
-                                           forest.kSumSquaredParams,
-                                           forest.kNumLeaves, forest.leaf.scale);
   }
 
-  /// The group's k draw: one k from every sharer's leaves, each sharer's sum
-  /// of squares standardized by its own leaf scale, so the draw stands on unit
-  /// scale, and written to every sharer, under the rule the single forest
-  /// draws by (ChiKHyperprior::update).
-  void drawSharedK() {
-    const Forest<L, ResidT>& first = forests_[sharers_.front()];
-    if (!first.updateK) return;
-    double sumSquares = 0.0, numLeaves = 0.0;
-    for (std::size_t f : sharers_) {
-      const Forest<L, ResidT>& forest = forests_[f];
-      sumSquares +=
-        forest.kSumSquaredParams / (forest.leaf.scale * forest.leaf.scale);
-      numLeaves += forest.kNumLeaves;
+  /// Forest f's k draw at the end of a sweep, from the leaves the sweep just
+  /// drew (ChiKHyperprior::update) and the statistic kStatisticOf reads: the
+  /// sharers draw one k, at the first of them, and write it to every sharer.
+  /// A draw left with no finite value under an infinite scale with leaves
+  /// counted marks the chain's k as diverged for the run.
+  void drawForestK(std::size_t f) {
+    KStatistic statistic;
+    if (!kStatisticOf(f, statistic)) return;
+    Forest<L, ResidT>& forest = forests_[f];
+    if (statistic.numLeaves > 0.0 &&
+        forest.kHyperprior.hasNoFiniteDraw(statistic.sumSquares) &&
+        !kDiverged_) {
+      kDiverged_ = true;
+      kDivergedDf_ = forest.kHyperprior.degreesOfFreedom;
     }
-    double k =
-      first.kHyperprior.update(rng_, first.k, sumSquares, numLeaves, 1.0);
-    for (std::size_t f : sharers_) forests_[f].k = k;
+    double k = forest.kHyperprior.update(rng_, forest.k, statistic.sumSquares,
+                                         statistic.numLeaves,
+                                         statistic.leafScale);
+    if (sharers_.empty() || !isSharer(f)) {
+      forest.k = k;
+      return;
+    }
+    for (std::size_t g : sharers_) forests_[g].k = k;
+  }
+
+  /// The first value a sweep's check finds not finite, and the forest it
+  /// belongs to.
+  struct NonFiniteValue {
+    NonFiniteQuantity quantity = NonFiniteQuantity::none;
+    std::size_t forest = 0;
+  };
+
+  /// Whether every one of \p count values is finite, in one pass with no
+  /// early exit and no branch, which the compiler vectorizes: a NaN fails the
+  /// comparison as an infinity does.
+  static bool allFinite(const double* values, std::size_t count) {
+    bool finite = true;
+    for (std::size_t i = 0; i < count; ++i)
+      finite &= std::fabs(values[i]) <= DBL_MAX;
+    return finite;
+  }
+
+  /// The first value the sweep just drew that is not finite, in the order
+  /// none, fitted values, sigma, fitted variances, leaf values: each forest's
+  /// totalFits and a coupling's amplitudes, sigma where the chain draws it,
+  /// the variance surface, and k's statistic wherever a k draw reads one
+  /// (kStatisticOf). The forests' own totals stand for the combined fits,
+  /// which add only an offset, a blend by the amplitudes or a softmax formed
+  /// log-sum-exp safe.
+  NonFiniteValue firstNonFinite() const {
+    const std::size_t n = data_.numObservations;
+    for (std::size_t f = 0; f < forests_.size(); ++f)
+      if (!allFinite(forests_[f].totalFits.data(), n))
+        return {NonFiniteQuantity::fittedValues, f};
+    if (combiner_) {
+      const double* amplitudes = combiner_->amplitudeValues();
+      std::size_t first = 0;
+      for (std::size_t f = 0; f < forests_.size(); ++f) {
+        std::size_t width = combiner_->numForestAmplitudes(f);
+        if (!allFinite(amplitudes + first, width))
+          return {NonFiniteQuantity::fittedValues, f};
+        first += width;
+      }
+    }
+    if (!sigmaIsFixed_ && !std::isfinite(sigma_))
+      return {NonFiniteQuantity::sigma, 0};
+    if (varianceForest_ &&
+        !allFinite(varianceForest_->combinedVariance.data(), n))
+      return {NonFiniteQuantity::fittedVariances, 0};
+    for (std::size_t f = 0; f < forests_.size(); ++f) {
+      KStatistic statistic;
+      if (kStatisticOf(f, statistic) && !std::isfinite(statistic.sumSquares))
+        return {NonFiniteQuantity::leafValues, f};
+    }
+    return {};
+  }
+
+  /// The end-of-sweep check, after every value the sweep draws but k and the
+  /// DART weights is settled and before either is drawn or anything is
+  /// stored: throws NonFiniteSweep naming chain \p chainIndex's sweep
+  /// \p sweep (its grow sweep where \p grow) where firstNonFinite finds a
+  /// value, or where the test knob (sweepCheckHooks) names that sweep. The
+  /// chain is left as the sweep left it.
+  void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) const {
+    NonFiniteValue found = firstNonFinite();
+    if (found.quantity == NonFiniteQuantity::none) {
+      found.quantity = sweepCheckHooks().take(chainIndex, sweep, grow);
+      if (found.quantity == NonFiniteQuantity::none) return;
+    }
+    std::vector<double> k(forests_.size());
+    bool kIsDrawn = false;
+    for (std::size_t f = 0; f < forests_.size(); ++f) {
+      KStatistic statistic;
+      k[f] = forests_[f].k;
+      kIsDrawn = kIsDrawn || kStatisticOf(f, statistic);
+    }
+    throw NonFiniteSweep(chainIndex, sweep, grow, found.quantity, found.forest,
+                         k, kIsDrawn);
   }
 
   /// Composes forest f's installed per-observation weight into the precisions
@@ -10224,6 +10357,15 @@ private:
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;
+  // the sampling sweeps this chain has finished since it was built or its
+  // state set, which the sweep check's report counts by; diagnostic only, so
+  // no state carries it
+  size_t sweepCount_ = 0;
+  // whether a sweep of the current run left a forest's k with no finite draw
+  // with leaves counted (drawForestK), and that forest's prior df; cleared by
+  // Sampler::run, written and read on the chain's own thread or after the join
+  bool kDiverged_ = false;
+  double kDivergedDf_ = 0.0;
   // the tree a sweep is moving and drawing, or a grow, a prior draw, an
   // install or a re-route is building, noTreeInFlight outside that stretch;
   // settleAfterAllocationFailure reads it

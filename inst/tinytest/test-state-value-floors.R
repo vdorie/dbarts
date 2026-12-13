@@ -284,8 +284,8 @@ for (thresholds in broken) {
 }
 expect_true(ordinal$copy()$setState(ordinal.own))
 
-# a sampler whose k^2 underflows under an ordinary prior, as leaves fit to a
-# huge offset make it, writes k = 0 too and its own state installs
+# leaves fit to a huge offset under an ordinary prior drive their sum of
+# squares past the largest double, and the fit stops rather than write k = 0
 set.seed(1L)
 y.binary <- rbinom(30L, 1L, 0.5)
 offset <- dbarts(
@@ -296,10 +296,7 @@ offset <- dbarts(
   n.trees = 5L,
   control = control
 )
-expect_true(any(offset$run(0L, 30L)$k == 0))
-offset$storeState()
-expect_true(offset$setState(offset$state))
-expect_true(all(is.finite(offset$run(0L, 2L)$train)))
+expect_error(offset$run(0L, 30L), "k cannot be drawn")
 
 # a k of 0 or Inf installs under any prior, at setState on one forest, one
 # probit forest and two probit forests that share one k, and as a warm-start

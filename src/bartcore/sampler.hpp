@@ -471,6 +471,19 @@ public:
     return total;
   }
 
+  /// The chains whose k diverged in the last run, as KDivergenceReport says.
+  KDivergenceReport kDivergence() const {
+    KDivergenceReport report;
+    for (size_t c = 0; c < chains_.size(); ++c) {
+      if (!chains_[c]->kDiverged()) continue;
+      if (report.chains.empty())
+        report.degreesOfFreedom = chains_[c]->kDivergedDf();
+      report.chains.push_back(c);
+    }
+    report.priorRevision = kPriorRevision_;
+    return report;
+  }
+
   /// The monotone directions (numPredictors, borrowed from the leaf for the
   /// sampler's lifetime) and prior the sampler was built with; null and 0
   /// off the monotone leaf.
@@ -560,8 +573,9 @@ public:
   /// keeps the earlier runs' draws it did not overwrite, in order, and the
   /// write cursor stays where the run found it. The results filled so far
   /// are the caller's to discard. An exception a chain throws (an allocation
-  /// failure) stops every chain as a cancel does and leaves this call after
-  /// the join, on the caller's thread.
+  /// failure, or the sweep check's NonFiniteSweep) stops every chain as a
+  /// cancel does and leaves this call after the join, on the caller's thread;
+  /// with one worker the chains after it do not start.
   ///
   /// Throws std::logic_error, changing nothing, when called while a run of
   /// this sampler is in progress, as from inside its onSweep.
@@ -578,6 +592,8 @@ public:
     // draws it just took and not everything the sampler has ever done
     for (auto& chain : chains_) chain->resetGPFallbackTally();
     for (auto& chain : chains_) chain->resetSlowCountTally();
+    for (auto& chain : chains_) chain->clearKDivergence();
+    noteKPriors();
     for (auto& chain : chains_) chain->setSavedSlotBase(currentSampleNum_);
     // On every exit but the completed one, the slots the run began writing,
     // [cursor, cursor + K) mod capacity with K the most any chain began, no
@@ -876,6 +892,16 @@ public:
 
     if (options_.verbose) printTerminalSummary();
     return false;
+  }
+
+  /// Moves the k prior revision where the k priors in force differ from the
+  /// last run's, however they were written; the first run only records them.
+  void noteKPriors() {
+    kPriorsInForce_.clear();
+    for (const auto& chain : chains_) chain->appendKPriors(kPriorsInForce_);
+    if (kPriorsInForce_ == kPriorsLastRun_) return;
+    if (!kPriorsLastRun_.empty()) ++kPriorRevision_;
+    kPriorsLastRun_.swap(kPriorsInForce_);
   }
 
   /// Points each per-draw array channel the fit carries, \p channels names and
@@ -2640,7 +2666,8 @@ public:
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
                                                         : numChains;
     if (numWorkers <= 1) {
-      for (auto& chain : chains_) chain->growForestFromRoot(numSweeps);
+      for (size_t c = 0; c < numChains; ++c)
+        chains_[c]->growForestFromRoot(numSweeps, c);
       return;
     }
 
@@ -2655,7 +2682,7 @@ public:
                    &firstError](size_t w) {
       for (size_t c = w; c < numChains; c += numWorkers) {
         try {
-          chains_[c]->growForestFromRoot(numSweeps);
+          chains_[c]->growForestFromRoot(numSweeps, c);
         } catch (...) {
           std::lock_guard<std::mutex> lock(errorMutex);
           if (!firstError) firstError = std::current_exception();
@@ -4575,6 +4602,11 @@ private:
   // worker's hook included, reads it without a race
   std::atomic<bool> running_{false};
   double runningTime_ = 0.0;     // seconds accumulated across runs
+  // every chain's forests' k priors as the last run started under them, the
+  // count of runs that started under priors other than the one before
+  // (noteKPriors), and the scratch the next run's are gathered into
+  std::vector<KPriorInForce> kPriorsLastRun_, kPriorsInForce_;
+  size_t kPriorRevision_ = 0;
   // set when the creation build refused a predictor cell; the sampler is then
   // an empty shell its factory discards, so no chain is built over the store
   bool ingestionRefused_ = false;

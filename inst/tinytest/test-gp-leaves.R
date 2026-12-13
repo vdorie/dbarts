@@ -459,10 +459,11 @@ unlink(contFile)
 
 # At k = 0, which a chain writes once k^2 underflows and a state may hold, the
 # gp leaf takes its limit, the flat-prior posterior, so every fit stays finite:
-# under a k prior whose draws are all 0, at a logistic offset whose leaves
-# drive k to 0, and from a k of 0 set by hand, where the next k draw leaves 0.
-# At a k above 0 but tiny, the draw is as accurate as at k = 0: the fits sit
-# about as far from the truth, x1, as the response does.
+# under a k prior whose draws are all 0, and from a k of 0 set by hand, where
+# the next k draw leaves 0. At a k above 0 but tiny, the draw is as accurate
+# as at k = 0: the fits sit about as far from the truth, x1, as the response
+# does. A logistic offset of 1e154 drives the leaves' sum of squares past the
+# largest double, and the fit stops there.
 set.seed(7L)
 n.zero <- 30L
 df.zero <- data.frame(x1 = runif(n.zero), x2 = runif(n.zero))
@@ -497,12 +498,8 @@ huge <- makeZero(
   leaf.prior = gp("x1", k = chi(1.5, 2)),
   family = "logistic",
   offset = rep(1e154, n.zero)
-)$run(0L, 15L)
-# k reaches 0 before the last sweep, so a sweep draws its leaves at k = 0
-expect_true(any(head(huge$k, -1L) == 0))
-expect_true(all(is.finite(huge$train)))
-# the fits are 1e154 where z is 1 and -1e154 where it is 0, each on its side
-expect_true(all((huge$train[, 15L] > 0) == (df.zero$z == 1L)))
+)
+expect_error(huge$run(0L, 15L), "k cannot be drawn")
 held <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 2)))
 invisible(held$run(5L, 1L))
 held$storeState()

@@ -46,7 +46,8 @@ enum class FacadeVirtual {
   sampleTreesFromPrior,
   sampleNodeParametersFromPrior, sampleVarianceForestFromPrior,
   sampleHyperparametersFromPrior, growFromRoot, setNumThreads, setNumThin,
-  setVerbose, fitScale, gpFallbackTally, slowCountTally, setTreeStorage,
+  setVerbose, fitScale, gpFallbackTally, slowCountTally, kDivergence,
+  setTreeStorage,
   setModel, setForestTreePrior, liveSplitOnZeroProbability,
   setResidualPrior, setFittingLeafPrior, setResidualDf,
   setNegativeBinomialShape, setLeafLengthscales, setDart, setMoveSettings,
@@ -215,6 +216,7 @@ public:
   SPY_RET(double, fitScale, () const, ())
   SPY_RET(GPFallbackTally, gpFallbackTally, () const, ())
   SPY_RET(SlowCountTally, slowCountTally, () const, ())
+  SPY_RET(KDivergenceReport, kDivergence, () const, ())
   SPY_VOID(setTreeStorage, (bool k, std::size_t n), (k, n))
   SPY_VOID(setModel, (const ModelParameters& m), (m))
   SPY_RET(bool, setForestTreePrior, (std::size_t f, double b, double p),
@@ -1275,6 +1277,16 @@ const Row rows[] = {
     check(tally.slowCounts == f.g.impl().slowCountTally().slowCounts &&
             tally.slowCounts == 0,
           "facade slowCountTally: the boundary reports the impl's tally");
+  }},
+  {FacadeVirtual::kDivergence, "kDivergence", [](Fixtures& f) {
+    // no run of the gaussian fixture leaves its leaves all 0 under an
+    // infinite-scale prior, so no chain is flagged and the boundary reports
+    // the impl's own report
+    KDivergenceReport report = f.g.base().kDivergence();
+    check(report.chains == f.g.impl().kDivergence().chains &&
+            report.chains.empty() &&
+            report.priorRevision == f.g.impl().kDivergence().priorRevision,
+          "facade kDivergence: the boundary reports the impl's report");
   }},
   {FacadeVirtual::setTreeStorage, "setTreeStorage", [](Fixtures& f) {
     check(f.d.impl().savedTreeCapacity() == 0,

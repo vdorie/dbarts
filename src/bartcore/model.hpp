@@ -4929,22 +4929,28 @@ struct ChiKHyperprior {
     return std::sqrt(ext_rng_simulateGamma(rng, shape, gammaScale));
   }
 
+  /// Whether k's full conditional has no finite draw at \p sumSquaredParams:
+  /// under an infinite scale with every leaf at zero the gamma rate is zero.
+  /// update keeps k there, and a chain whose leaves were counted reads it as
+  /// k having diverged.
+  bool hasNoFiniteDraw(double sumSquaredParams) const {
+    return sumSquaredParams == 0.0 && !(std::fabs(scale) <= DBL_MAX);
+  }
+
   /// The k a sweep leaves, from the current \p k and the leaves' statistics:
-  /// a draw from k's full conditional (draw) wherever that is defined and
-  /// proper, whatever \p k is, and \p k unchanged elsewhere, consuming no
-  /// variate. A finite scale makes the conditional proper at any sum of
-  /// squares, zero included, so a k at infinity moves off on the next sweep
-  /// (to +Inf again only where the draw itself passes DBL_MAX, as it can
-  /// under a scale within a small factor of it).
+  /// a draw from k's full conditional (draw) wherever that is proper,
+  /// whatever \p k is, and \p k unchanged where it has no finite draw
+  /// (hasNoFiniteDraw), consuming no variate, so a chain at k = Inf there
+  /// stays at infinity. A finite scale makes the conditional proper at any
+  /// sum of squares, zero included, so a k at infinity moves off on the next
+  /// sweep (to +Inf again only where the draw itself passes DBL_MAX, as it can
+  /// under a scale within a small factor of it). \p sumSquaredParams is a
+  /// number: the sweep's check stops a chain whose statistic is not finite
+  /// before k is drawn.
   double update(ext_rng* rng, double k, double sumSquaredParams,
                 double totalNumLeaves, double leafScale) const {
-    // a NaN sum of squares, which an overflowed leaf quadratic form gives,
-    // defines no conditional: k stays, and the chain runs on with it
-    if (std::isnan(sumSquaredParams)) return k;
-    // under an infinite scale with every leaf at zero the gamma rate is zero
-    // and the conditional has no finite draw: with no information, k stays,
-    // so a chain at k = Inf there stays at infinity
-    if (sumSquaredParams == 0.0 && !(std::fabs(scale) <= DBL_MAX)) return k;
+    assert(!std::isnan(sumSquaredParams));
+    if (hasNoFiniteDraw(sumSquaredParams)) return k;
     return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
   }
 
@@ -4982,6 +4988,32 @@ private:
     return std::ldexp(std::sqrt(ext_rng_simulateGamma(rng, shape, 1.0 / rate)),
                       exponent);
   }
+};
+
+/// A forest's k prior as a sweep reads it: whether k is drawn and the chi
+/// prior's df and scale. Two are equal where both hold k fixed or both draw it
+/// under the same df and scale.
+struct KPriorInForce {
+  bool drawn = false;
+  double degreesOfFreedom = 0.0;
+  double scale = 0.0;
+
+  bool operator==(const KPriorInForce& other) const {
+    return drawn == other.drawn &&
+           (!drawn || (degreesOfFreedom == other.degreesOfFreedom &&
+                       scale == other.scale));
+  }
+};
+
+/// The chains whose k diverged in a sampler's last run (Chain::kDiverged),
+/// counted from 0 in chain order, the k prior df of the first of them, and the
+/// sampler's k prior revision, which moves whenever a run starts under a k
+/// prior other than the last run's, so a host that has reported one
+/// divergence can tell a later one under another prior from a repeat.
+struct KDivergenceReport {
+  std::vector<std::size_t> chains;
+  double degreesOfFreedom = 0.0;
+  std::size_t priorRevision = 0;
 };
 
 /// Conjugate chi-squared residual variance prior; scale arrives already

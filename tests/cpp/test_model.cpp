@@ -326,11 +326,10 @@ static void testChiKHyperprior(ext_rng* rng) {
   check(hugeDf.draw(drawRng, 0.0, 1.0, leafScale) == HUGE_VAL,
         "chi-k draw with a df of 1e308 under a scale of 2 overflows to +Inf");
 
-  // update is draw wherever k's conditional is defined and proper, the same
-  // value from the same stream, and keeps k elsewhere consuming no variate:
-  // a NaN sum of squares defines no conditional, and under an infinite scale
-  // a zero sum leaves it with no finite draw. Under a finite scale a zero sum
-  // is an ordinary draw, so a k at +Inf leaves it
+  // update is draw wherever k's conditional is proper, the same value from
+  // the same stream, and keeps k elsewhere consuming no variate: under an
+  // infinite scale a zero sum leaves it with no finite draw. Under a finite
+  // scale a zero sum is an ordinary draw, so a k at +Inf leaves it
   ChiKHyperprior finiteScale;
   finiteScale.scale = 2.0;
   auto drawsAsDraw = [&](const ChiKHyperprior& p, double k, double sumSq) {
@@ -347,7 +346,6 @@ static void testChiKHyperprior(ext_rng* rng) {
     double got = p.update(drawRng, k, sumSq, numLeaves, leafScale);
     return got == k && ext_rng_simulateContinuousUniform(drawRng) == expected;
   };
-  const double nan = std::numeric_limits<double>::quiet_NaN();
   check(drawsAsDraw(finiteScale, 3.0, sumSquaredParams) &&
           drawsAsDraw(healthy, 3.0, sumSquaredParams),
         "chi-k update draws given a positive sum of squares");
@@ -357,9 +355,10 @@ static void testChiKHyperprior(ext_rng* rng) {
         "+Inf");
   check(keeps(healthy, HUGE_VAL, 0.0) && keeps(healthy, 3.0, 0.0),
         "chi-k update keeps k given a zero sum under an infinite scale");
-  check(keeps(finiteScale, 3.0, nan) && keeps(healthy, 3.0, nan) &&
-          keeps(finiteScale, HUGE_VAL, nan),
-        "chi-k update keeps k given a NaN sum of squares");
+  check(healthy.hasNoFiniteDraw(0.0) && !healthy.hasNoFiniteDraw(1e-300) &&
+          !finiteScale.hasNoFiniteDraw(0.0),
+        "chi-k has no finite draw exactly at a zero sum under an infinite "
+        "scale");
   ext_rng_destroy(drawRng);
 
   // an infinite k pins a constant leaf at zero: its marginal takes the limit

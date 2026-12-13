@@ -419,6 +419,9 @@ public:
   /// The last run's slow order counts; empty off the monotone leaf's "leaf"
   /// prior. Read after run() to warn that a fit's counts were slow.
   virtual SlowCountTally slowCountTally() const = 0;
+  /// The last run's diverged chains (Sampler::kDivergence). Read after run()
+  /// to warn that k grew without bound under an improper prior.
+  virtual KDivergenceReport kDivergence() const = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;
   virtual void setModel(const ModelParameters& model) = 0;
   /// Sampler::setForestTreePrior.
@@ -825,6 +828,9 @@ public:
   }
   SlowCountTally slowCountTally() const override {
     return impl_.slowCountTally();
+  }
+  KDivergenceReport kDivergence() const override {
+    return impl_.kDivergence();
   }
   void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) override {
     impl_.setTreeStorage(keepTrees, numSamplesToStore);

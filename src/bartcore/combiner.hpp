@@ -1080,7 +1080,13 @@ struct ForestCombiner {
   /// sum.
   virtual std::size_t totalAmplitudes() const { return 0; }
   virtual std::size_t numForestAmplitudes(std::size_t) const { return 0; }
-  virtual void amplitudes(double*) const {}
+  /// The totalAmplitudes() coordinates in that layout, borrowed until the next
+  /// glue draw; null where there are none.
+  virtual const double* amplitudeValues() const { return nullptr; }
+  void amplitudes(double* out) const {
+    const double* values = amplitudeValues();
+    for (std::size_t j = 0; j < totalAmplitudes(); ++j) out[j] = values[j];
+  }
 
   /// The coupling draw and its likelihood-invariant post-combine move, fired at
   /// the fixed sweep points; inert unless a subclass couples the forests.
@@ -1379,9 +1385,8 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
   std::size_t numForestAmplitudes(std::size_t f) const override {
     return f < glue_.basis.size() ? glue_.numAmplitudes(f) : 0;
   }
-  void amplitudes(double* out) const override {
-    for (std::size_t j = 0; j < glue_.amplitudes.size(); ++j)
-      out[j] = glue_.amplitudes[j];
+  const double* amplitudeValues() const override {
+    return glue_.amplitudes.data();
   }
 
   /// A multiplier at most this fraction of the largest absolute multiplier its

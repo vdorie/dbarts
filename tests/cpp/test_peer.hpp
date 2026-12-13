@@ -618,7 +618,7 @@ struct TestPeer {
   }
   template <IntegrableLeafModel L, typename R>
   static void drawSharedK(Chain<L, R>& chain) {
-    chain.drawSharedK();
+    chain.drawForestK(chain.sharers_.front());
   }
   /// Forest f's blocks() group factors on its leaf scale, empty where none is
   /// stored.
@@ -693,6 +693,73 @@ struct TestPeer {
                          double b0, double b1) {
     auto& glue = combiner.glue_;
     glue.a() = a; glue.b0() = b0; glue.b1() = b1;
+  }
+
+  // Sweep check
+
+  /// The chain's end-of-sweep check as it stands, without the test knob.
+  template <IntegrableLeafModel L, typename R>
+  static std::pair<NonFiniteQuantity, std::size_t>
+  firstNonFinite(const Chain<L, R>& chain) {
+    auto found = chain.firstNonFinite();
+    return {found.quantity, found.forest};
+  }
+  /// The values the check reads, writable, so a test puts a value where the
+  /// check must find it: forest f's totals, the drawn sigma, the variance
+  /// surface, the coupling's amplitudes and forest f's k statistic.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double>& forestTotals(Chain<L, R>& chain, std::size_t f) {
+    return chain.forests_[f].totalFits;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static double& sigma(Chain<L, R>& chain) {
+    return chain.sigma_;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static bool sigmaIsDrawn(const Chain<L, R>& chain) {
+    return !chain.sigmaIsFixed_;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double>& varianceSurface(Chain<L, R>& chain) {
+    return chain.varianceForest_->combinedVariance;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double>& varianceTestSurface(Chain<L, R>& chain) {
+    return chain.varianceForest_->combinedVarianceTest;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double>& amplitudes(Chain<L, R>& chain) {
+    auto* combiner =
+      dynamic_cast<AmplitudeForestCombiner<L, R>*>(chain.combiner_.get());
+    return combiner->glue_.amplitudes;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static double& kSumSquares(Chain<L, R>& chain, std::size_t f) {
+    return chain.forests_[f].kSumSquaredParams;
+  }
+  /// Whether forest f's k draw reads a statistic of its own (kStatisticOf).
+  template <IntegrableLeafModel L, typename R>
+  static bool readsKStatistic(const Chain<L, R>& chain, std::size_t f) {
+    typename Chain<L, R>::KStatistic statistic;
+    return chain.kStatisticOf(f, statistic);
+  }
+  /// Forest f's test totals, which a run fills only for a draw that stores or
+  /// names the test channel.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double>& forestTestTotals(Chain<L, R>& chain,
+                                               std::size_t f) {
+    return chain.forests_[f].totalTestFits;
+  }
+  /// The sampling sweeps the chain has finished since it was built or set.
+  template <IntegrableLeafModel L, typename R>
+  static std::size_t sweepCount(const Chain<L, R>& chain) {
+    return chain.sweepCount_;
+  }
+  /// The working response, writable, so a test can put a value no input
+  /// would where the next sweep fits it.
+  template <IntegrableLeafModel L, typename R>
+  static double* mutableWorkingResponse(Chain<L, R>& chain) {
+    return chain.response_->workingResponse();
   }
 
   // Leaf and response models
