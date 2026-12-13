@@ -1,6 +1,6 @@
 # level-shift-capi: the engine draws the level a forest shares with the group intercepts around it
 
-Status: S1 LANDED 2026-12-11 (fa1b994d8 to e8661cada; dec-A532), S2 (stan4bart) next, S3 waits on call C16. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
+Status: S1 lands (e5843015f to cd4317701, rebased on 71b7a2fa0; dec-A532); S2 built and reviewed on stan4bart (level-move, a27a4f7); S4's bar passed (the three primary cells 0 of 100 over R-hat 1.01 on, no scope cell worse on, the slopes cell at noise 0.02 over the bar but not worse, recorded as the move's limit; details land with stan4bart's merge); S3 in build. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
 entry, added before 1.0-0. Everything else here is a call ([Calls](#calls)), including the orchestrator's calls
 recorded with the ruling (on by default with an off switch, C-only, sampling not warmup, an exact test against a
 closed form), which this plan keeps with reasons. It revises one of the proof's calls, its call 2 (call C2 here).
