@@ -1,6 +1,6 @@
 # ci-by-pull-requests: landings run their CI through pull requests, merged by a script
 
-Status: PLANNED 2026-12-12; S1a LANDED 2026-12-12 on dbarts main, commits d2c62ef70 to a81a4a3c3 (dec-A554); S2 (land-pr.mjs) and S3 (the rule texts) LANDED 2026-12-13 (dec-A562); S1b open, awaiting the maintainer's valgrind decision
+Status: PLANNED 2026-12-12; S1a LANDED 2026-12-12 on dbarts main, commits d2c62ef70 to a81a4a3c3 (dec-A554); S2 (land-pr.mjs) and S3 (the rule texts) LANDED 2026-12-13 (dec-A562); S1b built 2026-12-13 on branch cipr-s1b (dec-B939), not yet landed
 
 agent: one sonnet builder per slice; S2 (the merge script) and S3 (the rules) take one independent
 reviewer each before the rules go live (the board item's harness check); S6 (bartCause) none beyond CI.

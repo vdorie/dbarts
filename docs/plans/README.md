@@ -251,13 +251,12 @@ The procedure around those edits, as practiced:
    for an engine landing the cpp-leak job (tests/cpp under ASAN and UBSAN
    with the leak sanitizer), sanitizers and equivalence.yaml are among them.
    Nothing is dispatched by hand except a workflow the merge script reports
-   never started, and valgrind: a slice that changes who owns memory in the
-   bridge, or engine resources reached from R, also dispatches valgrind.yaml
-   on the branch, before the merge script starts, with its default input,
-   `run=full` (the whole suite; nightly runs only the files in
-   `.github/valgrind-targeted.txt`), the only check that sees a leak on the
-   R-loaded path. Valgrind is dispatched by hand until it runs on pull
-   requests.
+   never started. valgrind's short run (the files in
+   `.github/valgrind-targeted.txt`, the only check that sees a leak on the
+   R-loaded path) starts on every pull request that changes package code or
+   tests (dec-B939); the full run stays weekly. A change that adds memory
+   handling or an error path in the R-to-C++ layer adds a test file reaching
+   it to that list in the same pull request.
    There is no x86 leg: the x86 bench box is for timings, new SIMD kernels,
    and statistical readings that must be taken on x86 (a mixing bound read
    on both machines, say), not for landing gates (dec-B769). Land with
@@ -271,7 +270,7 @@ The procedure around those edits, as practiced:
    head>`: a check whose filter ignores every file that differs keeps its
    result, and the rest rerun. When main moved by code, open a new pull
    request for the new branch and close the old one naming it; every owed
-   check runs again (valgrind dispatched again where owed). Either way the
+   check runs again. Either way the
    old branch holds a records commit rewritten only for its hashes, a
    pre-rebase copy that counts as merged, so it is deleted without asking
    (Git, pushes and deletion in the ruleset). Records cite only hashes that
@@ -459,7 +458,11 @@ do not ignore it. equivalence also runs on a pull request to main whose diff
 touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
 `equivalence-*.rds` baseline or its own file (a concurrency group by ref, as
-the others). rchk, revdep-smoke, sbc, valgrind and exact-gates-weekly are
+the others). valgrind also runs its short list on a pull request to main whose diff touches `R/**`, `src/**`,
+`inst/**`, `DESCRIPTION`, `NAMESPACE`, `configure`, `configure.ac`, `tools/m4/**`, its file or its
+list (a concurrency group per pull request); its scheduled runs skip when none of those changed on
+main since the last scheduled run of the same mode that succeeded, except the first Saturday of a
+month. rchk, revdep-smoke, sbc and exact-gates-weekly are
 schedule and dispatch only (equivalence also, apart from that pull request), and each
 also runs on a push to main touching its own file (valgrind: its file or its list of targeted test files). GitHub binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
