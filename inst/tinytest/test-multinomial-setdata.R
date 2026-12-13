@@ -183,11 +183,17 @@ unnamedSampler <- dbarts(
   control = control,
   n.trees = 8L
 )
+unnamedSampler$storeState()
+unnamedStateBefore <- unnamedSampler$state
+unnamedDataBefore <- unnamedSampler$data
 expect_error(
   unnamedSampler$setData(dbartsData(d2$x, factor(rep(categories, 15L)))),
   "records no category names",
   fixed = TRUE
 )
+unnamedSampler$storeState()
+expect_identical(unnamedSampler$state, unnamedStateBefore)
+expect_identical(unnamedSampler$data, unnamedDataBefore)
 refusedUntouched(
   function() s$setData(dbartsData(d2$x, counts = d2$counts[, 1:2])),
   "$setData: 'counts' must have 3 categories"
