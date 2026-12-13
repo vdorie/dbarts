@@ -2631,9 +2631,10 @@ static void testPredictFanOutRethrowsWorkerFailure() {
     message = error.what();
   }
   check(threw, "a worker failure leaves the fan-out as an exception");
-  check(message.find("predict worker") != std::string::npos &&
+  check(message.find("worker") == std::string::npos &&
+          message.find("prediction failed") != std::string::npos &&
           message.find("slab refused") != std::string::npos,
-        "the rethrow names the worker and carries the body's message");
+        "the rethrow names no worker and carries the body's message");
   check(unwound, "the frames between the failure and the catch unwound");
 
   // and the inline arm propagates the body's own exception unchanged
@@ -9967,11 +9968,12 @@ static void testPrintTreesForest() {
     std::vector<long> muVariables = splitVariables(mu),
                       tauVariables = splitVariables(tau);
     bool tauContained = !tauVariables.empty();
-    for (long variable : tauVariables) tauContained &= variable == 0;
+    // the dump counts the variable from 1: the moderator, column 0, prints 1
+    for (long variable : tauVariables) tauContained &= variable == 1;
     check(tauContained, (branch + "dump of forest 1 is tau's, splitting only "
                                   "on its moderator").c_str());
     bool muBeyond = false;
-    for (long variable : muVariables) muBeyond |= variable != 0;
+    for (long variable : muVariables) muBeyond |= variable != 1;
     check(muBeyond,
           (branch + "dump of forest 0 is mu's, reading the full store").c_str());
   }

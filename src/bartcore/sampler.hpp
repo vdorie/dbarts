@@ -1159,8 +1159,7 @@ public:
     for (std::thread& worker : workers) worker.join();
     for (size_t w = 0; w < numWorkers; ++w)
       if (failed[w] != 0)
-        throw std::runtime_error("predict worker " + std::to_string(w) +
-                                 " failed: " + firstError[w]);
+        throw std::runtime_error("prediction failed: " + firstError[w]);
   }
 
   /// Fits for raw column-major test rows, on the original response scale
