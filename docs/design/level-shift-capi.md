@@ -1,7 +1,8 @@
 # The shared level move between a forest and group intercepts
 
 Status: BUILT 2026-12-11, dbarts half (plan [level-shift-capi.md](../plans/level-shift-capi.md), slice S1); the
-stan4bart half (S2) is built and landed. This note says what the chain view's `drawSharedLevelShift` must do to leave
+stan4bart half (S2) is built and landed. Widened to a logistic response 2026-12-13 (stan4bart's logistic-family
+plan, slice S0), derived in "A logistic response" below. This note says what the chain view's `drawSharedLevelShift` must do to leave
 the joint posterior invariant and proves it, in the shape built; it does not argue for the move. The derivation
 was checked by two independent referees before the build.
 
@@ -24,8 +25,8 @@ one consumer) calls it from its sweep hook, once per parametric step, on the cha
     int (*drawSharedLevelShift)(dbarts_chain_view* view, double precision, double location, double* shift);
 
 a member of DBARTS_CHAIN_VIEW_OPS in [`dbarts.h`](../../inst/include/dbarts/dbarts.h). precision and location
-are the caller's Gaussian factor on the shift, defined below, in original response units (the latent's for a
-binary response). On DBARTS_OK the engine has drawn the shift, moved the leaves and the training fits, lowered
+are the caller's Gaussian factor on the shift, defined below, in original response units (the probit latent's,
+or the log-odds for a logistic response). On DBARTS_OK the engine has drawn the shift, moved the leaves and the training fits, lowered
 the chain's own offset by the same amount, and written to *shift the amount S (original units) by which the
 forest's fit rose on every training row; the caller lowers its level by exactly S. It is a view operation, not
 a DBARTS_C_API_LIST entry: stan4bart runs a whole phase in one dbarts_sampler_run with its parametric step
@@ -40,8 +41,9 @@ prior's k (fixed or drawn). theta is the caller's parameter vector in its own ch
 sampler's unconstrained position, whose random-effect part is z, one vector z_gj of length p_g per level
 j = 1..K_g of block g, with b_gj = T_g z_gj and T_g the block's lower-triangular factor, a function of the rest
 of theta (tau, the decov parameters and, for a continuous response, the residual sd). zeta are the latents of a
-latent family (probit), absent otherwise. With rho = fitScale (the range for gaussian, 1 for probit) and kappa
-= fitShift, the forest's fit in original units on training row i is
+latent family (probit; a logistic response's are treated in their own section), absent otherwise. With rho =
+fitScale (the range for gaussian, 1 for probit and logistic) and kappa = fitShift, the forest's fit in original
+units on training row i is
 
     f_i = rho sum_t mu_{t, l_t(i)} + kappa,
 
@@ -97,10 +99,10 @@ only J_(g g')(x) = J_g(g' x) J_g'(x), which a group action has, and p_x proper, 
 because row i reaches it. So under gamma_(c,d), f_i rises by rho sum_(t in E) c_t = S on every training row,
 in the likelihood or not. Z_i b changes by sum_g r_gi'(-d_g v_g) = -sum_g d_g = -S, since each block's
 coefficients for row i's level move by -d_g v_g (b = T_g z, T_g (-d_g w_g) = -d_g v_g). So f_i + eta_i + o_i
-is unchanged on every row, and with it every lik_i, for the two families the operation accepts (gaussian with
+is unchanged on every row, and with it every lik_i, for the families the operation accepts (gaussian with
 normal errors, any weights and offset; probit, whose weights are 0/1 only and whose latents zeta are held and
-whose augmented term reads the same sum). The latents need no redraw: the move holds them, and their density
-given the sum is unchanged.
+whose augmented term reads the same sum; and a logistic response, below). The latents need no redraw: the move
+holds them, and their density given the sum is unchanged.
 
 **The conditional along the orbit.** Only the occupied leaves' prior and the N(0, I) term of z move:
 
@@ -264,8 +266,8 @@ level step); the on/off comparison in the stan4bart test is the empirical check 
 precision that is negative or not finite or a location that is not finite, checked first; then
 DBARTS_UNSUPPORTED, touching nothing and drawing nothing, unless the sampler has one mean forest of constant
 or monotone constant leaves, no combiner, no variance forest, double residual storage, and a gaussian
-response with normal errors or a probit response (all fixed at creation, and the two families the invariance
-above was checked for); then DBARTS_OK with S = 0 and nothing drawn when no tree is eligible; and
+response with normal errors, a probit response or a logistic response, binary or binomial (all fixed at
+creation, and the families the invariance here was checked for); then DBARTS_OK with S = 0 and nothing drawn when no tree is eligible; and
 DBARTS_INVALID_ARGUMENT, nothing drawn or touched, when Pi or the mean is not finite (a finite precision near
 the largest double times rho^2 overflows). An infinite precision would be a point mass at the location, which
 holds the current state only at location 0, where the move is the zero-sum step; it is refused rather than
@@ -295,6 +297,105 @@ builds for the same leaf set the sweep's own leaf draw built for that tree (its 
 ulps that rides in totalFits until it is next re-derived, as the zero-sum step's does. The caller lowers its
 intercepts by the returned S through z -= d_g w_g, which moves Z b by -S to a few ulps.
 
+## A logistic response
+
+The response is [`LogisticResponse`](../../src/bartcore/model.hpp): binary (y_i in {0, 1}, one trial) or
+binomial (y_i successes in n_i whole trials), each row with a whole count q_i (its case weight, 1 when none:
+this response's weights are counts, not precisions) and the 0/1 mask. A row is in the likelihood when the mask
+keeps it, q_i > 0 and n_i > 0 (`LogisticResponse::isActive`); I is the set of those rows. fitScale is 1 and
+fitShift 0, so rho = 1, f_i = sum_t mu_{t, l_t(i)}, and psi_i = f_i + eta_i + o_i is row i's log-odds. Every
+amount here is on the log-odds scale, and the caller's units and the engine's coincide. omega_i with a row
+index is row i's Polya-Gamma latent; kappa_i below is Polson, Scott and Windle's, not the fit shift.
+
+**The target, with and without the latents.** With b_i = q_i n_i and kappa_i = q_i (y_i - n_i / 2)
+(`LogisticResponse::kappa`), row i in I contributes lik_i(psi_i) = exp(q_i y_i psi_i) / (1 + exp(psi_i))^(b_i),
+whose log is q_i log dbinom(y_i, n_i, plogis(psi_i)) less a constant. Polson, Scott and Windle (2013),
+Theorem 1: for b > 0 and every real a, (e^psi)^a / (1 + e^psi)^b = 2^-b e^(kappa psi) int_0^inf
+e^(-omega psi^2 / 2) p(omega) d omega, p the PG(b, 0) density and kappa = a - b/2, and the integrand normalized
+in omega is the PG(b, psi) density. With a = q_i y_i and b = b_i, lik_i is the omega_i-marginal of
+
+    l_i(psi_i, omega_i) = 2^(-b_i) exp(kappa_i psi_i - omega_i psi_i^2 / 2) PG(omega_i; b_i, 0),
+
+and omega_i given psi_i is PG(b_i, psi_i). The augmented target pi(x, omega) is the target above with l_i in
+place of lik_i for each i in I, on x times (0, inf)^I; its omega-marginal pi(x) is the target with the binomial
+lik_i. A row outside I has no latent coordinate: the value the code keeps there is a cache that enters no term,
+since the tree statistics weight it by 0 (`workingWeights` serves the mask times omega while any row is out).
+
+**What the trees read.** `LogisticResponse::refreshLatents` draws, for each row in I, omega_i as the sum of
+b_i independent PG(1, psi_i) draws at psi_i = totalFits_i + offset_i. That is PG(b_i, psi_i) exactly for whole
+b_i: by Polson, Scott and Windle's Definition 1, PG(b, c) is (1 / (2 pi^2)) sum_k g_k / ((k - 1/2)^2 + c^2 /
+(4 pi^2)) with independent g_k ~ Ga(b, 1), and b independent Ga(1, 1) sum to Ga(b, 1) term by term. It then
+writes the working response y^w_i = kappa_i / omega_i - o^e_i, o^e the engine's offset in force, and the trees
+backfit against y^w under precisions omega_i with sigma held at 1. Since
+
+    -omega_i (y^w_i - F_i)^2 / 2 = kappa_i psi_i - omega_i psi_i^2 / 2 - kappa_i^2 / (2 omega_i)
+
+whenever y^w_i = kappa_i / omega_i - o^e_i and psi_i = F_i + o^e_i (F = totalFits), the trees' conditional given
+omega is pi(x, omega)'s, provided y^w matches the offset in force. That is the class's invariant: every setter
+that changes an input of y^w (`setResponse`, `setWeights`, `setBinomialCounts`, `setOffset`, `restoreLatents`)
+rebuilds it from the held omega on every row and draws nothing.
+
+**The move with omega held.** The group acts on (mu, z) as above and fixes omega with every other
+coordinate; on each tree configuration's component it is still x -> x + B(u)(c, d) with unit Jacobian, so Liu
+and Sabatti's Theorem 1 applies to pi(x, omega) as to pi(x). psi_i is unchanged on every row under every gamma
+("The fit moves by exactly S" reads only the routing and the level directions), each l_i reads (x, omega) only
+through (psi_i, omega_i), and omega is held, so every l_i is constant along the orbit and p_x(c, d) is the
+product of the leaf prior and the N(0, I) term of z computed above, with rho = 1: the same for every omega,
+response, count, trial count and mask. The engine draws it unchanged; the draw reads no latent, response or
+weight. Two consequences:
+
+- (J) The move, holding omega, leaves pi(x, omega) invariant. After it omega is still a draw from
+  pi(omega | x') = prod_i PG(b_i, psi_i), since psi is unchanged: the held latents need no redraw.
+- (M) The move's transition on x does not depend on omega and leaves the marginal pi(x) invariant: if
+  (x, omega) ~ pi then (x', omega) ~ pi by (J), so x' ~ pi(x). This is the form a caller that steps its own
+  part on the marginal likelihood needs.
+
+**Position in the sweep.** Each sweep, `Chain::runSweeps` runs the hook; then the collapsed rescaling move
+where it applies, which reads no latent; then `Chain::drawAugmentation`, which draws omega at totalFits plus the
+offset in force; then the trees, leaves and k. dbarts.h states the latents' part of this order as a contract
+(`dbarts_sampler_getLatents`). If kernels K_1, ..., K_m each have a transition on x that does not depend on
+omega and each leaves pi(x) invariant, then K_1 ... K_m followed by omega' ~ pi(omega | x') leaves pi(x, omega)
+invariant: under pi, x ~ pi(x); the K_j ignore omega, so x' ~ pi(x); then (x', omega') ~ pi. So the move may sit
+anywhere in the hook: by (J) beside a caller step that keeps pi(x, omega), by (M) beside a caller step on the
+marginal (such as one on the exact binomial likelihood), with the collapsed rescaling move and the latent draw
+following. A caller whose own step reads omega has it only from a draw callback's latents, which fire on recorded
+sweeps; those are the chain's current latents only when the sweep before the hook was recorded, and a step given
+older ones is not exact. That is a rule for the caller's step; the move moves no psi and redraws no omega. A
+cancel inside the latent draw after the move leaves some rows with this sweep's draw and the rest with the held
+latents, which (J) and the rows' conditional independence make a valid state.
+
+**The working response after the move.** On done, the operation writes o^e_i - S into the per-chain offset
+buffer and installs it with the transform held; `LogisticResponse::setOffset` rebuilds
+y^w_i = kappa_i / omega_i - (o^e_i - S) on every row at the held omega and draws nothing. F rises by the applied sum and, at rho = 1, the
+offset falls by the same number, so psi_i and y^w_i - F_i are unchanged on every row to rounding. Under the
+order above the latent draw rewrites y^w on every row in I before any tree reads it, so this sweep's trees do
+not read the move's rebuild; it is what the chain holds between the move and that draw, on rows outside I
+after it, and between runs when a hook stops the run after the move, where a prior draw of the trees reads it.
+The rebuild is required by the invariant and by any reader a later order admits, not by this sweep's draws: an
+operation that skipped it would move no draw under the current order, so only a direct test of y^w sees it.
+
+**Rows out, counts, trials, the monotone leaf.** A leaf whose rows are all outside I (masked, of count 0 or of
+zero trials) is occupied, since occupancy counts every routed row; it is a coordinate with its prior factor and
+no likelihood factor, and it moves. An empty leaf stays at 0; a stale tree, and a monotone tree with an empty
+leaf, sit out, as above. The monotone sds read the geometry, k and the leaf scale, never sigma or omega. Counts
+and trials must be whole for the latent draw to be exact; that is the response's own premise, with or without
+the move.
+
+**The caller's factor** is on the log-odds scale and, at rho = 1, handed over as is: its prior's factor along
+its level directions exactly as above. Its likelihood term, marginal or augmented, does not enter, since psi is
+unchanged.
+
+**What the predicate reads.** [`Chain::sharedLevelShiftApplies`](../../src/bartcore/chain.hpp) admits the
+logistic family beside probit and gaussian with normal errors. A multinomial chain carries the logistic family
+too (its family marks the binary families' fixed sigma), so only the combiner and forest-count checks refuse it.
+The ordinal, negative binomial, AFT and Student-t responses each rebuild a working response from latents of
+their own that this note does not derive, and stay refused.
+
+**Published or ours.** The augmentation and the conditional of its latents are Polson, Scott and Windle's (2013,
+Theorem 1 and Definition 1); the generalized Gibbs step is Liu and Sabatti's; the lemma is elementary. Ours: the
+level group applied on the augmented space with the latents held, and the claim that rebuilding the working
+response at the held latents is what keeps the trees on that space's conditional after the move.
+
 ## The exact tests
 
 Three: two in dbarts against a closed form, which carry the engine half, and one in stan4bart, which carries
@@ -318,15 +419,23 @@ has standard error sd / sqrt(N) and its variance ratio sd sqrt(2 / (N - 1)); bou
 of about 6e-7 per quantity at any seed, and at N = 4 x 10^4 the variance bound is 0.035. Fixtures: a gaussian
 response with range not 1, a user offset, weights with a leaf of zero-weight rows only, a leaf of masked rows
 only (both move), blocks() factors, a stranded empty leaf (stays 0) and a stale tree (does not move); a probit
-response; a monotone forest with and without an empty leaf. Each call also checks S against rho times the
-applied sum, totalFits moved by S / rho on every row, the working response less totalFits unchanged, and the
-offset the chain borrows; the caches match the leaves after the calls and a sweep follows. The same suite
-holds precision 0 against the forest's own N(M, V), every status through the flat C API's view (the
-generator's state compared), and a hooked run of four chains bitwise equal at one and two threads. tests/cpp's
-allocation counter holds every call at zero allocations over hooked runs of 200 sweeps on a constant and a
-monotone forest, from a fresh sampler of one chain and of two, after a state install, and after a prior draw
-of every tree under a structure-freezing mixture (the trees sit out the first call and are eligible at the
-second).
+response; a monotone forest with and without an empty leaf; and three logistic responses, after a burn-in that
+leaves real Polya-Gamma draws in omega: binary with whole counts (one leaf's rows all of count 0), the mask (a
+leaf of masked rows only), blocks(), an empty leaf and a stale tree; binomial, with trials (one row of none) and
+counts; and a monotone forest with no empty leaf. Each call also checks S against rho times the applied sum,
+totalFits moved by S / rho on every row, the working response less totalFits unchanged, and the offset the
+chain borrows; on a logistic response, too, the latents bitwise unchanged, the working response equal on every
+row to kappa / omega less the offset in force, kappa formed by the test from y, the counts and the trials, to 4
+ulps (a probit-style rebuild, latent less offset, passes the gap check and fails this one), and totalFits plus
+the offset and the log-likelihood unchanged to 1e-12 relative. The joint precision's likelihood weights are the
+precisions the trees read, so on a logistic response the reference is the joint given the held latents. The
+caches match the leaves after the calls and a sweep follows. The same suite holds precision 0 against the
+forest's own N(M, V), every status through the flat C API's view (the generator's state compared; a logistic
+sampler moves, and a negative binomial, an ordinal, an AFT and a multinomial sampler are refused), and a hooked
+run of four chains bitwise equal at one and two threads. tests/cpp's allocation counter holds every call at zero
+allocations over hooked runs of 200 sweeps on a constant and a monotone forest and on a logistic sampler, from a
+fresh sampler of one chain and of two, after a state install, and after a prior draw of every tree under a
+structure-freezing mixture (the trees sit out the first call and are eligible at the second).
 
 **(b) End to end, through the C API consumer** (benchmarks/R/level-shift-exact.R, an exact gate). A frozen-structure forest, gaussian, sigma and k fixed, a caller compiled against the
 installed header with a random intercept and slope at fixed Sigma (so the slope-adjusted location is
@@ -342,9 +451,26 @@ errors over 20 batches. Without the move the same chain is still exact but mixes
 which is why (a) carries the power and (b) the composition; the run stops if any call after the first
 returns S = 0, so a move that never runs fails. The caller holds its effects on odd sweeps, an identity
 step, so one that does not lower its intercepts by S writes an offset the move did not leave and fails too.
-(b) cannot see the split across trees, which the zero-sum step redraws; (a) carries it. test-capi.R's compiled consumer adds the
-operation from a hook: the statuses, S against the trees' fit, and a hook that never calls it leaving the
-draws bitwise those of an unhooked run.
+(b) cannot see the split across trees, which the zero-sum step redraws; (a) carries it.
+
+The gate's logistic arms run the same composition on a binomial logistic sampler: 36 rows with trials, whole
+counts, a user offset and three rows out of the likelihood (count 0, zero trials, masked) that alone fill one
+leaf; two trees drawn from the prior until that leaf exists and at most five leaves are occupied, then frozen;
+k fixed, so the collapsed rescaling does not run. The caller holds three random intercepts at a fixed prior sd
+and either steps them by random-walk Metropolis under the exact binomial likelihood (`logistic`) or draws them
+from their Gaussian conditional given the latents the draw callback delivers (`logistic-latent`). The target,
+with the latents integrated out, is not Gaussian; the reference is importance sampling over the occupied leaves
+and the intercepts from a t_5 at the mode, covariance 1.44 H^-1, 4 x 10^5 points, stopping if the effective
+size falls below 10^5, its own standard errors joined to the chain's in each z. The caller sees the forest's
+fit, not its leaves, so the arms compare each occupied cell's fit (the cell of the rows out of the likelihood
+among them), each intercept and the intercepts' sum, means and sds, at the same bound. The arms fail on a
+factor of 0 and on a move that does not lower the chain's offset, and stop on a move that refuses. They do not
+see the latent draw moved after the trees (no statistic past 2.5 standard errors at the full size), and neither
+does (a); that order error is left to stan4bart's checks with the move on.
+
+test-capi.R's compiled consumer adds the operation from a hook: the statuses and S against the trees' fit on a
+gaussian, a probit and a logistic sampler, and a hook that never calls it leaving the draws bitwise those of an
+unhooked run.
 
 **(c) The caller's half, in stan4bart.** Three parts, not built here.
 - Orbit test of the caller's log density, exact, no sampling: a design with an intercept-and-slope block
@@ -369,7 +495,11 @@ draws bitwise those of an unhooked run.
 |---|---|---|
 | Linear or gp leaves | stan4bart's bart_args = list(leaf.prior = linear(columns = ...)) or gp(...); any dbarts sampler built with those leaves | UNSUPPORTED, nothing drawn; the caller holds z and treats it as "no move", not a failure |
 | A combiner (multinomial, BCF, sharers) or several mean forests | dbarts samplers | UNSUPPORTED |
-| A variance forest, fp32 residual storage, any family but gaussian with normal errors or probit | dbarts samplers | UNSUPPORTED |
+| A variance forest, fp32 residual storage, any family but gaussian with normal errors, probit or logistic | dbarts samplers | UNSUPPORTED |
+| A logistic response, binary or binomial, with counts and the mask | dbarts samplers; stan4bart's binomial logit fits (0/1 weights, no counts) | accepted: "A logistic response" |
+| A logistic response with the collapsed rescaling move on | dbarts' logistic samplers with k drawn | covered: the move runs in the hook, the rescaling move after it reads no latent, the latent draw follows |
+| Ordinal, negative binomial, AFT and Student-t responses | dbarts samplers | UNSUPPORTED: each rebuilds its working response from latents of its own, not derived here |
+| Counts or trials not whole on a logistic response | a caller that skips the response's integrality check | outside the response's own premise: the latent draw is not exact there, with or without the move |
 | Monotone forest | stan4bart's bart(monotone()) | derived above: trees with an empty leaf sit out |
 | A stale tree | the sweep after a prior draw or reset | that tree sits out; none eligible: S = 0, no draw |
 | k infinite, or a zero leaf sd | k = Inf | the tree sits out; S = 0 if none remains |
@@ -402,9 +532,9 @@ draws bitwise those of an unhooked run.
 6. The monotone leaf is accepted with the sit-out rule. Alternatives: refuse it, or move every leaf of a
    monotone tree, empty ones included.
 7. Infinite precision is refused. Alternative: reproduce the zero-sum step.
-8. Accepted only where invariance was checked, gaussian with normal errors and probit, one mean forest,
-   double residual storage, no variance forest. Alternative: every family a hook reaches, each added to (a)'s
-   fixture.
+8. Accepted only where invariance was checked, gaussian with normal errors, probit and logistic, one mean
+   forest, double residual storage, no variance forest. Alternative: every family a hook reaches, each added to
+   (a)'s fixture.
 9. The monotone sds come through a per-tree seam that calls back once per leaf with its sd, so the operation
    keeps its sds in the factors it already holds. Alternative: an array of sds, a further buffer to size
    before the run.
@@ -414,3 +544,14 @@ draws bitwise those of an unhooked run.
 11. The warm pass runs inside `Sampler::run` whenever a sweep hook is set, so the engine owns the
     no-allocation guarantee. Alternative: a sampler operation the bridge's run entry calls after preparing
     the hook, one more facade virtual every caller of `run` with a hook must remember.
+12. A logistic response is accepted binary and binomial alike, with counts and the mask: the derivation has no
+    case on b_i = q_i n_i. Alternative: binary only, which leaves the move off for other dbarts callers for no
+    reason the derivation finds.
+13. tests/cpp pins a logistic working response directly, as kappa / omega less the offset in force, formed by
+    the test: under the current sweep order no distributional gate sees a skipped or probit-style rebuild.
+    Alternative: the gap check alone (working response less totalFits), which catches a skipped rebuild and
+    not a probit-style one.
+14. tests/cpp pins the latents bitwise across each call: the operation draws only the move's normals.
+    Alternative: leave them unpinned, since a redraw from PG(b_i, psi_i) would still be exact.
+15. dbarts.h states the scale as the probit latent's or the log-odds for a logistic response. Alternative: "the
+    linear predictor's, for a binary response", one phrase for both links.

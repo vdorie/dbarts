@@ -482,7 +482,10 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
   ordinal, negative binomial, AFT, Student-t) rebuild working responses from latents that no gate here exercises;
   widening later changes no signature. Alternative: accept every family a hook reaches, with each family, the
   variance forest and fp32 storage added to (a)'s fixture and, for a latent family, an invariance check on its log
-  likelihood at f + o.
+  likelihood at f + o. Widened 2026-12-13 by stan4bart's logistic-family plan, slice S0, to the logistic response,
+  binary or binomial, with counts and the mask: the design note's "A logistic response" derives it, and (a)'s
+  fixture and the exact gate's logistic arms carry it. The ordinal, negative binomial, AFT and Student-t
+  responses stay UNSUPPORTED.
 - C11. stan4bart moves every block with a level direction, found by solving the block's design for the constant,
   so `(0 + f | g)` is included. Alternative: only blocks with an "(Intercept)" column (both exact; the proof).
 - C12 (maintainer, recorded as a call at the build). On by default in stan4bart;
