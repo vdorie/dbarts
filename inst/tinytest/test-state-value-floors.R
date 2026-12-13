@@ -382,6 +382,34 @@ for (leaf in c("normal", "gp")) {
   expect_identical(held$predict(x), fits, info = leaf)
   after <- held$run(0L, 2L)
   expect_true(all(after$k > 0 & is.finite(after$train)), info = leaf)
+  # at k = Inf the leaf prior is a point mass at 0, so the draw is made and
+  # the sampler then predicts the center of the response's range
+  infinite <- zero
+  infinite[[1L]]$forests[[1L]]$k <- Inf
+  expect_true(held$setState(infinite), info = leaf)
+  held$sampleLeafParametersFromPrior()
+  expect_equal(as.vector(held$predict(x)), rep(mean(range(y)), n), info = leaf)
+}
+# a gp leaf at k = Inf, on rows with weight and rows without, draws every
+# leaf as 0: under an infinite scale k stays at Inf and the fit is the center
+# of the response's range, and under a finite scale k moves off on the first
+# sweep
+weighted <- rep(c(0, 1, 1, 1), length.out = n)
+for (scale in c(Inf, 2)) {
+  gpLeaf <- make(weights = weighted, leaf.prior = gp("x1", k = chi(1.5, scale)))
+  invisible(gpLeaf$run(5L, 1L))
+  gpLeaf$storeState()
+  edited <- gpLeaf$state
+  edited[[1L]]$forests[[1L]]$k <- Inf
+  expect_true(gpLeaf$setState(edited), info = scale)
+  run <- gpLeaf$run(0L, 3L)
+  expect_equal(as.vector(run$train[, 1L]), rep(mean(range(y)), n), info = scale)
+  if (is.finite(scale)) {
+    expect_true(all(is.finite(run$k) & is.finite(run$train)), info = scale)
+  } else {
+    expect_identical(run$k, rep(Inf, 3L))
+    expect_equal(as.vector(run$train), rep(mean(range(y)), 3L * n))
+  }
 }
 # k is 0 in one chain of two, in the forest that draws k, standing second
 z <- rbinom(n, 1L, 0.5)

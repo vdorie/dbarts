@@ -6011,6 +6011,72 @@ static void testGPLeafVagueLimit() {
   printf("ok: gp leaf vague limit\n");
 }
 
+// The gp leaf at k = +Inf, the other end from the vague limit, which a state
+// may hold under any k prior: the prior variance (scale / k)^2 is 0, so the
+// prior is not vague and the covariance form runs. The score is its limit, 0,
+// to rounding, and the posterior draw is exactly 0 at every member, a
+// zero-weight member included, with a chi-k contribution of 0, consuming the
+// n plus one normal per positive-weight member a finite k does; the prior
+// draw is 0 too, consuming n.
+static void testGPLeafAtInfiniteK() {
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1, f.theta, 256);
+
+  std::vector<double> wZero(f.w);
+  wZero[2] = 0.0;
+  wZero[5] = 0.0;
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(drawRng, 20261213);
+  ext_rng_setSeed(replayRng, 20261213);
+  std::vector<double> fits(n);
+  for (const std::vector<double>* w : {&f.w, &wZero}) {
+    checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), w->data(),
+                                                  HUGE_VAL, f.sigmaSq, 0),
+              0.0, 1e-12, "gp marginal at infinite k is 0");
+    fits.assign(n, 1.0);
+    leaf.beginTreeDraw(f.tree);
+    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
+      drawRng, f.tree, f.z.data(), w->data(), HUGE_VAL, f.sigmaSq, 0,
+      fits.data());
+    bool allZero = true;
+    size_t numPositive = 0;
+    for (size_t i = 0; i < n; ++i) {
+      allZero &= fits[i] == 0.0;
+      if ((*w)[i] > 0.0) ++numPositive;
+    }
+    for (size_t i = 0; i < n + numPositive; ++i)
+      ext_rng_simulateStandardNormal(replayRng);
+    check(allZero && stats.sumSquaredParams == 0.0 &&
+            stats.numParams == static_cast<double>(n),
+          "gp draw at infinite k is 0 at every member");
+    check(ext_rng_simulateStandardNormal(drawRng) ==
+            ext_rng_simulateStandardNormal(replayRng),
+          "gp draw at infinite k consumes n plus one normal per "
+          "positive-weight member");
+  }
+  fits.assign(n, 1.0);
+  leaf.beginTreeDraw(f.tree);
+  FunctionLeafDrawStats prior =
+    leaf.drawFromPriorForNode(drawRng, f.tree, HUGE_VAL, 0, fits.data());
+  bool priorZero = prior.sumSquaredParams == 0.0;
+  for (size_t i = 0; i < n; ++i) {
+    priorZero &= fits[i] == 0.0;
+    ext_rng_simulateStandardNormal(replayRng);
+  }
+  check(priorZero && ext_rng_simulateStandardNormal(drawRng) ==
+                       ext_rng_simulateStandardNormal(replayRng),
+        "gp prior draw at infinite k is 0, consuming n normals");
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+
+  printf("ok: gp leaf at infinite k\n");
+}
+
 // The lower Cholesky factor of a symmetric positive definite A, coded here.
 static std::vector<double> lowerCholesky(std::vector<double> a, size_t n) {
   for (size_t j = 0; j < n; ++j) {
@@ -11936,6 +12002,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafSortedMembers();
   testGPLeafZeroWeights(rng);
   testGPLeafVagueLimit();
+  testGPLeafAtInfiniteK();
   testGPLeafDrawAtEveryK();
   testSparseTestDataEndToEnd();
   testMonotoneFeasibility();
