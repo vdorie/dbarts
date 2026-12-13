@@ -57,16 +57,16 @@ dbartsControl(
   fits, test fits, the heteroscedastic variance surface, and per-forest
   fits - is returned when the sampler runs; `keepTrainingFits` is the
   narrower, longstanding switch over the training channel alone,
-  unaffected by this one. `FALSE` allocates a per-chain one-draw SCRATCH
-  buffer for each opted-out channel instead of an `n.samples`-wide
-  array, which a per-draw `callback` (see
+  unaffected by this one. `FALSE` keeps none of them: a per-draw
+  `callback` (see
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and
   [`run`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md))
-  can read as each draw is produced without the run ever materializing
-  the full array; variable counts and the scalar channels (`sigma`, `k`,
-  ...) are kilobytes and are always kept, and `keepTrees` is the
-  separate, unaffected recompute-from-saved-trees path. `FALSE` is the
-  automatic default of
+  gets the ones it names as each draw is produced, without the run ever
+  materializing the full array, and test rows are not predicted unless
+  the callback names `"test"`; variable counts and the scalar channels
+  (`sigma`, `k`, ...) are kilobytes and are always kept, and `keepTrees`
+  is the separate, unaffected recompute-from-saved-trees path. `FALSE`
+  is the automatic default of
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) (not
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)) when
   `callback` is supplied and `keepFits` is not itself named. **Three

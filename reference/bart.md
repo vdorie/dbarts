@@ -1697,10 +1697,11 @@ nobs(object, ...)
   `"varianceFits"`, `"varianceTestFits"`, `"forestFits"`, `"glue"`,
   `"splitProbabilities"`, `"logLikelihood"`, `"ordinalThresholds"`,
   `"varcount"` and `"latents"`. A channel the model has none of stays
-  `NULL`. Only the log-likelihood and the latent variables follow the
-  names: dbarts fills them for the callback only when named, so naming
-  fewer spares that work. Every other channel the model has is always
-  filled.
+  `NULL`. A draw carries what the fit keeps and the channels named. With
+  `keepFits = FALSE`, the default with a callback, a per-observation
+  channel is computed only when named, test predictions above all, so
+  naming fewer spares that work; the log-likelihood and the latent
+  variables are computed only when named in any case.
 
 - control:
 
@@ -2689,7 +2690,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001226
+#> total seconds in loop: 0.001777
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2726,7 +2727,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000619
+#> total seconds in loop: 0.000883
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2761,7 +2762,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000941
+#> total seconds in loop: 0.001310
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2815,7 +2816,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001428
+#> total seconds in loop: 0.002129
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

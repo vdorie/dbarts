@@ -196,8 +196,9 @@ A list of functions:
   accepted, but the posterior it gives `k` is improper: with little
   signal, few trees or many degrees of freedom, `k` can drift to
   infinity, where every leaf is zero and the trees add nothing to the
-  fit. The first argument was `degreesOfFreedom` in 0.9-x; that name is
-  accepted, with a warning, until dbarts 1.1-0.
+  fit. dbarts warns once when it does. The first argument was
+  `degreesOfFreedom` in 0.9-x; that name is accepted, with a warning,
+  until dbarts 1.1-0.
 
 - `invchi(df = 1.5, scale)`:
 

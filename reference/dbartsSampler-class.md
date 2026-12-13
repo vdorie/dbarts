@@ -2428,7 +2428,13 @@ callback wrote nothing. A `callback` that returns nonzero or throws
 stops the run the same way an interrupt does: the results and the saved
 trees the call wrote are discarded, and `run` raises an error naming the
 chain, the draw and the value; that is an error, where an interrupt is
-not.
+not. A sweep whose fitted values, `sigma`, fitted variances or leaf
+values are no longer finite numbers stops the run with an error of class
+`dbartsNonFiniteSweepError` that names the chain and the sweep; the
+sampler keeps what that sweep drew. Where `k`'s prior has an infinite
+scale and `k` grows without bound, `run` warns, with class
+`dbartsKDivergenceWarning`, once for a sampler and again after a change
+to `k`'s prior.
 
 For `setCutPoints`, `NULL` invisibly. The change is always made, as in
 0.9-x: there is no unforced form and no `forceUpdate` argument, and a

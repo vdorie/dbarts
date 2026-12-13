@@ -234,7 +234,8 @@ The residual priors chisq and fixed are what a family
       Inf</code> remains accepted, but the posterior it gives <code>k</code> is
       improper: with little signal, few trees or many degrees of freedom,
       <code>k</code> can drift to infinity, where every leaf is zero and the
-      trees add nothing to the fit. The first argument was
+      trees add nothing to the fit. dbarts warns once when it does. The
+      first argument was
       <code>degreesOfFreedom</code> in 0.9-x; that name is accepted, with a
       warning, until dbarts 1.1-0.</p></dd>
 
