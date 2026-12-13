@@ -1,23 +1,27 @@
 # non-finite-sweep-check: a sweep that leaves a value not finite stops the fit; a diverged k warns; unread test predictions are skipped
 
-Status: PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first). One engine slice holding two
-board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions (dec-B790), as the
-2026-12-12 close-out ordered. Three calls change what a user sees and are marked for the maintainer
-([Calls for the maintainer](#calls-for-the-maintainer)); the rest are planner's calls with their alternatives.
+Status: PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
+blind critique (scratch/nfsc-crit/report.md, [Critique and revision](#critique-and-revision)). One engine slice
+holding two board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions
+(dec-B790), as the 2026-12-12 close-out ordered. Five calls change what a user sees; with the maintainer away they
+are taken by recommendation and recorded for his ratification
+([Calls taken for ratification](#calls-taken-for-ratification)). The rest are planner's calls with their
+alternatives.
 
 agent: one opus implementer; one opus reviewer who runs the mutants under [Verification](#verification).
 rng: NEUTRAL, bit for bit, every commit: the check, the flag and the skipped prediction draw nothing.
 window: none; every surface touched is new in 1.0-0.
-budget: about 130 lines of engine and bridge code (35 of them removed from the bridge), 50 of R, 10 of help,
-400 of tests ([Cost](#cost)); `--preclean` on every install (a `SamplerBase` virtual is added).
+budget: about 150 lines of engine and bridge code (35 of them removed from the bridge), 90 of R, 30 of help and
+header comment, 480 of tests ([Cost](#cost)); `--preclean` on every install (a `SamplerBase` virtual is added).
 
 ## Goal
 
 After every sweep, a chain whose fitted values, sigma, variance surface or k statistic are not finite stops the
-run with an error naming the chain, the sweep, k and the likely cause; nothing is stored or handed to a callback
-from that sweep. A run in which a chain ends a sweep with a forest's leaves all exactly 0 under a k prior of
-infinite scale warns once per fit, naming the chains and the improper prior. Test rows are predicted only at a
-draw whose test channel is stored or named, on bart()'s route and the flat C API's. No draw moves.
+run with a classed error, raised with the call the user made, naming the chain, the sweep, k and the likely cause;
+nothing is stored or handed to a callback from that sweep. A sampler in which a chain ends a sweep with a forest's
+leaves all exactly 0 under a k prior of infinite scale warns once, naming the chains and the improper prior. Test
+rows are predicted only at a draw whose test channel is stored or named, on bart()'s route and the flat C API's.
+No draw moves.
 
 ## Context
 
@@ -35,25 +39,49 @@ Evidence (scratch/kend-unwind/evidence.md, run by its planner on main 266829db1;
 
 - Nothing checks a value during a run; 0.9-34 checked nothing either (one `isnan`, on a latent draw), and its
   bart2 under chi(1.25, Inf) went silently to NaN near sweep 86,800 (referee, scratch/kend-referee/runs.txt).
-- Non-finite routes on main: gp leaves at k = 0 (every fit NaN), linear leaves under logistic with
+- Non-finite routes on main 266829db1: gp leaves at k = 0 (every fit NaN), linear leaves under logistic with
   chi(1.5, 1e-8) (20,000 of 20,000 fits NaN, k frozen by the NaN statistic). Fits that go NaN neither hang nor
   error in the gaussian, probit or logistic sweep; they run on.
-- The gp and linear routes close when gp-leaf-k-zero and linear-leaf-large-offset land (dec-B928), so tests
-  cannot rely on them ([Tests](#tests)).
+- The gp route is already closed on the base: the gp leaf at k = 0 (dec-A548) landed before 3074d6686, and at k = 0
+  the gp leaf gives finite fits under gaussian, probit and logistic (critique, probe c1, run by the critic on
+  scratch/libs/nfsc-crit, built from 3074d6686). Round 1 of this plan said otherwise. The linear route closes when
+  linear-leaf-large-offset lands.
+
+Natural routes that survive both leaf fixes, one for every checked quantity (critique probes c3, c5, c7, c9, run by
+the critic on 3074d6686; logs in scratch/nfsc-crit/logs; not rerun by me):
+
+| quantity | route | on the base |
+|---|---|---|
+| fitted values | probit, offset 1.7e308 or -1.7e308 | every fit NaN, k stuck at 2 by the keep-k branch |
+| sigma | gaussian, offset 1e300 | sigma +Inf on every draw (0.9-34 the same); setState refuses the state |
+| variance surface | variance = TRUE, offset 1e300 | every fit NaN |
+| k's statistic | probit or logistic, offset 1e154 and up | k = 0 and the statistic overflows on 50 of 50 draws |
+| (already NaN) | nbinom, offset 1e300 | every fit NaN, k stuck at 2 |
+
+Under the fixed order of the check (below), the variance route reports the fitted values first when both fail; its
+message is pinned through the test hook.
+
+Onset of the statistic route (critique c3, c6; probit and logistic, 5 trees, n = 100): at an offset of 1e150 k is
+about 3e-150 and the statistic finite; from 1e154 to 1e305 k = 0 on every draw and the statistic overflows on 50 of
+50 draws, with finite fits. 0.9-34 gives k = 0 and finite fits at 1e154 and 1e300 with no message. The fits there
+carry nothing: their correlation with the offset-0 fit is about 0.4 from 1e5 to 1e150, 0.16 at 1e154 and 0 at
+1e300 (c4). Fits that do not stop under this plan (c5): a fixed k of 1e-300 or 1e300, chi(1.5, 1e-160), y scaled by
+1e300 or 1e-300, aft, Student-t, variance = TRUE with y scaled by 1e150 or 1e-150, and ordinal at offset 1e300 (its
+k is not drawn, so its statistic is not read).
 
 Run by me (probes/p2-routes.R, kinfr3-tip): probit with an offset of 1e300, 5 trees, 40 sweeps: every fit finite
-and k = 0 on every draw, no message. Inferred, not measured: to cancel the offset five trees carry leaves near
--2e299, whose squares overflow, so k's statistic is +Inf and its draw gives k = 0. Under this plan the fit stops at
-the first sweep whose leaves are that large (the statistic check); dec-B928's rule covers it ("an input a double
-cannot hold has no computable posterior and should be reported"). The builder's offset case confirms the
-statistic is what fails. A gaussian weight of 1e308 on one row stayed finite. 0.9-34 (probes/p3-cran.R,
-scratch/libs/cran) does the same on the offset route: bart2, probit, offset 1e300, chi(1.5, 2): every fit finite,
-k = 0 on every draw, no message.
+and k = 0 on every draw, no message. The critic measured the cause (c3, c5): the leaves that cancel the offset
+have squares that overflow, so k's statistic is +Inf and its draw gives k = 0. Under this plan the fit stops at the
+first sweep whose leaves are that large (the statistic check, call A); dec-B928's rule covers it ("an input a
+double cannot hold has no computable posterior and should be reported"). A gaussian weight of 1e308 on one row
+stayed finite. 0.9-34 (probes/p3-cran.R, scratch/libs/cran) does the same on the offset route: bart2, probit,
+offset 1e300, chi(1.5, 2): every fit finite, k = 0 on every draw, no message.
 
 Run by me (probes/p1-errcall.R): an engine exception during a run reaches R today as
 `Error in bartcoreSamplerRun(.self, numBurnIn, numSamples, callback) : <what()>` (the injected monotone count
 failure). On the flat route the same text follows `dbarts_sampler_run: `
-([`dbarts_sampler_run`](../../src/C_interface.cpp)). This plan uses that path unchanged.
+([`dbarts_sampler_run`](../../src/C_interface.cpp)). Both are internal names; the check's error does not take
+that path ([3. The error, its route and the sampler left behind](#3-the-error-its-route-and-the-sampler-left-behind)).
 
 Code (read):
 
@@ -128,12 +156,32 @@ for every family (planner's call 3).
 
 What it does not check (outside dec-B928's words): the latents, ordinal thresholds, the negative-binomial shape
 and a Student-t df. A NaN in any of them makes the fits non-finite on the next sweep, which the check stops. The
-latent draws happen at the top of the next sweep, after this sweep's check, so a NaN fit never reaches them.
+latent draws happen at the top of the next sweep, after this sweep's check, so a NaN fit never reaches them. No
+probed route hangs before the check (critique c2, c9: a multinomial at a category offset of 1.7e308, monotone,
+linear, a variance forest and two forests with NaN values each finish in 0.1 s; the Polya-Gamma draw returns NaN
+for a non-finite argument).
+
+Known gaps, stated rather than closed:
+
+- A value that overflows only when reported escapes: a finite total plus a finite offset past the largest double,
+  or a BCF blend whose amplitude times a finite total overflows. Closing them means checking `combinedFits()` and
+  the offset sum, the softmax and blend passes the check avoids (planner's call 2). Both need values within a
+  factor of a few of 1e308.
+- With two chains failing on separate threads in one run, which one the error names depends on timing (the first
+  to throw). Tests use one failing chain.
+- After a failure, setState of the failed chain's state is refused with the existing "state is not consistent
+  with this sampler" (critique c7). That message is the state check's own, outside this slice; a follow-up can
+  make it say which value it refuses.
+- A later run's first sweep reads the failed state (its latent draws, a sweep hook) before its own check fires.
+  It runs, and stops at its first sweep.
 
 ### 2. What replaces the keep-k branch
 
 ChiKHyperprior::update loses its NaN branch. Its contract states that the statistic is a number, which both sweep
-loops guarantee by checking before the k draws; an `assert` states it in debug builds. update keeps one keep
+loops guarantee by checking before the k draws; an `assert` states it in debug builds. Its only callers are
+drawForestK and drawSharedK, both inside the two sweep loops (critique, read). An infinite statistic stops the fit
+too (call A, [Calls taken for ratification](#calls-taken-for-ratification)); update's draw at +Inf, k = 0, is never
+reached from a sweep. update keeps one keep
 branch, the zero statistic under an infinite scale (dec-B927). testChiKHyperprior's "keeps k given a NaN sum of
 squares" case is removed; the end-to-end case under [Tests](#tests) pins the replacement (a NaN statistic stops the
 chain with k as the sweep found it).
@@ -145,7 +193,8 @@ is not touched; it never stated the NaN rule.
 ### 3. The error, its route and the sampler left behind
 
 The check throws a named exception type, `NonFiniteSweep` (deriving `std::runtime_error`), so tests/cpp catches it
-by type. Its message is formed on the chain's own thread (snprintf, no R). Draft wording (dec-B920; the builder
+by type. It carries the chain, the sweep, whether the sweep is a grow sweep and the quantity as plain fields beside
+its message, which is formed on the chain's own thread (snprintf, no R). Draft wording (dec-B920; the builder
 may make it plainer, and the reviewer asks for that where it fits):
 
     the fit stopped at chain 2, sweep 912: the fitted values are no longer finite (k = 3.1e-09). A very large offset or a very small scale in k's prior can cause this.
@@ -158,17 +207,64 @@ may make it plainer, and the reviewer asks for that where it fits):
 - The cause sentence is fixed text. Picking one cause by looking at the offset's size or k's value would be a
   threshold, which dec-B928 rules out.
 - The chain is counted from 1, as the callback's failure message counts it
-  ([`FitCallbackRun`](../../src/R_interface_fitCallback.cpp)). The sweep is the chain's count of sweeps since the
-  sampler was created or restored, so a bart() fit's kept-sample run, a negative-binomial fit's one-draw runs and
-  stan4bart's sampling run all name the sweep of the fit. A warm-start sweep reads "grow sweep 3". This is a new
-  counter on the chain, diagnostic only: it is not state, is not saved and moves no draw (call 7).
+  ([`FitCallbackRun`](../../src/R_interface_fitCallback.cpp)). The sweep is the chain's count of sampling sweeps,
+  burn-in included, since the sampler was created or restored, so a bart() fit's kept-sample run, a
+  negative-binomial fit's one-draw runs and stan4bart's sampling run all name the sweep of the fit. Restored means
+  setState (the counter returns to 0) or a warm start (bart()'s warm.start builds a new sampler, so its counter starts
+  at 0). This is a new counter on the chain, diagnostic only: it is not state, is not saved and moves no draw
+  (call 7).
+- Grow-from-root sweeps (bart()'s n.grow.sweeps, a sampler's growFromRoot()) have their own count, from 1 within
+  each growFromRoot call, and read "grow sweep 2". They do not advance the sampling count, so a fit grown for three
+  sweeps whose first sampling sweep fails reads "sweep 1" (call 7).
 
-Route. The exception leaves runSweeps through `Chain::run`, which catches only cancels and allocation failures,
-then Sampler::run (directly, or as `firstError` after the join), then the bridge. R route: bart(), bartc() through
-it, and a dbartsSampler's run() raise the R error above, prefixed as every engine run error is. Flat route:
-`dbarts_sampler_run: ` plus the same text. stan4bart's run wrapper (its R_UnwindProtect around dbarts_sampler_run)
-clears its compiled results on the jump and the user sees that error; bartCause calls bart() and passes the error
-on. Neither consumer changes.
+Route in the engine. The exception leaves runSweeps through `Chain::run`, which catches only cancels and
+allocation failures, then Sampler::run (directly, or as `firstError` after the join), then the bridge. From a grow
+sweep it leaves growForestFromRootSweeps through growForestFromRoot, whose catch-all calls
+`settleAfterAllocationFailure` and rethrows, then Sampler::growFromRoot (inline, or `firstError` after its join).
+settleAfterAllocationFailure acts only on a tree in flight, and the check runs after the tree loop, where none is
+(read; the builder confirms it and the grow test below pins that the grown trees survive).
+
+The R condition (call B, [Calls taken for ratification](#calls-taken-for-ratification)). The error a user meets is
+an R condition of class `c("dbartsNonFiniteSweepError", "error", "condition")` (the shape of
+`dbartsMatrixResponseError`), carrying `chain`, `sweep`, `grow` and `quantity` fields, and raised with the call of
+the function the user called. It does not take the path every other engine error takes today, which displays
+`Error in bartcoreSamplerRun(.self, numBurnIn, numSamples, callback)` (probe p1):
+
+- Bridge. [`captureExceptions`](../../src/R_interface_exceptions.hpp) catches `NonFiniteSweep` before
+  `std::exception` and marks the CapturedError with its kind and fields. bartcore_run and bartcore_growFromRoot,
+  on that kind and only after their unwind and cleanup as now, return a small carrier (an empty list with a
+  `nonfinite.sweep` attribute: message, chain, sweep, grow, quantity) in place of calling Rf_error. Every other
+  error keeps its Rf_error. bartcore_runWithCallback, which has no R caller, keeps a plain Rf_error.
+- R. One function, `stopNonFiniteSweep(info, call)`, builds and raises the condition. bartcoreSamplerRun and
+  bartcoreRun call it on the carrier with no call; a dbartsSampler's run() and growFromRoot() methods pass their own
+  `sys.call()`, as the user wrote it. Each front door that drives a sampler itself, bart() (its `suppliedCall`),
+  bartBT, xbart and rbart_vi, wraps its runs in one helper, `withFitCall(expr, call)`, a calling handler that
+  re-raises the condition with its own call. A calling handler keeps the frames for traceback() and recover; the
+  outermost front door's call is the one shown. So `bart(y ~ x, offset = o)` shows `Error in bart(y ~ x, offset =
+  o) :`, rbart_vi's Gibbs steps show rbart_vi's call, and `sampler$run(0, 10)` shows that. bartc shows the
+  bart() call bartCause makes; bartCause can rewrap by class.
+- Flat route. dbarts_sampler_run, on the same kind, raises the same classed condition by evaluating
+  stopNonFiniteSweep in dbarts's namespace with no call, as raiseSlowCountWarning evaluates warnOnSlowCount, and
+  without the `dbarts_sampler_run: ` prefix, an internal name dec-B920 keeps out of text a user sees. The entry
+  holds nothing of the library's when it raises, as now. stan4bart's run wrapper (its R_UnwindProtect around
+  dbarts_sampler_run) clears its compiled results on the jump, and its user sees `Error: the fit stopped at chain
+  ...`; stan4bart can catch the class. Every other flat-route error keeps its prefix.
+
+What else this touches: R_interface_exceptions.hpp (one catch arm and a kind field), the three bridge raise sites,
+about 25 lines of R (the two functions, the four wrapping front doors and the two methods' calls), dbarts.h's
+comment (below), and NEWS. No exported function's signature changes. The display of every other engine error is
+unchanged and stays outside this slice.
+
+dbarts.h. The `dbarts_sampler_run` block, which lists every warning a run raises and the state each error leaves,
+gains two paragraphs, comment only: a sweep that leaves a chain's fitted values, sigma, fitted variances or k's
+statistic not finite raises an R error of class dbartsNonFiniteSweepError, without a call, once every chain has
+joined; the results of the call are discarded and its saved trees dropped as a stop drops them; each chain holds
+what its last sweep drew, with k and the DART weights as that sweep found them, and the handle stays valid; a
+later run starts from there. And the divergence warning (section 4): when, how often, what re-arms it, and that a
+handler exiting on it leaves complete results and a consistent sampler, as the slow-count paragraph says. The
+token, DBARTS_C_API_HASH, folds signatures, enums, statuses and struct layouts and no comment (read, the header's
+own account), so it does not move; the builder confirms that dbarts compiles with the token as baked and that
+tools/check-api-hash.sh passes.
 
 State left behind. The throw comes after a completed partial scan: trees, leaves, fits, sigma, glue and the variance
 forest hold this sweep's draws, every cache matches its trees, and k and the DART weights are as the sweep found
@@ -177,7 +273,8 @@ stopped run. Other chains stop at a sweep boundary (several threads) or never st
 back: that would need a copy of every chain each sweep. A later run starts from these values and in practice fails
 again at its first sweep. getState returns them, and setState of such a state is refused by
 [`drawnScalarsAreValid`](../../src/bartcore/chain.hpp) where sigma is not finite. Only the first chain's error is
-reported when several fail.
+reported when several fail; on several threads which one is first depends on timing. A grow-sweep failure leaves
+the trees as grown up to that sweep.
 
 ### 4. The divergence warning
 
@@ -189,18 +286,32 @@ needed. The predicate is one ChiKHyperprior member that update and the chain bot
 from the branch it reports. `kNumLeaves > 0` matters: a zero-tree forest, which `forest(n.trees = 0L)` makes, counts
 no leaf and would otherwise flag on every sweep. A monotone forest and a fixed k never reach update and never flag.
 
-A new SamplerBase virtual returns the flagged chains (`--preclean`). dbarts.h does not change, and neither does its
-token.
+A new SamplerBase virtual returns the flagged chains (`--preclean`). dbarts.h's signatures do not change, and
+neither does its token; its run block gains the comment above. Grow sweeps may set the flag; Sampler::run clears it
+before its own sweeps, so grow sweeps never warn (their k under an infinite scale is the first sampling sweep's
+concern).
 
-Bridge and R, following the slow-count tally exactly:
+Once per sampler (call 13, [Calls taken for ratification](#calls-taken-for-ratification)). The holder carries one
+flag, `kDivergenceWarned`, placed after `slowCountWarned` (the flags stay last for the positional aggregate) and
+read by both routes, since they share the holder:
 
-- bartcore_run attaches `k.diverged` to its result (and to the burn-only carrier): the flagged chains counted from
-  1 and the prior's df. [`bartcoreSamplerRun`](../../R/bartcore.R) calls a new `warnOnKDivergence` beside
-  warnOnSlowCount; runWithBurnIn and bart2Negbin collect it across their runs (the union of chains) and warn once
-  after the fit, as they do the tally. The sweep-closure entry `bartcore_runWithCallback`, which attaches no tally
-  today, attaches nothing.
-- dbarts_sampler_run raises it once per holder (a `kDivergenceWarned` flag placed after `slowCountWarned`; the flags
-  stay last for the positional aggregate), evaluating the same R function, as raiseSlowCountWarning does.
+- R route. bartcore_run attaches `k.diverged` (the flagged chains counted from 1 and the prior's df) to its result,
+  and to the burn-only carrier, only while the flag is clear, and sets the flag when it does.
+  [`bartcoreSamplerRun`](../../R/bartcore.R) calls a new `warnOnKDivergence` beside warnOnSlowCount.
+  runWithBurnIn and bart2Negbin collect it across their runs and warn once after the fit, as they do the tally; the
+  burn run's report is muffled and carried, not lost. The sweep-closure entry `bartcore_runWithCallback`, which
+  attaches no tally today, attaches nothing.
+- Flat route. dbarts_sampler_run raises it under the same flag, evaluating the same R function, as
+  raiseSlowCountWarning does.
+- Re-arming. The engine keeps a count of writes that changed a forest's k prior (its df, its scale, or drawn against
+  fixed), bumped only by a write that differs from the prior in force; the holder records the count when it warns
+  and warns again once the count has moved. So setModel and setLeafPrior (and setForest where it reaches k's prior)
+  re-arm it, a write equal to the prior in force does not, and the builder need not list the entries by hand. A
+  sampler re-created from a stored state is a new holder and may warn once more, as the slow-count warning may.
+  setState carries no model and does not re-arm.
+- The warning names the chains of the run that first flags; a chain that diverges in a later run on the same
+  sampler is not named again. Under the improper prior a diverged chain stays diverged (critique c8: rbart_vi with
+  chi(1.5, Inf) held k at 7.11e153 on every kept draw over 3000 steps), so the repeats would carry no news.
 - Class `c("dbartsKDivergenceWarning", "dbartsWarning")`. Draft wording:
 
       k grew without bound in chains 2 and 4, so their trees add nothing to the fit. k's prior, chi(1.5, Inf), is improper; give it a finite scale, such as chi(1.5, 2).
@@ -208,11 +319,13 @@ Bridge and R, following the slow-count tally exactly:
   With one chain, or every chain: "k grew without bound, so the trees add nothing to the fit." "Grew without bound"
   covers both a k at +Inf and one frozen near 1e153 with every leaf 0 (C30: three of five runs).
 
-So bart(), bartBT and bartc warn once per fit, stan4bart once per fit (one holder), and a dbartsSampler driven run
-by run warns at each run() call while the chain stays diverged, as the two sibling warnings do (call 13 asks the
-maintainer).
+So bart(), bartBT and stan4bart warn once per fit, xbart once per sampler it builds, rbart_vi and a hand-driven
+dbartsSampler once per sampler (not at every run(0, 1) step), and a fit made of several samplers once per sampler:
+a hurdle fit once per component, bartc once per bart() it makes.
 
-The help sentence in man/dbartsPriors.Rd that says k "can drift to infinity" gains: "dbarts warns when it does."
+The help sentence in man/dbartsPriors.Rd that says k "can drift to infinity" gains: "dbarts warns once when it
+does." man/dbartsSampler-class.Rd's run item gains one sentence: the warning comes once per sampler, and again after
+a change to k's prior.
 
 ### 5. Test predictions only when stored or named
 
@@ -236,6 +349,11 @@ Which channels count as stored or named:
 Bridge. Under keepFits = FALSE, bartcore_run allocates no scratch: it leaves every per-observation channel null and
 provideObserverScratch supplies the named ones, which it already does on the flat route. The scratch block, its
 offsets and its zero strides go (about 35 lines). The flat route needs no change; the engine gate covers it.
+
+The result list keeps naming its "variance" slot (value NULL) whenever the model carries the channel, as it does
+today under keepFits = FALSE. bart() tells a heteroscedastic fit by `"variance" %in% names(samples)`
+(R/bart.R, the `hasVariance` line), and predict's posterior-predictive guard reads the descriptor
+that sets; the scratch removal must not drop the name with the buffer. A test and a mutant pin it.
 
 keepFits = FALSE with test rows and no callback predicts nothing and returns nothing about the test rows. It does
 not warn: keepFits documents that per-observation channels are not returned. This is the builder's call the board
@@ -264,34 +382,44 @@ the callback reads them.
 
 - Neutral: the equivalence trio bitwise and every snapshot file unchanged. No draw, stored value or saved state
   changes on a fit that does not fail. A fit that does fail on 3074d6686 returned values, and now errors
-  (dec-B928).
+  (dec-B928), from an offset of about 1e154 on a probit or logistic fit (call A).
 - No threshold anywhere: every trigger is a value that is not finite, or the engine's own zero-statistic branch.
 - A k of +Inf or 0 is never itself a trigger (dec-B926, dec-B927): a k = Inf chain under chi(df, Inf) runs on and
-  warns. A k of 0 stops a fit only where its fits or statistic stop being finite (the gp leaf on the base).
+  warns. A k of 0 stops a fit only where its fits or statistic stop being finite; at k = 0 on the base the gp leaf's
+  fits are finite (critique c1), and the k = 0 that an offset of 1e154 or more gives comes from an overflowed
+  statistic, which stops.
 - The engine stays R-agnostic: the message is formed in the engine without R; the warning text lives in R.
-- dbarts.h and its token do not change. stan4bart and bartCause need no change (call 21 reports one bartCause
-  observation).
-- Out of scope: the gp and linear fixes (their own slices under dec-B928); refusing input; rbart_vi's test
-  predictions; how engine run errors display their call (every one shows the internal call, probe p1).
+- dbarts.h changes in comment only and its token does not move. stan4bart and bartCause need no change (call 21
+  reports one bartCause observation); both may catch the new class.
+- Out of scope: the linear fix (its own slice under dec-B928); refusing input; rbart_vi's test predictions; how
+  every other engine run error displays its call (each shows the internal call, probe p1); setState's wording when
+  it refuses a failed state.
 
 ## Steps
 
 Commits by path, in this order; each builds and passes tests/cpp and the touched tinytest files.
 
-1. Engine check. `NonFiniteSweep`, `Chain::firstNonFinite()`, the statistic helper shared with drawSharedK, the
-   chain sweep counter, the calls in runSweeps and growForestFromRootSweeps, the message. ChiKHyperprior::update
-   loses its NaN branch and gains the assert. Test hook (below). tests/cpp cases.
-2. Divergence flag. The ChiKHyperprior predicate, the per-chain flag, its reset in Sampler::run, the SamplerBase
-   virtual, the bridge attribute, the flat once-per-holder warning, `warnOnKDivergence`, the merges in
-   runWithBurnIn and bart2Negbin, the dbartsPriors.Rd sentence, tests.
-3. Test predictions. `predictTest` and the variance gate in runSweeps; bartcore_run's scratch removal; the two help
-   passages; test-callback.R's channel pins and the new cases.
-4. NEWS: one line under the 1.0-0 entry for the error and the warning. The test-prediction change touches no
-   released surface (bart()'s callback is new in 1.0-0), so it gets no NEWS line.
+1. Engine check. `NonFiniteSweep` with its fields, `Chain::firstNonFinite()`, the statistic helper shared with
+   drawSharedK, the sampling and grow sweep counters (reset by setState), the calls in runSweeps and
+   growForestFromRootSweeps, the message. ChiKHyperprior::update loses its NaN branch and gains the assert. Test
+   hook (below). tests/cpp cases.
+2. The condition. captureExceptions' arm, the carrier in bartcore_run and bartcore_growFromRoot, the flat route's
+   classed raise, `stopNonFiniteSweep`, `withFitCall` at the front doors, dbarts.h's comment on the error,
+   test-sweep-check.R's route cases.
+3. Divergence flag. The ChiKHyperprior predicate, the per-chain flag, its reset in Sampler::run, the SamplerBase
+   virtual, the k-prior write count, the holder flag on both routes, `warnOnKDivergence`, the merges in
+   runWithBurnIn and bart2Negbin, dbarts.h's comment on the warning, the two help sentences, tests.
+4. Test predictions. `predictTest` and the variance gate in runSweeps; bartcore_run's scratch removal keeping the
+   "variance" name; the two help passages; test-callback.R's channel pins and the new cases.
+5. NEWS, under the 1.0-0 entry: the error, naming the change from 0.9-34 (a probit or logistic fit with an offset
+   of about 1e154 or more, or a gaussian fit whose sigma overflows, used to return k = 0 or an infinite sigma
+   silently and now stops with an error), and the warning. The test-prediction change touches no released surface
+   (bart()'s callback is new in 1.0-0), so it gets no NEWS line.
 
-Test hook (step 1). Every natural non-finite route but the offset one closes when the gp and linear slices land,
-so the cases force the check's verdict. One unexported `.Call` test hook, process-wide, like the slow-count and
-test-store hooks, arms "report quantity Q on chain c at its sweep s", one shot. The check reads it with one relaxed
+Test hook (step 1). Natural routes exist for every quantity (Context), and the end-to-end cases use them; the hook
+places a failure at a chosen chain and sweep, which no natural route can. One unexported `.Call` test hook,
+process-wide, like the slow-count and test-store hooks, arms "report quantity Q on chain c at its sweep s" (or grow
+sweep s), one shot. The check reads it with one relaxed
 atomic load per sweep and writes no state, so the sampler stays as the sweep left it. tests/cpp detection cases
 write real non-finite values through the test peer instead (call 20).
 
@@ -313,39 +441,60 @@ Makefile's sources and to its clean recipe by name):
 - The hook on chain 2 of two: on two threads chain 2's error is raised and chain 1 stops at a sweep boundary; on
   one thread chain 1 has finished and chain 2's error is raised. The hook keys on the same counter the message
   prints, so the counter is pinned by runs: the sweep number counts across two runs (run(0, 3) then a failure at
-  the second run's sweep 2 reads "sweep 5").
+  the second run's sweep 2 reads "sweep 5"); after setState the count restarts (a failure at the next run's second
+  sweep reads "sweep 2").
+- Grow sweeps: a NaN written through the test peer into one row of the response before growFromRoot(3) throws
+  NonFiniteSweep with grow set and sweep 1 (grow rebuilds every tree, so a NaN written into the fits alone would be
+  overwritten); the hook at grow sweep 2 throws "grow sweep 2", and the trees afterwards are the ones grown (not single
+  leaves: settleAfterAllocationFailure left nothing to settle). growFromRoot(3) then a run whose second sweep fails
+  reads "sweep 2". A multi-forest grow (two forests) reports the forest. A clean grow throws nothing.
 - Divergence: chi(1.5, Inf) with chain 2's state at k = Inf (taken under any prior since dec-B927; the constant and
   gp leaves draw exactly 0 there, gp's pinned since 7c19846ce; the linear leaf's draw reads as exactly 0 through its
   infinite ridge, which the builder confirms on its base, since linear-leaf-large-offset replaces that draw):
   after run(0, 1) only chain 2 is flagged. Not flagged: a finite scale from the same state, fixed k = Inf, a
   monotone forest, a zero-tree forest under an infinite scale, a sharing group with one sharer's leaves nonzero.
   The flag clears at the next run once setModel gives a finite scale.
-- Test predictions: test rows, `results.testFits` null, no callback: a NaN sentinel written into `totalTestFits` and
-  `combinedVarianceTest` before the run is still there after it, and sigma, training fits and k are bitwise those of
-  the same run storing test fits. A callback naming test with nothing stored gets test fits equal to the stored
-  run's.
+- Test predictions, for each leaf type (constant, monotone, linear, gp) and for a variance forest: test rows,
+  `results.testFits` null, no callback: a NaN sentinel written into `totalTestFits` (and `combinedVarianceTest`)
+  before the run is still there after it, and sigma, training fits, k and the trees are bitwise those of the same
+  run storing test fits. A callback naming test with nothing stored gets test fits equal to the stored run's.
 
 tinytest (a new `test-sweep-check.R`; edits to test-callback.R and test-capi.R; warnings counted with
 withCallingHandlers):
 
+- Natural routes, no hook (Context's table; small n, 5 trees, a few sweeps; the sweep is not pinned): bart() with
+  probit and an offset of 1.7e308 stops with the fitted-values message; gaussian with an offset of 1e300 with the
+  sigma message; probit and logistic with an offset of 1e154, and of 1e300, with the leaf-values message;
+  `variance = TRUE` with an offset of 1e300 stops (class only, since the fitted values fail first); probit with
+  n.grow.sweeps = 2 and an offset of 1.7e308 stops at a grow sweep (not measured: the builder confirms on the base
+  that the grown fits are NaN; if not, the hook carries this case). Each error has class dbartsNonFiniteSweepError
+  and `conditionCall` equal to the bart() call as written. Not stopping, as on the base (critique c3, c5): probit at
+  an offset of 1e150, a fixed k of 1e-300, chi(1.5, 1e-160), y times 1e300, and ordinal at an offset of 1e300 each
+  run to the end.
 - Through the hook, for each family (gaussian, probit, binomial logistic, aft, ordinal, nbinom, multinomial, a BCF
   formula fit, `variance = TRUE`) and each leaf type on gaussian (constant, monotone, linear, gp): bart() stops with
   an error naming "chain 1, sweep" and the quantity; the sigma case on gaussian and aft; the fitted-variances case
   on `variance = TRUE`; the leaf-values case wherever k is drawn. With n.chains = 2 and n.threads = 2, chain 2 is
   named. A bart() fit with n.burn = 5 and a callback counting its draws, the hook armed at sweep 8, stops after the
   callback has seen two draws, and the message names sweep 8.
-- The natural route: probit with an offset of 1e300 stops at an early sweep with the leaf-values message (probe
-  p2 shows it returns k = 0 silently on 3074d6686).
+- The call shown: a dbartsSampler's run() error has `conditionCall` equal to the `sampler$run(...)` call; one from
+  growFromRoot() its call; xbart and rbart_vi (hook armed) their own calls; none is bartcoreSamplerRun.
 - After a forced error, a dbartsSampler disarms the hook and runs again without error, and getState succeeds.
-- Flat route (test-capi.R's `capi_run`): the error begins "dbarts_sampler_run: the fit stopped at chain".
+- Flat route (test-capi.R's `capi_run`): the error has class dbartsNonFiniteSweepError, no call, and a message that
+  begins "the fit stopped at chain" with no "dbarts_sampler_run" in it.
 - Divergence: bart() with warm.start from a state holding k = Inf, under k = chi(1.5, Inf), warns exactly once
-  across its burn and kept runs, class dbartsKDivergenceWarning, naming the chains. A dbartsSampler warns once per
-  run() call. The flat route warns once over two runs on one holder. No warning under chi(1.5, 2) from the same
-  state, under a fixed k = Inf, or under monotone().
+  across its burn and kept runs, class dbartsKDivergenceWarning, naming the chains. A dbartsSampler warns once over
+  three run() calls; after setModel or setLeafPrior gives k a different prior and back to chi(1.5, Inf), it warns
+  once more; after a setLeafPrior equal to the prior in force, it does not. rbart_vi with chi(1.5, Inf), one tree
+  and no signal (critique c8's case, short) warns once. The flat route warns once over two runs on one holder. No
+  warning under chi(1.5, 2) from the same state, under a fixed k = Inf, or under monotone().
 - Test predictions: test-callback.R's "channels" block keeps its structure; under keepFits = FALSE the fields filled
   with no names drop train, test, the variance pair and forestFits, and each name adds its own. keepFits = FALSE
-  with test rows and no callback raises no warning and returns no test element. The C26 identity: a callback naming
-  "train" gives identical values with and without test rows.
+  with test rows and no callback raises no warning and returns no test element. The C26 identity, for a constant,
+  a linear and a gp leaf: a callback naming "train" gives identical values with and without test rows.
+- The "variance" slot: a `variance = TRUE` fit under keepFits = FALSE (a callback naming only "train") still reads
+  as heteroscedastic, and `predict(type = "ppd")` on it behaves as it does on 3074d6686 (the builder records which
+  on the base first); a homoscedastic fit under keepFits = FALSE reads as homoscedastic.
 
 ## Verification
 
@@ -361,7 +510,8 @@ Builder, on arm64 macOS, libraries under scratch/libs/nfsc-*, logs naming the ti
   test-rbart-reproducibility.R and test-xbart-reproducibility.R, unchanged.
 - The cheap chain: `lintr::lint_package()` against the slice library, `air format --check .`,
   tools/check-rc-codoc.R, tools/check-win-drift.R, tools/check-doc-freshness.R, and
-  `Rscript benchmarks/R/mutation-battery.R verify-anchors`, each on its own exit status.
+  `Rscript benchmarks/R/mutation-battery.R verify-anchors`, each on its own exit status. dbarts.h's token: dbarts
+  compiles against the baked DBARTS_C_API_HASH (its static_assert) and `sh tools/check-api-hash.sh` exits 0.
 - Consumers: stan4bart's and bartCause's tinytest suites against the slice library (both call paths this slice
   touches; no change expected).
 - C26 reproduced (probes/c26.R and c26b.R, arm64 macOS, where C26 ran, shipped mode, median of 3). Pass: a callback
@@ -383,46 +533,85 @@ Mutants for the reviewer (each must fail a named test; revert with `touch`):
 1. firstNonFinite skips the forests' totals: the fitted-values cases fail.
 2. The check runs only when `record` holds: the burn-in case fails.
 3. The check moves after storeSample and the callback: the "no draw stored, callback not called" case fails.
-4. update's NaN branch restored and the statistic left out of the check: the leaf-values and offset-1e300 cases
+4. update's NaN branch restored and the statistic left out of the check: the leaf-values and natural offset cases
    fail.
-5. The sweep counted within the run: the two-run "sweep 5" case and bart()'s two-draws case fail.
+5. The sweep counted within the run: the two-run "sweep 5" case and bart()'s two-draws case fail. (5b) setState
+   leaves the counter: the "sweep 2 after setState" case fails. (5c) grow sweeps advance the sampling counter: the
+   "growFromRoot(3) then sweep 2" case fails.
 6. The chain named from 0: the chain-2 cases fail.
 7. The divergence flag drops `kNumLeaves > 0`: the zero-tree case fails.
-8. The flag is not cleared per run: the setModel case fails.
-9. The flat route warns on every run: the two-runs-one-holder case fails.
-10. runWithBurnIn does not merge: the once-per-fit count fails.
+8. The engine flag is not cleared per run: the tests/cpp case in which the flag clears once setModel gives a finite
+   scale fails.
+9. The holder flag is ignored (the bridge attaches every run, and the flat route warns every run): the
+   three-runs and two-runs-one-holder cases fail.
+10. runWithBurnIn drops the burn run's report instead of carrying it: bart()'s warm-start case, which diverges in
+    the burn run, does not warn.
 11. `predictTest` reverts to `record`: the `totalTestFits` sentinel case fails (and the C26 timing).
 12. The variance twin is left ungated: the `combinedVarianceTest` sentinel fails.
 13. bartcore_run keeps its keepFits = FALSE scratch: test-callback.R's channel pins fail.
 14. firstNonFinite checks each sharer's statistic alone instead of the group's standardized sum: the overflowing-sum
     case fails.
+15. growForestFromRootSweeps runs no check: the tests/cpp grow cases and the natural grow case fail.
+16. Sigma left out of firstNonFinite: the tests/cpp sigma case and the natural gaussian-offset case fail.
+17. The variance surface left out of firstNonFinite: the tests/cpp `combinedVariance` case and the hook's
+    fitted-variances case fail.
+18. bartcore_run drops the "variance" name under keepFits = FALSE: the heteroscedastic keepFits = FALSE case fails.
+19. The front doors do not wrap (no `withFitCall`): bart()'s `conditionCall` cases fail.
+20. The carrier is replaced by Rf_error: every class check fails.
+21. The k-prior write count is not bumped (no re-arm): the setModel and setLeafPrior re-arm case fails; bumped on
+    an equal write: the equal-setLeafPrior case fails.
+22. The flat route keeps its "dbarts_sampler_run: " prefix: test-capi.R's message case fails.
 
 ## Cost
 
-- Engine (chain.hpp, model.hpp, sampler.hpp, facade.hpp): about 95 lines added, 6 removed. Bridge
-  (R_interface_bartcore.cpp, C_interface.cpp, the common header): about 30 added, 35 removed. R: about 50 (the
-  warning, two merges, the hook's wrapper in inst/common if the tests share it). Help: about 10. Tests: about 250
-  lines of tests/cpp and 150 of tinytest.
-- One slice, engine tier ([Process by risk](README.md#process-by-risk)): this plan with a blind critique, one opus
-  implementer (about 5 to 7 hours with gates), one opus review running the mutants (about 2 hours), the timing on
+- Engine (chain.hpp, model.hpp, sampler.hpp, facade.hpp): about 110 lines added, 6 removed (the round-1 95, plus
+  the exception's fields, the grow counter and the k-prior write count). Bridge (R_interface_bartcore.cpp,
+  C_interface.cpp, R_interface_exceptions.hpp, the common header): about 40 added, 35 removed. R: about 90 (the
+  warning, two merges, `stopNonFiniteSweep`, `withFitCall` and its sites, the hook's wrapper). Help and header
+  comment: about 30 (dbarts.h about 15, NEWS, three Rd passages). Tests: about 290 lines of tests/cpp (grow cases,
+  leaf types in the sentinel) and 190 of tinytest (the natural routes about 40, calls and re-arming about 20).
+- One slice, engine tier ([Process by risk](README.md#process-by-risk)): this plan, critiqued and revised, one opus
+  implementer (about 6 to 8 hours with gates), one opus review running 22 mutants (about 2.5 hours), the timing on
   the x86 box (about 30 minutes of box time). No exact gates: nothing a fit carries changes.
 
-## Calls for the maintainer
+## Calls taken for ratification
 
-Each changes what a user sees; the plan recommends and does not settle.
+Each changes what a user sees. The maintainer is away; each is taken by recommendation (the critique's and the
+planner's agreeing) and recorded for his ratification. The plan is built as written here.
 
-- Call 7, the sweep number. Recommended: the chain's count since the sampler was made or restored, so the number
-  is the fit's sweep on every route. Alternatives: the count within the run, which reads "sweep 12" for the 512th
-  sweep of a bart() fit and "sweep 1" on every negative-binomial failure; or a run argument giving the run's first
-  sweep in the fit, plumbed through Sampler::run and both bridges, which still restarts on a dbartsSampler.
-- Call 13, how often a hand-driven sampler warns. Recommended: once per run() call on the R route, as the
-  Gaussian-process fallback and slow-count warnings do, once per fit through every front door, and once per holder
-  on the flat route. Alternative: once per sampler on the R route too (a holder flag, like `scaleKeptWarned`); a
-  Gibbs loop calling run(0, 1) then warns once, not at every step, but the R route stops reading as its two
-  sibling warnings do.
-- Call 5, the variance surface. Recommended: a non-finite fitted variance stops the fit, as "a fitted value" reads.
-  Alternative: leave it out; the mean fits then go non-finite on the next sweep and stop there, after one draw
-  with NaN variances is stored.
+- Call A, an overflowing k statistic stops the fit (critique finding 1). Taken: stop. From an offset of about 1e154
+  on a probit or logistic fit (measured onset, critique c3: finite statistic at 1e150, overflow on every draw from
+  1e154 to 1e305), the leaves' sum of squares passes the largest double, k's draw gives 0, and the fit stops. 0.9-34
+  and the base return k = 0 and finite fits there with no message; those fits carry nothing (correlation with the
+  offset-0 fit 0.16 at 1e154, 0 at 1e300, critique c4), and k = 0 is not the posterior's k. NEWS names the change
+  from 0.9-34. Alternative: treat an infinite statistic as k's limit (k = 0, today's behavior) and check only NaN;
+  the cost is that those fits keep returning meaningless values silently. dec-B928's evidence listed these fits as
+  "finite, k = 0", so the ruling did not see that they would stop.
+- Call B, the condition and its call (critique finding 8; round 1's planner's call 22). Taken: a classed R error,
+  dbartsNonFiniteSweepError, raised with the call of the function the user called (bart(), bartBT, xbart,
+  rbart_vi, a sampler's run() or growFromRoot()), and on the flat route with no call and without the
+  `dbarts_sampler_run: ` prefix (dec-B920: no internal names). Alternatives: the status quo,
+  `Error in bartcoreSamplerRun(.self, numBurnIn, numSamples, callback) :` and `dbarts_sampler_run: ...`, which
+  costs nothing; or no call on every route (`Error: the fit stopped ...`), which needs no front-door wrapping (about
+  15 fewer R lines) and matches the `call. = FALSE` the package uses for most of its own refusals. Every other
+  engine error keeps its display.
+- Call 13, how often the divergence warning comes (critique finding 2). Taken: once per sampler on the R route, as
+  on the flat route, re-armed when a write changes k's prior; rbart_vi and hand-driven samplers then warn once.
+  Alternative (round 1's recommendation): once per run() call, the two sibling warnings' rule, with a merge added to
+  rbart_vi so its Gibbs loop warns once; a hand-driven loop of run(0, 1) would then warn at every step, carrying no
+  news since a diverged chain stays diverged.
+- Call 7, the sweep number. Taken: the chain's count of sampling sweeps since the sampler was created or restored
+  (setState returns it to 0; a warm start builds a new sampler), so the number is the fit's sweep on every route.
+  Grow sweeps have their own count within each growFromRoot call and read "grow sweep 2"; they do not advance the
+  sampling count. Alternatives: the count within the run, which reads "sweep 12" for the 512th sweep of a bart()
+  fit and "sweep 1" on every negative-binomial failure; or a run argument giving the run's first sweep in the fit,
+  plumbed through Sampler::run and both bridges, which still restarts on a dbartsSampler. For grow sweeps: one
+  counter shared with sampling sweeps, which makes a grown fit's first sampling sweep "sweep 4" after three grow
+  sweeps.
+- Call 5, the variance surface. Taken: a non-finite fitted variance stops the fit, as "a fitted value" reads; under
+  a variance forest sigma is pinned at 1, so without it a heteroscedastic fit has no scale check. Alternative: leave
+  it out; the mean fits then go non-finite on the next sweep and stop there, after one draw with NaN variances is
+  stored.
 
 ## Planner's calls
 
@@ -434,9 +623,10 @@ Each changes what a user sees; the plan recommends and does not settle.
    every model, at a softmax per row for multinomial and a blend pass for BCF.
 3. A separate pass. Alternative: fold into finalizeTotalFits or the gaussian sigma draw (see Design, 1).
 4. k's statistic is checked only where it is read. Alternative: every forest's. A fixed-k forest gathers none.
-5. See [Calls for the maintainer](#calls-for-the-maintainer).
-6. Warm-start sweeps run the same check. Alternative: none there, leaving update a NaN case to define.
-7. See [Calls for the maintainer](#calls-for-the-maintainer).
+5. See [Calls taken for ratification](#calls-taken-for-ratification).
+6. Grow sweeps run the same check, with their own tests and mutant 15. Alternative: none there, leaving update a
+   NaN case to define.
+7. See [Calls taken for ratification](#calls-taken-for-ratification).
 8. A named exception type. Alternative: a plain std::runtime_error, which tests can match only by text.
 9. The cause sentence is fixed text that varies only between a drawn and a fixed k. Alternative: pick the cause
    from the offset's size or k's value, a threshold.
@@ -446,7 +636,7 @@ Each changes what a user sees; the plan recommends and does not settle.
     caller it would be dead code.
 12. The divergence flag is per run. Alternative: sticky for the chain's life, which would name a chain that a
     finite prior has since brought back.
-13. See [Calls for the maintainer](#calls-for-the-maintainer).
+13. See [Calls taken for ratification](#calls-taken-for-ratification).
 14. `kNumLeaves > 0` in the divergence trigger. Alternative: the branch alone, which flags every zero-tree forest.
 15. bartcore_runWithCallback attaches no divergence attribute, as it attaches no tally. Alternative: attach and
     warn there too.
@@ -457,10 +647,36 @@ Each changes what a user sees; the plan recommends and does not settle.
     what a flat caller naming only DBARTS_DRAW_VARIANCE receives.
 19. Under keepFits = FALSE, train, the variance pair and forestFits follow the names as well as test (dec-B790's rule
     and C26's option (b)). Alternative: only test, keeping copies nobody reads.
-20. A test hook that forces the check's verdict, with real values in tests/cpp. Alternative: natural routes only;
-    every one but the offset route closes when the gp and linear slices land.
+20. Natural routes end to end for every quantity, a test hook for chain and sweep placement, real values in
+    tests/cpp. Alternative: natural routes only, which cannot place a failure at a chosen chain or sweep.
 21. Reported, not acted on: bartCause's k search fits under chi(1, Inf) for a fifth of the run and takes
     `range(fit.init$k)`; a diverged initial fit now warns there, and its k range was already broken (Inf). Whether
     bartCause guards it is bartCause's question.
-22. The error keeps the display every engine run error has (the internal call, probe p1). Alternative:
-    `Rf_errorcall(R_NilValue, ...)` for run errors, a change to every engine error, outside this slice.
+22. See call B, [Calls taken for ratification](#calls-taken-for-ratification).
+23. The holder's flag is set when the bridge attaches the report, not when R shows the warning; a handler that
+    muffles it uses it up, as a handler uses up the flat route's slow-count warning. Alternative: an R-side flag set
+    after warning() returns, which cannot tell a muffled warning from a shown one.
+24. The k-prior write count lives in the engine, bumped by a write that differs from the prior in force.
+    Alternative: re-arm in each bridge setter by hand, which a new setter can miss.
+25. Finding 10's gaps (an overflow only when reported, timing-dependent chain naming, setState's wording) are stated
+    in Design 1, not closed. Alternative: check `combinedFits()` and the offset sum (call 2's alternative), and
+    reword the state check's refusal in this slice.
+
+## Critique and revision
+
+Blind critique, 2026-12-13 (scratch/nfsc-crit/report.md; its probes in scratch/nfsc-crit/probes, run on
+scratch/libs/nfsc-crit, built from 3074d6686; read, not rerun). Each finding and how this revision takes it:
+
+1. An overflowing statistic stops fits from about 1e154: taken, call A, the onset in Context, a NEWS line.
+2. Once per fit is false for rbart_vi: taken, call 13 is now once per sampler.
+3. dbarts.h does not document the error or the warning: taken, comment paragraphs, token unchanged.
+4. Grow sweeps are untested and their count undefined: taken, tests/cpp and tinytest cases, mutant 15, call 7.
+5. Natural routes exist for every quantity: taken, Context's table, end-to-end cases without the hook.
+6. The "variance" name under keepFits = FALSE: taken, Design 5, a test and mutant 18.
+7. The stale gp premise: taken, Context and Constraints corrected.
+8. The error's display: taken, call B, a classed condition with the front door's call.
+9. No hang on any probed route: confirms planner's call 1; recorded in Design 1.
+10. Smaller gaps: stated in Design 1 (call 25), not closed.
+
+Also taken: the bitwise sentinel across leaf types (tests/cpp and the C26 identity) and the four added mutants (15
+to 18). Rejected: none.
