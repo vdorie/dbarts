@@ -2,7 +2,7 @@
 
 Status: dbarts side (D1 to D3) LANDED 2026-12-09, commits 2ad93e34f to 7e0776372 ([Landing note](#landing-note)).
 stan4bart S1 LANDED on stan4bart main (4e0a290); S2 LANDED 2026-12-10 on stan4bart main, commits 1552f05 to
-19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)); D4 LANDED 2026-12-12 on dbarts main, commits 24bbda567 to 87d922588 (bart()'s compiled callback; [Landing note](#landing-note)). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
+19ff892; S3 LANDED 2026-12-11, commits 1691dc3 to 2295f0e; bartCause B1 LANDED (bartCause ce3bc08); S4 LANDED 2026-12-12 on stan4bart main, commits 3240dfe to c165d4b (the compiled callback takes the pointer and `n.callback.values`; [Landing note](#landing-note)); D4 LANDED 2026-12-12 on dbarts main, commits 24bbda567 to 87d922588 (bart()'s compiled callback; [Landing note](#landing-note)). The plan is done: its callback surface and index fixes landed on dbarts, commits 1d8ace0b9 to 26f55dddb, and on stan4bart, commits 4eda0a4 to 6133c33 on its main 9aa04c9 (dec-A552). Planned 2026-11-11 and revised after its blind critique (round 1). Route (b), the cores default and the
 user's R callback ruled 2026-11-11, and per-chain values on a copy ruled (a) the same day; the compiled
 callback planned at the maintainer's request (S4). Amended 2026-12-11 for dec-B801 and dec-B802: S4 was built
 on stan4bart branch compiled-callback (tip 745460f) from the earlier S4 text and is reworked as listed under S4;
