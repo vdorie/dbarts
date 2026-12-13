@@ -243,36 +243,47 @@ The procedure around those edits, as practiced:
    gate logs (below, Reviewer checklist) and runs its own mutants and
    probes, against the slice's own library. `--preclean` on every engine commit: a stale
    object silently fails the bitwise gates.
-3. Records commit on the branch (a fast-forward keeps its hashes), then
-   push the branch and open its pull request into main (dec-B929). The pull
-   request's triggers and path filters start every workflow its diff owes,
-   the cpp-leak job (tests/cpp under ASAN and UBSAN with the leak
-   sanitizer), sanitizers and equivalence.yaml among them; nothing else is
-   dispatched by hand. A slice that changes who owns memory in the bridge,
-   or engine resources reached from R, also dispatches valgrind.yaml on the
-   branch with its default input, `run=full` (the whole suite; nightly runs
-   only the files in `.github/valgrind-targeted.txt`), the only check that
-   sees a leak on the R-loaded path; valgrind is dispatched by hand until
-   it runs on pull requests. There is no x86 leg: the x86 bench box is for
-   timings, new SIMD kernels, and statistical readings that must be taken
-   on x86 (a mixing bound read on both machines, say), not for landing
-   gates (dec-B769). Land with `.claude/scripts/land-pr.mjs`: it
-   fast-forwards main to the head and pushes main only when main is an
-   ancestor of the head and every owed check passed on that head; GitHub
-   then marks the pull request merged. If main moved by records commits
-   only, rebase, push the result as a new branch `<branch>-r<k>` and land
-   with `--carry-from <old head>`: a check whose filter ignores every file
-   that differs keeps its result, the rest rerun. If main moved by code, the
-   rebased branch takes a new pull request and a full run. Records cite only
+3. When the feature is complete (Process by risk), rebase onto
+   `origin/main` (re-gating what the rebase touches), write the records
+   commit on the branch (a fast-forward keeps its hashes), then push the
+   branch and open its pull request into main (dec-B929). The pull
+   request's triggers and path filters start every workflow its diff owes;
+   for an engine landing the cpp-leak job (tests/cpp under ASAN and UBSAN
+   with the leak sanitizer), sanitizers and equivalence.yaml are among them.
+   Nothing is dispatched by hand except a workflow the merge script reports
+   never started, and valgrind: a slice that changes who owns memory in the
+   bridge, or engine resources reached from R, also dispatches valgrind.yaml
+   on the branch with its default input, `run=full` (the whole suite;
+   nightly runs only the files in `.github/valgrind-targeted.txt`), the only
+   check that sees a leak on the R-loaded path, before the merge script
+   starts; valgrind is dispatched by hand until it runs on pull requests.
+   There is no x86 leg: the x86 bench box is for timings, new SIMD kernels,
+   and statistical readings that must be taken on x86 (a mixing bound read
+   on both machines, say), not for landing gates (dec-B769). Land with
+   `.claude/scripts/land-pr.mjs`: it fast-forwards main to the head and
+   pushes main only when main is an ancestor of the head and every owed
+   check passed on that head; GitHub then marks the pull request merged. If
+   main moved by records commits only, rebase, rewrite the records commit
+   for the new hashes, push the result as a new branch `<branch>-r<k>` and
+   land with `--carry-from <the pull request's head>`: a check whose filter
+   ignores every file that differs keeps its result, the rest rerun. The old
+   branch holds a records commit rewritten only for its hashes, a pre-rebase
+   copy that counts as merged, so it is deleted without asking (Git, pushes
+   and deletion in the ruleset). If main moved by code, the rebased branch
+   takes a new pull request, the old one closed naming it; every owed check
+   runs again (valgrind dispatched again where owed). Records cite only
    hashes that end up ancestors of `origin/main` (`git merge-base
    --is-ancestor`); a rebase renames them.
-4. Clean up the worktree and its library only after the push succeeded,
-   each deletion its own command on a literal path; never read a merge's or
-   push's status through a pipe: `git merge --ff-only X | tail -1` reports
-   tail's exit status, not the merge's.
+4. Clean up the worktree and its library only after the merge script
+   landed it (exit 0, "landed: <sha> is pushed to main"), each deletion its
+   own command on a literal path; never read a merge's or push's status
+   through a pipe: `git merge --ff-only X | tail -1` reports tail's exit
+   status, not the merge's.
 5. Watch CI on main to green (below), then delete the merged branch, and
-   any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). The next engine feature branches off a main whose engine CI is
-   green; an R-surface feature need not wait.
+   any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
+   the script left the pull request open, close it with a comment naming
+   main's sha. The next engine feature branches off a main whose engine CI
+   is green; an R-surface feature need not wait.
 
 Each session closes out (dec-B629). The maintainer calls a wind-down: no
 new work starts and the lines in flight finish. Then every agent-made call
@@ -453,8 +464,8 @@ main; a dispatch runs from any branch the file is on
 
 Reading a red run: "cancelled" usually means a step hit its
 `timeout-minutes`: a job that hits its limit leaves its step cancelled, not
-failed; it is a timeout, never rerun to green. Compare the duration to the limit before rerunning. A
-red that goes green on a same-commit rerun is the runner-hardware class,
+failed. A timeout is never rerun to green: compare the duration to the
+limit and read the step timings. A red that goes green on a same-commit rerun is the runner-hardware class,
 and the same-commit rerun is the first probe. A Linux-only red with macOS
 and Windows green is the BLAS/platform class. Either way the fix is
 host-independent code, never a retry, and the red run stays red in
