@@ -894,16 +894,6 @@ public:
     return false;
   }
 
-  /// Moves the k prior revision where the k priors in force differ from the
-  /// last run's, however they were written; the first run only records them.
-  void noteKPriors() {
-    kPriorsInForce_.clear();
-    for (const auto& chain : chains_) chain->appendKPriors(kPriorsInForce_);
-    if (kPriorsInForce_ == kPriorsLastRun_) return;
-    if (!kPriorsLastRun_.empty()) ++kPriorRevision_;
-    kPriorsLastRun_.swap(kPriorsInForce_);
-  }
-
   /// Points each per-draw array channel the fit carries, \p channels names and
   /// \p chainResults leaves null at one draw of scratch per chain, chain c's at
   /// the c-th block, with that channel's stride set to zero. Every chain
@@ -3478,6 +3468,16 @@ public:
 
 private:
   friend struct TestPeer;
+
+  /// Moves the k prior revision where the k priors in force differ from the
+  /// last run's, however they were written; the first run only records them.
+  void noteKPriors() {
+    kPriorsInForce_.clear();
+    for (const auto& chain : chains_) chain->appendKPriors(kPriorsInForce_);
+    if (kPriorsInForce_ == kPriorsLastRun_) return;
+    if (!kPriorsLastRun_.empty()) ++kPriorRevision_;
+    kPriorsLastRun_.swap(kPriorsInForce_);
+  }
 
   /// The store's cut grid, its weights and everything quantized against it,
   /// copied so that a grid installed for a while can be taken out again byte
