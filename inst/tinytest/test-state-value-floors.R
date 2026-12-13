@@ -166,7 +166,16 @@ infinite[[1L]]$forests[[1L]]$k <- Inf
 expect_true(flat$copy()$installTrees(infinite))
 stuck <- flat$copy()
 expect_true(stuck$setState(infinite))
-run <- stuck$run(0L, 3L)
+# the run warns, once, that k grew without bound
+warned <- 0L
+run <- withCallingHandlers(
+  stuck$run(0L, 3L),
+  dbartsKDivergenceWarning = function(w) {
+    warned <<- warned + 1L
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(warned, 1L)
 expect_identical(run$k, rep(Inf, 3L))
 expect_equal(as.vector(run$train), rep(mean(range(y)), 3L * n))
 
@@ -399,7 +408,16 @@ for (scale in c(Inf, 2)) {
   edited <- gpLeaf$state
   edited[[1L]]$forests[[1L]]$k <- Inf
   expect_true(gpLeaf$setState(edited), info = scale)
-  run <- gpLeaf$run(0L, 3L)
+  # under the infinite scale the run warns, once, that k grew without bound
+  warned <- 0L
+  run <- withCallingHandlers(
+    gpLeaf$run(0L, 3L),
+    dbartsKDivergenceWarning = function(w) {
+      warned <<- warned + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(warned, if (is.finite(scale)) 0L else 1L, info = scale)
   expect_equal(as.vector(run$train[, 1L]), rep(mean(range(y)), n), info = scale)
   if (is.finite(scale)) {
     expect_true(all(is.finite(run$k) & is.finite(run$train)), info = scale)

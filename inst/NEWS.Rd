@@ -710,9 +710,9 @@
             indicator columns and no level code reached a user.
       \item A fit stops with an error, of class
             \code{dbartsNonFiniteSweepError}, when a sweep leaves the
-            fitted values, \code{sigma}, the fitted variances or the leaf
-            values no longer finite. The error names the chain and the
-            sweep. 0.9-34 went on silently: a probit or logistic fit with an
+            fitted values, \code{sigma} or the fitted variances no longer
+            finite, or the leaf values too large for \code{k} to be drawn.
+            The error names the chain and the sweep. 0.9-34 went on silently: a probit or logistic fit with an
             offset of about 1e154 or more returned a \code{k} of 0, and a
             gaussian fit whose \code{sigma} overflowed returned an infinite
             \code{sigma}.

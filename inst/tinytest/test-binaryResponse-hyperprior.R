@@ -133,8 +133,22 @@ fitRunaway <- function(family, n.burn = 100L, n.samples = 100L, ...) {
     ...
   )
 }
+# a k that reaches infinity warns once a fit, or once a sampler run on its own
+countDivergence <- function(expr) {
+  warned <- 0L
+  value <- withCallingHandlers(
+    expr,
+    dbartsKDivergenceWarning = function(w) {
+      warned <<- warned + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(value = value, warned = warned)
+}
 for (family in c("probit", "logistic")) {
-  bartFit.runaway <- fitRunaway(family, seed = 99L)
+  runaway <- countDivergence(fitRunaway(family, seed = 99L))
+  expect_identical(runaway$warned, 1L, info = family)
+  bartFit.runaway <- runaway$value
   k.runaway <- bartFit.runaway$k
   atInfinity <- is.infinite(k.runaway)
   expect_false(anyNA(k.runaway))
@@ -153,11 +167,15 @@ for (family in c("probit", "logistic")) {
 bartFit.runaway$fit$storeState()
 state.runaway <- bartFit.runaway$fit$state
 expect_true(is.infinite(state.runaway[[1L]]$forests[[1L]]$k))
-bartFit.restored <- fitRunaway("logistic", n.burn = 0L, seed = 1L)
-bartFit.restored$fit$setState(state.runaway)
-bartFit.restored$fit$storeState()
-expect_true(is.infinite(bartFit.restored$fit$state[[1L]]$forests[[1L]]$k))
-samples.restored <- bartFit.restored$fit$run(0L, 5L)
+restored <- countDivergence({
+  bartFit.restored <- fitRunaway("logistic", n.burn = 0L, seed = 1L)
+  bartFit.restored$fit$setState(state.runaway)
+  bartFit.restored$fit$storeState()
+  expect_true(is.infinite(bartFit.restored$fit$state[[1L]]$forests[[1L]]$k))
+  bartFit.restored$fit$run(0L, 5L)
+})
+expect_identical(restored$warned, 1L)
+samples.restored <- restored$value
 expect_true(all(is.infinite(samples.restored$k)))
 expect_true(all(abs(samples.restored$train - testData$offset) < 1e-12))
 
@@ -172,16 +190,22 @@ expect_equal(
 bartFit.loaded$fit$storeState()
 expect_true(is.infinite(bartFit.loaded$fit$state[[1L]]$forests[[1L]]$k))
 
-bartFit.warm <- fitRunaway(
+warm <- countDivergence(fitRunaway(
   "logistic",
   n.burn = 0L,
   n.samples = 5L,
   seed = 1L,
   warm.start = bartFit.runaway
-)
+))
+expect_identical(warm$warned, 1L)
+bartFit.warm <- warm$value
 expect_true(all(is.infinite(bartFit.warm$k)))
 expect_true(all(abs(bartFit.warm$yhat.train - testData$offset) < 1e-12))
 rm(
+  countDivergence,
+  runaway,
+  restored,
+  warm,
   bartFit.warm,
   bartFit.loaded,
   serialized,

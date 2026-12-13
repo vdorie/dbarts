@@ -358,8 +358,41 @@ armSweepCheck(NULL)
 expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_identical(conditionCall(caught), rbartCall)
 
+# bartBT, pdbart and pd2bart show their own calls, not the fit inside them
+wrappers <- list(
+  quote(bartBT(x, y, ntree = 5L, ndpost = 5L, nskip = 5L, verbose = FALSE)),
+  quote(pdbart(
+    x,
+    y,
+    xind = 1L,
+    pl = FALSE,
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    verbose = FALSE
+  )),
+  quote(pd2bart(
+    x,
+    y,
+    xind = 1:2,
+    pl = FALSE,
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    verbose = FALSE
+  ))
+)
+for (call in wrappers) {
+  info <- as.character(call[[1L]])
+  armSweepCheck("fitted values", 1L, 3)
+  caught <- caughtBy(call)
+  armSweepCheck(NULL)
+  expect_inherits(caught, "dbartsNonFiniteSweepError", info = info)
+  expect_identical(conditionCall(caught), call, info = info)
+}
+
 armSweepCheck(NULL)
-rm(sampler, after, caught, counter)
+rm(sampler, after, caught, counter, wrappers, call, info)
 
 # ---- a k that grew without bound warns once per sampler ----
 
@@ -475,6 +508,69 @@ fit <- countDivergence(bart(
 ))
 expect_identical(fit$chains, list(2L))
 
+# three chains of four name each, in one sentence
+fourChains <- dbarts(
+  y ~ x1 + x2,
+  d,
+  n.trees = 5L,
+  leaf.prior = improper,
+  control = dbartsControl(
+    n.chains = 4L,
+    n.threads = 1L,
+    updateState = FALSE,
+    n.samples = 2L
+  )
+)
+invisible(fourChains$run(0L, 1L))
+fourChains$storeState()
+state <- fourChains$state
+for (chain in 1:3) {
+  state[[chain]]$forests[[1L]]$k <- Inf
+}
+expect_true(fourChains$setState(state))
+three <- countDivergence(fourChains$run(0L, 2L))
+expect_identical(
+  three$messages,
+  paste0(
+    "k grew without bound in chains 1, 2 and 3, so their trees add nothing ",
+    "to the fit. k's prior, chi(1.5, Inf), is improper; give it a finite ",
+    "scale, such as chi(1.5, 2)."
+  )
+)
+expect_identical(three$chains, list(1:3))
+
+# a negative binomial fit, whose kept draws run one at a time, and xbart
+# warn once each; one tree and no signal take k to infinity
+set.seed(3L)
+counts <- data.frame(y = rpois(n, 3), x1 = runif(n))
+nbinomFit <- countDivergence(bart(
+  y ~ x1,
+  counts,
+  family = "nbinom",
+  k = chi(1.5, Inf),
+  n.trees = 1L,
+  n.samples = 1500L,
+  n.burn = 1500L,
+  n.chains = 1L,
+  verbose = FALSE
+))
+expect_identical(length(nbinomFit$warnings), 1L)
+set.seed(3L)
+noise <- data.frame(y = rnorm(n), x1 = runif(n))
+xbartFit <- countDivergence(xbart(
+  y ~ x1,
+  noise,
+  k = list(dbartsPriors$chi(1.5, Inf)),
+  n.trees = 1L,
+  n.samples = 1500L,
+  n.burn = c(1500L, 1500L),
+  n.reps = 1L,
+  n.test = 2L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+expect_identical(length(xbartFit$warnings), 1L)
+
 # rbart_vi with one tree and no signal under an improper k prior: k grows
 # until every leaf is 0, and the fit, a run of one draw at each of its steps,
 # warns once
@@ -494,4 +590,21 @@ rbartFit <- countDivergence(rbart_vi(
 ))
 expect_identical(length(rbartFit$warnings), 1L)
 
-rm(sampler, runs, burnOnly, again, quiet, donor, fit, rbartFit, noise)
+rm(
+  sampler,
+  runs,
+  burnOnly,
+  again,
+  quiet,
+  donor,
+  fit,
+  fourChains,
+  state,
+  chain,
+  three,
+  counts,
+  nbinomFit,
+  xbartFit,
+  rbartFit,
+  noise
+)
