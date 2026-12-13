@@ -7,7 +7,7 @@
 
 #include <cmath>     // nan
 #include <cstdio>    // snprintf
-#include <cstring>   // memcpy, strcmp
+#include <cstring>   // memcpy, strcmp, strncmp
 #include <stdexcept> // runtime_error
 
 #include <external/Rinternals.h>
@@ -159,6 +159,8 @@ const HelperKind helperKinds[] = {
 /// parameter names and a leading "::"; "index", "loglik", "channels" and
 /// "noop"; and "negative", "positive" and "throw", which fail at chain 2,
 /// draw 3. And pointers dbarts refuses:
+/// "context-numeric", "context-character", "context-list", "context-data-frame"
+/// and "context-function", mean with a context that is no external pointer.
 /// "text", recording the arguments of the flat API's draw callback;
 /// "recorded-double", recording the return type double; "recorded-three",
 /// recording a third argument after the two expected; "major", mean tagged
@@ -176,6 +178,29 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
   if (std::strcmp(kind, "mean") == 0) {
     SEXP context = PROTECT(R_MakeExternalPtr(
       const_cast<double*>(&contextValue), R_NilValue, R_NilValue));
+    SEXP result = dbarts_makeFitCallbackPointer(writeMean, context);
+    UNPROTECT(1);
+    return result;
+  }
+
+  if (std::strncmp(kind, "context-", 8) == 0) {
+    const char* what = kind + 8;
+    SEXP context = R_NilValue;
+    if (std::strcmp(what, "numeric") == 0) {
+      context = Rf_allocVector(REALSXP, 3);
+    } else if (std::strcmp(what, "list") == 0) {
+      context = Rf_allocVector(VECSXP, 1);
+    } else if (std::strcmp(what, "data-frame") == 0) {
+      context = Rf_allocVector(VECSXP, 1);
+      Rf_setAttrib(context, R_ClassSymbol, Rf_mkString("data.frame"));
+    } else if (std::strcmp(what, "character") == 0) {
+      context = Rf_mkString("a");
+    } else if (std::strcmp(what, "function") == 0) {
+      context = Rf_findFun(Rf_install("mean"), R_BaseEnv);
+    } else {
+      Rf_error("internal error: no test callback '%s'", kind);
+    }
+    PROTECT(context);
     SEXP result = dbarts_makeFitCallbackPointer(writeMean, context);
     UNPROTECT(1);
     return result;

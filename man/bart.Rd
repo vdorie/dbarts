@@ -671,6 +671,57 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
                  n.trees = 10L, n.threads = 1L)
 fit.bcf$n.forests
 modulatingFit <- dbarts::extract(fit.bcf, type = "forest", forest = 2L)
+
+\dontrun{
+## A compiled callback, by either route: the mean of the training fits at
+## each draw, compiled in this session right before the fit. Nothing in it
+## may call R.
+set.seed(2)
+x.cb <- matrix(runif(100), 50, 2)
+y.cb <- x.cb[,1] + rnorm(50, 0, 0.2)
+
+## 1. RcppXPtrUtils::cppXPtr, which reads the signature from the text
+mean.fit <- RcppXPtrUtils::cppXPtr(
+  "int meanFit(const dbarts_draw& draw, dbarts_draw_result& result) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < draw.numObservations; ++i)
+      sum += draw.train[i];
+    result.values[0] = sum / static_cast<double>(draw.numObservations);
+    return 0;
+  }",
+  depends = "dbarts",
+  includes = "#include <dbarts/dbarts.h>")
+fit <- bart(x.cb, y.cb, callback = mean.fit, n.callback.values = 1L,
+            callback.channels = "train", n.chains = 2L, n.threads = 1L, verbose = FALSE)
+dim(fit$callback) # one row per draw, the chains stacked
+
+## 2. dbarts_makeFitCallbackPointer, which can hand the function a context:
+## here an external pointer to a number the function adds to the mean
+Rcpp::sourceCpp(code = "
+// [[Rcpp::depends(dbarts)]]
+#include <Rcpp.h>
+#include <dbarts/dbarts.h>
+static double shift = 100.0;
+int meanShifted(const dbarts_draw& draw, dbarts_draw_result& result) {
+  double sum = 0.0;
+  for (std::size_t i = 0; i < draw.numObservations; ++i)
+    sum += draw.train[i];
+  result.values[0] = sum / static_cast<double>(draw.numObservations) +
+    *static_cast<const double*>(result.context);
+  return 0;
+}
+// [[Rcpp::export]]
+SEXP meanShiftedCallback() {
+  SEXP context = PROTECT(R_MakeExternalPtr(&shift, R_NilValue, R_NilValue));
+  SEXP result = dbarts_makeFitCallbackPointer(meanShifted, context);
+  UNPROTECT(1);
+  return result;
+}")
+fit <- bart(x.cb, y.cb, callback = meanShiftedCallback(),
+            n.callback.values = 1L, callback.channels = "train",
+            n.chains = 2L, n.threads = 1L, verbose = FALSE)
+range(fit$callback) # near 100 plus the mean of y.cb
+}
 }
 \keyword{nonparametric}
 \keyword{tree}

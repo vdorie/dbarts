@@ -28,6 +28,8 @@ Suggests:
   rmarkdown,
   tinytest (>= 1.4.3),
   Matrix,
+  Rcpp,
+  RcppXPtrUtils,
   survival,
   splines
 VignetteBuilder: knitr, rmarkdown

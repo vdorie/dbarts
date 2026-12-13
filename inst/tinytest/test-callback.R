@@ -46,6 +46,9 @@ compiledAs <- paste0(
   "and dbarts calls ",
   "'int f(const dbarts_draw& draw, dbarts_draw_result& result)'"
 )
+contextRefusal <- paste0(
+  "the context of 'callback' must be an external pointer or NULL; it is "
+)
 refusals <- list(
   list(callback = "a function", pattern = notPointer),
   list(callback = list(fn = testCallback("mean")), pattern = notPointer),
@@ -74,6 +77,26 @@ refusals <- list(
   list(
     callback = testCallback("major"),
     pattern = "'callback' was built against version 2 of dbarts.h, and this "
+  ),
+  list(
+    callback = testCallback("context-numeric"),
+    pattern = paste0(contextRefusal, "a numeric vector")
+  ),
+  list(
+    callback = testCallback("context-character"),
+    pattern = paste0(contextRefusal, "a character vector")
+  ),
+  list(
+    callback = testCallback("context-list"),
+    pattern = paste0(contextRefusal, "a list")
+  ),
+  list(
+    callback = testCallback("context-data-frame"),
+    pattern = paste0(contextRefusal, "a data frame")
+  ),
+  list(
+    callback = testCallback("context-function"),
+    pattern = paste0(contextRefusal, "a function")
   ),
   list(
     callback = unserialize(serialize(testCallback("mean"), NULL)),

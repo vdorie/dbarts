@@ -108,6 +108,38 @@ bool recordedTypeMatches(SEXP typeExpr, SEXP argsExpr, std::string& recorded) {
   return matches;
 }
 
+/// The context held by a pointer from dbarts_makeFitCallbackPointer, which
+/// holds the function's address and the context; cppXPtr's holds nothing, and
+/// has R_NilValue for a context.
+SEXP heldContext(SEXP pointerExpr) {
+  SEXP heldExpr = R_ExternalPtrProtected(pointerExpr);
+  return TYPEOF(heldExpr) == VECSXP && XLENGTH(heldExpr) == 2
+           ? VECTOR_ELT(heldExpr, 1)
+           : R_NilValue;
+}
+
+/// What \p expr is, in the words of an R user and with its article.
+const char* describeType(SEXP expr) {
+  switch (TYPEOF(expr)) {
+  case LGLSXP: return "a logical vector";
+  case INTSXP:
+  case REALSXP: return "a numeric vector";
+  case CPLXSXP: return "a complex vector";
+  case STRSXP: return "a character vector";
+  case RAWSXP: return "a raw vector";
+  case VECSXP:
+    return Rf_inherits(expr, "data.frame") ? "a data frame" : "a list";
+  case CLOSXP:
+  case BUILTINSXP:
+  case SPECIALSXP: return "a function";
+  case ENVSXP: return "an environment";
+  case SYMSXP: return "a name";
+  case LANGSXP: return "a call";
+  case S4SXP: return "an S4 object";
+  default: return "an object of another kind";
+  }
+}
+
 /// Raises the refusal of \p pointerExpr unless it is a fit callback pointer
 /// this dbarts can call. Every refusal is raised with no call, so it reads as
 /// the refusal of the function the argument was given to.
@@ -130,6 +162,10 @@ void checkFitCallbackPointer(SEXP pointerExpr) {
                    "dbarts.h, and this dbarts takes version %d; rebuild it "
                    "against the installed dbarts", tag + prefixLength,
                    DBARTS_C_API_MAJOR);
+    SEXP contextExpr = heldContext(pointerExpr);
+    if (contextExpr != R_NilValue && TYPEOF(contextExpr) != EXTPTRSXP)
+      Rf_errorcall(R_NilValue, "the context of 'callback' must be an external "
+                   "pointer or NULL; it is %s", describeType(contextExpr));
     return;
   }
 
@@ -197,14 +233,9 @@ FitCallbackRun::FitCallbackRun(SEXP pointerExpr, size_t length, double* values,
     numSamples_(numSamples), firstDraw_(firstDraw), failures_(numChains) {
   // the address holds the function's, in R's memory or on cppXPtr's heap
   std::memcpy(&function_, R_ExternalPtrAddr(pointerExpr), sizeof function_);
-  // dbarts_makeFitCallbackPointer's pointer holds the function's address and
-  // the context; cppXPtr's holds nothing
-  SEXP heldExpr = R_ExternalPtrProtected(pointerExpr);
-  SEXP contextExpr = TYPEOF(heldExpr) == VECSXP && XLENGTH(heldExpr) == 2
-                       ? VECTOR_ELT(heldExpr, 1)
-                       : R_NilValue;
-  if (TYPEOF(contextExpr) == EXTPTRSXP)
-    context_ = R_ExternalPtrAddr(contextExpr);
+  // the check has left the context NULL or an external pointer
+  SEXP contextExpr = heldContext(pointerExpr);
+  if (contextExpr != R_NilValue) context_ = R_ExternalPtrAddr(contextExpr);
 }
 
 int FitCallbackRun::call(void* context, const dbarts_draw* draw) noexcept {
