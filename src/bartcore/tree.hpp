@@ -1389,9 +1389,13 @@ public:
                                 (node.rule.categoryDirections() >> i) & 1));
         }
       } else {
+        // an ordered factor's value counts its levels from 1, as getTrees'
+        // does; its stored cut counts level codes from 0
         ext_printf("ORDRule: (%d)=%f", node.rule.splitIndex() + 1,
                    data.cutPoints[variableIndex]
-                                 [static_cast<size_t>(node.rule.splitIndex())]);
+                                 [static_cast<size_t>(node.rule.splitIndex())] +
+                     (data.types[variableIndex] == ColumnKind::orderedFactor
+                        ? 1.0 : 0.0));
       }
       if (data.hasMissing[variableIndex])
         ext_printf(" NA: %c", ruleMissingGoesRight(data, node.rule) ? 'R' : 'L');
@@ -3035,7 +3039,11 @@ inline void printFlatSubtree(const ColumnStore& data, const FlatNode* flatNodes,
           ext_printf(" %u", static_cast<unsigned int>((flat.mask >> i) & 1));
       }
     } else {
-      ext_printf("ORDRule: %f", flat.value);
+      ext_printf("ORDRule: %f",
+                 flat.value +
+                   (data.types[static_cast<size_t>(flat.variable)] ==
+                        ColumnKind::orderedFactor
+                      ? 1.0 : 0.0));
     }
     if (data.hasMissing[static_cast<size_t>(flat.variable)])
       ext_printf(" NA: %c",

@@ -696,8 +696,10 @@
             earlier values until the next sweep draws them.
       \item A sampler's \code{$printTrees()} counts the split variable from
             1, as \code{$getTrees()}' \code{var} does, and a live tree's
-            cut number from 1, its place in the variable's cut points.
-            0.9-34 printed both from 0.
+            cut number from 1, its place in the variable's cut points, and
+            prints a split on an ordered factor with the value
+            \code{$getTrees()} gives. 0.9-34 printed the variable and cut
+            from 0.
       \item A split on an ordered factor in \code{getTrees()} and
             \code{extract(fit, "trees")} is read by level name, as one on an
             unordered factor is: \code{directions} has one letter a level,
