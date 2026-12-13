@@ -246,7 +246,10 @@ for (name in names(fits)) {
     expect_identical(caught$sweep, 3, info = info)
     expect_identical(conditionCall(caught), call, info = info)
     expect_true(
-      startsWith(conditionMessage(caught), "the fit stopped at chain 1, sweep 3"),
+      startsWith(
+        conditionMessage(caught),
+        "the fit stopped at chain 1, sweep 3"
+      ),
       info = info
     )
   }

@@ -72,7 +72,7 @@ basis states its size has no forest and is refused by name, the default restated
 flip (dec-B509) found a held prognostic forest not clearly worse for the effects, and f's coverage about half a
 point lower than under the drawn coefficient.
 
-- One k. A drawn k is drawn once for the group ([`Chain::drawSharedK`](../../src/bartcore/chain.hpp)), from
+- One k. A drawn k is drawn once for the group ([`Chain::drawForestK`](../../src/bartcore/chain.hpp)), from
   every sharer's leaves each standardized by its own leaf scale, and reported on each sharer: `getK` and a
   fit's `k` give the group's.
 - A forest that states `sd` has that size and is outside the share; the others share

@@ -89,7 +89,7 @@ Code (read):
   ([`sampleParametersAndSetFits`](../../src/bartcore/chain.hpp) per tree, then
   [`finalizeTotalFits`](../../src/bartcore/chain.hpp) per forest), sigma, the combiner's glue, the variance
   forest ([`sweepVarianceForest`](../../src/bartcore/chain.hpp)), then the k draws
-  ([`drawForestK`](../../src/bartcore/chain.hpp), [`drawSharedK`](../../src/bartcore/chain.hpp)) and DART,
+  ([`drawForestK`](../../src/bartcore/chain.hpp), and before this slice a separate `drawSharedK`) and DART,
   then [`storeSample`](../../src/bartcore/chain.hpp) and the draw callback. The warm-start sweeps,
   [`growForestFromRootSweeps`](../../src/bartcore/chain.hpp), repeat the body and also call drawForestK.
 - k's statistic `kSumSquaredParams` is accumulated only for a forest whose k is drawn (`updateK`), and not at
@@ -363,10 +363,10 @@ R and help. The varcount, the scalars, the glue, splitProbabilities and ordinal 
 and stay filled. Help changes, wording the builder's:
 
 - man/bart.Rd, callback.channels: the sentences
-  ["Only the log-likelihood and the latent variables follow the names"](../../man/bart.Rd) to "always filled"
+  "Only the log-likelihood and the latent variables follow the names" to "always filled" (the text at base)
   become: the draw carries what the fit keeps and the channels named; with keepFits = FALSE (the default with a
   callback) a per-observation channel, test predictions above all, is computed only when named.
-- man/dbartsControl.Rd, keepFits: ["allocates a per-chain one-draw SCRATCH buffer"](../../man/dbartsControl.Rd)
+- man/dbartsControl.Rd, keepFits: "allocates a per-chain one-draw SCRATCH buffer" (the text at base)
   becomes: keeps none of them; a callback gets the ones it names, and test rows are not predicted unless the
   callback names "test".
 
