@@ -2565,7 +2565,7 @@ set.seed(5L)
 nH <- 80L
 xH <- matrix(runif(nH * 3L), nH, 3L)
 yH <- 1 + xH[, 1L] + sin(3 * xH[, 2L]) + rnorm(nH, 0, 0.3)
-hookSampler <- function(chains, threads, binary = FALSE) {
+hookSampler <- function(chains, threads, binary = FALSE, family = "auto") {
   dbarts(
     xH,
     if (binary) as.numeric(yH > 1.5) else yH,
@@ -2575,7 +2575,8 @@ hookSampler <- function(chains, threads, binary = FALSE) {
       updateState = FALSE,
       seed = 7L
     ),
-    n.trees = 10L
+    n.trees = 10L,
+    family = family
   )
 }
 gibbsRun <- function(
@@ -2648,17 +2649,23 @@ softmaxProbe <- CALL("capi_view_probe", multinomialW()$getPointer(), 2L)
 expect_identical(softmaxProbe$status, c(0L, NA, NA, NA, NA))
 
 # the shared level move from a compiled hook, on chain 0's first sweep of a
-# run it then stops: the view carries the member; a factor the move refuses
-# answers -2 and leaves the shift; one it takes answers 0, and the trees' fit
-# rises on every row by the S returned; a linear leaf answers -1, with no
-# shift written, after the same refusal
-for (binary in c(FALSE, TRUE)) {
-  levelPtr <- hookSampler(1L, 1L, binary)$getPointer()
+# run it then stops, on a gaussian, a probit and a logistic sampler: the view
+# carries the member; a factor the move refuses answers -2 and leaves the
+# shift; one it takes answers 0, and the trees' fit rises on every row by the
+# S returned; a linear leaf answers -1, with no shift written, after the same
+# refusal
+for (levelFamily in c("gaussian", "probit", "logistic")) {
+  levelPtr <- hookSampler(
+    1L,
+    1L,
+    levelFamily != "gaussian",
+    levelFamily
+  )$getPointer()
   invisible(CALL("capi_run", levelPtr, 0L, 5L, TRUE, FALSE))
   fitBefore <- CALL("capi_predict", levelPtr, xH, NULL)
   level <- CALL("capi_level_shift", levelPtr)
   fitAfter <- CALL("capi_predict", levelPtr, xH, NULL)
-  info <- paste("binary", binary)
+  info <- levelFamily
   expect_identical(level$registered, 1L, info = info)
   expect_identical(level$carries, 1L, info = info)
   expect_identical(level$status, c(-2L, 0L), info = info)
@@ -2685,7 +2692,7 @@ linearLevel <- CALL(
 )
 expect_identical(linearLevel$status, c(-2L, -1L))
 expect_identical(linearLevel$shift, c(-7, -7))
-rm(levelPtr, fitBefore, fitAfter, level, info, xNamed, linearLevel)
+rm(levelFamily, levelPtr, fitBefore, fitAfter, level, info, xNamed, linearLevel)
 
 # a hook that never calls the move leaves the draws as they are, though its
 # registration prepares the move's buffers: on a constant and a monotone
