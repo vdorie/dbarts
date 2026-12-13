@@ -5922,6 +5922,9 @@ dbartsSampler <- setRefClass(
       if (any(data@varTypes == CATEGORICAL_VARIABLE)) {
         trees <- decodeCategoricalSplits(trees, data@x, data@varTypes)
       }
+      if (any(data@varTypes == ORDERED_FACTOR_VARIABLE)) {
+        trees <- decodeOrderedSplits(trees, data@x, data@varTypes)
+      }
       # rules on columns with missing values report their NA route
       if (!is.null(trees$missing)) {
         trees$missing <- c("L", "R")[trees$missing + 1L]

@@ -36,6 +36,33 @@ decodeCategoricalSplits <- function(trees, x, varTypes) {
   trees
 }
 
+## An ordered factor's splits as getTrees reports them: directions, one letter
+## a level in level order as for an unordered factor, and a value counted from
+## 1 like as.integer(x), so as.integer(x) <= value replays the split. C reports
+## the cut between level codes counted from 0 (1.5 sends codes 0 and 1 left),
+## which stays what the engine stores.
+decodeOrderedSplits <- function(trees, x, varTypes) {
+  isOrderedRule <- trees$var > 0L
+  isOrderedRule[isOrderedRule] <-
+    varTypes[trees$var[isOrderedRule]] == ORDERED_FACTOR_VARIABLE
+  directions <- if (!is.null(trees$directions)) {
+    trees$directions
+  } else {
+    rep.int(NA_character_, nrow(trees))
+  }
+  factorLevels <- attr(x, "factor.levels")
+  for (i in which(isOrderedRule)) {
+    numLevels <- length(factorLevels[[trees$var[i]]])
+    directions[i] <- paste(
+      ifelse(seq_len(numLevels) - 1L <= trees$value[i], "L", "R"),
+      collapse = ""
+    )
+    trees$value[i] <- trees$value[i] + 1
+  }
+  trees$directions <- directions
+  trees
+}
+
 getTreeDepthAndSize <- function(node) {
   if (node$var[1L] == -1) {
     return(c(depth = 1, size = 1))
@@ -100,7 +127,20 @@ plotNode <- function(node, sampler, plotPars) {
     } else {
       NULL
     }
-    if (!is.na(directions)) {
+    # an ordered factor's rule names the last level that goes left: its value
+    # counts the levels from 1, so as.integer(x) <= value replays it
+    orderedLevel <- NULL
+    if (sampler$data@varTypes[node$var[1L]] == ORDERED_FACTOR_VARIABLE) {
+      levelNames <- attr(sampler$data@x, "factor.levels")[[node$var[1L]]]
+      orderedLevel <- levelNames[floor(node$value[1L])]
+    }
+    if (!is.null(orderedLevel)) {
+      expr1 <- paste0(
+        if (!is.null(varName)) varName else paste0("x[", node$var[1L], "]"),
+        " <= ",
+        orderedLevel
+      )
+    } else if (!is.na(directions)) {
       # a categorical rule; like the ordinal '<=', the label states the
       # condition for going left
       factorLevels <- attr(sampler$data@x, "factor.levels")

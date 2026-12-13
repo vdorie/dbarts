@@ -698,6 +698,14 @@
             1, as \code{$getTrees()}' \code{var} does, and a live tree's
             cut number from 1, its place in the variable's cut points.
             0.9-34 printed both from 0.
+      \item A split on an ordered factor in \code{getTrees()} and
+            \code{extract(fit, "trees")} is read by level name, as one on an
+            unordered factor is: \code{directions} has one letter a level,
+            and \code{value} counts the levels from 1, so
+            \code{as.integer(x) <= value} sends the rows left.
+            \code{plotTree} labels it with the level, as in
+            \code{size <= medium}. In 0.9-34 a factor was expanded to
+            indicator columns and no level code reached a user.
     }
   }
   \subsection{NEW FEATURES}{
