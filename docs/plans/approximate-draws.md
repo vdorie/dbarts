@@ -1,6 +1,6 @@
 # approximate-draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
+Status: S1 landed on main (merge commit 5360145, dec-A561); S2a to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
 study and its independent review, and for dec-B586 (augmentation variables drawn at the start of each sweep);
 amended 2026-11-06 for the proof dec-B591 asked for and for the rulings dec-B590 to dec-B593, dec-B606 and
 dec-B607; amended again 2026-11-06 from a blind critique of that amendment, and from a conformance check of the
