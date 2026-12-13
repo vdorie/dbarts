@@ -1,7 +1,7 @@
 # The shared level move between a forest and group intercepts
 
 Status: BUILT 2026-12-11, dbarts half (plan [level-shift-capi.md](../plans/level-shift-capi.md), slice S1); the
-stan4bart half (S2) is not built. This note says what the chain view's `drawSharedLevelShift` must do to leave
+stan4bart half (S2) is built and landed. This note says what the chain view's `drawSharedLevelShift` must do to leave
 the joint posterior invariant and proves it, in the shape built; it does not argue for the move. The derivation
 was checked by two independent referees before the build.
 

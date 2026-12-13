@@ -1,6 +1,6 @@
 # level-shift-capi: the engine draws the level a forest shares with the group intercepts around it
 
-Status: S1 lands (e5843015f to cd4317701, rebased on 71b7a2fa0; dec-A532); S2 built and reviewed on stan4bart (level-move, a27a4f7); S4's bar passed (the three primary cells 0 of 100 over R-hat 1.01 on, no scope cell worse on, the slopes cell at noise 0.02 over the bar but not worse, recorded as the move's limit; details land with stan4bart's merge); S3 in build. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
+Status: all four slices landed. S1 on dbarts main (e5843015f to cd4317701, rebased on 71b7a2fa0; dec-A532). S2, S3 and S4 on stan4bart main (6133c33 to 6cdbe50, pull request 22): S2 the move (69d1433; review fixes 0ffdb95, 6d566a1, 16bd468, 46a4f06, a27a4f7; dec-A555), S3 `0 + f` fit as `f` (44c22ed, 7063e62, 5dfb709, 6cdbe50; dec-B912, dec-A556), S4 the mixing bar (fe34acd, ccc27d4; dec-A557): the three primary cells 0 of 100 over R-hat 1.01 on, no scope cell worse on, the slopes cell at noise 0.02 over the bar but not worse, the move's limit. Ruled 2026-12-08, dec-B891 ("(a) is fine."): one dbarts.h
 entry, added before 1.0-0. Everything else here is a call ([Calls](#calls)), including the orchestrator's calls
 recorded with the ruling (on by default with an off switch, C-only, sampling not warmup, an exact test against a
 closed form), which this plan keeps with reasons. It revises one of the proof's calls, its call 2 (call C2 here).
@@ -76,7 +76,7 @@ the forest's level and the common part of `ranef` get usable Monte Carlo error.
 - Cost: one O(leaves + n) pass per chain per iteration in the engine and an O(q) step in stan4bart; the frozen
   sampler's rebuild is shared with the ridge move's when both run. S4 records the wall time per fit, on and off,
   from the bar's own fits; no bar, a slowdown above 5 percent reported.
-- S3 (call C16, the maintainer's, waiting): a fixed-effect design that loses a rank to stan4bart's centering, the
+- S3 (call C16, the maintainer's, ruled (a)): a fixed-effect design that loses a rank to stan4bart's centering, the
   common case being `0 + f`, gets one answer under both `QR` settings. Today the call runs with `QR = FALSE` (three
   coefficients for a three-level `f`, their common level held only by their prior) and stops in `qr.solve` with
   "singular matrix 'a' in solve" under `QR = TRUE`; stan4bart 0.0-13.1 did the same (see
@@ -271,7 +271,7 @@ A design collinear before centering (z and 2z) is already dropped by lme4's own 
 releases; lme4 itself keeps `fa fb fc` for `0 + f`, whose uncentered design has full rank. So only the rank lost
 to centering is open. It is the maintainer's (call C16), drafted as one decision (fit `0 + f` as `f`, keep the
 first of each dependent set as lm does with aliased columns, refuse, or keep today's `QR = FALSE` behavior);
-S3 builds the ruling and waits on it.
+S3 builds the ruling.
 
 ## Open points answered
 
@@ -422,7 +422,7 @@ R-side level directions. Stop and report when package code passes 1.5 times its 
 |---|---|---|---|---|
 | S1 dbarts: helper, per-tree seam, operation, refusals, warm pass, bridge, header | engine | engine ~145, bridge ~45, header ~50 | tests/cpp ~380, consumer and test-capi.R ~140, exact gate ~220 | design note (the proof moved, ~470), architecture and bart-as-a-component ~15, NEWS ~3 |
 | S2 stan4bart's half | engine | C++ ~245 (test entries ~40), R ~50 | ~340 ((c) parts 1 and 2, the run test, statuses, identities, option) | help and NEWS ~25, snapshots replayed, posterior baseline re-recorded |
-| S3 stan4bart fixed-effect rank, waiting on call C16 | R surface | R ~30 (~15 under the recommended option) | ~50 | help and NEWS ~15 |
+| S3 stan4bart fixed-effect rank, call C16 ruled (a) | R surface | R ~30 (~15 under the recommended option) | ~50 | help and NEWS ~15 |
 | S4 the bar | gate-only | harness ~200 (stan4bart benchmarks/R/bench-level.R) | runs ~1 hour, plus ~7 minutes for S2's three part-3 mutants, laptop | results here and in re-scale-mixing.md, MANIFEST rows ~60 |
 
 ## Order
@@ -493,7 +493,7 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
 - C14. C only: no R method on `dbartsSampler`. Alternative: an R method for R loops, a later separate call.
 - C15. stan4bart calls only with no user offset or `offset_type = "default"` (the proof's table). Alternative: none
   exact; the other types break invariance or leave no joint target.
-- C16 (maintainer, waiting; S3 builds the ruling). What a fixed-effect design that loses a rank to stan4bart's
+- C16 (maintainer, ruled (a), dec-B912; S3 builds it). What a fixed-effect design that loses a rank to stan4bart's
   centering reports, `0 + f` its common case. Options drafted for the maintainer: fit `0 + f` as `f` (reports
   `fb fc`, the same as `y ~ f`, with a message), recommended; keep the first of each dependent set, as lm does
   with aliased columns (`fa fb`); refuse naming the cause and the repair; keep today's `QR = FALSE` behavior
