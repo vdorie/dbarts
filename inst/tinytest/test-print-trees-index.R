@@ -130,6 +130,10 @@ expect_equal(
 )
 # the cut number from 1: the value less 1.5 is the cut's place less 1
 expect_equal(
-  as.integer(sub(".*ORDRule: \\(([0-9]+)\\)=.*", "\\1", printed.live[grepl("ORDRule", printed.live)])),
+  as.integer(sub(
+    ".*ORDRule: \\(([0-9]+)\\)=.*",
+    "\\1",
+    printed.live[grepl("ORDRule", printed.live)]
+  )),
   as.integer(live$value[live$var > 0L] - 0.5)
 )
