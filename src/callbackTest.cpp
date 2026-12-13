@@ -74,6 +74,12 @@ int writeChannels(const dbarts_draw& draw,
   return 0;
 }
 
+/// Adds one to the double its context points to: a count of the draws shown.
+int countDraw(const dbarts_draw&, dbarts_draw_result& result) noexcept {
+  *static_cast<double*>(result.context) += 1.0;
+  return 0;
+}
+
 /// Writes nothing, so that only the call is timed.
 int doNothing(const dbarts_draw&, dbarts_draw_result&) noexcept { return 0; }
 
@@ -157,7 +163,8 @@ const HelperKind helperKinds[] = {
 /// "recorded-unnamed", mean shaped as cppXPtr's pointer, its arguments recorded
 /// as cppXPtr records them, the second with "T const&" and the third with no
 /// parameter names and a leading "::"; "index", "loglik", "channels" and
-/// "noop"; and "negative", "positive" and "throw", which fail at chain 2,
+/// "noop"; "count", adding each draw to its "count" attribute in place, for a
+/// single chain; and "negative", "positive" and "throw", which fail at chain 2,
 /// draw 3. And pointers dbarts refuses:
 /// "context-numeric", "context-character", "context-list", "context-data-frame"
 /// and "context-function", mean with a context that is no external pointer.
@@ -180,6 +187,17 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
       const_cast<double*>(&contextValue), R_NilValue, R_NilValue));
     SEXP result = dbarts_makeFitCallbackPointer(writeMean, context);
     UNPROTECT(1);
+    return result;
+  }
+
+  if (std::strcmp(kind, "count") == 0) {
+    // the count is the pointer's "count" attribute, which the callback adds
+    // to in place; one chain, so no two calls write it at once
+    SEXP count = PROTECT(Rf_ScalarReal(0.0));
+    SEXP context = PROTECT(R_MakeExternalPtr(REAL(count), R_NilValue, count));
+    SEXP result = PROTECT(dbarts_makeFitCallbackPointer(countDraw, context));
+    Rf_setAttrib(result, Rf_install("count"), count);
+    UNPROTECT(3);
     return result;
   }
 

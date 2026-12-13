@@ -1207,11 +1207,14 @@ bart <- function(
   # read of the arguments, so a forwarded call is never partly interpreted
   # under the modern vocabulary first.
   suppliedCall <- sys.call()
-  forwarded <- forwardToLegacyDoor(
-    suppliedCall,
-    names(matchedCall)[-1L],
-    callingEnv,
-    calledAs
+  forwarded <- withFitCall(
+    forwardToLegacyDoor(
+      suppliedCall,
+      names(matchedCall)[-1L],
+      callingEnv,
+      calledAs
+    ),
+    suppliedCall
   )
   if (!is.null(forwarded)) {
     return(forwarded$value)
@@ -1890,22 +1893,25 @@ bart <- function(
       )
 
       announcePendingAuto()
-      result <- bart2MultinomialCounts(
-        matchedCall,
-        callingEnv,
-        control,
-        y,
-        levels,
-        sigest,
-        combineChains,
-        offset = multinomialOffset,
-        offset.test = multinomialOffsetTest,
-        keepSampler = keepSampler,
-        samplerOnly = samplerOnly,
-        warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps,
-        callback = fitCallback,
-        dataObject = dataObject
+      result <- withFitCall(
+        bart2MultinomialCounts(
+          matchedCall,
+          callingEnv,
+          control,
+          y,
+          levels,
+          sigest,
+          combineChains,
+          offset = multinomialOffset,
+          offset.test = multinomialOffsetTest,
+          keepSampler = keepSampler,
+          samplerOnly = samplerOnly,
+          warm.start = warm.start,
+          n.grow.sweeps = n.grow.sweeps,
+          callback = fitCallback,
+          dataObject = dataObject
+        ),
+        suppliedCall
       )
       if (inherits(result, "bartMultinomial")) {
         result[names(countTrials)] <- countTrials
@@ -1938,21 +1944,24 @@ bart <- function(
       familySpec,
       family,
       withMultinomialTestWeights(
-        bart2Multinomial(
-          matchedCall,
-          callingEnv,
-          control,
-          y,
-          sigest,
-          combineChains,
-          offset = multinomialOffset,
-          offset.test = multinomialOffsetTest,
-          keepSampler = keepSampler,
-          samplerOnly = samplerOnly,
-          warm.start = warm.start,
-          n.grow.sweeps = n.grow.sweeps,
-          callback = fitCallback,
-          dataObject = dataObject
+        withFitCall(
+          bart2Multinomial(
+            matchedCall,
+            callingEnv,
+            control,
+            y,
+            sigest,
+            combineChains,
+            offset = multinomialOffset,
+            offset.test = multinomialOffsetTest,
+            keepSampler = keepSampler,
+            samplerOnly = samplerOnly,
+            warm.start = warm.start,
+            n.grow.sweeps = n.grow.sweeps,
+            callback = fitCallback,
+            dataObject = dataObject
+          ),
+          suppliedCall
         ),
         multinomialTestWeights,
         multinomialWeightsArgument
@@ -1978,16 +1987,19 @@ bart <- function(
     return(withFamilySpec(
       familySpec,
       family,
-      bart2Ordinal(
-        matchedCall,
-        callingEnv,
-        control,
-        combineChains,
-        keepSampler = keepSampler,
-        samplerOnly = samplerOnly,
-        warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps,
-        callback = fitCallback
+      withFitCall(
+        bart2Ordinal(
+          matchedCall,
+          callingEnv,
+          control,
+          combineChains,
+          keepSampler = keepSampler,
+          samplerOnly = samplerOnly,
+          warm.start = warm.start,
+          n.grow.sweeps = n.grow.sweeps,
+          callback = fitCallback
+        ),
+        suppliedCall
       )
     ))
   }
@@ -2009,16 +2021,19 @@ bart <- function(
     return(withFamilySpec(
       familySpec,
       family,
-      bart2Negbin(
-        matchedCall,
-        callingEnv,
-        control,
-        combineChains,
-        keepSampler = keepSampler,
-        samplerOnly = samplerOnly,
-        warm.start = warm.start,
-        n.grow.sweeps = n.grow.sweeps,
-        callback = fitCallback
+      withFitCall(
+        bart2Negbin(
+          matchedCall,
+          callingEnv,
+          control,
+          combineChains,
+          keepSampler = keepSampler,
+          samplerOnly = samplerOnly,
+          warm.start = warm.start,
+          n.grow.sweeps = n.grow.sweeps,
+          callback = fitCallback
+        ),
+        suppliedCall
       )
     ))
   }
@@ -2081,19 +2096,22 @@ bart <- function(
     return(withFamilySpec(
       familySpec,
       family,
-      bart2Hurdle(
-        matchedCall,
-        callingEnv,
-        control,
-        formula,
-        data,
-        seed,
-        consolidated,
-        residPrior,
-        na.action,
-        subset,
-        weights,
-        warm.start
+      withFitCall(
+        bart2Hurdle(
+          matchedCall,
+          callingEnv,
+          control,
+          formula,
+          data,
+          seed,
+          consolidated,
+          residPrior,
+          na.action,
+          subset,
+          weights,
+          warm.start
+        ),
+        suppliedCall
       )
     ))
   }
@@ -2154,9 +2172,13 @@ bart <- function(
 
   control <- sampler$control
 
-  initializeForests(sampler, warm.start, n.grow.sweeps)
-
-  burn <- runWithBurnIn(sampler, control, keepTrees, fitCallback)
+  burn <- withFitCall(
+    {
+      initializeForests(sampler, warm.start, n.grow.sweeps)
+      runWithBurnIn(sampler, control, keepTrees, fitCallback)
+    },
+    suppliedCall
+  )
   samples <- burn$samples
   burnInSigma <- burn$burnInSigma
   burnInK <- burn$burnInK
@@ -5542,7 +5564,10 @@ bartBT <- function(
 
   control <- sampler$control
 
-  burn <- runWithBurnIn(sampler, control, keeptrees)
+  burn <- withFitCall(
+    runWithBurnIn(sampler, control, keeptrees),
+    sys.call()
+  )
   samples <- burn$samples
   burnInSigma <- burn$burnInSigma
   burnInK <- burn$burnInK

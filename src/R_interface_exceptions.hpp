@@ -16,6 +16,8 @@
 
 #include <dbarts/dbarts.h> // dbarts_sampler, DBARTS_INVALID_ARGUMENT
 
+#include "bartcore/sweep_check.hpp" // NonFiniteSweep
+
 namespace bartcore_bridge {
 
 /// R's continuation for an error longjmp caught at the LEAF that raised it -
@@ -54,6 +56,14 @@ inline SEXP unwindContinuation() {
 struct CapturedError {
   char message[8192];
   bool failed = false;
+  /// Set where the failure was the sweep check's (bartcore::NonFiniteSweep),
+  /// whose fields follow: the entries a fit's runs pass through raise it as
+  /// R's classed condition rather than a plain error (stopNonFiniteSweep).
+  bool nonFiniteSweep = false;
+  std::size_t chainIndex = 0;
+  std::size_t sweep = 0;
+  bool grow = false;
+  bartcore::NonFiniteQuantity quantity = bartcore::NonFiniteQuantity::none;
 };
 
 /// Runs \p body, recording a C++ exception escaping it in \p into instead of
@@ -73,6 +83,14 @@ void captureExceptions(CapturedError& into, Body&& body) {
     body();
   } catch (const UnwindJump&) {
     throw;
+  } catch (const bartcore::NonFiniteSweep& error) {
+    std::snprintf(into.message, sizeof(into.message), "%s", error.what());
+    into.failed = true;
+    into.nonFiniteSweep = true;
+    into.chainIndex = error.chainIndex;
+    into.sweep = error.sweep;
+    into.grow = error.grow;
+    into.quantity = error.quantity;
   } catch (const std::exception& error) {
     std::snprintf(into.message, sizeof(into.message), "%s", error.what());
     into.failed = true;

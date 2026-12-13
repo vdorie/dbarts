@@ -612,6 +612,7 @@ bartcoreSamplerRun <- function(
     0L,
     control@keepFits
   )
+  stopOnNonFiniteSweep(result)
   # a burn-only run returns NULL, or an empty list carrying only the
   # slow-count tally
   if (length(result) == 0L) {
@@ -686,6 +687,48 @@ warnOnSlowCount <- function(result) {
     tally = tally
   ))
   invisible(NULL)
+}
+
+# A sweep that leaves a chain's fitted values, sigma, fitted variances or the
+# statistic k is drawn from not finite stops the run, and the bridge hands back
+# what the engine reported on an empty list's "nonfinite.sweep" attribute:
+# the message, the chain counted from 1, the sweep, whether it was a grow
+# sweep, and the quantity. This raises it as a classed error carrying those,
+# with 'call' as its call; the flat C API raises it with none.
+stopNonFiniteSweep <- function(info, call = NULL) {
+  stop(structure(
+    class = c("dbartsNonFiniteSweepError", "error", "condition"),
+    list(
+      message = info[["message"]],
+      call = call,
+      chain = info[["chain"]],
+      sweep = info[["sweep"]],
+      grow = info[["grow"]],
+      quantity = info[["quantity"]]
+    )
+  ))
+}
+
+stopOnNonFiniteSweep <- function(result, call = NULL) {
+  info <- attr(result, "nonfinite.sweep")
+  if (!is.null(info)) {
+    stopNonFiniteSweep(info, call)
+  }
+  invisible(NULL)
+}
+
+# Evaluates 'expr', giving a sweep check's error raised in it 'call', the call
+# of the function the user called. A calling handler, so traceback() and
+# recover() still reach the frames that raised it; nested, the outermost call
+# is the one shown.
+withFitCall <- function(expr, call) {
+  withCallingHandlers(
+    expr,
+    dbartsNonFiniteSweepError = function(e) {
+      e$call <- call
+      stop(e)
+    }
+  )
 }
 
 # What the bridge evaluates once a canceled run has joined its workers and
@@ -3551,7 +3594,7 @@ bartcoreRun <- function(
   callback = NULL,
   firstCallbackDraw = 0L
 ) {
-  .Call(
+  result <- .Call(
     C_dbarts_bartcore_run,
     bcSampler$ptr,
     as.integer(numBurnIn),
@@ -3562,4 +3605,6 @@ bartcoreRun <- function(
     as.integer(firstCallbackDraw),
     TRUE
   )
+  stopOnNonFiniteSweep(result)
+  result
 }

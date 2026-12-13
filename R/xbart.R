@@ -885,7 +885,7 @@ xbart <- function(
       )
       for (result in results) {
         if (inherits(result, "condition")) {
-          stop(conditionMessage(result), call. = FALSE)
+          stop(result)
         }
         if (!is.list(result) || is.null(result$loss)) {
           stop(
@@ -941,7 +941,7 @@ xbart <- function(
   # unit-major, cells within; the folds of one replication are contiguous, so
   # the reported loss is their average, as it was when one worker ran every
   # fold of a replication in sequence
-  chunkResults <- withPreservedSeed(runUnits())
+  chunkResults <- withFitCall(withPreservedSeed(runUnits()), sys.call())
   unitLoss <- do.call(rbind, lapply(chunkResults, `[[`, "loss"))
   signalChunkWarnings(chunkResults)
   # all rows allowed a regression; the units whose own rows did not took the

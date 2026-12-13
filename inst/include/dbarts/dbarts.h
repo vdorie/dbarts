@@ -1103,6 +1103,15 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 /// turns it into a jump out of this entry; the run's results are complete
 /// and the sampler consistent when it happens.
 ///
+/// A sweep that leaves a chain's fitted values, sigma, fitted variances or the
+/// statistic k is drawn from not finite stops the run and, once every chain
+/// has joined, raises an R error of class dbartsNonFiniteSweepError, without a
+/// call, naming the chain and the sweep. The results of this call are
+/// discarded and the saved trees it wrote dropped, as a stop drops them. Each
+/// chain holds what its last sweep drew, with k and the DART weights as that
+/// sweep found them, and the handle stays valid; a later run starts from
+/// there.
+///
 /// No error raised under this call strands anything the library owns: the
 /// callback's jump is caught at the callback, an engine failure travels out as
 /// a C++ exception and becomes an R error only at this boundary, once its

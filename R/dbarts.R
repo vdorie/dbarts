@@ -4084,7 +4084,10 @@ dbartsSampler <- setRefClass(
       numBurnIn <- resolveRunCount(numBurnIn, "numBurnIn")
       numSamples <- resolveRunCount(numSamples, "numSamples")
 
-      samples <- bartcoreSamplerRun(.self, numBurnIn, numSamples, callback)
+      samples <- withFitCall(
+        bartcoreSamplerRun(.self, numBurnIn, numSamples, callback),
+        sys.call()
+      )
       if (resolveUpdateState(updateState, control)) {
         storeState()
       }
@@ -4162,7 +4165,10 @@ dbartsSampler <- setRefClass(
         stop("'n.sweeps' must be a single positive integer")
       }
       ptr <- getPointer()
-      .Call(C_dbarts_bartcore_growFromRoot, ptr, n.sweeps)
+      stopOnNonFiniteSweep(
+        .Call(C_dbarts_bartcore_growFromRoot, ptr, n.sweeps),
+        sys.call()
+      )
 
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)

@@ -338,6 +338,26 @@ expect_equal(sum(CALL("capi_draw_report")$calls), 0L)
 # an explicit destroy after the raise, which is the other way out
 CALL("capi_destroy", ptrRaise)
 rm(ptrRaise, specRaise)
+
+# a sweep that leaves sigma infinite stops the run with R's classed error: no
+# call, and none of the entry's own name, which a fit through R does not show
+specNonFinite <- dbarts(
+  x,
+  y,
+  control = control,
+  n.trees = 5L,
+  offset = rep(1e300, n)
+)
+caught <- tryCatch(
+  CALL("capi_run", specNonFinite$getPointer(), 0L, 2L, TRUE, FALSE),
+  error = identity
+)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_null(conditionCall(caught))
+expect_true(startsWith(conditionMessage(caught), "the fit stopped at chain 1"))
+expect_false(grepl("dbarts_sampler_run", conditionMessage(caught)))
+expect_identical(caught$quantity, "sigma")
+rm(specNonFinite, caught)
 invisible(gc(FALSE))
 
 # and the same from a MULTI-CHAIN inline run: two chains on one thread, so

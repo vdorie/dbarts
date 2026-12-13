@@ -51,6 +51,9 @@ SEXP bartcore_setMonotoneCountHooks(SEXP slowSeconds, SEXP failNextCount,
                                     SEXP interruptAfterPolls);
 /// Test-only: arms a one-shot allocation failure in the next test-store build.
 SEXP bartcore_setTestStoreHooks(SEXP failNextBuild);
+/// Test-only: arms the sweep check to report a quantity at a chain and sweep.
+SEXP bartcore_setSweepCheckHook(SEXP quantity, SEXP chain, SEXP sweep,
+                                SEXP grow);
 SEXP bartcore_setOffset(SEXP ptr, SEXP offset, SEXP updateScale);
 SEXP bartcore_setResponse(SEXP ptr, SEXP y, SEXP updateScale,
                           SEXP status);

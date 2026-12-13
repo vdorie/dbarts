@@ -572,9 +572,14 @@ rbart_vi <- function(
     # its warm-up sets the rows; parallel chains pass nothing back, so these
     # say nothing either
     for (chainNum in seq_len(n.chains)) {
-      chainResults[[chainNum]] <- withCallingHandlers(
-        rbart_vi_fit(1L, NA_integer_, samplerArgs, rbartArgs),
-        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning")
+      chainResults[[chainNum]] <- withFitCall(
+        withCallingHandlers(
+          rbart_vi_fit(1L, NA_integer_, samplerArgs, rbartArgs),
+          dbartsScaleFallbackWarning = function(w) {
+            invokeRestart("muffleWarning")
+          }
+        ),
+        sys.call()
       )
     }
   }

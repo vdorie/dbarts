@@ -6602,11 +6602,51 @@ void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler) {
   UNPROTECT(2);
 }
 
+namespace {
+SEXP nonFiniteSweepInfo(const CapturedError& error) {
+  SEXP info = PROTECT(Rf_allocVector(VECSXP, 5));
+  SEXP names = Rf_allocVector(STRSXP, 5);
+  Rf_setAttrib(info, R_NamesSymbol, names);
+  const char* const fields[] = {"message", "chain", "sweep", "grow",
+                                "quantity"};
+  for (int i = 0; i < 5; ++i) SET_STRING_ELT(names, i, Rf_mkChar(fields[i]));
+  SET_VECTOR_ELT(info, 0, Rf_mkString(error.message));
+  SET_VECTOR_ELT(info, 1,
+                 Rf_ScalarInteger(static_cast<int>(error.chainIndex + 1)));
+  // a count of sweeps, which no int bounds
+  SET_VECTOR_ELT(info, 2, Rf_ScalarReal(static_cast<double>(error.sweep)));
+  SET_VECTOR_ELT(info, 3, Rf_ScalarLogical(error.grow ? TRUE : FALSE));
+  SET_VECTOR_ELT(info, 4,
+                 Rf_mkString(bartcore::nonFiniteQuantityName(error.quantity)));
+  UNPROTECT(1);
+  return info;
+}
+} // namespace
+
+SEXP nonFiniteSweepCarrier(const CapturedError& error) {
+  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
+  Rf_setAttrib(carrier, Rf_install("nonfinite.sweep"),
+               nonFiniteSweepInfo(error));
+  UNPROTECT(1);
+  return carrier;
+}
+
+void raiseNonFiniteSweep(const CapturedError& error) {
+  SEXP info = PROTECT(nonFiniteSweepInfo(error));
+  SEXP name = PROTECT(Rf_mkString("dbarts"));
+  SEXP ns = PROTECT(R_FindNamespace(name));
+  SEXP call = PROTECT(Rf_lang2(Rf_install("stopNonFiniteSweep"), info));
+  Rf_eval(call, ns);
+  // stopNonFiniteSweep does not return
+  Rf_error("%s", error.message);
+}
+
 } // namespace bartcore_bridge
 
 extern "C" {
 
 using bartcore_bridge::attachSlowCountTally;
+using bartcore_bridge::nonFiniteSweepCarrier;
 static bool bartcore_userInterrupted() {
   return bartcore_bridge::userInterrupted();
 }
@@ -6637,6 +6677,40 @@ SEXP bartcore_setMonotoneCountHooks(SEXP slowSecondsExpr,
 SEXP bartcore_setTestStoreHooks(SEXP failNextBuildExpr) {
   bartcore::testStoreHooks().failNextBuild.store(
     Rf_asLogical(failNextBuildExpr) == TRUE);
+  return R_NilValue;
+}
+
+// Test hook, unexported: arms the sweep check to report \p quantity, one of
+// its names ("fitted values", "sigma", "fitted variances", "leaf values"), at
+// a chain counted from 1 and its sweep, or its grow sweep where grow is TRUE,
+// once; NULL disarms. The chain is left as the sweep left it.
+SEXP bartcore_setSweepCheckHook(SEXP quantityExpr, SEXP chainExpr,
+                                SEXP sweepExpr, SEXP growExpr) {
+  bartcore::SweepCheckHooks& hooks = bartcore::sweepCheckHooks();
+  hooks.armed.store(false);
+  if (Rf_isNull(quantityExpr)) return R_NilValue;
+  if (!Rf_isString(quantityExpr) || Rf_length(quantityExpr) != 1)
+    Rf_error("internal error: the sweep check's test quantity is not a name");
+  const char* name = CHAR(STRING_ELT(quantityExpr, 0));
+  bartcore::NonFiniteQuantity quantity = bartcore::NonFiniteQuantity::none;
+  for (bartcore::NonFiniteQuantity candidate :
+       {bartcore::NonFiniteQuantity::fittedValues,
+        bartcore::NonFiniteQuantity::sigma,
+        bartcore::NonFiniteQuantity::fittedVariances,
+        bartcore::NonFiniteQuantity::leafValues})
+    if (std::strcmp(name, bartcore::nonFiniteQuantityName(candidate)) == 0)
+      quantity = candidate;
+  int chain = Rf_asInteger(chainExpr);
+  double sweep = Rf_asReal(sweepExpr);
+  if (quantity == bartcore::NonFiniteQuantity::none || chain == NA_INTEGER ||
+      chain < 1 || !(sweep >= 1.0))
+    Rf_error("internal error: the sweep check's test hook takes a quantity's "
+             "name, a chain from 1 and a sweep from 1");
+  hooks.quantity.store(static_cast<int>(quantity));
+  hooks.chainIndex.store(static_cast<std::size_t>(chain - 1));
+  hooks.sweep.store(static_cast<std::size_t>(sweep));
+  hooks.grow.store(Rf_asLogical(growExpr) == TRUE);
+  hooks.armed.store(true);
   return R_NilValue;
 }
 
@@ -6761,6 +6835,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                            bartcore::DrawHook(), stoppedByCallback);
     });
     PutRNGstate();
+    if (error.nonFiniteSweep) return nonFiniteSweepCarrier(error);
     if (error.failed) Rf_error("%s", error.message);
     if (canceled) bartcore_bridge::raiseInterrupt();
     // a burn-only run returns NULL, or an empty list carrying the tally
@@ -7016,6 +7091,13 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   std::vector<std::uint32_t>().swap(variableCounts);
   std::vector<double>().swap(scratch);
   PutRNGstate();
+  // the sweep check's stop is handed back for R to raise with the call the
+  // user made; every other failure is raised here
+  if (error.nonFiniteSweep) {
+    SEXP carrier = nonFiniteSweepCarrier(error);
+    UNPROTECT(1);
+    return carrier;
+  }
   if (error.failed) Rf_error("%s", error.message);
   if (canceled) {
     // a stop the callback asked for is not an interrupt, and the two are told
@@ -7327,6 +7409,7 @@ SEXP bartcore_growFromRoot(SEXP ptrExpr, SEXP numSweepsExpr) {
     holder.sampler->growFromRoot(static_cast<size_t>(numSweeps));
   });
   PutRNGstate();
+  if (error.nonFiniteSweep) return nonFiniteSweepCarrier(error);
   if (error.failed) Rf_error("%s", error.message);
   return R_NilValue;
 }

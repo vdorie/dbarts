@@ -793,6 +793,18 @@ extern std::atomic<int> interruptAfterPolls;
 /// warns from it (warnOnSlowCount).
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler);
 
+/// What the sweep check reported, carried by \p error (captureExceptions), as
+/// an empty list whose "nonfinite.sweep" attribute holds the message, the
+/// chain counted from 1, the sweep, whether it was a grow sweep and the
+/// quantity's name; the R entries return it and R raises from it
+/// (stopNonFiniteSweep), with the call of the function the user called.
+SEXP nonFiniteSweepCarrier(const CapturedError& error);
+
+/// The same report raised as R's classed condition with no call, by
+/// evaluating stopNonFiniteSweep in the dbarts namespace. Does not return;
+/// like Rf_error it jumps, so the caller has left nothing live in its frame.
+[[noreturn]] void raiseNonFiniteSweep(const CapturedError& error);
+
 /// The two refusals a multi-location (multinomial) predict offset meets, worded
 /// once for the R and the flat route. The first: the sampler carries a train or
 /// test category offset set from R, and a predict naming none cannot infer the

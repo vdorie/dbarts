@@ -1,0 +1,359 @@
+# A sweep that leaves a chain's fitted values, sigma, fitted variances or the
+# statistic k is drawn from not finite stops the fit with a classed error that
+# names the chain, the sweep and the quantity, raised with the call the user
+# made. The natural routes reach it through huge offsets; the test hook places
+# a report at a chosen chain and sweep, once.
+
+armSweepCheck <- function(quantity, chain = 1L, sweep = 1, grow = FALSE) {
+  invisible(.Call(
+    dbarts:::C_dbarts_bartcore_setSweepCheckHook,
+    quantity,
+    chain,
+    sweep,
+    grow
+  ))
+}
+caughtBy <- function(call) {
+  tryCatch(
+    {
+      eval(call, parent.frame())
+      NULL
+    },
+    error = identity
+  )
+}
+
+set.seed(20261213L)
+n <- 60L
+x <- matrix(runif(n * 3L), n, 3L)
+colnames(x) <- c("x1", "x2", "x3")
+y <- x[, 1L] + 0.5 * sin(4 * x[, 2L]) + rnorm(n, 0, 0.3)
+yBinary <- rbinom(n, 1L, 0.5)
+d <- data.frame(x, y = y, yBinary = yBinary, z = rbinom(n, 1L, 0.5))
+d$yOrdinal <- factor(sample(1:3, n, TRUE), ordered = TRUE)
+d$yCategory <- factor(sample(c("a", "b", "c"), n, TRUE))
+d$yCount <- rpois(n, 3)
+yTimes <- cbind(exp(y), rbinom(n, 1L, 0.7))
+
+# the natural routes: each stops with its quantity's message, the class, the
+# fields and the bart() call as written
+natural <- list(
+  "fitted values" = quote(bart(
+    x,
+    yBinary,
+    family = "probit",
+    offset = rep(1.7e308, n),
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  )),
+  "sigma" = quote(bart(
+    y ~ x1 + x2,
+    d,
+    offset = rep(1e300, n),
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  ))
+)
+for (offset in c(1e154, 1e300)) {
+  for (family in c("probit", "logistic")) {
+    call <- bquote(bart(
+      x,
+      yBinary,
+      family = .(family),
+      offset = rep(.(offset), n),
+      n.trees = 5L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.chains = 1L,
+      verbose = FALSE
+    ))
+    natural[[paste("leaf values", family, offset)]] <- call
+  }
+}
+for (name in names(natural)) {
+  call <- natural[[name]]
+  caught <- caughtBy(call)
+  quantity <- sub(" (probit|logistic).*$", "", name)
+  expect_inherits(caught, "dbartsNonFiniteSweepError", info = name)
+  expect_identical(conditionCall(caught), call, info = name)
+  expect_identical(caught$quantity, quantity, info = name)
+  expect_identical(caught$chain, 1L, info = name)
+  expect_false(caught$grow, info = name)
+  expect_true(
+    startsWith(conditionMessage(caught), "the fit stopped at chain 1, sweep "),
+    info = name
+  )
+}
+expect_true(grepl(
+  "sigma is no longer finite (k = 2, fixed). A very large offset or a very ",
+  conditionMessage(caughtBy(natural[["sigma"]])),
+  fixed = TRUE
+))
+expect_true(grepl(
+  "k cannot be drawn, because the leaf values are too large or are not ",
+  conditionMessage(caughtBy(natural[["leaf values probit 1e+300"]])),
+  fixed = TRUE
+))
+
+# the variance surface, whose fitted values fail first, and a grow sweep
+caught <- caughtBy(quote(bart(
+  y ~ x1 + x2,
+  d,
+  variance = TRUE,
+  offset = rep(1e300, n),
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 1L,
+  verbose = FALSE
+)))
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+growCall <- quote(bart(
+  x,
+  yBinary,
+  family = "probit",
+  offset = rep(1.7e308, n),
+  n.grow.sweeps = 2L,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 1L,
+  verbose = FALSE
+))
+caught <- caughtBy(growCall)
+expect_identical(conditionCall(caught), growCall)
+expect_true(caught$grow)
+expect_identical(caught$sweep, 1)
+expect_true(startsWith(
+  conditionMessage(caught),
+  "the fit stopped at chain 1, grow sweep 1: the fitted values"
+))
+
+# fits whose values stay finite run to the end
+runs <- list(
+  quote(bart(
+    x,
+    yBinary,
+    family = "probit",
+    offset = rep(1e150, n),
+    n.trees = 5L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.chains = 1L,
+    verbose = FALSE
+  )),
+  quote(bart(
+    x,
+    y,
+    k = 1e-300,
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  )),
+  quote(bart(
+    x,
+    y,
+    k = chi(1.5, 1e-160),
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  )),
+  quote(bart(
+    x,
+    y * 1e300,
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  )),
+  quote(bart(
+    yOrdinal ~ x1 + x2,
+    d,
+    family = "ordinal",
+    offset = rep(1e300, n),
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    verbose = FALSE
+  ))
+)
+for (call in runs) {
+  expect_null(caughtBy(call), info = deparse1(call))
+}
+
+# through the hook, each family and leaf type: the report it places, at chain
+# 1 and sweep 3, under a k that is drawn
+fits <- list(
+  gaussian = quote(bart(y ~ x1 + x2, d, k = chi(1.5, 2))),
+  probit = quote(bart(yBinary ~ x1 + x2, d, family = "probit")),
+  logistic = quote(bart(yBinary ~ x1 + x2, d, family = "logistic")),
+  aft = quote(bart(x, yTimes, family = "aft", k = chi(1.5, 2))),
+  ordinal = quote(bart(yOrdinal ~ x1 + x2, d, family = "ordinal")),
+  nbinom = quote(bart(yCount ~ x1 + x2, d, family = "nbinom")),
+  multinomial = quote(bart(yCategory ~ x1 + x2, d, family = "multinomial")),
+  bcf = quote(bart(y ~ x1 + forest(x1 + x2, basis = ~z), d)),
+  variance = quote(bart(y ~ x1 + x2, d, variance = TRUE, k = chi(1.5, 2))),
+  monotone = quote(bart(y ~ x1 + x2, d, monotone = c(x1 = 1))),
+  linear = quote(bart(
+    y ~ x1 + x2,
+    d,
+    leaf.prior = linear(columns = "x1", k = chi(1.5, 2))
+  )),
+  gp = quote(bart(y ~ x1 + x2, d, leaf.prior = gp("x1", k = chi(1.5, 2))))
+)
+quantities <- list(
+  gaussian = c("fitted values", "sigma", "leaf values"),
+  aft = c("fitted values", "sigma", "leaf values"),
+  variance = c("fitted values", "fitted variances", "leaf values"),
+  monotone = "fitted values",
+  probit = c("fitted values", "leaf values"),
+  logistic = c("fitted values", "leaf values"),
+  linear = c("fitted values", "leaf values"),
+  gp = c("fitted values", "leaf values")
+)
+small <- list(
+  n.trees = 5L,
+  n.samples = 3L,
+  n.burn = 2L,
+  n.chains = 1L,
+  verbose = FALSE
+)
+for (name in names(fits)) {
+  call <- as.call(c(as.list(fits[[name]]), small))
+  armed <- quantities[[name]]
+  if (is.null(armed)) {
+    armed <- "fitted values"
+  }
+  for (quantity in armed) {
+    info <- paste(name, quantity)
+    armSweepCheck(quantity, 1L, 3)
+    caught <- caughtBy(call)
+    armSweepCheck(NULL)
+    expect_inherits(caught, "dbartsNonFiniteSweepError", info = info)
+    expect_identical(caught$quantity, quantity, info = info)
+    expect_identical(caught$sweep, 3, info = info)
+    expect_identical(conditionCall(caught), call, info = info)
+    expect_true(
+      startsWith(conditionMessage(caught), "the fit stopped at chain 1, sweep 3"),
+      info = info
+    )
+  }
+}
+
+# chain 2 of two, on two threads
+twoChains <- quote(bart(
+  y ~ x1 + x2,
+  d,
+  n.trees = 5L,
+  n.samples = 20L,
+  n.burn = 5L,
+  n.chains = 2L,
+  n.threads = 2L,
+  verbose = FALSE
+))
+armSweepCheck("sigma", 2L, 7)
+caught <- caughtBy(twoChains)
+armSweepCheck(NULL)
+expect_identical(caught$chain, 2L)
+expect_true(startsWith(
+  conditionMessage(caught),
+  "the fit stopped at chain 2, sweep 7: sigma is no longer finite"
+))
+
+# the check comes before a sweep's draw is shown: with five burn-in sweeps, a
+# report at sweep 8 leaves the callback two kept draws
+counter <- .Call(dbarts:::C_dbarts_testFitCallback, "count")
+armSweepCheck("fitted values", 1L, 8)
+caught <- caughtBy(quote(bart(
+  y ~ x1 + x2,
+  d,
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  verbose = FALSE,
+  callback = counter,
+  n.callback.values = 1L
+)))
+armSweepCheck(NULL)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(attr(counter, "count"), 2)
+expect_true(grepl("chain 1, sweep 8:", conditionMessage(caught)))
+
+# a sampler's own run() and growFromRoot() show their calls; xbart and rbart_vi
+# show theirs; none shows the internal run function
+sampler <- dbarts(
+  y ~ x1 + x2,
+  d,
+  n.trees = 5L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+armSweepCheck("fitted values", 1L, 2)
+caught <- tryCatch(sampler$run(0L, 4L), error = identity)
+armSweepCheck(NULL)
+expect_identical(conditionCall(caught), quote(sampler$run(0L, 4L)))
+expect_identical(caught$sweep, 2)
+# the sampler holds what its last sweep drew and runs on
+after <- sampler$run(0L, 2L)
+expect_true(all(is.finite(after$sigma)))
+sampler$storeState()
+expect_true(is.list(sampler$state))
+
+armSweepCheck("fitted values", 1L, 2, grow = TRUE)
+caught <- tryCatch(sampler$growFromRoot(3L), error = identity)
+armSweepCheck(NULL)
+expect_identical(conditionCall(caught), quote(sampler$growFromRoot(3L)))
+expect_true(caught$grow)
+
+xbartCall <- quote(xbart(
+  y ~ x1 + x2,
+  d,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = c(5L, 5L),
+  n.reps = 1L,
+  n.threads = 1L,
+  k = 2
+))
+armSweepCheck("fitted values", 1L, 3)
+caught <- caughtBy(xbartCall)
+armSweepCheck(NULL)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(conditionCall(caught), xbartCall)
+
+# the port's deprecation warning is pinned in test-rbart-port.R
+onceState <- dbarts:::onceWarnState
+onceState[["tombstone.rbart_vi"]] <- TRUE
+rm(onceState)
+group <- rep(1:5, length.out = n)
+rbartCall <- quote(rbart_vi(
+  y ~ x1 + x2,
+  d,
+  group.by = group,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+armSweepCheck("fitted values", 1L, 3)
+caught <- caughtBy(rbartCall)
+armSweepCheck(NULL)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(conditionCall(caught), rbartCall)
+
+armSweepCheck(NULL)
+rm(sampler, after, caught, counter)

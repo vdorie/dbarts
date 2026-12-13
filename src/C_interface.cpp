@@ -705,6 +705,9 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
   // block strands the exception on this thread's caught-exception stack, the
   // same reason captureExceptions copies its message out before raising
   if (continuation != NULL) R_ContinueUnwind(continuation); // does not return
+  // the sweep check's stop is R's classed condition, its message the one a
+  // fit through R shows
+  if (error.nonFiniteSweep) bartcore_bridge::raiseNonFiniteSweep(error);
   if (error.failed) Rf_error("dbarts_sampler_run: %s", error.message);
   // a callback's stop keeps its contract and returns normally; a real cancel
   // leaves the sampler as that stop does and raises R's interrupt
