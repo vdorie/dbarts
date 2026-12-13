@@ -661,6 +661,26 @@ void testDivergence() {
     destroyRngs(rngs);
   }
   {
+    // the linear and gp leaves draw exactly 0 at k = Inf as well
+    const std::size_t covariates[] = {0};
+    SamplerOptions linear = flat;
+    linear.leafCovariateColumns = covariates;
+    linear.numLeafCovariates = 1;
+    std::vector<ext_rng*> rngs;
+    auto linearSampler = buildSampler<Sampler<LinearGaussianLeaf>>(
+      data, data.y.data(), ResponseFamily::gaussian, linear, rngs, 176);
+    check(reportsChains(fromInfiniteK(*linearSampler), {1}),
+          "divergence: only chain 2 is flagged on a linear leaf");
+    destroyRngs(rngs);
+    SamplerOptions gp = linear;
+    gp.gpMaxLeafSize = 100;
+    auto gpSampler = buildSampler<Sampler<GPGaussianLeaf>>(
+      data, data.y.data(), ResponseFamily::gaussian, gp, rngs, 177);
+    check(reportsChains(fromInfiniteK(*gpSampler), {1}),
+          "divergence: only chain 2 is flagged on a gp leaf");
+    destroyRngs(rngs);
+  }
+  {
     SamplerOptions finite = flat;
     finite.kHyperprior.scale = 2.0;
     std::vector<ext_rng*> rngs;
