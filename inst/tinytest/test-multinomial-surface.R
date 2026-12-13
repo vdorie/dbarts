@@ -964,7 +964,8 @@ expect_error(
 )
 expect_error(
   bart(dbartsData(x2, as.double(labels2)), family = "multinomial"),
-  "dbartsData"
+  "requires a factor (or character) response, or an n x K count matrix",
+  fixed = TRUE
 )
 expect_error(
   bart(y2 ~ x2, family = "multinomial"),
