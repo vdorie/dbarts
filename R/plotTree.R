@@ -51,14 +51,15 @@ decodeOrderedSplits <- function(trees, x, varTypes) {
     rep.int(NA_character_, nrow(trees))
   }
   factorLevels <- attr(x, "factor.levels")
-  for (i in which(isOrderedRule)) {
-    numLevels <- length(factorLevels[[trees$var[i]]])
-    directions[i] <- paste(
-      ifelse(seq_len(numLevels) - 1L <= trees$value[i], "L", "R"),
-      collapse = ""
-    )
-    trees$value[i] <- trees$value[i] + 1
-  }
+  rules <- which(isOrderedRule)
+  numLevels <- lengths(factorLevels)[trees$var[rules]]
+  # the codes up to the cut go left: floor(cut) + 1 of them
+  numLeft <- pmin(numLevels, floor(trees$value[rules]) + 1)
+  directions[rules] <- paste0(
+    strrep("L", numLeft),
+    strrep("R", numLevels - numLeft)
+  )
+  trees$value[rules] <- trees$value[rules] + 1
   trees$directions <- directions
   trees
 }
