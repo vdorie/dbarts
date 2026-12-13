@@ -8183,6 +8183,13 @@ The rule: (b). The engine records, per chain, that a sweep ended with some fores
 See also: [dec-B926], [dec-B927], [dec-B928], [dec-A549].
 Record: scratch/close-out-2026-12-12/check/C30.md, rulings.md; board item non-finite-sweep-check. Marked: ruled by the maintainer, 2026-12-12. [dec-B935]
 
+**bartc refuses propensity scores the user supplies that fall outside 0 to 1, naming the range**
+bartc takes propensity scores given as a vector in method.trt. On bartCause main 4dc4db5 and in 1.0-10, scores outside 0 to 1 (from -0.40 to 1.43 in the probe) were taken with no message, and p.weight and tmle bounded them to 0.025 to 0.975 before use; the tmle package does the same silently (scratch/close-out-2026-12-12/check/C20.md). dec-B933, which refuses a treatment model family that is not binary, named supplied scores as a neighbor it did not cover. The orchestrator put the refusal into board item bartcause-closeout-1212-fixes as its own call and told the maintainer so on 2026-12-12, outside a sitting: "bartCause will refuse propensity scores supplied by the user that fall outside 0 to 1. The alternative is a warning."
+The maintainer, 2026-12-12: "that sounds correct to me."
+The rule: bartc refuses supplied propensity scores outside 0 to 1, with an error naming the range found. Extends dec-B933 to the neighbor it left open. That scores of exactly 0 and 1 are accepted, and that missing scores keep today's behavior, are the orchestrator's calls in the same brief, not put to the maintainer. The alternative was a warning. The cost is a few lines, a test and a NEWS line in bartCause, and an error for a 1.0-10 user whose scores leave the range. Being built.
+See also: [dec-B933], [dec-B917].
+Record: board item bartcause-closeout-1212-fixes; scratch/bc1212-build/prompt.md, item 2; scratch/rulings-2026-12-12.md. Marked: ruled by the maintainer, 2026-12-12. [dec-B936]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
