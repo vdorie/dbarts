@@ -1127,8 +1127,9 @@ int dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
                                 dbarts_sweep_hook fn, void* context);
 
 /// y has numObservations values, which must be finite and lie in the family's
-/// support: 0/1 for probit and logistic, an integer category index in [1, K]
-/// for ordinal, a non-negative integer count no larger than 1e6 for nbinom
+/// support: 0/1 for probit and logistic, an integer category index in
+/// [0, K - 1] for ordinal (counted from 0 here, as every category code in this
+/// header is; R's $setResponse counts them from 1), a non-negative integer count no larger than 1e6 for nbinom
 /// (the shape grid's count histogram is sized from the largest count, so
 /// a larger one allocates without bound). A non-finite or out-of-support value
 /// is an error, as it is at creation; gaussian and aft (log survival times)

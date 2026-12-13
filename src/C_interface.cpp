@@ -6,6 +6,7 @@
 
 #include <dbarts/dbarts.h>
 
+#include <cmath> // floor, isfinite
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <cstring> // memcpy
@@ -774,10 +775,29 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
   // silently garbage latent draw for probit/ordinal and, for nbinom, an
   // uncatchable crash inside the count histogram (see validateResponseSupport)
   // or, past the weighted count cap, a sweep that never ends
+  // an ordinal sampler holds its categories from 1, as R codes them; this
+  // door counts them from 0, as every category code here does, so it checks
+  // the range its caller sees and hands the engine the shifted copy
+  std::vector<double> shifted;
+  const bartcore::SamplerShape shape = samplerOf(sampler).shape();
+  if (shape.family == bartcore::ResponseFamily::ordinal) {
+    const size_t numCategories = shape.numOrdinalThresholds + 1;
+    shifted.resize(shape.numObservations);
+    for (size_t i = 0; i < shape.numObservations; ++i) {
+      if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 0.0 ||
+          y[i] >= static_cast<double>(numCategories))
+        Rf_error("dbarts_sampler_setResponse: an ordinal response must be an "
+                 "integer category index in [0, %lu], the coding fixed when "
+                 "the sampler was created; make a new sampler to change the "
+                 "category set",
+                 static_cast<unsigned long>(numCategories - 1));
+      shifted[i] = y[i] + 1.0;
+    }
+    y = shifted.data();
+  }
   refuseSwappedResponse(samplerOf(sampler), y, "dbarts_sampler_setResponse");
   return swapStatus(samplerOf(sampler).setResponse(
-    adoptVector(sampler->ownedResponse, y,
-                samplerOf(sampler).shape().numObservations),
+    adoptVector(sampler->ownedResponse, y, shape.numObservations),
     updateScale != 0));
 }
 

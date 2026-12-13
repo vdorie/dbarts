@@ -1704,7 +1704,13 @@ for (kind in c("probit", "logistic", "ordinal")) {
   ptrFree <- specFree$getPointer()
   freeDraws <- specFree$predict(x.test)
   expect_equal(
-    served("capi_set_response", ptrFree, rev(responseOf), TRUE),
+    served(
+      "capi_set_response",
+      ptrFree,
+      # the flat door counts ordinal categories from 0
+      if (kind == "ordinal") rev(responseOf) - 1 else rev(responseOf),
+      TRUE
+    ),
     1L,
     info = kind
   )
@@ -1717,6 +1723,44 @@ for (kind in c("probit", "logistic", "ordinal")) {
   expect_identical(specFree$predict(x.test), freeDraws, info = kind)
 }
 rm(yBinary, yOrdinal, responseOf, specFree, ptrFree, freeDraws, kind)
+
+# the flat door takes an ordinal response from 0, as every category code in
+# dbarts.h counts, and R's $setResponse from 1: the same swap through either
+# gives the same draws, and the range each door refuses is its own
+yOrdinal <- as.double(cut(y, quantile(y, 0:3 / 3), include.lowest = TRUE))
+ordinalSampler <- function() {
+  dbarts(
+    x,
+    yOrdinal,
+    family = "ordinal",
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      n.samples = 3L,
+      n.burn = 5L,
+      updateState = FALSE,
+      seed = 17L
+    ),
+    n.trees = 8L
+  )
+}
+viaFlat <- ordinalSampler()
+viaR <- ordinalSampler()
+CALL("capi_set_response", viaFlat$getPointer(), rev(yOrdinal) - 1, FALSE)
+viaR$setResponse(rev(yOrdinal))
+expect_identical(viaFlat$run()$train, viaR$run()$train)
+expect_error(
+  CALL("capi_set_response", viaFlat$getPointer(), yOrdinal, FALSE),
+  "dbarts_sampler_setResponse: an ordinal response must be an integer category index in [0, 2]",
+  fixed = TRUE
+)
+expect_error(
+  CALL("capi_set_response", viaFlat$getPointer(), yOrdinal - 2, FALSE),
+  "in [0, 2]",
+  fixed = TRUE
+)
+expect_error(viaR$setResponse(yOrdinal - 1), "in [1, 3]", fixed = TRUE)
+rm(yOrdinal, ordinalSampler, viaFlat, viaR)
 # with nothing saved the same entries take the re-derived range
 specBare <- dbarts(
   x,
