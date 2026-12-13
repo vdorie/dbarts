@@ -1084,8 +1084,7 @@ struct ForestCombiner {
   /// glue draw; null where there are none.
   virtual const double* amplitudeValues() const { return nullptr; }
   void amplitudes(double* out) const {
-    const double* values = amplitudeValues();
-    for (std::size_t j = 0; j < totalAmplitudes(); ++j) out[j] = values[j];
+    std::copy_n(amplitudeValues(), totalAmplitudes(), out);
   }
 
   /// The coupling draw and its likelihood-invariant post-combine move, fired at

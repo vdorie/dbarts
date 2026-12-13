@@ -51,7 +51,8 @@ class NonFiniteSweep : public std::runtime_error {
 public:
   /// \p chainIndex counts from 0 and \p sweep from 1; \p grow marks a
   /// grow-from-root sweep, which has its own count. \p k holds every forest's
-  /// k in forest order and \p kIsDrawn whether any forest draws it.
+  /// k in forest order and \p kIsDrawn whether any forest draws it. Throws
+  /// std::invalid_argument where \p quantity is none, which names no failure.
   NonFiniteSweep(std::size_t chainIndex, std::size_t sweep, bool grow,
                  NonFiniteQuantity quantity, std::size_t forest,
                  const std::vector<double>& k, bool kIsDrawn)
@@ -60,11 +61,11 @@ public:
       chainIndex(chainIndex), sweep(sweep), grow(grow), quantity(quantity),
       forest(forest) {}
 
-  std::size_t chainIndex;
-  std::size_t sweep;
-  bool grow;
-  NonFiniteQuantity quantity;
-  std::size_t forest;
+  const std::size_t chainIndex;
+  const std::size_t sweep;
+  const bool grow;
+  const NonFiniteQuantity quantity;
+  const std::size_t forest;
 
 private:
   static void appendNumber(std::string& out, double value) {
@@ -88,6 +89,7 @@ private:
     std::string out(head);
     switch (quantity) {
     case NonFiniteQuantity::none:
+      throw std::invalid_argument("a NonFiniteSweep names the quantity found");
     case NonFiniteQuantity::fittedValues:
       out += "the fitted values are no longer finite";
       break;

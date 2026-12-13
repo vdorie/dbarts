@@ -91,14 +91,27 @@ void arm(NonFiniteQuantity quantity, size_t chainIndex, size_t sweep,
 
 void disarm() { sweepCheckHooks().armed.store(false); }
 
-/// Runs \p body, returning the NonFiniteSweep it throws through \p caught;
-/// false where it throws nothing or something else.
+/// A thrown NonFiniteSweep's fields and message, kept past its catch.
+struct SweepReport {
+  std::size_t chainIndex = 0;
+  std::size_t sweep = 0;
+  bool grow = false;
+  NonFiniteQuantity quantity = NonFiniteQuantity::none;
+  std::size_t forest = 0;
+  std::string message;
+  const char* what() const { return message.c_str(); }
+};
+
+/// Runs \p body, returning what the NonFiniteSweep it throws reports through
+/// \p caught; false where it throws nothing or something else.
 template <typename Body>
-bool throwsNonFinite(Body&& body, NonFiniteSweep* caught = nullptr) {
+bool throwsNonFinite(Body&& body, SweepReport* caught = nullptr) {
   try {
     body();
   } catch (const NonFiniteSweep& error) {
-    if (caught != nullptr) *caught = error;
+    if (caught != nullptr)
+      *caught = SweepReport{error.chainIndex, error.sweep,   error.grow,
+                            error.quantity,   error.forest, error.what()};
     return true;
   } catch (...) {
     return false;
@@ -128,16 +141,20 @@ void checkDetection(Chain<L, R>& chain, size_t numForests,
   check(reports(TestPeer::firstNonFinite(chain), NonFiniteQuantity::none, 0),
         label("a clean chain reports nothing"));
   const double bad[2] = {nan, HUGE_VAL};
+  // an interior row and the last, which a check stopping one short misses
+  const size_t rows[2] = {SweepData::n / 2, SweepData::n - 1};
   bool fits = true, sigma = true, variances = true, amplitudes = true,
        statistic = true, unread = true;
   for (double v : bad) {
     for (size_t f = 0; f < numForests; ++f) {
       std::vector<double>& totals = TestPeer::forestTotals(chain, f);
-      double kept = totals[SweepData::n / 2];
-      totals[SweepData::n / 2] = v;
-      fits &= reports(TestPeer::firstNonFinite(chain),
-                      NonFiniteQuantity::fittedValues, f);
-      totals[SweepData::n / 2] = kept;
+      for (size_t row : rows) {
+        double kept = totals[row];
+        totals[row] = v;
+        fits &= reports(TestPeer::firstNonFinite(chain),
+                        NonFiniteQuantity::fittedValues, f);
+        totals[row] = kept;
+      }
     }
     double& sigmaRef = TestPeer::sigma(chain);
     double keptSigma = sigmaRef;
@@ -150,21 +167,26 @@ void checkDetection(Chain<L, R>& chain, size_t numForests,
     sigmaRef = keptSigma;
     if (hasVariance) {
       std::vector<double>& surface = TestPeer::varianceSurface(chain);
-      double kept = surface[3];
-      surface[3] = v;
-      variances &= reports(TestPeer::firstNonFinite(chain),
-                           NonFiniteQuantity::fittedVariances, 0);
-      surface[3] = kept;
+      for (size_t row : rows) {
+        double kept = surface[row];
+        surface[row] = v;
+        variances &= reports(TestPeer::firstNonFinite(chain),
+                             NonFiniteQuantity::fittedVariances, 0);
+        surface[row] = kept;
+      }
     }
     // an amplitude coupling is a constant-leaf model
     if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
       if (hasAmplitudes) {
         std::vector<double>& values = TestPeer::amplitudes(chain);
-        double kept = values.back();
-        values.back() = v;
-        amplitudes &= reports(TestPeer::firstNonFinite(chain),
-                              NonFiniteQuantity::fittedValues, numForests - 1);
-        values.back() = kept;
+        for (size_t j : {size_t(0), values.size() - 1}) {
+          double kept = values[j];
+          values[j] = v;
+          amplitudes &=
+            reports(TestPeer::firstNonFinite(chain),
+                    NonFiniteQuantity::fittedValues, j == 0 ? 0 : numForests - 1);
+          values[j] = kept;
+        }
       }
     }
     for (size_t f = 0; f < numForests; ++f) {
@@ -386,7 +408,7 @@ void testRunStops() {
     results.k = k.data();
     DrawCount count;
     DrawHook hook{&countDraw, &count};
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite(
       [&]() { sampler->run(burn ? 3 : 0, 2, results, {}, {}, hook); },
       &error);
@@ -430,7 +452,7 @@ void testPlacedFailure() {
     const size_t numSweeps = numThreads == 1 ? 5 : 2000;
     arm(NonFiniteQuantity::sigma, 1, 3, false);
     Results none;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite([&]() { sampler->run(0, numSweeps, none); },
                                  &error);
     disarm();
@@ -461,7 +483,7 @@ void testPlacedFailure() {
     Results none;
     sampler->run(0, 3, none);
     arm(NonFiniteQuantity::fittedValues, 0, 5, false);
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool across = throwsNonFinite([&]() { sampler->run(0, 3, none); }, &error) &&
                   error.sweep == 5;
     disarm();
@@ -489,7 +511,7 @@ void testPlacedFailure() {
       data, data.y.data(), ResponseFamily::gaussian, fixedK, rngs, 152);
     arm(NonFiniteQuantity::leafValues, 0, 1, false);
     Results none;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite([&]() { sampler->run(0, 1, none); }, &error);
     disarm();
     check(threw && std::string(error.what()) ==
@@ -515,7 +537,7 @@ void testPlacedFailure() {
     TestPeer::forestKAt(chain, 1) = 3.0;
     arm(NonFiniteQuantity::fittedValues, 0, 1, false);
     Results none;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite([&]() { sampler.run(0, 1, none); }, &error);
     disarm();
     check(threw && std::string(error.what()).find("(k = 0.5 and 3") !=
@@ -541,7 +563,7 @@ void testGrowSweeps() {
     std::vector<ext_rng*> rngs;
     auto sampler = build(rngs, 160);
     TestPeer::mutableWorkingResponse(sampler->chain(0))[7] = nan;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw =
       throwsNonFinite([&]() { sampler->growFromRoot(3); }, &error);
     check(threw && error.grow && error.sweep == 1 &&
@@ -555,7 +577,7 @@ void testGrowSweeps() {
     std::vector<ext_rng*> rngs;
     auto sampler = build(rngs, 161);
     arm(NonFiniteQuantity::fittedValues, 0, 2, true);
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw =
       throwsNonFinite([&]() { sampler->growFromRoot(3); }, &error);
     disarm();
@@ -576,13 +598,15 @@ void testGrowSweeps() {
   {
     std::vector<ext_rng*> rngs;
     auto sampler = build(rngs, 162);
-    bool clean = !throwsNonFinite([&]() { sampler->growFromRoot(3); });
+    // a sampling sweep 2 armed is not a grow sweep 2
     arm(NonFiniteQuantity::fittedValues, 0, 2, false);
+    bool clean = !throwsNonFinite([&]() { sampler->growFromRoot(3); });
     Results none;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite([&]() { sampler->run(0, 3, none); }, &error);
     disarm();
-    check(clean, "sweep check, grow: a clean grow throws nothing");
+    check(clean, "sweep check, grow: a clean grow throws nothing, a sampling "
+                 "sweep of the same number armed");
     check(threw && !error.grow && error.sweep == 2,
           "sweep check, grow: a run after three grow sweeps counts its "
           "second sweep as sweep 2");
@@ -599,7 +623,7 @@ void testGrowSweeps() {
                                 0.37804942330213542, drawnKOptions(), spec,
                                 rngs.data());
     TestPeer::mutableWorkingResponse(sampler.chain(0))[11] = nan;
-    NonFiniteSweep error(0, 0, false, NonFiniteQuantity::none, 0, {}, false);
+    SweepReport error;
     bool threw = throwsNonFinite([&]() { sampler.growFromRoot(2); }, &error);
     check(threw && error.grow && error.sweep == 1 &&
             error.quantity == NonFiniteQuantity::fittedValues &&
@@ -876,7 +900,46 @@ void testTestPredictions() {
   variance.numVarianceTrees = 3;
   checkTestPredictions<ConstantLeafSampler>(data, variance, 184,
                                             "variance forest");
+  {
+    // BCF has no test surface (no test treatment), so a run storing test
+    // fits predicts none and its forests' test totals stay as written
+    std::vector<ext_rng*> rngs = seededRngs(1, 185);
+    AmplitudeSpec spec;
+    spec.mu.numTrees = 5;
+    spec.tau.numTrees = 3;
+    spec.z = data.z.data();
+    ConstantLeafSampler sampler(data.x.data(), data.y.data(), SweepData::n,
+                                SweepData::p, nullptr, nullptr, 1.0, 3.0,
+                                0.37804942330213542, drawn, spec, rngs.data());
+    sampler.setTestPredictors(data.xTest.data(), SweepData::nTest);
+    Results none;
+    sampler.run(0, 2, none);
+    auto& chain = sampler.chain(0);
+    for (size_t f = 0; f < 2; ++f) TestPeer::forestTestTotals(chain, f)[0] = nan;
+    std::vector<double> test(3 * SweepData::nTest, 0.0);
+    Results results;
+    results.testFits = test.data();
+    sampler.run(0, 3, results);
+    check(std::isnan(TestPeer::forestTestTotals(chain, 0)[0]) &&
+            std::isnan(TestPeer::forestTestTotals(chain, 1)[0]),
+          "test predictions, BCF: a coupling with no test surface predicts "
+          "none, stored or not");
+    destroyRngs(rngs);
+  }
   printf("ok: test rows predicted only for a draw that stores or names them\n");
+}
+
+/// The exception names a failure: a quantity of none is refused.
+void testRefusesNone() {
+  bool refused = false;
+  try {
+    static_cast<void>(
+      NonFiniteSweep(0, 1, false, NonFiniteQuantity::none, 0, {2.0}, true));
+  } catch (const std::invalid_argument&) {
+    refused = true;
+  }
+  check(refused, "sweep check: an exception naming no quantity is refused");
+  printf("ok: a NonFiniteSweep names the quantity it found\n");
 }
 
 }  // namespace
@@ -889,4 +952,5 @@ void runSweepCheckTests() {
   testGrowSweeps();
   testDivergence();
   testTestPredictions();
+  testRefusesNone();
 }
