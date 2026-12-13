@@ -53,8 +53,7 @@ if (!windows) {
   )
 }
 
-# a socket worker's error keeps its class; the sweep check's stop shows
-# xbart's call
+# a socket worker's error keeps its class, the sweep check's its fields too
 boomClass <- function(y.test, y.test.hat, weights) {
   stop(errorCondition("loss went boom", class = "xbartTestError"))
 }
