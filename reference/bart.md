@@ -1485,8 +1485,12 @@ nobs(object, ...)
   seeds the same internal numbers, so the seeded fit starts away from
   the donor's and the first draws move it where this fit's data say),
   and each chain starts from a different donor sample so multiple chains
-  stay overdispersed. A warm start biases early draws toward the donor,
-  so it shortens burn-in rather than removing it; keep a non-zero
+  stay overdispersed. A donor's `k` of `Inf`, which a fit under
+  `chi(df, Inf)` can reach, goes in as well; under a `k` prior with a
+  finite scale the first draw then has a new, finite `k`, though a scale
+  within a small factor of the largest double (about `1.8e308`) can
+  still leave it at `Inf`. A warm start biases early draws toward the
+  donor, so it shortens burn-in rather than removing it; keep a non-zero
   `n.burn`. Multi-forest samplers refuse it: a fit whose forests carry
   amplitude bases (a
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md)
@@ -2685,7 +2689,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001174
+#> total seconds in loop: 0.001498
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2722,7 +2726,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000594
+#> total seconds in loop: 0.000734
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2757,7 +2761,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000880
+#> total seconds in loop: 0.001088
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2811,7 +2815,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001265
+#> total seconds in loop: 0.001711
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

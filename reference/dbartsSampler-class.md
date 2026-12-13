@@ -1852,13 +1852,10 @@ with every point held once a stored split's value names one position. A
 Student-t, logistic or negative-binomial sampler also refuses a state
 whose latent variables are not all positive and finite. So is one
 holding a value no chain could run from, which no sampler writes: a
-`sigma` that is not positive and finite; a `k` that is negative, or is
-infinite under a prior that could not draw that value (a draw reaches
-infinity only under an infinite scale, a scale above about 1e146, or a
-squared scale times degrees of freedom above about 9e307); a response
-transform that is not finite; a random-number generator state out of
-range or all zero; DART split weights that are negative, missing, not
-finite or all zero, or a DART concentration that is not positive and
+`sigma` that is not positive and finite; a `k` that is negative; a
+response transform that is not finite; a random-number generator state
+out of range or all zero; DART split weights that are negative, missing,
+not finite or all zero, or a DART concentration that is not positive and
 finite; and ordinal cutpoints whose first is not 0 or that do not
 increase. Beyond that a state is not checked against the response family
 of the sampler that stored it: one whose contents fit this sampler is
@@ -1868,7 +1865,13 @@ not promised. To start a sampler from a fit of another family, use
 draws them, its `sigma`, `k` and DART state, and none of its latent
 variables. A state's `k` is installed as recorded, whatever leaf prior
 this sampler holds; the leaf sd is then `k.scale / k` against this
-sampler's `k.scale`.
+sampler's `k.scale`. A `k` of `Inf`, which a chain under `chi(df, Inf)`
+can reach, is installed too, and holds every tree at zero for the next
+sweep. Under a prior with a finite scale that sweep then draws a new,
+finite `k`, so the chain moves on, though a scale within a small factor
+of the largest double (about `1.8e308`) can still leave `k` at `Inf`;
+under `chi(df, Inf)` it has no finite value to draw, and `k` stays at
+`Inf`.
 
 Assigning the field directly (`sampler$state <- newState`) does *not*
 restore the sampler - it only overwrites the R-side cache, leaving the
