@@ -2,9 +2,9 @@
 # setState refuses one with a sigma that is not positive, a k that is
 # negative, a response transform that is not finite, a generator whose index
 # is out of range or whose bits are all zero, DART weights that weigh nothing
-# where the forest may split, or ordinal cutpoints out of order, with the message
-# every refusal gives and the sampler left as it was; a reload of one is
-# refused the same way, not a crash; and a warm-start donor holding one is
+# where the forest may split, or ordinal cutpoints out of order, with the
+# message every refusal gives and the sampler left as it was; a reload of one
+# is refused the same way, not a crash; and a warm-start donor holding one is
 # refused by its own message. The gamma memo the generator block carries is
 # a cache and is recomputed on the way in.
 
