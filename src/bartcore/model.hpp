@@ -3077,9 +3077,8 @@ struct LinearGaussianLeaf {
   ///   0.5 (q+1) log(tau sigma^2) - 0.5 log det M
   ///     + 0.5 b'M^-1 b / sigma^2,  b = U'Wz,
   /// which reduces exactly to the constant leaf's formula at q = 0. M is
-  /// factored by Cholesky or, below the switch choleskyIsAccurate draws, by
-  /// the square-root factor (scoreBelowSwitch); the draw takes the same
-  /// side.
+  /// factored by Cholesky or, below the switch (choleskyIsAccurate), by the
+  /// square-root factor (scoreBelowSwitch); the draw takes the same side.
   double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
                                         const double* weights, double k,
                                         double residualVariance,
@@ -3109,7 +3108,7 @@ struct LinearGaussianLeaf {
   /// (b0, b) | z ~ N(M^-1 b, sigma^2 M^-1): with M = LL' and v = L^-1 b, the
   /// draw is L'^-1 (v + sigma eps) for eps standard normal, drawn in
   /// coordinate order (intercept first). L and v come from Cholesky or,
-  /// below the switch choleskyIsAccurate draws, from the square-root factor
+  /// below the switch (choleskyIsAccurate), from the square-root factor
   /// (factorBelowSwitch), for the same normals. Empty leaves zero the block
   /// without consuming generator draws, like the constant leaf's empty-leaf
   /// zero; at an infinite k the block is 0 after the p normals a finite k

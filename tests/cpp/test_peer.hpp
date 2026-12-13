@@ -787,9 +787,6 @@ struct TestPeer {
   static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
     return leaf.u_.data();
   }
-  static double minCholeskyRelativeRidge() {
-    return LinearGaussianLeaf::minCholeskyRelativeRidge;
-  }
   static bool choleskyIsAccurate(const double* m, std::size_t p,
                                  double ridge) {
     return LinearGaussianLeaf::choleskyIsAccurate(m, p, ridge);

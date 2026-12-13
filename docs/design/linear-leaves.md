@@ -280,10 +280,12 @@ instantiation; compile time and .so size are the bounded risk from
 core-generalization.md and get measured at landing.
 
 Below theta* a leaf pays a gather of its members into a scratch of
-(n_leaf + q + 1)(q + 2) doubles and the reflections, about 1.2 to 1.9 times
-today's uncached score on x86 (the kernel bench,
-benchmarks/kernels/linear_leaf_factor.cpp); above it the cost is today's
-plus one division and a compare per score and draw. theta falls about as
+(n_leaf + q + 1)(q + 2) doubles and the reflections, 1.2 to 2.2 times the
+Cholesky path's uncached score on x86 at q + 1 from 2 to 17 (the kernel
+bench, benchmarks/kernels/linear_leaf_factor.cpp); above it the cost is
+today's plus a pass over M's diagonal, a division and a compare per score
+and draw, and fits at q = 1, 4 and 8 timed within the spread that code
+layout alone gives. theta falls about as
 1 / rows, so at the default k a gaussian leaf crosses near 240,000 rows and a
 logistic one near 7 million (extrapolated, not run).
 

@@ -2586,16 +2586,17 @@ static void testLinearLeafFactorThroughTheLeaf() {
                  c.rows, c.q, sigmaSq, kOverScale, reference, error,
                  error / tolerance);
       }
-    char what[160];
-    snprintf(what, sizeof(what),
-             "linear leaf of %zu tied rows, q = %zu, scores and draws finite "
-             "values at every k",
-             c.rows, c.q);
+    char leafName[64], what[160];
+    if (c.rows == 1)
+      snprintf(leafName, sizeof(leafName), "one-row linear leaf");
+    else
+      snprintf(leafName, sizeof(leafName), "linear leaf of %zu tied rows, q = %zu",
+               c.rows, c.q);
+    snprintf(what, sizeof(what), "%s scores and draws finite values at every k",
+             leafName);
     check(finite, what);
-    snprintf(what, sizeof(what),
-             "linear leaf of %zu tied rows, q = %zu, scores to the closed form "
-             "at every k",
-             c.rows, c.q);
+    snprintf(what, sizeof(what), "%s scores to the closed form at every k",
+             leafName);
     check(accurate, what);
   }
   ext_rng_destroy(rng);
@@ -2675,7 +2676,9 @@ static void testLinearLeafOneRowPosterior() {
 // through the leaf's own arithmetic with the switch overridden, the two paths
 // differing there, so the leaf's agreement shows which ran.
 static void testLinearLeafSwitch() {
-  const double thetaStar = TestPeer::minCholeskyRelativeRidge();
+  // the switch as specified, not read from the leaf, so a moved constant
+  // fails here
+  const double thetaStar = 25.0 * DBL_EPSILON / 1e-9;
   {
     // M's largest diagonal entry 1, first and then last, so theta = ridge
     // exactly, a relative 2^-50 (four units in the last place) from theta*
