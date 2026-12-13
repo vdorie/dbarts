@@ -742,23 +742,33 @@ nobs(object, ...)
   factor (or logical) response resolves to probit, and a numeric vector
   response is unchanged. A two-column matrix is never read as counts
   under `"auto"`, since it is equally a (time, status) pair: it needs
-  `family = "multinomial"` (or a `Surv` response) to be fit. `weights`
-  are observation counts, non-negative whole numbers (see the `weights`
-  item), a row of weight \\w\\ the row written out \\w\\ times; on a
-  count fit that is its counts times \\w\\. `subset`, `samplerOnly`, a
-  non-uniform `split.probs` (a vector or `dart()`), `monotone`, and
-  `variance` are all refused with an error naming the limitation, as is
-  `warm.start`, which no fit of several forests takes, while
-  `n.grow.sweeps` is taken (the K-forest engine copies only
-  power/base/proposal-probability fields from the temporary sampler it
-  builds, so DART, fixed split probabilities, monotone direction
-  constraints, and a variance forest never reach it). `offset` is
-  accepted only as an n x K numeric matrix, entering the K forests' raw
-  fits before the softmax, one column per category, in the same layout
-  as a count-matrix `y.train`; a flat (length-n) offset is refused by
-  name, since a common per-observation shift is the softmax's own null
-  direction and is identically inert. `offset.test` takes an m x K
-  numeric matrix for the m `test` rows, in the same column layout as
+  `family = "multinomial"` (or a `Surv` response) to be fit. A data
+  object made by
+  [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
+  from a factor (or character) response, or with `counts`, is fit the
+  same way, explicitly or under `"auto"`, and gives the fit the matrix
+  interface gives at the same seed; what the object carries, such as
+  test rows, weights, a category offset, a subset or the rows
+  `na.action` dropped, is used as it is, and a flat offset in it is
+  refused. An argument written beside the object is ignored with a
+  warning, as for every family. A data object with counts is refused
+  under any other family, and a two-column one under `"auto"`, which
+  names both readings. `weights` are observation counts, non-negative
+  whole numbers (see the `weights` item), a row of weight \\w\\ the row
+  written out \\w\\ times; on a count fit that is its counts times
+  \\w\\. `subset`, `samplerOnly`, a non-uniform `split.probs` (a vector
+  or `dart()`), `monotone`, and `variance` are all refused with an error
+  naming the limitation, as is `warm.start`, which no fit of several
+  forests takes, while `n.grow.sweeps` is taken (the K-forest engine
+  copies only power/base/proposal-probability fields from the temporary
+  sampler it builds, so DART, fixed split probabilities, monotone
+  direction constraints, and a variance forest never reach it). `offset`
+  is accepted only as an n x K numeric matrix, entering the K forests'
+  raw fits before the softmax, one column per category, in the same
+  layout as a count-matrix `y.train`; a flat (length-n) offset is
+  refused by name, since a common per-observation shift is the softmax's
+  own null direction and is identically inert. `offset.test` takes an m
+  x K numeric matrix for the m `test` rows, in the same column layout as
   `offset`; omitted, it defaults to `offset` when the row counts match,
   and an `offset` beside a `test` set of another length is refused by
   name asking for `offset.test`. An explicit `offset.test = NULL` means
@@ -2675,7 +2685,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001814
+#> total seconds in loop: 0.001822
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2712,7 +2722,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000884
+#> total seconds in loop: 0.000945
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2747,7 +2757,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001331
+#> total seconds in loop: 0.001356
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2801,7 +2811,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.002143
+#> total seconds in loop: 0.002191
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 
