@@ -205,7 +205,7 @@ expect_equal(sampler$data@x.test[, "g"], data.cat2@x.test[, "g"])
 
 # getTrees keeps the raw direction mask in 'value' and decodes it in a
 # 'directions' column: one L/R per level in level order, bit k - 1 of the
-# mask set sending level k right; ordinal rules and leaves are NA
+# mask set sending level k right; ordinal rules and leaves are NA (an ordered factor's rule has them too)
 control.keep <- dbartsControl(
   n.chains = 1L,
   n.threads = 1L,
@@ -227,7 +227,10 @@ expect_true("directions" %in% names(trees))
 varTypes <- sampler.keep$data@varTypes
 isCategoricalRule <- trees$var > 0L & varTypes[pmax(trees$var, 1L)] == 1L
 expect_true(any(isCategoricalRule))
-expect_true(all(is.na(trees$directions[!isCategoricalRule])))
+# an ordered factor's rule reports directions too (test-tree-ordered-splits.R)
+isOrderedRule <- trees$var > 0L & varTypes[pmax(trees$var, 1L)] == 2L
+expect_true(all(is.na(trees$directions[!isCategoricalRule & !isOrderedRule])))
+expect_true(!anyNA(trees$directions[isOrderedRule]))
 expect_true(!anyNA(trees$directions[isCategoricalRule]))
 
 numLevels <- lengths(attr(sampler.keep$data@x, "factor.levels"))
