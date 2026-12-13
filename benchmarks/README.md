@@ -242,7 +242,7 @@ residual shortfall persists even at the doc's longest chains.
 
 The exact-posterior gates (aft-exact, aft-hetero-pit, backfit-exact,
 bcf-exact[-weak, -restricted], bcf-latent-exact, blocks-exact, categorical-exact,
-hazard-exact, heteroscedastic-exact, hurdle-exact, linear-exact,
+hazard-exact, heteroscedastic-exact, hurdle-exact, k-draw-exact, level-shift-exact, linear-exact,
 mask-redraw-exact, multinomial-exact, negbin-exact, ordinal-exact,
 outer-step-exact, probit-k-scale-exact, split-probs-exact, t-exact, logistic-reference, monotone-reference) and the detailed-balance gates (bd-balance = birth/death,
 change-balance = change, swap-balance = swap, perturb-balance = perturb,
@@ -329,6 +329,19 @@ every leaf at the forest's leaf scale, misses the fits by over 300 standard
 errors. Quick mode is about 10 seconds.
 
     Rscript benchmarks/R/blocks-exact.R quick
+
+k-draw-exact is the gate for k's draw from a forest whose leaves are all 0: a
+state's k set to Inf, or so large that the sweep draws the leaves at 0, then
+one sweep, whose k is a draw from the prior with the leaves counted, so
+pgamma of (k / s)^2 / 2 at shape (M + nu) / 2 is uniform. Its arms cover one
+forest, zero weights, probit, two forests sharing k, a gp leaf (every member
+counted) and a scale of 1e200, past which k^2 is not a double; each is
+tested by Kolmogorov-Smirnov at p 1e-4. A draw counting two leaves too many
+where the sum of squares is 0 fails seven of eight arms, and one that leaves
+k at Inf under the 1e200 scale fails that arm. Quick mode is about 10
+seconds.
+
+    Rscript benchmarks/R/k-draw-exact.R quick
 
 split-probs-exact is the gate for a zero split probability: one tree over two
 0/1 columns, each used up below a split on it, and a third of probability
