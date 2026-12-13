@@ -613,8 +613,8 @@ bartcoreSamplerRun <- function(
     control@keepFits
   )
   stopOnNonFiniteSweep(result)
-  # a burn-only run returns NULL, or an empty list carrying only the
-  # slow-count tally
+  # a burn-only run returns NULL, or an empty list carrying the slow-count
+  # tally and the chains whose k grew without bound
   if (length(result) == 0L) {
     warnOnSlowCount(result)
     warnOnKDivergence(result)
