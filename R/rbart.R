@@ -461,7 +461,24 @@ rbart_vi <- function(
   # is this one over again
   sigestFallback <- FALSE
   validationSampler <- withCallingHandlers(
-    do.call(dbarts::dbarts, samplerArgs),
+    tryCatch(
+      do.call(dbarts::dbarts, samplerArgs),
+      error = function(e) {
+        # the refusal dbarts() gives an unordered factor names dbarts()
+        msg <- conditionMessage(e)
+        if (grepl("response is multinomial; fit it with", msg, fixed = TRUE)) {
+          stop(
+            sub(
+              " or dbarts\\(x, y, family = \"multinomial\"\\) - .*$",
+              " - rbart_vi() fits only binary and continuous responses",
+              msg
+            ),
+            call. = FALSE
+          )
+        }
+        stop(e)
+      }
+    ),
     dbartsSigmaFallback = function(condition) {
       sigestFallback <<- sigmaFallbackRecord(condition)
     }

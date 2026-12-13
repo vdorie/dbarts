@@ -2726,7 +2726,9 @@ codeResponse <- function(y) {
 # its explicit-family branch echoes the conflicting family like the 2-level
 # message does. `shownFamily` is the family those two messages name: the
 # caller's own token where the entry point has remapped it ("student" fits
-# as "gaussian").
+# as "gaussian"). `door` is the function the auto message says cannot fit the
+# response: the one that was called, dbarts() or dbartsSpec(); bart() fits a
+# factor of 3 or more levels as multinomial and never reaches it.
 resolveClassificationFamily <- function(
   data,
   family,
@@ -2734,7 +2736,8 @@ resolveClassificationFamily <- function(
   incompatibleFamilies,
   splitMultinomialMessage = FALSE,
   allowOrdinal = FALSE,
-  shownFamily = family
+  shownFamily = family,
+  door = "dbarts()"
 ) {
   responseType <- data@response.type
   K <- data@response.n.levels
@@ -2796,8 +2799,9 @@ resolveClassificationFamily <- function(
           paste0(" - ", caller, " fit only binary and continuous responses")
         } else {
           paste0(
-            " or dbarts(x, y, family = \"multinomial\") - bartBT() and ",
-            "xbart() fit only binary and continuous responses"
+            " or dbarts(x, y, family = \"multinomial\") - ",
+            door,
+            " fits only binary and continuous responses"
           )
         }
       )
