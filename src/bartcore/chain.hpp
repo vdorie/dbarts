@@ -8821,8 +8821,10 @@ private:
   /// for the scratch it sizes alone.
   ///
   /// A tree sits out when its obs-to-leaf map is marked for rebuild, when a
-  /// leaf's prior sd is not positive, and, for a constrained leaf, when it has
-  /// an empty leaf (ConstrainedLeafModel). The first, because a move is
+  /// leaf's prior sd is not positive or so small that its precision, or the
+  /// tree's sums, overflow (k at +Inf, or finite past about 1e154 leaf
+  /// scales: the prior pins the leaves), and, for a constrained leaf, when it
+  /// has an empty leaf (ConstrainedLeafModel). The first, because a move is
   /// fit-preserving only where the roll reads tree t's cached old fits as
   /// mu[leafOf], and a stale map does not name this tree's leaves at all: it
   /// is all-root, which the roll reads as a cached zero, so shifting the
@@ -8847,11 +8849,11 @@ private:
       bool eligible = true;
       auto accumulate = [&](int32_t nodeIndex, double sd) {
         if (!eligible || tree.leafIsEmpty(nodeIndex)) return;
-        if (!(sd > 0.0)) {
+        double precision = 1.0 / (sd * sd);
+        if (!(sd > 0.0) || !(precision <= DBL_MAX)) {
           eligible = false;
           return;
         }
-        double precision = 1.0 / (sd * sd);
         precisionSum += precision;
         weightedSum += mu[static_cast<size_t>(nodeIndex)] * precision;
       };
@@ -8865,7 +8867,9 @@ private:
         for (int32_t nodeIndex : tree.bottomScratch)
           accumulate(nodeIndex, forest.leaf.scale / forest.k);
       }
-      if (!eligible || !(precisionSum > 0.0)) continue;
+      if (!eligible || !(precisionSum > 0.0 && precisionSum <= DBL_MAX) ||
+          !std::isfinite(weightedSum))
+        continue;
       levelVariance_[t] = 1.0 / precisionSum;
       levelDraw_[t] = -weightedSum / precisionSum;
       ++factors.numEligible;

@@ -657,6 +657,52 @@ void runFlatFactorCase() {
   ext_rng_destroy(rng);
 }
 
+// ---- k at its ends -----------------------------------------------------------
+
+/// At k = +Inf every leaf's prior sd is 0, at k = 0 it is infinite, and at a
+/// finite k past about 1e154 leaf scales its square underflows, so its
+/// precision overflows: in each, no tree can move. The move is done with
+/// S = 0, nothing drawn and the state as it was, rather than refused.
+void runExtremeKCase() {
+  const std::size_t n = levelN, p = 2;
+  std::vector<double> x(n * p), y(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
+    x[n + i] = static_cast<double>((i * 11) % n) / static_cast<double>(n);
+    y[i] = 3.0 * x[i] - std::sin(5.0 * x[n + i]);
+  }
+  SamplerOptions options;
+  options.numTrees = levelTrees;
+  options.levelGibbs = LevelGibbsMode::off;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261213u);
+  ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, &rng);
+  Results none;
+  sampler.run(20, 0, none);
+  auto& chain = sampler.chain(0);
+  const double leafScale = TestPeer::leafScale(chain, 0);
+  std::vector<double> buffer(n);
+  bool heldStill = true;
+  for (double k : {std::numeric_limits<double>::infinity(), 0.0,
+                   leafScale * 1e160}) {
+    TestPeer::forestK(chain) = k;
+    SamplerStateData before, after;
+    sampler.getState(before);
+    double S = -7.0;
+    heldStill &= chain.drawSharedLevelShift(1.0, 0.0, buffer.data(), &S) ==
+                   LevelShiftOutcome::done &&
+                 S == 0.0;
+    sampler.getState(after);
+    heldStill &= statesIdentical(before, after);
+  }
+  check(heldStill, "shared level at k = Inf, 0 and 1e160 leaf scales: done "
+                   "with S = 0 and the state as it was");
+  printf("ok: shared level, k at its ends\n");
+  ext_rng_destroy(rng);
+}
+
 // ---- statuses, through the flat C API's view --------------------------------
 
 /// What the view's caller passes and what it got back.
@@ -987,6 +1033,7 @@ void runLevelShiftTests() {
   monotoneEmpty.seed = 7004u;
   runOrbitCase<MonotoneConstantGaussianLeaf>(monotoneEmpty);
   runFlatFactorCase();
+  runExtremeKCase();
   runStatusCases();
   runThreadCase();
 }
