@@ -869,9 +869,7 @@ xbart <- function(
     # its class survives the trip and it is raised here, where xbart's call
     # is put on it
     results <- if (workerKind == "fork") {
-      # a child that dies without a condition shows as a NULL result, and
-      # mclapply's own warning about it is left to signal
-      parallel::mclapply(
+      forked <- parallel::mclapply(
         seq_len(numChunks),
         function(i) {
           xbartRunChunkCaught(spec, chunkRows[[i]], chunkSeeds[[i]])
@@ -879,6 +877,20 @@ xbart <- function(
         mc.cores = numChunks,
         mc.preschedule = FALSE
       )
+      # a child that dies without a condition shows as a NULL result, and
+      # mclapply's own warning about it is left to signal
+      for (result in forked) {
+        if (
+          !inherits(result, "condition") &&
+            (!is.list(result) || is.null(result$loss))
+        ) {
+          stop(
+            "a forked worker exited without a result; ",
+            "try parallel = \"socket\""
+          )
+        }
+      }
+      forked
     } else {
       cluster <- if (workerKind == "cluster") {
         cl
@@ -903,12 +915,6 @@ xbart <- function(
     for (result in results) {
       if (inherits(result, "condition")) {
         stop(result)
-      }
-      if (!is.list(result) || is.null(result$loss)) {
-        stop(
-          "a forked worker exited without a result; ",
-          "try parallel = \"socket\""
-        )
       }
     }
     results
