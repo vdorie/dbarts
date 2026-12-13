@@ -260,7 +260,8 @@ extract(object, \dots)
       \item \code{chain}, \code{sample}, \code{tree} - index variables; \code{chain} is always present, 1 on a single-chain fit, since tree draws cannot be combined across chains (the sampler's own \code{getTrees} omits it at one chain)
       \item \code{n} - number of observations in node, drawn from the training data or from \code{newdata} when supplied
       \item \code{var} - either the index of the variable used for splitting or -1 if the node is a leaf
-      \item \code{value} - either the value such that observations less than or equal to it are sent down the left path of the tree or the predicted value for a leaf node
+      \item \code{value} - either the value such that observations less than or equal to it are sent down the left path of the tree or the predicted value for a leaf node; for a split on an ordered factor, the levels counted from 1 as \code{as.integer(x)} counts them, so \code{as.integer(x) <= value} replays it
+      \item \code{directions} - present when a predictor is a factor: for a split on an unordered or ordered factor, one \code{"L"} or \code{"R"} character per level, in level order, giving the branch that level is sent down; \code{NA} for other splits and for leaves
     }
     The order of nodes in the result corresponds to a depth-first traversal, going down the left-side first. The names of variables used in splitting can be recovered by examining the column names of the \code{fit$data@x} element of a fitted \code{bartBT} or \code{bart} model. See the package vignette \dQuote{Working with dbarts Saved Trees}.
 

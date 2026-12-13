@@ -1129,14 +1129,16 @@ int dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 /// y has numObservations values, which must be finite and lie in the family's
 /// support: 0/1 for probit and logistic, an integer category index in
 /// [0, K - 1] for ordinal (counted from 0 here, as every category code in this
-/// header is; R's $setResponse counts them from 1), a non-negative integer count no larger than 1e6 for nbinom
+/// header is; R's $setResponse counts them from 1), a non-negative integer
+/// count no larger than 1e6 for nbinom
 /// (the shape grid's count histogram is sized from the largest count, so
 /// a larger one allocates without bound). A non-finite or out-of-support value
 /// is an error, as it is at creation; gaussian and aft (log survival times)
 /// constrain nothing beyond finiteness. updateScale re-derives the internal
 /// response transform from the new response, as dbarts_sampler_setOffset's
 /// argument does (gaussian and nbinom); pass false once burned in so fits stay
-/// comparable. true is refused on any multi-forest sampler, at any forest count, whose per-forest leaf
+/// comparable. true is refused on any multi-forest sampler, at any forest
+/// count, whose per-forest leaf
 /// calibrations are stated against the transform it was built with; on a
 /// heteroscedastic sampler it restates the variance forest on the new transform
 /// as well. true is also refused, whatever y holds, on a sampler with gp leaves
@@ -1269,8 +1271,8 @@ void dbarts_sampler_setTreeStorage(dbarts_sampler* sampler, int keepTrees,
 /// node, a split's variable counted from 1 as getTrees' var is (a leaf prints
 /// no variable), a live tree's cut number counted from 1 as its place in the
 /// variable's cut points, and leaf values on the engine's internal response
-/// scale. The indices this function takes are 0-based. Saved trees are read unless
-/// useLiveTrees, which ignores sampleIndices; sampleIndices otherwise address
+/// scale. The indices this function takes are 0-based. Saved trees are read
+/// unless useLiveTrees, which ignores sampleIndices; sampleIndices otherwise address
 /// RECORDED DRAWS on dbarts_sampler_predict's oldest-first axis, in
 /// [0, dbarts_sampler_numSavedSamples), not store slots. Carries no status: an
 /// out-of-range forest, chain, sample or tree number is recoverable and
@@ -1404,7 +1406,8 @@ DBARTS_FIT_CALLBACK_TYPE(DBARTS_FIT_CALLBACK_TYPEDEF)
 /// The external pointer to pass as `callback` for a function cppXPtr does not
 /// build: \p callback, tagged with this header's major version. \p context is
 /// an external pointer, which the result keeps alive and whose address the
-/// callback receives as result.context, or R_NilValue for a NULL context. As
+/// callback receives as result.context, or R_NilValue for a NULL context; any
+/// other context stops the fit with an error naming its type. As
 /// a pointer from cppXPtr does, the result points at a copy of the function's
 /// address, held here in R's memory beside the context, so no finalizer runs
 /// in the library that defines the callback. Include R's headers (Rcpp.h,

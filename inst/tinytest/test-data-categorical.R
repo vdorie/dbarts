@@ -205,7 +205,8 @@ expect_equal(sampler$data@x.test[, "g"], data.cat2@x.test[, "g"])
 
 # getTrees keeps the raw direction mask in 'value' and decodes it in a
 # 'directions' column: one L/R per level in level order, bit k - 1 of the
-# mask set sending level k right; ordinal rules and leaves are NA (an ordered factor's rule has them too)
+# mask set sending level k right; ordinal rules and leaves are NA, and an
+# ordered factor's rules carry directions as well
 control.keep <- dbartsControl(
   n.chains = 1L,
   n.threads = 1L,

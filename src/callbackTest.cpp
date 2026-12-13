@@ -191,8 +191,9 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
     } else if (std::strcmp(what, "list") == 0) {
       context = Rf_allocVector(VECSXP, 1);
     } else if (std::strcmp(what, "data-frame") == 0) {
-      context = Rf_allocVector(VECSXP, 1);
+      context = PROTECT(Rf_allocVector(VECSXP, 1));
       Rf_setAttrib(context, R_ClassSymbol, Rf_mkString("data.frame"));
+      UNPROTECT(1);
     } else if (std::strcmp(what, "character") == 0) {
       context = Rf_mkString("a");
     } else if (std::strcmp(what, "function") == 0) {
