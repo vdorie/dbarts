@@ -583,6 +583,9 @@ void runAllocTests();
 void runFrequencyTests();
 // the end-of-sweep check; its own generators, restores rngState
 void runSweepCheckTests();
+// the per-row marks and the inventory of the entries that write a sampler;
+// its own generators, draws nothing from rngState
+void runMarksTests();
 void runFuzzTests(int numSeeds);
 // The certified Polya-Gamma evaluator against its reference tables; own rng.
 void runPgdensityTests();

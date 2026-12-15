@@ -45,7 +45,7 @@ SOURCES := main.cpp assert.cpp common.cpp test_data.cpp test_tree.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
            test_alloc.cpp test_fuzz.cpp \
            test_nmath.cpp test_frequency.cpp test_pgdensity.cpp \
-           test_sweep_check.cpp
+           test_sweep_check.cpp test_marks.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d)
 
@@ -103,6 +103,10 @@ test_bartcore: $(OBJECTS) $(LIBS) $(NMATH_LIB)
 # its double-double gate fails if the error-free transformations lose their
 # barrier.
 test_pgdensity.o: CXXFLAGS += -ffp-contract=fast
+
+# The marks' inventory reads the bridge's registration table from the source
+# tree.
+test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 
 %.o: %.cpp
 	$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $<

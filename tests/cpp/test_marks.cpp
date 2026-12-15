@@ -1,0 +1,752 @@
+// The per-row marks (ResponseModel's row marks): a row is marked wherever its
+// fit, offset, response, weight, membership or the family's shape moves
+// outside a sweep, and cleared only by its own draw in the augmentation
+// refresh. Each setter's marked set against the rows it moves; the marks
+// inside a sweep hook, through the chain view's offset and the shared level
+// move on one chain of a threaded run; a state install, which is how a copy
+// is made, marking every row; a canceled refresh leaving the rows it had not
+// reached marked; both all-row restores putting the marks back with the
+// latents; and the inventory of the bridge's and the flat C API's entries,
+// each either reaching a marking setter or listed with why it moves no row's
+// conditional.
+//
+// Each case owns its generators and draws nothing from the shared runif01
+// stream.
+
+#include "common.hpp"
+
+#include <fstream>
+#include <map>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string>
+
+#include <dbarts/dbarts.h>
+
+#ifndef DBARTS_SOURCE_ROOT
+#  error "the Makefile defines DBARTS_SOURCE_ROOT, the package's source tree"
+#endif
+
+namespace {
+
+constexpr std::size_t markN = 40, markP = 2;
+
+/// The rows chain \p c of \p sampler holds marked, in order.
+template <typename S>
+std::vector<std::size_t> markedRows(const S& sampler, std::size_t c) {
+  const std::vector<std::uint8_t>& marks =
+    TestPeer::response(sampler.chain(c)).rowMarks();
+  std::vector<std::size_t> rows;
+  for (std::size_t i = 0; i < marks.size(); ++i)
+    if (marks[i] != 0) rows.push_back(i);
+  return rows;
+}
+
+std::vector<std::size_t> everyRow(std::size_t n) {
+  std::vector<std::size_t> rows(n);
+  for (std::size_t i = 0; i < n; ++i) rows[i] = i;
+  return rows;
+}
+
+/// Whether every chain of \p sampler holds exactly \p expected marked.
+template <typename S>
+bool everyChainMarks(const S& sampler,
+                     const std::vector<std::size_t>& expected) {
+  bool equal = true;
+  for (std::size_t c = 0; c < sampler.numChains(); ++c)
+    equal = equal && markedRows(sampler, c) == expected;
+  return equal;
+}
+
+struct MarkData {
+  std::vector<double> x, binary, offset, weights;
+  MarkData() : x(markN * markP), binary(markN), offset(markN), weights(markN) {
+    for (std::size_t i = 0; i < markN; ++i) {
+      x[i] = static_cast<double>((i * 7) % markN) / markN;
+      x[markN + i] = static_cast<double>((i * 13) % markN) / markN;
+      binary[i] = x[i] + 0.3 * x[markN + i] > 0.6 ? 1.0 : 0.0;
+      offset[i] = 0.1 * static_cast<double>(i % 3);
+      weights[i] = 1.0 + static_cast<double>(i % 2);
+    }
+  }
+};
+
+/// A logistic sampler of \p numChains chains on \p data, run one sweep so
+/// that every row's latent is drawn and no row is marked.
+std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
+                                                   std::size_t numChains,
+                                                   std::vector<ext_rng*>& rngs,
+                                                   std::uint32_t seed) {
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numChains = numChains;
+  rngs.resize(numChains);
+  for (std::size_t c = 0; c < numChains; ++c) {
+    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[c], seed + static_cast<std::uint32_t>(c));
+  }
+  auto sampler = std::make_unique<ConstantLeafSampler>(
+    data.x.data(), data.binary.data(), markN, markP, nullptr, nullptr,
+    ResponseFamily::logistic, 1.0, 3.0, 1.0, options, rngs.data());
+  Results none;
+  sampler->run(1, 0, none);
+  return sampler;
+}
+
+void destroyRngs(std::vector<ext_rng*>& rngs) {
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  rngs.clear();
+}
+
+/// The rows whose total in some forest of chain \p c differs, bit for bit,
+/// between \p before and the chain now.
+template <typename S>
+std::vector<std::size_t>
+rowsWhoseTotalsMoved(const S& sampler, std::size_t c,
+                     const std::vector<std::vector<double>>& before) {
+  std::vector<std::size_t> rows;
+  for (std::size_t i = 0; i < markN; ++i) {
+    bool moved = false;
+    for (std::size_t f = 0; f < before.size(); ++f)
+      moved = moved ||
+              TestPeer::totalFitsInForest(sampler.chain(c), f)[i] !=
+                before[f][i];
+    if (moved) rows.push_back(i);
+  }
+  return rows;
+}
+
+template <typename S>
+std::vector<std::vector<double>> totalsOf(const S& sampler, std::size_t c) {
+  std::vector<std::vector<double>> totals;
+  for (std::size_t f = 0; f < sampler.chain(c).numForests(); ++f)
+    totals.push_back(TestPeer::totalFitsInForest(sampler.chain(c), f));
+  return totals;
+}
+
+// ---- the setters -----------------------------------------------------------
+
+/// Creation marks every row and a sweep clears every row it draws. Each
+/// setter on a drawn two-chain logistic sampler then marks its set on
+/// every chain: every row for an offset, a response, a state, a forced
+/// predictor refresh, new cut points, the prior draws and new data; the rows
+/// whose weight changes for weights; the rows a mask leaves out; and, for an
+/// unforced predictor update, exactly the rows whose fit moved.
+void testSetterMarks() {
+  MarkData data;
+  const std::vector<std::size_t> all = everyRow(markN), none;
+  std::vector<ext_rng*> rngs;
+  {
+    SamplerOptions options;
+    options.numTrees = 5;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 11u);
+    ConstantLeafSampler fresh(data.x.data(), data.binary.data(), markN, markP,
+                              nullptr, nullptr, ResponseFamily::logistic, 1.0,
+                              3.0, 1.0, options, &rng);
+    check(everyChainMarks(fresh, all), "marks: creation marks every row");
+    ext_rng_destroy(rng);
+  }
+  auto sampler = drawnLogistic(data, 2, rngs, 21u);
+  Results results;
+  check(everyChainMarks(*sampler, none),
+        "marks: a sweep clears every row it draws");
+
+  auto marksAfter = [&](const char* what, auto&& set,
+                        const std::vector<std::size_t>& expected) {
+    sampler->run(1, 0, results);
+    bool cleared = everyChainMarks(*sampler, none);
+    set();
+    char label[160];
+    std::snprintf(label, sizeof label, "marks: %s marks %s on every chain",
+                  what, expected.size() == markN ? "every row" : "its rows");
+    check(cleared && everyChainMarks(*sampler, expected), label);
+  };
+
+  marksAfter("setOffset",
+             [&] { sampler->setOffset(data.offset.data(), false); }, all);
+  std::vector<double> flipped(data.binary);
+  flipped[3] = 1.0 - flipped[3];
+  marksAfter("setResponse",
+             [&] { sampler->setResponse(flipped.data(), false); }, all);
+  // weights mark the rows whose weight changed, told from the sampler's own
+  // copy where the new values arrive in the buffer the old ones were read from
+  std::vector<double> buffer(data.weights);
+  std::vector<std::size_t> odd;
+  for (std::size_t i = 1; i < markN; i += 2) odd.push_back(i);
+  marksAfter("setWeights", [&] { sampler->setWeights(buffer.data()); }, odd);
+  marksAfter("setWeights in place", [&] {
+    buffer[4] = 3.0;
+    sampler->setWeights(buffer.data());
+  }, {4});
+  std::vector<std::size_t> notOne(odd);
+  notOne.insert(notOne.begin() + 2, 4);  // 1, 3, 4, 5, 7, ...
+  marksAfter("setWeights to none", [&] { sampler->setWeights(nullptr); },
+             notOne);
+
+  // a mask marks the rows it changes and no other; a row out of the
+  // likelihood is not drawn, so it stays marked through the sweep
+  std::vector<double> maskA(markN, 1.0), maskB(markN, 1.0);
+  maskA[3] = maskA[7] = 0.0;
+  maskB[7] = maskB[9] = 0.0;
+  marksAfter("setActiveRows",
+             [&] { check(sampler->setActiveRows(maskA.data()), "mask in"); },
+             {3, 7});
+  sampler->run(1, 0, results);
+  bool outKept = everyChainMarks(*sampler, {3, 7});
+  check(sampler->setActiveRows(maskB.data()), "mask moved");
+  check(outKept && everyChainMarks(*sampler, {3, 7, 9}),
+        "marks: a row out of the likelihood stays marked, and a moved mask "
+        "marks the rows it changes");
+  check(sampler->setActiveRows(nullptr), "mask out");
+  sampler->run(1, 0, results);
+  check(everyChainMarks(*sampler, none),
+        "marks: a row back in the likelihood is drawn and cleared");
+
+  SamplerStateData state;
+  sampler->getState(state);
+  marksAfter("setState",
+             [&] { check(sampler->setState(state, nullptr), "state in"); },
+             all);
+
+  // an unforced update marks the rows whose fit it moves, bit for bit,
+  // and those alone: seek a single row whose move a leaf survives
+  bool movedSome = false;
+  for (std::size_t j = 0; j < markN && !movedSome; ++j) {
+    sampler->run(1, 0, results);
+    std::vector<std::vector<double>> before0 = totalsOf(*sampler, 0),
+                                     before1 = totalsOf(*sampler, 1);
+    std::vector<double> column(data.x.begin(), data.x.begin() + markN);
+    column[j] = 1.0 - column[j];
+    const std::size_t which = 0;
+    if (sampler->updatePredictor(column.data(), &which, 1, false, false) !=
+        PredictorUpdateResult::accepted)
+      continue;
+    std::vector<std::size_t> moved0 = rowsWhoseTotalsMoved(*sampler, 0, before0),
+                             moved1 = rowsWhoseTotalsMoved(*sampler, 1, before1);
+    // put the column back, forced, so the next try starts from the data
+    std::vector<double> original(data.x.begin(), data.x.begin() + markN);
+    if (moved0.empty() && moved1.empty()) {
+      sampler->updatePredictor(original.data(), &which, 1, true, false);
+      continue;
+    }
+    movedSome = true;
+    check(markedRows(*sampler, 0) == moved0 &&
+            markedRows(*sampler, 1) == moved1 && moved0.size() < markN,
+          "marks: an unforced predictor update marks the rows whose fit "
+          "moved and no other");
+    marksAfter("a forced predictor refresh", [&] {
+      sampler->updatePredictor(original.data(), &which, 1, true, false);
+    }, all);
+  }
+  check(movedSome, "marks: some single-row predictor update moves a fit");
+
+  const std::size_t cutColumn = 1;
+  const double cuts[] = {0.25, 0.5, 0.75};
+  const double* cutColumns[] = {cuts};
+  const std::uint32_t numCuts[] = {3};
+  marksAfter("setCutPoints", [&] {
+    sampler->setCutPoints(cutColumns, numCuts, &cutColumn, 1, data.x.data());
+  }, all);
+  marksAfter("sampleTreesFromPrior", [&] { sampler->sampleTreesFromPrior(); },
+             all);
+  marksAfter("sampleNodeParametersFromPrior",
+             [&] { sampler->sampleNodeParametersFromPrior(); }, all);
+  marksAfter("setData", [&] {
+    check(sampler->setData(data.x.data(), data.binary.data(), markN, nullptr,
+                           nullptr, nullptr, 0),
+          "data in");
+  }, all);
+  destroyRngs(rngs);
+  printf("ok: marks, the setters\n");
+}
+
+/// The families' own marks: a binomial count install, a negative-binomial
+/// shape and a basis install mark every row; a multinomial row is marked by
+/// its counts and never cleared, its coupling drawing the precisions.
+void testFamilyMarks() {
+  MarkData data;
+  const std::vector<std::size_t> all = everyRow(markN), none;
+  Results results;
+  {
+    std::vector<double> trials(markN, 4.0), successes(markN), trials2(markN);
+    for (std::size_t i = 0; i < markN; ++i) {
+      successes[i] = static_cast<double>(i % 5 == 0 ? 0 : i % 4);
+      trials2[i] = trials[i] + 1.0;
+    }
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.trials = trials.data();
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 31u);
+    ConstantLeafSampler binomial(data.x.data(), successes.data(), markN,
+                                 markP, nullptr, nullptr,
+                                 ResponseFamily::logistic, 1.0, 3.0, 1.0,
+                                 options, &rng);
+    binomial.run(1, 0, results);
+    bool cleared = everyChainMarks(binomial, none);
+    check(binomial.setBinomialCounts(successes.data(), trials2.data()),
+          "binomial counts in");
+    check(cleared && everyChainMarks(binomial, all),
+          "marks: setBinomialCounts marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> counts(markN);
+    for (std::size_t i = 0; i < markN; ++i)
+      counts[i] = static_cast<double>((i * 3) % 7);
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.shape = 4.0;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 41u);
+    ConstantLeafSampler nbinom(data.x.data(), counts.data(), markN, markP,
+                               nullptr, nullptr, ResponseFamily::nbinom, 1.0,
+                               3.0, 1.0, options, &rng);
+    nbinom.run(1, 0, results);
+    bool cleared = everyChainMarks(nbinom, none);
+    check(nbinom.setNegativeBinomialShape(6.0), "shape in");
+    check(cleared && everyChainMarks(nbinom, all),
+          "marks: a negative-binomial shape marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> levels(2 * markN), levels2(2 * markN);
+    for (std::size_t i = 0; i < markN; ++i) {
+      double level = data.x[markN + i] > 0.5 ? 1.0 : 0.0;
+      levels[2 * i] = 1.0 - level;
+      levels[2 * i + 1] = level;
+      levels2[2 * i] = level;
+      levels2[2 * i + 1] = 1.0 - level;
+    }
+    SamplerOptions options;
+    AmplitudeSpec spec;
+    spec.family = ResponseFamily::logistic;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 4;
+    spec.forests[1].forest.numTrees = 2;
+    spec.forests[1].kind = ForestKind::levels;
+    spec.forests[1].basis = levels.data();
+    spec.forests[1].numBasisColumns = 2;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 51u);
+    ConstantLeafSampler factor(data.x.data(), data.binary.data(), markN,
+                               markP, nullptr, nullptr, 1.0, 3.0,
+                               0.37804942330213542, options, spec, &rng);
+    factor.run(1, 0, results);
+    bool cleared = everyChainMarks(factor, none);
+    check(factor.setForestBasis(1, levels2.data(), 2), "basis in");
+    check(cleared && everyChainMarks(factor, all),
+          "marks: a forest basis marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    const std::size_t K = 3;
+    std::vector<int> counts(markN * K, 0), counts2(markN * K, 0),
+      trials(markN, 1);
+    for (std::size_t i = 0; i < markN; ++i) {
+      counts[(i % K) * markN + i] = 1;
+      counts2[((i + 1) % K) * markN + i] = 1;
+    }
+    SamplerOptions options;
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    spec.forest.numTrees = 4;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 61u);
+    Sampler<ConstantGaussianLeaf> multinomial(data.x.data(), markN, markP,
+                                              options, spec, &rng);
+    multinomial.run(1, 0, results);
+    check(everyChainMarks(multinomial, all) &&
+            multinomial.setCounts(counts2.data(), trials.data()) &&
+            everyChainMarks(multinomial, all),
+          "marks: a multinomial row is never cleared, and its counts mark it");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks, the families\n");
+}
+
+// ---- hooks and threads -----------------------------------------------------
+
+/// Inside a sweep hook: the chain view's offset marks every row of its own
+/// chain at once, and the same sweep's refresh clears them.
+void testHookMarks() {
+  MarkData data;
+  std::vector<ext_rng*> rngs;
+  auto sampler = drawnLogistic(data, 1, rngs, 71u);
+  const std::vector<std::size_t> all = everyRow(markN), none;
+  bool clearAtEntry = true, markedAfter = true;
+  auto body = [&](ChainView& view, std::size_t c, std::size_t, bool) {
+    clearAtEntry = clearAtEntry && markedRows(*sampler, c) == none;
+    view.setOffsetHoldingScale(data.offset.data());
+    markedAfter = markedAfter && markedRows(*sampler, c) == all;
+    return false;
+  };
+  SweepHook hook = sweepHookOf(body);
+  Results results;
+  sampler->run(2, 0, results, {}, hook);
+  check(clearAtEntry && markedAfter && everyChainMarks(*sampler, none),
+        "marks: the view's offset marks every row inside the hook, and the "
+        "sweep's refresh clears them");
+  destroyRngs(rngs);
+  printf("ok: marks inside the hook\n");
+}
+
+/// The shared level move on a probit sampler of two chains on two threads,
+/// made by chain 0 alone: it marks every row of chain 0 and none of chain 1,
+/// and each sweep's refresh clears the marks it left.
+void testLevelMoveMarks() {
+  MarkData data;
+  const std::size_t numChains = 2;
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numChains = numChains;
+  options.numThreads = 2;
+  std::vector<ext_rng*> rngs(numChains);
+  for (std::size_t c = 0; c < numChains; ++c) {
+    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[c], 81u + static_cast<std::uint32_t>(c));
+  }
+  ConstantLeafSampler sampler(data.x.data(), data.binary.data(), markN, markP,
+                              nullptr, nullptr, ResponseFamily::probit, 1.0,
+                              3.0, 1.0, options, rngs.data());
+  Results results;
+  sampler.run(1, 0, results);
+  const std::vector<std::size_t> all = everyRow(markN), none;
+  // per chain, written by that chain's thread alone
+  struct Seen {
+    std::vector<double> buffer;
+    bool clearAtEntry = true, marked = true;
+    std::size_t moves = 0, calls = 0;
+  };
+  std::vector<Seen> seen(numChains);
+  for (Seen& s : seen) s.buffer.assign(markN, 0.0);
+  auto body = [&](ChainView& view, std::size_t c, std::size_t, bool) {
+    Seen& s = seen[c];
+    ++s.calls;
+    s.clearAtEntry = s.clearAtEntry && markedRows(sampler, c) == none;
+    bool moved = false;
+    if (c == 0) {
+      double S = 0.0;
+      moved = view.drawSharedLevelShift(1.0, 0.0, s.buffer.data(), &S) ==
+                LevelShiftOutcome::done &&
+              S != 0.0;
+      if (moved) ++s.moves;
+    }
+    s.marked = s.marked && markedRows(sampler, c) == (moved ? all : none);
+    return false;
+  };
+  SweepHook hook = sweepHookOf(body);
+  sampler.run(4, 6, results, {}, hook);
+  check(seen[0].calls == 10 && seen[1].calls == 10 && seen[0].moves > 0 &&
+          seen[0].clearAtEntry && seen[1].clearAtEntry && seen[0].marked &&
+          seen[1].marked && everyChainMarks(sampler, none),
+        "marks: the level move on a threaded probit run marks every row of "
+        "its own chain and none of the other's, and the sweep clears them");
+  destroyRngs(rngs);
+  printf("ok: marks, the level move on two threads\n");
+}
+
+// ---- copies ----------------------------------------------------------------
+
+/// A copy is a new sampler with the original's state installed, so it holds
+/// every row marked: the original's marks and more, never fewer.
+void testCopyMarks() {
+  MarkData data;
+  std::vector<ext_rng*> rngs, copyRngs;
+  auto original = drawnLogistic(data, 2, rngs, 91u);
+  std::vector<double> mask(markN, 1.0);
+  mask[5] = 0.0;
+  check(original->setActiveRows(mask.data()), "mask in");
+  auto copy = drawnLogistic(data, 2, copyRngs, 101u);
+  SamplerStateData state;
+  original->getState(state);
+  bool cleared = everyChainMarks(*copy, {});
+  check(copy->setState(state, nullptr), "state in");
+  check(everyChainMarks(*original, {5}) && cleared &&
+          everyChainMarks(*copy, everyRow(markN)),
+        "marks: a copied sampler carries its original's marks, every row "
+        "marked by the install");
+  destroyRngs(rngs);
+  destroyRngs(copyRngs);
+  printf("ok: marks, a copy\n");
+}
+
+// ---- cancels and restores --------------------------------------------------
+
+/// A cancel polled inside a Polya-Gamma refresh, the cancel's second call
+/// falling in its third row (each row's count is about half
+/// RefreshPoll::pollDraws). On logistic and a fixed nbinom shape the two rows
+/// drawn are cleared and the rest stay marked, and the next sweep draws and
+/// clears them; on a drawn nbinom shape the refresh puts every omega back,
+/// and every mark with it. Every row is marked before the canceled sweep by
+/// a no-op offset, so a refresh that cleared a mark it had not drawn, or a
+/// restore that left the drawn rows cleared, shows.
+void testCancelMarks() {
+  const std::size_t n = 6;
+  const double count = 30000.0;
+  std::vector<double> x = {0.1, 0.5, 0.9, 0.3, 0.7, 0.2};
+  std::vector<double> binary = {0, 1, 0, 1, 1, 0}, small = {0, 2, 1, 4, 3, 5};
+  std::vector<double> large(n, count), weights(n, count), zero(n, 0.0);
+  struct Case {
+    const char* name;
+    ResponseFamily family;
+    const double* y;
+    const double* w;
+    double shape;
+  };
+  const Case cases[] = {
+    {"logistic", ResponseFamily::logistic, binary.data(), weights.data(), -1.0},
+    {"fixed nbinom", ResponseFamily::nbinom, small.data(), nullptr, count},
+    {"drawn nbinom", ResponseFamily::nbinom, large.data(), nullptr, -1.0}};
+  for (const Case& c : cases) {
+    std::string name(c.name);
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.shape = c.shape;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 20261004u);
+    ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
+                                1.0, 3.0, 1.0, options, &rng);
+    Results none;
+    sampler.run(1, 0, none);
+    bool cleared = everyChainMarks(sampler, {});
+    sampler.setOffset(zero.data(), false);
+    std::vector<double> before(sampler.latents(0), sampler.latents(0) + n);
+    int calls = 0;
+    std::function<bool()> cancel = [&calls]() { return ++calls >= 2; };
+    bool stopped = sampler.chain(0).run(1, 0, none, nullptr, 0, &cancel);
+    bool omegaBack = std::equal(before.begin(), before.end(),
+                                sampler.latents(0));
+    bool drawn = c.shape > 0.0 || c.family == ResponseFamily::logistic;
+    const std::vector<std::size_t> expected =
+      drawn ? std::vector<std::size_t>{2, 3, 4, 5} : everyRow(n);
+    check(cleared && stopped && calls == 2 && omegaBack != drawn &&
+            markedRows(sampler, 0) == expected,
+          (name + (drawn ? ": a cancel leaves the rows it had not drawn "
+                           "marked"
+                         : ": a refresh put back puts every omega and mark "
+                           "back")).c_str());
+    sampler.run(1, 0, none);
+    check(everyChainMarks(sampler, {}),
+          (name + ": the next sweep draws and clears every marked row")
+            .c_str());
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks through a canceled refresh\n");
+}
+
+// ---- the inventory ---------------------------------------------------------
+
+/// How an entry that writes a sampler stands toward the marks.
+enum class Entry {
+  marks,     ///< reaches a setter the tests above show marking
+  sweeps,    ///< runs sweeps, whose refresh draws and clears
+  noRow,     ///< writes nothing a row's latent conditional reads
+  reads,     ///< writes no sampler
+};
+
+/// Every entry the R bridge registers and the flat C API and chain view
+/// declare, with its standing; the reason is the one a reviewer checks.
+const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
+  using E = Entry;
+  static const std::map<std::string, std::pair<Entry, const char*>> table = {
+    // creation: every row starts marked
+    {"dbarts_bartcore_create", {E::marks, "creation"}},
+    {"dbarts_bartcore_createDataHandle", {E::reads, "data only"}},
+    {"dbarts_bartcore_createFromHandle", {E::marks, "creation"}},
+    {"dbarts_deepCopy", {E::reads, "copies an R object"}},
+    // the conditioning writes
+    {"dbarts_bartcore_setCounts", {E::marks, "Chain::setCounts"}},
+    {"dbarts_bartcore_setCategoryOffset", {E::marks, "Chain::setCategoryOffset"}},
+    {"dbarts_bartcore_setForestBasis", {E::marks, "Chain::setForestBasis"}},
+    {"dbarts_bartcore_setActiveRows", {E::marks, "Chain::setActiveRows"}},
+    {"dbarts_bartcore_setOffset", {E::marks, "Chain::setOffset"}},
+    {"dbarts_bartcore_setResponse", {E::marks, "Chain::setResponse"}},
+    {"dbarts_bartcore_setData", {E::marks, "ResponseModel::setData"}},
+    {"dbarts_bartcore_setWeights", {E::marks, "Chain::setWeights"}},
+    {"dbarts_bartcore_setPredictor", {E::marks, "the fit rebuild"}},
+    {"dbarts_bartcore_updatePredictor", {E::marks, "the fit rebuild"}},
+    {"dbarts_bartcore_updatePredictorPerObservation",
+     {E::marks, "the fit rebuild"}},
+    {"dbarts_bartcore_updatePredictorPerObservationJointly",
+     {E::marks, "the fit rebuild"}},
+    {"dbarts_bartcore_setCutPoints", {E::marks, "Chain::forceRefreshTrees"}},
+    {"dbarts_bartcore_setState", {E::marks, "Chain::setState"}},
+    {"dbarts_bartcore_installForests", {E::marks, "Chain::installForest"}},
+    {"dbarts_bartcore_sampleTreesFromPrior",
+     {E::marks, "Chain::sampleTreesFromPrior"}},
+    {"dbarts_bartcore_sampleLeafParametersFromPrior",
+     {E::marks, "Chain::sampleNodeParametersFromPrior"}},
+    {"dbarts_bartcore_sampleHyperparametersFromPrior",
+     {E::marks, "a drawn shape or DART's trees"}},
+    {"dbarts_bartcore_setModel", {E::marks, "the negative-binomial shape"}},
+    {"dbarts_bartcore_setForestCoefficient",
+     {E::marks, "a held coefficient moves the fit"}},
+    {"dbarts_bartcore_anchor", {E::marks, "Chain::moveScale"}},
+    // sweeps
+    {"dbarts_bartcore_run", {E::sweeps, "sweeps"}},
+    {"dbarts_bartcore_runWithCallback", {E::sweeps, "sweeps"}},
+    {"dbarts_bartcore_growFromRoot",
+     {E::sweeps, "each sweep draws every latent before its trees"}},
+    // writes no row's conditional reads
+    {"dbarts_bartcore_setSigma",
+     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
+    {"dbarts_bartcore_sampleVarianceForestFromPrior",
+     {E::noRow, "the residual scale"}},
+    {"dbarts_bartcore_setForestWeights",
+     {E::noRow, "a forest's working precision, not the row's"}},
+    {"dbarts_bartcore_setLeafPrior", {E::noRow, "a prior"}},
+    {"dbarts_bartcore_setForestK", {E::noRow, "a prior"}},
+    {"dbarts_bartcore_setForestSd", {E::noRow, "a prior; no leaf moves"}},
+    {"dbarts_bartcore_setForestTreePrior", {E::noRow, "a prior"}},
+    {"dbarts_bartcore_setModelForests", {E::noRow, "priors"}},
+    {"dbarts_bartcore_setFittingLeafPrior", {E::noRow, "a prior"}},
+    {"dbarts_bartcore_setMoveSettings", {E::noRow, "proposal settings"}},
+    {"dbarts_bartcore_setControl", {E::noRow, "run settings"}},
+    {"dbarts_bartcore_setTestPredictor", {E::noRow, "test rows"}},
+    {"dbarts_bartcore_setTestOffset", {E::noRow, "test rows"}},
+    {"dbarts_bartcore_setTestPredictorAndOffset", {E::noRow, "test rows"}},
+    {"dbarts_bartcore_setCategoryTestOffset", {E::noRow, "test rows"}},
+    {"dbarts_bartcore_setMonotoneCountHooks", {E::noRow, "a hook"}},
+    {"dbarts_bartcore_setTestStoreHooks", {E::noRow, "a hook"}},
+    {"dbarts_bartcore_setSweepCheckHook", {E::noRow, "a hook"}},
+    {"dbarts_bartcore_setPredictParallelCutoff", {E::noRow, "a setting"}},
+    {"dbarts_setSIMDInstructionSet", {E::noRow, "a setting"}},
+    {"dbarts_finalize", {E::noRow, "destroys the sampler"}},
+    {"dbarts_assignInPlace", {E::reads, "an R object"}},
+    // reads
+    {"dbarts_bartcore_numForests", {E::reads, ""}},
+    {"dbarts_bartcore_categoryCounts", {E::reads, ""}},
+    {"dbarts_bartcore_numTestObservations", {E::reads, ""}},
+    {"dbarts_bartcore_numTreesInForest", {E::reads, ""}},
+    {"dbarts_bartcore_getForestAmplitudes", {E::reads, ""}},
+    {"dbarts_bartcore_getForestFits", {E::reads, ""}},
+    {"dbarts_bartcore_getFitsWithoutOffset", {E::reads, ""}},
+    {"dbarts_bartcore_getVariance", {E::reads, ""}},
+    {"dbarts_bartcore_getLeafPrior", {E::reads, ""}},
+    {"dbarts_bartcore_getForestVariableCounts", {E::reads, ""}},
+    {"dbarts_checkFitCallback", {E::reads, "a callback's arguments"}},
+    {"dbarts_testFitCallback", {E::reads, "a test helper"}},
+    {"dbarts_testFitCallbackFailure", {E::reads, "a test helper"}},
+    {"dbarts_bartcore_getMissingSeen", {E::reads, ""}},
+    {"dbarts_bartcore_getSigmas", {E::reads, ""}},
+    {"dbarts_bartcore_getShape", {E::reads, ""}},
+    {"dbarts_bartcore_leafCovariateInfiniteMessage", {E::reads, ""}},
+    {"dbarts_bartcore_isValidPointer", {E::reads, ""}},
+    {"dbarts_bartcore_getLatents", {E::reads, ""}},
+    {"dbarts_bartcore_drawLatents", {E::reads, "a draw on no sampler"}},
+    {"dbarts_bartcore_workingResponse", {E::reads, ""}},
+    {"dbarts_bartcore_predict", {E::reads, ""}},
+    {"dbarts_bartcore_predictPerForest", {E::reads, ""}},
+    {"dbarts_bartcore_getTrees", {E::reads, ""}},
+    {"dbarts_bartcore_storeState", {E::reads, ""}},
+    {"dbarts_bartcore_derivedRecords", {E::reads, ""}},
+    {"dbarts_bartcore_printTrees", {E::reads, ""}},
+    {"dbarts_bartcore_getSumsOfSquaredResiduals", {E::reads, ""}},
+    {"dbarts_makeModelMatrixFromDataFrame", {E::reads, ""}},
+    {"dbarts_guessNumCores", {E::reads, ""}},
+    {"dbarts_physicalMemory", {E::reads, ""}},
+    {"dbarts_bartcore_lastPredictPartition", {E::reads, ""}},
+    {"dbarts_bartcore_lastTestFitPartition", {E::reads, ""}},
+    {"dbarts_bartcore_columnStorageIsSparse", {E::reads, ""}},
+    {"dbarts_getMaxSIMDInstructionSet", {E::reads, ""}},
+    {"dbarts_buildInfo", {E::reads, ""}},
+    // the flat C API
+    {"dbarts_apiMajorVersion", {E::reads, ""}},
+    {"dbarts_apiMinorVersion", {E::reads, ""}},
+    {"dbarts_apiHash", {E::reads, ""}},
+    {"dbarts_sampler_destroy", {E::noRow, "destroys the sampler"}},
+    {"dbarts_sampler_run", {E::sweeps, "sweeps"}},
+    {"dbarts_sampler_sampleTreesFromPrior",
+     {E::marks, "Chain::sampleTreesFromPrior"}},
+    {"dbarts_sampler_setDrawCallback", {E::noRow, "a hook"}},
+    {"dbarts_sampler_setSweepHook", {E::noRow, "a hook"}},
+    {"dbarts_sampler_setResponse", {E::marks, "Chain::setResponse"}},
+    {"dbarts_sampler_setOffset", {E::marks, "Chain::setOffset"}},
+    {"dbarts_sampler_setSigma",
+     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
+    {"dbarts_sampler_getLatents", {E::reads, ""}},
+    {"dbarts_sampler_predict", {E::reads, ""}},
+    {"dbarts_sampler_setTreeStorage", {E::noRow, "a setting"}},
+    {"dbarts_sampler_printTrees", {E::reads, ""}},
+    {"dbarts_sampler_setNumThreads", {E::noRow, "a setting"}},
+    {"dbarts_sampler_setVerbose", {E::noRow, "a setting"}},
+    {"dbarts_sampler_numObservations", {E::reads, ""}},
+    {"dbarts_sampler_numPredictors", {E::reads, ""}},
+    {"dbarts_sampler_numTestObservations", {E::reads, ""}},
+    {"dbarts_sampler_numChains", {E::reads, ""}},
+    {"dbarts_sampler_numTrees", {E::reads, ""}},
+    {"dbarts_sampler_numSavedSamples", {E::reads, ""}},
+    {"dbarts_sampler_kIsSampled", {E::reads, ""}},
+    {"dbarts_sampler_usesDart", {E::reads, ""}},
+    {"dbarts_sampler_family", {E::reads, ""}},
+    {"dbarts_sampler_numFittedValuesPerObservation", {E::reads, ""}},
+    {"dbarts_sampler_numVariableCountForests", {E::reads, ""}},
+    // the chain view
+    {"dbarts_chain_view::setOffset", {E::marks, "Chain::setOffset"}},
+    {"dbarts_chain_view::setSigma",
+     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
+    {"dbarts_chain_view::drawSharedLevelShift",
+     {E::marks, "Chain::setOffset"}}};
+  return table;
+}
+
+#define DBARTS_MARKS_C_NAME(ret, name, params, args) #name,
+#define DBARTS_MARKS_VIEW_NAME(ret, name, params) "dbarts_chain_view::" #name,
+
+/// The bridge's registered entries, read from its registration table, and
+/// the flat C API's and the chain view's, expanded from their lists.
+std::set<std::string> registeredEntries(bool& readable) {
+  std::set<std::string> entries = {
+    DBARTS_C_API_LIST(DBARTS_MARKS_C_NAME)
+    DBARTS_CHAIN_VIEW_OPS(DBARTS_MARKS_VIEW_NAME)};
+  std::ifstream file(DBARTS_SOURCE_ROOT "/src/R_interface.cpp");
+  readable = file.is_open();
+  std::stringstream text;
+  if (readable) text << file.rdbuf();
+  const std::string source = text.str();
+  const std::regex def("DEF_FUNC\\(\\s*\"([^\"]+)\"");
+  std::size_t numBridge = 0;
+  for (std::sregex_iterator it(source.begin(), source.end(), def), end;
+       it != end; ++it, ++numBridge)
+    entries.insert((*it)[1].str());
+  readable = readable && numBridge > 40;
+  return entries;
+}
+
+/// Every entry that can write a sampler is in the table, so an entry added
+/// later fails here until it is classified, and the table names no entry
+/// that no longer exists.
+void testInventory() {
+  bool readable = false;
+  std::set<std::string> entries = registeredEntries(readable);
+  check(readable, "marks inventory: the bridge's registration table reads");
+  std::string missing, stale;
+  for (const std::string& entry : entries)
+    if (entryTable().count(entry) == 0) missing += " " + entry;
+  for (const auto& [entry, standing] : entryTable())
+    if (entries.count(entry) == 0) stale += " " + entry;
+  if (!missing.empty())
+    printf("  entries with no standing on the marks:%s\n", missing.c_str());
+  if (!stale.empty())
+    printf("  standings for entries that do not exist:%s\n", stale.c_str());
+  check(missing.empty() && stale.empty(),
+        "marks inventory: every bridge and C API entry has a standing");
+  printf("ok: marks inventory\n");
+}
+
+}  // namespace
+
+void runMarksTests() {
+  testSetterMarks();
+  testFamilyMarks();
+  testHookMarks();
+  testLevelMoveMarks();
+  testCopyMarks();
+  testCancelMarks();
+  testInventory();
+}

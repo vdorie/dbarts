@@ -5764,8 +5764,47 @@ public:
     refreshPoll_.set(cancel);
   }
 
+  /// \name Row marks
+  /// A marked row is owed a fresh draw of its latent from its conditional
+  /// before anything reads the latent. Every row of a new row set starts
+  /// marked, since its latents start where creation starts them; the chain
+  /// marks a row whenever its fit, offset, response, weight, membership or
+  /// the family's shape moves outside a sweep, and the family clears a row's
+  /// mark only once refreshLatents has drawn that row. A row the family never
+  /// draws keeps its mark: one out of the likelihood, one without a latent (a
+  /// gaussian row, an uncensored aft row) and a multinomial row, whose
+  /// precisions its coupling draws. A refresh stopped part way leaves every
+  /// row it had not reached marked, and one that puts every latent back puts
+  /// the marks back with them. Marks are not state: a state records none and
+  /// its install marks every row. Nothing in the sweep reads them.
+  /// @{
+  bool rowIsMarked(std::size_t i) const { return rowMarks_[i] != 0; }
+  void markRow(std::size_t i) { rowMarks_[i] = 1; }
+  void markEveryRow() noexcept {
+    std::fill(rowMarks_.begin(), rowMarks_.end(), std::uint8_t{1});
+  }
+  /// A byte per row, nonzero where the row is marked: what a refresh that may
+  /// put every latent back keeps beside them.
+  const std::vector<std::uint8_t>& rowMarks() const { return rowMarks_; }
+  /// Puts back marks rowMarks() returned for the rows in force.
+  void restoreRowMarks(const std::vector<std::uint8_t>& marks) {
+    std::copy(marks.begin(), marks.end(), rowMarks_.begin());
+  }
+  /// @}
+
 protected:
+  /// Sizes the marks to a new set of \p numObservations rows, every one
+  /// marked; a family calls it wherever it starts its latents.
+  void resetRowMarks(std::size_t numObservations) {
+    rowMarks_.assign(numObservations, std::uint8_t{1});
+  }
+  /// Row \p i's latent has just been drawn from its conditional.
+  void clearRowMark(std::size_t i) { rowMarks_[i] = 0; }
+
   RefreshPoll refreshPoll_;
+
+private:
+  std::vector<std::uint8_t> rowMarks_;
 };
 
 class GaussianResponse final : public ResponseModel {
@@ -5786,6 +5825,7 @@ public:
       numObservations_(numObservations), reading_(reading) {
     installMask(active);
     yRescaled_.resize(numObservations);
+    resetRowMarks(numObservations);
     rescale();
 
     initialSigma_ = sigmaEstimate / range_;
@@ -6190,6 +6230,7 @@ private:
       counts_ = weights;
     installWeights(weights);
     yRescaled_.resize(numObservations);
+    resetRowMarks(numObservations);
     if (held == nullptr) {
       rescale();
     } else {
@@ -6348,6 +6389,7 @@ public:
     membership_.reset(weights, numObservations);
     latents_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     // z = 2 y - 1: -1 for failures, 1 for successes.
     misc_setVectorToConstant(latents_.data(), numObservations, -1.0);
     misc_addVectorsInPlaceWithMultiplier(y, numObservations, 2.0,
@@ -6381,6 +6423,7 @@ public:
       double z =
         sign * ext_rng_simulateLowerTruncatedNormalScale1(rng, sign * mean, 0.0);
       latents_[i] = !std::isnan(z) ? z : sign * DBL_EPSILON;
+      clearRowMark(i);
     }
     rebuildWorking();
   }
@@ -6421,6 +6464,7 @@ public:
     membership_.reset(weights, numObservations);
     latents_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     // cold init, z = 2 y - 1
     misc_setVectorToConstant(latents_.data(), numObservations, -1.0);
     misc_addVectorsInPlaceWithMultiplier(y, numObservations, 2.0,
@@ -6510,6 +6554,7 @@ public:
     membership_.reset(weights, numObservations);
     latents_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     gamma_.resize(numCategories - 1);
     proposalScale_.resize(numCategories - 1);
     coldOrdinalThresholds();
@@ -6583,6 +6628,7 @@ public:
     membership_.reset(weights, numObservations);
     latents_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     computeScales();
     coldLatents();
     rebuildWorking();
@@ -6779,6 +6825,7 @@ private:
           ext_rng_simulateTruncatedNormalScale1(rng, mean, lower, upper);
         latents_[i] = !std::isnan(z) ? z : 0.5 * (lower + upper);
       }
+      clearRowMark(i);
     }
   }
 
@@ -6834,6 +6881,7 @@ public:
       numObservations_(numObservations) {
     omega_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     if (trials_ != nullptr) computeLogChoose();
     coldStart();
     composeRowsIn();
@@ -6887,6 +6935,7 @@ public:
       }
       omega_[i] = omega;
       working_[i] = kappa(i) / omega - offset;
+      clearRowMark(i);
     }
     recompose();
   }
@@ -6968,6 +7017,7 @@ public:
     composite_.clear();
     omega_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     if (trials_ != nullptr) computeLogChoose();
     coldStart();
     composeRowsIn();
@@ -7174,6 +7224,7 @@ public:
   explicit MultinomialResponse(std::size_t numObservations)
     : numObservations_(numObservations) {
     working_.assign(numObservations, 0.0);
+    resetRowMarks(numObservations);
   }
 
   // The combiner owns the working response and precisions; the sweep still
@@ -7221,6 +7272,7 @@ public:
                std::size_t numObservations, double*) override {
     numObservations_ = numObservations;
     working_.assign(numObservations, 0.0);
+    resetRowMarks(numObservations);
   }
 
   double initialSigma() const override { return 1.0; }
@@ -7273,6 +7325,7 @@ public:
     gaussian_ = std::make_unique<GaussianResponse>(
       logT_.data(), offset, nullptr, numObservations, sigmaEstimate, sigmaDf,
       sigmaRawScale, WeightsReading::precision, active);
+    resetRowMarks(numObservations);
   }
 
   double* workingResponse() override { return gaussian_->workingResponse(); }
@@ -7312,6 +7365,7 @@ public:
       double draw =
         ext_rng_simulateLowerTruncatedNormal(rng, mean, rowSd, censorBound_[k]);
       logT_[i] = !std::isnan(draw) ? draw : censorBound_[k];
+      clearRowMark(i);
     }
     rebuildWorking();
   }
@@ -7432,6 +7486,7 @@ public:
                    const double* held) {
     logT_.assign(logTime, logTime + numObservations);
     numObservations_ = numObservations;
+    resetRowMarks(numObservations);
     activeRows_.clear();  // length-n and n may have changed
     while (!censoredIndices_.empty() &&
            censoredIndices_.back() >= numObservations) {
@@ -7680,6 +7735,7 @@ public:
       activeRows_.assign(active, active + numObservations);
     markInformative();
     startLatents();
+    resetRowMarks(numObservations);
     composite_.resize(numObservations);
     for (std::size_t i = 0; i < numObservations; ++i)
       composite_[i] = informative_[i] == 0 ? 0.0
@@ -7734,6 +7790,7 @@ public:
       double lambda =
         ext_rng_simulateGamma(rng, shape, 2.0 / (nu_ + w * r * r / sigmaSq));
       lambda_[i] = lambda;
+      clearRowMark(i);
       composite_[i] = w * lambda * a;
       // the nu statistics read the COMPOSED weight, so an inactive row leaves
       // them exactly as a zero user weight does
@@ -7791,6 +7848,7 @@ public:
     activeRows_.clear();  // length-n and n may have changed
     markInformative();
     startLatents();
+    resetRowMarks(numObservations);
     composite_.assign(numObservations, 0.0);
     gaussian_->setMembership(informative_.data());  // the marks may have moved
     gaussian_->setCounts(weights);
@@ -7975,6 +8033,7 @@ private:
       double lambda =
         ext_rng_simulateGamma(rng, m * shape, 2.0 / (nu_ + r * r / sigmaSq));
       lambda_[i] = lambda;
+      clearRowMark(i);
       composite_[i] = in ? lambda : 0.0;
       if (in) {
         sumCountLogLambda += m * std::log(lambda);
@@ -8169,6 +8228,7 @@ public:
     working_.resize(numObservations);
     if (active != nullptr)
       activeRows_.assign(active, active + numObservations);
+    resetRowMarks(numObservations);
     composeRowsIn();
     shift_ = deriveShift();
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
@@ -8203,9 +8263,10 @@ public:
   /// valid Gibbs step since the rows are conditionally independent given r and
   /// the fits. A drawn r is not: it was drawn collapsed over omega, so a row
   /// left at its previous omega would pair a draw at the old r with the new
-  /// one. The refresh is put back whole instead - r and every omega as they
-  /// were, the working response rebuilt from them - which is the state ahead
-  /// of the refresh, the sweep stopping before any tree of it is drawn.
+  /// one. The refresh is put back whole instead - r, every omega and every
+  /// row mark as they were, the working response rebuilt from them - which is
+  /// the state ahead of the refresh, the sweep stopping before any tree of it
+  /// is drawn.
   void refreshLatents(ext_rng* rng, const double* totalFits, double) override {
     if (!estimateR_) {
       drawOmega(rng, totalFits);
@@ -8216,10 +8277,12 @@ public:
       rng, y_, totalFits, offset_, shift_, numObservations_,
       rowsInPointer(), weights_)]);
     previousOmega_.assign(omega_.begin(), omega_.end());
+    previousMarks_ = rowMarks();
     try {
       drawOmega(rng, totalFits);
     } catch (const RefreshCanceled&) {
       omega_.swap(previousOmega_);
+      restoreRowMarks(previousMarks_);
       setShape(previousR);
       rebuildWorking();
       recompose();
@@ -8298,6 +8361,7 @@ public:
     composite_.clear();
     omega_.resize(numObservations);
     working_.resize(numObservations);
+    resetRowMarks(numObservations);
     composeRowsIn();
     shift_ = held != nullptr ? *held : deriveShift();
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
@@ -8527,6 +8591,7 @@ private:
       }
       omega_[i] = omega;
       working_[i] = kappa(i) / omega - a;
+      clearRowMark(i);
     }
     recompose();
   }
@@ -8558,6 +8623,7 @@ private:
   std::vector<double> composite_;   // c_i = a_i omega_i, served while one is
   std::vector<double> omega_;
   std::vector<double> previousOmega_;  // omega ahead of a refresh drawing r
+  std::vector<std::uint8_t> previousMarks_;  // the row marks beside it
   std::vector<double> working_;
   NBShapePrior rPrior_;
 };

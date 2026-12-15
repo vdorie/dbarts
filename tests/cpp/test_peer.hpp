@@ -492,6 +492,11 @@ struct TestPeer {
   static void restoreLatents(Chain<L, R>& chain, const double* latents) {
     chain.response_->restoreLatents(latents);
   }
+  /// Marks every row, as a setter that cannot tell which rows it moved does.
+  template <IntegrableLeafModel L, typename R>
+  static void markEveryRow(Chain<L, R>& chain) {
+    chain.response_->markEveryRow();
+  }
   /// The family's augmentation draw made by hand on the chain's generator,
   /// against its combined fits and working sigma as they stand.
   template <IntegrableLeafModel L, typename R>

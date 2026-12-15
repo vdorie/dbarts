@@ -1751,8 +1751,11 @@ public:
   void setResidualDf(double residualDf) {
     response_->installResidualDf(residualDf);
   }
-  /// ResponseModel::installShape.
-  void setNegativeBinomialShape(double shape) { response_->installShape(shape); }
+  /// ResponseModel::installShape, every row marked.
+  void setNegativeBinomialShape(double shape) {
+    response_->markEveryRow();
+    response_->installShape(shape);
+  }
   /// GPGaussianLeaf::setLengthscales on the first forest; does nothing off a
   /// gp leaf.
   void setLeafLengthscales(const double* lengthscales) {
@@ -1784,14 +1787,16 @@ public:
   /// coefficient, no tree and never the kind (dec-B452), so a numeric forest
   /// keeps the prior its column's scale gave it at creation. False, installing
   /// nothing, on a numeric forest handed other than one column, whose kind
-  /// has no rule there.
+  /// has no rule there. An installed basis marks every row.
   bool setForestBasis(std::size_t f, const double* values,
                       std::size_t numColumns) {
     if (!combiner_ ||
         (f < forestMap_.size() && forestMap_[f].kind == ForestKind::numeric &&
          numColumns != 1))
       return false;
-    return combiner_->setForestBasis(f, values, numColumns);
+    if (!combiner_->setForestBasis(f, values, numColumns)) return false;
+    response_->markEveryRow();
+    return true;
   }
   /// The size the options' leaf prior gives one forest, as a multiple of the
   /// map's anchor: a named sd, or its node scale over its k, at the chi prior's
@@ -1872,9 +1877,11 @@ public:
   /// by them - so the host validates the shape and this swaps two pointers
   /// and recomposes the coupling's zero-trial rows into its effective mask,
   /// an O(n) pass. The trees carry over, fitted to the previous counts; the
-  /// next sweep forms every per-forest response against the new ones.
+  /// next sweep forms every per-forest response against the new ones. Every
+  /// row is marked.
   bool setCounts(const int* counts, const int* trials) {
     if (!supportsCountsMutation()) return false;
+    response_->markEveryRow();
     combiner_->setCounts(counts, trials);
     return true;
   }
@@ -1892,9 +1899,10 @@ public:
   /// Nothing is drawn: the response rebuilds its working response from the
   /// latents in force, and the next sweep draws them under the new trials
   /// first. The read-offs' counts follow; a linear leaf's statistics, which
-  /// read the working weights, are rebuilt on next use.
+  /// read the working weights, are rebuilt on next use. Every row is marked.
   bool setBinomialCounts(const double* successes, const double* trials) {
     if (!response_->setBinomialCounts(successes, trials)) return false;
+    response_->markEveryRow();
     composeTrialCounts(trials, weights_, data_.numObservations, trialCounts_);
     if constexpr (L::hasVectorParams)
       forests_[0].leaf.invalidateStatistics();
@@ -1916,9 +1924,10 @@ public:
   /// This is NOT setOffset: that one goes to the response model, which adds it
   /// to every reported channel after the forests are combined. On a softmax
   /// coupling an offset only means anything before the blend, which is where
-  /// this one lands.
+  /// this one lands. Every row is marked.
   bool setCategoryOffset(const double* offset) {
     if (!supportsCountsMutation()) return false;
+    response_->markEveryRow();
     combiner_->setCategoryOffset(offset);
     return true;
   }
@@ -2153,6 +2162,8 @@ public:
   bool setForestCoefficientPrior(std::size_t f, bool held, double df,
                                  double sd) {
     if (!takesForestCoefficientPrior(f, held, df, sd)) return false;
+    // a hold moves the coefficient, and with it every row's fit
+    response_->markEveryRow();
     MapForest& mapped = forestMap_[f];
     const CoefficientRoute route =
       coefficientRoute(f, held, df, !std::isnan(sd));
@@ -2474,8 +2485,9 @@ public:
   /// back to a single leaf too: after a mean tree, the rest of its forest,
   /// every later forest and every variance tree; after a variance tree, the
   /// later variance trees. Every forest's totalFits is then re-summed from
-  /// its trees.
+  /// its trees, and every row marked.
   void settleAfterAllocationFailure() noexcept {
+    response_->markEveryRow();
     if (treeInFlight_ != noTreeInFlight) {
       size_t f = forestInFlight_;
       settleMeanTree(f, treeInFlight_, treeInFlightRegrown_);
@@ -3142,9 +3154,13 @@ public:
   }
 
   // Between-sample mutation; new-vector lifetimes are the caller's problem.
+  // Each setter marks the rows whose conditional it may move; a borrowed
+  // vector may arrive in the buffer its predecessor was read from, so a
+  // setter that cannot tell which rows changed marks every one.
   /// kept names the saved draws a re-anchor restates (restateSavedDraws).
   void setOffset(const double* offset, bool updateScale,
                  SavedDrawSlots kept = SavedDrawSlots()) {
+    response_->markEveryRow();
     double previousSigmaScale = varianceScaleAnchor();
     double previousScale = response_->fitScale();
     double previousShift = response_->fitShift();
@@ -3239,7 +3255,13 @@ public:
   /// 0 and draws its value from the prior. No check here refuses it. Nothing
   /// is drawn: a family that states its latents against the weights rebuilds
   /// what it derives from them, and the next sweep draws the latents first.
-  void setWeights(const double* weights) {
+  /// \p previous holds the values of the weights in force, null for none; a
+  /// row whose weight differs from it is marked.
+  void setWeights(const double* weights, const double* previous) {
+    for (size_t i = 0; i < data_.numObservations; ++i)
+      if ((weights != nullptr ? weights[i] : 1.0) !=
+          (previous != nullptr ? previous[i] : 1.0))
+        response_->markRow(i);
     weights_ = weights;
     response_->setWeights(weights);
     if (!trialCounts_.empty())
@@ -3255,8 +3277,10 @@ public:
   /// Installs a new per-observation censoring status. Nothing is drawn and
   /// the working response does not move: the setResponse the host issues next
   /// rebuilds it once for both changes, which is why the status goes first.
-  /// Families that carry no censoring take the base class's no-op.
+  /// Families that carry no censoring take the base class's no-op. Every row
+  /// is marked.
   void setSurvivalStatus(const double* status) {
+    response_->markEveryRow();
     response_->setSurvivalStatus(status);
   }
   /// Whether this chain's response family implements the active-row channel.
@@ -3288,10 +3312,14 @@ public:
   ///
   /// The scan lives here rather than in a host because the engine is the only
   /// site under every surface; a flat caller inherits it.
+  ///
+  /// The rows the mask leaves out are marked. A row it brings back in is
+  /// marked already: it was marked when it went out, at creation or by the
+  /// mask that left it out, and no sweep draws a row out of the likelihood.
   bool setActiveRows(const double* active) {
     if (!supportsActiveRows()) return false;
+    size_t n = data_.numObservations;
     if (active != nullptr) {
-      size_t n = data_.numObservations;
       size_t numInactive = 0;
       for (size_t i = 0; i < n; ++i) {
         if (active[i] != 0.0 && active[i] != 1.0) return false;
@@ -3300,6 +3328,9 @@ public:
       if (numInactive == 0) active = nullptr;  // all ones is no mask
     }
     if (!response_->setActiveRows(active)) return false;
+    if (active != nullptr)
+      for (size_t i = 0; i < n; ++i)
+        if (active[i] == 0.0) response_->markRow(i);
     // a coupling that owns its own per-observation precisions takes the mask
     // here, since the response has none to compose it into (the multinomial
     // softmax); inert for an additive coupling, whose per-forest precisions are
@@ -3317,6 +3348,7 @@ public:
   /// names the saved draws a re-anchor restates (restateSavedDraws).
   void setResponse(const double* y, bool updateScale,
                    SavedDrawSlots kept = SavedDrawSlots()) {
+    response_->markEveryRow();
     double previousSigmaScale = varianceScaleAnchor();
     double previousScale = response_->fitScale();
     double previousShift = response_->fitShift();
@@ -3387,8 +3419,10 @@ public:
   /// creation's: sigma, its prior, a variance forest and a named leaf-prior
   /// sd keep their original-scale values, as at a re-anchoring response
   /// swap, and no leaf value is converted, none having been drawn. A pair
-  /// equal to the one in force is the caller's to skip.
+  /// equal to the one in force is the caller's to skip. Every row is
+  /// marked, a negative-binomial row's location moving with the transform.
   void moveScale(double min, double max) {
+    response_->markEveryRow();
     double sigmaOriginal = sigma();
     double previousSigmaScale = varianceScaleAnchor();
     response_->restoreScale(min, max);
@@ -3702,6 +3736,7 @@ public:
   /// the trees drawn before it drawn, the tree being drawn a single leaf at 0
   /// and the rest as they were (settleAfterAllocationFailure).
   void sampleTreesFromPrior() {
+    response_->markEveryRow();
     try {
       drawTreesFromPrior();
     } catch (...) {
@@ -3878,6 +3913,9 @@ public:
       if (forest.updateK && !(std::fabs(forest.kHyperprior.scale) <= DBL_MAX))
         throw std::invalid_argument(
           "a k prior with an infinite scale has no prior draws");
+    // a drawn negative-binomial shape or DART's trees move the rows'
+    // conditionals
+    response_->markEveryRow();
 
     PriorHyperparameterDraw result;
     for (Forest<L, ResidT>& forest : forests_)
@@ -4211,6 +4249,7 @@ public:
   /// any leaf - and the totals are re-summed from those before the exception
   /// goes on.
   void sampleNodeParametersFromPrior() {
+    response_->markEveryRow();
     try {
       drawNodeParametersFromPrior();
     } catch (const std::bad_alloc&) {
@@ -4551,7 +4590,13 @@ public:
   /// residuals before any use. Function-valued leaves only refresh the
   /// covariate gather: their per-observation fits are the parameters and stay
   /// in place (the next sweep's draws replace them under the new values).
+  /// The rows whose total the rebuild moves in any forest, by rounding
+  /// included, are marked.
   void rebuildFitsFromParameters(ForestRevalidation& state) {
+    std::vector<double> previousTotals;
+    for (const Forest<L, ResidT>& forest : forests_)
+      previousTotals.insert(previousTotals.end(), forest.totalFits.begin(),
+                            forest.totalFits.end());
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       TreeParameters& params = state.params[f];
@@ -4578,6 +4623,12 @@ public:
           }
         }
       }
+    }
+    const double* previous = previousTotals.data();
+    for (const Forest<L, ResidT>& forest : forests_) {
+      for (size_t i = 0; i < forest.totalFits.size(); ++i)
+        if (forest.totalFits[i] != previous[i]) response_->markRow(i);
+      previous += forest.totalFits.size();
     }
     if (varianceForest_) rebuildVarianceFactors(state);
   }
@@ -4981,12 +5032,13 @@ public:
   /// then gathered again under the constants the leaf holds and every
   /// tree's fits rewritten from its blocks, so each tree is the function its
   /// blocks give there. A saved draw the rewrite had not reached keeps its
-  /// old basis.
+  /// old basis. Every row is marked, the fits moving by rounding.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
                                const LeafRows& rows) {
     static_assert(L::hasVectorParams || L::hasFunctionParams,
                   "only a leaf that takes covariates has constants to derive");
+    response_->markEveryRow();
     try {
       rederiveEveryStandardization(kept, replaced, rows);
     } catch (...) {
@@ -5290,7 +5342,8 @@ public:
   /// Unconditional refresh: re-route and collapse any node an empty leaf
   /// leaves behind, merging leaf parameters into the collapsed node.
   /// Function-valued leaves keep their per-observation fits (they remain a
-  /// coherent state under any partition) and collapse structure only.
+  /// coherent state under any partition) and collapse structure only. Every
+  /// row is marked.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
@@ -5305,6 +5358,7 @@ public:
   void forceRefreshTrees(
       const std::vector<std::vector<double>>* movedCutPoints = nullptr,
       SplitPlacement placement = SplitPlacement::byPosition) {
+    response_->markEveryRow();
     try {
       refreshEveryTree(movedCutPoints, placement);
     } catch (...) {
@@ -6641,10 +6695,12 @@ public:
   /// model value. The trees are built against the store's cut points as they
   /// stand, by the routine a state's install builds them by
   /// (rebuildLiveForest), whose \p altered this is, a monotone tree out of
-  /// order merged where the order breaks. Callers guarantee shape
-  /// compatibility; false signals only a flat tree that failed to rebuild.
+  /// order merged where the order breaks, and every row is marked. Callers
+  /// guarantee shape compatibility; false signals only a flat tree that
+  /// failed to rebuild.
   bool installForest(const ChainStateData& state, bool* altered = nullptr) {
     if (state.forests.size() != forests_.size()) return false;
+    response_->markEveryRow();
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const ForestStateData& fs = state.forests[f];
@@ -7057,7 +7113,8 @@ public:
   /// stored, a number on the internal scale read against this chain's
   /// transform and standardization; neither the transform nor the
   /// standardization the state records is read, so a state from another one
-  /// is not converted: a linear leaf's slopes go in as stored.
+  /// is not converted: a linear leaf's slopes go in as stored. A state holds
+  /// no row marks, and every row is marked.
   ///
   /// altered, when non-null, is set if a live tree, mean or variance, was
   /// installed other than as stored (rebuildLiveForest,
@@ -7074,6 +7131,7 @@ public:
   bool setState(const ChainStateData& state, bool* altered = nullptr,
                 SavedDrawSlots newest = SavedDrawSlots()) {
     if (state.forests.size() != forests_.size()) return false;
+    response_->markEveryRow();
     // RESTORE CONTRACT: the response's own state goes in BEFORE the trees, so
     // a merge of a leaf no row reaches weighs its subtree under the state's
     // working weights (omega, lambda) rather than the destination's. Each
@@ -9479,13 +9537,14 @@ private:
     }
     const double* latents = response_->latents();
     undo.latents.assign(latents, latents + data_.numObservations);
+    undo.rowMarks = response_->rowMarks();
   }
 
   /// Puts back, bit for bit, what keepCollapsedUndo kept: the orbit
   /// forests' leaves, totalFits, accumulated factors and k, and the latents,
-  /// the working response rebuilt from them. Called only on a sweep the move
-  /// took; between the two, only the move and the augmentation draw may run,
-  /// so every tree keeps its nodes.
+  /// the working response rebuilt from them, with their row marks. Called
+  /// only on a sweep the move took; between the two, only the move and the
+  /// augmentation draw may run, so every tree keeps its nodes.
   void undoCollapsedRescale() {
     const CollapsedUndo& undo = collapsedUndo_;
     assert(undo.ks.size() == orbitForests().size() &&
@@ -9508,6 +9567,7 @@ private:
     }
     assert(leaves == undo.leaves.data() + undo.leaves.size());
     response_->restoreLatents(undo.latents.data());
+    response_->restoreRowMarks(undo.rowMarks);
   }
 
   /// Draws tree t's leaf parameters and writes its fits. Where k is drawn each
@@ -10492,10 +10552,11 @@ private:
   // what the collapsed move and the augmentation draw that completes it
   // change, as keepCollapsedUndo found them: per orbit forest, in
   // orbitForests order, every tree's leaves, totalFits, the accumulated
-  // factor and k; and the latents. Written by every collapsed move; read
-  // only by undoCollapsedRescale
+  // factor and k; and the latents with their row marks. Written by every
+  // collapsed move; read only by undoCollapsedRescale
   struct CollapsedUndo {
     std::vector<double> leaves, totalFits, totalFitsScales, ks, latents;
+    std::vector<std::uint8_t> rowMarks;
   } collapsedUndo_;
   // the map's anchor s, and the response units in one s, which a stated sd is
   // divided by; both are creation's and no mutation moves either

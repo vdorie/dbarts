@@ -390,6 +390,7 @@ public:
     options_.numTrees = expandForestSpecs(spec)[0].forest.numTrees;
 
     sharedOffset_ = offset;
+    keepWeights(weights);
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(std::make_unique<Chain<L, ResidT>>(
@@ -429,6 +430,7 @@ public:
     // single-forest queries (numTrees, savedTree, printTrees) address forest 0
     options_.numTrees = spec.forest.numTrees;
 
+    keepWeights(spec.weights);
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(
@@ -2407,9 +2409,13 @@ public:
   }
   /// Case weights: a pointer swap entering the next iteration's node
   /// statistics and sigma draw with nothing rescaled and nothing drawn. The
-  /// host rejects the families that carry no weights.
+  /// host rejects the families that carry no weights. Each chain marks the
+  /// rows whose weight differs from the sampler's copy of the weights in
+  /// force, which a host may have overwritten in place.
   void setWeights(const double* weights) {
-    for (auto& chain : chains_) chain->setWeights(weights);
+    const double* previous = weights_.empty() ? nullptr : weights_.data();
+    for (auto& chain : chains_) chain->setWeights(weights, previous);
+    keepWeights(weights);
   }
   /// A new per-observation censoring status, fanned to every chain: each
   /// rebuilds its own censoring structure against its own observed times.
@@ -2906,6 +2912,7 @@ public:
     // the replacement drops every chain's mask, so the sampler's copy goes
     // with them; the host installs the new rows' mask afterward
     activeRows_.clear();
+    keepWeights(weights);
     SavedDrawSlots kept = savedDrawSlots();
     sharedOffset_ = offset;
     // a chain that throws settles itself (Chain::applyNewData)
@@ -3897,6 +3904,12 @@ private:
     }
   }
 
+  /// The sampler's copy of the weights every chain holds, empty for none.
+  void keepWeights(const double* weights) {
+    if (weights == nullptr) weights_.clear();
+    else weights_.assign(weights, weights + data_.numObservations);
+  }
+
   /// The sampler's copy of the mask every chain holds, taken once all have
   /// accepted \p active and normalized as they normalize it: null or all
   /// ones is no mask.
@@ -3940,6 +3953,7 @@ private:
         weights, rowCounts, data_.numObservations, fallbackCountStorage);
     }
     sharedOffset_ = offset;
+    keepWeights(weights);
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(std::make_unique<Chain<L, ResidT>>(
@@ -4600,6 +4614,10 @@ private:
   // rows a leaf re-derivation and a basis rescale read beside the weights;
   // cleared by a whole-data replacement
   std::vector<double> activeRows_;
+  // the weights every chain holds, by value, empty for none (keepWeights):
+  // what setWeights tells the changed rows by, a host overwriting its buffer
+  // in place
+  std::vector<double> weights_;
   size_t recordedDraws_ = 0;     // slots written since the last reset, capped
                                  // at capacity; the extent of every read
   // the offset the last sampler-wide install handed every chain (borrowed),
