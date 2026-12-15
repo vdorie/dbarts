@@ -11,8 +11,10 @@ Once a sweep, ahead of the trees and after the sweep's latent draw (which it rea
 multiplies every active latent and every occupied leaf by one factor alpha and
 divides k by it, alpha drawn from its exact conditional
 ([`Chain::drawForestRescale`](../../src/bartcore/chain.hpp)). The posterior is
-unchanged; k and the fit's overall scale move far faster. It has no switch
-(dec-B397): it runs wherever it applies.
+unchanged; k and the fit's overall scale move far faster. It runs wherever it applies unless
+`dbartsControl(rescaleTrees = FALSE)` turns it off, with logistic's collapsed move, through the one
+engine toggle [`SamplerOptions::rescaleTrees`](../../src/bartcore/chain.hpp) (dec-B951, revising
+dec-B397's "no switch").
 
 ## Why k mixes slowly
 

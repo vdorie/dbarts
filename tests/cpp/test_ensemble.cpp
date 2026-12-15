@@ -188,7 +188,7 @@ double standardNormal() {
 // point drawn exactly from the target, take one step, and score the result
 // against the target by Kolmogorov-Smirnov. At 2e5 replications the p = 1e-3
 // bound is 1.95 / sqrt(N).
-constexpr size_t rescaleN = 243, rescaleP = 3, rescaleTrees = 8,
+constexpr size_t rescaleN = 243, rescaleP = 3, rescaleNumTrees = 8,
                  rescaleBurnIn = 150, rescaleDraws = 200000;
 constexpr double rescaleKsBound = 1.95;
 constexpr double rescaleMapTolerance = 1.0e-14;
@@ -308,7 +308,7 @@ RescaleConstants rescaleConstantsOf(ConstantLeafSampler& sampler,
   for (size_t i = 0; i < rescaleN; ++i) {
     if (mask[i] == 0.0) continue;
     double fit = 0.0;
-    for (size_t t = 0; t < rescaleTrees; ++t)
+    for (size_t t = 0; t < rescaleNumTrees; ++t)
       fit += TestPeer::muByTree(chain, t)[TestPeer::leafOf(chain, t)[i]];
     double residual = z[i] - fit;
     constants.numActive += 1.0;
@@ -374,24 +374,23 @@ bool collapsedDeclinesWithoutDraw(C& chain) {
 }
 
 /// A drawn-or-fixed-k sampler on the rescaling fixtures' data. counts, trials
-/// and offset may be null. rescale and collapsed are the probit step's and
-/// the collapsed move's toggles.
+/// and offset may be null. rescale is the rescaling toggle, which reaches
+/// the probit step or the collapsed move by the family.
 std::unique_ptr<ConstantLeafSampler>
 makeRescaleSampler(const std::vector<double>& x, const std::vector<double>& y,
                    const double* counts, const double* trials,
                    const double* offset, ResponseFamily family, bool updateK,
-                   bool rescale, bool collapsed, ext_rng** rngs,
+                   bool rescale, ext_rng** rngs,
                    size_t numChains = 1, size_t numVarianceTrees = 0) {
   SamplerOptions options;
-  options.numTrees = rescaleTrees;
+  options.numTrees = rescaleNumTrees;
   options.numChains = numChains;
   options.numVarianceTrees = numVarianceTrees;
   options.nodeScale = 3.0;
   options.updateK = updateK;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.probitRescaleForest = rescale;
-  options.collapsedRescaleForest = collapsed;
+  options.rescaleTrees = rescale;
   options.trials = trials;
   return std::make_unique<ConstantLeafSampler>(
     x.data(), y.data(), rescaleN, rescaleP, counts, offset, family, 1.0, 3.0,
@@ -432,13 +431,13 @@ struct FrozenForest {
   /// scales with the leaves, as the probit step's does.
   explicit FrozenForest(Chain<ConstantGaussianLeaf>& c,
                         const std::vector<double>* scaledRows = nullptr)
-    : chain(c), mu(rescaleTrees), k(TestPeer::forestK(c)) {
+    : chain(c), mu(rescaleNumTrees), k(TestPeer::forestK(c)) {
     if (scaledRows != nullptr) {
       latents.assign(TestPeer::latents(c), TestPeer::latents(c) + rescaleN);
       latentMask = *scaledRows;
     }
     std::vector<int32_t> bottoms;
-    for (size_t t = 0; t < rescaleTrees; ++t) {
+    for (size_t t = 0; t < rescaleNumTrees; ++t) {
       mu[t] = TestPeer::muByTree(chain, t);
       const Tree& tree = chain.treeInForest(0, t);
       bottoms.clear();
@@ -460,7 +459,7 @@ struct FrozenForest {
         if (latentMask[i] != 0.0) z[i] *= factor;
       TestPeer::restoreLatents(chain, z.data());
     }
-    for (size_t t = 0; t < rescaleTrees; ++t)
+    for (size_t t = 0; t < rescaleNumTrees; ++t)
       TestPeer::muByTree(chain, t) = mu[t];
     for (const auto& [t, b] : occupied)
       TestPeer::muByTree(chain, t)[static_cast<size_t>(b)] *= factor;
@@ -470,7 +469,7 @@ struct FrozenForest {
 
   /// The frozen k against zeroed leaves, where every fit is exactly zero.
   void moveToZeroFit() {
-    for (size_t t = 0; t < rescaleTrees; ++t)
+    for (size_t t = 0; t < rescaleNumTrees; ++t)
       std::fill(TestPeer::muByTree(chain, t).begin(),
                 TestPeer::muByTree(chain, t).end(), 0.0);
     TestPeer::forestK(chain) = k;
@@ -502,7 +501,7 @@ struct FrozenForest {
   /// The chain's leaves gathered per row in tree order.
   std::vector<double> gatherTotals() const {
     std::vector<double> gathered(rescaleN, 0.0);
-    for (size_t t = 0; t < rescaleTrees; ++t)
+    for (size_t t = 0; t < rescaleNumTrees; ++t)
       for (size_t i = 0; i < rescaleN; ++i)
         gathered[i] +=
           TestPeer::muByTree(chain, t)[TestPeer::leafOf(chain, t)[i]];
@@ -543,7 +542,7 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
     std::fabs(TestPeer::forestK(chain) * factor / frozen.k - 1.0) <
     rescaleMapTolerance;
   std::vector<int32_t> bottoms;
-  for (size_t t = 0; t < rescaleTrees; ++t) {
+  for (size_t t = 0; t < rescaleNumTrees; ++t) {
     const Tree& tree = chain.treeInForest(0, t);
     bottoms.clear();
     tree.fillBottom(0, bottoms);
@@ -619,7 +618,7 @@ void checkOrbitDeclines(const char* move, const RescaleData& data,
                    size_t numVarianceTrees) {
     std::unique_ptr<ConstantLeafSampler> sampler = makeRescaleSampler(
       data.x, data.y, nullptr, nullptr, data.offset.data(), family, updateK,
-      true, true, &rng, 1, numVarianceTrees);
+      true, &rng, 1, numVarianceTrees);
     sampler->run(20, 0, results);
     return sampler;
   };
@@ -649,7 +648,7 @@ void checkOrbitDeclines(const char* move, const RescaleData& data,
 
   // an ordinal fit, a linear leaf and a second forest, all drawing k
   SamplerOptions drawnK;
-  drawnK.numTrees = rescaleTrees;
+  drawnK.numTrees = rescaleNumTrees;
   drawnK.nodeScale = 3.0;
   drawnK.updateK = true;
   drawnK.kHyperprior.degreesOfFreedom = 1.5;
@@ -679,7 +678,7 @@ void checkOrbitDeclines(const char* move, const RescaleData& data,
   report(declines(linear.chain(0)), "on a linear leaf");
   AmplitudeSpec spec;
   spec.family = eligible;
-  spec.mu.numTrees = rescaleTrees;
+  spec.mu.numTrees = rescaleNumTrees;
   spec.tau.numTrees = 4;
   spec.z = z.data();
   ConstantLeafSampler twoForests(data.x.data(), data.y.data(), rescaleN,
@@ -751,7 +750,7 @@ void runForestRescaleTests() {
 
   std::unique_ptr<ConstantLeafSampler> sampler = makeRescaleSampler(
     data.x, data.y, nullptr, nullptr, data.offset.data(),
-    ResponseFamily::probit, true, true, false, &rng);
+    ResponseFamily::probit, true, true, &rng);
   Results results;
   sampler->run(rescaleBurnIn, 0, results);
   check(sampler->setActiveRows(data.mask.data()),
@@ -767,7 +766,7 @@ void runForestRescaleTests() {
 
   // the frozen state, its latents moving with the leaves on the rows in
   FrozenForest frozen(chain, &data.mask);
-  check(frozen.occupied.size() > rescaleTrees && frozen.numEmpty > 0,
+  check(frozen.occupied.size() > rescaleNumTrees && frozen.numEmpty > 0,
         "the frozen trees carry splits and an empty leaf");
   frozen.moveTo(1.0);
   RescaleConstants constants = rescaleConstantsOf(*sampler, data.mask);
@@ -830,6 +829,11 @@ void runForestRescaleTests() {
 
   // 3. Inertness: each decline consumes no generator draw.
   frozen.moveTo(1.0);
+  TestPeer::rescaleTrees(chain) = false;
+  check(!TestPeer::forestRescaleApplies(chain) &&
+          rescaleDeclinesWithoutDraw(chain),
+        "rescaling declines with its toggle off");
+  TestPeer::rescaleTrees(chain) = true;
   TestPeer::forestK(chain) = HUGE_VAL;
   check(rescaleDeclinesWithoutDraw(chain), "rescaling declines at infinite k");
   frozen.moveTo(1.0);
@@ -858,7 +862,7 @@ void runForestRescaleTests() {
   checkActsOnEveryChain(label, 11u, 30, [&](bool on, ext_rng** rngs) {
     return makeRescaleSampler(data.x, data.y, nullptr, nullptr,
                               data.offset.data(), ResponseFamily::probit, true,
-                              on, false, rngs, 2);
+                              on, rngs, 2);
   });
 
   // 4. The slice step alone. At the shipped width and limit the limit never
@@ -878,7 +882,7 @@ void runForestRescaleTests() {
   printf("ok: probit rescaling, %zu steps at %zu trees (sqrt(N) D %.3g, worst "
          "factor disagreement %.3g, %zu empty leaves); slice sqrt(N) D %.3g "
          "shipped, %.3g limit binding\n",
-         rescaleDraws, rescaleTrees, ks, worstDisagreement, frozen.numEmpty,
+         rescaleDraws, rescaleNumTrees, ks, worstDisagreement, frozen.numEmpty,
          ksShipped, ksBinding);
 }
 
@@ -1284,7 +1288,7 @@ void runCollapsedRescaleTests() {
   }
   std::unique_ptr<ConstantLeafSampler> sampler = makeRescaleSampler(
     data.x, data.y, data.counts.data(), nullptr, data.offset.data(), family,
-    true, true, true, &rng);
+    true, true, &rng);
   Results results;
   sampler->run(rescaleBurnIn, 0, results);
   check(sampler->setActiveRows(data.mask.data()),
@@ -1300,7 +1304,7 @@ void runCollapsedRescaleTests() {
   double worstDisagreement = 0.0;
   double ks = runCollapsedStateTests(link, *sampler, data, worstDisagreement);
   FrozenForest frozen(chain);
-  check(frozen.occupied.size() > rescaleTrees && frozen.numEmpty > 0,
+  check(frozen.occupied.size() > rescaleNumTrees && frozen.numEmpty > 0,
         "the collapsed fixture's trees carry splits and an empty leaf");
   std::snprintf(label, sizeof label, "%s at a zero fit", link);
   checkAugmentationAfterMove(label, frozen, data, true);
@@ -1323,7 +1327,7 @@ void runCollapsedRescaleTests() {
 
     std::unique_ptr<ConstantLeafSampler> other = makeRescaleSampler(
       data.x, data.y, data.counts.data(), nullptr, data.offset.data(),
-      family, true, true, true, &otherRng);
+      family, true, true, &otherRng);
     other->run(10, 0, results);
     RescaleData flipped(data);
     flipped.mask.assign(rescaleN, 1.0);
@@ -1362,10 +1366,10 @@ void runCollapsedRescaleTests() {
 
   // 5. Inertness: each decline consumes no generator draw, on the schedule
   // and off it.
-  TestPeer::collapsedRescaleForest(chain) = false;
+  TestPeer::rescaleTrees(chain) = false;
   check(collapsedDeclinesWithoutDraw(chain),
         "the collapsed move declines with its toggle off");
-  TestPeer::collapsedRescaleForest(chain) = true;
+  TestPeer::rescaleTrees(chain) = true;
   TestPeer::forestK(chain) = HUGE_VAL;
   check(collapsedDeclinesWithoutDraw(chain),
         "the collapsed move declines at infinite k");
@@ -1478,7 +1482,7 @@ void runCollapsedRescaleTests() {
       6.0 * (data.x[i] - 0.5) + 0.3 * standardNormal() > 0.0 ? 1.0 : 0.0;
   std::unique_ptr<ConstantLeafSampler> separatedSampler = makeRescaleSampler(
     separated.x, separated.y, nullptr, nullptr, nullptr, family, true, true,
-    true, &otherRng);
+    &otherRng);
   separatedSampler->run(rescaleBurnIn, 0, results);
   std::snprintf(label, sizeof label, "%s, near-separated", link);
   double separatedKs = runCollapsedStateTests(label, *separatedSampler,
@@ -1500,7 +1504,7 @@ void runCollapsedRescaleTests() {
   }
   std::unique_ptr<ConstantLeafSampler> binomialSampler = makeRescaleSampler(
     binomial.x, binomial.y, binomial.counts.data(), binomial.trials.data(),
-    binomial.offset.data(), family, true, true, true, &otherRng);
+    binomial.offset.data(), family, true, true, &otherRng);
   binomialSampler->run(rescaleBurnIn, 0, results);
   check(binomialSampler->setActiveRows(binomial.mask.data()),
         "the binomial fixture takes a mask");
@@ -1529,10 +1533,10 @@ void runCollapsedRescaleTests() {
     ext_rng_setSeed(twinRng, seed);
     std::unique_ptr<ConstantLeafSampler> swept = makeRescaleSampler(
       data.x, data.y, data.counts.data(), nullptr, data.offset.data(),
-      family, true, true, true, &sweepRng);
+      family, true, true, &sweepRng);
     std::unique_ptr<ConstantLeafSampler> twin = makeRescaleSampler(
       data.x, data.y, data.counts.data(), nullptr, data.offset.data(),
-      family, true, true, true, &twinRng);
+      family, true, true, &twinRng);
     swept->run(20, 0, results);
     twin->run(20, 0, results);
     swept->run(1, 0, results);
@@ -1571,7 +1575,7 @@ void runCollapsedRescaleTests() {
   auto makeBinomial = [&](ext_rng** rngs) {
     std::unique_ptr<ConstantLeafSampler> made = makeRescaleSampler(
       data.x, successes, nullptr, trials600.data(), nullptr, family, true,
-      true, true, rngs);
+      true, rngs);
     made->setActiveRows(data.mask.data());
     return made;
   };
@@ -1619,8 +1623,8 @@ void runCollapsedRescaleTests() {
   checkActsOnEveryChain("the collapsed move", 21u, 50,
                         [&](bool on, ext_rng** rngs) {
     return makeRescaleSampler(data.x, data.y, data.counts.data(), nullptr,
-                              data.offset.data(), family, true, true, on,
-                              rngs, 2);
+                              data.offset.data(), family, true, on, rngs,
+                              2);
   });
 
   sampler.reset();
@@ -1628,7 +1632,7 @@ void runCollapsedRescaleTests() {
   printf("ok: %s, %zu moves at %zu trees (sqrt(N) D %.3g, near-separated "
          "%.3g, binomial %.3g, every row out %.3g; worst factor disagreement "
          "%.3g; coin share %.4f)\n",
-         link, collapsedDraws, rescaleTrees, ks, separatedKs, binomialKs,
+         link, collapsedDraws, rescaleNumTrees, ks, separatedKs, binomialKs,
          priorKs, std::max(worstDisagreement, priorDisagreement), share);
 }
 

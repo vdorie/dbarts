@@ -46,8 +46,8 @@ enum class FacadeVirtual {
   sampleTreesFromPrior,
   sampleNodeParametersFromPrior, sampleVarianceForestFromPrior,
   sampleHyperparametersFromPrior, growFromRoot, setNumThreads, setNumThin,
-  setVerbose, fitScale, gpFallbackTally, slowCountTally, kDivergence,
-  setTreeStorage,
+  setVerbose, setRescaleTrees, fitScale, gpFallbackTally, slowCountTally,
+  kDivergence, setTreeStorage,
   setModel, setForestTreePrior, liveSplitOnZeroProbability,
   setResidualPrior, setFittingLeafPrior, setResidualDf,
   setNegativeBinomialShape, setLeafLengthscales, setDart, setMoveSettings,
@@ -213,6 +213,7 @@ public:
   SPY_VOID(setNumThreads, (std::size_t t), (t))
   SPY_VOID(setNumThin, (std::size_t t), (t))
   SPY_VOID(setVerbose, (bool v, std::size_t e), (v, e))
+  SPY_VOID(setRescaleTrees, (bool r), (r))
   SPY_RET(double, fitScale, () const, ())
   SPY_RET(GPFallbackTally, gpFallbackTally, () const, ())
   SPY_RET(SlowCountTally, slowCountTally, () const, ())
@@ -1256,6 +1257,19 @@ const Row rows[] = {
     check(quiet.empty() && !loud.empty(),
           "facade setVerbose: the impl's progress reporting turns on");
     f.d.base().setVerbose(false, 100);
+  }},
+  {FacadeVirtual::setRescaleTrees, "setRescaleTrees", [](Fixtures& f) {
+    // the two-chain logistic fixture: the toggle reaches every chain, off and
+    // back on
+    auto everyChain = [&f](bool value) {
+      return TestPeer::rescaleTrees(f.l.impl().chain(0)) == value &&
+             TestPeer::rescaleTrees(f.l.impl().chain(1)) == value;
+    };
+    f.l.base().setRescaleTrees(false);
+    bool off = everyChain(false);
+    f.l.base().setRescaleTrees(true);
+    check(off && everyChain(true),
+          "facade setRescaleTrees: every chain of the impl takes the toggle");
   }},
   {FacadeVirtual::fitScale, "fitScale", [](Fixtures& f) {
     check(f.g.base().fitScale() == f.g.impl().fitScale() &&

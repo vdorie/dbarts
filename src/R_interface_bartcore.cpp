@@ -234,6 +234,9 @@ struct ParsedControl {
   // reaches the forests through the move install (resolveMoveSettings), never
   // through bartcore_setControl
   bartcore::LevelGibbsMode levelGibbs = bartcore::LevelGibbsMode::automatic;
+  // the binary families' step rescaling the leaves and k together
+  // (control@rescaleTrees); bartcore_setControl pushes a change
+  bool rescaleTrees = true;
   bool keepTrees = false;
   // opt-in fp32 running residual (control@storage == "single"); the
   // createSampler gate refuses it for anything but a gaussian constant-leaf
@@ -580,6 +583,11 @@ void parseControl(ParsedControl& control, SEXP controlExpr) {
 
   REPROTECT_SLOT(slotExpr, controlExpr, "levelGibbs", slotIndex);
   control.levelGibbs = parseLevelGibbs(slotExpr);
+
+  REPROTECT_SLOT(slotExpr, controlExpr, "rescaleTrees", slotIndex);
+  control.rescaleTrees = rc_getBool(slotExpr, "rescale trees",
+                                    RC_LENGTH | RC_EQ, rc_asRLength(1),
+                                    RC_END);
 
   REPROTECT_SLOT(slotExpr, controlExpr, "categoricalExhaustiveCap", slotIndex);
   control.categoricalExhaustiveCap = static_cast<size_t>(
@@ -2792,6 +2800,7 @@ bartcore::SamplerOptions optionsFromParsed(const ParsedControl& control,
   options.maxNumCutsPerVariable = data.maxNumCuts.data(); // copied at build
   options.useQuantiles = data.useQuantiles;
   options.levelGibbs = control.levelGibbs;
+  options.rescaleTrees = control.rescaleTrees;
   options.categoricalExhaustiveCap = control.categoricalExhaustiveCap;
   options.testFitParallelCutoff = control.testFitParallelCutoff;
   options.predictParallelCutoff = control.predictParallelCutoff;
@@ -8112,6 +8121,7 @@ SEXP bartcore_setControl(SEXP ptrExpr, SEXP controlExpr) {
   sampler.setNumThreads(control.numThreads);
   sampler.setNumThin(control.treeThinningRate);
   sampler.setVerbose(control.verbose, control.printEvery);
+  sampler.setRescaleTrees(control.rescaleTrees);
 
   return R_NilValue;
 }

@@ -1082,7 +1082,11 @@
             distribution. \code{k} and the fit's overall scale mix far
             faster, most where the response is nearly separated, where a
             chain could otherwise hold \code{k} for tens of thousands of
-            iterations; the posterior is unchanged.
+            iterations; the posterior is unchanged. Logistic fits that
+            draw \code{k} take a like step in a quarter of their
+            iterations, the leaf values and \code{k} rescaled together.
+            \code{dbartsControl(rescaleTrees = FALSE)} turns off the step
+            under either link.
             \code{bart} gains a \code{control} argument for
             \code{treeShift} and the other
             \code{\link{dbartsControl}} settings.

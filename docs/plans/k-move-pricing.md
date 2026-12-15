@@ -111,7 +111,8 @@ the data.
   with its plan there as docs/plans/collapsed-scale-move.md.
 - The probit step it sits beside: [`Chain::drawForestRescale`](../../src/bartcore/chain.hpp),
   [`Chain::forestRescaleApplies`](../../src/bartcore/chain.hpp), the test-only toggle
-  [`probitRescaleForest`](../../src/bartcore/chain.hpp); the sweep's opening augmentation draw
+  retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (gone, folded into `rescaleTrees`,
+  dec-B951); the sweep's opening augmentation draw
   [`drawAugmentation`](../../src/bartcore/chain.hpp) (dec-B586).
 - The pilot that measured the move at equal time and fixed how equal time is spent:
   [binary-interval-pilot.md](../design/binary-interval-pilot.md). The September prior study:

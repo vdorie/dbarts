@@ -412,6 +412,8 @@ public:
   virtual void setNumThreads(std::size_t numThreads) = 0;
   virtual void setNumThin(std::size_t numThin) = 0;
   virtual void setVerbose(bool verbose, std::size_t printEvery) = 0;
+  /// Sampler::setRescaleTrees.
+  virtual void setRescaleTrees(bool rescaleTrees) = 0;
   virtual double fitScale() const = 0;
   /// The last run's Gaussian-process fallback census; {0, 0} on every other
   /// leaf model. Read after run() to say which regime a GP fit landed in.
@@ -821,6 +823,9 @@ public:
   void setNumThin(std::size_t numThin) override { impl_.setNumThin(numThin); }
   void setVerbose(bool verbose, std::size_t printEvery) override {
     impl_.setVerbose(verbose, printEvery);
+  }
+  void setRescaleTrees(bool rescaleTrees) override {
+    impl_.setRescaleTrees(rescaleTrees);
   }
   double fitScale() const override { return impl_.fitScale(); }
   GPFallbackTally gpFallbackTally() const override {

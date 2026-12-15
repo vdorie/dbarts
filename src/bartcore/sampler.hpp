@@ -2437,6 +2437,11 @@ public:
     options_.printEvery = printEvery;
     for (auto& chain : chains_) chain->setVerbose(verbose, printEvery);
   }
+  /// Chain::setRescaleTrees on every chain.
+  void setRescaleTrees(bool rescaleTrees) {
+    options_.rescaleTrees = rescaleTrees;
+    for (auto& chain : chains_) chain->setRescaleTrees(rescaleTrees);
+  }
   /// The multiplier taking internal-scale fits to the original response
   /// scale: the response range for gaussian, 1 for the binary families.
   double fitScale() const { return chains_[0]->fitScale(); }

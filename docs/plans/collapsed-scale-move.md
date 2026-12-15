@@ -78,7 +78,8 @@ likelihood and no others ([The move](#the-move)).
   [`sliceFromZero`](../../src/bartcore/chain.hpp), the cache bound
   [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) with
   [`rebuildForestTotalFits`](../../src/bartcore/chain.hpp), the test-only toggle
-  [`probitRescaleForest`](../../src/bartcore/chain.hpp) in
+  retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (gone, folded into the one
+  toggle `rescaleTrees` that dbartsControl sets, dec-B951) in
   [`SamplerOptions`](../../src/bartcore/chain.hpp), and its tests/cpp block
   [`runForestRescaleTests`](../../tests/cpp/test_ensemble.cpp).
 - The sweep: [One sweep](../architecture.md#one-sweep); the cache rule:
@@ -368,7 +369,8 @@ exact-gate arm with an exact negative binomial frozen-tree posterior. It keeps a
 
 As built, none: no `dbartsControl` argument, no bridge change, nothing in dbarts.h (no ABI event), no
 state block, no help page beyond NEWS. The engine keeps a toggle, `SamplerOptions::collapsedRescaleForest
-= true`, commented as [`probitRescaleForest`](../../src/bartcore/chain.hpp) is: not a setting, false only
+= true`, commented as retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (both since gone, folded into
+`rescaleTrees`, dec-B951) is: not a setting, false only
 in the engine's own tests. A switch is open call 3, answered by dec-B623 (none, held for pricing's results); if the maintainer asks for one, the R
 surface follows the built step's withdrawn switch (a logical `dbartsControl` argument fixed at creation,
 the bridge's control parse, help, the surface tests), about 120 lines more. Nothing a fit reports changes

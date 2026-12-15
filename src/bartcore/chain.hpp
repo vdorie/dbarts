@@ -112,29 +112,22 @@ struct SamplerOptions {
   // leaf table for the shift to write, and the variance forest's fiber is
   // multiplicative rather than additive, so both ignore it.
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
-  // the probit rescaling step, taken once per sweep after the level step: the
-  // active latents and the occupied leaves are multiplied by one factor and k
-  // divided by it, the factor drawn by a slice step from its exact
-  // conditional. Taken only where Chain::forestRescaleApplies holds - one
-  // plain constant-leaf probit forest, or the forests of a combining chain
-  // that share one total, with a drawn k - and guarded before any
-  // generator call, so every other fit draws byte-for-byte as with it off.
-  // Not a setting: no host sets it, and it is false only in the engine's own
-  // tests, which compare a path with the step against one without.
-  bool probitRescaleForest = true;
-  // the collapsed rescaling move, taken with probability
-  // collapsedRescaleProbability on a sweep, ahead of the sweep's augmentation
-  // draw: the occupied leaves are multiplied by one factor and k divided by
-  // it, the factor drawn by a slice step from its conditional with the
-  // latents integrated out, and the augmentation draw then draws the latents
-  // at the scaled fit. Taken only where Chain::collapsedRescaleApplies holds -
-  // one plain constant-leaf logistic forest, or the forests of a combining
-  // chain that share one total, with a drawn k under a finite prior scale -
-  // and guarded before any generator call, so every other fit draws
-  // byte-for-byte as with it off. Not a setting: it is false only in the
-  // engine's own tests, which compare a path with the move against one
-  // without.
-  bool collapsedRescaleForest = true;
+  // whether a binary fit takes its step along the scale orbit, multiplying
+  // the occupied leaves by one factor and dividing k by it. Two steps, one
+  // per link, never both on one chain. Probit's, taken once per sweep after
+  // the level step, scales the active latents too and draws the factor by a
+  // slice step from its exact conditional (Chain::forestRescaleApplies).
+  // Logistic's collapsed move, taken with probability
+  // collapsedRescaleProbability on a sweep ahead of the sweep's augmentation
+  // draw, draws the factor from its conditional with the latents integrated
+  // out, and the augmentation draw then draws the latents at the scaled fit
+  // (Chain::collapsedRescaleApplies). Each is taken only on one plain
+  // constant-leaf forest, or the forests of a combining chain that share one
+  // total, with a drawn k (logistic's also under a finite prior scale), and
+  // is guarded before any generator call, so every other fit, and every fit
+  // with this off, draws byte-for-byte as with the step absent. Either value
+  // keeps the posterior; Sampler::setRescaleTrees changes it between runs.
+  bool rescaleTrees = true;
   std::uint32_t maxNumCuts = 100;
   // borrowed per-column override of maxNumCuts; copied during construction
   const std::uint32_t* maxNumCutsPerVariable = nullptr;
@@ -2932,7 +2925,7 @@ public:
       // saved trees read, and totalFits, which it scales or re-derives before
       // the roll reads it. It declines before any generator call wherever it
       // does not apply.
-      if (options_.probitRescaleForest) drawForestRescale();
+      drawForestRescale();
 
       for (size_t f = 0; f < forests_.size(); ++f) {
         Forest<L, ResidT>& forest = forests_[f];
@@ -3346,6 +3339,12 @@ public:
   void setVerbose(bool verbose, size_t printEvery) {
     options_.verbose = verbose;
     options_.printEvery = printEvery;
+  }
+  /// Turns the rescaling step on or off (SamplerOptions::rescaleTrees). A
+  /// sweep reads it afresh, and the step carries no state, so it takes
+  /// effect from the next sweep.
+  void setRescaleTrees(bool rescaleTrees) {
+    options_.rescaleTrees = rescaleTrees;
   }
   /// The multiplier taking internal-scale fits to the original response
   /// scale: the response range for gaussian, 1 for the binary families.
@@ -9172,10 +9171,12 @@ private:
     }
   }
 
-  /// Whether the probit rescaling step can apply this sweep: the probit
-  /// family and forestScaleOrbitApplies. Reads no generator.
+  /// Whether the probit rescaling step can apply this sweep: the rescaling
+  /// toggle on, the probit family and forestScaleOrbitApplies. Reads no
+  /// generator.
   bool forestRescaleApplies() const {
-    return family_ == ResponseFamily::probit && forestScaleOrbitApplies();
+    return options_.rescaleTrees && family_ == ResponseFamily::probit &&
+           forestScaleOrbitApplies();
   }
 
   /// Splits a combining chain's location, row by row, into the sharers'
@@ -9329,7 +9330,7 @@ private:
     }
   }
 
-  /// Whether the collapsed rescaling move can apply this sweep: the engine's
+  /// Whether the collapsed rescaling move can apply this sweep: the rescaling
   /// toggle on, the logistic family, forestScaleOrbitApplies, and a finite
   /// scale on the k prior. Under an infinite scale the move's conditional is
   /// improper, k running to infinity with the fit to zero. The scale is tested
@@ -9339,7 +9340,7 @@ private:
     if constexpr (!std::is_same_v<L, ConstantGaussianLeaf>) {
       return false;
     } else {
-      return options_.collapsedRescaleForest &&
+      return options_.rescaleTrees &&
              family_ == ResponseFamily::logistic && forestScaleOrbitApplies() &&
              std::fabs(forests_[orbitForests().front()].kHyperprior.scale) <=
                DBL_MAX;

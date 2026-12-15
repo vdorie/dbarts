@@ -328,6 +328,7 @@ methods::setClass(
     keepFits = "logical",
     useQuantiles = "logical",
     levelGibbs = "logical",
+    rescaleTrees = "logical",
     keepTrees = "logical",
     storage = "character",
     n.samples = "integer",
@@ -360,6 +361,7 @@ methods::setClass(
     keepFits = TRUE,
     useQuantiles = FALSE,
     levelGibbs = NA,
+    rescaleTrees = TRUE,
     keepTrees = FALSE,
     storage = "double",
     n.samples = NA_integer_,
@@ -492,6 +494,9 @@ methods::setValidity("dbartsControl", function(object) {
   if (length(object@levelGibbs) != 1L) {
     return("'levelGibbs' must be of length 1")
   }
+  if (length(object@rescaleTrees) != 1L) {
+    return("'rescaleTrees' must be of length 1")
+  }
   if (length(object@keepTrees) != 1L) {
     return("'keepTrees' must be of length 1")
   }
@@ -540,6 +545,9 @@ methods::setValidity("dbartsControl", function(object) {
   }
   if (is.na(object@useQuantiles)) {
     return("'useQuantiles' must be TRUE or FALSE")
+  }
+  if (is.na(object@rescaleTrees)) {
+    return("'rescaleTrees' must be TRUE or FALSE")
   }
   # levelGibbs, the slot behind treeShift, alone reads NA as a value rather
   # than as a missing one: it is the automatic mode, which takes the step for

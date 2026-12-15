@@ -444,10 +444,10 @@ struct TestPeer {
   static bool collapsedRescaleApplies(const Chain<L, R>& chain) {
     return chain.collapsedRescaleApplies();
   }
-  /// The chain's copy of the engine toggle for that move, writable.
+  /// The chain's copy of the rescaling toggle both steps read, writable.
   template <IntegrableLeafModel L, typename R>
-  static bool& collapsedRescaleForest(Chain<L, R>& chain) {
-    return chain.options_.collapsedRescaleForest;
+  static bool& rescaleTrees(Chain<L, R>& chain) {
+    return chain.options_.rescaleTrees;
   }
   /// The augmentation draw a sweep takes after the collapsed move, against
   /// the fits as they stand, with no cancel armed.

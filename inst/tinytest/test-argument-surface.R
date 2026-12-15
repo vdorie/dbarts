@@ -401,6 +401,7 @@ controlFormals1_0_0 <- c(
 # rule.
 controlFormalsAdded <- c(
   "treeShift",
+  "rescaleTrees",
   "keepFits",
   "categoricalExhaustiveCap",
   "testFitParallelCutoff",
@@ -433,6 +434,7 @@ expect_true("keepFits" %in% names(formals(dbarts::bart)))
 # modeling arguments of a fit, and they are reached through
 # dbarts(control = ) rather than mirrored onto every fitting function
 for (limit in c(
+  "rescaleTrees",
   "categoricalExhaustiveCap",
   "testFitParallelCutoff",
   "predictParallelCutoff",

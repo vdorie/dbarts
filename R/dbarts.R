@@ -698,6 +698,7 @@ dbartsControl <- function(
   keepFits = TRUE,
   useQuantiles = NULL,
   treeShift = c("auto", "always", "never"),
+  rescaleTrees = TRUE,
   keepTrees = FALSE,
   storage = c("double", "single"),
   n.samples = NULL,
@@ -764,6 +765,7 @@ dbartsControl <- function(
   keepTrainingFits <- checkFlag(keepTrainingFits, "keepTrainingFits")
   keepFits <- checkFlag(keepFits, "keepFits")
   keepTrees <- checkFlag(keepTrees, "keepTrees")
+  rescaleTrees <- checkFlag(rescaleTrees, "rescaleTrees")
   updateState <- checkFlag(updateState, "updateState")
   # the slot keeps the bridge's tri-state logical, whose NA is the automatic
   # mode; only this argument speaks in words
@@ -792,6 +794,7 @@ dbartsControl <- function(
       copies$useQuantiles
     },
     levelGibbs = levelGibbs,
+    rescaleTrees = rescaleTrees,
     keepTrees = keepTrees,
     storage = storage,
     n.samples = coerceOrError(n.samples, "integer"),
@@ -4343,7 +4346,8 @@ dbartsSampler <- setRefClass(
       # control would then move the draws under categoricalExhaustiveCap.
       # The move settings are NOT among them: a sweep reads each forest's
       # mixture, window and tree-shift mode afresh, so a change is installed
-      # (below) on every forest that states none of its own.
+      # (below) on every forest that states none of its own, and the engine
+      # takes rescaleTrees with the run settings.
       for (slotName in c(
         "n.chains",
         "categoricalExhaustiveCap",
