@@ -222,12 +222,15 @@ xbart(
   forked copies of the calling session, which is fast to start and
   shares the data; `"socket"` starts separate R sessions (a
   [`makeCluster`](https://rdrr.io/r/parallel/makeCluster.html) cluster)
-  that each load dbarts and receive their own copy of the data, which
-  costs roughly 80 MB per worker beyond the data itself. `"auto"` forks
-  unless the platform is Windows, the session runs under RStudio or
-  Positron, or R.app, in which case it uses sockets. `"fork"` is an
-  error on Windows. Forking can hang or crash when the calling session
-  has already used a library that is not fork-safe, such as a
+  that each load dbarts from the library the calling session loaded it
+  from and receive their own copy of the data, which costs roughly 80 MB
+  per worker beyond the data itself. Where the calling session's dbarts
+  came from no library, as after `pkgload::load_all`, sockets are not
+  started: the units run in the calling session, with a warning.
+  `"auto"` forks unless the platform is Windows, the session runs under
+  RStudio or Positron, or R.app, in which case it uses sockets. `"fork"`
+  is an error on Windows. Forking can hang or crash when the calling
+  session has already used a library that is not fork-safe, such as a
   multithreaded BLAS; if so, set `parallel = "socket"` or
   `options(dbarts.parallel = "socket")`. Results do not depend on the
   kind of worker. Ignored when `cl` is given or only one worker is used.
