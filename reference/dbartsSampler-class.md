@@ -2429,10 +2429,11 @@ stops the run the same way an interrupt does: the results and the saved
 trees the call wrote are discarded, and `run` raises an error naming the
 chain, the draw and the value; that is an error, where an interrupt is
 not. A sweep whose fitted values, `sigma`, fitted variances or leaf
-values are no longer finite numbers stops the run with an error of class
-`dbartsNonFiniteSweepError` that names the chain and the sweep; the
-sampler keeps what that sweep drew. Where `k`'s prior has an infinite
-scale and `k` grows without bound, `run` warns, with class
+values are no longer finite numbers, or that draws linear leaves at a
+`k` too small for them to be computed accurately, stops the run with an
+error of class `dbartsNonFiniteSweepError` that names the chain and the
+sweep; the sampler keeps what that sweep drew. Where `k`'s prior has an
+infinite scale and `k` grows without bound, `run` warns, with class
 `dbartsKDivergenceWarning`, once for a sampler and again after a change
 to `k`'s prior.
 

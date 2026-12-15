@@ -133,7 +133,18 @@ A list of functions:
   covariate: every coefficient, the intercept included, has prior sd
   `sd` for the forest total, so the prior sd of \\f(x)\\ is
   `sd * sqrt(1 + ||z||^2)` at standardized covariates \\z\\, and `sd` is
-  its lower bound, attained at the covariate means.
+  its lower bound, attained at the covariate means. A very small `k`,
+  about `1e-14` or below (or a very large `sd`), stops the fit with an
+  error when a leaf holds one row, fewer rows than coefficients, a
+  covariate that takes one value on all its rows, or collinear
+  covariates: the leaf's coefficients cannot then be computed
+  accurately.
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) starts
+  from trees drawn from the prior, which hold such leaves, so its fits
+  at such a `k` stop at the first sweep; a
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)
+  sampler starts from single-leaf trees and runs as long as its leaves
+  can be computed accurately.
 
 - `gp(columns, k = NULL, lengthscale = NULL, max.leaf.size = 256L, sd = NULL)`:
 
