@@ -6,9 +6,10 @@
 //   suite       a name prefix (nmath, data, tree, scan, grow, moves,
 //               interaction, model, sampler, shape, facade, state, ensemble,
 //               monotone, level, alloc, frequency, pgdensity, pgdraw, pgstep,
-//               sweep, marks, fuzz)
-//               selecting only that suite; both arguments may appear in either
-//               order
+//               pgfreed, sweep, marks, fuzz)
+//               selecting only that suite, or a slow suite's full name
+//               (slow-pgsmall, slow-pgcapped, slow-pgband), which runs only
+//               when named; both arguments may appear in either order
 
 #include "common.hpp"
 
@@ -26,6 +27,11 @@ bool suiteSelected(const char* filter, const char* suite) {
   if (filter == nullptr) return true;
   size_t len = std::strlen(filter);
   return len > 0 && std::strncmp(filter, suite, len) == 0;
+}
+
+// A slow suite runs only when its full name is given.
+bool slowSuiteSelected(const char* filter, const char* suite) {
+  return filter != nullptr && std::strcmp(filter, suite) == 0;
 }
 
 }  // namespace
@@ -89,6 +95,11 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "pgdraw")) runPgdrawTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgstep")) runPgstepTests();
+  // its own rngs; draws nothing from rngState
+  if (suiteSelected(filter, "pgfreed")) runPgfreedTests();
+  if (slowSuiteSelected(filter, "slow-pgsmall")) runPgfreedSmallShapeTests();
+  if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
+  if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();
   // its own rngs, and it restores rngState
   if (suiteSelected(filter, "sweep")) runSweepCheckTests();
   // its own rngs, and draws nothing from rngState

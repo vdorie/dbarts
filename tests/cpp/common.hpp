@@ -594,5 +594,12 @@ void runPgdensityTests();
 void runPgdrawTests();
 // The one-row Polya-Gamma step and the bounds it decides on; own rngs.
 void runPgstepTests();
+// The exact gate on the rows the step's bounds free; own rngs.
+void runPgfreedTests();
+// Its slow arms, run only when named: small shapes' cold starts, the capped K
+// and the band below the mean draw; own rngs.
+void runPgfreedSmallShapeTests();
+void runPgfreedCappedTests();
+void runPgfreedBandTests();
 
 #endif  // TESTS_CPP_COMMON_HPP
