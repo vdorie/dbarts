@@ -92,9 +92,10 @@ sparseFactor(x, levels, reference, i, length)
 
 The constructor canonicalizes its input: entries are re-ordered by
 ascending position, entries whose level equals `reference` are dropped
-(they are the implicit value), and positions are stored 0-based in the
-`i` slot with 1-based level codes in the `values` slot. The remaining
-slots are `levels`, `reference`, and `length`.
+(they are the implicit value), and positions are stored in the `i` slot
+counting from 1, as in a `sparseVector`, with level codes counting from
+1 in the `values` slot. The remaining slots are `levels`, `reference`,
+and `length`.
 
 `show` prints the length, the number of stored entries, the level table,
 and the reference level. `length` returns the observation count, which
