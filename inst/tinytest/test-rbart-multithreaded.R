@@ -99,4 +99,42 @@ expect_identical(conditionCall(caught), rbartCall)
 expect_identical(caught$quantity, "sigma")
 expect_identical(numFallbacks, 0L)
 rm(x, y, g, rbartCall, numFallbacks, caught)
+
+# a worker hands back a chain's error as its condition, class and message kept
+# and its call dropped, so rbart_vi raises it under its own call
+noArgs <- list(1L, NA_integer_, list(), list())
+original <- tryCatch(do.call(dbarts:::rbart_vi_fit, noArgs), error = identity)
+caught <- do.call(dbarts:::rbartViFitCaught, noArgs)
+expect_false(is.null(conditionCall(original)))
+expect_identical(class(caught), class(original))
+expect_identical(conditionMessage(caught), conditionMessage(original))
+expect_null(conditionCall(caught))
+rm(noArgs, original, caught)
+
+# a socket worker started without this session's library paths loads the
+# session's dbarts once given its library, as rbart_vi's and xbart's workers
+# are, and not one its own default paths find first
+sessionLibrary <- dbarts:::sessionDbartsLibrary()
+expect_false(is.null(sessionLibrary))
+oldLibs <- Sys.getenv("R_LIBS", unset = NA)
+Sys.setenv(R_LIBS = "")
+cluster <- tryCatch(
+  parallel::makeCluster(1L, "PSOCK"),
+  finally = if (is.na(oldLibs)) {
+    Sys.unsetenv("R_LIBS")
+  } else {
+    Sys.setenv(R_LIBS = oldLibs)
+  }
+)
+dbarts:::useSessionLibrary(cluster, sessionLibrary)
+workerPath <- parallel::clusterEvalQ(
+  cluster,
+  getNamespaceInfo(loadNamespace("dbarts"), "path")
+)[[1L]]
+parallel::stopCluster(cluster)
+expect_identical(
+  normalizePath(workerPath),
+  normalizePath(getNamespaceInfo("dbarts", "path"))
+)
+rm(sessionLibrary, oldLibs, cluster, workerPath)
 rm(testData)

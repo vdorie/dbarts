@@ -803,6 +803,19 @@ xbart <- function(
   } else {
     "socket"
   }
+  # a socket worker loads dbarts from a library, so one starts only where the
+  # session's dbarts came from one; otherwise the units run here, which
+  # changes no result
+  sessionLibrary <- sessionDbartsLibrary()
+  if (workerKind == "socket" && is.null(sessionLibrary)) {
+    warnClassed(
+      "dbartsFallbackWarning",
+      "unable to multithread, defaulting to single: ",
+      "dbarts was not loaded from a library"
+    )
+    numChunks <- 1L
+    workerKind <- "session"
+  }
   chunkIndices <- parallel::splitIndices(numUnits, numChunks)
 
   # each replication draws its data split from its own seed, and each unit's
@@ -897,6 +910,7 @@ xbart <- function(
       } else {
         made <- parallel::makeCluster(numChunks)
         on.exit(parallel::stopCluster(made), add = TRUE)
+        useSessionLibrary(made, sessionLibrary)
         made
       }
       # passing the namespace function itself serializes it by reference,

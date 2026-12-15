@@ -505,10 +505,18 @@ rbart_vi <- function(
   chainResults <- vector("list", n.chains)
   runSingleThreaded <- n.threads <= 1L || n.chains <= 1L
   if (!runSingleThreaded) {
-    tryResult <- tryCatch(
-      cluster <- makeCluster(min(n.threads, n.chains), "PSOCK"),
-      error = function(e) e
-    )
+    # a socket worker loads dbarts from a library, so one starts only where
+    # the session's dbarts came from one; a forked worker shares the
+    # session's dbarts, wherever it was loaded from
+    sessionLibrary <- sessionDbartsLibrary()
+    tryResult <- if (is.null(sessionLibrary)) {
+      simpleError("dbarts was not loaded from a library")
+    } else {
+      tryCatch(
+        cluster <- makeCluster(min(n.threads, n.chains), "PSOCK"),
+        error = function(e) e
+      )
+    }
     if (inherits(tryResult, "error")) {
       tryResult <- tryCatch(
         cluster <- makeCluster(min(n.threads, n.chains), "FORK"),
@@ -531,19 +539,24 @@ rbart_vi <- function(
       }
       randomSeeds <- sample.int(.Machine$integer.max, n.chains)
 
-      clusterEvalQ(cluster, require(dbarts))
-
       # a chain that fails hands back its condition rather than raising it,
-      # so its class survives the trip; only a worker that cannot run a chain
-      # at all fails clusterMap itself, and that falls back to one thread
+      # so its class survives the trip; only a worker that cannot load the
+      # session's dbarts or run a chain at all fails here, and that falls
+      # back to one thread
       tryResult <- tryCatch(
-        chainResults <- clusterMap(
-          cluster,
-          rbartViFitCaught,
-          seq_len(n.chains),
-          randomSeeds,
-          MoreArgs = namedList(samplerArgs, rbartArgs)
-        ),
+        {
+          if (!is.null(sessionLibrary)) {
+            useSessionLibrary(cluster, sessionLibrary)
+          }
+          clusterEvalQ(cluster, require(dbarts))
+          chainResults <- clusterMap(
+            cluster,
+            rbartViFitCaught,
+            seq_len(n.chains),
+            randomSeeds,
+            MoreArgs = namedList(samplerArgs, rbartArgs)
+          )
+        },
         error = function(e) e
       )
 

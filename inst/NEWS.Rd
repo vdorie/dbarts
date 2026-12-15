@@ -1354,9 +1354,10 @@
             a warning; a seeded call leaves
             the random stream as it found it; \code{set.seed}
             reproduces a multithreaded run at the same \code{n.threads};
-            and a chain that stops with an error on another thread raises
+            a chain that stops with an error on another thread raises
             that error, where 0.9-34 warned and ran every chain again on
-            one thread.
+            one thread; and the worker processes load the dbarts the
+            session loaded, not the first one on their own library paths.
       \item \code{makeModelMatrixFromDataFrame} keeps the missing value of
             an integer or logical column, or of an integer or logical
             matrix column, as \code{NA}. 0.9-34 turned it into

@@ -164,7 +164,7 @@ importFrom(stats, lm.fit, lm.wfit, pnorm, plogis, quantile)
 importFrom(stats, as.formula, setNames, family, getCall, sigma, nobs, update)
 
 importFrom(utils, str)
-importFrom(parallel, makeCluster, clusterExport, clusterEvalQ, clusterMap, stopCluster, splitIndices)
+importFrom(parallel, makeCluster, clusterEvalQ, clusterMap, stopCluster, splitIndices)
 importFrom(stats, sd, rnorm, rexp, runif, rbinom, rnbinom, optim, optimHess, dnorm, dbinom, dnbinom, dt, rt)
 importFrom(stats, qchisq, rchisq, pchisq, ks.test, dcauchy, dgamma)
 

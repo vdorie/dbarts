@@ -357,6 +357,33 @@ warnClassed <- function(class, ...) {
   ))
 }
 
+## The library this session's dbarts was loaded from, or NULL where no library
+## holds it: a namespace loaded from a source tree (pkgload::load_all) has
+## that tree for its path, and a source tree has no Meta directory.
+sessionDbartsLibrary <- function() {
+  path <- getNamespaceInfo("dbarts", "path")
+  if (!file.exists(file.path(path, "Meta", "package.rds"))) {
+    return(NULL)
+  }
+  dirname(path)
+}
+
+## Puts the library the session's dbarts was loaded from first on the library
+## paths of a cluster's workers, ahead of the session's own paths, so a worker
+## loads that build and not one its default paths find first. The call is
+## sent as an expression: base's .libPaths is a closure over its own state,
+## and a copy of it sent to a worker would set that copy's paths, not the
+## worker's.
+useSessionLibrary <- function(cluster, library) {
+  parallel::clusterCall(
+    cluster,
+    eval,
+    call(".libPaths", c(library, .libPaths())),
+    envir = .GlobalEnv
+  )
+  invisible(NULL)
+}
+
 ## The keys this session has warned under; a reset key may hold NULL.
 warnedOnceKeys <- function() {
   keys <- ls(onceWarnState, all.names = TRUE)
