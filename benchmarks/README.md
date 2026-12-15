@@ -94,6 +94,51 @@ at small K, so the saved evaluation is 23 to 33 percent of c_R in these cells. T
 150 the step never reaches half the sum's cost: its cost grows with b there (1.4 ms at b 1e4, |psi| 50; 26 ms and
 0.79 s at b 1e4 and 1e5, |psi| 150), the proposal's K + 1 terms entering every cell bound.
 
+## kernels/pg_region - the step's break-even region
+
+Times, per cell (b, |psi|), c_R, the step's mean time per row in a running chain of steps with the row's cache
+(started from an exact draw, past 20 steps of burn-in), against c_S, the exact sum of b PG(1, psi) draws, and
+prints log(c_R / c_S); beside them the chain's acceptance, the step's cost from z in {-3, 0, 3} with an empty
+cache, and a row's first step after a sum draw. The grid: b in {64, 96, 128, 192, 256, 384, 512, 768, 1e3, 2e3,
+5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6}, |psi| in {0, 2, 4, 8, 12, 16, 18, 20}, at each b up to the first |psi| at
+or above log(100 b') for b' the next shape, so a row the step can serve has its four corners. With `levels` it
+times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to 1e7.
+
+    cd benchmarks/kernels && make pg_region && ./pg_region 1.0 && ./pg_region 0.3 levels
+
+Read on the x86 box (Intel Core i3-14100, GCC 13.3, -O2), idle, pinned to one core with taskset, 1 second per
+measurement, at commit 1ef597420 (the S2 branch before its rebase onto S2a's final tip, which changed no file the
+step reads). No step in any cell was a close call, and every chain accepted at least 99.95 percent of its steps.
+log(c_R / c_S), as src/bartcore/pgstep.hpp carries it (blank where untimed):
+
+    b \ |psi|  0       2       4       8       12      16      18      20
+    64        1.412   1.326   1.411   1.106   1.367
+    96        0.827   0.799   0.795   0.774   0.946
+    128       0.484   0.422   0.504   0.468   0.708
+    192       0.076   0.015   0.126   0.133   0.291
+    256      -0.158  -0.249  -0.184  -0.146   0.059
+    384      -0.531  -0.442  -0.614  -0.571  -0.296
+    512      -0.815  -0.795  -0.919  -0.785  -0.574
+    768      -1.352  -1.096  -1.325  -1.193  -0.938
+    1e3      -1.407  -1.583  -1.577  -1.377  -1.141  -0.941
+    2e3      -2.282  -2.337  -2.167  -2.009  -1.741  -1.506
+    5e3      -3.205  -3.127  -2.967  -2.759  -2.358  -2.015
+    1e4      -3.736  -3.658  -3.433  -3.131  -2.695  -2.264
+    2e4      -4.379  -4.242  -3.936  -3.309  -2.780  -2.319
+    5e4      -4.873  -4.632  -4.084  -3.461  -2.735  -2.156  -1.862
+    1e5      -5.030  -4.757  -4.135  -3.018  -1.990  -1.469  -1.147
+    2e5      -5.008  -4.665  -3.516  -2.575  -1.741  -1.447  -1.348
+    5e5      -4.658  -4.087  -3.241  -2.198  -2.474  -2.226  -2.126  -2.007
+    1e6      -4.519  -3.948  -2.982  -3.374  -3.051  -2.801  -2.700  -2.565
+
+c_R runs from 25 us (b 768, |psi| 0) to 11 ms (b 1e6, |psi| 20); c_S is 0.12 to 0.15 us a unit draw. The step
+costs less than the sum from about b 195 to 220 at |psi| 0 to 8 and b 275 at |psi| 12, and at every timed cell from
+b 384 up: the region has no upper edge within main's cap of 1e6 at the |psi| below log(100 b). The level order:
+level 0 first is faster at shapes to 1e5 at every K timed (to 51); level 2 first costs about 3 to 16 ms at shapes
+1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's levelOrder takes level 2 first from
+b K^2 = 4e8, within 1.3 times of the faster order at every point timed; against the first run's rule, level 2 first
+from K 64, it cuts c_R at b 2e5 to 1e6 and |psi| 8 to 16 by up to 11 times (b 1e6, |psi| 16: 105 to 9.3 ms).
+
 ## R/bench-sampler.R - end-to-end timing (the zero-regression gate)
 
 Times sampler throughput (continuous/binary, several sizes), the
@@ -655,3 +700,11 @@ C++-level exact tests of the new engine's math against independently coded
 references, plus end-to-end smoke runs:
 
     cd tests/cpp && make run
+
+Three slow suites run only when named, for their cost: the freed rows' small
+shapes (about 1.5 core-hours), capped K (about 1.75) and the band below the
+mean draw (about 0.1), each on its own core:
+
+    ./test_bartcore slow-pgsmall
+    ./test_bartcore slow-pgcapped
+    ./test_bartcore slow-pgband

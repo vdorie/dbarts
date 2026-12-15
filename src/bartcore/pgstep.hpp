@@ -13,6 +13,7 @@
 // a step no source decides keeps x as a counted close call.
 
 #include <cmath>
+#include <limits>
 
 #include <external/random.h>
 
@@ -39,6 +40,71 @@ inline LevelOrder levelOrder(double b, int K) {
   if (b * static_cast<double>(K) * K >= kLevelTwoFirstWork)
     return LevelOrder{{2, 0, 1}};
   return LevelOrder{{0, 1, 2}};
+}
+
+/// The break-even region: log(c_R / c_S), the step's mean time per row in a
+/// running chain over the time of the sum of b unit draws, timed at shapes
+/// kRegionShapes by |psi| in kRegionAbsPsi; NaN where untimed, past the
+/// rejection draw's region at both neighboring shapes. The constants are
+/// fixed, so the rule reads the same on every machine.
+inline constexpr double kUntimed = std::numeric_limits<double>::quiet_NaN();
+inline constexpr int kNumRegionShapes = 18;
+inline constexpr int kNumRegionAbsPsi = 8;
+// clang-format off
+inline constexpr double kRegionShapes[kNumRegionShapes] = {
+  64.0, 96.0, 128.0, 192.0, 256.0, 384.0, 512.0, 768.0, 1e3,
+  2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6};
+inline constexpr double kRegionAbsPsi[kNumRegionAbsPsi] = {
+  0.0, 2.0, 4.0, 8.0, 12.0, 16.0, 18.0, 20.0};
+inline constexpr double kRegionLogCostRatio[kNumRegionShapes][kNumRegionAbsPsi] = {
+  { 1.412,  1.326,  1.411,  1.106,  1.367, kUntimed, kUntimed, kUntimed}, // 64
+  { 0.827,  0.799,  0.795,  0.774,  0.946, kUntimed, kUntimed, kUntimed}, // 96
+  { 0.484,  0.422,  0.504,  0.468,  0.708, kUntimed, kUntimed, kUntimed}, // 128
+  { 0.076,  0.015,  0.126,  0.133,  0.291, kUntimed, kUntimed, kUntimed}, // 192
+  {-0.158, -0.249, -0.184, -0.146,  0.059, kUntimed, kUntimed, kUntimed}, // 256
+  {-0.531, -0.442, -0.614, -0.571, -0.296, kUntimed, kUntimed, kUntimed}, // 384
+  {-0.815, -0.795, -0.919, -0.785, -0.574, kUntimed, kUntimed, kUntimed}, // 512
+  {-1.352, -1.096, -1.325, -1.193, -0.938, kUntimed, kUntimed, kUntimed}, // 768
+  {-1.407, -1.583, -1.577, -1.377, -1.141, -0.941, kUntimed, kUntimed}, // 1e3
+  {-2.282, -2.337, -2.167, -2.009, -1.741, -1.506, kUntimed, kUntimed}, // 2e3
+  {-3.205, -3.127, -2.967, -2.759, -2.358, -2.015, kUntimed, kUntimed}, // 5e3
+  {-3.736, -3.658, -3.433, -3.131, -2.695, -2.264, kUntimed, kUntimed}, // 1e4
+  {-4.379, -4.242, -3.936, -3.309, -2.780, -2.319, kUntimed, kUntimed}, // 2e4
+  {-4.873, -4.632, -4.084, -3.461, -2.735, -2.156, -1.862, kUntimed}, // 5e4
+  {-5.030, -4.757, -4.135, -3.018, -1.990, -1.469, -1.147, kUntimed}, // 1e5
+  {-5.008, -4.665, -3.516, -2.575, -1.741, -1.447, -1.348, kUntimed}, // 2e5
+  {-4.658, -4.087, -3.241, -2.198, -2.474, -2.226, -2.126, -2.007}, // 5e5
+  {-4.519, -3.948, -2.982, -3.374, -3.051, -2.801, -2.700, -2.565}  // 1e6
+};
+// clang-format on
+
+/// Whether the step costs less than the sum at whole shape \p b and
+/// \p absPsi: log(c_R / c_S) interpolated bilinearly in (log b, |psi|)
+/// between the timed corners is negative. False at b <= 64, past the timed
+/// shapes or |psi|, and where a corner is untimed, which no row outside the
+/// rejection draw's region meets.
+inline bool stepCostsLess(double b, double absPsi) {
+  constexpr const double* shapes = kRegionShapes;
+  constexpr const double* psis = kRegionAbsPsi;
+  if (!(b > shapes[0] && b <= shapes[kNumRegionShapes - 1] && absPsi >= 0.0 &&
+        absPsi <= psis[kNumRegionAbsPsi - 1]))
+    return false;
+  int i = 0;
+  while (b > shapes[i + 1])
+    ++i;
+  int j = 0;
+  while (j + 2 < kNumRegionAbsPsi && absPsi > psis[j + 1])
+    ++j;
+  const double s =
+    std::log(b / shapes[i]) / std::log(shapes[i + 1] / shapes[i]);
+  const double t = (absPsi - psis[j]) / (psis[j + 1] - psis[j]);
+  const double v00 = kRegionLogCostRatio[i][j];
+  const double v01 = kRegionLogCostRatio[i][j + 1];
+  const double v10 = kRegionLogCostRatio[i + 1][j];
+  const double v11 = kRegionLogCostRatio[i + 1][j + 1];
+  const double v =
+    (1.0 - s) * ((1.0 - t) * v00 + t * v01) + s * ((1.0 - t) * v10 + t * v11);
+  return v < 0.0; // false where a corner is NaN
 }
 
 /// The step floor, a bound on the chance of a close call: the width of
