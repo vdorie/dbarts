@@ -10,10 +10,11 @@
 //
 // The grid: b in {64, 96, 128, 192, 256, 384, 512, 768, 1e3, 2e3, 5e3, 1e4,
 // 2e4, 5e4, 1e5, 2e5, 5e5, 1e6}; |psi| in {0, 2, 4, 8, 12, 16, 18, 20}, at
-// each b the values below log(100 b), where the rejection draw of region (I)
-// does not serve the row, and the first at or above it, so that every row the
-// step can serve has an upper corner (20 only at b 1e6, where log(100 b) is
-// 18.4). Then the table of log(c_R / c_S) as
+// each b the values below log(100 b') for b' the next shape on the grid (b
+// itself at the last), above which the rejection draw of region (I) serves
+// every row up to b', and the first at or above it, so that every row the
+// step can serve has its four corners (20 only from b 5e5, log(100 b) being
+// 18.4 at 1e6). Then the table of log(c_R / c_S) as
 // the step's region reads it, and the time to decide log f and log q at the
 // mean with the evaluator's levels in the order 0, 1, 2 and 2, 0, 1, by the
 // proposal's K, which sets the K from which the step tries level 2 first.
@@ -142,7 +143,9 @@ int main(int argc, char** argv) {
   std::vector<double> table(bs.size() * psis.size(), NAN);
   for (std::size_t i = 0; i < bs.size(); ++i) {
     const double b = bs[i];
-    const double edge = std::log(100.0 * b);
+    // the next shape's bound, so that a row between the two shapes has its
+    // four corners
+    const double edge = std::log(100.0 * bs[std::min(i + 1, bs.size() - 1)]);
     for (std::size_t j = 0; j < psis.size(); ++j) {
       const double psi = psis[j];
       if (j > 0 && psis[j - 1] >= edge)
