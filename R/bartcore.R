@@ -692,11 +692,12 @@ warnOnSlowCount <- function(result) {
 }
 
 # A sweep that leaves a chain's fitted values, sigma, fitted variances or the
-# statistic k is drawn from not finite stops the run, and the bridge hands back
-# what the engine reported on an empty list's "nonfinite.sweep" attribute:
-# the message, the chain counted from 1, the sweep, whether it was a grow
-# sweep, and the quantity. This raises it as a classed error carrying those,
-# with 'call' as its call; the flat C API raises it with none.
+# statistic k is drawn from not finite, or draws a linear leaf at a k too small
+# for its values to be computed accurately, stops the run, and the bridge
+# hands back what the engine reported on an empty list's "nonfinite.sweep"
+# attribute: the message, the chain counted from 1, the sweep, whether it was
+# a grow sweep, and the quantity. This raises it as a classed error carrying
+# those, with 'call' as its call; the flat C API raises it with none.
 stopNonFiniteSweep <- function(info, call = NULL) {
   stop(structure(
     class = c("dbartsNonFiniteSweepError", "error", "condition"),

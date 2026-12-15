@@ -1126,6 +1126,91 @@ void testReportedValues() {
   printf("ok: the sweep check reads the values a draw reports\n");
 }
 
+/// A linear leaf whose draw rounding sets (LinearGaussianLeaf::isSetByRounding)
+/// stops the run at its sweep, naming the linear leaves and k: three rows and
+/// three leaf covariates, so every leaf has fewer rows than coefficients, at a
+/// fixed k of 1e-20 the first sweep's draws are set by rounding and at 1e-10
+/// none is. The report is the sweep's own, cleared at the next sweep, and is
+/// looked for ahead of the values the check reads, as their cause; a drawn k
+/// is named as drawn.
+void testLinearLeafRounding() {
+  const size_t n = 3, p = 3;
+  const std::vector<double> x = {0.2, 0.9, 0.5, 0.7, 0.1, 0.4, 0.3, 0.6, 0.8};
+  const std::vector<double> y = {0.4, -0.3, 1.1};
+  const std::size_t covariates[] = {0, 1, 2};
+  auto build = [&](double k, bool drawK, std::vector<ext_rng*>& rngs,
+                   unsigned seed) {
+    SamplerOptions options = drawnKOptions();
+    options.leafCovariateColumns = covariates;
+    options.numLeafCovariates = 3;
+    options.updateK = drawK;
+    options.k = k;
+    options.kHyperprior.scale = k;
+    rngs = seededRngs(1, seed);
+    return std::make_unique<Sampler<LinearGaussianLeaf>>(
+      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+      1.0, 3.0, 0.37804942330213542, options, rngs.data());
+  };
+  Results none;
+  {
+    std::vector<ext_rng*> rngs;
+    auto sampler = build(1e-20, false, rngs, 160);
+    SweepReport error;
+    bool threw = throwsNonFinite([&]() { sampler->run(0, 3, none); }, &error);
+    check(threw && error.quantity == NonFiniteQuantity::linearLeaves &&
+            error.chainIndex == 0 && error.sweep == 1 && !error.grow &&
+            error.forest == 0,
+          "sweep check: a linear leaf rounding sets stops the run at its "
+          "sweep, naming the linear leaves");
+    check(std::string(error.what()) ==
+            "the fit stopped at chain 1, sweep 1: k is too small for the "
+            "linear leaves to be computed accurately (k = 1e-20, fixed). A "
+            "very large response or offset, or a very small k (or a very "
+            "small scale in k's prior), can cause this.",
+          "sweep check: the linear leaves' message names the cause and k");
+
+    Chain<LinearGaussianLeaf>& chain = sampler->chain(0);
+    TestPeer::forestTotals(chain, 0)[0] = nan;
+    check(throwsNonFinite([&]() { TestPeer::checkSweep(chain, 0, 9); },
+                          &error) &&
+            error.quantity == NonFiniteQuantity::linearLeaves,
+          "sweep check: linear leaves are named ahead of a value not finite");
+    TestPeer::rebuildTotalFits(chain);
+
+    TestPeer::forestK(chain) = 2.0;
+    check(!throwsNonFinite([&]() { sampler->run(0, 3, none); }),
+          "sweep check: a sweep's linear-leaf report is cleared at the next "
+          "sweep");
+    destroyRngs(rngs);
+  }
+  {
+    std::vector<ext_rng*> rngs;
+    auto sampler = build(1e-10, false, rngs, 161);
+    check(!throwsNonFinite([&]() { sampler->run(0, 5, none); }),
+          "sweep check: the same leaves at a fixed k of 1e-10 run");
+    destroyRngs(rngs);
+  }
+  {
+    std::vector<ext_rng*> rngs;
+    auto sampler = build(1e-20, true, rngs, 162);
+    SweepReport error;
+    bool threw = throwsNonFinite([&]() { sampler->run(0, 3, none); }, &error);
+    std::string what = error.what();
+    check(threw && error.quantity == NonFiniteQuantity::linearLeaves &&
+            what.rfind("the fit stopped at chain 1, sweep ", 0) == 0 &&
+            what.find(": k is too small for the linear leaves to be computed "
+                      "accurately (k = ") != std::string::npos &&
+            what.find(", fixed)") == std::string::npos &&
+            what.find("). A very large response or offset, or a very small "
+                      "k (or a very small scale in k's prior), can cause "
+                      "this.") != std::string::npos,
+          "sweep check: under a k prior the linear leaves' message reads k "
+          "as drawn");
+    destroyRngs(rngs);
+  }
+  printf("ok: a linear leaf rounding sets stops the run, naming the cause\n");
+}
+
 /// The exception names a failure: a quantity of none is refused.
 void testRefusesNone() {
   bool refused = false;
@@ -1150,5 +1235,6 @@ void runSweepCheckTests() {
   testGrowSweeps();
   testDivergence();
   testTestPredictions();
+  testLinearLeafRounding();
   testRefusesNone();
 }

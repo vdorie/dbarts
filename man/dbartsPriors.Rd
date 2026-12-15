@@ -129,6 +129,10 @@
       forest total, so the prior sd of \eqn{f(x)} is
       \code{sd * sqrt(1 + ||z||^2)} at standardized covariates \eqn{z}, and
       \code{sd} is its lower bound, attained at the covariate means.
+      A very small \code{k}, about \code{1e-14} or below (or a very large
+      \code{sd}), stops the fit with an error when a leaf holds one row,
+      fewer rows than coefficients, or rows that share their covariate
+      values: the leaf's coefficients cannot then be computed accurately.
     }
     \item{\code{gp(columns, k = NULL, lengthscale = NULL,
                    max.leaf.size = 256L, sd = NULL)}}{

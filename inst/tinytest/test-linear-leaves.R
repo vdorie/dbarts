@@ -442,3 +442,131 @@ local({
     info = "logistic fit at a large offset"
   )
 })
+
+# A k so small that a linear leaf's values are set by rounding rather than by
+# its rows and prior stops the fit with the sweep check's error, naming that
+# cause and k: a fixed k, a small scale in k's prior, and a logistic offset of
+# 1e14, which draws k down with it. Leaves the rows determine run at every k
+# from 1e-10 to 1e-20, their fits those of the limit k -> 0.
+local({
+  set.seed(20261215L)
+  n <- 60L
+  d <- data.frame(x1 = runif(n), x2 = runif(n), xd = sample(0:3, n, TRUE))
+  d$y <- d$x1 + 0.3 * rnorm(n)
+  d$yb <- rbinom(n, 1L, plogis(2 * d$x1 - 1))
+  caughtBy <- function(call) {
+    tryCatch(
+      {
+        eval(call)
+        NULL
+      },
+      error = identity
+    )
+  }
+
+  fixedK <- quote(bart(
+    y ~ x1 + x2,
+    d,
+    leaf.prior = linear("x1", k = 1e-20),
+    n.trees = 5L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.chains = 1L,
+    verbose = FALSE
+  ))
+  caught <- caughtBy(fixedK)
+  expect_inherits(caught, "dbartsNonFiniteSweepError")
+  expect_identical(conditionCall(caught), fixedK)
+  expect_identical(caught$quantity, "linear leaves")
+  expect_identical(caught$chain, 1L)
+  expect_identical(caught$sweep, 1)
+  expect_false(caught$grow)
+  expect_identical(
+    conditionMessage(caught),
+    paste(
+      "the fit stopped at chain 1, sweep 1: k is too small for the linear",
+      "leaves to be computed accurately (k = 1e-20, fixed). A very large",
+      "response or offset, or a very small k (or a very small scale in k's",
+      "prior), can cause this."
+    )
+  )
+
+  priorScale <- quote(bart(
+    y ~ x1 + x2 + xd,
+    d,
+    leaf.prior = linear("x1", k = chi(1.5, 1e-16)),
+    n.trees = 5L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.chains = 1L,
+    seed = 1L,
+    verbose = FALSE
+  ))
+  caught <- caughtBy(priorScale)
+  expect_inherits(caught, "dbartsNonFiniteSweepError")
+  expect_identical(conditionCall(caught), priorScale)
+  expect_identical(caught$quantity, "linear leaves")
+  expect_true(grepl(
+    paste0(
+      "^the fit stopped at chain 1, sweep [0-9]+: k is too small for the ",
+      "linear leaves to be computed accurately \\(k = [-+.e0-9]+\\)\\. A very ",
+      "large response or offset, or a very small k \\(or a very small scale ",
+      "in k's prior\\), can cause this\\.$"
+    ),
+    conditionMessage(caught)
+  ))
+
+  offset <- quote(bart(
+    yb ~ x1 + x2 + xd,
+    d,
+    family = "logistic",
+    offset = rep(1e14, n),
+    leaf.prior = linear("xd"),
+    n.trees = 5L,
+    n.samples = 100L,
+    n.burn = 100L,
+    n.chains = 1L,
+    seed = 3L,
+    verbose = FALSE
+  ))
+  caught <- caughtBy(offset)
+  expect_inherits(caught, "dbartsNonFiniteSweepError")
+  expect_identical(conditionCall(caught), offset)
+  expect_identical(caught$quantity, "linear leaves")
+
+  # the fixed-k fit's leaves at k = 1e-10 run
+  fit <- bart(
+    y ~ x1 + x2,
+    d,
+    leaf.prior = linear("x1", k = 1e-10),
+    n.trees = 5L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.chains = 1L,
+    verbose = FALSE
+  )
+  expect_true(all(is.finite(fit$yhat.train)))
+
+  # started from single-leaf trees, which a k this small keeps, every leaf
+  # holds all 60 rows
+  trainAt <- function(k) {
+    sampler <- dbarts(
+      y ~ x1 + x2,
+      d,
+      leaf.prior = linear("x1", k = k),
+      n.trees = 5L,
+      control = dbartsControl(
+        n.chains = 1L,
+        n.threads = 1L,
+        updateState = FALSE
+      ),
+      seed = 1L
+    )
+    sampler$run(0L, 30L)$train
+  }
+  limit <- trainAt(1e-20)
+  expect_true(all(is.finite(limit)))
+  for (k in c(1e-10, 1e-12, 1e-14, 1e-16, 1e-18)) {
+    expect_equal(trainAt(k), limit, tolerance = 1e-6, info = paste("k =", k))
+  }
+})

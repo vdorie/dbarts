@@ -1113,13 +1113,14 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 /// the sampler as the slow-count warning's does.
 ///
 /// A sweep that leaves a chain's fitted values, sigma, fitted variances or the
-/// statistic k is drawn from not finite stops the run and, once every chain
-/// has joined, raises an R error of class dbartsNonFiniteSweepError, without a
-/// call, naming the chain and the sweep. The results of this call are
-/// discarded and the saved trees it wrote dropped, as a stop drops them. Each
-/// chain holds what its last sweep drew, with k and the DART weights as that
-/// sweep found them, and the handle stays valid; a later run starts from
-/// there.
+/// statistic k is drawn from not finite, or draws a linear leaf at a k too
+/// small for its values to be computed accurately, stops the run and, once
+/// every chain has joined, raises an R error of class
+/// dbartsNonFiniteSweepError, without a call, naming the chain and the sweep.
+/// The results of this call are discarded and the saved trees it wrote
+/// dropped, as a stop drops them. Each chain holds what its last sweep drew,
+/// with k and the DART weights as that sweep found them, and the handle stays
+/// valid; a later run starts from there.
 ///
 /// No error raised under this call strands anything the library owns: the
 /// callback's jump is caught at the callback, an engine failure travels out as

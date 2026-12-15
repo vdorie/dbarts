@@ -697,6 +697,12 @@ struct TestPeer {
 
   // Sweep check
 
+  /// The chain's end-of-sweep check, as a sweep's end runs it.
+  template <IntegrableLeafModel L, typename R>
+  static void checkSweep(Chain<L, R>& chain, std::size_t chainIndex,
+                         std::size_t sweep) {
+    chain.checkSweep(chainIndex, sweep, false);
+  }
   /// The chain's end-of-sweep check as it stands, without the test knob:
   /// forms the reported training fits, as checkSweep does, and reads them.
   template <IntegrableLeafModel L, typename R>
@@ -832,6 +838,34 @@ struct TestPeer {
     return cholesky ? leaf.scoreAboveSwitch(ridge, residualVariance)
                     : leaf.scoreBelowSwitch(tree, y, weights, residualVariance,
                                             nodeIndex, rho0);
+  }
+  /// The rounding check's predicate on a factor (R' in \p lower) and M's
+  /// diagonal.
+  static bool linearIsSetByRounding(const double* diagonal,
+                                    const double* lower, std::size_t p) {
+    return LinearGaussianLeaf::isSetByRounding(diagonal, lower, p);
+  }
+  /// A node's min_j R_jj / sqrt(M_jj) from the square-root factor, whichever
+  /// side of the switch it lies on: the ratio the rounding check bounds.
+  static double linearRelativePivot(const LinearGaussianLeaf& leaf,
+                                    const Tree& tree, const double* y,
+                                    const double* weights, double k,
+                                    double residualVariance,
+                                    int32_t nodeIndex) {
+    std::size_t p = leaf.numParams();
+    double* c = leaf.projectionScratch_.data();
+    linearNodeSystem(leaf, tree, y, weights, k, residualVariance, nodeIndex,
+                     c);
+    double* m = leaf.crossproductScratch_.data();
+    std::vector<double> diagonal(p);
+    for (std::size_t a = 0; a < p; ++a) diagonal[a] = m[a * p + a];
+    leaf.factorBelowSwitch(tree, y, weights, nodeIndex,
+                           (k / leaf.scale) * std::sqrt(residualVariance), m,
+                           c);
+    double ratio = std::numeric_limits<double>::infinity();
+    for (std::size_t a = 0; a < p; ++a)
+      ratio = std::min(ratio, m[a * p + a] / std::sqrt(diagonal[a]));
+    return ratio;
   }
   /// A node's draw by the path \p cholesky names, as linearScoreByPath.
   static void linearDrawByPath(const LinearGaussianLeaf& leaf, ext_rng* rng,

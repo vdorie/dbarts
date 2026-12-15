@@ -284,7 +284,7 @@ quantities <- list(
   monotone = "fitted values",
   probit = c("fitted values", "leaf values"),
   logistic = c("fitted values", "leaf values"),
-  linear = c("fitted values", "leaf values"),
+  linear = c("fitted values", "leaf values", "linear leaves"),
   gp = c("fitted values", "leaf values")
 )
 small <- list(

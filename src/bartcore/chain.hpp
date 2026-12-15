@@ -2969,6 +2969,8 @@ public:
 
         forest.kSumSquaredParams = 0.0;
         forest.kNumLeaves = 0.0;
+        // the sweep check reads this sweep's linear-leaf draws alone
+        if constexpr (L::hasVectorParams) forest.leaf.clearInaccurateLeaves();
 
         if (predictTest)
           misc_setVectorToConstant(forest.totalTestFits.data(),
@@ -7767,15 +7769,30 @@ private:
     return {};
   }
 
+  /// The first forest whose sweep drew a linear leaf set by rounding
+  /// (LinearGaussianLeaf::isSetByRounding), as a NonFiniteValue naming
+  /// linear leaves; none elsewhere. Such a leaf's values may still be
+  /// finite, so it is looked for ahead of firstNonFinite, as their cause.
+  NonFiniteValue firstInaccurateLinearLeaf() const {
+    if constexpr (L::hasVectorParams)
+      for (std::size_t f = 0; f < forests_.size(); ++f)
+        if (forests_[f].leaf.drewInaccurateLeaf())
+          return {NonFiniteQuantity::linearLeaves, f};
+    return {};
+  }
+
   /// The end-of-sweep check, after every value the sweep draws but k and the
   /// DART weights is settled and before either is drawn or anything is
   /// stored: throws NonFiniteSweep naming chain \p chainIndex's sweep
-  /// \p sweep (its grow sweep where \p grow) where firstNonFinite finds a
-  /// value, or where the test knob (sweepCheckHooks) names that sweep. Forms
-  /// the sweep's reported training fits first, which storeSample copies. The
-  /// chain is left as the sweep left it; the check writes only scratch.
+  /// \p sweep (its grow sweep where \p grow) where firstInaccurateLinearLeaf
+  /// or firstNonFinite finds one, or where the test knob (sweepCheckHooks)
+  /// names that sweep. Short of a linear-leaf stop, forms the sweep's
+  /// reported training fits first, which storeSample copies. The chain is
+  /// left as the sweep left it; the check writes only scratch.
   void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) {
-    NonFiniteValue found = firstNonFinite(formReportedFits());
+    NonFiniteValue found = firstInaccurateLinearLeaf();
+    if (found.quantity == NonFiniteQuantity::none)
+      found = firstNonFinite(formReportedFits());
     if (found.quantity == NonFiniteQuantity::none) {
       found.quantity = sweepCheckHooks().take(chainIndex, sweep, grow);
       if (found.quantity == NonFiniteQuantity::none) return;

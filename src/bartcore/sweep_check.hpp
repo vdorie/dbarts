@@ -2,9 +2,10 @@
 #define BARTCORE_SWEEP_CHECK_HPP
 
 // What a chain's end-of-sweep check reports: the quantity it found not finite,
-// the exception that stops the run, and the test knob that places a report at
-// a chosen chain and sweep. Standard library only, so the bridge's exception
-// conversion can name the type without compiling the engine.
+// or the linear leaves it found set by rounding, the exception that stops the
+// run, and the test knob that places a report at a chosen chain and sweep.
+// Standard library only, so the bridge's exception conversion can name the
+// type without compiling the engine.
 
 #include <atomic>
 #include <cmath>
@@ -16,14 +17,17 @@
 
 namespace bartcore {
 
-/// The values a sweep's check reads, in the order it reads them; the first one
-/// found not finite is the one reported.
+/// What a sweep's check reports, the first it finds: linear leaves drawn
+/// where k is too small for double precision to hold their values
+/// (LinearGaussianLeaf::isSetByRounding), then the values it reads, in the
+/// order it reads them, the first not finite.
 enum class NonFiniteQuantity : int {
   none = 0,
   fittedValues = 1,
   sigma = 2,
   fittedVariances = 3,
-  leafValues = 4
+  leafValues = 4,
+  linearLeaves = 5
 };
 
 /// The quantity's name, as the error's \c quantity field carries it.
@@ -39,14 +43,17 @@ inline const char* nonFiniteQuantityName(NonFiniteQuantity quantity) {
     return "fitted variances";
   case NonFiniteQuantity::leafValues:
     return "leaf values";
+  case NonFiniteQuantity::linearLeaves:
+    return "linear leaves";
   }
   return "none";
 }
 
-/// A chain's sweep that left a value not finite: thrown at the end of the
-/// sweep, before k is drawn and before anything is stored or shown to an
-/// observer. The fields say where; what() is the sentence a user reads, formed
-/// here so the engine needs nothing of a host to raise it.
+/// A chain's sweep that left a value not finite, or drew a linear leaf set by
+/// rounding: thrown at the end of the sweep, before k is drawn and before
+/// anything is stored or shown to an observer. The fields say where; what() is
+/// the sentence a user reads, formed here so the engine needs nothing of a
+/// host to raise it.
 class NonFiniteSweep : public std::runtime_error {
 public:
   /// \p chainIndex counts from 0 and \p sweep from 1; \p grow marks a
@@ -102,6 +109,9 @@ private:
     case NonFiniteQuantity::leafValues:
       out += "k cannot be drawn, because the leaf values are too large or are "
              "not numbers";
+      break;
+    case NonFiniteQuantity::linearLeaves:
+      out += "k is too small for the linear leaves to be computed accurately";
       break;
     }
     out += " (k = ";

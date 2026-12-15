@@ -3109,10 +3109,11 @@ struct LinearGaussianLeaf {
   /// draw is L'^-1 (v + sigma eps) for eps standard normal, drawn in
   /// coordinate order (intercept first). L and v come from Cholesky or,
   /// below the switch (choleskyIsAccurate), from the square-root factor
-  /// (factorBelowSwitch), for the same normals. Empty leaves zero the block
-  /// without consuming generator draws, like the constant leaf's empty-leaf
-  /// zero; at an infinite k the block is 0 after the p normals a finite k
-  /// spends.
+  /// (factorBelowSwitch), for the same normals; a factor there that
+  /// isSetByRounding marks the draw (drewInaccurateLeaf), which is still
+  /// taken. Empty leaves zero the block without consuming generator draws,
+  /// like the constant leaf's empty-leaf zero; at an infinite k the block is
+  /// 0 after the p normals a finite k spends.
   void drawFromPosteriorForNode(ext_rng* rng, const Tree& tree,
                                 const double* y, const double* weights,
                                 double k, double residualVariance,
@@ -3141,12 +3142,23 @@ struct LinearGaussianLeaf {
     }
     double ridge = (k / scale) * (k / scale) * residualVariance;
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
-    if (choleskyIsAccurate(crossproduct, p, ridge))
+    if (choleskyIsAccurate(crossproduct, p, ridge)) {
       factorAboveSwitch(crossproduct, out);
-    else
+    } else {
+      // M's diagonal outlives the factor that overwrites M
+      double* diagonal = rowScratch_.data();
+      for (std::size_t a = 0; a < p; ++a) diagonal[a] = crossproduct[a * p + a];
       factorBelowSwitch(tree, y, weights, nodeIndex, rho0, crossproduct, out);
+      if (isSetByRounding(diagonal, crossproduct, p))
+        drewInaccurateLeaf_ = true;
+    }
     drawGivenFactor(rng, sigma, crossproduct, out);
   }
+
+  /// Whether a draw since the last clearInaccurateLeaves was of a leaf whose
+  /// values rounding, not its rows and prior, would set (isSetByRounding).
+  bool drewInaccurateLeaf() const { return drewInaccurateLeaf_; }
+  void clearInaccurateLeaves() { drewInaccurateLeaf_ = false; }
 
   void drawFromPrior(ext_rng* rng, double k, double* out) const {
     std::size_t p = numParams();
@@ -3178,6 +3190,41 @@ private:
     for (std::size_t a = 0; a < p; ++a)
       largest = std::max(largest, m[a * p + a]);
     return ridge <= DBL_MAX && ridge / largest >= minCholeskyRelativeRidge;
+  }
+
+  /// c eps, isSetByRounding's bound on R_jj / sqrt(M_jj), with c = 256 set by
+  /// measurement against an 800-digit reference: 7252 draws at k / scale
+  /// from 1e-8 to 1e-300, q from 1 to 4 and sigma^2 of 1 and 0.04, on leaves
+  /// whose rows determine every coefficient and on leaves of one row, of one
+  /// value per covariate, of fewer rows than coefficients, of collinear and
+  /// of nearly collinear covariates. Fitted values erred by up to 15 times
+  /// eps sqrt(M_jj) / R_jj of their posterior sd. Every draw that erred by
+  /// 0.25 posterior sd or 0.25 nats in score had a ratio below 66 eps, and
+  /// every one within 1e-4 a ratio above 1660 eps; no draw left to run at
+  /// 256 eps erred by more than 0.031 sd or 0.051 nats. Leaves
+  /// whose rows determine every coefficient had ratios above 1e13 eps.
+  static constexpr double maxRoundingRelativePivot = 256.0 * DBL_EPSILON;
+
+  /// Whether the square-root factor, R' in \p lower (row-major lower p x p,
+  /// as ridgeRegressionFactor leaves it), has a direction its leaf's rows set
+  /// no better than rounding with the prior weaker still: some R_jj below
+  /// maxRoundingRelativePivot sqrt(M_jj), M's diagonal in \p diagonal.
+  /// R_jj / sqrt(M_jj) is the sine of the angle between column j of the
+  /// stacked system and the span of the columns before it, and R_jj >= rho0,
+  /// so a small one says that column j, prior row included, lies within
+  /// rounding of the columns before it. The coefficients then reach about
+  /// sigma / R_jj, and a fitted value, their sum against covariates of the
+  /// size sqrt(M_jj) bounds, cancels to rounding noise of about
+  /// eps sqrt(M_jj) / R_jj of its posterior sd, wherever the factor itself is
+  /// exact. A column of zeros, a covariate without spread, has R_jj = rho0 =
+  /// sqrt(M_jj) and is never one. Not met by a NaN.
+  static bool isSetByRounding(const double* diagonal, const double* lower,
+                              std::size_t p) {
+    bool setByRounding = false;
+    for (std::size_t a = 0; a < p; ++a)
+      setByRounding |= lower[a * p + a] <
+                       maxRoundingRelativePivot * std::sqrt(diagonal[a]);
+    return setByRounding;
   }
 
   /// Whether rho0 = (k / scale) sigma is infinite, k infinite included: the
@@ -3486,10 +3533,11 @@ private:
   mutable std::vector<TreeStatisticsCache> statisticsCaches_;
   mutable std::size_t statisticsCacheUsedBytes_ = 0;
   std::size_t statisticsCacheBudget_ = statisticsCacheTotalBudgetBytes;
-  // Node-statistic scratch sized at initialize, (q + 1)^2, q + 1 and q + 1:
-  // no cap on q, so it cannot live on the stack. Touched only on the owning
-  // chain's thread, as the statistics cache is; the test-row replay reads
-  // fitForTestObservation, which needs none.
+  // Node-statistic scratch sized at initialize, (q + 1)^2, q + 1 and q + 1,
+  // the last a row of U during the sums and M's diagonal during a draw below
+  // the switch: no cap on q, so it cannot live on the stack. Touched only on
+  // the owning chain's thread, as the statistics cache is; the test-row
+  // replay reads fitForTestObservation, which needs none.
   mutable std::vector<double> crossproductScratch_ = std::vector<double>(1),
     projectionScratch_ = std::vector<double>(1),
     rowScratch_ = std::vector<double>(1);
@@ -3497,6 +3545,9 @@ private:
   // doubles at the largest leaf below the switch so far; empty in a fit with
   // none.
   mutable std::vector<double> factorScratch_;
+  // set by a draw below the switch whose factor isSetByRounding; cleared by
+  // the chain at each sweep's start, read by its sweep check
+  mutable bool drewInaccurateLeaf_ = false;
 };
 
 static_assert(VectorLeafModel<LinearGaussianLeaf>);

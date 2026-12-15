@@ -2844,6 +2844,202 @@ static void testLinearLeafLimits() {
   printf("ok: linear leaf limits\n");
 }
 
+// The rounding check (LinearGaussianLeaf::isSetByRounding): a draw below the
+// switch marks the leaf where some R_jj of its square-root factor is under
+// c eps sqrt(M_jj), c = 256, a direction its rows set no better than rounding
+// with the prior weaker still. The bound was measured against an 800-digit
+// reference: every draw erring by 0.25 posterior sd or 0.25 nats had a ratio
+// R_jj / sqrt(M_jj) below 66 eps, and every one within 1e-4 a ratio above
+// 1660 eps. Pinned three ways, the bound as specified rather than read from
+// the leaf: the predicate a relative 2^-50 either side of it; a one-row leaf,
+// whose ratio has a closed form, drawn at the two ends of that window, so a
+// bound moved tenfold either way fails; and each kind of leaf drawn at
+// k / scale from 1 to 1e-300, marked exactly where its rows leave a direction
+// to rounding and k is small, the draw bit for bit the factor's and the score
+// marking nothing.
+static void testLinearLeafRoundingCheck() {
+  const double bound = 256.0 * DBL_EPSILON;
+  {
+    // R_22 = 2 bound (1 -/+ 2^-50) against sqrt(M_22) = 2; R_11 = sqrt(M_11)
+    const double diagonal[] = {1.0, 4.0};
+    for (double side : {1.0 - 0x1p-50, 1.0 + 0x1p-50}) {
+      const double lower[] = {1.0, 0.0, 0.5, 2.0 * bound * side};
+      check(TestPeer::linearIsSetByRounding(diagonal, lower, 2) ==
+              (side < 1.0),
+            "linear rounding check is R_jj < 256 eps sqrt(M_jj)");
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double nanLower[] = {1.0, 0.0, 0.5, nan};
+    check(!TestPeer::linearIsSetByRounding(diagonal, nanLower, 2),
+          "linear rounding check is not met by a NaN");
+    // a column of zeros: M_22 = rho0^2 and R_22 = rho0, at any rho0
+    for (double rho0 : {1.0, 1e-20, 1e-150}) {
+      const double zeroDiagonal[] = {1.0, rho0 * rho0};
+      const double zeroLower[] = {1.0, 0.0, 0.0, rho0};
+      check(!TestPeer::linearIsSetByRounding(zeroDiagonal, zeroLower, 2),
+            "linear rounding check passes a covariate without spread");
+    }
+  }
+
+  const double scale = 0.5 / std::sqrt(10.0);
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261216);
+  {
+    // a one-row leaf: R_22 / sqrt(M_22) = rho0 sqrt(|x|^2 / w + r / w) /
+    // (|u| sqrt(1 + r / w)) to first order in r = rho0^2, so rho0 sets it
+    std::vector<double> x = {0.3, 1.1}, z = {0.8, -0.4}, w = {0.6, 0.0};
+    LinearNodeFixture f(x, 2, 1, z, w, scale);
+    double u = TestPeer::linearCovariates(f.leaf)[0];
+    double perRho0 = std::sqrt((1.0 + u * u) / w[0]) / std::fabs(u);
+    std::vector<double> draw(2);
+    for (double sigmaSq : {1.0, 0.04})
+      for (double target : {65.0 * DBL_EPSILON, 1664.0 * DBL_EPSILON}) {
+        double rho0 = target / perRho0;
+        double k = rho0 / std::sqrt(sigmaSq) * scale;
+        double ratio = TestPeer::linearRelativePivot(
+          f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+        check(std::fabs(ratio - target) <= 1e-6 * target,
+              "one-row linear leaf's ratio is the closed form's");
+        f.leaf.clearInaccurateLeaves();
+        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+                                        k, sigmaSq, 0, draw.data());
+        check(f.leaf.drewInaccurateLeaf() == (target < bound),
+              target < bound ? "linear rounding check marks a draw at 65 eps, "
+                               "where measured draws erred by 0.25 sd"
+                             : "linear rounding check passes a draw at 1664 "
+                               "eps, where measured draws erred under 1e-4");
+      }
+  }
+
+  // each kind of leaf: its rows of positive weight, then as many rows of
+  // weight 0, shifted to give a tied column its spread unless the kind
+  // places them
+  struct Kind {
+    const char* name;
+    size_t q;
+    bool leavesDirection;  // its rows set some direction only to rounding
+    std::vector<std::vector<double>> rows, zeroRows;
+  };
+  auto generic = [&](size_t count, size_t q) {
+    std::vector<std::vector<double>> rows(count, std::vector<double>(q));
+    for (auto& row : rows)
+      for (double& value : row) value = ext_rng_simulateStandardNormal(rng);
+    return rows;
+  };
+  auto tied = [&](size_t count, size_t q) {
+    std::vector<double> tie(q);
+    for (double& value : tie) value = uniformIn(rng, -1.1, -0.9);
+    return std::vector<std::vector<double>>(count, tie);
+  };
+  std::vector<Kind> kinds;
+  kinds.push_back({"one row", 1, true, generic(1, 1), {}});
+  kinds.push_back({"24 tied rows, q = 1", 1, true, tied(24, 1), {}});
+  kinds.push_back({"24 tied rows, q = 4", 4, true, tied(24, 4), {}});
+  kinds.push_back({"2 rows, q = 4", 4, true, generic(2, 4), {}});
+  {
+    std::vector<std::vector<double>> rows = generic(8, 2);
+    for (auto& row : rows) row[1] = 2.0 * row[0] + 0.5;
+    kinds.push_back({"collinear columns, q = 2", 2, true, rows, {}});
+    rows = generic(8, 3);
+    for (auto& row : rows) row[2] = row[0];
+    kinds.push_back({"a duplicated column, q = 3", 3, true, rows, {}});
+  }
+  kinds.push_back({"12 generic rows, q = 1", 1, false, generic(12, 1), {}});
+  kinds.push_back({"12 generic rows, q = 4", 4, false, generic(12, 4), {}});
+  {
+    // the second column at its center, 0.25, on every weighted row, the rows
+    // of weight 0 at 0.25 -/+ 1: it reads exactly zero on the leaf
+    std::vector<std::vector<double>> rows = generic(12, 2),
+                                     zeroRows = generic(12, 2);
+    for (size_t i = 0; i < 12; ++i) {
+      rows[i][1] = 0.25;
+      zeroRows[i][1] = i % 2 == 0 ? -0.75 : 1.25;
+    }
+    kinds.push_back(
+      {"a column zero on its rows, q = 2", 2, false, rows, zeroRows});
+  }
+  const double kOverScales[] = {1.0,   1e-8,   1e-10, 1e-16,
+                                1e-20, 1e-100, 1e-300};
+  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  for (const Kind& kind : kinds) {
+    size_t weighted = kind.rows.size(), n = 2 * weighted, q = kind.q;
+    std::vector<double> x(n * q), z(n), w(n);
+    for (size_t i = 0; i < n; ++i) {
+      bool zeroRow = i >= weighted;
+      for (size_t j = 0; j < q; ++j)
+        x[i + j * n] = !zeroRow ? kind.rows[i][j]
+                       : !kind.zeroRows.empty()
+                         ? kind.zeroRows[i - weighted][j]
+                         : kind.rows[i - weighted][j] + 1.0 +
+                             static_cast<double>(i);
+      z[i] = ext_rng_simulateStandardNormal(rng);
+      w[i] = zeroRow ? 0.0 : uniformIn(rng, 0.2, 1.0);
+    }
+    LinearNodeFixture f(x, n, q, z, w, scale);
+    if (!kind.zeroRows.empty()) {
+      const double* u = TestPeer::linearCovariates(f.leaf);
+      bool zero = true;
+      for (size_t i = 0; i < weighted; ++i) zero &= u[i * q + 1] == 0.0;
+      check(zero, "linear rounding check's zero column reads zero");
+    }
+    bool marksAsExpected = true, drawIsFactors = true, scoreMarksNone = true;
+    // the ratio a quarter of the bound or less where marked, four times it or
+    // more elsewhere
+    bool clearOfBound = true;
+    std::vector<double> draw(q + 1), byPath(q + 1);
+    for (double sigmaSq : {1.0, 0.04})
+      for (double kOverScale : kOverScales) {
+        double k = kOverScale * scale;
+        f.leaf.clearInaccurateLeaves();
+        static_cast<void>(f.leaf.logIntegratedLikelihoodForNode(
+          f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0));
+        scoreMarksNone &= !f.leaf.drewInaccurateLeaf();
+
+        ext_rng_setSeed(drawRng, 7);
+        ext_rng_setSeed(replayRng, 7);
+        f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(),
+                                        f.w.data(), k, sigmaSq, 0,
+                                        draw.data());
+        bool expected = kind.leavesDirection && kOverScale <= 1e-16;
+        marksAsExpected &= f.leaf.drewInaccurateLeaf() == expected;
+        double ratio = TestPeer::linearRelativePivot(
+          f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+        clearOfBound &= expected ? ratio <= 0.25 * bound : ratio >= 4.0 * bound;
+        bool cholesky = TestPeer::linearTakesCholesky(
+          f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+        TestPeer::linearDrawByPath(f.leaf, replayRng, f.tree, f.z.data(),
+                                   f.w.data(), k, sigmaSq, 0, cholesky,
+                                   byPath.data());
+        drawIsFactors &= std::memcmp(draw.data(), byPath.data(),
+                                     (q + 1) * sizeof(double)) == 0;
+      }
+    char what[160];
+    snprintf(what, sizeof(what), "linear rounding check on %s: %s", kind.name,
+             kind.leavesDirection
+               ? "marked from k / scale 1e-16 down, not above"
+               : "never marked");
+    check(marksAsExpected, what);
+    snprintf(what, sizeof(what),
+             "linear rounding check on %s: its ratio four times clear of the "
+             "bound", kind.name);
+    check(clearOfBound, what);
+    snprintf(what, sizeof(what),
+             "linear rounding check on %s leaves the draw the factor's",
+             kind.name);
+    check(drawIsFactors, what);
+    snprintf(what, sizeof(what),
+             "linear rounding check on %s: the score marks nothing",
+             kind.name);
+    check(scoreMarksNone, what);
+  }
+  ext_rng_destroy(replayRng);
+  ext_rng_destroy(drawRng);
+  ext_rng_destroy(rng);
+
+  printf("ok: linear leaf rounding check\n");
+}
+
 // The U'WU crossproduct cache must be invisible: a warm score or draw is
 // bitwise a cold one, and the covariate (setPredictor/setData) and weight
 // (setWeights) mutation hooks must drop it, or a later leaf reuses a stale
@@ -12833,6 +13029,7 @@ void runModelTests(ext_rng* rng) {
   testLinearLeafOneRowPosterior();
   testLinearLeafSwitch();
   testLinearLeafLimits();
+  testLinearLeafRoundingCheck();
   testLinearLeafStatisticsCache();
   testLinearLeafStatisticsCachePrune();
   testLinearLeafWide(rng);

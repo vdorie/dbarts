@@ -6720,9 +6720,10 @@ SEXP bartcore_setTestStoreHooks(SEXP failNextBuildExpr) {
 }
 
 // Test hook, unexported: arms the sweep check to report \p quantity, one of
-// its names ("fitted values", "sigma", "fitted variances", "leaf values"), at
-// a chain counted from 1 and its sweep, or its grow sweep where grow is TRUE,
-// once; NULL disarms. The chain is left as the sweep left it.
+// its names ("fitted values", "sigma", "fitted variances", "leaf values",
+// "linear leaves"), at a chain counted from 1 and its sweep, or its grow sweep
+// where grow is TRUE, once; NULL disarms. The chain is left as the sweep left
+// it.
 SEXP bartcore_setSweepCheckHook(SEXP quantityExpr, SEXP chainExpr,
                                 SEXP sweepExpr, SEXP growExpr) {
   bartcore::SweepCheckHooks& hooks = bartcore::sweepCheckHooks();
@@ -6736,7 +6737,8 @@ SEXP bartcore_setSweepCheckHook(SEXP quantityExpr, SEXP chainExpr,
        {bartcore::NonFiniteQuantity::fittedValues,
         bartcore::NonFiniteQuantity::sigma,
         bartcore::NonFiniteQuantity::fittedVariances,
-        bartcore::NonFiniteQuantity::leafValues})
+        bartcore::NonFiniteQuantity::leafValues,
+        bartcore::NonFiniteQuantity::linearLeaves})
     if (std::strcmp(name, bartcore::nonFiniteQuantityName(candidate)) == 0)
       quantity = candidate;
   int chain = Rf_asInteger(chainExpr);
