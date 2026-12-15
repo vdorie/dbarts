@@ -1,6 +1,6 @@
 # approximate-draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: S1 landed on main (merge commit 5360145, dec-A561); S2a to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
+Status: S1 landed on main (merge commit 5360145, dec-A561); S2a built on branch approximate-draws-2 ([S2a as built](#s2a-as-built)), awaiting review; S2 to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
 study and its independent review, and for dec-B586 (augmentation variables drawn at the start of each sweep);
 amended 2026-11-06 for the proof dec-B591 asked for and for the rulings dec-B590 to dec-B593, dec-B606 and
 dec-B607; amended again 2026-11-06 from a blind critique of that amendment, and from a conformance check of the
@@ -1829,6 +1829,67 @@ Calls made in the second fix round, each with its alternative:
 30. Finding A's test at 2^31 in two slots of opposite sign, mid 0. Alternative: one large mid in a slot alone, as
     the review worded it; then log r is that mid, which cannot lie between thresholds -1e-6 and -1, so a level
     decides with or without the charge and the test pins nothing.
+
+## S2a as built
+
+Built 2026-12-15 on branch approximate-draws-2, from main's f83ea7abc, to the plan's S2a row and its section on
+setters and marked rows as revised at c98e5874d: the per-row marks, family-neutral, that S2 reads. Nothing reads
+them here, so no draw moves (the trio bitwise, below).
+
+What is built:
+
+- [`ResponseModel`](../../src/bartcore/model.hpp) holds a byte per row ([`rowMarks`](../../src/bartcore/model.hpp),
+  [`markRow`](../../src/bartcore/model.hpp), [`markEveryRow`](../../src/bartcore/model.hpp),
+  [`restoreRowMarks`](../../src/bartcore/model.hpp)), sized with every row marked wherever a family starts its
+  latents (creation, setData). A family clears a row's mark only after it draws the row in its refresh; a row it
+  never draws keeps its mark (a gaussian row, an uncensored aft row, a row out of the likelihood, a multinomial row).
+- [`Chain`](../../src/bartcore/chain.hpp) marks every row at the offset (the sampler's, the chain view's and so the
+  shared level move), the response, the survival status, a forest basis, the binomial counts, the multinomial
+  counts and category offset, a negative-binomial shape, a held coefficient prior, a scale move, the prior draws of
+  trees, leaves and hyperparameters, a standardization re-derivation, a forced refresh (setCutPoints and forced
+  predictor updates), a warm start, a state install and any settle after a failure; the rows whose weight changes
+  at setWeights, told from a copy of the weights the sampler keeps
+  ([`Sampler::keepWeights`](../../src/bartcore/sampler.hpp)), since both hosts write new weights into the buffer
+  the old ones were read from; the rows a mask leaves out at setActiveRows (a row it brings back in is marked
+  already, never drawn while out); and, at an unforced predictor update, the rows whose total fit in some forest
+  moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)).
+- Not marked, as moving no row's latent conditional on the Polya-Gamma families: sigma and the Student-t df (a
+  scale, fixed at 1 there), the variance forest, forest weights (a forest's working precision), priors, proposal
+  and run settings, test rows and hooks.
+- The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
+  (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
+- A copy is a new sampler with the original's state installed, and an install marks every row, so a copy holds
+  its original's marks and more.
+
+Tests (tests/cpp, suite marks): each setter's marked set on two chains
+([`testSetterMarks`](../../tests/cpp/test_marks.cpp)); the families' (binomial counts, a shape, a basis,
+multinomial; [`testFamilyMarks`](../../tests/cpp/test_marks.cpp)); inside the hook
+([`testHookMarks`](../../tests/cpp/test_marks.cpp)); the level move on a threaded probit run marking its own chain
+alone ([`testLevelMoveMarks`](../../tests/cpp/test_marks.cpp)); a copy
+([`testCopyMarks`](../../tests/cpp/test_marks.cpp)); a canceled refresh on logistic, fixed and drawn nbinom
+([`testCancelMarks`](../../tests/cpp/test_marks.cpp)); and the inventory
+([`testInventory`](../../tests/cpp/test_marks.cpp)), which reads the bridge's registration table and expands the
+flat C API's and the chain view's lists, so an entry added later fails until it is classified. The collapsed
+move's cancel test ([`checkCancelPutsBack`](../../tests/cpp/test_ensemble.cpp)) marks every row first and compares
+the marks with the latents.
+
+Calls made in the build, each with its alternative: the marks live on the response model, which draws the rows
+(alternative: the chain, handing them to every refresh); setActiveRows marks the rows a mask leaves out, which
+gives the changed rows' marks since a row out is never drawn (alternative: a copy of the mask compared row by
+row); setWeights tells the changed rows from a copy of n weights per sampler (alternative: every row, which would
+draw every row fresh in S2 for a host that toggles one row's weight each sweep); the scale writes stay unmarked as
+the plan has it, though an aft or Student-t row's latent reads sigma (alternative: mark them, which nothing reads
+until a route serves those families).
+
+Gates at a3e32edff: tests/cpp plain and under ASan+UBSan, every suite passing with no diagnostic; the full tinytest
+suite, 47,699 assertions and none failed; on a --preclean reference install the trio bitwise, equivalence 55 of 55
+scenarios identical draws with --strict-coverage, bcf 19 of 19 and multinomial 11 of 11 identical in every channel;
+the six snapshot files passing; lintr, air, check-rc-codoc, check-win-drift, check-doc-freshness and
+verify-anchors clean. Mutants, each killed by a test of the marks suite or the collapsed move's cancel test: no
+mark at setOffset, at setWeights, at setActiveRows, at an unforced predictor update or at a state install; a
+cancel that clears every mark; a row's mark cleared before its draw; the estimated-r and the collapsed restores
+skipping the marks. Size: about 960 lines of code and tests against 460 planned (2.1 times), the inventory's
+table and the setter cases most of the excess.
 
 ## The amendment of 2026-12-11
 
