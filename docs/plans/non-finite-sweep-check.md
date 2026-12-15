@@ -1,6 +1,6 @@
 # non-finite-sweep-check: a sweep that leaves a value not finite stops the fit; a diverged k warns; unread test predictions are skipped
 
-Status: S2 PLANNED 2026-12-15 ([S2: reported values and rbart_vi's workers](#s2-reported-values-and-rbart_vis-workers)); LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
+Status: S2 BUILT 2026-12-15, PLANNED the same day ([S2: reported values and rbart_vi's workers](#s2-reported-values-and-rbart_vis-workers)); LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
 blind critique (scratch/nfsc-crit/report.md, [Critique and revision](#critique-and-revision)). One engine slice
 holding two board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions
 (dec-B790), as the 2026-12-12 close-out ordered. Five calls change what a user sees; with the maintainer away they
@@ -737,10 +737,11 @@ Where: unchanged, every sweep, burn-in and grow sweeps included, before k, DART,
 reported fits are formed on every sweep whether or not a draw stores them, so a fit stops at the same sweep whatever
 it keeps or names (C31's option (c), checking only stored draws, would move the stop with keepFits and the callback).
 
-Cost. Per sweep: one pass forming the reported fits (BCF a blend pass, multinomial a softmax, which its sweep already
-forms once for the augmentation), an allFinite pass, and on a recorded sweep a copy in place of the former write.
-C31 measured about 0.1 percent of a sweep at 75 trees (arm64, a microbenchmark of the pass against a measured sweep).
-The builder times it on the laptop end to end, base against tip, and records the result under Verification below.
+Cost. Per sweep: one pass forming the reported fits (BCF a blend pass, multinomial a softmax), an allFinite pass,
+and on a recorded sweep a copy in place of the former write. C31 measured about 0.1 percent of a sweep at 75 trees
+(arm64, a microbenchmark of the pass against a measured sweep). Measured end to end on the laptop (below), the
+gaussian cost is under the run-to-run spread; the multinomial softmax added at every sweep cost about 2 percent at
+20 trees until the sweep stopped forming the combined fits that nothing read there (builder's call 4).
 
 The error. No new quantity: an overflowing reported fit reads "the fitted values are no longer finite", a reported
 sigma "sigma", the reported variance "the fitted variances", with the existing fixed cause sentence (call S2-2).
@@ -792,11 +793,15 @@ The maintainer is away; each is taken by recommendation.
 2. The totals read is kept beside the reported read (multinomial's -Inf total, BCF's stored totals). Alternative:
    drop it where the reported read implies it.
 3. The variance read is replaced by the scaled read rather than added beside it.
+4. The sweep forms the combined fits after the forests only where the sigma draw or a variance forest reads them.
+   Before, a multinomial sweep formed its softmax there for no reader; with the check forming it again, a sweep
+   paid two. The scratch it fills is output only (the next sweep's first forest rebuilds the category offset's
+   slab), so no draw moves. Alternative: keep the unread softmax and the 2 percent.
 
 ### Steps
 
 1. Engine: `formReportedFits` and its buffer, storeSample's copy, `sigma()` in storeSample and fillDraw, the variance
-   scale helper, firstNonFinite's three reads; tests/cpp detection cases.
+   scale helper, firstNonFinite's three reads; tests/cpp detection cases. Then builder's call 4.
 2. rbart_vi's workers: `rbartViFitCaught`, the rethrow, the fallback kept for setup failures; tests.
 3. tinytest: C31's case, the variance-scale case, rbart_vi's two-thread case; test-sweep-check.R joins
    .github/valgrind-targeted.txt; NEWS where the 1.0-0 sweep-check entry stands.
@@ -810,8 +815,10 @@ with that offset; BCF's mu amplitude at 1e300 with a mu total of 1e10; a multino
 surface value of the largest double. Each reported as its quantity, forest 0; put back, clean. A run of a sampler
 storing training fits gives the same bytes before and after this change (the trio's bitwise gates pin it).
 
-tinytest (test-sweep-check.R): C31's case stops at sweep 1 with "the fitted values" and bart()'s call; `variance =
-TRUE` with y times 1e160 stops with "the fitted variances"; y times 1e150 still runs. test-rbart-multithreaded.R:
+tinytest (test-sweep-check.R): C31's case stops with "the fitted values" and bart()'s call, and through a sampler's
+run(5, 5) within the burn-in, which stores nothing (bart() records its burn-in draws, so its sweep number cannot
+tell the two apart); `variance = TRUE` with y times 1e160 stops with "the fitted variances"; y times 1e150 still
+runs. test-rbart-multithreaded.R:
 rbart_vi with an offset of 1e300 on two chains and two threads raises dbartsNonFiniteSweepError with rbart_vi's call
 and no dbartsFallbackWarning (warnings counted with withCallingHandlers).
 
@@ -830,8 +837,15 @@ Mutants (each must fail a named check; revert with `touch`):
    fail.
 3. The variance read is unscaled: the variance-scale tinytest case and its tests/cpp case fail.
 4. sigma is read unscaled: the tests/cpp reported-sigma case fails.
-5. The reported fits are formed only on recorded sweeps: C31's case, which pins sweep 1 under burn-in, fails.
+5. The reported fits are formed only by storeSample, the check reading the last kept draw's: the four tests/cpp
+   reported-fits cases and the run(5, 5) case fail.
 6. storeSample copies a buffer formed before the glue draw (the blend at the sigma draw): the bcf-equivalence trio
    and the tests/cpp BCF reported case fail.
 7. rbart_vi's worker error goes back to the fallback: the two-thread rbart_vi case fails (a fallback warning, and
    the call is rbart_vi's only through the serial rerun).
+
+Timing, laptop (arm64, shared, load average 4 to 6), base scratch/libs/nfsc-s2-base against tip, shipped,
+alternating, one chain and thread, 100 burn-in and 400 kept sweeps; ratio of tip to base medians (scripts and logs in
+scratch/nfsc-s2/timing): gaussian n = 2000 at 75 trees 1.000, n = 20000 at 75 trees 0.988, n = 20000 at 10 trees
+0.984 (9 rounds; spread about 1 percent); multinomial K = 3, n = 5000, 20 trees, 200 burn-in and 100 kept sweeps,
+1.020 before call 4 and 0.988 after (7 rounds).
