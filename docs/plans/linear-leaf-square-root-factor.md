@@ -406,14 +406,19 @@ Mutants, each run by the builder (touch the file after reverting):
 
 | mutant | killed by |
 |---|---|
-| R1 the check never fires (isSetByRounding returns false) | testLinearLeafRoundingCheck; testLinearLeafRounding; test-linear-leaves.R |
-| R2 it fires above the switch (the Cholesky branch marks too) | testLinearLeafRoundingCheck (k / scale 1 marks) |
-| R3 the constant 25.6 eps | testLinearLeafRoundingCheck (predicate pin, the one-row leaf at 65 eps) |
-| R4 the constant 2560 eps | testLinearLeafRoundingCheck (predicate pin, the one-row leaf at 1664 eps) |
-| R5 the wrong cause (the chain reports leafValues) | testLinearLeafRounding; test-linear-leaves.R |
-| R6 the per-sweep clear dropped | testLinearLeafRounding (the rerun at an ordinary k still throws) |
-| R7 the score marks too | testLinearLeafRoundingCheck (the score marks nothing) |
-| R8 non-finite values read ahead of the mark | testLinearLeafRounding (the ordering pin) |
+| R1 the check never fires (isSetByRounding returns false) | testLinearLeafRoundingCheck; testLinearLeafRounding |
+| R2 the Cholesky branch marks every draw | testLinearLeafRoundingCheck (k / scale 1 marks); every linear sampler test stops |
+| R3 the constant 25.6 eps | testLinearLeafRoundingCheck (the predicate pin; the one-row leaf at 65 eps) |
+| R4 the constant 2560 eps | testLinearLeafRoundingCheck (the predicate pin; the one-row leaf at 1664 eps) |
+| R5 the chain reports leafValues | testLinearLeafRounding (quantity and message) |
+| R6 the message's cause rewritten | testLinearLeafRounding (the fixed-k and drawn-k messages) |
+| R7 the per-sweep clear dropped | testLinearLeafRounding (the rerun at an ordinary k still throws) |
+| R8 the score marks too | testLinearLeafRoundingCheck (the score marks nothing); testLinearLeafRounding (k = 1e-10 stops) |
+| R9 non-finite values read ahead of the mark | testLinearLeafRounding (the ordering pin) |
+
+The predicate applied on the Cholesky side as well is equivalent, not a mutant: there R_jj >= rho0 and rho0^2 is
+at least theta* max M_aa, so the ratio is at least sqrt(theta*), about 1e13 eps. test-linear-leaves.R pins the
+same class, quantity, message and call through bart().
 
 ### S2: today's sums with register accumulators (engine tier, SHIFTING)
 
