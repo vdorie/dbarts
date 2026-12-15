@@ -19,7 +19,8 @@
 // mean with the evaluator's levels in the order 0, 1, 2 and 2, 0, 1, by the
 // proposal's K, which sets the K from which the step tries level 2 first.
 //
-// Usage: ./pg_region [seconds per measurement, default 0.5]
+// Usage: ./pg_region [seconds per measurement, default 0.5] [levels]; with
+// levels, only the level order's times, on a finer grid.
 // Build: make pg_region (after an in-place package build).
 
 #include <algorithm>
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include <external/random.h>
@@ -123,6 +125,7 @@ double levelsUntilDecided(
 
 int main(int argc, char** argv) {
   const double budget = argc > 1 ? std::atof(argv[1]) : 0.5;
+  const bool levelsOnly = argc > 2 && std::string(argv[2]) == "levels";
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 20261215u);
   pg::ExtRngWordSource words{rng};
@@ -141,7 +144,7 @@ int main(int argc, char** argv) {
     "c_S | log(c_R / c_S) | close calls\n"
   );
   std::vector<double> table(bs.size() * psis.size(), NAN);
-  for (std::size_t i = 0; i < bs.size(); ++i) {
+  for (std::size_t i = 0; i < bs.size() && !levelsOnly; ++i) {
     const double b = bs[i];
     // the next shape's bound, so that a row between the two shapes has its
     // four corners
@@ -225,9 +228,10 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::printf("# log(c_R / c_S) by b (rows) and |psi| in {0, 2, 4, 8, 12, 16, "
+  if (!levelsOnly)
+    std::printf("# log(c_R / c_S) by b (rows) and |psi| in {0, 2, 4, 8, 12, 16, "
               "18, 20} (columns); NAN where not timed\n");
-  for (std::size_t i = 0; i < bs.size(); ++i) {
+  for (std::size_t i = 0; i < bs.size() && !levelsOnly; ++i) {
     std::printf("  {");
     for (std::size_t j = 0; j < psis.size(); ++j)
       std::printf(
@@ -242,8 +246,14 @@ int main(int argc, char** argv) {
   std::printf("# level order at the mean: psi b K | 0, 1, 2 | 2, 0, 1 (us)\n");
   const int lowFirst[pg::kNumLevels] = {0, 1, 2};
   const int twoFirst[pg::kNumLevels] = {2, 0, 1};
-  for (double b : {1e5, 1e6, 1e7, 1e8}) {
-    for (double psi : {0.0, 4.0, 8.0, 12.0, 15.0}) {
+  const std::vector<double> orderShapes =
+    levelsOnly ? std::vector<double>{1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7}
+               : std::vector<double>{1e5, 1e6, 1e7, 1e8};
+  const std::vector<double> orderPsis =
+    levelsOnly ? std::vector<double>{0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20}
+               : std::vector<double>{0, 4, 8, 12, 15};
+  for (double b : orderShapes) {
+    for (double psi : orderPsis) {
       const pg::Proposal prop(b, psi);
       const double x = pgMean(b, psi);
       std::printf(
