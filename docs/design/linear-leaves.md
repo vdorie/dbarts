@@ -58,12 +58,40 @@ special case and keeps its own code path untouched.
   than coefficients), its answer degrades once k / scale falls below about
   1e-14: the score errs by 2 to 7 nats at 1e-16 and by up to 2616 at 1e-300,
   and the fitted values at the leaf's own rows by 0.25 posterior sd at
-  1e-16 and 3e3 at 1e-20. A gaussian fit at a fixed k = 1e-50 finishes with
-  sigma about 3e32 and no error or warning. R's own QR (LINPACK and LAPACK
-  Householder) errs as much on the same inputs: this is the limit of double
-  precision on such a leaf, not of the factor. Whether such a fit is owed a
-  warning or a refusal is with the maintainer. Leaves whose rows span their
-  coefficients are exact to rounding at every k.
+  1e-16 and 3e3 at 1e-20. R's own QR (LINPACK and LAPACK Householder) errs
+  as much on the same inputs. No measured route does better. Leaves whose
+  rows span their coefficients are exact to rounding at every k.
+  Such a fit stops (dec-B949). A draw below theta* reads the factor's
+  diagonal: R_jj / sqrt(M_jj) is the sine of the angle between column j
+  of the stacked system and the span of the columns before it, so where
+  it is below c eps, c = 256, the rows set that direction no better than
+  rounding and the prior is weaker still
+  (LinearGaussianLeaf::isSetByRounding). The draw is taken as before and
+  marks the leaf; the chain's sweep check, which reads the mark ahead of
+  the values it checks, throws NonFiniteSweep with the quantity "linear
+  leaves" and the cause "k is too small for the linear leaves to be
+  computed accurately", the fit's k and the sweep check's class, fields
+  and call. A column without spread on the leaf (its R_jj is rho0 =
+  sqrt(M_jj)) never marks it, and the score never does: a score's error
+  costs at most a proposal's acceptance, a draw's error enters the fit.
+  The constant is measured against an 800-digit reference over 7252 draws
+  (k / scale 1e-8 to 1e-300, q 1 to 4, sigma^2 1 and 0.04; one row, tied
+  rows, fewer rows than coefficients, collinear and duplicated columns,
+  near-collinear columns at 1e-3 to 1e-14, a zero column, and leaves the
+  rows determine). A draw's error is about K eps / ratio with K from 0.26
+  to 5.9 (5th to 95th percentile, at most 15) and its score's about the
+  square of that. Every draw erring by 0.25 posterior sd or 0.25 nats had
+  a ratio below 66 eps, and every one within 1e-4 a ratio above 1660 eps;
+  c = 256 lies between, and none of the draws left running erred by more
+  than 0.031 sd or 0.051 nats. Leaves the rows determine have ratios above
+  1e13 eps and run at any k. Tighter pairs of tolerances overlap: an error
+  of 0.1 sd and one of 0.01 sd share ratios between 14 and 80 eps.
+  In bart(), whose starting trees are drawn from the prior and hold leaves
+  of one row, a fit at a fixed k of about 1e-14 or below stops at sweep 1;
+  one under a k prior whose scale is that small stops at sweep 2, and a
+  logistic fit at an offset near 1e14, which draws k down with it, stops
+  when a leaf of tied rows is drawn. A sampler started from single-leaf
+  trees, whose leaves hold all the rows, runs at k = 1e-20.
 
 Stage-4 (R surface) notes:
 

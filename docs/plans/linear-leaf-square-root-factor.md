@@ -9,7 +9,8 @@ Cholesky path where theta >= theta* and Householder QR with the gather order bel
 
 agent: S0 done (bench on branch llo-s0, 9cd904d70; reviewed SOUND AFTER FIXES, its three fixes taken here).
 S1, one opus implementer and one opus reviewer who runs the mutants under [Verification](#verification). S2,
-the same pair or a second one, after S1 lands.
+the same pair or a second one, after S1 lands. S1b, the rounding check (dec-B949), built on S1 before it
+lands, with its own reviewer.
 rng: S1 under D1 (d), as ruled: NEUTRAL on every equivalence scenario (no ordinary leaf crosses the
 switch) and on the gp commit; SHIFTING only for linear leaves below the switch, at k / scale of about 1e-3
 of today's smallest and below. S2: SHIFTING for every linear-leaf draw (rounding; compiler-dependent).
@@ -370,6 +371,50 @@ linear-exact.R), and mutation poison m15 (anchored on the zero-weight guard and 
 the score's prior term without sigma. Under (a): the factor is the Givens row addition with the ridge rows
 first and R upper row-major, the rest as e4.
 
+### S1b: the rounding check (engine tier, changes draws: it stops fits that S1 lets finish)
+
+Ruled by dec-B949 (option (c) of the S1 review's decision). Below the switch the draw reads its factor's
+diagonal: where some R_jj / sqrt(M_jj), the sine of the angle between column j of the stacked system and
+the span of the columns before it, is below 256 eps, rounding sets that direction and the prior is weaker
+still (`LinearGaussianLeaf::isSetByRounding`). The draw is taken as before and marks the leaf; the chain
+clears the marks at each run sweep's start and its sweep check reads them ahead of the values it checks,
+throwing NonFiniteSweep with the quantity "linear leaves" (`NonFiniteQuantity::linearLeaves`) and the cause
+"k is too small for the linear leaves to be computed accurately", with k and the check's class, fields and
+call. The score never marks. A zero column (R_jj = rho0 = sqrt(M_jj)) never qualifies. Draws do not move
+for any fit the check does not stop.
+
+The constant, measured against an 800-digit reference over 7252 draws (k / scale 1e-8 to 1e-300, q 1 to
+4, sigma^2 1 and 0.04; one row, tied rows, fewer rows than coefficients, collinear, duplicated and
+near-collinear columns, a zero column, leaves the rows determine): every draw erring by 0.25 posterior sd
+or 0.25 nats had a ratio below 66 eps, every one within 1e-4 a ratio above 1660 eps. 256 lies inside that
+window; the draws it leaves running err by at most 0.031 sd or 0.051 nats, and 96 of the 2710 it stops
+erred by under 0.01. The error is a continuum (about K eps / ratio, K from 0.26 to 5.9 at the 5th and 95th
+percentiles), so a constant separates two tolerances cleanly only when they are about 100-fold apart.
+
+Seen through bart(): its starting trees are drawn from the prior and hold one-row leaves, so a fit at a
+fixed k of about 1e-14 or below stops at sweep 1, the S1 review's k = 1e-20 example included; a k prior
+whose scale is that small stops at sweep 2; a logistic fit at an offset near 1e14 stops when a tied leaf
+is drawn. A sampler started from single-leaf trees runs at k = 1e-20.
+
+Where it meets the non-finite sweep check's slice S2: S2 rewrites the cause sentence's tail ("A very large
+response or offset, or a very small k (or a very small scale in k's prior), can cause this.") and makes
+checkSweep form the reported fits before reading them. The linear-leaf read stays ahead of that, since it
+throws; the whole-message pins in test_sweep_check.cpp and test-linear-leaves.R take S2's tail on the
+rebase.
+
+Mutants, each run by the builder (touch the file after reverting):
+
+| mutant | killed by |
+|---|---|
+| R1 the check never fires (isSetByRounding returns false) | testLinearLeafRoundingCheck; testLinearLeafRounding; test-linear-leaves.R |
+| R2 it fires above the switch (the Cholesky branch marks too) | testLinearLeafRoundingCheck (k / scale 1 marks) |
+| R3 the constant 25.6 eps | testLinearLeafRoundingCheck (predicate pin, the one-row leaf at 65 eps) |
+| R4 the constant 2560 eps | testLinearLeafRoundingCheck (predicate pin, the one-row leaf at 1664 eps) |
+| R5 the wrong cause (the chain reports leafValues) | testLinearLeafRounding; test-linear-leaves.R |
+| R6 the per-sweep clear dropped | testLinearLeafRounding (the rerun at an ordinary k still throws) |
+| R7 the score marks too | testLinearLeafRoundingCheck (the score marks nothing) |
+| R8 non-finite values read ahead of the mark | testLinearLeafRounding (the ordering pin) |
+
 ### S2: today's sums with register accumulators (engine tier, SHIFTING)
 
 Under (d), which keeps today's path for every ordinary leaf: U'WU and U'Wz summed in register accumulators
@@ -445,12 +490,9 @@ Landing: the per-push workflows dispatched on the branch tip, sanitizers.yaml an
   paths give -Inf or NaN as main does, and non-finite-sweep-check stops such a fit.
 - Exactness below about eps sqrt(Sum w |x|^2) / sigma for rank-deficient leaves: no measured route gives it;
   centering on one member might for exact ties (our own construction, a proof note owed).
-- A warning or refusal for the band where the factor's answer degrades on a leaf whose rows do not span its
+- Exact draws for the band where the factor's answer degrades on a leaf whose rows do not span its
   coefficients (tied values, a duplicated column, fewer rows than coefficients), k / scale below about 1e-14.
-  The score errs by 2 to 7 nats at 1e-16 and up to 2616 at 1e-300; fitted values at the leaf's rows by 0.25
-  posterior sd at 1e-16 and 3e3 at 1e-20; a gaussian fit at a fixed k = 1e-50 finishes with sigma about 3e32,
-  no error or warning. R's own QR errs as much on the same inputs. No warning or refusal is added; whether one
-  is owed is with the maintainer.
+  R's own QR errs as much on the same inputs. Such a fit stops ([S1b](#s1b-the-rounding-check-engine-tier-changes-draws-it-stops-fits-that-s1-lets-finish)).
 - Faster forms of the factor below the switch: cost there is immaterial to ordinary fits.
 - The gp leaf's choleskyDecompose callers, and the gp k statistic as ||L^-1 f||^2.
 - NEWS: none (linear and gp leaves are new in 1.0-0).
@@ -500,3 +542,12 @@ Each with its alternative; D1 is the maintainer's and is not repeated here.
     probe. Alternative: Givens, which needs no ordering for exact zeros. Step 6's row-order leaves decide: if
     the ordering fails them, Givens.
 17. C17. copyfast is its own slice S2 under (d), void under the other routes. Alternative: inside S1.
+18. C18 (S1b). The constant 256 eps, inside the measured window (66, 1660] eps for the decision's anchors.
+    Alternative: 128 eps, the middle of the window for 0.1 sd against 1e-3, which stops 49 right draws
+    against 96 and leaves none over 0.1 sd running either way.
+19. C19 (S1b). Only the draw marks. Alternative: the score too, which would stop fits on proposals whose
+    one-row leaves score exactly and are never drawn.
+20. C20 (S1b). The ratio scaled per column by sqrt(M_jj). Alternative: by max_a sqrt(M_aa), which would
+    mark a column of small scale beside a large one whose rows set it well.
+21. C21 (S1b). Its own quantity name, "linear leaves". Alternative: "leaf values", whose message says the
+    values are too large or not numbers, which these are not.
