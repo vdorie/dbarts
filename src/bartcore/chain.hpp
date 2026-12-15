@@ -2347,8 +2347,8 @@ public:
   /// The chain's combined per-observation location on the RESPONSE scale and
   /// WITHOUT the offset - fitScale * combinedFits + fitShift, numObservations
   /// doubles - which is what a draw's training fits report before the offset
-  /// add (formReportedFits), and the quantity a host composing an outer block
-  /// needs offset-free. False, writing nothing, on a coupling reporting more
+  /// add (formReportedFits), and the quantity code running this sampler inside
+  /// a larger sampler needs offset-free. False, writing nothing, on a coupling reporting more
   /// than one location (multinomial softmax): its channels are per-category
   /// probabilities rather than one additive location, so nothing offset-free
   /// is defined. This is the SOLE refusal site; the bridge maps false to its
@@ -2363,59 +2363,6 @@ public:
     scaleAndShift(combinedFits(), data_.numObservations, response_->fitScale(),
                   response_->fitShift(), out);
     return true;
-  }
-
-  /// Forms the training fits a draw reports in reportedFits_, one channel per
-  /// reported location, location-major: each channel of the combined fits
-  /// under the response's scale and shift, as fitsWithoutOffset writes the
-  /// one, plus any offset; and returns whether every value is finite, tested
-  /// as the last pass writes it. The sweep check reads the result and
-  /// storeSample copies the values, so a draw stores exactly the values the
-  /// check passed.
-  bool formReportedFits() {
-    const std::size_t n = data_.numObservations;
-    const std::size_t numLocations = numReportedLocations();
-    reportedFits_.resize(n * numLocations);
-    const double* combined = combinedFits();
-    const double scale = response_->fitScale();
-    const double shift = response_->fitShift();
-    // any offset is part of the fit, as in the test fits; its add stays a
-    // SEPARATE pass over the whole vector, never fused into the scale/shift
-    // loop: fusing would move the draws off their recorded bitwise class. A
-    // softmax's probability channels would take no per-observation offset,
-    // but multinomial creation carries none and the pointer stays null.
-    const double* offset = response_->offset();
-    bool finite = true;
-    for (std::size_t loc = 0; loc < numLocations; ++loc) {
-      double* out = reportedFits_.data() + loc * n;
-      bool written = scaleAndShift(combined + loc * n, n, scale, shift, out);
-      finite &= offset != nullptr ? addInPlace(offset, n, out) : written;
-    }
-    return finite;
-  }
-
-  /// Writes \p scale times each of \p count values plus \p shift to \p out
-  /// and returns whether every value written is finite, tested as written.
-  static bool scaleAndShift(const double* values, std::size_t count,
-                            double scale, double shift, double* out) {
-    bool finite = true;
-    for (std::size_t i = 0; i < count; ++i) {
-      out[i] = scale * values[i] + shift;
-      finite &= std::fabs(out[i]) <= DBL_MAX;
-    }
-    return finite;
-  }
-
-  /// Adds each of \p count values to \p out and returns whether every sum
-  /// is finite, tested as written.
-  static bool addInPlace(const double* values, std::size_t count,
-                         double* out) {
-    bool finite = true;
-    for (std::size_t i = 0; i < count; ++i) {
-      out[i] += values[i];
-      finite &= std::fabs(out[i]) <= DBL_MAX;
-    }
-    return finite;
   }
 
   /// Forest f's per-predictor split usage, accumulated across its trees into
@@ -7728,15 +7675,71 @@ private:
     return finite;
   }
 
+  /// Writes \p scale times each of \p count values plus \p shift to \p out
+  /// and returns whether every value written is finite, tested as written.
+  static bool scaleAndShift(const double* values, std::size_t count,
+                            double scale, double shift, double* out) {
+    bool finite = true;
+    for (std::size_t i = 0; i < count; ++i) {
+      out[i] = scale * values[i] + shift;
+      finite &= std::fabs(out[i]) <= DBL_MAX;
+    }
+    return finite;
+  }
+
+  /// Adds each of \p count values to \p out and returns whether every sum
+  /// is finite, tested as written.
+  static bool addInPlace(const double* values, std::size_t count,
+                         double* out) {
+    bool finite = true;
+    for (std::size_t i = 0; i < count; ++i) {
+      out[i] += values[i];
+      finite &= std::fabs(out[i]) <= DBL_MAX;
+    }
+    return finite;
+  }
+
+  /// Forms the training fits a draw reports in reportedFits_, one channel per
+  /// reported location, location-major: each channel of the combined fits
+  /// under the response's scale and shift, as fitsWithoutOffset writes the
+  /// one, plus any offset; and returns whether every value is finite, tested
+  /// as the last pass writes it. checkSweep forms them every sweep and passes
+  /// the result to firstNonFinite; storeSample copies the values, so a draw
+  /// stores exactly the values the check passed.
+  bool formReportedFits() {
+    const std::size_t n = data_.numObservations;
+    const std::size_t numLocations = numReportedLocations();
+    reportedFits_.resize(n * numLocations);
+    const double* combined = combinedFits();
+    const double scale = response_->fitScale();
+    const double shift = response_->fitShift();
+    // any offset is part of the fit, as in the test fits; its add stays a
+    // SEPARATE pass over the whole vector, never fused into the scale/shift
+    // loop: fusing would move the draws off their recorded bitwise class. A
+    // softmax's probability channels would take no per-observation offset,
+    // but multinomial creation carries none and the pointer stays null.
+    const double* offset = response_->offset();
+    bool finite = true;
+    for (std::size_t loc = 0; loc < numLocations; ++loc) {
+      double* out = reportedFits_.data() + loc * n;
+      bool written = scaleAndShift(combined + loc * n, n, scale, shift, out);
+      // under an offset the add's test alone answers for both passes: a value
+      // the scale pass left infinite or NaN stays so whatever is added to it,
+      // and an infinite offset makes the sum not finite
+      finite &= offset != nullptr ? addInPlace(offset, n, out) : written;
+    }
+    return finite;
+  }
+
   /// The first value the sweep just drew, or a draw would report, that is not
   /// finite, in the order none, fitted values, sigma, fitted variances, leaf
-  /// values: each forest's totalFits, a coupling's amplitudes and the training
-  /// fits as reported (formReportedFits, which this forms), sigma as reported
-  /// where the chain draws it, the variance surface as reported, and k's
-  /// statistic wherever a k draw reads one (kStatisticOf). The totals are read
-  /// beside the reported fits, which need not carry a bad total: a softmax
-  /// gives a category whose total is -Inf a probability of 0.
-  NonFiniteValue firstNonFinite() {
+  /// values: each forest's totalFits, a coupling's amplitudes, the training
+  /// fits as reported (\p reportedFitsFinite, formReportedFits' result), sigma
+  /// as reported where the chain draws it, the variance surface as reported,
+  /// and k's statistic wherever a k draw reads one (kStatisticOf). The totals
+  /// are read beside the reported fits, which need not carry a bad total: a
+  /// softmax gives a category whose total is -Inf a probability of 0.
+  NonFiniteValue firstNonFinite(bool reportedFitsFinite) const {
     const std::size_t n = data_.numObservations;
     for (std::size_t f = 0; f < forests_.size(); ++f)
       if (!allFinite(forests_[f].totalFits.data(), n))
@@ -7751,7 +7754,7 @@ private:
         first += width;
       }
     }
-    if (!formReportedFits()) return {NonFiniteQuantity::fittedValues, 0};
+    if (!reportedFitsFinite) return {NonFiniteQuantity::fittedValues, 0};
     if (!sigmaIsFixed_ && !std::isfinite(sigma()))
       return {NonFiniteQuantity::sigma, 0};
     if (varianceForest_ && !allFinite(varianceForest_->combinedVariance.data(),
@@ -7769,10 +7772,11 @@ private:
   /// DART weights is settled and before either is drawn or anything is
   /// stored: throws NonFiniteSweep naming chain \p chainIndex's sweep
   /// \p sweep (its grow sweep where \p grow) where firstNonFinite finds a
-  /// value, or where the test knob (sweepCheckHooks) names that sweep. The
+  /// value, or where the test knob (sweepCheckHooks) names that sweep. Forms
+  /// the sweep's reported training fits first, which storeSample copies. The
   /// chain is left as the sweep left it; the check writes only scratch.
   void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) {
-    NonFiniteValue found = firstNonFinite();
+    NonFiniteValue found = firstNonFinite(formReportedFits());
     if (found.quantity == NonFiniteQuantity::none) {
       found.quantity = sweepCheckHooks().take(chainIndex, sweep, grow);
       if (found.quantity == NonFiniteQuantity::none) return;
@@ -10246,8 +10250,9 @@ private:
     // location-major within a sample so L = 1 is the exact current byte layout
     size_t numLocations = combiner_ ? combiner_->numReportedLocations() : 1;
 
-    // the sweep's check formed the training fits against the post-glue
-    // scalars this sweep settled on, after every value they read was drawn
+    // checkSweep formed the training fits (formReportedFits) against the
+    // post-glue scalars this sweep settled on, after every value they read
+    // was drawn
     if (results.trainingFits != nullptr)
       std::memcpy(results.trainingFits +
                     sampleNum * Results::strideOr(results.trainingFitsStride,

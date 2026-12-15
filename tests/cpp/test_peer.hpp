@@ -697,11 +697,12 @@ struct TestPeer {
 
   // Sweep check
 
-  /// The chain's end-of-sweep check as it stands, without the test knob.
+  /// The chain's end-of-sweep check as it stands, without the test knob:
+  /// forms the reported training fits, as checkSweep does, and reads them.
   template <IntegrableLeafModel L, typename R>
   static std::pair<NonFiniteQuantity, std::size_t>
   firstNonFinite(Chain<L, R>& chain) {
-    auto found = chain.firstNonFinite();
+    auto found = chain.firstNonFinite(chain.formReportedFits());
     return {found.quantity, found.forest};
   }
   /// The values the check reads, writable, so a test puts a value where the
