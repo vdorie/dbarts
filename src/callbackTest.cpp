@@ -125,15 +125,22 @@ SEXP makeTaggedPointer(const char* tag) {
   return result;
 }
 
+/// Sets attribute \p name of \p object to a string vector holding \p text.
+void setTextAttribute(SEXP object, SEXP name, const char* text) {
+  SEXP value = PROTECT(Rf_mkString(text));
+  Rf_setAttrib(object, name, value);
+  UNPROTECT(1);
+}
+
 /// The untagged pointer to writeMean, shaped as RcppXPtrUtils::cppXPtr()
 /// builds one: the return type and arguments recorded as text, \p type and
 /// the \p numArguments of \p arguments.
 SEXP makeRecordedPointer(const char* type, const char* const* arguments,
                          std::size_t numArguments) {
   SEXP result = PROTECT(makeTaggedPointer(NULL));
-  Rf_setAttrib(result, R_ClassSymbol, Rf_mkString("XPtr"));
-  Rf_setAttrib(result, Rf_install("type"), Rf_mkString(type));
-  Rf_setAttrib(result, Rf_install("fname"), Rf_mkString("writeMean"));
+  setTextAttribute(result, R_ClassSymbol, "XPtr");
+  setTextAttribute(result, Rf_install("type"), type);
+  setTextAttribute(result, Rf_install("fname"), "writeMean");
   SEXP argumentsExpr =
     PROTECT(Rf_allocVector(STRSXP, static_cast<R_xlen_t>(numArguments)));
   for (std::size_t i = 0; i < numArguments; ++i)
@@ -210,7 +217,7 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
       context = Rf_allocVector(VECSXP, 1);
     } else if (std::strcmp(what, "data-frame") == 0) {
       context = PROTECT(Rf_allocVector(VECSXP, 1));
-      Rf_setAttrib(context, R_ClassSymbol, Rf_mkString("data.frame"));
+      setTextAttribute(context, R_ClassSymbol, "data.frame");
       UNPROTECT(1);
     } else if (std::strcmp(what, "character") == 0) {
       context = Rf_mkString("a");

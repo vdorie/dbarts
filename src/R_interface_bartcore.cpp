@@ -6611,13 +6611,13 @@ bool attachKDivergence(SEXP target, BartcoreHolder& holder) {
   holder.kDivergenceWarned = true;
   holder.kDivergenceRevision = report.priorRevision;
   SEXP info = PROTECT(Rf_allocVector(VECSXP, 3));
-  SEXP names = Rf_allocVector(STRSXP, 3);
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
   Rf_setAttrib(info, R_NamesSymbol, names);
   SET_STRING_ELT(names, 0, Rf_mkChar("chains"));
   SET_STRING_ELT(names, 1, Rf_mkChar("n.chains"));
   SET_STRING_ELT(names, 2, Rf_mkChar("df"));
-  SEXP chains =
-    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.chains.size()));
+  SEXP chains = PROTECT(
+    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.chains.size())));
   SET_VECTOR_ELT(info, 0, chains);
   for (std::size_t i = 0; i < report.chains.size(); ++i)
     INTEGER(chains)[i] = static_cast<int>(report.chains[i] + 1);
@@ -6626,14 +6626,14 @@ bool attachKDivergence(SEXP target, BartcoreHolder& holder) {
     Rf_ScalarInteger(static_cast<int>(holder.sampler->shape().numChains)));
   SET_VECTOR_ELT(info, 2, Rf_ScalarReal(report.degreesOfFreedom));
   Rf_setAttrib(target, Rf_install("k.diverged"), info);
-  UNPROTECT(1);
+  UNPROTECT(3);
   return true;
 }
 
 namespace {
 SEXP nonFiniteSweepInfo(const CapturedError& error) {
   SEXP info = PROTECT(Rf_allocVector(VECSXP, 5));
-  SEXP names = Rf_allocVector(STRSXP, 5);
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 5));
   Rf_setAttrib(info, R_NamesSymbol, names);
   const char* const fields[] = {"message", "chain", "sweep", "grow",
                                 "quantity"};
@@ -6646,7 +6646,7 @@ SEXP nonFiniteSweepInfo(const CapturedError& error) {
   SET_VECTOR_ELT(info, 3, Rf_ScalarLogical(error.grow ? TRUE : FALSE));
   SET_VECTOR_ELT(info, 4,
                  Rf_mkString(bartcore::nonFiniteQuantityName(error.quantity)));
-  UNPROTECT(1);
+  UNPROTECT(2);
   return info;
 }
 } // namespace

@@ -170,8 +170,8 @@ void checkFitCallbackPointer(SEXP pointerExpr) {
   }
 
   // cppXPtr leaves no tag and records the types as text
-  SEXP typeExpr = Rf_getAttrib(pointerExpr, Rf_install("type"));
-  SEXP argsExpr = Rf_getAttrib(pointerExpr, Rf_install("args"));
+  SEXP typeExpr = PROTECT(Rf_getAttrib(pointerExpr, Rf_install("type")));
+  SEXP argsExpr = PROTECT(Rf_getAttrib(pointerExpr, Rf_install("args")));
   if (tagExpr == R_NilValue && Rf_isString(typeExpr) &&
       XLENGTH(typeExpr) == 1 && Rf_isString(argsExpr)) {
     // copied out of the string, whose destructor a raise would skip
@@ -182,6 +182,7 @@ void checkFitCallbackPointer(SEXP pointerExpr) {
       matches = recordedTypeMatches(typeExpr, argsExpr, recorded);
       std::snprintf(recordedText, sizeof recordedText, "%s", recorded.c_str());
     }
+    UNPROTECT(2);
     if (!matches)
       Rf_errorcall(R_NilValue, "'callback' was compiled as '%s', and dbarts "
                    "calls '%s'", recordedText, expectedSignature);
