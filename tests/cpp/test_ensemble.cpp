@@ -1158,10 +1158,9 @@ double runCollapsedStateTests(const char* label, ConstantLeafSampler& sampler,
 /// What a sweep's start holds that a canceled sweep must give back: every
 /// forest's leaves, totalFits, accumulated factor and k, and the response's
 /// latents, precisions, row marks and working response. A row out of the
-/// likelihood
-/// (a precision of 0) records its working response as 0: no draw reads it,
-/// and a restore rebuilds it from the latents where it may have held a cold
-/// start's value.
+/// likelihood (a precision of 0) records its working response as 0: no draw
+/// reads it, and a restore rebuilds it from the latents where it may have held
+/// a cold start's value.
 struct Standing {
   std::vector<double> forests, response;
 

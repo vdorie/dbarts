@@ -264,8 +264,9 @@ void testSetterMarks() {
 }
 
 /// The families' own marks: a binomial count install, a negative-binomial
-/// shape and a basis install mark every row; a multinomial row is marked by
-/// its counts and never cleared, its coupling drawing the precisions.
+/// shape and a basis install mark every row; a multinomial row is never
+/// cleared, its coupling drawing the precisions, so the marks its counts and
+/// category offset set cannot be told from those it holds.
 void testFamilyMarks() {
   MarkData data;
   const std::vector<std::size_t> all = everyRow(markN), none;
@@ -344,11 +345,9 @@ void testFamilyMarks() {
   }
   {
     const std::size_t K = 3;
-    std::vector<int> counts(markN * K, 0), counts2(markN * K, 0),
-      trials(markN, 1);
+    std::vector<int> counts(markN * K, 0), trials(markN, 1);
     for (std::size_t i = 0; i < markN; ++i) {
       counts[(i % K) * markN + i] = 1;
-      counts2[((i + 1) % K) * markN + i] = 1;
     }
     SamplerOptions options;
     MultinomialSpec spec;
@@ -361,13 +360,289 @@ void testFamilyMarks() {
     Sampler<ConstantGaussianLeaf> multinomial(data.x.data(), markN, markP,
                                               options, spec, &rng);
     multinomial.run(1, 0, results);
-    check(everyChainMarks(multinomial, all) &&
-            multinomial.setCounts(counts2.data(), trials.data()) &&
-            everyChainMarks(multinomial, all),
-          "marks: a multinomial row is never cleared, and its counts mark it");
+    check(everyChainMarks(multinomial, all),
+          "marks: a multinomial row is never cleared");
     ext_rng_destroy(rng);
   }
   printf("ok: marks, the families\n");
+}
+
+/// One sweep of \p sampler, then \p set: whether the sweep left exactly
+/// \p afterSweep marked on every chain and \p set then exactly \p expected.
+template <typename S, typename Set>
+bool sweepThenMarks(S& sampler, Set&& set,
+                    const std::vector<std::size_t>& expected,
+                    const std::vector<std::size_t>& afterSweep = {}) {
+  Results results;
+  sampler.run(1, 0, results);
+  bool swept = everyChainMarks(sampler, afterSweep);
+  set();
+  return swept && everyChainMarks(sampler, expected);
+}
+
+ext_rng* seededRng(std::uint32_t seed) {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, seed);
+  return rng;
+}
+
+// ---- the weights the sampler keeps -----------------------------------------
+
+/// The sampler keeps the weights given at creation and at setData, so the
+/// first setWeights after either marks only the rows that changed against
+/// them.
+void testKeptWeights() {
+  MarkData data;
+  SamplerOptions options;
+  options.numTrees = 5;
+  {
+    ext_rng* rng = seededRng(111u);
+    std::vector<double> created(data.weights), changed(data.weights);
+    ConstantLeafSampler sampler(data.x.data(), data.binary.data(), markN,
+                                markP, created.data(), nullptr,
+                                ResponseFamily::logistic, 1.0, 3.0, 1.0,
+                                options, &rng);
+    changed[5] = 1.0;  // row 5 was 2
+    check(sweepThenMarks(sampler, [&] { sampler.setWeights(changed.data()); },
+                         {5}),
+          "marks: the first setWeights marks the rows changed against the "
+          "creation's weights");
+    ext_rng_destroy(rng);
+  }
+  {
+    ext_rng* rng = seededRng(113u);
+    std::vector<double> before(data.weights), replaced(markN, 2.0),
+      changed(markN, 2.0);
+    ConstantLeafSampler sampler(data.x.data(), data.binary.data(), markN,
+                                markP, nullptr, nullptr,
+                                ResponseFamily::logistic, 1.0, 3.0, 1.0,
+                                options, &rng);
+    sampler.setWeights(before.data());
+    check(sampler.setData(data.x.data(), data.binary.data(), markN,
+                          replaced.data(), nullptr, nullptr, 0),
+          "data in");
+    changed[6] = 1.0;
+    check(sweepThenMarks(sampler, [&] { sampler.setWeights(changed.data()); },
+                         {6}),
+          "marks: setWeights after setData marks the rows changed against the "
+          "data's weights");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks, the weights kept\n");
+}
+
+// ---- the writes that move a fit or a location ------------------------------
+
+/// The writes that move every row's fit or location on families whose marks
+/// the augmentation reads: a scale move and the prior hyperparameter draw on a
+/// drawn-shape nbinom; a held coefficient prior on a factor forest; a
+/// standardization re-derived on a linear leaf; a warm start; a chain's trees
+/// sent back to single leaves; and an unforced predictor update on two
+/// forests, which marks a row whose total moved in the second forest alone.
+void testFitMarks() {
+  MarkData data;
+  const std::vector<std::size_t> all = everyRow(markN);
+  {
+    std::vector<double> counts(markN);
+    for (std::size_t i = 0; i < markN; ++i)
+      counts[i] = static_cast<double>((i * 3) % 7);
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.shape = -1.0;
+    ext_rng* rng = seededRng(121u);
+    ConstantLeafSampler nbinom(data.x.data(), counts.data(), markN, markP,
+                               nullptr, nullptr, ResponseFamily::nbinom, 1.0,
+                               3.0, 1.0, options, &rng);
+    double min, max;
+    nbinom.getAnchor(min, max);
+    check(max > min && sweepThenMarks(nbinom, [&] {
+            nbinom.setAnchor(min - 1.0, max + 1.0);
+          }, all),
+          "marks: a scale move marks every row");
+    check(sweepThenMarks(nbinom, [&] {
+            (void)nbinom.sampleHyperparametersFromPrior(0);
+          }, all),
+          "marks: the prior hyperparameter draw marks every row");
+    SamplerStateData state;
+    nbinom.getState(state);
+    const std::vector<std::pair<std::size_t, int>> live = {{0, -1}};
+    check(sweepThenMarks(nbinom, [&] {
+            (void)nbinom.installForests(state, live, data.x.data());
+          }, all),
+          "marks: a warm start marks every row");
+    check(sweepThenMarks(nbinom, [&] { nbinom.chain(0).resetEveryTree(); },
+                         all),
+          "marks: trees sent back to single leaves mark every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> levels(2 * markN);
+    for (std::size_t i = 0; i < markN; ++i) {
+      double level = data.x[markN + i] > 0.5 ? 1.0 : 0.0;
+      levels[2 * i] = 1.0 - level;
+      levels[2 * i + 1] = level;
+    }
+    SamplerOptions options;
+    AmplitudeSpec spec;
+    spec.family = ResponseFamily::logistic;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 4;
+    spec.forests[1].forest.numTrees = 2;
+    spec.forests[1].kind = ForestKind::levels;
+    spec.forests[1].basis = levels.data();
+    spec.forests[1].numBasisColumns = 2;
+    spec.forests[1].sdMultiple = 0.75;
+    ext_rng* rng = seededRng(131u);
+    ConstantLeafSampler factor(data.x.data(), data.binary.data(), markN,
+                               markP, nullptr, nullptr, 1.0, 3.0,
+                               0.37804942330213542, options, spec, &rng);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    bool taken = false;
+    check(sweepThenMarks(factor, [&] {
+            taken = factor.setForestCoefficientPrior(1, true, nan, nan);
+          }, all) && taken,
+          "marks: a held coefficient prior marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> w(markN, 3.0);
+    const std::size_t columns[] = {1};
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.leafCovariateColumns = columns;
+    options.numLeafCovariates = 1;
+    ext_rng* rng = seededRng(141u);
+    Sampler<LinearGaussianLeaf> linear(data.x.data(), data.binary.data(),
+                                       markN, markP, w.data(), nullptr,
+                                       ResponseFamily::logistic, 1.0, 3.0, 1.0,
+                                       options, &rng);
+    check(sweepThenMarks(linear, [&] {
+            (void)linear.rederiveStandardization();
+          }, all),
+          "marks: a re-derived standardization marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    SamplerOptions options;
+    AmplitudeSpec spec;
+    spec.family = ResponseFamily::logistic;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 4;
+    spec.forests[1].forest.numTrees = 4;
+    ext_rng* rng = seededRng(151u);
+    ConstantLeafSampler pair(data.x.data(), data.binary.data(), markN, markP,
+                             nullptr, nullptr, 1.0, 3.0, 0.37804942330213542,
+                             options, spec, &rng);
+    Results results;
+    pair.run(10, 0, results);
+    // seek a single row's move that a leaf survives and that moves a total
+    // in the second forest at a row the first forest's leaves it at
+    const std::size_t which = 0;
+    std::vector<double> original(data.x.begin(), data.x.begin() + markN);
+    bool served = false;
+    for (std::size_t j = 0; j < markN && !served; ++j) {
+      pair.run(1, 0, results);
+      std::vector<std::vector<double>> before = totalsOf(pair, 0);
+      std::vector<double> column(original);
+      column[j] = 1.0 - column[j];
+      if (pair.updatePredictor(column.data(), &which, 1, false, false) !=
+          PredictorUpdateResult::accepted)
+        continue;
+      std::vector<std::size_t> moved = rowsWhoseTotalsMoved(pair, 0, before);
+      std::vector<std::vector<double>> first(1, before[0]);
+      std::vector<std::size_t> movedFirst =
+        rowsWhoseTotalsMoved(pair, 0, first);
+      served = moved.size() > movedFirst.size();
+      if (served)
+        check(markedRows(pair, 0) == moved,
+              "marks: an unforced update on two forests marks the rows whose "
+              "total moved in either");
+      pair.updatePredictor(original.data(), &which, 1, true, false);
+    }
+    check(served, "marks: some single-row update moves the second forest "
+                  "alone at a row");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks, the writes that move a fit\n");
+}
+
+// ---- scale, the Student-t df and aft ---------------------------------------
+
+/// The scale moves the conditional of a latent that reads it, so its writes
+/// mark every row: sigma on aft, whose censored rows the sweep clears; the
+/// Student-t df; the variance forest's prior draw. A Student-t row out of the
+/// likelihood keeps its mark through a sweep that draws its precision, and a
+/// new survival status marks every row.
+void testScaleMarks() {
+  MarkData data;
+  const std::vector<std::size_t> all = everyRow(markN);
+  std::vector<double> y(markN);
+  for (std::size_t i = 0; i < markN; ++i)
+    y[i] = data.x[i] - 0.5 * data.x[markN + i] +
+           0.1 * static_cast<double>(i % 5);
+  {
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.residualDf = 3.5;
+    ext_rng* rng = seededRng(161u);
+    ConstantLeafSampler student(data.x.data(), y.data(), markN, markP,
+                                nullptr, nullptr, ResponseFamily::gaussian,
+                                1.0, 3.0, 1.0, options, &rng);
+    std::vector<double> mask(markN, 1.0);
+    mask[3] = 0.0;
+    check(sweepThenMarks(student, [&] { (void)student.setActiveRows(mask.data()); },
+                         {3}) &&
+            sweepThenMarks(student, [&] { (void)student.setActiveRows(nullptr); },
+                           {3}, {3}),
+          "marks: a Student-t row out of the likelihood keeps its mark");
+    check(sweepThenMarks(student, [&] { (void)student.setResidualDf(6.0); }, all),
+          "marks: a Student-t df marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> status(markN, 1.0), status2(markN, 1.0);
+    std::vector<std::size_t> uncensored;
+    for (std::size_t i = 0; i < markN; ++i) {
+      if (i % 4 == 0) status[i] = 0.0;
+      else uncensored.push_back(i);
+      if (i % 4 == 1) status2[i] = 0.0;
+    }
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.numVarianceTrees = 2;
+    options.survivalStatus = status.data();
+    ext_rng* rng = seededRng(171u);
+    ConstantLeafSampler aft(data.x.data(), y.data(), markN, markP, nullptr,
+                            nullptr, ResponseFamily::aft, 1.0, 3.0,
+                            0.37804942330213542, options, &rng);
+    check(sweepThenMarks(aft, [&] { aft.sampleVarianceForestFromPrior(); },
+                         all, uncensored),
+          "marks: the variance forest's prior draw marks every row");
+    // alone, though a host follows it with setResponse, which marks too
+    check(sweepThenMarks(aft, [&] { aft.setSurvivalStatus(status2.data()); },
+                         all, uncensored),
+          "marks: a survival status marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    std::vector<double> status(markN, 1.0);
+    std::vector<std::size_t> uncensored;
+    for (std::size_t i = 0; i < markN; ++i)
+      if (i % 4 == 0) status[i] = 0.0;
+      else uncensored.push_back(i);
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.survivalStatus = status.data();
+    ext_rng* rng = seededRng(181u);
+    ConstantLeafSampler aft(data.x.data(), y.data(), markN, markP, nullptr,
+                            nullptr, ResponseFamily::aft, 1.0, 3.0,
+                            0.37804942330213542, options, &rng);
+    check(sweepThenMarks(aft, [&] { aft.setSigma(2.0 * aft.sigma()); }, all,
+                         uncensored),
+          "marks: sigma marks every row");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks, the scale\n");
 }
 
 // ---- hooks and threads -----------------------------------------------------
@@ -584,7 +859,13 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
      {E::marks, "Chain::sampleNodeParametersFromPrior"}},
     {"dbarts_bartcore_sampleHyperparametersFromPrior",
      {E::marks, "a drawn shape or DART's trees"}},
-    {"dbarts_bartcore_setModel", {E::marks, "the negative-binomial shape"}},
+    {"dbarts_bartcore_setModel",
+     {E::marks, "a shape, a Student-t df or a held sigma"}},
+    {"dbarts_bartcore_setModelForests",
+     {E::marks, "a held sigma (Chain::setSigma)"}},
+    {"dbarts_bartcore_setSigma", {E::marks, "Chain::setSigma"}},
+    {"dbarts_bartcore_sampleVarianceForestFromPrior",
+     {E::marks, "Chain::sampleVarianceForestFromPrior"}},
     {"dbarts_bartcore_setForestCoefficient",
      {E::marks, "a held coefficient moves the fit"}},
     {"dbarts_bartcore_anchor", {E::marks, "Chain::moveScale"}},
@@ -594,17 +875,12 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_growFromRoot",
      {E::sweeps, "each sweep draws every latent before its trees"}},
     // writes no row's conditional reads
-    {"dbarts_bartcore_setSigma",
-     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
-    {"dbarts_bartcore_sampleVarianceForestFromPrior",
-     {E::noRow, "the residual scale"}},
     {"dbarts_bartcore_setForestWeights",
-     {E::noRow, "a forest's working precision, not the row's"}},
+     {E::noRow, "a forest's working precision, which no latent reads"}},
     {"dbarts_bartcore_setLeafPrior", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestK", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestSd", {E::noRow, "a prior; no leaf moves"}},
     {"dbarts_bartcore_setForestTreePrior", {E::noRow, "a prior"}},
-    {"dbarts_bartcore_setModelForests", {E::noRow, "priors"}},
     {"dbarts_bartcore_setFittingLeafPrior", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setMoveSettings", {E::noRow, "proposal settings"}},
     {"dbarts_bartcore_setControl", {E::noRow, "run settings"}},
@@ -668,8 +944,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_sampler_setSweepHook", {E::noRow, "a hook"}},
     {"dbarts_sampler_setResponse", {E::marks, "Chain::setResponse"}},
     {"dbarts_sampler_setOffset", {E::marks, "Chain::setOffset"}},
-    {"dbarts_sampler_setSigma",
-     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
+    {"dbarts_sampler_setSigma", {E::marks, "Chain::setSigma"}},
     {"dbarts_sampler_getLatents", {E::reads, ""}},
     {"dbarts_sampler_predict", {E::reads, ""}},
     {"dbarts_sampler_setTreeStorage", {E::noRow, "a setting"}},
@@ -689,8 +964,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_sampler_numVariableCountForests", {E::reads, ""}},
     // the chain view
     {"dbarts_chain_view::setOffset", {E::marks, "Chain::setOffset"}},
-    {"dbarts_chain_view::setSigma",
-     {E::noRow, "the residual scale; a Polya-Gamma family fixes it"}},
+    {"dbarts_chain_view::setSigma", {E::marks, "Chain::setSigma"}},
     {"dbarts_chain_view::drawSharedLevelShift",
      {E::marks, "Chain::setOffset"}}};
   return table;
@@ -745,6 +1019,9 @@ void testInventory() {
 void runMarksTests() {
   testSetterMarks();
   testFamilyMarks();
+  testKeptWeights();
+  testFitMarks();
+  testScaleMarks();
   testHookMarks();
   testLevelMoveMarks();
   testCopyMarks();

@@ -5766,40 +5766,51 @@ public:
 
   /// \name Row marks
   /// A marked row is owed a fresh draw of its latent from its conditional
-  /// before anything reads the latent. Every row of a new row set starts
-  /// marked, since its latents start where creation starts them; the chain
-  /// marks a row whenever its fit, offset, response, weight, membership or
-  /// the family's shape moves outside a sweep, and the family clears a row's
-  /// mark only once refreshLatents has drawn that row. A row the family never
-  /// draws keeps its mark: one out of the likelihood, one without a latent (a
-  /// gaussian row, an uncensored aft row) and a multinomial row, whose
-  /// precisions its coupling draws. A refresh stopped part way leaves every
-  /// row it had not reached marked, and one that puts every latent back puts
-  /// the marks back with them. Marks are not state: a state records none and
-  /// its install marks every row. Nothing in the sweep reads them.
+  /// before anything reads the latent. A family that holds latents sizes the
+  /// marks wherever it starts them (resetRowMarks), every row marked; the
+  /// gaussian family holds none, and every write below is a no-op there. The
+  /// chain marks a row whenever its fit, offset, response, weight,
+  /// membership, scale or the family's shape moves outside a sweep, and the
+  /// family clears a row's mark only once refreshLatents has drawn that row
+  /// from its conditional. A row the family does not so draw keeps its mark:
+  /// one out of the likelihood, an uncensored aft row and a multinomial row,
+  /// whose precisions its coupling draws. A refresh stopped part way leaves
+  /// every row it had not reached marked, and one that puts every latent back
+  /// puts the marks back with them. Marks are not state: a state records none
+  /// and its install marks every row. Nothing in the sweep reads them.
   /// @{
-  bool rowIsMarked(std::size_t i) const { return rowMarks_[i] != 0; }
-  void markRow(std::size_t i) { rowMarks_[i] = 1; }
+  void markRow(std::size_t i) noexcept {
+    if (rowMarks_.empty()) return;
+    assert(i < rowMarks_.size());
+    rowMarks_[i] = 1;
+  }
   void markEveryRow() noexcept {
     std::fill(rowMarks_.begin(), rowMarks_.end(), std::uint8_t{1});
   }
-  /// A byte per row, nonzero where the row is marked: what a refresh that may
-  /// put every latent back keeps beside them.
-  const std::vector<std::uint8_t>& rowMarks() const { return rowMarks_; }
+  /// A byte per row, nonzero where the row is marked, empty where the family
+  /// holds no marks: what a refresh that may put every latent back keeps
+  /// beside them.
+  const std::vector<std::uint8_t>& rowMarks() const noexcept {
+    return rowMarks_;
+  }
   /// Puts back marks rowMarks() returned for the rows in force.
-  void restoreRowMarks(const std::vector<std::uint8_t>& marks) {
+  void restoreRowMarks(const std::vector<std::uint8_t>& marks) noexcept {
+    assert(marks.size() == rowMarks_.size());
     std::copy(marks.begin(), marks.end(), rowMarks_.begin());
   }
   /// @}
 
 protected:
   /// Sizes the marks to a new set of \p numObservations rows, every one
-  /// marked; a family calls it wherever it starts its latents.
+  /// marked; a family that holds latents calls it wherever it starts them.
   void resetRowMarks(std::size_t numObservations) {
     rowMarks_.assign(numObservations, std::uint8_t{1});
   }
   /// Row \p i's latent has just been drawn from its conditional.
-  void clearRowMark(std::size_t i) { rowMarks_[i] = 0; }
+  void clearRowMark(std::size_t i) noexcept {
+    assert(i < rowMarks_.size());
+    rowMarks_[i] = 0;
+  }
 
   RefreshPoll refreshPoll_;
 
@@ -5825,7 +5836,6 @@ public:
       numObservations_(numObservations), reading_(reading) {
     installMask(active);
     yRescaled_.resize(numObservations);
-    resetRowMarks(numObservations);
     rescale();
 
     initialSigma_ = sigmaEstimate / range_;
@@ -6230,7 +6240,6 @@ private:
       counts_ = weights;
     installWeights(weights);
     yRescaled_.resize(numObservations);
-    resetRowMarks(numObservations);
     if (held == nullptr) {
       rescale();
     } else {
@@ -7790,7 +7799,8 @@ public:
       double lambda =
         ext_rng_simulateGamma(rng, shape, 2.0 / (nu_ + w * r * r / sigmaSq));
       lambda_[i] = lambda;
-      clearRowMark(i);
+      // a row out keeps its mark, as on every family
+      if (w * a > 0.0) clearRowMark(i);
       composite_[i] = w * lambda * a;
       // the nu statistics read the COMPOSED weight, so an inactive row leaves
       // them exactly as a zero user weight does
@@ -8033,7 +8043,7 @@ private:
       double lambda =
         ext_rng_simulateGamma(rng, m * shape, 2.0 / (nu_ + r * r / sigmaSq));
       lambda_[i] = lambda;
-      clearRowMark(i);
+      if (in) clearRowMark(i);
       composite_[i] = in ? lambda : 0.0;
       if (in) {
         sumCountLogLambda += m * std::log(lambda);

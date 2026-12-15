@@ -1747,8 +1747,9 @@ public:
     carried.ordinalThresholds = response_->carriesOrdinalThresholds();
     return carried;
   }
-  /// ResponseModel::installResidualDf.
+  /// ResponseModel::installResidualDf, every row marked.
   void setResidualDf(double residualDf) {
+    response_->markEveryRow();
     response_->installResidualDf(residualDf);
   }
   /// ResponseModel::installShape, every row marked.
@@ -3366,9 +3367,10 @@ public:
   /// not a parameter at all - buildVarianceForest pins it at 1 on the working
   /// scale and the variance surface carries the residual scale from there - so
   /// every write is dropped, which is what closes the internal callers that
-  /// have no error channel.
+  /// have no error channel. A write taken marks every row.
   void setSigma(double sigmaOriginalScale) override {
     if (varianceForest_) return;
+    response_->markEveryRow();
     sigma_ = sigmaOriginalScale / response_->sigmaScale();
   }
   const double* latents() const { return response_->latents(); }
@@ -4188,9 +4190,10 @@ public:
   /// prior calls all three.
   ///
   /// An exception part way leaves the tree being drawn a single factor of 1
-  /// (settleAfterAllocationFailure).
+  /// (settleAfterAllocationFailure). Every row is marked.
   void sampleVarianceForestFromPrior() {
     if (!varianceForest_) return;
+    response_->markEveryRow();
     try {
       drawVarianceForestFromPrior();
     } catch (...) {
@@ -4637,7 +4640,8 @@ public:
   /// recovered factors through the partition the validate phase installed,
   /// and recompute s^2(x) as the fresh product. A pruned tree keeps its slab
   /// entries, which its unchanged partition still describes, so the product is
-  /// the same one it would have been round tripped to.
+  /// the same one it would have been round tripped to. A row whose product
+  /// moves is marked.
   void rebuildVarianceFactors(const ForestRevalidation& state) {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
@@ -4659,6 +4663,7 @@ public:
       double product = 1.0;
       for (std::size_t j = 0; j < vf.numTrees; ++j)
         product *= vf.factorByTree[j * n + i];
+      if (product != vf.combinedVariance[i]) response_->markRow(i);
       vf.combinedVariance[i] = product;
     }
   }
