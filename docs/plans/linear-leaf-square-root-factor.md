@@ -3,14 +3,14 @@
 Status: PLANNED 2026-12-13 on main 71b7a2fa0, for board item linear-leaf-large-offset (dec-B928 option (e),
 dec-A549 call 7); revised twice the same day, from its blind critique (scratch/llo-crit/report.md) and from
 the measured kernel bench S0 and its review (scratch/llo-s0/report.md, scratch/llo-s0-review/report.md).
-Decision-gated: D1 ([Decision](#decision)) is the maintainer's; the message for him is drafted in
-scratch/llo-plan/d1-message.md. The build waits for k-infinite-draw (dec-B927) to land; the builder rebases
-onto main once that branch is in.
+D1 ([Decision](#decision)) ruled by the maintainer 2026-12-13 (dec-B938): route (d), the switch, today's
+Cholesky path where theta >= theta* and Householder QR with the gather order below it. k-infinite-draw
+(dec-B927) has landed (dec-A558); S1 builds on main b9f208290.
 
 agent: S0 done (bench on branch llo-s0, 9cd904d70; reviewed SOUND AFTER FIXES, its three fixes taken here).
 S1, one opus implementer and one opus reviewer who runs the mutants under [Verification](#verification). S2,
 the same pair or a second one, after S1 lands.
-rng: S1 under the recommended D1 (d): NEUTRAL on every equivalence scenario (no ordinary leaf crosses the
+rng: S1 under D1 (d), as ruled: NEUTRAL on every equivalence scenario (no ordinary leaf crosses the
 switch) and on the gp commit; SHIFTING only for linear leaves below the switch, at k / scale of about 1e-3
 of today's smallest and below. S2: SHIFTING for every linear-leaf draw (rounding; compiler-dependent).
 Linear leaves are new in 1.0-0, so nothing shipped is owed bitwise.
@@ -27,7 +27,7 @@ precision can tell the ridge from the data, the band below k / scale of about 1e
 leaf whose covariate has no spread takes the square root of a negative pivot and its NaN spreads through the
 chain. Below about eps sqrt(Sum w |x|^2) / sigma a rank-deficient leaf (tied values, collinear columns) is
 finite but not exact under any route measured; its error there is measured, not derived. Ordinary fits keep
-today's arithmetic and speed under the recommended route; a second slice makes today's sums faster. The gp
+today's arithmetic and speed under the ruled route; a second slice makes today's sums faster. The gp
 leaf's draw loses its two C++ nits and gains a tests/cpp pin on its switch.
 
 ## Context
@@ -116,7 +116,7 @@ sigma^2. Draw: R^-1 (c + sigma eps), the same p normals in the same order. R_jj 
 ||c||^2 <= z'Wz up to rounding of order n p eps, so no pivot is negative, zero or NaN and the quadratic form
 is bounded whatever the conditioning.
 
-Under the recommended D1 (d), the leaf takes one of two paths, chosen by one predicate shared by the score
+Under D1 (d), as ruled, the leaf takes one of two paths, chosen by one predicate shared by the score
 and the draw:
 
 - theta = ridge / max_a M_aa, from M's diagonal (a hit holds U'WU; a miss has just summed it). Where
@@ -243,9 +243,14 @@ leaf of about 7 million; such a leaf takes the Householder path at about 1.2 to 
 
 ## Decision
 
-D1, for the maintainer: how the linear leaf is made right at every k, at what fit time. The message is in
-scratch/llo-plan/d1-message.md. Seven routes were measured; the four the message shows are (d), ec, e4 and
-(a), each standing alone there:
+Ruled 2026-12-13 (dec-B938): route (d), the switch. The maintainer answered "(a)" to the message
+(scratch/llo-plan/d1-message.md), whose option (a) is this plan's (d); its (b), (c) and (d) are ec, e4 and
+(a) below. The rule revises dec-B928's "(Givens QR) at every k" to the switch; dec-B928's outcome, the leaf
+right at every k, stands. theta*'s value and S2's slicing stay the plan's, not ruled. The routes below
+stay as the record of what was shown.
+
+D1: how the linear leaf is made right at every k, at what fit time. Seven routes were measured; the four the
+message showed are (d), ec, e4 and (a), each standing alone there:
 
 - (d) the switch: today's path where theta >= theta* (every leaf of the twelve ordinary fits), Householder
   with the gather order below. Fit time about today's; ordinary draws bitwise unchanged, so no baseline moves;
