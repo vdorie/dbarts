@@ -24,11 +24,17 @@ monotone_count: monotone_count.cpp
 monotone_ratio: monotone_ratio.cpp
 	$(CXX) $(OPT) -std=c++17 -o $@ monotone_ratio.cpp
 
-# The certified Polya-Gamma step against the exact sum (src/bartcore/pgdensity.hpp);
+# The certified Polya-Gamma step against the exact sum (src/bartcore/pgstep.hpp):
+# pg_step from fixed points, pg_region the break-even region from running chains;
 # external.a's rng references the R API, so libR is linked (never called here).
 EXTERNAL_LIB := ../../src/external.a
-pg_step: pg_step.cpp ../../src/bartcore/pgstep.hpp ../../src/bartcore/pgbounds.hpp ../../src/bartcore/pgdensity.hpp ../../src/bartcore/ddouble.hpp $(EXTERNAL_LIB) $(MISC_LIB)
+PG_HEADERS := ../../src/bartcore/pgstep.hpp ../../src/bartcore/pgbounds.hpp ../../src/bartcore/pgdensity.hpp \
+  ../../src/bartcore/ddouble.hpp
+pg_step: pg_step.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
 	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_step.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
+	  $(shell R CMD config --ldflags) -lm
+pg_region: pg_region.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
+	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_region.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
 	  $(shell R CMD config --ldflags) -lm
 
 # The linear leaf's two factors, compiled as R CMD INSTALL compiles the
@@ -57,6 +63,6 @@ $(MISC_LIB):
 	@echo "error: $(MISC_LIB) not found; run 'R CMD INSTALL .' from the package root first" >&2; exit 1
 
 clean:
-	rm -f bench sparse grow_from_root monotone_count monotone_ratio pg_step linear_leaf_factor
+	rm -f bench sparse grow_from_root monotone_count monotone_ratio pg_step linear_leaf_factor pg_region
 
 .PHONY: all clean
