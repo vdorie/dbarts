@@ -80,8 +80,8 @@ push, `paths-ignore: *ignored` under pull_request), so the two cannot drift; the
 resolves the anchor. equivalence keeps its schedule and gains a concurrency group by ref, as the others;
 the comment in exact-gates.yaml that statistical gates "stay schedule / workflow_dispatch only" is
 corrected for equivalence, whose landing run was already owed by dispatch (Landing step 3) and is now
-started by the pull request. rchk, sbc, revdep-smoke and exact-gates-weekly stay off pull requests: no tier
-owes them at landing.
+started by the pull request. sbc, revdep-smoke and exact-gates-weekly stay off pull requests: no tier
+owes them at landing. rchk, which runs in 4 to 5 minutes, later joined the pull-request list for a diff that touches src/, inst/include/ or the configure inputs.
 
 The wait a landing sees is the slowest owed workflow: about 30 to 60 minutes (cpp-tests, exact-gates) for
 any R or engine diff, 2 minutes for a docs-only diff, and 105 to 120 minutes wherever the full valgrind run
@@ -329,8 +329,8 @@ New: "So a docs-only pull request or push fires doc-freshness alone; run the fre
 is the whole gate for a records push. Any `.github/` touch fires the workflows that do not ignore it.
 equivalence also runs on a pull request that touches a path that can move a draw (src/, R/, inst/include/,
 the configure inputs, its harness and baseline); valgrind on a pull request that touches package code or
-tests, in the mode the decision sets. rchk, revdep-smoke, sbc and exact-gates-weekly are schedule and
-dispatch only, and each also runs on a push to main touching its own file. GitHub binds only `schedule` to
+tests, in the mode the decision sets; rchk on one that touches src/, inst/include/ or the configure inputs.
+revdep-smoke, sbc and exact-gates-weekly are schedule and dispatch only, and each also runs on a push to main touching its own file. GitHub binds only `schedule` to
 the default branch, which is main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`)."
 
