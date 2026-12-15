@@ -18,6 +18,7 @@ dbartsControl(
     verbose = FALSE, keepTrainingFits = TRUE, keepFits = TRUE,
     useQuantiles = NULL,
     treeShift = c("auto", "always", "never"),
+    rescaleTrees = TRUE,
     keepTrees = FALSE, storage = c("double", "single"),
     n.samples = NULL,
     n.cuts = NULL, n.burn = 200L, n.trees = NULL, n.chains = 4L,
@@ -136,6 +137,38 @@ dbartsControl(
   ([`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), and
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed value between runs, installing it on those forests.
+
+- rescaleTrees:
+
+  Logical. A binary fit that draws `k` takes a step that multiplies
+  every leaf of every tree by one factor and divides `k` by it: under
+  the probit link every iteration, under the logistic link in about a
+  quarter of them. This covers
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
+  [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) with
+  `family = "probit"` or `"logistic"`, the probit and logistic hazards,
+  binomial counts, a binary
+  [`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md) fit,
+  and the binary fits of bartCause. The factor is drawn from its exact
+  conditional distribution, so the posterior being sampled is the same
+  either way; the step changes how fast the chain gets there, because
+  `k` and the leaf values are tied together and move slowly one at a
+  time. `TRUE` (the default) takes the step. `FALSE` leaves it out: each
+  iteration is a little faster (typically 0 to 11 percent in the cases
+  measured) and the draws differ, but `k` mixes more slowly, so
+  intervals from a run of the same length can be less accurate. In a
+  model of several forests the step acts on all the forests with no
+  `basis` that share `k` together, as one step; a forest with a `basis`
+  and the variance forest never take it. The setting is the whole
+  sampler's, so
+  [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) takes
+  no such argument. A fit the step does not reach ignores this setting
+  without a message, as `treeShift` does: gaussian and other responses,
+  a held `k`, and a logistic fit whose `k` prior has an infinite scale.
+  [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+  accepts a changed value between runs, taking effect from the next
+  iteration.
 
 - keepTrees:
 
@@ -541,6 +574,9 @@ control
 #> 
 #> Slot "levelGibbs":
 #> [1] NA
+#> 
+#> Slot "rescaleTrees":
+#> [1] TRUE
 #> 
 #> Slot "keepTrees":
 #> [1] FALSE

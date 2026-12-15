@@ -1710,10 +1710,10 @@ nobs(object, ...)
   object carrying the sampler and engine settings, including the ones
   `bart` spells no flat name for: `categoricalExhaustiveCap`,
   `testFitParallelCutoff`, `predictParallelCutoff`,
-  `sparseDensityThreshold`, `treeShift`, and the tree-move mixture
-  `proposal.probs`. Precedence, one rule: a flat argument named in the
-  call wins over the control's slot of the same name, and a slot the
-  control speaks for - one its caller wrote, in its
+  `sparseDensityThreshold`, `treeShift`, `rescaleTrees`, and the
+  tree-move mixture `proposal.probs`. Precedence, one rule: a flat
+  argument named in the call wins over the control's slot of the same
+  name, and a slot the control speaks for - one its caller wrote, in its
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
   call or by assigning the slot afterwards, whatever the value - wins
   over this function's default, while a slot it never spoke for leaves
@@ -2690,7 +2690,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001226
+#> total seconds in loop: 0.001232
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2727,7 +2727,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000589
+#> total seconds in loop: 0.000623
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2762,7 +2762,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000870
+#> total seconds in loop: 0.000918
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2816,7 +2816,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001238
+#> total seconds in loop: 0.001350
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

@@ -51,10 +51,10 @@ xbart(
   object carrying the sampler and engine settings, including the ones
   `xbart` spells no flat name for: `categoricalExhaustiveCap`,
   `testFitParallelCutoff`, `predictParallelCutoff`,
-  `sparseDensityThreshold`, `treeShift`, and the tree-move mixture
-  `proposal.probs`. Precedence, one rule: a flat argument named in the
-  call wins over the control's slot of the same name, and a slot the
-  control speaks for - one its caller wrote, in its
+  `sparseDensityThreshold`, `treeShift`, `rescaleTrees`, and the
+  tree-move mixture `proposal.probs`. Precedence, one rule: a flat
+  argument named in the call wins over the control's slot of the same
+  name, and a slot the control speaks for - one its caller wrote, in its
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
   call or by assigning the slot afterwards, whatever the value - wins
   over this function's default, while a slot it never spoke for leaves
