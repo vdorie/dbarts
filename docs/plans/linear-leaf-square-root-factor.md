@@ -445,6 +445,12 @@ Landing: the per-push workflows dispatched on the branch tip, sanitizers.yaml an
   paths give -Inf or NaN as main does, and non-finite-sweep-check stops such a fit.
 - Exactness below about eps sqrt(Sum w |x|^2) / sigma for rank-deficient leaves: no measured route gives it;
   centering on one member might for exact ties (our own construction, a proof note owed).
+- A warning or refusal for the band where the factor's answer degrades on a leaf whose rows do not span its
+  coefficients (tied values, a duplicated column, fewer rows than coefficients), k / scale below about 1e-14.
+  The score errs by 2 to 7 nats at 1e-16 and up to 2616 at 1e-300; fitted values at the leaf's rows by 0.25
+  posterior sd at 1e-16 and 3e3 at 1e-20; a gaussian fit at a fixed k = 1e-50 finishes with sigma about 3e32,
+  no error or warning. R's own QR errs as much on the same inputs. No warning or refusal is added; whether one
+  is owed is with the maintainer.
 - Faster forms of the factor below the switch: cost there is immaterial to ordinary fits.
 - The gp leaf's choleskyDecompose callers, and the gp k statistic as ||L^-1 f||^2.
 - NEWS: none (linear and gp leaves are new in 1.0-0).

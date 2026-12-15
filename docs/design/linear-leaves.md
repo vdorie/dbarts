@@ -53,6 +53,17 @@ special case and keeps its own code path untouched.
   ordinary gaussian and logistic fits came within twenty times of it
   (smallest theta 1.3e-4). Above theta* every value is as before, bit for
   bit.
+  The factor is not exact on every leaf. On a leaf whose rows do not span
+  its coefficients (tied covariate values, a duplicated column, fewer rows
+  than coefficients), its answer degrades once k / scale falls below about
+  1e-14: the score errs by 2 to 7 nats at 1e-16 and by up to 2616 at 1e-300,
+  and the fitted values at the leaf's own rows by 0.25 posterior sd at
+  1e-16 and 3e3 at 1e-20. A gaussian fit at a fixed k = 1e-50 finishes with
+  sigma about 3e32 and no error or warning. R's own QR (LINPACK and LAPACK
+  Householder) errs as much on the same inputs: this is the limit of double
+  precision on such a leaf, not of the factor. Whether such a fit is owed a
+  warning or a refusal is with the maintainer. Leaves whose rows span their
+  coefficients are exact to rounding at every k.
 
 Stage-4 (R surface) notes:
 
