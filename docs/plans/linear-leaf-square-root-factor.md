@@ -396,11 +396,12 @@ fixed k of about 1e-14 or below stops at sweep 1, the S1 review's k = 1e-20 exam
 whose scale is that small stops at sweep 2; a logistic fit at an offset near 1e14 stops when a tied leaf
 is drawn. A sampler started from single-leaf trees runs at k = 1e-20.
 
-Where it meets the non-finite sweep check's slice S2: S2 rewrites the cause sentence's tail ("A very large
-response or offset, or a very small k (or a very small scale in k's prior), can cause this.") and makes
-checkSweep form the reported fits before reading them. The linear-leaf read stays ahead of that, since it
-throws; the whole-message pins in test_sweep_check.cpp and test-linear-leaves.R take S2's tail on the
-rebase.
+The message reads, at a fixed k: "the fit stopped at chain 1, sweep 1: k is too small for the linear leaves
+to be computed accurately (k = 1e-20, fixed). A very large response or offset, or a very small k (or a very
+small scale in k's prior), can cause this." A drawn k drops ", fixed". The tail is the non-finite sweep
+check's (its slice S2), shared by every cause. checkSweep reads the linear-leaf marks before it forms the
+reported fits and reads them (formReportedFits, firstNonFinite): a mark throws, so nothing is stored that
+the forming would have served.
 
 Mutants, each run by the builder (touch the file after reverting):
 
