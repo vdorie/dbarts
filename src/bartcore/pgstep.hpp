@@ -22,19 +22,21 @@
 namespace bartcore {
 namespace pgdensity {
 
-/// The proposal's number of terms from which the step tries the evaluator's
-/// level 2 first: there level 0's few lines leave q undecided after most of
-/// the work a decided level 2 takes.
-inline constexpr int kLevelTwoFirstTerms = 64;
+/// The value of b K^2, for shape b and a proposal of K terms, from which the
+/// step tries the evaluator's level 2 first. Level 0's work grows with both
+/// while a decided level 2 costs about 3 to 15 ms throughout; timed at the
+/// mean on shapes 1e5 to 1e7 and K 6 to 113, the order this picks is the
+/// faster one or within 1.3 times of it.
+inline constexpr double kLevelTwoFirstWork = 4e8;
 
-/// The order in which the step tries the evaluator's levels for a proposal
-/// of K terms: 0, 1, 2, or 2, 0, 1 from kLevelTwoFirstTerms. The order
-/// changes the work, never a decision.
+/// The order in which the step tries the evaluator's levels at shape \p b
+/// for a proposal of \p K terms: 2, 0, 1 from b K^2 = kLevelTwoFirstWork,
+/// 0, 1, 2 below it. The order changes the work, never a decision.
 struct LevelOrder {
   int level[kNumLevels];
 };
-inline LevelOrder levelOrder(int K) {
-  if (K >= kLevelTwoFirstTerms)
+inline LevelOrder levelOrder(double b, int K) {
+  if (b * static_cast<double>(K) * K >= kLevelTwoFirstWork)
     return LevelOrder{{2, 0, 1}};
   return LevelOrder{{0, 1, 2}};
 }
@@ -323,7 +325,7 @@ StepResult stepRow(
     x,
     y,
     U,
-    levelOrder(prop.numTerms()),
+    levelOrder(prop.shape(), prop.numTerms()),
     enclosures,
     prepare,
     level,

@@ -14,7 +14,8 @@
 //   matches PG(b, psi)'s;
 // - the cache of log f: its key, its move to a new psi against a fresh
 //   evaluation, and a chain that uses it after its first step and decides
-//   as one without it.
+//   as one without it;
+// - level 2's node limit of 2^22, at a point it decides past 2^20.
 //
 // Draws come from the suite's own generators, so it neither shifts nor is
 // shifted by any other suite's.
@@ -168,7 +169,7 @@ void testDecideStep() {
         }
       );
     };
-  const pg::LevelOrder up = pg::levelOrder(1);
+  const pg::LevelOrder up = pg::levelOrder(1.0, 1);
   const double logU = std::log(1.5 * 0x1p-53); // inside k = 1's interval
   auto set = [](Script& sc, pg::Interval v) {
     for (auto& e : sc.fy)
@@ -213,14 +214,18 @@ void testDecideStep() {
   Script s5;
   set(s5, pg::interval::kWhole);
   s5.fy[2] = in(std::log(2.5 * 0x1p-53), std::log(2.6 * 0x1p-53));
-  r = run(s5, 0.75, 1, pg::levelOrder(pg::kLevelTwoFirstTerms));
+  r = run(s5, 0.75, 1, pg::levelOrder(4e6, 10));
   check(
     r.accepted && r.level == 2 && s5.first == 2 && s5.levels == 1,
-    "pgstep: from kLevelTwoFirstTerms terms level 2 is tried first"
+    "pgstep: from b K^2 = kLevelTwoFirstWork level 2 is tried first"
   );
   check(
-    pg::levelOrder(pg::kLevelTwoFirstTerms - 1).level[0] == 0,
-    "pgstep: below kLevelTwoFirstTerms terms level 0 is tried first"
+    pg::levelOrder(std::nextafter(4e6, 0.0), 10).level[0] == 0 &&
+      pg::levelOrder(1e6, 20).level[0] == 2 &&
+      pg::levelOrder(1e6, 19).level[0] == 0 &&
+      pg::levelOrder(1e5, 64).level[0] == 2 &&
+      pg::levelOrder(1e5, 63).level[0] == 0,
+    "pgstep: below b K^2 = kLevelTwoFirstWork level 0 is tried first"
   );
   // undecided levels go on, intersected
   Script s6;
@@ -535,6 +540,33 @@ void testCache() {
   }
 }
 
+/// The evaluator's level 2 takes up to 2^22 nodes: at b 5e10, |psi| 15 (K
+/// 500) it decides log q at the mean with about 1.08 million nodes, past the
+/// 2^20 the other levels keep.
+void testLevelTwoLimit() {
+  const double b = 5e10, psi = 15.0;
+  pg::Proposal prop(b, psi);
+  pg::GammaSumDensity q;
+  prop.density(q);
+  q.prepare(b * std::tanh(0.5 * psi) / (2.0 * psi));
+  pg::EvalCounts counts;
+  const pg::Enclosure e = pg::logDensity(q, pg::kNumLevels - 1, &counts);
+  printf(
+    "pgstep level 2 at b %g psi %g K %d: log q %.9g +- %.2g from %zu nodes\n",
+    b,
+    psi,
+    prop.numTerms(),
+    e.mid,
+    e.rad,
+    counts.nodes
+  );
+  check(
+    prop.numTerms() == 500 && e.finite() && counts.nodes > (1u << 20) &&
+      counts.nodes <= (1u << 22),
+    "pgstep: level 2 decides log q past 2^20 nodes, within 2^22"
+  );
+}
+
 } // namespace
 
 void runPgstepTests() {
@@ -543,4 +575,5 @@ void runPgstepTests() {
   testProposalRule();
   testStep();
   testCache();
+  testLevelTwoLimit();
 }
