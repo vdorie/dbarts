@@ -1001,6 +1001,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_columnStorageIsSparse", {E::reads, ""}},
     {"dbarts_getMaxSIMDInstructionSet", {E::reads, ""}},
     {"dbarts_buildInfo", {E::reads, ""}},
+    {"dbarts_mathLibrary", {E::reads, ""}},
     // the flat C API
     {"dbarts_apiMajorVersion", {E::reads, ""}},
     {"dbarts_apiMinorVersion", {E::reads, ""}},
