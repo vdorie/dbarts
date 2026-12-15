@@ -29,6 +29,13 @@ constexpr std::size_t levelN = 120, levelTrees = 6, orbitCalls = 40000;
 // per quantity at any seed
 constexpr double orbitBound = 5.0;
 
+/// The larger of a running worst and \p value, and NaN from the first NaN
+/// on, so a bound on the result fails: a refused call leaves its shift NaN,
+/// which std::max(worst, value) would drop.
+double worse(double worst, double value) {
+  return std::isnan(value) ? value : std::max(worst, value);
+}
+
 // ---- small dense algebra, row-major ----------------------------------------
 
 /// X solving A X = B, A (n x n) symmetric positive definite, B (n x m).
@@ -419,7 +426,7 @@ void runOrbitCase(const OrbitCase& spec) {
     for (std::size_t h = 0; h < H; ++h) {
       double s = 0.0;
       for (std::size_t q = 0; q < Q; ++q) s += D[i * Q + q] * E[q * H + h];
-      worstDE = std::max(worstDE, std::fabs(s));
+      worstDE = worse(worstDE, std::fabs(s));
     }
   std::snprintf(what, sizeof what, "%s: the design annihilates the orbit "
                 "(worst %.3g)", spec.label, worstDE);
@@ -526,7 +533,7 @@ void runOrbitCase(const OrbitCase& spec) {
       std::size_t e = static_cast<std::size_t>(
         std::find(movingTrees.begin(), movingTrees.end(), leaf.tree) -
         movingTrees.begin());
-      worstUniform = std::max(worstUniform, std::fabs(moved - c[e]));
+      worstUniform = worse(worstUniform, std::fabs(moved - c[e]));
     }
     // an empty leaf, a sitting-out tree's every leaf and a stale tree's hold
     for (std::size_t t = 0; t < levelTrees; ++t) {
@@ -539,14 +546,14 @@ void runOrbitCase(const OrbitCase& spec) {
         if (!treeMoves || tree.leafIsEmpty(b))
           heldStill &= TestPeer::muByTree(chain, t)[b] == mu0[t][b];
     }
-    worstShift = std::max(worstShift, std::fabs(S - rho * appliedSum));
+    worstShift = worse(worstShift, std::fabs(S - rho * appliedSum));
     const std::vector<double>& now = TestPeer::totalFitsInForest(chain, 0);
     const double* working = TestPeer::workingResponse(chain);
     for (std::size_t i = 0; i < n; ++i) {
-      worstTotal = std::max(worstTotal, std::fabs(now[i] - totals[i] - S / rho));
-      worstGap = std::max(worstGap, std::fabs(working[i] - now[i] - gap0[i]));
-      worstOffset = std::max(worstOffset, std::fabs(offsetBuffer[i] -
-                                                    offset[i] - host.eta(i)));
+      worstTotal = worse(worstTotal, std::fabs(now[i] - totals[i] - S / rho));
+      worstGap = worse(worstGap, std::fabs(working[i] - now[i] - gap0[i]));
+      worstOffset = worse(worstOffset, std::fabs(offsetBuffer[i] - offset[i] -
+                                                 host.eta(i)));
     }
     if (logistic) {
       latentsHeld &= std::memcmp(TestPeer::latents(chain), latents.data(),
@@ -557,18 +564,18 @@ void runOrbitCase(const OrbitCase& spec) {
         double ulp = std::numeric_limits<double>::epsilon() *
                      std::max({std::fabs(ratio), std::fabs(inForce[i]),
                                std::numeric_limits<double>::min()});
-        worstWorkingUlps = std::max(
+        worstWorkingUlps = worse(
           worstWorkingUlps, std::fabs(working[i] - (ratio - inForce[i])) / ulp);
         double moved = now[i] + inForce[i];
-        worstPsi = std::max(worstPsi, std::fabs(moved - psi[i]) /
-                                        std::max(1.0, std::fabs(psi[i])));
+        worstPsi = worse(worstPsi, std::fabs(moved - psi[i]) /
+                                     std::max(1.0, std::fabs(psi[i])));
         psi[i] = moved;
       }
       double moved = response.logLikelihoodAtScaledFits(now.data(), nullptr,
                                                         1.0);
       worstLogLikelihood =
-        std::max(worstLogLikelihood,
-                 std::fabs(moved - logLikelihood) / std::fabs(logLikelihood));
+        worse(worstLogLikelihood,
+              std::fabs(moved - logLikelihood) / std::fabs(logLikelihood));
       logLikelihood = moved;
     }
     totals = now;
@@ -639,8 +646,8 @@ void runOrbitCase(const OrbitCase& spec) {
     }
     double meanZ, varianceZ;
     moments[f].score(target, variance, orbitCalls, meanZ, varianceZ);
-    worstMeanZ = std::max(worstMeanZ, meanZ);
-    worstVarianceZ = std::max(worstVarianceZ, varianceZ);
+    worstMeanZ = worse(worstMeanZ, meanZ);
+    worstVarianceZ = worse(worstVarianceZ, varianceZ);
   }
   std::snprintf(what, sizeof what, "%s: c, 1'c and d match the orbit's mean "
                 "(worst z %.3g over %zu quantities)", spec.label, worstMeanZ,
