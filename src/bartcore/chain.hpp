@@ -2348,11 +2348,11 @@ public:
   /// WITHOUT the offset - fitScale * combinedFits + fitShift, numObservations
   /// doubles - which is what a draw's training fits report before the offset
   /// add (formReportedFits), and the quantity code running this sampler inside
-  /// a larger sampler needs offset-free. False, writing nothing, on a coupling reporting more
-  /// than one location (multinomial softmax): its channels are per-category
-  /// probabilities rather than one additive location, so nothing offset-free
-  /// is defined. This is the SOLE refusal site; the bridge maps false to its
-  /// own message rather than re-testing the shape.
+  /// a larger sampler needs offset-free. False, writing nothing, on a coupling
+  /// reporting more than one location (multinomial softmax): its channels are
+  /// per-category probabilities rather than one additive location, so nothing
+  /// offset-free is defined. This is the SOLE refusal site; the bridge maps
+  /// false to its own message rather than re-testing the shape.
   ///
   /// Non-const by CHOICE, not by compulsion: the read refills the combiner's
   /// scratch buffer, so a const signature would lie about observable state.
