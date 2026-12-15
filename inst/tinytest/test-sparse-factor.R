@@ -39,6 +39,14 @@ expect_equal(sf.sp@i, c(2L, 4L))
 expect_equal(sf.sp@values, c(2L, 3L))
 expect_equal(sf.sp@length, 8L)
 
+# the validity method refuses a 0 row, which would be 0-based
+bad <- sf.sp
+bad@i <- c(0L, 3L)
+expect_error(
+  validObject(bad),
+  pattern = "'i' must hold 1-based rows in \\[1, length\\]"
+)
+
 # integer codes construct against an explicit level table
 sf.int <- sparseFactor(
   c(2L, 3L),

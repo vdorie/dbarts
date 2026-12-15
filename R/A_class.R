@@ -1346,7 +1346,7 @@ methods::setValidity("dbartsData", function(object) {
 methods::setClass(
   "sparseFactor",
   slots = list(
-    i = "integer", # 0-based rows of the stored entries, ascending
+    i = "integer", # 1-based rows of the stored entries, ascending
     values = "integer", # 1-based level codes of the stored entries
     levels = "character",
     reference = "character", # the implicit level of unstored rows
