@@ -394,7 +394,16 @@ percentiles), so a constant separates two tolerances cleanly only when they are 
 Seen through bart(): its starting trees are drawn from the prior and hold one-row leaves, so a fit at a
 fixed k of about 1e-14 or below stops at sweep 1, the S1 review's k = 1e-20 example included; a k prior
 whose scale is that small stops at sweep 2; a logistic fit at an offset near 1e14 stops when a tied leaf
-is drawn. A sampler started from single-leaf trees runs at k = 1e-20.
+is drawn. A sampler started from single-leaf trees runs wherever its leaves are right, at k = 1e-20
+included.
+
+Ruled by dec-B955: bart() linear fits at k of about 1e-14 or below stop at sweep 1, as built. The engine
+review ran such fits on past the stop (200 rows, 75 trees, 500 burn-in and 500 kept sweeps, 6 seeds): with
+a continuous leaf covariate at k 1e-14 and 1e-16 no leaf was marked after sweep 40 and 11 of 12 runs matched
+a k = 1e-12 fit, but at 1e-20 5 of 6 runs, unmarked after burn-in, stayed in the tree shapes their start
+left (sigma 0.46 to 0.72 against 0.41), and with a 4-value covariate at 1e-16 3 of 6 were marked on every
+kept sweep. Alternatives: read the marks only on kept sweeps, which returns those 1e-20 fits without a
+word; start linear bart() fits from single-leaf trees, which changes every linear bart() fit's draws.
 
 The message reads, at a fixed k: "the fit stopped at chain 1, sweep 1: k is too small for the linear leaves
 to be computed accurately (k = 1e-20, fixed). A very large response or offset, or a very small k (or a very
@@ -550,8 +559,8 @@ Each with its alternative; D1 is the maintainer's and is not repeated here.
     the ordering fails them, Givens.
 17. C17. copyfast is its own slice S2 under (d), void under the other routes. Alternative: inside S1.
 18. C18 (S1b). The constant 256 eps, inside the measured window (66, 1660] eps for the decision's anchors.
-    Alternative: 128 eps, the middle of the window for 0.1 sd against 1e-3, which stops 49 right draws
-    against 96 and leaves none over 0.1 sd running either way.
+    Alternative: 128 eps, the middle of the window for 0.1 sd against 1e-3, which stops 49 draws within
+    0.01 sd against 96 and leaves none over 0.1 sd running either way.
 19. C19 (S1b). Only the draw marks. Alternative: the score too, which would stop fits on proposals whose
     one-row leaves score exactly and are never drawn.
 20. C20 (S1b). The ratio scaled per column by sqrt(M_jj). Alternative: by max_a sqrt(M_aa), which would

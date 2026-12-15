@@ -83,15 +83,19 @@ special case and keeps its own code path untouched.
   square of that. Every draw erring by 0.25 posterior sd or 0.25 nats had
   a ratio below 66 eps, and every one within 1e-4 a ratio above 1660 eps;
   c = 256 lies between, and none of the draws left running erred by more
-  than 0.031 sd or 0.051 nats. Leaves the rows determine have ratios above
-  1e13 eps and run at any k. Tighter pairs of tolerances overlap: an error
-  of 0.1 sd and one of 0.01 sd share ratios between 14 and 80 eps.
-  In bart(), whose starting trees are drawn from the prior and hold leaves
-  of one row, a fit at a fixed k of about 1e-14 or below stops at sweep 1;
-  one under a k prior whose scale is that small stops at sweep 2, and a
-  logistic fit at an offset near 1e14, which draws k down with it, stops
-  when a leaf of tied rows is drawn. A sampler started from single-leaf
-  trees, whose leaves hold all the rows, runs at k = 1e-20.
+  than 0.031 sd or 0.051 nats. Leaves whose rows determine them with
+  columns well apart have ratios above 1e13 eps and run at any k; nearly
+  collinear columns are determined by their rows and can still stop.
+  Tighter pairs of tolerances overlap: an error of 0.1 sd and one of 0.01
+  sd share ratios between 14 and 80 eps.
+  So not every fit at k from 1e-10 to about 1e-20 runs (dec-B955).
+  bart() starts from trees drawn from the prior, which hold one-row
+  leaves, so its fits stop at sweep 1 at a fixed k of about 1e-14 or
+  below; one under a k prior whose scale is that small stops at sweep 2,
+  and a logistic fit at an offset near 1e14, which draws k down with it,
+  stops when a leaf of tied rows is drawn. A sampler started from
+  single-leaf trees runs wherever its leaves are right, at k = 1e-20
+  included.
 
 Stage-4 (R surface) notes:
 
