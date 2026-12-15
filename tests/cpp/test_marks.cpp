@@ -16,6 +16,7 @@
 
 #include "common.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <map>
 #include <regex>
@@ -570,9 +571,11 @@ void testFitMarks() {
 
 /// The scale moves the conditional of a latent that reads it, so its writes
 /// mark every row: sigma on aft, whose censored rows the sweep clears; the
-/// Student-t df; the variance forest's prior draw. A Student-t row out of the
-/// likelihood keeps its mark through a sweep that draws its precision, and a
-/// new survival status marks every row.
+/// Student-t df; the variance forest's prior draw; a scale move under a
+/// variance forest, where sigma is not written. An unforced predictor update
+/// marks the rows whose variance factor moved. A Student-t row out of the
+/// likelihood, counted or not, keeps its mark through a sweep that draws its
+/// precision, and a new survival status marks every row.
 void testScaleMarks() {
   MarkData data;
   const std::vector<std::size_t> all = everyRow(markN);
@@ -580,22 +583,32 @@ void testScaleMarks() {
   for (std::size_t i = 0; i < markN; ++i)
     y[i] = data.x[i] - 0.5 * data.x[markN + i] +
            0.1 * static_cast<double>(i % 5);
-  {
+  for (WeightsReading reading :
+       {WeightsReading::precision, WeightsReading::frequency}) {
+    const bool counted = reading == WeightsReading::frequency;
     SamplerOptions options;
     options.numTrees = 5;
     options.residualDf = 3.5;
+    options.weightsReading = reading;
     ext_rng* rng = seededRng(161u);
     ConstantLeafSampler student(data.x.data(), y.data(), markN, markP,
-                                nullptr, nullptr, ResponseFamily::gaussian,
-                                1.0, 3.0, 1.0, options, &rng);
+                                counted ? data.weights.data() : nullptr,
+                                nullptr, ResponseFamily::gaussian, 1.0, 3.0,
+                                1.0, options, &rng);
     std::vector<double> mask(markN, 1.0);
     mask[3] = 0.0;
-    check(sweepThenMarks(student, [&] { (void)student.setActiveRows(mask.data()); },
+    check(sweepThenMarks(student,
+                         [&] { (void)student.setActiveRows(mask.data()); },
                          {3}) &&
-            sweepThenMarks(student, [&] { (void)student.setActiveRows(nullptr); },
-                           {3}, {3}),
-          "marks: a Student-t row out of the likelihood keeps its mark");
-    check(sweepThenMarks(student, [&] { (void)student.setResidualDf(6.0); }, all),
+            sweepThenMarks(student,
+                           [&] { (void)student.setActiveRows(nullptr); }, {3},
+                           {3}),
+          counted ? "marks: a counted Student-t row out of the likelihood "
+                    "keeps its mark"
+                  : "marks: a Student-t row out of the likelihood keeps its "
+                    "mark");
+    check(sweepThenMarks(student, [&] { (void)student.setResidualDf(6.0); },
+                         all),
           "marks: a Student-t df marks every row");
     ext_rng_destroy(rng);
   }
@@ -640,6 +653,62 @@ void testScaleMarks() {
     check(sweepThenMarks(aft, [&] { aft.setSigma(2.0 * aft.sigma()); }, all,
                          uncensored),
           "marks: sigma marks every row");
+    ext_rng_destroy(rng);
+  }
+  {
+    // every row censored, so a sweep draws and clears every row
+    std::vector<double> status(markN, 0.0);
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.numVarianceTrees = 4;
+    options.survivalStatus = status.data();
+    ext_rng* rng = seededRng(191u);
+    ConstantLeafSampler aft(data.x.data(), y.data(), markN, markP, nullptr,
+                            nullptr, ResponseFamily::aft, 1.0, 3.0,
+                            0.37804942330213542, options, &rng);
+    double min, max;
+    aft.getAnchor(min, max);
+    check(sweepThenMarks(aft, [&] { aft.setAnchor(min - 1.0, max + 1.0); },
+                         all),
+          "marks: a scale move under a variance forest marks every row");
+    Results results;
+    aft.run(10, 0, results);
+    // seek a single row's move that the leaves survive and that moves the
+    // row's variance factor but no mean total
+    std::vector<double> original(data.x);
+    bool served = false;
+    for (std::size_t k = 0; k < markP * markN && !served; ++k) {
+      const std::size_t which = k / markN, j = k % markN;
+      aft.run(1, 0, results);
+      std::vector<std::vector<double>> before = totalsOf(aft, 0);
+      std::vector<double> variances(markN), variancesAfter(markN);
+      aft.chain(0).currentVarianceFits(false, variances.data());
+      std::vector<double> column(original.begin() + which * markN,
+                                 original.begin() + (which + 1) * markN);
+      column[j] = 1.0 - column[j];
+      if (aft.updatePredictor(column.data(), &which, 1, false, false) !=
+          PredictorUpdateResult::accepted)
+        continue;
+      aft.chain(0).currentVarianceFits(false, variancesAfter.data());
+      std::vector<std::size_t> moved = rowsWhoseTotalsMoved(aft, 0, before);
+      for (std::size_t i = 0; i < markN; ++i)
+        if (variances[i] != variancesAfter[i] &&
+            !std::binary_search(moved.begin(), moved.end(), i))
+          served = true;
+      if (served) {
+        for (std::size_t i = 0; i < markN; ++i)
+          if (variances[i] != variancesAfter[i]) moved.push_back(i);
+        std::sort(moved.begin(), moved.end());
+        moved.erase(std::unique(moved.begin(), moved.end()), moved.end());
+        check(markedRows(aft, 0) == moved,
+              "marks: an unforced update marks the rows whose mean total or "
+              "variance factor moved");
+      }
+      column[j] = original[which * markN + j];
+      aft.updatePredictor(column.data(), &which, 1, true, false);
+    }
+    check(served, "marks: some single-row update moves a variance factor "
+                  "alone at a row");
     ext_rng_destroy(rng);
   }
   printf("ok: marks, the scale\n");
