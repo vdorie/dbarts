@@ -5,10 +5,11 @@
 // inside a sweep hook, through the chain view's offset and the shared level
 // move on one chain of a threaded run; a state install, which is how a copy
 // is made, marking every row; a canceled refresh leaving the rows it had not
-// reached marked; both all-row restores putting the marks back with the
-// latents; and the inventory of the bridge's and the flat C API's entries,
-// each either reaching a marking setter or listed with why it moves no row's
-// conditional.
+// reached marked, and the estimated-r refresh putting the marks back with the
+// latents (the collapsed move's undo is checkCancelPutsBack's, in
+// test_ensemble.cpp); and the inventory of the bridge's and the flat C API's
+// entries, each either reaching a marking setter or listed with why it moves
+// no row's conditional.
 //
 // Each case owns its generators and draws nothing from the shared runif01
 // stream.
