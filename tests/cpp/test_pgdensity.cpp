@@ -12,11 +12,12 @@
 // - the double-double gate: each of the five functions within its stated
 //   relative error bound (all at most 2^-100) over its range;
 // - the reach: log f and log q decided far into both tails past the pins;
-// - the one-row step: decided steps and a mean that matches PG(b, psi)'s;
-// - the decision on made-up bounds, the uniform's thresholds under the worst
-//   library, the non-finite rules, the K rule's guard, and the pieces'
-//   bounds where the pins cannot reach (small operands, point balls, the
-//   boundary images, the far tail, the words, sumsT near its guard).
+// - the uniform's thresholds under the worst library, the non-finite rules,
+//   and the pieces' bounds where the pins cannot reach (small operands, point
+//   balls, the boundary images, the far tail, the words, sumsT near its
+//   guard).
+//
+// The step on these densities is test_pgstep.cpp's.
 //
 // Draws come from the suite's own generator, so it neither shifts nor is
 // shifted by any other suite's.
@@ -35,6 +36,7 @@
 #include <external/random.h>
 
 #include <bartcore/pgdensity.hpp>
+#include <bartcore/pgstep.hpp>
 
 namespace {
 
@@ -224,14 +226,16 @@ void testFloor(const std::vector<double>& radF, const std::vector<double>& midF)
   printf("pgdensity floor: max %.3g against 2.3e-11\n", worst);
   check(undecided == 0, "pgdensity: log q decided at every f pin's point");
   check(worst <= 2.3e-11, "pgdensity: the step floor is at most 2.3e-11 at every (b, psi)");
-  // the floor's formula: twice the half-width, the thresholds' widening and
+  // the floor's formula: the enclosure's width, the thresholds' widening and
   // the uniform's grain
   check(pg::stepFloor(0.0, 0.0, 0.0, 0.0) >= 0x1p-52 + 0x1p-50,
         "pgdensity: the floor charges the uniform's grain and the thresholds' widening");
-  const double hw = 2.0 * 0x1p-40 + 2.0 * 0x1p-41 + 4.0 * 0x1p-53 * (2.0 * 30.0 + 2.0 * 20.0);
-  check(pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) >= 2.0 * hw + 0x1p-52 + 0x1p-50 &&
-            pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) <= (2.0 * hw + 0x1p-52 + 0x1p-50) * (1.0 + 0x1p-40),
-        "pgdensity: the floor is 2 (2 rad_f + 2 rad_q + 8 u (|mid_f| + |mid_q|)) + 2 u_L + 2^(1 - beta)");
+  const double radii = 2.0 * 0x1p-40 + 2.0 * 0x1p-41;
+  const double width = 2.0 * radii + 18.0 * 0x1p-53 * (2.0 * (30.0 + 20.0) + radii);
+  check(pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) >= width + 0x1p-52 + 0x1p-50 &&
+            pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) <= (width + 0x1p-52 + 0x1p-50) * (1.0 + 0x1p-40),
+        "pgdensity: the floor is 2 (2 rad_f + 2 rad_q) + 18 u (2 |mid_f| + 2 |mid_q| + the radii) "
+        "+ 2 u_L + 2^(1 - beta)");
 }
 
 void testKTable() {
@@ -336,46 +340,8 @@ void testReach() {
   check(undecided == 0, "pgdensity: log f and log q decided far into both tails");
 }
 
-/// The step from the proposal's own draws: every step decided at moderate
-/// (b, psi), and the chain's mean within six standard errors (inflated for
-/// the chain's correlation) of PG(b, psi)'s.
-void testStep() {
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
-  ext_rng_setSeed(rng, 20261107u);
-  pg::ExtRngWordSource words{rng};
-  pg::StepWorkspace ws;
-  const double cases[][2] = {{2.5, 1.0}, {0.3, 8.0}, {200.0, 0.0}, {0.2, 0.0}, {0.2, 50.0}};
-  for (const auto& c : cases) {
-    const double b = c[0], psi = c[1];
-    pg::Proposal prop(b, psi);
-    const double mean = psi == 0.0 ? b / 4.0 : b * std::tanh(psi / 2.0) / (2.0 * psi);
-    const double var = psi == 0.0 ? b / 24.0
-                                  : b * (std::sinh(psi) - psi) /
-                                      (4.0 * psi * psi * psi * std::cosh(psi / 2.0) * std::cosh(psi / 2.0));
-    double x = prop.draw(rng);
-    const int n = 4000;
-    int accepted = 0, close = 0, beyond0 = 0;
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i) {
-      pg::StepResult r = pg::stepRow(prop, x, rng, words, ws);
-      x = r.omega;
-      accepted += r.accepted;
-      close += r.closeCall;
-      beyond0 += r.level > 0;
-      sum += x;
-    }
-    const double z = (sum / n - mean) / std::sqrt(4.0 * var / n);
-    printf("pgdensity step b=%g psi=%g K=%d: %d steps, accepted %d, past level 0 %d, close calls %d, "
-           "mean z %.2f\n",
-           b, psi, prop.numTerms(), n, accepted, beyond0, close, z);
-    char what[96];
-    snprintf(what, sizeof what, "pgdensity: the step at b=%g psi=%g has no close call", b, psi);
-    check(close == 0, what);
-    snprintf(what, sizeof what, "pgdensity: the step's mean at b=%g psi=%g matches PG's", b, psi);
-    check(std::fabs(z) <= 6.0, what);
-  }
-  ext_rng_destroy(rng);
-
+/// The uniform interval's 53 bits from two words.
+void testUniformInterval() {
   // the interval's 53 bits are the first word's 32 and the second's top 21
   std::uint32_t seq[2] = {0xFFFFFFFFu, 0xFFFFF800u};
   int at = 0;
@@ -390,143 +356,6 @@ void testStep() {
   u = pg::drawUniformInterval(src2);
   check(u.k == ((std::uint64_t{1} << 52) | 1u) && at == 2,
         "pgdensity: the uniform interval takes both words, the first word high");
-}
-
-pg::Enclosure enc(double mid, double rad) {
-  pg::Enclosure e;
-  e.mid = mid;
-  e.rad = rad;
-  return e;
-}
-
-/// The accept-or-keep decision on made-up bounds: one level's verdict, the
-/// step's thresholds from the uniform, the close calls, and an invalid draw.
-void testDecision() {
-  const pg::Enclosure z = enc(0.0, 0.0), none;
-  using V = pg::Verdict;
-  // log r = mid of efy here; accept needs its lower end at accTh
-  check(pg::decideLevel(enc(-1.0, 1e-3), z, z, z, -1.5, -3.0) == V::accept &&
-            pg::decideLevel(enc(-1.0, 0.1), z, z, z, -1.0, -3.0) == V::undecided &&
-            pg::decideLevel(enc(-1.0, 0.1), z, z, z, -0.95, -3.0) == V::undecided,
-        "pgdensity: a level accepts only when log r's lower end reaches the threshold");
-  check(pg::decideLevel(enc(-2.0, 1e-3), z, z, z, -1.0, -1.5) == V::keep &&
-            pg::decideLevel(enc(-2.0, 0.1), z, z, z, -1.0, -2.0) == V::undecided &&
-            pg::decideLevel(enc(-2.0, 0.1), z, z, z, -1.0, -2.05) == V::undecided,
-        "pgdensity: a level keeps only when log r's upper end is at most the threshold");
-  // log r = efy + eqx - efx - eqy: each enclosure enters with its sign
-  check(pg::decideLevel(z, enc(-2.0, 1e-3), z, z, -1.0, -1.5) == V::keep &&
-            pg::decideLevel(z, z, enc(2.0, 1e-3), z, -1.0, -1.5) == V::keep &&
-            pg::decideLevel(z, z, z, enc(-2.0, 1e-3), 1.5, -3.0) == V::accept,
-        "pgdensity: log r takes f(y) and q(x) with a plus sign, f(x) and q(y) with a minus");
-  // the radius charges 4 u of every midpoint: with 2^31 in a plus slot and
-  // in a minus slot, mid is 0 and the charge 8 u 2^31 = 2^-19 keeps it from
-  // accepting at -1e-6; a charge that misses either slot is 2^-20 and accepts
-  const double M = 0x1p31;
-  const int pairs[4][2] = {{0, 2}, {0, 3}, {1, 2}, {1, 3}};
-  bool charged = true;
-  for (const auto& p : pairs) {
-    pg::Enclosure e[4] = {z, z, z, z};
-    e[p[0]] = e[p[1]] = enc(M, 0.0);
-    charged &= pg::decideLevel(e[0], e[1], e[2], e[3], -1e-6, -1.0) == V::undecided;
-  }
-  check(charged, "pgdensity: a level's radius charges each midpoint's rounding");
-  bool allUndecided = true;
-  for (int i = 0; i < 4; ++i) {
-    pg::Enclosure e[4] = {z, z, z, z};
-    e[i] = none;
-    allUndecided &= pg::decideLevel(e[0], e[1], e[2], e[3], -1.0, 1.0) == V::undecided;
-    e[i] = enc(kInf, 0.0);
-    allUndecided &= pg::decideLevel(e[0], e[1], e[2], e[3], -1.0, 1.0) == V::undecided;
-  }
-  check(allUndecided, "pgdensity: a level with a non-finite enclosure is undecided");
-
-  // the step: scripted levels, made-up thresholds from k
-  struct Script {
-    pg::Enclosure lr[pg::kNumLevels];  // log f(y) at each level; the rest 0
-    int prepared = 0, calls = 0;
-  };
-  auto run = [](Script& sc, double x, double y, std::uint64_t k) {
-    pg::UniformInterval U{k};
-    return pg::decideStep(
-        x, y, U, [&]() { ++sc.prepared; },
-        [&](int l, pg::Enclosure* e) {
-          ++sc.calls;
-          e[0] = sc.lr[l];
-          e[1] = e[2] = e[3] = enc(0.0, 0.0);
-        });
-  };
-  const double x = 0.25, y = 0.75;
-  // k = 1: U in [2^-53, 2^-52); log r inside (log U-, log U+) never decides
-  Script s1;
-  for (auto& e : s1.lr) e = enc(std::log(1.5 * 0x1p-53), 1e-6);
-  pg::StepResult r = run(s1, x, y, 1);
-  check(r.closeCall && !r.accepted && r.omega == x && r.level == pg::kNumLevels - 1 &&
-            s1.prepared == 1 && s1.calls == pg::kNumLevels,
-        "pgdensity: log r between log U- and log U+ at every level is a close call that keeps x");
-  Script s2;
-  for (auto& e : s2.lr) e = enc(std::log(2.0 * 0x1p-52), 1e-6);
-  r = run(s2, x, y, 1);
-  check(r.accepted && !r.closeCall && r.omega == y && r.level == 0,
-        "pgdensity: log r above log U+ accepts y at level 0");
-  Script s3;
-  for (auto& e : s3.lr) e = enc(std::log(0.5 * 0x1p-53), 1e-6);
-  r = run(s3, x, y, 1);
-  check(!r.accepted && !r.closeCall && r.omega == x && r.level == 0,
-        "pgdensity: log r below log U- keeps x at level 0");
-  // undecided levels go on: non-finite, then a straddle, then accept
-  Script s4;
-  s4.lr[0] = enc(-40.0, kInf);
-  for (int l = 1; l < pg::kNumLevels; ++l) s4.lr[l] = enc(std::log(2.0 * 0x1p-52), 1e-6);
-  r = run(s4, x, y, 1);
-  check(r.accepted && r.omega == y && r.level == 1,
-        "pgdensity: a non-finite level is undecided and the step goes on to the next");
-  Script s5;
-  for (auto& e : s5.lr) e = enc(std::log(0.5 * 0x1p-53), 1e-6);
-  r = run(s5, x, y, 0);
-  check(r.closeCall && r.omega == x,
-        "pgdensity: at k = 0 nothing keeps (log U- is -inf): a close call");
-  // an invalid draw: a close call, no level evaluated
-  bool bad = true;
-  for (double yb : {std::nan(""), kInf, -kInf, 0.0, -1.0}) {
-    Script s6;
-    for (auto& e : s6.lr) e = enc(0.0, 0.0);  // would accept
-    r = run(s6, x, yb, 12345);
-    bad &= r.closeCall && !r.accepted && r.omega == x && s6.prepared == 0 && s6.calls == 0;
-  }
-  check(bad, "pgdensity: a draw that is not positive and finite is a close call that keeps x");
-
-  // an invalid proposal: the rule finds no K (psi 1e5 at b 1e5, psi 1e6) or
-  // psi is not finite; the step is a close call and draws nothing
-  int noK = 0, invalid = 0, stepped = 0, taken = 0;
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
-  ext_rng_setSeed(rng, 7u);
-  auto words = [&]() {
-    ++taken;
-    return 0x80000000u;
-  };
-  pg::StepWorkspace ws;
-  const double cases[][2] = {{1e5, 1e5}, {0.2, 1e6}, {1.0, 1e6}, {1e5, 1e6}, {1.0, kInf},
-                             {1.0, std::nan("")}, {kInf, 1.0}, {0.0, 1.0}, {-1.0, 1.0}};
-  for (const auto& c : cases) {
-    noK += pg::ruleK(c[0], c[1]) == -1;
-    pg::Proposal prop(c[0], c[1]);
-    invalid += !prop.valid() && std::isnan(prop.draw(rng));
-    pg::StepResult sr = pg::stepRow(prop, 0.5, rng, words, ws);
-    stepped += sr.closeCall && sr.omega == 0.5 && !sr.accepted;
-  }
-  const int n = static_cast<int>(countOf(cases));
-  printf("pgdensity: no K at %d of %d inputs, invalid proposals %d, close-call steps %d, "
-         "words taken %d\n",
-         noK, n, invalid, stepped, taken);
-  check(noK == n && invalid == n && stepped == n,
-        "pgdensity: where the K rule finds no K the proposal is invalid and the step a close call");
-  check(taken == 0, "pgdensity: a step on an invalid proposal takes no uniform words");
-  // a stated K does not make a bad shape or psi valid
-  check(!pg::Proposal(0.0, 1.0, 3).valid() && !pg::Proposal(1.0, kInf, 3).valid() &&
-            !pg::Proposal(-1.0, 1.0, 3).valid() && !pg::Proposal(1.0, std::nan(""), 3).valid(),
-        "pgdensity: a proposal with a stated K and a bad b or psi is invalid");
-  check(pg::Proposal(2.5, 1.0).valid(), "pgdensity: a proposal the rule builds is valid");
-  ext_rng_destroy(rng);
 }
 
 /// The uniform's thresholds under the worst library (A2s): for l anywhere
@@ -556,14 +385,14 @@ void testThresholds() {
       while (std::fabs(dist(std::nextafter(hi, kInf))) <= lim) hi = std::nextafter(hi, kInf);
       ++n;
       if (side == 0) {
-        outside += dist(pg::logWidenUp(lo)) < -tolRef;
-        double s = dist(pg::logWidenUp(hi));
+        outside += dist(pg::interval::libraryUp(lo)) < -tolRef;
+        double s = dist(pg::interval::libraryUp(hi));
         worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
         wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
         ownOutside += dist(U.logUpperUp()) < -tolRef;
       } else {
-        outside += dist(pg::logWidenDown(hi)) > tolRef;
-        double s = -dist(pg::logWidenDown(lo));
+        outside += dist(pg::interval::libraryDown(hi)) > tolRef;
+        double s = -dist(pg::interval::libraryDown(lo));
         worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
         wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
         ownOutside += dist(U.logLowerDown()) > tolRef;
@@ -589,8 +418,8 @@ void testThresholds() {
   int nExact = 0, short_ = 0;
   auto exact = [&](double l) {
     nExact += 2;
-    short_ += !enough(pg::logWidenUp(l) - l, l);
-    short_ += !enough(l - pg::logWidenDown(l), l);
+    short_ += !enough(pg::interval::libraryUp(l) - l, l);
+    short_ += !enough(l - pg::interval::libraryDown(l), l);
   };
   for (int k = -60; k < 7; ++k) {
     double a = -std::ldexp(1.0, k), c = a;
@@ -916,8 +745,7 @@ void runPgdensityTests() {
   testResidual();
   testFloor(radF, midF);
   testReach();
-  testStep();
-  testDecision();
+  testUniformInterval();
   testThresholds();
   testNonFinite();
   testSmallOperands();

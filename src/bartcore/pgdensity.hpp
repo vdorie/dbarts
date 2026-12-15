@@ -356,7 +356,7 @@ inline double logUpper(double value, double magnitude) {
 }
 
 /// Rounds rho down to 24 significant bits: then rho y and y^2 are exact for
-/// the nodes' y = k h (h with 4 significant bits, k < 2^20).
+/// the nodes' y = k h (h with 4 significant bits, k < 2^22).
 inline double roundDown24(double v) {
   int e;
   double f = std::frexp(v, &e);
@@ -388,21 +388,24 @@ struct LevelSettings {
   int cellsMax;
   int maxDepth;
   int targetBits;
+  long maxNodes;  // the main sum's and the node-by-node tail's limit, at most 2^22
 };
 
 /// Level 0, one line each side at rho/2, 10 to 40 cells, no splitting;
 /// level 1, two lines each side, 32 cells, two levels of splitting; level 2,
-/// the full default. The q family's default uses fewer lines and cells.
+/// the full default, its node limit raised to 2^22, the largest at which the
+/// nodes stay exact (roundDown24). The q family's default uses fewer lines
+/// and cells.
 inline constexpr int kNumLevels = 3;
 inline constexpr LevelSettings kLevelsF[kNumLevels] = {
-  {{0.5}, 1, {-0.5}, 1, 10, 40, 0, 56},
-  {{0.5, 0.2}, 2, {-0.5, 1.0}, 2, 32, 32, 2, 60},
-  {{0.5, 0.2, 0.05, 0.01}, 4, {-0.5, -1.0, -0.1, 0.25, 1.0, 4.0}, 6, 200, 3000, 3, 64},
+  {{0.5}, 1, {-0.5}, 1, 10, 40, 0, 56, 1L << 20},
+  {{0.5, 0.2}, 2, {-0.5, 1.0}, 2, 32, 32, 2, 60, 1L << 20},
+  {{0.5, 0.2, 0.05, 0.01}, 4, {-0.5, -1.0, -0.1, 0.25, 1.0, 4.0}, 6, 200, 3000, 3, 64, 1L << 22},
 };
 inline constexpr LevelSettings kLevelsQ[kNumLevels] = {
-  {{0.5}, 1, {-0.5}, 1, 10, 40, 0, 56},
-  {{0.5, 0.2}, 2, {-0.5, 1.0}, 2, 32, 32, 2, 60},
-  {{0.5, 0.2, 0.05}, 3, {-0.5, -0.1, 0.25, 1.0}, 4, 100, 600, 3, 64},
+  {{0.5}, 1, {-0.5}, 1, 10, 40, 0, 56, 1L << 20},
+  {{0.5, 0.2}, 2, {-0.5, 1.0}, 2, 32, 32, 2, 60, 1L << 20},
+  {{0.5, 0.2, 0.05}, 3, {-0.5, -0.1, 0.25, 1.0}, 4, 100, 600, 3, 64, 1L << 22},
 };
 
 /// Counts of the work an evaluation did, for the timing harness and the
@@ -1631,7 +1634,7 @@ Enclosure logDensity(const F& fam, int level, EvalCounts* counts = nullptr) {
   long k = 0;
   for (;;) {
     ++k;
-    if (k >= (1L << 20)) return Enclosure{};
+    if (k >= s.maxNodes) return Enclosure{};
     const double y = k * h;
     CBall E = fam.nodeExponent(y);
     if (!std::isfinite(E.r) || !std::isfinite(E.re)) return Enclosure{};
@@ -1684,7 +1687,7 @@ Enclosure logDensity(const F& fam, int level, EvalCounts* counts = nullptr) {
     long kk = N;
     for (;;) {
       ++kk;
-      if (kk - N > 400000 || kk >= (1L << 20)) break;
+      if (kk - N > 400000 || kk >= s.maxNodes) break;
       const double y = kk * h;
       if ((kk - N) % 16 == 1 && y >= yW) {
         double t = fam.farTail(y, h);
@@ -1798,17 +1801,26 @@ inline double ruleD(double psi, int K) {
   return s + (m * m / v) * std::log1p(-d1 / beta);
 }
 
+/// The K rule's search limit.
+inline constexpr int kMaxRuleTerms = 1 << 20;
+
 /// The smallest K with b D(psi, K) <= tol: a guess from D's leading order,
-/// then an exponential search and bisection (D decreasing in K). -1 when no K
-/// up to 2^20 passes, or b or psi is not finite or b is not positive.
+/// clamped to [1, 2^20] before its cast, then an exponential search and
+/// bisection (D decreasing in K). A K whose D is not finite fails. -1 when
+/// no K up to 2^20 passes, or b, psi or psi^2 / 2 is not finite or b is not
+/// positive.
 inline int ruleK(double b, double psi, double tol = 0.01) {
   if (!(b > 0.0) || !std::isfinite(b) || !std::isfinite(psi)) return -1;
   const double sigma = (0.5 * psi) * psi;
+  if (!std::isfinite(sigma)) return -1;
   const double d1 = detail::targetRate(1, sigma);
   const double pi6 = kPiSquared * kPiSquared * kPiSquared;
-  int guess = static_cast<int>(std::ceil(std::pow(b * d1 * d1 * d1 * 0.0037 / (tol * pi6), 0.2)));
-  guess = std::max(1, std::min(guess, 1 << 20));
-  auto passes = [&](int K) { return b * ruleD(psi, K) <= tol; };
+  const double guessD = std::ceil(std::pow(b * d1 * d1 * d1 * 0.0037 / (tol * pi6), 0.2));
+  const int guess = guessD >= 1.0 ? static_cast<int>(std::min(guessD, double{kMaxRuleTerms})) : 1;
+  auto passes = [&](int K) {
+    const double D = ruleD(psi, K);
+    return std::isfinite(D) && b * D <= tol;
+  };
   int lo, hi;  // lo fails (or 0), hi passes
   if (passes(guess)) {
     hi = guess;
@@ -1823,12 +1835,12 @@ inline int ruleK(double b, double psi, double tol = 0.01) {
   } else {
     lo = guess;
     int step = 1;
-    hi = lo + step;
-    while (!passes(hi)) {
+    for (;;) {
+      if (lo >= kMaxRuleTerms) return -1;
+      hi = std::min(lo + step, kMaxRuleTerms);
+      if (passes(hi)) break;
       lo = hi;
       step *= 2;
-      hi = lo + step;
-      if (hi > (1 << 20)) return -1;
     }
   }
   while (hi - lo > 1) {
@@ -1838,43 +1850,51 @@ inline int ruleK(double b, double psi, double tol = 0.01) {
   return hi;
 }
 
+/// The proposal's number of terms where the K rule finds none.
+inline constexpr int kCappedTerms = 1024;
+
 /// One row's proposal for PG(b, psi).
 class Proposal {
  public:
   Proposal() = default;
   Proposal(double b, double psi, int K = 0) { build(b, psi, K); }
 
-  /// Builds the proposal at the rule's K, or at K when positive. Where the
-  /// rule finds no K (or b or psi is out of range) the proposal is invalid:
-  /// it draws NaN and the step returns a close call.
+  /// Builds the proposal at K when positive, else at the rule's K, else, where
+  /// the rule finds none, at the cap. The proposal is invalid where b is not
+  /// positive and finite, psi^2 / 2 is not finite, or the guard fails: alpha
+  /// and beta finite, alpha > 0 and beta > r_1. An invalid proposal draws NaN
+  /// and its step is a close call.
   void build(double b, double psi, int K = 0) {
     b_ = b;
     psi_ = std::fabs(psi);
-    K_ = K > 0 ? K : ruleK(b, psi_);
-    valid_ = K_ >= 1 && b > 0.0 && std::isfinite(b) && std::isfinite(psi_);
+    const double sigma = (0.5 * psi_) * psi_;
+    valid_ = b > 0.0 && std::isfinite(b) && std::isfinite(sigma);
+    K_ = K > 0 ? K : (valid_ ? ruleK(b, psi_) : -1);
+    if (K_ < 1 && valid_) K_ = kCappedTerms;
+    if (valid_) {
+      rates_.resize(K_ + 1);
+      shapes_.assign(K_ + 1, b);
+      for (int k = 1; k <= K_; ++k) rates_[k - 1] = detail::targetRate(k, sigma);
+      // r_1 below d_1: the rate's relative rounding error is at most about
+      // 3.7 u, so a reduction by 2^-50 = 8 u clears it
+      rates_[0] *= 1.0 - 0x1p-50;
+      const double m = detail::tailPowerSum(K_, sigma, 1);
+      const double v = detail::tailPowerSum(K_, sigma, 2);
+      alpha_ = b * m * m / v;
+      beta_ = m / v;
+      shapes_[K_] = alpha_;
+      rates_[K_] = beta_;
+      valid_ = std::isfinite(alpha_) && std::isfinite(beta_) && alpha_ > 0.0 && beta_ > rates_[0];
+    }
     if (!valid_) {
       K_ = 0;
       rates_.assign(1, kNaN);
       shapes_.assign(1, b);
       alpha_ = beta_ = kNaN;
-      return;
     }
-    const double sigma = (0.5 * psi_) * psi_;
-    rates_.resize(K_ + 1);
-    shapes_.assign(K_ + 1, b);
-    for (int k = 1; k <= K_; ++k) rates_[k - 1] = detail::targetRate(k, sigma);
-    // r_1 below d_1: the rate's relative rounding error is at most about
-    // 3.7 u, so a reduction by 2^-50 = 8 u clears it
-    rates_[0] *= 1.0 - 0x1p-50;
-    const double m = detail::tailPowerSum(K_, sigma, 1);
-    const double v = detail::tailPowerSum(K_, sigma, 2);
-    alpha_ = b * m * m / v;
-    beta_ = m / v;
-    shapes_[K_] = alpha_;
-    rates_[K_] = beta_;
   }
 
-  /// False where the rule found no K, or b or psi is out of range.
+  /// False where b or psi is out of range or the guard fails.
   bool valid() const { return valid_; }
   double shape() const { return b_; }
   double psi() const { return psi_; }
@@ -1906,163 +1926,6 @@ class Proposal {
   std::vector<double> rates_;
   std::vector<double> shapes_;
 };
-
-// ---------------------------------------------------------------------------
-// The one-row step.
-
-/// The step floor, a bound on the chance of a close call: twice the
-/// half-width of log r as stepRow forms it (the four radii, each density's
-/// largest taken twice, plus 4 u times the sum of the four |mid|, each
-/// density's largest |log| taken twice), each threshold's slack (the
-/// library's log error, the widening and its rounding, (2 u_L + 2 u) |log U|
-/// + 2^-1000 to first order; U |log U| <= 1/e, so under 2 u_L of U's measure
-/// for both), and the uniform's grain.
-inline double stepFloor(double radF, double radQ, double midF, double midQ, int beta = 53) {
-  return 2.0 * up(2.0 * radF + 2.0 * radQ + 4.0 * kU * (2.0 * midF + 2.0 * midQ)) +
-         2.0 * kLibRelErr + 0x1p-999 + std::ldexp(1.0, 1 - beta);
-}
-
-/// 32-bit words from an ext_rng: the Mersenne Twister's uniform is w 2^-32
-/// exactly (the zero fixup floors back to 0), so u 2^32 recovers the word.
-/// Only that algorithm gives uniform words.
-struct ExtRngWordSource {
-  ext_rng* rng;
-  std::uint32_t operator()() {
-    return static_cast<std::uint32_t>(ext_rng_simulateContinuousUniform(rng) * 4294967296.0);
-  }
-};
-
-/// The widening of the library's log for a bound on log v, l within
-/// u_L |log v| of it (A2s): c = (u_L + u + 2^-98) |l|. |log v| <= |l| /
-/// (1 - u_L), so c covers l's error with u |l| to spare, less second-order
-/// terms (at most 27 u^2 |l|, below 2^-98 |l|), and that covers the
-/// rounding of l +- c (at most u (|l| + c)): the bound rounds outward. The
-/// slack, (2 u_L + 2 u) |log v| to first order, keeps the step floor's
-/// 2 u_L for both thresholds (U |log U| <= 1/e).
-inline constexpr double kLogWiden = kLibRelErr + kU + 0x1p-98;  // exact
-
-/// An upper bound on log v from the library's l = log v.
-inline double logWidenUp(double l) { return l + kLogWiden * std::fabs(l) + 0x1p-1000; }
-/// A lower bound on log v from the library's l = log v.
-inline double logWidenDown(double l) { return l - kLogWiden * std::fabs(l) - 0x1p-1000; }
-
-/// A uniform known to lie in [lower, upper) = [k 2^-53, (k + 1) 2^-53).
-struct UniformInterval {
-  std::uint64_t k = 0;
-  double lower() const { return std::ldexp(static_cast<double>(k), -53); }
-  double upper() const { return std::ldexp(static_cast<double>(k + 1), -53); }
-  /// An upper bound on log(upper()).
-  double logUpperUp() const { return logWidenUp(std::log(upper())); }
-  /// A lower bound on log(lower()); -inf at k = 0.
-  double logLowerDown() const {
-    if (k == 0) return -kInf;
-    return logWidenDown(std::log(lower()));
-  }
-};
-
-template <class WordSource>
-UniformInterval drawUniformInterval(WordSource& words) {
-  std::uint64_t w1 = words();
-  std::uint64_t w2 = words();
-  return UniformInterval{(w1 << 21) | (w2 >> 11)};
-}
-
-struct StepWorkspace {
-  TargetDensity fx, fy;
-  GammaSumDensity qx, qy;
-};
-
-struct StepResult {
-  double omega = 0.0;
-  bool accepted = false;
-  bool closeCall = false;
-  int level = 0;  // the last level evaluated
-};
-
-enum class Verdict { accept, keep, undecided };
-
-/// One level's verdict from the enclosures of log f(y), log q(x), log f(x)
-/// and log q(y): accept when log r's lower end is at least accTh, keep when
-/// its upper end is at most keepTh, undecided otherwise or when any
-/// enclosure is not finite.
-inline Verdict decideLevel(const Enclosure& efy, const Enclosure& eqx, const Enclosure& efx,
-                           const Enclosure& eqy, double accTh, double keepTh) {
-  if (!(efy.finite() && eqx.finite() && efx.finite() && eqy.finite())) return Verdict::undecided;
-  double mid = (efy.mid + eqx.mid) - (efx.mid + eqy.mid);
-  double rad = up(efy.rad + eqx.rad + efx.rad + eqy.rad +
-                  4.0 * kU * (std::fabs(efy.mid) + std::fabs(eqx.mid) + std::fabs(efx.mid) +
-                              std::fabs(eqy.mid)));
-  if (mid - rad >= accTh) return Verdict::accept;
-  if (mid + rad <= keepTh) return Verdict::keep;
-  return Verdict::undecided;
-}
-
-/// The step's decision from the current point x, the draw y and the
-/// uniform: a close call when y is not a positive finite value; otherwise
-/// prepare(), then levels until one decides, each level(l, e) intersecting
-/// into e[0..3] the enclosures of log f(y), log q(x), log f(x) and log q(y);
-/// undecided at the last level keeps x as a close call.
-template <class Prepare, class Level>
-StepResult decideStep(double x, double y, const UniformInterval& U, Prepare&& prepare, Level&& level) {
-  StepResult res;
-  res.omega = x;
-  if (!(y > 0.0) || !std::isfinite(y)) {
-    res.closeCall = true;
-    return res;
-  }
-  prepare();
-  const double accTh = std::min(0.0, U.logUpperUp());
-  const double keepTh = U.logLowerDown();
-  Enclosure e[4];
-  for (int l = 0; l < kNumLevels; ++l) {
-    res.level = l;
-    level(l, e);
-    const Verdict v = decideLevel(e[0], e[1], e[2], e[3], accTh, keepTh);
-    if (v == Verdict::accept) {
-      res.omega = y;
-      res.accepted = true;
-      return res;
-    }
-    if (v == Verdict::keep) return res;
-  }
-  res.closeCall = true;
-  return res;
-}
-
-/// One independence Metropolis-Hastings step for PG(b, psi) from the
-/// current point x: a proposal draw y, a uniform interval, then levels until
-/// log r = log f(y) + log q(x) - log f(x) - log q(y) is certified above the
-/// uniform's log (accept) or below it (keep); undecided at the last level,
-/// or an invalid proposal, keeps x as a close call.
-template <class WordSource>
-StepResult stepRow(const Proposal& prop, double x, ext_rng* rng, WordSource& words,
-                   StepWorkspace& ws) {
-  if (!prop.valid()) {
-    StepResult res;
-    res.omega = x;
-    res.closeCall = true;
-    return res;
-  }
-  const double y = prop.draw(rng);
-  const UniformInterval U = drawUniformInterval(words);
-  auto prepare = [&]() {
-    ws.fx.setParameters(prop.shape(), prop.psi());
-    ws.fy.setParameters(prop.shape(), prop.psi());
-    ws.fx.prepare(x);
-    ws.fy.prepare(y);
-    prop.density(ws.qx);
-    prop.density(ws.qy);
-    ws.qx.prepare(x);
-    ws.qy.prepare(y);
-  };
-  auto level = [&](int l, Enclosure* e) {
-    e[0] = intersect(e[0], logDensity(ws.fy, l));
-    e[1] = intersect(e[1], logDensity(ws.qx, l));
-    e[2] = intersect(e[2], logDensity(ws.fx, l));
-    e[3] = intersect(e[3], logDensity(ws.qy, l));
-  };
-  return decideStep(x, y, U, prepare, level);
-}
 
 }  // namespace pgdensity
 }  // namespace bartcore

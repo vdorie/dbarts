@@ -113,8 +113,18 @@ void testIntervalRounding() {
     const double v = std::ldexp(unit(g), expo(g));
     return (g() & 1u) ? -v : v;
   };
-  const double edges[] = {0.0, 1.0, -1.0, 0x1p-1074, -0x1p-1074, 0x1p-1022,
-                          -0x1p-1022, 1e300, -1e300, 0x1.fffffffffffffp+0};
+  const double edges[] = {
+    0.0,
+    1.0,
+    -1.0,
+    0x1p-1074,
+    -0x1p-1074,
+    0x1p-1022,
+    -0x1p-1022,
+    1e300,
+    -1e300,
+    0x1.fffffffffffffp+0
+  };
   const int numEdges = static_cast<int>(countOf(edges));
   int bad[4] = {0, 0, 0, 0};
   for (int i = 0; i < 20000 + numEdges * numEdges; ++i) {
@@ -141,10 +151,12 @@ void testIntervalRounding() {
     }
   }
   // the four products of the ends, the least and largest stepped out
-  const pg::Interval m = iv::mul(pg::Interval{-2.0, 3.0}, pg::Interval{-5.0, 7.0});
+  const pg::Interval m =
+    iv::mul(pg::Interval{-2.0, 3.0}, pg::Interval{-5.0, 7.0});
   check(
     bad[0] == 0 && bad[1] == 0 && bad[2] == 0 && bad[3] == 0 &&
-      m.lo == std::nextafter(-15.0, -kInf) && m.hi == std::nextafter(21.0, kInf),
+      m.lo == std::nextafter(-15.0, -kInf) &&
+      m.hi == std::nextafter(21.0, kInf),
     "pgdraw: add, sub, mul and div step each end outward past the rounded "
     "result, the exact result inside"
   );
@@ -186,8 +198,9 @@ void testIntervalRounding() {
     double lo, loErr, hi, hiErr;
     twoSum(mid, -rad, lo, loErr);
     twoSum(mid, rad, hi, hiErr);
-    encBad += !(r.lo < lo && (lo - r.lo) + loErr >= 0.0 && hi < r.hi &&
-                (r.hi - hi) - hiErr >= 0.0);
+    encBad +=
+      !(r.lo < lo && (lo - r.lo) + loErr >= 0.0 && hi < r.hi &&
+        (r.hi - hi) - hiErr >= 0.0);
   }
   pg::Enclosure none;
   const pg::Interval w = iv::enclosure(none);
@@ -361,32 +374,35 @@ void testProposals() {
 
 /// Thresholds of a uniform at u, as drawUniformInterval's would be: an
 /// accept from log u up, a reject from log u down.
-struct Thresholds {
-  double acc, keep;
-};
-Thresholds thresholdsAt(double u) {
+pg::Thresholds thresholdsAt(double u) {
   const double l = std::log(u);
-  return Thresholds{
+  return pg::Thresholds{
     std::min(0.0, l + 1e-12 * std::fabs(l)),
     l - 1e-12 * std::fabs(l)
   };
 }
 
 void testDecisionPins() {
-  const Thresholds tiny = thresholdsAt(1e-300);
+  const pg::Thresholds tiny = thresholdsAt(1e-300);
 
   // phi 0.5 at y >= 9: the closed ends decide with no series, and where they
   // do not the try is a close call, not a loop
-  pg::TryDecision d =
-    pg::decideTry(0.5, 0.0, false, 20.0, tiny.acc, tiny.keep, 0.0);
+  pg::TryDecision d = pg::decideTry(0.5, 0.0, false, 20.0, tiny, 0.0);
   check(
-    d.verdict == pg::TryVerdict::accept && d.terms == 0,
+    d.verdict == pg::Verdict::accept && d.terms == 0,
     "pgdraw: phi 0.5 at y 20 and U 1e-300 is accepted by the closed lower end"
   );
   const pg::Interval at20 = pg::logGClosed(0.5, 20.0);
-  d = pg::decideTry(0.5, 0.0, false, 20.0, at20.hi, at20.lo - 1.0, 0.0);
+  d = pg::decideTry(
+    0.5,
+    0.0,
+    false,
+    20.0,
+    pg::Thresholds{at20.hi, at20.lo - 1.0},
+    0.0
+  );
   check(
-    d.verdict == pg::TryVerdict::undecided,
+    d.verdict == pg::Verdict::undecided,
     "pgdraw: phi 0.5 at y 20 with U inside the closed ends is a close call"
   );
   check(
@@ -400,18 +416,24 @@ void testDecisionPins() {
     std::isfinite(lowerAt6),
     "pgdraw: the closed lower end at phi 0.5, y 6 is finite"
   );
-  d =
-    pg::decideTry(0.5, 0.0, false, 6.0, lowerAt6 - 1e-6, lowerAt6 - 2e-6, 0.0);
+  d = pg::decideTry(
+    0.5,
+    0.0,
+    false,
+    6.0,
+    pg::Thresholds{lowerAt6 - 1e-6, lowerAt6 - 2e-6},
+    0.0
+  );
   check(
-    d.verdict == pg::TryVerdict::accept && d.terms == 0,
+    d.verdict == pg::Verdict::accept && d.terms == 0,
     "pgdraw: phi 0.5 at y 6 is accepted by the closed lower end, before any "
     "term"
   );
 
   // b 2 at y 50: the series cannot reach log g near -250; one evaluator call
-  d = pg::decideTry(2.0, 0.0, false, 50.0, tiny.acc, tiny.keep, 0.0);
+  d = pg::decideTry(2.0, 0.0, false, 50.0, tiny, 0.0);
   check(
-    d.verdict == pg::TryVerdict::accept && d.evaluatorCalls == 1,
+    d.verdict == pg::Verdict::accept && d.evaluatorCalls == 1,
     "pgdraw: b 2 at y 50 and U 1e-300 is accepted after one evaluator call"
   );
   check(
@@ -421,44 +443,44 @@ void testDecisionPins() {
   std::printf("pgdraw: b 2 at y 50 took %d terms\n", d.terms);
 
   // b 2 at y 100: the terms still move the sum at 64, so the budget ends it
-  d = pg::decideTry(2.0, 0.0, false, 100.0, tiny.acc, tiny.keep, 0.0);
+  d = pg::decideTry(2.0, 0.0, false, 100.0, tiny, 0.0);
   check(
     d.terms == pg::LeftSeries::kMaxTerms && d.evaluatorCalls == 1,
     "pgdraw: b 2 at y 100 spends the 64-term budget, then calls the evaluator"
   );
   check(
-    d.verdict == pg::TryVerdict::accept,
+    d.verdict == pg::Verdict::accept,
     "pgdraw: b 2 at y 100 and U 1e-300 is accepted"
   );
 
   // the Levy form's tilt: g(1e-3) is near 1 at b 1e-10, the tilt e^-500
-  const Thresholds half = thresholdsAt(0.5);
-  d = pg::decideTry(1e-10, 1e3, true, 1e-3, half.acc, half.keep, 0.0);
+  const pg::Thresholds half = thresholdsAt(0.5);
+  d = pg::decideTry(1e-10, 1e3, true, 1e-3, half, 0.0);
   check(
-    d.verdict == pg::TryVerdict::reject,
+    d.verdict == pg::Verdict::reject,
     "pgdraw: the Levy form's tilt rejects y 1e-3 at b 1e-10, psi 1e3"
   );
-  d = pg::decideTry(1e-10, 0.0, true, 1e-3, half.acc, half.keep, 0.0);
+  d = pg::decideTry(1e-10, 0.0, true, 1e-3, half, 0.0);
   check(
-    d.verdict == pg::TryVerdict::accept,
+    d.verdict == pg::Verdict::accept,
     "pgdraw: without a tilt y 1e-3 at b 1e-10 is accepted"
   );
   // its value: at U 1/2 the tilt psi^2 y / 2 decides each side of log 2
-  d = pg::decideTry(1e-10, 1e3, true, 1.3e-6, half.acc, half.keep, 0.0);
+  d = pg::decideTry(1e-10, 1e3, true, 1.3e-6, half, 0.0);
   check(
-    d.verdict == pg::TryVerdict::accept,
+    d.verdict == pg::Verdict::accept,
     "pgdraw: the tilt at psi^2 y / 2 = 0.65 accepts at U 1/2"
   );
-  d = pg::decideTry(1e-10, 1e3, true, 1.5e-6, half.acc, half.keep, 0.0);
+  d = pg::decideTry(1e-10, 1e3, true, 1.5e-6, half, 0.0);
   check(
-    d.verdict == pg::TryVerdict::reject,
+    d.verdict == pg::Verdict::reject,
     "pgdraw: the tilt at psi^2 y / 2 = 0.75 rejects at U 1/2"
   );
 
   // +inf is rejected before any term
-  d = pg::decideTry(0.5, 0.0, true, kInf, half.acc, half.keep, 0.0);
+  d = pg::decideTry(0.5, 0.0, true, kInf, half, 0.0);
   check(
-    d.verdict == pg::TryVerdict::reject && d.terms == 0,
+    d.verdict == pg::Verdict::reject && d.terms == 0,
     "pgdraw: a draw of +inf is rejected outright"
   );
 }
@@ -639,8 +661,11 @@ void testSelector() {
   // from b 1e6, is inside; the next shape up is outside
   const double b01 = shapeAtExactly(0.01, 4.0);
   const double b05 = shapeAtExactly(0.5, 14.6);
-  std::printf("pgdraw: region (I)'s edges at b %a (psi 4) and %a (psi 14.6)\n",
-              b01, b05);
+  std::printf(
+    "pgdraw: region (I)'s edges at b %a (psi 4) and %a (psi 14.6)\n",
+    b01,
+    b05
+  );
   check(
     b01 > 0.0 && b05 >= 1e6 && pg::inRejectionRegion(b01, 4.0) &&
       !pg::inRejectionRegion(std::nextafter(b01, kInf), 4.0) &&

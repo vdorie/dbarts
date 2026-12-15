@@ -130,21 +130,16 @@ inline double levyDraw(double b, double z) {
   return h * h;
 }
 
-/// A try's verdict: the proposal accepted, rejected, or neither certified,
-/// which the draw keeps as a close call.
-enum class TryVerdict { accept, reject, undecided };
-
-/// One try's verdict and the work it took.
+/// One try's verdict, an undecided try kept by the draw as a close call, and
+/// the work it took.
 struct TryDecision {
-  TryVerdict verdict = TryVerdict::undecided;
+  Verdict verdict = Verdict::undecided;
   int terms = 0;          ///< left-series terms formed
   int evaluatorCalls = 0; ///< calls of the contour evaluator of log f_0
 };
 
 /// Decides U <= g(y), or U <= exp(-psi^2 y / 2) g(y) under the Levy form, from
-/// the thresholds accTh (an accept when log g's lower end reaches it) and
-/// keepTh (a reject when its upper end is at most it), intersecting the
-/// enclosures of log g in order:
+/// the uniform's thresholds, intersecting the enclosures of log g in order:
 ///
 /// 1. where y >= 9 or y >= 1 + 2/b, the target's bounds at psi 0: the upper
 ///    end, and at b <= 1 the lower end; at b <= 1 and y >= 9 a try they leave
@@ -161,14 +156,13 @@ inline TryDecision decideTry(
   double absPsi,
   bool levy,
   double y,
-  double accTh,
-  double keepTh,
+  const Thresholds& thresholds,
   double testWiden
 ) {
   using namespace interval;
   TryDecision d;
   if (!(y < kInf)) {
-    d.verdict = TryVerdict::reject;
+    d.verdict = Verdict::reject;
     return d;
   }
   // the Levy form's tilt psi^2 y / 2 as (|psi| / 2)(|psi| y), which neither
@@ -179,22 +173,17 @@ inline TryDecision decideTry(
            : point(0.0);
   Interval logG{-kInf, 0.0};
   auto judge = [&](double lo, double hi) {
-    logG.lo = std::max(logG.lo, lo);
-    logG.hi = std::min(logG.hi, hi);
+    logG = meet(logG, Interval{lo, hi});
     Interval e = tilted ? sub(logG, tilt) : logG;
     if (testWiden > 0.0)
       e = Interval{nextDown(e.lo - testWiden), nextUp(e.hi + testWiden)};
-    if (e.lo >= accTh)
-      return TryVerdict::accept;
-    if (e.hi <= keepTh)
-      return TryVerdict::reject;
-    return TryVerdict::undecided;
+    return decide(e, thresholds);
   };
 
   if (y >= 9.0 || y >= 1.0 + 2.0 / b) {
     const Interval closed = logGClosed(b, y);
     d.verdict = judge(closed.lo, closed.hi);
-    if (d.verdict != TryVerdict::undecided || (b <= 1.0 && y >= 9.0))
+    if (d.verdict != Verdict::undecided || (b <= 1.0 && y >= 9.0))
       return d;
   }
 
@@ -205,7 +194,7 @@ inline TryDecision decideTry(
       d.terms = series.terms();
       const Interval logBracket = log(Interval{series.lower(), series.upper()});
       d.verdict = judge(logBracket.lo, logBracket.hi);
-      if (d.verdict != TryVerdict::undecided)
+      if (d.verdict != Verdict::undecided)
         return d;
     }
   }
@@ -215,18 +204,14 @@ inline TryDecision decideTry(
     f0.prepare(y);
     const Interval logA0 = logLeadTerm(b, y);
     ++d.evaluatorCalls;
-    Enclosure e;
     for (int level = 0; level < kNumLevels; ++level) {
-      e = intersect(e, logDensity(f0, level));
-      if (!e.finite())
-        continue;
-      const Interval logRatio = sub(enclosure(e), logA0);
+      const Interval logRatio = sub(enclosure(logDensity(f0, level)), logA0);
       d.verdict = judge(logRatio.lo, logRatio.hi);
-      if (d.verdict != TryVerdict::undecided)
+      if (d.verdict != Verdict::undecided)
         return d;
     }
   }
-  d.verdict = TryVerdict::undecided;
+  d.verdict = Verdict::undecided;
   return d;
 }
 
@@ -267,20 +252,13 @@ FreshDraw drawRejection(
     }
     y = std::max(y, kSmallestDraw);
     const UniformInterval U = drawUniformInterval(words);
-    const TryDecision d = decideTry(
-      b,
-      absPsi,
-      levy,
-      y,
-      std::min(0.0, U.logUpperUp()),
-      U.logLowerDown(),
-      testWiden
-    );
-    if (d.verdict == TryVerdict::accept) {
+    const TryDecision d =
+      decideTry(b, absPsi, levy, y, U.thresholds(), testWiden);
+    if (d.verdict == Verdict::accept) {
       r.omega = y;
       return r;
     }
-    if (d.verdict == TryVerdict::undecided) {
+    if (d.verdict == Verdict::undecided) {
       r.closeCall = true;
       return r;
     }

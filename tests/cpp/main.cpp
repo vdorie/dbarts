@@ -5,8 +5,8 @@
 //   seed-count  an integer: the mutation fuzzer's seed count (default 3)
 //   suite       a name prefix (nmath, data, tree, scan, grow, moves,
 //               interaction, model, sampler, shape, facade, state, ensemble,
-//               monotone, level, alloc, frequency, pgdensity, pgdraw, sweep,
-//               marks, fuzz)
+//               monotone, level, alloc, frequency, pgdensity, pgdraw, pgstep,
+//               sweep, marks, fuzz)
 //               selecting only that suite; both arguments may appear in either
 //               order
 
@@ -87,6 +87,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "pgdensity")) runPgdensityTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgdraw")) runPgdrawTests();
+  // its own rngs; draws nothing from rngState
+  if (suiteSelected(filter, "pgstep")) runPgstepTests();
   // its own rngs, and it restores rngState
   if (suiteSelected(filter, "sweep")) runSweepCheckTests();
   // its own rngs, and draws nothing from rngState

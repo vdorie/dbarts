@@ -1,5 +1,5 @@
 // Times the certified accept-or-keep Polya-Gamma step on one row
-// (src/bartcore/pgdensity.hpp) against today's exact sum of b PG(1, psi)
+// (src/bartcore/pgstep.hpp) against today's exact sum of b PG(1, psi)
 // draws (ext_rng_simulatePolyaGamma), in one process on one core.
 //
 // Per |psi| in {0, 8, 50, 150} and b in {0.2, 1, 2.5, 16, 64, 1e3, 1e4, 1e5}:
@@ -9,8 +9,8 @@
 //   needs), the maximum over x = E + z sd, z in {-3, 0, 3} (E / 20 where that
 //   is not positive);
 // - the three-evaluation figure, c_R less the cost of log f at x, as a
-//   cache of log f at the current point would save it (the cache's own
-//   double-double update is not built and not charged);
+//   cache of log f at the current point saves it (the cache's own
+//   double-double update not charged);
 // - the proposal's build (K by the rule, the rates, the tail sums) alone, a
 //   part of c_R: psi moves every sweep, so a row builds its proposal each step;
 // - c_S, the sum's cost at whole b.
@@ -31,6 +31,7 @@
 #include <external/random.h>
 
 #include <bartcore/pgdensity.hpp>
+#include <bartcore/pgstep.hpp>
 
 namespace pg = bartcore::pgdensity;
 
@@ -129,7 +130,8 @@ int main(int argc, char** argv) {
         double t4 = timeIt(
           [&] {
             pg::Proposal p(b, psi);
-            pg::StepResult r = pg::stepRow(p, x, rng, words, ws);
+            pg::TargetCache none;  // four evaluations every step
+            pg::StepResult r = pg::stepRow(p, x, rng, words, ws, none);
             closeCalls += r.closeCall;
             sink = sink + r.omega;
           },

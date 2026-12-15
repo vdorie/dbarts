@@ -592,5 +592,7 @@ void runPgdensityTests();
 // The stateless Polya-Gamma draws and their bounds against reference tables;
 // own rngs.
 void runPgdrawTests();
+// The one-row Polya-Gamma step and the bounds it decides on; own rngs.
+void runPgstepTests();
 
 #endif  // TESTS_CPP_COMMON_HPP
