@@ -1,6 +1,6 @@
 # non-finite-sweep-check: a sweep that leaves a value not finite stops the fit; a diverged k warns; unread test predictions are skipped
 
-Status: S2 BUILT 2026-12-15, PLANNED the same day ([S2: reported values and rbart_vi's workers](#s2-reported-values-and-rbart_vis-workers)); LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
+Status: S2 FIXED 2026-12-15 after its review (LAND AFTER FIXES), BUILT and PLANNED the same day ([S2: reported values and rbart_vi's workers](#s2-reported-values-and-rbart_vis-workers)); LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
 blind critique (scratch/nfsc-crit/report.md, [Critique and revision](#critique-and-revision)). One engine slice
 holding two board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions
 (dec-B790), as the 2026-12-12 close-out ordered. Five calls change what a user sees; with the maintainer away they
@@ -197,13 +197,14 @@ by type. It carries the chain, the sweep, whether the sweep is a grow sweep and 
 its message, which is formed on the chain's own thread (snprintf, no R). Draft wording (dec-B920; the builder
 may make it plainer, and the reviewer asks for that where it fits):
 
-    the fit stopped at chain 2, sweep 912: the fitted values are no longer finite (k = 3.1e-09). A very large offset or a very small scale in k's prior can cause this.
+    the fit stopped at chain 2, sweep 912: the fitted values are no longer finite (k = 3.1e-09). A very large response or offset, or a very small k (or a very small scale in k's prior), can cause this.
 
 - The quantity reads "the fitted values", "sigma", "the fitted variances", or, for k's statistic, "k cannot be
   drawn, because the leaf values are too large or are not numbers". The last covers both a NaN and a sum of squares
   past the largest double, as at an offset of 1e300.
 - k is every forest's k in forest order ("k = 3.1e-09 and 0.52" for two). Under a fixed k the parenthesis reads
-  "k = 1e-12, fixed" and the cause sentence ends "or a very small k can cause this".
+  "k = 1e-12, fixed". S1 ended the cause sentence by the prior ("A very large offset or a very small scale in k's
+  prior" drawn, "or a very small k" fixed); S2 made it one sentence naming the response too (call S2-5).
 - The cause sentence is fixed text. Picking one cause by looking at the offset's size or k's value would be a
   threshold, which dec-B928 rules out.
 - The chain is counted from 1, as the callback's failure message counts it
@@ -683,7 +684,8 @@ to 18). Rejected: none.
 
 ## S2: reported values and rbart_vi's workers
 
-Status: PLANNED 2026-12-15 on main 0592c085b, branch nfsc-s2. The dbarts half of the board item's close-out
+Status: FIXED 2026-12-15 after its review (scratch/nfsc-s2-review/report.md, LAND AFTER FIXES), rebased onto main
+1c4ed96f0 with no conflict; BUILT and PLANNED the same day on main 0592c085b, branch nfsc-s2. The dbarts half of the board item's close-out
 2026-12-13 paragraph (threads 11 and 32 of scratch/close-out-2026-12-13/follow-ups/threads.md): dec-A563 marked
 planner's calls 2 and 25 "decided by dec-B928, a fix owed". The bartCause half is built in the bartCause round.
 
@@ -728,8 +730,9 @@ The totals read stays: multinomial reports a finite softmax for a total of -Inf,
 One computation. A new `Chain::formReportedFits()` writes the training fits exactly as storeSample did (each
 location's channel under the scale and shift, through the one kernel fitsWithoutOffset also uses, then the offset in
 a pass of its own) into a chain-owned buffer, n times the number of reported locations, and tests each value as its
-last pass writes it. firstNonFinite forms it and takes the result; storeSample copies the buffer into the result slab
-rather than computing it again. So the values checked are the bytes stored, under any floating-point contraction,
+last pass writes it. checkSweep forms it every sweep, before anything else, and passes the result to a const
+firstNonFinite; storeSample copies the buffer into the result slab rather than computing it again, so no early return
+in the check can leave it a sweep behind. The three helpers are private to Chain, beside allFinite. So the values checked are the bytes stored, under any floating-point contraction,
 and storeSample's write is bitwise what it was. sigma reads the existing `Chain::sigma()`
 (storeSample and fillDraw use it too), and the variance read multiplies by the same scale storeSample multiplies by,
 one rounding per value, through one helper that storeSample, currentVarianceFits and the check share.
@@ -745,7 +748,9 @@ gaussian cost is under the run-to-run spread; the multinomial softmax added at e
 20 trees until the sweep stopped forming the combined fits that nothing read there (builder's call 4).
 
 The error. No new quantity: an overflowing reported fit reads "the fitted values are no longer finite", a reported
-sigma "sigma", the reported variance "the fitted variances", with the existing fixed cause sentence (call S2-2).
+sigma "sigma", the reported variance "the fitted variances" (call S2-2). The reported reads make stops reachable
+from the response's size alone (a variance forest on a response scaled by 1e160, no offset, k fixed), so the cause
+sentence names the response too, one sentence for drawn and fixed k (call S2-5).
 The report names forest 0 for the reported fits, as it does for sigma and the variance surface.
 
 rbart_vi. Each worker runs one chain through `rbartViFitCaught`, which returns a chain's error as its condition with
@@ -754,6 +759,19 @@ chain order, inside `withFitCall(..., sys.call())`, so the classed error carries
 fields survive; any other chain error shows without a call, as xbart's do. The serial fallback and its
 dbartsFallbackWarning stay for a cluster that cannot start (makeCluster) and for clusterMap's own error, which now
 means a worker that could not run the chain at all (dbarts not loadable there, a lost connection).
+
+The workers' dbarts (review finding 6). A socket worker loads dbarts from its own library paths, so a session that
+loaded dbarts from a library the worker's defaults do not list first had its workers run another build; with the
+fallback gone for chain errors, that showed as an unclear error from inside the chain. rbart_vi's and xbart's socket
+workers now get the library the session's dbarts was loaded from first on their paths, ahead of the session's own
+(`useSessionLibrary`), before anything loads dbarts there. `sessionDbartsLibrary` reads it from the namespace's
+path, and returns NULL for a namespace loaded from a source tree (pkgload::load_all), whose path has no Meta
+directory and which no library holds. There no socket worker can load the session's build: rbart_vi goes straight to
+a forked cluster, which shares the session's dbarts (on Windows, where none starts, it falls back to one thread as a
+cluster that cannot start does), and xbart, whose socket workers are a choice (Windows, RStudio, Positron, R.app,
+or parallel = "socket"), runs the units in the session with a dbartsFallbackWarning rather than fork against that
+choice (builder's call 5). A cluster the caller passes to xbart as `cl` is not touched: its help says its workers
+must load the session's version.
 
 Scope, thread 33. Not closed here, each for a reason:
 
@@ -785,6 +803,14 @@ The maintainer is away; each is taken by recommendation.
   test offset, which no check reads; checking one and not the other would make them disagree. Alternative: check
   stored test predictions (and the variance surface's test rows) where a sweep predicts them, which stops a fit at
   its first kept draw for a test offset near the largest double.
+- S2-5. The cause sentence reads "A very large response or offset, or a very small k (or a very small scale in k's
+  prior), can cause this." for drawn and fixed k alike (review finding 3). dec-B928 asked for "an error naming the
+  likely cause (an extreme offset or k prior scale)"; the response is added because the reported reads stop fits whose
+  response alone overflows. Alternative: keep dec-B928's exact words, "A very large offset or a very small scale in
+  k's prior" (drawn) and "or a very small k" (fixed), and record the gap.
+- S2-6. rbart_vi's and xbart's socket workers load the session's dbarts, from the library it was loaded from; where
+  no library holds it (pkgload::load_all) rbart_vi forks and xbart runs in the session with a warning. Alternative:
+  record the gap, leaving workers to load whatever dbarts their own paths find first.
 
 ### Builder's calls
 
@@ -799,6 +825,9 @@ The maintainer is away; each is taken by recommendation.
    Before, a multinomial sweep formed its softmax there for no reader; with the check forming it again, a sweep
    paid two. The scratch it fills is output only (the next sweep's first forest rebuilds the category offset's
    slab), so no draw moves. Alternative: keep the unread softmax and the 2 percent.
+5. Under load_all, xbart's socket choice falls back to the session, not to a fork. Alternatives: fork anyway where
+   the platform allows (against the reason the socket was chosen); or load the source tree on each worker with
+   pkgload (an undeclared dependency on a development tool).
 
 ### Steps
 
@@ -822,7 +851,10 @@ run(5, 5) within the burn-in, which stores nothing (bart() records its burn-in d
 tell the two apart); `variance = TRUE` with y times 1e160 stops with "the fitted variances"; y times 1e150 still
 runs. test-rbart-multithreaded.R:
 rbart_vi with an offset of 1e300 on two chains and two threads raises dbartsNonFiniteSweepError with rbart_vi's call
-and no dbartsFallbackWarning (warnings counted with withCallingHandlers).
+and no dbartsFallbackWarning (warnings counted with withCallingHandlers); `rbartViFitCaught` returns a chain's error
+with its class and message and no call; a socket worker started with R_LIBS empty and given the session's library
+loads the namespace at the session's path. The cause sentence is pinned whole, fixed k in test-sweep-check.R and
+tests/cpp, drawn k in tests/cpp.
 
 ### Verification
 
@@ -844,6 +876,9 @@ Mutants (each must fail a named check; revert with `touch`):
    and the tests/cpp BCF reported case fail.
 7. rbart_vi's worker error goes back to the fallback: the two-thread rbart_vi case fails (a fallback warning, and
    the call is rbart_vi's only through the serial rerun).
+8. The review's R5 (the variance read under sigmaScale, not its square): test-sweep-check.R's 1e160 case fails.
+9. The review's J2 (rbartViFitCaught keeps the worker's call): the rbartViFitCaught unit case fails.
+10. useSessionLibrary sends nothing (its clusterCall dropped): the worker-library case fails.
 
 Timing, laptop (arm64, shared, load average 2 to 8), base scratch/libs/nfsc-s2-base against tip, shipped,
 alternating, one chain and thread, 100 burn-in and 400 kept sweeps; ratio of tip to base medians, 9 rounds each
