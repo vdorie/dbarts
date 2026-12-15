@@ -3118,8 +3118,11 @@ public:
 
       // a single forest reports its own fits; BCF the a mu + b_z tau blend,
       // formed again against the trees just drawn: the draw's pointer above
-      // aliases the same combiner scratch and held the pre-tree blend
-      const double* combined = combinedFits();
+      // aliases the same combiner scratch and held the pre-tree blend. Formed
+      // only for the sigma draw and the variance forest, which read it; the
+      // check forms the fits a draw reports itself
+      const double* combined =
+        sigmaIsFixed_ && !varianceForest_ ? nullptr : combinedFits();
 
       if (!sigmaIsFixed_)
         sigma_ = response_->drawSigma(rng_, combined, sigma_);
@@ -4122,10 +4125,8 @@ public:
           finalizeTotalFits(forest, forestY);
         }
 
-        const double* combined = combinedFits();
-
         if (!sigmaIsFixed_)
-          sigma_ = response_->drawSigma(rng_, combined, sigma_);
+          sigma_ = response_->drawSigma(rng_, combinedFits(), sigma_);
 
         if (combiner_) {
           combiner_->drawGlue(rng_, sigma_, y, weights, forests_);
