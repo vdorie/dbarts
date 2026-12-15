@@ -713,9 +713,10 @@
             fitted values, \code{sigma} or the fitted variances no longer
             finite, or the leaf values too large for \code{k} to be drawn.
             The error names the chain and the sweep. 0.9-34 went on silently: a probit or logistic fit with an
-            offset of about 1e154 or more returned a \code{k} of 0, and a
+            offset of about 1e154 or more returned a \code{k} of 0, a
             gaussian fit whose \code{sigma} overflowed returned an infinite
-            \code{sigma}.
+            \code{sigma}, and fitted values that overflowed only once the
+            offset was added came back infinite.
       \item Under a \code{k} prior with an infinite scale, such as
             \code{chi(1.5, Inf)}, a fit whose \code{k} grows without bound
             warns once, with class \code{dbartsKDivergenceWarning}, naming
@@ -1351,8 +1352,11 @@
             \code{data} is found in the calling environment, as documented,
             where 0.9-34 grouped by the first column of \code{data} without
             a warning; a seeded call leaves
-            the random stream as it found it; and \code{set.seed}
-            reproduces a multithreaded run at the same \code{n.threads}.
+            the random stream as it found it; \code{set.seed}
+            reproduces a multithreaded run at the same \code{n.threads};
+            and a chain that stops with an error on another thread raises
+            that error, where 0.9-34 warned and ran every chain again on
+            one thread.
       \item \code{makeModelMatrixFromDataFrame} keeps the missing value of
             an integer or logical column, or of an integer or logical
             matrix column, as \code{NA}. 0.9-34 turned it into

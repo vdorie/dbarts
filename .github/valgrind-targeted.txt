@@ -48,5 +48,6 @@ test-predict-code-channel.R       # predict on a test container with sparse bloc
 test-multithreaded.R              # n.threads > 1 fits
 test-rbart-multithreaded.R        # rbart_vi with threads
 test-bridge-exceptions.R          # C++ exception under a .Call entry becomes an R error
+test-sweep-check.R                # the sweep check's classed error: the run carrier, the flat route, front doors
 test-rbart-error.R                # rbart_vi error paths
 test-xbart-error.R                # xbart error paths
