@@ -2360,46 +2360,62 @@ public:
   /// vector.
   bool fitsWithoutOffset(double* out) {
     if (numReportedLocations() > 1) return false;
-    const double* src = combinedFits();
-    double scale = response_->fitScale();
-    double shift = response_->fitShift();
-    for (std::size_t i = 0; i < data_.numObservations; ++i)
-      out[i] = scale * src[i] + shift;
+    scaleAndShift(combinedFits(), data_.numObservations, response_->fitScale(),
+                  response_->fitShift(), out);
     return true;
   }
 
   /// Forms the training fits a draw reports in reportedFits_, one channel per
-  /// reported location, location-major: fitsWithoutOffset plus any offset at
-  /// one location; at several (multinomial's softmax) each channel under the
-  /// response's scale and shift. The sweep check reads them and storeSample
-  /// copies them, so a draw stores exactly the values the check passed.
-  void formReportedFits() {
+  /// reported location, location-major: each channel of the combined fits
+  /// under the response's scale and shift, as fitsWithoutOffset writes the
+  /// one, plus any offset; and returns whether every value is finite, tested
+  /// as the last pass writes it. The sweep check reads the result and
+  /// storeSample copies the values, so a draw stores exactly the values the
+  /// check passed.
+  bool formReportedFits() {
     const std::size_t n = data_.numObservations;
     const std::size_t numLocations = numReportedLocations();
     reportedFits_.resize(n * numLocations);
-    double* out = reportedFits_.data();
-    const double* offset = response_->offset();
-    // any offset is part of the fit, as in the test fits; its add stays a
-    // SEPARATE pass over the whole vector, never fused into the scale/shift
-    // loop: fusing would move the draws off their recorded bitwise class
-    if (numLocations == 1) {
-      fitsWithoutOffset(out);
-      if (offset != nullptr) misc_addVectorsInPlace(offset, n, out);
-      return;
-    }
-    // the branch fitsWithoutOffset refuses: probability channels rather than
-    // an additive location, so a per-observation offset add would be wrong
-    // here, but multinomial creation carries no offset and the pointer stays
-    // null
-    const double* combined = combiner_->combinedFits(forests_);
+    const double* combined = combinedFits();
     const double scale = response_->fitScale();
     const double shift = response_->fitShift();
+    // any offset is part of the fit, as in the test fits; its add stays a
+    // SEPARATE pass over the whole vector, never fused into the scale/shift
+    // loop: fusing would move the draws off their recorded bitwise class. A
+    // softmax's probability channels would take no per-observation offset,
+    // but multinomial creation carries none and the pointer stays null.
+    const double* offset = response_->offset();
+    bool finite = true;
     for (std::size_t loc = 0; loc < numLocations; ++loc) {
-      double* dst = out + loc * n;
-      const double* src = combined + loc * n;
-      for (std::size_t i = 0; i < n; ++i) dst[i] = scale * src[i] + shift;
-      if (offset != nullptr) misc_addVectorsInPlace(offset, n, dst);
+      double* out = reportedFits_.data() + loc * n;
+      bool written = scaleAndShift(combined + loc * n, n, scale, shift, out);
+      finite &= offset != nullptr ? addInPlace(offset, n, out) : written;
     }
+    return finite;
+  }
+
+  /// Writes \p scale times each of \p count values plus \p shift to \p out
+  /// and returns whether every value written is finite, tested as written.
+  static bool scaleAndShift(const double* values, std::size_t count,
+                            double scale, double shift, double* out) {
+    bool finite = true;
+    for (std::size_t i = 0; i < count; ++i) {
+      out[i] = scale * values[i] + shift;
+      finite &= std::fabs(out[i]) <= DBL_MAX;
+    }
+    return finite;
+  }
+
+  /// Adds each of \p count values to \p out and returns whether every sum
+  /// is finite, tested as written.
+  static bool addInPlace(const double* values, std::size_t count,
+                         double* out) {
+    bool finite = true;
+    for (std::size_t i = 0; i < count; ++i) {
+      out[i] += values[i];
+      finite &= std::fabs(out[i]) <= DBL_MAX;
+    }
+    return finite;
   }
 
   /// Forest f's per-predictor split usage, accumulated across its trees into
@@ -7735,9 +7751,7 @@ private:
         first += width;
       }
     }
-    formReportedFits();
-    if (!allFinite(reportedFits_.data(), reportedFits_.size()))
-      return {NonFiniteQuantity::fittedValues, 0};
+    if (!formReportedFits()) return {NonFiniteQuantity::fittedValues, 0};
     if (!sigmaIsFixed_ && !std::isfinite(sigma()))
       return {NonFiniteQuantity::sigma, 0};
     if (varianceForest_ && !allFinite(varianceForest_->combinedVariance.data(),
