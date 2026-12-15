@@ -1,6 +1,6 @@
 # approximate-draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: S1 landed on main (merge commit 5360145, dec-A561); S2a built on branch approximate-draws-2 ([S2a as built](#s2a-as-built)), awaiting review; S2 to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
+Status: S1 landed on main (merge commit 5360145, dec-A561); S2a built on branch approximate-draws-2 ([S2a as built](#s2a-as-built)), reviewed and fixed, awaiting landing; S2 to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
 study and its independent review, and for dec-B586 (augmentation variables drawn at the start of each sweep);
 amended 2026-11-06 for the proof dec-B591 asked for and for the rulings dec-B590 to dec-B593, dec-B606 and
 dec-B607; amended again 2026-11-06 from a blind critique of that amendment, and from a conformance check of the
@@ -869,7 +869,7 @@ dec-B593's.
 |---|---|---|---|---|
 | S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 planned; about 3,620 built (1.7 times) | 29.5 planned |
 | S2a | the per-row marks, family-neutral, at every setter and restore of the list, the C API's per-chain setOffset included; copied with the sampler, never state, cleared only after the row's draw; snapshotted and restored with the latents on the two paths that restore every row; their tests (each setter's mark set, a behavioral test on a threaded run, copies, cancels, the two restore paths). Nothing reads them until S2 wires the step, so no draw moves | engine, neutral (one review that runs mutants, as S1 took), landing first on the branch | 420 | 6.5 |
-| S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
+| S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the threaded behavioral test S2a leaves to it (after the chain view's setOffset on one chain, that chain's route-step count zero for the next sweep while another chain's rows step); the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
 | S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows served by the step; setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
 | S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 13's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
 | S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the three calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B740's one-time warning naming the projected sweep time in place of the count cap (board item count-time-warning), read from the route's and the sum's per-row costs, multinomial totals included, the negative binomial table's bound kept, with its tests and help; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 640 | 10 |
@@ -1840,30 +1840,40 @@ What is built:
 
 - [`ResponseModel`](../../src/bartcore/model.hpp) holds a byte per row ([`rowMarks`](../../src/bartcore/model.hpp),
   [`markRow`](../../src/bartcore/model.hpp), [`markEveryRow`](../../src/bartcore/model.hpp),
-  [`restoreRowMarks`](../../src/bartcore/model.hpp)), sized with every row marked wherever a family starts its
-  latents (creation, setData). A family clears a row's mark only after it draws the row in its refresh; a row it
-  never draws keeps its mark (a gaussian row, an uncensored aft row, a row out of the likelihood, a multinomial row).
+  [`restoreRowMarks`](../../src/bartcore/model.hpp)), sized with every row marked wherever a family that holds
+  latents starts them (creation, setData); the gaussian family holds none. A family clears a row's mark only after
+  it draws the row from its conditional in its refresh; a row it does not so draw keeps its mark (an uncensored aft
+  row, a row out of the likelihood, Student t's included, and a multinomial row).
 - [`Chain`](../../src/bartcore/chain.hpp) marks every row at the offset (the sampler's, the chain view's and so the
   shared level move), the response, the survival status, a forest basis, the binomial counts, the multinomial
-  counts and category offset, a negative-binomial shape, a held coefficient prior, a scale move, the prior draws of
-  trees, leaves and hyperparameters, a standardization re-derivation, a forced refresh (setCutPoints and forced
+  counts and category offset, a negative-binomial shape, a held coefficient prior, a scale move, sigma (the
+  sampler's, the chain view's and the flat API's), the Student-t df, the prior draws of trees, leaves,
+  hyperparameters and the variance forest, a standardization re-derivation, a forced refresh (setCutPoints and forced
   predictor updates), a warm start, a state install and any settle after a failure; the rows whose weight changes
   at setWeights, told from a copy of the weights the sampler keeps
   ([`Sampler::keepWeights`](../../src/bartcore/sampler.hpp)), since both hosts write new weights into the buffer
   the old ones were read from; the rows a mask leaves out at setActiveRows (a row it brings back in is marked
   already, never drawn while out); and, at an unforced predictor update, the rows whose total fit in some forest
-  moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)).
-- Not marked, as moving no row's latent conditional on the Polya-Gamma families: sigma and the Student-t df (a
-  scale, fixed at 1 there), the variance forest, forest weights (a forest's working precision), priors, proposal
-  and run settings, test rows and hooks.
+  moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)), or whose variance factor moves
+  ([`rebuildVarianceFactors`](../../src/bartcore/chain.hpp)).
+- Not marked, as moving no row's latent conditional: forest weights (a forest's working precision), priors,
+  proposal and run settings, test rows and hooks.
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
 - A copy is a new sampler with the original's state installed, and an install marks every row, so a copy holds
   its original's marks and more.
+- Left to S2: the plan's threaded behavioral test (after the chain view's setOffset on one chain, that chain's
+  route-step count zero for the next sweep while another chain's rows step) needs the route; S2a checks the marks
+  themselves on a threaded run, and S2's scope above carries the test.
 
 Tests (tests/cpp, suite marks): each setter's marked set on two chains
 ([`testSetterMarks`](../../tests/cpp/test_marks.cpp)); the families' (binomial counts, a shape, a basis,
-multinomial; [`testFamilyMarks`](../../tests/cpp/test_marks.cpp)); inside the hook
+multinomial; [`testFamilyMarks`](../../tests/cpp/test_marks.cpp)); the sampler's copy of the weights at creation
+and setData ([`testKeptWeights`](../../tests/cpp/test_marks.cpp)); a scale move, the prior hyperparameter draw, a
+warm start, trees sent back to single leaves, a held coefficient prior, a re-derived standardization and an
+unforced update on two forests ([`testFitMarks`](../../tests/cpp/test_marks.cpp)); sigma on aft, the Student-t df
+and mask (counted rows too), the variance forest's prior draw, a scale move and an unforced update under a variance
+forest, and the survival status ([`testScaleMarks`](../../tests/cpp/test_marks.cpp)); inside the hook
 ([`testHookMarks`](../../tests/cpp/test_marks.cpp)); the level move on a threaded probit run marking its own chain
 alone ([`testLevelMoveMarks`](../../tests/cpp/test_marks.cpp)); a copy
 ([`testCopyMarks`](../../tests/cpp/test_marks.cpp)); a canceled refresh on logistic, fixed and drawn nbinom
@@ -1877,9 +1887,9 @@ Calls made in the build, each with its alternative: the marks live on the respon
 (alternative: the chain, handing them to every refresh); setActiveRows marks the rows a mask leaves out, which
 gives the changed rows' marks since a row out is never drawn (alternative: a copy of the mask compared row by
 row); setWeights tells the changed rows from a copy of n weights per sampler (alternative: every row, which would
-draw every row fresh in S2 for a host that toggles one row's weight each sweep); the scale writes stay unmarked as
-the plan has it, though an aft or Student-t row's latent reads sigma (alternative: mark them, which nothing reads
-until a route serves those families).
+draw every row fresh in S2 for a host that toggles one row's weight each sweep). The scale writes, left unmarked
+in the first build as the plan had them, mark every row after the review (an aft or Student-t row's latent reads
+sigma; alternative: narrow the marks' contract to the conditionals the Polya-Gamma families hold).
 
 Gates at a3e32edff: tests/cpp plain and under ASan+UBSan, every suite passing with no diagnostic; the full tinytest
 suite, 47,699 assertions and none failed; on a --preclean reference install the trio bitwise, equivalence 55 of 55
@@ -1890,6 +1900,15 @@ mark at setOffset, at setWeights, at setActiveRows, at an unforced predictor upd
 cancel that clears every mark; a row's mark cleared before its draw; the estimated-r and the collapsed restores
 skipping the marks. Size: about 960 lines of code and tests against 460 planned (2.1 times), the inventory's
 table and the setter cases most of the excess.
+
+The engine review's fix round (6c7783e4d) added the scale marks, Student t's in-likelihood clear, the asserts and
+the tests above. Its gates: tests/cpp plain and under ASan+UBSan passing with no diagnostic; on a --preclean
+reference install the trio bitwise, equivalence 55 of 55 identical with --strict-coverage, bcf 19 of 19 and
+multinomial 11 of 11; the six snapshot files; lintr, air, check-rc-codoc, check-win-drift, check-doc-freshness and
+verify-anchors clean. Of 36 mutants of the mark sites, 34 are killed by a named test; the two at the multinomial
+counts and category offset survive, since a multinomial row is never cleared and a missing mark there cannot be
+seen. No R-visible path changed, so the tinytest suite was not rerun. Size after the fix round: about 1,330 lines
+of code and tests against 460 planned (2.9 times), the marks suite most of it.
 
 ## The amendment of 2026-12-11
 
