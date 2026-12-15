@@ -371,9 +371,9 @@ linear-exact.R), and mutation poison m15 (anchored on the zero-weight guard and 
 the score's prior term without sigma. Under (a): the factor is the Givens row addition with the ridge rows
 first and R upper row-major, the rest as e4.
 
-### S1b: the rounding check (engine tier, changes draws: it stops fits that S1 lets finish)
+### S1b: the rounding check (engine tier, changes draws)
 
-Ruled by dec-B949 (option (c) of the S1 review's decision). Below the switch the draw reads its factor's
+It stops fits that S1 lets finish. Ruled by dec-B949 (option (c) of the S1 review's decision). Below the switch the draw reads its factor's
 diagonal: where some R_jj / sqrt(M_jj), the sine of the angle between column j of the stacked system and
 the span of the columns before it, is below 256 eps, rounding sets that direction and the prior is weaker
 still (`LinearGaussianLeaf::isSetByRounding`). The draw is taken as before and marks the leaf; the chain
@@ -492,7 +492,8 @@ Landing: the per-push workflows dispatched on the branch tip, sanitizers.yaml an
   centering on one member might for exact ties (our own construction, a proof note owed).
 - Exact draws for the band where the factor's answer degrades on a leaf whose rows do not span its
   coefficients (tied values, a duplicated column, fewer rows than coefficients), k / scale below about 1e-14.
-  R's own QR errs as much on the same inputs. Such a fit stops ([S1b](#s1b-the-rounding-check-engine-tier-changes-draws-it-stops-fits-that-s1-lets-finish)).
+  R's own QR errs as much on the same inputs. Such a fit stops:
+  [S1b: the rounding check (engine tier, changes draws)](#s1b-the-rounding-check-engine-tier-changes-draws).
 - Faster forms of the factor below the switch: cost there is immaterial to ordinary fits.
 - The gp leaf's choleskyDecompose callers, and the gp k statistic as ||L^-1 f||^2.
 - NEWS: none (linear and gp leaves are new in 1.0-0).
