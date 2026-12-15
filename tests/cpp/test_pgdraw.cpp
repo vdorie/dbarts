@@ -2,17 +2,23 @@
 // (pgbounds.hpp), against reference tables generated in mpmath
 // (pgdraw_refs.inc):
 //
+// - the interval arithmetic: each operation's ends strictly beyond the
+//   rounded result with the exact result inside, each library function's
+//   ends at least its stated error beyond the library's value, and the
+//   evaluator's enclosure converted outward;
 // - the bounds: the constants, log Gamma's enclosure, and log g's closed-form
 //   and left-series enclosures each holding the reference, the fraction's
 //   closed upper end pinned at phi 0.3, 0.6 and 0.99 on both sides of 9;
 // - the proposals: the inverse-Gaussian and Levy draws against the exact
 //   draw from the same normal and uniform;
-// - the decision: pins of the paths a try takes (a close call at y >= 9, the
-//   closed lower end's accept, the evaluator after the series, the series'
-//   64-term budget, the Levy form's tilt);
+// - the decision: pins of the paths a try takes (the closed ends at y >= 9
+//   and a close call where they leave it, the closed lower end's accept, the
+//   evaluator after the series, the series' 64-term budget, the Levy form's
+//   tilt at its value);
 // - the distribution: the rejection draw of small and whole shapes and the
 //   split against PG(b, psi)'s quantiles, and the third clause's moments;
-// - the rule: the mean draw, and the selector each side of every boundary;
+// - the rule: the mean draw, and the selector each side of every boundary,
+//   region (I)'s at the last unit;
 // - the split: its draws bitwise as the units and the fraction drawn by
 //   hand, a close call keeping the row's old value, and the poll.
 //
@@ -27,6 +33,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <random>
 #include <vector>
 
 #include <external/random.h>
@@ -86,6 +93,110 @@ double ulpsApart(double a, double b) {
 
 /// A step region standing in for the timed one: shapes above 64.
 bool standInStep(double b, double) { return b > 64.0; }
+
+/// The exact a + b as a double-double, by TwoSum.
+void twoSum(double a, double b, double& s, double& e) {
+  s = a + b;
+  const double bb = s - a;
+  e = (a - (s - bb)) + (b - bb);
+}
+
+/// Each operation's ends lie strictly beyond its rounded result, and the
+/// exact result (TwoSum, or an fma residual) lies inside; each library
+/// function's ends lie at least 2^-51 |l| + 2^-1074 beyond the library's
+/// value l; the evaluator's enclosure converts outward.
+void testIntervalRounding() {
+  std::mt19937_64 g(20261215u);
+  std::uniform_real_distribution<double> unit(1.0, 2.0);
+  std::uniform_int_distribution<int> expo(-200, 200);
+  auto operand = [&]() {
+    const double v = std::ldexp(unit(g), expo(g));
+    return (g() & 1u) ? -v : v;
+  };
+  const double edges[] = {0.0, 1.0, -1.0, 0x1p-1074, -0x1p-1074, 0x1p-1022,
+                          -0x1p-1022, 1e300, -1e300, 0x1.fffffffffffffp+0};
+  const int numEdges = static_cast<int>(countOf(edges));
+  int bad[4] = {0, 0, 0, 0};
+  for (int i = 0; i < 20000 + numEdges * numEdges; ++i) {
+    const bool edge = i >= 20000;
+    const double a = edge ? edges[(i - 20000) / numEdges] : operand();
+    const double b = edge ? edges[(i - 20000) % numEdges] : operand();
+    double s, e;
+    twoSum(a, b, s, e);
+    pg::Interval r = iv::add(iv::point(a), iv::point(b));
+    bad[0] += !(r.lo < s && s < r.hi && holds(r.lo, r.hi, s, e));
+    twoSum(a, -b, s, e);
+    r = iv::sub(iv::point(a), iv::point(b));
+    bad[1] += !(r.lo < s && s < r.hi && holds(r.lo, r.hi, s, e));
+    // an underflowed product's residual is 0, the interval still around it
+    const double p = a * b, pe = std::fma(a, b, -p);
+    r = iv::mul(iv::point(a), iv::point(b));
+    if (std::isfinite(p))
+      bad[2] += !(r.lo < p && p < r.hi && holds(r.lo, r.hi, p, pe));
+    // the exact quotient is q + rem / b, rem = a - q b exactly
+    if (b != 0.0 && std::isfinite(a / b) && std::fabs(a / b) >= 0x1p-1000) {
+      const double q = a / b, rem = std::fma(-q, b, a);
+      r = iv::div(iv::point(a), iv::point(b));
+      bad[3] += !(r.lo < q && q < r.hi && holds(r.lo, r.hi, q, rem / b));
+    }
+  }
+  // the four products of the ends, the least and largest stepped out
+  const pg::Interval m = iv::mul(pg::Interval{-2.0, 3.0}, pg::Interval{-5.0, 7.0});
+  check(
+    bad[0] == 0 && bad[1] == 0 && bad[2] == 0 && bad[3] == 0 &&
+      m.lo == std::nextafter(-15.0, -kInf) && m.hi == std::nextafter(21.0, kInf),
+    "pgdraw: add, sub, mul and div step each end outward past the rounded "
+    "result, the exact result inside"
+  );
+
+  // the library's log, log1p and exp: 2^-51 relative of a normal result and
+  // 2^-1074 absolutely at the least
+  auto beyond = [](const pg::Interval& r, double l) {
+    const double need = 0x1p-51 * std::fabs(l) + 0x1p-1074;
+    return l - r.lo >= need && r.hi - l >= need;
+  };
+  int libBad = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const double x = std::ldexp(unit(g), expo(g));
+    libBad += !beyond(iv::log(iv::point(x)), std::log(x));
+    const double t = std::ldexp(unit(g), expo(g) / 4) - 1.5;
+    if (t > -1.0)
+      libBad += !beyond(iv::log1p(iv::point(t)), std::log1p(t));
+    const double z = 1400.0 * (unit(g) - 1.5);
+    const pg::Interval r = iv::exp(iv::point(z));
+    const double l = std::exp(z);
+    const double need = 0x1p-51 * l + 0x1p-1074;
+    libBad += !(r.hi - l >= need && (r.lo == 0.0 || l - r.lo >= need));
+  }
+  check(
+    libBad == 0,
+    "pgdraw: log, log1p and exp widen each end at least 2^-51 |l| + 2^-1074 "
+    "past the library's value"
+  );
+
+  // the evaluator's (m, r): each end strictly past m -+ r rounded, the exact
+  // m -+ r inside
+  int encBad = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const double mid = operand(), rad = std::fabs(operand()) * 1e-12;
+    pg::Enclosure e;
+    e.mid = mid;
+    e.rad = rad;
+    const pg::Interval r = iv::enclosure(e);
+    double lo, loErr, hi, hiErr;
+    twoSum(mid, -rad, lo, loErr);
+    twoSum(mid, rad, hi, hiErr);
+    encBad += !(r.lo < lo && (lo - r.lo) + loErr >= 0.0 && hi < r.hi &&
+                (r.hi - hi) - hiErr >= 0.0);
+  }
+  pg::Enclosure none;
+  const pg::Interval w = iv::enclosure(none);
+  check(
+    encBad == 0 && w.lo == -kInf && w.hi == kInf,
+    "pgdraw: the evaluator's enclosure converts to an interval rounded "
+    "outward, the whole line when not finite"
+  );
+}
 
 void testConstants() {
   const double values[] = {
@@ -264,12 +375,19 @@ Thresholds thresholdsAt(double u) {
 void testDecisionPins() {
   const Thresholds tiny = thresholdsAt(1e-300);
 
-  // phi 0.5 at y >= 9: no lower end, no series; a close call, not a loop
+  // phi 0.5 at y >= 9: the closed ends decide with no series, and where they
+  // do not the try is a close call, not a loop
   pg::TryDecision d =
     pg::decideTry(0.5, 0.0, false, 20.0, tiny.acc, tiny.keep, 0.0);
   check(
+    d.verdict == pg::TryVerdict::accept && d.terms == 0,
+    "pgdraw: phi 0.5 at y 20 and U 1e-300 is accepted by the closed lower end"
+  );
+  const pg::Interval at20 = pg::logGClosed(0.5, 20.0);
+  d = pg::decideTry(0.5, 0.0, false, 20.0, at20.hi, at20.lo - 1.0, 0.0);
+  check(
     d.verdict == pg::TryVerdict::undecided,
-    "pgdraw: phi 0.5 at y 20 and U 1e-300 is a close call"
+    "pgdraw: phi 0.5 at y 20 with U inside the closed ends is a close call"
   );
   check(
     d.terms == 0 && d.evaluatorCalls == 0,
@@ -324,6 +442,17 @@ void testDecisionPins() {
   check(
     d.verdict == pg::TryVerdict::accept,
     "pgdraw: without a tilt y 1e-3 at b 1e-10 is accepted"
+  );
+  // its value: at U 1/2 the tilt psi^2 y / 2 decides each side of log 2
+  d = pg::decideTry(1e-10, 1e3, true, 1.3e-6, half.acc, half.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::accept,
+    "pgdraw: the tilt at psi^2 y / 2 = 0.65 accepts at U 1/2"
+  );
+  d = pg::decideTry(1e-10, 1e3, true, 1.5e-6, half.acc, half.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::reject,
+    "pgdraw: the tilt at psi^2 y / 2 = 0.75 rejects at U 1/2"
   );
 
   // +inf is rejected before any term
@@ -487,8 +616,39 @@ void testMeanDraw() {
   );
 }
 
+/// A shape b with fl(b L) == c, L = fl(log1p(e^-psi)) as logMeanTries forms
+/// it, among the doubles next to c / L; 0 where none of them gives c.
+double shapeAtExactly(double c, double psi) {
+  const double L = std::log1p(std::exp(-psi));
+  double b = c / L;
+  for (int i = 0; i < 32; ++i)
+    b = std::nextafter(b, 0.0);
+  for (int i = 0; i < 64; ++i, b = std::nextafter(b, kInf))
+    if (pg::logMeanTries(b, psi) == c) {
+      // the largest such b, so the next one up is past c
+      while (pg::logMeanTries(std::nextafter(b, kInf), psi) == c)
+        b = std::nextafter(b, kInf);
+      return b;
+    }
+  return 0.0;
+}
+
 void testSelector() {
   using pg::LatentDraw;
+  // region (I) at the last unit: log mean tries exactly at 0.01, and at 0.5
+  // from b 1e6, is inside; the next shape up is outside
+  const double b01 = shapeAtExactly(0.01, 4.0);
+  const double b05 = shapeAtExactly(0.5, 14.6);
+  std::printf("pgdraw: region (I)'s edges at b %a (psi 4) and %a (psi 14.6)\n",
+              b01, b05);
+  check(
+    b01 > 0.0 && b05 >= 1e6 && pg::inRejectionRegion(b01, 4.0) &&
+      !pg::inRejectionRegion(std::nextafter(b01, kInf), 4.0) &&
+      pg::inRejectionRegion(b05, 14.6) &&
+      !pg::inRejectionRegion(std::nextafter(b05, kInf), 14.6),
+    "pgdraw: region (I) holds log mean tries at 0.01, and 0.5 from 1e6, and "
+    "not one unit past"
+  );
   auto select = [](double b, double psi, bool marked) {
     return pg::selectLatentDraw(b, psi, marked, standInStep);
   };
@@ -743,6 +903,7 @@ void testPoll() {
 
 void runPgdrawTests() {
   std::printf("pgdraw tests\n");
+  testIntervalRounding();
   testConstants();
   testLogGamma();
   testLogG();

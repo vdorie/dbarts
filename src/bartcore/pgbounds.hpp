@@ -49,12 +49,15 @@ struct Interval {
 
 namespace interval {
 
-/// The next double below and above v: v rounded to nearest is within one
-/// spacing of the real it rounds, overflow included (+inf steps down to the
-/// largest double).
+/// The next double below v: a lower bound on any real that rounds to v
+/// under round to nearest, overflow included (+inf steps down to the largest
+/// double).
 inline double nextDown(double v) { return std::nextafter(v, -kInf); }
+/// The next double above v: an upper bound on any real that rounds to v,
+/// the mirror image of nextDown.
 inline double nextUp(double v) { return std::nextafter(v, kInf); }
 
+/// The whole line: no information on either side.
 inline constexpr Interval kWhole{-kInf, kInf};
 
 /// An exact double.
@@ -62,19 +65,26 @@ inline Interval point(double v) { return Interval{v, v}; }
 /// A constant given as its nearest double.
 inline Interval constant(double v) { return Interval{nextDown(v), nextUp(v)}; }
 
+/// [lo, hi], or the whole line where either end is NaN (an operation on
+/// infinities of opposite sign).
 inline Interval checked(double lo, double hi) {
   if (std::isnan(lo) || std::isnan(hi))
     return kWhole;
   return Interval{lo, hi};
 }
 
+/// a + b, each end rounded to nearest and stepped one double outward.
 inline Interval add(Interval a, Interval b) {
   return checked(nextDown(a.lo + b.lo), nextUp(a.hi + b.hi));
 }
+/// a - b, each end rounded to nearest and stepped one double outward.
 inline Interval sub(Interval a, Interval b) {
   return checked(nextDown(a.lo - b.hi), nextUp(a.hi - b.lo));
 }
 
+/// a b from the four products of the ends, the least and the largest
+/// stepped one double outward; the whole line where a product is NaN (0
+/// times an infinity).
 inline Interval mul(Interval a, Interval b) {
   const double p[4] = {a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi};
   double lo = p[0], hi = p[0];
@@ -134,6 +144,8 @@ inline Interval log(Interval a) {
     libraryUp(std::log(a.hi))
   };
 }
+/// log1p of an interval: -inf below where it reaches -1; no information where
+/// its upper end is at most -1.
 inline Interval log1p(Interval a) {
   if (!(a.hi > -1.0))
     return kWhole;
@@ -148,6 +160,14 @@ inline Interval exp(Interval a) {
     std::max(0.0, libraryDown(std::exp(a.lo))),
     libraryUp(std::exp(a.hi))
   };
+}
+
+/// The evaluator's enclosure (m, r) as [m - r, m + r] rounded outward; the
+/// whole line when m or r is not finite.
+inline Interval enclosure(const Enclosure& e) {
+  if (!e.finite())
+    return kWhole;
+  return Interval{nextDown(e.mid - e.rad), nextUp(e.mid + e.rad)};
 }
 
 } // namespace interval

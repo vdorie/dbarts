@@ -130,6 +130,8 @@ inline double levyDraw(double b, double z) {
   return h * h;
 }
 
+/// A try's verdict: the proposal accepted, rejected, or neither certified,
+/// which the draw keeps as a close call.
 enum class TryVerdict { accept, reject, undecided };
 
 /// One try's verdict and the work it took.
@@ -145,9 +147,9 @@ struct TryDecision {
 /// enclosures of log g in order:
 ///
 /// 1. where y >= 9 or y >= 1 + 2/b, the target's bounds at psi 0: the upper
-///    end always, the lower end at b <= 1 and y < 9; at b <= 1 and y >= 9,
-///    where g is below 2^-53 and no accept is possible, a try they leave
-///    undecided stays undecided;
+///    end, and at b <= 1 the lower end; at b <= 1 and y >= 9 a try they leave
+///    undecided stays undecided (a close call, which needs U below g, under
+///    2^-53 there at b >= 1.1e-18);
 /// 2. the left series from its least valid term, at most 64 terms;
 /// 3. at b > 1, the contour evaluator of log f_0 less log a_0, level by level.
 ///
@@ -191,7 +193,7 @@ inline TryDecision decideTry(
 
   if (y >= 9.0 || y >= 1.0 + 2.0 / b) {
     const Interval closed = logGClosed(b, y);
-    d.verdict = judge(y < 9.0 ? closed.lo : -kInf, closed.hi);
+    d.verdict = judge(closed.lo, closed.hi);
     if (d.verdict != TryVerdict::undecided || (b <= 1.0 && y >= 9.0))
       return d;
   }
@@ -218,8 +220,7 @@ inline TryDecision decideTry(
       e = intersect(e, logDensity(f0, level));
       if (!e.finite())
         continue;
-      const Interval logF0{nextDown(e.mid - e.rad), nextUp(e.mid + e.rad)};
-      const Interval logRatio = sub(logF0, logA0);
+      const Interval logRatio = sub(enclosure(e), logA0);
       d.verdict = judge(logRatio.lo, logRatio.hi);
       if (d.verdict != TryVerdict::undecided)
         return d;
@@ -286,7 +287,8 @@ FreshDraw drawRejection(
   }
 }
 
-/// The split's draw of PG(b, psi), 0 < b < 2^63: n = floor(b) units of PG(1,
+/// The split's draw of PG(b, psi), 0 < b < 2^63 with fl(phi |psi|) < 2^222 for
+/// the fraction phi (the rejection draw's range): n = floor(b) units of PG(1,
 /// psi), stop() polled after each, then where phi = b - n > 0 the rejection
 /// draw of PG(phi, psi), the two added. No unit is drawn at n = 0, and a whole
 /// shape draws the units alone, as the package's sum does. A close call in the
