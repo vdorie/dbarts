@@ -476,13 +476,13 @@ local({
   ))
   caught <- caughtBy(fixedK)
   expect_inherits(caught, "dbartsNonFiniteSweepError")
-  expect_identical(conditionCall(caught), fixedK)
+  expect_identical(caught$call, fixedK)
   expect_identical(caught$quantity, "linear leaves")
   expect_identical(caught$chain, 1L)
   expect_identical(caught$sweep, 1)
   expect_false(caught$grow)
   expect_identical(
-    conditionMessage(caught),
+    caught$message,
     paste(
       "the fit stopped at chain 1, sweep 1: k is too small for the linear",
       "leaves to be computed accurately (k = 1e-20, fixed). A very large",
@@ -504,7 +504,7 @@ local({
   ))
   caught <- caughtBy(priorScale)
   expect_inherits(caught, "dbartsNonFiniteSweepError")
-  expect_identical(conditionCall(caught), priorScale)
+  expect_identical(caught$call, priorScale)
   expect_identical(caught$quantity, "linear leaves")
   expect_true(grepl(
     paste0(
@@ -513,7 +513,7 @@ local({
       "large response or offset, or a very small k \\(or a very small scale ",
       "in k's prior\\), can cause this\\.$"
     ),
-    conditionMessage(caught)
+    format(caught$message)
   ))
 
   offset <- quote(bart(
@@ -531,7 +531,7 @@ local({
   ))
   caught <- caughtBy(offset)
   expect_inherits(caught, "dbartsNonFiniteSweepError")
-  expect_identical(conditionCall(caught), offset)
+  expect_identical(caught$call, offset)
   expect_identical(caught$quantity, "linear leaves")
 
   # the fixed-k fit's leaves at k = 1e-10 run

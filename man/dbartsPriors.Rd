@@ -131,8 +131,13 @@
       \code{sd} is its lower bound, attained at the covariate means.
       A very small \code{k}, about \code{1e-14} or below (or a very large
       \code{sd}), stops the fit with an error when a leaf holds one row,
-      fewer rows than coefficients, or rows that share their covariate
-      values: the leaf's coefficients cannot then be computed accurately.
+      fewer rows than coefficients, a covariate that takes one value on all
+      its rows, or collinear covariates: the leaf's coefficients cannot then
+      be computed accurately. \code{\link{bart}} starts from trees drawn
+      from the prior, which hold such leaves, so its fits at such a \code{k}
+      stop at the first sweep; a \code{\link{dbarts}} sampler starts from
+      single-leaf trees and runs as long as its leaves can be computed
+      accurately.
     }
     \item{\code{gp(columns, k = NULL, lengthscale = NULL,
                    max.leaf.size = 256L, sd = NULL)}}{

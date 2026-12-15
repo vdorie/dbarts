@@ -39,11 +39,13 @@ namespace bartcore {
 /// context - (tree, working response, weights, node) - which is all the
 /// moves ever see. Parameter shape splits the hierarchy below that: scalar
 /// models (one parameter per leaf) keep the scalar draw interface,
-/// vector models write numParams() doubles per leaf and evaluate fits per
-/// observation, function-valued models draw one value per member observation
-/// directly into the fit vector (the fits ARE the parameters). Chain code
-/// branches on the shape traits at compile time, so a scalar leaf model
-/// never instantiates the vector or function paths.
+/// vector models write numParams() doubles per leaf, evaluate fits per
+/// observation and mark a draw rounding sets for the chain's sweep check
+/// (drewInaccurateLeaf, cleared by clearInaccurateLeaves), function-valued
+/// models draw one value per member observation directly into the fit vector
+/// (the fits ARE the parameters). Chain code branches on the shape traits at
+/// compile time, so a scalar leaf model never instantiates the vector or
+/// function paths.
 template <typename L>
 concept LeafModelCore =
   requires(const L leaf, const Tree& tree, const double* v, double d,
@@ -66,14 +68,17 @@ concept ScalarLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
 
 template <typename L>
 concept VectorLeafModel = LeafModelCore<L> && L::hasVectorParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
-           double d, std::int32_t node, double* out, std::size_t i) {
+  requires(const L leaf, L mutableLeaf, ext_rng* rng, const Tree& tree,
+           const double* v, double d, std::int32_t node, double* out,
+           std::size_t i) {
     { leaf.numParams() } -> std::same_as<std::size_t>;
     { leaf.drawFromPosteriorForNode(rng, tree, v, v, d, d, node, out) }
       -> std::same_as<void>;
     { leaf.drawFromPrior(rng, d, out) } -> std::same_as<void>;
     { leaf.fitForObservation(v, i) } -> std::same_as<double>;
     { leaf.fitForTestObservation(v, i) } -> std::same_as<double>;
+    { leaf.drewInaccurateLeaf() } -> std::same_as<bool>;
+    { mutableLeaf.clearInaccurateLeaves() } -> std::same_as<void>;
   };
 
 /// Sufficient statistics from one function-valued leaf draw, feeding the

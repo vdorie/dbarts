@@ -7704,9 +7704,10 @@ private:
   /// reported location, location-major: each channel of the combined fits
   /// under the response's scale and shift, as fitsWithoutOffset writes the
   /// one, plus any offset; and returns whether every value is finite, tested
-  /// as the last pass writes it. checkSweep forms them every sweep and passes
-  /// the result to firstNonFinite; storeSample copies the values, so a draw
-  /// stores exactly the values the check passed.
+  /// as the last pass writes it. checkSweep forms them every sweep no
+  /// linear-leaf mark stops and passes the result to firstNonFinite;
+  /// storeSample copies the values, so a draw stores exactly the values the
+  /// check passed.
   bool formReportedFits() {
     const std::size_t n = data_.numObservations;
     const std::size_t numLocations = numReportedLocations();
