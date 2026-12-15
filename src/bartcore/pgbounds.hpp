@@ -1,0 +1,410 @@
+#ifndef BARTCORE_PGBOUNDS_HPP
+#define BARTCORE_PGBOUNDS_HPP
+
+// Proven closed-form bounds on the Polya-Gamma density, evaluated in binary64
+// interval arithmetic. g = f_0 / a_0 is the PG(b, 0) density over the first
+// term of its left alternating series,
+//
+//   a_0(x) = 2^(b - 1) b (2 pi x^3)^(-1/2) exp(-b^2 / (8x)),
+//
+// and lies in (0, 1] at every b > 0 and x > 0. Its enclosures come from the
+// left series bracketed from its least valid term and from the target's
+// bounds at psi 0. A real value is held in an Interval: every operation
+// rounds to nearest and widens its result one double outward, and the
+// library's log, log1p and exp are taken within 2^-51 relative of a normal
+// result and 2^-1074 absolutely below one, so an interval holding the true
+// operands holds the true result.
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "pgdensity.hpp"
+
+namespace bartcore {
+namespace pgdensity {
+
+/// log(2 pi), the nearest double.
+inline constexpr double kLog2Pi = 0x1.d67f1c864beb5p+0;
+/// log(2 pi) / 2, the nearest double.
+inline constexpr double kHalfLog2Pi = 0x1.d67f1c864beb5p-1;
+/// pi^2 / 2, the nearest double.
+inline constexpr double kHalfPiSquared = 0x1.3bd3cc9be45dep+2;
+/// 3 pi^2, the nearest double.
+inline constexpr double kThreePiSquared = 0x1.d9bdb2e9d68cep+4;
+/// 3 pi^2 / 2, the nearest double.
+inline constexpr double kThreeHalvesPiSquared = 0x1.d9bdb2e9d68cep+3;
+/// log(2 pi^2), the nearest double.
+inline constexpr double kLog2PiSquared = 0x1.7dc6108a63039p+1;
+/// phi_f = -sum_{k >= 2} log(1 - 3 / (2k(k - 1))) = 2.18851833..., the nearest
+/// double: the cumulant of the target's remainder at 3 pi^2 per unit shape.
+inline constexpr double kPhiF = 0x1.18215e5f7878dp+1;
+
+/// A closed interval [lo, hi] of extended doubles holding a real value, with
+/// lo < +inf and hi > -inf.
+struct Interval {
+  double lo;
+  double hi;
+};
+
+namespace interval {
+
+/// The next double below and above v: v rounded to nearest is within one
+/// spacing of the real it rounds, overflow included (+inf steps down to the
+/// largest double).
+inline double nextDown(double v) { return std::nextafter(v, -kInf); }
+inline double nextUp(double v) { return std::nextafter(v, kInf); }
+
+inline constexpr Interval kWhole{-kInf, kInf};
+
+/// An exact double.
+inline Interval point(double v) { return Interval{v, v}; }
+/// A constant given as its nearest double.
+inline Interval constant(double v) { return Interval{nextDown(v), nextUp(v)}; }
+
+inline Interval checked(double lo, double hi) {
+  if (std::isnan(lo) || std::isnan(hi))
+    return kWhole;
+  return Interval{lo, hi};
+}
+
+inline Interval add(Interval a, Interval b) {
+  return checked(nextDown(a.lo + b.lo), nextUp(a.hi + b.hi));
+}
+inline Interval sub(Interval a, Interval b) {
+  return checked(nextDown(a.lo - b.hi), nextUp(a.hi - b.lo));
+}
+
+inline Interval mul(Interval a, Interval b) {
+  const double p[4] = {a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi};
+  double lo = p[0], hi = p[0];
+  for (double v : p) {
+    if (std::isnan(v))
+      return kWhole;
+    lo = std::min(lo, v);
+    hi = std::max(hi, v);
+  }
+  return Interval{nextDown(lo), nextUp(hi)};
+}
+
+/// a / b for b not holding 0; the whole line otherwise.
+inline Interval div(Interval a, Interval b) {
+  if (!(b.lo > 0.0 || b.hi < 0.0))
+    return kWhole;
+  const double p[4] = {a.lo / b.lo, a.lo / b.hi, a.hi / b.lo, a.hi / b.hi};
+  double lo = p[0], hi = p[0];
+  for (double v : p) {
+    if (std::isnan(v))
+      return kWhole;
+    lo = std::min(lo, v);
+    hi = std::max(hi, v);
+  }
+  return Interval{nextDown(lo), nextUp(hi)};
+}
+
+/// An upper bound on F(v) from the library's l = F(v), F one of log, log1p and
+/// exp, l within 2^-51 relative of a normal result and 2^-1074 absolutely
+/// below one: l widened by 2^-50 |l| and 2^-1072, each step rounded up.
+inline double libraryUp(double l) {
+  if (std::isnan(l))
+    return kInf;
+  if (l == kInf)
+    return kInf;
+  return nextUp(nextUp(l + 0x1p-50 * std::fabs(l)) + 0x1p-1072);
+}
+/// A lower bound on F(v) from the library's l = F(v), the mirror image; an
+/// overflowed l stands for a result above (1 - 2^-51) times the largest
+/// double.
+inline double libraryDown(double l) {
+  if (std::isnan(l))
+    return -kInf;
+  if (l == kInf)
+    return nextDown(std::numeric_limits<double>::max() * (1.0 - 0x1p-50));
+  return nextDown(nextDown(l - 0x1p-50 * std::fabs(l)) - 0x1p-1072);
+}
+
+/// log of an interval: -inf below where it reaches 0; no information where
+/// its upper end is not positive, which no valid enclosure of a positive
+/// value has.
+inline Interval log(Interval a) {
+  if (!(a.hi > 0.0))
+    return kWhole;
+  return Interval{
+    a.lo > 0.0 ? libraryDown(std::log(a.lo)) : -kInf,
+    libraryUp(std::log(a.hi))
+  };
+}
+inline Interval log1p(Interval a) {
+  if (!(a.hi > -1.0))
+    return kWhole;
+  return Interval{
+    a.lo > -1.0 ? libraryDown(std::log1p(a.lo)) : -kInf,
+    libraryUp(std::log1p(a.hi))
+  };
+}
+/// exp of an interval, its lower end clamped at 0.
+inline Interval exp(Interval a) {
+  return Interval{
+    std::max(0.0, libraryDown(std::exp(a.lo))),
+    libraryUp(std::exp(a.hi))
+  };
+}
+
+} // namespace interval
+
+/// The upper end of log(1 + sum_i e^(t_i)) from upper ends t_i of the logs of
+/// nonnegative terms: log1p of the sum when every t_i <= 0, else
+/// M + log(e^-M + sum_i e^(t_i - M)) with M the largest.
+template <std::size_t N> double logOnePlusSumUp(const double (&t)[N]) {
+  using namespace interval;
+  double M = t[0];
+  for (double v : t)
+    M = std::max(M, v);
+  if (M == kInf)
+    return kInf;
+  if (M <= 0.0) {
+    Interval s = point(0.0);
+    for (double v : t)
+      s = add(s, exp(point(v)));
+    return log1p(s).hi;
+  }
+  Interval s = exp(point(-M));
+  for (double v : t)
+    s = add(s, exp(sub(point(v), point(M))));
+  return add(point(M), log(s)).hi;
+}
+
+namespace detail {
+
+/// Stirling's series to k = 7 at a double z >= 10: log Gamma(z) is between
+/// S_7(z) + t_8(z) and S_7(z), the remainder having the sign of the first
+/// term left out, t_8(z) = B_16 / (240 z^15) < 0 (DLMF 5.11(ii)).
+inline Interval stirling(double z) {
+  using namespace interval;
+  // B_2k / (2k (2k - 1)), k = 1..7, as exact quotients of integers
+  static constexpr double num[7] = {1.0, -1.0, 1.0, -1.0, 1.0, -691.0, 1.0};
+  static constexpr double den[7] =
+    {12.0, 360.0, 1260.0, 1680.0, 1188.0, 360360.0, 156.0};
+  const Interval Z = point(z);
+  Interval s = sub(mul(sub(Z, point(0.5)), log(Z)), Z);
+  s = add(s, constant(kHalfLog2Pi));
+  const Interval inv = div(point(1.0), Z);
+  const Interval inv2 = mul(inv, inv);
+  Interval power = inv;
+  for (int k = 0; k < 7; ++k) {
+    s = add(s, mul(div(point(num[k]), point(den[k])), power));
+    power = mul(power, inv2);
+  }
+  const Interval t8 = mul(div(point(-3617.0), point(122400.0)), power);
+  return Interval{add(s, t8).lo, s.hi};
+}
+
+} // namespace detail
+
+/// An enclosure of log Gamma(b) for every finite double b > 0, from log alone:
+/// Stirling's series to k = 7 at b >= 10, shifted up past 10 by the recurrence
+/// below it, and [2^1023, +inf) from 2^1014.
+inline Interval logGamma(double b) {
+  using namespace interval;
+  if (b >= 0x1p1014)
+    return Interval{0x1p1023, kInf};
+  if (b >= 10.0)
+    return detail::stirling(b);
+  const int N = 11 - static_cast<int>(std::floor(b));
+  const double s = b + N;
+  Interval r{
+    detail::stirling(std::max(10.0, nextDown(s))).lo,
+    detail::stirling(nextUp(s)).hi
+  };
+  r = sub(r, log(point(b)));
+  for (int j = 1; j < N; ++j)
+    r = sub(r, log(add(point(b), point(j))));
+  return r;
+}
+
+/// log a_0(x) = (b - 1) log 2 + log b - log(2 pi) / 2 - (3/2) log x - b^2 /
+/// (8x).
+inline Interval logLeadTerm(double b, double x) {
+  using namespace interval;
+  const Interval B = point(b), X = point(x);
+  Interval r = mul(sub(B, point(1.0)), constant(kLog2));
+  r = add(r, log(B));
+  r = sub(r, constant(kHalfLog2Pi));
+  r = sub(r, mul(point(1.5), log(X)));
+  return sub(r, div(mul(B, B), mul(point(8.0), X)));
+}
+
+/// L_f(x) at psi 0: b log(2 pi) + (b - 1) log x - (pi^2 / 2) x - log Gamma(b),
+/// the log of the gamma density Ga(b, pi^2 / 2) times (4 / pi)^b.
+inline Interval logGammaLeadPsi0(double b, double x) {
+  using namespace interval;
+  const Interval B = point(b), X = point(x);
+  Interval r = mul(B, constant(kLog2Pi));
+  r = add(r, mul(sub(B, point(1.0)), log(X)));
+  r = sub(r, mul(constant(kHalfPiSquared), X));
+  return sub(r, logGamma(b));
+}
+
+/// An enclosure of log g(x) from the target's bounds at psi 0, its upper end
+/// valid at every x > 0: at b >= 1, f_0 <= (4 / pi)^b Ga(b, pi^2 / 2); below
+/// 1, that times 1 + kappa b / (2 pi^2 x) + E with kappa = 2 (2^(1 - b) - 1),
+/// E = x 2^-b Lambda / (2b) exp(b phi_f - (3/2) pi^2 x) and Lambda =
+/// 2 pi^2 (2/b + 1)(2/b + 2), each term's log formed as a sum. Its lower end,
+/// at b <= 1 and x > b phi_f / (3 pi^2) only (-inf elsewhere), from
+/// f_0 >= (4 / pi)^b Ga(b, pi^2 / 2) (1 - exp(b phi_f - 3 pi^2 x)).
+inline Interval logGClosed(double b, double x) {
+  using namespace interval;
+  const Interval r = sub(logGammaLeadPsi0(b, x), logLeadTerm(b, x));
+  const Interval B = point(b), X = point(x);
+  Interval out{-kInf, r.hi};
+  if (b <= 1.0) {
+    const Interval exponent =
+      sub(mul(B, constant(kPhiF)), mul(constant(kThreePiSquared), X));
+    if (exponent.hi < 0.0)
+      out.lo = add(r, log1p(sub(point(0.0), exp(exponent)))).lo;
+  }
+  if (b >= 1.0)
+    return out;
+  const Interval logB = log(B), logX = log(X);
+  const Interval kappa = mul(
+    point(2.0),
+    sub(exp(mul(sub(point(1.0), B), constant(kLog2))), point(1.0))
+  );
+  Interval logS = add(log(kappa), logB);
+  logS = sub(sub(logS, constant(kLog2PiSquared)), logX);
+  Interval logLambda = add(constant(kLog2PiSquared), log(add(point(2.0), B)));
+  logLambda = sub(
+    add(logLambda, log(add(point(2.0), mul(point(2.0), B)))),
+    mul(point(2.0), logB)
+  );
+  Interval logE = sub(logX, mul(B, constant(kLog2)));
+  logE = add(logE, logLambda);
+  logE = sub(logE, add(constant(kLog2), logB));
+  logE = add(logE, mul(B, constant(kPhiF)));
+  logE = sub(logE, mul(constant(kThreeHalvesPiSquared), X));
+  const double t[2] = {logS.hi, logE.hi};
+  out.hi = add(point(r.hi), point(logOnePlusSumUp(t))).hi;
+  return out;
+}
+
+/// The left series of g, sum_n (-1)^n t_n with t_0 = 1 and
+///
+///   t_n = a_n / a_0 = prod_{k=1}^{n-1} (b + k) / n! * (2n + b)
+///         * exp(-n (n + b) / (2x)),
+///
+/// bracketing g by its partial sums S_N from the least valid index on: at
+/// x <= x_L(b) = (b + 1) / (2 log(max(1, b)(1 + 2/b))) every N >= 0, else
+/// every N >= m - 1 for an m >= 1 with x <= (m + 1)(2m + b) / (2b), the odd
+/// sums below g and the even above it. Each term is formed in log form,
+/// accumulated so that no difference of large log-gammas is formed.
+class LeftSeries {
+public:
+  /// The series' term budget: no bracket is formed past it.
+  static constexpr int kMaxTerms = 64;
+
+  /// Prepares the series at (b, x); false when no partial sum within the
+  /// budget is a valid bound.
+  bool start(double b, double x) {
+    using namespace interval;
+    b_ = b;
+    x_ = x;
+    n_ = 0;
+    sum_ = point(1.0);
+    logProduct_ = point(0.0);
+    magnitude_ = 1.0;
+    lower_ = 0.0;
+    upper_ = 1.0;
+    stalled_ = false;
+    first_ = firstValidIndex(b, x);
+    return first_ <= kMaxTerms;
+  }
+
+  /// True once the budget is spent or a valid term fell below the sum's
+  /// rounding, past which no further term moves the bracket.
+  bool done() const { return stalled_ || n_ >= kMaxTerms; }
+
+  /// Forms the next term and takes the new partial sum as a bound when its
+  /// index is valid. Requires !done().
+  void next() {
+    using namespace interval;
+    ++n_;
+    const Interval B = point(b_), N = point(n_);
+    if (n_ >= 2)
+      logProduct_ = sub(add(logProduct_, log(add(B, point(n_ - 1)))), log(N));
+    Interval logTerm = add(logProduct_, log(add(mul(point(2.0), N), B)));
+    logTerm = sub(logTerm, div(mul(N, add(N, B)), mul(point(2.0), point(x_))));
+    const Interval term = exp(logTerm);
+    sum_ = (n_ % 2 != 0) ? sub(sum_, term) : add(sum_, term);
+    if (n_ >= first_) {
+      if (n_ % 2 != 0)
+        lower_ = std::max(lower_, sum_.lo);
+      else
+        upper_ = std::min(upper_, sum_.hi);
+    }
+    magnitude_ += term.hi;
+    stalled_ = n_ > first_ && term.hi <= kU * magnitude_;
+  }
+
+  /// A lower bound on g (0 until an odd partial sum is valid).
+  double lower() const { return lower_; }
+  /// An upper bound on g (at most 1).
+  double upper() const { return upper_; }
+  /// The terms formed past t_0.
+  int terms() const { return n_; }
+
+  /// The least valid index: 0 where x <= x_L(b) or x <= 1 + 2/b (m = 0 or
+  /// 1), else m - 1 for the least m >= 2 whose condition holds as certified,
+  /// starting from the closed form's
+  /// ceil((-(b + 2) + sqrt((b + 2)^2 + 8b(2x - 1))) / 4). Past the budget,
+  /// kMaxTerms + 1.
+  static int firstValidIndex(double b, double x) {
+    using namespace interval;
+    const Interval B = point(b);
+    const Interval logArg =
+      log(mul(point(std::max(1.0, b)), add(point(1.0), div(point(2.0), B))));
+    const Interval xL = div(add(B, point(1.0)), mul(point(2.0), logArg));
+    if (x <= xL.lo)
+      return 0;
+    auto holds = [&](double m) {
+      return x <= div(
+                    mul(point(m + 1.0), add(point(2.0 * m), B)),
+                    mul(point(2.0), B)
+                  )
+                    .lo;
+    };
+    if (holds(1.0))
+      return 0;
+    const double guess = std::ceil(
+      0.25 * (-(b + 2.0) +
+              std::sqrt((b + 2.0) * (b + 2.0) + 8.0 * b * (2.0 * x - 1.0)))
+    );
+    double m = std::max(2.0, guess);
+    if (!(m <= kMaxTerms + 1.0))
+      return kMaxTerms + 1;
+    while (m > 2.0 && holds(m - 1.0))
+      m -= 1.0;
+    while (!holds(m)) {
+      m += 1.0;
+      if (m > kMaxTerms + 1.0)
+        return kMaxTerms + 1;
+    }
+    return static_cast<int>(m) - 1;
+  }
+
+private:
+  double b_ = 1.0;
+  double x_ = 1.0;
+  int n_ = 0;
+  int first_ = 0;
+  Interval sum_{1.0, 1.0};
+  Interval logProduct_{0.0, 0.0};
+  double magnitude_ = 1.0;
+  double lower_ = 0.0;
+  double upper_ = 1.0;
+  bool stalled_ = false;
+};
+
+} // namespace pgdensity
+} // namespace bartcore
+
+#endif // BARTCORE_PGBOUNDS_HPP

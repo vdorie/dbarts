@@ -36,6 +36,13 @@ seven minutes on two processes):
 cd scripts && ../VENV/bin/python -B gen_pgdensity_refs.py ../../../../tests/cpp/pgdensity_refs.inc 2
 ```
 
+`scripts/gen_pgdraw_refs.py` writes those of the stateless draws and their bounds, tests/cpp/pgdraw_refs.inc (about
+eight minutes on two processes):
+
+```sh
+cd scripts && ../VENV/bin/python -B gen_pgdraw_refs.py ../../../../tests/cpp/pgdraw_refs.inc 2
+```
+
 `scripts/bench/` times today's exact sum and the kernels' per-term costs. From the package root, with R's headers
 and library:
 

@@ -1,0 +1,759 @@
+// The stateless Polya-Gamma draws (pgdraw.hpp) and the bounds they decide on
+// (pgbounds.hpp), against reference tables generated in mpmath
+// (pgdraw_refs.inc):
+//
+// - the bounds: the constants, log Gamma's enclosure, and log g's closed-form
+//   and left-series enclosures each holding the reference, the fraction's
+//   closed upper end pinned at phi 0.3, 0.6 and 0.99 on both sides of 9;
+// - the proposals: the inverse-Gaussian and Levy draws against the exact
+//   draw from the same normal and uniform;
+// - the decision: pins of the paths a try takes (a close call at y >= 9, the
+//   closed lower end's accept, the evaluator after the series, the series'
+//   64-term budget, the Levy form's tilt);
+// - the distribution: the rejection draw of small and whole shapes and the
+//   split against PG(b, psi)'s quantiles, and the third clause's moments;
+// - the rule: the mean draw, and the selector each side of every boundary;
+// - the split: its draws bitwise as the units and the fraction drawn by
+//   hand, a close call keeping the row's old value, and the poll.
+//
+// Draws come from the suite's own generators, so it neither shifts nor is
+// shifted by any other suite's.
+
+#include "assert.hpp"
+#include "common.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+#include <external/random.h>
+
+#include <bartcore/pgbounds.hpp>
+#include <bartcore/pgdraw.hpp>
+
+namespace {
+
+namespace pg = bartcore::pgdensity;
+namespace iv = bartcore::pgdensity::interval;
+
+constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+struct DdRef {
+  double hi, lo;
+};
+struct LogGammaRef {
+  double b, hi, lo;
+};
+struct LogGRef {
+  double b, x, hi, lo;
+};
+struct InverseGaussianRef {
+  double b, absPsi, z, u, y;
+};
+struct LevyRef {
+  double b, z, y;
+};
+struct QuantileCell {
+  int kind; // 0: the rejection draw of the shape; 1: the split
+  double b, psi;
+  double q[19];
+};
+
+#include "pgdraw_refs.inc"
+
+template <class T, std::size_t N>
+constexpr std::size_t countOf(const T (&)[N]) {
+  return N;
+}
+
+/// Whether [lo, hi] holds the double-double hi + lo, decided exactly to
+/// rounding.
+bool holds(double lower, double upper, double refHi, double refLo) {
+  return (refHi - lower) + refLo >= 0.0 && (upper - refHi) - refLo >= 0.0;
+}
+
+bool sameBits(double a, double b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+/// Units in the last place between two positive doubles.
+double ulpsApart(double a, double b) {
+  return std::fabs(a - b) /
+         (std::nextafter(std::min(a, b), kInf) - std::min(a, b));
+}
+
+/// A step region standing in for the timed one: shapes above 64.
+bool standInStep(double b, double) { return b > 64.0; }
+
+void testConstants() {
+  const double values[] = {
+    pg::kLog2Pi,
+    pg::kHalfLog2Pi,
+    pg::kHalfPiSquared,
+    pg::kThreePiSquared,
+    pg::kThreeHalvesPiSquared,
+    pg::kLog2PiSquared,
+    pg::kPhiF
+  };
+  static_assert(
+    countOf(values) == countOf(kDrawConstants),
+    "one reference per constant"
+  );
+  for (std::size_t i = 0; i < countOf(values); ++i) {
+    check(
+      sameBits(values[i], kDrawConstants[i].hi),
+      "pgdraw: each constant is its value's nearest double"
+    );
+    const pg::Interval c = iv::constant(values[i]);
+    check(
+      holds(c.lo, c.hi, kDrawConstants[i].hi, kDrawConstants[i].lo),
+      "pgdraw: each constant's interval holds it"
+    );
+  }
+}
+
+void testLogGamma() {
+  double worst = 0.0;
+  for (const LogGammaRef& r : kLogGammaRefs) {
+    const pg::Interval e = pg::logGamma(r.b);
+    check(
+      holds(e.lo, e.hi, r.hi, r.lo),
+      "pgdraw: log Gamma's enclosure holds the reference"
+    );
+    if (r.b < 0x1p1013)
+      worst = std::max(worst, (e.hi - e.lo) / std::max(1.0, std::fabs(r.hi)));
+  }
+  check(
+    worst < 1e-12,
+    "pgdraw: log Gamma's enclosure within 1e-12 relative below 2^1013"
+  );
+  const pg::Interval big = pg::logGamma(0x1p1014);
+  check(
+    big.lo == 0x1p1023 && big.hi == kInf,
+    "pgdraw: log Gamma from 2^1014 is [2^1023, inf)"
+  );
+  std::printf("pgdraw: log Gamma's widest relative enclosure %.3g\n", worst);
+}
+
+/// log g's enclosures against the references: the closed form's upper end at
+/// every x, its lower end at b <= 1 and x < 9, and the left series' bracket
+/// wherever it starts.
+void testLogG() {
+  int closedLower = 0, seriesBrackets = 0;
+  double worstSeries = 0.0;
+  for (const LogGRef& r : kLogGRefs) {
+    const pg::Interval closed = pg::logGClosed(r.b, r.x);
+    check(
+      holds(-kInf, closed.hi, r.hi, r.lo),
+      "pgdraw: the closed upper end of log g holds the reference"
+    );
+    check(std::isfinite(closed.hi), "pgdraw: the closed upper end is finite");
+    if (closed.lo > -kInf) {
+      ++closedLower;
+      check(r.b <= 1.0, "pgdraw: the closed lower end only at b <= 1");
+      check(
+        holds(closed.lo, kInf, r.hi, r.lo),
+        "pgdraw: the closed lower end of log g holds the reference"
+      );
+    }
+    pg::LeftSeries s;
+    if (!s.start(r.b, r.x))
+      continue;
+    while (!s.done())
+      s.next();
+    const pg::Interval bracket = iv::log(pg::Interval{s.lower(), s.upper()});
+    check(
+      holds(bracket.lo, bracket.hi, r.hi, r.lo),
+      "pgdraw: the left series brackets log g"
+    );
+    if (bracket.lo > -kInf) {
+      ++seriesBrackets;
+      worstSeries = std::max(worstSeries, bracket.hi - bracket.lo);
+    }
+  }
+  check(
+    closedLower >= 10,
+    "pgdraw: the closed lower end reached at ten or more references"
+  );
+  check(
+    seriesBrackets >= 20,
+    "pgdraw: the series brackets twenty or more references from both sides"
+  );
+  std::printf(
+    "pgdraw: %d closed lower ends, %d two-sided series brackets (widest %.3g "
+    "in log g)\n",
+    closedLower,
+    seriesBrackets,
+    worstSeries
+  );
+}
+
+/// The fraction's closed upper end where it decides: phi 0.3, 0.6 and 0.99,
+/// y from 1 + 2/phi to past 9: it must hold the reference, which a dropped
+/// positive term breaks, and lie within 1/2 of it in log g.
+void testUpperEndPins() {
+  int pins = 0;
+  double worst = 0.0;
+  for (const LogGRef& r : kLogGRefs) {
+    if (!(r.b == 0.3 || r.b == 0.6 || r.b == 0.99) || r.x < 1.0 + 2.0 / r.b)
+      continue;
+    ++pins;
+    const double upper = pg::logGClosed(r.b, r.x).hi;
+    check(
+      holds(-kInf, upper, r.hi, r.lo),
+      "pgdraw: the fraction's upper end holds log g at its pins"
+    );
+    worst = std::max(worst, upper - r.hi);
+  }
+  check(pins == 20, "pgdraw: twenty upper-end pins");
+  check(
+    worst < 0.5,
+    "pgdraw: the fraction's upper end within 1/2 of log g at its pins"
+  );
+  std::printf(
+    "pgdraw: the fraction's upper end at most %.3g above log g at %d pins\n",
+    worst,
+    pins
+  );
+}
+
+void testProposals() {
+  for (const InverseGaussianRef& r : kInverseGaussianRefs) {
+    const double y =
+      pg::inverseGaussianDraw(r.b, r.absPsi, r.b * r.absPsi, r.z, r.u);
+    if (!(ulpsApart(y, r.y) <= 8.0))
+      std::printf(
+        "pgdraw: IG at b %a psi %a: %a against %a\n",
+        r.b,
+        r.absPsi,
+        y,
+        r.y
+      );
+    check(
+      ulpsApart(y, r.y) <= 8.0,
+      "pgdraw: the inverse-Gaussian draw within 8 units of the exact root"
+    );
+  }
+  for (const LevyRef& r : kLevyRefs)
+    check(
+      ulpsApart(pg::levyDraw(r.b, r.z), r.y) <= 3.0,
+      "pgdraw: the Levy draw within 3 units of the exact draw"
+    );
+  check(pg::levyDraw(1.0, 0.0) == kInf, "pgdraw: the Levy draw at z 0 is +inf");
+  check(
+    pg::levyDraw(1.0, 1e-300) == kInf,
+    "pgdraw: the Levy draw past the largest double is +inf"
+  );
+}
+
+/// Thresholds of a uniform at u, as drawUniformInterval's would be: an
+/// accept from log u up, a reject from log u down.
+struct Thresholds {
+  double acc, keep;
+};
+Thresholds thresholdsAt(double u) {
+  const double l = std::log(u);
+  return Thresholds{
+    std::min(0.0, l + 1e-12 * std::fabs(l)),
+    l - 1e-12 * std::fabs(l)
+  };
+}
+
+void testDecisionPins() {
+  const Thresholds tiny = thresholdsAt(1e-300);
+
+  // phi 0.5 at y >= 9: no lower end, no series; a close call, not a loop
+  pg::TryDecision d =
+    pg::decideTry(0.5, 0.0, false, 20.0, tiny.acc, tiny.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::undecided,
+    "pgdraw: phi 0.5 at y 20 and U 1e-300 is a close call"
+  );
+  check(
+    d.terms == 0 && d.evaluatorCalls == 0,
+    "pgdraw: phi 0.5 at y 20 forms no term and calls no evaluator"
+  );
+
+  // phi 0.5 at 1 + 2/phi <= y < 9: the closed lower end decides the accept
+  const double lowerAt6 = pg::logGClosed(0.5, 6.0).lo;
+  check(
+    std::isfinite(lowerAt6),
+    "pgdraw: the closed lower end at phi 0.5, y 6 is finite"
+  );
+  d =
+    pg::decideTry(0.5, 0.0, false, 6.0, lowerAt6 - 1e-6, lowerAt6 - 2e-6, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::accept && d.terms == 0,
+    "pgdraw: phi 0.5 at y 6 is accepted by the closed lower end, before any "
+    "term"
+  );
+
+  // b 2 at y 50: the series cannot reach log g near -250; one evaluator call
+  d = pg::decideTry(2.0, 0.0, false, 50.0, tiny.acc, tiny.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::accept && d.evaluatorCalls == 1,
+    "pgdraw: b 2 at y 50 and U 1e-300 is accepted after one evaluator call"
+  );
+  check(
+    d.terms > 0 && d.terms <= pg::LeftSeries::kMaxTerms,
+    "pgdraw: b 2 at y 50 forms at most 64 terms"
+  );
+  std::printf("pgdraw: b 2 at y 50 took %d terms\n", d.terms);
+
+  // b 2 at y 100: the terms still move the sum at 64, so the budget ends it
+  d = pg::decideTry(2.0, 0.0, false, 100.0, tiny.acc, tiny.keep, 0.0);
+  check(
+    d.terms == pg::LeftSeries::kMaxTerms && d.evaluatorCalls == 1,
+    "pgdraw: b 2 at y 100 spends the 64-term budget, then calls the evaluator"
+  );
+  check(
+    d.verdict == pg::TryVerdict::accept,
+    "pgdraw: b 2 at y 100 and U 1e-300 is accepted"
+  );
+
+  // the Levy form's tilt: g(1e-3) is near 1 at b 1e-10, the tilt e^-500
+  const Thresholds half = thresholdsAt(0.5);
+  d = pg::decideTry(1e-10, 1e3, true, 1e-3, half.acc, half.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::reject,
+    "pgdraw: the Levy form's tilt rejects y 1e-3 at b 1e-10, psi 1e3"
+  );
+  d = pg::decideTry(1e-10, 0.0, true, 1e-3, half.acc, half.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::accept,
+    "pgdraw: without a tilt y 1e-3 at b 1e-10 is accepted"
+  );
+
+  // +inf is rejected before any term
+  d = pg::decideTry(0.5, 0.0, true, kInf, half.acc, half.keep, 0.0);
+  check(
+    d.verdict == pg::TryVerdict::reject && d.terms == 0,
+    "pgdraw: a draw of +inf is rejected outright"
+  );
+}
+
+/// The chi-square test of draws against a cell's 19 quantiles.
+double
+quantilePValue(const QuantileCell& cell, const std::vector<double>& draws) {
+  std::vector<double> counts(20, 0.0);
+  for (double y : draws)
+    counts[static_cast<std::size_t>(
+      std::upper_bound(cell.q, cell.q + 19, y) - cell.q
+    )] += 1.0;
+  const std::vector<double> probabilities(20, 0.05);
+  const double n = static_cast<double>(draws.size());
+  return chiSquareUpperTail(chiSquareStatistic(counts, probabilities, n), 19.0);
+}
+
+void testQuantiles() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20261215u);
+  pg::ExtRngWordSource words{rng};
+  constexpr std::size_t numDraws = 100000;
+  std::vector<double> draws(numDraws);
+  double worstP = 1.0;
+  for (const QuantileCell& cell : kQuantileCells) {
+    const double absPsi = std::fabs(cell.psi);
+    long closeCalls = 0, tries = 0;
+    for (double& y : draws) {
+      pg::FreshDraw r;
+      if (cell.kind == 0) {
+        r = pg::drawRejection(cell.b, absPsi, -1.0, rng, words, 0.0);
+      } else {
+        const bool drawn = pg::drawSplit(
+          cell.b,
+          cell.psi,
+          -1.0,
+          rng,
+          words,
+          [] { return false; },
+          0.0,
+          r
+        );
+        check(drawn, "pgdraw: the split draws without a stop");
+      }
+      closeCalls += r.closeCall;
+      tries += r.tries;
+      y = r.omega;
+    }
+    const double p = quantilePValue(cell, draws);
+    worstP = std::min(worstP, p);
+    if (p < 1e-4 || closeCalls > 0)
+      std::printf(
+        "pgdraw: %s at b %g, psi %g: p %.3g, %ld close calls\n",
+        cell.kind == 0 ? "rejection" : "split",
+        cell.b,
+        cell.psi,
+        p,
+        closeCalls
+      );
+    check(p >= 1e-4, "pgdraw: draws match PG(b, psi)'s quantiles");
+    check(closeCalls == 0, "pgdraw: no close call in a quantile cell");
+    if (cell.kind == 0) {
+      // mean tries (1 + e^-|psi|)^b, at most 2^b
+      const double meanTries = std::exp(pg::logMeanTries(cell.b, absPsi));
+      const double sd = std::sqrt(meanTries * (meanTries - 1.0) / numDraws);
+      check(
+        std::fabs(static_cast<double>(tries) / numDraws - meanTries) <=
+          5.0 * sd + 1e-9,
+        "pgdraw: the rejection draw's tries average (1 + e^-|psi|)^b"
+      );
+    }
+  }
+  std::printf(
+    "pgdraw: %zu quantile cells at %zu draws, least p %.3g\n",
+    countOf(kQuantileCells),
+    numDraws,
+    worstP
+  );
+  ext_rng_destroy(rng);
+}
+
+/// PG(b, psi)'s mean and variance.
+double pgMean(double b, double c) {
+  return c == 0.0 ? 0.25 * b : b * std::tanh(0.5 * c) / (2.0 * c);
+}
+double pgVariance(double b, double c) {
+  if (c == 0.0)
+    return b / 24.0;
+  const double ch = std::cosh(0.5 * c);
+  return b * (std::sinh(c) - c) / (4.0 * c * c * c * ch * ch);
+}
+
+/// The rejection draw under region (I)'s third clause, b >= 1e6 and log
+/// mean tries in (0.01, 0.5]: its mean and variance.
+void testThirdClause() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 6u);
+  pg::ExtRngWordSource words{rng};
+  constexpr long numDraws = 20000;
+  const double cells[][2] = {{1e6, 16.0}, {1e9, 23.0}};
+  for (const auto& cell : cells) {
+    const double b = cell[0], c = cell[1];
+    const double logTries = pg::logMeanTries(b, c);
+    check(
+      logTries > 0.01 && logTries <= 0.5 && pg::inRejectionRegion(b, c),
+      "pgdraw: the moment cells sit in the third clause alone"
+    );
+    double sum = 0.0, sumSquares = 0.0;
+    long closeCalls = 0;
+    const double mean = pgMean(b, c), variance = pgVariance(b, c);
+    for (long i = 0; i < numDraws; ++i) {
+      const pg::FreshDraw r = pg::drawRejection(b, c, -1.0, rng, words, 0.0);
+      closeCalls += r.closeCall;
+      const double centered = r.omega - mean;
+      sum += centered;
+      sumSquares += centered * centered;
+    }
+    const double meanError = (sum / numDraws) / std::sqrt(variance / numDraws);
+    const double varianceRatio = (sumSquares / numDraws) / variance;
+    std::printf(
+      "pgdraw: third clause at b %g, psi %g: mean %.3g sd off, variance ratio "
+      "%.4f, %ld close calls\n",
+      b,
+      c,
+      meanError,
+      varianceRatio,
+      closeCalls
+    );
+    check(closeCalls == 0, "pgdraw: no close call under the third clause");
+    check(
+      std::fabs(meanError) < 4.5,
+      "pgdraw: the third clause's draws have PG(b, psi)'s mean"
+    );
+    // var of the sample variance over variance^2 is about 2 / n near normal
+    check(
+      std::fabs(varianceRatio - 1.0) < 4.5 * std::sqrt(2.0 / numDraws),
+      "pgdraw: the third clause's draws have PG(b, psi)'s variance"
+    );
+  }
+  ext_rng_destroy(rng);
+}
+
+void testMeanDraw() {
+  check(
+    pg::meanDraw(2.0, 0x1p223) == 0x1p-223,
+    "pgdraw: the mean draw is b / (2|psi|)"
+  );
+  check(
+    pg::meanDraw(0x1p-1074, 0x1p1000) == 0x1p-1074,
+    "pgdraw: the mean draw is at least 2^-1074"
+  );
+  check(
+    pg::meanDraw(3.0, 0x1p300) == 1.5 * 0x1p-300,
+    "pgdraw: the mean draw at b 3"
+  );
+}
+
+void testSelector() {
+  using pg::LatentDraw;
+  auto select = [](double b, double psi, bool marked) {
+    return pg::selectLatentDraw(b, psi, marked, standInStep);
+  };
+  for (bool marked : {false, true}) {
+    check(
+      select(2.0, kInf, marked) == LatentDraw::nonFinite,
+      "pgdraw: rule at psi +inf"
+    );
+    check(
+      select(2.0, -kInf, marked) == LatentDraw::nonFinite,
+      "pgdraw: rule at psi -inf"
+    );
+    check(
+      select(2.0, kNaN, marked) == LatentDraw::nonFinite,
+      "pgdraw: rule at psi NaN"
+    );
+
+    // fl(b |psi|) each side of 2^222
+    check(
+      select(1.0, 0x1p222, marked) == LatentDraw::mean,
+      "pgdraw: rule at b |psi| = 2^222"
+    );
+    check(
+      select(1.0, -0x1p222, marked) == LatentDraw::mean,
+      "pgdraw: rule at psi = -2^222"
+    );
+    check(
+      select(1.0, std::nextafter(0x1p222, 0.0), marked) ==
+        LatentDraw::rejection,
+      "pgdraw: rule just below b |psi| = 2^222"
+    );
+    check(
+      select(100.0, 0x1p216, marked) == LatentDraw::mean,
+      "pgdraw: rule at b 100 past 2^222"
+    );
+    check(
+      select(0x1p52, 0x1p200, marked) != LatentDraw::mean,
+      "pgdraw: no mean draw from b 2^52"
+    );
+
+    // the first clause, each side, at b 64 and 1
+    check(
+      select(64.0, 8.8, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 64, psi 8.8 (in (I))"
+    );
+    check(
+      select(64.0, 8.7, marked) == LatentDraw::split,
+      "pgdraw: rule at b 64, psi 8.7 (not in (I))"
+    );
+    check(
+      select(1.0, 4.61, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 1, psi 4.61 (in (I))"
+    );
+    check(
+      select(1.0, 4.59, marked) == LatentDraw::split,
+      "pgdraw: rule at b 1, psi 4.59 (not in (I))"
+    );
+    // the third clause: from 1e6 only
+    check(
+      select(1e6, 15.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 1e6, psi 15 (third clause)"
+    );
+    check(
+      select(1e6, 14.0, marked) ==
+        (marked ? LatentDraw::split : LatentDraw::step),
+      "pgdraw: rule at b 1e6, psi 14 (outside (I))"
+    );
+    check(
+      select(std::nextafter(1e6, 0.0), 15.0, marked) ==
+        (marked ? LatentDraw::split : LatentDraw::step),
+      "pgdraw: rule just below b 1e6, psi 15 (no third clause)"
+    );
+    check(
+      select(64.0, 4.9, marked) == LatentDraw::split,
+      "pgdraw: rule at b 64, psi 4.9 (not in (I))"
+    );
+
+    // the crossover each side, and (I) before the step above it
+    check(
+      select(64.0, 1.0, marked) == LatentDraw::split,
+      "pgdraw: rule at the crossover's lower side"
+    );
+    check(
+      select(65.0, 1.0, marked) ==
+        (marked ? LatentDraw::split : LatentDraw::step),
+      "pgdraw: rule at the crossover's upper side"
+    );
+    check(
+      select(1e3, 12.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 1e3, psi 12 (in (I))"
+    );
+    check(
+      select(1e3, -12.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 1e3, psi -12 (in (I))"
+    );
+
+    // fractions
+    check(
+      select(0.5, 1.0, marked) == LatentDraw::split,
+      "pgdraw: rule at b 0.5"
+    );
+    check(
+      select(2.5, 1.0, marked) == LatentDraw::split,
+      "pgdraw: rule at b 2.5"
+    );
+    check(
+      select(1.0 - 0x1p-52, 1.0, marked) == LatentDraw::split,
+      "pgdraw: rule at b 1 - 2^-52"
+    );
+    check(
+      select(0.5, 20.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 0.5, psi 20 (in (I))"
+    );
+  }
+}
+
+/// drawSplit against the units and the fraction drawn by hand from the same
+/// seed: bitwise, including the generator's state after.
+void testSplitComposition() {
+  const double shapes[] = {2.5, 0.5, 3.0, 2.0 - 0x1p-52, 1.0, 10.5};
+  for (double b : shapes) {
+    for (double psi : {0.0, 1.5, -3.0}) {
+      ext_rng* r1 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+      ext_rng* r2 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+      ext_rng_setSeed(r1, 99u);
+      ext_rng_setSeed(r2, 99u);
+      pg::ExtRngWordSource w1{r1}, w2{r2};
+      pg::FreshDraw split;
+      check(
+        pg::drawSplit(
+          b,
+          psi,
+          -1.0,
+          r1,
+          w1,
+          [] { return false; },
+          0.0,
+          split
+        ),
+        "pgdraw: the split draws without a stop"
+      );
+      const long n = static_cast<long>(std::floor(b));
+      double sum = 0.0;
+      for (long i = 0; i < n; ++i)
+        sum += ext_rng_simulatePolyaGamma(r2, psi);
+      if (b > static_cast<double>(n)) {
+        const pg::FreshDraw fraction = pg::drawRejection(
+          b - static_cast<double>(n),
+          std::fabs(psi),
+          -1.0,
+          r2,
+          w2,
+          0.0
+        );
+        sum += fraction.omega;
+      }
+      check(
+        sameBits(split.omega, sum),
+        "pgdraw: the split is floor(b) units plus the fraction, bitwise"
+      );
+      check(
+        sameBits(
+          ext_rng_simulateContinuousUniform(r1),
+          ext_rng_simulateContinuousUniform(r2)
+        ),
+        "pgdraw: the split draws exactly the units' and the fraction's numbers"
+      );
+      ext_rng_destroy(r1);
+      ext_rng_destroy(r2);
+    }
+  }
+}
+
+/// Under a widening no enclosure decides through, every try is a close call:
+/// the draw keeps the row's old value, and the split keeps it for the whole
+/// row, units drawn or not.
+void testCloseCallKeeps() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 3u);
+  pg::ExtRngWordSource words{rng};
+  const double oldOmega = 0.123456789;
+  const pg::FreshDraw r =
+    pg::drawRejection(0.5, 2.0, oldOmega, rng, words, 1e300);
+  check(
+    r.closeCall && r.tries == 1 && sameBits(r.omega, oldOmega),
+    "pgdraw: a close call keeps the old value after one try"
+  );
+  pg::FreshDraw s;
+  check(
+    pg::drawSplit(
+      2.5,
+      2.0,
+      oldOmega,
+      rng,
+      words,
+      [] { return false; },
+      1e300,
+      s
+    ),
+    "pgdraw: the split draws without a stop"
+  );
+  check(
+    s.closeCall && sameBits(s.omega, oldOmega),
+    "pgdraw: a close call in the fraction keeps the whole row"
+  );
+  ext_rng_destroy(rng);
+}
+
+void testPoll() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 4u);
+  pg::ExtRngWordSource words{rng};
+  int polls = 0;
+  pg::FreshDraw r;
+  r.omega = -7.0;
+  check(
+    !pg::drawSplit(
+      5.5,
+      1.0,
+      1.0,
+      rng,
+      words,
+      [&] { return ++polls == 3; },
+      0.0,
+      r
+    ),
+    "pgdraw: the split stops when its poll asks"
+  );
+  check(
+    polls == 3 && r.omega == -7.0,
+    "pgdraw: the split polls after each unit and leaves its result unset"
+  );
+  polls = 0;
+  check(
+    pg::drawSplit(
+      0.5,
+      1.0,
+      1.0,
+      rng,
+      words,
+      [&] { return ++polls > 0; },
+      0.0,
+      r
+    ) &&
+      polls == 0,
+    "pgdraw: no unit, so no poll, at b < 1"
+  );
+  ext_rng_destroy(rng);
+}
+
+} // namespace
+
+void runPgdrawTests() {
+  std::printf("pgdraw tests\n");
+  testConstants();
+  testLogGamma();
+  testLogG();
+  testUpperEndPins();
+  testProposals();
+  testDecisionPins();
+  testMeanDraw();
+  testSelector();
+  testSplitComposition();
+  testCloseCallKeeps();
+  testPoll();
+  testQuantiles();
+  testThirdClause();
+}

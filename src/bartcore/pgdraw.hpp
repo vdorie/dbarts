@@ -1,0 +1,331 @@
+#ifndef BARTCORE_PGDRAW_HPP
+#define BARTCORE_PGDRAW_HPP
+
+// Draws of a Polya-Gamma latent PG(b, psi) that keep no state, and the rule
+// that chooses among them and the accept-or-keep step.
+//
+// The rejection draw rests on the identity
+//
+//   f(x) = (1 + e^-|psi|)^b IG(x; b / (2|psi|), b^2 / 4) g(x),
+//
+// g = f_0 / a_0 in (0, 1] (pgbounds.hpp): a proposal Y from the inverse
+// Gaussian is taken when a uniform U <= g(Y), so a try stops with
+// probability exactly (1 + e^-|psi|)^-b and the value it stops at is
+// PG(b, psi), independent of the row's old value. Where fl(b |psi|) < 2^-20
+// the proposal is the Levy density b / (2 sqrt(2 pi y^3)) exp(-b^2 / (8y))
+// and the tilt exp(-psi^2 y / 2) moves into the test. U <= g(Y) is decided
+// on enclosures of log g(Y) against the thresholds of a 53-bit interval
+// uniform; a try no enclosure decides is a close call, which keeps the row's
+// old value and is counted.
+//
+// A shape b = n + phi, n = floor(b), is drawn as n units of PG(1, psi) by the
+// package's alternating-series draw plus a fresh PG(phi, psi) by rejection:
+// the distributions are closed under convolution in the shape.
+
+#include <algorithm>
+#include <cmath>
+
+#include <external/random.h>
+
+#include "pgbounds.hpp"
+#include "pgdensity.hpp"
+
+namespace bartcore {
+namespace pgdensity {
+
+/// fl(b |psi|) from which a row takes the mean draw: its spread there is far
+/// below the doubles' spacing at its mean.
+inline constexpr double kMeanDrawEdge = 0x1p222;
+/// fl(b |psi|) below which the rejection draw proposes from the Levy density.
+inline constexpr double kLevyEdge = 0x1p-20;
+/// The shapes the mean draw and the rejection draw are stated for lie below
+/// this; every double from it is a whole number.
+inline constexpr double kWholeShapeEdge = 0x1p52;
+/// The smallest positive double: a draw that rounds to 0 takes it, so a
+/// latent stays positive and finite.
+inline constexpr double kSmallestDraw = 0x1p-1074;
+
+/// The mean draw: b / (2 |psi|) rounded, at least 2^-1074. Within the
+/// rounding standard of an exact draw wherever b < 2^52 and
+/// fl(b |psi|) >= 2^222, where PG(b, psi) lies within a relative 2^-60 of its
+/// mean except with probability below 2^-99.
+inline double meanDraw(double b, double absPsi) {
+  return std::max((0.5 * b) / absPsi, kSmallestDraw);
+}
+
+/// fl(b log1p(e^-|psi|)), the log of the rejection draw's mean tries
+/// (1 + e^-|psi|)^b to within a relative 2^-48.
+inline double logMeanTries(double b, double absPsi) {
+  return b * std::log1p(std::exp(-absPsi));
+}
+
+/// Whether the mean draw serves (b, |psi|).
+inline bool inMeanRegion(double b, double absPsi) {
+  return b < kWholeShapeEdge && b * absPsi >= kMeanDrawEdge;
+}
+
+/// Whether the rejection draw of the whole shape serves (b, |psi|), past the
+/// mean draw's region: where the log of its mean tries is at most 0.01
+/// (|psi| above about log(100 b)), or at b >= 1e6 at most 1/2 (|psi| above
+/// about log(2 b)). Mean tries are then at most 1.011 and 1.649.
+inline bool inRejectionRegion(double b, double absPsi) {
+  if (!(b < kWholeShapeEdge))
+    return false;
+  const double c = logMeanTries(b, absPsi);
+  return c <= 0.01 || (b >= 1e6 && c <= 0.5);
+}
+
+/// How a row's latent is drawn.
+enum class LatentDraw {
+  nonFinite, ///< psi is not finite: no draw
+  mean,      ///< the mean draw
+  rejection, ///< one rejection draw of the whole shape
+  step,      ///< the accept-or-keep step from the row's current value
+  split      ///< floor(b) units plus a rejection draw of the fraction
+};
+
+/// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
+/// non-finite psi; the mean draw; the rejection draw; the step where
+/// takesStep(b, |psi|) says it costs less than the split, at an unmarked row
+/// only (a marked row is owed a fresh draw); otherwise the split. It reads b,
+/// psi and the mark, never the row's value, so each row's update keeps its
+/// conditional distribution.
+template <class StepRegion>
+LatentDraw
+selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
+  if (!std::isfinite(psi))
+    return LatentDraw::nonFinite;
+  const double absPsi = std::fabs(psi);
+  if (inMeanRegion(b, absPsi))
+    return LatentDraw::mean;
+  if (inRejectionRegion(b, absPsi))
+    return LatentDraw::rejection;
+  if (!marked && takesStep(b, absPsi))
+    return LatentDraw::step;
+  return LatentDraw::split;
+}
+
+/// The inverse-Gaussian draw IG(b / (2|psi|), b^2 / 4) from a normal z and a
+/// uniform u in (0, 1), for b < 2^52 and 2^-20 <= p = fl(b |psi|) < 2^222:
+/// with v = z^2 and D = p + v + sqrt(v (v + 2p)), the smaller root
+/// b (b / (2D)) where u (1 + p / D) <= 1, else the larger b (D / p) / |psi| / 2
+/// (Michael, Schucany and Haas 1976, the mean b / (2|psi|) never formed). Each
+/// root is within 8 units in its last place of the exact root from (z, u), the
+/// choice exact but for u within 8 units of the tie.
+inline double
+inverseGaussianDraw(double b, double absPsi, double p, double z, double u) {
+  const double v = z * z;
+  const double s = std::sqrt(v * (v + 2.0 * p));
+  const double D = (p + v) + s;
+  const double x1 = p / D;
+  if (u * (1.0 + x1) <= 1.0)
+    return b * (b / (2.0 * D));
+  return 0.5 * ((b * (D / p)) / absPsi);
+}
+
+/// The Levy draw (b / (2z))^2 with scale b^2 / 4, within 3 units in its last
+/// place; +inf at z = 0 or past the largest double.
+inline double levyDraw(double b, double z) {
+  const double h = 0.5 * (b / std::fabs(z));
+  return h * h;
+}
+
+enum class TryVerdict { accept, reject, undecided };
+
+/// One try's verdict and the work it took.
+struct TryDecision {
+  TryVerdict verdict = TryVerdict::undecided;
+  int terms = 0;          ///< left-series terms formed
+  int evaluatorCalls = 0; ///< calls of the contour evaluator of log f_0
+};
+
+/// Decides U <= g(y), or U <= exp(-psi^2 y / 2) g(y) under the Levy form, from
+/// the thresholds accTh (an accept when log g's lower end reaches it) and
+/// keepTh (a reject when its upper end is at most it), intersecting the
+/// enclosures of log g in order:
+///
+/// 1. where y >= 9 or y >= 1 + 2/b, the target's bounds at psi 0: the upper
+///    end always, the lower end at b <= 1 and y < 9; at b <= 1 and y >= 9,
+///    where g is below 2^-53 and no accept is possible, a try they leave
+///    undecided stays undecided;
+/// 2. the left series from its least valid term, at most 64 terms;
+/// 3. at b > 1, the contour evaluator of log f_0 less log a_0, level by level.
+///
+/// So every try's work is bounded. g <= 1 caps the upper end; a draw of +inf
+/// is rejected before any term is formed. testWiden widens every enclosure
+/// by that much on each side, to provoke close calls in tests; 0 in every fit.
+inline TryDecision decideTry(
+  double b,
+  double absPsi,
+  bool levy,
+  double y,
+  double accTh,
+  double keepTh,
+  double testWiden
+) {
+  using namespace interval;
+  TryDecision d;
+  if (!(y < kInf)) {
+    d.verdict = TryVerdict::reject;
+    return d;
+  }
+  // the Levy form's tilt psi^2 y / 2 as (|psi| / 2)(|psi| y), which neither
+  // overflows before the product does nor forms 0 times inf at psi 0
+  const bool tilted = levy && absPsi > 0.0;
+  const Interval tilt =
+    tilted ? mul(mul(point(0.5), point(absPsi)), mul(point(absPsi), point(y)))
+           : point(0.0);
+  Interval logG{-kInf, 0.0};
+  auto judge = [&](double lo, double hi) {
+    logG.lo = std::max(logG.lo, lo);
+    logG.hi = std::min(logG.hi, hi);
+    Interval e = tilted ? sub(logG, tilt) : logG;
+    if (testWiden > 0.0)
+      e = Interval{nextDown(e.lo - testWiden), nextUp(e.hi + testWiden)};
+    if (e.lo >= accTh)
+      return TryVerdict::accept;
+    if (e.hi <= keepTh)
+      return TryVerdict::reject;
+    return TryVerdict::undecided;
+  };
+
+  if (y >= 9.0 || y >= 1.0 + 2.0 / b) {
+    const Interval closed = logGClosed(b, y);
+    d.verdict = judge(y < 9.0 ? closed.lo : -kInf, closed.hi);
+    if (d.verdict != TryVerdict::undecided || (b <= 1.0 && y >= 9.0))
+      return d;
+  }
+
+  LeftSeries series;
+  if (series.start(b, y)) {
+    while (!series.done()) {
+      series.next();
+      d.terms = series.terms();
+      const Interval logBracket = log(Interval{series.lower(), series.upper()});
+      d.verdict = judge(logBracket.lo, logBracket.hi);
+      if (d.verdict != TryVerdict::undecided)
+        return d;
+    }
+  }
+
+  if (b > 1.0) {
+    TargetDensity f0(b, 0.0);
+    f0.prepare(y);
+    const Interval logA0 = logLeadTerm(b, y);
+    ++d.evaluatorCalls;
+    Enclosure e;
+    for (int level = 0; level < kNumLevels; ++level) {
+      e = intersect(e, logDensity(f0, level));
+      if (!e.finite())
+        continue;
+      const Interval logF0{nextDown(e.mid - e.rad), nextUp(e.mid + e.rad)};
+      const Interval logRatio = sub(logF0, logA0);
+      d.verdict = judge(logRatio.lo, logRatio.hi);
+      if (d.verdict != TryVerdict::undecided)
+        return d;
+    }
+  }
+  d.verdict = TryVerdict::undecided;
+  return d;
+}
+
+/// A latent drawn without state: the value, whether a close call kept the
+/// row's old value, and the rejection draw's tries.
+struct FreshDraw {
+  double omega = 0.0;
+  bool closeCall = false;
+  long tries = 0;
+};
+
+/// The exact rejection draw of PG(b, psi) for b < 2^52 and
+/// fl(b |psi|) < 2^222, from oldOmega, the row's current value, which a
+/// close call keeps. Each try takes a normal, under the inverse Gaussian a
+/// uniform for the root, then a 53-bit interval uniform from two words.
+template <class WordSource>
+FreshDraw drawRejection(
+  double b,
+  double absPsi,
+  double oldOmega,
+  ext_rng* rng,
+  WordSource& words,
+  double testWiden
+) {
+  const double p = b * absPsi;
+  const bool levy = p < kLevyEdge;
+  FreshDraw r;
+  r.omega = oldOmega;
+  for (;;) {
+    ++r.tries;
+    const double z = ext_rng_simulateStandardNormal(rng);
+    double y;
+    if (levy) {
+      y = levyDraw(b, z);
+    } else {
+      const double u = ext_rng_simulateContinuousUniform(rng);
+      y = inverseGaussianDraw(b, absPsi, p, z, u);
+    }
+    y = std::max(y, kSmallestDraw);
+    const UniformInterval U = drawUniformInterval(words);
+    const TryDecision d = decideTry(
+      b,
+      absPsi,
+      levy,
+      y,
+      std::min(0.0, U.logUpperUp()),
+      U.logLowerDown(),
+      testWiden
+    );
+    if (d.verdict == TryVerdict::accept) {
+      r.omega = y;
+      return r;
+    }
+    if (d.verdict == TryVerdict::undecided) {
+      r.closeCall = true;
+      return r;
+    }
+  }
+}
+
+/// The split's draw of PG(b, psi), 0 < b < 2^63: n = floor(b) units of PG(1,
+/// psi), stop() polled after each, then where phi = b - n > 0 the rejection
+/// draw of PG(phi, psi), the two added. No unit is drawn at n = 0, and a whole
+/// shape draws the units alone, as the package's sum does. A close call in the
+/// fraction keeps oldOmega for the whole row. False, with out unset, once
+/// stop() asks to stop.
+template <class WordSource, class Stop>
+bool drawSplit(
+  double b,
+  double psi,
+  double oldOmega,
+  ext_rng* rng,
+  WordSource& words,
+  Stop&& stop,
+  double testWiden,
+  FreshDraw& out
+) {
+  // b - n is exact: below 2^52 n and b share an exponent or n is 0, and from
+  // there b is whole
+  const long n = static_cast<long>(std::floor(b));
+  const double phi = b - static_cast<double>(n);
+  double sum = 0.0;
+  for (long unit = 0; unit < n; ++unit) {
+    sum += ext_rng_simulatePolyaGamma(rng, psi);
+    if (stop())
+      return false;
+  }
+  out = FreshDraw{};
+  out.omega = sum;
+  if (phi > 0.0) {
+    const FreshDraw fraction =
+      drawRejection(phi, std::fabs(psi), oldOmega, rng, words, testWiden);
+    out.tries = fraction.tries;
+    out.closeCall = fraction.closeCall;
+    out.omega = fraction.closeCall ? oldOmega : sum + fraction.omega;
+  }
+  return true;
+}
+
+} // namespace pgdensity
+} // namespace bartcore
+
+#endif // BARTCORE_PGDRAW_HPP

@@ -589,5 +589,8 @@ void runMarksTests();
 void runFuzzTests(int numSeeds);
 // The certified Polya-Gamma evaluator against its reference tables; own rng.
 void runPgdensityTests();
+// The stateless Polya-Gamma draws and their bounds against reference tables;
+// own rngs.
+void runPgdrawTests();
 
 #endif  // TESTS_CPP_COMMON_HPP
