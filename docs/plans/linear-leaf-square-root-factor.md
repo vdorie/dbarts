@@ -1,33 +1,34 @@
-# linear-leaf-square-root-factor: the linear leaf factors its ridge regression by an orthogonal QR at every k
+# linear-leaf-square-root-factor: the linear leaf stays finite and right at every k
 
 Status: PLANNED 2026-12-13 on main 71b7a2fa0, for board item linear-leaf-large-offset (dec-B928 option (e),
-dec-A549 call 7); revised the same day from the blind critique (scratch/llo-crit/report.md). Decision-gated:
-D1 ([Decision](#decision)) (which factor, at what fit time) is the maintainer's, with S0's measured numbers.
-The build waits for k-infinite-draw (dec-B927) to land; this plan is written against main and the builder
-rebases onto main once that branch is in.
+dec-A549 call 7); revised twice the same day, from its blind critique (scratch/llo-crit/report.md) and from
+the measured kernel bench S0 and its review (scratch/llo-s0/report.md, scratch/llo-s0-review/report.md).
+Decision-gated: D1 ([Decision](#decision)) is the maintainer's; the message for him is drafted in
+scratch/llo-plan/d1-message.md. The build waits for k-infinite-draw (dec-B927) to land; the builder rebases
+onto main once that branch is in.
 
-agent: S0, one builder with access to the x86 box and one sonnet reviewer (the gate-only tier; the
-coordinator's call, the alternative being S0 kept in scratch). S1, one opus implementer and one opus reviewer
-who runs the mutants under [Verification](#verification).
-rng: SHIFTING for linear leaves under D1 (a), (b), (c) and (e) (every linear-leaf draw moves by rounding; the
-posterior does not); under (d) only leaves below the switch move. NEUTRAL for everything else, the gp commit
-included. Linear leaves are new in 1.0-0, so nothing shipped is owed bitwise.
+agent: S0 done (bench on branch llo-s0, 9cd904d70; reviewed SOUND AFTER FIXES, its three fixes taken here).
+S1, one opus implementer and one opus reviewer who runs the mutants under [Verification](#verification). S2,
+the same pair or a second one, after S1 lands.
+rng: S1 under the recommended D1 (d): NEUTRAL on every equivalence scenario (no ordinary leaf crosses the
+switch) and on the gp commit; SHIFTING only for linear leaves below the switch, at k / scale of about 1e-3
+of today's smallest and below. S2: SHIFTING for every linear-leaf draw (rounding; compiler-dependent).
+Linear leaves are new in 1.0-0, so nothing shipped is owed bitwise.
 window: after k-infinite-draw lands (both edit src/bartcore/model.hpp); before non-finite-sweep-check, whose
 NaN rule this slice must not pre-empt (call C3).
-budget: S0 about 300 lines (a kernel bench under benchmarks/kernels, no package code). S1 under D1 (e) about
-150 engine lines added and 200 removed (the crossproduct cache goes), 30 gp lines, 350 test lines, 70 doc
-lines, one baseline file.
+budget: S1 under (d) about 200 engine lines added, none removed (the cache stays), 30 gp lines, 400 test
+lines, 60 doc lines, the trimmed bench, no baseline file. S2 about 150 engine lines, 150 test lines, one
+baseline file.
 
 ## Goal
 
-A linear leaf's score and posterior draw are finite at every k > 0, and right to rounding wherever double
+A linear leaf's score and posterior draw are finite at every k > 0 and right to rounding wherever double
 precision can tell the ridge from the data, the band below k / scale of about 1e-8 included, where today a
 leaf whose covariate has no spread takes the square root of a negative pivot and its NaN spreads through the
 chain. Below about eps sqrt(Sum w |x|^2) / sigma a rank-deficient leaf (tied values, collinear columns) is
-finite but not exact; its error there is measured, not derived (about 2 nats at k / scale 1e-16 and 194 at
-1e-100 for 24 tied rows). The factor is the QR factor of the weighted, ridge-augmented design with the
-response carried as a column, built by orthogonal transforms, so every pivot is the root of a sum of squares
-that includes the ridge. The gp leaf's draw loses its two C++ nits and gains a tests/cpp pin on its switch.
+finite but not exact under any route measured; its error there is measured, not derived. Ordinary fits keep
+today's arithmetic and speed under the recommended route; a second slice makes today's sums faster. The gp
+leaf's draw loses its two C++ nits and gains a tests/cpp pin on its switch.
 
 ## Context
 
@@ -38,250 +39,241 @@ that includes the ridge. The gp leaf's draw loses its two C++ nits and gains a t
   U'WU + ridge I is Sum w u^2 + ridge - L21^2, whose true value is about the ridge while the rounding of
   Sum w u^2 is larger once k / scale is below about 1e-8. Reached by a leaf of one row or of tied covariate
   values: logistic `linear("xd", k = chi(1.5, 1e-8))` on a 4-level column gave 15600 of 16000 non-finite
-  train fits; a gaussian fit at chi(1.5, 1e-10) gives NaN scores, so moves are silently rejected; a logistic
-  fit at an offset of 1e8 or more drives k into the band. Above the NaN band the pivot is partly wrong
-  (about 6% at k near 1e-7). The message the maintainer ruled on (scratch/kend-unwind/message.md) said no
-  ordinary fit comes within seven orders of magnitude of the band.
-- The rule: dec-B928 (e), "a square-root (Givens QR) factor at every k (dec-A549 call 7), with Gill, Golub,
-  Murray and Saunders (1974) read first", over the diagnoser's fallback (the stable path only where a pivot
-  falls below the ridge). dec-A549 call 7 adds "timed against main". The fit-time cost was not shown when he
-  ruled: the message listed only that linear draws move by rounding. The paper is read: all 31 pages
-  (scratch/papers/gill_golub-1974.pdf).
+  train fits; a logistic fit at an offset of 1e8 or more drives k into the band. Above the NaN band the pivot
+  is partly wrong (about 6% at k near 1e-7).
+- The rule: dec-B928 (e). The maintainer's words were "Do your revised recommendation." The option he saw
+  (scratch/kend-unwind/message.md, option (a)) said the linear fix makes the leaf "right at every k a double
+  can hold" and moves linear draws by rounding; it named no method and no cost. The record's wording, "a
+  square-root (Givens QR) factor at every k (dec-A549 call 7), with Gill, Golub, Murray and Saunders (1974)
+  read first", is the orchestrator's; dec-A549 call 7 adds "timed against main". The paper is read: all 31
+  pages (scratch/papers/gill_golub-1974.pdf).
+- S0 measured every route on x86 (i3-14100, g++ 13.3, R's flags) and arm64 (M1 Max, Apple clang 21), per
+  leaf and, on x86, at fit level from in-place leaf shares of an instrumented main build (twelve fits:
+  Friedman's function, gaussian and logistic, q = 1, 4, 8, n = 2000 and 10,000, bart()'s defaults, one
+  chain). Its findings that shape D1: the theta switch put none of 4,783,765 leaf calls below its constant;
+  today's own sums, rewritten with register accumulators ("copyfast"), are 3 to 8 times faster per leaf on
+  arm64 at p = 2 to 5; Householder's accuracy depends on which row comes first.
 - The gp leaf's house pattern at small k (dec-A548): one predicate for score and draw
-  ([`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp)), the draw in a form that does not cancel
-  ([`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp)), a switch between two forms pinned
-  in tests, a NaN k left NaN, published sources only.
+  ([`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp)), a switch between two forms
+  ([`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp)) pinned in tests, a NaN k left NaN.
 - The crossproduct cache ([`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp),
   [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp),
-  [`LinearGaussianLeaf::storeCrossproduct`](../../src/bartcore/model.hpp),
-  [`LinearGaussianLeaf::releaseStaleStatisticsEntries`](../../src/bartcore/model.hpp)) keeps U'WU per leaf
-  across sweeps; [linear-leaf-reuse.md](archive/linear-leaf-reuse.md) measured the leaf statistic pass at
-  88 to 93% of a linear-leaf sweep and the cache's gain at 18 to 35%. The chain drops it through
-  [`invalidateStatistics`](../../src/bartcore/chain.hpp) at five sites (weights, the per-sweep Polya-Gamma
-  refresh), so on latent families it lives one sweep.
-- Board follow-up 2 (gpk0-review items 7 and 8, dec-A548 call 13): s^2 is computed twice (in
-  drawByMatheronsRule and in priorIsVague); epsScratch_ is reused to hold z - e0 after its normals are spent;
-  mutants T1 and T2 (the noise-form switch moved 100-fold either way) pass tests/cpp and are caught only by
-  the wtgp bitwise compare.
-- Process: engine tier ([Process by risk](README.md#process-by-risk)); shifting class
+  [`LinearGaussianLeaf::storeCrossproduct`](../../src/bartcore/model.hpp)) keeps U'WU per leaf across sweeps;
+  S0 measured hits on 43 to 52% of leaf calls in gaussian fits and 12 to 17% in logistic ones, whose cache
+  the chain drops each sweep through [`invalidateStatistics`](../../src/bartcore/chain.hpp).
+- Board follow-up 2 (gpk0-review items 7 and 8, dec-A548 call 13): s^2 is computed twice; epsScratch_ is
+  reused to hold z - e0; mutants T1 and T2 (the noise-form switch moved 100-fold) pass tests/cpp.
+- Weights in real fits: a weight of 0 is allowed (`dbartsData` warns unless every weight is 0 or 1, the
+  membership form a hurdle fit and bartCause's `weights.rsp` of 0 use), so a weight-0 row can be any member
+  of a leaf, the first included; the logistic family's Polya-Gamma weights are positive and fall as about
+  1 / |linear predictor|, so an extreme offset (the regime that reaches small k) gives tiny weights mixed
+  with ordinary ones; user weights may be any nonnegative values.
+- Process: engine tier ([Process by risk](README.md#process-by-risk)); RNG classes as above
   ([RNG classes and their gates](README.md#rng-classes-and-their-gates)).
 
 ### What the paper gives, and what is ours
 
-Taken from Gill, Golub, Murray and Saunders, "Methods for modifying matrix factorizations", Math. Comp. 28
-(1974) 505-535, doi:10.1090/S0025-5718-1974-0343558-6:
+Gill, Golub, Murray and Saunders, "Methods for modifying matrix factorizations", Math. Comp. 28 (1974)
+505-535, doi:10.1090/S0025-5718-1974-0343558-6:
 
-- The Givens matrix, eq. (4), section 2.1: rho^2 = z1^2 + z2^2, c = z1 / rho, s = z2 / rho. The plan takes
-  rho >= 0, so every diagonal of R is positive and R' is the Cholesky factor the code holds today.
-- The Householder matrix, eq. (6), page 507: P = I + tau^-1 u u', u = z + rho e1, rho = sign(z1) ||z||_2,
-  Pz = -rho e1, which reduces a column in one step.
+- The Givens matrix, eq. (4), section 2.1, and the Householder matrix, eq. (6), page 507 (P = I + tau^-1 u u',
+  u = z + rho e1, rho = sign(z1) ||z||_2, Pz = -rho e1).
 - Page 508: "it may be advisable ... to modify the computation of rho to avoid underflow difficulties"
   (call C2).
-- Section 5.1, pages 529-531: adding a row to A with QA = [R; 0] by Givens matrices without Q ("adding a row
-  to A is simple because Q was not required in any case"). Route (a) is exactly this, one row at a time.
-- Section 5.2, eq. (26), page 532: adding a column a, the new column is carried through Q, Q[A : a] =
-  [R u; 0 v], and gamma^2 = ||a||^2 - ||u||^2. With a = W^1/2 z this is the response carried as a column:
-  c = u, and ||c||^2 <= z'Wz follows from gamma^2 >= 0. The same page warns that finding u from R'u = A'a
-  instead "could cause this method to fail ... if the new column a is nearly dependent" and is "numerically
-  less satisfactory than the previous method where Q was available": route (b)'s failure, stated there.
-- Section 3, Method C3, pages 520-521, and page 519 on Algorithm C2: a pivot "computed as a sum of squares
-  ... can never become negative", where the classical form can lose positivity near singularity.
-- Page 532: building R by forming A'A and its Cholesky factor "is numerically less satisfactory than
-  computing R using orthogonal matrices": the paper's own statement of the defect.
+- Section 5.1, pages 529-531: adding a row without Q, by Givens matrices.
+- Section 5.2, eq. (26), page 532: a column a carried through Q, Q[A : a] = [R u; 0 v], gamma^2 = ||a||^2 -
+  ||u||^2. With a = W^1/2 z this is the response carried as a column, and ||c||^2 <= z'Wz follows. The same
+  page warns that finding u from R'u = A'a "could cause this method to fail ... if the new column a is nearly
+  dependent": the failure of factoring the design alone and summing b.
+- Page 519 (Algorithm C2): a pivot "computed as a sum of squares ... can never become negative". Page 532:
+  forming A'A and its Cholesky factor "is numerically less satisfactory than computing R using orthogonal
+  matrices": the paper's statement of the defect.
 
-Ours, with no published source read here: the ridge as p rows rho0 I stacked on the data; their order (first
-for Givens, last for Householder), chosen by measurement; the argument that R_jj >= rho0 survives rounding
-under Householder with the ridge rows last ([Design](#design)); the per-coordinate prior term; the error
-sizes below (measured, not derived); the k = Inf limit; and route (d)'s switch statistic and its constant.
-Golub (1965), the standard Householder least-squares paper, and Higham (2002) are not read; no claim here
-rests on them (Golub, "Numerical methods for solving linear least squares problems", Numer. Math. 7 (1965)
-206-216, doi:10.1007/BF01436075, would be scratch/papers/golub-1965.pdf). Wilkinson (1965) and West (1979)
-are not read either. Nothing here is a new sampling construction: the draw is the present Gaussian draw
-through a factor of the precision, so no proof note is owed.
+Ours, with no published source read here: the ridge as p rows rho0 I stacked on the data and their place
+(last, by measurement); the gather order below the switch (weight-0 rows skipped, the heaviest row first,
+from the S0 review's probe); the argument that R_jj >= rho0 survives rounding under Householder with the
+ridge rows last; the switch statistic theta and its constant, from measured errors; the error sizes (measured,
+not derived); the k = Inf limit. Golub (1965) and Higham (2002) are not read; no claim rests on them (Golub,
+Numer. Math. 7 (1965) 206-216, doi:10.1007/BF01436075, would be scratch/papers/golub-1965.pdf). Nothing here
+is a new sampling construction: the draw is the present Gaussian draw through a factor of the precision, so
+no proof note is owed.
 
 ## Design
 
 Notation as in the code: p = q + 1 coefficients, row i of the leaf's design x_i = (1, u_i), weight w_i,
-response z_i (the partial residual), sigma^2 the residual variance, tau = (k / scale)^2,
-ridge = tau sigma^2, M = U'WU + ridge I, b = U'Wz. Write rho0 = (k / scale) sigma, the square root of the
-ridge, computed directly (not as sqrt(ridge), which underflows first).
+response z_i, sigma^2 the residual variance, ridge = (k / scale)^2 sigma^2, M = U'WU + ridge I, b = U'Wz,
+rho0 = (k / scale) sigma computed directly.
 
-Every route but (d) factors the stacked system
+The square-root factor of every route but today's: the stacked system
 
     [ W^1/2 U    | W^1/2 z ]
     [ rho0 I     | 0       ]
 
-into R (p x p upper triangular, positive diagonal) and c (the first p entries of the transformed response
-column). In exact arithmetic R'R = M and R'c = b, so R' is the Cholesky factor of M (unique with a positive
-diagonal) and c = R'^-1 b: exactly the L and v = L^-1 b the code computes today. Score and draw are the same
-functions of the same normals; only rounding moves.
+factored into R (p x p upper triangular, positive diagonal) and c (the first p entries of the transformed
+response column). In exact arithmetic R'R = M and R'c = b, so R' is the Cholesky factor of M and c = R'^-1 b:
+exactly the L and v = L^-1 b the code computes today. Score: Sum_j (log rho0 - log R_jj) + 0.5 ||c||^2 /
+sigma^2. Draw: R^-1 (c + sigma eps), the same p normals in the same order. R_jj >= rho0 to one rounding and
+||c||^2 <= z'Wz up to rounding of order n p eps, so no pivot is negative, zero or NaN and the quadratic form
+is bounded whatever the conditioning.
 
-- Score: Sum_j (log rho0 - log R_jj) + 0.5 ||c||^2 / sigma^2, today's formula with log det and the quadratic
-  form read off (R, c). The prior term enters per coordinate, so where R_jj equals rho0 (a leaf whose rows
-  all have zero weight) each term is exactly 0 and the leaf scores 0 with no special case (call C4).
-- Draw: (b0, b) = R^-1 (c + sigma eps), eps the p standard normals in coordinate order as today; the forward
-  solve goes (c is v). Mean R^-1 c = M^-1 b, covariance sigma^2 M^-1.
-- R_jj >= rho0 to one rounding, so no pivot is negative, zero or NaN while rho0 is a positive double, and
-  ||c||^2 <= z'Wz up to rounding of order n p eps (eq. (26)), so the quadratic form is bounded whatever the
-  conditioning.
-- The norm is guarded (call C2): where a sum of squares is not a normal, finite double, it is recomputed
-  scaled (std::hypot for a pair under (a), the column scaled by its largest entry under (e)).
-- The k = Inf limit: where rho0 is infinite, the score is 0 and the draw writes 0 after consuming the p
-  normals a finite k consumes, as today. One predicate serves both; a NaN k propagates (call C3). Between
-  k / scale of about 1e154 (where today the ridge overflows to Inf) and Inf the factor now runs and draws the
-  posterior's tiny values in place of today's exact 0; the score stays 0 to rounding.
-- Empty leaves keep their early return in the draw (no normals consumed, pinned by
-  [`testLinearLeafDraw`](../../tests/cpp/test_model.cpp)).
+Under the recommended D1 (d), the leaf takes one of two paths, chosen by one predicate shared by the score
+and the draw:
 
-The factor under (e), Householder (recommended): the leaf's members are gathered, in member order, into a
-column-major scratch of n + p rows and p + 1 columns (sqrt(w_i) x_i and sqrt(w_i) z_i), with the ridge rows
-last. For j = 0, ..., p - 1: the column's sum of squares over rows j to n + p - 1 (two accumulators), its
-root alpha = -sign(a_jj) sqrt(s), the reflector of eq. (6) applied to columns j + 1 to p (the response column
-included), R_jj = alpha. Then each row j with R_jj < 0 has row j of R and c_j negated (exact), so R' is the
-Cholesky factor and the draw maps the normals as today. Ridge row n + j of column j stays exactly rho0 until
-step j, since every earlier reflector is zero in that row (each column's entry there starts at 0 and only
-earlier reflectors, zero there by induction, touch it); so s contains fl(rho0^2) as a term and |R_jj| >= rho0
-to one rounding (ours, derived; step 7 checks it). R's column j is contiguous in the scratch, and it is row j
-of a row-major lower L, so the existing [`solveLowerTriangularTransposed`](../../src/bartcore/model.hpp)
-reads it after a p (p + 1) / 2 copy (call C13). The scratch holds (n_max + p)(p + 1) doubles per chain,
-n_max the training rows: 4.8 MB at 100,000 rows and p = 5, in place of the cache's budget of up to 256 MB
-(call C12).
+- theta = ridge / max_a M_aa, from M's diagonal (a hit holds U'WU; a miss has just summed it). Where
+  theta >= theta* = 5.55e-6, today's path runs unchanged: the cached U'WU, choleskyDecompose, the forward and
+  back solves, bitwise today's values. Its score error stayed at or below 8.2 eps / theta over 92 tied and
+  generic leaves (the critique's crit.log), so at theta* it is under about 3e-10 nats; theta* is 25 eps / 1e-9
+  (call C15).
+- Where theta < theta*, the leaf is factored by Householder (eq. (6)): its members are gathered into a
+  column-major scratch of n + p rows and p + 1 columns (sqrt(w_i) x_i, sqrt(w_i) z_i), rows of weight 0
+  skipped and the row of largest weight first, then the other rows in member order, the ridge rows last.
+  For j = 0, ..., p - 1 the column's sum of squares over rows j onward, its root alpha = -sign(a_jj) sqrt(s)
+  (scaled where s is not a normal finite double, call C2), the reflector applied to columns j + 1 to p, the
+  response column included. Rows with R_jj < 0 have row j of R and c_j negated (exact), so R' is the
+  Cholesky factor and the normals map as today. Ridge row n + j of column j stays exactly rho0 until step j
+  (every earlier reflector is zero there), so |R_jj| >= rho0 to one rounding (ours, derived; tests check it).
+  R's column j is row j of a row-major lower L, so the existing
+  [`solveLowerTriangularTransposed`](../../src/bartcore/model.hpp) reads it after a p (p + 1) / 2 copy
+  (call C13). The scratch, (n_max + p)(p + 1) doubles per chain, is allocated on the first leaf below the
+  switch (call C12).
+- The k = Inf limit: where rho0 is infinite, score 0 and draw 0 after consuming p normals, as today; one
+  predicate on rho0 for both, and a NaN k propagates (call C3).
+- Empty leaves keep their early return; the zero-total-weight guard stays on today's path (call C4).
 
-The factor under (a), Givens: R starts at rho0 I (the ridge rows first, call C1), then each member row
-(sqrt(w_i) x_i, sqrt(w_i) z_i) is rotated into (R, c) column by column, each rotation zeroing one entry of
-the row. R_jj starts at rho0 and only grows. R is stored upper, row-major, so each rotation runs along a
-contiguous row of R (today's L layout would stride by p), and the draw's back substitution reads it directly.
-
-Where it lives: one free function beside the dense primitives (call C5), the linear leaf's own, documented as
-overwriting its scratch; [`choleskyDecompose`](../../src/bartcore/model.hpp) stays for the gp leaf, as the
-diagnosis asked. Under (a), (b), (c) and (e)
-[`LinearGaussianLeaf::accumulateNodeStatistics`](../../src/bartcore/model.hpp) becomes the factor pass and is
-renamed for it (say `factorNode`). Under (a) and (e) the crossproduct cache, its budget, prune, test peer
-hooks and the chain's five invalidateStatistics calls are removed.
+Where it lives: the Householder factor is one free function beside the dense primitives (call C5), the
+linear leaf's own; the switch and its predicate are members of
+[`LinearGaussianLeaf`](../../src/bartcore/model.hpp); choleskyDecompose serves both leaves as before.
 
 ### Accuracy, measured
 
-Standalone probes, clang -O2 as R builds, arm64, sigma = 1, absolute score error. Mine:
-scratch/llo-plan/probe/factor2.cpp (closed form: a one-row or tied leaf scores
-log rho0 - 0.5 log(W |x|^2 + rho0^2) + 0.5 (Sum w z)^2 |x|^2 / (W |x|^2 + rho0^2)) and factor5.cpp (exact
-reductions: a duplicated column against the one-column leaf scaled by sqrt 2; fewer rows than coefficients
-against the n x n dual form, well conditioned there). The critique's: scratch/llo-crit/probe/hh3.cpp (rerun
-by me, probe/hh3-rerun.log, identical accuracy lines), crit.cpp, hh.cpp, hhtiny.cpp (read, not rerun).
+S0 (both machines, its accuracy CSVs) with the review's checks, which win where they differ; earlier probes
+(scratch/llo-plan/probe/, scratch/llo-crit/probe/) agree where they overlap.
 
-| leaf | k / scale | Cholesky | (b) Givens, b summed | (a) Givens, z rotated | (e) Householder, ridge last |
-|---|---|---|---|---|---|
-| one row, q = 1 | 1e-8 | 2.5e-2 | 4e-15 | 4e-15 | 0 (hh3) |
-| one row, q = 1 | 1e-12 | 8.9 | 1.0e-10 | 0 | 3.6e-15 (hh3) |
-| one row, q = 1 | 1e-20 | 27 | 1.0e6 | 0 | not run |
-| one row, q = 1 | 1e-160 | not run | 1e286 | 5.7e-14 (4.5e-5 with a plain root) | 4.5e-5 (plain root; guarded not run) |
-| one row, q = 1 | 1e-200 to 1e-310 | not run | Inf | 0 (NaN with a plain root) | NaN (plain root; guarded not run) |
-| 24 tied rows, q = 1 | 1e-12 | NaN | 2.2e-7 | 2.6e-7 | 9.6e-9 (hh3, other data; (a) 1.0e-8 there) |
-| 24 tied rows, q = 1 | 1e-16 | NaN | 1.9 | 2.0 | not run |
-| 24 tied rows, q = 1 | 1e-100 / 1e-300 | not run | not run | 194 / 655 | 193 / 653 (hhtiny) |
-| 1000 tied rows, q = 1 | 1e-12 | 13 | 1.1e-4 | 9.1e-5 | 2.1e-6 (hh3; (a) 4.6e-5 there) |
-| 1000 tied rows, q = 4 | 1e-12 | NaN | 2.2e-4 | 2.1e-4 | 1.4e-4 (hh3; (a) 9.4e-4 there) |
-| 10000 tied rows, q = 1 | 1e-12 | 15 | 6.5e-3 | 1.9e-2 | 7.8e-3 (factor6, other data) |
-| duplicated column, q = 2, 50 rows | 1e-8 / 1e-12 | 0.90 / 10 | not run | 2.1e-14 / 7.8e-7 | 0 / 5.6e-8 |
-| 5 rows, q = 8 | 1e-8 to 1e-16 | NaN | not run | 0 | 0 |
-| 200 untied rows, q = 16 | 0.5 | - | - | (a) and (e) agree to 7.1e-15 | |
+1. Above the rounding band every square-root route scores to rounding: on a one-row leaf with its data row
+   first at every k down to 1e-300 and on generic leaves, Givens (a), cached rotations (c), the switch (d),
+   Householder (e) and its variants e4, e8, e64, e256 and the cached Householder ec all lie within 64 eps
+   of the reference, 252 of 252 checks on each machine. Today's path gives NaN or errors of 0.7 to Inf on
+   tied leaves from k / scale 1e-8 down.
+2. Below the band, Givens and Householder are the same order; which is smaller depends on the leaf, the
+   machine and the summation order (Householder larger on 6 of 25 rank-deficient rows on arm64 and 2 of 25
+   on x86; e.g. 1000 tied rows, q = 4, at 1e-12: 1.4e-4 against 9.7e-5). The number of accumulators alone
+   moves Householder's error up to 47-fold.
+3. With many tied rows Householder is clearly better: 10,000 tied rows, q = 1, at 1e-12: 2.0e-4 (arm64) and
+   2.7e-4 (x86), against Givens' 4.3e-2 and 2.3e-2.
+4. Row order. A weight-0 or tiny-weight member before the data row makes Householder err (one data row and
+   one such row: 9e-10 at 1e-12, 8.3e-2 at 1e-16, 8.4 to 9.3 at 1e-20, hundreds from 1e-100), in Householder
+   itself, not the guard. Givens is exact with a weight-0 row first, but degrades once a tiny weight counts
+   (weight 1e-4 first: 3e-13, 3e-5 and 4.4 at 1e-12, 1e-16 and 1e-20). Skipping weight-0 rows fixes exact
+   zeros only; gathering the heaviest row first made Householder exact to 1e-20 for tiny first weights up to
+   1e-16 and better than Givens at weight 1e-4 (the review's probe; not yet run inside the bench).
+   Everything in this item is at k / scale 1e-12 and below; at 1e-8 every case is exact.
+5. Factoring the design alone and summing b (route (b)) is unbounded below about 1e-12 (5e5 at 1e-20 on a
+   one-row leaf on arm64; exact on x86 by luck of rounding), as the paper warns.
 
-The one-row leaf under (a) with the guarded root is exact to rounding down to rho0 of about 1e-310; below the
-smallest normal double rho0 itself is subnormal and the error grows (2.1e-9 at 1e-315, 2.0e-4 at 1e-320,
-crit.log section 1). A plain root gives a finite, wrong score from rho0 of about 1e-154, where rho0^2
-becomes subnormal (4.5e-5 at 1e-160), and NaN by 1e-200. Householder with the ridge rows first is far less
-accurate (1.1e-5 at a one-row leaf at 1e-12, hh.log), so row order matters; a chunked Householder whose ridge
-rows enter in a separate last step loses the one-row accuracy too (5.7e-10 at 1e-12, factor6.log).
+What real fits bring: weight-0 rows arise from membership weights and bartCause's `weights.rsp`, and tiny
+weights from logistic fits at extreme offsets, the very fits that reach small k. So the row-order weakness is
+reachable wherever small k is: under Householder at every leaf (routes e, e4, ec) it needs the gather order
+of the switch's path on every leaf; under (d) only leaves below the switch pay the ordering pass, a
+compare per member; under Givens (a) exact zeros are harmless and tiny weights degrade it at 1e-16 and below.
+Below about eps sqrt(Sum w |x|^2) / sigma no route is exact for rank-deficient leaves. For exact ties,
+centering on one member might be (our own construction, a proof note owed); it is not in this plan.
 
-Both orthogonal routes end the NaN band and agree with the references down to about k / scale 1e-12. Below
-about eps sqrt(Sum w |x|^2) / sigma (about 1e-14 for a thousand tied rows) a rank-deficient leaf of two or
-more rows is not exact under any route here: the transforms leave a pivot of rounding size where the exact
-one is rho0. Under (a) and (e) the score stays finite with the quadratic form bounded, and the measured error
-grows about as log(1 / k); under (b) the quadratic form takes the rounding of b in the leaf's null direction
-divided by the ridge and grows as 1 / k^2 to +Inf (a move to such a tree always accepted), and by the same
-analysis (ours, not run) the draw's mean in that direction grows alike and leaks into training fits at about
-eps times its size, finite values the per-sweep check cannot see. That band needs a k prior scale or offset
-about a million times past the one the diagnosis found. For exact ties, centering the covariate on one
-member makes the tied column exactly zero and could give the exact result; it would be our own construction
-(the prior is not invariant under the shift) and need a proof note, and it is not in this plan.
+### Cost, measured
 
-### Cost, measured and estimated
+Ratios against today's path at its best are the stable ones: today shipped moves 20 to 40% with the binary's
+layout (whole cache-line shifts in S0's padded builds understate it; the review measured a 41% gap on one
+cell), while copyfast moves 5.6% at its 90th percentile on x86. Fit-level figures are estimates on x86 from
+measured per-call times and measured in-place leaf shares (0.59 to 0.88), 1 + share x (route / reference - 1),
+not fits of built routes.
 
-Nanoseconds per leaf call (statistics, factor, forward solve or its replacement), arm64, single thread,
-k / scale 0.5. "Hit" is today's path when the leaf's U'WU is cached (32 rows or more, members unchanged).
-The (e) column is from the critique's hh3.cpp, rerun by me minutes after my own runs (its miss column
-agrees with mine within 3%); the p = 2, one-row cell and the 10000-row cell from factor6.log.
+Fit time on x86, against today tuned (copyfast, or per call the faster of today, its copy and copyfast) and,
+with the layout caveat, against today shipped:
 
-| p | rows | today, miss | today, hit | (b) hit | (a) | (e) | (a) / miss | (e) / miss | (e) / hit |
+| route | gaussian, vs tuned | gaussian, vs shipped | logistic, vs tuned | logistic, vs shipped |
+|---|---|---|---|---|
+| (d) switch, today's path above it | about 1.0 | about 1.0 | about 1.0 | about 1.0 |
+| ec cached Householder | 1.18 to 1.63 | 1.0 to 1.2 | 1.16 to 1.42 | 1.0 to 1.2 |
+| e4 Householder, 4 accumulators | 1.66 to 2.06 | 1.23 to 1.67 | 1.22 to 1.43 | 1.02 to 1.20 |
+| (e) Householder | 1.86 to 2.40 | 1.4 to 2.3 | 1.40 to 1.66 | 1.2 to 1.4 |
+| (b) cached R, b summed | 2.5 to 3.1 | 1.9 to 2.7 | 2.5 to 3.4 | 2.1 to 2.9 |
+| (c) cached rotations | 3.0 to 3.6 | 2.2 to 3.1 | 2.9 to 3.9 | 2.5 to 3.3 |
+| (a) Givens | 4.2 to 5.8 | 3.1 to 4.8 | 2.9 to 4.1 | 2.6 to 3.5 |
+
+copyfast itself is 0.73 to 0.95 of today shipped on gaussian fits and 0.75 to 0.98 on logistic ones on x86
+(S0's fit table). (d)'s "about 1.0" is today's path plus one division and a compare: S0's bench put it at
+0.84 to 0.97 of shipped, which is layout noise, since its arithmetic is identical. (b) and (c) are S0's
+ranges, which the review did not widen.
+
+Per leaf, ns of today and ratios, generic leaves (S0 round 2, ranges over three layouts; "today" is shipped):
+
+| machine | mode | p | rows | today ns | copyfast / today | e / copyfast | e4 / copyfast | ec / copyfast | a / copyfast |
 |---|---|---|---|---|---|---|---|---|---|
-| 2 | 1 | 25 | 19 | 31 | 30 | 42 | 1.2 | 1.6 | 2.2 |
-| 2 | 8 | 61 | 40 | 46 | 151 | 62 | 2.5 | 1.0 | 1.6 |
-| 2 | 64 | 399 | 309 | 331 | 1122 | 292 | 2.8 | 0.73 | 0.94 |
-| 2 | 512 | 3289 | 2646 | 2654 | 8554 | 2293 | 2.6 | 0.70 | 0.87 |
-| 2 | 4096 | 26366 | not run | not run | 68898 | 18181 | 2.6 | 0.69 | - |
-| 5 | 64 | 1012 | 559 | 675 | 2991 | 915 | 3.0 | 0.90 | 1.6 |
-| 5 | 512 | 7131 | 4081 | 4169 | 23868 | 7775 | 3.3 | 1.09 | 1.9 |
-| 9 | 64 | 1758 | 407 | 835 | 7297 | 2214 | 4.2 | 1.26 | 5.4 |
-| 9 | 512 | 12863 | 2100 | 2515 | 57955 | 19602 | 4.5 | 1.52 | 9.3 |
-| 17 | 64 | 4004 | 889 | 2695 | 16852 | not run | 4.2 | - | - |
+| x86 | miss | 5 | 64 | 689-816 | 0.66-0.84 | 1.79-1.91 | 1.46-1.67 | 1.75-1.90 | 3.8-4.1 |
+| x86 | miss | 5 | 512 | 5020-5757 | 0.65-0.79 | 1.46-1.53 | 1.22-1.31 | 1.30-1.38 | 4.3-4.6 |
+| x86 | miss | 9 | 64 | 1638-1675 | 1.00-1.03 | 1.59-1.61 | 1.30-1.31 | 1.63-1.64 | 3.1 |
+| x86 | miss | 9 | 512 | 11211-12228 | 0.99-1.08 | 1.23-1.25 | 1.02-1.04 | 1.14-1.15 | 3.4-3.5 |
+| x86 | hit | 5 | 64 | 259-260 | 0.80-0.81 | 4.9-5.0 | 4.0-4.3 | 2.04-2.13 | 10.5 |
+| x86 | hit | 5 | 512 | 1420 | 0.81-0.83 | 4.9-5.1 | 4.1-4.3 | 1.58-1.61 | 14.7-15.1 |
+| x86 | hit | 9 | 512 | 2436-3496 | 0.55-0.79 | 7.7 | 6.4 | 1.62-1.66 | 21.4 |
+| arm64 | miss | 5 | 64 | 1123-1159 | 0.18 | 4.9-5.0 | 3.7-3.8 | 5.0-5.1 | 14.2-14.6 |
+| arm64 | miss | 5 | 512 | 8152-8416 | 0.12 | 9.3-9.5 | 6.1-6.3 | 7.0-7.2 | 21.9-22.1 |
+| arm64 | miss | 9 | 512 | 12879-13640 | 0.79-0.84 | 2.15-2.17 | 1.34-1.35 | 1.44-1.48 | 5.2-5.3 |
+| arm64 | hit | 5 | 512 | 4978-5164 | 0.15 | 12.3-12.5 | 8.1-8.4 | 2.3-2.4 | 28.5-29.5 |
+| arm64 | hit | 9 | 512 | 2222-2248 | 0.41 | 25.3-25.9 | 15.7-16.2 | 3.3-3.4 | 61.5-62.6 |
 
-At p = 9 and 4096 rows (e) is 1.63 times the miss. The guarded root adds a compare per column under (e) and
-per rotation under (a); std::hypot on every rotation would add 1.2 to 1.45 times. On main
-(scratch/libs/llo-main, read only), a gaussian fit of n = 2000, 75 trees, 500 sweeps takes 0.16 s with
-constant leaves, 1.20 s with one linear covariate and 2.68 s with four: the leaf pass dominates, as
-linear-leaf-reuse measured. A fit's ratio lies between the miss and hit ratios, weighted by the share of leaf
-calls that hit, which no run here measured. Estimates from the table, not measured: under (e) a fit at q = 1
-is about 0.75 to 1.1 times today's, at q = 4 about 1 to 1.9 times, at q = 8 about 1.3 to 9 times (the hit
-path at p = 9 is cheap: U'WU cached, only b summed); under (a) 3 to 4 times at q = 1 and 4 to 6 at q = 4. S0
-measures the hit share and replaces these with x86 and arm64 numbers.
+At a hit, e and e4 pay their only (miss) time. All cells, p 2 to 17 at 1 to 32768 rows, are in
+scratch/llo-s0/r2/tables-x86.md, tables-arm64.md and d1-per-leaf.md. No arm64 fit estimates are given: the
+leaf share was measured on x86 only.
+
+ec's memory: 4 + 8p bytes per cached member against today's 4, and (p^2 + p) doubles per entry against p^2,
+under the same 256 MB budget split across chains. Assuming every row sits in a cached leaf in each of 75
+trees, the budget holds at most:
+
+| chains | today | ec, p = 2 | p = 5 | p = 9 | p = 17 |
+|---|---|---|---|---|---|
+| 1 | 895k rows | 179k | 81k | 47k | 26k |
+| 4 (default) | 224k rows | 44.7k | 20.3k | 11.8k | 6.4k |
+
+Past the budget, leaves rescan at ec's miss cost, about e4's.
+
+The switch's reach: theta's smallest value over the twelve fits was 6.7e-4 (gaussian, n = 2000), 1.3e-4
+(gaussian, n = 10,000), 2.0e-2 and 4.0e-3 (logistic), against theta* = 5.55e-6. theta falls about as 1 / rows
+(S0's extrapolation, not run): at default k a gaussian leaf of about 240,000 rows would cross, and a logistic
+leaf of about 7 million; such a leaf takes the Householder path at about 1.2 to 1.9 times today's miss.
 
 ## Decision
 
-D1, for the maintainer: which factor, at what fit time. Five routes:
+D1, for the maintainer: how the linear leaf is made right at every k, at what fit time. The message is in
+scratch/llo-plan/d1-message.md. Seven routes were measured; the four the message shows are (d), ec, e4 and
+(a), each standing alone there:
 
-- (a) Givens, the response rotated with the design, no cache. Code: the row-addition function, the cache
-  removed (about 200 engine lines out). Accuracy: as in the table; finite at every k > 0, the quadratic form
-  bounded. Cost: 2.5 to 3.3 times today's miss per leaf at p up to 5 and 4.2 to 4.5 at p = 9, measured; a fit
-  3 to 4 times slower at q = 1 (estimate).
-- (b) Givens on the design only, its R cached across sweeps as U'WU is now, the response summed and solved
-  forward as today. Code: the cache kept, holding R from the data rows (ridge rows last, so R is free of k).
-  Accuracy: as (a) down to about k / scale 1e-12, then unbounded (1e6 at 1e-20, Inf at 1e-200 on a one-row
-  leaf), the failure the paper names on page 532. Cost: hits 1.0 to 1.2 times today's at p up to 5, 2 times at
-  p = 9 (measured); misses about (a)'s; a fit 1.3 to 2.5 times (estimate).
-- (c) (a) with the cache keeping each leaf's data rotations (2p numbers a row) so a hit replays them on z.
-  Code: the most of the five. Accuracy: (a)'s. Cost: hits an estimated 1.5 to 3 times today's, cache memory
-  from 4 bytes a member to 4 + 16p. Not measured.
-- (d) the conditioned switch, after the gp leaf's pattern: today's Cholesky (and cache) where
-  theta = ridge / max_a M_aa is at least a constant theta*, and the square-root factor of (e) or (a) below.
-  theta costs one division from M's diagonal, which a hit already holds. Accuracy: the Cholesky's score
-  error stayed at or below 8.2 eps / theta over 92 tied and generic leaves (q up to 8, n up to 10,000; the
-  critique's crit.log section 3, re-read by me), so theta* = 25 eps / 1e-9, about 5.6e-6, would keep it under
-  1e-9 nats on those leaves; a rigorous bound would come from the Cholesky's backward error (Higham 2002,
-  Thm 10.3, unread) and carries a factor near n eps, which would send large leaves of ordinary fits to the slow
-  path (the critique's estimate, not run). Below theta*, the chosen route's accuracy. Code: two paths, the
-  predicate, and two-sided pins on the switch as testGPLeafNoiseFormSwitch pins the gp one. Cost: none at
-  ordinary k, and ordinary draws stay bitwise, so the equivalence baseline moves only where a scenario's leaves
-  cross theta*; how many leaves of ordinary fits sit below theta* is not measured (S0 measures it). What it
-  asks of the ruling's words: dec-B928 and dec-A549 call 7 chose the square-root factor "at every k" over a
-  fallback "only where a pivot falls below the ridge"; (d) is a fallback with a different predicate and a
-  stated error bound, so choosing it reverses "at every k". The plan's first draft ruled (d) out with a
-  constraint of its own ("no threshold on k or on a pivot"); that constraint is withdrawn, as no ruling states
-  it (dec-B928's "no threshold" is said of the per-sweep check).
-- (e) Householder, the ridge rows last, the response as a column, no cache. Code: about the size of (a), the
-  cache removed; a scratch of (n_max + p)(p + 1) doubles per chain. Accuracy: as (a) or better on every leaf
-  measured (the table). Cost: 0.69 to 1.09 times today's miss per leaf at p up to 5 from 8 rows up (1.6 at one
-  row), 1.26 to 1.63 at p = 9, measured; against a hit, 0.87 to 1.9 at p up to 5 and 5.4 to 9.3 at p = 9. A fit
-  0.75 to 1.1 times today's at q = 1 and 1 to 1.9 at q = 4 (estimates).
+- (d) the switch: today's path where theta >= theta* (every leaf of the twelve ordinary fits), Householder
+  with the gather order below. Fit time about today's; ordinary draws bitwise unchanged, so no baseline moves;
+  two paths and a pinned switch. Right at every k in the measured sense (within about 3e-10 nats above the
+  switch, the square-root factor below). It is not "a square-root factor at every k" in the record's words.
+- ec, Householder at every leaf with its reflectors cached: 1.18 to 1.63 times today tuned on gaussian fits,
+  1.16 to 1.42 on logistic (1.0 to 1.2 against shipped); 8p bytes more per cached member, so at the default
+  four chains the cache covers about 20,000 rows at four linear covariates, past which leaves run at e4's
+  cost. Every linear draw moves by rounding.
+- e4, Householder at every leaf, no cache: 1.66 to 2.06 times today tuned (gaussian), 1.22 to 1.43
+  (logistic); the cache code goes.
+- (a) Givens at every leaf, no cache: 4.2 to 5.8 times today tuned (gaussian), 2.9 to 4.1 (logistic).
 
-Recommendation (e): it is a square-root factor at every k, by an orthogonal transform the paper gives
-(eq. (6)) with the response carried as eq. (26) carries a column, as accurate as (a), at about today's cost
-for q up to 4, and with the least code (the cache goes). What would change it: if "(Givens QR)" in dec-B928
-fixes the transform, then (a), at the cost above; if S0 puts (e)'s fit-level ratio at q of 4 or more well
-above 1.5 on x86, the maintainer may weigh (d) with (e) below the switch, which reverses "at every k".
+Measured and not shown as options, being slower than one shown with no gain: (e) plain Householder (slower
+than e4, same accuracy), (b) cached R with b summed (slower than ec and unbounded below 1e-12), (c) cached
+rotations (slower than ec, Givens' accuracy).
 
-Open question for the maintainer: does "(Givens QR)" in dec-B928 fix the elementary transform, or name the
-paper's example of a square-root factor? My reading is the latter (the ruling's reasons are the square root
-and the paper, and the paper gives both transforms), but it is his call. D1 goes to him with S0's measured
-numbers, since the speed cost was not shown when he ruled.
+Recommendation (d). By the numbers it costs nothing in ordinary fits, where every leaf sits at least twenty
+times above the switch; it leaves ordinary draws bitwise, so the slice's equivalence gate proves the switch
+changes nothing it should not; and below the switch, where cost does not matter, it uses the most accurate
+measured factor. The gp leaf already works this way (dec-A548). What would change it: if the maintainer
+holds that the leaf must use a square-root factor on every leaf whatever the cost, then ec (cheapest, with
+its memory limit) or e4 (no cache, simplest of those); if he reads the record's "(Givens QR)" as fixing the
+transform, then (a), at four to six times the gaussian fit time.
+
+Questions folded into the message: the record's "(Givens QR)" is the orchestrator's wording, and the option
+he approved named no method; the message shows Givens as its own option so he can choose it, and says so.
+The speed cost was not shown when he ruled; it is now.
 
 ## Constraints
 
@@ -294,26 +286,15 @@ numbers, since the speed cost was not shown when he ruled.
 
 ## Slices
 
-### S0: the kernel bench, x86 and arm64 (gate-only tier)
+### S0: the kernel bench (done)
 
-benchmarks/kernels/linear_leaf_factor.cpp, built by the kernels Makefile, grown from the probes
-(scratch/llo-plan/probe/factor3.cpp, factor6.cpp; scratch/llo-crit/probe/hh3.cpp): today's miss and hit
-paths, (a), (b) hit and miss, (c)'s replay, (d)'s predicate, and (e) over the whole leaf and in chunks with
-the ridge rows in the last chunk (call C12), at p in {2, 3, 5, 9, 17} and leaf sizes {1, 8, 32, 64, 512,
-4096, 32768}. The same binary prints each route's score error on the accuracy table's leaves, so speed and
-accuracy come from one build. Run on the x86 box per benchmarks/README.md, "The x86 leg" (idle
-/proc/loadavg first, a private library, the exact sha), and on arm64. Alongside, on a private build that is
-not committed, a counter over the three linear equivalence scenarios gives the share of leaf calls that hit
-the cache and the distribution of theta, so the fit-level estimates for (b), (d) and (e) rest on measured
-shares. The builder states each route's fit-level estimate; D1 goes to the maintainer with them. No package
-code and no CI gate; it compiles warning-free under the kernels Makefile. Review: one sonnet reviewer under
-the gate-only tier ([Process by risk](README.md#process-by-risk)), who checks that every route is timed on
-the same leaves and that the accuracy columns match the probes.
+benchmarks/kernels/linear_leaf_factor.cpp on branch llo-s0 (9cd904d70), reviewed under the gate-only tier.
+It stays there for D1's reproducibility; a trimmed version (today's arms, copyfast, the chosen route and the
+accuracy leaves, with the review's row-order leaves added) lands with S1.
 
-### S1: the factor, and the gp nits and pin (engine tier, changes draws)
+### S1: the switch and the factor below it, and the gp nits and pin (engine tier)
 
-Two commits, gp first so the partition is clean. Written for D1 (e); the other routes' differences follow
-the steps.
+Written for D1 (d). Two commits, gp first so the partition is clean.
 
 Commit 1 (NEUTRAL, bitwise on every scenario):
 
@@ -321,211 +302,190 @@ Commit 1 (NEUTRAL, bitwise on every scenario):
    test (priorIsVague keeps its meaning and its NaN behavior).
 2. z - e0 gets its own named scratch in place of epsScratch_'s second use (call C9).
 3. The noise-form switch becomes one named predicate, `takesNoiseForm(priorVariance, minNoise)`, and
-   tests/cpp gains (new) testGPLeafNoiseFormSwitch: (i) the predicate at priorVariance = minNoise times
-   (1 - 2^-50) and (1 + 2^-50); (ii) a draw at k placing the prior variance at 1.5 and at 1 / 1.5 times the
-   smallest noise variance, each compared bitwise with both forms evaluated in the test from the same
-   normals through the same primitives, asserting that the two forms differ there (so the pin is not
-   vacuous) and that the draw equals the form its side names. T1 and T2 must fail it.
+   tests/cpp gains (new) testGPLeafNoiseFormSwitch: the predicate at priorVariance = minNoise times
+   (1 - 2^-50) and (1 + 2^-50); a draw on each side of the switch compared bitwise with both forms evaluated
+   in the test from the same normals, asserting the forms differ there and the draw equals its side's form.
+   T1 and T2 must fail it.
 
-Commit 2 (SHIFTING for linear leaves):
+Commit 2 (NEUTRAL on every equivalence scenario; SHIFTING for linear leaves below the switch):
 
-4. The factor function and its Doxygen (LLVM house style): the stacked system with the ridge rows last and
-   why (measured), the response as a column, the sign normalization, the guarded norm, the R_jj >= rho0
-   argument, the ||c||^2 <= z'Wz bound, that it overwrites its scratch; citing Gill et al. (1974) eq. (6)
-   and section 5.2, eq. (26), by name.
-5. logIntegratedLikelihoodForNode and drawFromPosteriorForNode on (R, c) as in [Design](#design); the
-   zero-total-weight guard and the forward solve in the draw go; the k = Inf predicate shared.
-6. The crossproduct cache removed: the cache types, budget, lookup, store, prune, statisticsCacheResidentBytes,
-   invalidateStatistics and its five chain calls, the test peer hooks
-   ([`disableStatisticsCache`](../../tests/cpp/test_peer.hpp), [`statisticsCacheUsedBytes`](../../tests/cpp/test_peer.hpp))
-   and the tests that pin the cache ([`testLinearLeafStatisticsCache`](../../tests/cpp/test_model.cpp),
-   [`testLinearLeafStatisticsCachePrune`](../../tests/cpp/test_model.cpp), the cache checks in
-   [`testLinearLeafWide`](../../tests/cpp/test_model.cpp) and test_sampler.cpp). The class comment's "move
-   rollbacks need no cache invalidation" sentence returns to true. With it: `crossproductScratch_` becomes
-   the factor scratch, named for it; accumulateNodeStatistics is renamed for the factor pass; the `numChains`
-   parameter of `LinearGaussianLeaf::initialize`, which only split the cache budget, goes, with its argument
-   at the chain's call; choleskyDecompose's Doxygen ("a ridge ... so there is no failure path") and the
-   dense-primitives section comment ("LinearGaussianLeaf's ridge normal equations ...") are rewritten to name
-   the gp leaf, their only caller left; mutation-battery poison m15, anchored on the guard and ridge line this
-   commit deletes, is retargeted to the score's prior term computed without sigma (keeping its score-side-only
-   meaning), and the builder shows linear-exact.R kills it.
-7. tests/cpp, (new) testLinearLeafFactorAtEveryK, k / scale in {1, 1e-2, ..., 1e-12} and {1e-20, 1e-100,
-   1e-160, 1e-200, 1e-300}, sigma^2 in {1, 0.04}, on: a one-row leaf, tied leaves of 24 and 1000 rows (q = 1
-   and q = 4), a leaf with a duplicated column (q = 2), an untied q = 8 leaf of 5 rows, and untied leaves of
-   q 1 and 16; each with unequal weights and a zero weight in the tied leaf. Checks: score and draw finite;
-   every R_jj >= rho0 (1 - 4 eps); ||c||^2 <= z'Wz (1 + n p eps) (the critique measured excesses of 38 eps
-   at n = 10,000, q = 4 and 107 eps at n = 100,000, so a fixed few eps fails); the score against a reference
-   accurate at the tested k: the closed form for the one-row and tied leaves at every k listed, 1e-160 and
-   1e-300 included; exact reductions for the rank-deficient leaves (the duplicated column against the
-   one-column leaf scaled by sqrt 2, which has the same marginal; the 5-row leaf against the 5 x 5 dual form);
-   a double-double reference (Dekker products through std::fma, not long double, which is double on arm64
-   macOS) only for full-rank leaves whose normal equations it resolves, since a double-double Cholesky of the
-   normal equations lost accuracy at the tested k in the first draft's probe. Tolerances are set from the
-   builder's runs and stated as a bound in eps sqrt(Sum w |x|^2) / rho0 (the probes': 1e-12 absolute for the
-   one-row leaf at every k listed and for untied full-rank leaves; for tied leaves 1e-6 at k / scale >= 1e-12
-   up to 24 rows, 1e-3 up to 1000).
-8. tests/cpp, (new) testLinearLeafOneRowPosterior, sigma^2 in {1, 0.04}: for a one-row leaf, the factor
-   against its closed form (R_11 = sqrt(w + rho0^2), R_12 = w u / R_11, R_22 = rho0 sqrt(1 + w u^2 /
-   (w + rho0^2))), the draw at seeded normals against mean + sigma R^-1 eps with the closed-form mean
-   w z x / (w |x|^2 + rho0^2), at k / scale 1 to 1e-12, 1e-160 (where a weakened norm guard is finite and
-   wrong) and 1e-300; and the zero-weight leaf scoring exactly 0 (under (e) this rests on
-   sqrt(fl(rho0^2)) returning rho0 in round-to-nearest binary arithmetic, a property relied on and not proven
-   here; if the test shows otherwise, the builder keeps an explicit zero-weight return, call C4's alternative).
-9. tests/cpp: the k = Inf limit (score 0, draw 0, p normals consumed: the next normal from the leaf's
-   generator equals a twin's after p normals), and a NaN k giving a NaN score and draw (if C3 stands).
-   The existing pins stay: [`testLinearLeafMarginal`](../../tests/cpp/test_model.cpp) (R references to
-   1e-9, q = 0 against the constant leaf), [`testLinearLeafDraw`](../../tests/cpp/test_model.cpp),
-   [`testLinearLeafAgainstExpansion`](../../tests/cpp/test_frequency.cpp) (a weighted row against its
-   copies within 1e-12 over 300 sweeps: factoring sqrt(w) x once and x w times differ by rounding, as
-   accumulating them did; a flipped acceptance there is a finding, not a tolerance to widen).
+4. The Householder factor as a free function, with its Doxygen (LLVM house style): the stacked system, the
+   ridge rows last and why (measured), the gather order and why, the response as a column, the sign
+   normalization, the guarded norm, the R_jj >= rho0 argument, the ||c||^2 <= z'Wz bound, that it overwrites
+   its scratch; citing Gill et al. (1974) eq. (6) and section 5.2, eq. (26), by name.
+5. The switch: one predicate on theta, shared by logIntegratedLikelihoodForNode and drawFromPosteriorForNode,
+   theta* a named constant with a comment stating its measured basis; the k = Inf predicate shared (call C3).
+   The Householder scratch allocated on first use. choleskyDecompose's Doxygen ("a ridge ... so there is no
+   failure path") and the dense-primitives comment on the linear leaf's normal equations are rewritten to say
+   the linear leaf reaches it only above the switch.
+6. tests/cpp, (new) testLinearLeafFactorAtEveryK, on the free function and through the leaf at k below the
+   switch: k / scale in {1, 1e-2, ..., 1e-12} and {1e-20, 1e-100, 1e-160, 1e-200, 1e-300}, sigma^2 in
+   {1, 0.04}, on a one-row leaf, the one-row leaf with a first member of weight 0, of weight 1e-300 and of
+   weight 1e-4, tied leaves of 24, 1000 and 10,000 rows (q = 1 and 4, the tied value near u = -1 as in S0),
+   a duplicated-column leaf (q = 2), an untied q = 8 leaf of 5 rows, and untied leaves of q 1 and 16. Checks:
+   finite score and draw; every R_jj >= rho0 (1 - 4 eps); ||c||^2 <= z'Wz (1 + n p eps); the score against a
+   reference accurate at the tested k: the closed form for one-row and tied leaves at every k listed (1e-160
+   included, where a weakened norm guard is finite and wrong), exact reductions for the duplicated column
+   (the one-column leaf scaled by sqrt 2) and the 5-row leaf (the 5 x 5 dual form), double-double only for
+   full-rank leaves whose normal equations it resolves. Tolerances from the builder's runs, stated in
+   eps sqrt(Sum w |x|^2) / rho0 (S0's: 64 eps above the band; for tied leaves 1e-6 at 1e-12 up to 24 rows,
+   1e-3 up to 10,000).
+7. tests/cpp, (new) testLinearLeafOneRowPosterior, sigma^2 in {1, 0.04}: the factor against its closed form,
+   the draw at seeded normals against mean + sigma R^-1 eps with the closed-form mean, at k / scale 1e-8 to
+   1e-12, 1e-160 and 1e-300.
+8. tests/cpp, (new) testLinearLeafSwitch: the predicate at theta* (1 - 2^-50) and (1 + 2^-50); a leaf on
+   each side scored and drawn, compared bitwise with both paths evaluated in the test from the same normals,
+   asserting the paths differ there (not vacuous) and the leaf takes its side's path; a leaf far above the
+   switch bitwise equal to today's arithmetic.
+9. tests/cpp: the k = Inf limit (score 0, draw 0, p normals consumed) and a NaN k giving NaN (if C3 stands).
+   The existing pins stay: [`testLinearLeafMarginal`](../../tests/cpp/test_model.cpp),
+   [`testLinearLeafDraw`](../../tests/cpp/test_model.cpp), the cache tests, and
+   [`testLinearLeafAgainstExpansion`](../../tests/cpp/test_frequency.cpp).
 10. tinytest, [test-linear-leaves.R](../../inst/tinytest/test-linear-leaves.R): the diagnosis's fits made
-    finite, at the diagnosis's sizes (n = 80, 5 trees, one chain; scratch/llo-diag/probes/routes-chi.R and
-    sweep.R): logistic `linear("xd", k = chi(1.5, 1e-8))` on a 4-level column, 200 draws (main: 15600 of
-    16000 non-finite), and logistic at offset 1e9 with `linear("x1", k = chi(1.5, 2))`, 100 draws, seed 1
-    (main: 6521 of 8000 non-finite, the first at draw 19), each expecting every train fit finite. Both must
-    fail on main; the builder shows it.
-11. Docs: [Model](../design/linear-leaves.md#model) and [Engine](../design/linear-leaves.md#engine)
-    say the posterior is solved through the QR factor of the stacked system, with the k = Inf limit and the
-    measured behavior below eps sqrt(Sum w |x|^2) / sigma; [Costs](../design/linear-leaves.md#costs) gives
-    S0's numbers; [memory-footprint.md](../design/memory-footprint.md)'s leaf statistics cache row and its
-    TreeStatisticsCache cite are removed or marked as gone and the factor scratch gains a row, and the model
-    in [memory-footprint.R](../../benchmarks/R/memory-footprint.R) follows, its two linear cells
-    re-measured; [block-fusion.md](../design/block-fusion.md)'s two cache cites become `retired:` with prose
-    saying the cache is gone; [heteroscedastic.md](../design/heteroscedastic.md)'s cite of
-    accumulateNodeStatistics follows the rename.
-12. Baselines: re-record the equivalence baseline (current equivalence-5ae9275e.rds) on the reference build:
-    expected movers linear, leaffactor and leaffactormixed ([equivalence.R](../../benchmarks/R/equivalence.R)),
-    any other mover a finding. bcf-equivalence-38da480c and multinomial-equivalence-80b1c8d4 have no linear
-    leaf and stay bitwise. The MANIFEST row: SHIFTING re-record; PARTITION (the other 52 scenarios bitwise
-    against 5ae9275e at this tip, and commit 1 bitwise on all 55); ORACLE (P17): an analytic identity
-    (R'R = M and R'c = b with a positive diagonal make R' the Cholesky factor and c = L^-1 b, so the score
-    and draw are today's functions of the same normals), with testLinearLeafFactorAtEveryK and
-    testLinearLeafOneRowPosterior against closed forms and exact reductions and linear-exact.R passing in
-    full. The four seeded snapshot files use no linear leaf and stay bitwise; any tinytest literal that moves
-    is re-derived from its oracle, not re-pasted.
+    finite at the diagnosis's sizes (n = 80, 5 trees, one chain): logistic `linear("xd", k = chi(1.5, 1e-8))`
+    on a 4-level column, 200 draws (main: 15600 of 16000 non-finite), and logistic at offset 1e9 with
+    `linear("x1", k = chi(1.5, 2))`, 100 draws, seed 1 (main: 6521 of 8000 non-finite), each expecting every
+    train fit finite. Both must fail on main; the builder shows it.
+11. Docs: [Model](../design/linear-leaves.md#model) and [Engine](../design/linear-leaves.md#engine) describe
+    the switch, theta*, its measured basis and the factor below it; [Costs](../design/linear-leaves.md#costs)
+    gives S0's numbers; [memory-footprint.md](../design/memory-footprint.md) gains the factor scratch, allocated
+    only when a leaf crosses the switch.
+12. The trimmed bench lands under benchmarks/kernels (S0's call), compiling warning-free.
+13. Baselines: none re-recorded. The equivalence compare is bitwise 55 of 55 against equivalence-5ae9275e at
+    both commits; any mover is a finding unless the builder shows, by a counter in a private build, that one
+    of its leaves crossed the switch. bcf and multinomial bitwise. The MANIFEST gains no row.
 
-Under D1 (a): step 4's function is the Givens row addition, ridge rows first, R upper row-major; the rest
-stands. Under (b): step 6 keeps the cache, storing R from the data rows in place of U'WU, and step 5 sums b
-and solves forward as today; steps 7 to 9 keep their checks down to k / scale 1e-12 and drop the bound and
-the tiny-k checks. Under (c): (a) with step 6 keeping the cache and adding the rotations, ridge rows last.
-Under (d): steps 4 and 5 add the square-root factor beside today's path and the theta predicate shared by
-score and draw; step 6 keeps the cache; step 7 adds the switch's two-sided pins (theta at theta* times
-(1 -+ 2^-50), and a leaf on each side compared bitwise with both paths, non-vacuity asserted); step 12
-re-records only if a scenario's leaves cross theta*, which would make the class SHIFTING there and NEUTRAL
-elsewhere.
+Under another D1 answer: ec or e4 replace steps 5 and 8 by the factor on every leaf (ec keeping the cache,
+storing reflectors keyed on the member list, the ridge rows folded in by a 2p-row Householder; e4 removing
+the cache, its hooks, tests and doc rows, `numChains` in `LinearGaussianLeaf::initialize`, and renaming
+`crossproductScratch_` and `accumulateNodeStatistics` for what they then do), every linear draw SHIFTING,
+the equivalence baseline re-recorded (movers linear, leaffactor, leaffactormixed; MANIFEST row SHIFTING,
+PARTITION the other 52 bitwise, ORACLE the identity R'R = M, R'c = b with the step 6 and 7 tests and
+linear-exact.R), and mutation poison m15 (anchored on the zero-weight guard and the ridge line) retargeted to
+the score's prior term without sigma. Under (a): the factor is the Givens row addition with the ridge rows
+first and R upper row-major, the rest as e4.
+
+### S2: today's sums with register accumulators (engine tier, SHIFTING)
+
+Under (d), which keeps today's path for every ordinary leaf: U'WU and U'Wz summed in register accumulators
+(S0's copyfast), on the miss path and U'Wz on the hit path. It lands after S1, as its own slice:
+
+- The kernel serves any p: fixed-size accumulators for small p and a blocked loop for the rest, since S0's
+  template covers only p in {2, 3, 5, 9, 17} and spills at p = 9 on x86, where it loses to today.
+- It moves linear-leaf draws by rounding, and how depends on the compiler's contraction (bitwise with today
+  under clang's fp-contract pragma and gcc without FMA; not under gcc with FMA). So it is SHIFTING, its
+  U'WU and U'Wz are pinned in tests/cpp against a reference sum to a tolerance in n eps, and the equivalence
+  baseline is re-recorded (three linear scenarios; MANIFEST row SHIFTING, PARTITION the other 52 bitwise,
+  ORACLE the sums' tolerance pin and linear-exact.R).
+- Gates: per-leaf timing on both machines against main at p 2 to 17 (no cell slower than main beyond the
+  layout spread), and fit-level timing on x86, main against the tip in alternating rounds.
+- Mutants: one accumulator lane dropped; the tail rows (n not a multiple of the lane count) skipped; the
+  blocked loop's block boundary off by one.
+
+Why its own slice: inside S1 it would make S1 SHIFTING on every linear scenario, and S1's bitwise equivalence
+gate is what shows the switch changes nothing above theta*; and it is a speed change with gates of its own
+(timing on both machines) that a numerical fix does not carry. Under ec, e4 or (a) today's sums are removed,
+S2 is void, and its accumulator pattern is S1's kernel style.
 
 ## Verification
 
-Builder, on its own library (`R CMD INSTALL --preclean -l <lib> .`, buildInfo()$mode checked; reference
-build for the baselines and snapshots), each gate's own exit status logged with the sha:
+Builder, on its own library (`R CMD INSTALL --preclean -l <lib> .`, buildInfo()$mode checked; the reference
+build for baselines and snapshots), each gate's own exit status logged with the sha:
 
 - `cd tests/cpp && make && ./test_bartcore`, plain and with `OPT="-O2 -g -fsanitize=address,undefined"`
   under `ASAN_OPTIONS=detect_container_overflow=0` ([Gate hygiene](README.md#gate-hygiene)).
 - The full suite, `tinytest::test_package("dbarts", lib.loc = <lib>)`, default ncpu, one process.
-- `Rscript benchmarks/R/equivalence.R compare <baseline> --bitwise --strict-coverage` at commit 1 against
-  5ae9275e (55 identical), at commit 2 against 5ae9275e (52 identical, three moved), then the z-mode compare
-  (no flag) passing, then record, and the new file reproducing 55 of 55 bitwise; the bcf and multinomial
-  compares bitwise. Count the per-scenario lines, not the summary.
-- `Rscript benchmarks/R/linear-exact.R` (full, not quick) and `Rscript benchmarks/R/frequency-exact.R`
-  (its linear arm): pass. No small-k arm is added to linear-exact.R (call C7).
+- `Rscript benchmarks/R/equivalence.R compare <baseline> --bitwise --strict-coverage` against 5ae9275e at
+  both commits of S1 (55 identical); the bcf and multinomial compares bitwise. Count the per-scenario lines.
+- `Rscript benchmarks/R/linear-exact.R` (full) and `Rscript benchmarks/R/frequency-exact.R` (its linear arm):
+  pass. No small-k arm is added (call C7).
 - The four test-reproducibility files on the reference build: 0 failed, unchanged.
 - The cheap chain: `lintr::lint_package()`, `air format --check .`, tools/check-rc-codoc.R,
   tools/check-win-drift.R, tools/check-doc-freshness.R, and
-  `Rscript benchmarks/R/mutation-battery.R verify-anchors` (src changes; m15 retargeted in step 6).
-- Timing: S0's bench at the tip on the x86 box and constant-linear-leaf-covariates.R, extended to q = 1, 4
-  and 8, main against the tip in alternating rounds, per-round minima; stated in the report against D1's
-  estimate.
+  `Rscript benchmarks/R/mutation-battery.R verify-anchors` (src changes; retarget m15 if commit 2 moves its
+  anchor).
+- Timing: the trimmed bench at the tip on the x86 box and arm64, and constant-linear-leaf-covariates.R at
+  q = 1, 4 and 8, main against the tip in alternating rounds, per-round minima: no fit slower beyond the
+  layout spread.
 
 Reviewer: audits the logs ([Reviewer checklist](README.md#reviewer-checklist)), reruns test_model.cpp,
-test_frequency.cpp, test-linear-leaves.R and these mutants (written for (e); under (a) M4 becomes the rotation's
-second row negated, and M6 is dropped, since ridge order does not change (a)'s accuracy), each of which must fail something (touch the
+test_frequency.cpp, test-linear-leaves.R and these mutants, each of which must fail something (touch the
 file after reverting):
 
 | mutant | expected to fail |
 |---|---|
-| M1 choleskyDecompose of U'WU + ridge I restored in the score and draw | step 7 (NaN at 1e-8), step 10 |
-| M2 b summed and solved forward, the response column dropped (route (b) with no cache) | step 7, the one-row leaf's closed form from 1e-12 down (Givens: 1e-10 at 1e-12, Inf at 1e-200) |
-| M3 the norm guard removed (a plain root of the column's sum of squares) | step 8 at 1e-160 (4.5e-5 off), step 7 at 1e-200 (NaN) |
-| M3b the guard's test weakened to s == 0 only | step 8 at 1e-160 |
-| M4 the reflector's 2 / v'v written 1 / v'v | testLinearLeafMarginal, step 7 |
-| M5 the ridge rows dropped | step 7 (NaN or -Inf at a one-row leaf) |
-| M6 the ridge rows placed first | step 7's one-row closed form at 1e-12 (1.1e-5 off in hh.log against 1e-12) |
-| M7 the sign normalization dropped, log taking abs(R_jj) | step 8's draw against the closed form, testLinearLeafDraw |
-| M8 the draw keeps the forward solve (R^-1 R'^-1 (c + sigma eps)) | step 8's mean, testLinearLeafDraw |
-| M9 the k = Inf branch consumes no normals | step 9's consumption pin |
-| M10 the predicate written !(rho0 <= DBL_MAX) (a NaN k takes the limit) | step 9's NaN check (if C3 stands) |
-| M11 sqrt(w) applied to x but w to z | testLinearLeafMarginal, linear-exact.R |
-| M12 the prior term computed as 0.5 p log(ridge) | step 8 at 1e-300 (the ridge underflows to 0) |
-| m15 (retargeted) the prior term without sigma | linear-exact.R (the battery's KILL_EXPECTED) |
+| M1 theta* moved 100-fold up | testLinearLeafSwitch (a leaf above the true switch takes the factor path) |
+| M2 theta* moved 100-fold down | testLinearLeafSwitch (the leaf just below the true switch takes today's path) |
+| M3 theta from the smallest diagonal of M, not the largest | testLinearLeafSwitch's boundary leaf |
+| M4 the draw ignores the predicate (always today's path) | step 6's draw through the leaf (NaN at 1e-8) |
+| M5 the norm guard removed | step 7 at 1e-160 (finite and wrong), step 6 at 1e-200 (NaN) |
+| M6 the ridge rows placed first | step 6's one-row closed form at 1e-12 |
+| M7 the gather order dropped (member order) | step 6's weight-0-first and 1e-300-first leaves at 1e-16 (8e-2 off) |
+| M8 weight-0 rows kept, the heaviest-first pass kept | none expected: equivalent (a weight-0 row is all zeros); stated, not owed |
+| M9 the sign normalization dropped, log taking abs(R_jj) | step 7's draw against the closed form |
+| M10 the reflector's 2 / v'v written 1 / v'v | step 6 against the references |
+| M11 sqrt(w) applied to x but w to z in the factor | step 6, step 7 |
+| M12 the k = Inf branch consumes no normals | step 9's consumption pin |
+| M13 the predicate written !(rho0 <= DBL_MAX) | step 9's NaN check (if C3 stands) |
 | T1, T2 the gp switch moved up and down 100-fold | testGPLeafNoiseFormSwitch |
-| T3 the switch on s^2 without (1 + nugget) | not owed: equivalent in effect, as the gp review accepted |
+| T3 the gp switch on s^2 without (1 + nugget) | not owed: equivalent in effect, as the gp review accepted |
 
 Landing: the per-push workflows dispatched on the branch tip, sanitizers.yaml and equivalence.yaml included
-([Landing](README.md#landing)); valgrind.yaml with run=full, since the slice changes what the leaf owns.
+([Landing](README.md#landing)); valgrind.yaml with run=full, since the slice adds what the leaf owns.
 
 ## What the plan leaves out
 
-- The k = 0 limit of the linear leaf. A fixed k of 0 is refused in R (`normal()`: "'k' must be a positive
-  scalar", checked on main); k = 0 arrives only from a drawn or restored k. There the score's limit is -Inf
-  for any leaf with positive weight, and the draw has a limit only where the leaf's design has full rank.
-  The square-root factor gives -Inf or NaN as main does; non-finite-sweep-check stops such a fit.
-- Exactness below about eps sqrt(Sum w |x|^2) / sigma for rank-deficient leaves. No route here gives it;
-  for exact ties, centering on one member might (our own construction, a proof note owed), and nothing
-  here helps near-collinear columns. The band needs a prior or offset about a million times past the one
-  the diagnosis found.
-- Faster forms of the chosen route (square-root-free rotations after Gentleman 1973, unread; interleaved
-  partial factors; a blocked Householder) and any cache under (a) or (e): follow-ups after S0's numbers.
-- The gp leaf's choleskyDecompose callers, and the gp k statistic as ||L^-1 f||^2 (not owed, per
-  non-finite-sweep-check's close-out note).
+- The k = 0 limit of the linear leaf: a fixed k of 0 is refused in R; from a drawn or restored k the score's
+  limit is -Inf for a leaf with positive weight and the draw has a limit only for a full-rank design; both
+  paths give -Inf or NaN as main does, and non-finite-sweep-check stops such a fit.
+- Exactness below about eps sqrt(Sum w |x|^2) / sigma for rank-deficient leaves: no measured route gives it;
+  centering on one member might for exact ties (our own construction, a proof note owed).
+- Faster forms of the factor below the switch: cost there is immaterial to ordinary fits.
+- The gp leaf's choleskyDecompose callers, and the gp k statistic as ||L^-1 f||^2.
 - NEWS: none (linear and gp leaves are new in 1.0-0).
 
 ## Calls made in planning
 
 Each with its alternative; D1 is the maintainer's and is not repeated here.
 
-1. C1. Ridge row order by route: last under (e) (first loses accuracy: 1.1e-5 against 3.6e-15 at a one-row
-   leaf at 1e-12, hh.log), first under (a) (R starts at rho0 I, one loop with no p^3 step). Alternative under
-   (a): last, which keeps R free of k for a cache, as (b) and (c) need; same accuracy in the probe.
+1. C1. The ridge rows go last under Householder (first loses accuracy: 1.1e-5 against 3.6e-15 at a one-row
+   leaf at 1e-12). Alternative: first, as Givens takes them.
 2. C2. The norm is guarded: the plain root where the sum of squares is a normal finite double, a scaled one
-   otherwise, per the paper's page 508 caution; bit for bit the plain value wherever the guard passes.
-   Alternatives: std::hypot on every rotation under (a) (1.2 to 1.45 times the per-leaf cost), or the plain
-   root (a finite, wrong score from rho0 of about 1e-154, 4.5e-5 off at 1e-160, and NaN by 1e-200, which
-   only an absurd prior reaches; non-finite-sweep-check would stop the NaN, not the wrong value).
-3. C3. One predicate, rho0 infinite, for the score's and the draw's k = Inf limit; a NaN k propagates, as
-   priorIsVague leaves it, so non-finite-sweep-check sees it. Today the score maps a NaN k to the limit 0
-   (`!(ridge <= DBL_MAX)`) while the draw propagates it. Alternative: keep today's predicate on the ridge,
-   which also keeps exact zeros in the band from k / scale 1e154 to Inf.
-4. C4. The guard returning 0 where the leaf's total weight is 0 is removed, the per-coordinate prior term
-   giving exactly 0. Alternative: keep an explicit zero-weight return.
-5. C5. The factor is a free function beside the dense primitives, tested directly, the linear leaf's own;
-   choleskyDecompose stays for the gp leaf. Alternative: a private member of LinearGaussianLeaf, reached
-   through the test peer.
-6. C6. The tests/cpp references are closed forms and exact reductions, with double-double only where it
-   resolves the normal equations; not long double, which is double on arm64 macOS where the reference build
-   runs. Alternative: a double-double orthogonal factorization as the one general reference (about 100 test
-   lines more).
-7. C7. No small-k arm in linear-exact.R: at k / scale near 1e-8 each extra leaf costs about
-   2 log(k / scale), about -37, against a data gain near 28 over the gate's 40 rows (our arithmetic, not
-   run), so the exact posterior sits on the smallest trees and the arm would be a weak test; the small-k
-   accuracy lives in tests/cpp against closed forms. Alternative: add the arm with an R reference by qr() of
-   the stacked system.
-8. C8. The gp switch is pinned twice: the predicate at the boundary and the draw on each side bitwise
-   against both forms with a non-vacuity check. Alternative: the predicate alone, which a mutant that
-   bypasses it in the draw survives.
-9. C9. z - e0 gets its own scratch vector (numObs doubles, reused across calls). Alternative: keep the
-   reuse with its comment, as the review allowed.
-10. C10. One engine slice with two commits (gp neutral, then linear), plus the measurement slice S0 ahead of
-    D1. Alternative: build (e) first and time it at fit level before asking, which spends an engine build on a
-    route D1 may not take.
-11. C11. Under (a) and (e) the crossproduct cache is removed outright, with its hooks, tests and doc rows,
-    rather than left unused. Alternative: keep it for a later (c), which leaves dead code.
-12. C12. Under (e) the whole leaf is gathered into one scratch of (n_max + p)(p + 1) doubles per chain.
-    Alternative: chunks of a fixed row count with R carried between them, the ridge rows in the last chunk,
-    which bounds the scratch whatever n is; a chunked form with the ridge rows in a separate last step lost
-    one-row accuracy in factor6.log (5.7e-10 at 1e-12), and S0 times both at 4096 and 32768 rows on x86.
-13. C13. Under (e) R's columns are copied (p (p + 1) / 2 doubles) into the row-major lower layout the existing
-    solveLowerTriangularTransposed reads. Alternative: a stride argument on the solve, or a column-major
-    back substitution of its own.
-14. C14. The plan's first draft constrained the factor to "no threshold on k or on a pivot"; this revision
-    withdraws it, since no ruling states it, and lays out (d) for the maintainer. Alternative: keep it as the
-    plan's reading of "at every k", which hides (d) from him.
+   otherwise, per the paper's page 508; bit for bit the plain value where the guard passes. Alternative: the
+   plain root, finite and wrong from rho0 of about 1e-154 (4.5e-5 at 1e-160) and NaN by 1e-200.
+3. C3. One predicate, rho0 infinite, for the score's and the draw's k = Inf limit; a NaN k propagates.
+   Today the score maps a NaN k to 0 while the draw propagates it. Alternative: today's predicate on the ridge.
+4. C4. Under (d) the zero-total-weight guard stays on today's path, and the factor path gets the same answer
+   from its per-coordinate prior term. Alternative: one guard ahead of the switch for both paths.
+5. C5. The factor is a free function beside the dense primitives, tested directly. Alternative: a private
+   member reached through the test peer.
+6. C6. Test references are closed forms and exact reductions, double-double only where it resolves the
+   normal equations; not long double, which is double on arm64 macOS. Alternative: a double-double
+   orthogonal factorization as the one general reference.
+7. C7. No small-k arm in linear-exact.R: at k / scale near 1e-8 the exact posterior sits on the smallest
+   trees and the arm would be a weak test (our arithmetic, not run). Alternative: add it with an R reference
+   by qr() of the stacked system.
+8. C8. Both switches (the gp one and the new one) are pinned twice: the predicate at the boundary and the
+   leaf on each side bitwise against both paths with a non-vacuity check. Alternative: the predicate alone.
+9. C9. z - e0 gets its own scratch vector. Alternative: keep the reuse with its comment.
+10. C10. Two engine slices: S1 the switch (bitwise on ordinary scenarios), S2 copyfast (shifting).
+    Alternative: one slice, which loses S1's bitwise proof that the switch touches only small-k leaves.
+11. C11. Under (d) the crossproduct cache stays as it is. Alternative: none sensible; (d)'s point is today's
+    path.
+12. C12. The Householder scratch, (n_max + p)(p + 1) doubles per chain, is allocated on the first leaf below
+    the switch, so ordinary fits pay no memory. Alternative: allocated at initialize (4.8 MB at 100,000 rows
+    and p = 5 per chain, unused in ordinary fits), or chunked (S0: 256-row chunks as fast, accuracy below the
+    band not measured).
+13. C13. R's columns are copied into the row-major lower layout the existing back solve reads. Alternative:
+    a stride argument on the solve.
+14. C14. The first draft's constraint "no threshold on k or on a pivot" is withdrawn; no ruling states it,
+    and it hid (d). Alternative: keep it as the plan's reading of "at every k".
+15. C15. theta* = 25 eps / 1e-9 = 5.55e-6, from the measured 8.2 eps / theta bound with a threefold margin,
+    holding today's error under about 3e-10 nats. Alternative: a rigorous bound from the Cholesky's backward
+    error (Higham 2002, unread), carrying a factor near n eps, which would send large leaves of ordinary fits
+    to the slower path.
+16. C16. Below the switch, Householder with the gather order over Givens: better on many tied rows (2e-4
+    against 4e-2 at 10,000 rows), and with the heaviest row first better at tiny first weights in the review's
+    probe. Alternative: Givens, which needs no ordering for exact zeros. Step 6's row-order leaves decide: if
+    the ordering fails them, Givens.
+17. C17. copyfast is its own slice S2 under (d), void under the other routes. Alternative: inside S1.
