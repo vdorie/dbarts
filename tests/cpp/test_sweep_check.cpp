@@ -426,6 +426,15 @@ void testRunStops() {
                      0) == 0,
           (what + "the message names the chain, the sweep and the quantity")
             .c_str());
+    const std::string cause = "). A very large response or offset, or a very "
+                              "small k (or a very small scale in k's prior), "
+                              "can cause this.";
+    const std::string message = error.what();
+    check(message.size() > cause.size() &&
+            message.compare(message.size() - cause.size(), cause.size(),
+                            cause) == 0,
+          (what + "a drawn k ends the message with the cause, not \"fixed\"")
+            .c_str());
     check(TestPeer::forestK(chain) == kBefore,
           (what + "k is as the sweep found it").c_str());
     check(sigma[0] == 7.0 && sigma[1] == 7.0 && k[0] == 7.0 && k[1] == 7.0 &&
@@ -517,8 +526,9 @@ void testPlacedFailure() {
     check(threw && std::string(error.what()) ==
                      "the fit stopped at chain 1, sweep 1: k cannot be drawn, "
                      "because the leaf values are too large or are not "
-                     "numbers (k = 1e-12, fixed). A very large offset or a "
-                     "very small k can cause this.",
+                     "numbers (k = 1e-12, fixed). A very large response or "
+                     "offset, or a very small k (or a very small scale in "
+                     "k's prior), can cause this.",
           "sweep check: a fixed k reads as fixed, with its own cause");
     destroyRngs(rngs);
   }

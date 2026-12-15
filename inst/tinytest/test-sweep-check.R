@@ -91,7 +91,11 @@ for (name in names(natural)) {
   )
 }
 expect_true(grepl(
-  "sigma is no longer finite (k = 2, fixed). A very large offset or a very ",
+  paste0(
+    "sigma is no longer finite (k = 2, fixed). A very large response or ",
+    "offset, or a very small k (or a very small scale in k's prior), can ",
+    "cause this."
+  ),
   conditionMessage(caughtBy(natural[["sigma"]])),
   fixed = TRUE
 ))

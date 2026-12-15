@@ -109,10 +109,9 @@ private:
       if (f > 0) out += f + 1 == k.size() ? " and " : ", ";
       appendNumber(out, k[f]);
     }
-    out += kIsDrawn ? "). A very large offset or a very small scale in k's "
-                      "prior can cause this."
-                    : ", fixed). A very large offset or a very small k can "
-                      "cause this.";
+    out += kIsDrawn ? ")" : ", fixed)";
+    out += ". A very large response or offset, or a very small k (or a very "
+           "small scale in k's prior), can cause this.";
     return out;
   }
 };
