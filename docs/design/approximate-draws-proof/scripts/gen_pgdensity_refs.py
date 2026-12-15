@@ -1,19 +1,21 @@
 """Write the engine evaluator's reference tables, tests/cpp/pgdensity_refs.inc: C initializers of hex-float
 doubles, included by tests/cpp/test_pgdensity.cpp after it declares the row types.
 
-- kFPins: log f, f = PG(b, psi), at the 500 pins of pins2.py (b in {0.2, 0.5, 1, 2.5, 8, 16, 64, 1e3, 1e4, 1e5},
+- kFPins: log f, f = PG(b, psi), at 650 pins, pins2.py's 500 and their extension to main's largest shapes (b in
+  {0.2, 0.5, 1, 2.5, 8, 16, 64, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6},
   |psi| in {0, 8, 50, 100, 150}, z in {-4, -2, -1, 0, 0.5, 1.5, 3, 5, 8, 12}): x as pins2.py forms it, the
   reference (refs.logf_contour, 50 digits) rounded to a
   double-double, and arbpg's 53-bit enclosure with the lead in 106 bits (midpoint, radius). The reference is
   quadrature on a parabolic contour other than arbpg's and the engine's (pins3.py's rho^2 = max(T1 - pi^2/8,
   0.75 T1)); the contour rho^2 = 0.3 T1 and, for b <= 16, the left alternating series check it, their largest
   disagreement printed.
-- kQPins: log q at the rule's K from the sampler's own rates (proposal.py) at b in {0.2, 2.5, 64, 1e3, 1e4},
+- kQPins: log q at the rule's K from the sampler's own rates (proposal.py) at b in {0.2, 2.5, 64, 1e3, 1e4, 2e5,
+  1e6},
   |psi| in {8, 150}, z in {-4, 0.5, 12}: K, r_1, r_K, alpha, beta, the reference independent of the parabolic
   contour (Moschopoulos's series where it converges, else the vertical line through the saddle), and arbpg's
   enclosure. Two parabolic contours other than arbpg's check the reference; their disagreement is printed.
 - kKTable: the K rule's K (kd.K_rule, D in 40 digits) at |psi| in {0, 8, 50, 64, 100, 150} by b in {0.2, 1, 16,
-  100, 1e3, 1e4, 1e5}, with b D at K - 1 and at K.
+  100, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6}, with b D at K - 1 and at K.
 - kDd*: arguments for the double-double gate (ddouble.hpp's exp, log1p, log, sin, sqrt) and their values at 200
   digits rounded to double-doubles, over each function's range (below; each covers the reach the lead's formula
   gives at the pins, printed and written as comments).
@@ -30,14 +32,14 @@ from arbpg import PGFam, GamFam, logdensity, choose_contour
 from proposal import proposal
 import refs
 
-F_B = [0.2, 0.5, 1, 2.5, 8, 16, 64, 1e3, 1e4, 1e5]
+F_B = [0.2, 0.5, 1, 2.5, 8, 16, 64, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6]
 F_PSI = [0, 8, 50, 100, 150]
 F_Z = [-4, -2, -1, 0, 0.5, 1.5, 3, 5, 8, 12]
-Q_B = [0.2, 2.5, 64, 1e3, 1e4]
+Q_B = [0.2, 2.5, 64, 1e3, 1e4, 2e5, 1e6]
 Q_PSI = [8, 150]
 Q_Z = [-4, 0.5, 12]
 K_PSI = [0, 8, 50, 64, 100, 150]
-K_B = [0.2, 1, 16, 100, 1e3, 1e4, 1e5]
+K_B = [0.2, 1, 16, 100, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6]
 N_DD = 512
 LEAD = 106
 

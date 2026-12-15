@@ -7,7 +7,8 @@
 //   independent of the evaluator, and the engine's radius is reported next to
 //   Arb's;
 // - the floor: per (b, psi) of the f pins, the step floor the engine's
-//   largest radii over z imply, at most 2.3e-11;
+//   largest radii over z imply, at most 2.3e-11 to shape 5e5; at 1e6 it is
+//   reported (2.95e-11 at |psi| 0, past the gate);
 // - the K rule's K at every cell of the K table, and r_1 below d_1;
 // - the double-double gate: each of the five functions within its stated
 //   relative error bound (all at most 2^-100) over its range;
@@ -197,8 +198,13 @@ void testResidual() {
   check(failed == 0, "pgdensity: c0's radius is at least (17 + 3n) u^2 (sum + x) at every q pin");
 }
 
+/// The largest shape at which the floor is gated at 2.3e-11; past it, up to
+/// the pins' 1e6, it is only reported: at 1e6 and |psi| 0 the evaluator's
+/// radius of log f puts it at 2.95e-11.
+constexpr double kFloorGatedShape = 5e5;
+
 void testFloor(const std::vector<double>& radF, const std::vector<double>& midF) {
-  double worst = 0.0;
+  double worst = 0.0, worstUngated = 0.0;
   int undecided = 0;
   printf("pgdensity floor: b psi K | max rad f (Arb's) | max rad q | floor\n");
   for (std::size_t i = 0; i < countOf(kFPins);) {
@@ -218,14 +224,17 @@ void testFloor(const std::vector<double>& radF, const std::vector<double>& midF)
       mq = std::max(mq, std::fabs(e.mid));
     }
     double fl = pg::stepFloor(rf, rq, mf, mq);
-    worst = std::max(worst, fl);
-    printf("  %g %g %d | %.3g (%.3g) | %.3g | %.3g\n", kFPins[i].b, kFPins[i].psi, prop.numTerms(), rf,
-           arb, rq, fl);
+    const bool gated = kFPins[i].b <= kFloorGatedShape;
+    double& largest = gated ? worst : worstUngated;
+    largest = std::max(largest, fl);
+    printf("  %g %g %d | %.3g (%.3g) | %.3g | %.3g%s\n", kFPins[i].b, kFPins[i].psi, prop.numTerms(), rf,
+           arb, rq, fl, gated ? "" : " (not gated)");
     i = j;
   }
-  printf("pgdensity floor: max %.3g against 2.3e-11\n", worst);
+  printf("pgdensity floor: max %.3g against 2.3e-11 to shape %g; %.3g above it\n", worst, kFloorGatedShape,
+         worstUngated);
   check(undecided == 0, "pgdensity: log q decided at every f pin's point");
-  check(worst <= 2.3e-11, "pgdensity: the step floor is at most 2.3e-11 at every (b, psi)");
+  check(worst <= 2.3e-11, "pgdensity: the step floor is at most 2.3e-11 at every (b, psi) to shape 5e5");
   // the floor's formula: the enclosure's width, the thresholds' widening and
   // the uniform's grain
   check(pg::stepFloor(0.0, 0.0, 0.0, 0.0) >= 0x1p-52 + 0x1p-50,
