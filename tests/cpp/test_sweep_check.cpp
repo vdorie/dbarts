@@ -929,6 +929,168 @@ void testTestPredictions() {
   printf("ok: test rows predicted only for a draw that stores or names them\n");
 }
 
+/// The values a draw reports, each finite in the chain and not finite as
+/// reported, are reported as their quantity: the training fits through the
+/// response's scale (gaussian), an offset (probit), the amplitude blend (BCF)
+/// and a category offset under the softmax (multinomial); sigma through its
+/// scale; the variance surface through its scale. And a draw stores the fits
+/// its sweep settled on.
+void testReportedValues() {
+  SweepData data;
+  SamplerOptions drawn = drawnKOptions();
+  const size_t row = SweepData::n / 2, n = SweepData::n;
+  // the gaussian response is scaled by its range, which is above 1 here, so a
+  // total of the largest double reports past it, and so do sigma and the
+  // variance surface
+  {
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, drawn, rngs, 150);
+    Results none;
+    sampler->run(0, 2, none);
+    Chain<ConstantGaussianLeaf>& chain = sampler->chain(0);
+    bool clean = reports(TestPeer::firstNonFinite(chain),
+                         NonFiniteQuantity::none, 0);
+    std::vector<double>& totals = TestPeer::forestTotals(chain, 0);
+    double kept = totals[row];
+    totals[row] = DBL_MAX;
+    bool fits = reports(TestPeer::firstNonFinite(chain),
+                        NonFiniteQuantity::fittedValues, 0);
+    totals[row] = kept;
+    double& sigma = TestPeer::sigma(chain);
+    double keptSigma = sigma;
+    sigma = DBL_MAX;
+    bool sigmaReported =
+      reports(TestPeer::firstNonFinite(chain), NonFiniteQuantity::sigma, 0);
+    sigma = keptSigma;
+    check(clean && fits,
+          "sweep check, reported: a gaussian total finite only before its "
+          "scale is reported as the fitted values");
+    check(sigmaReported,
+          "sweep check, reported: a sigma finite only before its scale is "
+          "reported as sigma");
+    check(reports(TestPeer::firstNonFinite(chain), NonFiniteQuantity::none, 0),
+          "sweep check, reported: the gaussian chain reads clean once the "
+          "values are put back");
+    destroyRngs(rngs);
+  }
+  {
+    SamplerOptions options = drawn;
+    options.numVarianceTrees = 3;
+    std::vector<ext_rng*> rngs;
+    auto sampler = buildSampler<ConstantLeafSampler>(
+      data, data.y.data(), ResponseFamily::gaussian, options, rngs, 151);
+    Results none;
+    sampler->run(0, 2, none);
+    Chain<ConstantGaussianLeaf>& chain = sampler->chain(0);
+    std::vector<double>& surface = TestPeer::varianceSurface(chain);
+    double kept = surface[row];
+    surface[row] = DBL_MAX;
+    check(reports(TestPeer::firstNonFinite(chain),
+                  NonFiniteQuantity::fittedVariances, 0),
+          "sweep check, reported: a variance finite only before its scale is "
+          "reported as the fitted variances");
+    surface[row] = kept;
+    check(reports(TestPeer::firstNonFinite(chain), NonFiniteQuantity::none, 0),
+          "sweep check, reported: the variance chain reads clean once the "
+          "value is put back");
+    destroyRngs(rngs);
+  }
+  // probit reports its totals unscaled, so only the offset carries them past
+  // the largest double
+  {
+    std::vector<double> offset(n, 0.0);
+    offset[row] = 1e308;
+    std::vector<ext_rng*> rngs = seededRngs(1, 152);
+    ConstantLeafSampler sampler(data.x.data(), data.binary.data(), n,
+                                SweepData::p, nullptr, offset.data(),
+                                ResponseFamily::probit, 1.0, 3.0,
+                                0.37804942330213542, drawn, rngs.data());
+    Chain<ConstantGaussianLeaf>& chain = sampler.chain(0);
+    bool clean = reports(TestPeer::firstNonFinite(chain),
+                         NonFiniteQuantity::none, 0);
+    TestPeer::forestTotals(chain, 0)[row] = 1e308;
+    check(clean && reports(TestPeer::firstNonFinite(chain),
+                           NonFiniteQuantity::fittedValues, 0),
+          "sweep check, reported: a probit total and an offset each finite and "
+          "past the largest double together are reported as the fitted "
+          "values");
+    destroyRngs(rngs);
+  }
+  // BCF: a mu amplitude and a mu total each finite, their product not
+  {
+    std::vector<ext_rng*> rngs = seededRngs(1, 153);
+    AmplitudeSpec spec;
+    spec.mu.numTrees = 5;
+    spec.tau.numTrees = 3;
+    spec.z = data.z.data();
+    ConstantLeafSampler sampler(data.x.data(), data.y.data(), n, SweepData::p,
+                                nullptr, nullptr, 1.0, 3.0,
+                                0.37804942330213542, drawn, spec, rngs.data());
+    Results none;
+    sampler.run(0, 2, none);
+    Chain<ConstantGaussianLeaf>& chain = sampler.chain(0);
+    TestPeer::amplitudes(chain)[0] = 1e300;
+    bool clean = reports(TestPeer::firstNonFinite(chain),
+                         NonFiniteQuantity::none, 0);
+    TestPeer::forestTotals(chain, 0)[row] = 1e10;
+    check(clean && reports(TestPeer::firstNonFinite(chain),
+                           NonFiniteQuantity::fittedValues, 0),
+          "sweep check, reported: a BCF blend past the largest double from a "
+          "finite amplitude and total is reported as the fitted values");
+    destroyRngs(rngs);
+  }
+  // multinomial: a category offset and total each finite whose sum is not,
+  // which the softmax turns into NaN
+  {
+    std::vector<double> offset(n * SweepData::K, 0.0);
+    offset[row] = 1e308;
+    std::vector<ext_rng*> rngs = seededRngs(1, 154);
+    MultinomialSpec spec;
+    spec.numCategories = SweepData::K;
+    spec.counts = data.categoryCounts.data();
+    spec.trials = data.trials.data();
+    spec.offset = offset.data();
+    spec.forest.numTrees = 5;
+    Sampler<ConstantGaussianLeaf> sampler(data.x.data(), n, SweepData::p,
+                                          drawn, spec, rngs.data());
+    Chain<ConstantGaussianLeaf>& chain = sampler.chain(0);
+    bool clean = reports(TestPeer::firstNonFinite(chain),
+                         NonFiniteQuantity::none, 0);
+    TestPeer::forestTotals(chain, 0)[row] = 1e308;
+    check(clean && reports(TestPeer::firstNonFinite(chain),
+                           NonFiniteQuantity::fittedValues, 0),
+          "sweep check, reported: a multinomial category offset and total "
+          "past the largest double together are reported as the fitted "
+          "values");
+    destroyRngs(rngs);
+  }
+  // a draw stores the fits its sweep settled on: BCF's blend under the
+  // amplitudes drawn after the trees
+  {
+    std::vector<ext_rng*> rngs = seededRngs(1, 155);
+    AmplitudeSpec spec;
+    spec.mu.numTrees = 5;
+    spec.tau.numTrees = 3;
+    spec.z = data.z.data();
+    ConstantLeafSampler sampler(data.x.data(), data.y.data(), n, SweepData::p,
+                                nullptr, nullptr, 1.0, 3.0,
+                                0.37804942330213542, drawn, spec, rngs.data());
+    std::vector<double> train(2 * n);
+    Results results;
+    results.trainingFits = train.data();
+    sampler.run(1, 2, results);
+    std::vector<double> settled(n);
+    bool formed = sampler.chain(0).fitsWithoutOffset(settled.data());
+    check(formed && std::memcmp(train.data() + n, settled.data(),
+                                n * sizeof(double)) == 0,
+          "sweep check, reported: a BCF draw stores the fits its sweep "
+          "settled on");
+    destroyRngs(rngs);
+  }
+  printf("ok: the sweep check reads the values a draw reports\n");
+}
+
 /// The exception names a failure: a quantity of none is refused.
 void testRefusesNone() {
   bool refused = false;
@@ -947,6 +1109,7 @@ void testRefusesNone() {
 void runSweepCheckTests() {
   testDetection();
   testSharedStatistic();
+  testReportedValues();
   testRunStops();
   testPlacedFailure();
   testGrowSweeps();

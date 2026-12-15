@@ -700,7 +700,7 @@ struct TestPeer {
   /// The chain's end-of-sweep check as it stands, without the test knob.
   template <IntegrableLeafModel L, typename R>
   static std::pair<NonFiniteQuantity, std::size_t>
-  firstNonFinite(const Chain<L, R>& chain) {
+  firstNonFinite(Chain<L, R>& chain) {
     auto found = chain.firstNonFinite();
     return {found.quantity, found.forest};
   }

@@ -1608,7 +1608,7 @@ public:
   bool currentVarianceFits(bool test, double* out) {
     if (!varianceForest_) return false;
     const VarianceForest& vf = *varianceForest_;
-    double varScale = response_->sigmaScale() * response_->sigmaScale();
+    double varScale = varianceScale();
     if (!test) {
       for (std::size_t i = 0; i < data_.numObservations; ++i)
         out[i] = varScale * vf.combinedVariance[i];
@@ -2346,10 +2346,10 @@ public:
 
   /// The chain's combined per-observation location on the RESPONSE scale and
   /// WITHOUT the offset - fitScale * combinedFits + fitShift, numObservations
-  /// doubles - which is what storeSample's training write reports before the
-  /// offset add, and the quantity a host composing an outer block needs
-  /// offset-free. False, writing nothing, on a coupling reporting more than
-  /// one location (multinomial softmax): its channels are per-category
+  /// doubles - which is what a draw's training fits report before the offset
+  /// add (formReportedFits), and the quantity a host composing an outer block
+  /// needs offset-free. False, writing nothing, on a coupling reporting more
+  /// than one location (multinomial softmax): its channels are per-category
   /// probabilities rather than one additive location, so nothing offset-free
   /// is defined. This is the SOLE refusal site; the bridge maps false to its
   /// own message rather than re-testing the shape.
@@ -2366,6 +2366,40 @@ public:
     for (std::size_t i = 0; i < data_.numObservations; ++i)
       out[i] = scale * src[i] + shift;
     return true;
+  }
+
+  /// Forms the training fits a draw reports in reportedFits_, one channel per
+  /// reported location, location-major: fitsWithoutOffset plus any offset at
+  /// one location; at several (multinomial's softmax) each channel under the
+  /// response's scale and shift. The sweep check reads them and storeSample
+  /// copies them, so a draw stores exactly the values the check passed.
+  void formReportedFits() {
+    const std::size_t n = data_.numObservations;
+    const std::size_t numLocations = numReportedLocations();
+    reportedFits_.resize(n * numLocations);
+    double* out = reportedFits_.data();
+    const double* offset = response_->offset();
+    // any offset is part of the fit, as in the test fits; its add stays a
+    // SEPARATE pass over the whole vector, never fused into the scale/shift
+    // loop: fusing would move the draws off their recorded bitwise class
+    if (numLocations == 1) {
+      fitsWithoutOffset(out);
+      if (offset != nullptr) misc_addVectorsInPlace(offset, n, out);
+      return;
+    }
+    // the branch fitsWithoutOffset refuses: probability channels rather than
+    // an additive location, so a per-observation offset add would be wrong
+    // here, but multinomial creation carries no offset and the pointer stays
+    // null
+    const double* combined = combiner_->combinedFits(forests_);
+    const double scale = response_->fitScale();
+    const double shift = response_->fitShift();
+    for (std::size_t loc = 0; loc < numLocations; ++loc) {
+      double* dst = out + loc * n;
+      const double* src = combined + loc * n;
+      for (std::size_t i = 0; i < n; ++i) dst[i] = scale * src[i] + shift;
+      if (offset != nullptr) misc_addVectorsInPlace(offset, n, dst);
+    }
   }
 
   /// Forest f's per-predictor split usage, accumulated across its trees into
@@ -7206,6 +7240,11 @@ public:
   }
   /// On the original response scale, symmetric with setSigma.
   double sigma() const { return sigma_ * response_->sigmaScale(); }
+  /// What the variance surface is multiplied by to read on the original
+  /// response scale, sigmaScale squared.
+  double varianceScale() const {
+    return response_->sigmaScale() * response_->sigmaScale();
+  }
   double k() const { return forests_[0].k; }
   size_t numTrees() const { return forests_[0].numTrees; }
   const Tree& tree(size_t t) const { return forests_[0].trees[t]; }
@@ -7659,24 +7698,28 @@ private:
     std::size_t forest = 0;
   };
 
-  /// Whether every one of \p count values is finite, in one pass with no
-  /// early exit and no branch, which the compiler vectorizes: a NaN fails the
-  /// comparison as an infinity does.
-  static bool allFinite(const double* values, std::size_t count) {
+  /// Whether every one of \p count values, each times \p scale, is finite,
+  /// in one pass with no early exit and no branch, which the compiler
+  /// vectorizes: a NaN fails the comparison as an infinity does. A product is
+  /// rounded once, so it is the value a write of \p scale times each value
+  /// stores.
+  static bool allFinite(const double* values, std::size_t count,
+                        double scale = 1.0) {
     bool finite = true;
     for (std::size_t i = 0; i < count; ++i)
-      finite &= std::fabs(values[i]) <= DBL_MAX;
+      finite &= std::fabs(scale * values[i]) <= DBL_MAX;
     return finite;
   }
 
-  /// The first value the sweep just drew that is not finite, in the order
-  /// none, fitted values, sigma, fitted variances, leaf values: each forest's
-  /// totalFits and a coupling's amplitudes, sigma where the chain draws it,
-  /// the variance surface, and k's statistic wherever a k draw reads one
-  /// (kStatisticOf). The forests' own totals stand for the combined fits,
-  /// which add only an offset, a blend by the amplitudes or a softmax formed
-  /// log-sum-exp safe.
-  NonFiniteValue firstNonFinite() const {
+  /// The first value the sweep just drew, or a draw would report, that is not
+  /// finite, in the order none, fitted values, sigma, fitted variances, leaf
+  /// values: each forest's totalFits, a coupling's amplitudes and the training
+  /// fits as reported (formReportedFits, which this forms), sigma as reported
+  /// where the chain draws it, the variance surface as reported, and k's
+  /// statistic wherever a k draw reads one (kStatisticOf). The totals are read
+  /// beside the reported fits, which need not carry a bad total: a softmax
+  /// gives a category whose total is -Inf a probability of 0.
+  NonFiniteValue firstNonFinite() {
     const std::size_t n = data_.numObservations;
     for (std::size_t f = 0; f < forests_.size(); ++f)
       if (!allFinite(forests_[f].totalFits.data(), n))
@@ -7691,10 +7734,13 @@ private:
         first += width;
       }
     }
-    if (!sigmaIsFixed_ && !std::isfinite(sigma_))
+    formReportedFits();
+    if (!allFinite(reportedFits_.data(), reportedFits_.size()))
+      return {NonFiniteQuantity::fittedValues, 0};
+    if (!sigmaIsFixed_ && !std::isfinite(sigma()))
       return {NonFiniteQuantity::sigma, 0};
-    if (varianceForest_ &&
-        !allFinite(varianceForest_->combinedVariance.data(), n))
+    if (varianceForest_ && !allFinite(varianceForest_->combinedVariance.data(),
+                                      n, varianceScale()))
       return {NonFiniteQuantity::fittedVariances, 0};
     for (std::size_t f = 0; f < forests_.size(); ++f) {
       KStatistic statistic;
@@ -7709,8 +7755,8 @@ private:
   /// stored: throws NonFiniteSweep naming chain \p chainIndex's sweep
   /// \p sweep (its grow sweep where \p grow) where firstNonFinite finds a
   /// value, or where the test knob (sweepCheckHooks) names that sweep. The
-  /// chain is left as the sweep left it.
-  void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) const {
+  /// chain is left as the sweep left it; the check writes only scratch.
+  void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) {
     NonFiniteValue found = firstNonFinite();
     if (found.quantity == NonFiniteQuantity::none) {
       found.quantity = sweepCheckHooks().take(chainIndex, sweep, grow);
@@ -10127,8 +10173,8 @@ private:
     // the scalars come from the state the sweep settled rather than from the
     // slabs, so they are readable whether or not the caller kept the channel;
     // a variance forest leaves no single residual scale to report
-    draw.sigma = varianceForest_ ? std::numeric_limits<double>::quiet_NaN()
-                                 : sigma_ * response_->sigmaScale();
+    draw.sigma =
+      varianceForest_ ? std::numeric_limits<double>::quiet_NaN() : sigma();
     draw.k = sharers_.empty() ? forest.k : forests_[sharers_.front()].k;
     draw.shape = response_->carriesShape()
       ? response_->shape() : std::numeric_limits<double>::quiet_NaN();
@@ -10153,9 +10199,8 @@ private:
     // a variance forest owns the residual scale row by row, so there is no
     // single sigma to record
     if (results.sigma != nullptr)
-      results.sigma[sampleNum] = varianceForest_
-        ? std::numeric_limits<double>::quiet_NaN()
-        : sigma_ * response_->sigmaScale();
+      results.sigma[sampleNum] =
+        varianceForest_ ? std::numeric_limits<double>::quiet_NaN() : sigma();
 
     // a model whose forests share one total records the group's k
     if (results.k != nullptr)
@@ -10165,7 +10210,7 @@ private:
     // heteroscedastic: the variance surface s^2(x) on the original scale (the
     // working product times sigmaScale^2), train and test, its own channel
     if (varianceForest_) {
-      double varScale = response_->sigmaScale() * response_->sigmaScale();
+      double varScale = varianceScale();
       const VarianceForest& vf = *varianceForest_;
       if (results.varianceFits != nullptr) {
         double* out = results.varianceFits +
@@ -10186,38 +10231,13 @@ private:
     // location-major within a sample so L = 1 is the exact current byte layout
     size_t numLocations = combiner_ ? combiner_->numReportedLocations() : 1;
 
-    if (results.trainingFits != nullptr) {
-      double* out = results.trainingFits +
-        sampleNum * Results::strideOr(results.trainingFitsStride,
-                                      n * numLocations);
-      const double* offset = response_->offset();
-      // the combiner owns the blend; recompute it against the post-glue scalars
-      // this sweep settled on (the blend formed after the trees ran before the
-      // glue draw). Off any combiner the reported forest's own fits are it.
-      // The single-location write IS fitsWithoutOffset, which the accessor
-      // shares, and the offset add stays a SEPARATE pass over the whole vector
-      // afterwards, never fused into the scale/shift loop: fusing would move
-      // the draws off their recorded bitwise class.
-      if (numLocations == 1) {
-        fitsWithoutOffset(out);
-        // original-scale convention, matching the recorded test fits: any
-        // offset is part of the fit.
-        if (offset != nullptr) misc_addVectorsInPlace(offset, n, out);
-      } else {
-        // the branch fitsWithoutOffset refuses: a multi-location combiner
-        // writes probability channels (softmax) rather than an additive
-        // location, so a per-observation offset add would be wrong here, but
-        // multinomial creation carries no offset and the pointer stays null.
-        const double* combined = combiner_->combinedFits(forests_);
-        for (size_t loc = 0; loc < numLocations; ++loc) {
-          double* dst = out + loc * n;
-          const double* src = combined + loc * n;
-          for (size_t i = 0; i < n; ++i)
-            dst[i] = scale * src[i] + shift;
-          if (offset != nullptr) misc_addVectorsInPlace(offset, n, dst);
-        }
-      }
-    }
+    // the sweep's check formed the training fits against the post-glue
+    // scalars this sweep settled on, after every value they read was drawn
+    if (results.trainingFits != nullptr)
+      std::memcpy(results.trainingFits +
+                    sampleNum * Results::strideOr(results.trainingFitsStride,
+                                                  n * numLocations),
+                  reportedFits_.data(), n * numLocations * sizeof(double));
 
     if (results.testFits != nullptr && data_.numTestObservations > 0) {
       size_t nTest = data_.numTestObservations;
@@ -10360,6 +10380,10 @@ private:
   ResponseFamily family_ = ResponseFamily::gaussian;
   bool sigmaIsFixed_ = false;
   double sigma_ = 1.0;
+  // the training fits as the sweep's draw reports them (formReportedFits),
+  // formed by every sweep's check and copied by storeSample; scratch, not
+  // state
+  std::vector<double> reportedFits_;
 
   // one-or-more forests (size 1 for every non-BCF sampler); the sweep,
   // mutation fan-out, and prediction loop over them
