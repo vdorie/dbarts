@@ -1,6 +1,6 @@
 # non-finite-sweep-check: a sweep that leaves a value not finite stops the fit; a diverged k warns; unread test predictions are skipped
 
-Status: LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
+Status: S2 PLANNED 2026-12-15 ([S2: reported values and rbart_vi's workers](#s2-reported-values-and-rbart_vis-workers)); LANDED 2026-12-13 (dec-A563; reviewed to LAND at 4278b5839); PLANNED 2026-12-13 on k-infinite-draw 3074d6686 (PR 88, which lands first); revised the same day from its
 blind critique (scratch/nfsc-crit/report.md, [Critique and revision](#critique-and-revision)). One engine slice
 holding two board items, non-finite-sweep-check (dec-B928, dec-B935) and callback-unread-test-predictions
 (dec-B790), as the 2026-12-12 close-out ordered. Five calls change what a user sees; with the maintainer away they
@@ -680,3 +680,158 @@ scratch/libs/nfsc-crit, built from 3074d6686; read, not rerun). Each finding and
 
 Also taken: the bitwise sentinel across leaf types (tests/cpp and the C26 identity) and the four added mutants (15
 to 18). Rejected: none.
+
+## S2: reported values and rbart_vi's workers
+
+Status: PLANNED 2026-12-15 on main 0592c085b, branch nfsc-s2. The dbarts half of the board item's close-out
+2026-12-13 paragraph (threads 11 and 32 of scratch/close-out-2026-12-13/follow-ups/threads.md): dec-A563 marked
+planner's calls 2 and 25 "decided by dec-B928, a fix owed". The bartCause half is built in the bartCause round.
+
+agent: one opus builder; one opus reviewer who runs the mutants below.
+rng: NEUTRAL, every commit: the check reads, and the stored values are the bytes storeSample wrote before.
+budget: about 60 lines of engine, 15 of R, 120 of tests; `--preclean` on every install.
+
+### Context
+
+Run on main 0592c085b against scratch/libs/nfsc-s2-base (shipped; probes and logs in scratch/nfsc-s2):
+
+- C31's case (100 rows, y = 1.7e308 * runif(n, 0.9, 1), an offset of 1e308 on alternate rows, bart() with one
+  chain): no error, 9841 of 20000 `yhat.train` draws and 50 of 100 `yhat.train.mean` Inf; sigma finite. The forests'
+  totals stay finite, and the overflow happens in storeSample's `fitScale * combined + fitShift`, then the offset add.
+- The variance forest's reported scale: `variance = TRUE` with y scaled by 1e155 (and 1e160, 1e200) returns every
+  `s.train` value Inf with no error; 1e150 is finite. storeSample writes `sigmaScale^2 * combinedVariance`, and
+  sigmaScale^2 overflows from about 1.3e154.
+- rbart_vi with an offset of 1e300, two chains on two threads: both workers stop with dbartsNonFiniteSweepError,
+  clusterMap turns them into "2 nodes produced errors", rbart_vi warns "error running multithreaded, defaulting to
+  single" (dbartsFallbackWarning) and reruns serially to the same error.
+
+Read: the reported values are formed in [`Chain::storeSample`](../../src/bartcore/chain.hpp) (training fits through
+[`fitsWithoutOffset`](../../src/bartcore/chain.hpp) then the offset add, or the multi-location branch; sigma times
+sigmaScale; the variance surface times sigmaScale^2) and in [`Chain::fillDraw`](../../src/bartcore/chain.hpp) (sigma).
+Between the check and storeSample only k and the DART weights are drawn, and neither enters a reported fit.
+
+### Design
+
+What is checked, per family and leaf route. [`Chain::firstNonFinite`](../../src/bartcore/chain.hpp) gains the values a
+draw reports, each read where the existing value is read, so the order of quantities stands:
+
+| quantity | existing read | added read (the reported value) |
+|---|---|---|
+| fitted values | each forest's totals; a coupling's amplitudes | the training fits as stored: `fitScale * combinedFits() + fitShift` plus the offset at one location (every family but multinomial, every leaf type, BCF's blend under its post-glue amplitudes); multinomial's K softmax channels, whose category offset enters before the softmax |
+| sigma | the drawn sigma | the drawn sigma times sigmaScale (gaussian, aft) |
+| fitted variances | the variance surface | the surface times sigmaScale^2, which replaces the plain read: a finite positive scale keeps every non-finite value non-finite, and an infinite scale is itself the failure |
+| leaf values | k's statistic | unchanged |
+
+The totals read stays: multinomial reports a finite softmax for a total of -Inf, and BCF stores each forest's totals
+(forestFits). Leaf type does not enter: every leaf reports through the same combined fits.
+
+One computation. A new `Chain::formReportedFits()` writes the training fits exactly as storeSample did (the
+single-location path through fitsWithoutOffset and its separate offset pass; the multi-location branch as it stands)
+into a chain-owned buffer, n times the number of reported locations. firstNonFinite forms it and reads it; storeSample
+copies it into the result slab rather than computing it again. So the values checked are the bytes stored, under any
+floating-point contraction, and storeSample's write is bitwise what it was. sigma reads the existing `Chain::sigma()`
+(storeSample and fillDraw use it too), and the variance read multiplies by the same scale storeSample multiplies by,
+one rounding per value, through one helper that storeSample, currentVarianceFits and the check share.
+
+Where: unchanged, every sweep, burn-in and grow sweeps included, before k, DART, storeSample and the callback. The
+reported fits are formed on every sweep whether or not a draw stores them, so a fit stops at the same sweep whatever
+it keeps or names (C31's option (c), checking only stored draws, would move the stop with keepFits and the callback).
+
+Cost. Per sweep: one pass forming the reported fits (BCF a blend pass, multinomial a softmax, which its sweep already
+forms once for the augmentation), an allFinite pass, and on a recorded sweep a copy in place of the former write.
+C31 measured about 0.1 percent of a sweep at 75 trees (arm64, a microbenchmark of the pass against a measured sweep).
+The builder times it on the laptop end to end, base against tip, and records the result under Verification below.
+
+The error. No new quantity: an overflowing reported fit reads "the fitted values are no longer finite", a reported
+sigma "sigma", the reported variance "the fitted variances", with the existing fixed cause sentence (call S2-2).
+The report names forest 0 for the reported fits, as it does for sigma and the variance surface.
+
+rbart_vi. Each worker runs one chain through `rbartViFitCaught`, which returns a chain's error as its condition with
+no call (xbartRunChunkCaught's shape). After the cluster stops, rbart_vi raises the first chain's condition, in
+chain order, inside `withFitCall(..., sys.call())`, so the classed error carries rbart_vi's call and its class and
+fields survive; any other chain error shows without a call, as xbart's do. The serial fallback and its
+dbartsFallbackWarning stay for a cluster that cannot start (makeCluster) and for clusterMap's own error, which now
+means a worker that could not run the chain at all (dbarts not loadable there, a lost connection).
+
+Scope, thread 33. Not closed here, each for a reason:
+
+- Which chain is named when two fail on separate threads: making it the lowest failing chain needs every chain to
+  finish the sweep before the report, a barrier per sweep; the first error stops the others today.
+- setState's "state is not consistent with this sampler" after a failure: a wording change to the state check's
+  refusal (dec-B920), an R-surface change to a path this slice does not touch.
+- rbart_vi runs each chain as a one-chain sampler, so its error reads "chain 1" for any chain, serial or parallel;
+  naming the user's chain means rewriting the engine's message in R or giving the engine a chain base. Reported.
+- Test predictions are not checked (call S2-4), nor an underflow to 0 (finite).
+
+### Calls taken for ratification
+
+The maintainer is away; each is taken by recommendation.
+
+- S2-1. The reported training fits, sigma and fitted variances are checked every sweep. Fits whose reported values
+  overflowed now stop: C31's case (an offset of about 1e308 added to fits near the largest double) and `variance =
+  TRUE` with a response scaled by about 1e155 or more, where every fitted variance was Inf. 0.9-34 returned Inf in
+  the first and had no variance forest. Alternatives: check only stored draws (the stop then depends on what is
+  kept); or leave the gap (dec-A563's planner's call 25), which dec-B928's (e) rules out.
+- S2-2. The error names the existing quantities. Alternative: a new quantity, such as "the fitted values with the
+  offset added", which tells apart a value that overflows only when reported, at the cost of a fifth name a user
+  must learn for the same failure.
+- S2-3. rbart_vi raises a worker's own error with its class, rbart_vi's call on the classed error, no call on others
+  (xbart's rule), and falls back to one thread only when the cluster cannot start or cannot run a chain.
+  Alternatives: rbart_vi's call on every worker error; or the fallback kept for unclassed errors, which reruns a
+  failing fit serially only to fail again.
+- S2-4. Test predictions are not checked. bart()'s test rows are the values predict() gives from the same trees and
+  test offset, which no check reads; checking one and not the other would make them disagree. Alternative: check
+  stored test predictions (and the variance surface's test rows) where a sweep predicts them, which stops a fit at
+  its first kept draw for a test offset near the largest double.
+
+### Builder's calls
+
+1. One computation shared by the check and storeSample, through a chain-owned buffer. Alternatives: a fused
+   compute-and-test pass with no buffer (one pass, but a second formula whose rounding may differ from the stored
+   value under contraction); or forming the values twice on recorded sweeps.
+2. The totals read is kept beside the reported read (multinomial's -Inf total, BCF's stored totals). Alternative:
+   drop it where the reported read implies it.
+3. The variance read is replaced by the scaled read rather than added beside it.
+
+### Steps
+
+1. Engine: `formReportedFits` and its buffer, storeSample's copy, `sigma()` in storeSample and fillDraw, the variance
+   scale helper, firstNonFinite's three reads; tests/cpp detection cases.
+2. rbart_vi's workers: `rbartViFitCaught`, the rethrow, the fallback kept for setup failures; tests.
+3. tinytest: C31's case, the variance-scale case, rbart_vi's two-thread case; test-sweep-check.R joins
+   .github/valgrind-targeted.txt; NEWS where the 1.0-0 sweep-check entry stands.
+
+### Tests
+
+tests/cpp (test_sweep_check.cpp): on a chain after a clean sweep, each value finite and its reported value not:
+a gaussian total of the largest double (fitScale above 1); a probit total and offset of 1e308 each, on a sampler built
+with that offset; BCF's mu amplitude at 1e300 with a mu total of 1e10; a multinomial category offset and total of
+1e308 each (the softmax goes NaN); sigma at the largest double under a gaussian's sigmaScale above 1; a variance
+surface value of the largest double. Each reported as its quantity, forest 0; put back, clean. A run of a sampler
+storing training fits gives the same bytes before and after this change (the trio's bitwise gates pin it).
+
+tinytest (test-sweep-check.R): C31's case stops at sweep 1 with "the fitted values" and bart()'s call; `variance =
+TRUE` with y times 1e160 stops with "the fitted variances"; y times 1e150 still runs. test-rbart-multithreaded.R:
+rbart_vi with an offset of 1e300 on two chains and two threads raises dbartsNonFiniteSweepError with rbart_vi's call
+and no dbartsFallbackWarning (warnings counted with withCallingHandlers).
+
+### Verification
+
+Builder, arm64 macOS, logs in scratch/nfsc-s2/logs naming the tip sha and library: tests/cpp plain and under
+ASan+UBSan; the full tinytest suite, one process, shipped `--preclean`; on the reference build the trio `--bitwise`
+(55, 19, 11 identical, no `max |z|`) and the snapshot files; lintr, air, rc-codoc, win-drift, doc-freshness and
+verify-anchors; the mutants. Timing: base against tip, alternating, gaussian n = 2000 and 20000 at 75 trees.
+
+Mutants (each must fail a named check; revert with `touch`):
+
+1. firstNonFinite skips the reported fits: C31's tinytest case and the tests/cpp gaussian, probit, BCF and
+   multinomial cases fail.
+2. The reported fits are read without the offset (fitsWithoutOffset alone): C31's case and the probit-offset case
+   fail.
+3. The variance read is unscaled: the variance-scale tinytest case and its tests/cpp case fail.
+4. sigma is read unscaled: the tests/cpp reported-sigma case fails.
+5. The reported fits are formed only on recorded sweeps: C31's case, which pins sweep 1 under burn-in, fails.
+6. storeSample copies a buffer formed before the glue draw (the blend at the sigma draw): the bcf-equivalence trio
+   and the tests/cpp BCF reported case fail.
+7. rbart_vi's worker error goes back to the fallback: the two-thread rbart_vi case fails (a fallback warning, and
+   the call is rbart_vi's only through the serial rerun).
