@@ -2326,12 +2326,18 @@ static double referenceScoreTied(const FactorRows& rows, double rho0,
          0.5 * toDouble(quadratic) / sigmaSq;
 }
 
+// The k / scale below which a leaf whose rows do not span its coefficients is
+// no longer checked for accuracy, only for being finite.
+static const double rankDeficientFloor = 1e-12;
+
 // How far a factor's score may lie from its reference: 64 eps of the terms
 // it sums (the score itself, p log rho0 and 0.5 z'Wz / sigma^2, any of which
 // may dwarf a score that cancels), and on a leaf whose rows do not span its
 // coefficients 64 eps sqrt(Sum w |x|^2) / rho0 more, the rounding of its data
 // against the ridge that separates it from singular, which no factor removes.
-// The measured errors stay below a tenth of it.
+// The measured errors stay below a tenth of it. That allowance grows as 1 / k,
+// so below k / scale of rankDeficientFloor it excuses any error; the test
+// claims accuracy on such leaves only down to that floor.
 static double factorTolerance(const FactorRows& rows, double rho0,
                               double sigmaSq, double reference,
                               bool rankDeficient) {
@@ -2406,8 +2412,14 @@ struct LinearNodeFixture {
 // for fewer rows than coefficients (and for a one-row leaf behind a lighter
 // row), and the normal equations in double-double for full-rank leaves. At
 // every k the factor's diagonal is at least rho0 to rounding, ||c||^2 is at
-// most z'Wz to rounding, and the score is finite and within factorTolerance
-// of the reference.
+// most z'Wz to rounding, and the score is finite and, on leaves whose rows
+// span their coefficients and on the others down to k / scale of
+// rankDeficientFloor, within factorTolerance of the reference. Below the floor
+// a leaf whose rows do not span its coefficients is checked only for being
+// finite. The tolerance there is too loose to tell the dot product's four
+// partial sums from one running sum, so the 10000 tied rows are pinned
+// within 5e-2 at the floor under sigma^2 = 1, where the four sums err by 2.9e-3
+// (q = 1) and 1.3e-2 (q = 4) and one running sum by 6.2e-2 and 1.1e-1.
 static void testLinearLeafFactorAtEveryK() {
   const double kOverScales[] = {1.0,   1e-2,  1e-4,  1e-6,   1e-8,
                                 1e-9,  1e-10, 1e-12, 1e-14,  1e-16,
@@ -2423,6 +2435,7 @@ static void testLinearLeafFactorAtEveryK() {
     FactorRows rows;
     Reference reference;
     bool rankDeficient;
+    bool pinnedAtFloor = false;
   };
   std::vector<Leaf> leaves;
   {
@@ -2450,7 +2463,7 @@ static void testLinearLeafFactorAtEveryK() {
                                                   : "1000 tied rows, q = 4")
                         : (q == 1       ? "10000 tied rows, q = 1"
                                         : "10000 tied rows, q = 4"),
-                        rows, Reference::tied, true});
+                        rows, Reference::tied, true, count == 10000});
     }
   {
     FactorRows rows(2);
@@ -2477,6 +2490,7 @@ static void testLinearLeafFactorAtEveryK() {
     size_t p = leaf.rows.q + 1;
     double zwz = leaf.rows.weightedResponseSquares();
     bool finite = true, diagonalHeld = true, bounded = true, accurate = true;
+    bool pinned = true;
     for (double sigmaSq : sigmaSqs)
       for (double kOverScale : kOverScales) {
         double rho0 = kOverScale * std::sqrt(sigmaSq);
@@ -2511,7 +2525,11 @@ static void testLinearLeafFactorAtEveryK() {
         double error = std::fabs(factor.score - reference);
         double tolerance = factorTolerance(leaf.rows, rho0, sigmaSq, reference,
                                            leaf.rankDeficient);
-        accurate &= error <= tolerance;
+        if (!leaf.rankDeficient || kOverScale >= rankDeficientFloor)
+          accurate &= error <= tolerance;
+        if (leaf.pinnedAtFloor && kOverScale == rankDeficientFloor &&
+            sigmaSq == 1.0)
+          pinned &= error <= 5e-2;
         if (calibrate)
           printf("CAL;%s;%g;%g;%.17g;%.3e;%.3e\n", leaf.label, sigmaSq,
                  kOverScale, reference, error, error / tolerance);
@@ -2527,9 +2545,18 @@ static void testLinearLeafFactorAtEveryK() {
              leaf.label);
     check(bounded, what);
     snprintf(what, sizeof(what),
-             "linear factor of %s scores to its reference at every k",
+             leaf.rankDeficient
+               ? "linear factor of %s scores to its reference down to 1e-12"
+               : "linear factor of %s scores to its reference at every k",
              leaf.label);
     check(accurate, what);
+    if (leaf.pinnedAtFloor) {
+      snprintf(what, sizeof(what),
+               "linear factor of %s scores within 5e-2 of its reference at "
+               "k / scale = 1e-12 and sigma^2 = 1",
+               leaf.label);
+      check(pinned, what);
+    }
   }
   ext_rng_destroy(rng);
 
