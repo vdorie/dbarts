@@ -531,17 +531,15 @@ rbart_vi <- function(
       }
       randomSeeds <- sample.int(.Machine$integer.max, n.chains)
 
-      clusterExport(
-        cluster,
-        c("rbart_vi_fit", "rbart_vi_run"),
-        asNamespace("dbarts")
-      )
       clusterEvalQ(cluster, require(dbarts))
 
+      # a chain that fails hands back its condition rather than raising it,
+      # so its class survives the trip; only a worker that cannot run a chain
+      # at all fails clusterMap itself, and that falls back to one thread
       tryResult <- tryCatch(
         chainResults <- clusterMap(
           cluster,
-          "rbart_vi_fit",
+          rbartViFitCaught,
           seq_len(n.chains),
           randomSeeds,
           MoreArgs = namedList(samplerArgs, rbartArgs)
@@ -558,6 +556,12 @@ rbart_vi <- function(
           tryResult$message
         )
         runSingleThreaded <- TRUE
+      } else {
+        for (chainResult in chainResults) {
+          if (inherits(chainResult, "condition")) {
+            withFitCall(stop(chainResult), sys.call())
+          }
+        }
       }
     }
   }
@@ -751,6 +755,18 @@ rbart_vi_run <- function(
   }
 
   list(state = state, samples = samples)
+}
+
+## rbart_vi_fit on a worker: an error comes back as its condition, without a
+## call (which names the worker's frames), for the caller to raise.
+rbartViFitCaught <- function(chain.num, seed, samplerArgs, rbartArgs) {
+  tryCatch(
+    rbart_vi_fit(chain.num, seed, samplerArgs, rbartArgs),
+    error = function(e) {
+      e$call <- NULL
+      e
+    }
+  )
 }
 
 rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {

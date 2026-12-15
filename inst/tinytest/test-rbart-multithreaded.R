@@ -69,4 +69,34 @@ rbartTwice <- function() {
 }
 expect_identical(rbartTwice(), rbartTwice())
 rm(x, y, g, rbartTwice)
+
+# a chain's own error on a worker is raised as it is, class and fields kept,
+# with rbart_vi's call, rather than rerun on one thread
+x <- testData$x
+y <- testData$y
+g <- factor(testData$g)
+rbartCall <- quote(dbarts::rbart_vi(
+  y ~ x,
+  group.by = g,
+  offset = rep(1e300, length(y)),
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 2L,
+  n.trees = 5L,
+  n.threads = 2L,
+  verbose = FALSE
+))
+numFallbacks <- 0L
+caught <- withCallingHandlers(
+  tryCatch(eval(rbartCall), error = identity),
+  dbartsFallbackWarning = function(w) {
+    numFallbacks <<- numFallbacks + 1L
+    invokeRestart("muffleWarning")
+  }
+)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(conditionCall(caught), rbartCall)
+expect_identical(caught$quantity, "sigma")
+expect_identical(numFallbacks, 0L)
+rm(x, y, g, rbartCall, numFallbacks, caught)
 rm(testData)
