@@ -464,9 +464,13 @@ and the intercepts from a t_5 at the mode, covariance 1.44 H^-1, 4 x 10^5 points
 size falls below 10^5, its own standard errors joined to the chain's in each z. The caller sees the forest's
 fit, not its leaves, so the arms compare each occupied cell's fit (the cell of the rows out of the likelihood
 among them), each intercept and the intercepts' sum, means and sds, at the same bound. The arms fail on a
-factor of 0 and on a move that does not lower the chain's offset, and stop on a move that refuses. They do not
-see the latent draw moved after the trees (no statistic past 2.5 standard errors at the full size), and neither
-does (a); that order error is left to stan4bart's checks with the move on.
+factor of 0 and on a move that does not lower the chain's offset, and stop on a move that refuses. The user
+offset is centered at 3, where the latents' mean moves with the log-odds. There `logistic` fails a chain that
+draws the latents after the trees, which leaves the trees conditioned on latents gone stale at the caller's step:
+13 to 18 standard errors out over six seeds, against 2.5 to 4 over three at a center of 0. In `logistic-latent` that order
+is valid, every step conditioning on the current latents, and the arm passes it. The logistic arms run full-size
+batches in quick mode too, since at a tenth of the size the error reads 3.7 to 8 standard errors out, not
+reliably past the bound; (a) does not see it.
 
 test-capi.R's compiled consumer adds the operation from a hook: the statuses and S against the trees' fit on a
 gaussian, a probit and a logistic sampler, and a hook that never calls it leaving the draws bitwise those of an

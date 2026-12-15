@@ -34,12 +34,13 @@
 # carries the split.
 #
 # The logistic arms. The same move on a logistic sampler, binomial with
-# trials, whole counts, one masked row and a user offset: one row of zero
-# trials, one of count 0 and the masked one are out of the likelihood, and
-# they alone fill one leaf, which still moves. Two trees drawn from the prior
-# (the draw repeated until at most five leaves are occupied, both trees split
-# and one leaf holds exactly the rows out of the likelihood) are then frozen,
-# and k is fixed, so the collapsed rescaling move does not apply. The larger
+# trials, whole counts, one masked row and a user offset centered at 3: one
+# row of zero trials, one of count 0 and the masked one are out of the
+# likelihood, and they alone fill one leaf, which still moves. Two trees
+# drawn from the prior (the draw repeated until at most five leaves are
+# occupied, both trees split and one leaf holds exactly the rows out of the
+# likelihood) are then frozen, and k is fixed, so the collapsed rescaling
+# move does not apply. The larger
 # sampler holds random intercepts over three levels at a fixed prior sd and,
 # by arm, steps them with three random-walk Metropolis proposals each under
 # the exact binomial likelihood given the forest's fit ("logistic", the case
@@ -54,14 +55,22 @@
 # consumer sees the forest's fit and not its leaves, so the compared
 # quantities are the fit of every occupied cell (each distinct pair of
 # leaves the rows reach, the cell of the rows out of the likelihood
-# included), each intercept and the intercepts' sum, means and sds.
+# included), each intercept and the intercepts' sum, means and sds. The
+# offset's center puts the log-odds where the latents' mean moves with them:
+# a chain that draws the latents after the trees, which in "logistic" leaves
+# the trees conditioned on latents stale after the larger sampler's step,
+# reads 13 or more standard errors out there, and 2.5 to 4 at a center of 0.
+# In "logistic-latent" that order is valid, every step conditioning on the
+# current latents, and the arm passes it.
 #
 # Sizes. One chain, 20 batches; the standard errors are batch-means errors
 # over them, and each statistic must lie within 5 of them: a t_19 tail of
 # 8e-5 per statistic, about 6e-4 per run. The sds' errors come from the
 # delta method on each batch's first and second moments. Quick mode runs
-# batches of 2,500 draws after 1,000 of burn-in, in seconds; full mode
-# batches of 25,000. Each logistic arm the same.
+# the gaussian arm in batches of 2,500 draws after 1,000 of burn-in, in
+# seconds; full mode in batches of 25,000. The logistic arms run batches of
+# 25,000 in both modes, about 11 seconds each: at 2,500 the latents drawn
+# after the trees read 3.7 to 8 standard errors out, not reliably past 5.
 #
 # Usage: Rscript level-shift-exact.R [quick] [logistic | logistic-latent]
 
@@ -81,7 +90,7 @@ if (
 }
 
 numBatches <- 20L
-batchSize <- if (quick) 2500L else 25000L
+batchSize <- if (quick && arm == "gaussian") 2500L else 25000L
 burnIn <- 1000L
 zBound <- 5
 engineSeed <- 20261211L
@@ -480,7 +489,7 @@ runLogisticArm <- function(givenLatents) {
     runif(n)
   )
   level <- rep(seq_len(K), length.out = n)
-  userOffset <- 0.3 * sin(seq_len(n))
+  userOffset <- 3 + 0.3 * sin(seq_len(n))
   trials <- rep(c(1, 2, 3, 4), length.out = n)
   counts <- rep(c(1, 1, 2), length.out = n)
   counts[out[1L]] <- 0
