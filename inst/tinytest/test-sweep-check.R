@@ -216,7 +216,7 @@ offsetCall <- quote(bart(
 ))
 caught <- caughtBy(offsetCall)
 expect_inherits(caught, "dbartsNonFiniteSweepError")
-expect_identical(conditionCall(caught), offsetCall)
+expect_identical(caught$call, offsetCall)
 expect_identical(caught$quantity, "fitted values")
 sampler <- dbarts(
   x,
@@ -242,7 +242,7 @@ caught <- caughtBy(varianceCall)
 expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_identical(caught$quantity, "fitted variances")
 expect_true(startsWith(
-  conditionMessage(caught),
+  format(caught$message),
   "the fit stopped at chain 1, sweep 1: the fitted variances are no longer"
 ))
 expect_null(caughtBy(quote(bart(

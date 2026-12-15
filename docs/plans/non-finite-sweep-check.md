@@ -843,7 +843,9 @@ tests/cpp (test_sweep_check.cpp): on a chain after a clean sweep, each value fin
 a gaussian total of the largest double (fitScale above 1); a probit total and offset of 1e308 each, on a sampler built
 with that offset; BCF's mu amplitude at 1e300 with a mu total of 1e10; a multinomial category offset and total of
 1e308 each (the softmax goes NaN); sigma at the largest double under a gaussian's sigmaScale above 1; a variance
-surface value of the largest double. Each reported as its quantity, forest 0; put back, clean. A run of a sampler
+surface value of the largest double. Each reported as its quantity, forest 0; put back, clean. A gaussian burn-in
+run, response near the largest double and an offset of 1e308 on every other row, stops at sweep 1 naming the fitted
+values, though it stores no draw. A run of a sampler
 storing training fits gives the same bytes before and after this change (the trio's bitwise gates pin it).
 
 tinytest (test-sweep-check.R): C31's case stops with "the fitted values" and bart()'s call, and through a sampler's
@@ -870,8 +872,9 @@ Mutants (each must fail a named check; revert with `touch`):
 2. The reported fits are tested before the offset is added: C31's case and the tests/cpp probit-offset case fail.
 3. The variance read is unscaled: the variance-scale tinytest case and its tests/cpp case fail.
 4. sigma is read unscaled: the tests/cpp reported-sigma case fails.
-5. The reported fits are formed only by storeSample, the check reading the last kept draw's: the four tests/cpp
-   reported-fits cases and the run(5, 5) case fail.
+5. The reported fits are formed only by storeSample, the check reading the last kept draw's: the tests/cpp burn-in
+   run case and the run(5, 5) case fail. (The four tests/cpp reported-fits cases caught it while firstNonFinite formed
+   the fits; TestPeer now forms them as checkSweep does, so only a run reaches the wiring.)
 6. storeSample copies a buffer formed before the glue draw (the blend at the sigma draw): the bcf-equivalence trio
    and the tests/cpp BCF reported case fail.
 7. rbart_vi's worker error goes back to the fallback: the two-thread rbart_vi case fails (a fallback warning, and

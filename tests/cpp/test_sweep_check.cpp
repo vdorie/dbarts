@@ -1006,6 +1006,31 @@ void testReportedValues() {
           "value is put back");
     destroyRngs(rngs);
   }
+  // a response near the largest double with an offset of 1e308 on every
+  // other row reports fits past it from the first sweep; a burn-in run stores
+  // no draw, so it stops there only if the check forms the fits it reads. The
+  // sigma estimate is on the response's scale, so the totals stay finite
+  {
+    std::vector<double> y(n), offset(n, 0.0);
+    for (size_t i = 0; i < n; ++i) {
+      y[i] = 1.7e308 * (0.9 + 0.1 * data.x[i]);
+      if (i % 2 == 0) offset[i] = 1e308;
+    }
+    std::vector<ext_rng*> rngs = seededRngs(1, 156);
+    ConstantLeafSampler sampler(data.x.data(), y.data(), n, SweepData::p,
+                                nullptr, offset.data(),
+                                ResponseFamily::gaussian, 1e306, 3.0,
+                                0.37804942330213542, drawn, rngs.data());
+    Results none;
+    SweepReport error;
+    bool threw = throwsNonFinite([&]() { sampler.run(5, 0, none); }, &error);
+    check(threw && error.quantity == NonFiniteQuantity::fittedValues &&
+            error.forest == 0 && error.sweep == 1,
+          "sweep check, reported: a burn-in run whose fits overflow only "
+          "with the offset stops at its first sweep, though it stores no "
+          "draw");
+    destroyRngs(rngs);
+  }
   // probit reports its totals unscaled, so only the offset carries them past
   // the largest double
   {
