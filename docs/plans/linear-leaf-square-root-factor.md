@@ -1,11 +1,12 @@
 # linear-leaf-square-root-factor: the linear leaf stays finite and right at every k
 
-Status: PLANNED 2026-12-13 on main 71b7a2fa0, for board item linear-leaf-large-offset (dec-B928 option (e),
-dec-A549 call 7); revised twice the same day, from its blind critique (scratch/llo-crit/report.md) and from
-the measured kernel bench S0 and its review (scratch/llo-s0/report.md, scratch/llo-s0-review/report.md).
-D1 ([Decision](#decision)) ruled by the maintainer 2026-12-13 (dec-B938): route (d), the switch, today's
-Cholesky path where theta >= theta* and Householder QR with the gather order below it. k-infinite-draw
-(dec-B927) has landed (dec-A558); S1 builds on main b9f208290.
+Status: S1 (the switch) and S1b (the rounding check) LANDED 2026-12-15 as pull request 100, main 907fd5f0c
+(dec-B938, dec-B949, dec-B955), for board item linear-leaf-large-offset (dec-B928 option (e), dec-A549 call 7).
+S2 is filed as board item linear-leaf-sums-accumulator and not built. Planned 2026-12-13 on main 71b7a2fa0,
+from its blind critique (scratch/llo-crit/report.md) and the measured kernel bench S0 and its review
+(scratch/llo-s0/report.md, scratch/llo-s0-review/report.md). D1 ([Decision](#decision)) ruled by the
+maintainer 2026-12-13 (dec-B938): route (d), the switch, today's Cholesky path where theta >= theta* and
+Householder QR with the gather order below it. k-infinite-draw (dec-B927) has landed (dec-A558).
 
 agent: S0 done (bench on branch llo-s0, 9cd904d70; reviewed SOUND AFTER FIXES, its three fixes taken here).
 S1, one opus implementer and one opus reviewer who runs the mutants under [Verification](#verification). S2,

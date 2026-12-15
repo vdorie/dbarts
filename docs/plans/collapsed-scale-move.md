@@ -1,7 +1,7 @@
 # collapsed-scale-move: the collapsed rescaling move for a drawn k under logistic
 
 Status: LANDED 2026-11-11 (70f94bbbf): the logistic move, rebuilt on main b2268c1c9 as step 0 of
-k-move-pricing.md (branch collapsed-move-rebuild), is on main with its engine toggle (collapsedRescaleForest)
+k-move-pricing.md (branch collapsed-move-rebuild), is on main with its engine toggle (`SamplerOptions::rescaleTrees`)
 on; k-move-pricing.md prices it against a library with the toggle patched off (dec-B530, dec-B691). Rechecked against main ([Recheck against main](#recheck-against-main)): the move
 reaches the forests that share one prior total, goes ahead of the sweep's augmentation draw and draws no
 latents of its own, and reads no leaf scale. Every open call is answered ([Open calls](#open-calls)): the probit
@@ -243,7 +243,7 @@ pass on a quarter of its sweeps (an agent call of 2026-11-10 extending dec-B202 
 
 Eligible when all hold, read before any generator call
 ([`Chain::collapsedRescaleApplies`](../../src/bartcore/chain.hpp)): the engine toggle
-`SamplerOptions::collapsedRescaleForest` is on; the family is logistic; the conditions every move on the scale
+`SamplerOptions::rescaleTrees` is on; the family is logistic; the conditions every move on the scale
 orbit shares hold ([`Chain::forestScaleOrbitApplies`](../../src/bartcore/chain.hpp): one plain constant-leaf
 forest with no combiner, or the sharers of a combining chain; no variance forest; k drawn, finite and positive;
 no scaled tree's map stale); and the k prior's scale is finite (tested on the scale itself, never on a term
@@ -367,14 +367,12 @@ exact-gate arm with an exact negative binomial frozen-tree posterior. It keeps a
 
 ## User surface and API
 
-As built, none: no `dbartsControl` argument, no bridge change, nothing in dbarts.h (no ABI event), no
-state block, no help page beyond NEWS. The engine keeps a toggle, `SamplerOptions::collapsedRescaleForest
-= true`, commented as retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (both since gone, folded into
-`rescaleTrees`, dec-B951) is: not a setting, false only
-in the engine's own tests. A switch is open call 3, answered by dec-B623 (none, held for pricing's results); if the maintainer asks for one, the R
-surface follows the built step's withdrawn switch (a logical `dbartsControl` argument fixed at creation,
-the bridge's control parse, help, the surface tests), about 120 lines more. Nothing a fit reports changes
-meaning: `fit$k`, `run()$k` and `getK` read the same k against the same `k.scale`.
+As built, one setting: `dbartsControl(rescaleTrees = TRUE)`, which FALSE turns off for this move and for the
+probit step alike (dec-B940, dec-B951, dec-B952; dec-B623's "none" is revised by dec-B940). It is the engine's one
+toggle, `SamplerOptions::rescaleTrees`, checked in [`Chain::collapsedRescaleApplies`](../../src/bartcore/chain.hpp)
+and [`Chain::forestRescaleApplies`](../../src/bartcore/chain.hpp); the bridge reads it at creation and
+`$setControl` changes it through a facade virtual. Nothing is in dbarts.h (no ABI event), no state block.
+Nothing a fit reports changes meaning: `fit$k`, `run()$k` and `getK` read the same k against the same `k.scale`.
 
 ## Changes
 
@@ -382,7 +380,7 @@ Engine ([chain.hpp](../../src/bartcore/chain.hpp), [model.hpp](../../src/bartcor
 the branch:
 - Constants beside the probit step's: `collapsedRescaleProbability = 0.25`,
   `collapsedRescaleSliceWidth = 0.5`; the step limit reuses `rescaleSliceStepLimit`.
-- `SamplerOptions::collapsedRescaleForest`, as above.
+- `SamplerOptions::rescaleTrees`, as above.
 - Split out of the probit step, used by both moves, in a neutral commit of its own:
   [`Chain::orbitForests`](../../src/bartcore/chain.hpp) (the sharers, else forest 0),
   [`Chain::forestScaleOrbitApplies`](../../src/bartcore/chain.hpp) (the conditions both predicates share),
