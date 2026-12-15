@@ -195,8 +195,9 @@ for (call in runs) {
 
 # values that overflow only as a draw reports them: fits near the largest
 # double plus an offset of 1e308 on alternate rows, whose forests' totals stay
-# finite, stop within the burn-in; a variance surface stops once the
-# response's scale squared overflows, from a response scaled by about 1e155
+# finite, stop, within the burn-in, which stores nothing; a variance surface
+# stops once the response's scale squared overflows, from a response scaled by
+# about 1e155
 set.seed(2L)
 yHuge <- 1.7e308 * runif(n, 0.9, 1)
 offsetCall <- quote(bart(
@@ -213,6 +214,15 @@ caught <- caughtBy(offsetCall)
 expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_identical(conditionCall(caught), offsetCall)
 expect_identical(caught$quantity, "fitted values")
+sampler <- dbarts(
+  x,
+  yHuge,
+  offset = rep(c(1e308, 0), length.out = n),
+  n.trees = 75L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+caught <- tryCatch(sampler$run(5L, 5L), error = identity)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_true(caught$sweep <= 5)
 varianceCall <- quote(bart(
   x,
@@ -241,7 +251,7 @@ expect_null(caughtBy(quote(bart(
   n.chains = 1L,
   verbose = FALSE
 ))))
-rm(yHuge, offsetCall, varianceCall)
+rm(yHuge, offsetCall, varianceCall, sampler)
 
 # through the hook, each family and leaf type: the report it places, at chain
 # 1 and sweep 3, under a k that is drawn
