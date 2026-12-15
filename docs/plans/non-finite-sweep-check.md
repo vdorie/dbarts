@@ -725,11 +725,12 @@ draw reports, each read where the existing value is read, so the order of quanti
 The totals read stays: multinomial reports a finite softmax for a total of -Inf, and BCF stores each forest's totals
 (forestFits). Leaf type does not enter: every leaf reports through the same combined fits.
 
-One computation. A new `Chain::formReportedFits()` writes the training fits exactly as storeSample did (the
-single-location path through fitsWithoutOffset and its separate offset pass; the multi-location branch as it stands)
-into a chain-owned buffer, n times the number of reported locations. firstNonFinite forms it and reads it; storeSample
-copies it into the result slab rather than computing it again. So the values checked are the bytes stored, under any
-floating-point contraction, and storeSample's write is bitwise what it was. sigma reads the existing `Chain::sigma()`
+One computation. A new `Chain::formReportedFits()` writes the training fits exactly as storeSample did (each
+location's channel under the scale and shift, through the one kernel fitsWithoutOffset also uses, then the offset in
+a pass of its own) into a chain-owned buffer, n times the number of reported locations, and tests each value as its
+last pass writes it. firstNonFinite forms it and takes the result; storeSample copies the buffer into the result slab
+rather than computing it again. So the values checked are the bytes stored, under any floating-point contraction,
+and storeSample's write is bitwise what it was. sigma reads the existing `Chain::sigma()`
 (storeSample and fillDraw use it too), and the variance read multiplies by the same scale storeSample multiplies by,
 one rounding per value, through one helper that storeSample, currentVarianceFits and the check share.
 
@@ -737,8 +738,8 @@ Where: unchanged, every sweep, burn-in and grow sweeps included, before k, DART,
 reported fits are formed on every sweep whether or not a draw stores them, so a fit stops at the same sweep whatever
 it keeps or names (C31's option (c), checking only stored draws, would move the stop with keepFits and the callback).
 
-Cost. Per sweep: one pass forming the reported fits (BCF a blend pass, multinomial a softmax), an allFinite pass,
-and on a recorded sweep a copy in place of the former write. C31 measured about 0.1 percent of a sweep at 75 trees
+Cost. Per sweep: the pass forming the reported fits, which tests them as it writes (BCF a blend pass first,
+multinomial a softmax), and on a recorded sweep a copy in place of the former write. C31 measured about 0.1 percent of a sweep at 75 trees
 (arm64, a microbenchmark of the pass against a measured sweep). Measured end to end on the laptop (below), the
 gaussian cost is under the run-to-run spread; the multinomial softmax added at every sweep cost about 2 percent at
 20 trees until the sweep stopped forming the combined fits that nothing read there (builder's call 4).
@@ -787,9 +788,10 @@ The maintainer is away; each is taken by recommendation.
 
 ### Builder's calls
 
-1. One computation shared by the check and storeSample, through a chain-owned buffer. Alternatives: a fused
-   compute-and-test pass with no buffer (one pass, but a second formula whose rounding may differ from the stored
-   value under contraction); or forming the values twice on recorded sweeps.
+1. One computation shared by the check and storeSample, through a chain-owned buffer, tested as written.
+   Alternatives: a compute-and-test pass with no buffer (no copy, but a second formula whose rounding may differ
+   from the stored value under contraction); forming the values twice on recorded sweeps; or a separate test pass
+   over the buffer (the first build; one more read of n per sweep).
 2. The totals read is kept beside the reported read (multinomial's -Inf total, BCF's stored totals). Alternative:
    drop it where the reported read implies it.
 3. The variance read is replaced by the scaled read rather than added beside it.
@@ -833,8 +835,7 @@ Mutants (each must fail a named check; revert with `touch`):
 
 1. firstNonFinite skips the reported fits: C31's tinytest case and the tests/cpp gaussian, probit, BCF and
    multinomial cases fail.
-2. The reported fits are read without the offset (fitsWithoutOffset alone): C31's case and the probit-offset case
-   fail.
+2. The reported fits are tested before the offset is added: C31's case and the tests/cpp probit-offset case fail.
 3. The variance read is unscaled: the variance-scale tinytest case and its tests/cpp case fail.
 4. sigma is read unscaled: the tests/cpp reported-sigma case fails.
 5. The reported fits are formed only by storeSample, the check reading the last kept draw's: the four tests/cpp
@@ -844,8 +845,10 @@ Mutants (each must fail a named check; revert with `touch`):
 7. rbart_vi's worker error goes back to the fallback: the two-thread rbart_vi case fails (a fallback warning, and
    the call is rbart_vi's only through the serial rerun).
 
-Timing, laptop (arm64, shared, load average 4 to 6), base scratch/libs/nfsc-s2-base against tip, shipped,
-alternating, one chain and thread, 100 burn-in and 400 kept sweeps; ratio of tip to base medians (scripts and logs in
-scratch/nfsc-s2/timing): gaussian n = 2000 at 75 trees 1.000, n = 20000 at 75 trees 0.988, n = 20000 at 10 trees
-0.984 (9 rounds; spread about 1 percent); multinomial K = 3, n = 5000, 20 trees, 200 burn-in and 100 kept sweeps,
-1.020 before call 4 and 0.988 after (7 rounds).
+Timing, laptop (arm64, shared, load average 2 to 8), base scratch/libs/nfsc-s2-base against tip, shipped,
+alternating, one chain and thread, 100 burn-in and 400 kept sweeps; ratio of tip to base medians, 9 rounds each
+(scripts and logs in scratch/nfsc-s2/timing). With a separate test pass: gaussian n = 2000 at 75 trees 1.000 and
+1.010, n = 20000 at 75 trees 0.988 and 1.007, n = 20000 at 10 trees 0.984 and 1.020 (two sessions). Tested as
+written (call 1): 0.995, 0.999 and 0.997. The run-to-run spread is about 1 percent, so no cost is resolved at 75
+trees. Multinomial K = 3, n = 5000, 20 trees, 200 burn-in and 100 kept sweeps, 7 rounds: 1.020 before call 4 and
+0.988 after. Not run: bench-sampler.R compare on a quiet machine (maintainer-run).
