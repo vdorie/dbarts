@@ -1570,7 +1570,9 @@ public:
     options_.blockTreeCounts = nullptr;
     response_ = std::make_unique<MultinomialResponse>(data.numObservations);
     // logistic marks the binary-family sigma semantics (fixed at 1); the
-    // softmax has no sigma of its own, and family() is not read on this path.
+    // softmax has no sigma of its own. The shared level move's and the
+    // collapsed rescaling move's predicates read family_ and would admit a
+    // logistic chain; their combiner checks are what refuse this one.
     family_ = ResponseFamily::logistic;
     sigmaIsFixed_ = true;
     sigma_ = response_->initialSigma();
