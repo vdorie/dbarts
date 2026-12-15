@@ -14,7 +14,7 @@ expect_inherits(sf, "sparseFactor")
 expect_equal(sf@levels, c("a", "b", "c"))
 expect_equal(sf@reference, "a")
 expect_equal(sf@length, 6L)
-expect_equal(sf@i, c(1L, 3L, 5L))
+expect_equal(sf@i, c(2L, 4L, 6L))
 expect_equal(sf@values, c(2L, 3L, 2L))
 expect_equal(length(sf), 6L)
 
@@ -23,11 +23,11 @@ expect_equal(length(sf), 6L)
 sf.chr <- sparseFactor(c("b", "a", "c", "a"))
 expect_equal(sf.chr@levels, c("a", "b", "c"))
 expect_equal(sf.chr@reference, "a")
-expect_equal(sf.chr@i, c(0L, 2L))
+expect_equal(sf.chr@i, c(1L, 3L))
 expect_equal(sf.chr@values, c(2L, 3L))
 
-# sparse construction: 1-based i in (the Matrix convention), stored
-# 0-based and ascending; explicit reference-level entries drop
+# sparse construction: 1-based i in, stored 1-based (as a sparseVector
+# does) and ascending; explicit reference-level entries drop
 sf.sp <- sparseFactor(
   c("c", "b", "a"),
   levels = c("a", "b", "c"),
@@ -35,7 +35,7 @@ sf.sp <- sparseFactor(
   i = c(4L, 2L, 6L),
   length = 8L
 )
-expect_equal(sf.sp@i, c(1L, 3L))
+expect_equal(sf.sp@i, c(2L, 4L))
 expect_equal(sf.sp@values, c(2L, 3L))
 expect_equal(sf.sp@length, 8L)
 

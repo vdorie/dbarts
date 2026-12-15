@@ -86,7 +86,7 @@ sparseFactor <- function(x, levels, reference, i, length) {
       stop("'length' must match the length of a dense 'x'")
     }
     keep <- which(is.na(codes) | codes != referenceCode)
-    rows <- keep - 1L
+    rows <- keep
     storedValues <- codes[keep]
   } else {
     if (missing(length)) {
@@ -109,10 +109,10 @@ sparseFactor <- function(x, levels, reference, i, length) {
     if (anyDuplicated(rows) > 0L) {
       stop("'i' cannot contain duplicated positions")
     }
-    # store ascending 0-based rows; explicit reference-coded entries are
+    # store ascending 1-based rows; explicit reference-coded entries are
     # the implicit value, so they drop in canonicalization
     ordering <- order(rows)
-    rows <- rows[ordering] - 1L
+    rows <- rows[ordering]
     storedValues <- codes[ordering]
     keep <- is.na(storedValues) | storedValues != referenceCode
     rows <- rows[keep]
@@ -159,7 +159,7 @@ methods::setMethod("length", "sparseFactor", function(x) x@length)
 # The 1-based level code of every position.
 sparseFactorCodes <- function(x) {
   codes <- rep.int(match(x@reference, x@levels), x@length)
-  codes[x@i + 1L] <- x@values
+  codes[x@i] <- x@values
   codes
 }
 
@@ -171,7 +171,7 @@ methods::setMethod("as.character", "sparseFactor", function(x, ...) {
 # a missing value is always a stored entry
 methods::setMethod("is.na", "sparseFactor", function(x) {
   result <- logical(x@length)
-  result[x@i + 1L] <- is.na(x@values)
+  result[x@i] <- is.na(x@values)
   result
 })
 
@@ -354,9 +354,8 @@ methods::setReplaceMethod(
     last <- !duplicated(positions, fromLast = TRUE)
     positions <- positions[last]
     codes <- codes[last]
-    stored <- x@i + 1L
-    keep <- stored %not_in% positions
-    rows <- c(stored[keep], positions)
+    keep <- x@i %not_in% positions
+    rows <- c(x@i[keep], positions)
     values <- c(x@values[keep], codes)
     if (newLength > x@length) {
       gap <- setdiff(seq.int(x@length + 1L, newLength), rows)
@@ -415,7 +414,7 @@ methods::setReplaceMethod("levels", "sparseFactor", function(x, value) {
   values <- recode[x@values]
   rows <- x@i
   if (is.na(reference)) {
-    implicit <- setdiff(seq_len(x@length) - 1L, rows)
+    implicit <- setdiff(seq_len(x@length), rows)
     rows <- c(rows, implicit)
     values <- c(values, rep.int(NA_integer_, length(implicit)))
     ordering <- order(rows)
@@ -490,7 +489,7 @@ methods::setMethod("c", "sparseFactor", function(x, ...) {
       methods::is(part, "sparseFactor") &&
         (is.na(part@reference) || part@reference == reference)
     ) {
-      rows <- c(rows, part@i + 1L + offset)
+      rows <- c(rows, part@i + offset)
       labels <- c(labels, part@levels[part@values])
     } else {
       rows <- c(rows, seq_len(n) + offset)

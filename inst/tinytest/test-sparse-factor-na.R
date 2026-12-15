@@ -28,10 +28,10 @@ same <- function(sparse, dense) {
 }
 
 # ---- storage ----
-expect_equal(sf@i, c(1L, 2L, 4L, 5L))
+expect_equal(sf@i, c(2L, 3L, 5L, 6L))
 expect_equal(sf@values, c(NA, 2L, NA, 3L))
 expect_equal(sf@reference, "a")
-expect_equal(sf@i[is.na(sf@values)], c(1L, 4L))
+expect_equal(sf@i[is.na(sf@values)], c(2L, 5L))
 sfi <- sparseFactor(
   c("b", NA, "c"),
   levels = c("a", "b", "c"),

@@ -1401,8 +1401,8 @@ methods::setValidity("sparseFactor", function(object) {
   if (any(object@values < 1L | object@values > numLevels, na.rm = TRUE)) {
     return("'values' must be level codes in [1, length(levels)], or NA")
   }
-  if (anyNA(object@i) || any(object@i < 0L | object@i >= object@length)) {
-    return("'i' must hold 0-based rows in [0, length)")
+  if (anyNA(object@i) || any(object@i < 1L | object@i > object@length)) {
+    return("'i' must hold 1-based rows in [1, length]")
   }
   if (length(object@i) > 1L && any(diff(object@i) <= 0L)) {
     return("'i' must be strictly increasing")

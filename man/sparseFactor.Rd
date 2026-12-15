@@ -60,7 +60,7 @@ sparseFactor(x, levels, reference, i, length)
   }
 }
 \details{
-  The constructor canonicalizes its input: entries are re-ordered by ascending position, entries whose level equals \code{reference} are dropped (they are the implicit value), and positions are stored 0-based in the \code{i} slot with 1-based level codes in the \code{values} slot. The remaining slots are \code{levels}, \code{reference}, and \code{length}.
+  The constructor canonicalizes its input: entries are re-ordered by ascending position, entries whose level equals \code{reference} are dropped (they are the implicit value), and positions are stored in the \code{i} slot counting from 1, as in a \code{sparseVector}, with level codes counting from 1 in the \code{values} slot. The remaining slots are \code{levels}, \code{reference}, and \code{length}.
 
   \code{show} prints the length, the number of stored entries, the level table, and the reference level. \code{length} returns the observation count, which lets a \code{sparseFactor} be a \code{\link{data.frame}} column.
 

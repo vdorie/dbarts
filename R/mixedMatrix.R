@@ -78,7 +78,7 @@ pullOutSparseFormulaColumns <- function(data) {
 ## any column of a dgCMatrix.
 sparseColumnMissingRows <- function(column) {
   if (methods::is(column, "sparseFactor")) {
-    return(column@i[is.na(column@values)] + 1L)
+    return(column@i[is.na(column@values)])
   }
   if (methods::is(column, "sparseVector")) {
     if (!methods::.hasSlot(column, "x")) {
@@ -97,14 +97,13 @@ sparseColumnMissingRows <- function(column) {
 ## i/values/length for the subsetted object rather than materializing a
 ## dense intermediate.
 subsetSparseFactorRows <- function(column, pos) {
-  storedRows <- column@i + 1L
-  matchIndex <- match(pos, storedRows)
+  matchIndex <- match(pos, column@i)
   # an NA position (a missing or out-of-range index) is a stored NA entry,
   # not an unstored row
   keep <- which(!is.na(matchIndex) | is.na(pos))
   newValidated(
     "sparseFactor",
-    i = as.integer(keep - 1L),
+    i = as.integer(keep),
     values = as.integer(column@values[matchIndex[keep]]),
     levels = column@levels,
     reference = column@reference,
@@ -142,13 +141,13 @@ sparseColumnSlices <- function(column, name, numObservations) {
         "number of observations"
       )
     }
-    # column@i is already 0-based (unlike a sparseVector's), and values are
-    # 1-based level codes; the engine reads 0-based codes, so subtract one.
+    # the engine reads 0-based rows and level codes, while the slots count
+    # from 1; subtract one from each here, where they reach the engine.
     # The reference level's own level-order code is the implicit rows' code.
     # A stored NA arrives as a NaN code, the engine's missing value; a vector
     # with no levels has no reference (NA) and K = 0.
     return(list(
-      i = list(as.integer(column@i)),
+      i = list(as.integer(column@i) - 1L),
       x = list(as.double(column@values) - 1),
       names = name,
       reference = match(column@reference, column@levels) - 1L,
