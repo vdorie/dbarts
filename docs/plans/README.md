@@ -474,10 +474,12 @@ binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).
 
-Reading a red run: "cancelled" usually means a step hit its
-`timeout-minutes`: a job that hits its limit leaves its step cancelled, not
-failed. A timeout is never rerun to green: compare the duration to the
-limit and read the step timings. A red that goes green on a
+Reading a red run: "cancelled" usually means the job hit its
+`timeout-minutes` and left its running step cancelled; a step that hits its own
+`timeout-minutes` fails ("The action has timed out"). A setup-r or setup-pandoc
+step is retried once if it did not succeed, so a job's limit covers both
+attempts at their step limits plus the job's slowest work. A timeout is never
+rerun to green: compare the duration to the limit and read the step timings. A red that goes green on a
 same-commit rerun is the runner-hardware class,
 and the same-commit rerun is the first probe. A Linux-only red with macOS
 and Windows green is the BLAS/platform class. Either way the fix is

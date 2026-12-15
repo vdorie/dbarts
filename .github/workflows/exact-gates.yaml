@@ -102,7 +102,7 @@ permissions: read-all
 jobs:
   exact-gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -123,20 +123,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
         run: sleep 30
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -372,20 +372,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
         run: sleep 30
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -447,20 +447,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
         run: sleep 30
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
