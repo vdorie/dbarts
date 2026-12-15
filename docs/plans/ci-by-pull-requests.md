@@ -1,13 +1,13 @@
 # ci-by-pull-requests: landings run their CI through pull requests, merged by a script
 
-Status: PLANNED 2026-12-12; S1a LANDED 2026-12-12 on dbarts main, commits d2c62ef70 to a81a4a3c3 (dec-A554); S2 (land-pr.mjs) and S3 (the rule texts) LANDED 2026-12-13 (dec-A562); S1b (valgrind on pull requests) LANDED 2026-12-13 (dec-A565; commits 7528ae3f8 to abb810556); S4 to S6 remain
+Status: LANDED 2026-12-15, planned 2026-12-12; S1a LANDED 2026-12-12 on dbarts main, commits d2c62ef70 to a81a4a3c3 (dec-A554); S2 (land-pr.mjs) and S3 (the rule texts) LANDED 2026-12-13 (dec-A562); S1b (valgrind on pull requests) LANDED 2026-12-13 (dec-A565; commits 7528ae3f8 to abb810556); S4 (the first live landings, dbarts pull requests 93 to 95) done 2026-12-15 (dec-A568); S5 (stan4bart, pull request 23, main f3ca2d2b6) LANDED 2026-12-15 (dec-A569); S6 (bartCause, pull request 26, main 944e3dc) LANDED 2026-12-15 (dec-A570); every slice has landed
 
 agent: one sonnet builder per slice; S2 (the merge script) and S3 (the rules) take one independent
 reviewer each before the rules go live (the board item's harness check); S6 (bartCause) none beyond CI.
 rng: NEUTRAL. No package code changes in dbarts; bartCause's lint pass changes no result.
 window: S1a, S2 and S3 go live together; S1b after the valgrind decision; S5 and S6 after S3.
 budget: S1a ~90 lines of workflow YAML and comments; S1b ~25; S2 ~330 lines of node plus ~300 of tests;
-S3 ~120 lines of rule text; S5 ~30; S6 ~200 lines of new files, one mechanical reformat (6,829 lines rewritten) and about 55 lint fixes.
+S3 ~120 lines of rule text; S5 ~30 (built at ~170 with the bitwise-draws job); S6 ~200 lines of new files, one mechanical reformat (6,829 lines rewritten) and about 55 lint fixes.
 
 ## Goal
 
@@ -221,7 +221,16 @@ main, as dbarts' (today `${{ github.ref }}` lets a push to main cancel the previ
 installs dbarts from main, so a stan4bart change that needs a dbarts change lands after it (lockstep, as
 today). The merge script runs unchanged with `--repo` pointing at the stan4bart checkout.
 
-bartCause has no CI (one dispatch-only rhub.yaml). Add check-standard.yaml (the r-lib example: macOS,
+A fourth workflow, bitwise-draws.yaml, runs on pull requests to main. On one runner it installs stan4bart at the
+pull request's base and at its head against one dbarts reference build, runs the seeded-drift fits of
+test-reproducibility.R on both (the fits live in inst/common/reproducibilityFits.R, which the test and the job
+share), and fails when any draw differs in any bit. This carries the bitwise check that the snapshot, pinned to
+1e-12, does not carry. A pull request that means to move draws carries the label draws-move; the job is then
+skipped, which the merge script reads as passing, and the snapshot is regenerated in the same pull request.
+Estimated runner time 6 to 8 minutes (a dbarts source build about 3 minutes, two stan4bart installs about 1, the
+fits seconds).
+
+bartCause had no CI (one dispatch-only rhub.yaml) until S6. S6 added check-standard.yaml (the r-lib example: macOS,
 Windows and Ubuntu release, Ubuntu devel and oldrel-1; dbarts installed from main first, as stan4bart does;
 stan4bart, a suggested package, installed from main on one Ubuntu leg only, since its build takes tens of
 minutes) and lint.yaml (lintr and air), both on pull_request to main and push to main, with .lintr and
@@ -239,6 +248,24 @@ git archive copy under scratch/cipr-plan/ (outputs beside it: air-default.txt, l
   lintr's defaults and no configuration, before the reformat: 8,031 (line length 2,967, object names 2,656,
   trailing whitespace 1,031, the rest under 340 each); dbarts' configuration drops the layout linters air
   owns and admits the package's dotted and camel-case names.
+
+S6 as built (bartCause pull request 26, main 944e3dc; dec-A570). It differs from the text above in four places.
+
+- Dependencies, per leg. bartCause's Suggests names stan4bart (>= 0.0-14), which CRAN does not carry, so a solve
+  of every dependency fails. The four legs without stan4bart solve the hard dependencies only
+  (`dependencies: "hard"`), name testthat, lme4, rpart, tmle and rcmdcheck as extra packages, and set
+  `_R_CHECK_FORCE_SUGGESTS_` false. The Ubuntu release leg installs stan4bart from its main branch after dbarts
+  and before the solve, then solves every dependency, the installed stan4bart meeting the requirement. lint.yaml
+  solves the hard dependencies plus lintr. Each workflow's reinstall check guards dbarts only.
+- Skips. Six test files that fit through stan4bart skip where it is not installed (test-03, 18, 33, 36, 37 and 44;
+  the last two split so the parts that need no stan4bart still run), 87 skips against the 79 the legs showed.
+  test-06's exact TMLE pin runs on arm64 macOS only, where it was recorded: tmle's targeting step reads random
+  numbers, and the same fit gives other values on x86_64 Linux and Windows. test-40's new-group check compares
+  draws that have a treatment effect and checks every draw's mu.obs.
+- NAMESPACE. The check's note on undefined globals was cleared by importing `.hasSlot` from methods and
+  `formula`, `model.response` and `terms` from stats.
+- Lint pass. About 18 locals that `with()` or `eval()` read by name keep a `# nolint next:` line with the reason,
+  not a deletion; bayesOptimize's two `within()` blocks became plain locals.
 
 ## 5. The rules that change
 
@@ -365,11 +392,13 @@ request, `gh api 'notifications?all=true'` must show no thread for it.
 - S4 (the first live landing, no code). The next ready landing goes through a pull request with S1a to S3 in
   force; the orchestrator confirms the merged state, the main checkout's fast-forward, and the notifications
   check; any surprise goes to a fix of S2 or S3.
-- S5 (stan4bart, gate-only tier). The anchor on check-standard, per-sha concurrency on main. ~30 lines.
+- S5 (stan4bart, gate-only tier). The anchor on check-standard, per-sha concurrency on main, and the
+  bitwise-draws job with its shared fits file. ~170 lines.
 - S6 (bartCause, small-fix tier: no review agent, CI the gate). .lintr, air.toml, lint.yaml,
   check-standard.yaml (~200 lines); the air reformat as its own commit with `.git-blame-ignore-revs`; the 55
   lintr findings left by the test-helper exemption fixed (about 40 lines in R/); the tests pass before and
   after. It lands through its own first pull request, the script run with `--repo` on the bartCause checkout.
+  The merge script refused the pull request twice before it landed on the third run (dec-A570); the dependency handling and tests are as built above.
 
 ## Decision (the maintainer's, before S1b)
 
@@ -385,8 +414,10 @@ landing that brought it; then the full run on pull requests that change the brid
 - Records and rulings commits direct to main, unchanged. A branch naming a baseline after its own commit
   still holds main's records while it waits (the ruleset's bullet): its rebase renames pinned files, so
   nothing would carry.
-- Out of scope: required reviews, a pull request template, labels, auto-merge, skipping main's push runs
-  for commits already green on a pull request.
+- Out of scope: required reviews, a pull request template, labels beyond one, auto-merge, skipping main's push
+  runs for commits already green on a pull request. The one label in use is stan4bart's draws-move: a pull
+  request cannot say in a file that it means to move draws, and the label shows on the pull request and in the
+  event the job reads.
 
 ## Verification
 
