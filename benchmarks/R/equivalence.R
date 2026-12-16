@@ -1508,6 +1508,25 @@ makeScenarios <- function() {
   result$monotoneleaf <- monotoneScenario("leaf")
   result$monotonejoint <- monotoneScenario("joint")
 
+  # logistic family with whole count weights of 300 to 600: past shape 64,
+  # where a row's step from its previous omega costs less than the sum of its
+  # units, the rows are drawn by the exact accept-or-keep step, a row whose
+  # log-odds reach the tail by one rejection draw of the whole shape
+  set.seed(5152L)
+  x <- matrix(runif(600L * 10L), 600L)
+  result$wtlogisticstep <- list(
+    x = x,
+    y = rbinom(600L, 1L, plogis(scale(friedman(x)))),
+    weights = sample(300:600, 600L, replace = TRUE),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    samplerApi = TRUE,
+    samplerArgs = list(
+      family = "logistic",
+      leaf.prior = dbarts:::normal(dbarts:::chi(1.5, Inf))
+    )
+  )
+
   result
 }
 
