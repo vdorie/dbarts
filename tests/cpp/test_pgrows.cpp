@@ -169,6 +169,22 @@ void testRuleCases() {
     sameCounts(rows.counts(), countsOf(2, 1, 1, 0)),
     "pgrows: a fractional row past the crossover steps"
   );
+
+  // the test-only region scale: at |psi| 0 the crossover lies between shapes
+  // 192 and 256, so scaled by 8 a row of shape 30 (240) steps and one of 20
+  // (160) takes the units; unscaled, neither steps
+  drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
+  drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
+  const bool unscaled = sameCounts(rows.counts(), countsOf(2, 1, 1, 0));
+  rows.setTestSettings(LatentTestSettings{.regionScale = 8.0});
+  drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
+  const bool belowEdge = sameCounts(rows.counts(), countsOf(2, 1, 1, 0));
+  drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
+  check(
+    unscaled && belowEdge && sameCounts(rows.counts(), countsOf(3, 1, 1, 0)),
+    "pgrows: the region scale moves the crossover to a scaled shape"
+  );
+  rows.setTestSettings(LatentTestSettings{});
   ext_rng_destroy(rng);
   ext_rng_destroy(hand);
   printf("ok: pgrows, the rule's cases\n");
@@ -258,7 +274,7 @@ void testCloseCallsAndStops() {
   ext_rng* rng = seeded(31u);
   PolyaGammaRows rows;
   TallyPoll poll;
-  rows.setTestWiden(1e300);
+  rows.setTestSettings(LatentTestSettings{.widen = 1e300});
   double omega = 0.25;
   RowDraw drawn = drawOne(rows, rng, poll, 2.0, 12.0, false, omega);
   RowDraw drawnSplit = drawOne(rows, rng, poll, 2.5, 1.0, false, omega);
@@ -270,7 +286,7 @@ void testCloseCallsAndStops() {
     "pgrows: close calls of the rejection draw, the split and the step "
     "keep the row's value, counted"
   );
-  rows.setTestWiden(0.0);
+  rows.setTestSettings(LatentTestSettings{.widen = 0.0});
 
   struct Stop {
     double b, psi;
@@ -557,7 +573,7 @@ void testMarksThroughTheLoop() {
   widened.refreshLatents(rng, far.data(), 1.0);
   std::vector<double> before(widened.latents(), widened.latents() + loopN);
   widened.markEveryRow();
-  widened.polyaGammaRows()->setTestWiden(1e300);
+  widened.polyaGammaRows()->setTestSettings(LatentTestSettings{.widen = 1e300});
   widened.refreshLatents(rng, far.data(), 1.0);
   const bool kept = sameBits(widened.latents(), before.data(), loopN) &&
                     std::all_of(
@@ -565,7 +581,7 @@ void testMarksThroughTheLoop() {
                       widened.rowMarks().end(),
                       [](std::uint8_t m) { return m != 0; }
                     );
-  widened.polyaGammaRows()->setTestWiden(0.0);
+  widened.polyaGammaRows()->setTestSettings(LatentTestSettings{.widen = 0.0});
   widened.refreshLatents(rng, far.data(), 1.0);
   check(
     kept &&

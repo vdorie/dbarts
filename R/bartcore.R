@@ -732,17 +732,29 @@ setLatentMethod <- function(
   invisible(NULL)
 }
 
-# Widens every enclosure the Polya-Gamma draws decide on by 'widen' on each
-# side, so tests can provoke the close calls rounding makes too rare to see; 0
-# restores the draws every fit uses. Not carried by a copy.
-setCloseCallWidening <- function(sampler, widen) {
+# The Polya-Gamma draws' test-only settings, so tests can reach what fits
+# make too rare to see: 'widen' widens every enclosure the draws decide on by
+# that much on each side, provoking close calls; 'regionScale' scales the shape
+# the rule reads its step region at, moving the region's edge into a fixture's
+# shapes (at |psi| 0 from near shape 200 to about 200 / regionScale). The
+# defaults restore the draws every fit uses. Not carried by a copy.
+setLatentTestSettings <- function(sampler, widen = 0, regionScale = 1) {
   if (!is.numeric(widen) || length(widen) != 1L || !(widen >= 0)) {
     stop("'widen' must be a single non-negative number")
   }
+  if (
+    !is.numeric(regionScale) ||
+      length(regionScale) != 1L ||
+      !is.finite(regionScale) ||
+      !(regionScale > 0)
+  ) {
+    stop("'regionScale' must be a single positive finite number")
+  }
   .Call(
-    C_dbarts_bartcore_setCloseCallWidening,
+    C_dbarts_bartcore_setLatentTestSettings,
     sampler$getPointer(),
-    as.double(widen)
+    as.double(widen),
+    as.double(regionScale)
   )
   invisible(NULL)
 }

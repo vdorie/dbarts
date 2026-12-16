@@ -108,7 +108,7 @@ rm(heavy)
 
 # under the widening every exact draw is a close call; run() warns once a run
 # with the run's count
-dbarts:::setCloseCallWidening(sampler, 1e300)
+dbarts:::setLatentTestSettings(sampler, widen = 1e300)
 before <- closeCalls(sampler)
 first <- collectWarnings(sampler$run(0L, 5L), "dbartsCloseCallWarning")
 expect_identical(length(first$warnings), 1L)
@@ -122,18 +122,18 @@ expect_true(grepl(
     second$warnings[[1L]]
   )
 ))
-dbarts:::setCloseCallWidening(sampler, 0)
+dbarts:::setLatentTestSettings(sampler, widen = 0)
 before <- closeCalls(sampler)
 quiet <- collectWarnings(sampler$run(0L, 5L), "dbartsCloseCallWarning")
 expect_identical(length(quiet$warnings), 0L)
 expect_identical(closeCalls(sampler), before)
-expect_error(dbarts:::setCloseCallWidening(sampler, -1), "non-negative")
+expect_error(dbarts:::setLatentTestSettings(sampler, widen = -1), "non-negative")
 rm(sampler, first, second, quiet)
 
 # the burn-in and kept runs bart() makes warn once between them,
 # and the count goes to the fit
 twoRuns <- tailSampler(latentControl(n.burn = 4L, n.samples = 4L))
-dbarts:::setCloseCallWidening(twoRuns, 1e300)
+dbarts:::setLatentTestSettings(twoRuns, widen = 1e300)
 burn <- collectWarnings(
   dbarts:::runWithBurnIn(twoRuns, twoRuns$control, FALSE),
   "dbartsCloseCallWarning"
@@ -152,7 +152,7 @@ rm(twoRuns, burn)
 widenedFit <- function(expr) {
   widen <- function(sampler) {
     if (inherits(sampler, "dbartsSampler")) {
-      dbarts:::setCloseCallWidening(sampler, 1e300)
+      dbarts:::setLatentTestSettings(sampler, widen = 1e300)
     }
   }
   trace(

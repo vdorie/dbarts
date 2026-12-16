@@ -47,7 +47,7 @@ enum class FacadeVirtual {
   sampleNodeParametersFromPrior, sampleVarianceForestFromPrior,
   sampleHyperparametersFromPrior, growFromRoot, setNumThreads, setNumThin,
   setVerbose, setRescaleTrees, fitScale, gpFallbackTally, slowCountTally,
-  kDivergence, latentStepCounts, setLatentMethod, setCloseCallWidening,
+  kDivergence, latentStepCounts, setLatentMethod, setLatentTestSettings,
   setTreeStorage,
   setModel, setForestTreePrior, liveSplitOnZeroProbability,
   setResidualPrior, setFittingLeafPrior, setResidualDf,
@@ -222,7 +222,7 @@ public:
   SPY_RET(KDivergenceReport, kDivergence, () const, ())
   SPY_RET(LatentStepCounts, latentStepCounts, (std::size_t c) const, (c))
   SPY_VOID(setLatentMethod, (LatentMethod m), (m))
-  SPY_VOID(setCloseCallWidening, (double w), (w))
+  SPY_VOID(setLatentTestSettings, (const LatentTestSettings& s), (s))
   SPY_VOID(setTreeStorage, (bool k, std::size_t n), (k, n))
   SPY_VOID(setModel, (const ModelParameters& m), (m))
   SPY_RET(bool, setForestTreePrior, (std::size_t f, double b, double p),
@@ -1363,17 +1363,17 @@ const Row rows[] = {
             edge.impl().latentStepCounts(1).rejections == 0,
           "facade setLatentMethod: every chain draws by the forced method");
   }},
-  {FacadeVirtual::setCloseCallWidening, "setCloseCallWidening",
+  {FacadeVirtual::setLatentTestSettings, "setLatentTestSettings",
    [](Fixtures& f) {
     // widened, every exact draw of the region is a close call
     Fixture edge = f.edgeLogistic();
-    edge.base().setCloseCallWidening(1e300);
+    edge.base().setLatentTestSettings(LatentTestSettings{.widen = 1e300});
     Results results;
     edge.impl().run(0, 6, results);
     for (std::size_t c = 0; c < 2; ++c) {
       LatentStepCounts counts = edge.impl().latentStepCounts(c);
       check(counts.closeCalls > 0 && counts.closeCalls == counts.rejections,
-            "facade setCloseCallWidening: every chain's decisions widen");
+            "facade setLatentTestSettings: every chain's decisions widen");
     }
   }},
   {FacadeVirtual::setTreeStorage, "setTreeStorage", [](Fixtures& f) {

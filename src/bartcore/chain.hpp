@@ -2742,11 +2742,11 @@ public:
       rows->setMethod(method);
   }
 
-  /// PolyaGammaRows::setTestWiden on this chain's rows; nothing for a family
-  /// without such latents.
-  void setCloseCallWidening(double widen) {
+  /// PolyaGammaRows::setTestSettings on this chain's rows; nothing for a
+  /// family without such latents.
+  void setLatentTestSettings(const LatentTestSettings& settings) {
     if (PolyaGammaRows* rows = response_->polyaGammaRows())
-      rows->setTestWiden(widen);
+      rows->setTestSettings(settings);
   }
 
   /// This chain's slow-count tally since its last run began, summed over

@@ -431,8 +431,8 @@ public:
   virtual LatentStepCounts latentStepCounts(std::size_t chainNum) const = 0;
   /// Sampler::setLatentMethod.
   virtual void setLatentMethod(LatentMethod method) = 0;
-  /// Sampler::setCloseCallWidening.
-  virtual void setCloseCallWidening(double widen) = 0;
+  /// Sampler::setLatentTestSettings.
+  virtual void setLatentTestSettings(const LatentTestSettings& settings) = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;
   virtual void setModel(const ModelParameters& model) = 0;
   /// Sampler::setForestTreePrior.
@@ -853,8 +853,8 @@ public:
   void setLatentMethod(LatentMethod method) override {
     impl_.setLatentMethod(method);
   }
-  void setCloseCallWidening(double widen) override {
-    impl_.setCloseCallWidening(widen);
+  void setLatentTestSettings(const LatentTestSettings& settings) override {
+    impl_.setLatentTestSettings(settings);
   }
   void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) override {
     impl_.setTreeStorage(keepTrees, numSamplesToStore);

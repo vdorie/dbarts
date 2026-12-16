@@ -8610,11 +8610,15 @@ SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
   return R_NilValue;
 }
 
-// The test-only widening of every enclosure the Polya-Gamma draws decide on,
-// so tests can provoke close calls; 0 in every fit.
-SEXP bartcore_setCloseCallWidening(SEXP ptrExpr, SEXP widenExpr) {
+// The Polya-Gamma draws' test-only settings: the widening of every enclosure
+// they decide on and the scale on the shape the rule's step region reads.
+SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr,
+                                    SEXP regionScaleExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  holder.sampler->setCloseCallWidening(Rf_asReal(widenExpr));
+  bartcore::LatentTestSettings settings;
+  settings.widen = Rf_asReal(widenExpr);
+  settings.regionScale = Rf_asReal(regionScaleExpr);
+  holder.sampler->setLatentTestSettings(settings);
   return R_NilValue;
 }
 

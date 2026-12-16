@@ -483,9 +483,9 @@ public:
     for (auto& chain : chains_) chain->setLatentMethod(method);
   }
 
-  /// Chain::setCloseCallWidening on every chain.
-  void setCloseCallWidening(double widen) {
-    for (auto& chain : chains_) chain->setCloseCallWidening(widen);
+  /// Chain::setLatentTestSettings on every chain.
+  void setLatentTestSettings(const LatentTestSettings& settings) {
+    for (auto& chain : chains_) chain->setLatentTestSettings(settings);
   }
 
   /// The chains whose k diverged in the last run, as KDivergenceReport says.

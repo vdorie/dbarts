@@ -78,9 +78,21 @@ struct LatentDrawRefused : std::runtime_error {
   std::size_t row;
 };
 
+/// Settings only tests use, so they can reach what fits make too rare to
+/// see; the defaults are every fit's.
+struct LatentTestSettings {
+  /// Widens every enclosure a rejection try or a step decides on by this on
+  /// each side, so draws end in close calls.
+  double widen = 0.0;
+  /// Scales the shape the rule reads its step region at, so the region's edge
+  /// moves into a fixture's shapes: at |psi| 0 the edge, near shape 200, moves
+  /// to about 200 / regionScale.
+  double regionScale = 1.0;
+};
+
 /// The per-chain state of the rule: the counts, the step's workspace and one
 /// log-density cache per row, both allocated at the chain's first step, the
-/// method and the test-only widening of every rejection try's enclosures.
+/// method and the test-only settings.
 /// The chain's generator must be the Mersenne Twister, whose uniforms carry
 /// whole 32-bit words.
 class PolyaGammaRows {
@@ -119,7 +131,7 @@ public:
       return RowDraw::drawn;
     case pg::LatentDraw::rejection: {
       const pg::FreshDraw d =
-        pg::drawRejection(b, absPsi, omega, rng, words, testWiden_);
+        pg::drawRejection(b, absPsi, omega, rng, words, test_.widen);
       if (poll.charge(d.tries))
         return RowDraw::stopped;
       ++counts_.rejections;
@@ -135,7 +147,7 @@ public:
         words,
         step_->workspace,
         caches_[row],
-        testWiden_
+        test_.widen
       );
       if (poll.charge(kStepPollCharge))
         return RowDraw::stopped;
@@ -151,7 +163,7 @@ public:
             rng,
             words,
             [&poll]() { return poll.charge(1); },
-            testWiden_,
+            test_.widen,
             d
           ))
         return RowDraw::stopped;
@@ -169,9 +181,7 @@ public:
   LatentMethod method() const { return method_; }
   void setMethod(LatentMethod method) { method_ = method; }
 
-  /// Widens every enclosure a rejection try or a step decides on by \p widen
-  /// on each side, so tests can provoke close calls; 0 in every fit.
-  void setTestWiden(double widen) { testWiden_ = widen; }
+  void setTestSettings(const LatentTestSettings& settings) { test_ = settings; }
 
 private:
   /// The step's charge to the poll, in unit draws: a step takes about 40 to
@@ -205,7 +215,14 @@ private:
       return std::isfinite(psi) ? pg::LatentDraw::split
                                 : pg::LatentDraw::nonFinite;
     }
-    return pg::selectLatentDraw(b, psi, marked, pg::stepCostsLess);
+    return pg::selectLatentDraw(
+      b,
+      psi,
+      marked,
+      [scale = test_.regionScale](double shape, double absPsi) {
+        return pg::stepCostsLess(scale * shape, absPsi);
+      }
+    );
   }
 
   void prepareStep(std::size_t row) {
@@ -227,7 +244,7 @@ private:
 
   LatentStepCounts counts_;
   LatentMethod method_ = LatentMethod::rule;
-  double testWiden_ = 0.0;
+  LatentTestSettings test_;
   std::unique_ptr<StepState> step_;
   // one row's log f at its point, read only at the same point and b, so an
   // entry stays valid whichever row it was written for
