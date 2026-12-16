@@ -10,6 +10,21 @@
 # distribution is wrong. Data are a fixed grid with 25 observations per
 # inter-cut cell so every realizable leaf is well occupied.
 #
+# The logistic family's Polya-Gamma latents are drawn by a per-row rule, and
+# four more arms hold its parts to the same exact posterior, the likelihood a
+# cell's successes and trials summed over its rows: whole count weights w (a
+# row's log-likelihood w times a 0/1 row's) and binomial rows, each with the
+# method forced to the accept-or-keep step (setLatentMethod); binomial rows
+# under the automatic rule with the step region scaled by 8
+# (setLatentTestSettings), so the rows' trials straddle its edge and rows
+# switch between the step and the sum of units as the tree moves; and count
+# weights under the automatic rule with per-cell offsets of +-6.5 and +-7,
+# which put the rows in region (I), where |psi| > log(100 w) and the rule takes
+# one rejection draw of the whole shape. That arm's predicted probabilities
+# sit near 0 and 1, so it is gated on the posterior mean of the leaf value (the
+# link without the offset) instead. Each arm's latent counts are reported and
+# must show the draw it is there for.
+#
 # Part 2 (requires the BART package): posterior mean test probabilities
 # against BART::lbart / BART::pbart at ensemble scale (n.trees = 50/200),
 # under exactly matched priors (leaf sd qlogis(0.975) / (k sqrt(ntree)) for
@@ -46,6 +61,13 @@ quick <- "quick" %in% args
 exactNdpost <- if (quick) 10000L else 50000L
 exactSeeds <- if (quick) 1L else 3L
 exactTolerance <- if (quick) 0.01 else 0.005 # vs single-chain MC error
+# region (I)'s leaf value: its data are nearly uninformative and the latents
+# mix it slowly, a chain of 4e4 draws giving a mean within about 0.04, so the
+# arm runs 4 (quick) or 8 chains of 5e4 or 1e5 draws, a standard error near
+# 0.018 or 0.009, its tolerance about 3.3 of them
+regionNdpost <- if (quick) 50000L else 100000L
+regionSeeds <- if (quick) 4L else 8L
+exactLinkTolerance <- if (quick) 0.06 else 0.03
 
 set.seed(999L)
 nPerCell <- 25L
@@ -102,116 +124,282 @@ enumerate <- function(loCell, hiCell, loCut, hiCut, depth) {
 }
 trees <- enumerate(1L, 4L, 1L, 3L, 0L)
 
-exactPredictive <- function(linkLogProbability, linkProbability, offset, tau) {
+# The exact posterior means of each cell's probability and of its leaf value
+# (the link less the offset), cell c holding successes[c] in trials[c] at
+# offset offsets[c]; weights over the leaf grid are formed from their logs, as
+# binomial rows' likelihoods underflow.
+exactPosterior <- function(
+  linkLogProbability,
+  linkProbability,
+  offsets,
+  tau,
+  successes = successesByCell,
+  trials = countsByCell
+) {
   muGrid <- seq(-10, 10, by = 0.005)
-  muDensity <- dnorm(muGrid, 0, tau)
-  leafQuantities <- function(s, m) {
-    w <- muDensity *
-      exp(
-        s *
-          linkLogProbability(muGrid + offset) +
-          (m - s) * linkLogProbability(-(muGrid + offset))
-      )
+  logDensity <- dnorm(muGrid, 0, tau, log = TRUE)
+  leafQuantities <- function(cells) {
+    logW <- logDensity
+    for (c in cells) {
+      logW <- logW +
+        successes[c] * linkLogProbability(muGrid + offsets[c]) +
+        (trials[c] - successes[c]) * linkLogProbability(-(muGrid + offsets[c]))
+    }
+    top <- max(logW)
+    w <- exp(logW - top)
     list(
-      logMarginal = log(sum(w) * 0.005),
-      meanProbability = sum(linkProbability(muGrid + offset) * w) / sum(w)
+      logMarginal = top + log(sum(w) * 0.005),
+      meanProbability = vapply(
+        cells,
+        function(c) sum(linkProbability(muGrid + offsets[c]) * w) / sum(w),
+        numeric(1L)
+      ),
+      meanLink = sum(muGrid * w) / sum(w)
     )
   }
   logWeights <- numeric(length(trees))
-  predictions <- matrix(0, length(trees), 4L)
+  probabilities <- matrix(0, length(trees), 4L)
+  links <- matrix(0, length(trees), 4L)
   for (t in seq_along(trees)) {
     logWeight <- trees[[t]]$logPrior
     for (leaf in trees[[t]]$leaves) {
       cells <- leaf[1L]:leaf[2L]
-      q <- leafQuantities(sum(successesByCell[cells]), sum(countsByCell[cells]))
+      q <- leafQuantities(cells)
       logWeight <- logWeight + q$logMarginal
-      predictions[t, cells] <- q$meanProbability
+      probabilities[t, cells] <- q$meanProbability
+      links[t, cells] <- q$meanLink
     }
     logWeights[t] <- logWeight
   }
   weights <- exp(logWeights - max(logWeights))
-  colSums(weights * predictions) / sum(weights)
+  list(
+    probability = colSums(weights * probabilities) / sum(weights),
+    link = colSums(weights * links) / sum(weights)
+  )
 }
 
-fitSingleTree <- function(seed, family, nodeScale, offset, linkinv) {
+# One single-tree fit; offsets are per cell, method and regionScale the latent
+# draws' settings (NULL and 1 leave the automatic rule as fits run it).
+fitSingleTree <- function(
+  seed,
+  family,
+  nodeScale,
+  offsets,
+  linkinv,
+  response = y1,
+  weights = NULL,
+  method = NULL,
+  regionScale = 1,
+  ndpost = exactNdpost
+) {
   set.seed(seed)
   control <- dbartsControl(
     n.chains = 1L,
     n.threads = 1L,
-    updateState = FALSE
-  )
-  sampler <- dbarts(
-    x1,
-    y1,
-    test = x1.test,
-    offset = offset,
-    family = family,
-    control = control,
+    updateState = FALSE,
     proposal.probs = c(
       birth_death = 0.5,
       swap = 0.1,
       change = 0.4,
       birth = 0.5
-    ),
+    )
+  )
+  rowOffsets <- offsets[cell]
+  sampler <- dbarts(
+    x1,
+    response,
+    test = x1.test,
+    offset = rowOffsets,
+    offset.test = offsets,
+    weights = weights,
+    family = family,
+    control = control,
     leaf.prior = normal(sd = nodeScale / k),
     power = power,
     base = base,
     n.trees = 1L,
     n.cuts = 3L
   )
+  if (!is.null(method)) {
+    dbarts:::setLatentMethod(sampler, method)
+  }
+  dbarts:::setLatentTestSettings(sampler, regionScale = regionScale)
   sampler$setTestOffset(NULL) # engine fits exclude the offset
-  r <- sampler$run(5000L, exactNdpost)
-  colMeans(linkinv(t(r$test) + offset))
+  r <- sampler$run(5000L, ndpost)
+  list(
+    probability = colMeans(linkinv(t(r$test) + offsets)),
+    link = colMeans(t(r$test)),
+    counts = sampler$getLatentStepCounts()
+  )
 }
 
+# The arm's gap against the exact posterior, on the probability scale or, for
+# 'scale = "link"', the leaf value's; with 'require', a predicate on the summed
+# latent counts the arm must meet.
 checkExact <- function(
   name,
   family,
   nodeScale,
-  offset,
+  offsets,
   linkLogProbability,
-  linkinv
+  linkinv,
+  response = y1,
+  weights = NULL,
+  successes = successesByCell,
+  trials = countsByCell,
+  method = NULL,
+  regionScale = 1,
+  scale = "probability",
+  tolerance = exactTolerance,
+  require = NULL,
+  seeds = exactSeeds,
+  ndpost = exactNdpost
 ) {
-  exact <- exactPredictive(linkLogProbability, linkinv, offset, nodeScale / k)
-  fit <- colMeans(do.call(
-    rbind,
-    lapply(
-      seq_len(exactSeeds),
-      fitSingleTree,
-      family = family,
-      nodeScale = nodeScale,
-      offset = offset,
-      linkinv = linkinv
-    )
-  ))
+  exact <- exactPosterior(
+    linkLogProbability,
+    linkinv,
+    offsets,
+    nodeScale / k,
+    successes,
+    trials
+  )[[scale]]
+  fits <- lapply(
+    seq_len(seeds),
+    fitSingleTree,
+    family = family,
+    nodeScale = nodeScale,
+    offsets = offsets,
+    linkinv = linkinv,
+    response = response,
+    weights = weights,
+    method = method,
+    regionScale = regionScale,
+    ndpost = ndpost
+  )
+  fit <- colMeans(do.call(rbind, lapply(fits, `[[`, scale)))
   gap <- max(abs(fit - exact))
   cat(sprintf(
-    "%-10s exact %s | sampler %s | max gap %.4f%s\n",
+    "%-22s exact %s | sampler %s | max gap %.4f%s\n",
     name,
     paste(sprintf("%.4f", exact), collapse = " "),
     paste(sprintf("%.4f", fit), collapse = " "),
     gap,
-    if (gap > exactTolerance) " <- FAIL" else ""
+    if (gap > tolerance) " <- FAIL" else ""
   ))
-  gap > exactTolerance
+  failed <- gap > tolerance
+  if (!is.null(require)) {
+    counts <- Reduce(`+`, lapply(fits, `[[`, "counts"))
+    met <- require(counts)
+    cat(sprintf(
+      "%-22s latent draws: steps %d, rejections %d, splits %d, close calls %d -> %s\n",
+      "",
+      counts[1L, "steps"],
+      counts[1L, "rejections"],
+      counts[1L, "rejection.splits"],
+      counts[1L, "close.calls"],
+      if (met) "as required" else "FAIL: not the draws the arm is for"
+    ))
+    failed <- failed || !met
+  }
+  failed
 }
 
 cat("part 1: single-tree posteriors vs exact enumeration\n")
+logisticLogProbability <- function(q) plogis(q, log.p = TRUE)
 anyFailure <- checkExact(
   "logistic",
   "logistic",
   qlogis(0.975),
-  qlogis(mean(y1)),
-  function(q) plogis(q, log.p = TRUE),
+  rep(qlogis(mean(y1)), 4L),
+  logisticLogProbability,
   plogis
 )
 anyFailure <- checkExact(
   "probit",
   "probit",
   3.0,
-  qnorm(mean(y1)),
+  rep(qnorm(mean(y1)), 4L),
   function(q) pnorm(q, log.p = TRUE),
   pnorm
+) ||
+  anyFailure
+
+# the per-row rule's arms (see the header); the data are drawn after the two
+# arms above, which read y1 as before
+countWeights <- rep_len(c(1, 2, 3, 4), length(cell))
+binomialTrials <- rep_len(c(2, 6, 15, 40, 90), length(cell))
+binomialSuccesses <- rbinom(
+  length(cell),
+  binomialTrials,
+  c(0.2, 0.4, 0.6, 0.8)[cell]
+)
+regionOffsets <- c(-7, -6.5, 6.5, 7)
+regionY <- rbinom(length(cell), 1L, plogis(regionOffsets[cell]))
+sumByCell <- function(v) as.vector(tapply(v, cell, sum))
+stepped <- function(counts) counts[1L, "steps"] > 0
+anyFailure <- checkExact(
+  "logistic counts, step",
+  "logistic",
+  qlogis(0.975),
+  rep(qlogis(mean(y1)), 4L),
+  logisticLogProbability,
+  plogis,
+  weights = countWeights,
+  successes = sumByCell(countWeights * y1),
+  trials = sumByCell(countWeights),
+  method = "step",
+  require = stepped
+) ||
+  anyFailure
+binomialOffset <- qlogis(sum(binomialSuccesses) / sum(binomialTrials))
+anyFailure <- checkExact(
+  "binomial, step",
+  binomial,
+  qlogis(0.975),
+  rep(binomialOffset, 4L),
+  logisticLogProbability,
+  plogis,
+  response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
+  successes = sumByCell(binomialSuccesses),
+  trials = sumByCell(binomialTrials),
+  method = "step",
+  require = stepped
+) ||
+  anyFailure
+anyFailure <- checkExact(
+  "binomial, rule scaled",
+  binomial,
+  qlogis(0.975),
+  rep(binomialOffset, 4L),
+  logisticLogProbability,
+  plogis,
+  response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
+  successes = sumByCell(binomialSuccesses),
+  trials = sumByCell(binomialTrials),
+  regionScale = 8,
+  require = function(counts) {
+    # some rows step and some take the units: fewer steps than row draws
+    counts[1L, "steps"] > 0 &&
+      counts[1L, "steps"] < exactSeeds * (5000 + exactNdpost) * length(cell)
+  }
+) ||
+  anyFailure
+anyFailure <- checkExact(
+  "logistic counts, (I)",
+  "logistic",
+  qlogis(0.975),
+  regionOffsets,
+  logisticLogProbability,
+  plogis,
+  response = regionY,
+  weights = countWeights,
+  successes = sumByCell(countWeights * regionY),
+  trials = sumByCell(countWeights),
+  scale = "link",
+  tolerance = exactLinkTolerance,
+  require = function(counts) counts[1L, "rejections"] > 0,
+  seeds = regionSeeds,
+  ndpost = regionNdpost
 ) ||
   anyFailure
 
