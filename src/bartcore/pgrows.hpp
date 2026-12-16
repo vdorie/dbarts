@@ -214,15 +214,14 @@ private:
       caches_.resize(row + 1);
   }
 
-  /// Takes a draw's value into \p omega, or counts its close call, which
-  /// keeps \p omega.
+  /// Takes a draw's value into \p omega, counting a close call; on one every
+  /// draw returns the row's value, so it is kept.
   RowDraw settle(double drawn, bool closeCall, double& omega) {
-    if (closeCall) {
-      ++counts_.closeCalls;
-      return RowDraw::closeCall;
-    }
     omega = drawn;
-    return RowDraw::drawn;
+    if (!closeCall)
+      return RowDraw::drawn;
+    ++counts_.closeCalls;
+    return RowDraw::closeCall;
   }
 
   LatentStepCounts counts_;

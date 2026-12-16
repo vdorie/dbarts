@@ -529,6 +529,29 @@ void testMarksThroughTheLoop() {
   );
   ext_rng_destroy(hand);
 
+  // nbinom passes its marks the same way: shapes y + 1000 are past the
+  // crossover, so a marked row takes the sum and an unmarked one steps
+  const std::vector<double> counts = cycled({0, 1, 4, 2});
+  NBResponse nb(counts.data(), nullptr, loopN, 1000.0);
+  std::vector<double> nbFits(loopN);
+  for (std::size_t i = 0; i < loopN; ++i)
+    nbFits[i] = near[i] - TestPeer::anchor(nb, i);
+  nb.markEveryRow();
+  nb.refreshLatents(rng, nbFits.data(), 1.0);
+  const bool nbSum = sameCounts(nb.polyaGammaRows()->counts(), {}) &&
+                     std::none_of(
+                       nb.rowMarks().begin(),
+                       nb.rowMarks().end(),
+                       [](std::uint8_t m) { return m != 0; }
+                     );
+  nb.refreshLatents(rng, nbFits.data(), 1.0);
+  check(
+    nbSum &&
+      sameCounts(nb.polyaGammaRows()->counts(), countsOf(loopN, 0, 0, 0)),
+    "pgrows: marked nbinom rows past the crossover take the sum and are "
+    "cleared; unmarked, they step"
+  );
+
   const std::vector<double> small = cycled({1, 2}), far = logOdds(12.0, true);
   LogisticResponse widened(y.data(), nullptr, small.data(), loopN);
   widened.refreshLatents(rng, far.data(), 1.0);
