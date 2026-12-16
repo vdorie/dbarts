@@ -40,12 +40,12 @@ the note's cancellation-free form and charges $b\,r_{\mathcal D}$ with $r_{\math
 nodes that carry the sum, $|\Delta|$ is of order $(bT_2)^{-1/2}$ and $|\mathcal D|\approx T_1|\Delta|$ (the $T_n$
 below), so $b\,r_{\mathcal D}$ is of order $u\sqrt b$: the first-order terms $2x\Delta$ and $bT_1\Delta$ cancel in
 $E$ (the saddle equation), but each is rounded on its own. At $b=10^6$, $\psi=0$ this is $7.2\times10^{-12}$ of
-log~$f$'s radius and a step floor of $2.95\times10^{-11}$, past dec-B606's $2.3\times10^{-11}$ (measured by the
-engine in the part~2 review). The lean form has the same defect where $w_0$ is near 1: its $c_1\delta$ and
+log~$f$'s radius and a step floor of $2.95\times10^{-11}$, measured by the engine, past the floor of
+$2.3\times10^{-11}$ a step that the route requires. The lean form has the same defect where $w_0$ is near 1: its $c_1\delta$ and
 $b\,\lop(\sigma_0\emo(-2\delta))$ are each about $2b\sigma_0|\delta|$, of order $\sigma_0\sqrt b$, and cancel; log~$f$'s radius
 from lean nodes alone is $1.65\times10^{-12}$ at $b=10^6$, $|\psi|=2.01$ (a step floor of $7.4\times10^{-12}$ if the
 other nodes were exact), $5.3\times10^{-12}$ at $10^7$ and $1.65\times10^{-11}$ at $10^8$ (the Python model of the
-engine below), growing as $\sqrt b$ and crossing dec-B606's bound near $b=10^7$. Both forms below remove the
+engine below), growing as $\sqrt b$ and crossing that floor near $b=10^7$. Both forms below remove the
 first-order term exactly, so every term left is of the order of $|E|$ itself at those nodes.
 
 \section{The non-lean node in second-order form}\label{sec:so}
@@ -103,7 +103,7 @@ $|\Delta/a_j|\le|\Delta|/a_2=:r<1$ ($a_j$ increases in $j$), and $l(z)=-\sum_{n\
 series $\sum_{j\ge2}\sum_{n\ge2}|\Delta/a_j|^n/n$ is at most $\sum_{j\ge2}|\Delta/a_j|^2/(2(1-r))<\infty$, so it
 may be summed in either order: $\sum_{j\ge2}l(\Delta/a_j)=-\sum_{n\ge2}S_n(-\Delta)^n/n=-\Delta^2P(-\Delta)$.
 \end{proof}
-This is the form the part~2 review proposed, $E=(2x-b\lambda'(W_0))\Delta-b[\mathcal D-\lambda'(W_0)\Delta]$, with
+This is the form $E=(2x-b\lambda'(W_0))\Delta-b[\mathcal D-\lambda'(W_0)\Delta]$, with
 $\lambda(W)=\log\cosh\sqrt W$; the proposition supplies the remainder in a form computable to relative accuracy (the
 head $j=1$ in closed form, the rest a power series in $\Delta$ with fixed coefficients), and the branch without the
 direct form's branch integer.
