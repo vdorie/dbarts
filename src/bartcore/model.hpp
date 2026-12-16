@@ -30,6 +30,7 @@
 #include <misc/linearAlgebra.h>
 
 #include "data.hpp"
+#include "pgrows.hpp"
 #include "tree.hpp"
 
 namespace bartcore {
@@ -5432,12 +5433,16 @@ public:
     cancel_ = cancel;
     untilPoll_ = pollDraws;
   }
-  /// Counts one draw; true when a poll falls due and the run asked to stop.
-  bool stop() {
-    if (--untilPoll_ > 0) return false;
+  /// Counts \p draws unit draws' worth of work, at least one; true when a
+  /// poll falls due and the run asked to stop.
+  bool charge(long draws) {
+    untilPoll_ -= draws;
+    if (untilPoll_ > 0) return false;
     untilPoll_ = pollDraws;
     return cancel_ != nullptr && (*cancel_)();
   }
+  /// Counts one unit draw.
+  bool stop() { return charge(1); }
 
 private:
   const std::function<bool()>* cancel_ = nullptr;
@@ -5450,33 +5455,16 @@ inline double logOnePlusExp(double x) {
   return x > 0.0 ? x + std::log1p(std::exp(-x)) : std::log1p(std::exp(x));
 }
 
-/// A Polya-Gamma draw PG(b, z) for shape b: the omega-loop's shape-parameterized
-/// seam. v1 ships the exact integer envelope, so b is integer-valued and
-/// PG(b, z) is the exact sum of round(b)
-/// independent PG(1, z) variates (the LogisticResponse reduction, PG(n, z) =
-/// sum of n PG(1, z)). At b = 1 this is bit-for-bit the shipped PG(1) Devroye
-/// stream. A later real-shape mode routes a fractional b to an approximate
-/// primitive here without touching the callers.
+/// A Polya-Gamma draw PG(b, z) at a whole shape b, the exact sum of lround(b)
+/// independent PG(1, z) draws; at b = 1 bit for bit the PG(1) Devroye draw.
+/// For draws outside a sampler, whose callers refuse fractional shapes; a
+/// sampler's rows are drawn by PolyaGammaRows.
 inline double simulatePolyaGammaShape(ext_rng* rng, double b, double z) {
   long reps = std::lround(b);
   double omega = 0.0;
   for (long c = 0; c < reps; ++c)
     omega += ext_rng_simulatePolyaGamma(rng, z);
   return omega;
-}
-
-/// simulatePolyaGammaShape polling after every draw, the same draws in the
-/// same order: false, with omega unset, once the poll asks to stop.
-inline bool simulatePolyaGammaShape(ext_rng* rng, double b, double z,
-                                    RefreshPoll& poll, double& omega) {
-  long reps = std::lround(b);
-  double sum = 0.0;
-  for (long c = 0; c < reps; ++c) {
-    sum += ext_rng_simulatePolyaGamma(rng, z);
-    if (poll.stop()) return false;
-  }
-  omega = sum;
-  return true;
 }
 
 /// Which vector a re-derivation of the response transform is about to take.
@@ -5628,6 +5616,13 @@ public:
 
   virtual const double* latents() const { return nullptr; }
 
+  /// The per-row draw of a family whose latents are Polya-Gamma: its counts,
+  /// method and test setting; null for every other family.
+  virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
+  const PolyaGammaRows* polyaGammaRows() const {
+    return const_cast<ResponseModel*>(this)->polyaGammaRows();
+  }
+
   /// Whether \p latents, \p numObservations stored values, is a block this
   /// family can hold in latents(). True by default: a latent response is any
   /// real number. A family whose latents are precisions overrides it, since
@@ -5774,10 +5769,12 @@ public:
   /// family clears a row's mark only once refreshLatents has drawn that row
   /// from its conditional. A row the family does not so draw keeps its mark:
   /// one out of the likelihood, an uncensored aft row and a multinomial row,
-  /// whose precisions its coupling draws. A refresh stopped part way leaves
-  /// every row it had not reached marked, and one that puts every latent back
-  /// puts the marks back with them. Marks are not state: a state records none
-  /// and its install marks every row. Nothing in the sweep reads them.
+  /// whose precisions its coupling draws, and a row whose draw was a close
+  /// call, which kept its latent. A refresh stopped part way leaves every row
+  /// it had not reached marked, and one that puts every latent back puts the
+  /// marks back with them. Marks are not state: a state records none and its
+  /// install marks every row. The Polya-Gamma families read them: a marked
+  /// row is never drawn by the accept-or-keep step (PolyaGammaRows).
   /// @{
   void markRow(std::size_t i) noexcept {
     if (rowMarks_.empty()) return;
@@ -5805,6 +5802,11 @@ protected:
   /// marked; a family that holds latents calls it wherever it starts them.
   void resetRowMarks(std::size_t numObservations) {
     rowMarks_.assign(numObservations, std::uint8_t{1});
+  }
+  /// Whether row \p i is marked, in a family that holds latents.
+  bool rowIsMarked(std::size_t i) const noexcept {
+    assert(i < rowMarks_.size());
+    return rowMarks_[i] != 0;
   }
   /// Row \p i's latent has just been drawn from its conditional.
   void clearRowMark(std::size_t i) noexcept {
@@ -6921,30 +6923,31 @@ public:
   /// retained rows. Its omega_ and working_ keep their last values, which are
   /// finite and positive, and are stale until the row is active again.
   ///
-  /// A cancel polled inside the draws throws RefreshCanceled with the row
-  /// being drawn left as it was, so every row holds this sweep's draw or the
+  /// Each row is drawn by PolyaGammaRows' rule at polyaGammaShape(i). A
+  /// cancel polled inside the draws throws RefreshCanceled with the row being
+  /// drawn left as it was, so every row holds this sweep's draw or the
   /// previous one; the rows are conditionally independent given the fits, so
-  /// redrawing any subset of them is itself a valid Gibbs step.
+  /// redrawing any subset of them is itself a valid Gibbs step. A forced
+  /// draw's refusal leaves the rows the same way.
   void refreshLatents(ext_rng* rng, const double* totalFits,
                       double) override {
-    for (std::size_t i = 0; i < numObservations_; ++i) {
-      if (!isActive(i)) continue;
-      double offset = offset_ != nullptr ? offset_[i] : 0.0;
-      double psi = totalFits[i] + offset;
-      long reps = numUnitDraws(i);
-      double omega = ext_rng_simulatePolyaGamma(rng, psi);
-      bool stop = refreshPoll_.stop();
-      for (long c = 1; c < reps && !stop; ++c) {
-        omega += ext_rng_simulatePolyaGamma(rng, psi);
-        stop = refreshPoll_.stop();
+    try {
+      for (std::size_t i = 0; i < numObservations_; ++i) {
+        if (!isActive(i)) continue;
+        double offset = offset_ != nullptr ? offset_[i] : 0.0;
+        double psi = totalFits[i] + offset;
+        double omega = omega_[i];
+        const RowDraw drawn =
+          polyaGammaRows_.draw(i, polyaGammaShape(i), psi, rowIsMarked(i),
+                               rng, refreshPoll_, omega);
+        if (drawn == RowDraw::stopped) throw RefreshCanceled();
+        omega_[i] = omega;
+        working_[i] = kappa(i) / omega - offset;
+        if (drawn == RowDraw::drawn) clearRowMark(i);
       }
-      if (stop) {
-        recompose();
-        throw RefreshCanceled();
-      }
-      omega_[i] = omega;
-      working_[i] = kappa(i) / omega - offset;
-      clearRowMark(i);
+    } catch (...) {
+      recompose();
+      throw;
     }
     recompose();
   }
@@ -7033,6 +7036,8 @@ public:
   }
 
   const double* latents() const override { return omega_.data(); }
+  using ResponseModel::polyaGammaRows;
+  PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -7110,14 +7115,13 @@ private:
     return rowsIn_.empty() || rowsIn_[i] != 0.0;
   }
 
-  /// The unit draws row i's omega sums: its count, times its trials on a
-  /// binomial response.
-  long numUnitDraws(std::size_t i) const {
-    if (trials_ == nullptr)
-      return weights_ != nullptr ? std::lround(weights_[i]) : 1L;
+  /// Row i's Polya-Gamma shape: its count, times its trials on a binomial
+  /// response.
+  double polyaGammaShape(std::size_t i) const {
+    if (trials_ == nullptr) return weights_ != nullptr ? weights_[i] : 1.0;
     double shape = trials_[i];
     if (weights_ != nullptr) shape *= weights_[i];
-    return std::lround(shape);
+    return shape;
   }
 
   /// w (y - n / 2), n = 1 on a binary response. A row of count 0, out of
@@ -7208,6 +7212,7 @@ private:
   const double* weights_;
   const double* trials_;  // a binomial response's, null for a binary one
   std::size_t numObservations_;
+  PolyaGammaRows polyaGammaRows_;
   std::vector<double> activeRows_;  // the 0/1 mask; empty when none
   std::vector<double> rowsIn_;      // the mask less rows of no units
   std::vector<double> composite_;   // c_i = a_i omega_i, served while out
@@ -8276,7 +8281,8 @@ public:
   /// one. The refresh is put back whole instead - r, every omega and every
   /// row mark as they were, the working response rebuilt from them - which is
   /// the state ahead of the refresh, the sweep stopping before any tree of it
-  /// is drawn.
+  /// is drawn. A forced draw's refusal puts it back the same way. Each row is
+  /// drawn by PolyaGammaRows' rule at shape w (y + r).
   void refreshLatents(ext_rng* rng, const double* totalFits, double) override {
     if (!estimateR_) {
       drawOmega(rng, totalFits);
@@ -8290,7 +8296,7 @@ public:
     previousMarks_ = rowMarks();
     try {
       drawOmega(rng, totalFits);
-    } catch (const RefreshCanceled&) {
+    } catch (...) {
       omega_.swap(previousOmega_);
       restoreRowMarks(previousMarks_);
       setShape(previousR);
@@ -8379,6 +8385,8 @@ public:
   }
 
   const double* latents() const override { return omega_.data(); }
+  using ResponseModel::polyaGammaRows;
+  PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -8588,20 +8596,24 @@ private:
   /// r), psi_i), the copies' unit draws in row order, and rebuild the working
   /// response. A row out's draw is skipped for logistic's reason.
   void drawOmega(ext_rng* rng, const double* totalFits) {
-    for (std::size_t i = 0; i < numObservations_; ++i) {
-      if (!isActive(i)) continue;
-      double a = anchor(i);
-      double shape = y_[i] + r_;
-      if (weights_ != nullptr) shape *= weights_[i];
-      double omega;
-      if (!simulatePolyaGammaShape(rng, shape, totalFits[i] + a, refreshPoll_,
-                                   omega)) {
-        recompose();
-        throw RefreshCanceled();
+    try {
+      for (std::size_t i = 0; i < numObservations_; ++i) {
+        if (!isActive(i)) continue;
+        double a = anchor(i);
+        double shape = y_[i] + r_;
+        if (weights_ != nullptr) shape *= weights_[i];
+        double omega = omega_[i];
+        const RowDraw drawn = polyaGammaRows_.draw(
+          i, shape, totalFits[i] + a, rowIsMarked(i), rng, refreshPoll_,
+          omega);
+        if (drawn == RowDraw::stopped) throw RefreshCanceled();
+        omega_[i] = omega;
+        working_[i] = kappa(i) / omega - a;
+        if (drawn == RowDraw::drawn) clearRowMark(i);
       }
-      omega_[i] = omega;
-      working_[i] = kappa(i) / omega - a;
-      clearRowMark(i);
+    } catch (...) {
+      recompose();
+      throw;
     }
     recompose();
   }
@@ -8632,6 +8644,7 @@ private:
   std::vector<double> rowsIn_;
   std::vector<double> composite_;   // c_i = a_i omega_i, served while one is
   std::vector<double> omega_;
+  PolyaGammaRows polyaGammaRows_;
   std::vector<double> previousOmega_;  // omega ahead of a refresh drawing r
   std::vector<std::uint8_t> previousMarks_;  // the row marks beside it
   std::vector<double> working_;

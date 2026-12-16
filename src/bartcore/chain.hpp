@@ -2728,6 +2728,27 @@ public:
           forest.leaf.invalidateStatistics();
   }
 
+  /// How this chain's Polya-Gamma rows were drawn since it started; zeros for
+  /// a family without such latents.
+  LatentStepCounts latentStepCounts() const {
+    const PolyaGammaRows* rows = response_->polyaGammaRows();
+    return rows != nullptr ? rows->counts() : LatentStepCounts{};
+  }
+
+  /// Forces the method every Polya-Gamma row of this chain is drawn by, or
+  /// restores the rule; nothing for a family without such latents.
+  void setLatentMethod(LatentMethod method) {
+    if (PolyaGammaRows* rows = response_->polyaGammaRows())
+      rows->setMethod(method);
+  }
+
+  /// PolyaGammaRows::setTestWiden on this chain's rows; nothing for a family
+  /// without such latents.
+  void setCloseCallWidening(double widen) {
+    if (PolyaGammaRows* rows = response_->polyaGammaRows())
+      rows->setTestWiden(widen);
+  }
+
   /// This chain's slow-count tally since its last run began, summed over
   /// its forests; empty off a normalized leaf.
   SlowCountTally slowCountTally() const {
@@ -2874,11 +2895,14 @@ public:
       // augmentation draw: it reads the fits, the response, the offset, the
       // counts and the mask in force and never a latent, and the draw below,
       // at the scaled fits, draws the latents from their conditional, which
-      // completes it. A cancel inside that draw puts the move back with it,
-      // so a stopped run never leaves the leaves scaled against latents drawn
-      // at the fits before it. It declines before any generator call wherever
+      // completes it: the move marks every row, so none is stepped from a
+      // latent it drew with the latents integrated out. A cancel or a forced
+      // draw's refusal inside that draw puts the move back with it, so a
+      // stopped run never leaves the leaves scaled against latents drawn at
+      // the fits before it. It declines before any generator call wherever
       // it does not apply.
       const bool rescaled = maybeDrawCollapsedRescale();
+      if (rescaled) response_->markEveryRow();
       // the augmentation draw follows, after the hook and before anything
       // reads a latent, so a change made between sweeps or inside the hook
       // reaches the trees this sweep fits: drawn after the trees, they would
@@ -2886,7 +2910,7 @@ public:
       // conditions on them
       try {
         drawAugmentation(true);
-      } catch (const RefreshCanceled&) {
+      } catch (...) {
         if (rescaled) undoCollapsedRescale();
         throw;
       }

@@ -596,6 +596,8 @@ void runPgdrawTests();
 void runPgstepTests();
 // The exact gate on the rows the step's bounds free; own rngs.
 void runPgfreedTests();
+// The per-row draw and the loops that call it; own rngs.
+void runPgrowsTests();
 // Its slow arms, run only when named: small shapes' cold starts, the capped K
 // and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();

@@ -213,6 +213,14 @@ inline Interval meet(Interval a, Interval b) {
   return Interval{lo, hi};
 }
 
+/// \p a widened by \p widen > 0 on each side, rounded outward: the test-only
+/// setting that provokes close calls; \p a itself at 0.
+inline Interval widened(Interval a, double widen) {
+  if (!(widen > 0.0))
+    return a;
+  return Interval{nextDown(a.lo - widen), nextUp(a.hi + widen)};
+}
+
 /// The evaluator's enclosure (m, r) as [m - r, m + r] rounded outward; the
 /// whole line when m or r is not finite.
 inline Interval enclosure(const Enclosure& e) {

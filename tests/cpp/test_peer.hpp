@@ -967,6 +967,10 @@ struct TestPeer {
   static double shapeKernel(const NBResponse& response, std::size_t k) {
     return kernelValue(response.rPrior_, k);
   }
+  /// Row \p i's log-odds less its fit: offset, shift and -log r.
+  static double anchor(const NBResponse& response, std::size_t i) {
+    return response.anchor(i);
+  }
   static double drawnProbability(const NBShapePrior& prior,
                                  std::size_t k) {
     return prior.weight_[k];

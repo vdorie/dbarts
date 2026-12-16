@@ -1,0 +1,239 @@
+// One Polya-Gamma latent per row, drawn by one rule on the row's shape b and
+// log-odds psi, for every family that holds such latents (LogisticResponse,
+// NBResponse). In order:
+//
+// 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
+// 2. fl(b |psi|) >= 2^222: the mean draw;
+// 3. region (I), |psi| above about log(100 b): one exact rejection draw of the
+//    whole shape;
+// 4. at a row that is not marked, where the step costs less than the sum: the
+//    accept-or-keep step from the row's value;
+// 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
+//    the fraction where b is not whole.
+//
+// A whole row in case 5 draws exactly the units the package always has. The
+// rule reads b, psi and the mark, never the row's value, so each row's update
+// keeps its conditional distribution.
+
+#ifndef BARTCORE_PGROWS_HPP
+#define BARTCORE_PGROWS_HPP
+
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <external/random.h>
+
+#include "pgdraw.hpp"
+#include "pgstep.hpp"
+
+namespace bartcore {
+
+/// How a chain's Polya-Gamma rows were drawn, counted from the chain's start.
+struct LatentStepCounts {
+  long steps = 0;           ///< by the accept-or-keep step
+  long rejections = 0;      ///< by one rejection draw of the whole shape
+  long rejectionSplits = 0; ///< by the split, with a fraction's rejection draw
+  long closeCalls = 0;      ///< draws of any kind that kept the row's value
+
+  LatentStepCounts& operator+=(const LatentStepCounts& other) {
+    steps += other.steps;
+    rejections += other.rejections;
+    rejectionSplits += other.rejectionSplits;
+    closeCalls += other.closeCalls;
+    return *this;
+  }
+};
+
+/// What a row's draw did: drew a new value, kept the old one on a close
+/// call, or stopped before it settled because the run asked to.
+enum class RowDraw { drawn, closeCall, stopped };
+
+/// Which draw the rows with a finite psi take: the rule; or forced, outside
+/// the mean draw's region, to the step at every unmarked row (a marked row
+/// takes the rule without the step) or to the rejection draw of the whole
+/// shape; or forced to the split at every row, which draws each whole row
+/// exactly as the unit sum always has.
+enum class LatentMethod { rule, step, rejection, split };
+
+/// The largest fl(b log1p(e^-|psi|)) a forced rejection draw takes: past it
+/// the mean number of tries, (1 + e^-|psi|)^b, exceeds 4.
+inline constexpr double kForcedRejectionLogTries = 0x1.62e42fefa39efp+0;
+
+/// Thrown from a refresh where a forced rejection draw meets a row past
+/// kForcedRejectionLogTries: the draw is exact only with no cap on its tries,
+/// so it is refused rather than left to run.
+struct LatentDrawRefused : std::runtime_error {
+  explicit LatentDrawRefused(std::size_t row)
+      : std::runtime_error(
+          "row " + std::to_string(row + 1) +
+          ": a forced rejection draw there would take more than four tries on "
+          "average"
+        ),
+        row(row) {}
+  std::size_t row;
+};
+
+/// The per-chain state of the rule: the counts, the step's workspace and one
+/// log-density cache per row, both allocated at the chain's first step, the
+/// method and the test-only widening of every rejection try's enclosures.
+/// The chain's generator must be the Mersenne Twister, whose uniforms carry
+/// whole 32-bit words.
+class PolyaGammaRows {
+public:
+  /// Draws row \p row's latent PG(\p b, \p psi), b > 0, into \p omega, which
+  /// holds the row's installed value on entry; \p marked is the row's mark.
+  /// \p poll charges the draws to the run's cancel: charge(n) counts n unit
+  /// draws' worth of work and is true when the run asked to stop, after which
+  /// this returns stopped with \p omega as it was and nothing counted; the
+  /// split is charged after every unit, every other draw once, when it is
+  /// done. A close call keeps \p omega. Throws LatentDrawRefused for a forced
+  /// rejection draw past kForcedRejectionLogTries.
+  template <class Poll>
+  RowDraw draw(
+    std::size_t row,
+    double b,
+    double psi,
+    bool marked,
+    ext_rng* rng,
+    Poll& poll,
+    double& omega
+  ) {
+    namespace pg = pgdensity;
+    const double absPsi = std::fabs(psi);
+    pg::ExtRngWordSource words{rng};
+    switch (select(row, b, psi, marked)) {
+    case pg::LatentDraw::nonFinite:
+      if (poll.charge(1))
+        return RowDraw::stopped;
+      omega = std::numeric_limits<double>::quiet_NaN();
+      return RowDraw::drawn;
+    case pg::LatentDraw::mean:
+      if (poll.charge(1))
+        return RowDraw::stopped;
+      omega = pg::meanDraw(b, absPsi);
+      return RowDraw::drawn;
+    case pg::LatentDraw::rejection: {
+      const pg::FreshDraw d =
+        pg::drawRejection(b, absPsi, omega, rng, words, testWiden_);
+      if (poll.charge(d.tries))
+        return RowDraw::stopped;
+      ++counts_.rejections;
+      return settle(d.omega, d.closeCall, omega);
+    }
+    case pg::LatentDraw::step: {
+      prepareStep(row);
+      step_->proposal.build(b, psi);
+      const pg::StepResult r = pg::stepRow(
+        step_->proposal,
+        omega,
+        rng,
+        words,
+        step_->workspace,
+        caches_[row],
+        testWiden_
+      );
+      if (poll.charge(kStepPollCharge))
+        return RowDraw::stopped;
+      ++counts_.steps;
+      return settle(r.omega, r.closeCall, omega);
+    }
+    case pg::LatentDraw::split: {
+      pg::FreshDraw d;
+      if (!pg::drawSplit(
+            b,
+            psi,
+            omega,
+            rng,
+            words,
+            [&poll]() { return poll.charge(1); },
+            testWiden_,
+            d
+          ))
+        return RowDraw::stopped;
+      if (b != std::floor(b))
+        ++counts_.rejectionSplits;
+      return settle(d.omega, d.closeCall, omega);
+    }
+    }
+    return RowDraw::stopped;
+  }
+
+  const LatentStepCounts& counts() const { return counts_; }
+
+  LatentMethod method() const { return method_; }
+  void setMethod(LatentMethod method) { method_ = method; }
+
+  /// Widens every enclosure a rejection try or a step decides on by \p widen
+  /// on each side, so tests can provoke close calls; 0 in every fit.
+  void setTestWiden(double widen) { testWiden_ = widen; }
+
+private:
+  /// The step's charge to the poll, in unit draws: a step takes about 40 to
+  /// 120 us where the rule takes it, a unit about 0.17 us.
+  static constexpr long kStepPollCharge = 512;
+
+  struct StepState {
+    pgdensity::Proposal proposal;
+    pgdensity::StepWorkspace workspace;
+  };
+
+  /// The case row \p row takes under the method.
+  pgdensity::LatentDraw
+  select(std::size_t row, double b, double psi, bool marked) const {
+    namespace pg = pgdensity;
+    const double absPsi = std::fabs(psi);
+    switch (method_) {
+    case LatentMethod::rule:
+      break;
+    case LatentMethod::step:
+      if (std::isfinite(psi) && !marked && !pg::inMeanRegion(b, absPsi))
+        return pg::LatentDraw::step;
+      break;
+    case LatentMethod::rejection:
+      if (!std::isfinite(psi) || pg::inMeanRegion(b, absPsi))
+        break;
+      if (!(pg::logMeanTries(b, absPsi) <= kForcedRejectionLogTries))
+        throw LatentDrawRefused(row);
+      return pg::LatentDraw::rejection;
+    case LatentMethod::split:
+      return std::isfinite(psi) ? pg::LatentDraw::split
+                                : pg::LatentDraw::nonFinite;
+    }
+    return pg::selectLatentDraw(b, psi, marked, pg::stepCostsLess);
+  }
+
+  void prepareStep(std::size_t row) {
+    if (!step_)
+      step_ = std::make_unique<StepState>();
+    if (caches_.size() <= row)
+      caches_.resize(row + 1);
+  }
+
+  /// Takes a draw's value into \p omega, or counts its close call, which
+  /// keeps \p omega.
+  RowDraw settle(double drawn, bool closeCall, double& omega) {
+    if (closeCall) {
+      ++counts_.closeCalls;
+      return RowDraw::closeCall;
+    }
+    omega = drawn;
+    return RowDraw::drawn;
+  }
+
+  LatentStepCounts counts_;
+  LatentMethod method_ = LatentMethod::rule;
+  double testWiden_ = 0.0;
+  std::unique_ptr<StepState> step_;
+  // one row's log f at its point, read only at the same point and b, so an
+  // entry stays valid whichever row it was written for
+  std::vector<pgdensity::TargetCache> caches_;
+};
+
+} // namespace bartcore
+
+#endif // BARTCORE_PGROWS_HPP

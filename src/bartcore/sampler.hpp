@@ -473,6 +473,21 @@ public:
     return total;
   }
 
+  /// How chain \p chainNum's Polya-Gamma rows were drawn since it started.
+  LatentStepCounts latentStepCounts(size_t chainNum) const {
+    return chains_[chainNum]->latentStepCounts();
+  }
+
+  /// Chain::setLatentMethod on every chain.
+  void setLatentMethod(LatentMethod method) {
+    for (auto& chain : chains_) chain->setLatentMethod(method);
+  }
+
+  /// Chain::setCloseCallWidening on every chain.
+  void setCloseCallWidening(double widen) {
+    for (auto& chain : chains_) chain->setCloseCallWidening(widen);
+  }
+
   /// The chains whose k diverged in the last run, as KDivergenceReport says.
   KDivergenceReport kDivergence() const {
     KDivergenceReport report;

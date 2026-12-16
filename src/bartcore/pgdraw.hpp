@@ -174,10 +174,10 @@ inline TryDecision decideTry(
   Interval logG{-kInf, 0.0};
   auto judge = [&](double lo, double hi) {
     logG = meet(logG, Interval{lo, hi});
-    Interval e = tilted ? sub(logG, tilt) : logG;
-    if (testWiden > 0.0)
-      e = Interval{nextDown(e.lo - testWiden), nextUp(e.hi + testWiden)};
-    return decide(e, thresholds);
+    return decide(
+      widened(tilted ? sub(logG, tilt) : logG, testWiden),
+      thresholds
+    );
   };
 
   if (y >= 9.0 || y >= 1.0 + 2.0 / b) {

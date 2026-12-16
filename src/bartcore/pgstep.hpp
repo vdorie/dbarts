@@ -165,7 +165,8 @@ struct StepResult {
 /// in order, each level(l, e) meeting into e the evaluator's enclosures at
 /// level l, until one decides; after the first level that leaves the step
 /// undecided, bounds(e) meets in the closed-form bounds, once. Undecided
-/// after every level keeps x as a close call.
+/// after every level keeps x as a close call. testWiden widens log r's
+/// enclosure at every decision; 0 in every fit.
 template <class Prepare, class Level, class Bounds>
 StepResult decideStep(
   double x,
@@ -175,7 +176,8 @@ StepResult decideStep(
   StepEnclosures& e,
   Prepare&& prepare,
   Level&& level,
-  Bounds&& bounds
+  Bounds&& bounds,
+  double testWiden = 0.0
 ) {
   StepResult res;
   res.omega = x;
@@ -188,11 +190,11 @@ StepResult decideStep(
   for (int i = 0; i < kNumLevels; ++i) {
     res.level = order.level[i];
     level(res.level, e);
-    Verdict v = decide(e.logRatio(), thresholds);
+    Verdict v = decide(interval::widened(e.logRatio(), testWiden), thresholds);
     if (v == Verdict::undecided && !res.bounded) {
       res.bounded = true;
       bounds(e);
-      v = decide(e.logRatio(), thresholds);
+      v = decide(interval::widened(e.logRatio(), testWiden), thresholds);
     }
     if (v == Verdict::accept) {
       res.omega = y;
@@ -308,7 +310,7 @@ struct StepWorkspace {
 /// cache is the row's: where it holds log f at x and b, its enclosure moved
 /// to psi stands for f(x)'s at each level up to the entry's, and f(x) is
 /// evaluated only past it. A decided step leaves in it log f at the row's
-/// new value.
+/// new value. testWiden is decideStep's.
 template <class WordSource>
 StepResult stepRow(
   const Proposal& prop,
@@ -316,7 +318,8 @@ StepResult stepRow(
   ext_rng* rng,
   WordSource& words,
   StepWorkspace& ws,
-  TargetCache& cache
+  TargetCache& cache,
+  double testWiden = 0.0
 ) {
   if (!prop.valid() || !(x > 0.0) || !std::isfinite(x)) {
     StepResult res;
@@ -395,7 +398,8 @@ StepResult stepRow(
     enclosures,
     prepare,
     level,
-    bounds
+    bounds,
+    testWiden
   );
   res.cacheHit = cachedLevel >= 0;
   if (res.accepted)

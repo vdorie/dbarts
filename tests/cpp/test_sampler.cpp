@@ -1970,12 +1970,13 @@ static void testWeightedLogistic(ext_rng* rng) {
 }
 
 // A cancel polled inside a Polya-Gamma latent refresh stops the sweep there.
-// Every row's count is about half RefreshPoll::pollDraws, so the cancel's
-// second call - the first is the sweep's own - falls in the refresh's third
-// row. Logistic and a fixed nbinom shape keep rows 0 and 1 at this sweep's
-// draw and the rest at the previous one; a drawn nbinom shape puts the whole
-// refresh back. The chain runs on and its state restores, and a drawn shape
-// past maximumCount is refused at install.
+// The rows are drawn by the sum of their units, forced, and every row's count
+// is about half RefreshPoll::pollDraws, so the cancel's second call - the
+// first is the sweep's own - falls in the refresh's third row. Logistic and
+// a fixed nbinom shape keep rows 0 and 1 at this sweep's draw and the rest
+// at the previous one; a drawn nbinom shape puts the whole refresh back. The
+// chain runs on and its state restores, and a drawn shape past maximumCount
+// is refused at install.
 static void testRefreshInterrupt() {
   const size_t n = 6;
   const double count = 30000.0;
@@ -2002,6 +2003,7 @@ static void testRefreshInterrupt() {
     ext_rng_setSeed(rng, 20261004u);
     ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
                                 1.0, 3.0, 1.0, options, &rng);
+    sampler.setLatentMethod(LatentMethod::split);
     Results none;
     sampler.run(1, 0, none);
     std::vector<double> before(sampler.latents(0), sampler.latents(0) + n);
@@ -2059,7 +2061,8 @@ static void testRefreshInterrupt() {
 // latents with no poll, since nothing between it and the host would catch the
 // stop, and the sweep's own refresh then stops at its first poll. And a stop
 // in a logistic refresh on a linear leaf drops the leaf's cached U'WU, so the
-// next draws equal those of a fresh copy of the same state.
+// next draws equal those of a fresh copy of the same state; its rows are
+// drawn by the sum of their units, forced, so the refresh reaches a poll.
 static void testRefreshInterruptScope() {
   {
     const size_t n = 6;
@@ -2110,6 +2113,8 @@ static void testRefreshInterruptScope() {
     ext_rng *rngA, *rngB;
     auto a = make(rngA);
     auto b = make(rngB);
+    a->setLatentMethod(LatentMethod::split);
+    b->setLatentMethod(LatentMethod::split);
     Results none;
     a->run(5, 0, none);
     int calls = 0;

@@ -6,7 +6,7 @@
 //   suite       a name prefix (nmath, data, tree, scan, grow, moves,
 //               interaction, model, sampler, shape, facade, state, ensemble,
 //               monotone, level, alloc, frequency, pgdensity, pgdraw, pgstep,
-//               pgfreed, sweep, marks, fuzz)
+//               pgfreed, pgrows, sweep, marks, fuzz)
 //               selecting only that suite, or a slow suite's full name
 //               (slow-pgsmall, slow-pgcapped, slow-pgband), which runs only
 //               when named; both arguments may appear in either order
@@ -97,6 +97,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "pgstep")) runPgstepTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgfreed")) runPgfreedTests();
+  // its own rngs; draws nothing from rngState
+  if (suiteSelected(filter, "pgrows")) runPgrowsTests();
   if (slowSuiteSelected(filter, "slow-pgsmall")) runPgfreedSmallShapeTests();
   if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
   if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();
