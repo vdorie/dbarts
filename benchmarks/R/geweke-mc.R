@@ -98,7 +98,12 @@
 # take the step from the row's own omega: the method is forced to the step
 # (setLatentMethod), except in binomial-rule, which runs the automatic rule with
 # its step region scaled by 8 (setLatentTestSettings) so the binomial rows'
-# trials straddle its edge. The recorded triple is (theta_t, omega_t, y_t-1),
+# trials straddle its edge. The step is lazy, keeping its row without
+# proposing with chance keep= (0.5 by default; setLatentTestSettings'
+# stepKeep): the lazy step keeps every distribution the step keeps, and a row
+# stepped from a value that is not a draw of its conditional (a stale latent, a
+# choice read from omega) stays there where the functionals see it, where the
+# step's proposal, accepted nearly always, would replace it. The recorded triple is (theta_t, omega_t, y_t-1),
 # omega_t being the values the last sweep's trees were drawn from, so its
 # conditional at theta_t is PG(b, psi) exactly; omega.z, the rows' omega
 # standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
@@ -112,6 +117,7 @@
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
 #   [family=gaussian|logistic|binomial|binomial-rule|nbinom|nbinom-r]
 #   [seed=<integer>]  (the stream's seed, 20260818 by default)
+#   [keep=<0 to 1>]   (a latent family's lazy step, 0.5 by default)
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -147,6 +153,12 @@ stopifnot(
 )
 latent <- gewekeFamily != "gaussian"
 seedArg <- grep("^seed=", args, value = TRUE)
+keepArg <- grep("^keep=", args, value = TRUE)
+stepKeep <- if (length(keepArg) == 0L) {
+  0.5
+} else {
+  as.numeric(sub("^keep=", "", keepArg[1L]))
+}
 if (latent && poison != "none") {
   stop("the poisons act on the gaussian refresh; a latent family takes none")
 }
@@ -791,13 +803,15 @@ gewekeLatent <- function() {
   cat(sprintf(
     paste0(
       "Geweke marginal-conditional check, family %s | %s | %d sweeps a ",
-      "refresh, method %s, region scale %g | band alpha %.5f, |z| < %g\n"
+      "refresh, method %s, region scale %g, step keep %g | band alpha %.5f, ",
+      "|z| < %g\n"
     ),
     gewekeFamily,
     if (quick) "quick" else "full",
     sweepsPerRefresh,
     spec$method,
     spec$regionScale,
+    stepKeep,
     bandAlpha,
     zBound
   ))
@@ -811,7 +825,11 @@ gewekeLatent <- function() {
     identical(calibration$leaf.prior@k, kLeaf)
   )
   dbarts:::setLatentMethod(chainSampler, spec$method)
-  dbarts:::setLatentTestSettings(chainSampler, regionScale = spec$regionScale)
+  dbarts:::setLatentTestSettings(
+    chainSampler,
+    regionScale = spec$regionScale,
+    stepKeep = stepKeep
+  )
 
   # predict() feeds the marginal arm and the recorded fits the chain
   generator$sampleTreesFromPrior()
