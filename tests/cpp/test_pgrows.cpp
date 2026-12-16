@@ -585,6 +585,43 @@ void testMarksThroughTheLoop() {
   printf("ok: pgrows, marks through the loop\n");
 }
 
+/// nbinom with a drawn shape at counts past the crossover, the fits held: a
+/// refresh whose r moved draws every row fresh (no step), and one whose r
+/// stayed steps the rows the last refresh drew.
+void testMovedShapeDrawsFresh() {
+  const std::vector<double> counts = cycled({100, 900, 250, 2000, 400});
+  NBResponse nb(counts.data(), nullptr, loopN, -1.0);
+  const std::vector<double> fits(loopN, 0.0);
+  ext_rng* rng = seeded(71u);
+  nb.refreshLatents(rng, fits.data(), 1.0);
+  long moved = 0, stayed = 0, movedStepped = 0, stayedStill = 0;
+  for (int sweep = 0; sweep < 200; ++sweep) {
+    const double r = nb.shape();
+    const long steps = nb.polyaGammaRows()->counts().steps;
+    nb.refreshLatents(rng, fits.data(), 1.0);
+    const long taken = nb.polyaGammaRows()->counts().steps - steps;
+    if (nb.shape() != r) {
+      ++moved;
+      movedStepped += taken != 0;
+    } else {
+      ++stayed;
+      stayedStill += taken == 0;
+    }
+  }
+  printf(
+    "pgrows: drawn shape moved on %ld of 200 refreshes, stayed on %ld\n",
+    moved,
+    stayed
+  );
+  check(
+    moved > 0 && stayed > 0 && movedStepped == 0 && stayedStill == 0,
+    "pgrows: a refresh whose drawn shape moved draws every row fresh, and "
+    "one whose shape stayed steps"
+  );
+  ext_rng_destroy(rng);
+  printf("ok: pgrows, a moved shape draws fresh\n");
+}
+
 /// A cancel through LogisticResponse at rows that step: each is charged 512
 /// units, so the poll falls due on the 128th, which stops before that row
 /// settles: 127 steps counted and every later row as it was.
@@ -1016,6 +1053,7 @@ void runPgrowsTests() {
   testRegionOneRows();
   testBelowCrossover();
   testMarksThroughTheLoop();
+  testMovedShapeDrawsFresh();
   testCancelOnTheStep();
   testRefusalsPutBack();
   testLoopMoments();

@@ -8282,7 +8282,10 @@ public:
   /// row mark as they were, the working response rebuilt from them - which is
   /// the state ahead of the refresh, the sweep stopping before any tree of it
   /// is drawn. A forced draw's refusal puts it back the same way. Each row is
-  /// drawn by PolyaGammaRows' rule at shape w (y + r).
+  /// drawn by PolyaGammaRows' rule at shape w (y + r), every row marked on a
+  /// sweep whose r moved: r's draw never reads omega, so a row's omega is a
+  /// draw from its conditional only at the r it was drawn at, and a step from
+  /// it at another r would not keep the joint distribution of (r, omega).
   void refreshLatents(ext_rng* rng, const double* totalFits, double) override {
     if (!estimateR_) {
       drawOmega(rng, totalFits);
@@ -8294,6 +8297,7 @@ public:
       rowsInPointer(), weights_)]);
     previousOmega_.assign(omega_.begin(), omega_.end());
     previousMarks_ = rowMarks();
+    if (r_ != previousR) markEveryRow();
     try {
       drawOmega(rng, totalFits);
     } catch (...) {
