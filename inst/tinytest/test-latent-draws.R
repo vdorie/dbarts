@@ -127,7 +127,10 @@ before <- closeCalls(sampler)
 quiet <- collectWarnings(sampler$run(0L, 5L), "dbartsCloseCallWarning")
 expect_identical(length(quiet$warnings), 0L)
 expect_identical(closeCalls(sampler), before)
-expect_error(dbarts:::setLatentTestSettings(sampler, widen = -1), "non-negative")
+expect_error(
+  dbarts:::setLatentTestSettings(sampler, widen = -1),
+  "non-negative"
+)
 rm(sampler, first, second, quiet)
 
 # the burn-in and kept runs bart() makes warn once between them,
