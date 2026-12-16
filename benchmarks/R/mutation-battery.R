@@ -76,6 +76,21 @@ kCpp <- function() {
     cwd = "tests/cpp"
   ))
 }
+# One tests/cpp suite, built at MUTATION_BATTERY_JOBS jobs (4 by default).
+kCppSuite <- function(suite) {
+  list(list(
+    argv = c(
+      "sh",
+      "-c",
+      paste0("make -j${MUTATION_BATTERY_JOBS:-4} && ./test_bartcore ", suite)
+    ),
+    cwd = "tests/cpp"
+  ))
+}
+# One latent family's quick joint-distribution check.
+kGeweke <- function(family) {
+  kScript("benchmarks/R/geweke-mc.R", c("quick", paste0("family=", family)))
+}
 kTinytest <- function(testFile) {
   expr <- sprintf(
     'suppressPackageStartupMessages(library(dbarts));res<-tinytest::run_test_file("%s",verbose=0);q(status=if(length(res)>0 && all(as.logical(res))) 0L else 1L)',
@@ -317,8 +332,8 @@ mutations <- list(
   mk(
     "m16",
     "src/bartcore/model.hpp",
-    "      double w = weights == nullptr ? 1.0 : weights[i];\n      double noise = residualVariance / w;",
-    "      double w = weights == nullptr ? 1.0 : weights[i];\n      double noise = residualVariance;",
+    "      logDetNoise += logNoise(residualVariance, w);\n      if (!vague) cholV_[r * numObs + r] += residualVariance / w;",
+    "      logDetNoise += std::log(residualVariance);\n      if (!vague) cholV_[r * numObs + r] += residualVariance;",
     "KILL_EXPECTED",
     kEquiv("wtgp"),
     "poison 16: GP leaf's weighted score-path nugget drops /w_i (was model.hpp:721, the zero-weight fallback path stays clean); gate-hardening-1.0 sub-item 2 added the wtgp scenario for exactly this"
@@ -1162,6 +1177,72 @@ mutations <- c(
       ),
       kCpp(),
       "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
+    ),
+    ## m93-m100: the Polya-Gamma rule's broken builds, each a step that would
+    ## not keep a row's conditional, and the gp leaf's precision form.
+    r3(
+      "m93",
+      "src/bartcore/model.hpp",
+      "    if (r_ != previousR) markEveryRow();",
+      "    if (false && r_ != previousR) markEveryRow();",
+      c(kGeweke("nbinom-r"), kCppSuite("pgrows")),
+      "per-row rule: an nbinom refresh whose shape moved steps rows from omega drawn at the old shape"
+    ),
+    r3(
+      "m94",
+      "src/bartcore/pgstep.hpp",
+      "return level_ >= 0 && x == point_ && b == b_;",
+      "return level_ >= 0 && b == b_;",
+      c(kGeweke("logistic"), kCppSuite("pgstep")),
+      "per-row rule: the step's cache of log f matches on the shape alone, so f at another point stands for f at the row's"
+    ),
+    r3(
+      "m95",
+      "src/bartcore/pgstep.hpp",
+      "const double y = prop.draw(rng);",
+      "const double y = Proposal(prop.shape(), 0.0).draw(rng);",
+      c(kGeweke("nbinom"), kCppSuite("pgstep")),
+      "per-row rule: the step draws from the proposal at psi 0 while its ratio reads the proposal at psi"
+    ),
+    r3(
+      "m96",
+      "src/bartcore/pgrows.hpp",
+      "if (std::isfinite(psi) && !marked && !pg::inMeanRegion(b, absPsi))",
+      "if (std::isfinite(psi) && !pg::inMeanRegion(b, absPsi))",
+      c(kGeweke("nbinom"), kCppSuite("pgrows")),
+      "per-row rule: under the forced step a marked row steps from its old omega in place of a fresh draw"
+    ),
+    r3(
+      "m97",
+      "src/bartcore/pgdraw.hpp",
+      "  if (!marked && takesStep(b, absPsi))",
+      "  if (takesStep(b, absPsi))",
+      kCppSuite("pgrows"),
+      "per-row rule: the rule steps a marked row from its old omega in place of a fresh draw"
+    ),
+    r3(
+      "m98",
+      "src/bartcore/pgrows.hpp",
+      "switch (select(row, b, psi, marked)) {",
+      "switch (select(row, b, psi, marked || omega > 0.25 * b)) {",
+      c(kGeweke("binomial-rule"), kCppSuite("pgrows")),
+      "per-row rule: the choice between the step and a fresh draw reads the row's omega"
+    ),
+    r3(
+      "m99",
+      "src/bartcore/model.hpp",
+      "      vectorScratch_[a] = rootPrecision_[a] * y[i];",
+      "      vectorScratch_[a] = 0.0 * rootPrecision_[a] * y[i];",
+      kCppSuite("model"),
+      "gp leaf: the precision-form score drops the rows' linear term w z / sigma^2"
+    ),
+    r3(
+      "m100",
+      "src/bartcore/model.hpp",
+      "                          ext_rng_simulateStandardNormal(rng);\n    }\n    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());",
+      "                          0.0 * ext_rng_simulateStandardNormal(rng);\n    }\n    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());",
+      kCppSuite("model"),
+      "gp leaf: the precision-form draw drops its noise, so a leaf holding an overflowing row draws its mean"
     )
   )
 )
