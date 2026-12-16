@@ -5,17 +5,21 @@
 # (docs/plans/sbc-family-tiers.md) and the three
 # arms docs/design/aft-status-setter.md carries: aft, and the two
 # heteroscedastic ones composing a variance forest with the gaussian and aft
-# arms, and the two 20-tree monotone arms, one per prior. Rank uniformity
+# arms, the two 20-tree monotone arms, one per prior, and the two Polya-Gamma
+# arms, logistic at unit weights and binomial rows with the accept-or-keep
+# step forced. A second job, geweke-latent, runs the joint-distribution checks
+# of the Polya-Gamma families. Rank uniformity
 # is a statistical test that will occasionally false-alarm at its nominal level,
 # so this deliberately does NOT gate pull requests: only a scheduled,
 # workflow_dispatch-triggered run that turns visibly red on a FLAG.
 #
 # Admission: sbc.R Bonferroni's the ecdf band's alpha to 0.05/M over the
-# matrix's TOTAL functional count (M = 84), so a full matrix passes with
+# matrix's TOTAL functional count (M = 96), so a full matrix passes with
 # probability ~0.95 on a fresh stream rather than each arm alarming
-# independently at 5%. M sums the eleven Bonferroni'd arms (gaussian, probit-k,
-# ordinal, nbinom, t, multinomial, aft, hetero, hetero-aft, monotone-leaf,
-# monotone-joint); the matrix runs a twelfth
+# independently at 5%. M sums the thirteen Bonferroni'd arms (gaussian,
+# probit-k, ordinal, nbinom, t, multinomial, aft, hetero, hetero-aft,
+# monotone-leaf, monotone-joint, logistic-step, binomial-step); the matrix runs a
+# fourteenth
 # job, discrete-selfcheck, which is outside that count. fail-fast is off so one arm's
 # FLAG never hides another's.
 # A widening M can only turn a recorded FLAG into a PASS, so admitting an arm
@@ -222,3 +226,58 @@ jobs:
           Rscript benchmarks/R/sbc.R
           ${{ matrix.config }} ${{ matrix.reps }}
           ${{ matrix.samples }} ${{ matrix.thin }}
+
+  # The joint-distribution checks of the Polya-Gamma families
+  # (benchmarks/R/geweke-mc.R family=, full mode): the marginal-conditional
+  # and successive-conditional simulators of (theta, omega, y), the step forced
+  # and lazy, against each other. Statistical like the SBC arms, each arm's
+  # band Bonferroni'd to a 5% false-alarm level over its functionals, so it
+  # runs here, on the schedule, rather than gating pushes. The logistic arm,
+  # the slowest, took 5.4 minutes on one x86 core.
+  geweke-latent:
+    runs-on: ubuntu-latest
+
+    name: geweke (${{ matrix.family }})
+
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [logistic, binomial, binomial-rule, nbinom, nbinom-r]
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Install the package
+        run: R CMD INSTALL .
+
+      - name: Run the joint-distribution check
+        timeout-minutes: 30
+        run: Rscript benchmarks/R/geweke-mc.R family=${{ matrix.family }}

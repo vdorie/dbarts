@@ -13,6 +13,9 @@
 #   Rscript benchmarks/R/sbc.R probit  200 200 30
 #   Rscript benchmarks/R/sbc.R frequency 200 200 30 # real frequency weights
 #   Rscript benchmarks/R/sbc.R probit-k 600 99 1000  # k drawn under chi(1.5, 2)
+#   Rscript benchmarks/R/sbc.R logistic-step|binomial-step 200 150 30
+#     # logistic at unit weights and binomial rows, the Polya-Gamma latents
+#     # drawn by the accept-or-keep step at every unmarked row
 #   Rscript benchmarks/R/sbc.R ordinal 200 150 30   # family tiers, plan
 #   Rscript benchmarks/R/sbc.R nbinom|t|multinom 200 150 30
 #   Rscript benchmarks/R/sbc.R aft 200 150 30 <burn> # aft/survival, reused
@@ -298,7 +301,8 @@ sbcSimulate <- function(config, f0Train, sig0) {
       mu + sd * rnorm(config$n)
     },
     probit = as.double(rbinom(config$n, 1L, pnorm(mu))),
-    logistic = as.double(rbinom(config$n, 1L, plogis(mu)))
+    logistic = as.double(rbinom(config$n, 1L, plogis(mu))),
+    binomial = as.double(rbinom(config$n, config$trials, plogis(mu)))
   )
 }
 
@@ -315,6 +319,7 @@ sbcConfig <- function(
     "gaussian",
     "probit",
     "logistic",
+    "binomial",
     "ordinal",
     "nbinom",
     "t",
@@ -331,7 +336,8 @@ sbcConfig <- function(
   dartAlpha = 1.0,
   weights = NULL,
   numCategories = 4L,
-  configSeed = 1L
+  configSeed = 1L,
+  trials = rep_len(c(2, 5, 10, 20), n)
 ) {
   family <- match.arg(family)
   set.seed(configSeed)
@@ -361,6 +367,11 @@ sbcConfig <- function(
     # mean count 5: the build response fixes the log-mean shift c = log(5)
     # the prior draw centers on, and the fit is rebuilt from it so it shares c
     as.double(rep_len(c(2L, 4L, 6L, 8L), n))
+  } else if (family == "binomial") {
+    # binomial rows of 2 to 20 trials, half of each a success; a refresh
+    # gives the successes against these trials
+    successes <- trials %/% 2
+    cbind(successes, trials - successes)
   } else {
     as.double(rep_len(c(0L, 1L), n))
   }
@@ -389,6 +400,7 @@ sbcConfig <- function(
     dartAlpha = dartAlpha,
     weights = weights,
     K = as.integer(numCategories),
+    trials = trials,
     hasSigma = family %in% c("gaussian", "t")
   )
 }
@@ -527,7 +539,12 @@ sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
     )
   }
   # weights-on-test-data warns benignly (test predictions stay unweighted)
-  suppressWarnings(do.call(dbarts, args))
+  sampler <- suppressWarnings(do.call(dbarts, args))
+  # the Polya-Gamma latents' method, forced in the step arms
+  if (!is.null(config$latentMethod)) {
+    dbarts:::setLatentMethod(sampler, config$latentMethod)
+  }
+  sampler
 }
 
 # --- k drawn under its hyperprior ------------------------------------------
@@ -2971,7 +2988,8 @@ rankUniformity <- function(
 # so a full-matrix pass has probability ~0.95 on a fresh stream rather than each
 # arm alarming independently at its own nominal 5%. M is
 # gaussian 7 + probit-k 7 + ordinal 10 + nbinom 3 + t 4 + multinomial 6 + aft 9 +
-# hetero 8 + hetero-aft 10 + monotone-leaf 10 + monotone-joint 10. aft counts
+# hetero 8 + hetero-aft 10 + monotone-leaf 10 + monotone-joint 10 +
+# logistic-step 6 + binomial-step 6. aft counts
 # its censored-latent functional even though a replication that draws an empty
 # censored set contributes no rank there: the count is of functionals READ, not
 # of ranks collected, and an arm whose R varies by replication would otherwise
@@ -2988,9 +3006,25 @@ sbcMatrixConfigs <- c(
   "hetero",
   "hetero-aft",
   "monotone-leaf",
-  "monotone-joint"
+  "monotone-joint",
+  "logistic-step",
+  "binomial-step"
 )
-sbcMatrixFunctionals <- 7L + 7L + 10L + 3L + 4L + 6L + 9L + 8L + 10L + 10L + 10L
+sbcMatrixFunctionals <- sum(c(
+  gaussian = 7L,
+  `probit-k` = 7L,
+  ordinal = 10L,
+  nbinom = 3L,
+  t = 4L,
+  multinomial = 6L,
+  aft = 9L,
+  hetero = 8L,
+  `hetero-aft` = 10L,
+  `monotone-leaf` = 10L,
+  `monotone-joint` = 10L,
+  `logistic-step` = 6L,
+  `binomial-step` = 6L
+))
 sbcMatrixAlpha <- 0.05 / sbcMatrixFunctionals
 
 # The one-tree monotone arms and their twin are diagnostics, read per
@@ -3825,6 +3859,10 @@ if (sys.nframe() == 0L) {
     cfg
   } else if (which == "probit-k") {
     sbcConfigProbitK()
+  } else if (which %in% c("logistic-step", "binomial-step")) {
+    cfg <- sbcConfig(family = sub("-step$", "", which))
+    cfg$latentMethod <- "step"
+    cfg
   } else {
     sbcConfig(family = which)
   }
