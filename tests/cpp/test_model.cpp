@@ -7003,6 +7003,145 @@ static void testGPLeafVagueLimit() {
   printf("ok: gp leaf vague limit\n");
 }
 
+// The gp leaf at a row whose noise sigma^2 / w overflows, as a Polya-Gamma
+// latent below about 5.6e-309 makes it: row 2 at w 2e-310 with w z = 0.03,
+// z = 1.5e308. The score is the leaf's marginal over the rows with each
+// row's constant factor dropped, -0.5 log det(Sigma) - 0.5 log det(A)
+// + 0.5 h' A^-1 h with Sigma = s^2 C, A = Sigma^-1 + W / sigma^2 and
+// h = W z / sigma^2, coded here by elimination; over positive-weight members
+// it is the same over those rows. The draw's moments are f's posterior,
+// N(A^-1 h, A^-1), its mean at each member within 5 standard errors and its
+// variance within 6%. Under a vague prior the score is the k -> 0 expansion
+// with log(sigma^2 / w) formed from the logs, and the draw is finite.
+static void testGPLeafOverflowingNoise() {
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1};
+  leaf.initialize(f.store, columns, 1, f.theta, 256);
+
+  const size_t row = 2;
+  std::vector<double> w(f.w), z(f.z);
+  w[row] = 2e-310;
+  z[row] = 0.03 / w[row];
+  check(f.sigmaSq / w[row] == HUGE_VAL && std::isfinite(z[row]),
+        "gp overflow fixture: the row's noise overflows, its response is "
+        "finite");
+
+  const double s2 = (f.scale / f.k) * (f.scale / f.k);
+  const std::vector<double> kernel = gpFixtureKernel(f, leaf);
+  // Sigma^-1 by columns, then A over the rows in `in`
+  auto reference = [&](const std::vector<double>& weights,
+                       const std::vector<size_t>& in, std::vector<double>& mean,
+                       std::vector<double>& variance) {
+    const size_t m = in.size();
+    std::vector<double> sigma(m * m), inverse(m * m), column(m);
+    for (size_t a = 0; a < m; ++a)
+      for (size_t b = 0; b < m; ++b)
+        sigma[a * m + b] = s2 * kernel[in[a] * n + in[b]];
+    double logDetSigma = 0.0;
+    for (size_t b = 0; b < m; ++b) {
+      std::fill(column.begin(), column.end(), 0.0);
+      column[b] = 1.0;
+      logDetSigma = eliminate(sigma, m, column);
+      for (size_t a = 0; a < m; ++a) inverse[a * m + b] = column[a];
+    }
+    std::vector<double> h(m);
+    for (size_t a = 0; a < m; ++a) {
+      inverse[a * m + a] += weights[in[a]] / f.sigmaSq;
+      h[a] = weights[in[a]] * z[in[a]] / f.sigmaSq;
+    }
+    mean = h;
+    double logDetA = eliminate(inverse, m, mean);
+    variance.assign(m, 0.0);
+    for (size_t b = 0; b < m; ++b) {
+      std::fill(column.begin(), column.end(), 0.0);
+      column[b] = 1.0;
+      eliminate(inverse, m, column);
+      variance[b] = column[b];
+    }
+    double quadratic = 0.0;
+    for (size_t a = 0; a < m; ++a) quadratic += h[a] * mean[a];
+    return -0.5 * logDetSigma - 0.5 * logDetA + 0.5 * quadratic;
+  };
+  std::vector<size_t> all(n);
+  for (size_t i = 0; i < n; ++i) all[i] = i;
+  std::vector<double> mean, variance;
+  const double exact = reference(w, all, mean, variance);
+  const double score = leaf.logIntegratedLikelihoodForNode(
+    f.tree, z.data(), w.data(), f.k, f.sigmaSq, 0);
+  checkNear(score, exact, 1e-9 * (1.0 + std::fabs(exact)),
+            "gp score with an overflowing row is the precision-form marginal");
+
+  std::vector<double> wZero(w);
+  wZero[5] = 0.0;
+  std::vector<size_t> positive = {0, 1, 2, 3, 4, 6, 7};
+  std::vector<double> unusedMean, unusedVariance;
+  const double exactZero = reference(wZero, positive, unusedMean,
+                                     unusedVariance);
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, z.data(), wZero.data(),
+                                                f.k, f.sigmaSq, 0),
+            exactZero, 1e-9 * (1.0 + std::fabs(exactZero)),
+            "gp score with an overflowing row and a zero weight is the "
+            "positive rows' precision-form marginal");
+
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261216);
+  const int draws = 20000;
+  std::vector<double> fits(n), sum(n, 0.0), sumSquares(n, 0.0);
+  bool finite = true;
+  for (int d = 0; d < draws; ++d) {
+    leaf.beginTreeDraw(f.tree);
+    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
+      rng, f.tree, z.data(), w.data(), f.k, f.sigmaSq, 0, fits.data());
+    finite &= std::isfinite(stats.sumSquaredParams);
+    for (size_t i = 0; i < n; ++i) {
+      finite &= std::isfinite(fits[i]);
+      sum[i] += fits[i];
+      sumSquares[i] += fits[i] * fits[i];
+    }
+  }
+  bool momentsAgree = true;
+  for (size_t i = 0; i < n; ++i) {
+    double drawnMean = sum[i] / draws;
+    double drawnVariance = sumSquares[i] / draws - drawnMean * drawnMean;
+    momentsAgree &=
+      std::fabs(drawnMean - mean[i]) <= 5.0 * std::sqrt(variance[i] / draws) &&
+      std::fabs(drawnVariance / variance[i] - 1.0) <= 0.06;
+  }
+  check(finite && momentsAgree,
+        "gp draw with an overflowing row has the posterior's moments");
+
+  const double kVague = f.scale * 1.0e-160;
+  std::vector<double> unused(n, 0.0);
+  std::vector<double> c(kernel);
+  const double logDetC = eliminate(c, n, unused);
+  double logDetNoise = 0.0, zwz = 0.0;
+  for (size_t i = 0; i < n; ++i) {
+    logDetNoise += i == row ? std::log(f.sigmaSq) - std::log(w[i])
+                            : std::log(f.sigmaSq / w[i]);
+    zwz += w[i] * z[i] * z[i];
+  }
+  const double expansion = -static_cast<double>(n) *
+                             std::log(f.scale / kVague) -
+                           0.5 * logDetC + 0.5 * logDetNoise +
+                           0.5 * zwz / f.sigmaSq;
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, z.data(), w.data(),
+                                                kVague, f.sigmaSq, 0),
+            expansion, 1e-8 * std::fabs(expansion),
+            "vague gp score with an overflowing row is the k -> 0 expansion");
+  leaf.beginTreeDraw(f.tree);
+  leaf.drawFromPosteriorForNode(rng, f.tree, z.data(), w.data(), kVague,
+                                f.sigmaSq, 0, fits.data());
+  bool vagueFinite = true;
+  for (size_t i = 0; i < n; ++i) vagueFinite &= std::isfinite(fits[i]);
+  check(vagueFinite, "vague gp draw with an overflowing row is finite");
+  ext_rng_destroy(rng);
+
+  printf("ok: gp leaf overflowing noise\n");
+}
+
 // The gp leaf at k = +Inf, the other end from the vague limit, which a state
 // may hold under any k prior: the prior variance (scale / k)^2 is 0, so the
 // prior is not vague and the covariance form runs. The score is its limit, 0,
@@ -13163,6 +13302,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafSortedMembers();
   testGPLeafZeroWeights(rng);
   testGPLeafVagueLimit();
+  testGPLeafOverflowingNoise();
   testGPLeafAtInfiniteK();
   testGPLeafDrawAtEveryK();
   testGPLeafNoiseFormSwitch();

@@ -3777,7 +3777,9 @@ struct GPGaussianLeaf {
   /// its expansion as k -> 0, -n log(scale / k) - 0.5 log det C
   /// + 0.5 log det(sigma^2 W^-1) + 0.5 z'Wz / sigma^2, which the formula
   /// above meets to rounding at the threshold and which is -Inf at k = 0, the
-  /// constant leaf's value there.
+  /// constant leaf's value there. A leaf with a row whose noise sigma^2 / w
+  /// overflows, a Polya-Gamma latent below about 5.6e-309, is scored in
+  /// precision form (scoreInPrecisionForm), every other leaf as above.
   double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
                                         const double* weights, double k,
                                         double residualVariance,
@@ -3815,13 +3817,16 @@ struct GPGaussianLeaf {
       for (std::size_t a = 0; a < numObs * numObs; ++a)
         cholV_[a] *= kernelScale;
     }
+    if (!vague &&
+        noiseOverflows(members, nullptr, numObs, weights, residualVariance))
+      return scoreInPrecisionForm(members, nullptr, numObs, y, weights,
+                                  residualVariance);
     double logDetNoise = 0.0, responseSumOfSquares = 0.0;
     for (std::size_t r = 0; r < numObs; ++r) {
       std::size_t i = members[r];
       double w = weights == nullptr ? 1.0 : weights[i];
-      double noise = residualVariance / w;
-      logDetNoise += std::log(noise);
-      if (!vague) cholV_[r * numObs + r] += noise;
+      logDetNoise += logNoise(residualVariance, w);
+      if (!vague) cholV_[r * numObs + r] += residualVariance / w;
       responseSumOfSquares += w * y[i] * y[i];
     }
     vectorScratch_.resize(numObs);
@@ -4438,15 +4443,18 @@ private:
         cholV_[a * numPos + b] =
           kernel[positiveScratch_[a] * numObs + positiveScratch_[b]] *
           kernelScale;
+    if (!vague && noiseOverflows(members, positiveScratch_.data(), numPos,
+                                 weights, residualVariance))
+      return scoreInPrecisionForm(members, positiveScratch_.data(), numPos, y,
+                                  weights, residualVariance);
     // zero-weight members add nothing to z'Wz, so the positive subset's sum
     // is the full member set's
     double logDetNoise = 0.0, responseSumOfSquares = 0.0;
     for (std::size_t a = 0; a < numPos; ++a) {
       std::size_t i = members[positiveScratch_[a]];
       double w = weights[i];
-      double noise = residualVariance / w;
-      logDetNoise += std::log(noise);
-      if (!vague) cholV_[a * numPos + a] += noise;
+      logDetNoise += logNoise(residualVariance, w);
+      if (!vague) cholV_[a * numPos + a] += residualVariance / w;
       responseSumOfSquares += w * y[i] * y[i];
     }
     vectorScratch_.resize(numPos);
@@ -4454,6 +4462,83 @@ private:
       vectorScratch_[a] = y[members[positiveScratch_[a]]];
     return scoreFromKernel(numPos, vague, k, residualVariance, logDetNoise,
                            responseSumOfSquares);
+  }
+
+  /// log(sigma^2 / w), formed from the logarithms where sigma^2 / w
+  /// overflows, as it does at a precision w below about 5.6e-309 sigma^2.
+  static double logNoise(double residualVariance, double w) {
+    const double noise = residualVariance / w;
+    return noise != HUGE_VAL ? std::log(noise)
+                             : std::log(residualVariance) - std::log(w);
+  }
+
+  /// sqrt(sigma^2 / w), formed from the square roots where sigma^2 / w
+  /// overflows.
+  static double noiseSd(double residualVariance, double w) {
+    const double noise = residualVariance / w;
+    return noise != HUGE_VAL ? std::sqrt(noise)
+                             : std::sqrt(residualVariance) / std::sqrt(w);
+  }
+
+  /// Whether the noise variance sigma^2 / w overflows at any of \p numRows
+  /// rows, row a being member \p subset[a] (member a where \p subset is
+  /// null).
+  static bool noiseOverflows(const index_t* members, const std::size_t* subset,
+                             std::size_t numRows, const double* weights,
+                             double residualVariance) {
+    if (weights == nullptr) return false;
+    for (std::size_t a = 0; a < numRows; ++a) {
+      std::size_t i = members[subset != nullptr ? subset[a] : a];
+      if (residualVariance / weights[i] == HUGE_VAL) return true;
+    }
+    return false;
+  }
+
+  /// The score of scoreFromKernel's covariance form in precision form, for a
+  /// leaf with a row whose noise sigma^2 / w overflows: such a row is a
+  /// Gaussian observation of its fit with precision w / sigma^2 and linear
+  /// term w z / sigma^2, both finite as w -> 0 with w z held, where its noise
+  /// form cannot be carried. With R = diag(sqrt(w) / sigma) over the rows,
+  /// B = I + R s^2 C R, u = R z and h = W z / sigma^2 = R u,
+  ///   score = -0.5 log det B + 0.5 (R B^-1 u)' s^2 C h,
+  /// the same quantity: V = sigma^2 W^-1/2 B W^-1/2 and
+  /// z'Wz / sigma^2 - z'V^-1 z = u'(I - B^-1) u = u'B^-1 R s^2 C R u. Row a is
+  /// member \p subset[a] (member a where \p subset is null); cholV_ holds
+  /// s^2 C over the rows on entry and B's factor on return.
+  double scoreInPrecisionForm(const index_t* members,
+                              const std::size_t* subset, std::size_t numRows,
+                              const double* y, const double* weights,
+                              double residualVariance) const {
+    const double sigma = std::sqrt(residualVariance);
+    rootPrecision_.resize(numRows);
+    vectorScratch_.resize(numRows);
+    for (std::size_t a = 0; a < numRows; ++a) {
+      std::size_t i = members[subset != nullptr ? subset[a] : a];
+      rootPrecision_[a] = std::sqrt(weights[i]) / sigma;
+      vectorScratch_[a] = rootPrecision_[a] * y[i];
+    }
+    precisionScratch_.assign(numRows, 0.0);
+    for (std::size_t a = 0; a < numRows; ++a)
+      for (std::size_t b = 0; b < numRows; ++b)
+        precisionScratch_[a] += cholV_[a * numRows + b] *
+                                (rootPrecision_[b] * vectorScratch_[b]);
+    for (std::size_t a = 0; a < numRows; ++a) {
+      for (std::size_t b = 0; b < numRows; ++b)
+        cholV_[a * numRows + b] *= rootPrecision_[a] * rootPrecision_[b];
+      cholV_[a * numRows + a] += 1.0;
+    }
+    choleskyDecompose(cholV_.data(), numRows);
+    double halfLogDet = 0.0;
+    for (std::size_t a = 0; a < numRows; ++a)
+      halfLogDet += std::log(cholV_[a * numRows + a]);
+    solveLowerTriangular(cholV_.data(), numRows, vectorScratch_.data());
+    solveLowerTriangularTransposed(cholV_.data(), numRows,
+                                   vectorScratch_.data());
+    double quadraticForm = 0.0;
+    for (std::size_t a = 0; a < numRows; ++a)
+      quadraticForm +=
+        rootPrecision_[a] * vectorScratch_[a] * precisionScratch_[a];
+    return -halfLogDet + 0.5 * quadraticForm;
   }
 
   /// The score of a leaf's \p numRows scored rows from cholV_, holding
@@ -4521,7 +4606,8 @@ private:
   /// limit for the same normals, f = z - e0, the flat-prior posterior
   /// N(z, sigma^2 W_P^-1), with f0's normals drawn and left unused; a
   /// zero-weight row's conditional variance is infinite there, so it has no
-  /// finite limit and is NaN.
+  /// finite limit and is NaN. A leaf with a positive-weight row whose noise
+  /// sigma^2 / w overflows draws in precision form (drawInPrecisionForm).
   ///
   /// \p kernel and \p cholK are the members' C and its lower Cholesky
   /// factor; the draw is left in fScratch_ in member order.
@@ -4548,7 +4634,7 @@ private:
       fScratch_.assign(numObs, std::numeric_limits<double>::quiet_NaN());
       for (std::size_t r : positiveScratch_) {
         double w = weights == nullptr ? 1.0 : weights[members[r]];
-        fScratch_[r] = y[members[r]] - std::sqrt(residualVariance / w) *
+        fScratch_[r] = y[members[r]] - noiseSd(residualVariance, w) *
                                          ext_rng_simulateStandardNormal(rng);
       }
       return;
@@ -4562,6 +4648,12 @@ private:
       fScratch_[r] = s * value;
     }
     if (numPos == 0) return;
+    if (noiseOverflows(members, positiveScratch_.data(), numPos, weights,
+                       residualVariance)) {
+      drawInPrecisionForm(rng, members, numObs, numPos, y, weights,
+                          residualVariance, kernel, s2);
+      return;
+    }
 
     cholV_.resize(numPos * numPos);
     for (std::size_t a = 0; a < numPos; ++a)
@@ -4616,6 +4708,51 @@ private:
           value +=
             kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
       }
+      fScratch_[r] += s2 * value;
+    }
+  }
+
+  /// Matheron's rule in precision form, for a leaf with a positive-weight
+  /// row whose noise sigma^2 / w overflows (scoreInPrecisionForm): with
+  /// R = diag(sqrt(w) / sigma) and B = I + R s^2 C_PP R over P,
+  /// s^2 C_.P V^-1 (z - f0 - e0) = s^2 C_.P R B^-1 (R (z - f0) - e), e the
+  /// standard normals of which e0 = sigma W^-1/2 e, drawn in P's order as the
+  /// covariance form draws e0's. Adds the update to f0 in fScratch_.
+  void drawInPrecisionForm(ext_rng* rng, const index_t* members,
+                           std::size_t numObs, std::size_t numPos,
+                           const double* y, const double* weights,
+                           double residualVariance, const double* kernel,
+                           double s2) const {
+    const double sigma = std::sqrt(residualVariance);
+    rootPrecision_.resize(numPos);
+    for (std::size_t a = 0; a < numPos; ++a)
+      rootPrecision_[a] =
+        std::sqrt(weights[members[positiveScratch_[a]]]) / sigma;
+    cholV_.resize(numPos * numPos);
+    for (std::size_t a = 0; a < numPos; ++a) {
+      for (std::size_t b = 0; b < numPos; ++b)
+        cholV_[a * numPos + b] =
+          rootPrecision_[a] *
+          (s2 * kernel[positiveScratch_[a] * numObs + positiveScratch_[b]]) *
+          rootPrecision_[b];
+      cholV_[a * numPos + a] += 1.0;
+    }
+    choleskyDecompose(cholV_.data(), numPos);
+    vectorScratch_.resize(numPos);
+    for (std::size_t a = 0; a < numPos; ++a) {
+      std::size_t r = positiveScratch_[a];
+      vectorScratch_[a] = rootPrecision_[a] * (y[members[r]] - fScratch_[r]) -
+                          ext_rng_simulateStandardNormal(rng);
+    }
+    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
+    solveLowerTriangularTransposed(cholV_.data(), numPos,
+                                   vectorScratch_.data());
+    for (std::size_t a = 0; a < numPos; ++a)
+      vectorScratch_[a] *= rootPrecision_[a];
+    for (std::size_t r = 0; r < numObs; ++r) {
+      double value = 0.0;
+      for (std::size_t a = 0; a < numPos; ++a)
+        value += kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
       fScratch_[r] += s2 * value;
     }
   }
@@ -4687,6 +4824,8 @@ private:
   mutable std::vector<double> epsScratch_, fScratch_, vectorScratch_;
   // z - e0 over the positive-weight members, the noise form's leading term
   mutable std::vector<double> responseLessNoiseScratch_;
+  // the precision form's sqrt(w) / sigma by scored row, and s^2 C h
+  mutable std::vector<double> rootPrecision_, precisionScratch_;
   mutable std::vector<std::size_t> positiveScratch_;  // w > 0 member offsets
   // sortedMembers' scratch; capacity kept across calls
   mutable std::vector<index_t> memberScratch_;
