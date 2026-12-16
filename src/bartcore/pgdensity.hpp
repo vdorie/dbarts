@@ -56,6 +56,67 @@ inline constexpr double kLogTwoOverPi = -0x1.ce6bb25aa1316p-2;
 inline constexpr double kInf = std::numeric_limits<double>::infinity();
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
+// The second-order forms' tables, generated at 250 digits; regenerate rather than edit.
+/// Q_k = sum_{j >= 2} (pi^2 (j - 1/2)^2)^-k, k = 1..64 (index 0 unused), each the double
+/// nearest.
+inline constexpr double kQ[65] = {
+    0.0, 0x1.83f427774e381p-4, 0x1.3c0213e32c573p-9, 0x1.940c19cfeb8e5p-14,
+    0x1.18f750f3681abp-18, 0x1.90295f68011dep-23, 0x1.1f27fa6346f4dp-27, 0x1.9d34e93057e6fp-32,
+    0x1.299127573122bp-36, 0x1.acb84a3b48732p-41, 0x1.34e00cc683aa8p-45, 0x1.bd1522244f874p-50,
+    0x1.40ae99b05ea3cp-54, 0x1.ce1afa3218c1ep-59, 0x1.4cf30d8cc9346p-63, 0x1.dfc8b811b6940p-68,
+    0x1.59aff55a14072p-72, 0x1.f223c4183b8b7p-77, 0x1.66e9a964ff1d6p-81, 0x1.02994e563f036p-85,
+    0x1.74a4e6e4ee993p-90, 0x1.0c7e0f09fb3e1p-94, 0x1.82e6a1555b07ap-99, 0x1.16c3b5ebe180dp-103,
+    0x1.91b3fdbe073b7p-108, 0x1.216df7fc34aa1p-112, 0x1.a11253ae4565cp-117, 0x1.2c80ae934d343p-121,
+    0x1.b1072f0c5f0a7p-126, 0x1.37ffd8bd63e76p-130, 0x1.c1985211f7b3cp-135, 0x1.43ef9caabc545p-139,
+    0x1.d2cbb75f8d871p-144, 0x1.5054492ed8a77p-148, 0x1.e4a79424cdc4ap-153, 0x1.5d32574e77620p-157,
+    0x1.f7325a5e1bde1p-162, 0x1.6a8e6bdccf774p-166, 0x1.05395d9406066p-170, 0x1.786d59289c483p-175,
+    0x1.0f37d494d3352p-179, 0x1.86d420b993d93p-184, 0x1.19982d8b28b5fp-188, 0x1.95c7f51ee7f41p-193,
+    0x1.245e272425b1bp-197, 0x1.a54e3bcf791fbp-202, 0x1.2f8da4ba51c53p-206, 0x1.b56c8f1c68ba6p-211,
+    0x1.3b2aafbcd62b0p-215, 0x1.c628c036be26fp-220, 0x1.47397924752d5p-224, 0x1.d788d948d9dc8p-229,
+    0x1.53be5af6c67aep-233, 0x1.e9931fa47851cp-238, 0x1.60bdd9d8441f9p-242, 0x1.fc4e16060e257p-247,
+    0x1.6e3ca6adb93a5p-251, 0x1.07e03f77274e1p-255, 0x1.7c3fa04da917dp-260, 0x1.11f8af895ac4fp-264,
+    0x1.8acbd5424b1aap-269, 0x1.1c73fff2fb06fp-273, 0x1.99e6859cbdd92p-278, 0x1.2755f91c9c123p-282,
+    0x1.a99524da1a0c1p-287,
+};
+/// Q_k, k = 1..35 (index 0 unused), each the double-double nearest.
+inline constexpr dd::DD kQdd[36] = {
+    {0.0, 0.0}, {0x1.83f427774e381p-4, 0x1.2548c7c95d1eap-59},
+    {0x1.3c0213e32c573p-9, 0x1.da45e62af298cp-63}, {0x1.940c19cfeb8e5p-14, -0x1.1148f16014e42p-69},
+    {0x1.18f750f3681abp-18, 0x1.2e7fa5bce96c4p-72}, {0x1.90295f68011dep-23, 0x1.f125d2da6cfe0p-77},
+    {0x1.1f27fa6346f4dp-27, 0x1.34d0e37f70452p-81}, {0x1.9d34e93057e6fp-32, -0x1.6ff7cd5f10601p-88},
+    {0x1.299127573122bp-36, 0x1.c6b5d83560006p-90}, {0x1.acb84a3b48732p-41, -0x1.fa346e1ea4ca5p-95},
+    {0x1.34e00cc683aa8p-45, -0x1.f8fbd0be74c38p-100}, {0x1.bd1522244f874p-50, 0x1.1128e8ed2baf2p-106},
+    {0x1.40ae99b05ea3cp-54, -0x1.83ab1e8518a92p-108}, {0x1.ce1afa3218c1ep-59, 0x1.b297a8f13ad2cp-114},
+    {0x1.4cf30d8cc9346p-63, 0x1.e8c9193cde8e9p-118}, {0x1.dfc8b811b6940p-68, -0x1.761a3b6c2ad7bp-125},
+    {0x1.59aff55a14072p-72, -0x1.cae8d28e64660p-128}, {0x1.f223c4183b8b7p-77, 0x1.d49b7a0f7be1cp-131},
+    {0x1.66e9a964ff1d6p-81, -0x1.3140248497b7ep-135}, {0x1.02994e563f036p-85, 0x1.f92ab7b970f03p-139},
+    {0x1.74a4e6e4ee993p-90, -0x1.44a34f151bc46p-145}, {0x1.0c7e0f09fb3e1p-94, -0x1.53f984c0ab484p-150},
+    {0x1.82e6a1555b07ap-99, 0x1.9721af807b989p-153}, {0x1.16c3b5ebe180dp-103, -0x1.edfdffb0ca309p-160},
+    {0x1.91b3fdbe073b7p-108, -0x1.eb22a130f0733p-163}, {0x1.216df7fc34aa1p-112, 0x1.a50a212fe95b5p-167},
+    {0x1.a11253ae4565cp-117, -0x1.927b0876db241p-171}, {0x1.2c80ae934d343p-121, 0x1.ab9494f3cb4dbp-178},
+    {0x1.b1072f0c5f0a7p-126, 0x1.95779e5380878p-181}, {0x1.37ffd8bd63e76p-130, -0x1.75439375e0391p-185},
+    {0x1.c1985211f7b3cp-135, -0x1.a6cef957b344dp-189}, {0x1.43ef9caabc545p-139, 0x1.2206c570db009p-193},
+    {0x1.d2cbb75f8d871p-144, 0x1.0c05e337df56ap-198}, {0x1.5054492ed8a77p-148, -0x1.70d173bbe2d22p-209},
+    {0x1.e4a79424cdc4ap-153, 0x1.ee792c44ee3e8p-208}, {0x1.5d32574e77620p-157, 0x1.aba8f1ab26f62p-211},
+};
+/// pi^2 / 4 as a double-double (error at most 2^-105).
+inline constexpr dd::DD kPiSq4dd{0x1.3bd3cc9be45dep+1, 0x1.692b71366cc04p-53};
+/// The double just below 9 pi^2 / 4 = c'_2, a lower bound on it.
+inline constexpr double kC2Lo = 0x1.634e462f60e9ap+4;
+/// 1 / (k + 2)!, k = 0..15, each the double nearest.
+inline constexpr double kInvFact2[16] = {
+    0x1.0000000000000p-1, 0x1.5555555555555p-3, 0x1.5555555555555p-5, 0x1.1111111111111p-7,
+    0x1.6c16c16c16c17p-10, 0x1.a01a01a01a01ap-13, 0x1.a01a01a01a01ap-16, 0x1.71de3a556c734p-19,
+    0x1.27e4fb7789f5cp-22, 0x1.ae64567f544e4p-26, 0x1.1eed8eff8d898p-29, 0x1.6124613a86d09p-33,
+    0x1.93974a8c07c9dp-37, 0x1.ae7f3e733b81fp-41, 0x1.ae7f3e733b81fp-45, 0x1.952c77030ad4ap-49,
+};
+// End of the generated tables.
+
+/// The second-order form's polynomial runs to S_n / n for n at most 20.
+inline constexpr int kSecondNMax = 20;
+/// The second-order form serves nodes with |Delta| <= a_2 / 8.
+inline constexpr double kSecondTheta = 0.125;
+
 /// A computed radius r grown to cover the rounding of the up to about 120
 /// operations that formed it and any underflow.
 inline double up(double r) { return r * (1.0 + 0x1p-46) + 0x1p-1020; }
@@ -316,6 +377,50 @@ inline CBall clog1pMinus(CBall z) {
   return CBall{re, im, up(L.r + z.r + kU * (l1(L.re, L.im) + l1(re, im)))};
 }
 
+/// An upper bound on m^2 m^n / ((n + 2)! (1 - m / (n + 3))), the truncation of
+/// expm1(z) - z after n terms of z^2 sum_k z^k / (k + 2)! for |z| <= m; m^n is
+/// a running product, its roundings inside the factor 1 + 8 u. Requires
+/// 1 <= n <= 15 and m <= 1/2.
+inline double expm1mxTruncation(double m, int n) {
+  double mn = m;
+  for (int k = 1; k < n; ++k) mn *= m;
+  return m * m * mn * kInvFact2[n] / (1.0 - m / (n + 3)) * (1.0 + 8.0 * kU);
+}
+
+/// expm1(z) - z for m = |z| + r <= 1/2, as z^2 sum_k z^k / (k + 2)! by Horner
+/// in n terms (15 for m >= 2^-5, else ceil(60 / e) for m < 2^-e): the
+/// truncation by expm1mxTruncation, Horner's rounding below 8 u m^2, the
+/// input's radius through |g'(z)| = |e^z - 1| <= m e^m <= 1.6488 m.
+inline CBall cexpm1mx(CBall z) {
+  const double m = modUp(z.re, z.im) + z.r;
+  if (m == 0.0) return CBall{0.0, 0.0, 0.0};
+  int e;
+  std::frexp(m, &e);  // m < 2^e, e <= 0
+  const int n = (-e <= 4) ? 15 : (60 + (-e) - 1) / (-e);
+  double pr = kInvFact2[n - 1], pi = 0.0;
+  for (int k = n - 2; k >= 0; --k) {
+    // p <- 1 / (k + 2)! + z p
+    double tr = z.re * pr - z.im * pi;
+    double ti = z.re * pi + z.im * pr;
+    pr = kInvFact2[k] + tr;
+    pi = ti;
+  }
+  double z2r = z.re * z.re - z.im * z.im;
+  double z2i = 2.0 * z.re * z.im;
+  double r = m * m * 8.0 * kU + expm1mxTruncation(m, n) + z.r * m * 1.6488 * (1.0 + 4.0 * kU);
+  return CBall{z2r * pr - z2i * pi, z2r * pi + z2i * pr, up(r)};
+}
+
+/// An upper bound on s2 r^(N-1) / ((N + 1) (1 - r)), the truncation of the
+/// second-order form's polynomial P after its S_N / N term at |Delta| / a_2
+/// <= r, given s2 >= S_2; r^(N-1) is a running product, its roundings inside
+/// the factor 1 + 8 u and up(). Requires r < 1 and N >= 2.
+inline double secondOrderTailBound(double r, int N, double s2) {
+  double rp = r;
+  for (int k = 2; k < N; ++k) rp *= r;
+  return up(s2 * rp / ((N + 1) * (1.0 - r)) * (1.0 + 8.0 * kU));
+}
+
 /// An upper bound on the log of a sum of exp(v_i), each v_i an upper bound.
 class LogSumExpUpper {
  public:
@@ -515,6 +620,24 @@ inline double logCoshSqrt(double W, double& err) {
 // -b D with D = log cosh w - log cosh w0 in the cancellation-free form
 // log1p(expm1(delta) (1 - e^{-(w + w0)}) / (1 + e^{-2 w0})),
 // delta = Delta / (w + w0).
+//
+// Near the saddle two second-order forms remove the first-order term exactly,
+// so the node's rounding scales with |E| rather than with b |Delta|. For
+// W0 < 1, with a_j = pi^2 (j - 1/2)^2 + W0, T1 = sum_j 1 / a_j and
+// S_n = sum_{j >= 2} a_j^-n,
+//
+//   E = c Delta - b [l(Delta / a_1) - Delta^2 P(-Delta)],  c = 2 x - b T1,
+//   l(z) = log1p(z) - z,  P(s) = sum_{n >= 2} (S_n / n) s^(n - 2),
+//
+// at |Delta| <= a_2 / 8; for w0 >= 1, with sigma0 = 1 / (1 + e^{2 w0}),
+//
+//   E = 2 x delta^2 + ct delta - b l(sigma0 m) - b sigma0 g(-2 delta),
+//   m = expm1(-2 delta),  g(z) = expm1(z) - z,  ct = 4 x w0 - b tanh w0,
+//
+// at |delta| <= 1/4. Both are on the branch continuous from y = 0.
+
+/// The form a target's node exponent was formed by.
+enum class NodeForm { kSecondOrder, kLeanSecondOrder, kLean, kDirect };
 
 class TargetDensity {
  public:
@@ -539,8 +662,19 @@ class TargetDensity {
   double tiltedVariance() const { return vt_; }
   Enclosure lead() const { return lead_; }
 
-  /// The node exponent 2 x Delta + log(L(t) / L(t0)) at y > 0.
-  CBall nodeExponent(double y) const;
+  /// The node exponent 2 x Delta + log(L(t) / L(t0)) at y > 0; the form that
+  /// formed it is stored in *form when form is not null.
+  CBall nodeExponent(double y, NodeForm* form = nullptr) const;
+  /// Whether the second-order form's coefficients are formed at this point
+  /// (W0 < 1), and its coefficient c = 2 x - b T1(W0) and S_n / n,
+  /// 2 <= n <= kSecondNMax, as balls.
+  bool secondOrder() const { return second_; }
+  RBall secondOrderSlope() const { return c_; }
+  RBall secondOrderCoefficient(int n) const { return sigma_[n]; }
+  /// Whether the lean second-order form's coefficient is formed at this
+  /// point (w0 >= 1), and that coefficient ct = 4 x w0 - b tanh w0 as a ball.
+  bool leanSecondOrder() const { return leanSecond_; }
+  RBall leanSecondOrderSlope() const { return ct_; }
   /// The direct form's D, for the branch and as a fallback.
   CBall directD(CBall w) const;
 
@@ -559,6 +693,13 @@ class TargetDensity {
  private:
   double cellLogMajorDirect(double u, double ya, double yb) const;
   double sPrime() const { return rho2_ - W0_; }
+  /// Forms c, a_1, a_2's lower bound and the S_n / n balls; leaves second_
+  /// false when an input is out of range or a value is not finite.
+  void prepareSecondOrder();
+  /// Forms ct; leaves leanSecond_ false likewise.
+  void prepareLeanSecondOrder();
+  CBall nodeSecond(double dre, double dim) const;
+  CBall nodeLeanSecond(CBall delta) const;
 
   double b_ = 1.0;
   double a_ = 0.0;
@@ -573,6 +714,14 @@ class TargetDensity {
   RBall sigma0_{0.0, 0.0};       // 1 / (1 + e^{2 w0}), for w0 >= 1
   RBall c1_{0.0, 0.0};           // 4 x w0 - b, for w0 >= 1
   bool lean_ = false;
+  bool second_ = false;          // the second-order form's coefficients formed
+  RBall c_{0.0, 0.0};            // 2 x - b T1(W0)
+  double a1hi_ = 0.0;            // the high word of a_1 = pi^2 / 4 + W0
+  double a2lo_ = 0.0;            // a lower bound on a_2 = 9 pi^2 / 4 + W0
+  RBall sigma_[kSecondNMax + 1] = {};  // S_n / n, 2 <= n <= kSecondNMax
+  double s2up_ = 0.0;            // an upper bound on S_2
+  bool leanSecond_ = false;      // the lean second-order form's coefficient formed
+  RBall ct_{0.0, 0.0};           // 4 x w0 - b tanh w0
   CBall lambda0_{0.0, 0.0, 0.0}; // log cosh w0, real
   double logCosh0_ = 0.0;        // an upper bound of log cosh w0
   double logCosh0Err_ = 0.0;
@@ -743,6 +892,9 @@ inline void TargetDensity::prepare(double x) {
     invDen_ = CBall{0.5, 0.5 * t, up(0.5 * std::fabs(t) * (kLibRelErr + kU))};
     lean_ = false;
   }
+  second_ = leanSecond_ = false;
+  if (lean_) prepareLeanSecondOrder();
+  else prepareSecondOrder();
   double lerr;
   double lc = logCoshSqrt(W0_, lerr);
   lambda0_ = CBall{lc, 0.0, lerr};
@@ -798,6 +950,112 @@ inline void TargetDensity::prepare(double x) {
   prepared_ = true;
 }
 
+inline void TargetDensity::prepareSecondOrder() {
+  if (!(2.0 * x_ < 0x1p900 && b_ < 0x1p900)) return;
+  const dd::DD a1 = dd::add(kPiSq4dd, W0_);
+  // q >= |W0| / c'_2, at most 0.11105 over the saddle's range; below 1/8 the
+  // series for S_1 needs M1 <= 35 terms of kQdd for q^M1 <= 2^-105
+  const double q = std::fabs(W0_) / kC2Lo * (1.0 + 4.0 * kU);
+  if (!(q < 0.125)) return;
+  int M1 = 1;
+  if (q > 0.0) {
+    int e;
+    std::frexp(q, &e);  // q < 2^e, e <= -3
+    M1 = (105 + (-e) - 1) / (-e);
+  }
+  // S_1 = sum_m Q_{m+1} (-W0)^m by Horner in double-double
+  dd::DD p = kQdd[M1];
+  for (int m = M1 - 2; m >= 0; --m) p = dd::add(kQdd[m + 1], dd::mul(p, -W0_));
+  // b T1 = b / a_1 + b S_1, and c = 2 x - b T1
+  const dd::DD BT = dd::add(dd::div(dd::DD{b_, 0.0}, a1), dd::mul(p, b_));
+  const dd::DD C = dd::add(dd::neg(BT), 2.0 * x_);
+  const double cm = C.hi + C.lo;
+  const double cr = up(kU * std::fabs(cm) + 0x1p-94 * (2.0 * x_ + std::fabs(BT.hi)) + 0x1p-1000);
+  a1hi_ = a1.hi;
+  a2lo_ = (kC2Lo + W0_) * (1.0 - 2.0 * kU);
+  // S_n = sum_m binom(n + m - 1, m) (-W0)^m Q_{n+m}: each later term at most
+  // rho_m = q (n + m) / (m + 1) times the last, so the rest after the last
+  // term t is at most |t| rho / (1 - rho); the sum's rounding at most
+  // (8 M + 8) u of the terms' magnitudes over M terms
+  for (int n = 2; n <= kSecondNMax; ++n) {
+    double v = 1.0, s = 0.0, mag = 0.0, rest = 0.0;
+    int m = 0;
+    for (;;) {
+      const double t = v * kQ[n + m];
+      s += t;
+      mag += std::fabs(t);
+      if (t == 0.0) break;
+      const double rho = q * (n + m) / (m + 1) * (1.0 + 4.0 * kU);
+      if (rho < 0.5 && std::fabs(t) * rho / (1.0 - rho) <= 0x1p-60 * mag) {
+        rest = 2.0 * std::fabs(t) * rho / (1.0 - rho);
+        break;
+      }
+      if (++m + n > 64) return;
+      v = v * (-W0_) * (n + m - 1) / m;
+    }
+    const double rS = up((8.0 * (m + 1) + 8.0) * kU * mag + rest);
+    if (!std::isfinite(rS)) return;
+    const double sn = s / n;
+    sigma_[n] = RBall{sn, up(rS / n + kU * std::fabs(sn))};
+    if (n == 2) s2up_ = s + rS;
+  }
+  if (!(std::isfinite(cm) && std::isfinite(cr))) return;
+  c_ = RBall{cm, cr};
+  second_ = true;
+}
+
+inline void TargetDensity::prepareLeanSecondOrder() {
+  if (!(4.0 * x_ * w0_ < 0x1p900 && b_ < 0x1p900)) return;
+  // ct = 4 x w0 - b + 2 b sigma0; past w0 = 325, 0 < 2 b sigma0 < 2 b 2^-937
+  // is dropped and charged
+  dd::DD C = dd::add(dd::twoProd(4.0 * x_, w0_), -b_);
+  double extra = 0.0;
+  if (w0_ <= 325.0) {
+    const dd::DD e = dd::exp(dd::DD{-2.0 * w0_, 0.0});
+    const dd::DD s0 = dd::div(e, dd::add(e, 1.0));
+    C = dd::add(C, dd::mul(s0, 2.0 * b_));
+  } else {
+    extra = 2.0 * b_ * 0x1p-937;
+  }
+  const double m = C.hi + C.lo;
+  const double r = up(kU * std::fabs(m) + 0x1p-94 * (4.0 * x_ * w0_ + b_) + extra + 0x1p-1000);
+  if (!(std::isfinite(m) && std::isfinite(r))) return;
+  ct_ = RBall{m, r};
+  leanSecond_ = true;
+}
+
+inline CBall TargetDensity::nodeSecond(double dre, double dim) const {
+  // l(Delta / a_1), the head j = 1, by the quotient by a_1's high word
+  const double zr = dre / a1hi_, zi = dim / a1hi_;
+  const CBall H = clog1pMinus(CBall{zr, zi, up(2.25 * kU * modUp(zr, zi))});
+  // the tail P(-Delta) to the least N whose truncation is below 2^-60 of S_2
+  const double r = modUp(dre, dim) / a2lo_ * (1.0 + 4.0 * kU);  // >= |Delta| / a_2
+  int N = 2;
+  double rp = r;  // r^(N - 1)
+  while (N < kSecondNMax && rp / ((N + 1) * (1.0 - r)) > 0x1p-60) {
+    ++N;
+    rp *= r;
+  }
+  const CBall s{-dre, -dim, 0.0};
+  CBall p{sigma_[N].m, 0.0, sigma_[N].r};
+  for (int n = N - 1; n >= 2; --n) p = cadd(CBall{sigma_[n].m, 0.0, sigma_[n].r}, cmul(s, p));
+  p.r = up(p.r + secondOrderTailBound(r, N, s2up_));
+  const CBall D{dre, dim, 0.0};
+  const CBall R = csub(H, cmul(cmul(D, D), p));
+  return csub(cmulReal(D, c_), cmulReal(R, RBall{b_, 0.0}));
+}
+
+inline CBall TargetDensity::nodeLeanSecond(CBall delta) const {
+  const CBall z{-2.0 * delta.re, -2.0 * delta.im, 2.0 * delta.r};
+  const CBall L = clog1pMinus(cmulReal(cexpm1(z), sigma0_));
+  const CBall g = cexpm1mx(z);
+  const CBall t1 = cmulReal(cmul(delta, delta), RBall{2.0 * x_, 0.0});
+  const CBall t2 = cmulReal(delta, ct_);
+  const CBall t3 = cmulReal(L, RBall{b_, 0.0});
+  const CBall t4 = cmulReal(cmulReal(g, sigma0_), RBall{b_, 0.0});
+  return csub(csub(cadd(t1, t2), t3), t4);
+}
+
 inline CBall TargetDensity::directD(CBall w) const {
   // lambda(w) - lambda(w0), lambda(w) = w - log 2 + log1p(e^{-2w})
   CBall m2w{-2.0 * w.re, -2.0 * w.im, 2.0 * w.r};
@@ -809,10 +1067,14 @@ inline CBall TargetDensity::directD(CBall w) const {
   return csub(lw, lambda0_);
 }
 
-inline CBall TargetDensity::nodeExponent(double y) const {
+inline CBall TargetDensity::nodeExponent(double y, NodeForm* form) const {
   // Delta = -y^2 + 2 i rho y, exact; W = W0 + Delta, real part rounded.
   double dre = -y * y;
   double dim = 2.0 * rho_ * y;
+  if (second_ && modUp(dre, dim) <= kSecondTheta * a2lo_) {
+    if (form) *form = NodeForm::kSecondOrder;
+    return nodeSecond(dre, dim);
+  }
   double wre = W0_ + dre;
   CBall W{wre, dim, kU * std::fabs(wre)};
   CBall w = csqrtUpper(W);
@@ -820,6 +1082,11 @@ inline CBall TargetDensity::nodeExponent(double y) const {
   s.r = up(w.r + kU * l1(s.re, s.im));
   CBall delta = cdiv(CBall{dre, dim, 0.0}, s);
   if (lean_) {
+    if (leanSecond_ && modUp(delta.re, delta.im) + delta.r <= 0.25) {
+      if (form) *form = NodeForm::kLeanSecondOrder;
+      return nodeLeanSecond(delta);
+    }
+    if (form) *form = NodeForm::kLean;
     // D = delta + log1p(sigma0 expm1(-2 delta)), delta = w - w0, and
     // 2 x Delta - b delta = delta (2 x delta + 4 x w0 - b), so
     // E = 2 x delta^2 + c1 delta - b log1p(sigma0 expm1(-2 delta)); the
@@ -833,6 +1100,7 @@ inline CBall TargetDensity::nodeExponent(double y) const {
     CBall t3 = cmulReal(L, RBall{b_, 0.0});
     return csub(cadd(t1, t2), t3);
   }
+  if (form) *form = NodeForm::kDirect;
   CBall em = cexpm1(delta);
   CBall ems = cexpm1(CBall{-s.re, -s.im, s.r});
   CBall om{-ems.re, -ems.im, ems.r};  // 1 - e^{-s}

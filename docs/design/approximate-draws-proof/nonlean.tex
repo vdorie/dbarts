@@ -1,0 +1,410 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.5em}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Remark}
+\newcommand{\PG}{\mathrm{PG}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Lt}{\widetilde L}
+\newcommand{\fl}{\mathrm{fl}}
+\newcommand{\Log}{\mathrm{Log}}
+\newcommand{\lop}{\mathrm{log1p}}
+\newcommand{\emo}{\mathrm{expm1}}
+\newcommand{\up}{\mathrm{up}}
+\title{The target's node in second-order form:\\ a rounding bound that does not grow with the shape}
+\author{dbarts}
+\date{2026-12-15 (draft section for the evaluator note)}
+\begin{document}
+\maketitle
+
+\noindent\emph{Placement.} Sections~\ref{sec:so} and~\ref{sec:lso} slot into the evaluator note
+(``The engine's certified Polya-Gamma evaluator'', cited here as \emph{the evaluator note}) after its Section ``The
+target's node in the lean form'', in its notation: $u=2^{-53}$, $u_L=2^{-51}$, the assumptions (A1), (A2$_{\mathrm
+s}$), (A3), the complex ball rules of its Section ``Arithmetic'', $\|m\|^+$, $\up(r)=r(1+2^{-46})+2^{-1020}$ and its
+underflow convention. \emph{The note} is the proof note it cites; \emph{the header} is the double-double header the
+engine uses. Section~\ref{sec:new} lists what is new and what is reused.
+
+\section{Why}\label{sec:why}
+
+On the contour $z=\rho+iy$ the target's node exponent is $E=2x\Delta-b\mathcal D$, $\Delta=-y^2+2i\rho y$,
+$\mathcal D=\log\cosh w-\log\cosh w_0$ on the continuous branch. For $w_0<1$ the engine forms $\mathcal D$ as a ball by
+the note's cancellation-free form and charges $b\,r_{\mathcal D}$ with $r_{\mathcal D}\approx u|\mathcal D|$. At the
+nodes that carry the sum, $|\Delta|$ is of order $(bT_2)^{-1/2}$ and $|\mathcal D|\approx T_1|\Delta|$ (the $T_n$
+below), so $b\,r_{\mathcal D}$ is of order $u\sqrt b$: the first-order terms $2x\Delta$ and $bT_1\Delta$ cancel in
+$E$ (the saddle equation), but each is rounded on its own. At $b=10^6$, $\psi=0$ this is $7.2\times10^{-12}$ of
+log~$f$'s radius and a step floor of $2.95\times10^{-11}$, past dec-B606's $2.3\times10^{-11}$ (measured by the
+engine in the part~2 review). The lean form has the same defect where $w_0$ is near 1: its $c_1\delta$ and
+$b\,\lop(\sigma_0\emo(-2\delta))$ are each about $2b\sigma_0|\delta|$, of order $\sigma_0\sqrt b$, and cancel; log~$f$'s radius
+from lean nodes alone is $1.65\times10^{-12}$ at $b=10^6$, $|\psi|=2.01$ (a step floor of $7.4\times10^{-12}$ if the
+other nodes were exact), $5.3\times10^{-12}$ at $10^7$ and $1.65\times10^{-11}$ at $10^8$ (the Python model of the
+engine below), growing as $\sqrt b$ and crossing dec-B606's bound near $b=10^7$. Both forms below remove the
+first-order term exactly, so every term left is of the order of $|E|$ itself at those nodes.
+
+\section{The non-lean node in second-order form}\label{sec:so}
+
+\paragraph{Notation.} $c'_j=\pi^2(j-\frac12)^2$ for $j\ge1$. Throughout this section $W_0>-\pi^2/4$ (the engine's
+$W_0\ge-v_{\max}^2$, $v_{\max}=\texttt{0x1.91ffp+0}<\pi/2$), $a_j=c'_j+W_0>0$, $T_1=\sum_{j\ge1}a_j^{-1}$,
+$S_n=\sum_{j\ge2}a_j^{-n}$ ($n\ge1$), $Q_k=\sum_{j\ge2}c_j'^{-k}$ ($k\ge1$), and $l(z)=\Log(1+z)-z$ with the
+principal $\Log$. Numbers used below: $a_1\ge\pi^2/4-v_{\max}^2\ge1.5676\times10^{-3}$, so $1/a_1\le638$;
+$a_2\ge c'_2-v_{\max}^2\ge19.74$; $q_{\max}=v_{\max}^2/c'_2\le0.11105<\frac18$.
+
+\begin{lemma}[Product and $T_1$]\label{lem:prod}
+For every $W\in\mathbb C$, $\cosh\sqrt W=\prod_{j\ge1}(1+W/c'_j)$, the product converging absolutely and uniformly on
+compact sets ($\sqrt W$ either root). For $W_0>-\pi^2/4$, $T_1=\tanh(w_0)/(2w_0)$ if $W_0=w_0^2>0$, $\frac12$ if
+$W_0=0$, and $\tan(v)/(2v)$ if $W_0=-v^2<0$; that is, $T_1=\frac{d}{dW}\log\cosh\sqrt W$ at $W_0$.
+\end{lemma}
+\begin{proof}
+$\cos\zeta=\prod_{n\ge1}(1-4\zeta^2/((2n-1)^2\pi^2))$ for every complex $\zeta$ \cite[4.22.2]{dlmf}. Put
+$\zeta=i\sqrt W$: $\cos(i\sqrt W)=\cosh\sqrt W$, $-4\zeta^2/((2n-1)^2\pi^2)=W/c'_n$, as $c'_n=\pi^2(2n-1)^2/4$. Both
+sides are even in $\sqrt W$, so the root does not matter. $\sum_j|W|/c'_j<\infty$ uniformly on compact sets gives the
+convergence. Off the zeros $W=-c'_j$, the logarithmic derivative of a locally uniformly convergent product of
+nonvanishing factors is the sum of the factors' logarithmic derivatives, here $\sum_j1/(c'_j+W)$, locally uniformly
+convergent. At $W_0>-c'_1$ that is $T_1$; on the other side it is $\tanh(\sqrt W)/(2\sqrt W)$ for $W>0$, $\frac{d}{dW}
+\log\cos\sqrt{-W}=\tan(v)/(2v)$ for $W=-v^2$, and the common limit $\frac12$ at $0$.
+\end{proof}
+
+\begin{proposition}[Second-order form]\label{prop:so}
+Let $W_0>-\pi^2/4$, $\rho>0$, $y\in\R$, $\Delta=-y^2+2i\rho y$. The continuous branch of $\log\cosh w-\log\cosh w_0$
+along the contour that vanishes at $y=0$ is
+\[
+\mathcal D=\sum_{j\ge1}\Log\Bigl(1+\frac\Delta{a_j}\Bigr),
+\]
+each principal and the series absolutely convergent. Hence, with $c=2x-bT_1$,
+\[
+E=c\Delta-bR,\qquad R=\sum_{j\ge1}l(\Delta/a_j)=l(\Delta/a_1)-\Delta^2P(-\Delta),\qquad
+P(s)=\sum_{n\ge2}\frac{S_n}n\,s^{n-2},
+\]
+the second expression for $R$ holding when $|\Delta|<a_2$, with $P$'s series absolutely convergent there.
+\end{proposition}
+\begin{proof}
+Each factor is $1+\Delta/a_j=(a_j-y^2+2i\rho y)/a_j$, with imaginary part $2\rho y/a_j\ne0$ for $y\ne0$ and value 1 at
+$y=0$; so it never meets $(-\infty,0]$ and its principal $\Log$ is continuous in $y$. For a compact set of $y$,
+$|\Delta|/a_j\le\frac12$ for all $j\ge J$ with $J$ fixed, and there $|\Log(1+z)|\le|z|/(1-|z|)\le2|z|$; as $\sum_j1/a_j<
+\infty$, the series $\widetilde{\mathcal D}=\sum_j\Log(1+\Delta/a_j)$ converges absolutely and uniformly on the compact
+set, so $\widetilde{\mathcal D}$ is continuous in $y$, $\widetilde{\mathcal D}(0)=0$, and
+$\exp\widetilde{\mathcal D}=\prod_j(1+\Delta/a_j)=\prod_j\frac{1+W/c'_j}{1+W_0/c'_j}=\prod_j(1+W/c'_j)\big/\prod_j(1+W_0/c'_j)=\cosh w/\cosh w_0$ by
+Lemma~\ref{lem:prod} ($W=W_0+\Delta$; both products converge absolutely and the second has no zero factor, so the
+quotient of the products is the product of the quotients). So $\widetilde{\mathcal D}$ is a continuous logarithm of
+$\cosh w/\cosh w_0$ along the contour, which never vanishes there (no factor does). Two continuous logarithms of one
+nonvanishing continuous function on an interval differ by a continuous function into $2\pi i\mathbb Z$, a constant;
+both vanish at $y=0$. So $\widetilde{\mathcal D}=\mathcal D$, the branch the note's ``Cancellation-free node'' names.
+
+$\Log(1+\Delta/a_j)=\Delta/a_j+l(\Delta/a_j)$, and $\sum_j\Delta/a_j=T_1\Delta$ converges absolutely, so $\sum_j
+l(\Delta/a_j)$ does too and $\mathcal D=T_1\Delta+R$; then $E=2x\Delta-b\mathcal D=c\Delta-bR$. For $j\ge2$,
+$|\Delta/a_j|\le|\Delta|/a_2=:r<1$ ($a_j$ increases in $j$), and $l(z)=-\sum_{n\ge2}(-z)^n/n$ for $|z|<1$. The double
+series $\sum_{j\ge2}\sum_{n\ge2}|\Delta/a_j|^n/n$ is at most $\sum_{j\ge2}|\Delta/a_j|^2/(2(1-r))<\infty$, so it
+may be summed in either order: $\sum_{j\ge2}l(\Delta/a_j)=-\sum_{n\ge2}S_n(-\Delta)^n/n=-\Delta^2P(-\Delta)$.
+\end{proof}
+This is the form the part~2 review proposed, $E=(2x-b\lambda'(W_0))\Delta-b[\mathcal D-\lambda'(W_0)\Delta]$, with
+$\lambda(W)=\log\cosh\sqrt W$; the proposition supplies the remainder in a form computable to relative accuracy (the
+head $j=1$ in closed form, the rest a power series in $\Delta$ with fixed coefficients), and the branch without the
+direct form's branch integer.
+
+\begin{lemma}[Truncation of $P$]\label{lem:trunc}
+For $r=|\Delta|/a_2<1$ and $N\ge2$,
+$\bigl|P(-\Delta)-\sum_{n=2}^N\frac{S_n}n(-\Delta)^{n-2}\bigr|\le S_2\,r^{N-1}/((N+1)(1-r))$.
+\end{lemma}
+\begin{proof}
+$S_n=\sum_{j\ge2}a_j^{-2}a_j^{-(n-2)}\le a_2^{-(n-2)}S_2$, so the dropped terms are at most
+$\sum_{n\ge N+1}S_2r^{n-2}/n\le S_2(N+1)^{-1}\sum_{n\ge N+1}r^{n-2}=S_2r^{N-1}/((N+1)(1-r))$.
+\end{proof}
+
+\begin{lemma}[$S_n$ by a series in $W_0$]\label{lem:sn}
+Let $q\ge|W_0|/c'_2$, $q<1$, and $n\ge1$. Then $S_n=\sum_{m\ge0}t_m$, $t_m=\binom{n+m-1}m(-W_0)^mQ_{n+m}$, with
+$\sum_m|t_m|=S_n(-|W_0|)$; $|t_{m+1}|\le\rho_m|t_m|$ with $\rho_m=q(n+m)/(m+1)$ nonincreasing in $m$, so for
+$\rho_m<1$ the terms after $t_m$ sum to at most $|t_m|\rho_m/(1-\rho_m)$ in modulus. And
+$Q_k=(2^{2k}-1)\zeta(2k)/\pi^{2k}-(4/\pi^2)^k$.
+\end{lemma}
+\begin{proof}
+For $j\ge2$, $|W_0|/c'_j\le q<1$, and the binomial series gives $a_j^{-n}=c_j'^{-n}(1+W_0/c'_j)^{-n}=\sum_m\binom{n+m-1}m
+(-W_0)^mc_j'^{-n-m}$. With every term replaced by its modulus the double sum over $j\ge2$, $m\ge0$ is $\sum_{j\ge2}
+(c'_j-|W_0|)^{-n}=S_n(-|W_0|)<\infty$, so the order of summation may be exchanged, giving $S_n=\sum_mt_m$ and
+$\sum_m|t_m|=S_n(-|W_0|)$. Since $Q_{k+1}=\sum_{j\ge2}c_j'^{-k}c_j'^{-1}\le Q_k/c'_2$, $|t_{m+1}|/|t_m|=|W_0|
+\frac{n+m}{m+1}Q_{n+m+1}/Q_{n+m}\le\rho_m$. $\rho_{m+1}\le\rho_m$ is $(n+m+1)(m+1)\le(n+m)(m+2)$, that is $m+1\le
+n+m$, true for $n\ge1$; so $|t_{m+i}|\le\rho_m^i|t_m|$ and the rest is at most $|t_m|\sum_{i\ge1}\rho_m^i$. Last,
+$\sum_{j\ge1}c_j'^{-k}=(4/\pi^2)^k\sum_{j\ge1}(2j-1)^{-2k}=(4/\pi^2)^k(1-2^{-2k})\zeta(2k)$ (the odd terms of
+$\zeta(2k)$), and the $j=1$ term is $(4/\pi^2)^k$.
+\end{proof}
+The difference for $Q_k$ cancels about $0.95k$ decimal digits ($Q_k\approx(9\pi^2/4)^{-k}$ against
+$(4/\pi^2)^k$): the table is computed at 250 digits and checked against the direct sum over $2\le j\le400$ for
+$k\ge8$. (A 60-digit table, tried first, was wrong from $k=45$.)
+
+\paragraph{The coefficient balls.} For $n=2,\dots,N_{\max}$ ($N_{\max}=20$) the engine forms, in double, with
+$\hat q=\fl(\fl(|W_0|/\underline{c}'_2)(1+4u))$, $\underline c'_2$ the double just below $c'_2$:
+$v_0=1$, $v_m=\fl(\fl(\fl(v_{m-1}\cdot(-W_0))\cdot(n+m-1))/m)$, $\hat t_m=\fl(v_m\hat Q_{n+m})$ ($\hat Q_k$ the
+double nearest $Q_k$), the running sums $\hat s$ of $\hat t_m$ and $\mu$ of $|\hat t_m|$, and
+$\hat\rho_m=\fl(\fl(\hat q(n+m)/(m+1))(1+4u))$; it stops after the first $m=M-1$ with $\hat t_m=0$, or with
+$\hat\rho_m<\frac12$ and $|\hat t_m|\hat\rho_m/(1-\hat\rho_m)\le2^{-60}\mu$. The ball is
+\[
+\hat S_n=\bigl(\hat s,\ \up\bigl((8M+8)u\,\mu+2|\hat t_{M-1}|\hat\rho_{M-1}/(1-\hat\rho_{M-1})\bigr)\bigr),
+\qquad \sigma_n=\bigl(\fl(\hat s/n),\ \up(r_{S_n}/n+u|\fl(\hat s/n)|)\bigr).
+\]
+\begin{lemma}\label{lem:snball}
+$\hat S_n$ contains $S_n$ and $\sigma_n$ contains $S_n/n$, whenever $(4M+4)u\le2^{-40}$.
+\end{lemma}
+\begin{proof}
+$\hat q\ge|W_0|/c'_2$: the quotient by $\underline c'_2\le c'_2$ is rounded by at most $u$ relative and the factor
+$1+4u$ with its own rounding more than covers it; likewise $\hat\rho_m\ge\rho_m$. By the standard model (A1) and the
+$\gamma_n$ bounds \cite{higham}, $v_m=\binom{n+m-1}m(-W_0)^m(1+\theta_{3m})$, $\hat Q_k=Q_k(1+\theta_1)$, so $\hat t_m=t_m
+(1+\theta_{3m+2})$, $|\theta_k|\le\gamma_k=ku/(1-ku)$; recursive summation of $M$ terms gives $\hat s=\sum_m\hat
+t_m(1+\theta^{(m)}_{M-1})$, each $|\theta^{(m)}_{M-1}|\le\gamma_{M-1}$ (each partial sum is rounded once). So $|\hat s-\sum_{m<M}t_m|\le\gamma_{4M+1}\sum_{m<M}|t_m|$ (as
+$3m+2+M-1\le4M+1$), and $\sum|t_m|\le(1+\gamma_{3M})\sum|\hat t_m|\le(1+\gamma_{3M})\mu/(1-\gamma_{M})$. Under the
+stated condition the product of these factors is below $(8M+8)u$. The rest after $t_{M-1}$ is at most
+$|t_{M-1}|\rho/(1-\rho)$ by Lemma~\ref{lem:sn}, and $|t_{M-1}|\le(1+\gamma_{3M})|\hat t_{M-1}|$ with $\hat\rho\ge\rho$
+and the rounding of the quotient are covered by the factor 2. The division by $n$ adds $u|\fl(\hat s/n)|$
+(correct rounding of the quotient, the bound taken at the rounded value, which $\up$'s relative margin covers), and
+$\up$ covers the rounding of each radius expression (the evaluator note's convention). Underflow: $v_m$ or $\hat t_m$
+underflows only when $|W_0|<2^{-23}$ (so $q<2^{-26}$). Each such rounding loses at most $2^{-1074}$, and a $\hat t_m=0$
+exit leaves exact terms whose sum is below $2^{-1070}$. Both are inside the $2^{-1020}$ that $\up$ adds to $r_{S_n}$ and
+to $\sigma_n$'s radius.
+\end{proof}
+For $W_0\in[-v_{\max}^2,1)$, $n\le20$, the series stops after at most $M=33$ terms (measured), so $n+m\le52$; the
+table holds $Q_1,\dots,Q_{64}$, and a series that would run past it makes the engine use the old form for that $x$
+(never a wrong ball).
+
+\paragraph{The coefficient $c$.} With the header's double-double operations and their bounds (relative errors:
+DWPlusFP $2u^2$, AccurateDWPlusDW $3u^2+13u^3$, DWTimesFP3 $2u^2$, DWDivDW2 $15u^2+56u^3$ \cite{jmp}, all formally
+proven in \cite{mr}), the engine forms
+\begin{align*}
+\hat a_1&=\textstyle\text{DWPlusFP}(\Pi,W_0),\quad \Pi=\pi^2/4\ \text{rounded to double-double};\\
+\hat S_1&=\text{Horner in } -W_0:\ p\leftarrow\text{AccurateDWPlusDW}(\tilde Q_{m+1},\text{DWTimesFP3}(p,-W_0)),\\
+&\qquad m=M_1-2,\dots,0,\ \text{from } p=\tilde Q_{M_1};\\
+\hat B&=\text{DWDivDW2}((b,0),\hat a_1),\quad \hat B_S=\text{DWTimesFP3}(\hat S_1,b),\quad
+\hat B_T=\text{AccurateDWPlusDW}(\hat B,\hat B_S),\\
+\hat C&=\text{DWPlusFP}(-\hat B_T,2x),\qquad \hat c=\fl(\hat C_{\mathrm{hi}}+\hat C_{\mathrm{lo}}),\\
+r_c&=\up\bigl(u|\hat c|+2^{-94}(2x+|\hat B_{T,\mathrm{hi}}|)+2^{-1000}\bigr),
+\end{align*}
+$\tilde Q_k$ the double-double nearest $Q_k$, and $M_1=\lceil105/e\rceil$ where $\hat q<2^{-e}$ ($e\ge3$ for every
+$W_0$ in range; $\hat q=0$ at $W_0=0$ gives $M_1=1$).
+
+\begin{lemma}[$c$ in double-double]\label{lem:c}
+For $b\in(0,2^{900})$, $0<2x<2^{900}$ and $W_0\in[-v_{\max}^2,1)$, $|\hat c-c|\le r_c$, $c=2x-bT_1$.
+\end{lemma}
+\begin{proof}
+All quantities are positive except $\hat C$; write $\epsilon$ for relative errors.
+$|\Pi-\pi^2/4|\le2^{-105}$ (the high word has unit $2^{-51}$, the low word is below $2^{-52}$ and rounded to
+nearest), and $W_0$ is an exact double, so $\hat a_1=a_1(1+\epsilon_a)$ with $|\epsilon_a|\le2^{-105}/a_1+2u^2\le
+2u^2(638+1)=1278u^2$.
+
+$\hat S_1$: by Lemma~\ref{lem:sn} with $n=1$, $S_1=\sum_mQ_{m+1}(-W_0)^m$, and the terms from $m=M_1$ on sum to at most
+$Q_1q^{M_1}/(1-q)\le Q_1\,2^{-105}\cdot\frac87\le0.22u^2$ ($Q_1=\frac12-4/\pi^2\le0.0948$, $q<2^{-e}$,
+$q^{M_1}\le2^{-105}$). Let $P_m^+=\sum_{i\ge m}Q_{i+1}|W_0|^{i-m}$, the Horner value in moduli. A Horner step's
+error is at most $|W_0|$ times the incoming error plus the step's own: the table's ($|\tilde Q-Q|\le u^2Q$: the low
+word is $Q-\mathrm{hi}$ rounded, $|Q-\mathrm{hi}|\le u Q$), DWTimesFP3's $2u^2|W_0||p|$ and AccurateDWPlusDW's
+$(3u^2+13u^3)$ of the sum, together at most $6.02u^2P_m^+$ to first order. Unrolled, the error of $\hat S_1$ is at most
+$6.02u^2\sum_m|W_0|^mP_m^+=6.02u^2\sum_i(i+1)Q_{i+1}|W_0|^i\le6.02u^2Q_1/(1-q)^2\le0.73u^2$, using $Q_{i+1}|W_0|^i\le
+Q_1q^i$ and $q\le q_{\max}$; the second-order terms (an error times a relative bound) are below $2^{-40}$ of it. So
+$|\hat S_1-S_1|\le u^2$, and $S_1\le S_1(-|W_0|)\le\sum_{j\ge2}(c'_j-\pi^2/4)^{-1}=\sum_{j\ge2}\pi^{-2}(j(j-1))^{-1}=
+\pi^{-2}$.
+
+$\hat B=(b/\hat a_1)(1+\epsilon_d)$, $|\epsilon_d|\le15u^2+56u^3$, so $\hat B=(b/a_1)(1+\epsilon_B)$,
+$|\epsilon_B|\le1278u^2+15.01u^2\le1294u^2$. $|\hat B_S-bS_1|\le b(u^2+2u^2\pi^{-2}(1+u^2))\le1.21u^2b$. Since
+$T_1\ge T_1(1)=\tanh(1)/2\ge0.38$ on $W_0<1$ ($T_1$ decreases in $W_0$, being $\sum_j1/a_j$), $b\le2.63\,bT_1$; and
+$b/a_1\le bT_1$. AccurateDWPlusDW of two positive operands errs by at most $(3u^2+13u^3)$ of their sum. So $|\hat B_T-
+bT_1|\le(1294+1.21\cdot2.63+3.01)u^2\,bT_1(1+2^{-90})\le1301u^2bT_1$. DWPlusFP adds $2u^2|2x-\hat B_T|\le2u^2(2x+
+\hat B_T)$. With $|\hat B_{T,\mathrm{hi}}|\ge\hat B_T(1-u)$ and $\hat B_T\ge bT_1(1-1301u^2)$:
+$|\hat C-c|\le1304u^2(2x+bT_1)\le1305u^2(2x+|\hat B_{T,\mathrm{hi}}|)\le2^{-95.6}(2x+|\hat B_{T,\mathrm{hi}}|)$.
+Last, $|\hat c-\hat C|\le u|\hat C|\le u|\hat c|/(1-u)$, inside $u|\hat c|$ and $\up$'s relative margin.
+
+Range: $2x<2^{900}$ makes $2x$ exact and keeps every double-double operation finite ($b/a_1<2^{910}$). Underflow:
+operands of order 1 ($\hat a_1$, $\hat S_1$) do not underflow; an operation scaled by $b$ or $x$ that does loses at
+most $2^{-1074}$ absolutely (the evaluator note's convention), magnified by at most $1/a_1\le2^{10}$, and the 20 or so
+operations stay inside $2^{-1000}$.
+\end{proof}
+
+\paragraph{The node.} At a node $y$ with $\hat\Delta=(-y^2,2\rho y)$, exact (the note: $h$ on the ladder
+$\{2^{-j},\frac342^{-j}\}$ and $\rho$ rounded to 24 bits), the engine uses the second-order form when the target is
+not lean ($W_0<1$), the coefficients were formed (Lemmas~\ref{lem:snball} and~\ref{lem:c} finite, and $\hat q<\frac18$, so $M_1\le35$
+and the double-double table is not read past its end; otherwise today's form), and
+$\|\Delta\|^+\le\frac18\underline a_2$, $\underline a_2=\fl(\fl(\underline c'_2+W_0)(1-2u))\le a_2$. It forms
+\begin{enumerate}
+\item $\hat z=(\fl(-y^2/\hat a_{1,\mathrm{hi}}),\fl(2\rho y/\hat a_{1,\mathrm{hi}}))$ with radius
+$\up(2.25u\|\hat z\|^+)$;
+\item $H=$ \texttt{clog1pMinus}$(\hat z)$: the evaluator note's Lemma ``$\Log(1+z)-z$ by its series'' when
+$\|\hat z\|^++r\le\frac14$, else the $\lop$ rule and a subtraction;
+\item $\hat r=\fl(\fl(\|\Delta\|^+/\underline a_2)(1+4u))\ge|\Delta|/a_2$; $N$ the least $n\in[2,N_{\max}]$ with
+$\hat r^{n-1}/((n+1)(1-\hat r))\le2^{-60}$, else $N_{\max}$, $\hat r^{n-1}$ formed by a running product (at most 19
+roundings); $\tau=\up\bigl((\hat S_{2,\mathrm{mid}}+r_{S_2})
+\hat r^{N-1}/((N+1)(1-\hat r))(1+8u)\bigr)$;
+\item $p\leftarrow\sigma_N$; for $n=N-1,\dots,2$: $p\leftarrow\sigma_n\oplus(s\otimes p)$ with $s=-\Delta$ exact
+(the product and sum rules); then $p$'s radius $+\tau$;
+\item $\Delta^2=\Delta\otimes\Delta$; $R=H\ominus(\Delta^2\otimes p)$; $E=(\hat c,r_c)\otimes\Delta\ominus b\otimes R$
+($b$ exact; a real ball times a complex one by the product rule with zero imaginary part).
+\end{enumerate}
+
+\begin{proposition}[Enclosure]\label{prop:soball}
+Under the conditions above, the ball formed contains $E$ on the continuous branch.
+\end{proposition}
+\begin{proof}
+Step 1: $\hat a_{1,\mathrm{hi}}=\hat a_1(1+\eta)$ with $|\eta|\le u/(1-u)$ (a normalized double-double has
+$|\mathrm{lo}|\le u|\mathrm{hi}|$), and $\hat a_1=a_1(1+\epsilon_a)$, $|\epsilon_a|\le1278u^2$; each component
+division is correctly rounded. So each component of $\hat z$ is the corresponding component of $z_1=\Delta/a_1$ times
+$(1+\delta_i)/((1+\eta)(1+\epsilon_a))$, within $2.0001u$ of it relatively, and $|\hat z-z_1|\le2.0001u|z_1|\le2.0001u
+|\hat z|/(1-2.0001u)\le2.25u\|\hat z\|^+$. Step 2 encloses $l(z_1)$, the $j=1$ term of $R$ with the principal
+$\Log$, by the evaluator note's lemma or its $\lop$ rule (the rule returns an undecided ball if the ball meets the
+cut). Steps 3 and 4: $\hat r\ge r$ as for $\hat q$; $\hat S_{2,\mathrm{mid}}+r_{S_2}$, rounded, is at least $S_2(1-u)$
+by Lemma~\ref{lem:snball}, the factor $1+8u$ and $\up$ cover that and the expression's roundings (the running
+product's at most 19 roundings of $\hat r^{N-1}$ among them, inside $\up$'s relative margin); so $\tau$ bounds
+Lemma~\ref{lem:trunc}'s truncation, and the Horner recursion on balls, each $\sigma_n\ni S_n/n$, encloses the
+truncated polynomial at the exact $s$. $\|\Delta\|^+\le\underline a_2/8$ gives $r\le\frac18<1$, so
+Proposition~\ref{prop:so}'s series form applies. Step 5: $c\in(\hat c,r_c)$ by Lemma~\ref{lem:c}, and the product and
+difference rules are the evaluator note's. So the result contains $c\Delta-b(l(z_1)-\Delta^2P(-\Delta))=E$.
+\end{proof}
+
+\begin{remark}[Size, not proven as an inequality]\label{rem:size}
+Each term the engine rounds is of the order of $|E|$ at the nodes that carry the sum, so the radius is
+$u\cdot O(1)$ there, with no factor $\sqrt b$. To leading order $R\approx-T_2\Delta^2/2$, $T_2=\sum_ja_j^{-2}$, so
+$b|R|$ is the size of the sum's Gaussian decay, below about 45 at every node whose term is not negligible; $b|l(z_1)|$
+and $b|\Delta|^2|P|$ are parts of it. At the saddle, $c=b(T_1(W_0^*)-T_1(W_0))$ is the residue of rounding $w_0$ or $v$
+to 26 bits ($W_0$ within $2^{-24}$ of $W_0^*$ relatively), so $|c|\lesssim2^{-24}bT_2|W_0|$ and, with
+$|\Delta|\lesssim(90/(bT_2))^{1/2}$, $|c\Delta|\lesssim2^{-24}|W_0|(90bT_2)^{1/2}$, about $10^{-6}\sqrt b$ in the
+bulk; and $r_c|\Delta|\approx2^{-93}bT_1(90/(bT_2))^{1/2}$. Both grow as $\sqrt b$, but $u|c\Delta|$ and $r_c|\Delta|$
+stay below $u$ until $b$ of about $10^{12}$ and $10^{22}$. The coefficient radii are relative ($(8M+8)u$ of
+$S_n(-|W_0|)$, generous), on a tail that is at most a few percent of $T_2$. Nodes with $|\Delta|>a_2/8$ (at least
+$2.46$) keep the old form; as $b$ grows their terms fall as $e^{-bT_2|\Delta|^2/2}$, and at $b=64$ the few the
+sum still reaches are in the measured floors.
+\end{remark}
+
+\section{The lean node in second-order form}\label{sec:lso}
+
+\begin{proposition}[Second-order lean form]\label{prop:lso}
+Under the hypotheses of the evaluator note's Proposition ``Lean form'' ($W_0>0$, $y\ne0$, $\delta=w-w_0$,
+$\sigma_0=1/(1+e^{2w_0})$), with $m=\emo(-2\delta)$, $g(z)=e^z-1-z$ and $\tilde c=4xw_0-b\tanh w_0$,
+\[
+E=2x\delta^2+\tilde c\,\delta-b\,l(\sigma_0m)-b\,\sigma_0\,g(-2\delta),
+\]
+$l$ with the principal $\Log$, the same branch as that proposition's.
+\end{proposition}
+\begin{proof}
+That proposition gives $E=2x\delta^2+c_1\delta-b\Log(1+\sigma_0m)$, $c_1=4xw_0-b$. Write $\Log(1+\sigma_0m)=
+l(\sigma_0m)+\sigma_0m$ and $m=-2\delta+g(-2\delta)$: $-b\Log(1+\sigma_0m)=-b\,l(\sigma_0m)+2b\sigma_0\delta-b\sigma_0
+g(-2\delta)$. And $c_1+2b\sigma_0=4xw_0-b(1-2\sigma_0)=\tilde c$, since $\tanh w_0=(1-e^{-2w_0})/(1+e^{-2w_0})=
+1-2\sigma_0$.
+\end{proof}
+At the saddle $4xw_0=b\tanh w_0$, so $\tilde c$ is again only the residue of rounding $w_0$, and every term is of order
+$b|\delta|^2$ ($2x\delta^2$; $b\,l(\sigma_0m)\approx2b\sigma_0^2\delta^2$; $b\sigma_0g\approx2b\sigma_0\delta^2$),
+where the lean form's $c_1\delta$ and $b\sigma_0m$ were each $2b\sigma_0|\delta|$.
+
+\begin{lemma}[$\emo(z)-z$ by its series]\label{lem:g}
+Let $\hat z$ be a ball of radius $r$ with $m=\|\hat z\|^++r\le\frac12$, and $n=15$ when $m\ge2^{-5}$, else
+$n=\lceil60/e\rceil$ with $m<2^{-e}$, $e\ge5$; the bound holds for every $n\ge1$. Horner's evaluation $p\leftarrow\kappa_k+\hat zp$, $k=n-2,\dots,0$, from
+$p=\kappa_{n-1}$, $\kappa_k=\fl(1/(k+2)!)$, then $\hat z^2p$ (each complex product by the textbook formula, fused or
+not), is within
+\[
+8u\,m^2+\frac{m^2\,m^n}{(n+2)!\,(1-m/(n+3))}+1.6488\,r\,m
+\]
+of $g(z)$ for every $z$ in the ball.
+\end{lemma}
+\begin{proof}
+$g(z)=z^2\sum_{k\ge0}z^k/(k+2)!$. Truncation after $n$ terms: successive terms past $k=n$ shrink by at least
+$m/(n+3)$, so the dropped part is at most $m^2m^n/((n+2)!(1-m/(n+3)))$; the engine forms $m^n$ by a running product, whose at most
+14 roundings, with the expression's own, sit inside the factor $1+8u$ and $\up$'s relative margin. Horner: let $p_k=\sum_{i=k}^{n-1}\hat z^{i-k}/
+(i+2)!$; $|p_k|\le(e^m-1-m)/m^2\le0.595$ (increasing in $m$, $0.5949$ at $\frac12$). A step's own error is the
+coefficient's rounding ($\le u/2$), the complex product's ($\le\sqrt5u|\hat z||p|$ \cite{bpz}, $2u$ with a fused
+product \cite{jklm}) and the real addition's ($\le u|p|$): at most $u(0.5+\sqrt5\cdot0.5\cdot0.596+0.596)\le1.77u$,
+damped by $m\le\frac12$ at each later step, so $p_0$ is within $3.54u$. $\hat z^2$ and the final product add
+$\sqrt5u|\hat z|^2|p|$ each: with $|p|\le0.596$, at most $2.67u|\hat z|^2$. Together $6.21u|\hat z|^2\le8um^2$.
+Propagation: $g'(\zeta)=e^\zeta-1$ and $|e^\zeta-1|\le|\zeta|e^{|\zeta|}\le m\sqrt e\le1.6488m$ on the ball.
+\end{proof}
+
+\paragraph{The coefficient $\tilde c$.} The engine forms, with the header's operations:
+\begin{align*}
+P&=\mathrm{TwoProd}(4x,w_0)\ \text{(exact: $4x$ and $w_0$ are doubles)},\qquad C_1=\text{DWPlusFP}(P,-b);\\
+\hat\epsilon&=\exp_{\mathrm{dd}}(-2w_0)\ \text{(the header's, relative error $24u^2$, within (A2$'$))},\\
+\hat\sigma_0&=\text{DWDivDW2}(\hat\epsilon,\text{DWPlusFP}(\hat\epsilon,1));\\
+T&=\text{DWTimesFP3}(\hat\sigma_0,2b),\qquad \tilde C=\text{AccurateDWPlusDW}(C_1,T),
+\end{align*}
+the second to fourth lines only if $w_0\le325$; if $w_0>325$, $\tilde C=C_1$.
+Then $\hat{\tilde c}=\fl(\tilde C_{\mathrm{hi}}+\tilde C_{\mathrm{lo}})$ and
+\[
+r_{\tilde c}=\up\bigl(u|\hat{\tilde c}|+2^{-94}(4xw_0+b)+[w_0>325]\,2b\,2^{-937}+2^{-1000}\bigr).
+\]
+
+\begin{lemma}\label{lem:ct}
+For $w_0\ge1$, $b\in(0,2^{900})$ and $4xw_0<2^{900}$, $|\hat{\tilde c}-\tilde c|\le r_{\tilde c}$.
+\end{lemma}
+\begin{proof}
+$C_1$ is within $2u^2|4xw_0-b|$ of $c_1$. For $w_0\le325$: $\hat\sigma_0$ is within $(24+26+15.01)u^2\le66u^2$ of
+$\sigma_0$ relatively (the exponential's $24u^2$; the denominator's $24u^2\hat\epsilon+2u^2(1+\hat\epsilon)\le26u^2
+(1+\epsilon)$; the quotient's $15u^2+56u^3$), $T$ within $68.1u^2$ of $2b\sigma_0$, and $2b\sigma_0\le0.2385\,b$ as
+$\sigma_0\le\sigma_0(1)\le0.1193$. AccurateDWPlusDW adds $3.01u^2$ of $|C_1+T|\le4xw_0+b$. In all at most
+$(2+68.1\cdot0.2385+3.02)u^2(4xw_0+b)\le22u^2(4xw_0+b)\le2^{-94}(4xw_0+b)$. For $w_0>325$, $0<2b\sigma_0<2be^{-650}<
+2b\,2^{-937}$ is dropped and charged. The final rounding is $u|\hat{\tilde c}|$ as for $c$. Underflow: at $w_0\le325$,
+$\hat\epsilon\ge e^{-650}>2^{-938}$ and its low word is normal; an operation of $T$ or $\tilde C$ that underflows (small
+$b$) loses at most $2^{-1074}$, magnified by at most $2b$, inside $2^{-94}b+2^{-1000}$.
+\end{proof}
+
+\paragraph{The node.} With $\delta$'s ball $(\hat\delta,r_\delta)$ from the lean form's quotient, the engine uses the
+second-order lean form when $\|\hat\delta\|^++r_\delta\le\frac14$ (else the lean form unchanged): $\hat m=\emo$ rule at
+$-2\hat\delta$ (exact scaling, radius $2r_\delta$); $L=$ \texttt{clog1pMinus}$(\sigma_0\otimes\hat m)$ with the lean
+form's $\sigma_0$ ball; $G$ by Lemma~\ref{lem:g} at $-2\hat\delta$ ($m\le\frac12$); and
+$E=2x\otimes(\hat\delta\otimes\hat\delta)\oplus(\hat{\tilde c},r_{\tilde c})\otimes\hat\delta\ominus b\otimes L\ominus
+b\otimes(\sigma_0\otimes G)$.
+
+\begin{proposition}[Enclosure]\label{prop:lsoball}
+Under these conditions the ball contains $E$ on the lean form's branch.
+\end{proposition}
+\begin{proof}
+Each piece is enclosed by a rule or lemma: $\delta$ by the lean form's quotient; $m$ by the $\emo$ rule (its
+small-argument form for $|\mathrm{Re}|+|\mathrm{Im}|<\frac12$, the exponential rule above); $l(\sigma_0m)$ by the
+evaluator note's lemma or its $\lop$ rule, principal, as Proposition~\ref{prop:lso} needs; $g(-2\delta)$ by
+Lemma~\ref{lem:g}; $\tilde c$ by Lemma~\ref{lem:ct}; $2x$ and $b$ exact. Proposition~\ref{prop:lso} is an identity
+in these pieces.
+\end{proof}
+
+\section{Ranges, and past $10^6$}\label{sec:ranges}
+
+\begin{itemize}
+\item Soundness (Propositions~\ref{prop:soball} and~\ref{prop:lsoball}) holds for every $b\in(0,2^{900})$,
+$2x<2^{900}$ ($4xw_0<2^{900}$ for the lean form), every $\psi$ (it enters only through $W_0$), $W_0\in
+[-v_{\max}^2,1)$ for Section~\ref{sec:so} and $w_0\ge1$ for Section~\ref{sec:lso}, and every node inside the
+gates; no constant depends on $b$. Outside the gates the old forms apply unchanged. Nothing here needs $b\ge1$; the
+check ran the form at $b=0.2$ and $0.5$ as well.
+\item Size (Remark~\ref{rem:size}): measured, not proven. The Python model of the engine (which reproduces its
+radius at $b=10^6$, $\psi=0$ within 3 percent: $7.34$ against $7.17\times10^{-12}$) gives log~$f$'s radius at most
+$2.6\times10^{-14}$ and the step floor at most $8.7\times10^{-13}$ at every pin with $b\in[64,10^6]$,
+$|\psi|$ in $\{0,0.25,\dots,8,12,16,20,32,50,100,150\}$, $z\in[-4,12]$; past the cap, at most $9.6\times10^{-13}$ up to $b=10^{12}$. Without
+Section~\ref{sec:lso} the floor at $|\psi|=2.01$ is $2.2\times10^{-11}$ at $b=10^7$ and $6.7\times10^{-11}$ at
+$10^8$: lifting the cap needs both sections. What remains of the floor at large $b$ is the step floor's own relative
+term, $36u(|\log f|+|\log q|)$, at $|\log f|$ up to about 76 at the pins.
+\item What else grows with $b$: the lead's double-double radius (the note's appendix: sums of order $b$ times
+$u_2$), $r_c|\Delta|$ and $u|c\Delta|$ above, each at most about $u$ at $b=10^{12}$.
+\end{itemize}
+
+\section{What is new and what is reused}\label{sec:new}
+
+New here: Lemma~\ref{lem:prod}'s use, Propositions~\ref{prop:so}, \ref{prop:soball}, \ref{prop:lso},
+\ref{prop:lsoball}, Lemmas~\ref{lem:trunc}, \ref{lem:sn}, \ref{lem:snball}, \ref{lem:c}, \ref{lem:g}, \ref{lem:ct},
+and Remark~\ref{rem:size}. Reused, proven in the evaluator note: (A1), (A2$_{\mathrm s}$), (A3), the ball rules, the
+Lemma ``$\Log(1+z)-z$ by its series'', the Proposition ``Lean form'' and $\delta$'s and $\sigma_0$'s balls, the
+underflow convention and $\up$; from the note: exact nodes, (A2$'$) for the double-double exponential, and the
+branch $\mathcal D$ is defined on. Cited: \cite{jmp} for the double-double bounds, read here in the table of
+\cite{mr}, which proves them formally (and improves DWTimesDW3's to $4u^2$, not used here); \cite{higham} for
+$\gamma_n$, not checked against a copy; \cite{dlmf} for the cosine product. The header's $24u^2$ for its exponential is
+the header's own derivation, under (A2$'$). Not proven: the size remark as an inequality; the table values $Q_k$ are
+computed, not derived, and checked two ways.
+
+\begin{thebibliography}{9}
+\bibitem{bpz} R.~P. Brent, C.~Percival and P.~Zimmermann (2007). Error bounds on complex floating-point
+multiplication. \emph{Mathematics of Computation} 76, 1469--1481.
+\bibitem{dlmf} NIST Digital Library of Mathematical Functions, \S4.22, eq.~4.22.2. https://dlmf.nist.gov/4.22.
+\bibitem{higham} N.~J. Higham (2002). \emph{Accuracy and Stability of Numerical Algorithms}, 2nd ed. SIAM,
+Philadelphia. Cited for the $\gamma_n$ bounds; not checked against a copy here.
+\bibitem{jklm} C.-P. Jeannerod, P.~Kornerup, N.~Louvet and J.-M. Muller (2017). Error bounds on complex
+floating-point multiplication with an FMA. \emph{Mathematics of Computation} 86, 881--898.
+\bibitem{jmp} M.~Joldes, J.-M. Muller and V.~Popescu (2017). Tight and rigorous error bounds for basic building
+blocks of double-word arithmetic. \emph{ACM Trans. Math. Softw.} 44(2), article 15. doi:10.1145/3121432. Not read;
+its bounds as tabulated in \cite{mr}.
+\bibitem{mr} J.-M. Muller and L.~Rideau (2022). Formalization of double-word arithmetic, and comments on ``Tight and
+rigorous error bounds for basic building blocks of double-word arithmetic''. \emph{ACM Trans. Math. Softw.} 48(1),
+1--24. doi:10.1145/3484514. Read: the HAL version hal-02972245v2 of 2021-08-31, its Table~1 and Section~2.3.
+\end{thebibliography}
+\end{document}

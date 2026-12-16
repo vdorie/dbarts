@@ -17,6 +17,12 @@ to the proof's specification, each departure proven, and the cheaper certificate
 cd OUTDIR && pdflatex s1-evaluator.tex && pdflatex s1-evaluator.tex
 ```
 
+`nonlean.tex` is a section for that note: the target's node in second-order form, for W0 < 1 and for the lean
+target (w0 >= 1), which removes the first-order term exactly so the node's rounding no longer grows as sqrt(b). It
+builds the same way. `scripts/second-order/` holds its checks: `target.py` and `balls.py`, a binary64 model of the
+evaluator with the new forms; `run.py`, `reach.py`, `stress.py` and `summarize.py`, which wrote the `*_table.txt`
+files; and `referee/`, the independent referee's checks of the note and of the build specification.
+
 ## Scripts
 
 `scripts/` holds the checks the proof's appendix "Numerical verification" lists, each with the `.out` file it
@@ -30,10 +36,19 @@ cd scripts && ../VENV/bin/python exact_toys.py
 Each script's docstring gives its usage; the scripts import one another from `scripts/`, so run them from there.
 
 `scripts/gen_pgdensity_refs.py` writes the engine tests' reference tables, tests/cpp/pgdensity_refs.inc (about
-seven minutes on two processes):
+twenty minutes on two processes):
 
 ```sh
 cd scripts && ../VENV/bin/python -B gen_pgdensity_refs.py ../../../../tests/cpp/pgdensity_refs.inc 2
+```
+
+`scripts/gen_pgsecond_refs.py` writes the second-order forms' tables into src/bartcore/pgdensity.hpp, between its
+two "generated tables" lines, and the engine tests' references for those forms, tests/cpp/pgsecond_refs.inc (about
+ten seconds each):
+
+```sh
+cd scripts && ../VENV/bin/python -B gen_pgsecond_refs.py tables ../../../../src/bartcore/pgdensity.hpp
+cd scripts && ../VENV/bin/python -B gen_pgsecond_refs.py refs ../../../../tests/cpp/pgsecond_refs.inc
 ```
 
 `scripts/gen_pgdraw_refs.py` writes those of the stateless draws and their bounds, tests/cpp/pgdraw_refs.inc (about
