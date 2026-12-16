@@ -8611,13 +8611,15 @@ SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
 }
 
 // The Polya-Gamma draws' test-only settings: the widening of every enclosure
-// they decide on and the scale on the shape the rule's step region reads.
+// they decide on, the scale on the shape the rule's step region reads and the
+// chance a step keeps its row without proposing.
 SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr,
-                                    SEXP regionScaleExpr) {
+                                    SEXP regionScaleExpr, SEXP stepKeepExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::LatentTestSettings settings;
   settings.widen = Rf_asReal(widenExpr);
   settings.regionScale = Rf_asReal(regionScaleExpr);
+  settings.stepKeep = Rf_asReal(stepKeepExpr);
   holder.sampler->setLatentTestSettings(settings);
   return R_NilValue;
 }

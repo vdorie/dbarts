@@ -3,8 +3,8 @@
 // - PolyaGammaRows alone: the case each row takes under the rule and under
 //   each forced method, what each case counts and charges to the poll, the
 //   forced rejection draw's refusal past four mean tries, a close call
-//   keeping the row's value, and a stop leaving the row and the counts as
-//   they were;
+//   keeping the row's value, a stop leaving the row and the counts as they
+//   were, and the test settings' lazy step;
 // - the response classes' loops with the fits held fixed: rows in region (I)
 //   drawn by the rejection draw, bitwise the forced draw's; fractional rows
 //   below the crossover by the split; whole rows below it bitwise as the sum
@@ -820,6 +820,62 @@ void testLoopMoments() {
   printf("ok: pgrows, the loops' moments\n");
 }
 
+/// The lazy step of the test settings: at stepKeep 1 a step keeps the row's
+/// value, counted and charged once, after one uniform; at 0.5 three steps
+/// from an exact draw leave PG(b, psi)'s mean, the step's own value kept on
+/// about half of them and the proposal accepted on nearly all the rest.
+void testLazyStep() {
+  PolyaGammaRows rows;
+  TallyPoll poll;
+  ext_rng* rng = seeded(97u);
+  ext_rng* hand = seeded(97u);
+  rows.setTestSettings(LatentTestSettings{.stepKeep = 1.0});
+  double omega = 0.75;
+  const RowDraw kept = drawOne(rows, rng, poll, 1e3, 0.5, false, omega);
+  ext_rng_simulateContinuousUniform(hand);
+  check(
+    kept == RowDraw::drawn && omega == 0.75 &&
+      sameCounts(rows.counts(), countsOf(1, 0, 0, 0)) && poll.charged == 1 &&
+      poll.calls == 1 && sameStream(rng, hand),
+    "pgrows: a lazy step that keeps its row draws one uniform, counts a step "
+    "and charges one unit"
+  );
+
+  const double b = 300.0, psi = 1.0;
+  const std::size_t n = 4000;
+  rows.setTestSettings(LatentTestSettings{.stepKeep = 0.5});
+  double sum = 0.0;
+  long unchanged = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    drawOne(rows, rng, poll, b, psi, true, omega);
+    for (int s = 0; s < 3; ++s) {
+      const double before = omega;
+      drawOne(rows, rng, poll, b, psi, false, omega);
+      unchanged += omega == before;
+    }
+    sum += omega;
+  }
+  double expectedMean, expectedVariance;
+  pgMoments(b, psi, expectedMean, expectedVariance);
+  const double z = (sum / n - expectedMean) / std::sqrt(expectedVariance / n);
+  const double keptFraction = static_cast<double>(unchanged) / (3.0 * n);
+  char what[160];
+  std::snprintf(
+    what,
+    sizeof what,
+    "pgrows: lazy steps at b %g, psi %g: mean z %.2f, kept on %.3f of steps",
+    b,
+    psi,
+    z,
+    keptFraction
+  );
+  printf("%s\n", what);
+  check(std::fabs(z) < 4.5 && keptFraction > 0.45 && keptFraction < 0.6, what);
+  ext_rng_destroy(rng);
+  ext_rng_destroy(hand);
+  printf("ok: pgrows, the lazy step\n");
+}
+
 // ---- samplers --------------------------------------------------------------
 
 constexpr std::size_t samplerN = 40;
@@ -1073,6 +1129,7 @@ void runPgrowsTests() {
   testCancelOnTheStep();
   testRefusalsPutBack();
   testLoopMoments();
+  testLazyStep();
   testCollapsedMoveDrawsFresh();
   testCollapsedMoveRefused();
   testLevelMoveOnTwoThreads();

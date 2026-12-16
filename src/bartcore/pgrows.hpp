@@ -88,6 +88,12 @@ struct LatentTestSettings {
   /// moves into a fixture's shapes: at |psi| 0 the edge, near shape 200, moves
   /// to about 200 / regionScale.
   double regionScale = 1.0;
+  /// The chance, in [0, 1], that a step keeps the row's value without
+  /// proposing. The lazy step keeps every distribution the step keeps, and a
+  /// row stepped from a value that is not a draw of its conditional stays
+  /// there, where a joint check sees it, rather than being replaced by a
+  /// proposal that is nearly always accepted.
+  double stepKeep = 0.0;
 };
 
 /// The per-chain state of the rule: the counts, the step's workspace and one
@@ -138,6 +144,15 @@ public:
       return settle(d.omega, d.closeCall, omega);
     }
     case pg::LatentDraw::step: {
+      if (
+        test_.stepKeep > 0.0 &&
+        ext_rng_simulateContinuousUniform(rng) < test_.stepKeep
+      ) {
+        if (poll.charge(1))
+          return RowDraw::stopped;
+        ++counts_.steps;
+        return RowDraw::drawn;
+      }
       prepareStep(row);
       step_->proposal.build(b, psi);
       const pg::StepResult r = pg::stepRow(

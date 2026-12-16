@@ -736,9 +736,17 @@ setLatentMethod <- function(
 # make too rare to see: 'widen' widens every enclosure the draws decide on by
 # that much on each side, provoking close calls; 'regionScale' scales the shape
 # the rule reads its step region at, moving the region's edge into a fixture's
-# shapes (at |psi| 0 from near shape 200 to about 200 / regionScale). The
-# defaults restore the draws every fit uses. Not carried by a copy.
-setLatentTestSettings <- function(sampler, widen = 0, regionScale = 1) {
+# shapes (at |psi| 0 from near shape 200 to about 200 / regionScale);
+# 'stepKeep' is the chance a step keeps its row without proposing, a lazy step
+# that keeps every distribution the step keeps, so a row stepped from a value
+# that is not a draw of its conditional stays there where a joint check sees
+# it. The defaults restore the draws every fit uses. Not carried by a copy.
+setLatentTestSettings <- function(
+  sampler,
+  widen = 0,
+  regionScale = 1,
+  stepKeep = 0
+) {
   if (!is.numeric(widen) || length(widen) != 1L || !(widen >= 0)) {
     stop("'widen' must be a single non-negative number")
   }
@@ -750,11 +758,19 @@ setLatentTestSettings <- function(sampler, widen = 0, regionScale = 1) {
   ) {
     stop("'regionScale' must be a single positive finite number")
   }
+  if (
+    !is.numeric(stepKeep) ||
+      length(stepKeep) != 1L ||
+      !(stepKeep >= 0 && stepKeep <= 1)
+  ) {
+    stop("'stepKeep' must be a single number from 0 to 1")
+  }
   .Call(
     C_dbarts_bartcore_setLatentTestSettings,
     sampler$getPointer(),
     as.double(widen),
-    as.double(regionScale)
+    as.double(regionScale),
+    as.double(stepKeep)
   )
   invisible(NULL)
 }

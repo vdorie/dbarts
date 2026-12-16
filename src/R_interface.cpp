@@ -389,7 +389,7 @@ static R_CallMethodDef R_callMethods[] = {
            bartcore_getLatentStepCounts, 1),
   DEF_FUNC("dbarts_bartcore_setLatentMethod", bartcore_setLatentMethod, 2),
   DEF_FUNC("dbarts_bartcore_setLatentTestSettings",
-           bartcore_setLatentTestSettings, 3),
+           bartcore_setLatentTestSettings, 4),
   DEF_FUNC("dbarts_bartcore_leafCovariateInfiniteMessage",
            bartcore_leafCovariateInfiniteMessage, 4),
   DEF_FUNC("dbarts_bartcore_isValidPointer", bartcore_isValidPointer, 1),
