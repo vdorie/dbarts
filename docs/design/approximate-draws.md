@@ -59,10 +59,11 @@ end, and otherwise refines. A decision taken is the one the exact uniform and ex
 step still undecided is a close call: the row keeps its value, and the call is counted (S2 reports the count and
 warns). The chance of a close call at a step is at most the floor, twice the enclosure's half-width (the four
 densities' radii and the sum's rounding) plus the thresholds' slack and the uniform's grain
-([`stepFloor`](../../src/bartcore/pgdensity.hpp)); S1 measures it at the pins at most 9.6e-12, against the gate's
-2.3e-11. [`stepRow`](../../src/bartcore/pgdensity.hpp) is the one-row step and
-[`decideStep`](../../src/bartcore/pgdensity.hpp) its decision. A row whose proposal the K rule cannot build (no K
-up to 2^20, as at |psi| 1e6, or a psi that is not finite) is a close call too.
+([`stepFloor`](../../src/bartcore/pgstep.hpp)); S1 measures it at the pins at most 9.6e-12, against the gate's
+2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
+[`decideStep`](../../src/bartcore/pgstep.hpp) its decision. Where the K rule finds no K up to 2^20, as at |psi|
+1e6, the proposal takes [`kCappedTerms`](../../src/bartcore/pgdensity.hpp), 1,024 terms; a row whose psi^2 / 2 is
+not finite has no proposal, and its step is a close call.
 
 ## Where the step costs less than the sum
 

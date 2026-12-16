@@ -1524,9 +1524,9 @@ What each piece does:
   ([`kLevelsF`](../../src/bartcore/pgdensity.hpp), [`kLevelsQ`](../../src/bartcore/pgdensity.hpp)); the proposal
   ([`Proposal`](../../src/bartcore/pgdensity.hpp): rates with r_1 rounded down, tail sums, (alpha, beta), K from
   [`ruleK`](../../src/bartcore/pgdensity.hpp) on [`ruleD`](../../src/bartcore/pgdensity.hpp), the K + 1 gammas);
-  the uniform as a 53-bit interval ([`drawUniformInterval`](../../src/bartcore/pgdensity.hpp)); the one-row step
-  ([`stepRow`](../../src/bartcore/pgdensity.hpp)), proposal to decision through the levels, a close call keeping x;
-  and the floor ([`stepFloor`](../../src/bartcore/pgdensity.hpp)).
+  the uniform as a 53-bit interval ([`drawUniformInterval`](../../src/bartcore/pgbounds.hpp)); the one-row step
+  ([`stepRow`](../../src/bartcore/pgstep.hpp)), proposal to decision through the levels, a close call keeping x;
+  and the floor ([`stepFloor`](../../src/bartcore/pgstep.hpp)).
 - The reference tables: docs/design/approximate-draws-proof/scripts/gen_pgdensity_refs.py writes
   tests/cpp/pgdensity_refs.inc (500 f pins, 30 q pins, the 42-cell K table, 512 double-double cases a function at
   200 digits). The f reference is mpmath quadrature on a parabolic contour other than Arb's and the engine's,
@@ -1667,16 +1667,16 @@ gate's harness run on the x86 box only.
 
 The review of S1 at f25386e77 returned FIX FIRST; the fixes, on the branch rebased onto 980bc50f9:
 
-- The accept-or-keep decision moved out of [`stepRow`](../../src/bartcore/pgdensity.hpp) into
-  [`decideLevel`](../../src/bartcore/pgdensity.hpp) (one level's verdict from the four enclosures) and
-  [`decideStep`](../../src/bartcore/pgdensity.hpp) (the draw's check, the thresholds, the levels, the close call),
+- The accept-or-keep decision moved out of [`stepRow`](../../src/bartcore/pgstep.hpp) into
+  `decideLevel` (one level's verdict from the four enclosures) and
+  [`decideStep`](../../src/bartcore/pgstep.hpp) (the draw's check, the thresholds, the levels, the close call),
   tested on made-up bounds; logDensity's non-finite rule tested with a family whose truncation has no finite bound.
 - `LogSumExpUpper::add` tests NaN before -inf, so a NaN term makes the bound infinite.
 - [`ruleK`](../../src/bartcore/pgdensity.hpp) returns -1 at once for a b or psi that is not finite or a b that is not
   positive; a proposal without a K (no K up to 2^20, as at psi 1e5 for b 1e5 and at psi 1e6) is invalid
   (its `valid()` false) and its step a close call before any draw.
 - The uniform's log bounds widen by (u_L + u + 2^-98) |l|, which rounds outward under (A2s)
-  ([`logWidenUp`](../../src/bartcore/pgdensity.hpp)).
+  (`logWidenUp`).
 - The long sums charged 1 + (N + 4) u: the main sum's radius and ddErr, q's run sums and the sum over runs, and the
   node-by-node tail.
 - cmul's error term 2.25 u (|a| |b|), the product first, so it does not underflow with a subnormal operand.
