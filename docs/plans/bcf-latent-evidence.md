@@ -22,7 +22,7 @@ Design: [Exact-posterior gate](../design/bcf.md#exact-posterior-gate),
 [Calibration (2026-07-07)](../design/bcf.md#calibration-2026-07-07),
 [The calibration map, general in K](../design/multiplier-combiner.md#the-calibration-map-general-in-k). Instruments:
 [`exactBCF`](../../benchmarks/R/bcf-exact.R), [`runSbcBCF`](../../benchmarks/R/sbc.R),
-[`exactPredictive`](../../benchmarks/R/logistic-reference.R) for the binary leaf quadrature idiom,
+[`exactPosterior`](../../benchmarks/R/logistic-reference.R) for the binary leaf quadrature idiom,
 [`batchMeanSE`](../../benchmarks/R/linear-exact.R). Adjudication:
 [The chain-length ladders (the A4e protocol)](sbc-family-tiers.md#the-chain-length-ladders-the-a4e-protocol),
 [The flags and their adjudication](review-2026-08-24/calibration-sbc.md#the-flags-and-their-adjudication).
