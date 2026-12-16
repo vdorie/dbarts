@@ -417,7 +417,7 @@ void testCache() {
   key &= cache.holds(0.5, 2.5) && cache.level() == 1 &&
          !cache.holds(std::nextafter(0.5, 1.0), 2.5) &&
          !cache.holds(0.5, std::nextafter(2.5, 3.0));
-  const pg::Interval same = cache.movedTo(1.0);
+  const pg::Interval same = cache.moveTo(1.0);
   key &= same.lo <= -1.25 && same.lo > -1.25 - 1e-14 && same.hi >= -1.0 &&
          same.hi < -1.0 + 1e-14;
   cache.store(0.5, 2.5, 1.0, pg::interval::kWhole, 2);
@@ -455,7 +455,7 @@ void testCache() {
         pg::interval::enclosure(pg::logDensity(fNew, pg::kNumLevels - 1));
       pg::TargetCache c;
       c.store(x, b, psi, at, pg::kNumLevels - 1);
-      const pg::Interval moved = c.movedTo(psiNew);
+      const pg::Interval moved = c.moveTo(psiNew);
       const double mid = 0.5 * (fresh.lo + fresh.hi);
       outside += !(moved.lo <= mid && mid <= moved.hi);
       // the update's error, 2^-95 of its magnitudes, under 1e-26 of them;
@@ -483,11 +483,66 @@ void testCache() {
   );
   pg::TargetCache far;
   far.store(1.0, 2.0, 1.0, some, 0);
-  const pg::Interval past = far.movedTo(1e200);
+  const pg::Interval past = far.moveTo(1e200);
   check(
-    past.lo == -kInf && past.hi == kInf,
-    "pgstep: the cache moved where its terms are too large is the whole line"
+    past.lo == -kInf && past.hi == kInf && !far.holds(1.0, 2.0),
+    "pgstep: the cache moved where its terms are too large is the whole line, "
+    "and empties"
   );
+
+  // kept steps move the entry in place: 1e4 steps that keep x, each a close
+  // call under a widened decision, widen it by under 2^-90 of a move's
+  // magnitude each, where a rounding to double would widen it by a unit of
+  // |log f|. At this x the closed-form bounds never narrow the entry, so no
+  // step re-stores it.
+  {
+    const double b = 2.5, x = 1.0, psi0 = 1.0, psi1 = 1.1;
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng_setSeed(rng, 43u);
+    pg::ExtRngWordSource words{rng};
+    pg::StepWorkspace ws;
+    pg::TargetCache kept;
+    const int n = 10000;
+    int keeps = 0, hits = 0;
+    double start = 0.0;
+    for (int i = 0; i <= n; ++i) {
+      pg::Proposal prop(b, i % 2 == 0 ? psi0 : psi1);
+      const pg::StepResult r =
+        pg::stepRow(prop, x, rng, words, ws, kept, 1e300);
+      if (i == 0) {
+        start = kept.radius();
+        continue;
+      }
+      keeps += r.closeCall && r.omega == x;
+      hits += r.cacheHit;
+    }
+    pg::TargetDensity f(b, psi0);
+    f.prepare(x);
+    const pg::Enclosure e = pg::logDensity(f, pg::kNumLevels - 1);
+    // a move's magnitude: |log f| before and after, b times the change in
+    // a and both log1p terms, and the tilt
+    const double magnitude =
+      2.0 * (std::fabs(e.mid) + 1.0) +
+      b * (0.5 * (psi1 - psi0) + 2.0 * std::log1p(std::exp(-psi0))) +
+      0.5 * x * (psi1 - psi0) * (psi1 + psi0);
+    const double growth = kept.radius() - start;
+    printf(
+      "pgstep cache kept: %d of %d steps kept x from the cache, radius %.3g "
+      "to %.3g, %.3g of a move's magnitude a step\n",
+      std::min(keeps, hits),
+      n,
+      start,
+      kept.radius(),
+      growth / (n * magnitude)
+    );
+    check(
+      keeps == n && hits == n && growth > 0.0 &&
+        growth < n * 0x1p-90 * magnitude,
+      "pgstep: steps that keep x move the cache in place, widening it by "
+      "under 2^-90 of a move's magnitude each"
+    );
+    ext_rng_destroy(rng);
+  }
 
   // a chain whose psi moves each step uses the cache after its first step,
   // and decides each step as a chain with no cache does, from the same

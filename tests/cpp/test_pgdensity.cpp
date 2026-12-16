@@ -373,7 +373,7 @@ void testUniformInterval() {
 void testThresholds() {
   std::mt19937_64 g(5);
   const double uL = pg::kLibRelErr;
-  int outside = 0, wide = 0, n = 0, ownOutside = 0;
+  int outside = 0, wide = 0, n = 0, ownOutside = 0, moved = 0;
   double worstSlack = 0.0;
   for (int i = 0; i < 200000; ++i) {
     std::uint64_t k = (g() >> 11) >> (g() % 53);
@@ -399,12 +399,17 @@ void testThresholds() {
         worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
         wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
         ownOutside += dist(U.logUpperUp()) < -tolRef;
+        // the step reads the thresholds: the widened logs above, the
+        // accept's capped at 0
+        moved += U.thresholds().accept !=
+                 std::min(0.0, pg::interval::libraryUp(std::log(v)));
       } else {
         outside += dist(pg::interval::libraryDown(hi)) > tolRef;
         double s = -dist(pg::interval::libraryDown(lo));
         worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
         wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
         ownOutside += dist(U.logLowerDown()) > tolRef;
+        moved += U.thresholds().reject != pg::interval::libraryDown(std::log(v));
       }
     }
   }
@@ -414,6 +419,8 @@ void testThresholds() {
   check(outside == 0 && ownOutside == 0,
         "pgdensity: the uniform's log bounds hold under any library within u_L");
   check(wide == 0, "pgdensity: the uniform's log bounds are within the floor's slack");
+  check(moved == 0,
+        "pgdensity: the step's thresholds are the uniform's widened log bounds");
 
   // the widening's sufficient condition, exact in doubles and with no
   // reference: d = widenUp(l) - l and l - widenDown(l) are exact (Sterbenz),

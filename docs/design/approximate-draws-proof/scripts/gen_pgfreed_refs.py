@@ -9,7 +9,8 @@ included by tests/cpp/test_pgfreed.cpp after it declares the row types.
   disagreement is printed.
 - kNearPins: the same at x in {0.1, 0.3, 0.6, 1}, b in {0.2, 0.5, 0.9, 1.5, 2.5} by |psi| in {0, 8}, inside the
   decided range, where the lower bounds' corrections (1 - e^(b phi_f - 3 pi^2 x) below shape 1, 1 - b / (2 pi^2 x)
-  above it) are far from 1 in double precision.
+  above it) are far from 1 in double precision; and at b 1 by |psi| in {0, 8} at x in {0.1, 0.15, 0.2} and b 0.9 by
+  |psi| in {0, 8} at x 0.07, where log rho_f and log rho_q are negative.
 - kStay: the exact step's probability of keeping x0 = 1e5 at K = 1, P(keep | x0) = 1 - int min(q(y), f(y) q(x0) /
   f(x0)) dy, at b 2.5 and 0.5, |psi| 8, by Gauss-Legendre quadrature over the same references (20 digits) from a
   hundredth of the mean.
@@ -32,6 +33,8 @@ EDGE = {0.01: 9.1e3, 0.05: 9.6e3, 0.2: 1.1e4, 0.5: 1.1e4, 0.9: 1.2e4, 1: 1.2e4, 
 MULT = [1, 2, 5, 10, 100]
 NEAR_B = [0.2, 0.5, 0.9, 1.5, 2.5]
 NEAR_X = [0.1, 0.3, 0.6, 1.0]
+# where log rho_f and log rho_q are below 0, which the grid above does not reach
+NEAR_NEGATIVE = [(1, psi, x) for psi in (0, 8) for x in (0.1, 0.15, 0.2)] + [(0.9, psi, 0.07) for psi in (0, 8)]
 STAY = [(2.5, 8.0, 1e5), (0.5, 8.0, 1e5)]
 
 
@@ -98,7 +101,7 @@ def hx(v):
 def main(out, nproc):
     t = time.time()
     pargs = [(b, psi, EDGE[b] * m) for b in B for psi in PSI for m in MULT]
-    nargs = [(b, psi, x) for b in NEAR_B for psi in (0, 8) for x in NEAR_X]
+    nargs = [(b, psi, x) for b in NEAR_B for psi in (0, 8) for x in NEAR_X] + NEAR_NEGATIVE
     with Pool(nproc) as pool:
         st = pool.map(stay, STAY, chunksize=1)
         print(f'stay fractions done, {time.time() - t:.0f} s: ' +

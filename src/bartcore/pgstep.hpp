@@ -150,13 +150,14 @@ struct StepEnclosures {
   }
 };
 
+/// What one step decided.
 struct StepResult {
-  double omega = 0.0;
-  bool accepted = false;
-  bool closeCall = false;
-  bool bounded = false;  ///< the closed-form bounds were taken
-  bool cacheHit = false; ///< log f at the current point came from the cache
-  int level = 0;         ///< the last evaluator level taken
+  double omega = 0.0;     ///< the row's value after the step
+  bool accepted = false;  ///< the proposal was accepted
+  bool closeCall = false; ///< no level decided; the current point is kept
+  bool bounded = false;   ///< the closed-form bounds were taken
+  bool cacheHit = false;  ///< log f at the current point came from the cache
+  int level = 0;          ///< the last evaluator level taken
 };
 
 /// The step's decision from the current point x, the draw y and the
@@ -218,8 +219,9 @@ StepResult decideStep(
 ///   log f_{b,psi'}(x) = log f_{b,psi}(x) + b [lambda(|psi'| / 2) -
 ///                       lambda(|psi| / 2)] - (x / 2)(psi' - psi)(psi' + psi),
 ///
-/// lambda = log cosh, exact. So every read is a valid enclosure whatever
-/// wrote the row's point in between.
+/// lambda = log cosh, exact. The move is made on the entry in place, and a
+/// step re-stores it only where it narrowed the enclosure, so every read is a
+/// valid enclosure whatever wrote the row's point in between.
 class TargetCache {
 public:
   /// Whether the entry holds log f at x > 0 with shape b: the same point
@@ -230,7 +232,9 @@ public:
   /// The evaluator's finest level in the entry; -1 when empty.
   int level() const { return level_; }
 
-  /// The entry's enclosure moved to psi, in double-double: lambda(a') -
+  /// Moves the entry to psi in place and returns its enclosure there, or the
+  /// whole line, emptying the entry, where the move's bounds do not hold. The
+  /// move is made in double-double: lambda(a') -
   /// lambda(a) = (a' - a) + log1p(e^{-2a'}) - log1p(e^{-2a}), a = |psi| / 2,
   /// with a' - a and psi' -+ psi exact. Each double-double operation and
   /// function is within at most 2^-99 relative of its result (ddouble.hpp,
@@ -241,7 +245,7 @@ public:
   /// sum as doubles. log1p(e^{-2a}) is taken as 0 past 2a = 650, an error
   /// under 2^-937 each, covered with underflow by (b + 1) 2^-930. The whole
   /// line where any of these is too large for the bounds to hold.
-  Interval movedTo(double psi) const {
+  Interval moveTo(double psi) {
     using namespace ddouble;
     const double a = 0.5 * std::fabs(psi_), aNew = 0.5 * std::fabs(psi);
     const DD da = twoSum(aNew, -a);
@@ -253,15 +257,23 @@ public:
     const double magnitude = std::fabs(logF_.hi) + std::fabs(v.hi) +
                              b_ * (std::fabs(da.hi) + l.hi + lNew.hi) +
                              std::fabs(tilt.hi);
-    if (!(magnitude < 0x1p1000))
+    if (!(magnitude < 0x1p1000)) {
+      level_ = -1;
       return interval::kWhole;
-    const double rad =
-      up(rad_ + up(0x1p-95 * magnitude + (b_ + 1.0) * 0x1p-930));
+    }
+    logF_ = v;
+    rad_ = up(rad_ + up(0x1p-95 * magnitude + (b_ + 1.0) * 0x1p-930));
+    psi_ = psi;
     return interval::add(
-      interval::point(v.hi),
-      Interval{interval::nextDown(v.lo - rad), interval::nextUp(v.lo + rad)}
+      interval::point(logF_.hi),
+      Interval{
+        interval::nextDown(logF_.lo - rad_),
+        interval::nextUp(logF_.lo + rad_)
+      }
     );
   }
+  /// The radius of the entry's enclosure about its double-double midpoint.
+  double radius() const { return rad_; }
 
   /// Holds logF, an enclosure of log f at x with shape b and psi from levels
   /// up to level; empties the entry where logF is not finite.
@@ -294,10 +306,13 @@ private:
   int level_ = -1;
 };
 
+/// The evaluators a step prepares, held across steps so their storage is
+/// reused: the target's and the proposal's densities at the current point and
+/// at the draw, and the closed-form bounds.
 struct StepWorkspace {
-  TargetDensity fx, fy;
-  GammaSumDensity qx, qy;
-  StepBounds bounds;
+  TargetDensity fx, fy;   ///< log f at the current point and at the draw
+  GammaSumDensity qx, qy; ///< log q at the current point and at the draw
+  StepBounds bounds;      ///< the closed-form bounds on f, q and W
 };
 
 /// One step for PG(b, psi) from the current point x > 0, finite: a proposal
@@ -307,10 +322,11 @@ struct StepWorkspace {
 /// least the largest double; no density is evaluated there, W's bound at it
 /// enters with the closed-form bounds, and it is never accepted.
 ///
-/// cache is the row's: where it holds log f at x and b, its enclosure moved
-/// to psi stands for f(x)'s at each level up to the entry's, and f(x) is
-/// evaluated only past it. A decided step leaves in it log f at the row's
-/// new value. testWiden is decideStep's.
+/// cache is the row's: where it holds log f at x and b, it is moved to psi,
+/// and its enclosure stands for f(x)'s at each level up to the entry's, f(x)
+/// evaluated only past it. A decided step leaves in it log f at the row's new
+/// value; a kept x is re-stored only where a fresh level or the bounds
+/// narrowed its enclosure. testWiden is decideStep's.
 template <class WordSource>
 StepResult stepRow(
   const Proposal& prop,
@@ -334,11 +350,11 @@ StepResult stepRow(
   StepEnclosures enclosures;
   int levelX = -1, levelY = -1;
   if (cache.holds(x, prop.shape())) {
-    enclosures.fx = cache.movedTo(prop.psi());
-    if (std::isfinite(enclosures.fx.lo) && std::isfinite(enclosures.fx.hi))
-      levelX = cache.level();
+    enclosures.fx = cache.moveTo(prop.psi());
+    levelX = cache.level();
   }
   const int cachedLevel = levelX;
+  const Interval moved = enclosures.fx;
   bool preparedX = false;
 
   auto prepare = [&]() {
@@ -404,7 +420,10 @@ StepResult stepRow(
   res.cacheHit = cachedLevel >= 0;
   if (res.accepted)
     cache.store(y, prop.shape(), prop.psi(), enclosures.fy, levelY);
-  else
+  else if (
+    levelX > cachedLevel || enclosures.fx.lo > moved.lo ||
+    enclosures.fx.hi < moved.hi
+  )
     cache.store(x, prop.shape(), prop.psi(), enclosures.fx, levelX);
   return res;
 }

@@ -314,6 +314,56 @@ void testLogG() {
   );
 }
 
+/// LeftSeries::firstValidIndex against the corollary's closed form, formed
+/// here in long double away from each boundary: 0 at x <= x_L(b) or x <= 1 +
+/// 2/b, else m - 1 for the least m >= 2 with x <= (m + 1)(2m + b) / (2b), and
+/// kMaxTerms + 1 past the budget.
+void testFirstValidIndex() {
+  constexpr int kMax = pg::LeftSeries::kMaxTerms;
+  int pinned = 0, wrong = 0, past = 0, interior = 0;
+  for (double b : {0.05, 0.3, 0.9, 1.0, 2.5, 8.0, 40.0}) {
+    const long double B = b;
+    const long double xL =
+      (B + 1.0L) / (2.0L * std::log(std::max(1.0L, B) * (1.0L + 2.0L / B)));
+    auto bound = [&](long double m) {
+      return (m + 1.0L) * (2.0L * m + B) / (2.0L * B);
+    };
+    for (double x = 0.05; x < 5e3; x *= 1.07) {
+      const long double X = x;
+      if (std::fabs(X / xL - 1.0L) < 1e-12L)
+        continue;
+      int expected = 0;
+      if (X > xL) {
+        long double m = 1.0L;
+        while (X > bound(m) && m <= kMax + 1.0L)
+          m += 1.0L;
+        if (
+          std::fabs(X / bound(m) - 1.0L) < 1e-12L ||
+          (m > 1.0L && std::fabs(X / bound(m - 1.0L) - 1.0L) < 1e-12L)
+        )
+          continue;
+        expected = m > kMax + 1.0L ? kMax + 1 : (m == 1.0L ? 0 : int(m) - 1);
+      }
+      ++pinned;
+      past += expected == kMax + 1;
+      interior += expected > 0 && expected <= kMax;
+      wrong += pg::LeftSeries::firstValidIndex(b, x) != expected;
+    }
+  }
+  std::printf(
+    "pgdraw: firstValidIndex at %d points, %d past the first term and %d "
+    "past the budget, %d wrong\n",
+    pinned,
+    interior,
+    past,
+    wrong
+  );
+  check(
+    wrong == 0 && interior >= 100 && past >= 10,
+    "pgdraw: the left series' least valid index is the closed form's"
+  );
+}
+
 /// The fraction's closed upper end where it decides: phi 0.3, 0.6 and 0.99,
 /// y from 1 + 2/phi to past 9: it must hold the reference, which a dropped
 /// positive term breaks, and lie within 1/2 of it in log g.
@@ -932,6 +982,7 @@ void runPgdrawTests() {
   testConstants();
   testLogGamma();
   testLogG();
+  testFirstValidIndex();
   testUpperEndPins();
   testProposals();
   testDecisionPins();

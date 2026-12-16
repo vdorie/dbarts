@@ -58,7 +58,7 @@ inline constexpr double kPhiF = 0x1.18215e5f7878dp+1;
 inline constexpr double kTwoPiSquared = 0x1.3bd3cc9be45dep+4;
 /// c_2 = (pi^2 / 3 - 3) / 2, the nearest double: half the sum over k >= 2 of
 /// 1 / (k (k - 1))^2.
-inline constexpr double kHalfC2 = 0x1.28d3312983e99p-3;
+inline constexpr double kC2 = 0x1.28d3312983e99p-3;
 /// The minimum of log Gamma on (0, inf), at z = 1.4616..., the nearest double.
 inline constexpr double kLogGammaMin = -0x1.f19b9bcc38a42p-4;
 
@@ -603,7 +603,7 @@ inline Interval logRhoF(double b, double x) {
   if (b < 1.0)
     return Interval{lo, logRhoFUpperSmall(b, x)};
   const Interval y = div(sub(B, point(1.0)), mul(constant(kTwoPiSquared), X));
-  const Interval q = sub(y, mul(mul(constant(kHalfC2), y), y));
+  const Interval q = sub(y, mul(mul(constant(kC2), y), y));
   return Interval{lo, std::min(0.0, neg(mul(B, q)).hi)};
 }
 
