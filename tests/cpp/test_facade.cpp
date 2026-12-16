@@ -47,7 +47,8 @@ enum class FacadeVirtual {
   sampleNodeParametersFromPrior, sampleVarianceForestFromPrior,
   sampleHyperparametersFromPrior, growFromRoot, setNumThreads, setNumThin,
   setVerbose, setRescaleTrees, fitScale, gpFallbackTally, slowCountTally,
-  kDivergence, setTreeStorage,
+  kDivergence, latentStepCounts, setLatentMethod, setCloseCallWidening,
+  setTreeStorage,
   setModel, setForestTreePrior, liveSplitOnZeroProbability,
   setResidualPrior, setFittingLeafPrior, setResidualDf,
   setNegativeBinomialShape, setLeafLengthscales, setDart, setMoveSettings,
@@ -219,6 +220,9 @@ public:
   SPY_RET(GPFallbackTally, gpFallbackTally, () const, ())
   SPY_RET(SlowCountTally, slowCountTally, () const, ())
   SPY_RET(KDivergenceReport, kDivergence, () const, ())
+  SPY_RET(LatentStepCounts, latentStepCounts, (std::size_t c) const, (c))
+  SPY_VOID(setLatentMethod, (LatentMethod m), (m))
+  SPY_VOID(setCloseCallWidening, (double w), (w))
   SPY_VOID(setTreeStorage, (bool k, std::size_t n), (k, n))
   SPY_VOID(setModel, (const ModelParameters& m), (m))
   SPY_RET(bool, setForestTreePrior, (std::size_t f, double b, double p),
@@ -320,7 +324,7 @@ struct Fixtures {
     testCategoryOffset, testOffset, newColumn, replacement, successes,
     binomialTrials, successes2, binomialTrials2;
   std::vector<int> counts, trials, counts0;
-  std::vector<double> xPooled, newColumn2;
+  std::vector<double> xPooled, newColumn2, edgeOffset;
   std::vector<ext_rng*> rngs;
   Fixture g, gt, d, b, m, v, l, nb, af, t, bn;
   FixtureT<LinearGaussianLeaf> lin;
@@ -522,6 +526,22 @@ struct Fixtures {
             pair);
     Results results;
     l.impl().run(5, 1, results);
+  }
+
+  /// A logistic sampler of two chains, not yet run, whose rows sit near the
+  /// edge of the Polya-Gamma draw's region of one exact draw of the whole
+  /// shape: each chain's fit puts a different set of rows past it.
+  Fixture edgeLogistic() {
+    SamplerOptions options;
+    options.numTrees = 6;
+    options.numChains = 2;
+    edgeOffset.assign(n, 5.3);
+    ext_rng* pair[2] = {newRng(51030u), newRng(51031u)};
+    Fixture edge;
+    edge.build(x.data(), yBinary.data(), n, p, weights.data(),
+               edgeOffset.data(), ResponseFamily::logistic, 1.0, 3.0,
+               0.37804942330213542, options, pair);
+    return edge;
   }
 
   void buildBinomial() {
@@ -1318,6 +1338,43 @@ const Row rows[] = {
             report.chains.empty() &&
             report.priorRevision == f.g.impl().kDivergence().priorRevision,
           "facade kDivergence: the boundary reports the impl's report");
+  }},
+  {FacadeVirtual::latentStepCounts, "latentStepCounts", [](Fixtures& f) {
+    Fixture edge = f.edgeLogistic();
+    Results results;
+    edge.impl().run(0, 6, results);
+    LatentStepCounts first = edge.base().latentStepCounts(0),
+                     second = edge.base().latentStepCounts(1);
+    check(first.rejections == edge.impl().latentStepCounts(0).rejections &&
+            second.rejections ==
+              edge.impl().latentStepCounts(1).rejections &&
+            first.rejections > 0 && first.rejections != second.rejections,
+          "facade latentStepCounts: the named chain's counts answer");
+  }},
+  {FacadeVirtual::setLatentMethod, "setLatentMethod", [](Fixtures& f) {
+    // forced, the split counts nothing on either chain
+    Fixture edge = f.edgeLogistic();
+    edge.base().setLatentMethod(LatentMethod::split);
+    Results results;
+    edge.impl().run(0, 6, results);
+    check(TestPeer::response(edge.impl().chain(1)).polyaGammaRows()->method() ==
+              LatentMethod::split &&
+            edge.impl().latentStepCounts(0).rejections == 0 &&
+            edge.impl().latentStepCounts(1).rejections == 0,
+          "facade setLatentMethod: every chain draws by the forced method");
+  }},
+  {FacadeVirtual::setCloseCallWidening, "setCloseCallWidening",
+   [](Fixtures& f) {
+    // widened, every exact draw of the region is a close call
+    Fixture edge = f.edgeLogistic();
+    edge.base().setCloseCallWidening(1e300);
+    Results results;
+    edge.impl().run(0, 6, results);
+    for (std::size_t c = 0; c < 2; ++c) {
+      LatentStepCounts counts = edge.impl().latentStepCounts(c);
+      check(counts.closeCalls > 0 && counts.closeCalls == counts.rejections,
+            "facade setCloseCallWidening: every chain's decisions widen");
+    }
   }},
   {FacadeVirtual::setTreeStorage, "setTreeStorage", [](Fixtures& f) {
     check(f.d.impl().savedTreeCapacity() == 0,

@@ -5343,6 +5343,11 @@ dbartsSampler <- setRefClass(
         if (resultIsMissing) NULL else result
       )
     },
+    getLatentStepCounts = function() {
+      "Returns how each chain has drawn its Polya-Gamma latents since it was created, for logistic and nbinom samplers: a matrix with one row per chain and columns steps (the row was updated from its previous value), rejections (drawn in one exact draw), rejection.splits (drawn as a sum of exact draws, at a fractional shape) and close.calls (rounding left a draw undecided and the row kept its previous value). Other rows were drawn as sums of exact draws and are not counted. Zeros for every other family."
+
+      .Call(C_dbarts_bartcore_getLatentStepCounts, getPointer())
+    },
     getSigmas = function(result) {
       "Returns each chain's current residual standard deviation on the original response scale, or NULL on a heteroscedastic sampler, whose scale is the surface getVariance() reports."
 

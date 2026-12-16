@@ -6593,6 +6593,19 @@ bool userInterrupted() {
   Rf_error("sampler run interrupted");
 }
 
+long totalCloseCalls(const bartcore::SamplerBase& sampler) {
+  long total = 0;
+  for (std::size_t c = 0; c < sampler.shape().numChains; ++c)
+    total += sampler.latentStepCounts(c).closeCalls;
+  return total;
+}
+
+void attachCloseCalls(SEXP target, long closeCalls) {
+  if (closeCalls == 0) return;
+  Rf_setAttrib(target, Rf_install("close.calls"),
+               Rf_ScalarReal(static_cast<double>(closeCalls)));
+}
+
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler) {
   bartcore::SlowCountTally tally = sampler.slowCountTally();
   if (tally.slowCounts == 0) return;
@@ -6684,7 +6697,9 @@ void raiseNonFiniteSweep(const CapturedError& error) {
 extern "C" {
 
 using bartcore_bridge::attachKDivergence;
+using bartcore_bridge::attachCloseCalls;
 using bartcore_bridge::attachSlowCountTally;
+using bartcore_bridge::totalCloseCalls;
 using bartcore_bridge::nonFiniteSweepCarrier;
 static bool bartcore_userInterrupted() {
   return bartcore_bridge::userInterrupted();
@@ -6785,6 +6800,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                   SEXP keepFitsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
+  const long closeCallsBefore = totalCloseCalls(sampler);
 
   size_t numBurnIn, numSamples;
   readRunCounts(numBurnInExpr, numSamplesExpr, numBurnIn, numSamples);
@@ -6879,12 +6895,16 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     if (error.failed) Rf_error("%s", error.message);
     if (canceled) bartcore_bridge::raiseInterrupt();
     // a burn-only run returns NULL, or an empty list carrying the tally
-    // when a count was slow and the chains whose k grew without bound
+    // when a count was slow, the chains whose k grew without bound and the
+    // run's close calls
     SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
     attachSlowCountTally(carrier, sampler);
     bool diverged = attachKDivergence(carrier, holder);
+    const long closeCalls = totalCloseCalls(sampler) - closeCallsBefore;
+    attachCloseCalls(carrier, closeCalls);
     UNPROTECT(1);
-    if (sampler.slowCountTally().slowCounts == 0 && !diverged)
+    if (sampler.slowCountTally().slowCounts == 0 && !diverged &&
+        closeCalls == 0)
       return R_NilValue;
     return carrier;
   }
@@ -7136,6 +7156,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   }
   attachSlowCountTally(resultExpr, sampler);
   attachKDivergence(resultExpr, holder);
+  attachCloseCalls(resultExpr, totalCloseCalls(sampler) - closeCallsBefore);
 
   UNPROTECT(1);
   return resultExpr;
@@ -8550,6 +8571,51 @@ SEXP bartcore_getSigmas(SEXP ptrExpr) {
     REAL(result)[c] = holder.sampler->sigma(c);
   UNPROTECT(1);
   return result;
+}
+
+// How each chain's Polya-Gamma latents were drawn since it started: a
+// chains-by-four matrix of the rows stepped, drawn by one rejection draw of
+// the whole shape, split with a fraction, and kept on a close call; zeros
+// for a family without such latents.
+SEXP bartcore_getLatentStepCounts(SEXP ptrExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  size_t numChains = holder.sampler->shape().numChains;
+  SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 4));
+  double* counts = REAL(result);
+  for (size_t c = 0; c < numChains; ++c) {
+    bartcore::LatentStepCounts chain = holder.sampler->latentStepCounts(c);
+    counts[c] = static_cast<double>(chain.steps);
+    counts[c + numChains] = static_cast<double>(chain.rejections);
+    counts[c + 2 * numChains] = static_cast<double>(chain.rejectionSplits);
+    counts[c + 3 * numChains] = static_cast<double>(chain.closeCalls);
+  }
+  SEXP columnNames = PROTECT(Rf_allocVector(STRSXP, 4));
+  SET_STRING_ELT(columnNames, 0, Rf_mkChar("steps"));
+  SET_STRING_ELT(columnNames, 1, Rf_mkChar("rejections"));
+  SET_STRING_ELT(columnNames, 2, Rf_mkChar("rejection.splits"));
+  SET_STRING_ELT(columnNames, 3, Rf_mkChar("close.calls"));
+  SEXP dimNames = PROTECT(Rf_allocVector(VECSXP, 2));
+  SET_VECTOR_ELT(dimNames, 1, columnNames);
+  Rf_setAttrib(result, R_DimNamesSymbol, dimNames);
+  UNPROTECT(3);
+  return result;
+}
+
+// Forces the method the Polya-Gamma latents are drawn by, an index into
+// bartcore::LatentMethod (rule, step, rejection, split) the R side checks.
+SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  holder.sampler->setLatentMethod(
+    static_cast<bartcore::LatentMethod>(Rf_asInteger(methodExpr)));
+  return R_NilValue;
+}
+
+// The test-only widening of every enclosure the Polya-Gamma draws decide on,
+// so tests can provoke close calls; 0 in every fit.
+SEXP bartcore_setCloseCallWidening(SEXP ptrExpr, SEXP widenExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  holder.sampler->setCloseCallWidening(Rf_asReal(widenExpr));
+  return R_NilValue;
 }
 
 // The shape r in force on each chain - the mid-sweep read of the scalar

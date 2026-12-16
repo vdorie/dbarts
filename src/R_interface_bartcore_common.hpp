@@ -501,6 +501,9 @@ struct dbarts_sampler_t {
   // they say once per holder. Only the R entries read or set
   // it: a flat entry returns its status and spends nothing.
   bool scaleKeptWarned = false;
+  // whether the flat run has warned that a Polya-Gamma draw kept its value
+  // on a close call, which it does once per holder
+  bool closeCallsWarned = false;
 };
 
 namespace bartcore_bridge {
@@ -812,6 +815,13 @@ extern std::atomic<int> interruptAfterPolls;
 /// vector on its "slow.count" attribute, absent when no count was slow; R
 /// warns from it (warnOnSlowCount).
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler);
+
+/// The close calls of every chain of \p sampler since it started, summed.
+long totalCloseCalls(const bartcore::SamplerBase& sampler);
+
+/// Attaches \p closeCalls to \p target as its "close.calls" attribute,
+/// absent when there were none; R warns from it (warnOnCloseCalls).
+void attachCloseCalls(SEXP target, long closeCalls);
 
 /// Attaches the last run's chains whose k grew without bound to \p target as
 /// its "k.diverged" attribute, a list of the chains counted from 1, the number

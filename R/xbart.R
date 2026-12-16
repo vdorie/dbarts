@@ -1440,6 +1440,7 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       # warning, not a per-sweep one
       warnOnGPFallback(samples)
       warnOnKDivergence(samples)
+      warnOnCloseCalls(samples)
       lossValue <- spec$lossFunction(y.test, samples$test, weights.test)
 
       if (

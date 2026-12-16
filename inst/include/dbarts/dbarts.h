@@ -1115,6 +1115,13 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 /// under a changed k prior; a handler that exits on it leaves the results and
 /// the sampler as the slow-count warning's does.
 ///
+/// A logistic or negative binomial sampler one of whose Polya-Gamma latent
+/// draws rounding left undecided keeps that latent's previous value, a close
+/// call, and raises R's dbartsCloseCallWarning, with the sampler's close
+/// calls so far, at most once per sampler, after the run returns and with
+/// nothing of the library's live; a handler that exits on it leaves the
+/// results and the sampler as the slow-count warning's does.
+///
 /// A sweep that leaves a chain's fitted values, sigma, fitted variances or the
 /// statistic k is drawn from not finite, or draws a linear leaf at a k too
 /// small for its values to be computed accurately, stops the run and, once

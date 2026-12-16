@@ -83,6 +83,9 @@ SEXP bartcore_setCutPoints(SEXP ptr, SEXP cutPoints, SEXP columns,
                            SEXP currentPredictors, SEXP splits);
 SEXP bartcore_getSigmas(SEXP ptr);
 SEXP bartcore_getShape(SEXP ptr);
+SEXP bartcore_getLatentStepCounts(SEXP ptr);
+SEXP bartcore_setLatentMethod(SEXP ptr, SEXP method);
+SEXP bartcore_setCloseCallWidening(SEXP ptr, SEXP widen);
 SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row,
                                            SEXP gp);
 SEXP bartcore_isValidPointer(SEXP ptr);

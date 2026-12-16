@@ -616,11 +616,13 @@ bartcoreSamplerRun <- function(
   if (length(result) == 0L) {
     warnOnSlowCount(result)
     warnOnKDivergence(result)
+    warnOnCloseCalls(result)
     return(invisible(NULL))
   }
   warnOnGPFallback(result)
   warnOnSlowCount(result)
   warnOnKDivergence(result)
+  warnOnCloseCalls(result)
   result
 }
 
@@ -686,6 +688,62 @@ warnOnSlowCount <- function(result) {
     class = c("dbartsSlowCountWarning", "dbartsWarning"),
     tally = tally
   ))
+  invisible(NULL)
+}
+
+# A Polya-Gamma latent whose draw rounding left undecided keeps its previous
+# value, which is counted and never silent. The engine attaches a run's count
+# of them; this warns once per run() call, and the fit creators sum their
+# runs' counts so one fit warns once. The count rides the condition.
+warnOnCloseCalls <- function(result) {
+  count <- attr(result, "close.calls")
+  if (is.null(count) || count <= 0) {
+    return(invisible(NULL))
+  }
+  warning(warningCondition(
+    sprintf(
+      paste0(
+        "%d latent draw%s kept the previous value because rounding error ",
+        "left the draw undecided; this is rare, and its effect on the fit ",
+        "is negligible"
+      ),
+      as.integer(count),
+      if (count == 1) "" else "s"
+    ),
+    class = c("dbartsCloseCallWarning", "dbartsWarning"),
+    count = count
+  ))
+  invisible(NULL)
+}
+
+# Forces the method a sampler's Polya-Gamma latents are drawn by, on every
+# chain, or restores the rule; for gates that compare the methods. Not carried
+# by a copy.
+setLatentMethod <- function(
+  sampler,
+  method = c("rule", "step", "rejection", "split")
+) {
+  method <- match.arg(method)
+  .Call(
+    C_dbarts_bartcore_setLatentMethod,
+    sampler$getPointer(),
+    match(method, c("rule", "step", "rejection", "split")) - 1L
+  )
+  invisible(NULL)
+}
+
+# Widens every enclosure the Polya-Gamma draws decide on by 'widen' on each
+# side, so tests can provoke the close calls rounding makes too rare to see; 0
+# restores the draws every fit uses. Not carried by a copy.
+setCloseCallWidening <- function(sampler, widen) {
+  if (!is.numeric(widen) || length(widen) != 1L || !(widen >= 0)) {
+    stop("'widen' must be a single non-negative number")
+  }
+  .Call(
+    C_dbarts_bartcore_setCloseCallWidening,
+    sampler$getPointer(),
+    as.double(widen)
+  )
   invisible(NULL)
 }
 

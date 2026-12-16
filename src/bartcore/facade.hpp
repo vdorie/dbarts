@@ -427,6 +427,12 @@ public:
   /// The last run's diverged chains (Sampler::kDivergence). Read after run()
   /// to warn that k grew without bound under an improper prior.
   virtual KDivergenceReport kDivergence() const = 0;
+  /// Sampler::latentStepCounts.
+  virtual LatentStepCounts latentStepCounts(std::size_t chainNum) const = 0;
+  /// Sampler::setLatentMethod.
+  virtual void setLatentMethod(LatentMethod method) = 0;
+  /// Sampler::setCloseCallWidening.
+  virtual void setCloseCallWidening(double widen) = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;
   virtual void setModel(const ModelParameters& model) = 0;
   /// Sampler::setForestTreePrior.
@@ -840,6 +846,15 @@ public:
   }
   KDivergenceReport kDivergence() const override {
     return impl_.kDivergence();
+  }
+  LatentStepCounts latentStepCounts(std::size_t chainNum) const override {
+    return impl_.latentStepCounts(chainNum);
+  }
+  void setLatentMethod(LatentMethod method) override {
+    impl_.setLatentMethod(method);
+  }
+  void setCloseCallWidening(double widen) override {
+    impl_.setCloseCallWidening(widen);
   }
   void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) override {
     impl_.setTreeStorage(keepTrees, numSamplesToStore);

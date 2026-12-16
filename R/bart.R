@@ -894,7 +894,7 @@ buildHostSamplerCall <- function(
 # forced FALSE for the burn run (a draw-neutral speedup - test fits do not feed
 # the MCMC), then restored for the kept-sample run, with keepTrees re-enabled
 # after burn when requested. Returns the kept samples plus the burn-in
-# sigma/k channels.
+# sigma/k channels and the close calls of both runs.
 #
 # 'callback', validateCallback's result, is installed on the KEPT-sample run
 # only. Every burn-in sweep is a recorded draw at this layer (the burn phase is
@@ -908,6 +908,12 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
   slowCountTally <- NULL
   keepSlowCount <- function(w) {
     slowCountTally <<- mergeSlowCountTallies(slowCountTally, w$tally)
+    invokeRestart("muffleWarning")
+  }
+  # and so are close calls
+  closeCalls <- 0
+  keepCloseCalls <- function(w) {
+    closeCalls <<- closeCalls + w$count
     invokeRestart("muffleWarning")
   }
   if (control@n.burn > 0L) {
@@ -933,7 +939,8 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
     samples <- withCallingHandlers(
       sampler$run(0L, control@n.burn, updateState = FALSE),
       dbartsGPFallbackWarning = function(w) invokeRestart("muffleWarning"),
-      dbartsSlowCountWarning = keepSlowCount
+      dbartsSlowCountWarning = keepSlowCount,
+      dbartsCloseCallWarning = keepCloseCalls
     )
     if (!is.null(samples[["sigma"]])) {
       burnInSigma <- samples[["sigma"]]
@@ -957,10 +964,17 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
   }
   samples <- withCallingHandlers(
     bartcoreSamplerRun(sampler, 0L, control@n.samples, callback),
-    dbartsSlowCountWarning = keepSlowCount
+    dbartsSlowCountWarning = keepSlowCount,
+    dbartsCloseCallWarning = keepCloseCalls
   )
   warnOnSlowCount(structure(list(), slow.count = slowCountTally))
-  list(samples = samples, burnInSigma = burnInSigma, burnInK = burnInK)
+  warnOnCloseCalls(structure(list(), close.calls = closeCalls))
+  list(
+    samples = samples,
+    burnInSigma = burnInSigma,
+    burnInK = burnInK,
+    closeCalls = closeCalls
+  )
 }
 
 # The line bart prints for a warm start under verbose = TRUE, from the
@@ -2218,6 +2232,7 @@ bart <- function(
   if (isTRUE(sigestFallback)) {
     result$sigest.fallback <- sigestFallback
   }
+  result <- withCloseCalls(result, burn$closeCalls)
   # needed to extract ppd
   result <- withFitWeights(result, sampler)
   result$active <- fitActiveRows(sampler)
@@ -3450,6 +3465,7 @@ bart2Negbin <- function(
   bc <- list(ptr = sampler$getPointer())
   gpFallbackTally <- NULL
   slowCountTally <- NULL
+  closeCalls <- 0
   # the engine reports a k that grew without bound once per sampler
   kDivergence <- NULL
 
@@ -3476,6 +3492,9 @@ bart2Negbin <- function(
     )
     if (is.null(kDivergence)) {
       kDivergence <- attr(r, "k.diverged")
+    }
+    if (!is.null(attr(r, "close.calls"))) {
+      closeCalls <- closeCalls + attr(r, "close.calls")
     }
     # sigma-shaped, so a single-sample run's channel is exactly this row
     shapeRaw[s, ] <- r$shape
@@ -3513,6 +3532,7 @@ bart2Negbin <- function(
   }
   warnOnSlowCount(structure(list(), slow.count = slowCountTally))
   warnOnKDivergence(structure(list(), k.diverged = kDivergence))
+  warnOnCloseCalls(structure(list(), close.calls = closeCalls))
 
   # drop the trailing singleton chain margin so the reshapers see the
   # n.chains == 1 layout their gaussian siblings emit (shapeRaw keeps its
@@ -3539,6 +3559,7 @@ bart2Negbin <- function(
     combineChains,
     kRaw
   )
+  result <- withCloseCalls(result, closeCalls)
   # the compiled callback's values, in yhat.train's layout; absent without one
   if (!is.null(callbackRaw)) {
     result$callback <- convertSamplesFromDbartsToBart(
@@ -5686,10 +5707,20 @@ bartBT <- function(
   if (isTRUE(sigestFallback)) {
     result$sigest.fallback <- sigestFallback
   }
+  result <- withCloseCalls(result, burn$closeCalls)
   # needed to extract ppd; mirrors the modern door's packageBartResults
   result <- withFitWeights(result, sampler)
   result$active <- fitActiveRows(sampler)
 
+  result
+}
+
+# A fit's close calls, the Polya-Gamma draws that kept their previous value,
+# summed over its runs and chains: absent where there were none.
+withCloseCalls <- function(result, closeCalls) {
+  if (closeCalls > 0) {
+    result$close.calls <- closeCalls
+  }
   result
 }
 

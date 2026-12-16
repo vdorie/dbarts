@@ -603,6 +603,16 @@ void raiseSlowCountWarning(const bartcore::SamplerBase& sampler) {
   UNPROTECT(1);
 }
 
+// R's own dbartsCloseCallWarning (warnOnCloseCalls), with the sampler's close
+// calls since it started.
+void raiseCloseCallWarning(const bartcore::SamplerBase& sampler) {
+  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
+  bartcore_bridge::attachCloseCalls(carrier,
+                                    bartcore_bridge::totalCloseCalls(sampler));
+  warnFromCarrier("warnOnCloseCalls", carrier);
+  UNPROTECT(1);
+}
+
 // R's own dbartsKDivergenceWarning (warnOnKDivergence), where the holder has
 // chains to report.
 void raiseKDivergenceWarning(dbarts_sampler& holder) {
@@ -735,6 +745,11 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
     raiseSlowCountWarning(samplerOf(sampler));
   }
   raiseKDivergenceWarning(*sampler);
+  if (!sampler->closeCallsWarned &&
+      bartcore_bridge::totalCloseCalls(samplerOf(sampler)) > 0) {
+    sampler->closeCallsWarned = true;
+    raiseCloseCallWarning(samplerOf(sampler));
+  }
 }
 
 /// The setter copies the registration into the sampler and nothing else: no

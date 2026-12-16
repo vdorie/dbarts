@@ -52,3 +52,4 @@ test-bridge-exceptions.R          # C++ exception under a .Call entry becomes an
 test-sweep-check.R                # the sweep check's classed error: the run carrier, the flat route, front doors
 test-rbart-error.R                # rbart_vi error paths
 test-xbart-error.R                # xbart error paths
+test-latent-draws.R               # Polya-Gamma per-row draws: the step cache through a copy, setOffset, setData; the forced-method refusal
