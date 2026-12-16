@@ -4,7 +4,8 @@
 // (pgfreed_refs.inc):
 //
 // - the bounds' pins: past the evaluator's right edge, f's, q's and the
-//   weight's bounds each hold the reference, the gaps reported;
+//   weight's bounds each hold the reference, the gaps reported, and so at x
+//   0.1 to 1, where the lower bounds' corrections count;
 // - the stay fraction: one step from x 1e5 at K 1 keeps x about as often as
 //   the exact step's keep probability says, so no outright accept;
 // - chains from stuck points and from main's cold starts: every chain leaves
@@ -160,19 +161,23 @@ Chains runChains(
 
 // ---------------------------------------------------------------------------
 
-/// Past the evaluator's right edge, f's, q's and W's bounds each hold the
-/// reference; the lower ends are finite at every shape (below shape 1 by
-/// the bounds' lower bound there).
-void testBoundPins() {
+/// What the bounds make of a table of pins.
+struct PinTally {
   int outside = 0, wrongK = 0, infiniteLower = 0, evaluatorDecided = 0;
   double gapF = 0.0, gapQ = 0.0, gapW = 0.0;
-  for (const BoundPin& p : kBoundPins) {
+};
+
+/// Builds each pin's bounds and counts the pins whose f, q or W bound misses
+/// the reference, printing the first ten.
+template <std::size_t N> PinTally tallyPins(const BoundPin (&pins)[N]) {
+  PinTally t;
+  for (const BoundPin& p : pins) {
     pg::Proposal prop(p.b, p.psi);
-    wrongK += prop.numTerms() != p.K;
+    t.wrongK += prop.numTerms() != p.K;
     pg::StepBounds sb;
     sb.build(prop);
     if (!sb.valid()) {
-      ++outside;
+      ++t.outside;
       continue;
     }
     const pg::Interval f = sb.logTarget(p.x);
@@ -185,7 +190,7 @@ void testBoundPins() {
       above(f.lo, p.fHi, p.fLo) >= 0.0 && below(f.hi, p.fHi, p.fLo) >= 0.0 &&
       above(q.lo, p.qHi, p.qLo) >= 0.0 && below(q.hi, p.qHi, p.qLo) >= 0.0 &&
       above(w.lo, wHi, wLo) >= 0.0 && below(w.hi, wHi, wLo) >= 0.0;
-    if (!held && outside++ < 10)
+    if (!held && t.outside++ < 10)
       std::printf(
         "FAIL: pgfreed: b %g psi %g x %g: log f %.17g in [%.17g, %.17g], log "
         "q %.17g in [%.17g, %.17g], W in [%.17g, %.17g]\n",
@@ -201,33 +206,66 @@ void testBoundPins() {
         w.lo,
         w.hi
       );
-    infiniteLower += !std::isfinite(f.lo) || !std::isfinite(q.lo);
-    gapF = std::max(gapF, f.hi - f.lo);
-    gapQ = std::max(gapQ, q.hi - q.lo);
-    gapW = std::max(gapW, w.hi - w.lo);
+    t.infiniteLower += !std::isfinite(f.lo) || !std::isfinite(q.lo);
+    t.gapF = std::max(t.gapF, f.hi - f.lo);
+    t.gapQ = std::max(t.gapQ, q.hi - q.lo);
+    t.gapW = std::max(t.gapW, w.hi - w.lo);
     pg::TargetDensity fd(p.b, p.psi);
     fd.prepare(p.x);
-    evaluatorDecided += pg::logDensityThrough(fd, pg::kNumLevels - 1).finite();
+    t.evaluatorDecided +=
+      pg::logDensityThrough(fd, pg::kNumLevels - 1).finite();
   }
+  return t;
+}
+
+/// Past the evaluator's right edge, f's, q's and W's bounds each hold the
+/// reference; the lower ends are finite at every shape (below shape 1 by
+/// the bounds' lower bound there).
+void testBoundPins() {
+  const PinTally t = tallyPins(kBoundPins);
   std::printf(
     "pgfreed bounds: %zu pins, %d outside, widest log f %.3g, log q %.3g, W "
     "%.3g; %d with a lower end not finite; the evaluator decides f at %d\n",
     countOf(kBoundPins),
-    outside,
-    gapF,
-    gapQ,
-    gapW,
-    infiniteLower,
-    evaluatorDecided
+    t.outside,
+    t.gapF,
+    t.gapQ,
+    t.gapW,
+    t.infiniteLower,
+    t.evaluatorDecided
   );
-  check(wrongK == 0, "pgfreed: the engine's K is the reference's at every pin");
   check(
-    outside == 0,
+    t.wrongK == 0,
+    "pgfreed: the engine's K is the reference's at every pin"
+  );
+  check(
+    t.outside == 0,
     "pgfreed: f's, q's and W's bounds hold the reference past the edge"
   );
   check(
-    infiniteLower == 0,
+    t.infiniteLower == 0,
     "pgfreed: f's and q's lower bounds are finite past the edge at every shape"
+  );
+}
+
+/// At x 0.1 to 1, inside the decided range, the bounds still hold the
+/// reference: there the lower bounds' corrections are far from 1, where past
+/// the edge they round to it.
+void testNearPins() {
+  const PinTally t = tallyPins(kNearPins);
+  std::printf(
+    "pgfreed near pins: %zu pins, %d outside, widest log f %.3g, log q %.3g, "
+    "W %.3g; %d with a lower end not finite\n",
+    countOf(kNearPins),
+    t.outside,
+    t.gapF,
+    t.gapQ,
+    t.gapW,
+    t.infiniteLower
+  );
+  check(
+    t.wrongK == 0 && t.outside == 0,
+    "pgfreed: f's, q's and W's bounds hold the reference at x 0.1 to 1"
   );
 }
 
@@ -511,6 +549,7 @@ void testBand() {
 
 void runPgfreedTests() {
   testBoundPins();
+  testNearPins();
   testStayFraction();
   testChains();
   testFarReach();
