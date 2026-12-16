@@ -49,12 +49,19 @@
 # rootings. The kernel's correctness at the shipped mixture is the balance
 # gates' job, not this one's.
 #
-# Usage: Rscript logistic-reference.R [quick]
+# Usage: Rscript logistic-reference.R [quick] [exact] [latent] [bart]
+# exact runs part 1's logistic and probit arms, latent its four arms of the
+# Polya-Gamma rule and bart part 2; with none named, exact and bart, so the
+# latent arms run where they are named (exact-gates.yaml's job for them).
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
+parts <- intersect(c("exact", "latent", "bart"), args)
+if (length(parts) == 0L) {
+  parts <- c("exact", "bart")
+}
 
 # ---- part 1: exact single-tree posteriors ----
 
@@ -306,106 +313,111 @@ checkExact <- function(
 
 cat("part 1: single-tree posteriors vs exact enumeration\n")
 logisticLogProbability <- function(q) plogis(q, log.p = TRUE)
-anyFailure <- checkExact(
-  "logistic",
-  "logistic",
-  qlogis(0.975),
-  rep(qlogis(mean(y1)), 4L),
-  logisticLogProbability,
-  plogis
-)
-anyFailure <- checkExact(
-  "probit",
-  "probit",
-  3.0,
-  rep(qnorm(mean(y1)), 4L),
-  function(q) pnorm(q, log.p = TRUE),
-  pnorm
-) ||
-  anyFailure
+anyFailure <- FALSE
+if ("exact" %in% parts) {
+  anyFailure <- checkExact(
+    "logistic",
+    "logistic",
+    qlogis(0.975),
+    rep(qlogis(mean(y1)), 4L),
+    logisticLogProbability,
+    plogis
+  )
+  anyFailure <- checkExact(
+    "probit",
+    "probit",
+    3.0,
+    rep(qnorm(mean(y1)), 4L),
+    function(q) pnorm(q, log.p = TRUE),
+    pnorm
+  ) ||
+    anyFailure
+}
 
-# the per-row rule's arms (see the header); the data are drawn after the two
-# arms above, which read y1 as before
-countWeights <- rep_len(c(1, 2, 3, 4), length(cell))
-binomialTrials <- rep_len(c(2, 6, 15, 40, 90), length(cell))
-binomialSuccesses <- rbinom(
-  length(cell),
-  binomialTrials,
-  c(0.2, 0.4, 0.6, 0.8)[cell]
-)
-regionOffsets <- c(-7, -6.5, 6.5, 7)
-regionY <- rbinom(length(cell), 1L, plogis(regionOffsets[cell]))
-sumByCell <- function(v) as.vector(tapply(v, cell, sum))
-stepped <- function(counts) counts[1L, "steps"] > 0
-anyFailure <- checkExact(
-  "logistic counts, step",
-  "logistic",
-  qlogis(0.975),
-  rep(qlogis(mean(y1)), 4L),
-  logisticLogProbability,
-  plogis,
-  weights = countWeights,
-  successes = sumByCell(countWeights * y1),
-  trials = sumByCell(countWeights),
-  method = "step",
-  require = stepped
-) ||
-  anyFailure
-binomialOffset <- qlogis(sum(binomialSuccesses) / sum(binomialTrials))
-anyFailure <- checkExact(
-  "binomial, step",
-  binomial,
-  qlogis(0.975),
-  rep(binomialOffset, 4L),
-  logisticLogProbability,
-  plogis,
-  response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
-  successes = sumByCell(binomialSuccesses),
-  trials = sumByCell(binomialTrials),
-  method = "step",
-  require = stepped
-) ||
-  anyFailure
-anyFailure <- checkExact(
-  "binomial, rule scaled",
-  binomial,
-  qlogis(0.975),
-  rep(binomialOffset, 4L),
-  logisticLogProbability,
-  plogis,
-  response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
-  successes = sumByCell(binomialSuccesses),
-  trials = sumByCell(binomialTrials),
-  regionScale = 8,
-  require = function(counts) {
-    # some rows step and some take the units: fewer steps than row draws
-    counts[1L, "steps"] > 0 &&
-      counts[1L, "steps"] < exactSeeds * (5000 + exactNdpost) * length(cell)
-  }
-) ||
-  anyFailure
-anyFailure <- checkExact(
-  "logistic counts, (I)",
-  "logistic",
-  qlogis(0.975),
-  regionOffsets,
-  logisticLogProbability,
-  plogis,
-  response = regionY,
-  weights = countWeights,
-  successes = sumByCell(countWeights * regionY),
-  trials = sumByCell(countWeights),
-  scale = "link",
-  tolerance = exactLinkTolerance,
-  require = function(counts) counts[1L, "rejections"] > 0,
-  seeds = regionSeeds,
-  ndpost = regionNdpost
-) ||
-  anyFailure
+# the per-row rule's arms (see the header), on data of their own stream
+if ("latent" %in% parts) {
+  set.seed(4242L)
+  countWeights <- rep_len(c(1, 2, 3, 4), length(cell))
+  binomialTrials <- rep_len(c(2, 6, 15, 40, 90), length(cell))
+  binomialSuccesses <- rbinom(
+    length(cell),
+    binomialTrials,
+    c(0.2, 0.4, 0.6, 0.8)[cell]
+  )
+  regionOffsets <- c(-7, -6.5, 6.5, 7)
+  regionY <- rbinom(length(cell), 1L, plogis(regionOffsets[cell]))
+  sumByCell <- function(v) as.vector(tapply(v, cell, sum))
+  stepped <- function(counts) counts[1L, "steps"] > 0
+  anyFailure <- checkExact(
+    "logistic counts, step",
+    "logistic",
+    qlogis(0.975),
+    rep(qlogis(mean(y1)), 4L),
+    logisticLogProbability,
+    plogis,
+    weights = countWeights,
+    successes = sumByCell(countWeights * y1),
+    trials = sumByCell(countWeights),
+    method = "step",
+    require = stepped
+  ) ||
+    anyFailure
+  binomialOffset <- qlogis(sum(binomialSuccesses) / sum(binomialTrials))
+  anyFailure <- checkExact(
+    "binomial, step",
+    binomial,
+    qlogis(0.975),
+    rep(binomialOffset, 4L),
+    logisticLogProbability,
+    plogis,
+    response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
+    successes = sumByCell(binomialSuccesses),
+    trials = sumByCell(binomialTrials),
+    method = "step",
+    require = stepped
+  ) ||
+    anyFailure
+  anyFailure <- checkExact(
+    "binomial, rule scaled",
+    binomial,
+    qlogis(0.975),
+    rep(binomialOffset, 4L),
+    logisticLogProbability,
+    plogis,
+    response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
+    successes = sumByCell(binomialSuccesses),
+    trials = sumByCell(binomialTrials),
+    regionScale = 8,
+    require = function(counts) {
+      # some rows step and some take the units: fewer steps than row draws
+      counts[1L, "steps"] > 0 &&
+        counts[1L, "steps"] < exactSeeds * (5000 + exactNdpost) * length(cell)
+    }
+  ) ||
+    anyFailure
+  anyFailure <- checkExact(
+    "logistic counts, (I)",
+    "logistic",
+    qlogis(0.975),
+    regionOffsets,
+    logisticLogProbability,
+    plogis,
+    response = regionY,
+    weights = countWeights,
+    successes = sumByCell(countWeights * regionY),
+    trials = sumByCell(countWeights),
+    scale = "link",
+    tolerance = exactLinkTolerance,
+    require = function(counts) counts[1L, "rejections"] > 0,
+    seeds = regionSeeds,
+    ndpost = regionNdpost
+  ) ||
+    anyFailure
+}
 
 # ---- part 2: BART package comparison (informational) ----
 
-if (requireNamespace("BART", quietly = TRUE)) {
+if ("bart" %in% parts && requireNamespace("BART", quietly = TRUE)) {
   n.seeds <- if (quick) 3L else 20L
   ndpost <- if (quick) 250L else 1000L
   nskip <- if (quick) 100L else 500L
@@ -519,7 +531,7 @@ if (requireNamespace("BART", quietly = TRUE)) {
     lapply(seq_len(n.seeds), fitBART, fitter = BART::pbart, offset = offset)
   )
   anyFailure <- report("probit vs BART::pbart", a, b) || anyFailure
-} else {
+} else if ("bart" %in% parts) {
   msg <- "part 2 (ensemble-scale comparison against BART::lbart/pbart) skipped: BART package not installed"
   cat("\n", msg, "\n", sep = "")
   cat("::warning::", msg, "\n", sep = "")
