@@ -53,6 +53,9 @@ inline double meanDraw(double b, double absPsi) {
   return std::max((0.5 * b) / absPsi, kSmallestDraw);
 }
 
+/// Below this |psi| no row of shape b >= 1 is in the rejection draw's region.
+inline constexpr double kNoRejectionAbsPsi = 4.5;
+
 /// fl(b log1p(e^-|psi|)), the log of the rejection draw's mean tries
 /// (1 + e^-|psi|)^b to within a relative 2^-48.
 inline double logMeanTries(double b, double absPsi) {
@@ -68,7 +71,15 @@ inline bool inMeanRegion(double b, double absPsi) {
 /// mean draw's region: where the log of its mean tries is at most 0.01
 /// (|psi| above about log(100 b)), or at b >= 1e6 at most 1/2 (|psi| above
 /// about log(2 b)). Mean tries are then at most 1.011 and 1.649.
+///
+/// A row at b >= 1 and |psi| < kNoRejectionAbsPsi is outside both clauses and
+/// is decided without exp or log1p: there e^-|psi| > e^-4.5 > 0.011108, so
+/// b log1p(e^-|psi|) >= log1p(0.011108) > 0.011046, which the rounding of
+/// exp, log1p and the product (a relative 2^-49 at most) leaves above 0.01;
+/// the second clause needs b >= 1e6, where the same bound gives over 1.1e4.
 inline bool inRejectionRegion(double b, double absPsi) {
+  if (b >= 1.0 && absPsi < kNoRejectionAbsPsi)
+    return false;
   if (!(b < kWholeShapeEdge))
     return false;
   const double c = logMeanTries(b, absPsi);

@@ -155,7 +155,8 @@ public:
             d
           ))
         return RowDraw::stopped;
-      if (b != std::floor(b))
+      // a fraction, and only a fraction, takes rejection tries
+      if (d.tries > 0)
         ++counts_.rejectionSplits;
       return settle(d.omega, d.closeCall, omega);
     }

@@ -705,6 +705,94 @@ double shapeAtExactly(double c, double psi) {
   return 0.0;
 }
 
+/// Region (I) as its clauses state it, without the pre-check at b >= 1 and
+/// |psi| < 4.5.
+bool inRejectionRegionByClauses(double b, double absPsi) {
+  if (!(b < pg::kWholeShapeEdge))
+    return false;
+  const double c = pg::logMeanTries(b, absPsi);
+  return c <= 0.01 || (b >= 1e6 && c <= 0.5);
+}
+
+void testRejectionPreCheck() {
+  // the pre-check's edges, each from both sides, the clauses' edges and the
+  // whole-shape edge, crossed with a grid that runs from shapes far below 1
+  // to past 2^52 and from psi 0 to past the 0.5 clause at the largest shapes
+  std::vector<double> shapes = {
+    1e-300,
+    1e-6,
+    0.25,
+    0.5,
+    0.9,
+    1e6,
+    pg::kWholeShapeEdge,
+    0x1p60,
+  };
+  for (double b : {1.0, 1e6, pg::kWholeShapeEdge})
+    for (double to : {0.0, kInf}) {
+      double next = b;
+      for (int i = 0; i < 3; ++i) {
+        next = std::nextafter(next, to);
+        shapes.push_back(next);
+      }
+    }
+  for (double b = 1e-3; b < 1e17; b *= 1.37)
+    shapes.push_back(b);
+  std::vector<double> psis = {0.0, 1.0, 4.0, 4.6001660193248969};
+  for (double to : {0.0, kInf}) {
+    double next = pg::kNoRejectionAbsPsi;
+    for (int i = 0; i < 3; ++i) {
+      next = std::nextafter(next, to);
+      psis.push_back(next);
+    }
+  }
+  psis.push_back(pg::kNoRejectionAbsPsi);
+  for (double psi = 0.0; psi < 50.0; psi += 0.0625)
+    psis.push_back(psi);
+  for (double psi = 4.375; psi < 4.75; psi += 0x1p-12)
+    psis.push_back(psi);
+  long cases = 0, agree = 0, inside = 0, insideBelowOne = 0;
+  for (double b : shapes)
+    for (double psi : psis) {
+      const bool full = inRejectionRegionByClauses(b, psi);
+      ++cases;
+      agree += pg::inRejectionRegion(b, psi) == full;
+      inside += full;
+      insideBelowOne += full && b < 1.0 && psi < pg::kNoRejectionAbsPsi;
+    }
+  // the 0.01 clause's edge at b 1: the smallest |psi| it holds at
+  double edge = 4.6001660193248969;
+  while (inRejectionRegionByClauses(1.0, edge))
+    edge = std::nextafter(edge, 0.0);
+  while (!inRejectionRegionByClauses(1.0, edge))
+    edge = std::nextafter(edge, kInf);
+  std::printf(
+    "pgdraw: rejection pre-check %ld cases, %ld in region (I), %ld below b 1 "
+    "and psi 4.5; b 1's 0.01 edge at psi %a\n",
+    cases,
+    inside,
+    insideBelowOne,
+    edge
+  );
+  check(
+    agree == cases && insideBelowOne > 0 && inside > insideBelowOne,
+    "pgdraw: the pre-check at b >= 1 and |psi| < 4.5 agrees with region "
+    "(I)'s clauses, on both sides of each edge"
+  );
+  check(
+    !pg::inRejectionRegion(1.0, std::nextafter(pg::kNoRejectionAbsPsi, 0.0)) &&
+      !inRejectionRegionByClauses(1.0, pg::kNoRejectionAbsPsi) &&
+      inRejectionRegionByClauses(
+        std::nextafter(1.0, 0.0) * 0.5,
+        std::nextafter(pg::kNoRejectionAbsPsi, 0.0)
+      ) &&
+      edge > pg::kNoRejectionAbsPsi && pg::inRejectionRegion(1.0, edge) &&
+      !pg::inRejectionRegion(1.0, std::nextafter(edge, 0.0)),
+    "pgdraw: below b 1 a row under psi 4.5 can be in region (I); at b 1 the "
+    "0.01 edge lies past psi 4.5"
+  );
+}
+
 void testSelector() {
   using pg::LatentDraw;
   // region (I) at the last unit: log mean tries exactly at 0.01, and at 0.5
@@ -987,6 +1075,7 @@ void runPgdrawTests() {
   testProposals();
   testDecisionPins();
   testMeanDraw();
+  testRejectionPreCheck();
   testSelector();
   testSplitComposition();
   testCloseCallKeeps();
