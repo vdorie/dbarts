@@ -6,7 +6,7 @@
 # This workflow runs it, and the other gates' full modes with it, on a longer
 # limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).
 #
-# Two jobs:
+# Three jobs:
 #   gates-full  every gate and arm exact-gates.yaml's main job and its
 #               logistic-k-scale job run, in full mode, the gate list and every
 #               arm list read from that file so the two cannot drift.
@@ -26,6 +26,10 @@
 #               hanging. bcf-latent-exact.R stays in
 #               quick mode, as it does under mode=full in exact-gates.yaml: its
 #               full grid is about 40 minutes on the laptop alone.
+#   polya-gamma-latents-full
+#               the list of exact-gates.yaml's polya-gamma-latents job, its
+#               latentArms, in full mode, read from that file; each arm's
+#               limit 60 minutes.
 #   monotone-enumeration-full
 #               the enumeration gate, one job per prior, and the successive-
 #               conditional check beside it, both in full mode. The enumeration
@@ -139,6 +143,73 @@ jobs:
               echo "PASS $g $a"
             else
               echo "::error::gate $g $a FAILED (status $?; 124 is the $limit limit)"
+              fail=1
+            fi
+            echo "::endgroup::"
+          done <<< "$arms"
+          exit $fail
+
+  polya-gamma-latents-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bound apt network stalls
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 15
+        with:
+          needs: check
+
+      - name: Install the package
+        run: R CMD INSTALL .
+
+      - name: Run the Polya-Gamma rule's gates in full mode
+        run: |
+          arms=$(sed -n '/^ *latentArms="$/,/^ *"$/p' .github/workflows/exact-gates.yaml | grep -v '^ *latentArms="$' | grep -v '^ *"$' || true)
+          if [ -z "$arms" ]; then
+            echo "::error::no latentArms list found in exact-gates.yaml"
+            exit 1
+          fi
+          fail=0
+          while read -r g a; do
+            if [ -z "$g" ]; then continue; fi
+            echo "::group::$g $a"
+            # $a unquoted: an arm's arguments are separate words
+            if timeout 60m Rscript "benchmarks/R/$g" $a; then
+              echo "PASS $g $a"
+            else
+              echo "::error::gate $g $a FAILED (status $?; 124 is the 60m limit)"
               fail=1
             fi
             echo "::endgroup::"
