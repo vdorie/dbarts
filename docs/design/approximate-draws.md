@@ -1,12 +1,13 @@
 # Approximate draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: PLANNED 2026-11-07, on the approximate-draws branch, not landed; slice S1 (the certified density and one
-row's step, wired into nothing) built
+Status: PLANNED 2026-11-07, on the approximate-draws branches, not landed; slices S1 (the certified density and one
+row's step) and S2 (the per-row rule in the sampler) built
 ([approximate-draws: Polya-Gamma latents whose exact cost grows with their shape](../plans/approximate-draws.md#approximate-draws-polya-gamma-latents-whose-exact-cost-grows-with-their-shape)).
 The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof](approximate-draws-proof/README.md#the-accept-or-keep-polya-gamma-step-proof).
 
-The class: S1 neutral (no draw of any existing call moves); the exact route shifting where it is selected; real
-shapes a new capability; the approximate settings posterior-changing where a user selects them.
+The class: S1 neutral (no draw of any existing call moves); S2 shifting (seeded draws move where a row reaches the
+mean draw, region (I) or the step); real shapes a new capability; the approximate settings posterior-changing where
+a user selects them.
 
 ## The question
 
@@ -59,27 +60,57 @@ end, and otherwise refines. A decision taken is the one the exact uniform and ex
 step still undecided is a close call: the row keeps its value, and the call is counted (S2 reports the count and
 warns). The chance of a close call at a step is at most the floor, twice the enclosure's half-width (the four
 densities' radii and the sum's rounding) plus the thresholds' slack and the uniform's grain
-([`stepFloor`](../../src/bartcore/pgstep.hpp)); S1 measures it at the pins at most 9.6e-12, against the gate's
-2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
+([`stepFloor`](../../src/bartcore/pgstep.hpp)); measured at the pins up to shape 1e6 it is at most 4.86e-12,
+against the gate's 2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
 [`decideStep`](../../src/bartcore/pgstep.hpp) its decision. Where the K rule finds no K up to 2^20, as at |psi|
 1e6, the proposal takes [`kCappedTerms`](../../src/bartcore/pgdensity.hpp), 1,024 terms; a row whose psi^2 / 2 is
 not finite has no proposal, and its step is a close call.
 
-## Where the step costs less than the sum
+## The per-row rule
 
-The step's cost does not grow with b, the sum's does. A whole-number row takes the step only above a threshold
-b*(|psi|) at which the step measures twice the sum's speed, never below 64, and the sum otherwise; a row with a
-fractional shape always takes the step. S1 times both on one core; the threshold's dependence on |psi| goes to the
-maintainer with those timings before S2 uses it. Above |psi| 150 a whole-number row always takes the sum; a
-fractional row has no sum and takes the step at any |psi|.
+Every row of a logistic, binomial or negative binomial fit is drawn by one rule
+([`selectLatentDraw`](../../src/bartcore/pgdraw.hpp), kept per chain by
+[`PolyaGammaRows`](../../src/bartcore/pgrows.hpp)). It reads the row's shape b, its psi and whether the row is
+marked, never the row's omega, so each row keeps its conditional target. In order:
+
+1. a non-finite psi gives NaN, as before;
+2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
+   ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
+3. in region (I), where b log1p(e^-|psi|) is at most 0.01 (|psi| above about log(100 b)), or b is at least 1e6 and
+   it is at most 1/2, one exact rejection draw of the whole shape from an inverse-Gaussian proposal
+   ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most 1.649 tries on average;
+4. at an unmarked row where the step costs less than the sum, the accept-or-keep step from the row's value;
+5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
+   ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
+
+A whole row outside cases 2 to 4 draws exactly as before. Where the step costs less is
+[`stepCostsLess`](../../src/bartcore/pgstep.hpp): b above 64 and the timed ratio of the step's cost to the sum's,
+interpolated in (log b, |psi|), below 1. It was timed on one x86 core at shapes 64 to 1e6 and |psi| up to the
+first grid value past log(100 b); at |psi| 0 the step starts between shapes 192 and 256
+([kernels/pg_region - the step's break-even region](../../benchmarks/README.md#kernelspg_region---the-steps-break-even-region)).
+
+A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
+or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the
+sweeps the collapsed scale move takes. A marked row skips case 4 and is drawn fresh, and its draw clears the mark, so
+the step only ever starts from a draw of the row's current conditional.
+
+Each chain counts its steps, its rejection draws, its fractions' rejection draws and its close calls
+([`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
+
+A row whose omega falls below about 5.6e-309 has a noise variance, sigma^2 / omega, that overflows. A gp leaf
+holding such a row scores and draws it in precision form, on the rows' square-root precisions, where the row's
+linear term omega z / sigma^2 stays finite ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)); every other leaf
+scores and draws as before.
 
 ## What each slice builds
 
 - S1: the certified densities, the proposal and the one-row step, unused by the sampler; their tests in
   tests/cpp (pins against reference tables generated in Arb, the double-double gate, the K table, the floor, the
   reach into both tails, the step's distribution); the timing harness, benchmarks/kernels/pg_step.cpp.
-- S2: the step in the sampler for logistic, binomial, logistic-hazard and negative binomial rows, the per-row rule,
-  the marks a setter leaves, the close-call count.
+- S2: the per-row rule in the sampler for logistic, binomial and negative binomial rows, the marks a setter leaves,
+  the counts and the close-call warning, the gp leaf in precision form; its exact gates: the joint-distribution
+  arms of benchmarks/R/geweke-mc.R, the single-tree posteriors of benchmarks/R/logistic-reference.R, the collapsed
+  scale move's gate under the forced step and the simulation-based calibration arms of benchmarks/R/sbc.R.
 - S3: real weights and shapes under the step, every setter taken at fractional shapes (dec-B607).
 - S4: the series with a moment-matched remainder as an approximate method, chosen by a tolerance.
 - S5: the method by name at the doors users reach.
