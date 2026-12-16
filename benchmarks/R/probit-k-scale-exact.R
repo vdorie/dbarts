@@ -34,7 +34,24 @@
 #   offset  mixed, o = 0.4 on every row: the offset's term;
 #   mask    mixed, a fifth of the rows inactive: the rows in the likelihood
 #           and the latents left alone;
-#   counts  logistic only: mixed, counts 1 to 3 as weights.
+#   counts  logistic only: mixed, counts 1 to 3 as weights;
+#   counts-rule  logistic only: mixed, counts 8 to 64 as weights under the
+#           automatic Polya-Gamma rule with its step region scaled by 8
+#           (setLatentTestSettings), so rows straddle its edge, stepping on the
+#           sweeps the move declines and drawn fresh on those it takes.
+#
+# The logistic latents are drawn as fits draw them, by the automatic rule, in
+# every arm; with `route` named, the pure, mixed, offset, mask and counts arms
+# and the shared arms force the accept-or-keep step on every row the move has
+# not marked (setLatentMethod), so a step from a latent the move left behind
+# would show here. Wherever the step runs it is lazy, keeping its row without
+# proposing on half its steps (setLatentTestSettings' stepKeep), which keeps
+# every distribution the step keeps and lets a stale latent stay where the
+# statistics see it, as a proposal accepted nearly always would replace it.
+# The arms whose latents step run a tenth of the others' sweeps, as a step
+# costs many unit draws at these shapes, and no mixing bound. Each logistic arm reports
+# its latent counts, and fails where its draws are not the ones it is there for
+# (steps under the route or in counts-rule) or a close call was made.
 #
 # STATISTICS. P(k < q_j) at the exact deciles q_j, j = 0.1, 0.25, 0.5, 0.75,
 # 0.9, and E[mu_l] on each unseparated leaf, each a z against a 50-batch
@@ -87,16 +104,18 @@
 # held again after 50 more, which puts it back on it, its k starting at the
 # spread in force; it reads lone-factor's oracle.
 #
-# Usage: Rscript probit-k-scale-exact.R [quick] [probit] [logistic] [pure]
-#   [mixed] [offset] [mask] [counts] [shared] [shared-factor] [shared-offset]
-#   [lone-factor] [lone-factor-released] [shared-leave] [shared-leave-counts]
+# Usage: Rscript probit-k-scale-exact.R [quick] [route] [probit] [logistic]
+#   [pure] [mixed] [offset] [mask] [counts] [counts-rule] [shared]
+#   [shared-factor] [shared-offset] [lone-factor] [lone-factor-released]
+#   [shared-leave] [shared-leave-counts]
 # With no link named both run; with no arm named, every arm of each link.
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
-singleArms <- c("pure", "mixed", "offset", "mask", "counts")
+route <- "route" %in% args
+singleArms <- c("pure", "mixed", "offset", "mask", "counts", "counts-rule")
 sharedArms <- c(
   "shared",
   "shared-factor",
@@ -109,7 +128,7 @@ sharedArms <- c(
 )
 # a shared arm's seed is its position here, and a single forest's arm's its
 # position in singleArms
-allArms <- c(singleArms[1:4], sharedArms, "counts")
+allArms <- c(singleArms[1:4], sharedArms, "counts", "counts-rule")
 armsOf <- list(
   probit = c(singleArms[1:4], sharedArms),
   logistic = c(singleArms, "shared", "shared-factor")
@@ -126,6 +145,10 @@ if (length(links) == 0L) {
 n <- 150L
 thin <- 10L
 numSweeps <- if (quick) 1e6 else 4e6
+# an arm whose latents step: a step costs many unit draws at these shapes, so
+# these arms run a tenth of the sweeps, and the mixing bound, read where the
+# latents take the sum, is not applied to them
+stepSweeps <- if (quick) 1e5 else 4e5
 numBatches <- 50L
 zBound <- 4.5
 MIXING_BOUNDS <- list(
@@ -327,6 +350,37 @@ batchMeansError <- function(v) {
 
 # ---- the arms, per link ----
 
+# The logistic latents' method and region scale for an arm, and the check of
+# the counts it drew: steps where it forces them, none undecided.
+latentSteps <- function(link, arm) {
+  link == "logistic" && (route || arm == "counts-rule")
+}
+latentSettings <- function(sampler, arm) {
+  rule <- !route || arm == "counts-rule"
+  dbarts:::setLatentMethod(sampler, if (rule) "rule" else "step")
+  dbarts:::setLatentTestSettings(
+    sampler,
+    regionScale = if (arm == "counts-rule") 8 else 1,
+    stepKeep = 0.5
+  )
+  sampler$getLatentStepCounts()
+}
+latentCheck <- function(sampler, arm, before) {
+  counts <- sampler$getLatentStepCounts() - before
+  stepsOwed <- route || arm == "counts-rule"
+  met <- counts[1L, "close.calls"] == 0 &&
+    (!stepsOwed || counts[1L, "steps"] > 0)
+  cat(sprintf(
+    "         latent draws: steps %.0f, rejections %.0f, splits %.0f, close calls %.0f%s\n",
+    counts[1L, "steps"],
+    counts[1L, "rejections"],
+    counts[1L, "rejection.splits"],
+    counts[1L, "close.calls"],
+    if (met) "" else " <- FAIL: not the draws the arm is for"
+  ))
+  !met
+}
+
 anyFailure <- FALSE
 heldSd <- 0.7
 for (link in links) {
@@ -374,7 +428,12 @@ for (link in links) {
     } else {
       rep(1, n)
     }
-    w <- if (arm == "counts") as.double(rep_len(1:3, n)) else rep(1, n)
+    w <- switch(
+      arm,
+      counts = as.double(rep_len(1:3, n)),
+      `counts-rule` = as.double(rep_len(c(8, 16, 32, 64), n)),
+      rep(1, n)
+    )
     probability <- if (arm == "pure") {
       c(1, 0, 1, 0)[leaf]
     } else {
@@ -392,8 +451,12 @@ for (link in links) {
       sampler$setWeights(w)
     }
     sampler$setActiveRows(if (arm == "mask") active else NULL)
+    if (link == "logistic") {
+      before <- latentSettings(sampler, arm)
+    }
+    armSweeps <- if (latentSteps(link, arm)) stepSweeps else numSweeps
     started <- proc.time()[[3L]]
-    run <- sampler$run(2000L, as.integer(numSweeps / thin))
+    run <- sampler$run(2000L, as.integer(armSweeps / thin))
     elapsed <- proc.time()[[3L]] - started
 
     k <- as.numeric(run$k)
@@ -416,13 +479,15 @@ for (link in links) {
       0
     )
     failed <- anyNA(c(zP, zMu)) || any(abs(c(zP, zMu)) > zBound)
-    mixingFailed <- arm == "pure" && !(max(errorP) < mixingBound)
+    mixingFailed <- arm == "pure" &&
+      !latentSteps(link, arm) &&
+      !(max(errorP) < mixingBound)
     cat(sprintf(
       "%-8s %-13s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E mu) %s | max se(P) %.4f%s%s\n",
       link,
       arm,
       numLeaves,
-      numSweeps,
+      armSweeps,
       elapsed,
       paste(sprintf("%+.1f", zP), collapse = " "),
       if (length(zMu) > 0L) {
@@ -439,6 +504,9 @@ for (link in links) {
       }
     ))
     anyFailure <- anyFailure || failed || mixingFailed
+    if (link == "logistic") {
+      anyFailure <- latentCheck(sampler, arm, before) || anyFailure
+    }
   }
 
   # ---- forests that share one total ----
@@ -537,8 +605,12 @@ for (link in links) {
       shared$setForest(1L, amplitude = dbartsPriors$fixed())
       stopifnot(abs(shared$getLeafPrior(1L)$k.scale - firstScale) < 1e-12)
     }
+    if (link == "logistic") {
+      before <- latentSettings(shared, arm)
+    }
+    armSweeps <- if (latentSteps(link, arm)) stepSweeps else numSweeps
     started <- proc.time()[[3L]]
-    run <- shared$run(2000L, as.integer(numSweeps / thin))
+    run <- shared$run(2000L, as.integer(armSweeps / thin))
     elapsed <- proc.time()[[3L]] - started
     k <- as.numeric(run$k)
     leafDraws <- vapply(
@@ -564,13 +636,16 @@ for (link in links) {
       link,
       arm,
       numShared,
-      numSweeps,
+      armSweeps,
       elapsed,
       paste(sprintf("%+.1f", zP), collapse = " "),
       paste(sprintf("%+.1f", zMu), collapse = " "),
       if (failed) " <- FAIL" else ""
     ))
     anyFailure <- anyFailure || failed
+    if (link == "logistic") {
+      anyFailure <- latentCheck(shared, arm, before) || anyFailure
+    }
   }
 }
 
