@@ -18,7 +18,8 @@
 #                the quantile grid reads unique values, which copies leave
 #   hetero       a variance forest, each variance leaf counting w
 #   nbinom       nbinom at a fixed and at a drawn shape: a row of count w
-#                draws its Polya-Gamma latent as w unit draws, in row order
+#                draws its Polya-Gamma latent as w unit draws, in row order,
+#                the sum of units forced on both fits
 #   multinomial  the K softmax forests the same way
 #   binomial     cbind(k, f) at row weight v against two adjacent rows of
 #                logistic counts v k and v f, within 1e-12, 0 < k < n
@@ -216,19 +217,34 @@ if ("hetero" %in% arms) {
   runExpansionArm("hetero", expansionPair(y, n.trees = 20L, variance = TRUE))
 }
 if ("nbinom" %in% arms) {
+  # A row's Polya-Gamma latent is drawn by a rule that reads its whole shape,
+  # w (y + r) for a row of count w and y + r for each copy, so the two can take
+  # different exact draws (past shape 64 the row steps from its last value).
+  # The sum of unit draws, forced on both fits, draws them the same way.
+  splitPair <- function(pair) {
+    for (sampler in pair) {
+      dbarts:::setLatentMethod(sampler, "split")
+    }
+    pair
+  }
   counts <- rnbinom(n, size = 3, mu = exp(1 + x[, 1L]))
   runExpansionArm(
     "nbinom",
-    expansionPair(
+    splitPair(expansionPair(
       counts,
       n.trees = 20L,
       family = dbartsFamilies$nbinom(shape = 3),
       weights.type = NULL
-    )
+    ))
   )
   runExpansionArm(
     "nbinom r",
-    expansionPair(counts, n.trees = 20L, family = "nbinom", weights.type = NULL)
+    splitPair(expansionPair(
+      counts,
+      n.trees = 20L,
+      family = "nbinom",
+      weights.type = NULL
+    ))
   )
 }
 if ("multinomial" %in% arms) {
