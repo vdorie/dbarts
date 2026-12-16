@@ -1178,8 +1178,9 @@ mutations <- c(
       kCpp(),
       "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
     ),
-    ## m93-m100: the Polya-Gamma rule's broken builds, each a step that would
-    ## not keep a row's conditional, and the gp leaf's precision form.
+    ## m93-m98 and m101: the Polya-Gamma rule's broken builds, each a step
+    ## that would not keep a row's conditional; m99 and m100: the gp leaf's
+    ## precision form.
     r3(
       "m93",
       "src/bartcore/model.hpp",
@@ -1243,6 +1244,20 @@ mutations <- c(
       "                          0.0 * ext_rng_simulateStandardNormal(rng);\n    }\n    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());",
       kCppSuite("model"),
       "gp leaf: the precision-form draw drops its noise, so a leaf holding an overflowing row draws its mean"
+    ),
+    r3(
+      "m101",
+      "src/bartcore/chain.hpp",
+      "      if (rescaled) response_->markEveryRow();",
+      "      if (false && rescaled) response_->markEveryRow();",
+      c(
+        kScript(
+          "benchmarks/R/probit-k-scale-exact.R",
+          c("quick", "logistic", "route", "pure")
+        ),
+        kCppSuite("pgrows")
+      ),
+      "per-row rule: the collapsed scale move's sweeps step rows from latents drawn before it scaled the leaves"
     )
   )
 )
