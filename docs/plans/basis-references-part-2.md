@@ -7,17 +7,20 @@ later rulings that touch a sampler's data: dec-B753 (the data field read-only), 
 `model.frame(s$data)` shows), dec-B762 (`$setData` takes a several-forest sampler's rows), dec-B628 (`$setCounts`
 removed) and dec-B875 (an aft `$setResponse` reads a Surv). Board item extract-predictors-not-samples is folded in
 (dec-B692). Two questions are the maintainer's ([Calls](#calls)): slice 2's matrix interface waits on Q2 and slice 4 on Q1;
-slices 1 and 3 wait on neither.
+slices 1 and 3 wait on neither. A blind critique (2026-12-17) found twelve points, taken in below.
 
-agent: slices 1 to 4 serial, each one sonnet implementer; slices 1, 2 and 4 a sonnet review (R surface) that runs
-its mutants, slice 3 an opus review that runs its mutants (one ruled draw moves); slice 5 one sonnet implementer
-for stan4bart and one sonnet review. A blind critique of this plan before slice 1.
-rng: NEUTRAL for every call that runs today, but one: `$setData(s$data)` on a sampler holding a mask set by
-`$setActiveRows` keeps the mask (dec-B688, slice 3). Expected bitwise against equivalence-5ae9275e (55),
-bcf-equivalence-38da480c (19) and multinomial-equivalence-80b1c8d4 (11) after each slice; a moved stream is a stop.
-budget: about 670 lines of R added, 650 changed and 190 removed over four slices; no `src/` or header change;
-tests about 620 lines moved and 590 new; five help pages, two vignettes, one NEWS entry extended; about 18 lines in
-stan4bart, none in bartCause or treatSens. About 38 agent hours (see [Cost](#cost)).
+agent: slices 1 to 4 serial, each one sonnet implementer; slices 2, 3 and 4 an opus review that runs its mutants
+(slice 2's engine view feeds every bridge call that reads values, slice 3 moves ruled draws, slice 4's fold comes
+before every re-creation: built wrong, each moves draws); slice 1 a sonnet review (R surface) that runs its
+mutants; slice 5 one sonnet implementer for stan4bart and one sonnet review.
+rng: NEUTRAL for every call that runs today, but a sampler's data carrying the mask set by `$setActiveRows`:
+`$setData(s$data)` keeps it (dec-B688, D1) and the creation doors handed `s$data` take it (call C15, D2), both in
+slice 3. Expected bitwise against equivalence-5ae9275e (55), bcf-equivalence-38da480c (19) and
+multinomial-equivalence-80b1c8d4 (11) after each slice; a moved stream is a stop.
+budget: about 715 lines of R added, 725 changed and 190 removed over four slices; no `src/` or header change;
+tests about 670 lines moved and 640 new; five help pages, two vignettes, one NEWS entry extended; about 35 lines in
+stan4bart, none in bartCause or treatSens. About 70 agent hours (see [Cost](#cost)); about 57 if Q1 is answered
+with no deferral.
 
 ## Goal
 
@@ -60,16 +63,25 @@ Premises, run 2026-12-17 on a shipped library built from main's code at 26fef62a
 2026-12-15) and on 0.9-34, 20,000 rows, 14 numeric columns and a 26-level factor, 75 trees, one chain, one thread,
 each figure the median of 7 timed loops:
 
-- **One iteration** takes 3.15 ms. `$setResponse` and `$setOffset` take 150 us, `$setWeights` 250 us. A column's
-  `$setPredictor` takes 2.25 ms on a formula sampler and 3.15 ms on the matrix interface, where main copies the
-  whole matrix; a whole-matrix `$setPredictor` takes 6.8 ms; a partial (`forceUpdate = "partial"`) update 4.0 ms.
+- **One iteration** takes 2.8 to 3.15 ms. `$setResponse` and `$setOffset` take 150 us, `$setWeights` 250 us. A
+  column's `$setPredictor` takes 2.0 to 2.25 ms on a formula sampler and 2.3 to 2.4 ms on the matrix interface,
+  where main copies the whole matrix (the critique's rerun and ours differ by machine load; the critique's 2.42
+  against 2.04 is the cleaner pair); a whole-matrix `$setPredictor` takes 6.2 to 6.8 ms; a partial
+  (`forceUpdate = "partial"`) update 3.3 to 4.0 ms.
+- **Against main, no setter of part 2 is slower without a deferral.** The two that would copy or split a whole
+  matrix already do on main: the matrix interface's column setter copies the matrix (above), and the
+  whole-matrix setter on a formula sampler splits it into the block (6.5 ms against 6.2 on the matrix interface at
+  15 columns, 33.7 against 33.3 at 100; the critique's run). So the deferral is a speed gain over main, not a
+  guard against a regression. At 100 columns the matrix interface's column setter takes 4.4 ms on main against 2.6
+  on 0.9-34, which wrote the column in place from C, with an iteration of 3.0 ms on main against 8.6 on 0.9-34;
+  at 15 columns 2.3 ms on main against 2.8 on 0.9-34 (run, 5 timed loops).
 - **The bookkeeping alone**, in a reference-class field holding an S4 object: a slot write is 25 us; a frame
   column's write 30 us; a column written into a matrix held whole in the frame copies the matrix, 0.2 to 0.3 ms
   at 15 columns, 1.9 ms at 100 and 4.3 ms at 500; splitting a whole matrix into frame columns takes 0.5 to 0.8 ms
   at 15 columns, 5.6 ms at 100 and 15 ms at 500; putting a whole matrix in as one column takes 20 us, and so
   does recording a column's new values beside the frame.
-- **A saved sampler writes its data once.** It saves at 2.455 MB (its data 2.338 MB), against 2.561 MB on
-  0.9-34; the matrix-interface sampler 2.458 MB. The design note's "4.55 MB, the data written twice" and its call
+- **A saved sampler writes its data once.** It saves at 2.455 MB (its data 2.338 MB), against 2.561 to 2.577 MB
+  on 0.9-34 (ours and the critique's runs); the matrix-interface sampler 2.458 MB. The design note's "4.55 MB, the data written twice" and its call
   30 are stale: the item saved-sampler-data-twice was fixed on 2026-11-09 (dec-A318, dec-A319:
   [`pinBorrowedSlices`](../../src/R_interface_bartcore.cpp) holds only the sparse vectors a CSC build points into,
   [`releaseOwnedSlices`](../../src/R_interface_bartcore.cpp) lets them go) and its TODO entry was removed at
@@ -77,11 +89,28 @@ each figure the median of 7 timed loops:
 - **0.9-34** held the user's matrix in `s$data@x` as given (`colnames()` `NULL` for an unnamed one), and its
   setters wrote `s$data@x`, `@y` and `@offset` at every call, also under `updateState = FALSE`; only the stored
   state waited for `storeState()`. So 0.9-34 never deferred the data.
+- **0.9-34's matrix interface** refused an integer matrix ("x must be of type real") and turned a data frame into
+  its model matrix, a factor into indicator columns (`a f.a f.b f.c i`); its column setter wrote `s$data@x` only
+  when the update was accepted.
 - **`model.frame(s$data)` on main**: the matrix interface gives one column per matrix column (`V1`, `V2`, `V3` for
-  an unnamed matrix); `y ~ poly(w, 2) + z` gives `poly(w, 2)` whole, as lm's frame does, from a block whose
-  columns are `poly(w, 2).1`, `poly(w, 2).2`, `z`.
+  an unnamed matrix), an integer matrix as doubles, a data frame as its own columns (`y x2 f i`, the factor a
+  factor); a `dgCMatrix` stops ("cannot coerce class dgCMatrix to a data.frame"); `y ~ poly(w, 2) + z` gives
+  `poly(w, 2)` whole, as lm's frame does, from a block whose columns are `poly(w, 2).1`, `poly(w, 2).2`, `z`. An
+  aft fit's `Surv(t, st)` column holds numeric log times. A hazard fit's frame has the person-period rows (1830 for
+  60 subjects), a column named `Surv(t, st)` holding the 0/1 period events, and `period` last; `model.response()`
+  of it stops. `survival::survSplit()`, the peer that makes such rows, names the 0/1 column by the status
+  variable (`st`).
+- **Tree variables**: `extract(fit, "trees")$var` indexes the engine's columns (`poly(w, 2).1`, `poly(w, 2).2`,
+  `g`), which `colnames(extract(fit, "varcount"))` names on main; the vignette working_with_saved_trees reads them
+  as `colnames(fit$fit$data@x)` in four places and hands `fit$fit$data@x[1:5, ]` to its tree walker.
+- **Draws on main that are not bitwise** (board item copy-after-response-swap-ulp): `$setData(s$data)` on an
+  unmasked gaussian sampler moves the next draws by up to 4.6e-15, and `$copy()` by 4.9e-15 (the critique's run).
+  So a pin comparing either against an in-library sibling fails for reasons that are not this plan's; its expected
+  draws come from main's library.
 - **Reads to move.** In `R/`, 470 lines read or write `@x`, `@y`, `@weights` or `@offset`, about 35 of them a
-  sparse matrix's own `@x`; 101 read a sampler's data by `$data@` directly, 18 read `attr()` of `data@x`. In the
+  sparse matrix's own `@x`; 101 read a sampler's data by `$data@` directly, 18 read `attr()` of `data@x`;
+  `sampler$data` is read about 220 times in `R/`, 68 of them in `R/bartcore.R`, besides the bare `data` field
+  inside reference-class methods. In the
   tests, 572 lines in 104 files read `$data@x`, `@y`, `@weights` or `@offset` of a sampler (908 lines in 124 files
   read those slots of any object); `extract(..., "predictors")` appears in 2 package files and 9 test files. The
   vignettes dbarts-as-a-component and working_with_saved_trees read `s$data@x`.
@@ -104,12 +133,15 @@ Premises of the board item and the design note that main contradicts:
 - The board item names "stan4bart's three reads of sampler$data": there are four, and the bundle.
 - The note's sizing (about 600 new and 360 changed lines of R, 740 test lines) is low: the reads grew with the
   families and doors added since 2026-11-08.
+- The note's 2.4 sizes the cost of holding a matrix term whole as a regression a setter must avoid: main already
+  pays it (above), so the deferral is a gain over main.
 
 ## Constraints
 
 - No `src/` change, no change to `inst/include/dbarts/dbarts.h`, no engine change. If a slice finds it needs one,
   it stops and the change is planned on its own.
-- No draw moves but dec-B688's. The engine is handed the values it is handed today, in the same layout.
+- No draw moves but dec-B688's and its reading at the creation doors (C15). The engine is handed the values it is
+  handed today, in the same layout.
 - No object a user is handed carries a deferred update: `s$data`, `dbartsSpec()`'s `data`, a copy, a reload.
 - A block-holding user object (`keep.data = FALSE`, `dbartsData(x, y)`) keeps its real slots (dec-B674).
 - The flat C API's setters write no frame (call 42, kept; see [Calls](#calls)).
@@ -129,6 +161,8 @@ Premises of the board item and the design note that main contradicts:
 | a column of a matrix term, the whole-matrix `$setPredictor` | write in slice 2; defer in slice 4 |
 | `$setForestBasis`, `$setForestWeights`, `$setActiveRows` | write `(basis.<label>)`, `(forest.weights.<label>)`, `(active)` (slice 3) |
 | `$copy()`, save and reload, `$setState`, `$installTrees` | read the frame; the two fields gone (slices 2 and 3) |
+| `dbarts(s$data)`, `bart(s$data)`, `xbart(s$data)`, `rbart_vi(s$data)`, `dbartsSpec(s$data)`, `$setData(s2$data)` | take the data's `(active)` column as the creation mask (call C15, D2; slice 3) |
+| `getTrees`, `plotTree`, `pdbart`, `getVariableCounts` | read the engine view, folded first where they read values (slices 2 and 4) |
 | `extract(s, ...)` | R's own "no applicable method" (slice 1) |
 | `dbartsData(f, data = e)`, an environment | holds the frame shape (dec-B683; slice 2) |
 | `$setTestPredictor`, `$setTestOffset`, `predict` | unchanged (call 29) |
@@ -138,7 +172,8 @@ Premises of the board item and the design note that main contradicts:
 Tier: R surface, no draw change ([Process by risk](README.md#process-by-risk)): `extract()` on a sampler goes.
 Files: a new `R/dataAccess.R`; the reads in `R/dbarts.R`, `R/bartcore.R`, `R/bart.R`, `R/spec.R`, `R/A_class.R`,
 `R/model.R`, `R/partialDependence.R`, `R/data.R`, `R/xbart.R`, `R/utility.R`, `R/dataFrame.R`, `R/rbart.R`,
-`R/mixedMatrix.R`, `R/generics.R`, `R/updatePredictorPerObservationJointly.R`; [.lintr](../../.lintr); `NAMESPACE`;
+`R/mixedMatrix.R`, `R/generics.R`, `R/updatePredictorPerObservationJointly.R`, `R/forestBasis.R`, `R/records.R`,
+`R/plotTree.R`, `R/forestPrint.R`, `R/fittingLevel.R`; [.lintr](../../.lintr); `NAMESPACE`;
 `man/extract.dbartsSampler.Rd` (deleted), `man/dbartsSampler-class.Rd`, `_pkgdown.yml`; tests.
 
 ### Steps
@@ -148,22 +183,28 @@ Files: a new `R/dataAccess.R`; the reads in `R/dbarts.R`, `R/bartcore.R`, `R/bar
    (term labels, terms, factor levels), and two helpers for a sparse matrix's or sparse vector's `@x`. Slice 2
    changes their bodies only. About 90 lines.
 2. Every package read and write of the four slots moves to them: about 430 lines.
-3. A custom linter in [.lintr](../../.lintr), beside the existing one: `@x`, `@y`, `@weights` and `@offset` in `R/`
-   outside `R/dataAccess.R` are refused. Tests are not linted by it (call C7). About 30 lines.
+3. A custom linter in [.lintr](../../.lintr), beside the existing one: `@x`, `@y`, `@weights` and `@offset` of
+   any object, read or written, in `R/` outside `R/dataAccess.R` are refused, by the parse tree's slot tokens
+   (so `@x.test` and `@xinfo` pass). Tests are not linted by it (call C7). About 40 lines.
 4. `extract(s, "predictors")` goes (dec-B692): [`extract.dbartsSampler`](../../R/generics.R) and its argument check,
    the `NAMESPACE` entry, the help page and its `_pkgdown.yml` entry. The package's own calls (the draw path in
    `R/dbarts.R`, `R/partialDependence.R`) read the accessor. `dbartsSampler-class.Rd` points to
    `model.frame(s$data)`. About 40 lines removed.
-5. Tests: each read of a sampler's `$data@x`, `@y`, `@weights` or `@offset` moves to `model.frame(s$data)` with
-   `model.response()`, `model.weights()` and `model.offset()` where the test means the model's values, which main
-   already answers, and to `dbarts:::` accessors where it pins the coded block; `extract(s, "predictors")` in 9
-   files likewise. Reads of a block-holding user object's slots stay. About 620 lines in about 110 files.
+5. Tests, only where the answer is the same before and after slice 2 (call C6): each read of a sampler's
+   `$data@x` and `extract(s, "predictors")` (9 files) moves to the `dbarts:::` accessors, whose answers slice 2
+   keeps; a read of `@y`, `@weights` or `@offset` moves to `model.response()`, `model.weights()` or
+   `model.offset()` of `model.frame(s$data)` where main's answer is slice 2's (a gaussian, probit or count fit, by
+   formula or matrix). The reads whose answer slice 2 changes (an aft or hazard response, a matrix-interface
+   predictor read through `model.frame()`, a sparse design) stay for slice 2. Reads of a block-holding user
+   object's slots stay. About 300 lines in about 70 files.
 
 ### Pins (fail before, pass after)
 
 - `extract(s)` and `extract(s, "predictors")` stop with R's "no applicable method".
-- The lint rule: a planted `data@x` read in `R/bart.R` fails `lintr::lint_package()`; a planted `sparse@x` in
-  `R/dataAccess.R` does not.
+- The lint rule: in a scratch copy of `R/bart.R`, each of a planted read of `o@x`, `fit$data@y`, `d@weights` and
+  `obj@offset`, and a planted write `o@offset <- v`, fails `lintr::lint_package()`; a planted `sparse@x` in
+  `R/dataAccess.R` and a planted `o@x.test` in `R/bart.R` do not. `slot(o, "x")` and `attr(o, "x")` are escapes
+  the rule does not see; the review greps for them in `R/`.
 
 ### Guards (pass before and after)
 
@@ -171,22 +212,26 @@ Files: a new `R/dataAccess.R`; the reads in `R/dbarts.R`, `R/bartcore.R`, `R/bar
   results. The equivalence trio bitwise; the four snapshot files.
 
 Mutants for the review: an accessor reading the wrong slot (`y` for `offset`): the suite fails; the linter's
-pattern dropping `@weights`: the planted-read pin fails.
+pattern dropping `@weights`, keyed on the object name `data`, or blind to the left of an assignment: a
+planted-read pin fails; the pattern catching `@x.test`: its pin fails.
 
 ### Gates
 
 Lint (`lintr::lint_package()` against the slice's library: REQUIRED, the new linter runs nowhere else), air,
-rc-codoc, win-drift, doc-freshness; the full suite once (110 touched files make it the touched-file gate);
+rc-codoc, win-drift, doc-freshness; the full suite once (70 touched files make it the touched-file gate);
 `pkgdown::check_pkgdown(".")` (a topic removed); the equivalence trio bitwise and the four snapshot files on the
 reference build. CI runs check, sanitizers and the rest.
 
 ## Slice 2: the sampler's data holds the model frame
 
-Tier: R surface, no draw change. Files: `R/A_class.R` (slots, validity), `R/dataAccess.R` (bodies),
+Tier: R surface, no draw change, with an opus review that runs its mutants: the engine view feeds every bridge
+call that reads values, so a wrong one moves draws (call C12). Files: `R/A_class.R` (slots, validity),
+`R/dataAccess.R` (bodies),
 `R/dataFrame.R` ([`resolveDataObject`](../../R/dataFrame.R), [`model.frame.dbartsData`](../../R/dataFrame.R),
 [`nobs.dbartsData`](../../R/dataFrame.R), the stand-ins), `R/data.R`, `R/bartcore.R` (the setters, the engine view
 at each bridge call), `R/dbarts.R` (creation, [`recreatePointer`](../../R/dbarts.R), `$copy`, `$setState`,
-`$installTrees`), `R/bart.R` (the hurdle and hazard cuts), `R/xbart.R` (the folds), `R/spec.R`;
+`$installTrees`), `R/bart.R` (the hurdle and hazard cuts), `R/xbart.R` (the folds), `R/spec.R` (and its bridge
+call `leafCovariateInfiniteMessage`), `R/fittingLevel.R` (`setModelForests` takes the data);
 `man/dbartsSampler-class.Rd`, `man/dbartsData.Rd`, the `model.frame` methods page, `man/makeind.Rd`, the two
 vignettes, `inst/NEWS.Rd`.
 
@@ -204,14 +249,20 @@ vignettes, `inst/NEWS.Rd`.
    matrix term (`poly()`, `scale()`, a matrix variable) whole under its own column names, none where it had none
    (dec-B805); under `factors = "indicators"` the indicator columns (call 25); `(weights)`; `(offset)`, the summed
    offset (call 27); `(offset.category)`. Terms built from the frame's own columns, the response first and no
-   `offset` attribute (call 38). The matrix interface's frame is `y` and `x`, the matrix whole as handed in (Q2;
-   its alternative is a column each, main's `model.frame()` today). From a frame-keeping object it is made in the
-   build's order (call 20); from a block-holding one the block's columns are shared and a matrix term's columns
-   joined once. The bases stay in their slot until slice 3. About 150 lines.
+   `offset` attribute (call 38). The matrix interface's frame is `y` and a column `x` holding the matrix whole, a
+   `dgCMatrix` sparse, an integer matrix as doubles (call C13), its own column names or none; a data frame handed
+   to the matrix interface gives its own columns, as on main (Q2; its alternative is a column each, main's
+   `model.frame()` today, a sparse matrix as one sparse column each). A hazard fit's frame (call C16) holds the
+   person-period rows, the 0/1 period events in a column named by the `Surv()` call's status argument as written
+   (`st` for `Surv(t, st)`, as `survSplit()` names it; `(event)` for a `Surv()` with none), and `period` last; its
+   terms are those of the binary model, so `model.response()` answers the events. From a frame-keeping object it
+   is made in the build's order (call 20); from a block-holding one the block's columns are shared and a matrix
+   term's columns joined once. The bases stay in their slot until slice 3. About 170 lines.
 3. The engine view: one function makes today's block-holding layout from the frame before each bridge call that
-   reads values (creation, a data handle and creation from it, `$setData`, `$setModel`, the forests' model change,
-   [`recreatePointer`](../../R/dbarts.R), and [`rawPredictorMatrix`](../../R/dbarts.R) for `$setState` and
-   `$installTrees`): dense columns shared, an integer or logical column turned to doubles, a matrix term split into
+   reads values (creation, a data handle and creation from it, `$setData`, `$setModel`, the forests' model change
+   through `setModelForests`, `leafCovariateInfiniteMessage`, [`recreatePointer`](../../R/dbarts.R), and
+   [`rawPredictorMatrix`](../../R/dbarts.R) for `$setState`, `$installTrees`, `getTrees`, `plotTree`, `pdbart` and
+   `getVariableCounts`): dense columns shared, an integer or logical column turned to doubles, a matrix term split into
    the columns the block names (`poly(w, 2).1`), `x.sparse` as the sparse part, the record's attributes set; the
    matrix interface's `x` handed as the matrix itself. A setter's bridge call is handed the record with the column
    names and no values, which is all the bridge reads there. About 50 lines.
@@ -219,7 +270,7 @@ vignettes, `inst/NEWS.Rd`.
    for `NULL`), `$setWeights`, `$setCategoryOffset`, `$setPredictor` of a plain column (a factor matched by label,
    as today), the partial update and the joint update (the merged column), `$setPredictor` of a matrix term's
    column (the term copied, as main copies the matrix interface's today) and the whole-matrix `$setPredictor`
-   (every predictor column; split in R, about 0.5 ms at 15 columns, until slice 4 defers it). The records the
+   (every predictor column; split in R, as main splits it into the block, until slice 4 defers it). The records the
    sampler writes (`missing.seen`, `cutPoints`, `response.range`, `forest.calibration`, `standardization`) are
    unchanged. About 85 lines.
 5. Stand-ins on a sampler's data (dec-B686): `x`'s carries `term.labels`, `factor.levels`, `varTypes`, `terms`
@@ -235,10 +286,16 @@ vignettes, `inst/NEWS.Rd`.
    cut the frame and clear its `na.action` (calls 13, 43).
 8. An environment's object (dec-B683) holds the frame shape, its slots stand-ins. About 5 lines.
 9. Help: the data field, the stand-ins, the frame's columns, `model.frame(s$data)` against lm's frame (dec-B685's
-   list); the vignettes read `model.frame(sA$data)$theta` and the tree variables by name. NEWS: part 1's entry
+   list); the vignette dbarts-as-a-component reads `model.frame(sA$data)$theta`; working_with_saved_trees names a
+   tree's `var` by `colnames(extract(fit, "varcount"))` (call C17), the reader that names the engine's columns, in
+   its four places, and hands its tree walker the predictor columns from the data it fit (`as.matrix(data[,
+   names])`, the fit being numeric), where it handed `fit$fit$data@x[1:5, ]`; the ordered-factor sentence reads
+   the codes from `as.integer()` of the factor. `extract()`'s help says the same of `var`. NEWS: part 1's entry
    extended: "A sampler's data holds the model frame, which its setters write; its x, y, weights and offset slots
    no longer hold the matrix and the response: model.frame(sampler$data) returns them."
-10. Tests: the stored-shape pins that slice 1 left on `dbarts:::` accessors, where they pinned the old storage.
+10. Tests: the reads slice 1 left (an aft or hazard response, the matrix interface through `model.frame()`, a
+   sparse design) move to `model.frame(s$data)`; the stored-shape pins slice 1 left on `dbarts:::` accessors, where
+   they pinned the old storage. About 330 lines in about 50 files.
 
 ### Pins (fail before, pass after)
 
@@ -246,9 +303,14 @@ vignettes, `inst/NEWS.Rd`.
   two-column matrix (main names its columns "1" and "2"), `scale(x2)`, `cbind(q = x)`, `poly(w, 2)`, a factor
   and a character column, and with dec-B685's listed differences only (the summed offset, indicators, counts,
   doubles for integers, the sampler's own columns) for `offset()` terms, a factor response under probit, an
-  ordinal response, a binomial `cbind()`, a multinomial factor, `Surv()` under aft and hazard.
-- The matrix interface (under Q2's recommendation): `model.frame(s$data)$x` is `identical()` to the matrix
-  handed in, an unnamed one unnamed.
+  ordinal response, a binomial `cbind()`, a multinomial factor, `Surv()` under aft (a `Surv` rebuilt, where main
+  holds log times).
+- The hazard frame: `nrow()` the person-period rows, names `st`, the predictors, `period`;
+  `model.response(model.frame(s$data))` the 0/1 events the sampler runs on, where main's stops.
+- The matrix interface (under Q2's recommendation): names `y`, `x`; `model.frame(s$data)$x` is `identical()` to
+  the matrix handed in for a double matrix, named or unnamed; to the matrix turned to doubles for an integer one
+  (C13); a `dgCMatrix` comes back `identical()`, where main stops; a data frame gives its own columns, as on
+  main.
 - After each setter of step 4, its column holds what it was given, and `model.response()`, `model.weights()` and
   `model.offset()` of the frame equal what the sampler runs on.
 - The stand-ins: `nrow(s$data@x)` and `s$data@y[1]` stop naming `model.frame()`; `attr(s$data@x,
@@ -258,21 +320,24 @@ vignettes, `inst/NEWS.Rd`.
 ### Guards (pass before and after)
 
 - Draws: a seeded battery run against main's library and the slice's, compared bitwise: each family and
-  interface, each setter of step 4 between runs, `$copy()`, `saveRDS()` and `readRDS()` with a run after,
+  interface, each setter of step 4 between runs and each followed by `$copy()` and by `saveRDS()` and `readRDS()`
+  with a run after (a setter's column is read only at a re-creation, so a wrong one draws right until then),
   `$setData(s$data)`, `$setState`, `$installTrees`, `xbart()`, the hurdle, hazard and aft, a sparse and a mixed
   design. The equivalence trio bitwise; the four snapshot files; the exact gates in quick (a fit carries a new
   data shape).
 - Saved size: the premises' sampler within 0.01 MB of main's 2.455 MB; a `keepTrees` fit within 0.01 MB.
 - The refusals the bridge words from the data object (a leaf covariate's refused update) read as on main.
 - Speed: `benchmarks/R/bench-sampler.R` against bench-sampler-127f04ee within 1.05 on every arm (the
-  setPredictor accept and reject arms and the offset Gibbs step are the setters'); the whole-matrix setter is
-  allowed its 0.5 ms until slice 4.
+  setPredictor accept and reject arms and the offset Gibbs step are the setters'); the matrix-interface and
+  whole-matrix setters at 20,000 rows no slower than main's (a probe of a few seconds).
 - bartCause's `attr(fit$fit$data@x, "term.labels")` reads, and stan4bart's suite with slice 5's patch.
 
 Mutants for the review: a setter not writing its column (the frame pin fails); the engine view splitting a matrix
 term in another order (the draw battery fails); an integer column handed unconverted (the battery or the bridge
 fails); the stand-in carrying `dim` (the stand-in pin fails); `na.action` kept at a cut (the cut pin fails); the
-response not decoded (the probit pin fails).
+response not decoded (the probit pin fails); a setter writing a wrong value into its column that the engine call
+does not read (the battery's copy or reload after that setter fails); the hazard response named `Surv(t, st)`
+(the hazard pin fails).
 
 ### Gates
 
@@ -281,10 +346,12 @@ the engine view.
 
 ## Slice 3: the sampler's own per-row columns
 
-Tier: changes draws, for one ruled call (dec-B688); no engine change. Files: `R/A_class.R`, `R/dataAccess.R`,
-`R/dbarts.R` (the two fields go; `getPointer`, `$copy`, `$setState`), `R/bartcore.R`
-([`bartcoreSamplerSetActiveRows`](../../R/bartcore.R), [`bartcoreSamplerSetData`](../../R/bartcore.R)),
-`R/forestBasis.R` (the held basis read), `man/dbartsSampler-class.Rd`.
+Tier: changes draws, for dec-B688 and its reading at the creation doors (call C15); no engine change; an opus
+review that runs its mutants. Files: `R/A_class.R`, `R/dataAccess.R`,
+`R/dbarts.R` (the two fields go; `getPointer`, `$copy`, `$setState`, the creation mask read from the data), `R/bartcore.R`
+([`bartcoreSamplerSetActiveRows`](../../R/bartcore.R), [`bartcoreSamplerSetData`](../../R/bartcore.R),
+[`installCreationMask`](../../R/bartcore.R)), `R/dataFrame.R` (the doors' resolution), `R/forestBasis.R` (the
+held basis read), `man/dbartsSampler-class.Rd`, `man/dbarts.Rd`.
 
 ### Steps
 
@@ -295,31 +362,52 @@ Tier: changes draws, for one ruled call (dec-B688); no engine change. Files: `R/
    `activeRows`; their setters write the columns; re-creation, `$copy()` and `$setState` read them from the frame
    instead of re-applying fields. `$setData(s$data)` keeps the mask; data from `dbartsData()` carry none. About
    45 lines added, 60 removed.
-3. Help: `$setActiveRows`, `$setForestWeights` and `$setData` no longer say the mask rides a field and is cleared;
-   `$setData(s$data)` keeps it. `model.frame(s$data)` shows the three kinds of column (dec-B685).
+3. The creation doors (call C15): `dbarts()`, `bart()`, `xbart()`, `rbart_vi()`, `dbartsSpec()` and
+   `$setData()` handed data with an `(active)` column take it as the creation mask, through
+   [`installCreationMask`](../../R/bartcore.R) at creation as a mask handed to the door is today, its scale read
+   over the rows it keeps (dec-B296, dec-B363); a fit's data carry the mask a weighted nbinom fit installed at
+   creation, so `bart(fit$fit$data)` takes it again. About 15 lines.
+4. Help: `$setActiveRows`, `$setForestWeights` and `$setData` no longer say the mask rides a field and is cleared;
+   `$setData(s$data)` keeps it, and a new sampler made from a sampler's data takes it. `model.frame(s$data)` shows
+   the three kinds of column (dec-B685).
 
 ### Draws that move
 
 - D1 (dec-B688). `$setData(s$data)` on a sampler whose mask `$setActiveRows` set: the mask stays; today it is
   cleared. `$setData` stays refused on a sampler of several forests, so forest weights never meet it.
+- D2 (call C15). `dbarts(s$data)`, `bart(s$data)`, `xbart(s$data)`, `rbart_vi(s$data)`, `dbartsSpec(s$data)` and
+  `s2$setData(s$data)` after `s$setActiveRows(a)`: the new sampler starts with the mask; today it has none.
 
-No equivalence scenario calls `$setData` after `$setActiveRows` (the implementer confirms by a scan of the three
+No equivalence scenario hands a masked sampler's data to a door (the implementer confirms by a scan of the three
 harnesses and the four snapshot files; any found is listed in the landing note).
 
 ### Pins (fail before, pass after)
 
-- D1: after `$setActiveRows(a)` and `$setData(s$data)`, the next draws are `identical()` to those of the same
-  sampler without the `$setData` call (the sibling), and `model.frame(s$data)[["(active)"]]` is `a`.
-- `$copy()` and a reload carry the mask and forest weights from the frame, draws identical to the sibling.
+Expected draws come from main's library through the cross-library battery, never from an in-library sibling:
+main's `$setData(s$data)` and `$copy()` are not bitwise even unmasked (premises).
+
+- D1: after `$setActiveRows(a)` and `$setData(s$data)`, the next draws are `identical()` to main's
+  `$setData(s$data)` followed by `$setActiveRows(a)` with the first call's `updateScale` (the implementer checks
+  first that this form installs what slice 3 installs, bitwise, and names the form in the landing note); and
+  `model.frame(s$data)[["(active)"]]` is `a`.
+- D2: `dbarts()`, `dbartsSpec()` and `$setData()` on a masked sampler's data are `identical()` to main's sampler
+  made from the same data with the mask handed at creation (the `active` argument of the sampler's `initialize`,
+  which `installCreationMask` serves); the implementer checks that this form, and not `$setActiveRows(a,
+  updateScale = TRUE)` after creation (dec-B363), is the one slice 3 matches, and says which in the landing note.
+  `bart()`, `xbart()` and `rbart_vi()`, which run at once: `fit$active` (dec-B728) is `a`, where main records none;
+  they reach the mask through the same resolution as `dbarts()`, whose pin covers the install.
+- `$copy()` and a reload of a masked sampler and of one with forest weights: draws `identical()` to main's copy
+  and reload of the same sampler, which re-apply the fields.
 
 ### Guards
 
 - bcf-equivalence (its basis scenarios, `set_treatment` and `masked` among them) and multinomial-equivalence bitwise; part 1's D1 to D6 pins
   in `test-basis-doors.R`.
 
-Mutants for the review: the mask column dropped at `$setData` (D1 fails); a held basis read by position, not
-label (the reordered-list pin of part 1 fails); a reload not reading `(forest.weights.<label>)` (the reload pin
-fails).
+Mutants for the review: the mask column dropped at `$setData` (D1 fails); the mask dropped at `dbarts()` (D2
+fails); the creation mask installed with the scale of every row (D2 fails on nbinom); a held basis read by
+position, not label (the reordered-list pin of part 1 fails); a reload not reading `(forest.weights.<label>)` (the
+reload pin fails).
 
 ### Gates
 
@@ -327,46 +415,69 @@ Slice 2's.
 
 ## Slice 4: the deferral (dec-B805)
 
-Tier: R surface, no draw change. Built as Q1 is answered; below is the recommended form, the setters deciding by
-cost with no switch. Files: `R/A_class.R`, `R/dataAccess.R`, `R/dbarts.R` (the `data` accessor), `R/bartcore.R`,
+Tier: R surface, no draw change, with an opus review that runs its mutants: the fold comes before every
+re-creation, so a missed fold moves draws. Built as Q1 is answered; below is Q1's recommended form, the setters
+deferring by kind with no switch. Under Q1's (c) or (d) step 2 also reads the setting; under its (b) the slice is
+not built and the whole-matrix setter keeps slice 2's split. Files: `R/A_class.R`, `R/dataAccess.R`, `R/dbarts.R`
+(the `data` accessor, the methods' reads), `R/bartcore.R`, `R/plotTree.R`, `R/partialDependence.R`,
 `man/dbartsSampler-class.Rd` (the Saving section).
 
 ### Steps
 
 1. An internal slot on a data object, `pending`: `NULL` except on the data a sampler holds. It is the stale mark
-   and the values: per engine column, the newest vector a column's setter gave for a column of a matrix term; or
-   the whole matrix (or data frame) the whole-matrix setter gave, the frame's predictor columns then dropped, so
-   a stale frame never holds two copies of the predictors. About 30 lines.
+   and the values, in the order given: at most one whole matrix (or data frame) the whole-matrix setter gave, the
+   frame's predictor columns then dropped so a stale frame never holds two copies of the predictors, and after it
+   the newest vector per engine column that a column's setter gave for a column of a matrix term. A whole-matrix
+   setter clears the column entries before it; a column setter after one is recorded after it, never written into
+   the dropped frame. About 30 lines.
 2. The deferring setters, chosen by kind: a column setter on a matrix-valued column of the frame (a formula's
-   matrix term, the matrix interface's `x`), and the whole-matrix setter on a frame of separate predictor
-   columns. Each records its values (about 20 us) instead of copying or splitting. Every other setter writes its
-   column at once (about 5 us over today's slot write). No size threshold (call C4). About 20 lines.
-3. The fold: the `data` accessor of [`dbartsSampler`](../../R/dbarts.R) folds the pending values into the frame,
-   stores the result and returns it, so `s$data`, `model.frame(s$data)`, `$setData(s$data)`, `dbarts(s$data)` and
-   `dbartsSpec()` all see the current frame. The engine view and [`recreatePointer`](../../R/dbarts.R) fold first;
-   the accessors that read names, dimensions or the record do not; a partial update of a pending column reads
-   the pending vector. About 30 lines.
-4. Save and reload: R runs no package code when it saves an object, so the save cannot fold (call C2). The saved
+   matrix term, the matrix interface's `x` under Q2's (a)), and the whole-matrix setter on a frame of separate
+   predictor columns. Each records its values (about 20 us) instead of copying or splitting. Every other setter
+   writes its column at once (about 5 us over today's slot write). About 20 lines.
+3. One fold, `foldPending()`, applies the pending values to the frame in their order, stores the result and
+   clears the slot. About 30 lines.
+4. The read audit. Every read of a sampler's data in `R/` (about 220 `sampler$data`, and the bare `data` field
+   inside the reference-class methods, which is the active binding) goes through one of two accessors in
+   `R/dataAccess.R`, and the landing note lists each site with its accessor:
+   - `heldData(sampler)`, no fold: every setter (each reads names, weights or the record and hands the bridge the
+     record, never the values), the readers of names, dimensions and records (`getVariableCounts`' names,
+     `resolveColumnIndex`, the records the sampler writes).
+   - `currentData(sampler)`, folding first: the `data` accessor (so `s$data`, `model.frame(s$data)`,
+     `$setData(s$data)`, `dbarts(s$data)`, `dbartsSpec()`), the engine view and
+     [`recreatePointer`](../../R/dbarts.R), `$copy()`, `$setState`, `$installTrees`, and the value readers
+     (`getTrees` and `plotTree` with their observation counts, `pdbart`, all through
+     [`rawPredictorMatrix`](../../R/dbarts.R)).
+   A partial update of a pending column reads the pending vector. About 60 lines changed.
+5. Save and reload: R runs no package code when it saves an object, so the save cannot fold (call C2). The saved
    sampler carries the pending values beside the frame, and the first read or re-creation after the reload folds
    them; nothing reads the frame stale. A sampler saved with a column of a matrix term pending saves that column
    twice at most; the help's Saving section says so in a sentence.
 
 ### Pins (fail before, pass after)
 
-- After `$setPredictor(v, j)` on the matrix interface and on a `poly()` term's column: `s$data` folds,
-  `model.frame(s$data)` holds `v`, and the held data's `pending` is then `NULL`.
+- It defers: with `trace()` counting calls of `dbarts:::foldPending`, two `$setPredictor(v1, j)` and
+  `$setPredictor(v2, j)` calls and a `$run()` on the matrix interface and on a `poly()` term's column fold zero
+  times, the held data's `pending` holding `v2`; then `s$data` folds once, `model.frame(s$data)` holds `v2`, and
+  `pending` is `NULL`.
+- Interleavings: a whole-matrix `$setPredictor(X2)` then `$setPredictor(v, j)`: the frame shows `X2` with column
+  `j` equal to `v`; `$setPredictor(v, j)` then `$setPredictor(X2)`: the frame shows `X2`.
+- Tree readers after a deferred setter: `s$getTrees()`, `plotTree()`'s counts, `pdbart()` and
+  `s$getVariableCounts()` equal main's library on the same calls (the cross-library battery).
 - `saveRDS()` and `readRDS()` with a column pending: the reloaded sampler's frame holds `v` and its next draws are
-  `identical()` to a sampler that never deferred (slice 3's library, by the cross-library battery).
+  `identical()` to main's library's sampler after the same calls, saved and reloaded (main never defers).
 - After a whole-matrix `$setPredictor` on a formula sampler, the held frame has no stale predictor columns.
 
 ### Guards
 
 - Slice 2's draw battery and speed compare; `$setPredictor(v, j)` on the matrix interface at 20,000 rows and 15
-  and 100 columns no slower than main's (a timing probe of a few seconds, recorded in the landing note).
+  and 100 columns no slower than main's (2.3 and 4.4 ms; a timing probe of a few seconds, recorded in the landing
+  note). The trace pin, not the timing, is the proof that it defers.
 
-Mutants for the review: the accessor not folding (the fold pin fails); the re-creation not folding (the reload
-pin fails: the engine built on the stale column draws otherwise); the whole setter keeping the stale columns
-(the no-stale-columns pin fails).
+Mutants for the review: every setter folding (the trace pin fails; the timing guard would not, main paying the
+copy already); the accessor not folding (the fold pin fails); the re-creation not folding (the reload pin fails:
+the engine built on the stale column draws otherwise); `getTrees` reading the held data (the tree pin fails); a
+column setter writing into the dropped frame under a pending whole matrix (the first interleaving pin fails); the
+whole setter keeping the stale columns (the no-stale-columns pin fails).
 
 ### Gates
 
@@ -374,20 +485,24 @@ Slice 2's.
 
 ## Slice 5: the consumers
 
-Tier: R surface, in stan4bart's repository, prepared against slice 4's library. Its patch also runs on main's
-dbarts (`model.frame()` of a sampler's data answers there, decoded from the block), so it lands on stan4bart's
+Tier: R surface, in stan4bart's repository, prepared against slice 4's library. An unpatched stan4bart fails at a
+`keepTrees` fit, not only at a rebuild: its bundle's cut `@x[integer(0L), , drop = FALSE]` runs at fit time (in
+`R/stan4bart_fit.R`) and stops on the stand-in. Its patch also runs on main's dbarts (`model.frame()` of a
+sampler's data answers there, decoded from the block, and `dbartsSpec()` exists), so it must land on stan4bart's
 main before dbarts' merge, and the revdep-smoke workflow checks the pairing (call C9). From the examination in the
 note's 2.5 and dec-B687:
 
 - `install_bart_range` reads the response and weights with `model.response()` and `model.weights()` of
   `model.frame(sampler$data)`; `restoreBartSampler`'s offset check with `model.offset()`. 3 lines.
-- The bundle keeps no sampler data: the fit keeps the `dbartsSpec()` call it made, and a rebuild evaluates it on
-  `fit$bartData` to make the sampler's data, then restores the state as today (dec-B687). About 12 lines; the
-  bundle loses its data (0.007 MB at 750 rows).
+- The bundle keeps no sampler data: the fit keeps what its `dbartsSpec()` call needs by value (the call refers to
+  the locals `data.bart`, `control.bart` and `bart_env` and to `bart_args` values found where the user wrote
+  them), and a rebuild makes the sampler's data from `fit$bartData` with them, then restores the state as today
+  (dec-B687); the fit-time cut goes. About 30 lines; the bundle loses its data (0.007 MB at 750 rows).
 - `mvbart` names its split counts from the frame it built rather than `colnames(samplers[[1L]]$data@x)`. 1 to 2
   lines.
 - Pins: a `keepTrees` fit saved, reloaded and rebuilt predicts `identical()` to the live one, before and after;
-  a multivariate fit identical; stan4bart's suite against main's dbarts and against slice 4's.
+  a `keepTrees` fit runs against slice 2's library (it stops unpatched); a multivariate fit identical;
+  stan4bart's suite against main's dbarts and against slice 4's.
 - bartCause: no change. Its suite and `bartc()` and `bcf()` fits identical against slice 4's library, its
   `term.labels` reads among them. treatSens: no change; its suite.
 
@@ -397,23 +512,26 @@ Lines of R (added / changed / removed), test lines (moved / new), agent hours (i
 
 | slice | R | tests | help, docs | hours |
 |---|---|---|---|---|
-| 1 accessors, lint rule, `extract()` | 90 / 430 / 40, lint rule 30 | 620 / 20 | 2 pages, pkgdown | 5 + 2 + 1 |
-| 2 the frame | 400 / 150 / 90 | 150 / 260 | 4 pages, 2 vignettes, NEWS | 9 + 2.5 + 2 |
-| 3 per-row columns | 70 / 40 / 60 | 40 / 90 | 1 page | 3 + 2 + 1 |
-| 4 the deferral | 80 / 30 / 0 | 0 / 110 | 1 sentence | 3.5 + 2 + 1 |
-| 5 consumers | stan4bart about 18 | stan4bart about 15 | | 2 + 1 + 0.5 |
-| plan critique, records | | | | 1.5 + 1 |
+| 1 accessors, lint rule, `extract()` | 90 / 450 / 40, lint rule 40 | 300 / 40 | 2 pages, pkgdown | 9 + 3 + 2 |
+| 2 the frame | 430 / 170 / 90 | 330 / 300 | 4 pages, 2 vignettes, NEWS | 14 + 5 + 3 |
+| 3 per-row columns, the doors' mask | 75 / 45 / 60 | 40 / 130 | 2 pages | 4 + 2.5 + 1.5 |
+| 4 the deferral, the read audit | 80 / 60 / 0 | 0 / 170 | 1 sentence | 7 + 4 + 2 |
+| 5 consumers | stan4bart about 35 | stan4bart about 20 | | 4 + 1.5 + 1 |
+| plan, critique and fix round (spent), records | | | | 4.5 + 1.5 |
 
-About 38 agent hours, above the note's sizing: the reads to move grew (430 lines against 360, 620 test lines
-against 740 counted then as an upper bound by name), and dec-B805's deferral and the binomial family are new. The
-bridge's 15 lines (call 31) are not built (C1).
+About 70 agent hours, the critique's 60 to 75: the 38 of the first draft took no account of the observed 1.5 to 2
+times on plans of this size, the read audit of slice 4, the opus reviews of slices 2 and 4, the Q2 cases, the
+hazard frame and the doors' mask. Slice 1 is the tightest line (450 R lines in 25 files, 300 test lines in about
+70 files, a linter, in 14 hours). Under Q1's (b) slice 4 is not built: about 57 hours. The bridge's 15 lines
+(call 31) are not built (C1).
 
 ## Records
 
 At the landing: ledger entries for the calls below and the builders'; this plan's Landing note and Status; the
 design note's Status line, its stale call 30 and its sizes marked as corrected here; the board items
-basis-references-part-2 and extract-predictors-not-samples Done; the plans and design indexes. NEWS: slice 2's
-extension of part 1's entry; nothing for `extract(s)` or the mask, which no release had.
+basis-references-part-2, extract-predictors-not-samples and basis-refs-saved-sizes (settled by the premises'
+rerun: the data are saved once) Done; the plans and design indexes. NEWS: slice 2's extension of part 1's entry;
+nothing for `extract(s)` or the mask, which no release had.
 
 ## Verification
 
@@ -425,33 +543,45 @@ extension of part 1's entry; nothing for `extract(s)` or the mask, which no rele
   snapshot files 0 failed.
 - The exact gates of `.github/workflows/exact-gates.yaml` with `quick`; the bench-sampler compare on a quiet
   window.
-- The cross-library draw battery (slices 2 to 4): every fit `identical()` to main's, D1 aside.
+- The cross-library draw battery (slices 2 to 4): every fit `identical()` to main's, D1 and D2 against their
+  stated forms on main.
 - Each gate of [Process by risk](README.md#process-by-risk) on its own exit status ([Gate hygiene](README.md#gate-hygiene)).
 
 ## Calls
 
+Two kinds. The maintainer's questions change what users see or write and no ruling settles them; each is drafted
+for him in the house form. The agent calls are made by this plan, each with its alternative, and recorded for the
+close-out (dec-B629); the landing does not wait for them.
+
 ### For the maintainer
 
-- **Q1, dec-B805's open point: a switch for the deferral, or the setters decide by cost.** Sized: two setters only
-  would copy or split a whole matrix, a column's setter on a matrix term (0.2 to 0.3 ms at 15 columns, 1.9 ms at
-  100, 4.3 ms at 500, against an iteration of 3.15 ms at 15) and the whole-matrix setter on a frame of columns
-  (0.5 to 0.8 ms at 15, 5.6 ms at 100); every other setter writes one column for about 5 us over today. With the
-  fold at every read and re-creation, a deferred frame is never seen stale, and a save carries the pending values,
-  so a switch would change only speed and, in one case, a saved size. 0.9-34's `updateState` deferred the state,
-  never the data. Shown: (a) the setters decide by kind, no switch, recommended; (b) `control@updateState`
-  (dec-A14) governs it too: under `TRUE` every setter writes its column, under `FALSE` the two defer, and
-  `storeState()` folds; (c) a new control setting for it. Cost: (a) as slice 4; (b) and (c) about 20 lines and a
-  help sentence more.
-- **Q2, the matrix interface's frame.** `dbarts(x, y)`'s `model.frame(s$data)`: (a) `y` and `x`, the matrix whole
-  as handed in, its own column names or none, as lm's frame holds `y ~ x` and as 0.9-34's `s$data@x` held it,
-  recommended; a column's setter then defers (slice 4), and a matrix kept beside its sampler is held once, not
-  twice (the note's cost "held twice in a session", 2.4 MB at 20,000 by 15, goes); (b) a column each, as main's
-  `model.frame(s$data)` shows today, placeholder names `V1`, `V2` for an unnamed matrix; a column's setter then
-  writes one column and the whole-matrix setter defers.
+- **Q1, dec-B805's open point: whether a caller sees a switch for the deferral, or the setters decide.** Facts:
+  without a deferral no setter of part 2 is slower than main, since main already copies the matrix at the matrix
+  interface's column setter and splits it at the whole-matrix setter on a formula sampler; the deferral is a
+  gain over main of about 0.3 ms a call at 15 columns, 1.9 ms at 100 and 4.3 ms at 500, against an iteration of
+  about 3 ms at either width (at 100 columns the column setter takes 4.4 ms on main, 2.6 on 0.9-34, which wrote
+  in place from C). With the fold at every read and re-creation, a deferred frame is never seen stale, and a save
+  carries the pending values, so a switch would change only speed and, in one case, a saved size. 0.9-34's
+  `updateState` deferred the state, never the data; its default is `TRUE`, and the consumers set `FALSE`. "Decide
+  by cost" is read here as "decide by kind" (the two setters that copy or split a whole matrix); a size threshold
+  is set aside as an arbitrary cap (it was C4). Shown: (a) the two setters always defer, no switch, recommended;
+  (b) no deferral, every setter writing at once at main's cost (deferring only above main's cost comes to the
+  same, since none is above it); (c) `control@updateState` (dec-A14) governs it: under `TRUE`, the default, every
+  setter writes at once, so ordinary users never defer; under `FALSE` the two defer; (d) a new control setting.
+  Cost: (a) slice 4, about 13 hours; (b) none, about 13 hours saved; (c) and (d) (a)'s and about 20 lines and a
+  help sentence more. Slice 4 waits on it.
+- **Q2, the matrix interface's frame.** `dbarts(x, y)`'s and `bart(x.train = )`'s `model.frame(s$data)`: (a) `y`
+  and a column `x` holding the matrix whole, as lm's frame holds `y ~ x` and as 0.9-34's `s$data@x` held it: its
+  own column names or none, a `dgCMatrix` sparse (main stops), recommended; a column's setter then defers (slice
+  4), and a matrix kept beside its sampler is held once, not twice (the note's cost "held twice in a session",
+  2.4 MB at 20,000 by 15, goes); (b) a column each, as main's `model.frame(s$data)` shows today, placeholder names
+  `V1`, `V2` for an unnamed matrix, a `dgCMatrix` as one sparse column each; a column's setter then writes one
+  column and the whole-matrix setter defers. Under both: an integer matrix comes back as doubles (C13; 0.9-34
+  refused one), a data frame as its own columns, as on main (0.9-34 turned it into indicator columns), and the
+  column is named `x`, as the response is named `y`, not by the expression the caller wrote. Slice 2's matrix
+  interface waits on it.
 
 ### Agent calls
-
-Each with its alternative, for the close-out (dec-B629); the landing does not wait for them.
 
 - C1. The bridge's whole-matrix split (call 31) is not built: the deferral absorbs the split, so `src/` is
   untouched. Alternative: the 15-line bridge entry, the split at 0.08 ms in one copy, and the whole setter writing
@@ -460,35 +590,61 @@ Each with its alternative, for the close-out (dec-B629); the landing does not wa
   folded at the first read or re-creation after reload: R calls no package code at a save, and the engine keeps
   codes, not values, so nothing can be read back from it. Alternatives: an ALTREP column whose serialized form is
   computed at the save (about 150 lines of C, an API R marks experimental); or `storeState()` folding, as 0.9-34's
-  state needed it (Q1's (b)).
+  state needed it (Q1's (c)).
 - C3. The pending values live on the held data object as an internal slot that the `data` accessor folds away,
   so `$copy()` and a save carry them and no object a user is handed holds one. Alternative: a sampler field, as
   the mask is today, which data, model and state keep apart less cleanly.
-- C4. Deferral by kind of setter, never by a size threshold. Alternative: defer above n times p cells, which is an
-  arbitrary cap and makes the speed depend on the data's shape.
+- C4. Moved into Q1 (deferral by kind, never by a size threshold).
 - C5. A count response's column holds the count matrix as glm's frame holds `cbind()`: the binomial family's
   successes and failures, as call 35 holds a multinomial one's, the trials made from it where read. Alternative:
   the trials stored beside it, a second copy.
-- C6. The tests move to `model.frame(s$data)` in slice 1, on main's decoded frame, so slice 2 changes storage with
-  few test edits. Alternative: the tests move with slice 2, one larger diff.
+- C6. Slice 1 moves only the test reads whose answers slice 2 keeps (predictor reads to `dbarts:::` accessors,
+  response, weights and offset to `model.*()` where main's answer is slice 2's); the rest move in slice 2, after
+  Q2. Alternative: all reads to `model.frame(s$data)` in slice 1, which the first draft chose; main's frame differs
+  from slice 2's for aft, hazard, the matrix interface and a sparse design, so those tests would be edited twice.
 - C7. The lint rule covers `R/` only. Tests read the slots of block-holding user objects, which keep them.
   Alternative: tests too, with an exemption per user-object read.
 - C8. A sparse matrix's own `@x` goes through two helpers in the accessors' file, so the rule has no exemption
   list. Alternative: a `nolint` comment at each of about 35 sites.
-- C9. stan4bart's patch runs on both dbarts shapes and lands before dbarts' merge. Alternative: lockstep, as part
-  1 (dec-A406), which this patch does not need.
+- C9. stan4bart's patch runs on both dbarts shapes and must land on its main before dbarts' merge, since an
+  unpatched stan4bart stops at a `keepTrees` fit. Alternative: lockstep, as part 1 (dec-A406), which this patch
+  does not need.
 - C10. `extract()` on a sampler gets R's own "no applicable method": no release had the method, so no tombstone is
   owed. Alternative: a stop naming `model.frame(s$data)`.
-- C11. The flat C API's setters still write no frame (call 42): `model.frame(s$data)` shows the last values given
-  through R. dec-B805's accurate frame reaches this: the engine holds the response and offset, so a read could
-  pull them back when a C call changed them. Its users (stan4bart, treatSens) read no frame after a C call, and
+- C11, a reading of dec-B805 that narrows it. The flat C API's setters still write no frame (call 42):
+  `model.frame(s$data)` shows the last values given through R. dec-B805 says a read "updates it from the
+  sampler"; the engine cannot give back predictors, but it does hold the response and offset, so a read could pull
+  them back when a C call changed them. Its users (stan4bart, treatSens) read no frame after a C call, and
   stan4bart's bundle keeps no data (dec-B687). Alternative: a change counter in the holder and a read pulling the
   response and offset back, about 40 lines in the bridge, no header change.
-- C12. Slices 1, 2 and 4 take the R-surface tier with a sonnet review that runs its mutants, since no draw moves
-  and the cross-library battery and the equivalence trio are the draw oracle; slice 3 takes the changes-draws tier
-  for D1. Alternative: an opus review on slice 2, which touches every setter.
-- C13. Integer and logical predictors are held as the build read them only until the engine view turns them to
-  doubles; the frame holds doubles, as dec-B685's list says. dec-B805's "lm's frame exactly" is read as not
-  revising that list. Alternative: the build's types kept in the frame until a setter writes the column.
+- C12. Slices 2, 3 and 4 take an opus review that runs its mutants (slice 2's engine view and slice 4's fold move
+  draws when wrong; slice 3 moves ruled draws); slice 1 a sonnet review. The cross-library battery runs each
+  setter followed by `$copy()` and by reload. Alternative: the first draft's sonnet reviews on slices 2 and 4,
+  the battery and the equivalence trio the oracle.
+- C13, a reading of dec-B805. Integer and logical predictors are held as doubles in the frame, as dec-B685's list
+  says; dec-B805's "lm's frame exactly" is read as not revising that list. The matrix interface's integer matrix
+  likewise (pinned against the matrix turned to doubles). Alternative: the build's types kept in the frame and
+  turned to doubles in the engine view, so `model.frame(s$data)` matches lm's classes, an integer column turning
+  to doubles when a setter writes it.
 - C14. A new file, `R/dataAccess.R`, holds the accessors alone, so the lint rule exempts one small file.
   Alternative: the accessors in `R/dataFrame.R` beside the stand-ins.
+- C15. A sampler's data handed to a creation door (`dbarts()`, `bart()`, `xbart()`, `rbart_vi()`, `dbartsSpec()`,
+  another sampler's `$setData()`) carry their `(active)` column, taken as the creation mask (D2). An agent call
+  and not a question: dec-B688 made the mask a column of the data that `$setData(s$data)` keeps, every door reads
+  one data object one way (dec-B762), and a probit, ordinal or nbinom sampler's 0/1 weights already ride
+  `s$data` into every door on main; stripping the column at the doors but not at `$setData` would read one object
+  two ways. It moves draws for a user's call, so it goes first on the docket. Alternative: stripped at the creation
+  doors, as main does, about 5 lines, `$setData(s$data)` the only door that keeps it.
+- C16. A hazard sampler's frame holds the person-period rows the sampler runs on (dec-B694, dec-B805's frame of
+  the model the sampler holds), the 0/1 events in a column named by the `Surv()` call's status argument as
+  written (`st`), `(event)` where it has none, and `period` last, with the binary model's terms so
+  `model.response()` answers. An agent call: the rows are ruled, and the name follows the one peer that makes such
+  rows (`survival::survSplit()`). Alternative: main's name, `Surv(t, st)`, for a column that holds 0/1 events,
+  with the terms fixed so `model.response()` answers.
+- C17. The help and the vignette working_with_saved_trees name a tree's `var` by `colnames(extract(fit,
+  "varcount"))`, the public reader of the engine's column names on main; its tree walker takes the predictors from
+  the data the user fit. An agent call: `colnames(fit$fit$data@x)` stopping is ruled (dec-B686's stand-ins), the
+  codes are internal (dec-B692), and the reader named is help wording. For a formula fit with a factor or a matrix
+  term, no public call gives the engine's coded columns, as dec-B692 ruled. Alternative: the stand-in in `x`
+  answering `colnames()` with the engine's column names, which keeps the vignette's four reads, at the cost of a
+  stand-in that answers names and refuses values.
