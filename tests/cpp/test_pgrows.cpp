@@ -166,13 +166,22 @@ void testRuleCases() {
   drawn = drawOne(rows, rng, poll, 2.5, 0.5, false, omega);
   check(
     drawn == RowDraw::drawn &&
-      sameCounts(rows.counts(), countsOf(1, 1, 1, 0)) && poll.calls == 2,
+      sameCounts(rows.counts(), countsOf(1, 1, 1, 0)) && poll.calls == 3 &&
+      poll.charged >= 3,
     "pgrows: a fractional row below the crossover takes the split, "
-    "counted"
+    "counted, charged its two units and then its fraction's tries"
+  );
+  poll = TallyPoll();
+  drawn = drawOne(rows, rng, poll, 0.5, 0.5, false, omega);
+  check(
+    drawn == RowDraw::drawn &&
+      sameCounts(rows.counts(), countsOf(1, 1, 2, 0)) && poll.calls == 1 &&
+      poll.charged >= 1,
+    "pgrows: a row below shape 1 draws only the fraction, charged its tries"
   );
   drawn = drawOne(rows, rng, poll, 300.5, 0.5, false, omega);
   check(
-    sameCounts(rows.counts(), countsOf(2, 1, 1, 0)),
+    sameCounts(rows.counts(), countsOf(2, 1, 2, 0)),
     "pgrows: a fractional row past the crossover steps"
   );
 
@@ -181,13 +190,13 @@ void testRuleCases() {
   // (160) takes the units; unscaled, neither steps
   drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
   drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
-  const bool unscaled = sameCounts(rows.counts(), countsOf(2, 1, 1, 0));
+  const bool unscaled = sameCounts(rows.counts(), countsOf(2, 1, 2, 0));
   rows.setTestSettings(LatentTestSettings{.regionScale = 8.0});
   drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
-  const bool belowEdge = sameCounts(rows.counts(), countsOf(2, 1, 1, 0));
+  const bool belowEdge = sameCounts(rows.counts(), countsOf(2, 1, 2, 0));
   drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
   check(
-    unscaled && belowEdge && sameCounts(rows.counts(), countsOf(3, 1, 1, 0)),
+    unscaled && belowEdge && sameCounts(rows.counts(), countsOf(3, 1, 2, 0)),
     "pgrows: the region scale moves the crossover to a scaled shape"
   );
   rows.setTestSettings(LatentTestSettings{});
@@ -302,6 +311,8 @@ void testCloseCallsAndStops() {
     {2.0, 12.0, 1},
     {1e3, 0.5, 1},
     {2.5, 1.0, 2},
+    {2.5, 1.0, 3},
+    {0.5, 1.0, 1},
     {3.0, 1.0, 2},
     {1.0, 0x1p222, 1},
     {1.0, kNaN, 1}

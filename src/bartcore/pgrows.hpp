@@ -110,8 +110,8 @@ public:
   /// \p poll charges the draws to the run's cancel: charge(n) counts n unit
   /// draws' worth of work and is true when the run asked to stop, after which
   /// this returns stopped with \p omega as it was and nothing counted; the
-  /// split is charged after every unit, every other draw once, when it is
-  /// done. A close call keeps \p omega. Throws LatentDrawRefused for a forced
+  /// split is charged after every unit and once for its fraction's tries,
+  /// every other draw once, when it is done. A close call keeps \p omega. Throws LatentDrawRefused for a forced
   /// rejection draw past kForcedRejectionLogTries.
   template <class Poll>
   RowDraw draw(
@@ -184,9 +184,13 @@ public:
             d
           ))
         return RowDraw::stopped;
-      // a fraction, and only a fraction, takes rejection tries
-      if (d.tries > 0)
+      // a fraction, and only a fraction, takes rejection tries, charged once
+      // as a rejection draw's are
+      if (d.tries > 0) {
+        if (poll.charge(d.tries))
+          return RowDraw::stopped;
         ++counts_.rejectionSplits;
+      }
       return settle(d.omega, d.closeCall, omega);
     }
     }
