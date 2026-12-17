@@ -37,6 +37,10 @@
 #include "ddouble.hpp"
 
 namespace bartcore {
+
+/// The component tests' access to engine state no production path reads.
+struct TestPeer;
+
 namespace pgdensity {
 
 namespace dd = ddouble;
@@ -662,19 +666,8 @@ class TargetDensity {
   double tiltedVariance() const { return vt_; }
   Enclosure lead() const { return lead_; }
 
-  /// The node exponent 2 x Delta + log(L(t) / L(t0)) at y > 0; the form that
-  /// formed it is stored in *form when form is not null.
-  CBall nodeExponent(double y, NodeForm* form = nullptr) const;
-  /// Whether the second-order form's coefficients are formed at this point
-  /// (W0 < 1), and its coefficient c = 2 x - b T1(W0) and S_n / n,
-  /// 2 <= n <= kSecondNMax, as balls.
-  bool secondOrder() const { return second_; }
-  RBall secondOrderSlope() const { return c_; }
-  RBall secondOrderCoefficient(int n) const { return sigma_[n]; }
-  /// Whether the lean second-order form's coefficient is formed at this
-  /// point (w0 >= 1), and that coefficient ct = 4 x w0 - b tanh w0 as a ball.
-  bool leanSecondOrder() const { return leanSecond_; }
-  RBall leanSecondOrderSlope() const { return ct_; }
+  /// The node exponent 2 x Delta + log(L(t) / L(t0)) at y > 0.
+  CBall nodeExponent(double y) const { return formNodeExponent(y, nullptr); }
   /// The direct form's D, for the branch and as a fallback.
   CBall directD(CBall w) const;
 
@@ -691,6 +684,11 @@ class TargetDensity {
   double pointLog(double u, double y) const;
 
  private:
+  friend struct bartcore::TestPeer;
+
+  /// nodeExponent, storing the form that formed it in *form when form is not
+  /// null.
+  CBall formNodeExponent(double y, NodeForm* form) const;
   double cellLogMajorDirect(double u, double ya, double yb) const;
   double sPrime() const { return rho2_ - W0_; }
   /// Forms c, a_1, a_2's lower bound and the S_n / n balls; leaves second_
@@ -1067,7 +1065,7 @@ inline CBall TargetDensity::directD(CBall w) const {
   return csub(lw, lambda0_);
 }
 
-inline CBall TargetDensity::nodeExponent(double y, NodeForm* form) const {
+inline CBall TargetDensity::formNodeExponent(double y, NodeForm* form) const {
   // Delta = -y^2 + 2 i rho y, exact; W = W0 + Delta, real part rounded.
   double dre = -y * y;
   double dim = 2.0 * rho_ * y;

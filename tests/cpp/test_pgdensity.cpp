@@ -29,6 +29,7 @@
 // shifted by any other suite's.
 
 #include "assert.hpp"
+#include "test_peer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,7 @@
 namespace {
 
 namespace pg = bartcore::pgdensity;
+using Peer = bartcore::TestPeer;
 namespace dd = bartcore::ddouble;
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
@@ -829,7 +831,7 @@ void testSecondOrderNodes() {
       continue;
     }
     pg::NodeForm form;
-    const pg::CBall E = f.nodeExponent(c.y, &form);
+    const pg::CBall E = Peer::nodeExponent(f, c.y, form);
     ++forms[static_cast<int>(form)];
     if (static_cast<int>(form) != c.form && wrongForm++ < 5)
       printf("FAIL: pgdensity node b=%g W0=%g y=%g: form %d, expected %d\n", c.b, c.W0, c.y, static_cast<int>(form),
@@ -862,11 +864,12 @@ void testSecondOrderCoefficients() {
       ++wrongSaddle;
       continue;
     }
-    if (c.lean ? !f.leanSecondOrder() || f.secondOrder() : !f.secondOrder() || f.leanSecondOrder()) {
+    const bool second = Peer::secondOrder(f), leanSecond = Peer::leanSecondOrder(f);
+    if (c.lean ? !leanSecond || second : !second || leanSecond) {
       ++unformed;
       continue;
     }
-    const pg::RBall k = c.lean ? f.leanSecondOrderSlope() : f.secondOrderSlope();
+    const pg::RBall k = c.lean ? Peer::leanSecondOrderSlope(f) : Peer::secondOrderSlope(f);
     const double d = distance(c.refHi, c.refLo, k.m);
     worst = std::max(worst, d / k.r);
     if (!(d <= k.r) && outside++ < 10)
@@ -883,12 +886,12 @@ void testSecondOrderCoefficients() {
   for (const SigmaCase& c : kSigmaCases) {
     pg::TargetDensity f(c.b, 0.0);
     f.prepare(c.x);
-    if (f.w0Squared() != c.W0 || !f.secondOrder()) {
+    if (f.w0Squared() != c.W0 || !Peer::secondOrder(f)) {
       ++sigmaOutside;
       continue;
     }
     for (int n = 2; n <= pg::kSecondNMax; ++n) {
-      const pg::RBall s = f.secondOrderCoefficient(n);
+      const pg::RBall s = Peer::secondOrderCoefficient(f, n);
       const double d = distance(c.sigma[n - 2][0], c.sigma[n - 2][1], s.m);
       worst = std::max(worst, d / s.r);
       if (!(d <= s.r) && sigmaOutside++ < 10)
@@ -945,7 +948,7 @@ struct FormCountingTarget : pg::TargetDensity {
   mutable int counts[4] = {0, 0, 0, 0};
   pg::CBall nodeExponent(double y) const {
     pg::NodeForm form;
-    const pg::CBall e = pg::TargetDensity::nodeExponent(y, &form);
+    const pg::CBall e = Peer::nodeExponent(*this, y, form);
     ++counts[static_cast<int>(form)];
     return e;
   }
@@ -985,7 +988,7 @@ void testSecondOrderForms() {
   const double F = 1.05 * pg::kSecondTheta * (pg::kC2Lo + zero.w0Squared());
   const double yFar = std::sqrt(0.5 * (-4.0 * rho * rho + std::sqrt(16.0 * rho * rho * rho * rho + 4.0 * F * F)));
   pg::NodeForm farZero, farLean;
-  zero.pg::TargetDensity::nodeExponent(yFar, &farZero);
+  Peer::nodeExponent(zero, yFar, farZero);
   // past the lean second-order gate: |delta| about 1/2, delta = Delta / (w + w0)
   const double rl = lean.rho(), W0 = lean.w0Squared(), w0 = std::sqrt(W0);
   auto deltaMod = [&](double y) {
@@ -995,7 +998,7 @@ void testSecondOrderForms() {
   double lo = 0.0, hi = 1.0;
   while (deltaMod(hi) < 0.5) hi *= 2.0;
   for (int i = 0; i < 60; ++i) (deltaMod(0.5 * (lo + hi)) < 0.5 ? lo : hi) = 0.5 * (lo + hi);
-  lean.pg::TargetDensity::nodeExponent(lo, &farLean);
+  Peer::nodeExponent(lean, lo, farLean);
   check(farZero == pg::NodeForm::kDirect && farLean == pg::NodeForm::kLean,
         "pgdensity: nodes past the gates (|Delta| = 1.05 a_2 / 8, |delta| = 1/2) take the old forms");
 }

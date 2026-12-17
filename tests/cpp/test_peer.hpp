@@ -976,6 +976,37 @@ struct TestPeer {
     return prior.weight_[k];
   }
 
+  // pgdensity::TargetDensity
+
+  /// The node exponent at \p y and the form that formed it.
+  static pgdensity::CBall nodeExponent(const pgdensity::TargetDensity& f,
+                                       double y, pgdensity::NodeForm& form) {
+    return f.formNodeExponent(y, &form);
+  }
+  /// Whether the second-order form's coefficients are formed at the prepared
+  /// point (W0 < 1), and its coefficient c = 2 x - b T1(W0) and S_n / n,
+  /// 2 <= n <= kSecondNMax, as balls.
+  static bool secondOrder(const pgdensity::TargetDensity& f) {
+    return f.second_;
+  }
+  static pgdensity::RBall secondOrderSlope(const pgdensity::TargetDensity& f) {
+    return f.c_;
+  }
+  static pgdensity::RBall
+  secondOrderCoefficient(const pgdensity::TargetDensity& f, int n) {
+    return f.sigma_[n];
+  }
+  /// Whether the lean second-order form's coefficient is formed at the
+  /// prepared point (w0 >= 1), and that coefficient ct = 4 x w0 - b tanh w0
+  /// as a ball.
+  static bool leanSecondOrder(const pgdensity::TargetDensity& f) {
+    return f.leanSecond_;
+  }
+  static pgdensity::RBall
+  leanSecondOrderSlope(const pgdensity::TargetDensity& f) {
+    return f.ct_;
+  }
+
   // Sampler
 
   /// Sampler::installAcrossGrids with an install step of the test's own.
