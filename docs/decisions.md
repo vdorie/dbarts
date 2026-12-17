@@ -9001,6 +9001,14 @@ Built.
 See also: [dec-B949], [dec-B938].
 Record: board item linear-leaf-large-offset (S1b); scratch/llo-review2/report.md, scratch/rulings-2026-12-15.md. Marked: ruled by the maintainer, 2026-12-15; no calls (dec-B893), 2026-12-16. [dec-B955]
 
+**The orchestrating session pings the maintainer for each decision it brings mid-session, and the close-out's ratification command is named /docket**
+Alcove's orchestrator calls the agent notification tool (PushNotification: a desktop notification, and a phone push when Remote Control is connected; skipped while he is at the terminal) for each question that blocks work in flight. The maintainer asked for the same in dbarts. The orchestrator's draft first said dbarts has no docket, so every decision would be pinged; the maintainer corrected that: the ratification flow is the deferral, calls recorded for it waiting for a sitting he opens. He then asked that the command carry alcove's name.
+The maintainer, 2026-12-17: "If you could look at something Alcove made recently, I had it use the agent notification tool whenever it needs me for a decision. That might be a handy way to get my attention."; "That isn't true - we have a process in the ratification flow to defer decisions."; "In fact, I'd rather it be `/docket` instead of `/ratify` - I don't know why we used a different name for the command. Anyhow, have it build please, at your convenience."
+The rule: the orchestrating session pings once for each decision it brings mid-session (one arising from work in flight, or a Decision item ready on the board) and for each action only he can take, just before the message that states it in full; not for calls recorded for the docket, the docket backlog, a sitting he opened, progress, landings or finished agents; not while he has said he is away (memory afk-means-no-decision-asks). The ping never replaces the message. /ratify becomes /docket, its session state Ratify becomes Docket; ledger words such as "ratified by the maintainer" stay. The orchestrator's reading: the scope of what is pinged, from alcove's rule and his correction. The alternative was no ping.
+Not built.
+See also: [dec-B629], [dec-B871], [dec-B892], [dec-B836].
+Record: scratch/pings/draft.md, scratch/rulings-2026-12-17.md; .claude/ (harness, not tracked). Marked: ruled by the maintainer, 2026-12-17. [dec-B956]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
