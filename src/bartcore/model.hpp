@@ -5758,9 +5758,7 @@ public:
   /// The per-row draw of a family whose latents are Polya-Gamma: its counts,
   /// method and test setting; null for every other family.
   virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
-  const PolyaGammaRows* polyaGammaRows() const {
-    return const_cast<ResponseModel*>(this)->polyaGammaRows();
-  }
+  virtual const PolyaGammaRows* polyaGammaRows() const { return nullptr; }
 
   /// Whether \p latents, \p numObservations stored values, is a block this
   /// family can hold in latents(). True by default: a latent response is any
@@ -7175,8 +7173,10 @@ public:
   }
 
   const double* latents() const override { return omega_.data(); }
-  using ResponseModel::polyaGammaRows;
   PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
+  const PolyaGammaRows* polyaGammaRows() const override {
+    return &polyaGammaRows_;
+  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -8528,8 +8528,10 @@ public:
   }
 
   const double* latents() const override { return omega_.data(); }
-  using ResponseModel::polyaGammaRows;
   PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
+  const PolyaGammaRows* polyaGammaRows() const override {
+    return &polyaGammaRows_;
+  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);

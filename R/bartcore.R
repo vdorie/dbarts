@@ -701,14 +701,14 @@ warnOnCloseCalls <- function(result) {
     return(invisible(NULL))
   }
   warning(warningCondition(
-    sprintf(
-      paste0(
-        "%d latent draw%s kept the previous value because rounding error ",
-        "left the draw undecided; this is rare, and its effect on the fit ",
-        "is negligible"
-      ),
-      as.integer(count),
-      if (count == 1) "" else "s"
+    paste0(
+      if (count == 1) {
+        "1 random draw kept its previous value"
+      } else {
+        sprintf("%.0f random draws kept their previous values", count)
+      },
+      " because of rounding error; this is rare and has a negligible effect ",
+      "on the fit"
     ),
     class = c("dbartsCloseCallWarning", "dbartsWarning"),
     count = count

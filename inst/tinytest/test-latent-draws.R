@@ -117,7 +117,7 @@ expect_equal(first$warnings[[1L]]$count, closeCalls(sampler) - before)
 second <- collectWarnings(sampler$run(2L, 3L), "dbartsCloseCallWarning")
 expect_identical(length(second$warnings), 1L)
 expect_true(grepl(
-  "kept the previous value",
+  "random draws kept their previous values because of rounding error",
   conditionMessage(
     second$warnings[[1L]]
   )

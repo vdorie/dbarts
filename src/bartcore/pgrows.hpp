@@ -197,11 +197,15 @@ public:
     return RowDraw::stopped;
   }
 
+  /// How the rows were drawn since this object was made.
   const LatentStepCounts& counts() const { return counts_; }
 
+  /// The method the rows are drawn by: the rule unless a test forces one.
   LatentMethod method() const { return method_; }
+  /// Forces \p method on every later draw, or restores the rule.
   void setMethod(LatentMethod method) { method_ = method; }
 
+  /// Replaces the test-only settings; the defaults are every fit's.
   void setTestSettings(const LatentTestSettings& settings) { test_ = settings; }
 
 private:
