@@ -19,8 +19,11 @@ returns a status; during a run only reads of facts fixed for the run succeed), t
 level-shift-capi, the compiled fit callback and the index audit left it, the registration guards of dec-A426 and dec-B787
 (which change how S2a carries a refusal), dec-B768, dec-B920, dec-B931, and non-finite-sweep-check on its branch. Eight
 calls a C caller would see are taken by recommendation with the maintainer away and listed for him
-([Open calls](#open-calls)); revised the same day after its seventh blind critique (eleven findings, all taken). The main
-feature is not built.
+([Open calls](#open-calls)); revised the same day after its seventh blind critique (eleven findings, all taken). Amended
+2026-12-17 ([Amendments of 2026-12-17](#amendments-of-2026-12-17)): the 2026-12-13 close-out (dec-A564's marks: calls 52
+and 56 ratified, each with a header sentence, the other six kept), approximate-draws as it now builds (Calls made 35 and
+the close-call field both ways, Calls made 44 the rule, its close-call warning on the warning routing, the order), and
+dec-B942, dec-B949 and dec-B952. The main feature is not built.
 Rulings, quoted where they settle a call: dec-B85
 (the staged route), dec-B84 (the header is pure C), dec-B119 (a status from every entry point, the unwind to the entry point staying), dec-A74 (printing chosen at build time, the
 run-time print pointers removed), dec-A73 (a plain-C sigma getter rides this header change), dec-B124 (the specification's
@@ -45,7 +48,10 @@ the run succeed and every other entry returns the invalid-argument status and ch
 after the join retired; revising dec-B811 and dec-A508's call 1), dec-B787 (the flat API converts exceptions at one
 guard "written so that it returns a status once the neutral engine lands"), dec-B768 (no latent-kind field in the facts
 struct at 1.0), dec-B891 (the shared level move, a chain-view operation), dec-B920 (text a user sees is plain, no
-internal names) and dec-B931 (counting from 0 in C and C++, from 1 in R and in messages shown in R). The runs behind it: reads of the tree at
+internal names) and dec-B931 (counting from 0 in C and C++, from 1 in R and in messages shown in R), dec-A564's marks
+of 2026-12-13 (calls 52 and 56 ratified: "(a)", with the header sentence, and "(a) but keep the message simple"; calls
+51, 53, 54, 55, 57 and 58 kept), dec-B949 (a linear leaf set by rounding stops the fit with the non-finite check's
+error) and dec-B942 (an at() test offset follows every training-offset write, through dbarts.h or a hook included). The runs behind it: reads of the tree at
 c3d268c8f, of stan4bart main (27ef163) and treatSens master (268b2db), and of frequency-weights (da210ce2d); the critic's probe of
 R 4.6.2's nmath against Rmath (17,304 points, below). No prototype was built here. The 2026-11-05 amendment read main 7937d252f,
 coefficient-prior-live at 0c485ed44, hurdle-completion at d27be2cc7, and the plans latents-first (f3a818b2b), frequency-weights
@@ -63,7 +69,11 @@ ledger entries named above, dec-A426, dec-A508, dec-A532, dec-A541, dec-A545, de
 branch nfsc-plan at 924098f7b (its plan, its dbarts.h, C_interface.cpp and exception-header diffs, and
 bartcore/sweep_check.hpp), docs/plans/sampler-core-and-family-records.md, stan4bart main (6cdbe50), treatSens master
 (cc2b99a) and CRAN's dbarts page (2026-12-13: reverse LinkingTo stan4bart alone); it recounted by grep and built
-nothing.
+nothing. The 2026-12-17 amendment read main 26fef62a9 against 0db6eb9cb (dbarts.h's diff, comments only, and
+bartcore/sweep_check.hpp), the approximate-draws branches approximate-draws-2 at 93567b11f and approximate-draws-s2 at
+dd4736aba (their diffs of inst/include, C_interface.cpp and the bridge against main), that plan on apx-docs at
+c98e5874d, the test-mutations plan on tm-plan at 73849533a, and the ledger from dec-B936 to dec-B955 and dec-A561 to
+dec-A581; it built nothing.
 
 agent: S1 landed (one opus implementer, one opus review with its mutants and a fix round). The main feature: S2a, S2b and S3
 one opus implementer each (effort high), S2b the riskiest; S4 one sonnet implementer per consumer, in that consumer's own
@@ -76,8 +86,10 @@ equivalence baseline re-recorded for gp-leaf-k-zero, dec-A548, and any later rec
 floor elsewhere; see [RNG class](#rng-class).
 window: before the 1.0-0 submission (dec-B85: "post merging into main, but before 1.0 since it might change a number of packages
 and is an interface change"). Two features. S1 (build-time math and printing) LANDED on main 2026-11-03. The main feature
-(branch host-neutral-engine: S2a, S2b, S3, then S5) starts after non-finite-sweep-check (in review on branch nfsc-plan),
-stan4bart's logistic-family S0 (a dbarts engine slice), sampler-core-and-family-records' SC1 to SC3 (its plan's window: before S3, best before S2a) and approximate-draws merge;
+(branch host-neutral-engine: S2a, S2b, S3, then S5) starts after sampler-core-and-family-records' SC1 to SC3 if ready
+(its plan's window: before S3, best before S2a); non-finite-sweep-check (dec-A563, its S2 dec-A575) and stan4bart's
+logistic-family S0 (50fd38d74, dec-A567) have landed. It does not wait for approximate-draws, whose whole merge comes
+before or after it, each order's work stated (Calls made, 35, 44 and 65);
 frequency-weights, state-basis-levels, rchk-findings, small-rulings-1107, the dec-B640 slice (multinomial-setdata),
 threaded-chains and level-shift-capi have landed since the sixth amendment
 ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
@@ -130,17 +142,22 @@ to that view; the plan now gives the hook the same statuses as the draw callback
 exception can reach R's own code from any entry, which lets this plan report a refusal by throwing it to those guards rather
 than by returning a value at about a hundred places: the same messages, about 400 fewer lines.
 
-Eight choices a C programmer would see were made by recommendation while you are away, each with its alternative in Open calls:
-whether the facts call works during a run (yes, answering with the facts as the run began); a status of its own for a sweep that
-leaves values not finite, so a Python binding can raise its own error class as R does; the hook and the callback sharing the
-stopped and failed statuses, with words that name neither; messages that reach an R user through stan4bart naming no C entry
-and counting chains from 1, while messages about a wrong call keep the entry's name; the chain view's operations typed as
-statuses; the guard placed in the entry itself so a program without R gets it too; destroy returning a status like every
-other entry; and the hook's R-error case closed in the same slice.
+Eight choices a C programmer would see were made by recommendation while you were away, and you looked at them on
+2026-12-13. You kept two with a sentence each for the header: the facts call works during a run, answering with the facts
+as the run began, and the header says the saved-draw count then leaves out the run's own draws; and run-end messages count
+chains and sweeps from 1 while indices count from 0, said in one short sentence. The other six stand as recommended: a
+status of its own for a sweep that leaves values not finite; the hook and the callback sharing the stopped and failed
+statuses; the chain view's operations typed as statuses; the guard placed in the entry itself; destroy returning a status;
+and the hook's R-error case closed in the same slice.
 
-What is left costs about 6,600 lines and roughly 160 to 215 agent-hours. Before it: the non-finite sweep check (in review),
-the small dbarts part of stan4bart's logistic family work, the sampler-core rework (planned, its own window before this) and
-the approximate draws. The header and its token change once, at this plan's merge, and stan4bart and treatSens ports merge
+One new choice is yours: since 2026-12-15 the not-finite stop also covers a linear leaf at a k too small to compute, so
+that status's fixed words would say "a sweep left values that are not finite or not accurate". And one question belongs
+to the approximate draws: whether the header reports their close calls; if you rule it before this work builds its
+header, the field lands here, so the header still changes once.
+
+What is left costs about 6,600 lines and roughly 160 to 215 agent-hours. Before it: the sampler-core rework, if ready (its
+own window before this); the non-finite sweep check and the small dbarts part of stan4bart's logistic family work have
+landed. The approximate draws may merge before or after it; either way works. The header and its token change once, at this plan's merge, and stan4bart and treatSens ports merge
 right after. A stan4bart binary built before stops at its first fit with an error naming a removed call. A treatSens binary
 built before still runs, but it no longer hears about an interrupt or a failed run, and could read a failed run's empty
 results as draws. So both are rebuilt from source.
@@ -581,7 +598,7 @@ failure.
 | -4 | `DBARTS_INTERRUPTED` | the build's poll stopped a run: an interrupt, or under R an error raised while polling (a time limit) |
 | -5 | `DBARTS_CALLBACK_FAILED` | a draw callback or a sweep hook returned a negative value or threw a C++ exception (dec-B581) |
 | -6 | `DBARTS_FAILED` | the engine could not complete the call; the message says why |
-| -7 | `DBARTS_NOT_FINITE` | a sweep left a fitted value, sigma, a fitted variance or k's statistic not finite (non-finite-sweep-check; Calls made, 53) |
+| -7 | `DBARTS_NOT_FINITE` | a sweep left a fitted value, sigma, a fitted variance or k's statistic not finite, or drew a linear leaf at a k too small for its values to be computed accurately (non-finite-sweep-check; dec-B949; Calls made, 53 and 64) |
 
 Engine exceptions map by type: `bartcore_bridge::Refusal` to the status it carries; `bartcore::NonFiniteSweep` (a
 `std::runtime_error`, non-finite-sweep-check) to NOT_FINITE, caught before the rest; `std::invalid_argument`,
@@ -628,7 +645,12 @@ call. A message that reports how a run ended (INTERRUPTED's error text, CALLBACK
 FAILED from a run or a prior draw) names no entry and counts chains and sweeps from 1, as non-finite-sweep-check's sentence
 does: through `DBARTS_R_CHECK` it is the error an R user of stan4bart reads, which dec-B920 keeps free of internal names and
 dec-B931 has count from 1. A value the caller passed (a forest or tree index refused by printTrees) is quoted as passed,
-from 0 (Calls made, 56). The record
+from 0 (Calls made, 56). The header states the rule in `dbarts_lastErrorMessage`'s block in one sentence, word for word as
+the maintainer ratified it (dec-A564, call 56: "(a) but keep the message simple"):
+
+> Run-end messages count chains and sweeps from 1; indices count from 0.
+
+The record
 is a fixed thread-local buffer, so writing it never allocates; every failing call overwrites it, with the empty string when no
 message could be formed (memory ran out before one was), so an empty message always belongs to the latest failure. The record
 also notes, for INTERRUPTED under R, whether the poll consumed an interrupt or an error, which the R raise reads.
@@ -647,7 +669,7 @@ static strings:
 | `DBARTS_OUT_OF_MEMORY` | `out of memory` |
 | `DBARTS_INTERRUPTED` | `interrupted` |
 | `DBARTS_CALLBACK_FAILED` | `a callback failed` |
-| `DBARTS_NOT_FINITE` | `a sweep left values that are not finite` |
+| `DBARTS_NOT_FINITE` | `a sweep left values that are not finite or not accurate` (Calls made, 64) |
 | `DBARTS_FAILED` | `the sampler could not complete the call` |
 | any other | `unknown status` |
 
@@ -659,7 +681,11 @@ Two things stay as they are, because a status cannot carry them: the stub view's
 still raises; and the slow-count warning and non-finite-sweep-check's k-divergence warning go out through the build's warning
 routing, last, as now (under R R's classed warnings, `dbartsSlowCountWarning` and `dbartsKDivergenceWarning`, evaluated from
 the namespace on the holder's carrier, which `options(warn = 2)` can still turn into a jump; standalone, a line on standard
-output). A draw callback's R error on an inline run under R stays R's jump too ([The draw callback](#the-draw-callback)).
+output). approximate-draws adds a third, the flat run's close-call warning (R's `dbartsCloseCallWarning` through
+`warnOnCloseCalls`, at most once per sampler, raised after the k-divergence warning; built on approximate-draws-s2, not on
+main), which goes the same way: if that feature merges first, S3 moves it with the slow-count warning and this list holds
+three; if this plan merges first, approximate-draws' S5 sends it through the routing S3 built (Calls made, 14). A draw
+callback's R error on an inline run under R stays R's jump too ([The draw callback](#the-draw-callback)).
 
 ### The guard
 
@@ -684,7 +710,8 @@ build. Per call, the guard:
    [Statuses](#statuses) has, its message written to the thread's record;
 3. after the try block has closed, so that no frame of the body is left: for a caught `PendingJump`, calls
    `bartcore_host::resumeJump(token)`, which does not return; for a finished run, emits the run's warnings through the
-   build's warning routing ([Statuses](#statuses), the slow-count and k-divergence warnings);
+   build's warning routing ([Statuses](#statuses), the slow-count and k-divergence warnings, and approximate-draws'
+   close-call warning once that feature is in);
 4. returns the body's status.
 
 `PendingJump` is an R-free, opaque exception holding a `void*` token (Calls made, 60). The R build's callback unit,
@@ -710,10 +737,14 @@ holder's misuse record, the run's raise of it after the join on the flat route a
 bartcore_runWithCallback; dec-A508's calls 1, 3 and 4), its tests/cpp pin of the record cleared at the post-join load and
 test-capi.R's arms that read the R error; what replaces them: each entry's INVALID_ARGUMENT read from a draw callback and
 from a sweep hook, at one and two threads, and getInfo's values read there, the two-thread getInfo arm run with k sampled
-under ThreadSanitizer. The header's DURING A RUN paragraph becomes four sentences: the rule, the one read, that a hook
-changes its own chain through the view, and that a stub consumer resolves every entry it will call during a run on the
-main R thread first, since a stub's first call resolves through R (the header's stub paragraph). dec-B902 names the cost:
-a hook ignoring the status is no longer told.
+under ThreadSanitizer. The header's DURING A RUN paragraph becomes five sentences: the rule, the one read, the saved-draw
+count, that a hook changes its own chain through the view, and that a stub consumer resolves every entry it will call
+during a run on the main R thread first, since a stub's first call resolves through R (the header's stub paragraph). The
+saved-draw count's sentence is the maintainer's, ratified with call 52 (dec-A564, "(a)"), word for word:
+
+> During a run, numSavedSamples counts the draws stored before the run; the run's draws are counted once it returns.
+
+dec-B902 names the cost: a hook ignoring the status is no longer told.
 
 ### The non-finite sweep
 
@@ -923,7 +954,8 @@ typedef struct dbarts_sampler_info_t {
 - During a run (dec-B902) it is the one entry that answers, from a snapshot the run takes on the calling thread before its
   workers start, since the live facts read chain 0's k, which chain 0's worker writes ([During a run](#during-a-run)).
   Read from a sweep hook or a draw callback it writes the same values as before the run, `numSavedSamples` included (the
-  store's count moves only after the join); read again after the run it gives the run's count.
+  store's count moves only after the join); read again after the run it gives the run's count. The header says so in
+  the DURING A RUN paragraph's ratified sentence ([During a run](#during-a-run)).
 - No latent-kind field at 1.0 (dec-B768): a caller derives what the latents are from `family` and `usesStudentResidual`,
   as getLatents' paragraph says. The header says, in about five lines beside `DBARTS_FAMILY_LIST` (the capi-sampler-info
   item's agent call, following dec-B768), that family values may be added in a minor version after 1.0 and that a caller
@@ -1016,7 +1048,7 @@ no sampler and return their value, every other non-void return is a `dbarts_stat
   X(DBARTS_INTERRUPTED, -4, "interrupted") \
   X(DBARTS_CALLBACK_FAILED, -5, "a callback failed") \
   X(DBARTS_FAILED, -6, "the sampler could not complete the call") \
-  X(DBARTS_NOT_FINITE, -7, "a sweep left values that are not finite")
+  X(DBARTS_NOT_FINITE, -7, "a sweep left values that are not finite or not accurate")
 
 /* the R view only (DBARTS_USE_STUBS), dec-B578 */
 #define DBARTS_C_API_R_LIST(X) \
@@ -1041,7 +1073,15 @@ and `numDenseCodeColumns`, which move above it too, and the kind-selected readin
 (dec-B124): the struct then is the engine's [`PredictorSource`](../../src/bartcore/data.hpp) field for field, `columnTypes` and
 `categoryCounts` read at creation and checked and ignored by predict. `DBARTS_PREDICTOR_SOURCE_INIT` and
 `dbarts_dense_predictor_source` follow. `dbarts_results`, `dbarts_draw`, `dbarts_column_type`, `dbarts_leaf_model` and
-`dbarts_family` keep their layout and values (the family and leaf enums gain a reader in the spec).
+`dbarts_family` keep their layout and values (the family and leaf enums gain a reader in the spec), unless the
+maintainer rules approximate-draws' close-call field before S3: then `dbarts_results` gains it at its end under that
+plan's recommended option, or the info struct under its other (Calls made, 44 and S3).
+
+Main's header at 26fef62a9 differs from 0db6eb9cb's in comments only (a `git diff` of the two shows no line outside a
+`///` comment): non-finite-sweep-check's two run paragraphs, the linear leaves' stop added to the first (dec-B949),
+and logistic-family S0's chain-view sentences. The list, the types and the token above are unchanged by them.
+approximate-draws-s2 (dd4736aba, in build) adds one more comment paragraph to `dbarts_sampler_run`, the close-call
+warning's, and nothing else in the header: no entry, no field of `dbarts_results` or of any struct.
 
 `dbarts_R_raiseStatus` raises, never returns, and writes no words of its own (dec-B578): it chooses R's condition and forwards
 text it reads through the neutral calls. For INTERRUPTED it re-raises the condition the poll consumed: R's interrupt condition as
@@ -1059,12 +1099,16 @@ HANDLE gains the C-created origin and its lifetime; the thread paragraph states 
 paragraphs of `dbarts_draw_callback` are replaced by the four of [The draw callback](#the-draw-callback) (RETURN, EXCEPTIONS,
 R ERRORS, A BINDING), and the WORKER-thread paragraph says to return negative; `dbarts_sampler_run`'s interrupt, callback-stop
 and slow-count paragraphs follow the statuses, the stop paragraph naming STOPPED and CALLBACK_FAILED; `dbarts_statusString` and
-`dbarts_lastErrorMessage` document the fallback; `dbarts_sampler_predict` drops "main-R-thread-only ...
-R_alloc"; DURING A RUN becomes [During a run](#during-a-run)'s three sentences, the "an entry without a status ... raises an R
+`dbarts_lastErrorMessage` document the fallback, `dbarts_lastErrorMessage`'s block carrying call 56's ratified sentence
+on counting ([Statuses](#statuses)); `dbarts_sampler_predict` drops "main-R-thread-only ...
+R_alloc"; DURING A RUN becomes [During a run](#during-a-run)'s five sentences, call 52's ratified sentence on
+`numSavedSamples` among them, the "an entry without a status ... raises an R
 error here" sentences in `dbarts_sampler_run` and the hook's and callback's blocks going; the sweep hook's RETURN names
 STOPPED and CALLBACK_FAILED and its R-error sentence says the run unwinds ([The draw callback](#the-draw-callback));
 setSweepHook's "A CAPABILITY STATUS: 1, or 0" becomes UNSUPPORTED; the chain view's paragraphs keep their statuses, typed;
-non-finite-sweep-check's two paragraphs (the error and the k-divergence warning) name NOT_FINITE and the warning routing;
+non-finite-sweep-check's two paragraphs (the error, which since dec-B949 also names the linear leaves' stop, and the
+k-divergence warning) name NOT_FINITE and the warning routing, as does approximate-draws' close-call paragraph if that
+feature merged first;
 `DBARTS_FAMILY_LIST`'s block gains the family-growth sentences (dec-B768); `dbarts_sampler_getLatents` keeps latents-first's sentence (dec-B586: the values the last sweep's trees were drawn
 from) and gains frequency weights' sentence on a frequency row's latent (dec-B564's note); every
 per-entry "raises" becomes the status it returns; the spec's block states invariants 1 to 7 of the forward-compatibility
@@ -1102,25 +1146,29 @@ development install of either is rebuilt from source, never from a cached binary
 
 ### ABI events and rebuild order
 
-The header changes in two places on this plan's way to the release, and a user rebuilds once:
+The header changes in comments several times on this plan's way to the release, and once in what a consumer compiles
+against, so a user rebuilds once:
 
-1. non-finite-sweep-check (nfsc-plan, before S2a): two comment paragraphs in `dbarts_sampler_run`; the token does not
-   move (its plan read the fold: comments are not folded). No rebuild.
-2. stan4bart's logistic-family S0 (a dbarts engine slice, before S2a; Calls made, 62): two sentences of the chain view's
-   prose in dbarts.h (its plan), which the hash does not fold; its draws move only for a logistic sampler whose hook calls
-   the shared level move, which today returns UNSUPPORTED. No rebuild of a released consumer; stan4bart's branch re-records
-   its binary_logit pin (its plan).
+1. non-finite-sweep-check, LANDED (dec-A563): two comment paragraphs in `dbarts_sampler_run`; the token did not move
+   (comments are not folded). The linear leaf's rounding check (dec-B949, landed with dec-A577) added a clause to the
+   first, comments only. No rebuild.
+2. stan4bart's logistic-family S0, LANDED (50fd38d74, dec-A567; Calls made, 62): two sentences of the chain view's
+   prose, which the hash does not fold; its draws move only for a logistic sampler whose hook calls the shared level
+   move, which before it returned UNSUPPORTED. No rebuild of a released consumer.
 3. sampler-core-and-family-records SC1 to SC3, if it lands before S2a as its plan's window has it: no header line, no
    token move (its plan). No rebuild.
-4. This plan's merge (S2a to S3 merged once, dec-B494): the one ABI event. The token moves once, the version pair stays
+4. approximate-draws' merge, before or after item 5: one comment paragraph in `dbarts_sampler_run` (the close-call
+   warning), no token move, as built on approximate-draws-s2 at dd4736aba. No rebuild. A close-call field, if ruled
+   (Calls made, 44), is no event of its own: it lands in item 5's header.
+5. This plan's merge (S2a to S3 merged once, dec-B494): the one ABI event. The token moves once, the version pair stays
    1/0 (dec-B424). S2b's spec struct and S3's changes land together, so no intermediate header exists outside the branch.
-5. Right after it, S4's two ports merge: stan4bart (CRAN's only reverse LinkingTo) and treatSens (ours, dec-B501).
+6. Right after it, S4's two ports merge: stan4bart (CRAN's only reverse LinkingTo) and treatSens (ours, dec-B501).
 
 The order a user rebuilds in: install dbarts from the merge; reinstall stan4bart from its ported main (a stale binary stops
 at its first fit, naming `dbarts_sampler_numChains`); reinstall treatSens from its ported master (a stale binary runs but
 swallows interrupts and failures); bartCause, bairrtt and every reverse import link nothing and need no rebuild, bartCause's suite running
 against the rebuilt stan4bart. The joint CRAN submission ships dbarts 1.0-0 and stan4bart against the one header. A later
-change to dbarts.h before the freeze (the freeze's re-bake, release-freeze-sanitizers) repeats steps 4 and 5 with no
+change to dbarts.h before the freeze (the freeze's re-bake, release-freeze-sanitizers) repeats steps 5 and 6 with no
 source change in either consumer unless the header's text changes a call.
 
 ## Refusals
@@ -1267,6 +1315,15 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     through `DBARTS_R_CHECK` (Calls made, 56) and to every new header sentence a binding's author reads.
 14. dec-B931 (2026-12-12): indices count from 0 in C and C++ and from 1 in R, and messages shown in R count from 1. The
     header's indices stay 0-based; a run's failure messages count chains from 1 (Calls made, 56).
+15. dec-A564's marks (2026-12-13 close-out, its calls C46 to C53): call 52 ratified, "(a)", with the header sentence
+    "During a run, numSavedSamples counts the draws stored before the run; the run's draws are counted once it
+    returns."; call 56 ratified, "(a) but keep the message simple", read as the header sentence kept short, "Run-end
+    messages count chains and sweeps from 1; indices count from 0.", said back to him; calls 51, 53, 54, 55, 57 and 58
+    kept, not flagged by either lens (dec-B871). Built in [During a run](#during-a-run) and [Statuses](#statuses), S3.
+16. dec-B949 (2026-12-15, landed with dec-A577; narrowed for bart() by dec-B955): a linear leaf whose values rounding,
+    not the data, would set stops the fit with the non-finite check's error, naming that cause. On main it is
+    `bartcore::NonFiniteSweep` with the quantity `linearLeaves`, so the flat run returns NOT_FINITE for it as for a value
+    not finite, and R raises the same class; its status words are Calls made, 64.
 
 ## Calls made
 
@@ -1311,7 +1368,9 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
 13. The poll's consumed error is INTERRUPTED with the error's message and a note on the thread's record, so the R raise restores
     it as an error. Alternative: a separate status for "an error raised while polling", a code that only the R build can return.
 14. The slow-count warning goes through the build's warning routing, raised last as today. Alternative: a status note, which no
-    ruling asks for and dec-B167 left open.
+    ruling asks for and dec-B167 left open. (2026-12-17) The same holds for non-finite-sweep-check's k-divergence warning
+    and approximate-draws' close-call warning: S3 moves the close-call warning with the others if that feature merged
+    first, and approximate-draws' S5 routes it through S3's routing if this plan merged first ([Statuses](#statuses)).
 15. Standalone messages, warnings and the abort path print to standard output, as dec-A74 says. Alternative: warnings on standard
     error, conventional for C tools but against the ruling's words.
 16. The return type is the enum `dbarts_status`, so a status entry's type says it is one. Alternative: `int`, as the swap status
@@ -1366,9 +1425,12 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     read only by an approximate method; the names are settled at that plan's S5. It is a setting of how the sampler draws,
     beside the move settings dec-B575 leaves for an append, and its zeros read as R's NULL and the default tolerance, so the
     append is a plain one under invariants 1 to 3; a C caller at 1.0 gets the automatic rule, the default an R user gets.
-    approximate-draws lands first in the order below, so S2b carries the method and the tolerance into the extension's
-    public-shaped part, laid out as the append will ship. Alternative: a 1.0 field now, freezing names the maintainer settles
-    at that plan's S5.
+    The call holds in either order (revised 2026-12-17; the sixth amendment assumed approximate-draws merged first). If
+    approximate-draws merges first, S2b carries the method and the tolerance into the extension's public-shaped part, laid
+    out as the append will ship. If this plan merges first, S2b carries nothing for approximate-draws, whose names are its
+    S5's, and that plan's S5 adds the method and the tolerance to the spec layout's extension as an append under
+    invariants 1 to 3 (about 40 lines and 2 hours with the warning's routing, call 14, priced in its S5). Alternative: a
+    1.0 field now, freezing names the maintainer settles at that plan's S5.
 36. (Revised by call 50: it throws a `Refusal` like the other validators.) `refuseCountOverCap`, the `[[noreturn]]` helper
     beneath `enforceBinaryWeightPolicy` and `validateResponseSupport`, returns a refusal value in S2a like the other
     validators (nineteen on frequency weights' tip), its R sites wrapped. Alternative: leave it raising, which keeps an
@@ -1395,10 +1457,14 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
 43. A plain `std::logic_error` (S-A's run started inside its own run) maps to INVALID_ARGUMENT, caught after
     `std::length_error`. Alternative: FAILED by the catch-all, which tells a caller who called the entry wrongly that the
     engine failed.
-44. approximate-draws' close-call count, if the maintainer rules at its S2 that dbarts.h reports it (that plan's Decision),
-    is a field S3 adds, to `dbarts_results` if it is per run and to the info struct if it is the sampler's, never an entry
-    of that plan's S2 that S3 then moves, so the header changes once. Alternative: an entry at its S2, two ABI events and an
-    entry dec-B615's shape would retire.
+44. approximate-draws' close-call count, if the maintainer rules before S3 builds its header that dbarts.h reports it
+    (that plan's Calls left open), is a field S3 adds, to `dbarts_results` if it is per run and to the info struct if it
+    is the sampler's, never an entry of that plan's S2 that S3 then moves, so the header changes once. Alternative: an
+    entry at its S2, two ABI events and an entry dec-B615's shape would retire. (2026-12-17) This is the rule, and the
+    interaction with approximate-draws agrees with it: that plan adds no reader entry in either order. Its recommendation,
+    its option (b), is per run, two per-chain arrays in `dbarts_results`; its option (c), two counts in the info struct,
+    is the sampler's. S3 adds the field only if the maintainer has ruled it by S3's start (not ruled on 2026-12-17), as
+    S3 ([Slices](#slices)) and the interaction say.
 45. The names under dec-B639: the element `dbarts_forest_info`, as `dbarts_sampler_info` reports what `dbarts_sampler_spec`
     states and `dbarts_forest_info` what the sketched `dbarts_forest_spec` states; the parent's `forests` and `forestStride`,
     the sketch's own names; `forestsLength` for the elements the caller's array holds, since `numForests` is the sampler's
@@ -1442,9 +1508,11 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     for the run succeed" with no entry to apply to; (b) a reader that never touches chain state, with `kIsSampled` cached
     by every setter that can change it, a second copy of a fact to keep in step; (c) `numSavedSamples` moved to an entry
     of its own, against dec-B615's one struct holding every count. The sixth draft's holder record of the count is dropped:
-    the store's count moves only after the join.
-53. (2026-12-13; for the maintainer) A sweep that leaves values not finite returns a status of its own, `DBARTS_NOT_FINITE`
-    (-7, "a sweep left values that are not finite"), so a binding can raise its own error class as R raises
+    the store's count moves only after the join. Ratified 2026-12-13 (dec-A564, "(a)"), with the header sentence "During
+    a run, numSavedSamples counts the draws stored before the run; the run's draws are counted once it returns."
+    ([During a run](#during-a-run)).
+53. (2026-12-13; for the maintainer; kept at the close-out, dec-A564) A sweep that leaves values not finite returns a
+    status of its own, `DBARTS_NOT_FINITE` (-7, its words call 64's), so a binding can raise its own error class as R raises
     `dbartsNonFiniteSweepError`; `DBARTS_R_CHECK` raises that class from the fields the thread's record keeps.
     Alternative: FAILED with an R-only note in the record, a binding telling it apart from other failures only by text.
 54. (2026-12-13; for the maintainer) The sweep hook and the draw callback share STOPPED and CALLBACK_FAILED, whose words
@@ -1460,8 +1528,10 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     the entry's name and 0-based chains on every message, as the sixth amendment had it and today's flat run does (an R
     user of stan4bart reading "dbarts_sampler_run: ... chain 0"); or no entry name anywhere, which leaves a C programmer to
     find which of several calls failed. This amends error-style.md's R7, which has every flat entry's message name the
-    entry; S3 records the amendment there. A refused index stays quoted as passed, from 0: the header says that a caller
-    converting indices for its users (an R package's 1-based ones) validates them itself.
+    entry; S3 records the amendment there. A refused index stays quoted as passed, from 0. Ratified 2026-12-13 (dec-A564,
+    "(a) but keep the message simple"): the header states the rule in one sentence, "Run-end messages count chains and
+    sweeps from 1; indices count from 0.", in place of the seventh critique's longer advice that a caller converting
+    indices for its users validates them itself (call 66).
 57. (2026-12-13) S3 calls the sweep hook through the build's callback unit, under `R_UnwindProtect` on an inline run as
     the draw callback is, closing the sweep-hook arm of board item capi-unwind-protect: an R error out of a hook unwinds
     to the entry instead of leaving the run in flight for good. Alternative: leave it to that item, a second change to the
@@ -1493,29 +1563,42 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     `createChainRngs`, so a refusal neither carries the prefix nor follows a `PutRNGstate` that wrote draws. Alternative: keep
     the prefix on a build-stage refusal reached from R, the words then depending on the route.
 
+64. (2026-12-17; for the maintainer, words a C caller or a binding reads) dec-B949 sends a linear leaf set by rounding
+    through the same stop as a value not finite (`NonFiniteSweep`, quantity `linearLeaves`, R's one class), so it stays
+    NOT_FINITE, and the status's fixed words widen to "a sweep left values that are not finite or not accurate". The
+    message, the engine's sentence, names the cause either way ("k is too small for the linear leaves to be computed
+    accurately"). Alternatives: keep call 53's words, which misdescribe the linear-leaf stop wherever a binding names
+    its exception class from them; or a status of its own, which a binding would map to a different class where R
+    raises one.
+65. (2026-12-17) S2a does not wait for approximate-draws' merge; whichever feature merges second rebases over the
+    other, and the plan states each order's work (calls 14, 35 and 44, S3). approximate-draws merges once, at its end
+    (dec-B494, its call 6), and on 2026-12-17 has S2's last part, S3, S4 and S5 left (about 29 planned hours and their
+    reviews). Alternative: the sixth amendment's window, S2a after that merge, which states one order only but holds this
+    plan behind that feature's last three slices for a saving of about 2 hours (S5's append and routing).
+66. (2026-12-17) The header carries call 56's ratified sentence alone on counting; the seventh critique's longer advice
+    (a caller converting indices for its users validates them itself) is not added, as the maintainer asked the message
+    kept simple. Alternative: both sentences.
+67. (2026-12-17) dbartsControl(rescaleTrees = ) (dec-B952, landed with dec-A576) is a move setting read at creation
+    (`SamplerOptions::rescaleTrees`), so S2b carries it in the extension's move group, which dec-B575 leaves for an
+    append, as a field whose 0 means the step on, the default, as invariants 1 to 3 ask. Alternative: a 1.0 field, the
+    one move setting shipped ahead of its group.
+
 ## Open calls
 
-None is asked now: the maintainer is away, and the 2026-12-13 amendment takes each call a C caller or an R user of stan4bart
-would see by its recommendation, to be shown to him at close-out and built as recommended unless he rules otherwise. Each is
-in [Calls made](#calls-made) with its alternatives; none changes what an R user of dbarts sees:
+The eight calls the 2026-12-13 amendment took by recommendation (51 to 58) were shown at that day's close-out and settled
+(dec-A564; [Ruled](#ruled), 15): 52 and 56 ratified by the maintainer, each with a header sentence; 51, 53, 54, 55, 57 and 58
+kept, flagged by neither lens. Calls 60 to 63 are internal or ordering. Open on 2026-12-17:
 
 | call | what a caller sees | recommended | the alternative most worth his look |
 |---|---|---|---|
-| 51 | the guard in a program without R | the guard is the exported entry | a second wrapper set for that build |
-| 52 | getInfo during a run | answers from a snapshot taken as the run began | refuse getInfo too |
-| 53 | a non-finite sweep | its own status, NOT_FINITE (-7) | FAILED, told apart by text |
-| 54 | hook and callback outcomes | shared STOPPED and CALLBACK_FAILED, words naming neither | statuses of the hook's own |
-| 55 | chain view return type | `dbarts_status` | `int`, as now |
-| 56 | message prefix and counting | entry name on a wrong call; none, chains from 1, on a run's failure | entry name and 0-based everywhere |
-| 57 | an R error out of a sweep hook | unwinds to the entry, closed in S3 | left to capi-unwind-protect |
-| 58 | destroy | returns a status | stays void |
+| 64 | NOT_FINITE's fixed words, now that a linear leaf set by rounding takes that stop (dec-B949) | "a sweep left values that are not finite or not accurate" | keep "a sweep left values that are not finite" |
 
-The words of 53, 54 and 56 ([Statuses](#statuses), [Refusals](#refusals)) are shown with them. One more is the
-planner's and internal, listed because it changes the plan's shape: call 50 (refusals thrown to the landed guards, not
-returned as values). Calls 60 to 63, from the seventh critique, are internal or ordering and change nothing a caller sees
-beyond what 51 and 52 state: the jump type, the entry-kind trait, logistic-family S0 before S2a, and the bare creation
-refusal. Open call 8, the last of the earlier
-rounds, was ruled on 2026-11-07 as (d) (dec-B639; [Ruled](#ruled), 9).
+It changes nothing an R user of dbarts or stan4bart reads (R raises the classed error from the engine's sentence) and is
+taken by recommendation until he rules. One more question is approximate-draws' and is put to him by that plan: whether
+dbarts.h reports the close-call count (its Calls left open; recommended there, two per-chain arrays in `dbarts_results`).
+It is not ruled on 2026-12-17; if he rules it before S3 starts, S3 adds the field (Calls made, 44), and if not, S3 adds
+nothing and the question reopens as a second header change, which both plans avoid by asking before S3. Open call 8, the
+last of the earlier rounds, was ruled on 2026-11-07 as (d) (dec-B639; [Ruled](#ruled), 9).
 
 ## Slices
 
@@ -1593,8 +1676,8 @@ frequency weights' resolved model slot becoming `weightsType` and its resolution
 binomial counts slot under logistic becoming `y` (the successes) and `trials`; a tests/cpp suite that fills every spec field
 with a distinct value and checks the engine options built from it field by field, so a field the build forgets fails by name
 (`weightsType` and `trials` among them); the extension's public-shaped part (`ForestRecord`, `MultinomialRecord` and the
-one-forest groups 1.0 leaves out, approximate-draws' method and tolerance with them, Calls made 35) laid out
-as the sketched append, the several-forest and multinomial R routes reading it; the 1.0 reading rules (zero tail, reserved
+one-forest groups 1.0 leaves out, with approximate-draws' method and tolerance if that feature merged first, Calls
+made 35, and rescaleTrees in the move group, Calls made 67) laid out as the sketched append, the several-forest and multinomial R routes reading it; the 1.0 reading rules (zero tail, reserved
 families, fields read only under the families that name them, `trials` off LOGISTIC refused). The forest records are as on
 main: coefficient-prior-live writes `held.amplitude`, `amplitude.df`, `sd` and `share` at its live door and adds no slot, so
 `ForestRecord` mirrors forest-door's records. The build stage repeats S-D's variance calibration in its own words over the
@@ -1611,7 +1694,8 @@ landed), which replaces the holder's counts and trials after creation, so `Multi
 copy taken at the fill.
 
 Gates: as S2a, plus a binomial and a frequency-weighted sampler created through the spec against the same fits created on the
-base, bitwise, and a fit under each of approximate-draws' methods likewise; a multinomial sampler created through the spec,
+base, bitwise, and, if approximate-draws merged first, a fit under each of its methods likewise; a fit with
+`rescaleTrees = FALSE` likewise; a multinomial sampler created through the spec,
 then given `$setData` at another row count (dec-B640), against the same calls on the base; a fit with threaded chains and
 a sweep hook, and one with a shared level move, created through the spec against the base. The 2026-12-13 amendment changes
 nothing else in S2b: no landing since the sixth amendment touched the creation routes' fields but the chain count's reading
@@ -1718,6 +1802,30 @@ inst/tinytest/capi/throwing.cpp (its `dbarts_sampler_numChains` read from getInf
 lines; S3's implementer recounts with `grep -rln dbarts_sampler_ benchmarks inst tests` on S3's base (at 0db6eb9cb:
 level-shift-exact.R, test-capi.R, consumer.c, throwing.cpp, tests/cpp/test_capi.cpp, and a comment in test-aft.R).
 Docs, added: error-style.md's R7 amended for the run-failure messages (Calls made, 56).
+
+Added on 2026-12-17: the two ratified header sentences, word for word (dec-A564; [During a run](#during-a-run),
+[Statuses](#statuses)); NOT_FINITE's words as Calls made 64 has them, and test-capi.R's non-finite arm gaining an
+R-created linear-leaf sampler at a k small enough that rounding sets a leaf, as test-linear-leaves.R reaches the stop
+(dec-B949; the 1.0 spec creates constant leaves only), its flat run returning NOT_FINITE with the engine's sentence. For approximate-draws, by which feature merges first
+(Calls made, 14, 44 and 65):
+
+- If approximate-draws merged first: S3 moves its flat close-call warning (src/C_interface.cpp's
+  `raiseCloseCallWarning`, the holder's `closeCallsWarned`) to the warning routing with the slow-count and k-divergence
+  warnings, emitted after the guard's try block, its flat-route test kept (about 15 lines, a quarter hour). If the
+  maintainer has ruled the close-call field by S3's start, S3 adds it (to `dbarts_results` under that plan's
+  recommended option, to the info struct under its other; Calls made, 44), filled from the engine's per-chain count
+  (`SamplerBase::latentStepCounts`), with its hash fold and an arm under that plan's test-only setting that provokes
+  close calls (about 20 lines, half an hour).
+- If this plan merges first: S3 has no close-call warning to move, and approximate-draws' S5 routes it. If the field is
+  ruled by S3's start, S3 adds it written as zeros, true until the route exists, and approximate-draws' S2 fills it
+  (about 20 lines, priced there); S3's share is the field, its fold and a zeros arm (about 15 lines, a quarter hour).
+- Either way the header changes once. If the field is not ruled by S3's start, S3 adds nothing for it, and a later
+  ruling reopens the header as a second change; both plans ask before S3.
+
+What the field holds is approximate-draws' to restate when it asks: its plan recommends two per-chain arrays (route
+steps and close calls), while its S2 as built counts four per chain (steps, rejections, rejection splits, close calls).
+The conditional work is at most about 35 lines and half an hour, and the linear-leaf arm about 15 lines and a quarter
+hour, at most about 50 lines and 0.75 hour on S3, not added to the totals below.
 
 Gates: as S2a, plus test-capi.R under ASan on the R-loaded path, tests/cpp's standalone consumer under ASan and ThreadSanitizer
 for the two-thread, worker-exception and getInfo-from-a-hook arms, on the x86 leg LeakSanitizer (C-created handles are new
@@ -1920,11 +2028,25 @@ its review and are recorded as run:
     destroy's set to SAMPLER - the `dbarts_sampler_destroy(NULL)` arm, which reads INVALID_ARGUMENT; a list entry given no
     kind - the build fails.
 57. S3 (finding 3): level-shift-exact.R's hook test left at `!= 1` - exact-gates in `quick`, which errors at setup.
+58. S3 (added 2026-12-17): the guard's map sending `NonFiniteSweep` with the quantity `linearLeaves` to FAILED (a test of
+    the quantity before the type) - test-capi.R's linear-leaf arm, which reads NOT_FINITE and, through `DBARTS_R_CHECK`,
+    `dbartsNonFiniteSweepError`.
+59. S3 (added 2026-12-17): the DURING A RUN paragraph or `dbarts_lastErrorMessage`'s block missing its ratified sentence -
+    no test reads header prose, so the reviewer checks both sentences word for word against [During a run](#during-a-run)
+    and [Statuses](#statuses); a mutant that no gate can kill, listed so the review does not skip it.
 
 ## Interaction with the other pending plans, and order
 
-Standing on 2026-12-13 (main 0db6eb9cb; read from the INDEX, the board and `git log 7e7edb526..main`). The entries below
-this block that say "building", "in review" or "no plan yet" are the 2026-11-07 record; what has happened since:
+Standing on 2026-12-13 (main 0db6eb9cb; read from the INDEX, the board and `git log 7e7edb526..main`), brought to
+2026-12-17 (main 26fef62a9) where a bullet says so. The entries below this block that say "building", "in review" or "no
+plan yet" are the 2026-11-07 record; what has happened since:
+
+- Landed between 0db6eb9cb and 26fef62a9 (2026-12-17), besides those below: the linear leaf's square-root factor and
+  rounding check (dec-B938, dec-B949, dec-B955; dec-A577), whose stop is `NonFiniteSweep` with the quantity
+  `linearLeaves` and a clause in dbarts.h's run paragraph, so S3's NOT_FINITE covers it (Calls made, 64); and
+  dbartsControl(rescaleTrees = ) (dec-B940, dec-B951, dec-B952; dec-A576), a move setting read at creation into
+  `SamplerOptions` and live through the control setter, which S2b carries in the extension (Calls made, 67). Neither
+  adds a shared refusal or a header entry. S2a's recount at its start takes the bridge as they leave it.
 
 - Landed since the sixth amendment, each taken as it stands: rchk-findings (dec-A271), small-rulings-1107 (dec-A272),
   frequency weights (dec-A276), state-basis-levels, multinomial-setdata (dec-A541; the dec-B640 slice below), threaded-chains
@@ -1937,26 +2059,45 @@ this block that say "building", "in review" or "no plan yet" are the 2026-11-07 
 - non-finite-sweep-check (branch nfsc-plan, read at 924098f7b and re-read at its tip defbad17c after the seventh
   critique: since 924098f7b its commits touch R (partialDependence.R, xbart.R), tests, sweep_check.hpp (the fields made
   const, a quantity of none refused), combiner.hpp and seven lines of R_interface_bartcore.cpp, and leave dbarts.h,
-  C_interface.cpp, R_interface_exceptions.hpp, `stopNonFiniteSweep` and `raiseNonFiniteSweep` as read; in review; board
-  item non-finite-sweep-check, dec-B928, dec-B935): lands before S2a. It adds `bartcore::NonFiniteSweep`, src/bartcore/sweep_check.hpp, `CapturedError`'s
+  C_interface.cpp, R_interface_exceptions.hpp, `stopNonFiniteSweep` and `raiseNonFiniteSweep` as read; board
+  item non-finite-sweep-check, dec-B928, dec-B935): LANDED 2026-12-13 (dec-A563), its S2 since (dec-A575: the values a
+  draw reports checked every sweep, no header change). It adds `bartcore::NonFiniteSweep`, src/bartcore/sweep_check.hpp, `CapturedError`'s
   fields, R's `dbartsNonFiniteSweepError` and `dbartsKDivergenceWarning`, and two comment paragraphs in dbarts.h with
   no token move; its flat run raises the classed error unprefixed, every other flat error keeping its prefix. S2a: no
   shared refusal; its R raise moves to the SEXP-facing half as it stands. S2b: none. S3: the flat run's raise becomes
   NOT_FINITE and `dbarts_R_raiseStatus` raises the same class (Calls made, 53; [The non-finite sweep](#the-non-finite-sweep)),
-  about 120 lines and an hour, counted. If it slips past S2a's start, it becomes a between-slice landing.
+  about 120 lines and an hour, counted.
 - sampler-core-and-family-records (planned, not built; dec-B763, dec-B767; board item sampler-core-and-capabilities):
   its plan's window is before S3, best before S2a, and it changes no header line. It moves engine facts into one record
   per kind of response, which S3's getInfo reads for `family`, `usesStudentResidual` and `kIsSampled`; landed first, S3
   reads the record, otherwise the record's slices rebase over S3's getInfo, about an hour either way.
-- approximate-draws (branch approximate-draws, 54 commits off main, its plan amended 2026-12-11; board item
-  approximate-distributions): S1 built, S2a (its marks, the chain view's setOffset among the setters) and S2 to come. Its
-  open call at S2 recommends a close-call reader in dbarts.h "named as the header's other readers are"; under dec-B615 that
-  reader is a field of the facts struct (Calls made, 44): if its S2 lands before S3, S3 moves its entry into the struct
-  and S4's ports read it there (no consumer reads it today); if after, it appends the field. Either way no second ABI
-  event before the release. Its marks touch the chain view's setOffset body, not its signature.
+- approximate-draws (board item approximate-distributions; brought to 2026-12-17). S1 LANDED on main 2026-12-13
+  (5360145, dec-A561); S2a is final on branch approximate-draws-2 (93567b11f, dec-A580); S2 is in build on
+  approximate-draws-s2 (dd4736aba, dec-A581, under dec-B954), with S3, S4 and S5 to follow; the feature merges once, at
+  its end (dec-B494, its call 6). Its S2a marks are set in the engine wherever a row's fit or offset changes outside a
+  sweep (setCutPoints, the chain view's setOffset and the level move among them, all through `Chain` and the response
+  model); S2a changes no file under inst/include and no bridge or flat file. Its S2 as built adds, against main: one
+  comment paragraph in `dbarts_sampler_run` (the close-call warning, no token move); the flat run's close-call warning
+  (`raiseCloseCallWarning` in src/C_interface.cpp, raised after the k-divergence warning, at most once per sampler by
+  the holder's `closeCallsWarned`, R's `dbartsCloseCallWarning`); the engine's per-chain counts
+  (`SamplerBase::latentStepCounts`) and three R-only bridge entries (`bartcore_getLatentStepCounts`,
+  `bartcore_setLatentMethod`, `bartcore_setLatentTestSettings`) with `close.calls` on R's run result. It adds no flat
+  entry, no field of `dbarts_results` and none of any other header struct. What it means here:
+  - The close-call count: approximate-draws never adds a reader entry. If the maintainer rules a header field before
+    S3, it is a field S3 adds (Calls made, 44), to `dbarts_results` under that plan's recommendation, a per-run field
+    (two per-chain arrays, this run's route steps and close calls), or to the info struct under its other option; S3 writes it as zeros if this plan merges first,
+    approximate-draws' S2 filling it, or fills it from the count if that feature merged first. Not ruled on 2026-12-17;
+    unruled by S3, S3 adds nothing (S3 ([Slices](#slices)), [Open calls](#open-calls)).
+  - The setting: Calls made 35 both ways. That feature first: S2b carries the method and the tolerance in the
+    extension. This plan first: S2b carries nothing for it and its S5 appends them under invariants 1 to 3 (priced in
+    its S5).
+  - The warning: [Statuses](#statuses) and Calls made 14 both ways. That feature first: S3 moves its flat close-call
+    warning to the warning routing. This plan first: its S5 routes the warning through S3's routing.
+  - S2a: its marks touch the chain view's setOffset body and the level move, not their signatures; S2a here meets none
+    of it. S2b: approximate-draws' setting parse, as above. S4: nothing; no consumer reads a close-call count today.
 - capi-unwind-protect (board, Backlog): its sweep-hook arm is S3's (Calls made, 57).
-- stan4bart's logistic-family S0 (stan4bart branch logistic-family at ccc1d4a, its plan docs/plans/logistic-family.md,
-  PLANNED 2026-12-13; dec-B925): a dbarts engine slice, under 40 engine lines (`sharedLevelShiftApplies` admits a logistic
+- stan4bart's logistic-family S0 (stan4bart branch logistic-family at ccc1d4a, its plan docs/plans/logistic-family.md;
+  dec-B925; LANDED on main, 50fd38d74, dec-A567, and stan4bart's S1 since, dec-A571): a dbarts engine slice, under 40 engine lines (`sharedLevelShiftApplies` admits a logistic
   response), two sentences of dbarts.h's chain-view prose, about 100 lines of tests/cpp, test-capi.R's compiled consumer
   gaining a logistic sampler, and about 250 lines of logistic arms in benchmarks/R/level-shift-exact.R, run by
   exact-gates. Placed after non-finite-sweep-check and before S2a (Calls made, 62). S2a: none. S2b: none. S3: its
@@ -1968,11 +2109,22 @@ this block that say "building", "in review" or "no plan yet" are the 2026-11-07 
   `createChainRngs` (unseeded) and the latent-variable helper. S2a: its recount table has fewer rows to show empty; landed
   first, S2a takes the shorter bridge; after S2a, it rebases over the split, about half an hour. S2b: the creation brackets
   it keeps are the ones Calls made 63 places the build-stage refusals ahead of. Either order works; before S2a is cheaper.
+- test-mutations (board item, In Progress; plan on branch tm-plan at 73849533a, not built; dec-B941 to dec-B944; added
+  2026-12-17): dec-B942 has a running sampler's at() test offset follow every write of the training offset, from R,
+  through `dbarts_sampler_setOffset` or by a sweep hook's per-chain setOffset and level move, the engine adding each
+  setting's change to the offset terms; dec-B908 keeps the flat API's test count flat. Read from its plan only: no
+  header entry or type changes; the flat setOffset's and the chain view's bodies change, not their signatures or
+  statuses, and dbarts.h's setOffset prose may gain a sentence that S3 carries into the status form. S2a: none. S2b: if it
+  lands first, an at()-linked test set is an R-only creation input the extension carries (about an hour); after, it
+  writes that input into the extension itself. S3: its tests/cpp arm through test_capi.cpp's setOffset takes statuses.
+  Its window (1.0-0 or after) is the maintainer's.
 
-Order on 2026-12-13, as revised after the seventh critique: non-finite-sweep-check; then stan4bart's logistic-family S0
-(Calls made, 62); bridge-rng-brackets if it is built by then; sampler-core-and-family-records SC1 to SC3 if ready (else
-after S3, as a between-slice landing in the other direction); approximate-draws' S1 merge and its S2a and S2 when ready (before S2b if
-possible, so its settings meet the spec once); then S2a, S2b and S3, merged once, S4's ports right after; then the freeze.
+Order on 2026-12-17: non-finite-sweep-check and stan4bart's logistic-family S0 (Calls made, 62) have landed;
+bridge-rng-brackets if it is built by then; sampler-core-and-family-records SC1 to SC3 if ready (else after S3, as a
+between-slice landing in the other direction); then S2a, S2b and S3, merged once, S4's ports right after; then the
+freeze. approximate-draws' S1 is merged; its S2a to S5 merge once, at that feature's end (dec-B494), so its whole merge
+comes before S2b only if that feature finishes first, and this plan does not wait for it (Calls made, 65): each order's
+work is stated (Calls made, 14, 35 and 44; S3).
 Nothing on the board now waits for this plan but python-bindings and release-reverify-sister-packages.
 
 - S1 LANDED on main 2026-11-03 (dec-A260), before coefficient-prior-live, which rebased onto it with no conflict.
@@ -2145,7 +2297,8 @@ Nothing on the board now waits for this plan but python-bindings and release-rev
   field S3 appends to the facts struct, never an entry (Calls made, 44). Its S3's real weights on logistic and the binomial
   widen what the build takes under FREQUENCY, with no field. Its S1 (the density, src/bartcore/pgdensity.hpp and
   ddouble.hpp, header-only and R-free) and S4 (the series) touch nothing here; the standalone build compiles them as they
-  are.
+  are. (Superseded 2026-12-17 by the approximate-draws bullet at the head of this section: that feature merges once,
+  in either order with this plan; its close-call count, if ruled, is a field of `dbarts_results`, not the facts struct.)
 - Landings between this plan's slices: the DART split rule (dec-B605, TODO dart-split-rule) and k-move-pricing if its move
   wins (dec-B530) are engine work that may merge while S2a to S3 build; each costs this plan one rebase and re-gate between
   slices, below.
@@ -2166,6 +2319,8 @@ re-baked, the sisters re-verified, stan4bart's sanitizers) and the release batte
 recommended order (frequency weights before S2a); the other order's cost, 6 to 10 hours of re-targeting in frequency
 weights and a second header change, is no longer in play. The header and its hash change once, with the final weights
 reading, the approximate draws' settings in the extension, S-B's channels and the facts struct with its forest element.
+(Superseded 2026-12-17 by the order at the head of this section: approximate-draws' S2 to S5 merge once, before or after
+S2a to S3, and the header still changes once; its settings reach the extension in S2b or in its S5.)
 
 What each rebase costs this plan:
 
@@ -2177,13 +2332,15 @@ What each rebase costs this plan:
   `invalid_argument` sites, and the bridge regions frequency weights, rchk-findings, state-basis-levels and the dec-B640
   slice moved, about half an hour, counted in S2a.
 - The features' own code, counted in the slices: frequency weights' twenty refusals and ~200 bridge lines, about an hour
-  each in S2a and S2b; approximate-draws' two settings, about half an hour in S2b; rchk-findings' protected parse, about
+  each in S2a and S2b; approximate-draws' two settings, about half an hour in S2b if that feature merged first (else
+  in its S5); rchk-findings' protected parse, about
   half an hour in S2b and a quarter in S2a's gates; the dec-B640 slice's refusal and holder counts, about half an hour in
   S2a and half in S2b; S-B's run scratch and kIsSampled, landed and read, about half an hour in S3.
 - If the dec-B640 slice or state-basis-levels slips into S2a to S3's build, it becomes a between-slice landing: the rebase
   and re-gate below, about an hour, and for dec-B640 the S2a conversion of its refusal done on the rebased tree.
-- Between slices, each landing that touches src/ (the DART split rule, k-move-pricing, any fix round): one rebase and the
-  re-gate below, about half an hour to an hour each; the ~5 hours of rebases count four such and the docs rebases.
+- Between slices, each landing that touches src/ (the DART split rule, k-move-pricing, any fix round, and
+  approximate-draws' merge if it comes during S2a to S3): one rebase and the re-gate below, about half an hour to an hour
+  each; the ~5 hours of rebases count four such and the docs rebases.
 
 
 
@@ -2220,7 +2377,7 @@ words ~360 and 3.5.
 | slice | state | lines written | agent-hours (was) |
 |---|---|---|---|
 | S1 | LANDED 2026-11-03 (dec-A260) | ~910 (+6,329 copied, 395 reduced) | builder ~3 (8 planned in all) |
-| S2a | planned, after non-finite-sweep-check, logistic-family S0, sampler-core SC1 to SC3 and approximate-draws' merge | ~520 | ~16.5 (22.5) |
+| S2a | planned, after sampler-core SC1 to SC3 if ready (non-finite-sweep-check and logistic-family S0 landed); approximate-draws' merge before or after (Calls made, 65) | ~520 | ~16.5 (22.5) |
 | S2b | planned | ~1,830 | ~33.5 (33) |
 | S3 | planned, with the facts struct, dec-B902's statuses, the hook, NOT_FINITE and the jump type | ~4,270 | ~42.5 (35) |
 | S4 | planned, in stan4bart and treatSens | ~190 | ~8 (7) |
@@ -2252,8 +2409,13 @@ words ~360 and 3.5.
   declarations and grep counts, not line by line.
 - The forest element's stride writes by `memcpy`, a stride that is not a multiple of the element's alignment, and a
   32-bit platform's `sizeof(size_t)` of 4 (the first release's element size there) are designed, not probed.
-- approximate-draws' setting names are its S5's to settle and the close-call reader's shape its S2's (dec-B593 rules only a
-  method name and a separate tolerance); Calls made 35 and 44 hold for any names whose zero means the default.
+- approximate-draws' setting names are its S5's to settle (dec-B593 rules only a method name and a separate tolerance),
+  and whether dbarts.h reports the close-call count, with what the field holds, is the maintainer's call on that plan,
+  not ruled on 2026-12-17 (the ledger searched for close-call and dbarts.h rulings through dec-B955); Calls made 35 and
+  44 hold for any names whose zero means the default and any per-run field.
+- approximate-draws' S2 was read at dd4736aba, its last two commits work in progress and part 3a's review fixes (among
+  them `attachCloseCalls`' allocation) not yet reviewed; what S3 moves or fills is whatever that feature merges.
+- test-mutations' effect on the flat setOffset and the chain view is read from its plan, not from code (not built).
 - Which facts setters change beyond those the facts section names (kIsSampled through setLeafPrior and setModel, the saved
   sample count after a run): whether setModel can change `usesDart`, or a setter a tree count, was not traced through every
   setter (setForest and setVarianceForest refuse `n.trees` by name, read in their help); S3's re-read arms pin the ones
@@ -2272,8 +2434,10 @@ words ~360 and 3.5.
   closure as the call, the seed unchanged. Not traced site by site here; S2a's recount table is the check.
 - That generating each exported entry as the guard (Calls made, 51) costs nothing measurable per call: one thread-local
   read for the run check and one try block, against entries that each do far more work; not measured.
-- non-finite-sweep-check is in review; its `CapturedError` fields, R function names and the flat run's raise were read at
-  924098f7b and may change before it lands. S3 follows whatever lands.
+- non-finite-sweep-check landed (dec-A563, its S2 dec-A575) and the linear leaves' stop with it (dec-B949); on main the
+  exception gained a `forest` field and the quantity `linearLeaves`. Its `CapturedError` fields and the flat run's raise
+  were read at 924098f7b and, for the header and sweep_check.hpp, at 26fef62a9, not line by line in the bridge; S3
+  follows what is on main at its start.
 - That the run's snapshot of the facts covers every field getInfo writes, the per-forest elements included, so no read
   during a run touches chain state; the seventh critique traced the race on k (`kIsSampled` reading chain 0's forest
   calibration, written by chain 0's worker each sweep when k is sampled), and S3's ThreadSanitizer arm is the check.
@@ -2393,3 +2557,34 @@ Revised the same day after the seventh blind critique (sound with changes; eleve
 | 9: per-entry facts implicit | the `entryKind<Name>` trait (Calls made 61); mutant 56 |
 | 10: call 56 amends R7 | R7's amendment in S3's docs; the header says a caller converting indices validates them itself |
 | 11: treatSens runs three times | corrected |
+
+## Amendments of 2026-12-17
+
+Docs only, on the branch at 9ecb6d505 (not rebased; main is 26fef62a9). What the 2026-12-13 close-out owed the plan (its
+board item's follow-ups; scratch/close-out-2026-12-13/follow-ups, items 6, 7 and 15), each premise re-read on
+2026-12-17, and the rulings since 9ecb6d505 that touch it. Nothing was built or run beyond reads, diffs and ledger
+searches.
+
+| # | change | where it went |
+|---|---|---|
+| 1 | Call 52's ratified header sentence, word for word (dec-A564, "(a)"): "During a run, numSavedSamples counts the draws stored before the run; the run's draws are counted once it returns."; the DURING A RUN paragraph's sentence count corrected to five | During a run; The sampler's facts, during a run; The header diff, prose; Ruled, 15; Calls made, 52; S3 |
+| 2 | Call 56's ratified header sentence, word for word (dec-A564, "(a) but keep the message simple"): "Run-end messages count chains and sweeps from 1; indices count from 0.", in `dbarts_lastErrorMessage`'s block, in place of the longer index advice | Statuses, the message; The header diff, prose; Ruled, 15; Calls made, 56 and 66; S3 |
+| 3 | Calls 51 to 58 settled at the close-out (two ratified, six kept); Open calls rewritten | Open calls; Summary; Status |
+| 4 | Calls made 35 both ways: this plan first, S2b carries nothing and approximate-draws' S5 appends the method and the tolerance; that feature first, as written | Calls made, 35; S2b; Interaction; Cost (rebases) |
+| 5 | The interaction with approximate-draws made to agree with Calls made 44, which stands as the rule: no reader entry in either order; the field, if ruled before S3, S3's; S2a's marks set in the engine (setCutPoints, the chain view's setOffset and the level move among them); S1 landed (5360145, dec-A561), S2a final, S2 in build; the stale "54 commits" and "S1 built" gone | Interaction, approximate-draws (new bullet; the 2026-11-07 bullet marked superseded); Calls made, 44 |
+| 6 | The close-call field in S3, both ways (zeros that approximate-draws' S2 fills, or filled from the count); not ruled on 2026-12-17, so not added unless ruled by S3's start | S3, added 2026-12-17; The header diff, types; ABI events, 4; Open calls; Not verified |
+| 7 | approximate-draws' flat close-call warning (on approximate-draws-s2, not main) on the warning routing, both ways | Statuses; The guard, step 3; Calls made, 14; S3; The header diff, prose |
+| 8 | The order: non-finite-sweep-check and logistic-family S0 landed; S2a does not wait for approximate-draws' merge, which comes before S2b only if that feature finishes first; the 2026-11-07 order marked superseded; the cost table's S2a row | front block, window; Summary; Interaction, Order; Calls made, 65; Cost |
+| 9 | dec-B949 (with dec-B955): the linear leaves' stop is NOT_FINITE; its words widened, for the maintainer | Statuses; The header diff; Ruled, 16; Calls made, 53 and 64; Open calls; S3; Mutants, 58 |
+| 10 | dec-B942 (test-mutations): an at() test offset follows the flat setOffset and a hook's writes; placed, read from its plan | Interaction, test-mutations; Not verified |
+| 11 | dec-B952 (rescaleTrees, landed dec-A576): a move setting in the extension, 0 the default | Calls made, 67; S2b; Interaction |
+| 12 | Main's header since 0db6eb9cb: comments only (nfsc, logistic-family S0, dec-B949); approximate-draws-s2 adds one comment paragraph | The header diff; ABI events, 1 to 4 |
+| 13 | A reviewer check of the two ratified sentences | Mutants, 59 |
+
+Premises read for it: `git diff main...approximate-draws-s2 -- inst/include src/R_interface* src/C_interface.cpp` (one
+comment paragraph in dbarts.h; `raiseCloseCallWarning` and `closeCallsWarned` on the flat run; three R-only bridge
+entries; no entry and no struct field); the same against approximate-draws-2 (no change in those paths; its marks in
+`Chain` and the sampler); `git merge-base --is-ancestor 5360145 main`; `git diff 0db6eb9cb main --
+inst/include/dbarts/dbarts.h` (every changed line a `///` comment); the ledger from dec-B936 to dec-B955 and the searches
+"close call", "close-call", "dbarts.h", "flat C", "C API", "facts struct" and "host-neutral" (no ruling on the
+close-call field); scratch/close-out-2026-12-13/rulings.md, ratifications 2 and 7.
