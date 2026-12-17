@@ -70,10 +70,10 @@ expect_true(all(stepCounts[, "steps"] == 0))
 expect_true(all(stepCounts[, "rejection.splits"] == 0))
 expect_true(all(stepCounts[, "close.calls"] == 0))
 
-# a family without Polya-Gamma latents counts nothing
+# a family without Polya-Gamma latents has no counts
 probit <- dbarts::dbarts(x, y, n.trees = 10L, control = latentControl())
 invisible(probit$run(0L, 5L))
-expect_true(all(probit$getLatentStepCounts() == 0))
+expect_null(probit$getLatentStepCounts())
 rm(probit)
 
 # ---- the forced methods ----

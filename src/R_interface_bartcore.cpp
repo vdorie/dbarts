@@ -8578,11 +8578,13 @@ SEXP bartcore_getSigmas(SEXP ptrExpr) {
 
 // How each chain's Polya-Gamma latents were drawn since it started: a
 // chains-by-four matrix of the rows stepped, drawn by one rejection draw of
-// the whole shape, split with a fraction, and kept on a close call; zeros
-// for a family without such latents.
+// the whole shape, split with a fraction, and kept on a close call; NULL for
+// a family without such latents.
 SEXP bartcore_getLatentStepCounts(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  size_t numChains = holder.sampler->shape().numChains;
+  bartcore::SamplerShape shape = holder.sampler->shape();
+  if (!shape.holdsPolyaGammaLatents) return R_NilValue;
+  size_t numChains = shape.numChains;
   SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 4));
   double* counts = REAL(result);
   for (size_t c = 0; c < numChains; ++c) {

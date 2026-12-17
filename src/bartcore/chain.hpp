@@ -2728,6 +2728,11 @@ public:
           forest.leaf.invalidateStatistics();
   }
 
+  /// Whether the response holds Polya-Gamma latents (logistic and nbinom).
+  bool holdsPolyaGammaLatents() const {
+    return response_->polyaGammaRows() != nullptr;
+  }
+
   /// How this chain's Polya-Gamma rows were drawn since it started; zeros for
   /// a family without such latents.
   LatentStepCounts latentStepCounts() const {

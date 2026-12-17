@@ -121,6 +121,9 @@ struct SamplerShape {
   /// (logistic built with SamplerOptions::trials), which setBinomialCounts
   /// replaces. Internal, invisible to dbarts.h.
   bool holdsTrials;
+  /// Whether the response holds Polya-Gamma latents (logistic and nbinom),
+  /// which the latent step counts report on. Internal, invisible to dbarts.h.
+  bool holdsPolyaGammaLatents;
   /// Whether the recorded test-fit channel carries a defined value: false only
   /// for BCF (no test treatment vector to blend off-sample). The bridge's
   /// test-surface refusal gates on it, so multinomial and single-forest
@@ -639,6 +642,7 @@ public:
     s.supportsActiveRows = impl_.supportsActiveRows();
     s.supportsCountsMutation = impl_.supportsCountsMutation();
     s.holdsTrials = impl_.holdsTrials();
+    s.holdsPolyaGammaLatents = impl_.holdsPolyaGammaLatents();
     s.testFitsAreDefined = impl_.testFitsAreDefined();
     s.forestReportingIsDefined = impl_.forestReportingIsDefined();
     return s;

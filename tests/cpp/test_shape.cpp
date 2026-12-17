@@ -51,6 +51,7 @@ void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
   CHECK_SHAPE_FIELD(supportsActiveRows);
   CHECK_SHAPE_FIELD(supportsCountsMutation);
   CHECK_SHAPE_FIELD(holdsTrials);
+  CHECK_SHAPE_FIELD(holdsPolyaGammaLatents);
   CHECK_SHAPE_FIELD(testFitsAreDefined);
 }
 

@@ -3438,6 +3438,10 @@ public:
   /// Whether the response is a binomial one, successes out of per-row trials;
   /// chain 0 answers for all.
   bool holdsTrials() const { return chains_[0]->holdsTrials(); }
+  /// Whether the response holds Polya-Gamma latents; chain 0 answers for all.
+  bool holdsPolyaGammaLatents() const {
+    return chains_[0]->holdsPolyaGammaLatents();
+  }
   /// Installs a binomial response's borrowed successes and trials in every
   /// chain, drawing nothing (Chain::setBinomialCounts); false, installing
   /// nothing, where the response holds no trials, which every chain answers
