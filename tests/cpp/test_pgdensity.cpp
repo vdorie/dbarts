@@ -814,9 +814,18 @@ double complexDistance(const pg::CBall& e, double reHi, double reLo, double imHi
   return std::hypot((reHi - e.re) + reLo, (imHi - e.im) + imLo);
 }
 
+/// The form a node of the table takes at shape \p b: the table's form from
+/// kSecondOrderMinShape, and below it the older form of the same path.
+int shippedForm(double b, int tableForm) {
+  if (b >= pg::kSecondOrderMinShape) return tableForm;
+  if (tableForm == static_cast<int>(pg::NodeForm::kSecondOrder)) return static_cast<int>(pg::NodeForm::kDirect);
+  if (tableForm == static_cast<int>(pg::NodeForm::kLeanSecondOrder)) return static_cast<int>(pg::NodeForm::kLean);
+  return tableForm;
+}
+
 /// The node exponent at nodes up to and past both gates against references
 /// that take the branch continuous from y = 0; each node must take the form
-/// its gate selects.
+/// its gate selects, the older forms below kSecondOrderMinShape.
 void testSecondOrderNodes() {
   int wrongSaddle = 0, outside = 0, wrongForm = 0;
   int forms[4] = {0, 0, 0, 0};
@@ -833,9 +842,10 @@ void testSecondOrderNodes() {
     pg::NodeForm form;
     const pg::CBall E = Peer::nodeExponent(f, c.y, form);
     ++forms[static_cast<int>(form)];
-    if (static_cast<int>(form) != c.form && wrongForm++ < 5)
+    const int expected = shippedForm(c.b, c.form);
+    if (static_cast<int>(form) != expected && wrongForm++ < 5)
       printf("FAIL: pgdensity node b=%g W0=%g y=%g: form %d, expected %d\n", c.b, c.W0, c.y, static_cast<int>(form),
-             c.form);
+             expected);
     const double d = complexDistance(E, c.reHi, c.reLo, c.imHi, c.imLo);
     worst = std::max(worst, d / E.r);
     if (!(d <= E.r) && outside++ < 10)
@@ -853,13 +863,15 @@ void testSecondOrderNodes() {
 
 /// The second-order forms' coefficients against references: c and ct over the
 /// saddle's range (the v cap, w0 past 325), S_n / n, and expm1(z) - z on
-/// |z| <= 1/2.
+/// |z| <= 1/2. The coefficients are formed at every listed shape, below
+/// kSecondOrderMinShape too, as their enclosures hold at any shape.
 void testSecondOrderCoefficients() {
   int wrongSaddle = 0, unformed = 0, outside = 0;
   double worst = 0.0;
   for (const CoefCase& c : kCoefCases) {
     pg::TargetDensity f(c.b, 0.0);
     f.prepare(c.x);
+    Peer::prepareSecondOrderAnyShape(f);
     if (f.w0Squared() != c.W0) {
       ++wrongSaddle;
       continue;
@@ -886,6 +898,7 @@ void testSecondOrderCoefficients() {
   for (const SigmaCase& c : kSigmaCases) {
     pg::TargetDensity f(c.b, 0.0);
     f.prepare(c.x);
+    Peer::prepareSecondOrderAnyShape(f);
     if (f.w0Squared() != c.W0 || !Peer::secondOrder(f)) {
       ++sigmaOutside;
       continue;
@@ -1003,6 +1016,66 @@ void testSecondOrderForms() {
         "pgdensity: nodes past the gates (|Delta| = 1.05 a_2 / 8, |delta| = 1/2) take the old forms");
 }
 
+/// The second-order forms serve shapes from kSecondOrderMinShape: just below
+/// it, at |psi| 0 and at a |psi| on the lean path, prepare forms neither
+/// form's coefficients and a node by the saddle takes the older form; at it,
+/// the second-order form or the lean one.
+void testSecondOrderShapeGate() {
+  const double below = std::nextafter(pg::kSecondOrderMinShape, 0.0), at = pg::kSecondOrderMinShape;
+  check(at == 1e5, "pgdensity: the second-order forms serve shapes from 1e5");
+  struct Side {
+    double b, psi;
+    bool second, leanSecond;
+    pg::NodeForm form;
+  };
+  const Side sides[] = {
+    {below, 0.0, false, false, pg::NodeForm::kDirect},
+    {at, 0.0, true, false, pg::NodeForm::kSecondOrder},
+    {below, 2.01, false, false, pg::NodeForm::kLean},
+    {at, 2.01, false, true, pg::NodeForm::kLeanSecondOrder},
+  };
+  int wrong = 0;
+  for (const Side& s : sides) {
+    const double mean = s.psi == 0.0 ? s.b / 4.0 : s.b * std::tanh(s.psi / 2.0) / (2.0 * s.psi);
+    pg::TargetDensity f(s.b, s.psi);
+    f.prepare(mean);
+    pg::NodeForm form;
+    Peer::nodeExponent(f, 1e-3, form);
+    const bool met =
+      Peer::secondOrder(f) == s.second && Peer::leanSecondOrder(f) == s.leanSecond && form == s.form;
+    if (!met && wrong++ < 4)
+      printf("FAIL: pgdensity shape gate b=%a psi=%g: second %d lean second %d form %d\n", s.b, s.psi,
+             Peer::secondOrder(f), Peer::leanSecondOrder(f), static_cast<int>(form));
+  }
+  check(wrong == 0,
+        "pgdensity: below shape 1e5 the older forms serve the saddle's nodes, from 1e5 the second-order forms");
+
+  // just below the gate the older forms' floor is at its largest; it must
+  // stay under the gate's 2.3e-11, read from the radii through every level
+  std::vector<FPin> pins;
+  std::vector<double> radF, midF;
+  for (double psi : {0.0, 2.01, 8.0})
+    for (double z : {-8.0, -3.0, 0.0, 3.0, 8.0}) {
+      const double mean = psi == 0.0 ? below / 4.0 : below * std::tanh(psi / 2.0) / (2.0 * psi);
+      const double sd = psi == 0.0 ? std::sqrt(below / 24.0)
+                                   : std::sqrt(below * (std::sinh(psi) - psi) /
+                                               (4.0 * psi * psi * psi * std::cosh(psi / 2.0) * std::cosh(psi / 2.0)));
+      const double x = mean + z * sd;
+      pins.push_back(FPin{below, psi, z, x, 0.0, 0.0, 0.0, 0.0});
+      pg::TargetDensity f(below, psi);
+      f.prepare(x);
+      pg::Enclosure e;
+      for (int level = 0; level < pg::kNumLevels; ++level) e = pg::intersect(e, pg::logDensity(f, level));
+      radF.push_back(e.finite() ? e.rad : kInf);
+      midF.push_back(e.finite() ? std::fabs(e.mid) : kInf);
+    }
+  int undecided = 0;
+  const double worst = pinFloors(pins.data(), pins.size(), radF, midF, undecided);
+  printf("pgdensity floor just below shape 1e5, older forms: max %.3g against 2.3e-11\n", worst);
+  check(undecided == 0 && worst <= 2.3e-11,
+        "pgdensity: just below shape 1e5 the older forms hold the step floor under 2.3e-11");
+}
+
 }  // namespace
 
 void runPgdensityTests() {
@@ -1019,6 +1092,7 @@ void runPgdensityTests() {
   testSecondOrderCoefficients();
   testSecondOrderBounds();
   testSecondOrderForms();
+  testSecondOrderShapeGate();
   testReach();
   testUniformInterval();
   testThresholds();

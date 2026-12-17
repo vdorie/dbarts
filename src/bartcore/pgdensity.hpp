@@ -120,6 +120,11 @@ inline constexpr double kInvFact2[16] = {
 inline constexpr int kSecondNMax = 20;
 /// The second-order form serves nodes with |Delta| <= a_2 / 8.
 inline constexpr double kSecondTheta = 0.125;
+/// The second-order forms are prepared only at shapes of at least this. Below
+/// it the older forms alone hold a step's floor under 2.3e-11 (about 9.5e-12
+/// just below it, at |psi| 0), so the second-order forms' cost is spent only
+/// at the shapes that need them.
+inline constexpr double kSecondOrderMinShape = 1e5;
 
 /// A computed radius r grown to cover the rounding of the up to about 120
 /// operations that formed it and any underflow.
@@ -638,7 +643,9 @@ inline double logCoshSqrt(double W, double& err) {
 //   E = 2 x delta^2 + ct delta - b l(sigma0 m) - b sigma0 g(-2 delta),
 //   m = expm1(-2 delta),  g(z) = expm1(z) - z,  ct = 4 x w0 - b tanh w0,
 //
-// at |delta| <= 1/4. Both are on the branch continuous from y = 0.
+// at |delta| <= 1/4. Both are on the branch continuous from y = 0, and both
+// serve only shapes of at least kSecondOrderMinShape; each form carries its
+// own enclosure, so the shape that chooses between them is free.
 
 /// The form a target's node exponent was formed by.
 enum class NodeForm { kSecondOrder, kLeanSecondOrder, kLean, kDirect };
@@ -891,8 +898,10 @@ inline void TargetDensity::prepare(double x) {
     lean_ = false;
   }
   second_ = leanSecond_ = false;
-  if (lean_) prepareLeanSecondOrder();
-  else prepareSecondOrder();
+  if (b_ >= kSecondOrderMinShape) {
+    if (lean_) prepareLeanSecondOrder();
+    else prepareSecondOrder();
+  }
   double lerr;
   double lc = logCoshSqrt(W0_, lerr);
   lambda0_ = CBall{lc, 0.0, lerr};

@@ -1006,6 +1006,16 @@ struct TestPeer {
   leanSecondOrderSlope(const pgdensity::TargetDensity& f) {
     return f.ct_;
   }
+  /// Forms the second-order form's coefficients, or the lean one's, at the
+  /// prepared point whatever the shape, as prepare does from
+  /// kSecondOrderMinShape: the coefficients' enclosures hold at every shape.
+  static void prepareSecondOrderAnyShape(pgdensity::TargetDensity& f) {
+    f.second_ = f.leanSecond_ = false;
+    if (f.lean_)
+      f.prepareLeanSecondOrder();
+    else
+      f.prepareSecondOrder();
+  }
 
   // Sampler
 
