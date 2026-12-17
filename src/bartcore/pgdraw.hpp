@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include <external/random.h>
 
@@ -296,10 +297,10 @@ bool drawSplit(
 ) {
   // b - n is exact: below 2^52 n and b share an exponent or n is 0, and from
   // there b is whole
-  const long n = static_cast<long>(std::floor(b));
+  const std::int64_t n = static_cast<std::int64_t>(std::floor(b));
   const double phi = b - static_cast<double>(n);
   double sum = 0.0;
-  for (long unit = 0; unit < n; ++unit) {
+  for (std::int64_t unit = 0; unit < n; ++unit) {
     sum += ext_rng_simulatePolyaGamma(rng, psi);
     if (stop())
       return false;

@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -35,10 +36,11 @@ namespace bartcore {
 
 /// How a chain's Polya-Gamma rows were drawn, counted from the chain's start.
 struct LatentStepCounts {
-  long steps = 0;           ///< by the accept-or-keep step
-  long rejections = 0;      ///< by one rejection draw of the whole shape
-  long rejectionSplits = 0; ///< by the split, with a fraction's rejection draw
-  long closeCalls = 0;      ///< draws of any kind that kept the row's value
+  std::int64_t steps = 0;      ///< by the accept-or-keep step
+  std::int64_t rejections = 0; ///< by one rejection draw of the whole shape
+  /// by the split, with a fraction's rejection draw
+  std::int64_t rejectionSplits = 0;
+  std::int64_t closeCalls = 0; ///< draws of any kind that kept the row's value
 
   LatentStepCounts& operator+=(const LatentStepCounts& other) {
     steps += other.steps;

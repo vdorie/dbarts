@@ -23,6 +23,7 @@
 
 #include <bartcore/pgrows.hpp>
 
+#include <cstdint>
 #include <stdexcept>
 
 namespace {
@@ -69,7 +70,12 @@ bool sameCounts(const LatentStepCounts& a, const LatentStepCounts& b) {
 }
 
 LatentStepCounts
-countsOf(long steps, long rejections, long rejectionSplits, long closeCalls) {
+countsOf(
+  std::int64_t steps,
+  std::int64_t rejections,
+  std::int64_t rejectionSplits,
+  std::int64_t closeCalls
+) {
   LatentStepCounts counts;
   counts.steps = steps;
   counts.rejections = rejections;
@@ -613,9 +619,9 @@ void testMovedShapeDrawsFresh() {
   long moved = 0, stayed = 0, movedStepped = 0, stayedStill = 0;
   for (int sweep = 0; sweep < 200; ++sweep) {
     const double r = nb.shape();
-    const long steps = nb.polyaGammaRows()->counts().steps;
+    const std::int64_t steps = nb.polyaGammaRows()->counts().steps;
     nb.refreshLatents(rng, fits.data(), 1.0);
-    const long taken = nb.polyaGammaRows()->counts().steps - steps;
+    const std::int64_t taken = nb.polyaGammaRows()->counts().steps - steps;
     if (nb.shape() != r) {
       ++moved;
       movedStepped += taken != 0;
@@ -898,8 +904,8 @@ struct BalancedData {
 /// Each sweep's steps on each chain, read at the next sweep's hook and after
 /// the run.
 struct SweepSteps {
-  long last = 0;
-  std::vector<long> steps;
+  std::int64_t last = 0;
+  std::vector<std::int64_t> steps;
   std::vector<bool> moved; // whether the hook before that sweep moved
 };
 
@@ -936,7 +942,7 @@ void testCollapsedMoveDrawsFresh() {
   SweepSteps seen;
   seen.last = sampler.chain(0).latentStepCounts().steps;
   auto body = [&](ChainView&, std::size_t c, std::size_t sweep, bool) {
-    long now = sampler.chain(c).latentStepCounts().steps;
+    std::int64_t now = sampler.chain(c).latentStepCounts().steps;
     if (sweep > 0)
       seen.steps.push_back(now - seen.last);
     seen.last = now;
@@ -1070,7 +1076,7 @@ void testLevelMoveOnTwoThreads() {
     seen[c].last = sampler.chain(c).latentStepCounts().steps;
   auto body = [&](ChainView& view, std::size_t c, std::size_t sweep, bool) {
     SweepSteps& s = seen[c];
-    long now = sampler.chain(c).latentStepCounts().steps;
+    std::int64_t now = sampler.chain(c).latentStepCounts().steps;
     if (sweep > 0) {
       s.steps.push_back(now - s.last);
       s.moved.push_back(movedLast[c]);

@@ -6593,14 +6593,14 @@ bool userInterrupted() {
   Rf_error("sampler run interrupted");
 }
 
-long totalCloseCalls(const bartcore::SamplerBase& sampler) {
-  long total = 0;
+std::int64_t totalCloseCalls(const bartcore::SamplerBase& sampler) {
+  std::int64_t total = 0;
   for (std::size_t c = 0; c < sampler.shape().numChains; ++c)
     total += sampler.latentStepCounts(c).closeCalls;
   return total;
 }
 
-void attachCloseCalls(SEXP target, long closeCalls) {
+void attachCloseCalls(SEXP target, std::int64_t closeCalls) {
   if (closeCalls == 0) return;
   SEXP closeCallsExpr =
     PROTECT(Rf_ScalarReal(static_cast<double>(closeCalls)));
@@ -6802,7 +6802,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                   SEXP keepFitsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
-  const long closeCallsBefore = totalCloseCalls(sampler);
+  const std::int64_t closeCallsBefore = totalCloseCalls(sampler);
 
   size_t numBurnIn, numSamples;
   readRunCounts(numBurnInExpr, numSamplesExpr, numBurnIn, numSamples);
@@ -6902,7 +6902,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
     attachSlowCountTally(carrier, sampler);
     bool diverged = attachKDivergence(carrier, holder);
-    const long closeCalls = totalCloseCalls(sampler) - closeCallsBefore;
+    const std::int64_t closeCalls =
+      totalCloseCalls(sampler) - closeCallsBefore;
     attachCloseCalls(carrier, closeCalls);
     UNPROTECT(1);
     if (sampler.slowCountTally().slowCounts == 0 && !diverged &&
