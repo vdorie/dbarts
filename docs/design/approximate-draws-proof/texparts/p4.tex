@@ -195,6 +195,9 @@ fractional shapes, its marked rows served by the step from their installed value
 setters should say that changing data mid-chain is exact for a contract-C caller, that a contract-I caller keeps
 whole-number weights on the rows it changes, and that the guarantee covers the two kinds of outer step only; an
 activity change at a fractional shape is covered only on the pseudo-prior extension (Section~\ref{sec:setters}).
+As built under dec-B954, a fresh exact draw exists at every shape and every marked row takes it
+(Section~\ref{sec:alg}), so both contracts are exact at changed rows and at rows that re-enter the fit, and the help
+says only that changing data mid-chain is exact for either kind of outer step.
 \item \textbf{The cancel} is polled between rows, never inside a row's refinement.
 \item \textbf{Starts.} Any starting value is valid (Theorem~\ref{thm:starts}); the design's ``a start needs no
 exact draw, only a chain that converges from it'' is right, with convergence from a fixed start assumed as today.

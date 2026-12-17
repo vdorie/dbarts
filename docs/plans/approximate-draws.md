@@ -135,7 +135,8 @@ Rulings, quoted, not reopened:
   accumulating and biasing the sampler. So I think that argues for A, within reason."
 - dec-B607: at fractional shapes every between-sweep setter, and setState, is taken as at whole-number shapes,
   the rows it marks served by the step from their installed values (for setData, which cold-starts every row on
-  main, S3 makes that true at persisting rows); the help of the setters and of getLatents says when that is exact;
+  main, S3 makes that true at persisting rows; since dec-A581 call 1, ratified by the maintainer 2026-12-16, the rows it marks are drawn fresh by
+  dec-B954's rule with the step removed, as S2 builds); the help of the setters and of getLatents says when that is exact;
   the documentation carries a short example. The maintainer, 2026-11-06: "Yes, as long
   as there is a way of doing it correctly with the tools we have (or are cheap to build) and we can document it,
   that seems enough for me."
@@ -390,11 +391,12 @@ created with. The step accepts when l_- >= min(0, log U_+), keeps when l_+ <= lo
 re-evaluating f(omega) only when its cached enclosure is too wide. At the top level a close call keeps the row's old
 value and is counted (dec-B606): the count is kept per chain and summed, with the count of route steps beside it,
 both read by a sampler accessor, getLatentStepCounts(), on dbartsSampler (R/dbarts.R, through a bridge entry in
-src/R_interface_bartcore.cpp), a chains-by-two matrix of doubles (steps, close calls). It is warned about once.
-run() warns when its own run's close-call count is nonzero, but bart, bart2 and rbart, which call run() for burn-in
-and draws (rbart once a sweep), set an internal flag on the sampler that turns run()'s warning off while they run
-it; each then warns once, from the count summed over chains, carries the count on the fit, and clears the flag
-before returning, so a user running the kept sampler further is warned by run(). No gate can provoke a close call at
+src/R_interface_bartcore.cpp), as built a chains-by-four matrix of doubles (steps, rejections, rejection.splits,
+close.calls), NULL off logistic and nbinom. It is warned about once. run() warns when its own run's close-call count
+is nonzero; bart and bart2, which call run() for burn-in and draws, catch run()'s warning in a calling handler that
+adds its count and muffles it, then warn once from the sum and carry the count on the fit, leaving the sampler as it
+was, so a user running the kept sampler further is warned by run(); xbart warns per cell. rbart has no Polya-Gamma
+family and does neither. No gate can provoke a close call at
 the real floor, so a test-only setting inflates every enclosure until close calls occur; the count, report and
 warning tests and the count's mutant use it. It is an inflation factor on every radius, a per-chain engine member
 set only through an unexported R function, dbarts:::setCloseCallInflation(sampler, factor), over its own bridge
@@ -596,18 +598,19 @@ to a setter missing from the list, one test also checks behavior: on a threaded 
 reach and the route forced, after the chain view's setOffset every row of that chain is drawn by the sum at the next
 sweep (its route-step count zero for that sweep) while another chain's rows step.
 
-So the separate exact path this plan had for setters is one branch at the sweep's start (S2): a marked row at a
-whole-number shape is drawn by the sum, and a marked row at a fractional shape takes the step from its installed
-value (dec-B607). The order changes no sizing number. A larger sampler that changes the offset every sweep marks
-every row every sweep, so its fit draws by the sum throughout at whole shapes and the route's speed does not reach
-it; an approximate setting does.
+So the separate exact path this plan had for setters is one branch at the sweep's start (S2): a marked row at any
+shape takes dec-B954's rule with the step removed, a fresh draw: the mean draw or region (I)'s rejection draw where
+they apply, else the sum of floor(b) units plus the fraction's rejection draw (dec-A581 call 1, ratified by the maintainer 2026-12-16; dec-B607's
+first form stepped a marked fractional row from its installed value). The order changes no sizing number. A larger
+sampler that changes the offset every sweep marks every row every sweep, so its fit draws fresh at every row
+throughout and the route's speed does not reach it; an approximate setting does.
 
 The proof ("Setters, marked rows and the two contracts") separates two kinds of larger sampler. One updates its
 own unknowns from their conditional given the latents, reading getLatents: every setter is then exact with either
 a fresh draw or the step at the rows it changed. The other integrates the latents out and does not read them: it
 is exact with fresh draws at changed rows, and the step at a changed fractional row leaves a small bias (in the
 proof's exact example, a stationary distribution 0.0154 from the target in total variation). Only a fresh draw
-would correct that, and none exists at fractional shapes. An update that reads the latents while targeting the
+corrects that, and every changed row is drawn fresh (dec-A581 call 1, ratified by the maintainer 2026-12-16), so the bias does not arise. An update that reads the latents while targeting the
 conditional without them is exact in neither case, fresh draws or not.
 
 The freshness rule and the collapsed scale move (S2; the branch open to the maintainer). The rule (Context;
@@ -638,13 +641,12 @@ sweep.
 Options, for the maintainer with dec-B623's look at the move's pricing (k-move-pricing, which decides whether 1.0-0
 keeps the move, dec-B624 and dec-B904):
 
-- (a) On a sweep the move takes, every row is marked, and the move declines in any fit with a fractional shape.
-  Exact: whole-number rows are drawn by the sum on move sweeps, even with the route forced; a fractional row has no
-  fresh draw, and the step from its pre-move omega after an integrating move is the inexact case above, hence the
-  decline. Narrows no ruling: fractional weights are refused on main, and every count-weighted, binomial and
-  hazard.logistic fit keeps the move (dec-B619 intact). Cost: at large counts the sum on a quarter of sweeps caps
-  the route's gain near 4 times (at b 1e4, |psi| 0, from about 31 to 3.6 times, S1's timings); fractional-weight
-  logistic fits lose the move. About 40 lines.
+- (a) On a sweep the move takes, every row is marked. Exact: every marked row, whole or fractional, is drawn fresh
+  by dec-B954's rule with the step removed on move sweeps, even with the route forced, so the move need not decline
+  at fractional shapes (dec-A581 call 1, ratified by the maintainer 2026-12-16; S2 builds it so). Narrows no ruling: every count-weighted,
+  binomial, hazard.logistic and fractional-weight fit keeps the move (dec-B619 intact). Cost: at large shapes the
+  sum on a quarter of sweeps caps the route's gain near 4 times (at b 1e4, |psi| 0, from about 31 to 3.6 times, S1's
+  timings). About 40 lines.
 - (b) The move declines in any fit where a row could take the step (the route forced, a fractional shape, or a
   whole shape at or above the region's shape projection). Exact, the route's speed kept whole; count-weighted and
   binomial fits with any count at or above about 300, and fractional-weight fits, lose the move. Revises dec-B619,
@@ -666,9 +668,9 @@ specification, main's exact gate for the move (probit-k-scale-exact.R, on main) 
 dec-B607 takes every setter at fractional shapes and documents this (S3). The help of setOffset, setPredictor,
 setForestBasis, setResponse, setWeights, setActiveRows, setModel, setData and setState, and of getLatents, says:
 changing data mid-chain is exact when the larger sampler updates its own unknowns from their conditional given the
-latents; when its update ignores them, a changed row with a fractional weight is left with a small bias, so such a
-sampler keeps whole-number weights on the rows it changes; and an update that reads the latents while targeting
-the conditional without them is exact in neither case. The bias's size it quotes is the gate's measured one (below).
+latents or integrates them out (every changed row is drawn fresh, dec-A581 call 1, ratified by the maintainer 2026-12-16, so the first form's small
+bias at changed fractional rows goes); and an update that reads the latents while targeting the conditional without
+them is exact in neither case.
 
 Rows that enter the fit. The proof's result for the latent-reading sampler holds for a fixed set of rows: when the
 active set is among the larger sampler's unknowns, the target defines omega only on the active rows, so a move that
@@ -682,7 +684,8 @@ engine on main):
   forgets only over sweeps: exact under neither kind of larger sampler until then (in the second referee's exact
   example, an activity update with the latents integrated out sits 0.0058 from the target in total variation). The
   help says so, and such a sampler keeps whole-number weights on those rows. A drawn weight would need the ratio of
-  two PG(b, 0) densities, a density evaluation.
+  two PG(b, 0) densities, a density evaluation. Since dec-A581 call 1 (ratified by the maintainer 2026-12-16) both
+  rows are marked (setData marks every row, setWeights the changed ones) and drawn fresh, so this caveat goes.
 - setActiveRows reactivating a row is exact for a latent-reading sampler on a pseudo-prior extension of the target
   (Carlin and Chib 1995), proven by the two referees: each inactive row carries omega_j ~ g_j = PG(b_j, 0), b_j its
   shape when active, which does not depend on the trees, so the tree step is unchanged (the empty-leaf rule counts
@@ -713,8 +716,10 @@ sentence that "a caller that draws the mask from the fit with the latents integr
 setResponse" describes the inexact pattern at fractional shapes; S3 rewrites it.
 
 setData (S3). On main, setData calls the response's cold start, which resets every row's omega to w/4 (nbinom
-(y + r)/4) and clears the mask, so the step after setData starts from a cold value at every fractional row,
-persisting rows included, and dec-B607's "served by the step from their installed values" would not hold. S3
+(y + r)/4) and clears the mask, so a step after setData would start from a cold value at every fractional row,
+persisting rows included, and dec-B607's "served by the step from their installed values" would not hold. Since
+dec-A581 call 1, ratified by the maintainer 2026-12-16, no such step happens: setData marks every row and every marked row is drawn fresh, so the
+kept omega below is a starting value only, not needed for exactness. S3
 realizes the ruling's words: setData keeps each persisting row's omega when the row count is unchanged (rows
 matched by position), and cold-starts only the rows it adds, or every row when the count changes. At whole-number
 shapes the marked rows are drawn fresh anyway, so no current draw moves. This revises dec-A263's internal call
@@ -745,12 +750,11 @@ fractional-weight variants, w fixed and uniform on (0.2, 0.8): about 20 changed 
 in the exact posterior, kappa = w (y - 1/2) in the conditional). The fractional logistic-conditional arm must pass.
 Broken arms: a mutant build whose marked fractional rows keep the old omega with probability 1/2 and otherwise take
 the step must fail under the outer step that integrates the latents out and must pass under the one that reads
-them; and the conditional arm reading latents saved before the sweep must fail. The real step under the
-integrating outer step cannot fail at a feasible size (a changed row stays stale only with the step's rejection
-probability, 0.002 to 0.006 at the sizing's real-weight cells, against a fully stale latent's |z| of 17.8 in quick
-mode), so it is run and its largest |z| reported, not gated, and the help's "small bias" quotes it. The example
-itself is run by R CMD check and by a tinytest at fractional weights that checks it runs with the route taken
-(the route-step count of getLatentStepCounts() positive) and reads the close-call count. Its exactness is the
+them; and the conditional arm reading latents saved before the sweep must fail. Since dec-A581 call 1, ratified by the maintainer 2026-12-16, the
+real build draws every changed row fresh, so both fractional arms must pass (no real step runs under the outer step,
+and the arm that reported its |z| for a "small bias" goes). The example itself is run by R CMD check and by a
+tinytest at fractional weights that checks it runs with every row drawn fresh (a route-step count of
+getLatentStepCounts() of 0 and a positive rejection-and-split count) and reads the close-call count. Its exactness is the
 outer-step gate's fractional arms' job, not the tinytest's: at whole-number weights setOffset marks every row every
 sweep, so a run forced to the route and one forced to the sum both draw by the sum and a comparison of them has no
 power. Compute: 32 rows at 40 to 90 us a row step is 1.3 to 2.9 ms a sweep, 20 to 50 minutes an arm in quick
@@ -764,8 +768,9 @@ matter: none is published below 1, and WPS's alternate sampler above 1 rests on 
 exact setting:
 
 - Real weights on logistic, binomial and hazard.logistic are taken at creation, and every between-sweep setter and
-  setState is taken (dec-B607), the rows they mark at fractional shapes served by the step from their installed
-  values: exact for a larger sampler that reads the latents ([Setters and marked rows](#setters-and-marked-rows)).
+  setState is taken (dec-B607), the rows they mark drawn fresh by dec-B954's rule with the step removed
+  (dec-A581 call 1, ratified by the maintainer 2026-12-16): exact for either kind of larger sampler ([Setters and marked
+  rows](#setters-and-marked-rows)).
   A starting point is served by the step as a cold start is. A forced sum at fractional weights has no draw; what
   it does is an open call at S5, refusing naming the method (recommended) or quietly taking the route
   ([Calls left open](#calls-left-open)). dbartsDrawLatents, a fresh draw, keeps refusing fractional weights. A fresh draw at fractional shapes, by rejection from
@@ -870,7 +875,7 @@ dec-B593's.
 | S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 planned; about 3,620 built (1.7 times) | 29.5 planned |
 | S2a | the per-row marks, family-neutral, at every setter and restore of the list, the C API's per-chain setOffset included; copied with the sampler, never state, cleared only after the row's draw; snapshotted and restored with the latents on the two paths that restore every row; their tests (each setter's mark set, a behavioral test on a threaded run, copies, cancels, the two restore paths). Nothing reads them until S2 wires the step, so no draw moves | engine, neutral (one review that runs mutants, as S1 took), landing first on the branch | 420 | 6.5 |
 | S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the threaded behavioral test S2a leaves to it (after the chain view's setOffset on one chain, that chain's route-step count zero for the next sweep while another chain's rows step); the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
-| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows served by the step; setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
+| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows drawn fresh by S2's rule (dec-A581 call 1, ratified by the maintainer 2026-12-16); setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
 | S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 13's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
 | S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the three calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B740's one-time warning naming the projected sweep time in place of the count cap (board item count-time-warning), read from the route's and the sum's per-row costs, multinomial totals included, the negative binomial table's bound kept, with its tests and help; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 640 | 10 |
 
@@ -1117,9 +1122,9 @@ were S3's while frequency-weights was unlanded).
 - pins and floor to b 1e6 (S2; [The per-row rule](#the-per-row-rule), shapes above the measured range): the
   reference script's grid extended, the f and q pins and the floor gate at b 2e5 to 1e6, the floor at most 2.3e-11
   or dec-B606's path;
-- S3: the outer-step gate's fractional arms and the mutant arms, the real step's largest |z| under the integrating
-  outer step reported (these carry the example's exactness); the example's tinytest at fractional weights, the
-  route-step count positive and the close-call count read; the pseudo-prior example's tinytest, its log factor
+- S3: the outer-step gate's fractional arms and the mutant arms, both fractional arms passing with every changed
+  row drawn fresh (these carry the example's exactness); the example's tinytest at fractional weights, the
+  route-step count 0, the rejection-and-split count positive and the close-call count read; the pseudo-prior example's tinytest, its log factor
   against an independent computation; setData's test, a fractional row's omega unchanged after setData at the same
   row count and a whole-number fit's draws unchanged ([Setters and marked rows](#setters-and-marked-rows)); a large
   shape drop, a fractional row at b 4e4 + 0.5 run for some sweeps and then set to 0.5 by setWeights, so its omega
@@ -1127,8 +1132,8 @@ were S3's while frequency-weights was unlanded).
   close calls counted and few (call 28 under (b) or (b'); under (a), the count growing and the row unmoved, as
   built);
 - close calls: under the test-only setting that inflates every enclosure, the count, its report on the sampler and
-  the fits, and the warning, each tested, the warnings counted with withCallingHandlers: bart2, bart and rbart
-  each warn exactly once a fit, and a user's run() of a sampler, a fit's kept one included, warns once a run;
+  the fits, and the warning, each tested, the warnings counted with withCallingHandlers: bart2 and bart each warn
+  exactly once a fit (rbart has no Polya-Gamma family), and a user's run() of a sampler, a fit's kept one included, warns once a run;
 - RNG and baselines: S2 is bitwise on every current baseline (checked 2026-11-06 at the branch's base: no
   scenario's shapes reach 64; logistic weights are 1 to 3, the nbinom counts small; the four snapshot files are
   probit, gaussian and xbart; to be checked again on main at S2's start, which has added frequency-weights'
@@ -1376,6 +1381,7 @@ orchestrator amended them:
    forced, so the step runs: S2's gates.
 2. The example gate's broken arm a mutant keeping the old omega at marked fractional rows half the time; the real
    step under the integrating outer step reported, not gated: [Setters and marked rows](#setters-and-marked-rows).
+   Since dec-A581 call 1, ratified by the maintainer 2026-12-16, no real step runs there (marked rows are drawn fresh) and that report goes.
 3. The gate simplified to fractional-weight variants of the outer-step gate's logistic arms, the example run by
    R CMD check and a tinytest: the same.
 4. The per-row marks built by S2, setSigma left out: the same, and S2.
@@ -1460,7 +1466,8 @@ Each item of the proof's "Changes the design needs", and where it is built:
     rows and the pseudo-prior route for rows that re-enter. The note's own item 12, written before the ruling,
     recommends refusing setData and setState at fractional shapes as the other setters were to be refused;
     dec-B607 ruled otherwise, and nothing is refused: every setter and setState is taken at fractional shapes, its
-    marked rows served by the step from their installed values, and the help says when that is exact. When S1
+    marked rows served by the step from their installed values (drawn fresh since dec-A581 call 1, ratified by the maintainer 2026-12-16), and the
+    help says when that is exact. When S1
     moves the note into the tree it brings every passage that still says so up to the ruling (its summary, the
     setters section, Corollary "Fractional-shape marked rows"' closing sentence, its table of results, item 12 and
     the second question to the maintainer, which gains the ruling's words), and adds the scope note. The narrowing
@@ -1795,8 +1802,9 @@ tools/check-win-drift.R, verify-anchors and air: OK.
 
 Calls made in the second fix round, each with its alternative:
 
-28. A current point log f cannot decide (S2, once ruled). A marked fractional row is served by the step from its
-    installed omega, so a shape drop of about 4e4 or more (setData, setWeights, setModel) leaves omega near b_old /
+28. A current point log f cannot decide (S2, once ruled). [Superseded for marked rows by dec-A581 call 1, ratified by the maintainer 2026-12-16: a
+    marked row is drawn fresh, so only an unmarked row steps from its installed omega.] A marked fractional row is
+    served by the step from its installed omega, so a shape drop of about 4e4 or more (setData, setWeights, setModel) leaves omega near b_old /
     4, past the decided range, and setState can install such an omega; every step is then a close call and the row
     never moves. Candidates:
     (a) keep x, as built: no cost, every step a close call, counted and warned, the row stuck for the chain;
