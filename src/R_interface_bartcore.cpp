@@ -6602,8 +6602,10 @@ long totalCloseCalls(const bartcore::SamplerBase& sampler) {
 
 void attachCloseCalls(SEXP target, long closeCalls) {
   if (closeCalls == 0) return;
-  Rf_setAttrib(target, Rf_install("close.calls"),
-               Rf_ScalarReal(static_cast<double>(closeCalls)));
+  SEXP closeCallsExpr =
+    PROTECT(Rf_ScalarReal(static_cast<double>(closeCalls)));
+  Rf_setAttrib(target, Rf_install("close.calls"), closeCallsExpr);
+  UNPROTECT(1);
 }
 
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler) {
