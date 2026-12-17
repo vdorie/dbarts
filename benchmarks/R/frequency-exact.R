@@ -22,7 +22,8 @@
 #                the sum of units forced on both fits
 #   multinomial  the K softmax forests the same way
 #   binomial     cbind(k, f) at row weight v against two adjacent rows of
-#                logistic counts v k and v f, within 1e-12, 0 < k < n
+#                logistic counts v k and v f, within 1e-12, 0 < k < n, the
+#                sum of units forced on both fits
 #   sigma        one leaf (a constant predictor) under real weights: sigma's
 #                draws against its exact posterior, the leaf integrated out
 #                in closed form and sigma^2 on a grid, by batch-means z
@@ -155,6 +156,19 @@ expansionPair <- function(response, ..., weights.type = "frequency") {
   )
 }
 
+# A row's Polya-Gamma latent is drawn by a rule that reads its whole shape, so
+# a weighted row and its copies can take different exact draws: past a shape of
+# about 64 the row steps from its last value, and at large log-odds a row takes
+# one rejection draw of its whole shape. The sum of unit draws, forced on both
+# fits of the nbinom and binomial arms, draws them the same way.
+forceSplit <- function(sampler) {
+  dbarts:::setLatentMethod(sampler, "split")
+  sampler
+}
+splitPair <- function(pair) {
+  lapply(pair, forceSplit)
+}
+
 runExpansionArm <- function(label, pair, tol = 1e-12) {
   drawForDraw(
     label,
@@ -217,16 +231,6 @@ if ("hetero" %in% arms) {
   runExpansionArm("hetero", expansionPair(y, n.trees = 20L, variance = TRUE))
 }
 if ("nbinom" %in% arms) {
-  # A row's Polya-Gamma latent is drawn by a rule that reads its whole shape,
-  # w (y + r) for a row of count w and y + r for each copy, so the two can take
-  # different exact draws (past shape 64 the row steps from its last value).
-  # The sum of unit draws, forced on both fits, draws them the same way.
-  splitPair <- function(pair) {
-    for (sampler in pair) {
-      dbarts:::setLatentMethod(sampler, "split")
-    }
-    pair
-  }
   counts <- rnbinom(n, size = 3, mu = exp(1 + x[, 1L]))
   runExpansionArm(
     "nbinom",
@@ -270,7 +274,7 @@ if ("binomial" %in% arms) {
   pairRows <- rep(seq_len(n), each = 2L)
   drawForDraw(
     "binomial",
-    dbarts(
+    forceSplit(dbarts(
       x,
       cbind(successes, failures),
       family = binomial,
@@ -278,8 +282,8 @@ if ("binomial" %in% arms) {
       control = drawControl,
       seed = 9L,
       n.trees = 20L
-    ),
-    dbarts(
+    )),
+    forceSplit(dbarts(
       x[pairRows, , drop = FALSE],
       rep(c(1, 0), n),
       family = "logistic",
@@ -290,7 +294,7 @@ if ("binomial" %in% arms) {
       control = drawControl,
       seed = 9L,
       n.trees = 20L
-    ),
+    )),
     seq_len(n),
     seq.int(1L, 2L * n, by = 2L),
     1e-12
