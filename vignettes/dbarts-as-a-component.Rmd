@@ -265,7 +265,7 @@ logLik <- function(theta) {
     dnorm(theta, 0, 1, log = TRUE)
 }
 
-current <- sA$data@x[, "theta"]
+current <- model.frame(sA$data)$theta
 proposal <- current + rnorm(nJ, 0, 0.5)
 wanted <- log(runif(nJ)) < logLik(proposal) - logLik(current)
 # install only the wanted rows; a declined install is a rejection

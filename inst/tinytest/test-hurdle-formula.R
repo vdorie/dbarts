@@ -241,3 +241,22 @@ expect_null(parts$zero@offset)
 expect_null(attr(parts$zero, "offset.argument"))
 expect_false(is.null(attr(attr(parts$positive@x, "terms"), "offset")))
 expect_identical(parts$positive@offset, offsetData@offset[offsetData@y > 0])
+
+# --- a part's data carry no na.action ------------------------------------------
+# the rows the action dropped are gone from both parts, which would index the
+# user's rows wrongly
+dropped <- dOffset
+dropped$a[2L] <- NA
+droppedData <- dbartsData(
+  y ~ a + b + offset(o),
+  dropped,
+  na.action = na.omit,
+  keep.data = FALSE
+)
+expect_false(is.null(droppedData@na.action))
+droppedParts <- dbarts:::hurdlePartData(
+  droppedData,
+  dbarts:::splitHurdleResponse(dbarts:::dataResponse(droppedData))
+)
+expect_null(droppedParts$zero@na.action)
+expect_null(droppedParts$positive@na.action)

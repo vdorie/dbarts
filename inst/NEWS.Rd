@@ -129,6 +129,10 @@
             \code{keep.data = FALSE} keeps the matrix and the response in
             the object instead, as before, and so does a build whose
             formula, weights or offset draw random numbers.
+            A sampler's data hold the model frame, which its setters
+            write; its \code{x}, \code{y}, \code{weights} and
+            \code{offset} slots no longer hold the matrix and the
+            response: \code{model.frame(sampler$data)} returns them.
       \item Writing a sampler's \code{data} field
             (\code{sampler$data <- newData}) is an error naming
             \code{$setData}: in 0.9-34 the write changed only the R-side

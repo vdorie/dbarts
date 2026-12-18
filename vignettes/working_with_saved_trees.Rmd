@@ -65,6 +65,9 @@ bartFit <- bart(
 The extract function accepts as a `type` the value `"trees"`. If present, the arguments `chainNums`, `sampleNums`, and/or `treeNums` can be used to extract only a subset of trees, and `forest` selects among a fit's forests (a single index, a vector, or the default of every forest) on a fit with more than one, such as a Bayesian causal forest or a multinomial fit itself. On such a fit the `forest` column of the result is a factor whose levels are the forests' labels, in forest order (`forest1`, `forest2` and so on for a forest with none), so that `trees$forest == "z"` selects a forest and `as.integer(trees$forest)` gives its position.
 ```{r extractTrees}
 trees <- dbarts::extract(bartFit, "trees")
+
+# the variable a node's `var` indexes, in order
+variableNames <- colnames(dbarts::extract(bartFit, "varcount"))
 ```
 
 ## Flattened Trees
@@ -84,7 +87,7 @@ The columns refer to:
 * `missing` - present when any predictor has missing values: `"L"`/`"R"` giving the branch an `NA` on the split variable follows; `NA` where the rule has no missing values to route
 * `beta.<column>` - one per covariate designated by a `linear` or `gp` leaf prior, holding that leaf's coefficient; `NA` on internal nodes, absent entirely under the default constant leaf
 
-The mapping between the values of `var` and the variable names can be looked up in the internal copy of the data that the sampler stores. This can be found in a fitted model as the element `fit$data@x`, as seen below.
+The mapping between the values of `var` and the variable names is the order of the columns of `extract(fit, "varcount")`, so `colnames(extract(fit, "varcount"))[var]` names the variable a node splits on, as seen below.
 
 ## Categorical Splits
 
@@ -107,7 +110,7 @@ print(subset(catTrees, var != -1))
 
 ## Ordered Factors
 
-An ordered factor is cut between its levels, so its split is read by level name. `directions` has one `"L"`/`"R"` character per level, as it does for an unordered factor, and `value` counts the levels from 1, as `as.integer(x)` does: observations with `as.integer(x) <= value` go left, and `levels(x)[floor(value)]` is the last level that goes left. The sampler itself stores an ordered factor's level codes and cut points counting from 0, as `fit$data@x` and `fit$data@cutPoints` show, so `value` is one more than the cut point stored there; `plotTree` labels the rule with the level, as in `size <= medium`.
+An ordered factor is cut between its levels, so its split is read by level name. `directions` has one `"L"`/`"R"` character per level, as it does for an unordered factor, and `value` counts the levels from 1, as `as.integer(x)` does: observations with `as.integer(x) <= value` go left, and `levels(x)[floor(value)]` is the last level that goes left. The sampler itself stores an ordered factor's level codes and cut points counting from 0, as `fit$data@cutPoints` shows, so `value` is one more than the cut point stored there; `plotTree` labels the rule with the level, as in `size <= medium`.
 
 ```{r orderedSplits}
 set.seed(78)
@@ -133,7 +136,7 @@ A useful technique for processing trees is [recursion](https://en.wikipedia.org/
 ```{r rebuildTrees}
 # Turns a flattened tree data frame into a list of lists, or a "natural" tree
 # structure.
-rebuildTree <- function(tree, object) {
+rebuildTree <- function(tree, variableNames) {
     # A linear leaf's beta.<column> columns ride along automatically; a
     # constant leaf has none.
     slopeColumns <- names(tree)[startsWith(names(tree), "beta.")]
@@ -173,15 +176,13 @@ rebuildTree <- function(tree, object) {
 
         return(node)
     }
-    variableNames <- colnames(object$fit$data@x)
-
     result <- rebuildTreeRecurse(tree)
     result$n_nodes <- NULL
     return(result)
 }
 
 treeOfInterest <- subset(trees, chain == 1 & sample == 3 & tree == 1)
-print(rebuildTree(treeOfInterest, bartFit))
+print(rebuildTree(treeOfInterest, variableNames))
 ```
 
 Under a `linear` leaf prior, the same function attaches each leaf's slopes as `$beta`:
@@ -199,7 +200,7 @@ linearFit <- dbarts(
     n.trees = 3L)
 invisible(linearFit$run())
 linearTrees <- subset(linearFit$getTrees(), sample == 1 & tree == 1)
-print(rebuildTree(linearTrees, list(fit = linearFit)))
+print(rebuildTree(linearTrees, c("x1.lin", "x2.lin")))
 ```
 
 Using a `by` statement, it is possible to "rebuild" all trees at once:
@@ -208,7 +209,7 @@ allTrees <- by(
     data    = trees,
     INDICES = trees[,c("chain", "sample", "tree")],
     FUN     = rebuildTree, 
-    object  = bartFit)
+    variableNames = variableNames)
 
 # One way to index the result of this:
 #    allTrees[chain = "1", sample = "2", tree = "3"]
@@ -224,7 +225,7 @@ bartFit$fit$plotTree(chainNum = 1, sampleNum = 3, treeNum = 1)
 
 ## Getting Tree Predictions
 
-The following function traverses a flattened tree, splits observations while going down the branches, and populates a vector giving the predicted value of that tree on input data. It requires data in the same format as the fitted bart model so that it can evaluate the splits. As written it assumes an ordinal split and a constant leaf; a categorical split's condition instead reads `directions`, and a column of an ordered factor, which `data@x` holds as level codes from 0 where `value` counts from 1, is named in `orderedColumns`, and a linear or gp leaf's fitted value depends on the leaf's covariates rather than being a single number - use `predict` for those.
+The following function traverses a flattened tree, splits observations while going down the branches, and populates a vector giving the predicted value of that tree on input data. It requires data in the same format as the fitted bart model so that it can evaluate the splits. As written it assumes an ordinal split and a constant leaf; a categorical split's condition instead reads `directions`, and a column of an ordered factor, which the sampler holds as level codes from 0 where `value` counts from 1 (`as.integer()` of the factor counts from 1), is named in `orderedColumns`, and a linear or gp leaf's fitted value depends on the leaf's covariates rather than being a single number - use `predict` for those.
 
 ```{r getPredictionsForTree}
 getPredictionsForTree <- function(tree, x, orderedColumns = integer(0)) {
@@ -256,7 +257,7 @@ getPredictionsForTree <- function(tree, x, orderedColumns = integer(0)) {
     return(predictions)
 }
 
-getPredictionsForTree(treeOfInterest, bartFit$fit$data@x[1:5,])
+getPredictionsForTree(treeOfInterest, as.matrix(data[1:5, variableNames]))
 ```
 
 A `by` statement can be used to obtain all predictions for all trees.
@@ -345,8 +346,7 @@ observeInteractions <- function(node, ...) {
     return(NULL)
 }
 
-numVariables  <- ncol(bartFit$fit$data@x)
-variableNames <- colnames(bartFit$fit$data@x)
+numVariables  <- length(variableNames)
 
 # Define this as an environment as they are mutable
 interactionData <- list2env(list(
