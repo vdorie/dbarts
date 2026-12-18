@@ -874,7 +874,7 @@ dec-B593's.
 |---|---|---|---|---|
 | S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 planned; about 3,620 built (1.7 times) | 29.5 planned |
 | S2a | the per-row marks, family-neutral, at every setter and restore of the list, the C API's per-chain setOffset included; copied with the sampler, never state, cleared only after the row's draw; snapshotted and restored with the latents on the two paths that restore every row; their tests (each setter's mark set, a behavioral test on a threaded run, copies, cancels, the two restore paths). Nothing reads them until S2 wires the step, so no draw moves | engine, neutral (one review that runs mutants, as S1 took), landing first on the branch | 420 | 6.5 |
-| S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the threaded behavioral test S2a leaves to it (after the chain view's setOffset on one chain, that chain's route-step count zero for the next sweep while another chain's rows step); the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart, bart2 and rbart from the summed count under the internal flag) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
+| S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the threaded behavioral test S2a leaves to it (after the chain view's setOffset on one chain, that chain's route-step count zero for the next sweep while another chain's rows step); the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart and bart2 from the summed count, run()'s own warnings muffled by a handler) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
 | S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows drawn fresh by S2's rule (dec-A581 call 1, ratified by the maintainer 2026-12-16); setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
 | S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 13's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
 | S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the three calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B740's one-time warning naming the projected sweep time in place of the count cap (board item count-time-warning), read from the route's and the sum's per-row costs, multinomial totals included, the negative binomial table's bound kept, with its tests and help; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 640 | 10 |
@@ -2008,3 +2008,112 @@ returned READY AFTER LISTED FIXES. Each finding and what changed:
   setter-kept flag), N6 (psi from this sweep's fits after the move and the hook), N7 (the region's upper edge told to
   the maintainer when S2 lands): all taken (Steps; The per-row rule; Calls left open; Setters and marked rows).
 
+
+## S2 as built
+
+Built 2026-12-14 to 2026-12-17 on branch approximate-draws-s2, from S2a's tip, to the S2 row and the ruling of
+2026-12-15 (dec-B954) in three parts: the exact draws, uncalled ([pgdraw.hpp](../../src/bartcore/pgdraw.hpp),
+[pgbounds.hpp](../../src/bartcore/pgbounds.hpp)); the step completed and timed
+([pgstep.hpp](../../src/bartcore/pgstep.hpp), [pgdensity.hpp](../../src/bartcore/pgdensity.hpp)); and the rule
+wired into LogisticResponse and NBResponse through one per-row draw,
+[`PolyaGammaRows`](../../src/bartcore/pgrows.hpp), with the counts, the warning, the switch and the gates. Marked
+rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-12-16).
+
+### The second-order forms' shape cutoff
+
+dec-A581 call 7, the maintainer's ruling (b) of 2026-12-16: the second-order node forms the floor fix added (for W0 <
+1 and for the lean target) are prepared only at shapes of at least 1e5
+([`kSecondOrderMinShape`](../../src/bartcore/pgdensity.hpp)); below it every node takes the older forms, as before the
+fix. No new proof is claimed: each form carries its own enclosure, so the line is set by cost alone
+([nonlean.tex](../design/approximate-draws-proof/nonlean.tex), Ranges). Below the line the older forms' step floor is
+at most 9.48e-12 (just below 1e5, |psi| 0), under the gate's 2.3e-11. The cutoff is pinned from both sides in
+tests/cpp ([`testSecondOrderShapeGate`](../../tests/cpp/test_pgdensity.cpp)): the literal 1e5; one ulp below it, at
+|psi| 0 and 2.01, neither form prepared and the saddle's node in the older form; at it, the second-order form or the
+lean one; and the older forms' floor just below it. The node-form test maps its table's forms to the older ones below
+the line, and the coefficient tests prepare the forms at any shape through
+[`TestPeer`](../../tests/cpp/test_peer.hpp). Mutants, each killed: the gate made strict (killed by the form check at
+1e5 and the floor pins), the constant one ulp below 1e5 and moved to 1e4 or 2e5 (the literal pin; 2e5 also the floor
+pins), the gate removed (the node-form test and the form check below), and two of the second-order coefficients'
+mutants (the coefficient tests at shape 1).
+
+The cost, re-timed on the x86 box on one core (the region kernel's running chain of steps a row, two rounds, the
+median ratio of the step's cost to the tree before the floor fix over the 77 cells below shape 1e5):
+
+| tree | step's cost below 1e5, median (largest) | at 1e5 and 2e5 | the evaluator at level 0 / 1 / 2, b 64 and 1e4 |
+| --- | --- | --- | --- |
+| after the floor fix, forms at every shape | +4.8% and +5.1% (+8.8%) | +6.4% to +6.6% | +3 to +8% / +2% / +1% |
+| with the cutoff | +3.2% and +3.2% (+7.1%) | +6.4% to +6.7% | 0% / +1% / +1% |
+
+The cutoff recovers about a third of the floor fix's cost below 1e5: 0.3 to 0.46 of it at shapes 64 to 1,000 (at
+shape 96, |psi| 0, 27.21 us a step before, 29.61 after, 27.60 with the cutoff), 0.2 to 0.28 at 2,000 to 20,000 and
+0.08 at 50,000. The rest is not the forms' preparation or their branches: the evaluator's cells at level 0 are back
+to their time before the fix, and two layout variants (both branches marked unlikely; that and the forms kept out of
+line) recover nothing more, at +3.5% and +4.1% against the cutoff's +3.3% in the same session. The box ran another
+process on its other cores throughout; the two rounds agree to 0.3 points.
+
+### Simulation-based calibration of the step arms: sizing
+
+No main run in S2; the arms' rows in [sbc.yaml](../../.github/workflows/sbc.yaml) are sized here. Each arm asks one
+question: with the step forced at every unmarked row, are the posterior draws of f (its average and five test points)
+calibrated against the prior that generated the data? The verdict is the ecdf band at the matrix's level, 0.05/96. Its
+power was simulated at L 150 for a posterior shifted by d of its standard deviations or scaled by c, 1,000 Monte Carlo
+replications a cell:
+
+| R | band half-width | d 0.2 | d 0.3 | d 0.4 | d 0.5 | c 0.8 | c 1.3 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | 0.198 | 0.04 | 0.18 | 0.46 | 0.77 | 0.01 | 0.00 |
+| 150 | 0.157 | 0.09 | 0.36 | 0.76 | 0.97 | 0.01 | 0.01 |
+| 200 | 0.139 | 0.16 | 0.55 | 0.93 | 0.99 | 0.02 | 0.01 |
+| 300 | 0.115 | 0.25 | 0.81 | 0.99 | 1.00 | 0.03 | 0.03 |
+| 400 | 0.098 | 0.44 | 0.96 | 1.00 | 1.00 | 0.10 | 0.13 |
+
+The smallest difference that would change a decision is taken as a shift of 0.4 posterior standard deviations, where a
+95% interval covers 93.2% (0.5: 92.1%). R 200 resolves it 93% of the time and R 150 76%, so both arms run at R 200, the
+matrix's size. The band almost never sees a scale error of 20 to 30% at any affordable R; the joint-distribution
+checks and the exact gates carry those. The burn and thin come from an 8000-sweep ladder over 24 prior-drawn datasets
+an arm, on one x86 core: neither shows a transient past the first 400-sweep block (mean signed z by block within 0.6
+of zero throughout; mean |z| flat, about 1.3 for logistic and 3.1 for binomial, the block error's inflation at its
+lags), so the burn is 4,000 sweeps, ten times that block; the worst first lag under ACF 0.1 is 18 for logistic (f's
+average) and 113 for binomial (a test point; median over datasets 10 to 26), cleared by thin 20 and 120.
+
+| arm | R, L, burn, thin | sweeps a replication | seconds a replication, one x86 core | core-hours | jobs |
+| --- | --- | --- | --- | --- | --- |
+| logistic-step | 200, 150, 4,000, 20 | 7,000 | 61 | 3.4 | 2 chunks of 100 |
+| binomial-step | 200, 150, 4,000, 120 | 22,000 | 145 | 8.1 | 5 chunks of 40 |
+
+Together 11.5 core-hours, under the plan's 20; at the earlier default burn of 72,000 sweeps and thin 30 they would have
+been 38 and 29. A chunk is about 100 minutes on the x86 core, inside the step's 200-minute limit at a runner 1.6 times
+slower. A sequential stop does not fit the gate, whose band needs its R fixed in advance; it applies to the follow-up
+of a FLAG by hand (a fresh seed, stopped when the flag either repeats or clears) and to the ladder.
+
+### The per-push Polya-Gamma job
+
+The polya-gamma-latents job of [exact-gates.yaml](../../.github/workflows/exact-gates.yaml) may spend at most 45 minutes
+of one x86 core on its arms. Timed one by one on that core at the tip, quick mode:
+
+| arm | minutes | entries of the mutation battery only it kills | where it runs |
+| --- | --- | --- | --- |
+| probit-k-scale-exact.R logistic route pure | 52.6 | none: its one entry, m101, also fails the pgrows suite | weekly, quick mode, a job of its own |
+| probit-k-scale-exact.R logistic route mixed | 8.5 | none | each push; weekly in full mode |
+| probit-k-scale-exact.R logistic route counts | 7.5 | none | each push; weekly in full mode |
+| probit-k-scale-exact.R logistic counts-rule | 3.0 (full mode 9.7) | none | each push; weekly in full mode |
+| logistic-reference.R latent | 2.7 (full mode 29.1) | none | each push; weekly in full mode |
+
+No arm is the only killer of an entry. Of the battery's entries for S2 (m93 to m101) only m101 names one of these arms,
+the route's pure arm, and at the tip it also fails the pgrows suite of tests/cpp, which runs on each push; every other
+entry names a tests/cpp suite. Moving the costliest arm, the route's pure arm, leaves 21.7 minutes, so it alone moves;
+it runs weekly in quick mode, as full mode would take about 3.5 hours. The arms now run one a line, so the weekly
+run's limit applies to each: the route's pure, mixed and counts arms as one line would have taken about 4.5 hours in
+full mode against its 60-minute limit, now 90.
+
+### Gates at the tip
+
+At the tip, whose src/, R/ and inst/ are those of the cutoff's commit: tests/cpp in full, plain, passed on arm64 (11
+minutes) and under ASan and UBSan on the x86 box (40 minutes, no report); the shipped install, the whole tinytest
+suite (47,722 results, none failed) and the lint chain passed; the reference install's three equivalence harnesses
+are bitwise on their recorded baselines and the six snapshot files pass, so no recorded draw moved; the mutation
+battery's anchors resolve. The battery's entries m93 to m98 and m101 were rerun on the box at the tip, every killer
+logged in full: m93 to m98 are killed by each killer they name, m96's joint-distribution check by an error (the
+mutant's simulator draws counts past the family's limit) rather than by its statistics. m101's pgrows killer fails at
+the tip (run apart from the battery); its other killer, the route's pure arm, was still running under the mutant
+after three and a half hours, against 53 minutes clean.
