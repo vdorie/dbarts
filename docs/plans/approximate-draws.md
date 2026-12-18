@@ -1426,7 +1426,8 @@ orchestrator disposed them:
 6. Nothing refused at fractional setters; the note's passages brought up to the ruling on its move:
    [The proof's changes](#the-proofs-changes), item 12.
 7. Tests for the marks, copies, cancels, the K table, the pseudo-prior example and setData: the gates.
-8. The close-call warning once, through an internal flag the fit creators set: the route (the decision).
+8. The close-call warning once, from the fit creators' summed count, run()'s own warnings muffled by a handler: the
+   route (the decision).
 9. The sizing's arithmetic, item by item, the cache shown apart: [What is built](#what-is-built).
 10. The forced-method refusals worded as open calls: the route, [Real shapes](#real-shapes), S5.
 11. The five double-double functions all needed by the lead, cache or not: the route (the cache).
@@ -2019,6 +2020,12 @@ wired into LogisticResponse and NBResponse through one per-row draw,
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp), with the counts, the warning, the switch and the gates. Marked
 rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-12-16).
 
+F18 was built with it (8d6bb1717): a gp leaf holding a row whose noise variance sigma^2 / omega overflows, an omega
+below about 5.6e-309, scores and draws that leaf in precision form, on the rows' square-root precisions, where the
+noise form gives NaN; every other leaf scores and draws as before. tests/cpp pins it
+([`testGPLeafOverflowingNoise`](../../tests/cpp/test_model.cpp)), and the battery's m99 and m100 name its suite as
+their killer.
+
 ### The second-order forms' shape cutoff
 
 dec-A581 call 7, the maintainer's ruling (b) of 2026-12-16: the second-order node forms the floor fix added (for W0 <
@@ -2069,8 +2076,14 @@ replications a cell:
 
 The smallest difference that would change a decision is taken as a shift of 0.4 posterior standard deviations, where a
 95% interval covers 93.2% (0.5: 92.1%). R 200 resolves it 93% of the time and R 150 76%, so both arms run at R 200, the
-matrix's size. The band almost never sees a scale error of 20 to 30% at any affordable R; the joint-distribution
-checks and the exact gates carry those. The burn and thin come from an 8000-sweep ladder over 24 prior-drawn datasets
+matrix's size. The band almost never sees a scale error of 20 to 30% at any affordable R, and a posterior 20% too
+narrow costs a 95% interval more (it covers 88.3%) than the 0.4 shift does. So the two arms flag a functional too
+when the share of its ranks in the outer tenth, against its uniform share, fails an exact binomial test at the same
+0.05/96, as sbc.R pairs a chi-square with the band for probit-k: at R 200 that flags a posterior 20% too narrow 52%
+of the time (83% at R 300) and 30% too wide 41%, with a false alarm rate of 0.0003, at no added cost (the final
+review's simulation). Neither arm runs the forced step where the rule steps: their rows' shapes are 1 and 2 to 20,
+where the rule steps from about 200 up. Correctness at those shapes rests on tests/cpp's chains of steps at each
+shape and psi (the pgfreed suite) and on the exact gates. The burn and thin come from an 8000-sweep ladder over 24 prior-drawn datasets
 an arm, on one x86 core: neither shows a transient past the first 400-sweep block (mean signed z by block within 0.6
 of zero throughout; mean |z| flat, about 1.3 for logistic and 3.1 for binomial, the block error's inflation at its
 lags), so the burn is 4,000 sweeps, ten times that block; the worst first lag under ACF 0.1 is 18 for logistic (f's
@@ -2109,7 +2122,8 @@ full mode against its 60-minute limit, now 90.
 ### Gates at the tip
 
 At the tip, whose src/, R/ and inst/ are those of the cutoff's commit: tests/cpp in full, plain, passed on arm64 (11
-minutes) and under ASan and UBSan on the x86 box (40 minutes, no report); the shipped install, the whole tinytest
+minutes) and under ASan and UBSan on the x86 box (40 minutes, no report; run from a copy of the cutoff's tree,
+42d944997, whose src/ and tests/cpp are the tip's, so its log names no later sha); the shipped install, the whole tinytest
 suite (47,722 results, none failed) and the lint chain passed; the reference install's three equivalence harnesses
 are bitwise on their recorded baselines and the six snapshot files pass, so no recorded draw moved; the mutation
 battery's anchors resolve. The battery's entries m93 to m98 and m101 were rerun on the box at the tip, every killer

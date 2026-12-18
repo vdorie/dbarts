@@ -61,7 +61,8 @@ step still undecided is a close call: the row keeps its value, and the call is c
 warns). The chance of a close call at a step is at most the floor, twice the enclosure's half-width (the four
 densities' radii and the sum's rounding) plus the thresholds' slack and the uniform's grain
 ([`stepFloor`](../../src/bartcore/pgstep.hpp)); measured at the pins up to shape 1e6 it is at most 4.86e-12,
-against the gate's 2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
+and over shapes and psi between the pins at most 9.48e-12, just below shape 1e5 at psi 0, where the older forms of
+the density's nodes still serve; both are under the gate's 2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
 [`decideStep`](../../src/bartcore/pgstep.hpp) its decision. Where the K rule finds no K up to 2^20, as at |psi|
 1e6, the proposal takes [`kCappedTerms`](../../src/bartcore/pgdensity.hpp), 1,024 terms; a row whose psi^2 / 2 is
 not finite has no proposal, and its step is a close call.
