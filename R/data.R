@@ -2743,7 +2743,8 @@ resolveClassificationFamily <- function(
   splitMultinomialMessage = FALSE,
   allowOrdinal = FALSE,
   shownFamily = family,
-  door = "dbarts()"
+  door = "dbarts()",
+  response = "y"
 ) {
   responseType <- data@response.type
   K <- data@response.n.levels
@@ -2840,7 +2841,78 @@ resolveClassificationFamily <- function(
       "(family = \"auto\" fits probit)"
     )
   }
+  if (responseType == "character" && K == 2L) {
+    stop(
+      characterResponseMessage(data@response.levels, response),
+      call. = FALSE
+    )
+  }
   family
+}
+
+## The refusal of a two-value character response in a binary fit, written from
+## its values: a character vector does not say which value is the success, and
+## its sort order, which depends on the locale, would decide. 'levels' are the
+## two values, listed in code point order so the message is the same in every
+## locale, and 'response' is the response as the caller wrote
+## it.
+characterResponseMessage <- function(levels, response = "y") {
+  code <- function(x) paste0(deparse(x), collapse = "")
+  levels <- sort(levels, method = "radix")
+  paste0(
+    "the response must be binary, and a character response does not say ",
+    "which value is the success: write factor(",
+    response,
+    ", levels = ",
+    code(rev(levels)),
+    ") if ",
+    code(levels[1L]),
+    " is the success, or factor(",
+    response,
+    ", levels = ",
+    code(levels),
+    ") if ",
+    code(levels[2L]),
+    " is, or 0/1"
+  )
+}
+
+## The response as a call wrote it, for a message: the left side of a formula,
+## else the argument y where it is a name or a short call, else "y".
+responseWrittenAs <- function(matchedCall, env = parent.frame()) {
+  short <- function(expr) {
+    text <- paste0(deparse(expr), collapse = "")
+    if (nchar(text) <= 60L && !grepl("<", text, fixed = TRUE)) text else NULL
+  }
+  fit <- matchedCall[["formula"]]
+  if (is.symbol(fit)) {
+    fit <- tryCatch(eval(fit, env), error = function(e) NULL)
+  }
+  if (
+    (is.call(fit) && identical(fit[[1L]], as.symbol("~"))) ||
+      inherits(fit, "formula")
+  ) {
+    if (length(fit) == 3L) {
+      left <- short(fit[[2L]])
+      return(if (is.null(left)) "y" else left)
+    }
+    return("y")
+  }
+  # the x/y form: the response is the second argument, named y or, as bart()
+  # and dbarts() take it, in the place of data
+  y <- if (!is.null(matchedCall[["y"]])) {
+    matchedCall[["y"]]
+  } else {
+    matchedCall[["data"]]
+  }
+  if (
+    (is.symbol(y) || is.call(y)) &&
+      !is.null(short(y)) &&
+      is.character(tryCatch(eval(y, env), error = function(e) NULL))
+  ) {
+    return(short(y))
+  }
+  "y"
 }
 
 # Resolve the ordered category structure for an ordinal (cumulative-probit) fit

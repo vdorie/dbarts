@@ -365,6 +365,14 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item A response of two character values to \code{bart},
+            \code{dbarts}, \code{xbart} or \code{rbart_vi} is refused,
+            with a message that writes the two \code{factor()} calls and
+            0/1 from its values. Which value was the success had been
+            taken from the sort order, which depends on the locale, with
+            no message; 0.9-34 stopped on such a response. A factor (its
+            second level the success, as \code{glm}), a logical and 0/1
+            fit as before.
       \item \code{dbartsControl()} puts an attribute on each of
             \code{verbose}, \code{keepFits}, \code{keepTrees},
             \code{n.burn} and \code{n.threads} that its call leaves out,
