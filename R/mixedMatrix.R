@@ -84,10 +84,10 @@ sparseColumnMissingRows <- function(column) {
     if (!methods::.hasSlot(column, "x")) {
       return(integer(0L))
     }
-    return(as.integer(column@i[is.na(column@x)]))
+    return(as.integer(column@i[is.na(sparseValues(column))]))
   }
   if (methods::.hasSlot(column, "x")) {
-    return(unique(column@i[is.na(column@x)] + 1L))
+    return(unique(column@i[is.na(sparseValues(column))] + 1L))
   }
   integer(0L)
 }
@@ -164,7 +164,7 @@ sparseColumnSlices <- function(column, name, numObservations) {
       )
     }
     values <- if (methods::.hasSlot(column, "x")) {
-      as.double(column@x)
+      as.double(sparseValues(column))
     } else {
       rep_len(1.0, length(column@i))
     }
@@ -193,7 +193,7 @@ sparseColumnSlices <- function(column, name, numObservations) {
   for (k in seq_len(ncol(column))) {
     range <- seq.int(column@p[k] + 1L, length.out = columnNnz[k])
     i[[k]] <- column@i[range]
-    values[[k]] <- column@x[range]
+    values[[k]] <- sparseValues(column)[range]
   }
   columnNames <- paste(
     name,
@@ -442,7 +442,7 @@ as.matrix.dbartsMixedMatrix <- function(x, ...) {
   if (any(!denseColumns)) {
     p <- x$sparse@p
     rowIndex <- x$sparse@i
-    values <- x$sparse@x
+    values <- sparseValues(x$sparse)
     for (j in which(!denseColumns)) {
       k <- -x$map[j]
       implicitValue <- if (!is.na(x$sparseReference[k])) {
@@ -520,7 +520,11 @@ sparseBlockColumn <- function(sparse, rank, implicit) {
     sparse@p[rank] + 1L,
     length.out = sparse@p[rank + 1L] - sparse@p[rank]
   )
-  list(implicit = implicit, i = sparse@i[entries], x = sparse@x[entries])
+  list(
+    implicit = implicit,
+    i = sparse@i[entries],
+    x = sparseValues(sparse)[entries]
+  )
 }
 
 ## Column k (1-based) of a replacement block, described by its storage: a
@@ -613,7 +617,11 @@ replaceSparseColumn <- function(sparse, rank, implicit, values) {
   suffix <- if (end < numEntries) seq.int(end + 1L, numEntries) else integer(0)
 
   sparse@i <- c(sparse@i[prefix], newRows, sparse@i[suffix])
-  sparse@x <- c(sparse@x[prefix], newValues, sparse@x[suffix])
+  sparseValues(sparse) <- c(
+    sparseValues(sparse)[prefix],
+    newValues,
+    sparseValues(sparse)[suffix]
+  )
   shifted <- seq.int(rank + 1L, length(sparse@p))
   sparse@p[shifted] <-
     sparse@p[shifted] + (length(newRows) - (end - start))
@@ -644,7 +652,7 @@ replaceSparseColumns <- function(sparse, ranks, implicits, values) {
       end <- sparse@p[k + 1L]
       keep <- if (end > start) seq.int(start + 1L, end) else integer(0)
       entryRows[[k]] <- sparse@i[keep]
-      entryValues[[k]] <- sparse@x[keep]
+      entryValues[[k]] <- sparseValues(sparse)[keep]
     } else {
       entries <- sparseEntriesForColumn(
         values[[index]],
@@ -657,7 +665,7 @@ replaceSparseColumns <- function(sparse, ranks, implicits, values) {
     counts[k] <- length(entryRows[[k]])
   }
   sparse@i <- as.integer(unlist(entryRows, use.names = FALSE))
-  sparse@x <- as.double(unlist(entryValues, use.names = FALSE))
+  sparseValues(sparse) <- as.double(unlist(entryValues, use.names = FALSE))
   sparse@p <- as.integer(c(0L, cumsum(counts)))
   # any cached factorization describes the pre-change values
   sparse@factors <- list()

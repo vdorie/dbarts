@@ -894,7 +894,10 @@ maskedMade <- built(dbarts(
   family = "probit",
   control = printControl(verbose = TRUE)
 ))
-expect_identical(sum(maskedMade$sampler$data@weights == 0), length(out))
+expect_identical(
+  sum(model.weights(model.frame(maskedMade$sampler$data)) == 0),
+  length(out)
+)
 expect_null(maskedMade$sampler$activeRows)
 expect_identical(maskedMade$full, maskedFull)
 expect_identical(
@@ -908,7 +911,10 @@ maskedFit <- counted(bartFit(
   family = "probit"
 ))
 # the fit keeps the 0/1 weights it was given beside the rows in
-expect_identical(maskedFit[["weights"]], maskedMade$sampler$data@weights)
+expect_identical(
+  maskedFit[["weights"]],
+  model.weights(model.frame(maskedMade$sampler$data))
+)
 expect_identical(sum(maskedFit[["active"]] == 0), length(out))
 expect_identical(shortOf(printLines(maskedFit)), c(maskedShort, fitFooter))
 expect_identical(fullOf(summaryLines(maskedFit)), maskedFull)

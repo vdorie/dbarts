@@ -605,7 +605,7 @@ sampler.na <- fit.na$fit$copy(TRUE)
 sampler.na$setTestPredictor(naLevel)
 expect_identical(
   sampler.na$data@x.test[, "f"],
-  sampler.na$data@x[, "f"]
+  dbarts:::dataPredictors(sampler.na$data)[, "f"]
 )
 # the indicators route matches its level table the same way
 fit.naInd <- bart(
@@ -637,14 +637,14 @@ sampler.na <- dbarts(
   control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
 )
 expect_true(sampler.na$setPredictor(labels.na, column = "f"))
-codes.na <- extract(sampler.na, "predictors")[, "f"]
+codes.na <- dbarts:::dataPredictorMatrix(sampler.na$data)[, "f"]
 naLevelCode <- match(NA, levels(naLevel$f)) - 1L
 expect_true(is.na(codes.na[2L]))
 expect_false(any(codes.na == naLevelCode, na.rm = TRUE))
 # a factor's own NA level is that level
 expect_true(sampler.na$setPredictor(naLevel$f, column = "f"))
 expect_identical(
-  extract(sampler.na, "predictors")[, "f"],
+  dbarts:::dataPredictorMatrix(sampler.na$data)[, "f"],
   as.double(as.integer(naLevel$f) - 1L)
 )
 # the string "NA" is a label, and this column never saw it

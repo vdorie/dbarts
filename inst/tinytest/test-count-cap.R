@@ -51,7 +51,7 @@ sampler <- dbarts(
   control = control,
   n.trees = 5L
 )
-expect_identical(sampler$data@weights, atCap)
+expect_identical(model.weights(model.frame(sampler$data)), atCap)
 expect_error(
   sampler$setWeights(overCap),
   weightRefusal("$setWeights"),
@@ -64,7 +64,7 @@ expect_error(
   fixed = TRUE
 )
 sampler$setData(dbartsData(x, y, weights = atCap))
-expect_identical(sampler$data@weights, atCap)
+expect_identical(model.weights(model.frame(sampler$data)), atCap)
 
 # --- a fixed nbinom shape at creation; a drawn one at a state install ---
 expect_error(

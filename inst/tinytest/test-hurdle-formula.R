@@ -89,7 +89,7 @@ local({
 
 # --- both parts code the factor against the same levels ----------------------
 designLevels <- function(part) {
-  attr(part$fit$data@x, "factor.levels")
+  dbarts:::predictorAttr(part$fit$data, "factor.levels")
 }
 expect_identical(
   designLevels(fitFormula$positive),

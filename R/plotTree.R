@@ -123,8 +123,8 @@ plotNode <- function(node, sampler, plotPars) {
     } else {
       NA_character_
     }
-    varName <- if (!is.null(colnames(sampler$data@x))) {
-      colnames(sampler$data@x)[node$var[1L]]
+    varName <- if (!is.null(colnames(dataPredictors(sampler$data)))) {
+      colnames(dataPredictors(sampler$data))[node$var[1L]]
     } else {
       NULL
     }
@@ -132,7 +132,7 @@ plotNode <- function(node, sampler, plotPars) {
     # counts the levels from 1, so as.integer(x) <= value replays it
     orderedLevel <- NULL
     if (sampler$data@varTypes[node$var[1L]] == ORDERED_FACTOR_VARIABLE) {
-      levelNames <- attr(sampler$data@x, "factor.levels")[[node$var[1L]]]
+      levelNames <- predictorAttr(sampler$data, "factor.levels")[[node$var[1L]]]
       orderedLevel <- levelNames[floor(node$value[1L])]
     }
     if (!is.null(orderedLevel)) {
@@ -144,7 +144,7 @@ plotNode <- function(node, sampler, plotPars) {
     } else if (!is.na(directions)) {
       # a categorical rule; like the ordinal '<=', the label states the
       # condition for going left
-      factorLevels <- attr(sampler$data@x, "factor.levels")
+      factorLevels <- predictorAttr(sampler$data, "factor.levels")
       levelNames <-
         if (!is.null(factorLevels) && !is.null(factorLevels[[node$var[1L]]])) {
           factorLevels[[node$var[1L]]]

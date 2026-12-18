@@ -109,11 +109,11 @@ setup <- function(fit) {
   list(
     fit = fit,
     sampler = sampler,
-    rows = extract(sampler, "predictors")
+    rows = dbarts:::dataPredictorMatrix(sampler$data)
   )
 }
 hazardRows <- {
-  x <- extract(hazardFit$fit, "predictors")
+  x <- dbarts:::dataPredictorMatrix(hazardFit$fit$data)
   x[x[, "period"] == 1, c("a", "b"), drop = FALSE]
 }
 hazardRows[, "a"] <- 0.7

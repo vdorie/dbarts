@@ -854,7 +854,7 @@ local({
     control = ctl()
   )
   expect_identical(colnames(sampler$data@bases[[2L]]), "normal")
-  expect_true("normal" %in% colnames(sampler$data@x))
+  expect_true("normal" %in% colnames(dbarts:::dataPredictors(sampler$data)))
 })
 
 # --- a constant column names the spelling that draws, and that spelling is taken

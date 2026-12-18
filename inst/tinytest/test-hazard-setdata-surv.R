@@ -47,15 +47,21 @@ fresh <- dbarts(
   control = run(),
   seed = 5L
 )
-expect_identical(swapped$data@x, fresh$data@x)
+expect_identical(
+  dbarts:::dataPredictors(swapped$data),
+  dbarts:::dataPredictors(fresh$data)
+)
 expect_identical(swapped$data@y, fresh$data@y)
 expect_identical(swapped$data@varTypes, fresh$data@varTypes)
 expect_identical(swapped$run(0L, 4L)$train, fresh$run(0L, 4L)$train)
 
 # the rows are one per period at risk, the period last
-expect_equal(colnames(swapped$data@x), c("x1", "x2", "period"))
 expect_equal(
-  nrow(swapped$data@x),
+  colnames(dbarts:::dataPredictors(swapped$data)),
+  c("x1", "x2", "period")
+)
+expect_equal(
+  nrow(dbarts:::dataPredictors(swapped$data)),
   sum(findInterval(second$time, periods, left.open = TRUE) + 1L)
 )
 
@@ -68,10 +74,13 @@ lateSampler <- sampler$copy()
 lateSampler$setData(dbartsData(form, late))
 lateCounts <- findInterval(late$time, periods, left.open = TRUE) + 1L
 lateCounts <- pmin(lateCounts, K)
-expect_equal(nrow(lateSampler$data@x), sum(lateCounts))
+expect_equal(nrow(dbarts:::dataPredictors(lateSampler$data)), sum(lateCounts))
 expect_equal(sum(lateSampler$data@y[seq_len(5L * K)]), 0)
 expect_equal(
-  as.vector(lateSampler$data@x[seq_len(5L * K), "period"]),
+  as.vector(dbarts:::dataPredictors(lateSampler$data)[
+    seq_len(5L * K),
+    "period"
+  ]),
   rep(seq_len(K), 5L)
 )
 
@@ -92,7 +101,10 @@ logistic <- dbarts(
   seed = 5L
 )
 logistic$setData(dbartsData(form, second))
-expect_equal(colnames(logistic$data@x), c("x1", "x2", "period"))
+expect_equal(
+  colnames(dbarts:::dataPredictors(logistic$data)),
+  c("x1", "x2", "period")
+)
 
 # a predictor called period is refused, as at creation
 renamed <- second
@@ -121,7 +133,7 @@ expect_error(
 # a hand-built person-period matrix whose last column is not named period is
 # refused at $setData and at new(), before any count is read, the message
 # naming the doors that fit
-pp <- as.matrix(sampler$data@x)
+pp <- as.matrix(dbarts:::dataPredictors(sampler$data))
 handBuilt <- pp
 colnames(handBuilt)[ncol(handBuilt)] <- "t"
 given <- dbartsData(handBuilt, sampler$data@y)

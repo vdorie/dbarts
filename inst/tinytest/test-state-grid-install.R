@@ -1098,7 +1098,7 @@ handed <- dbarts::dbartsData(
 )
 sampler$setData(handed)
 expect_identical(
-  attr(sampler$data@x, "factor.levels")[[1L]],
+  dbarts:::predictorAttr(sampler$data, "factor.levels")[[1L]],
   levels(levels6)
 )
 # the same data again, stating the sampler's counts as the object it is given

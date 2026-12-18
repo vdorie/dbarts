@@ -146,9 +146,12 @@ expect_identical(
   predict(withTerm$zero, changed, type = "ev"),
   predict(withTerm$zero, d, type = "ev")
 )
-expect_null(attr(attr(withTerm$zero$fit$data@x, "terms"), "offset"))
+expect_null(attr(
+  dbarts:::predictorAttr(withTerm$zero$fit$data, "terms"),
+  "offset"
+))
 expect_false(is.null(attr(
-  attr(withTerm$positive$fit$data@x, "terms"),
+  dbarts:::predictorAttr(withTerm$positive$fit$data, "terms"),
   "offset"
 )))
 # a plain vector the fit was given cannot be re-evaluated on newdata, naming the part

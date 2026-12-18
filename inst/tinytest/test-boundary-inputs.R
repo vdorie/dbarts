@@ -23,7 +23,7 @@ y.p1 <- 2 * x.p1[, 1L] + rnorm(n, 0, 0.3)
 sampler.p1 <- dbarts(y.p1 ~ x.p1, control = control, n.trees = 10L)
 # a non-degenerate fit is unaffected by estimateSigmaFromLinearModel's floor
 expect_equal(sampler.p1$data@sigma, summary(lm(y.p1 ~ x.p1))$sigma)
-expect_equal(ncol(sampler.p1$data@x), 1L)
+expect_equal(ncol(dbarts:::dataPredictors(sampler.p1$data)), 1L)
 samples.p1 <- sampler.p1$run(50L, 50L)
 expect_true(all(is.finite(samples.p1$train)))
 expect_true(all(is.finite(samples.p1$sigma)))

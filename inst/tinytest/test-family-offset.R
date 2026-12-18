@@ -26,7 +26,7 @@ sampler <- dbarts(
   n.trees = 10L
 )
 expect_equal(sampler$model@family, "logistic")
-expect_equal(sampler$data@offset, o)
+expect_equal(model.offset(model.frame(sampler$data)), o)
 
 samples <- sampler$run(200L, 200L)
 expect_true(all(is.finite(samples$train)))
@@ -41,7 +41,7 @@ expect_true(cor(p.hat, plogis(f + o)) > 0.7)
 # predictions respond to the offset: a large positive shift drives the mean
 # fitted probability toward 1, a large negative shift toward 0
 sampler$setOffset(o + 5)
-expect_equal(sampler$data@offset, o + 5)
+expect_equal(model.offset(model.frame(sampler$data)), o + 5)
 samples.up <- sampler$run(200L, 200L)
 expect_true(all(is.finite(samples.up$train)))
 p.hat.up <- rowMeans(plogis(samples.up$train + o + 5))

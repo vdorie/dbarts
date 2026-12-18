@@ -66,7 +66,7 @@ expect_true(all(
 roots.g <- which(isRule.g & !duplicated(trees[c("chain", "sample", "tree")]))
 for (i in roots.g[seq_len(min(10L, length(roots.g)))]) {
   goesLeft <- strsplit(trees$directions[i], "")[[1L]] == "L"
-  codes <- sampler$data@x[, 1L]
+  codes <- dbarts:::dataPredictors(sampler$data)[, 1L]
   expect_equal(trees$n[i + 1L], sum(goesLeft[codes + 1L]))
 }
 

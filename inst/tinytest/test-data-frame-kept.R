@@ -351,7 +351,9 @@ expect_identical(
 drawnResponse <- dbartsData(rnorm(n) ~ x1, d)
 expect_null(drawnResponse@frame)
 expect_identical(
-  dbarts(drawnResponse, n.trees = 5L, control = ctl)$data@y,
+  unname(model.response(model.frame(
+    dbarts(drawnResponse, n.trees = 5L, control = ctl)$data
+  ))),
   drawnResponse@y
 )
 expect_null(dbartsData(y ~ x1, d, weights = runif(n))@frame)
@@ -360,7 +362,10 @@ set.seed(4L)
 fromFormula <- dbarts(y ~ jitter(x2), d, n.trees = 5L, control = ctl)
 set.seed(4L)
 fromObject <- dbarts(dbartsData(y ~ jitter(x2), d), n.trees = 5L, control = ctl)
-expect_identical(fromObject$data@x, fromFormula$data@x)
+expect_identical(
+  dbarts:::dataPredictors(fromObject$data),
+  dbarts:::dataPredictors(fromFormula$data)
+)
 # 'data' and 'subset' are kept, so drawing them keeps the frame
 drawnRows <- dbartsData(y ~ x1, d, subset = sample(n, 20L))
 expect_false(is.null(drawnRows@frame))
@@ -430,7 +435,9 @@ assign("dbartsHeldSq", function(v) v^3, envir = globalenv())
 expect_identical(unname(model.response(model.frame(oTop))), d$y^2)
 rm("dbartsHeldSq", envir = globalenv())
 expect_identical(unname(model.response(model.frame(oTop))), d$y^2)
-expect_true(is.numeric(dbarts(oTop, n.trees = 5L, control = ctl)$data@y))
+expect_true(is.numeric(unname(model.response(model.frame(
+  dbarts(oTop, n.trees = 5L, control = ctl)$data
+)))))
 # a function local to a caller's function keeps none of that function's frame
 localBuild <- function() {
   bulk <- numeric(5e6)
@@ -624,11 +631,11 @@ expect_identical(
 sampler <- dbarts(y ~ x1 + x2, d, subset = 2:30, n.trees = 5L, control = ctl)
 expect_silent(sampler$setData(ob))
 expect_null(sampler$data@frame)
-expect_true(is.numeric(sampler$data@y))
+expect_true(is.numeric(unname(model.response(model.frame(sampler$data)))))
 expect_identical(sampler$data@frame.columns, names(d))
 spec <- dbartsSpec(ob)
 expect_null(spec$data@frame)
-expect_true(is.numeric(spec$data@x[, 1L]))
+expect_true(is.numeric(dbarts:::dataPredictors(spec$data)[, 1L]))
 ob100 <- dbartsData(y ~ x1 + x2, d, subset = 2:30, n.cuts = 100L)
 ob100@sigma <- spec$data@sigma
 made <- new("dbartsSampler", control = ctl, model = spec$model, data = ob100)
@@ -768,7 +775,10 @@ expect_error(
 expect_identical(fieldSampler$data, heldBefore)
 # the sampler goes on as it was, and copies
 expect_true(is.numeric(fieldSampler$run(0L, 2L)$train))
-expect_identical(fieldSampler$copy()$data@y, heldBefore@y)
+expect_identical(
+  unname(model.response(model.frame(fieldSampler$copy()$data))),
+  heldBefore@y
+)
 
 # a stand-in does not answer for values it does not hold ------------------------
 

@@ -779,7 +779,12 @@ writeTreePriorLevel <- function(sampler, given, splitExpr, env) {
   numForests <- bartcoreNumForests(ptr)
   written <- model
   record <- if (!is.null(splitExpr)) {
-    splitProbsRecord(splitExpr, ncol(sampler$data@x), env, ifNull = NULL)
+    splitProbsRecord(
+      splitExpr,
+      ncol(dataPredictors(sampler$data)),
+      env,
+      ifNull = NULL
+    )
   }
   if (!is.null(record)) {
     record@power <- model@tree.prior@power

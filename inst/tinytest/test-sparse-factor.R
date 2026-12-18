@@ -289,7 +289,10 @@ sampler.mat <- dbarts(
   ),
   n.trees = 5L
 )
-expect_equal(extract(sampler.mat, "predictors")[, 2L], as.double(expectedCodes))
+expect_equal(
+  dbarts:::dataPredictorMatrix(sampler.mat$data)[, 2L],
+  as.double(expectedCodes)
+)
 
 # a resident sparse test set assembles a mixed container, which needs Matrix
 if (!requireNamespace("Matrix", quietly = TRUE)) {
@@ -853,17 +856,26 @@ expect_true(all(is.finite(sampler.bound$run(10L, 10L)$test)))
 # column, not the ordinal {i : value != 0} - and the R side mirrors it into
 # data@x, leaving the reference and the declared level count
 # creation-pinned.
-codes.bound <- as.matrix(sampler.bound$data@x)[, 2L]
+codes.bound <- as.matrix(dbarts:::dataPredictors(sampler.bound$data))[, 2L]
 new.codes <- (codes.bound + 1) %% 3
 new.labels <- levels.small[new.codes + 1]
 expect_silent(
   sampler.bound$setPredictor(new.labels, column = 2L, forceUpdate = TRUE)
 )
-expect_equal(as.matrix(sampler.bound$data@x)[, 2L], new.codes)
-expect_equal(sampler.bound$data@x$sparseReference, 0L)
-expect_equal(sampler.bound$data@x$sparseCategoryCount, 3L)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.bound$data))[, 2L],
+  new.codes
+)
+expect_equal(dbarts:::dataPredictors(sampler.bound$data)$sparseReference, 0L)
+expect_equal(
+  dbarts:::dataPredictors(sampler.bound$data)$sparseCategoryCount,
+  3L
+)
 # the mirrored block stores exactly the non-reference cells
-expect_equal(diff(sampler.bound$data@x$sparse@p), sum(new.codes != 0))
+expect_equal(
+  diff(dbarts:::dataPredictors(sampler.bound$data)$sparse@p),
+  sum(new.codes != 0)
+)
 # a dense-backed column of the same design mutates alongside it
 expect_silent(
   sampler.bound$setPredictor(
@@ -872,11 +884,14 @@ expect_silent(
     forceUpdate = TRUE
   )
 )
-expect_equal(as.matrix(sampler.bound$data@x)[, 1L], train.bound$x1 * 2)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.bound$data))[, 1L],
+  train.bound$x1 * 2
+)
 
 # the flat entries the bridge exposes accept it too (an identity re-install, so
 # the data@x these bypass stays current), and the sampler still fits
-predictors.bound <- as.matrix(sampler.bound$data@x)
+predictors.bound <- as.matrix(dbarts:::dataPredictors(sampler.bound$data))
 storage.mode(predictors.bound) <- "double"
 expect_true(.Call(
   dbarts:::C_dbarts_bartcore_setPredictor,
@@ -951,7 +966,7 @@ sampler.zero <- dbarts(
   n.trees = 10L
 )
 invisible(sampler.zero$run(5L, 5L))
-categorical.rank <- -sampler.zero$data@x$map[2L]
+categorical.rank <- -dbarts:::dataPredictors(sampler.zero$data)$map[2L]
 entriesFor <- function(container, rank) {
   pointers <- container$sparse@p
   seq.int(
@@ -960,26 +975,34 @@ entriesFor <- function(container, rank) {
   )
 }
 zeros.before <- sum(
-  sampler.zero$data@x$sparse@x[entriesFor(
-    sampler.zero$data@x,
+  dbarts:::dataPredictors(sampler.zero$data)$sparse@x[entriesFor(
+    dbarts:::dataPredictors(sampler.zero$data),
     categorical.rank
   )] ==
     0
 )
 expect_true(zeros.before > 0L)
-categorical.before <- as.matrix(sampler.zero$data@x)[, 2L]
+categorical.before <- as.matrix(dbarts:::dataPredictors(sampler.zero$data))[,
+  2L
+]
 
 new.ordinal <- numeric(n.zero)
 new.ordinal[c(3L, 40L, 99L)] <- c(1.5, 2.5, 3.5)
 expect_silent(
   sampler.zero$setPredictor(new.ordinal, column = 3L, forceUpdate = TRUE)
 )
-expect_equal(as.matrix(sampler.zero$data@x)[, 3L], new.ordinal)
-expect_equal(as.matrix(sampler.zero$data@x)[, 2L], categorical.before)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 3L],
+  new.ordinal
+)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 2L],
+  categorical.before
+)
 expect_equal(
   sum(
-    sampler.zero$data@x$sparse@x[
-      entriesFor(sampler.zero$data@x, categorical.rank)
+    dbarts:::dataPredictors(sampler.zero$data)$sparse@x[
+      entriesFor(dbarts:::dataPredictors(sampler.zero$data), categorical.rank)
     ] ==
       0
   ),
@@ -987,25 +1010,33 @@ expect_equal(
 )
 
 # and mutating the categorical column keeps the ordinal one bit-identical
-ordinal.before <- as.matrix(sampler.zero$data@x)[, 3L]
-new.zero.codes <- (as.matrix(sampler.zero$data@x)[, 2L] + 2) %% 3
+ordinal.before <- as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 3L]
+new.zero.codes <- (as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 2L] +
+  2) %%
+  3
 new.zero.labels <- levels.small[new.zero.codes + 1]
 expect_silent(
   sampler.zero$setPredictor(new.zero.labels, column = 2L, forceUpdate = TRUE)
 )
-expect_equal(as.matrix(sampler.zero$data@x)[, 2L], new.zero.codes)
-expect_equal(as.matrix(sampler.zero$data@x)[, 3L], ordinal.before)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 2L],
+  new.zero.codes
+)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.zero$data))[, 3L],
+  ordinal.before
+)
 # the reference level is code 1 here, so the stored entries are the other two
 expect_equal(
-  diff(sampler.zero$data@x$sparse@p)[categorical.rank],
+  diff(dbarts:::dataPredictors(sampler.zero$data)$sparse@p)[categorical.rank],
   sum(new.zero.codes != 1)
 )
 
 # a rejected transactional update leaves data@x exactly as it was
-before.transaction <- as.matrix(sampler.zero$data@x)
+before.transaction <- as.matrix(dbarts:::dataPredictors(sampler.zero$data))
 candidate <- rep(0.25, n.zero)
 accepted <- sampler.zero$setPredictor(candidate, column = 1L)
-after.transaction <- as.matrix(sampler.zero$data@x)
+after.transaction <- as.matrix(dbarts:::dataPredictors(sampler.zero$data))
 expect_equal(
   after.transaction[, 1L],
   if (isTRUE(accepted)) candidate else before.transaction[, 1L]
@@ -1401,8 +1432,12 @@ fit.wide.sparse <- withSparseOption(
     c(list(y ~ ., data = d.wide, factors = "indicators"), wideFitArgs)
   )
 )
-expect_false(dbarts:::predictorSourceIsSparse(fit.wide.dense$fit$data@x))
-expect_true(dbarts:::predictorSourceIsSparse(fit.wide.sparse$fit$data@x))
+expect_false(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(
+  fit.wide.dense$fit$data
+)))
+expect_true(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(
+  fit.wide.sparse$fit$data
+)))
 expect_equal(
   fit.wide.dense$yhat.train,
   fit.wide.sparse$yhat.train,

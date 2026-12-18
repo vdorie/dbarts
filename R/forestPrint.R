@@ -829,7 +829,7 @@ forestEffectLines <- function(effects) {
 ## rowCounts of a sampler's data and model: the response's two columns count
 ## trials only on a binomial one, the model's engine family logistic (a
 ## multinomial response is also a matrix of counts).
-samplerRowCounts <- function(model, data, weights = data@weights) {
+samplerRowCounts <- function(model, data, weights = dataWeights(data)) {
   rowCounts(
     weights,
     countedWeights(model@family, model@weights.type),
@@ -854,7 +854,7 @@ samplerForestLines <- function(sampler, full = FALSE) {
     sampler$getLeafPrior(),
     vapply(records, methods::slot, "", "label"),
     storedForestBases(sampler$data),
-    sampler$data@weights,
+    dataWeights(sampler$data),
     sampler$activeRows,
     sampler$model@family,
     dataForestCalibration(sampler$data)[["unit"]],

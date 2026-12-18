@@ -83,7 +83,7 @@ sampler <- dbarts(
     verbose = FALSE
   )
 )
-expect_equal(length(sampler$data@y), n - 2L)
+expect_equal(length(unname(model.frame(sampler$data)[[1L]])), n - 2L)
 
 # na.exclude pads the dropped row back
 padded <- do.call(

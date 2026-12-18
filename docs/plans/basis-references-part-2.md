@@ -1,6 +1,6 @@
 # basis-references, part 2: the sampler's model frame
 
-Status: PLANNED 2026-12-17, not built. Design: [basis-references.md](../design/basis-references.md), sections 2.4 to
+Status: PLANNED 2026-12-17; slice 1 built on branch brp2-s1, the rest not built. Design: [basis-references.md](../design/basis-references.md), sections 2.4 to
 2.6, as revised by dec-B805; part 1 landed 2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)).
 Rests on dec-B678 as revised by dec-B805, dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the
 later rulings that touch a sampler's data: dec-B753 (the data field read-only), dec-B755 and dec-B756 (what
@@ -50,7 +50,7 @@ saved bundle keeps no sampler data (dec-B687).
   [`bartcoreSamplerSetResponse`](../../R/bartcore.R), [`bartcoreSamplerSetOffset`](../../R/bartcore.R). The mask
   and the per-forest weights are the fields `activeRows` and `forestWeights`, re-applied at each re-creation;
   [`bartcoreSamplerSetData`](../../R/bartcore.R) clears the mask. `model.frame(s$data)` decodes the block on read
-  ([`decodeBlockFrame`](../../R/dataFrame.R)); [`extract.dbartsSampler`](../../R/generics.R) returns the coded block.
+  ([`decodeBlockFrame`](../../R/dataFrame.R)); `extract.dbartsSampler` returns the coded block.
 - The engine keeps no resident predictor matrix: dense columns become codes, raw values are kept only for leaf
   covariates ([Codes vs raw: the gathered mechanism](../design/data-store.md#codes-vs-raw-the-gathered-mechanism)).
   So "updated from the sampler" can only mean from values the R object keeps: the engine cannot give a
@@ -186,7 +186,7 @@ Files: a new `R/dataAccess.R`; the reads in `R/dbarts.R`, `R/bartcore.R`, `R/bar
 3. A custom linter in [.lintr](../../.lintr), beside the existing one: `@x`, `@y`, `@weights` and `@offset` of
    any object, read or written, in `R/` outside `R/dataAccess.R` are refused, by the parse tree's slot tokens
    (so `@x.test` and `@xinfo` pass). Tests are not linted by it (call C7). About 40 lines.
-4. `extract(s, "predictors")` goes (dec-B692): [`extract.dbartsSampler`](../../R/generics.R) and its argument check,
+4. `extract(s, "predictors")` goes (dec-B692): `extract.dbartsSampler` and its argument check,
    the `NAMESPACE` entry, the help page and its `_pkgdown.yml` entry. The package's own calls (the draw path in
    `R/dbarts.R`, `R/partialDependence.R`) read the accessor. `dbartsSampler-class.Rd` points to
    `model.frame(s$data)`. About 40 lines removed.

@@ -301,7 +301,7 @@ for (leaf in c("linear", "gp")) {
     tolerance = 1e-14,
     info = leaf
   )
-  expect_identical(holder$data@x, x, info = leaf)
+  expect_identical(dbarts:::dataPredictors(holder$data), x, info = leaf)
   holder$storeState()
   for (door in list(holder$copy(), reloadOf(holder))) {
     expect_identical(door$data@standardization, held, info = leaf)
@@ -707,7 +707,11 @@ for (leaf in c("linear", "gp")) {
     pattern = "names that are not the sampler's: the data's columns are 'c' and 'd'",
     info = leaf
   )
-  expect_identical(colnames(refused$data@x), c("a", "b"), info = leaf)
+  expect_identical(
+    colnames(dbarts:::dataPredictors(refused$data)),
+    c("a", "b"),
+    info = leaf
+  )
   for (variant in names(variants)) {
     swapped <- if (leaf == "linear") {
       make(control = list(keepTrees = FALSE))
@@ -718,7 +722,7 @@ for (leaf in c("linear", "gp")) {
     info <- paste(leaf, variant)
     expect_identical(
       names(swapped$data@standardization[[1L]]$center),
-      colnames(swapped$data@x)[1L],
+      colnames(dbarts:::dataPredictors(swapped$data))[1L],
       info = info
     )
     expect_identical(recordOf(swapped), readerOf(swapped)[[1L]], info = info)

@@ -220,7 +220,10 @@ formulaBasis <- dbarts::dbarts(
   control = basisControl,
   n.trees = 5L
 )
-expect_equal(length(formulaBasis$data@y), keptBasis)
+expect_equal(
+  length(unname(model.response(model.frame(formulaBasis$data)))),
+  keptBasis
+)
 expect_equal(nrow(formulaBasis$data@bases[[2L]]), keptBasis)
 expect_equal(
   formulaBasis$data@bases[[2L]][, 1L],

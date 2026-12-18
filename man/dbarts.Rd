@@ -164,7 +164,7 @@ dbarts(
   A reference object of \code{\link[=dbartsSampler-class]{dbartsSampler}}.
 }
 \seealso{
-  \code{\link{dbartsData}}, \code{\link{extract.dbartsSampler}}, \code{\link{sparseFactor}}
+  \code{\link{dbartsData}}, \code{\link{sparseFactor}}
 }
 \references{
 Chipman, H.A., George, E.I., McCulloch, R.E., and Shively, T.S. (2022)

@@ -92,14 +92,18 @@ binarySampler <- function(fam) {
 for (fam in c("probit", "logistic")) {
   live <- binarySampler(fam)
   twin <- binarySampler(fam)
-  orig <- as.numeric(live$data@x[, 1L])
+  orig <- as.numeric(dbarts:::dataPredictors(live$data)[, 1L])
   # collapsing the column onto one value empties leaves, so the veto declines
   # exactly the last occupant of each: the session mixes installs and rollbacks
   collapsed <- rep(orig[1L], nb)
   mask <- live$setPredictor(collapsed, 1L, forceUpdate = "partial")
   expect_true(sum(mask) > 0L && sum(!mask) > 0L, info = fam)
   reached <- ifelse(mask, collapsed, orig)
-  expect_identical(as.numeric(live$data@x[, 1L]), reached, info = fam)
+  expect_identical(
+    as.numeric(dbarts:::dataPredictors(live$data)[, 1L]),
+    reached,
+    info = fam
+  )
   invisible(twin$setPredictor(orig, 1L, forceUpdate = "partial"))
   expect_true(
     isTRUE(twin$setPredictor(reached, 1L, forceUpdate = FALSE)),
@@ -117,11 +121,15 @@ for (fam in c("probit", "logistic")) {
   rolled <- binarySampler(fam)
   uncut <- binarySampler(fam)
   invisible(rolled$setPredictor(collapsed, 1L, forceUpdate = "partial"))
-  held <- as.numeric(rolled$data@x[, 1L])
+  held <- as.numeric(dbarts:::dataPredictors(rolled$data)[, 1L])
   invisible(uncut$setPredictor(collapsed, 1L, forceUpdate = "partial"))
   maskAgain <- rolled$setPredictor(collapsed, 1L, forceUpdate = "partial")
   expect_true(sum(!maskAgain) > 0L, info = fam)
-  expect_identical(as.numeric(rolled$data@x[, 1L]), held, info = fam)
+  expect_identical(
+    as.numeric(dbarts:::dataPredictors(rolled$data)[, 1L]),
+    held,
+    info = fam
+  )
   # the control spends the same second scan-order draw on a no-op proposal
   invisible(uncut$setPredictor(held, 1L, forceUpdate = "partial"))
   expect_identical(
@@ -137,7 +145,7 @@ for (fam in c("probit", "logistic")) {
 scanA <- binarySampler("probit")
 scanB <- binarySampler("probit")
 scanC <- binarySampler("probit")
-scanOrig <- as.numeric(scanA$data@x[, 1L])
+scanOrig <- as.numeric(dbarts:::dataPredictors(scanA$data)[, 1L])
 invisible(scanA$setPredictor(scanOrig, 1L, forceUpdate = "partial"))
 invisible(scanC$setPredictor(scanOrig, 1L, forceUpdate = FALSE))
 scanBase <- scanB$run(0L, 3L)$train

@@ -123,7 +123,10 @@ groupedSampler <- dbarts(
   control = control,
   n.trees = 25L
 )
-expect_identical(groupedSampler$data@y, as.double(rowSums(grouped)))
+expect_identical(
+  groupedSampler$data@y,
+  as.double(rowSums(grouped))
+)
 expect_identical(storage.mode(groupedSampler$data@counts), "integer")
 expect_identical(dim(groupedSampler$run(4L, 8L)$train), c(n, K, 8L))
 
@@ -325,7 +328,10 @@ swapped <- matrix(0L, n, K, dimnames = list(NULL, levels(labels)))
 swapped[cbind(seq_len(n), sample.int(K, n, replace = TRUE))] <- 1L
 sampler$setResponse(swapped)
 expect_identical(sampler$data@counts, swapped)
-expect_identical(sampler$data@y, as.double(rowSums(swapped)))
+expect_identical(
+  sampler$data@y,
+  as.double(rowSums(swapped))
+)
 expect_identical(dim(sampler$run(0L, 4L)$train), c(n, K, 4L))
 # n and K are fixed at creation
 expect_error(sampler$setResponse(swapped[, seq_len(2L)]), "3 categories")
@@ -533,7 +539,10 @@ restored <- readRDS(serialized)
 expect_identical(restored$data@counts, roundTrip$data@counts)
 expect_identical(restored$data@offset.category, categoryOffset)
 expect_identical(restored$data@offset.category.test, categoryTestOffset)
-expect_identical(restored$data@y, roundTrip$data@y)
+expect_identical(
+  restored$data@y,
+  roundTrip$data@y
+)
 # and the re-created engine replays the same saved forests
 expect_identical(
   restored$predict(x.test, matrix(0.0, nTest, K)),

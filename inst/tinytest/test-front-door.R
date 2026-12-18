@@ -1172,7 +1172,10 @@ expect_true(inherits(savedSampler$data, "dbartsData"))
 expect_true(inherits(savedSampler$control, "dbartsControl"))
 expect_true(inherits(savedSampler$model, "dbartsModel"))
 # a sampler of this version is not touched by the check
-expect_identical(dim(stateFit$fit$copy()$data@x), dim(stateFit$fit$data@x))
+expect_identical(
+  dim(dbarts:::dataPredictors(stateFit$fit$copy()$data)),
+  dim(dbarts:::dataPredictors(stateFit$fit$data))
+)
 expect_identical(
   capture.output(print(stateFit))[1L],
   capture.output(print(unserialize(serialize(stateFit, NULL))))[1L]

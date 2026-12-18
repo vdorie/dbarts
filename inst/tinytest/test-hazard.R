@@ -89,7 +89,7 @@ fit.namedMat <- do.call(
   )
 )
 expect_equal(
-  colnames(fit.namedMat$fit$data@x),
+  colnames(dbarts:::dataPredictors(fit.namedMat$fit$data)),
   c("x1", "x2", "x3", "period")
 )
 sp.named <- survivalProbabilities(fit.namedMat)
@@ -855,7 +855,12 @@ fit.off <- do.call(
 )
 sp.off <- survivalProbabilities(fit.off)
 ev.off <- extract(fit.off, type = "ev")
-subject.off <- cumsum(fit.off$fit$data@x[, ncol(fit.off$fit$data@x)] == 1)
+subject.off <- cumsum(
+  dbarts:::dataPredictors(fit.off$fit$data)[, ncol(dbarts:::dataPredictors(
+    fit.off$fit$data
+  ))] ==
+    1
+)
 for (i in seq_len(n.off)) {
   atRisk <- sum(subject.off == i)
   # draws x periods, one column a subject at risk in one period has

@@ -28,7 +28,7 @@ samplerOnly <- function(...) {
 replayed <- function(sampler) {
   sampler$sampleTreesFromPrior()
   sampler$run(0L, 3L)
-  ncol(as.matrix(sampler$predict(sampler$data@x)))
+  ncol(as.matrix(sampler$predict(dbarts:::dataPredictors(sampler$data))))
 }
 
 # unwritten, none is kept, a hazard sampler's included, whatever n.burn is

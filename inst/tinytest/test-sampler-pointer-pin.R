@@ -80,11 +80,11 @@ sampler.sparse <- dbarts(
 )
 expect_true(
   length(serialize(sampler.sparse$pointer, NULL)) >=
-    slicesBytes(sampler.sparse$data@x)
+    slicesBytes(dbarts:::dataPredictors(sampler.sparse$data))
 )
 expect_true(
   length(serialize(sampler.sparse$pointer, NULL)) <
-    slicesBytes(sampler.sparse$data@x) + 1024L
+    slicesBytes(dbarts:::dataPredictors(sampler.sparse$data)) + 1024L
 )
 
 # a whole $setPredictor leaves every column owning its values, so the
@@ -96,7 +96,10 @@ sampler.sparse$setPredictor(x.next, forceUpdate = TRUE)
 expect_true(length(serialize(sampler.sparse$pointer, NULL)) < 1024L)
 invisible(gc(full = TRUE))
 sampler.sparse$setPredictor(x.dense[, 2L], column = 2L, forceUpdate = TRUE)
-expect_equal(as.matrix(sampler.sparse$data@x)[, 2L], x.dense[, 2L])
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.sparse$data))[, 2L],
+  x.dense[, 2L]
+)
 expect_true(all(is.finite(sampler.sparse$run(0L, 5L)$sigma)))
 rm(sampler.sparse)
 
@@ -128,7 +131,7 @@ sampler.mixed <- dbarts(
   control = control,
   sigest = 1
 )
-creationBytes <- slicesBytes(sampler.mixed$data@x$sparse)
+creationBytes <- slicesBytes(dbarts:::dataPredictors(sampler.mixed$data)$sparse)
 expect_true(length(serialize(sampler.mixed$pointer, NULL)) >= creationBytes)
 expect_true(
   length(serialize(sampler.mixed$pointer, NULL)) < creationBytes + 1024L
@@ -160,9 +163,18 @@ sm2.new <- sm.dense[, 2L] + 0.5
 sampler.mixed$setPredictor(sm2.new, column = 5L, forceUpdate = TRUE)
 expect_true(length(serialize(sampler.mixed$pointer, NULL)) < 1024L)
 invisible(gc(full = TRUE))
-expect_equal(as.matrix(sampler.mixed$data@x)[, 3L], sv.new)
-expect_equal(as.matrix(sampler.mixed$data@x)[, 4L], sm1.new)
-expect_equal(as.matrix(sampler.mixed$data@x)[, 5L], sm2.new)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.mixed$data))[, 3L],
+  sv.new
+)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.mixed$data))[, 4L],
+  sm1.new
+)
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler.mixed$data))[, 5L],
+  sm2.new
+)
 expect_true(all(is.finite(sampler.mixed$run(0L, 5L)$sigma)))
 rm(sampler.mixed)
 

@@ -92,7 +92,7 @@ rowsWithMissingPredictors <- function(x) {
   }
   if (inherits(x, "dgCMatrix")) {
     rows <- rep_len(FALSE, n)
-    missingEntries <- is.na(x@x)
+    missingEntries <- is.na(sparseValues(x))
     if (any(missingEntries)) {
       rows[x@i[missingEntries] + 1L] <- TRUE
     }
@@ -404,7 +404,7 @@ dataStandardization <- function(data) {
 leafCovariateNames <- function(model, data) {
   prior <- model@leaf.prior
   if (is(prior, "dbartsLinearPrior") || is(prior, "dbartsGPPrior")) {
-    names <- colnames(data@x)
+    names <- colnames(dataPredictors(data))
     if (!is.null(names)) {
       once <- !is.na(names) &
         nzchar(names) &
@@ -718,7 +718,7 @@ refuseCarriedOrderedGrid <- function(data, records) {
 ## with no sampler to ask: one between each pair, by level code.
 orderedFactorGrids <- function(data) {
   grids <- vector("list", length(data@varTypes))
-  levelTables <- attr(data@x, "factor.levels")
+  levelTables <- predictorAttr(data, "factor.levels")
   for (j in which(data@varTypes == ORDERED_FACTOR_VARIABLE)) {
     numLevels <- length(levelTables[[j]])
     grids[[j]] <- if (numLevels >= 2L) {
@@ -871,23 +871,23 @@ methods::setMethod(
   "dbartsData",
   function(.Object, modelMatrices, n.cuts = 100L, sigma = NA_real_) {
     if (!missing(modelMatrices)) {
-      .Object@y <- modelMatrices$y
-      .Object@x <- modelMatrices$x
+      dataResponse(.Object) <- modelMatrices$y
+      dataPredictors(.Object) <- modelMatrices$x
       # The "varTypes" attribute is the coding channel the package's own
       # matrices carry: one kind per column (0 ordinal, 1 categorical, 2
       # ordered factor) beside the factor codes makeCategoricalModelMatrix
       # writes, and tests use it to reach codings a factor cannot hold. It is
       # honored on a matrix a caller writes by hand but is not a documented
       # argument; a matrix with none is ordinal throughout.
-      .Object@varTypes <- if (!is.null(attr(.Object@x, "varTypes"))) {
-        as.integer(attr(.Object@x, "varTypes"))
+      .Object@varTypes <- if (!is.null(predictorAttr(.Object, "varTypes"))) {
+        as.integer(predictorAttr(.Object, "varTypes"))
       } else {
-        rep.int(ORDINAL_VARIABLE, ncol(.Object@x))
+        rep.int(ORDINAL_VARIABLE, ncol(dataPredictors(.Object)))
       }
       .Object@x.test <- modelMatrices$x.test
-      .Object@weights <- modelMatrices$weights
+      dataWeights(.Object) <- modelMatrices$weights
       .Object@weights.test <- modelMatrices$weights.test
-      .Object@offset <- integerToDouble(modelMatrices$offset)
+      dataOffset(.Object) <- integerToDouble(modelMatrices$offset)
       .Object@offset.test <- integerToDouble(modelMatrices$offset.test)
       .Object@bases <- modelMatrices$bases
       .Object@basis.levels <- modelMatrices$basisLevels
@@ -905,7 +905,7 @@ methods::setMethod(
       .Object@testUsesRegularOffset <- modelMatrices$testUsesRegularOffset
     }
 
-    .Object@n.cuts <- rep_len(as.integer(n.cuts), ncol(.Object@x))
+    .Object@n.cuts <- rep_len(as.integer(n.cuts), ncol(dataPredictors(.Object)))
     .Object@sigma <- sigma
 
     validObject(.Object)
@@ -918,7 +918,11 @@ makeTestModelMatrix <- function(data, newdata) {
     coding <- data@build$coding
     return(validateXTest(newdata, coding$x, missing.seen = coding$missing.seen))
   }
-  validateXTest(newdata, data@x, missing.seen = dataMissingSeen(data))
+  validateXTest(
+    newdata,
+    dataPredictors(data),
+    missing.seen = dataMissingSeen(data)
+  )
 }
 
 ## A split rule holds a route for NA only on a column that can hold one: its
@@ -938,11 +942,11 @@ sourceHasNA <- function(source) {
   if (inherits(source, "dbartsMixedMatrix")) {
     return(
       any(vapply(source$dense, anyNA, logical(1L))) ||
-        (!is.null(source$sparse) && anyNA(source$sparse@x))
+        (!is.null(source$sparse) && anyNA(sparseValues(source$sparse)))
     )
   }
   if (inherits(source, "dgCMatrix")) {
-    return(anyNA(source@x))
+    return(anyNA(sparseValues(source)))
   }
   anyNA(source)
 }
@@ -2853,18 +2857,18 @@ resolveOrdinalResponse <- function(data) {
     # levels, so a continuous response would silently become one category per
     # distinct value; only a whole-number response names a plausible set of
     # ordered categories
-    if (any(data@y != round(data@y))) {
+    if (any(dataResponse(data) != round(dataResponse(data)))) {
       stop(
         "family \"ordinal\" requires a factor or an integer-valued ",
         "response, not continuous values"
       )
     }
-    levels <- sort(unique(data@y))
-    codes <- match(data@y, levels)
+    levels <- sort(unique(dataResponse(data)))
+    codes <- match(dataResponse(data), levels)
     labels <- as.character(levels)
   } else {
     # data@y holds 0-based factor codes (codeResponse); the engine wants 1..K
-    codes <- as.integer(data@y) + 1L
+    codes <- as.integer(dataResponse(data)) + 1L
     if (data@response.type != "ordered factor") {
       message(
         "family = \"ordinal\": the ",
@@ -3131,7 +3135,7 @@ dataCarriesLabels <- function(data) {
 # object holds no missing response, so every row has a label. A label not among
 # 'categories' is refused by name, after 'where'.
 dataLabelsAsCounts <- function(data, categories, where) {
-  labels <- data@response.levels[data@y + 1]
+  labels <- data@response.levels[dataResponse(data) + 1]
   foreign <- setdiff(unique(labels), categories)
   if (length(foreign) > 0L) {
     stop(
@@ -3145,7 +3149,7 @@ dataLabelsAsCounts <- function(data, categories, where) {
   counts <- resolveMultinomialCounts(factor(labels, levels = categories))
   data@counts <- counts
   data@counts.as.factor <- TRUE
-  data@y <- as.double(rowSums(counts))
+  dataResponse(data) <- as.double(rowSums(counts))
   data@response.type <- "numeric"
   data@response.levels <- NULL
   data@response.n.levels <- NA_integer_
@@ -3338,7 +3342,7 @@ validateDataCategoryOffset <- function(
 ## written for the sampler that reads it, and a sampler of any other kind
 ## refuses it there. One no sampler could read is refused here, with the
 ## message of the plain reading. `x` is the predictors the count is read over.
-stateDataCuts <- function(data, counts, x = data@x) {
+stateDataCuts <- function(data, counts, x = dataPredictors(data)) {
   data@n.cuts <- tryCatch(
     readCutCounts(counts, x),
     error = function(plain) {
@@ -3486,7 +3490,7 @@ dbartsData <- function(
         formula <- stateDataCuts(
           formula,
           stated$n.cuts,
-          resolveDataObject(formula)@x
+          dataPredictors(resolveDataObject(formula))
         )
       }
       if (!is.null(stated$useQuantiles)) {
@@ -4665,7 +4669,7 @@ dbartsData <- function(
     columnNumNA <- vapply(
       seq_len(ncol(x.sparse)),
       function(j) {
-        sum(is.na(x.sparse@x[seq.int(
+        sum(is.na(sparseValues(x.sparse)[seq.int(
           x.sparse@p[j] + 1L,
           length.out = columnNnz[j]
         )]))
@@ -4686,7 +4690,7 @@ dbartsData <- function(
     # adds a sparse part
     denseColumns <- if (is.null(x$dense)) list() else x$dense
     denseHasNA <- any(vapply(denseColumns, anyNA, FALSE))
-    sparseHasNA <- !is.null(x$sparse) && anyNA(x$sparse@x)
+    sparseHasNA <- !is.null(x$sparse) && anyNA(sparseValues(x$sparse))
     xHasNA <- denseHasNA || sparseHasNA
     if (xHasNA) {
       denseAllMissing <- vapply(
@@ -4702,7 +4706,7 @@ dbartsData <- function(
       }
     }
   } else {
-    xHasNA <- anyNA(x@x)
+    xHasNA <- anyNA(sparseValues(x))
     if (xHasNA) sparseAllMissingCheck(x)
   }
   if (!is.null(offset) && anyNA(offset)) {

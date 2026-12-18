@@ -312,7 +312,7 @@ latentStep <- function(seed) {
       ifelse(d2$y == 1, pnorm(fB, log.p = TRUE), pnorm(-fB, log.p = TRUE)) +
       dnorm(theta, 0, 1, log = TRUE)
   }
-  theta <- as.numeric(sA$data@x[, "theta"])
+  theta <- as.numeric(dbarts:::dataPredictors(sA$data)[, "theta"])
   out <- list(
     synced = TRUE,
     wanted = 0L,
@@ -323,7 +323,7 @@ latentStep <- function(seed) {
   for (step in 1:5) {
     proposal <- theta + rnorm(nJoint, 0, 0.5)
     wanted <- log(runif(nJoint)) < logLik(proposal) - logLik(theta)
-    before <- as.numeric(sA$data@x[, "theta"])
+    before <- as.numeric(dbarts:::dataPredictors(sA$data)[, "theta"])
     installed <- wanted
     installed[wanted] <- updatePredictorPerObservationJointly(
       list(sA, sB),
@@ -331,10 +331,17 @@ latentStep <- function(seed) {
       column = "theta"
     )[wanted]
     theta <- ifelse(installed, proposal, theta)
-    out$changed <- out$changed + sum(as.numeric(sA$data@x[, "theta"]) != before)
+    out$changed <- out$changed +
+      sum(as.numeric(dbarts:::dataPredictors(sA$data)[, "theta"]) != before)
     out$synced <- out$synced &&
-      isTRUE(all.equal(as.numeric(sA$data@x[, "theta"]), theta)) &&
-      isTRUE(all.equal(as.numeric(sB$data@x[, "theta"]), theta))
+      isTRUE(all.equal(
+        as.numeric(dbarts:::dataPredictors(sA$data)[, "theta"]),
+        theta
+      )) &&
+      isTRUE(all.equal(
+        as.numeric(dbarts:::dataPredictors(sB$data)[, "theta"]),
+        theta
+      ))
     out$wanted <- out$wanted + sum(wanted)
     out$accepted <- out$accepted + sum(installed)
     out$declined <- out$declined + sum(wanted & !installed)

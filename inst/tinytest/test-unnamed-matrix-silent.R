@@ -53,10 +53,16 @@ sampler <- samplerOf()
 twin <- samplerOf()
 expect_silent(sampler$setData(dbarts::dbartsData(unname(x.um) + 1, y.um)))
 twin$setData(dbarts::dbartsData(x.um + 1, y.um))
-expect_identical(unname(sampler$data@x), unname(twin$data@x))
+expect_identical(
+  unname(dbarts:::dataPredictors(sampler$data)),
+  unname(dbarts:::dataPredictors(twin$data))
+)
 expect_silent(sampler$setPredictor(unname(x.um)))
 twin$setPredictor(x.um)
-expect_identical(unname(sampler$data@x), unname(twin$data@x))
+expect_identical(
+  unname(dbarts:::dataPredictors(sampler$data)),
+  unname(dbarts:::dataPredictors(twin$data))
+)
 set.seed(8L)
 drawsSampler <- sampler$run(2L, 3L)
 set.seed(8L)
@@ -96,8 +102,8 @@ set.seed(5L)
 invisible(formulaSampler$run(5L, 5L))
 XT.um <- unname(xt.um)
 Xnamed.um <- XT.um
-colnames(Xnamed.um) <- colnames(formulaSampler$data@x)
-expect_false(is.null(colnames(formulaSampler$data@x)))
+colnames(Xnamed.um) <- colnames(dbarts:::dataPredictors(formulaSampler$data))
+expect_false(is.null(colnames(dbarts:::dataPredictors(formulaSampler$data))))
 expect_silent(formulaSampler$setTestPredictor(XT.um))
 expect_identical(formulaSampler$data@x.test, {
   formulaSampler$setTestPredictor(Xnamed.um)

@@ -1125,7 +1125,7 @@ for (door in names(onceDoors)) {
   subsetDraws <- list()
   sampler <- onceDoors[[door]]()
   expect_identical(length(subsetDraws), 1L, info = door)
-  rows <- as.integer(sampler$data@x[, "id"])
+  rows <- as.integer(dbarts:::dataPredictors(sampler$data)[, "id"])
   expect_identical(
     rows,
     if (door == "na.omit") {
@@ -1155,7 +1155,7 @@ plainOnce <- dbarts(
   n.trees = 50L
 )
 expect_identical(length(subsetDraws), 1L)
-rows <- as.integer(plainOnce$data@x[, "id"])
+rows <- as.integer(dbarts:::dataPredictors(plainOnce$data)[, "id"])
 expect_identical(rows, subsetDraws[[1L]])
 expect_identical(plainOnce$data@y, log(onceTime)[rows])
 expect_identical(plainOnce$data@weights, onceWeights[rows])
@@ -1170,7 +1170,9 @@ hazardOnce <- dbarts(
   n.trees = 50L
 )
 expect_identical(length(subsetDraws), 1L)
-expect_true(all(hazardOnce$data@x[, "id"] %in% subsetDraws[[1L]]))
+expect_true(all(
+  dbarts:::dataPredictors(hazardOnce$data)[, "id"] %in% subsetDraws[[1L]]
+))
 rm(onceX, onceTime, onceStatus, onceWeights, onceOffset, subsetDraws)
 rm(drawSubset, onceDoors, door, sampler, rows, plainOnce, hazardOnce)
 

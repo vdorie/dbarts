@@ -226,7 +226,7 @@ hazardFit <- dbarts(
   control = run(),
   n.trees = 5L
 )
-personPeriod <- hazardFit$data@x
+personPeriod <- dbarts:::dataPredictors(hazardFit$data)
 atDoors <- function(value) {
   given <- NULL
   expect_silent(

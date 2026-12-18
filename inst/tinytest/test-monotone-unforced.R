@@ -142,7 +142,7 @@ handMerged <- function(values, rows) {
 }
 # the factor column of data@x as codes from 0, however the sampler holds it
 heldCodes <- function(sampler) {
-  x <- sampler$data@x
+  x <- dbarts:::dataPredictors(sampler$data)
   held <- if (is.matrix(x)) unname(x[, 2L]) else x$dense[[2L]]
   if (is.factor(held)) as.double(as.integer(held) - 1L) else held
 }
@@ -165,7 +165,10 @@ expectTwin <- function(sampler, twin) {
   sampler$storeState()
   twin$storeState()
   expect_identical(sampler$state, twin$state)
-  expect_identical(sampler$data@x, twin$data@x)
+  expect_identical(
+    dbarts:::dataPredictors(sampler$data),
+    dbarts:::dataPredictors(twin$data)
+  )
   expect_identical(sampler$predict(df), twin$predict(df))
   expect_identical(sampler$getForestFits(), twin$getForestFits())
   draws <- sampler$run(0L, 5L)
@@ -426,7 +429,7 @@ expect_true(all(
   dbarts::updatePredictorPerObservationJointly(list(sampler), x1Missing, "x1")
 ))
 expect_identical(leaves(sampler), breaks)
-expect_true(is.na(sampler$data@x[naRows[1L], "x1"]))
+expect_true(is.na(dbarts:::dataPredictors(sampler$data)[naRows[1L], "x1"]))
 
 # ---- the calls that complete: taken in silence, the tree merged ----
 
@@ -709,7 +712,7 @@ expect_silent(
 )
 expect_true(taken)
 expect_identical(leaves(sampler), holds)
-expect_true(dbarts:::sourceHasNA(sampler$data@x))
+expect_true(dbarts:::sourceHasNA(dbarts:::dataPredictors(sampler$data)))
 expect_silent(
   taken <- dbarts::updatePredictorPerObservationJointly(
     list(sampler),

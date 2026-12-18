@@ -40,8 +40,8 @@ mutatedState <- function(design, y, mutate, quantiles = FALSE) {
     sigma = after$sigma,
     cutPoints = attr(sampler$state, "cutPoints"),
     predicted = sampler$predict(design),
-    x = as.matrix(sampler$data@x),
-    class = class(sampler$data@x)
+    x = as.matrix(dbarts:::dataPredictors(sampler$data)),
+    class = class(dbarts:::dataPredictors(sampler$data))
   )
 }
 
@@ -245,7 +245,7 @@ sampler.zeros <- dbarts(
   sigest = sd(y.b)
 )
 sampler.zeros$setPredictor(explicit, column = 3L, forceUpdate = TRUE)
-stored.zeros <- sampler.zeros$data@x$sparse
+stored.zeros <- dbarts:::dataPredictors(sampler.zeros$data)$sparse
 kept <- seq.int(
   stored.zeros@p[1L] + 1L,
   length.out = stored.zeros@p[2L] - stored.zeros@p[1L]
@@ -273,11 +273,14 @@ sampler.degenerate <- dbarts(
   sigest = sd(y.a)
 )
 invisible(sampler.degenerate$run(30L, 5L))
-before.degenerate <- sampler.degenerate$data@x
+before.degenerate <- dbarts:::dataPredictors(sampler.degenerate$data)
 expect_false(
   sampler.degenerate$setPredictor(empty, column = 1L, forceUpdate = FALSE)
 )
-expect_identical(sampler.degenerate$data@x, before.degenerate)
+expect_identical(
+  dbarts:::dataPredictors(sampler.degenerate$data),
+  before.degenerate
+)
 
 # --- a container declaring a reference level against a store-ORDINAL column is
 # malformed: the container reads its implicit rows as the reference, the engine
@@ -364,7 +367,9 @@ sampler.after <- dbarts(
 )
 invisible(sampler.after$run(30L, 5L))
 sampler.after$setPredictor(sparseBlock(a.new), forceUpdate = TRUE)
-expect_null(dbarts:::rawPredictorMatrix(sampler.after$data@x))
+expect_null(dbarts:::rawPredictorMatrix(dbarts:::dataPredictors(
+  sampler.after$data
+)))
 ssr.after <- sampler.after$getSumsOfSquaredResiduals()
 sampler.after$storeState()
 stored.state <- sampler.after$state
@@ -505,9 +510,13 @@ expectRefusalLeavesTwin <- function(
       sigest = sd(y)
     )
     invisible(sampler$run(30L, 5L))
-    before <- sampler$data@x
+    before <- dbarts:::dataPredictors(sampler$data)
     outcome <- mutate(sampler)
-    list(outcome, identical(sampler$data@x, before), sampler$run(0L, 5L))
+    list(
+      outcome,
+      identical(dbarts:::dataPredictors(sampler$data), before),
+      sampler$run(0L, 5L)
+    )
   }
   twin <- runAfter(function(sampler) FALSE)
   # each entry of columns is one call's column argument, NULL for the whole

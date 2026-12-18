@@ -93,7 +93,7 @@ expect_error(
 s <- make(y)
 y2 <- rnorm(n)
 s$setResponse(data.frame(y = y2))
-expect_identical(s$data@y, y2)
+expect_identical(unname(model.frame(s$data)[[1L]]), y2)
 expect_error(s$setResponse(mixed), refusal, fixed = TRUE)
 expect_error(
   s$setResponse(data.frame(a = y, b = y)),
@@ -144,7 +144,10 @@ local({
   )
   # an aft sampler reads a (time, status) frame as creation does
   aft$setResponse(data.frame(a = frame$a * 2, b = 1 - frame$b))
-  expect_identical(aft$data@y, log(frame$a * 2))
+  expect_identical(
+    unname(model.frame(aft$data)[[1L]]),
+    log(frame$a * 2)
+  )
   expect_identical(aft$data@status, as.double(1 - frame$b))
   expect_error(
     aft$setResponse(cbind(frame, c = frame$b)),

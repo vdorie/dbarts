@@ -291,7 +291,10 @@ expect_false(identical(aftOf(status)$run()$train, expected))
 setTo <- aftOf(status)
 expect_identical(setTo$data@status, as.double(status))
 expect_null(attr(setTo$control, "bartcore.survival"))
-setTo$setResponse(setTo$data@y, status = rep(1, n))
+setTo$setResponse(
+  unname(model.frame(setTo$data)[[1L]]),
+  status = rep(1, n)
+)
 expect_identical(setTo$data@status, rep(1, n))
 copies <- twins(setTo, run = FALSE)
 for (twin in copies[c("copy", "reload")]) {

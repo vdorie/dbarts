@@ -320,7 +320,7 @@ xbart <- function(
       warnSingleClass(family)
     }
   } else if (data@response.type == "numeric") {
-    uniqueResponses <- unique(data@y)
+    uniqueResponses <- unique(dataResponse(data))
     responseIsBinary <- length(uniqueResponses) == 2L &&
       all(sort(uniqueResponses) == c(0, 1))
     if (family == "auto") {
@@ -328,14 +328,18 @@ xbart <- function(
     } else if (
       family != "gaussian" &&
         !responseIsBinary &&
-        !responseHasSingleClass(data@y)
+        !responseHasSingleClass(dataResponse(data))
     ) {
       # gaussian on a 0/1 response is a legitimate request; the binary
       # families need latent-variable coding
-      refuseNonBinaryResponse(family, data@y)
+      refuseNonBinaryResponse(family, dataResponse(data))
     }
   }
-  if (isBinaryFamily(family) && !binomial && responseHasSingleClass(data@y)) {
+  if (
+    isBinaryFamily(family) &&
+      !binomial &&
+      responseHasSingleClass(dataResponse(data))
+  ) {
     warnSingleClass(family)
   }
   control@binary <- isBinaryFamily(family)
@@ -351,7 +355,7 @@ xbart <- function(
   weightsType <- resolveWeightsType(
     validateWeightsType(weights.type),
     family,
-    weights = data@weights
+    weights = dataWeights(data)
   )
   data <- enforceWeightPolicy(data, family)
 
@@ -523,7 +527,7 @@ xbart <- function(
   # fitting functions resolve it, and rides every cell unchanged
   tree.prior <- splitProbsRecord(
     matchedCall[["split.probs"]],
-    ncol(data@x),
+    ncol(dataPredictors(data)),
     evalEnv
   )
   tree.prior@power <- power[1L]
@@ -627,7 +631,7 @@ xbart <- function(
     sigmaPerFold <- if (fellBack) {
       "marginal"
     } else {
-      startingSigmaRoute(data@x, sigestRule)
+      startingSigmaRoute(dataPredictors(data), sigestRule)
     }
   }
   model <- newValidated(
@@ -647,7 +651,7 @@ xbart <- function(
   # quantile rule is the data object's, which the shared handle takes
   model@forests <- list(plainForestRecord(n.trees[1L]))
 
-  numObservations <- length(data@y)
+  numObservations <- length(dataResponse(data))
   if (method == "k-fold") {
     n.test <- coerceOrError(n.test, "integer")
     if (is.na(n.test) || n.test < 2L || n.test > numObservations) {
@@ -1231,22 +1235,22 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   data <- spec$data
   cells <- spec$cells
   numCells <- nrow(cells)
-  numObservations <- length(data@y)
-  hasWeights <- !is.null(data@weights)
+  numObservations <- length(dataResponse(data))
+  hasWeights <- !is.null(dataWeights(data))
   family <- spec$model@family
   # what the losses read: a binomial row is its observed proportion, weighted
   # by its trials times its weight
   counts <- dataCounts(data)
   lossResponse <- if (is.null(counts)) {
-    data@y
+    dataResponse(data)
   } else {
     binomialObserved(counts, "ev")
   }
   lossWeights <- if (is.null(counts)) {
-    data@weights
+    dataWeights(data)
   } else {
     as.double(rowSums(counts)) *
-      (if (hasWeights) data@weights else 1)
+      (if (hasWeights) dataWeights(data) else 1)
   }
 
   # linear and gp leaf priors read raw covariate values, fixed across cells;
@@ -1264,10 +1268,10 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   # per fold; the one a function is handed, only if the function reads it
   route <- spec$sigmaPerFold
   sigmaDesign <- if (isTRUE(route %in% c("dense", "sparse"))) {
-    startingSigmaDesign(data@x, route)
+    startingSigmaDesign(dataPredictors(data), route)
   }
   delayedAssign("functionDesign", {
-    design <- startingSigmaDesign(data@x)
+    design <- startingSigmaDesign(dataPredictors(data))
     if (inherits(design, "dbartsSparseSigmaDesign")) {
       writeImputedRows(design$X, design$term, design$imputed)
     } else {
@@ -1289,12 +1293,15 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   numScaleFallbacks <- 0L
   foldData <- function(trainRows) {
     if (hasWeights && identical(family, "gaussian")) {
-      foldY <- data@y[trainRows]
-      if (!is.null(data@offset)) {
-        foldY <- foldY - data@offset[trainRows]
+      foldY <- dataResponse(data)[trainRows]
+      if (!is.null(dataOffset(data))) {
+        foldY <- foldY - dataOffset(data)[trainRows]
       }
       if (
-        rowsInLackTwoValues(foldY, rowsInLikelihood(data@weights[trainRows]))
+        rowsInLackTwoValues(
+          foldY,
+          rowsInLikelihood(dataWeights(data)[trainRows])
+        )
       ) {
         numScaleFallbacks <<- numScaleFallbacks + 1L
       }
@@ -1302,9 +1309,9 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
     if (is.null(route)) {
       return(data)
     }
-    offset <- if (!is.null(data@offset)) data@offset[trainRows]
-    weights <- if (hasWeights) data@weights[trainRows]
-    y <- data@y[trainRows]
+    offset <- if (!is.null(dataOffset(data))) dataOffset(data)[trainRows]
+    weights <- if (hasWeights) dataWeights(data)[trainRows]
+    y <- dataResponse(data)[trainRows]
     if (route == "function") {
       # the rows of the design are an argument, so they are not taken, and
       # the design is not built, unless the function reads them
@@ -1334,10 +1341,10 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       residualStandardError(y, x, weights, offset, frequency)
     } else if (route == "sparse") {
       sparseResidualStandardError(
-        data@y,
+        dataResponse(data),
         sigmaDesign,
-        if (!allRows) data@weights,
-        data@offset,
+        if (!allRows) dataWeights(data),
+        dataOffset(data),
         rows = trainRows,
         frequency = frequency
       )

@@ -256,14 +256,20 @@ expect_true(dbarts:::samplerHoldsTrials(sampler))
 expect_false(dbarts:::samplerCarriesCounts(sampler))
 # the formula route's data object holds the trials as its y, the pair as its
 # counts
-expect_identical(sampler$data@y, as.double(trials))
+expect_identical(
+  sampler$data@y,
+  as.double(trials)
+)
 expect_identical(unname(sampler$data@counts), unname(counts))
 invisible(sampler$run())
 # a successes vector against the trials held, or the pair
 fewer <- pmin(bnm$k, 1L)
 sampler$setResponse(fewer)
 expect_identical(unname(sampler$data@counts[, 1L]), as.integer(fewer))
-expect_identical(as.double(sampler$data@y), as.double(trials))
+expect_identical(
+  as.double(sampler$data@y),
+  as.double(trials)
+)
 sampler$setResponse(cbind(bnm$k, bnm$f))
 expect_identical(unname(sampler$data@counts), unname(counts))
 expect_error(
@@ -707,7 +713,10 @@ ordinalFromMatrix <- quietly(dbarts::dbarts(
   family = "ordinal",
   n.trees = 3L
 ))
-expect_identical(ordinalFromMatrix$data@y, ordinalFromVector$data@y)
+expect_identical(
+  ordinalFromMatrix$data@y,
+  ordinalFromVector$data@y
+)
 expect_identical(
   ordinalFromMatrix$data@response.levels,
   ordinalFromVector$data@response.levels

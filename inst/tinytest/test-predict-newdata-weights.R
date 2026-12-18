@@ -329,7 +329,7 @@ direct <- bart(
 )
 viaDots <- wrapped(y ~ x1 + x2, d, weights = w)
 expect_identical(viaDots$yhat.train, direct$yhat.train)
-expect_identical(viaDots$fit$data@weights, d$w)
+expect_identical(model.weights(model.frame(viaDots$fit$data)), d$w)
 expect_identical(
   attr(viaDots$fit$data, "weights.argument"),
   attr(direct$fit$data, "weights.argument")

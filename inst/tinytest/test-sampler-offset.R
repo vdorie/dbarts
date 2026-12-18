@@ -13,11 +13,11 @@ control <- dbarts::dbartsControl(
 sampler <- dbarts::dbarts(Z ~ X, testData, testX, control = control)
 
 sampler$setOffset(0.2)
-expect_equal(sampler$data@offset, rep_len(0.2, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.2, n))
 expect_null(sampler$data@offset.test)
 
 sampler$setOffset(NULL)
-expect_null(sampler$data@offset)
+expect_null(model.offset(model.frame(sampler$data)))
 expect_null(sampler$data@offset.test)
 
 sampler$setOffset(runif(n))
@@ -29,7 +29,7 @@ sampler <- dbarts::dbarts(Z ~ X, testData, offset = 0.2, control = control)
 expect_null(sampler$data@offset.test)
 
 sampler$setOffset(-0.1)
-expect_equal(sampler$data@offset, rep_len(-0.1, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
 expect_null(sampler$data@offset.test)
 
 
@@ -42,14 +42,14 @@ sampler <- dbarts::dbarts(
 )
 
 sampler$setOffset(0.1)
-expect_equal(sampler$data@offset, rep_len(0.1, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.1, n))
 
 sampler$setTestOffset(0.2)
 expect_equal(sampler$data@offset.test, rep_len(0.2, n))
 
 sampler$setOffset(-0.1)
-expect_equal(sampler$data@offset, rep_len(-0.1, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.2, n))
 
 
@@ -64,11 +64,11 @@ sampler <- dbarts::dbarts(
 expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
 sampler$setOffset(0.1)
-expect_equal(sampler$data@offset, rep_len(0.1, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.1, n - 1))
 
 sampler$setOffset(rep_len(-0.1, n))
-expect_equal(sampler$data@offset, rep_len(-0.1, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
 expect_null(sampler$data@offset.test)
 
 sampler <- dbarts::dbarts(
@@ -81,7 +81,7 @@ sampler <- dbarts::dbarts(
 )
 sampler$setOffset(0.3)
 
-expect_equal(sampler$data@offset, rep_len(0.3, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.3, n))
 expect_equal(sampler$data@offset.test, rep_len(-0.1, n))
 
 rm(sampler, control, n)

@@ -120,11 +120,15 @@ for (carrier in c("formula", "matrix", "frame")) {
   )
   twin$setData(dbarts::dbartsData(y ~ a + b, frame.nm))
   expect_identical(
-    as.matrix(sampler$data@x),
-    as.matrix(twin$data@x),
+    as.matrix(dbarts:::dataPredictors(sampler$data)),
+    as.matrix(dbarts:::dataPredictors(twin$data)),
     info = carrier
   )
-  expect_identical(colnames(sampler$data@x), c("a", "b"), info = carrier)
+  expect_identical(
+    colnames(dbarts:::dataPredictors(sampler$data)),
+    c("a", "b"),
+    info = carrier
+  )
   set.seed(9L)
   fits <- sampler$run(0L, 3L)$train
   set.seed(9L)
@@ -140,16 +144,19 @@ expect_identical(
   character()
 )
 twin$setData(dbarts::dbartsData(sameOrder.nm, frame.nm$y))
-expect_identical(unname(sampler$data@x), unname(twin$data@x))
+expect_identical(
+  unname(dbarts:::dataPredictors(sampler$data)),
+  unname(dbarts:::dataPredictors(twin$data))
+)
 # a sampler with no names takes data that carry some, by position, and its
 # record takes them
 bare <- dbarts::dbarts(unnamed, frame.nm$y, control = control.nm, n.trees = 10L)
-expect_null(colnames(bare$data@x))
+expect_null(colnames(dbarts:::dataPredictors(bare$data)))
 expect_identical(
   warningsOf(bare$setData(dbarts::dbartsData(y ~ c + e, renamed.nm))),
   character()
 )
-expect_identical(colnames(bare$data@x), c("c", "e"))
+expect_identical(colnames(dbarts:::dataPredictors(bare$data)), c("c", "e"))
 
 # the names of a sampler that repeats one: the same names are taken, other
 # ones are refused as names that are not the sampler's, and the same ones in
@@ -229,11 +236,15 @@ for (carrier in c("frame", "matrix", "sparse")) {
   )
   invisible(twin$setPredictor(as.matrix(new.nm)))
   expect_identical(
-    unname(as.matrix(sampler$data@x)),
-    unname(as.matrix(twin$data@x)),
+    unname(as.matrix(dbarts:::dataPredictors(sampler$data))),
+    unname(as.matrix(dbarts:::dataPredictors(twin$data))),
     info = carrier
   )
-  expect_identical(colnames(sampler$data@x), c("a", "b"), info = carrier)
+  expect_identical(
+    colnames(dbarts:::dataPredictors(sampler$data)),
+    c("a", "b"),
+    info = carrier
+  )
 }
 # a matrix with no names is read by position, with no message
 sampler <- samplerOf()
@@ -242,7 +253,7 @@ expect_identical(
   character()
 )
 expect_equal(
-  as.numeric(as.matrix(sampler$data@x)),
+  as.numeric(as.matrix(dbarts:::dataPredictors(sampler$data))),
   as.numeric(as.matrix(new.nm))
 )
 # a sampler with no names takes a frame by position
@@ -251,11 +262,17 @@ expect_identical(
   warningsOf(invisible(bare$setPredictor(renamed.nm[c("c", "e")]))),
   character()
 )
-expect_equal(as.numeric(as.matrix(bare$data@x)), as.numeric(other.nm))
+expect_equal(
+  as.numeric(as.matrix(dbarts:::dataPredictors(bare$data))),
+  as.numeric(other.nm)
+)
 # a column update has no names to check, and a count of columns is refused
 sampler <- samplerOf()
 invisible(sampler$setPredictor(rev(frame.nm$a), 1L))
-expect_equal(as.numeric(sampler$data@x[, 1L]), rev(frame.nm$a))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]),
+  rev(frame.nm$a)
+)
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a, b = new.nm$b, a2 = new.nm$a)),
   pattern = paste0(
@@ -298,7 +315,7 @@ threeOf <- function() {
   sampler
 }
 columnsOf <- function(sampler) {
-  unclass(as.matrix(sampler$data@x))[, c("a", "b", "c")]
+  unclass(as.matrix(dbarts:::dataPredictors(sampler$data)))[, c("a", "b", "c")]
 }
 original <- as.matrix(three.nm[c("a", "b", "c")])
 for (order in list(c("c", "a", "b"), c("b", "c", "a"), c("c", "b", "a"))) {
@@ -321,7 +338,7 @@ for (order in list(c("c", "a", "b"), c("b", "c", "a"), c("c", "b", "a"))) {
       info = paste(carrier, info)
     )
     expect_identical(
-      colnames(sampler$data@x),
+      colnames(dbarts:::dataPredictors(sampler$data)),
       c("a", "b", "c"),
       info = paste(carrier, info)
     )
@@ -358,7 +375,7 @@ bare.factor <- dbarts::dbarts(
   control = control.nm,
   n.trees = 10L
 )
-expect_null(colnames(bare.factor$data@x))
+expect_null(colnames(dbarts:::dataPredictors(bare.factor$data)))
 expect_error(
   bare.factor$setData(dbarts::dbartsData(
     data.frame(a = frame.nm$a, b = frame.nm$b),

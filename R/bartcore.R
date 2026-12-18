@@ -121,7 +121,7 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   # the form the response was written in just now, whatever it was first
   sampler$dataHeld@counts.as.factor <- asFactor
   # y is the trials the counts imply, never an independent quantity
-  sampler$dataHeld@y <- as.double(rowSums(counts))
+  dataResponse(sampler$dataHeld) <- as.double(rowSums(counts))
   # after the mirror, so a warning promoted to an error leaves them in step
   warnZeroTrials(counts)
   invisible(ptr)
@@ -232,8 +232,8 @@ takeDataCounts <- function(sampler, newData) {
   }
   counts <- validateMultinomialCounts(
     counts,
-    nrow(newData@x),
-    seq_len(nrow(newData@x))
+    nrow(dataPredictors(newData)),
+    seq_len(nrow(dataPredictors(newData)))
   )
   order <- countColumnOrder(counts, colnames(current))
   newData@counts <- matchCountColumns(counts, colnames(current), order)
@@ -244,7 +244,7 @@ takeDataCounts <- function(sampler, newData) {
     newData@offset.category.test <-
       newData@offset.category.test[, order, drop = FALSE]
   }
-  newData@y <- as.double(rowSums(newData@counts))
+  dataResponse(newData) <- as.double(rowSums(newData@counts))
   newData
 }
 
@@ -347,7 +347,7 @@ factorAsBinaryCodes <- function(sampler, y) {
   labels <- responseLabels(
     y,
     levels,
-    length(sampler$data@y),
+    length(dataResponse(sampler$data)),
     "a binary sampler",
     "levels"
   )
@@ -441,7 +441,7 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   ptr <- sampler$getPointer()
   .Call(C_dbarts_bartcore_setCounts, ptr, counts)
   sampler$dataHeld@counts <- counts
-  sampler$dataHeld@y <- as.double(rowSums(counts))
+  dataResponse(sampler$dataHeld) <- as.double(rowSums(counts))
   # after the mirror, as the multinomial setter's is
   warnZeroTrials(counts, binomial = TRUE)
   invisible(ptr)
@@ -1141,7 +1141,7 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
 # a factor column with no table refused (dec-B360). Data with the sampler's
 # names and tables come back untouched; a sparse source is the bridge's.
 alignDataFactorLevels <- function(newData, x.train) {
-  x <- newData@x
+  x <- dataPredictors(newData)
   x.test <- newData@x.test
   names <- colnames(x.train)
   newNames <- colnames(x)
@@ -1210,7 +1210,7 @@ alignDataFactorLevels <- function(newData, x.train) {
     x.test <- test$x
     attr(x, "factor.levels")[j] <- list(table)
   }
-  newData@x <- x
+  dataPredictors(newData) <- x
   newData@x.test <- x.test
   newData
 }
@@ -1324,7 +1324,7 @@ permutePredictorColumns <- function(x, order, x.train) {
 # text that is not numerals is refused for it.
 codeJointColumnUpdate <- function(samplers, x, columnIndices, columnName) {
   levelTables <- lapply(seq_along(samplers), function(i) {
-    factorLevels <- attr(samplers[[i]]$data@x, "factor.levels")
+    factorLevels <- predictorAttr(samplers[[i]]$data, "factor.levels")
     if (columnIndices[i] <= length(factorLevels)) {
       factorLevels[[columnIndices[i]]]
     }
@@ -1400,7 +1400,11 @@ codeJointColumnUpdate <- function(samplers, x, columnIndices, columnName) {
   codes <- NULL
   for (i in seq_along(samplers)) {
     codesHere <- tryCatch(
-      codeCategoricalColumnUpdate(samplers[[i]]$data@x, x, columnIndices[i]),
+      codeCategoricalColumnUpdate(
+        dataPredictors(samplers[[i]]$data),
+        x,
+        columnIndices[i]
+      ),
       error = function(e) {
         stop(
           conditionMessage(e),
@@ -1465,7 +1469,7 @@ bartcoreSamplerSetPredictor <- function(
   # read once: each sampler$data is a typed reference-class field's active
   # binding, a few microseconds a read, against a rejected update's whole
   # cost of under a hundred. Nothing below writes data@x before its last read.
-  currentX <- sampler$data@x
+  currentX <- dataPredictors(sampler$data)
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
   # accepts column-granular and whole-matrix mutation, maintained R-side by
@@ -1556,7 +1560,7 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain data@x R-side for the
     # observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    sampler$dataHeld@x <- installPredictorColumns(
+    dataPredictors(sampler$dataHeld) <- installPredictorColumns(
       currentX,
       installed,
       column,
@@ -1584,7 +1588,7 @@ bartcoreSamplerSetPredictor <- function(
   # leaves as they are, before anything moves
   units <- rowSetterUnits(
     sampler,
-    sampler$data@weights,
+    dataWeights(sampler$data),
     sampler$activeRows,
     updateStandardization,
     "$setPredictor: "
@@ -1660,27 +1664,29 @@ bartcoreSamplerSetPredictor <- function(
       # a pointer swap: the engine borrows data@x, so install there first and
       # revert if the transaction rolls back
       oldX <- currentX
-      sampler$dataHeld@x <- x
+      dataPredictors(sampler$dataHeld) <- x
       tryResult <- tryCatch(
         updateSuccessful <- .Call(
           C_dbarts_bartcore_setPredictor,
           ptr,
           sampler$data,
-          sampler$data@x,
+          dataPredictors(sampler$data),
           forceUpdate,
           updateCutPoints,
           updateStandardization,
           tooFew
         ),
         error = function(e) {
-          sampler$dataHeld@x <- oldX
+          dataPredictors(sampler$dataHeld) <- oldX
           e
         }
       )
       if (inherits(tryResult, "error")) {
         stop(tryResult)
       }
-      if (!forceUpdate && !updateSuccessful) sampler$dataHeld@x <- oldX
+      if (!forceUpdate && !updateSuccessful) {
+        dataPredictors(sampler$dataHeld) <- oldX
+      }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
       # than data@x, so nothing needs installing until it accepts. Splice the
@@ -1705,7 +1711,7 @@ bartcoreSamplerSetPredictor <- function(
         updateStandardization,
         tooFew
       )
-      if (isTRUE(updateSuccessful)) sampler$dataHeld@x <- newX
+      if (isTRUE(updateSuccessful)) dataPredictors(sampler$dataHeld) <- newX
     }
   } else {
     column <- coerceOrError(column, "integer")
@@ -1759,7 +1765,7 @@ bartcoreSamplerSetPredictor <- function(
       tooFew
     )
     if (isTRUE(updateSuccessful)) {
-      sampler$dataHeld@x <- newX
+      dataPredictors(sampler$dataHeld) <- newX
     }
   }
   recordMissingSeen(sampler, ptr)
@@ -1813,7 +1819,7 @@ bartcoreSamplerSetResponse <- function(
   if (is.matrix(y) && ncol(y) == 2L) {
     stop(
       "y must be of length equal to ",
-      length(sampler$dataHeld@y),
+      length(dataResponse(sampler$dataHeld)),
       ", one value per observation; a two-column y, the successes and ",
       "failures of a binomial response, is not this sampler's response"
     )
@@ -1851,7 +1857,7 @@ bartcoreSamplerSetResponse <- function(
     updateScale,
     status
   )
-  sampler$dataHeld@y <- y
+  dataResponse(sampler$dataHeld) <- y
   if (!is.null(status)) {
     # re-creation after save and load rebuilds the sampler from the control,
     # model and data it holds, so the status it reads must be the current one,
@@ -2008,9 +2014,9 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
           NULL
         }
       }
-      offset <- rep_len(offset, length(sampler$data@y))
+      offset <- rep_len(offset, length(dataResponse(sampler$data)))
     } else {
-      if (length(offset) != length(sampler$data@y)) {
+      if (length(offset) != length(dataResponse(sampler$data))) {
         stop(
           "length of replacement offset is not equal to number of observations"
         )
@@ -2034,7 +2040,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # engine has taken it: a refused swap leaves data@offset what the live
   # sampler holds, which a save and load re-creates from
   scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
-  sampler$dataHeld@offset <- offset
+  dataOffset(sampler$dataHeld) <- offset
 
   if (!identical(offset.test, NA)) {
     oldOffset.test <- sampler$data@offset.test
@@ -2161,14 +2167,14 @@ bartcoreSamplerSetData <- function(
     !is.null(sampler$model@hazard.periods),
     "$setData"
   )
-  if (ncol(newData@x) != ncol(sampler$data@x)) {
+  if (ncol(dataPredictors(newData)) != ncol(dataPredictors(sampler$data))) {
     stop("$setData: requires the same predictors")
   }
   if (samplerCarriesCounts(sampler)) {
     newData <- takeDataCounts(sampler, newData)
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
-  newData <- alignDataFactorLevels(newData, sampler$data@x)
+  newData <- alignDataFactorLevels(newData, dataPredictors(sampler$data))
   # the columns are the sampler's once aligned, by name or else by position,
   # so a standardization is matched to its leaf covariates by the sampler's
   # names
@@ -2216,8 +2222,10 @@ bartcoreSamplerSetData <- function(
   # the replacement, which the engine composes with any mask installed after
   # the swap (the swap clears the one in force, n possibly changing); the
   # bridge hands the engine none where they are all ones
-  if (isMaskedWeightFamily(sampler$model@family) && !is.null(newData@weights)) {
-    w <- newData@weights
+  if (
+    isMaskedWeightFamily(sampler$model@family) && !is.null(dataWeights(newData))
+  ) {
+    w <- dataWeights(newData)
     if (identical(sampler$model@family, "nbinom")) {
       refuseNonCountFamilyWeights(w, "nbinom")
     } else if (anyNA(w) || any(w != 0 & w != 1)) {
@@ -2324,7 +2332,7 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
   attr(data, "survivalTime") <- NULL
   attr(data, "survivalTimeOmitted") <- NULL
   termVars <- unlist(lapply(
-    attr(data@x, "term.labels"),
+    predictorAttr(data, "term.labels"),
     function(label) all.vars(str2lang(label))
   ))
   if ("period" %in% termVars) {
@@ -2335,20 +2343,20 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
     )
   }
   expansion <- expandDiscreteTimeHazard(
-    data@x,
+    dataPredictors(data),
     time,
     status,
     hazardRunSettings(sampler$control, numTrees, setData = TRUE),
-    offset = data@offset,
-    weights = data@weights,
+    offset = dataOffset(data),
+    weights = dataWeights(data),
     periods = periods,
     n.test = NROW(data@x.test)
   )
-  data@x <- expansion$x
+  dataPredictors(data) <- expansion$x
   data@varTypes <- c(data@varTypes, ORDINAL_VARIABLE)
-  data@y <- expansion$y
-  data@offset <- expansion$offset
-  data@weights <- expansion$weights
+  dataResponse(data) <- expansion$y
+  dataOffset(data) <- expansion$offset
+  dataWeights(data) <- expansion$weights
   K <- length(periods)
   names <- hazardRowNames(
     dataRowNames(data, "train"),
@@ -2377,11 +2385,11 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
 ## period 1; NULL off a hazard fit. Rows laid out otherwise are refused
 ## (refuseHazardLayout); 'prefix' opens the refusal.
 hazardRowSubjects <- function(model, data, prefix = "") {
-  column <- hazardPeriodColumn(model, data@x)
+  column <- hazardPeriodColumn(model, dataPredictors(data))
   if (is.null(column)) {
     return(NULL)
   }
-  period <- as.vector(data@x[, column])
+  period <- as.vector(dataPredictors(data)[, column])
   refuseHazardLayout(period, prefix)
   cumsum(period == 1)
 }
@@ -2480,9 +2488,9 @@ likelihoodUnits <- function(
   data,
   active,
   prefix = "",
-  weights = data@weights
+  weights = dataWeights(data)
 ) {
-  n <- length(data@y)
+  n <- length(dataResponse(data))
   rowsIn <- rowsInLikelihood(weights, active, n)
   subject <- hazardRowSubjects(model, data, prefix)
   if (is.null(subject)) {
@@ -2511,7 +2519,7 @@ tooFewUnitsIn <- function(units) {
 ## has a usable one, or its column's position.
 leafCovariateLabels <- function(model, data) {
   columns <- model@leaf.prior@columns
-  names <- colnames(data@x)[columns]
+  names <- colnames(dataPredictors(data))[columns]
   if (is.null(names)) {
     names <- rep_len(NA_character_, length(columns))
   }
@@ -2805,7 +2813,11 @@ bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
   splits <- matchCutPointRule(splits, c("position", "value"), "splits")
   # a missing column stays NULL: the bridge then takes one entry per column
   # and skips those of factor columns
-  column <- resolveColumnIndex(sampler$data@x, column, "current X")
+  column <- resolveColumnIndex(
+    dataPredictors(sampler$data),
+    column,
+    "current X"
+  )
   if (!is.null(column)) {
     column <- coerceOrError(column, "integer")
   }
@@ -2843,7 +2855,7 @@ bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
     ptr,
     cuts,
     column,
-    rawPredictorMatrix(sampler$data@x),
+    rawPredictorMatrix(dataPredictors(sampler$data)),
     cutPointRuleCodes[[splits]]
   )
   recordDerived(sampler, ptr)
@@ -2904,10 +2916,10 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
     # bridge codes against the training cuts. The bridge clears any test offset
     # with a NULL removal.
     testRowNames <- observationRowNames(x.test)
-    refuseMatrixOfCodes(x.test, sampler$data@x, "'x.test'")
+    refuseMatrixOfCodes(x.test, dataPredictors(sampler$data), "'x.test'")
     x.test <- validateXTest(
       x.test,
-      sampler$data@x,
+      dataPredictors(sampler$data),
       missing.seen = dataMissingSeen(sampler$data)
     )
   } else {
@@ -2920,7 +2932,7 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
       )
     }
     x.test <- codeCategoricalColumnUpdate(
-      sampler$data@x,
+      dataPredictors(sampler$data),
       x.test,
       column,
       test = TRUE
@@ -2955,7 +2967,7 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
     # never held one in training, which no rule has a side for
     refuseTestMissingness(
       x.test,
-      sampler$data@x,
+      dataPredictors(sampler$data),
       missing.seen = dataMissingSeen(sampler$data)
     )
   }

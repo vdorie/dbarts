@@ -21,7 +21,7 @@ control.ss <- dbartsControl(
   updateState = FALSE
 )
 sampler.ss <- dbarts(y.ss ~ ., df.ss, control = control.ss, n.trees = 5L)
-x.ss <- dbarts::extract(sampler.ss, "predictors")
+x.ss <- dbarts:::dataPredictorMatrix(sampler.ss$data)
 x.ind <- makeModelMatrixFromDataFrame(df.ss)
 
 expect_identical(sampler.ss$data@sigma, summary(lm(y.ss ~ x.ind))$sigma)

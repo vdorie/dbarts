@@ -196,7 +196,7 @@ sampler$sampleTreesFromPrior()
 trees <- sampler$getTrees()
 treeTable <- table(trees$var)
 treeTable <- treeTable[setdiff(names(treeTable), "-1")]
-names(treeTable) <- colnames(sampler$data@x)
+names(treeTable) <- colnames(dbarts:::dataPredictors(sampler$data))
 expect_true(
   abs(
     treeTable[["X4"]] - 2 * mean(treeTable[setdiff(names(treeTable), "X4")])
@@ -236,7 +236,7 @@ samples <- sampler$run(1000L, 1000L)
 
 
 varcounts <- apply(samples$varcount, 1L, mean)
-names(varcounts) <- colnames(sampler$data@x)
+names(varcounts) <- colnames(dbarts:::dataPredictors(sampler$data))
 
 expect_true(all(varcounts[["X6"]] <= varcounts[paste0("X", 1:5)]))
 # X6 carries twice the prior split weight of the other noise variables, so

@@ -66,9 +66,9 @@ ordinalSampler <- function(offset) {
 ordinal.created <- recordOrdinal(ordinalSampler(offsetOrdinal))
 
 ordinalSet <- ordinalSampler(NULL)
-expect_null(ordinalSet$data@offset)
+expect_null(model.frame(ordinalSet$data)[["(offset)"]])
 ordinalSet$setOffset(offsetOrdinal)
-expect_equal(ordinalSet$data@offset, offsetOrdinal)
+expect_equal(model.frame(ordinalSet$data)[["(offset)"]], offsetOrdinal)
 ordinal.set <- recordOrdinal(ordinalSet)
 
 expect_identical(ordinal.set$train, ordinal.created$train)
@@ -127,9 +127,9 @@ nbinom.created <- recordNbinom(nbinomSampler(offsetNbinom))
 # re-anchors it (updateScale = TRUE) is creation with the offset, bitwise; the
 # default keeps the creation-time c, the embedded-Gibbs lock, and differs
 nbinomSet <- nbinomSampler(NULL)
-expect_null(nbinomSet$data@offset)
+expect_null(model.frame(nbinomSet$data)[["(offset)"]])
 nbinomSet$setOffset(offsetNbinom, updateScale = TRUE)
-expect_equal(nbinomSet$data@offset, offsetNbinom)
+expect_equal(model.frame(nbinomSet$data)[["(offset)"]], offsetNbinom)
 nbinom.set <- recordNbinom(nbinomSet)
 
 expect_identical(nbinom.set$train, nbinom.created$train)
@@ -200,13 +200,18 @@ recordHazard <- function(sampler) {
 # rows are subject-major with the period counter restarting at 1, the period
 # column is appended LAST, and y'_ik = status_i * 1{k = terminal_i}
 hazardLayout <- hazardSampler(statusA)
-periodColumn <- hazardLayout$data@x[, ncol(hazardLayout$data@x)]
+periodColumn <- dbarts:::dataPredictors(
+  hazardLayout$data
+)[, ncol(dbarts:::dataPredictors(hazardLayout$data))]
 subjectOf <- cumsum(periodColumn == 1)
 terminal <- match(timeHaz, sort(unique(timeHaz)))
 expandStatus <- function(status) {
   as.double(periodColumn == terminal[subjectOf] & status[subjectOf] == 1)
 }
-expect_identical(hazardLayout$data@y, expandStatus(statusA))
+expect_identical(
+  unname(model.frame(hazardLayout$data)[[1L]]),
+  expandStatus(statusA)
+)
 yHazardB <- expandStatus(statusB)
 expect_identical(hazardSampler(statusB)$data@y, yHazardB)
 
@@ -218,7 +223,10 @@ expect_identical(hazardSampler(statusB)$data@y, yHazardB)
 
 hazardSwapped <- hazardSampler(statusA)
 hazardSwapped$setResponse(yHazardB)
-expect_identical(hazardSwapped$data@y, yHazardB)
+expect_identical(
+  unname(model.frame(hazardSwapped$data)[[1L]]),
+  yHazardB
+)
 hazard.swapped <- recordHazard(hazardSwapped)
 
 hazardSelf <- hazardSampler(statusB)
@@ -230,7 +238,7 @@ expect_identical(hazard.swapped$latents, hazard.self$latents)
 
 # negative control: the same slot given the OTHER response draws elsewhere
 hazardOther <- hazardSampler(statusB)
-hazardOther$setResponse(hazardLayout$data@y)
+hazardOther$setResponse(unname(model.frame(hazardLayout$data)[[1L]]))
 hazard.otherResponse <- recordHazard(hazardOther)
 expect_false(isTRUE(all.equal(hazard.otherResponse$train, hazard.self$train)))
 
@@ -244,14 +252,14 @@ expect_identical(hazard.createdB$train, hazard.swapped$train)
 # replication did. Nothing here is drawn, so the arms compare directly.
 
 hazardOffsetCreated <- hazardSampler(statusA, offsetHazard)
-offsetExpanded <- hazardOffsetCreated$data@offset
+offsetExpanded <- model.frame(hazardOffsetCreated$data)[["(offset)"]]
 expect_identical(offsetExpanded, offsetHazard[subjectOf])
 hazardOffset.created <- recordHazard(hazardOffsetCreated)
 
 hazardOffsetSet <- hazardSampler(statusA)
-expect_null(hazardOffsetSet$data@offset)
+expect_null(model.frame(hazardOffsetSet$data)[["(offset)"]])
 hazardOffsetSet$setOffset(offsetExpanded)
-expect_equal(hazardOffsetSet$data@offset, offsetExpanded)
+expect_equal(model.frame(hazardOffsetSet$data)[["(offset)"]], offsetExpanded)
 hazardOffset.set <- recordHazard(hazardOffsetSet)
 
 expect_identical(hazardOffset.set$train, hazardOffset.created$train)

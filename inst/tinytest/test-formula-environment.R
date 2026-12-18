@@ -36,7 +36,10 @@ insideFunction <- function(data) {
 wrapper <- function(data, ...) insideFunction(data, ...)
 nested <- wrapper(d)
 expect_true(abs(serializedSize(nested) - serializedSize(topLevel)) < 1e5)
-expect_identical(environment(attr(nested$fit$data@x, "terms")), baseenv())
+expect_identical(
+  environment(dbarts:::predictorAttr(nested$fit$data, "terms")),
+  baseenv()
+)
 
 # the offset argument's expression is stored the same way
 argumentInside <- function(data) {
@@ -94,7 +97,7 @@ mixedOffset <- function(data, test) {
   )
 }
 fit.mixed <- mixedOffset(d, nd)
-expect_identical(fit.mixed$fit$data@offset, d$o * 2)
+expect_identical(model.offset(model.frame(fit.mixed$fit$data)), d$o * 2)
 expect_identical(fit.mixed$fit$data@offset.test, nd$o * 2)
 expect_equal(unname(predict(fit.mixed, nd)), unname(fit.mixed$yhat.test))
 fit.literal <- bart(
@@ -139,7 +142,7 @@ expect_equal(predict(readRDS(file.fit), nd), before)
 # the stored terms hold no environment, so the reloaded fit predicts the same
 # with every local it was fit beside gone
 expect_identical(
-  environment(attr(fit.local$fit$data@x, "terms")),
+  environment(dbarts:::predictorAttr(fit.local$fit$data, "terms")),
   baseenv()
 )
 rm(localFit, fit.local)
@@ -156,7 +159,7 @@ for (rhs in c("ns(x, 3)", "bs(x, 3)", "scale(x)", "log(x + 1)", "I(x^2)")) {
     c(list(as.formula(paste("y ~", rhs, "+ offset(o)")), d), fitArgs)
   )
   expect_identical(
-    environment(attr(fit.basis$fit$data@x, "terms")),
+    environment(dbarts:::predictorAttr(fit.basis$fit$data, "terms")),
     baseenv()
   )
   expect_equal(

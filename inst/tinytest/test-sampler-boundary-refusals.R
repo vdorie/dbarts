@@ -114,8 +114,8 @@ expect_error(
   ),
   "offset contains non-finite values"
 )
-expect_identical(sampler$data@y, y)
-expect_null(sampler$data@offset)
+expect_identical(unname(model.frame(sampler$data)[[1L]]), y)
+expect_null(model.frame(sampler$data)[["(offset)"]])
 r <- sampler$run(0L, 2L)
 expect_true(all(is.finite(r$sigma)) && all(is.finite(r$train)))
 
@@ -193,7 +193,7 @@ expect_error(
   bcf$setOffset(rep(5, nb), updateScale = NA),
   "'updateScale' must be TRUE or FALSE"
 )
-expect_identical(bcf$data@offset, rep(0.5, nb))
+expect_identical(model.frame(bcf$data)[["(offset)"]], rep(0.5, nb))
 
 # --- allocation failures raise rather than abort: a tree store far past what
 # the process can hold, at creation and through setControl. Only at home and

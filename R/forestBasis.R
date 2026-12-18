@@ -1011,7 +1011,7 @@ forestCallText <- function(predictors, basis) {
 ## row and what counts as constant are basisColumnScale's. Not at a later swap,
 ## which is taken, nor at a re-creation, which reads the column a swap left.
 refuseConstantBasis <- function(data, allRows, specs, labels) {
-  rowsIn <- rowsInLikelihood(data@weights, n = length(data@y))
+  rowsIn <- rowsInLikelihood(dataWeights(data), n = length(dataResponse(data)))
   fellBack <- allRows || sum(rowsIn) < 2L
   if (fellBack) {
     rowsIn[] <- TRUE
@@ -1081,7 +1081,9 @@ refuseConstantBasis <- function(data, allRows, specs, labels) {
     # a formula's forest() has its predictors as design columns by now, whose
     # names it takes as written
     vars <- specs[[index]]$vars
-    written <- if (is.numeric(vars) && !is.null(colnames(data@x))) {
+    written <- if (
+      is.numeric(vars) && !is.null(colnames(dataPredictors(data)))
+    ) {
       paste(designColumnNames(data)[vars], collapse = " + ")
     } else {
       writtenPredictors(vars)
@@ -1711,7 +1713,7 @@ objectBasisSource <- function(object, forests) {
       subset = rowsBySubset(object, total)
     ))
   }
-  heldRows <- NROW(object@y)
+  heldRows <- NROW(dataResponse(object))
   total <- if (is.null(object@rows)) heldRows else dataRowsTotal(object)
   source <- list(
     data = NULL,
@@ -1725,7 +1727,9 @@ objectBasisSource <- function(object, forests) {
   )
   # beside an object built from a formula with no data, a name is read where
   # forest() was called, as beside that formula
-  if (!is.null(object@frame.columns) || is.null(attr(object@x, "terms"))) {
+  if (
+    !is.null(object@frame.columns) || is.null(predictorAttr(object, "terms"))
+  ) {
     source$held <- heldDataColumns(object, declaredBasisNames(forests))
   }
   source
@@ -1813,12 +1817,12 @@ namedBlockColumns <- function(x, names) {
 ## decodes it.
 heldDataColumns <- function(object, names) {
   label <- dataResponseLabel(object)
-  given <- c(colnames(object@x), label)
+  given <- c(colnames(dataPredictors(object)), label)
   wanted <- intersect(names, given[!is.na(given) & nzchar(given)])
   if (length(wanted) == 0L) {
     return(NULL)
   }
-  columns <- as.list(as.data.frame(object@x))
+  columns <- as.list(as.data.frame(dataPredictors(object)))
   if (!is.null(label) && !label %in% names(columns)) {
     columns[[label]] <- decodedResponse(object)
   }

@@ -276,7 +276,7 @@ liveSampler <- dbarts::dbarts(
 )
 invisible(liveSampler$run(30L, 5L))
 
-trainX <- keptSampler$data@x
+trainX <- dbarts:::dataPredictors(keptSampler$data)
 
 # routing the training predictors reproduces the default n on every path
 expect_equal(keptSampler$getTrees(newdata = trainX), keptSampler$getTrees())

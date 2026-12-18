@@ -575,8 +575,7 @@ expect_error(
   fixed = TRUE
 )
 
-# extract.dbartsSampler's own catch-all: its '...' forwards nowhere, so any
-# supplied name is refused rather than only a listed few
+# a sampler is not extracted from: R says there is no method (dec-B692)
 samplerKT <- dbarts::dbarts(
   testData$y ~ testData$x,
   control = dbarts::dbartsControl(
@@ -588,30 +587,13 @@ samplerKT <- dbarts::dbarts(
   n.trees = 5L
 )
 expect_error(
-  extract(samplerKT, sample = "train"),
-  "'sample' is not used by extract on a dbartsSampler: this method returns the sampler's coded predictor matrix",
+  extract(samplerKT),
+  "no applicable method for 'extract'",
   fixed = TRUE
 )
 expect_error(
-  extract(samplerKT, combineChains = FALSE),
-  "'combineChains' is not used by extract on a dbartsSampler: this method returns the sampler's coded predictor matrix",
-  fixed = TRUE
-)
-# an unnamed extra is refused too, and a named one still supplies the quoted
-# name when both are present
-expect_error(
-  extract(samplerKT, "predictors", 1),
-  "a positional argument is not used by extract on a dbartsSampler: this method returns the sampler's coded predictor matrix",
-  fixed = TRUE
-)
-expect_error(
-  extract(samplerKT, "predictors", 1, foo = 2),
-  "'foo' is not used by extract on a dbartsSampler: this method returns the sampler's coded predictor matrix",
-  fixed = TRUE
-)
-expect_error(
-  extract(samplerKT, type = "trees"),
-  "'type' must be one of 'predictors'",
+  extract(samplerKT, "predictors"),
+  "no applicable method for 'extract'",
   fixed = TRUE
 )
 rm(samplerKT)

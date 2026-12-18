@@ -106,10 +106,17 @@ calls <- list(
 # what a call that is taken has installed
 installed <- list(
   setResponse = function(s, case) {
-    expect_equal(as.double(s$data@y), as.double(case$response))
+    expect_equal(
+      as.double(unname(model.frame(s$data)[[1L]])),
+      as.double(case$response)
+    )
   },
-  setOffset = function(s, case) expect_equal(s$data@offset, rep(-5, n)),
-  setWeights = function(s, case) expect_equal(s$data@weights, case$weights),
+  setOffset = function(s, case) {
+    expect_equal(model.frame(s$data)[["(offset)"]], rep(-5, n))
+  },
+  setWeights = function(s, case) {
+    expect_equal(model.frame(s$data)[["(weights)"]], case$weights)
+  },
   setActiveRows = function(s, case) NULL,
   setData = function(s, case) NULL
 )

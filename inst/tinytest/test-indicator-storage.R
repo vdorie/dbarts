@@ -112,9 +112,15 @@ fitSigest <- function(mode) {
 auto <- fitSigest("auto")
 dense <- fitSigest("dense")
 sparse <- fitSigest("sparse")
-expect_true(dbarts:::predictorSourceIsSparse(auto$value$fit$data@x))
-expect_true(dbarts:::predictorSourceIsSparse(sparse$value$fit$data@x))
-expect_false(dbarts:::predictorSourceIsSparse(dense$value$fit$data@x))
+expect_true(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(
+  auto$value$fit$data
+)))
+expect_true(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(
+  sparse$value$fit$data
+)))
+expect_false(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(
+  dense$value$fit$data
+)))
 expect_equal(auto$value$sigest, dense$value$sigest, tolerance = 1e-10)
 expect_equal(sparse$value$sigest, dense$value$sigest, tolerance = 1e-10)
 expect_identical(auto$warnings, character())

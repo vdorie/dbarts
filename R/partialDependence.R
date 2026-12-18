@@ -410,12 +410,12 @@ pdbart.rowSampler <- function(fit) {
 }
 
 pdbart.isFormulaFit <- function(sampler) {
-  !is.null(attr(sampler$data@x, "terms"))
+  !is.null(predictorAttr(sampler$data, "terms"))
 }
 
 # The variables of a formula fit's right-hand side, as its data names them.
 pdbart.formulaVariables <- function(sampler) {
-  labels <- attr(attr(sampler$data@x, "terms"), "term.labels")
+  labels <- attr(predictorAttr(sampler$data, "terms"), "term.labels")
   unique(unlist(lapply(labels, function(label) all.vars(str2lang(label)))))
 }
 
@@ -664,9 +664,9 @@ pdbart.resolveXind <- function(
   available <- if (formulaFit) {
     pdbart.formulaVariables(sampler)
   } else {
-    colnames(sampler$data@x)
+    colnames(dataPredictors(sampler$data))
   }
-  numColumns <- ncol(sampler$data@x)
+  numColumns <- ncol(dataPredictors(sampler$data))
   tryResult <- tryCatch(xind, error = I)
 
   if (inherits(tryResult, "error")) {
@@ -724,7 +724,7 @@ pdbart.resolveXind <- function(
     unknown <- xind %not_in% available
     if (formulaFit) {
       offsetOnly <- xind[unknown] %in%
-        all.vars(attr(sampler$data@x, "terms"))
+        all.vars(predictorAttr(sampler$data, "terms"))
       if (any(offsetOnly)) {
         stop(
           "'",
@@ -755,20 +755,20 @@ pdbart.resolveXind <- function(
 # a matrix fit's column names when it has them and its column indices
 # otherwise.
 pdbart.keys <- function(sampler, xind, formulaFit) {
-  if (formulaFit || is.null(colnames(sampler$data@x))) {
+  if (formulaFit || is.null(colnames(dataPredictors(sampler$data)))) {
     xind
   } else {
-    colnames(sampler$data@x)[xind]
+    colnames(dataPredictors(sampler$data))[xind]
   }
 }
 
 pdbart.xLabels <- function(sampler, xind, formulaFit = FALSE) {
   if (formulaFit) {
     xind
-  } else if (is.null(colnames(sampler$data@x))) {
+  } else if (is.null(colnames(dataPredictors(sampler$data)))) {
     paste0("x", xind)
   } else {
-    colnames(sampler$data@x)[xind]
+    colnames(dataPredictors(sampler$data))[xind]
   }
 }
 
@@ -776,9 +776,13 @@ pdbart.xLabels <- function(sampler, xind, formulaFit = FALSE) {
 # other: the fit's own when the predictor is one of its columns, otherwise
 # the levels the grid's source rows carry.
 pdbart.factorLevels <- function(sampler, xind, formulaFit, source) {
-  factorLevels <- attr(sampler$data@x, "factor.levels")
+  factorLevels <- predictorAttr(sampler$data, "factor.levels")
   lapply(xind, function(key) {
-    j <- if (formulaFit) match(key, colnames(sampler$data@x)) else key
+    j <- if (formulaFit) {
+      match(key, colnames(dataPredictors(sampler$data)))
+    } else {
+      key
+    }
     if (!is.na(j) && !is.null(factorLevels) && !is.null(factorLevels[[j]])) {
       return(factorLevels[[j]])
     }
@@ -916,7 +920,7 @@ pdbart.trainingRows <- function(
   callingEnv,
   caller,
   rowNames = sampler$data@rowNames$train,
-  count = NROW(sampler$data@y)
+  count = NROW(dataResponse(sampler$data))
 ) {
   refuse <- function() {
     stop(
@@ -933,7 +937,7 @@ pdbart.trainingRows <- function(
   }
   # a variable the data does not carry is found where pdbart was called, as
   # the call's own data is
-  terms <- attr(sampler$data@x, "terms")
+  terms <- predictorAttr(sampler$data, "terms")
   environment(terms) <- callingEnv
   rows <- tryCatch(
     if (is.null(data)) {
@@ -1008,9 +1012,10 @@ pdbart.storedOffset <- function(sampler, all, rows, index) {
   share <- evaluateOffsetArgument(argument, all)
   if (isFALSE(share)) {
     termOffset <- if (pdbart.isFormulaFit(sampler)) {
-      formulaTermOffset(sampler$data@x, all, "rows")
+      formulaTermOffset(dataPredictors(sampler$data), all, "rows")
     }
-    share <- sampler$data@offset - if (is.null(termOffset)) 0 else termOffset
+    share <- dataOffset(sampler$data) -
+      if (is.null(termOffset)) 0 else termOffset
   }
   if (length(share) == 1L) share else share[index]
 }
@@ -1025,9 +1030,13 @@ pdbart.gridOffset <- function(sampler, rows) {
     return(NULL)
   }
   termOffset <- if (pdbart.isFormulaFit(sampler)) {
-    formulaTermOffset(sampler$data@x, rows[1L, , drop = FALSE], "rows")
+    formulaTermOffset(
+      dataPredictors(sampler$data),
+      rows[1L, , drop = FALSE],
+      "rows"
+    )
   }
-  sampler$data@offset[1L] - if (is.null(termOffset)) 0 else termOffset
+  dataOffset(sampler$data)[1L] - if (is.null(termOffset)) 0 else termOffset
 }
 
 # A hurdle fit's parts as (name, sampler, offset at the fit's n rows): each
@@ -1059,7 +1068,7 @@ pdbart.hurdleStoredOffset <- function(fit, all, rows, index) {
     share <- evaluateOffsetArgument(argument, all)
     if (isFALSE(share)) {
       termOffset <- if (pdbart.isFormulaFit(part$sampler)) {
-        formulaTermOffset(part$sampler$data@x, all, "rows")
+        formulaTermOffset(dataPredictors(part$sampler$data), all, "rows")
       }
       share <- part$offset - if (is.null(termOffset)) 0 else termOffset
     }
@@ -1077,7 +1086,7 @@ pdbart.hurdleGridOffset <- function(fit, rows) {
     }
     termOffset <- if (pdbart.isFormulaFit(part$sampler)) {
       formulaTermOffset(
-        part$sampler$data@x,
+        dataPredictors(part$sampler$data),
         rows[1L, , drop = FALSE],
         "rows"
       )
@@ -1173,12 +1182,12 @@ pdbart.frame <- function(
   all <- if (formulaFit) {
     pdbart.trainingRows(sampler, getData, callingEnv, caller)
   } else {
-    extract(sampler, "predictors")
+    dataPredictorMatrix(sampler$data)
   }
   data <- sampler$data
   keep <- rep_len(TRUE, NROW(all))
-  if (length(data@weights) > 0L) {
-    keep <- keep & data@weights > 0
+  if (length(dataWeights(data)) > 0L) {
+    keep <- keep & dataWeights(data) > 0
   }
   if (!is.null(sampler$activeRows)) {
     keep <- keep & sampler$activeRows != 0
@@ -1249,7 +1258,7 @@ pdbart.hazardFrame <- function(
   average.weights,
   caller
 ) {
-  x <- extract(sampler, "predictors")
+  x <- dataPredictorMatrix(sampler$data)
   periodColumn <- ncol(x)
   if (!is.null(newdata)) {
     if (formulaFit && !is.data.frame(newdata)) {
@@ -1291,9 +1300,9 @@ pdbart.hazardFrame <- function(
     share <- evaluateOffsetArgument(argument, all)
     if (isFALSE(share)) {
       termOffset <- if (formulaFit) {
-        formulaTermOffset(sampler$data@x, all, "rows")
+        formulaTermOffset(dataPredictors(sampler$data), all, "rows")
       }
-      share <- sampler$data@offset[first] -
+      share <- dataOffset(sampler$data)[first] -
         if (is.null(termOffset)) 0 else termOffset
     }
     if (length(share) > 1L) {
@@ -1319,7 +1328,7 @@ pdbart.codeSubjects <- function(sampler, rows) {
   }
   coded <- as.matrix(validateXTest(
     withPeriod,
-    sampler$data@x,
+    dataPredictors(sampler$data),
     refuseMissing = FALSE
   ))
   coded[, -ncol(coded), drop = FALSE]
@@ -1331,7 +1340,7 @@ pdbart.codeSubjects <- function(sampler, rows) {
 # cannot be evaluated there.
 pdbart.hazardSubjects <- function(sampler, frame, rows, caller) {
   argument <- attr(sampler$data, "offset.argument")
-  terms <- attr(sampler$data@x, "terms")
+  terms <- predictorAttr(sampler$data, "terms")
   offset <- if (!is.null(argument) || !is.null(attr(terms, "offset"))) {
     share <- if (
       !is.null(argument) && isFALSE(evaluateOffsetArgument(argument, rows))
@@ -1404,13 +1413,13 @@ pdbart.drawMeans <- function(pred, n.chains) {
 pdbart.averagedRows <- function(sampler, x) {
   data <- sampler$data
   keep <- rep_len(TRUE, nrow(x))
-  if (length(data@weights) > 0L) {
-    keep <- keep & data@weights > 0
+  if (length(dataWeights(data)) > 0L) {
+    keep <- keep & dataWeights(data) > 0
   }
   if (!is.null(sampler$activeRows)) {
     keep <- keep & sampler$activeRows != 0
   }
-  offset <- if (length(data@offset) > 0L) data@offset
+  offset <- if (length(dataOffset(data)) > 0L) dataOffset(data)
   if (!all(keep)) {
     x <- x[keep, , drop = FALSE]
     offset <- offset[keep]
@@ -1598,7 +1607,7 @@ pdbart.setup <- function(
     frame = if (isSampler) {
       list(
         rows = NULL,
-        source = extract(sampler, "predictors")
+        source = dataPredictorMatrix(sampler$data)
       )
     } else if (hazard) {
       pdbart.hazardFrame(
@@ -1691,10 +1700,13 @@ pdbart.medianTime <- function(time, event) {
 # status; on a hazard fit from each subject's last period, read on its grid.
 pdbart.defaultTime <- function(fit) {
   if (fitIsHazard(fit)) {
-    x <- extract(fit$fit, "predictors")
+    x <- dataPredictorMatrix(fit$fit$data)
     period <- x[, ncol(x)]
     last <- c(period[-1L] == 1, TRUE)
-    pdbart.medianTime(fit$periods[period[last]], fit$fit$data@y[last])
+    pdbart.medianTime(
+      fit$periods[period[last]],
+      dataResponse(fit$fit$data)[last]
+    )
   } else {
     pdbart.medianTime(exp(fit$y), fit$status)
   }
@@ -1739,7 +1751,7 @@ pdbart.hazardAverage <- function(
     return(result)
   }
   link <- if (identical(fit$family, "hazard.logistic")) stats::plogis else pnorm
-  columns <- colnames(extract(sampler, "predictors"))
+  columns <- colnames(dataPredictorMatrix(sampler$data))
   chunkSize <- max(1L, floor(bound / (numPeriods * numDraws)))
   for (start in seq.int(1L, n, by = chunkSize)) {
     chunk <- seq.int(start, min(n, start + chunkSize - 1L))
@@ -1932,7 +1944,7 @@ pdbart.buildResult <- function(setup, fit, fdr, levs, keepSampler, className) {
     ),
     fit[intersect(copied, names(fit))],
     list(
-      y = if (is.null(fit$y)) sampler$data@y else fit$y,
+      y = if (is.null(fit$y)) dataResponse(sampler$data) else fit$y,
       n.chains = sampler$control@n.chains,
       type = setup$type,
       times = setup$times,
@@ -2136,13 +2148,13 @@ pd2bart <- function(
       # whole row and every averaged row is that row, so its prediction is the
       # average; a posterior predictive draw is the exception, each row drawing
       # its own noise
-      offset <- sampler$data@offset
+      offset <- dataOffset(sampler$data)
       numPredictors <- if (
         !prologue$isSampler && pdbart.isFormulaFit(sampler)
       ) {
         length(pdbart.formulaVariables(sampler))
       } else {
-        ncol(sampler$data@x)
+        ncol(dataPredictors(sampler$data))
       }
       survivalFit <- !prologue$isSampler &&
         (identical(prologue$fit$family, "aft") || fitIsHazard(prologue$fit))

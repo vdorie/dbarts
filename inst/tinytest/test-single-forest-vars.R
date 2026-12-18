@@ -430,7 +430,10 @@ hazard <- dbarts(
   control = control,
   n.trees = 20L
 )
-expect_identical(colnames(hazard$data@x), c("a", "b", "c", "period"))
+expect_identical(
+  colnames(dbarts:::dataPredictors(hazard$data)),
+  c("a", "b", "c", "period")
+)
 expect_identical(attr(hazard$model, "forest.columns"), c(1L, 2L, 4L))
 hazardSplits <- splits(hazard$run(0L, 200L))
 expect_identical(unname(hazardSplits[3L]), 0)

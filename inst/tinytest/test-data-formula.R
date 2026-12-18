@@ -178,7 +178,7 @@ readWithWarning <- function(weightsExpr) {
 read <- readWithWarning(quote(lookalike))
 expect_identical(read$warnings, character())
 expect_null(read$data@weights.test)
-expect_equal(read$data@weights, trainData$lookalike)
+expect_equal(model.weights(model.frame(read$data)), trainData$lookalike)
 # an expression naming a column of the data beside one that is not is judged on
 # the columns it names
 read <- readWithWarning(quote(lookalike * weights))

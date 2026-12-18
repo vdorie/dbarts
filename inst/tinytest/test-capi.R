@@ -1010,7 +1010,7 @@ rSrc <- CALL("capi_run", ptrSrc, 20L, 4L, FALSE, FALSE)
 # vacuous: a wrong reference has somewhere to show up
 expect_true(sum(matrix(rSrc$varcount, 2L)[2L, ]) > 0L)
 
-codesSrc <- as.matrix(specSrc$data@x)
+codesSrc <- as.matrix(dbarts:::dataPredictors(specSrc$data))
 storage.mode(codesSrc) <- "double"
 
 nTestSrc <- 30L

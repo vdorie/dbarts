@@ -25,7 +25,7 @@ sampler.probit <- dbarts::dbarts(
   n.trees = 20L
 )
 expect_silent(sampler.probit$setWeights(rep(1, n)))
-expect_identical(sampler.probit$data@weights, rep(1, n))
+expect_identical(model.weights(model.frame(sampler.probit$data)), rep(1, n))
 expect_error(
   sampler.probit$setWeights(runif(n, 0.5, 1.5)),
   "probit models do not support case weights"

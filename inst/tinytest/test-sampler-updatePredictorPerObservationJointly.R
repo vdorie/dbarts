@@ -51,15 +51,15 @@ x <- rnorm(n)
 A <- makeSamplerUpdatePredictorJointly(x + rnorm(n), x, 11L)
 B <- makeSamplerUpdatePredictorJointly(-x + rnorm(n), x, 22L)
 
-orig <- as.numeric(A$data@x[, 1L])
-expect_equal(orig, as.numeric(B$data@x[, 1L])) # the column is genuinely shared
+orig <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
+expect_equal(orig, as.numeric(dbarts:::dataPredictors(B$data)[, 1L])) # the column is genuinely shared
 
 inst <- updatePredictorPerObservationJointly(list(A, B), orig, "x")
 expect_true(is.logical(inst))
 expect_equal(length(inst), n)
 expect_true(all(inst))
-expect_equal(as.numeric(A$data@x[, 1L]), orig)
-expect_equal(as.numeric(B$data@x[, 1L]), orig)
+expect_equal(as.numeric(dbarts:::dataPredictors(A$data)[, 1L]), orig)
+expect_equal(as.numeric(dbarts:::dataPredictors(B$data)[, 1L]), orig)
 
 rm(A, B, x, n, orig, inst)
 
@@ -77,7 +77,7 @@ n <- 60L
 x <- rnorm(n)
 A <- makeSamplerUpdatePredictorJointly(x + rnorm(n), x, 7L)
 B <- makeSamplerUpdatePredictorJointly(sin(3 * x) + rnorm(n), x, 99L)
-orig <- as.numeric(A$data@x[, 1L])
+orig <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
 
 leavesA <- parseLeaves(A$getTrees())
 leafA <- leafOfObservations(leavesA, orig)
@@ -100,8 +100,8 @@ for (j in seq_len(n)) {
   expect_equal(instJ[j], instA[j] && instB[j]) # the joint decision is the AND
   expect_true(all(instJ[-j])) # untouched observations always install
 
-  cA <- as.numeric(A$data@x[, 1L])
-  cB <- as.numeric(B$data@x[, 1L])
+  cA <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
+  cB <- as.numeric(dbarts:::dataPredictors(B$data)[, 1L])
   expect_equal(cA, cB) # identical after the joint call
   expect_equal(cA[j], if (instJ[j]) xnew[j] else orig[j])
   expect_true(noEmptyLeaf(A))
@@ -146,7 +146,7 @@ B <- makeSamplerUpdatePredictorJointly(
   31L,
   ntree = 15L
 )
-orig <- as.numeric(A$data@x[, 1L])
+orig <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
 
 leavesA <- parseLeaves(A$getTrees())
 leafA <- leafOfObservations(leavesA, orig)
@@ -162,8 +162,8 @@ xnew[members] <- orig[targetObs] # route every member of A's leaf out
 inst <- updatePredictorPerObservationJointly(list(A, B), xnew, "x")
 expect_true(sum(!inst[members]) >= 1L) # at least one member is rolled back
 expect_true(all(inst[-members])) # everyone else installs
-cA <- as.numeric(A$data@x[, 1L])
-cB <- as.numeric(B$data@x[, 1L])
+cA <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
+cB <- as.numeric(dbarts:::dataPredictors(B$data)[, 1L])
 expect_equal(cA, cB)
 expect_true(noEmptyLeaf(A))
 expect_true(noEmptyLeaf(B))
@@ -208,12 +208,12 @@ B <- makeSamplerUpdatePredictorJointly(
 set.seed(404L)
 anyRolledBack <- FALSE
 for (trial in 1:30) {
-  before <- as.numeric(A$data@x[, 1L])
-  expect_equal(before, as.numeric(B$data@x[, 1L]))
+  before <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
+  expect_equal(before, as.numeric(dbarts:::dataPredictors(B$data)[, 1L]))
   xnew <- rnorm(n)
   inst <- updatePredictorPerObservationJointly(list(A, B), xnew, "x")
-  cA <- as.numeric(A$data@x[, 1L])
-  cB <- as.numeric(B$data@x[, 1L])
+  cA <- as.numeric(dbarts:::dataPredictors(A$data)[, 1L])
+  cB <- as.numeric(dbarts:::dataPredictors(B$data)[, 1L])
 
   expect_equal(cA, cB) # the invariant the old resync loop had to force
   expect_equal(cA[inst], xnew[inst])
@@ -261,14 +261,20 @@ invisible(A$run(20L, 1L))
 invisible(B$run(20L, 1L))
 
 # theta sits in column 1 of A but column 2 of B -- resolution is by name
-expect_equal(match("theta", colnames(A$data@x)), 1L)
-expect_equal(match("theta", colnames(B$data@x)), 2L)
+expect_equal(match("theta", colnames(dbarts:::dataPredictors(A$data))), 1L)
+expect_equal(match("theta", colnames(dbarts:::dataPredictors(B$data))), 2L)
 
 xnew <- rnorm(n)
 inst <- updatePredictorPerObservationJointly(list(A, B), xnew, "theta")
 expect_equal(length(inst), n)
-expect_equal(as.numeric(A$data@x[, "theta"]), as.numeric(B$data@x[, "theta"]))
-expect_equal(as.numeric(A$data@x[inst, "theta"]), xnew[inst])
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(A$data)[, "theta"]),
+  as.numeric(dbarts:::dataPredictors(B$data)[, "theta"])
+)
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(A$data)[inst, "theta"]),
+  xnew[inst]
+)
 expect_true(noEmptyLeaf(A))
 expect_true(noEmptyLeaf(B))
 
@@ -290,20 +296,29 @@ D <- dbarts::dbarts(
 )
 invisible(C$run(20L, 1L))
 invisible(D$run(20L, 1L))
-alphaBefore <- as.numeric(C$data@x[, "alpha"])
+alphaBefore <- as.numeric(dbarts:::dataPredictors(C$data)[, "alpha"])
 xnew2 <- rnorm(n)
 instNum <- updatePredictorPerObservationJointly(list(C, D), xnew2, 2L)
 expect_true(any(instNum))
-expect_equal(as.numeric(C$data@x[instNum, "theta"]), xnew2[instNum])
-expect_equal(as.numeric(D$data@x[instNum, "theta"]), xnew2[instNum])
-expect_equal(as.numeric(C$data@x[, "alpha"]), alphaBefore)
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(C$data)[instNum, "theta"]),
+  xnew2[instNum]
+)
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(D$data)[instNum, "theta"]),
+  xnew2[instNum]
+)
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(C$data)[, "alpha"]),
+  alphaBefore
+)
 
 rm(C, D, alphaBefore, xnew2, instNum)
 
 # a single sampler may be passed directly (not wrapped in a list)
 inst2 <- updatePredictorPerObservationJointly(
   A,
-  as.numeric(A$data@x[, "theta"]),
+  as.numeric(dbarts:::dataPredictors(A$data)[, "theta"]),
   "theta"
 )
 expect_true(all(inst2))
@@ -405,7 +420,7 @@ RB <- dbarts::dbarts(
 invisible(RA$run(50L, 1L))
 invisible(RB$run(50L, 1L))
 
-cur <- as.numeric(RA$data@x[, "theta"])
+cur <- as.numeric(dbarts:::dataPredictors(RA$data)[, "theta"])
 anyRolledBack <- FALSE
 # 8 reps, not 30: n.chains = 2 makes every run() call thread-pool-bound, and at
 # sd = 1.5 every one of the original 30 reps already rolled back an observation
@@ -418,8 +433,8 @@ for (trial in 1:8) {
   expect_true(noEmptyLeaf(RA)) # live trees valid, all chains
   expect_true(noEmptyLeaf(RB))
   expect_equal(
-    as.numeric(RA$data@x[, "theta"]),
-    as.numeric(RB$data@x[, "theta"])
+    as.numeric(dbarts:::dataPredictors(RA$data)[, "theta"]),
+    as.numeric(dbarts:::dataPredictors(RB$data)[, "theta"])
   ) # shared column stays in sync
 
   if (any(!mask)) {

@@ -29,7 +29,7 @@ fitMD <- function(formula) {
 # a numeric and a factor column: the factor keeps its labels and its
 # declared level that no row takes, and predicts the same draws
 fitMixed <- fitMD(y ~ x1 + f)
-xMixed <- fitMixed$fit$data@x
+xMixed <- dbarts:::dataPredictors(fitMixed$fit$data)
 expect_inherits(xMixed, "dbartsMixedMatrix")
 asDf <- as.data.frame(xMixed)
 expect_inherits(asDf, "data.frame")
@@ -49,7 +49,7 @@ expect_identical(
 
 # all numeric
 fitNumeric <- fitMD(y ~ x1)
-asDfNumeric <- as.data.frame(fitNumeric$fit$data@x)
+asDfNumeric <- as.data.frame(dbarts:::dataPredictors(fitNumeric$fit$data))
 expect_identical(names(asDfNumeric), "x1")
 expect_identical(predict(fitNumeric, asDfNumeric), predict(fitNumeric, dfMD))
 
@@ -78,7 +78,7 @@ fitSparse <- dbarts::bart(
   keepTrees = TRUE,
   seed = 1L
 )
-asDfSparse <- as.data.frame(fitSparse$fit$data@x)
+asDfSparse <- as.data.frame(dbarts:::dataPredictors(fitSparse$fit$data))
 expect_identical(names(asDfSparse), c("z", "sf"))
 expect_true(is.factor(asDfSparse$sf))
 expect_identical(levels(asDfSparse$sf), c("a", "b", "c", "d"))

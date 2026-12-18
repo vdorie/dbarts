@@ -198,7 +198,10 @@ expect_identical(
 )
 handed <- aftAt(statusStored)
 handed$setState(aftState)
-handed$setResponse(handed$data@y, status = statusOther)
+handed$setResponse(
+  unname(model.frame(handed$data)[[1L]]),
+  status = statusOther
+)
 expect_identical(installed$run(0L, 3L)$train, handed$run(0L, 3L)$train)
 
 # --- the warm start ---------------------------------------------------------

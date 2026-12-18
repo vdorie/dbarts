@@ -168,7 +168,10 @@ resetZeroTrialsKey()
 swapped <- countZeroTrialsWarnings(sampler$setResponse(countsEmpty))
 expect_identical(swapped$numWarnings, 1L)
 expect_identical(sampler$data@counts, countsEmpty)
-expect_identical(sampler$data@y, as.double(rowSums(countsEmpty)))
+expect_identical(
+  sampler$data@y,
+  as.double(rowSums(countsEmpty))
+)
 
 # --- empty rows are masked rows ------------------------------------------------
 empty <- build(xAll, countsEmpty, 12L)

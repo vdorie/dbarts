@@ -37,7 +37,6 @@ reference:
   - forest
   - varianceForest
   - dbartsAugmentation
-  - extract.dbartsSampler
   - samplePriorPredictive
   - sparseFactor
   - updatePredictorPerObservationJointly

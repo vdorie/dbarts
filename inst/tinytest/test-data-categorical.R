@@ -234,7 +234,7 @@ expect_true(all(is.na(trees$directions[!isCategoricalRule & !isOrderedRule])))
 expect_true(!anyNA(trees$directions[isOrderedRule]))
 expect_true(!anyNA(trees$directions[isCategoricalRule]))
 
-numLevels <- lengths(attr(sampler.keep$data@x, "factor.levels"))
+numLevels <- lengths(dbarts:::predictorAttr(sampler.keep$data, "factor.levels"))
 expect_equal(
   nchar(trees$directions[isCategoricalRule]),
   unname(numLevels[trees$var[isCategoricalRule]])
@@ -255,7 +255,7 @@ categoricalRoots <- which(
 )
 for (i in categoricalRoots) {
   goesLeft <- strsplit(trees$directions[i], "")[[1L]] == "L"
-  codes <- sampler.keep$data@x[, trees$var[i]]
+  codes <- dbarts:::dataPredictors(sampler.keep$data)[, trees$var[i]]
   expect_equal(trees$n[i + 1L], sum(goesLeft[codes + 1L]))
 }
 

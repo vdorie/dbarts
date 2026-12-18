@@ -155,11 +155,14 @@ rm(fitKeepSampler)
 
 # --- the retained $fit is the engine that ran: reads and mutations
 # succeed, and getShape() answers with the fit's own last r ---
-expect_equal(ncol(fit$fit$data@x), ncol(x))
+expect_equal(ncol(dbarts:::dataPredictors(fit$fit$data)), ncol(x))
 expect_equal(predict(fit, x.test), fit$yhat.test)
 expect_equal(fit$fit$getShape(), fit$shape[n.samples])
 expect_silent(fit$fit$setResponse(as.double(y)))
-expect_identical(fit$fit$data@y, as.double(y))
+expect_identical(
+  unname(model.frame(fit$fit$data)[[1L]]),
+  as.double(y)
+)
 expect_silent(fit$fit$setData(dbartsData(x, as.double(y))))
 expect_silent(invisible(fit$fit$run(0L, 1L)))
 
@@ -228,12 +231,12 @@ expect_error(
 )
 # weights identically 1 are kept as given and run as none
 samplerW1 <- dbarts(x, y, family = "nbinom", weights = rep(1, n))
-expect_identical(samplerW1$data@weights, rep(1, n))
+expect_identical(model.frame(samplerW1$data)[["(weights)"]], rep(1, n))
 # weights of 0 and 1 name the rows in the data set and ride the data object,
 # as on probit and ordinal; the log-likelihood is NaN at a 0
 mask01 <- rep_len(c(1, 1, 0), n)
 samplerMask <- dbarts(x, y, family = "nbinom", weights = mask01)
-expect_identical(samplerMask$data@weights, mask01)
+expect_identical(model.frame(samplerMask$data)[["(weights)"]], mask01)
 expect_null(samplerMask$activeRows)
 fitMask <- bart(
   x,
@@ -294,7 +297,7 @@ offsetSampler <- dbarts(
   verbose = FALSE,
   n.trees = n.trees
 )
-expect_false(is.null(offsetSampler$data@offset))
+expect_false(is.null(model.frame(offsetSampler$data)[["(offset)"]]))
 
 # --- state save/load through the R surface: restore is deterministic ---
 
@@ -389,9 +392,15 @@ expect_error(
 )
 # a refused swap leaves the installed response alone, and a valid one still
 # lands afterwards
-expect_identical(sampler$data@y, as.double(yNew))
+expect_identical(
+  unname(model.frame(sampler$data)[[1L]]),
+  as.double(yNew)
+)
 sampler$setResponse(as.double(replace(yNew, 1L, yNew[1L] + 1L)))
-expect_identical(sampler$data@y, as.double(replace(yNew, 1L, yNew[1L] + 1L)))
+expect_identical(
+  unname(model.frame(sampler$data)[[1L]]),
+  as.double(replace(yNew, 1L, yNew[1L] + 1L))
+)
 
 # --- the magnitude cap: 1e6, at creation and on both mutation conduits ---
 # NBShapePrior::computeKernel allocates maxCount + 1 doubles, 8 bytes per
@@ -415,10 +424,16 @@ expect_error(capSampler$setResponse(overBound), capRefusal)
 expect_error(capSampler$setData(dbartsData(x, overBound)), capRefusal)
 # a refused swap leaves the installed response alone, and both conduits still
 # take an in-bound one
-expect_identical(capSampler$data@y, as.double(y))
+expect_identical(
+  unname(model.frame(capSampler$data)[[1L]]),
+  as.double(y)
+)
 capSampler$setResponse(as.double(replace(y, 1L, y[1L] + 1L)))
 capSampler$setData(dbartsData(x, as.double(y)))
-expect_identical(capSampler$data@y, as.double(y))
+expect_identical(
+  unname(model.frame(capSampler$data)[[1L]]),
+  as.double(y)
+)
 # the bound itself is IN - the comparison is > and not >= - so a response whose
 # largest count is exactly 1e6 builds, at an 8 MB histogram
 atBound <- dbarts(
@@ -429,7 +444,7 @@ atBound <- dbarts(
   verbose = FALSE,
   n.trees = n.trees
 )
-expect_equal(max(atBound$data@y), 1e6)
+expect_equal(max(unname(model.frame(atBound$data)[[1L]])), 1e6)
 
 # --- recovery: mean-count calibration and r, statistically ---
 

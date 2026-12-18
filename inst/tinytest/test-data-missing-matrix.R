@@ -76,7 +76,7 @@ samples.matrix <- sampler.matrix$run(100L, 50L)
 samples.formula <- sampler.formula$run(100L, 50L)
 expect_identical(samples.matrix$train, samples.formula$train)
 expect_identical(samples.matrix$sigma, samples.formula$sigma)
-expect_true(any(is.na(sampler.matrix$data@x[, "x1"])))
+expect_true(any(is.na(dbarts:::dataPredictors(sampler.matrix$data)[, "x1"])))
 
 # the unnamed matrix interface has no column names to report by, so a
 # refused column is named by INDEX instead

@@ -214,7 +214,7 @@ latent <- dbarts(
   control = recordControl()
 )
 expectRule(latent, sd(dose[w > 0]), info = "probit")
-expect_identical(latent$data@weights, w)
+expect_identical(model.weights(model.frame(latent$data)), w)
 expect_null(latent$activeRows)
 latentBefore <- readingOf(latent)
 latent$setActiveRows(rep(TRUE, n))

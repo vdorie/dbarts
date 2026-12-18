@@ -919,7 +919,10 @@ matrixMissing <- dbarts(
   control = basisControl(),
   n.trees = 5L
 )
-expect_identical(length(matrixMissing$data@y), 56L)
+expect_identical(
+  length(unname(model.frame(matrixMissing$data)[[1L]])),
+  56L
+)
 expect_identical(
   as.vector(basisOf(matrixMissing)),
   doseVector[setdiff(3:60, c(4L, 11L))]
@@ -1440,7 +1443,7 @@ for (door in names(subsetDoors)) {
       expect_identical(readings, 1L, info = info)
     }
     sampler <- samplerOf(fit)
-    rows <- as.integer(sampler$data@x[, "id"])
+    rows <- as.integer(dbarts:::dataPredictors(sampler$data)[, "id"])
     expect_identical(
       rows,
       switch(
@@ -1577,10 +1580,13 @@ scaledResponse <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  as.integer(scaledResponse$data@x[, "id"]),
+  as.integer(dbarts:::dataPredictors(scaledResponse$data)[, "id"]),
   which(keptLogical)
 )
-expect_identical(scaledResponse$data@y, 2 * yRowed[keptLogical])
+expect_identical(
+  unname(model.frame(scaledResponse$data)[[1L]]),
+  2 * yRowed[keptLogical]
+)
 expect_identical(
   as.vector(scaledResponse$data@bases[[2L]]),
   doseRows[keptLogical]
@@ -1685,13 +1691,17 @@ for (door in names(dataDoors)) {
       ))
       expect_identical(length(dataDraws), 1L, info = info)
       drawn <- dataDraws[[1L]]
-      rows <- as.integer(sampler$data@x[, "id"])
+      rows <- as.integer(dbarts:::dataPredictors(sampler$data)[, "id"])
       expect_identical(
         rows,
         if (cut == "every row") drawn else drawn[twoLevel$x1[drawn] > 0.3],
         info = info
       )
-      expect_identical(sampler$data@y, twoLevel$y[rows], info = info)
+      expect_identical(
+        unname(model.frame(sampler$data)[[1L]]),
+        twoLevel$y[rows],
+        info = info
+      )
       expect_identical(
         as.vector(sampler$data@bases[[2L]]),
         twoLevel$dose[rows],

@@ -1870,7 +1870,7 @@ dbarts <- function(
       # a transformed or indicator-coded period predictor is read back as the
       # appended column at prediction, so any term that reads it is refused
       termVars <- unlist(lapply(
-        attr(data@x, "term.labels"),
+        predictorAttr(data, "term.labels"),
         function(label) all.vars(str2lang(label))
       ))
       if ("period" %in% termVars) {
@@ -1880,28 +1880,28 @@ dbarts <- function(
         )
       }
       expansion <- holdPeriods(expandDiscreteTimeHazard(
-        data@x,
+        dataPredictors(data),
         formulaSurvivalTime,
         formulaSurvivalStatus,
         hazardRunSettings(control, control@n.trees),
         breaks = breaks,
-        offset = data@offset,
-        weights = data@weights,
-        gridTime = hazardGridTimes(formulaSurvivalTime, data@weights),
+        offset = dataOffset(data),
+        weights = dataWeights(data),
+        gridTime = hazardGridTimes(formulaSurvivalTime, dataWeights(data)),
         n.test = NROW(data@x.test)
       ))
       # makeModelMatrix already typed the original columns (categorical vs
       # ordinal); the appended period column is ordinal by construction
       # (dec-B97) and rides last, so one more entry keeps the two aligned
-      data@x <- expansion$x
+      dataPredictors(data) <- expansion$x
       data@varTypes <- c(data@varTypes, ORDINAL_VARIABLE)
       # the rows are the subjects' periods now, not rows handed over
       basisExpansion <- expansion$subject
       data@rows <- NULL
       data@rows.total <- NULL
-      data@y <- expansion$y
-      data@offset <- expansion$offset
-      data@weights <- expansion$weights
+      dataResponse(data) <- expansion$y
+      dataOffset(data) <- expansion$offset
+      dataWeights(data) <- expansion$weights
       hazardPeriods <- expansion$periods
       K <- length(expansion$periods)
       # the subject names are the ones dbartsData recorded for the
@@ -1998,7 +1998,7 @@ dbarts <- function(
         basisReads,
         basisSource,
         basisRows,
-        length(data@y),
+        length(dataResponse(data)),
         if (is.null(termIngestion)) forests else termIngestion$forests,
         expand = basisExpansion
       )
@@ -2142,7 +2142,7 @@ installDonorTrees <- function(
     ptr,
     donorState,
     samples,
-    rawPredictorMatrix(sampler$data@x),
+    rawPredictorMatrix(dataPredictors(sampler$data)),
     force,
     maps
   )
@@ -2218,8 +2218,8 @@ donorMapsAreIdentity <- function(maps) {
 # read as one the sampler lacks, and said in kindChanged, a message a column
 # the donor splits on.
 donorColumnMaps <- function(sampler, donorSampler, donorState, door) {
-  x <- sampler$data@x
-  donorX <- donorSampler$data@x
+  x <- dataPredictors(sampler$data)
+  donorX <- dataPredictors(donorSampler$data)
   names <- colnames(x)
   donorNames <- colnames(donorX)
   usable <- function(names) {
@@ -2435,7 +2435,7 @@ samplePriorPredictive <- function(
     offset.test <- if (isMultinomial) {
       sampler$data@offset.category
     } else {
-      sampler$data@offset
+      dataOffset(sampler$data)
     }
   }
   if (
@@ -2468,7 +2468,7 @@ samplePriorPredictive <- function(
   # data object records
   draw <- dbartsSampler$new(newControl, sampler$model, sampler$data)
 
-  xt <- if (trainingRows) extract(draw, "predictors") else x.test
+  xt <- if (trainingRows) dataPredictorMatrix(draw$data) else x.test
   # a binomial or multinomial count sampler's training rows hold their
   # trials; new rows, whose trials are unknown, draw one
   trials <- NULL
@@ -2689,7 +2689,7 @@ readSurvivalSetResponse <- function(sampler, y, status) {
 # at the sampler's training rows: one value, or one per training row (a
 # per-category matrix on a multinomial sampler).
 refuseTrainingOffsetShape <- function(sampler, offset.test, isMultinomial) {
-  n <- NROW(sampler$data@y)
+  n <- NROW(dataResponse(sampler$data))
   if (isMultinomial) {
     counts <- dataCounts(sampler$data)
     if (
@@ -2727,9 +2727,9 @@ refuseTrainingOffsetShape <- function(sampler, offset.test, isMultinomial) {
 # weight scales anything.
 priorPredictiveTrainingWeights <- function(sampler, scaled = TRUE) {
   data <- sampler$data
-  n <- NROW(data@y)
-  weights <- if (length(data@weights) > 0L) {
-    rep_len(as.double(data@weights), n)
+  n <- NROW(dataResponse(data))
+  weights <- if (length(dataWeights(data)) > 0L) {
+    rep_len(as.double(dataWeights(data)), n)
   }
   active <- sampler$activeRows
   out <- !rowsInLikelihood(weights, active, n)
@@ -3379,9 +3379,13 @@ recordBasisScales <- function(
   if (length(fellBack) == 0L) {
     return(invisible(NULL))
   }
-  n <- length(data@y)
+  n <- length(dataResponse(data))
   sigmaRead <- isTRUE(sigmaFromRows)
-  counted <- fallbackCountsRows(sampler$model, data@weights, dataCounts(data))
+  counted <- fallbackCountsRows(
+    sampler$model,
+    dataWeights(data),
+    dataCounts(data)
+  )
   labels <- vapply(sampler$model@forests, methods::slot, "", "label")
   named <- vapply(fellBack, forestName, "", labels = labels)
   what <- if (length(named) == 1L) {
@@ -3398,9 +3402,9 @@ recordBasisScales <- function(
       "dbartsScaleFallbackWarning",
       fewRowsInLead(
         n,
-        sum(rowsInLikelihood(data@weights, active, n)),
+        sum(rowsInLikelihood(dataWeights(data), active, n)),
         byMask = !is.null(active) &&
-          (is.null(data@weights) || all(data@weights > 0))
+          (is.null(dataWeights(data)) || all(dataWeights(data) > 0))
       ),
       ", so ",
       what,
@@ -3418,11 +3422,11 @@ recordBasisScales <- function(
       "fewer than two distinct values of the response are in the ",
       "likelihood (",
       countInLikelihood(
-        sum(rowsInLikelihood(data@weights, NULL, n)),
+        sum(rowsInLikelihood(dataWeights(data), NULL, n)),
         n,
         "observation"
       ),
-      if (fallbackCountsRows(sampler$model, data@weights)) {
+      if (fallbackCountsRows(sampler$model, dataWeights(data))) {
         paste0(
           "), so the response's scale",
           if (sigmaRead) {
@@ -4057,10 +4061,14 @@ dbartsSampler <- setRefClass(
           byMask = model@family %in%
             c("logistic", "aft") &&
             !is.null(active) &&
-            (is.null(data@weights) || all(data@weights > 0)),
+            (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
           subjects = units$subjects,
-          counted = fallbackCountsRows(model, data@weights, dataCounts(data)),
-          countedRange = fallbackCountsRange(model, data@weights),
+          counted = fallbackCountsRows(
+            model,
+            dataWeights(data),
+            dataCounts(data)
+          ),
+          countedRange = fallbackCountsRange(model, dataWeights(data)),
           sigmaFromRows = sigmaFromRows
         )
       }
@@ -4195,7 +4203,10 @@ dbartsSampler <- setRefClass(
           newData <- data
           # only need to dupe things that can be changed internally, as the
           # rest will be simply swapped out
-          newData@x <- .Call(C_dbarts_deepCopy, data@x)
+          dataPredictors(newData) <- .Call(
+            C_dbarts_deepCopy,
+            dataPredictors(data)
+          )
           if (!is.null(data@x.test)) {
             newData@x.test <- .Call(C_dbarts_deepCopy, data@x.test)
           }
@@ -4231,7 +4242,7 @@ dbartsSampler <- setRefClass(
           dupe,
           dupe$pointer,
           installing,
-          rawPredictorMatrix(data@x),
+          rawPredictorMatrix(dataPredictors(data)),
           TRUE,
           TRUE
         )
@@ -4262,10 +4273,10 @@ dbartsSampler <- setRefClass(
     },
     predict = function(x.test, offset.test, n.threads = control@n.threads) {
       "Using existing sampler to predict for new data without re-running. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
-      refuseMatrixOfCodes(x.test, data@x, "'x.test'")
+      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
       x.test <- validateXTest(
         x.test,
-        data@x,
+        dataPredictors(data),
         missing.seen = dataMissingSeen(data)
       )
       if (is.null(x.test)) {
@@ -4284,10 +4295,10 @@ dbartsSampler <- setRefClass(
       n.threads = control@n.threads
     ) {
       "Replays each forest separately at new data, without re-running: an n.new x n.forests x n.samples (x n.chains) array of each forest's own INTERNAL-scale total, the off-sample twin of getForestFits. Only a sampler that composes its forests through scalar amplitude glue reports per-forest fits; every other one, a multinomial sampler included, is refused by name. No glue, no response transform and no offset are folded in: the location an amplitude coupling reports is response.shift + sum_f (basis_f %*% glue_f) * (response.scale * f_f), and off the training rows the bases are the caller's, so the whole recombination is too. offset.test is refused for the same reason - a shift belongs to that recombination. Reports the saved samples under keepTrees, and otherwise the current trees, exactly as predict does. n.threads is predict's per-call worker count, with the same (chain, saved draw) partition and the same bitwise-identical result at every value."
-      refuseMatrixOfCodes(x.test, data@x, "'x.test'")
+      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
       x.test <- validateXTest(
         x.test,
-        data@x,
+        dataPredictors(data),
         missing.seen = dataMissingSeen(data)
       )
       if (is.null(x.test)) {
@@ -4324,7 +4335,7 @@ dbartsSampler <- setRefClass(
       # refused
       held <- controlCopiesHeld(
         newControl,
-        data@x,
+        dataPredictors(data),
         !is.null(model@hazard.periods)
       )
       takes <- heldCopies(model, data)
@@ -4610,8 +4621,12 @@ dbartsSampler <- setRefClass(
         fellBack$range,
         fellBack$leaf,
         subjects = units$subjects,
-        counted = fallbackCountsRows(model, data@weights, dataCounts(data)),
-        countedRange = fallbackCountsRange(model, data@weights)
+        counted = fallbackCountsRows(
+          model,
+          dataWeights(data),
+          dataCounts(data)
+        ),
+        countedRange = fallbackCountsRange(model, dataWeights(data))
       )
       # the rows the new data bring in that hold no trial, as at creation
       warnZeroTrials(dataCounts(data), identical(model@family, "logistic"))
@@ -4625,7 +4640,7 @@ dbartsSampler <- setRefClass(
     ) {
       "Changes the response against which the sampler is fitted, and, for an aft (survival) sampler given a non-null status, its censoring structure in the same call; an aft sampler also reads a Surv or a two-column (time, status)
       matrix or data frame as creation does, and a hazard sampler refuses one, its response being the per-period
-      event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A count matrix that names all K columns, each by its own name, is matched to the categories the sampler records by name, in any order, a name it lacks refused by name; one with no column names is read by position, and a sampler that records no category names takes the names the matrix has; a matrix naming some of its columns, or repeating or leaving empty or NA a name, is refused. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into data@y; a 0/1 probit or logistic sampler holds no counts and mirrors none."
+      event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A count matrix that names all K columns, each by its own name, is matched to the categories the sampler records by name, in any order, a name it lacks refused by name; one with no column names is read by position, and a sampler that records no category names takes the names the matrix has; a matrix naming some of its columns, or repeating or leaving empty or NA a name, is refused. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into dataResponse(data); a 0/1 probit or logistic sampler holds no counts and mirrors none."
       updateState <- checkUpdateState(updateState)
       # a caller porting $setResponse(y, updateState) from before the
       # updateScale/updateState reorder gets the same TRUE/FALSE/NA in the
@@ -4760,7 +4775,7 @@ dbartsSampler <- setRefClass(
         )
       }
       weights <- as.double(weights)
-      if (length(weights) != length(data@y)) {
+      if (length(weights) != length(dataResponse(data))) {
         stop("'weights' must have the same length as 'y'")
       }
       if (anyNA(weights)) {
@@ -4798,8 +4813,8 @@ dbartsSampler <- setRefClass(
         "$setWeights: "
       )
 
-      oldWeights <- data@weights
-      selfEnv$dataHeld@weights <- weights
+      oldWeights <- dataWeights(data)
+      dataWeights(selfEnv$dataHeld) <- weights
       tryResult <- tryCatch(
         .Call(
           C_dbarts_bartcore_setWeights,
@@ -4810,7 +4825,7 @@ dbartsSampler <- setRefClass(
           if (!is.null(units)) TRUE
         ),
         error = function(e) {
-          selfEnv$dataHeld@weights <- oldWeights
+          dataWeights(selfEnv$dataHeld) <- oldWeights
           e
         }
       )
@@ -4865,7 +4880,7 @@ dbartsSampler <- setRefClass(
       }
       if (!is.null(active)) {
         active <- as.double(active)
-        if (length(active) != length(data@y)) {
+        if (length(active) != length(dataResponse(data))) {
           stop("'active' must have the same length as 'y'")
         }
         if (anyNA(active)) {
@@ -4878,7 +4893,7 @@ dbartsSampler <- setRefClass(
 
       units <- rowSetterUnits(
         .self,
-        data@weights,
+        dataWeights(data),
         active,
         updateStandardization,
         "$setActiveRows: "
@@ -4906,7 +4921,7 @@ dbartsSampler <- setRefClass(
         "the other K - 1, so no forest carries a precision of its own"
       )
       weights <- as.double(weights)
-      if (length(weights) != length(data@y)) {
+      if (length(weights) != length(dataResponse(data))) {
         stop("'weights' must have the same length as 'y'")
       }
       # matches the bridge's !R_FINITE(w) || w < 0.0: a forest weight, unlike
@@ -4973,13 +4988,13 @@ dbartsSampler <- setRefClass(
       recorded <- dataBasisLevels(data)
       recorded <- if (index < length(recorded)) recorded[[index + 1L]]
       values <- conformBasis(
-        replacementForestBasis(basis, length(data@y)),
+        replacementForestBasis(basis, length(dataResponse(data))),
         forestBasisKind(current, recorded),
         recorded,
         "basis",
         forestName(index + 1L, labels)
       )
-      if (nrow(values) != length(data@y)) {
+      if (nrow(values) != length(dataResponse(data))) {
         stop("'basis' must have the same length as 'y'")
       }
       # a forest keeps its width for life, so the names recorded at creation
@@ -5033,8 +5048,12 @@ dbartsSampler <- setRefClass(
         warnBasisScaleKept(
           tryResult,
           forestName(index + 1L, labels),
-          length(data@y),
-          sum(rowsInLikelihood(data@weights, activeRows, length(data@y)))
+          length(dataResponse(data)),
+          sum(rowsInLikelihood(
+            dataWeights(data),
+            activeRows,
+            length(dataResponse(data))
+          ))
         )
       }
       invisible(NULL)
@@ -5130,7 +5149,7 @@ dbartsSampler <- setRefClass(
     },
     setTestPredictorAndOffset = function(x.test, offset.test) {
       "Changes the test predictor matrix, and optionally the test offset."
-      refuseMatrixOfCodes(x.test, data@x, "'x.test'")
+      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
       if (missing(offset.test)) {
         # predictors only; the engine keeps the current offset and the
         # bridge refuses if the row count would orphan its length
@@ -5140,7 +5159,7 @@ dbartsSampler <- setRefClass(
       testRowNames <- observationRowNames(x.test)
       x.test <- validateXTest(
         x.test,
-        data@x,
+        dataPredictors(data),
         missing.seen = dataMissingSeen(data)
       )
       if (is.null(x.test) && !is.null(offset.test)) {
@@ -5314,7 +5333,7 @@ dbartsSampler <- setRefClass(
         .self,
         "$getFitsWithoutOffset",
         "its reported channels are per-category softmax probabilities rather ",
-        "than one additive location; $predict(data@x) serves that read"
+        "than one additive location; $predict(dataPredictors(data)) serves that read"
       )
       ptr <- getPointer()
       .Call(C_dbarts_bartcore_getFitsWithoutOffset, ptr)
@@ -5338,7 +5357,7 @@ dbartsSampler <- setRefClass(
       )
     },
     getForestVariableCounts = function(forest = NULL) {
-      "Returns a sampler's per-forest predictor split counts (a Bayesian causal forest's 1 = prognostic, 2 = treatment; an ordinary sampler's only forest is 1), n.predictors x n.chains at one forest, or, at the default forest = NULL, every forest stacked with the forest margin between the predictors and the chains, n.predictors x n.forests x n.chains (a single-forest sampler's NULL read is bitwise its forest 1 read). Rows are named by the predictor columns when data@x carries colnames, on margin 1 in both shapes. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights/setForestBasis/getLeafPrior/getK."
+      "Returns a sampler's per-forest predictor split counts (a Bayesian causal forest's 1 = prognostic, 2 = treatment; an ordinary sampler's only forest is 1), n.predictors x n.chains at one forest, or, at the default forest = NULL, every forest stacked with the forest margin between the predictors and the chains, n.predictors x n.forests x n.chains (a single-forest sampler's NULL read is bitwise its forest 1 read). Rows are named by the predictor columns when dataPredictors(data) carries colnames, on margin 1 in both shapes. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights/setForestBasis/getLeafPrior/getK."
       ptr <- getPointer()
       if (is.null(forest)) {
         numForests <- bartcoreNumForests(ptr)
@@ -5367,7 +5386,7 @@ dbartsSampler <- setRefClass(
           samplerForestIndex(forest, model, data, getPointer())
         )
       }
-      predictorNames <- colnames(data@x)
+      predictorNames <- colnames(dataPredictors(data))
       if (!is.null(predictorNames)) {
         rownames(counts) <- predictorNames
       }
@@ -5601,7 +5620,7 @@ dbartsSampler <- setRefClass(
           .self,
           ptr,
           state,
-          rawPredictorMatrix(data@x),
+          rawPredictorMatrix(dataPredictors(data)),
           TRUE,
           TRUE
         )
@@ -5645,7 +5664,7 @@ dbartsSampler <- setRefClass(
                 .self,
                 ptr,
                 state,
-                rawPredictorMatrix(data@x),
+                rawPredictorMatrix(dataPredictors(data)),
                 TRUE,
                 TRUE
               )
@@ -5675,7 +5694,7 @@ dbartsSampler <- setRefClass(
         .self,
         ptr,
         newState,
-        rawPredictorMatrix(data@x),
+        rawPredictorMatrix(dataPredictors(data)),
         FALSE,
         forceUpdate
       )
@@ -5853,7 +5872,7 @@ dbartsSampler <- setRefClass(
       if (!is.null(newdata)) {
         newdata <- validateXTest(
           newdata,
-          data@x,
+          dataPredictors(data),
           missing.seen = dataMissingSeen(data)
         )
       }
@@ -5885,7 +5904,7 @@ dbartsSampler <- setRefClass(
       }
       # saved-tree replay reads the current training predictors (the engine
       # keeps no matrix); a sparse data@x is skipped for a NULL replay source
-      trainingMatrix <- rawPredictorMatrix(data@x)
+      trainingMatrix <- rawPredictorMatrix(dataPredictors(data))
       hasForestColumn <- bartcoreNumForests(ptr) > 1L
       blocks <- lapply(forestIndices, function(forestIndex) {
         forestTreeCount <- bartcoreForestTreeCount(ptr, forestIndex)
@@ -5930,10 +5949,14 @@ dbartsSampler <- setRefClass(
       # categorical rules report their split in 'directions' (value is NA);
       # when any column can hold one, pad the decode to the declared levels
       if (any(data@varTypes == CATEGORICAL_VARIABLE)) {
-        trees <- decodeCategoricalSplits(trees, data@x, data@varTypes)
+        trees <- decodeCategoricalSplits(
+          trees,
+          dataPredictors(data),
+          data@varTypes
+        )
       }
       if (any(data@varTypes == ORDERED_FACTOR_VARIABLE)) {
-        trees <- decodeOrderedSplits(trees, data@x, data@varTypes)
+        trees <- decodeOrderedSplits(trees, dataPredictors(data), data@varTypes)
       }
       # rules on columns with missing values report their NA route
       if (!is.null(trees$missing)) {
@@ -5942,7 +5965,9 @@ dbartsSampler <- setRefClass(
       # linear leaves report one generically named slope column per
       # covariate; name them after the designated columns
       if (is(model@leaf.prior, "dbartsLinearPrior")) {
-        covariateNames <- colnames(data@x)[model@leaf.prior@columns]
+        covariateNames <- colnames(dataPredictors(data))[
+          model@leaf.prior@columns
+        ]
         if (!is.null(covariateNames)) {
           slopeColumns <- match(
             paste0("beta.", seq_along(covariateNames)),

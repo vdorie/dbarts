@@ -47,7 +47,7 @@ for (family in c("probit", "ordinal")) {
   # draws what one swapped onto weightless data and masked by hand draws
   swapped <- sampler(y, family, weights = a)
   swapped$setData(swapped$data)
-  expect_identical(swapped$data@weights, a, info = family)
+  expect_identical(model.weights(model.frame(swapped$data)), a, info = family)
   expect_null(swapped$activeRows, info = family)
   byMask <- sampler(y, family)
   byMask$setData(dbarts::dbartsData(x, y))
@@ -100,7 +100,7 @@ expect_warning(
 masked <- sampler(y.binary, "logistic", weights = counts)
 masked$setActiveRows(a)
 zero <- muffleZeroWeights(sampler(y.binary, "logistic", weights = zeroed))
-expect_identical(zero$data@weights, zeroed)
+expect_identical(model.weights(model.frame(zero$data)), zeroed)
 expect_identical(trainDraws(zero), trainDraws(masked))
 rm(zero, masked)
 
@@ -171,7 +171,7 @@ nbinomPair <- function(y, weights) {
   list(weighted = weighted, masked = masked)
 }
 pair <- nbinomPair(y.count, a)
-expect_identical(pair$weighted$data@weights, a)
+expect_identical(model.weights(model.frame(pair$weighted$data)), a)
 expect_null(pair$weighted$activeRows)
 expect_identical(trainDraws(pair$weighted), trainDraws(pair$masked))
 rm(pair)

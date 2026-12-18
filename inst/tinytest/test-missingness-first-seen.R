@@ -187,7 +187,7 @@ more[c(5L, 90L)] <- NA
 expect_true(sampler$setPredictor(more, "x1"))
 expect_identical(list(sides(sampler), generators(sampler)), drawn)
 sampler$setPredictor(complete$x1, "x1", forceUpdate = TRUE)
-expect_false(anyNA(as.matrix(sampler$data@x)))
+expect_false(anyNA(as.matrix(dbarts:::dataPredictors(sampler$data))))
 expect_identical(seen(sampler), c(TRUE, FALSE, FALSE))
 expect_identical(list(sides(sampler), generators(sampler)), drawn)
 # predict's answer for the missing value, or a failed expectation and NULL

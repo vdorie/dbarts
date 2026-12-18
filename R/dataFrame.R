@@ -270,7 +270,7 @@ keepFrameInObject <- function(result, frame, build) {
   result@frame <- frame
   # the coding record: the block with no rows, and whether each column held a
   # missing value, which is all makeTestModelMatrix() reads of the block
-  x <- result@x
+  x <- dataPredictors(result)
   seen <- dataMissingSeen(result)
   flags <- vapply(
     seq_len(ncol(x)),
@@ -281,18 +281,18 @@ keepFrameInObject <- function(result, frame, build) {
     x = x[0L, , drop = FALSE],
     missing.seen = if (is.null(seen)) flags else flags | seen
   )
-  build$nobs <- NROW(result@y)
+  build$nobs <- NROW(dataResponse(result))
   build$nobs.likelihood <- sum(
-    rowsInLikelihood(result@weights, NULL, NROW(result@y))
+    rowsInLikelihood(dataWeights(result), NULL, NROW(dataResponse(result)))
   )
   result@build <- build
-  result@x <- frameStandIn("x")
-  result@y <- frameStandIn("y")
-  if (!is.null(result@weights)) {
-    result@weights <- frameStandIn("weights")
+  dataPredictors(result) <- frameStandIn("x")
+  dataResponse(result) <- frameStandIn("y")
+  if (!is.null(dataWeights(result))) {
+    dataWeights(result) <- frameStandIn("weights")
   }
-  if (!is.null(result@offset)) {
-    result@offset <- frameStandIn("offset")
+  if (!is.null(dataOffset(result))) {
+    dataOffset(result) <- frameStandIn("offset")
   }
   rowNames <- result@rowNames
   if (identical(rowNames$train, derivedRowNames(frame, result@rows))) {
@@ -312,7 +312,7 @@ keepFrameInObject <- function(result, frame, build) {
 ## What a block-holding object's slots hold, which the slot classes, widened to
 ## admit a stand-in, no longer say.
 validateBlockSlotTypes <- function(object) {
-  if (!is.numeric(object@y)) {
+  if (!is.numeric(dataResponse(object))) {
     return("'y' must be numeric")
   }
   for (name in c("weights", "offset")) {
@@ -417,7 +417,7 @@ nobs.dbartsData <- function(object, ...) {
   if (dataKeepsFrame(object)) {
     object@build$nobs.likelihood
   } else {
-    sum(rowsInLikelihood(object@weights, NULL, NROW(object@y)))
+    sum(rowsInLikelihood(dataWeights(object), NULL, NROW(dataResponse(object))))
   }
 }
 
@@ -489,9 +489,9 @@ model.frame.dbartsData <- function(formula, ...) {
 ## given where no formula was or a column the formula does not name was added
 ## (a hazard fit's period).
 decodeBlockFrame <- function(object) {
-  y <- object@y
+  y <- dataResponse(object)
   response <- decodedResponse(object)
-  x <- object@x
+  x <- dataPredictors(object)
   predictors <- decodedPredictors(x)
   terms <- attr(x, "terms")
   classes <- attr(terms, "dataClasses")
@@ -526,11 +526,11 @@ decodeBlockFrame <- function(object) {
   for (name in setdiff(names(predictors), placed)) {
     frame[[name]] <- predictors[[name]]
   }
-  if (!is.null(object@weights)) {
-    frame[["(weights)"]] <- object@weights
+  if (!is.null(dataWeights(object))) {
+    frame[["(weights)"]] <- dataWeights(object)
   }
-  if (!is.null(object@offset)) {
-    frame[["(offset)"]] <- object@offset
+  if (!is.null(dataOffset(object))) {
+    frame[["(offset)"]] <- dataOffset(object)
   }
   if (
     !is.null(terms) &&
@@ -594,7 +594,7 @@ termsWithSparse <- function(terms, label, sparse) {
 
 ## The response of a block-holding object in its recorded type and levels.
 decodedResponse <- function(object) {
-  y <- object@y
+  y <- dataResponse(object)
   response <- switch(
     object@response.type,
     factor = ,
@@ -640,7 +640,7 @@ decodedPredictors <- function(x) {
     k <- -x$map[j]
     entries <- seq.int(x$sparse@p[k] + 1L, length.out = diff(x$sparse@p)[k])
     rows <- x$sparse@i[entries] + 1L
-    values <- x$sparse@x[entries]
+    values <- sparseValues(x$sparse)[entries]
     if (is.null(levelsOfColumn)) {
       return(methods::new(
         "dsparseVector",
@@ -729,7 +729,7 @@ termsWithResponse <- function(terms, label) {
 ## held terms record, whose variables no longer hold it but whose data classes
 ## still name it first; NULL where no formula wrote one.
 dataResponseLabel <- function(object) {
-  terms <- attr(object@x, "terms")
+  terms <- predictorAttr(object, "terms")
   classes <- attr(terms, "dataClasses")
   if (length(classes) == 0L) {
     return(NULL)

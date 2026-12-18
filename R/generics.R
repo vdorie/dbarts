@@ -720,7 +720,13 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
     argument <- NULL
   }
   offset <- addOffsetShares(argument, offset, "offset", "newdata")
-  addFormulaTermOffset(data@x, newdata, offset, "offset", "newdata")
+  addFormulaTermOffset(
+    dataPredictors(data),
+    newdata,
+    offset,
+    "offset",
+    "newdata"
+  )
 }
 
 ## predict with no newdata (dec-B341): every type at the training rows, read off
@@ -1627,7 +1633,7 @@ predict.bart <- function(
   }
   rows <- preparePredictRows(
     newdata,
-    object$fit$data@x,
+    dataPredictors(object$fit$data),
     na.action,
     list(
       offset = offset,
@@ -3659,7 +3665,7 @@ predict.bartMultinomial <- function(
   }
   rows <- preparePredictRows(
     newdata,
-    object$fit$data@x,
+    dataPredictors(object$fit$data),
     na.action,
     list(offset = offset, weights = weights, trials = trials, column = column),
     dataMissingSeen(object$fit$data),
@@ -4093,7 +4099,7 @@ predict.bartOrdinal <- function(
   }
   rows <- preparePredictRows(
     newdata,
-    object$fit$data@x,
+    dataPredictors(object$fit$data),
     na.action,
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
@@ -4475,7 +4481,7 @@ predict.bartNegbin <- function(
   }
   rows <- preparePredictRows(
     newdata,
-    object$fit$data@x,
+    dataPredictors(object$fit$data),
     na.action,
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
@@ -5033,7 +5039,7 @@ hurdleParts <- function(
     )
     # the positive part codes the same rows against its own training design;
     # the caller has already been warned about anything the coding says
-    positiveTrain <- object$positive$fit$data@x
+    positiveTrain <- dataPredictors(object$positive$fit$data)
     positiveX <- suppressTestMatchWarnings(validateXTest(
       if (isTRUE(rows$placeholder)) {
         positiveTrain[1L, , drop = FALSE]
@@ -5365,7 +5371,7 @@ predict.bartHurdle <- function(
   }
   rows <- preparePredictRows(
     newdata,
-    object$zero$fit$data@x,
+    dataPredictors(object$zero$fit$data),
     na.action,
     list(
       offset = if (!all(vapply(offsets, is.null, NA))) {
@@ -5586,40 +5592,6 @@ print.bartHurdle <- function(x, ...) {
   cat("zero n (all rows): ", length(x$zero$y), "\n", sep = "")
   cat("positive-part n (y > 0): ", length(x$positive$y), "\n", sep = "")
   invisible(x)
-}
-
-# this method's '...' forwards nowhere and nothing delegates through it, so a
-# caller-supplied argument of any kind - named or positional - is refused
-# rather than the generic's own "on a <class> fit" wording, which reads wrong
-# for a sampler
-refuseSamplerExtractArgs <- function(dots) {
-  if (length(dots) > 0L) {
-    named <- names(dots)
-    named <- if (is.null(named)) character() else named[nzchar(named)]
-    stop(
-      if (length(named) > 0L) {
-        paste0("'", named[1L], "'")
-      } else {
-        "a positional argument"
-      },
-      " is not used by extract on a dbartsSampler: this method returns the ",
-      "sampler's coded predictor matrix"
-    )
-  }
-  invisible(NULL)
-}
-
-# Materialize the sampler's predictor code matrix: factor columns as their
-# integer codes, the form data@x holds and the matrix getTrees replays. A
-# dense-frame/mixed container materializes through as.matrix; a
-# plain matrix (or a sparse dgCMatrix held as such) is returned unchanged.
-extract.dbartsSampler <- function(object, type = "predictors", ...) {
-  refuseSamplerExtractArgs(list(...))
-  if (!is.character(type) || length(type) == 0L || type[1L] != "predictors") {
-    stop("'type' must be one of 'predictors'")
-  }
-  x <- object$data@x
-  if (inherits(x, "dbartsMixedMatrix")) as.matrix(x) else x
 }
 
 # fit-level dispatch for the sampler's plotTree method, so a kept bart fit

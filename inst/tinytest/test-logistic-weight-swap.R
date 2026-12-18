@@ -173,7 +173,7 @@ expect_error(pinned$setData(dbartsData(x, y, weights = w2 + 0.5)), countRefusal)
 # a negative count is caught R-side first, on the rule every family shares
 expect_error(pinned$setWeights(replace(w2, 1L, -1)), "must all be non-negative")
 # every refusal leaves the mirrored vector where it was
-expect_identical(pinned$data@weights, w2)
+expect_identical(model.weights(model.frame(pinned$data)), w2)
 # a count of 0 is taken on both conduits, the row out of the likelihood; the
 # data object warns of it, as on every family
 zeroWarnings <- captureWarnings(
@@ -185,9 +185,9 @@ expect_true(grepl(
   conditionMessage(zeroWarnings[[1L]])
 ))
 pinned$setWeights(replace(w2, 1L, 0))
-expect_identical(pinned$data@weights, replace(w2, 1L, 0))
+expect_identical(model.weights(model.frame(pinned$data)), replace(w2, 1L, 0))
 pinned$setData(zeroData)
-expect_identical(pinned$data@weights, replace(w2, 1L, 0))
+expect_identical(model.weights(model.frame(pinned$data)), replace(w2, 1L, 0))
 pinned$setWeights(w2)
 
 # replacement data given WITHOUT weights is unweighted, as at creation and as
@@ -198,7 +198,7 @@ pinned$setWeights(w2)
 reset <- logisticSamplerWeightSwap(w2)
 unweighted <- logisticSamplerWeightSwap(w1)
 reset$setData(dbartsData(x, y))
-expect_true(is.null(reset$data@weights))
+expect_true(is.null(model.weights(model.frame(reset$data))))
 expect_identical(reset$getLatents(), unweighted$getLatents())
 expect_identical(reset$run(0L, 2L)$train, unweighted$run(0L, 2L)$train)
 # not vacuous: the counts it was created with are gone, not carried through
@@ -238,9 +238,9 @@ for (name in names(masked)) {
     n.trees = 20L
   )
   expect_silent(fit$setWeights(w1))
-  expect_identical(fit$data@weights, w1, info = name)
+  expect_identical(model.weights(model.frame(fit$data)), w1, info = name)
   expect_silent(fit$setData(dbartsData(x, cell$y, weights = w1)))
-  expect_identical(fit$data@weights, w1, info = name)
+  expect_identical(model.weights(model.frame(fit$data)), w1, info = name)
   expect_error(fit$setWeights(w2), cell$text, info = name)
   expect_error(
     fit$setData(dbartsData(x, cell$y, weights = w2)),
@@ -256,15 +256,15 @@ countFit <- dbarts(
   n.trees = 20L
 )
 expect_silent(countFit$setWeights(w1))
-expect_identical(countFit$data@weights, w1)
+expect_identical(model.weights(model.frame(countFit$data)), w1)
 expect_silent(countFit$setWeights(w2))
-expect_identical(countFit$data@weights, w2)
+expect_identical(model.weights(model.frame(countFit$data)), w2)
 expect_silent(countFit$setData(dbartsData(
   x,
   as.double(seq_len(n) %% 5L),
   weights = w2
 )))
-expect_identical(countFit$data@weights, w2)
+expect_identical(model.weights(model.frame(countFit$data)), w2)
 expect_error(
   countFit$setWeights(w2 + 0.5),
   "nbinom weights are observation counts and must be non-negative whole numbers",

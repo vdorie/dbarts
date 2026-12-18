@@ -128,15 +128,21 @@ newCol1[newCol1 != 0] <- newCol1[newCol1 != 0] * 1.5
 expect_silent(
   sampler$setPredictor(newCol1, column = 1L, forceUpdate = TRUE)
 )
-expect_inherits(sampler$data@x, "dgCMatrix")
-expect_equal(as.numeric(sampler$data@x[, 1L]), unname(newCol1))
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dgCMatrix")
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]),
+  unname(newCol1)
+)
 
 newCol2 <- newCol1
 newCol2[which(newCol2 == 0)[1:3]] <- c(0.6, 0.7, 0.8)
 expect_silent(
   sampler$setPredictor(newCol2, column = 1L, forceUpdate = TRUE)
 )
-expect_equal(as.numeric(sampler$data@x[, 1L]), unname(newCol2))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]),
+  unname(newCol2)
+)
 # a transactional (non-forced) column update returns a logical accept flag and
 # leaves the sampler runnable
 accepted <- sampler$setPredictor(newCol1, column = 1L)
@@ -149,14 +155,17 @@ expect_silent(invisible(sampler$run()))
 x.whole <- x.dense
 x.whole[, 2L] <- x.whole[, 2L] + 0.5
 expect_silent(sampler$setPredictor(x.whole, forceUpdate = TRUE))
-expect_inherits(sampler$data@x, "dgCMatrix")
-expect_equal(unname(as.matrix(sampler$data@x)), unname(x.whole))
-expect_equal(diff(sampler$data@x@p)[2L], n)
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dgCMatrix")
+expect_equal(
+  unname(as.matrix(dbarts:::dataPredictors(sampler$data))),
+  unname(x.whole)
+)
+expect_equal(diff(dbarts:::dataPredictors(sampler$data)@p)[2L], n)
 # a rejected transactional whole-matrix replacement leaves data@x untouched
-x.before <- as.matrix(sampler$data@x)
+x.before <- as.matrix(dbarts:::dataPredictors(sampler$data))
 accepted.whole <- sampler$setPredictor(matrix(0, n, p), forceUpdate = FALSE)
 expect_false(isTRUE(accepted.whole))
-expect_equal(as.matrix(sampler$data@x), x.before)
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data)), x.before)
 
 # out of scope, refused by name: per-observation replacement of a sparse
 # column, and whole-data replacement

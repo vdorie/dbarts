@@ -614,7 +614,7 @@ result <- tryCatch(
 )
 options(old)
 expect_true(inherits(result, "error"))
-expect_identical(strict$data@offset, offKeep)
+expect_identical(model.offset(model.frame(strict$data)), offKeep)
 engineState <- strict$state
 strict$storeState()
 expect_identical(strict$state, engineState)
@@ -1538,7 +1538,7 @@ expectTestOffsetLeft <- function(s, form, label) {
   literal <- offsetLiterals[[form]]
   info <- paste(label, form)
   expect_equal(s$data@offset.test, literal$test, info = info)
-  expect_equal(s$data@offset, literal$train, info = info)
+  expect_equal(model.offset(model.frame(s$data)), literal$train, info = info)
   expect_equal(
     readers(s)$response.shift,
     log(sum(countsA[rows.in]) / sum(exp(literal$train[rows.in]))),
@@ -1605,7 +1605,7 @@ for (form in names(offsetForms)) {
   replacement@weights <- w
   replaced <- caught(target$setData(replacement))
   expect_equal(length(replaced$warnings), 0L, info = form)
-  expect_identical(target$data@weights, w, info = form)
+  expect_identical(model.weights(model.frame(target$data)), w, info = form)
   expect_null(target$activeRows, info = form)
   engineState <- target$state
   target$storeState()

@@ -124,7 +124,7 @@ sampler <- fit(n.cuts = c(30L, 30L))
 sampler$setData(dbartsData(y ~ x2 + x1, other, n.cuts = c(7L, 12L)))
 expect_identical(sampler$data@n.cuts, c(12L, 7L))
 expect_identical(lengths(grids(sampler)), c(12L, 7L))
-expect_identical(colnames(sampler$data@x), c("x1", "x2"))
+expect_identical(colnames(dbarts:::dataPredictors(sampler$data)), c("x1", "x2"))
 
 # what it takes is the record a copy and a reload are made on, with no message
 sampler <- fit(n.cuts = 25L)

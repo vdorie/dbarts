@@ -305,7 +305,7 @@ mutableCopy <- fit3p$fit$copy()
 expect_silent(invisible(mutableCopy$run(0L, 1L)))
 expect_silent(mutableCopy$setPredictor(x3[, 1L], 1L))
 # the read surface predict() threads through is untouched
-expect_equal(ncol(fit3p$fit$data@x), ncol(x3))
+expect_equal(ncol(dbarts:::dataPredictors(fit3p$fit$data)), ncol(x3))
 expect_identical(predict(fit3p, x3.test), pred3p)
 
 # --- keepSampler retains $fit independent of keepTrees ---

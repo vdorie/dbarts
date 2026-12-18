@@ -1291,7 +1291,11 @@ expect_false(inherits(row$value, "error"))
 if (!inherits(row$value, "error")) {
   expect_identical(
     row$value$run()$train,
-    dbarts(aftFit$data@x, aftFit$data@y, control = run())$run()$train
+    dbarts(
+      dbarts:::dataPredictors(aftFit$data),
+      unname(model.frame(aftFit$data)[[1L]]),
+      control = run()
+    )$run()$train
   )
 }
 # and the sampler that has a status keeps it, and one that has none refuses one

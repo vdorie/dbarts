@@ -55,7 +55,10 @@ before <- swapped$getLatents()
 swapped$setResponse(newCounts)
 expect_identical(swapped$getLatents(), before)
 expect_identical(unname(swapped$data@counts), unname(fresh$data@counts))
-expect_identical(swapped$data@y, as.double(trials))
+expect_identical(
+  swapped$data@y,
+  as.double(trials)
+)
 expect_identical(drawsOf(swapped), drawsOf(fresh))
 
 # new trials too
@@ -63,7 +66,10 @@ moreTrials <- cbind(successes + 2L, trials - successes + 1L)
 fresh <- binomialOf(withCounts(binary$data, moreTrials))
 swapped <- binomialOf(withCounts(binary$data, counts))
 swapped$setResponse(moreTrials)
-expect_identical(swapped$data@y, as.double(rowSums(moreTrials)))
+expect_identical(
+  swapped$data@y,
+  as.double(rowSums(moreTrials))
+)
 expect_identical(drawsOf(swapped), drawsOf(fresh))
 
 # a vector gives the successes, each row's trials held
@@ -328,7 +334,10 @@ fresh <- multinomialOf(otherCounts)
 multinomial <- multinomialOf(categoryCounts)
 multinomial$setResponse(otherCounts)
 expect_identical(multinomial$data@counts, fresh$data@counts)
-expect_identical(multinomial$data@y, fresh$data@y)
+expect_identical(
+  multinomial$data@y,
+  fresh$data@y
+)
 expect_identical(drawsOf(multinomial), drawsOf(fresh))
 expect_error(
   multinomial$setResponse(as.double(otherCounts[, 1L])),

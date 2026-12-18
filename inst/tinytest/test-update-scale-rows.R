@@ -156,7 +156,7 @@ expectSame <- function(a, b, info) {
 twinOf <- function(build, call) {
   b <- build()
   call(b, FALSE)
-  b$setOffset(b$data@offset, updateScale = TRUE)
+  b$setOffset(model.frame(b$data)[["(offset)"]], updateScale = TRUE)
   b
 }
 expectIdentity <- function(build, call, label, moves = TRUE) {
@@ -282,12 +282,15 @@ viaBridge$setWeights(w01)
 .Call(
   dbarts:::C_dbarts_bartcore_setOffset,
   viaBridge$getPointer(),
-  viaBridge$data@offset,
+  model.frame(viaBridge$data)[["(offset)"]],
   TRUE
 )
 dbarts:::recordDerived(viaBridge, viaBridge$getPointer())
 viaMethod$setWeights(w01)
-viaMethod$setOffset(viaMethod$data@offset, updateScale = TRUE)
+viaMethod$setOffset(
+  model.frame(viaMethod$data)[["(offset)"]],
+  updateScale = TRUE
+)
 expect_equal(viaCall$data@offset.test, rep(0.7, length(testRows)))
 expect_identical(viaCall$data@offset.test, viaBridge$data@offset.test)
 expect_identical(readers(viaCall), readers(viaBridge))
@@ -423,7 +426,7 @@ for (bad in list(NA, "TRUE", c(TRUE, FALSE))) {
     s$setActiveRows(w01, updateScale = bad),
     "'updateScale' must be TRUE or FALSE"
   )
-  expect_null(s$data@weights)
+  expect_null(model.frame(s$data)[["(weights)"]])
   expect_null(s$activeRows)
   expectSame(s, twin, "bad updateScale")
 }
@@ -468,7 +471,7 @@ expectKeep <- function(builder, via, case, label, count = FALSE) {
   }
   expect_equal(length(second$warnings), 0L, info = info)
   if (via == "setWeights") {
-    expect_identical(s$data@weights, wk, info = info)
+    expect_identical(model.frame(s$data)[["(weights)"]], wk, info = info)
   } else {
     expect_identical(s$activeRows, wk, info = info)
   }
@@ -479,7 +482,10 @@ expectKeep <- function(builder, via, case, label, count = FALSE) {
     expect_false(identical(readers(s), readers(everyRow)), info = info)
   }
   # a setter after a keep spends nothing more, in either order
-  other <- caught(s$setOffset(s$data@offset, updateScale = TRUE))
+  other <- caught(s$setOffset(
+    model.frame(s$data)[["(offset)"]],
+    updateScale = TRUE
+  ))
   expect_equal(length(other$warnings), 0L, info = info)
 }
 yKeep <- function(case, response = yA, value = 1.5) {
@@ -615,7 +621,11 @@ for (via in c("setWeights", "setActiveRows")) {
   options(old)
   expect_true(inherits(result, "error"), info = via)
   if (via == "setWeights") {
-    expect_identical(behind$data@weights, keepRows$same, info = via)
+    expect_identical(
+      model.frame(behind$data)[["(weights)"]],
+      keepRows$same,
+      info = via
+    )
   } else {
     expect_identical(behind$activeRows, keepRows$same, info = via)
   }
@@ -665,7 +675,11 @@ expectRefused <- function(build, call, pattern, label) {
   s <- build()
   twin <- build()
   expect_error(call(s), pattern, info = label)
-  expect_identical(s$data@weights, twin$data@weights, info = label)
+  expect_identical(
+    model.frame(s$data)[["(weights)"]],
+    model.frame(twin$data)[["(weights)"]],
+    info = label
+  )
   expect_identical(s$activeRows, twin$activeRows, info = label)
   expect_identical(readers(s), readers(twin), info = label)
   expect_identical(s$run(0L, 3L), twin$run(0L, 3L), info = label)
@@ -735,7 +749,7 @@ burned <- mkMultinomial()
 plain <- mkMultinomial()
 burned$setWeights(w01, updateScale = TRUE)
 plain$setWeights(w01)
-expect_identical(burned$data@weights, w01)
+expect_identical(model.frame(burned$data)[["(weights)"]], w01)
 expect_identical(readers(burned), readers(plain))
 expect_identical(burned$run(0L, 3L), plain$run(0L, 3L))
 rm(burned, plain)
@@ -846,7 +860,7 @@ for (label in names(nothingBuilders)) {
   entry <- nothingBuilders[[label]]
   build <- function() {
     s <- entry$build()
-    rows <- length(s$data@y)
+    rows <- length(unname(model.frame(s$data)[[1L]]))
     startMask <- if (is.null(entry$start)) {
       as.double(seq_len(rows) %% 3L != 0L)
     } else {
@@ -856,7 +870,7 @@ for (label in names(nothingBuilders)) {
     s
   }
   callMask <- if (is.null(entry$call)) {
-    rep(1, length(entry$build()$data@y))
+    rep(1, length(unname(model.frame(entry$build()$data)[[1L]])))
   } else {
     entry$call
   }
@@ -1087,7 +1101,7 @@ byCall <- loopCount(function(s, m, u) s$setActiveRows(m, updateScale = u))
 byIdentity <- loopCount(function(s, m, u) {
   s$setActiveRows(m)
   if (u) {
-    s$setOffset(s$data@offset, updateScale = TRUE)
+    s$setOffset(model.frame(s$data)[["(offset)"]], updateScale = TRUE)
   }
 })
 expect_identical(byCall$centers, byIdentity$centers)
@@ -1115,7 +1129,7 @@ gByCall <- loopGaussian(function(s, m, u) s$setWeights(m, updateScale = u))
 gByIdentity <- loopGaussian(function(s, m, u) {
   s$setWeights(m)
   if (u) {
-    s$setOffset(s$data@offset, updateScale = TRUE)
+    s$setOffset(model.frame(s$data)[["(offset)"]], updateScale = TRUE)
   }
 })
 expect_identical(gByCall$ranges, gByIdentity$ranges)

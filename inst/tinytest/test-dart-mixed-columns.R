@@ -29,9 +29,9 @@ sampler.cat <- dbarts(
   control = control,
   n.trees = 10L
 )
-expect_equal(ncol(sampler.cat$data@x), 3L)
+expect_equal(ncol(dbarts:::dataPredictors(sampler.cat$data)), 3L)
 # NA is modeled, not dropped; @x is the columnar container, so materialize
-expect_true(anyNA(extract(sampler.cat, "predictors")))
+expect_true(anyNA(dbarts:::dataPredictorMatrix(sampler.cat$data)))
 
 samples.cat <- sampler.cat$run(100L, 100L)
 expect_true(all(is.finite(samples.cat$train)))
@@ -50,7 +50,7 @@ sampler.ind <- dbarts(
   control = control,
   n.trees = 10L
 )
-expect_equal(ncol(sampler.ind$data@x), 6L) # x1, x2, g.a..g.d
+expect_equal(ncol(dbarts:::dataPredictors(sampler.ind$data)), 6L) # x1, x2, g.a..g.d
 
 samples.ind <- sampler.ind$run(100L, 100L)
 expect_true(all(is.finite(samples.ind$train)))

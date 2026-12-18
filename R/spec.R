@@ -240,7 +240,7 @@ withBinaryResponsePrecision <- function(family, expr) {
         (data@response.type != "numeric" ||
           (family %in%
             c("probit", "logistic") &&
-            responseHasSingleClass(data@y))))
+            responseHasSingleClass(dataResponse(data)))))
   ) {
     warning(result$held)
   }
@@ -395,12 +395,12 @@ scaleRowsFallBack <- function(
   if (!(family %in% c("gaussian", "nbinom"))) {
     return(FALSE)
   }
-  n <- length(data@y)
-  rowsIn <- rowsInLikelihood(data@weights, active, n)
-  value <- if (identical(family, "nbinom") || is.null(data@offset)) {
-    data@y
+  n <- length(dataResponse(data))
+  rowsIn <- rowsInLikelihood(dataWeights(data), active, n)
+  value <- if (identical(family, "nbinom") || is.null(dataOffset(data))) {
+    dataResponse(data)
   } else {
-    data@y - data@offset
+    dataResponse(data) - dataOffset(data)
   }
   if (!rowsInLackTwoValues(value, rowsIn)) {
     return(FALSE)
@@ -447,7 +447,7 @@ estimateStartingSigma <- function(
   verbose = FALSE,
   frequency = FALSE
 ) {
-  nonFinite <- nonFinitePredictorNames(data@x)
+  nonFinite <- nonFinitePredictorNames(dataPredictors(data))
   if (length(nonFinite) > 0L) {
     stop(
       "unable to obtain a starting estimate of sigma: predictor ",
@@ -456,15 +456,17 @@ estimateStartingSigma <- function(
     )
   }
   # the rows with a response, an offset and a positive weight
-  offset <- if (is.null(data@offset)) 0 else data@offset
-  weights <- if (is.null(data@weights)) 1 else data@weights
-  size <- sum(!is.na(data@y + offset) & !is.na(weights) & weights > 0)
+  offset <- if (is.null(dataOffset(data))) 0 else dataOffset(data)
+  weights <- if (is.null(dataWeights(data))) 1 else dataWeights(data)
+  size <- sum(
+    !is.na(dataResponse(data) + offset) & !is.na(weights) & weights > 0
+  )
   fellBack <- FALSE
   bases <- sigmaBasisColumns(data@bases, dataBasisLevels(data))
   tryResult <- tryCatch(
     withCallingHandlers(
       {
-        design <- startingSigmaDesign(data@x, rule, bases)
+        design <- startingSigmaDesign(dataPredictors(data), rule, bases)
         sparse <- inherits(design, "dbartsSparseSigmaDesign")
         size[2L] <- if (sparse) ncol(design$X) else ncol(design)
         announceStartingSigma(
@@ -516,7 +518,7 @@ estimateStartingSigma <- function(
 ## The data object with its weights slot emptied, for an estimate made over
 ## every row.
 withoutWeights <- function(data) {
-  data@weights <- NULL
+  dataWeights(data) <- NULL
   data
 }
 
@@ -540,7 +542,7 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
   if (!is(leafPrior, "dbartsLinearPrior") && !is(leafPrior, "dbartsGPPrior")) {
     return(invisible(NULL))
   }
-  x <- data@x
+  x <- dataPredictors(data)
   for (column in leafPrior@columns) {
     values <- predictorSourceColumn(x, column, ncol(x), nrow(x))
     row <- which(is.infinite(values))[1L]
@@ -565,7 +567,7 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
 ## cannot take. A sparse-stored column is read from its stored entries.
 nonFinitePredictorNames <- function(x) {
   if (inherits(x, "dgCMatrix")) {
-    bad <- unique(sparseEntryColumns(x)[is.infinite(x@x)])
+    bad <- unique(sparseEntryColumns(x)[is.infinite(sparseValues(x))])
     names <- x@Dimnames[[2L]]
   } else {
     bad <- which(vapply(
@@ -637,8 +639,8 @@ refuseNonCountFamilyWeights <- function(w, family) {
 ## given on every family (the bridge hands the engine none where they are all
 ## ones on a family whose weights are membership or counts).
 enforceWeightPolicy <- function(data, family) {
-  if (!is.null(data@weights)) {
-    refuseFamilyWeightValues(data@weights, family, "'weights'")
+  if (!is.null(dataWeights(data))) {
+    refuseFamilyWeightValues(dataWeights(data), family, "'weights'")
   }
   # a test row is drawn as a training row of its weight is, so its weight is
   # held to the same rule, and a missing one is refused as a training row's is
@@ -880,8 +882,8 @@ resolveSamplerSpec <- function(
     # count, so nothing is recoded and the model records no category count;
     # data@y is already the trials. Two columns took a flat offset, which
     # might have been a binomial's
-    if (!is.null(data@offset)) {
-      refuseFlatOffsetOnMultinomial(data@offset)
+    if (!is.null(dataOffset(data))) {
+      refuseFlatOffsetOnMultinomial(dataOffset(data))
     }
     if (length(data@offset.test) > 0L) {
       refuseFlatOffsetOnMultinomial(data@offset.test, "offset.test")
@@ -896,7 +898,7 @@ resolveSamplerSpec <- function(
     # where the bridge reads it to select OrdinalResponse. The resolved ordered
     # levels ride the data object for the round-trip.
     ordinal <- resolveOrdinalResponse(data)
-    data@y <- ordinal$y
+    dataResponse(data) <- ordinal$y
     data@response.levels <- ordinal$levels
     numCategories <- as.integer(ordinal$K)
     if (length(unique(ordinal$y[!is.na(ordinal$y)])) == 1L) {
@@ -908,7 +910,7 @@ resolveSamplerSpec <- function(
     # explicit. y must be a non-negative integer count (the NB pmf has zero mass
     # off the integers and the grid kernel's count histogram presumes integer
     # y), validated here beside the binary 0/1 test.
-    y <- data@y
+    y <- dataResponse(data)
     if (anyNA(y) || any(y < 0) || any(y != round(y))) {
       stop("family \"nbinom\" requires a non-negative integer (count) response")
     }
@@ -932,7 +934,7 @@ resolveSamplerSpec <- function(
       warnSingleClass(family)
     }
   } else if (data@response.type == "numeric") {
-    uniqueResponses <- unique(data@y)
+    uniqueResponses <- unique(dataResponse(data))
     responseIsBinary <- length(uniqueResponses) == 2 &&
       all(sort(uniqueResponses) == c(0, 1))
     if (family == "auto") {
@@ -941,20 +943,24 @@ resolveSamplerSpec <- function(
       family != "gaussian" &&
         family != "aft" &&
         !responseIsBinary &&
-        !responseHasSingleClass(data@y)
+        !responseHasSingleClass(dataResponse(data))
     ) {
       # gaussian on a 0/1 response is a legitimate request; the binary
       # families need latent-variable coding. aft fits continuous log-times.
-      refuseNonBinaryResponse(family, data@y)
+      refuseNonBinaryResponse(family, dataResponse(data))
     }
   }
   # a factor, logical or character response of one class codes to a single
   # 0/1 value, which the numeric check above never sees
-  if (isBinaryFamily(family) && !binomial && responseHasSingleClass(data@y)) {
+  if (
+    isBinaryFamily(family) &&
+      !binomial &&
+      responseHasSingleClass(dataResponse(data))
+  ) {
     warnSingleClass(
       family,
       if (!is.null(hazardPeriods)) requestedFamily,
-      unique(data@y[!is.na(data@y)])
+      unique(dataResponse(data)[!is.na(dataResponse(data))])
     )
   }
   # aft draws sigma and rescales like gaussian; only the binary families are
@@ -990,7 +996,7 @@ resolveSamplerSpec <- function(
     weightsType,
     family,
     if (identical(requestedFamily, "auto")) family else requestedFamily,
-    data@weights
+    dataWeights(data)
   )
   data <- enforceWeightPolicy(data, family)
 
@@ -1008,8 +1014,12 @@ resolveSamplerSpec <- function(
   # bart passes offset == something through no matter what; a latent-scale
   # fixed-unit family (binary, ordinal) keeps its zero offset as the
   # meaningful reference, as probit always has
-  if (!fixedUnitScale && !is.null(data@offset) && all(data@offset == 0.0)) {
-    data@offset <- NULL
+  if (
+    !fixedUnitScale &&
+      !is.null(dataOffset(data)) &&
+      all(dataOffset(data) == 0.0)
+  ) {
+    dataOffset(data) <- NULL
   }
   if (
     !fixedUnitScale &&
@@ -1023,14 +1033,14 @@ resolveSamplerSpec <- function(
   # names nothing and is dropped, and anything else is refused by the channel
   # that does mean something. The C bridge keeps the same refusal as a backstop.
   if (identical(family, "multinomial")) {
-    if (!is.null(data@offset) && all(data@offset == 0.0)) {
-      data@offset <- NULL
+    if (!is.null(dataOffset(data)) && all(dataOffset(data) == 0.0)) {
+      dataOffset(data) <- NULL
     }
     if (!is.null(data@offset.test) && all(data@offset.test == 0.0)) {
       data@offset.test <- NULL
     }
-    if (!is.null(data@offset)) {
-      refuseFlatOffsetOnMultinomial(data@offset)
+    if (!is.null(dataOffset(data))) {
+      refuseFlatOffsetOnMultinomial(dataOffset(data))
     }
     if (!is.null(data@offset.test)) {
       refuseFlatOffsetOnMultinomial(data@offset.test, "offset.test")
@@ -1341,7 +1351,7 @@ resolveSamplerSpec <- function(
     if (is.null(columns) || is.null(hazardPeriods)) {
       columns
     } else {
-      union(columns, ncol(data@x))
+      union(columns, ncol(dataPredictors(data)))
     }
   }
   firstColumns <- withPeriod(resolveForestVars(firstForest$vars, data))
@@ -1401,7 +1411,7 @@ resolveSamplerSpec <- function(
   if (
     singleForest &&
       !is.null(firstColumns) &&
-      length(firstColumns) < ncol(data@x)
+      length(firstColumns) < ncol(dataPredictors(data))
   ) {
     refuseNoSplittableColumn(
       priors$tree.prior@splitProbabilities,
@@ -1413,8 +1423,8 @@ resolveSamplerSpec <- function(
   # the AFT survival family reads its per-observation status off the data
   # object; the C bridge validates it
   if (!is.null(survivalStatus)) {
-    if (length(survivalStatus) != length(data@y)) {
-      stop("survival status must have length ", length(data@y))
+    if (length(survivalStatus) != length(dataResponse(data))) {
+      stop("survival status must have length ", length(dataResponse(data)))
     }
     data@status <- survivalStatus
   }
@@ -1496,7 +1506,7 @@ resolveSamplerSpec <- function(
         " leaf prior; it takes constant leaves only"
       )
     }
-    allColumns <- setequal(varianceColumns, seq_len(ncol(data@x)))
+    allColumns <- setequal(varianceColumns, seq_len(ncol(dataPredictors(data))))
     varianceNTrees <- if (is.null(varianceSpec)) NULL else varianceSpec$n.trees
     varianceBase <- if (is.null(varianceSpec)) NULL else varianceSpec$base
     variancePower <- if (is.null(varianceSpec)) NULL else varianceSpec$power
@@ -2046,7 +2056,13 @@ dbartsSpec <- function(
     }
   }
   built <- if (!is.null(basisReads)) {
-    buildFitBases(basisReads, basisSource, data@rows, length(data@y), forests)
+    buildFitBases(
+      basisReads,
+      basisSource,
+      data@rows,
+      length(dataResponse(data)),
+      forests
+    )
   }
   data <- installFitBases(data, built)
   basisRecords <- fitBasisRecords(built)

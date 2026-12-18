@@ -18,10 +18,10 @@ control.plain <- dbartsControl(
 
 sampler.gauss <- dbarts(y ~ x, control = control.plain, n.trees = 15L)
 sampler.binary <- dbarts(z ~ x, control = control.plain, n.trees = 15L)
-colnames(x) <- colnames(sampler.gauss$data@x)
+colnames(x) <- colnames(dbarts:::dataPredictors(sampler.gauss$data))
 
 x.test <- matrix(runif(6L * p), 6L, p)
-colnames(x.test) <- colnames(sampler.gauss$data@x)
+colnames(x.test) <- colnames(dbarts:::dataPredictors(sampler.gauss$data))
 
 # (a) shapes: default x.test (training predictors) and an explicit x.test,
 # both response families, both types
@@ -264,7 +264,7 @@ hand <- dbarts:::dbartsSampler$new(
   sampler.gauss$model,
   sampler.gauss$data
 )
-handX <- extract(hand, "predictors")
+handX <- dbarts:::dataPredictorMatrix(hand$data)
 handLoop <- do.call(
   rbind,
   lapply(seq_len(10L), function(i) {

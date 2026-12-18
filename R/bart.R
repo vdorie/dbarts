@@ -298,7 +298,7 @@ fitDescriptors <- function(sampler, samples = NULL) {
 ## does, and cannot find the rows otherwise.
 fitActiveRows <- function(sampler) {
   active <- sampler$activeRows
-  weights <- sampler$data@weights
+  weights <- dataWeights(sampler$data)
   # all-ones weights are every row in, as none are
   if (
     !isMaskedWeightFamily(sampler$model@family) ||
@@ -340,8 +340,8 @@ withFitWeights <- function(result, sampler) {
 ## fit's data rides along as weights.argument.
 fitWeightsRecord <- function(sampler) {
   data <- sampler$data
-  weights <- if (length(data@weights) > 0L) {
-    data@weights
+  weights <- if (length(dataWeights(data)) > 0L) {
+    dataWeights(data)
   }
   record <- list(weights = weights)
   # the weights' columns, which a fit without its trees could not otherwise
@@ -450,12 +450,12 @@ packageBartResults <- function(
       forestNames,
       n.chains,
       combineChains,
-      leadNames = colnames(fit$data@x)
+      leadNames = colnames(dataPredictors(fit$data))
     )
   } else {
     nameVarcount(
       samples$varcount,
-      colnames(fit$data@x),
+      colnames(dataPredictors(fit$data)),
       n.chains,
       combineChains
     )
@@ -543,11 +543,13 @@ packageBartResults <- function(
       n.chains,
       combineChains
     )
-    if (!is.null(colnames(fit$data@x)) && !is.null(dim(varprobs))) {
+    if (
+      !is.null(colnames(dataPredictors(fit$data))) && !is.null(dim(varprobs))
+    ) {
       dimnames(varprobs) <- if (length(dim(varprobs)) > 2L) {
-        list(NULL, NULL, colnames(fit$data@x))
+        list(NULL, NULL, colnames(dataPredictors(fit$data)))
       } else {
-        list(NULL, colnames(fit$data@x))
+        list(NULL, colnames(dataPredictors(fit$data)))
       }
     }
   }
@@ -597,12 +599,12 @@ packageBartResults <- function(
       yhat.train = yhat.train,
       yhat.test = yhat.test,
       varcount = varcount,
-      binaryOffset = fit$data@offset,
+      binaryOffset = dataOffset(fit$data),
       # kept so residuals() works on binary fits (y - fitted); for gaussian
       # fits y rides the other branch. A binomial's is the two columns as
       # the caller wrote them, successes and failures
       y = if (is.null(dataCounts(fit$data))) {
-        fit$data@y
+        dataResponse(fit$data)
       } else {
         dataCounts(fit$data)
       }
@@ -623,7 +625,7 @@ packageBartResults <- function(
       s.train = s.train,
       s.test = s.test,
       varcount = varcount,
-      y = fit$data@y
+      y = dataResponse(fit$data)
     )
   }
 
@@ -634,8 +636,8 @@ packageBartResults <- function(
   }
   # the training offset, for predict() with no newdata to replace; absent
   # off a fit with none
-  if (!is.null(fit$data@offset)) {
-    result$offset <- fit$data@offset
+  if (!is.null(dataOffset(fit$data))) {
+    result$offset <- dataOffset(fit$data)
   }
   # and the test rows' own, which a hazard fit's stored test grid is shifted
   # from when survivalProbabilities is given an offset
@@ -731,7 +733,7 @@ packageBartResults <- function(
       result$basis.summary <- setNames(
         storedBasisColumns(
           storedForestBases(fit$data),
-          fit$data@weights,
+          dataWeights(fit$data),
           samplerRowCounts(fit$model, fit$data)
         ),
         forestNames
@@ -2469,7 +2471,10 @@ multinomialObjectResponse <- function(data) {
   if (!dataCarriesLabels(data)) {
     stop(multinomialResponseMessage)
   }
-  factor(data@response.levels[data@y + 1], levels = data@response.levels)
+  factor(
+    data@response.levels[dataResponse(data) + 1],
+    levels = data@response.levels
+  )
 }
 
 # A one-sided formula (~ x1 + x2) names no response. dbartsData() defaults a
@@ -2752,7 +2757,7 @@ bart2Multinomial <- function(
     K,
     samples,
     combineChains,
-    predictorNames = colnames(sampler$data@x),
+    predictorNames = colnames(dataPredictors(sampler$data)),
     data = sampler$data
   )
   # keepTrees retains the saved trees predict.bartMultinomial replays
@@ -2866,7 +2871,7 @@ bart2MultinomialCounts <- function(
     K,
     samples,
     combineChains,
-    predictorNames = colnames(sampler$data@x),
+    predictorNames = colnames(dataPredictors(sampler$data)),
     data = sampler$data,
     levels.source = if (synthesized) "index" else "labels"
   )
@@ -3110,7 +3115,7 @@ bart2Ordinal <- function(
   K <- sampler$model@n.categories
   levels <- sampler$data@response.levels
   n.chains <- control@n.chains
-  n.obs <- length(sampler$data@y)
+  n.obs <- length(dataResponse(sampler$data))
   n.test <- NROW(sampler$data@x.test)
   n.samples <- control@n.samples
 
@@ -3240,7 +3245,7 @@ packageOrdinalResults <- function(
 
   varcount <- nameVarcount(
     varcountRaw,
-    colnames(sampler$data@x),
+    colnames(dataPredictors(sampler$data)),
     n.chains,
     combineChains
   )
@@ -3255,7 +3260,7 @@ packageOrdinalResults <- function(
     # the observed category as an ordered factor over the resolved levels, for
     # residuals() and printing (sampler$data@y holds 1-based codes)
     y = factor(
-      levels[as.integer(sampler$data@y)],
+      levels[as.integer(dataResponse(sampler$data))],
       levels = levels,
       ordered = TRUE
     ),
@@ -3309,8 +3314,8 @@ packageOrdinalResults <- function(
     result$na.action <- sampler$data@na.action
   }
   # the training offset, for predict() with no newdata to replace
-  if (!is.null(sampler$data@offset)) {
-    result$offset <- sampler$data@offset
+  if (!is.null(dataOffset(sampler$data))) {
+    result$offset <- dataOffset(sampler$data)
   }
   # the rows out, which the log-likelihood channel reads as bart's
   # single-forest packager records them
@@ -3396,7 +3401,7 @@ bart2Negbin <- function(
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   n.chains <- control@n.chains
-  n.obs <- length(sampler$data@y)
+  n.obs <- length(dataResponse(sampler$data))
   n.test <- NROW(sampler$data@x.test)
   n.samples <- control@n.samples
 
@@ -3563,7 +3568,7 @@ packageNegbinResults <- function(
 
   varcount <- nameVarcount(
     varcountRaw,
-    colnames(sampler$data@x),
+    colnames(dataPredictors(sampler$data)),
     n.chains,
     combineChains
   )
@@ -3573,7 +3578,7 @@ packageNegbinResults <- function(
     family = "nbinom",
     n.chains = n.chains,
     n.trees = sampler$control@n.trees,
-    y = sampler$data@y,
+    y = dataResponse(sampler$data),
     # the per-draw shape r, the sigma-shaped count analog
     shape = convertSamplesFromDbartsToBart(
       if (n.chains == 1L) shapeRaw[, 1L] else shapeRaw,
@@ -3623,8 +3628,8 @@ packageNegbinResults <- function(
     result$na.action <- sampler$data@na.action
   }
   # the training offset, for predict() with no newdata to replace
-  if (!is.null(sampler$data@offset)) {
-    result$offset <- sampler$data@offset
+  if (!is.null(dataOffset(sampler$data))) {
+    result$offset <- dataOffset(sampler$data)
   }
   # the rows out, which the log-likelihood channel reads as bart's
   # single-forest packager records them
@@ -4035,22 +4040,25 @@ evaluateHurdleOffset <- function(element, values, callingEnv) {
 mergeZeroOffsetRows <- function(ingested, zeroData) {
   omitMain <- ingested@na.action
   omitZero <- zeroData@na.action
-  total <- length(ingested@y) + length(omitMain)
+  total <- length(dataResponse(ingested)) + length(omitMain)
   keptMain <- setdiff(seq_len(total), as.integer(unclass(omitMain)))
   keptZero <- setdiff(seq_len(total), as.integer(unclass(omitZero)))
   keep <- intersect(keptMain, keptZero)
-  offset <- zeroData@offset[match(keep, keptZero)]
+  offset <- dataOffset(zeroData)[match(keep, keptZero)]
   if (length(keep) < length(keptMain)) {
     index <- match(keep, keptMain)
     extra <- setdiff(keptMain, keep)
     extraNames <- dataRowNames(ingested, "train")[match(extra, keptMain)]
-    ingested@y <- ingested@y[index]
-    ingested@x <- selectDesignRows(ingested@x, index)
-    if (!is.null(ingested@weights)) {
-      ingested@weights <- ingested@weights[index]
+    dataResponse(ingested) <- dataResponse(ingested)[index]
+    dataPredictors(ingested) <- selectDesignRows(
+      dataPredictors(ingested),
+      index
+    )
+    if (!is.null(dataWeights(ingested))) {
+      dataWeights(ingested) <- dataWeights(ingested)[index]
     }
-    if (!is.null(ingested@offset)) {
-      ingested@offset <- ingested@offset[index]
+    if (!is.null(dataOffset(ingested))) {
+      dataOffset(ingested) <- dataOffset(ingested)[index]
     }
     rowNames <- dataRowNames(ingested, "train")
     if (!is.null(rowNames)) {
@@ -4170,7 +4178,7 @@ stackedTestDesign <- function(ingested, trainingFits) {
   if (!trainingFits) {
     return(test)
   }
-  training <- designCodes(ingested@x)
+  training <- designCodes(dataPredictors(ingested))
   if (is.null(test)) training else rbind(training, test)
 }
 
@@ -4200,43 +4208,46 @@ hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
   zeroOffset <- attr(ingested, "hurdleZeroOffset")
   attr(ingested, "hurdleZeroOffset") <- NULL
   zero <- ingested
-  zero@y <- split$z
+  dataResponse(zero) <- split$z
   zero@na.action <- NULL
   # a plain offset enters the positive part: the zero part's terms, record and
   # offset leave it out, so nothing re-evaluates it on the probit latent
-  zeroTerms <- attr(zero@x, "terms")
+  zeroTerms <- predictorAttr(zero, "terms")
   if (!is.null(zeroTerms)) {
-    attr(zero@x, "terms") <- dropOffsetTerms(zeroTerms)
+    predictorAttr(zero, "terms") <- dropOffsetTerms(zeroTerms)
   }
-  zero@offset <- zeroOffset$offset
+  dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test
   attr(zero, "offset.argument") <- zeroOffset$record
   positive <- ingested
-  positive@y <- split$logPositive
-  positive@x <- selectDesignRows(ingested@x, split$positive)
+  dataResponse(positive) <- split$logPositive
+  dataPredictors(positive) <- selectDesignRows(
+    dataPredictors(ingested),
+    split$positive
+  )
   positive@x.test <- stackedTestDesign(ingested, trainingFits)
   # the per-row inputs follow the rows, and the test rows are the n rows
-  if (!is.null(ingested@weights)) {
-    positive@weights <- ingested@weights[split$positive]
+  if (!is.null(dataWeights(ingested))) {
+    dataWeights(positive) <- dataWeights(ingested)[split$positive]
   }
   if (!is.null(ingested@weights.test)) {
     positive@weights.test <- c(
-      if (trainingFits) ingested@weights,
+      if (trainingFits) dataWeights(ingested),
       ingested@weights.test
     )
   }
-  if (!is.null(ingested@offset) || !is.null(ingested@offset.test)) {
-    training <- if (is.null(ingested@offset)) {
-      rep(0, NROW(ingested@x))
+  if (!is.null(dataOffset(ingested)) || !is.null(ingested@offset.test)) {
+    training <- if (is.null(dataOffset(ingested))) {
+      rep(0, NROW(dataPredictors(ingested)))
     } else {
-      ingested@offset
+      dataOffset(ingested)
     }
     test <- if (is.null(ingested@offset.test)) {
       rep(0, NROW(ingested@x.test))
     } else {
       ingested@offset.test
     }
-    positive@offset <- training[split$positive]
+    dataOffset(positive) <- training[split$positive]
     positive@offset.test <- if (trainingFits) c(training, test) else test
   }
   positive@na.action <- NULL
@@ -4252,7 +4263,7 @@ hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
     stackedTestNames(
       rowNames,
       testNames,
-      NROW(ingested@x),
+      NROW(dataPredictors(ingested)),
       NROW(ingested@x.test),
       trainingFits
     )
@@ -4370,13 +4381,13 @@ bart2Hurdle <- function(
     )
   }
 
-  refuseHurdleWeights(ingested@weights)
+  refuseHurdleWeights(dataWeights(ingested))
   refuseHurdleWeights(ingested@weights.test)
-  split <- splitHurdleResponse(ingested@y)
+  split <- splitHurdleResponse(dataResponse(ingested))
   if (!is.null(ingestion$held)) {
     warning(ingestion$held)
   }
-  refuseHurdlePositiveMissingness(ingested@x, split$positive)
+  refuseHurdlePositiveMissingness(dataPredictors(ingested), split$positive)
   parts <- hurdlePartData(ingested, split, control@keepTrainingFits)
 
   # independent per-component seeds derived deterministically from the
@@ -4500,16 +4511,16 @@ bart2Hurdle <- function(
     # the original non-negative response over all n, so residuals() can take
     # y - E[y | x] on the natural scale (neither component stores it: the
     # zero fit keeps the 1{y > 0} indicator, the positive fit log(y[S]))
-    y = as.double(ingested@y),
+    y = as.double(dataResponse(ingested)),
     zero = zero,
     positive = positive
   )
   # the weights a predictive draw and the log-likelihood read: a 0 row is out of
   # both parts
-  result$weights <- ingested@weights
+  result$weights <- dataWeights(ingested)
   # the positive part's offset at every training row, which its own sampler,
   # holding the positive rows alone, does not keep
-  result$offset <- ingested@offset
+  result$offset <- dataOffset(ingested)
   result$weights.test <- ingested@weights.test
   result$row.names.train <- zero[["row.names.train"]]
   result$row.names.test <- zero[["row.names.test"]]
@@ -4681,10 +4692,9 @@ hazardSurvivalProbabilities <- function(
       # a fit with test rows has one forest, which takes none
       refuseBasesWithoutBlend(object)
     }
-    # extract() on the packaged fit, not object$fit (the dbartsSampler):
-    # extract.dbartsSampler accepts only type = "predictors", while
-    # extract.bart's sample = "test" arm reads object$yhat.test directly and
-    # applies the same probability transform predict(type = "ev") does
+    # extract() on the packaged fit: its sample = "test" arm reads
+    # object$yhat.test directly and applies the same probability transform
+    # predict(type = "ev") does
     haz <- extract(object, type = "ev", sample = "test", combineChains = FALSE)
     n <- dim(haz)[length(dim(haz))] %/% K
     if (!is.null(offset)) {
@@ -4729,14 +4739,14 @@ hazardSurvivalProbabilities <- function(
         }
       )
     }
-    periodCol <- ncol(object$fit$data@x)
+    periodCol <- ncol(dataPredictors(object$fit$data))
     if (is.null(newdata)) {
       # reconstruct the per-subject covariates from the coded expanded
       # design: every subject is at risk in period 1, so the period-1 rows
       # are the subjects in order, their covariate columns the (coded)
       # per-subject x
       # (a container stays columnar; the period column is overwritten)
-      fitX <- object$fit$data@x
+      fitX <- dataPredictors(object$fit$data)
       firstPeriod <- as.vector(fitX[, periodCol]) == 1L
       subject <- hazardRowSubset(fitX, which(firstPeriod))
       n <- nrow(subject)
@@ -4754,7 +4764,7 @@ hazardSurvivalProbabilities <- function(
       )
       # each subject's own offset, the one its period-1 row carries, at every
       # period
-      trainOffset <- object$fit$data@offset
+      trainOffset <- dataOffset(object$fit$data)
       bigOffset <- if (length(trainOffset) > 1L) {
         rep(trainOffset[firstPeriod], times = K)
       } else {
@@ -4968,7 +4978,7 @@ hazardPredictRows <- function(
   na.action,
   offset = NULL
 ) {
-  x.train <- object$fit$data@x
+  x.train <- dataPredictors(object$fit$data)
   coded <- validateXTest(bigX, x.train, refuseMissing = FALSE)
   extra <- list()
   incomplete <- predictChannelIncomplete(offset, n, "offset")

@@ -1118,21 +1118,23 @@ methods::setValidity("dbartsData", function(object) {
   if (!is.null(fault)) {
     return(fault)
   }
-  numObservations <- length(object@y)
+  numObservations <- length(dataResponse(object))
   if (
-    !is.matrix(object@x) &&
-      !inherits(object@x, "dgCMatrix") &&
-      !inherits(object@x, "dbartsMixedMatrix")
+    !is.matrix(dataPredictors(object)) &&
+      !inherits(dataPredictors(object), "dgCMatrix") &&
+      !inherits(dataPredictors(object), "dbartsMixedMatrix")
   ) {
     return("'x' must be a matrix, a Matrix::dgCMatrix, or a mixed container")
   }
-  if (nrow(object@x) != numObservations) {
+  if (nrow(dataPredictors(object)) != numObservations) {
     return("'x' must have the same length as 'y'")
   }
   seen <- dataMissingSeen(object)
   if (
     !is.null(seen) &&
-      (!is.logical(seen) || length(seen) != ncol(object@x) || anyNA(seen))
+      (!is.logical(seen) ||
+        length(seen) != ncol(dataPredictors(object)) ||
+        anyNA(seen))
   ) {
     return(paste0(
       "'missing.seen' must be NULL or a logical vector with one element per ",
@@ -1152,24 +1154,24 @@ methods::setValidity("dbartsData", function(object) {
     )
   }
 
-  if (!is.null(object@weights)) {
-    if (length(object@weights) != numObservations) {
+  if (!is.null(dataWeights(object))) {
+    if (length(dataWeights(object)) != numObservations) {
       return("'weights' must be null or have length equal to that of 'y'")
     }
-    if (anyNA(object@weights)) {
+    if (anyNA(dataWeights(object))) {
       return(paste0(
         "'weights' cannot be NA; use na.action = na.omit to drop those rows"
       ))
     }
-    if (any(object@weights < 0.0)) {
+    if (any(dataWeights(object) < 0.0)) {
       return("'weights' must all be non-negative")
     }
-    if (!all(is.finite(object@weights))) {
+    if (!all(is.finite(dataWeights(object)))) {
       return("'weights' must all be finite")
     }
     if (
-      any(object@weights == 0.0) &&
-        !all(object@weights == 0.0 | object@weights == 1.0)
+      any(dataWeights(object) == 0.0) &&
+        !all(dataWeights(object) == 0.0 | dataWeights(object) == 1.0)
     ) {
       # a zero among real weights is likely an accident, and what it does is
       # not what dropping the row does: the row leaves the likelihood and the
@@ -1184,7 +1186,10 @@ methods::setValidity("dbartsData", function(object) {
       )
     }
   }
-  if (!is.null(object@offset) && length(object@offset) != numObservations) {
+  if (
+    !is.null(dataOffset(object)) &&
+      length(dataOffset(object)) != numObservations
+  ) {
     return("'offset' must be null or have length equal to that of 'y'")
   }
   if (!is.null(object@bases)) {
@@ -1248,7 +1253,9 @@ methods::setValidity("dbartsData", function(object) {
     trials <- rowSums(counts)
     # G1a: 'y' is the trials vector, which is what keeps every length(y)
     # reader meaningful on a multinomial data object
-    if (!isTRUE(all.equal(as.double(object@y), as.double(trials)))) {
+    if (
+      !isTRUE(all.equal(as.double(dataResponse(object)), as.double(trials)))
+    ) {
       return(
         "'y' must hold the row sums of 'counts', the per-observation trials"
       )
@@ -1303,7 +1310,7 @@ methods::setValidity("dbartsData", function(object) {
         "'x.test' must be a matrix, a Matrix::dgCMatrix, a mixed container, or null"
       )
     }
-    if (ncol(object@x.test) != ncol(object@x)) {
+    if (ncol(object@x.test) != ncol(dataPredictors(object))) {
       return("'x.test' must be null or have number of columns equal to 'x'")
     }
     if (
@@ -1323,8 +1330,11 @@ methods::setValidity("dbartsData", function(object) {
       )
     }
   }
-  if (!anyNA(object@n.cuts) && length(object@n.cuts) != ncol(object@x)) {
-    return(paste0("'n.cuts' must have length ", ncol(object@x)))
+  if (
+    !anyNA(object@n.cuts) &&
+      length(object@n.cuts) != ncol(dataPredictors(object))
+  ) {
+    return(paste0("'n.cuts' must have length ", ncol(dataPredictors(object))))
   }
   if (!anyNA(object@n.cuts) && any(object@n.cuts < 1L)) {
     return("'n.cuts' must contain only positive integers")

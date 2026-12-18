@@ -57,36 +57,44 @@ for (family in c("probit", "ordinal", "nbinom", "multinomial")) {
 
   # creation: kept as given, run as none
   s <- make(family, one)
-  expect_identical(s$data@weights, one, info = info)
+  expect_identical(model.weights(model.frame(s$data)), one, info = info)
   expect_identical(draws(s), plain, info = info)
   expect_identical(dbarts:::fitWeightsRecord(s)$weights, one, info = info)
 
   # a copy carries the same
   s <- make(family, one)
-  expect_identical(s$copy()$data@weights, one, info = info)
+  expect_identical(
+    model.weights(model.frame(s$copy()$data)),
+    one,
+    info = info
+  )
   expect_identical(draws(s$copy()), plain, info = info)
 
   # the data object is what the sampler was given, so a fresh one built from it
   # runs the same
   s <- make(family, one)
-  expect_identical(draws(make(family, s$data@weights)), plain, info = info)
+  expect_identical(
+    draws(make(family, model.weights(model.frame(s$data)))),
+    plain,
+    info = info
+  )
 
   if (family != "multinomial") {
     # $setWeights and $setData
     s <- make(family)
     s$setWeights(one)
-    expect_identical(s$data@weights, one, info = info)
+    expect_identical(model.weights(model.frame(s$data)), one, info = info)
     expect_identical(draws(s), plain, info = info)
 
     y <- switch(family, probit = yBinary, ordinal = yOrdinal, nbinom = yCount)
     s <- make(family)
     s$setData(dbarts::dbartsData(x, y, weights = one))
-    expect_identical(s$data@weights, one, info = info)
+    expect_identical(model.weights(model.frame(s$data)), one, info = info)
     expect_identical(draws(s), plain, info = info)
 
     # a swap back to none holds none
     s$setData(dbarts::dbartsData(x, y))
-    expect_null(s$data@weights, info = info)
+    expect_null(model.weights(model.frame(s$data)), info = info)
 
     # a mask beside all-ones weights is the mask alone
     mask <- rep(c(1, 1, 0, 1), length.out = n)
@@ -109,7 +117,7 @@ s <- dbarts::dbarts(
   control = control,
   n.trees = 10L
 )
-expect_identical(s$data@weights, one)
+expect_identical(model.weights(model.frame(s$data)), one)
 
 # a fit carries what the user gave on every family
 for (family in c("probit", "nbinom")) {

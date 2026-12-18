@@ -39,12 +39,12 @@ sampler <- dbarts::dbarts(
 )
 invisible(sampler$run(20L, 1L))
 
-orig <- as.numeric(sampler$data@x[, 1L])
+orig <- as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L])
 installed <- sampler$setPredictor(orig, 1L, forceUpdate = "partial")
 expect_true(is.logical(installed))
 expect_equal(length(installed), n)
 expect_true(all(installed))
-expect_equal(as.numeric(sampler$data@x[, 1L]), orig)
+expect_equal(as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]), orig)
 
 rm(sampler, x, y, orig, installed, n, ctrl)
 
@@ -75,7 +75,7 @@ sampler <- dbarts::dbarts(
 invisible(sampler$run(40L, 1L))
 
 col <- 1L
-orig <- as.numeric(sampler$data@x[, col])
+orig <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 leaves <- parseLeaves(sampler$getTrees())
 leafOf <- leafOfObservations(leaves, orig)
 sizes <- vapply(leaves, function(l) l$n, numeric(1))
@@ -91,12 +91,12 @@ j <- members[1]
 xnew <- orig
 xnew[j] <- orig[otherObs]
 instP <- sampler$setPredictor(xnew, col, forceUpdate = "partial")
-colP <- as.numeric(sampler$data@x[, col])
+colP <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 expect_true(instP[j])
 expect_true(all(instP[-j]))
 invisible(sampler$setPredictor(orig, col, forceUpdate = "partial")) # restore
 okW <- isTRUE(sampler$setPredictor(xnew, col)) # whole-vector single-column
-colW <- as.numeric(sampler$data@x[, col])
+colW <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 expect_true(okW)
 expect_equal(colP, colW)
 invisible(sampler$setPredictor(orig, col, forceUpdate = "partial")) # restore
@@ -107,15 +107,15 @@ reduced[members[1:(m - 1L)]] <- orig[otherObs]
 instReduce <- sampler$setPredictor(reduced, col, forceUpdate = "partial")
 expect_true(all(instReduce[members[1:(m - 1L)]]))
 survivor <- members[m]
-curCol <- as.numeric(sampler$data@x[, col])
+curCol <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 xnew2 <- curCol
 xnew2[survivor] <- orig[otherObs]
 instP2 <- sampler$setPredictor(xnew2, col, forceUpdate = "partial")
-colP2 <- as.numeric(sampler$data@x[, col])
+colP2 <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 expect_false(instP2[survivor])
 expect_true(all(instP2[-survivor]))
 okW2 <- isTRUE(sampler$setPredictor(xnew2, col)) # whole-vector rolls back
-colW2 <- as.numeric(sampler$data@x[, col])
+colW2 <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 expect_false(okW2)
 expect_equal(colP2, colW2) # both unchanged (== reduced)
 
@@ -180,10 +180,10 @@ invisible(sampler$run(30L, 1L))
 set.seed(123L)
 anyRolledBack <- FALSE
 for (trial in 1:25) {
-  before <- as.numeric(sampler$data@x[, 1L])
+  before <- as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L])
   xnew <- rnorm(n)
   inst <- sampler$setPredictor(xnew, 1L, forceUpdate = "partial")
-  after <- as.numeric(sampler$data@x[, 1L])
+  after <- as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L])
 
   expect_equal(after[inst], xnew[inst])
   expect_equal(after[!inst], before[!inst])
@@ -228,7 +228,7 @@ sampler <- dbarts::dbarts(
 )
 invisible(sampler$run(50L, 1L))
 
-cur <- as.numeric(sampler$data@x[, 1L])
+cur <- as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L])
 anyRolledBack <- FALSE
 # 8 reps, not 30: n.chains = 2 makes every run() call thread-pool-bound, and at
 # sd = 1.5 every one of the original 30 reps already rolled back an observation
@@ -279,7 +279,7 @@ sampler <- dbarts::dbarts(
 invisible(sampler$run(40L, 1L))
 
 col <- 1L
-orig <- as.numeric(sampler$data@x[, col])
+orig <- as.numeric(dbarts:::dataPredictors(sampler$data)[, col])
 leaves <- parseLeaves(sampler$getTrees())
 leafOf <- leafOfObservations(leaves, orig)
 

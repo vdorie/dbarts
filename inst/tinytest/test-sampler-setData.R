@@ -46,7 +46,10 @@ expect_equal(
 # the replacement data keeps the sampler's cut-point resolution, and the fit
 # after the swap is good in ABSOLUTE terms - the paired comparison above
 # passes just as well when both sides degrade together
-expect_equal(sampler$data@n.cuts, rep_len(n.cuts, ncol(sampler$data@x)))
+expect_equal(
+  sampler$data@n.cuts,
+  rep_len(n.cuts, ncol(dbarts:::dataPredictors(sampler$data)))
+)
 expect_true(sd(apply(samples2$train, 1, mean) - y) < 0.5 * sd(y))
 
 rm(

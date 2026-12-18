@@ -69,14 +69,19 @@ for (rhs in c("g + z", "o + z", "gq + z", "g + log(abs(z))")) {
 }
 fh.g <- hazardFit("g + z")
 expect_identical(
-  attr(fh.g$fit$data@x, "factor.levels")[[1L]],
+  dbarts:::predictorAttr(fh.g$fit$data, "factor.levels")[[1L]],
   levels(d$g)
 )
 expect_identical(
   tail(fh.g$fit$data@varTypes, 1L),
   0L
 )
-expect_identical(colnames(fh.g$fit$data@x)[ncol(fh.g$fit$data@x)], "period")
+expect_identical(
+  colnames(dbarts:::dataPredictors(fh.g$fit$data))[ncol(dbarts:::dataPredictors(
+    fh.g$fit$data
+  ))],
+  "period"
+)
 
 # the sparse factor's design order is z, sf, period
 fh.sf <- hazardFit("sf + z")

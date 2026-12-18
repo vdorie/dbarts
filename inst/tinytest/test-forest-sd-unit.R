@@ -154,17 +154,23 @@ expect_false(onFactor$sd.stated)
 expect_equal(onFactor$sd, rowsIn, tolerance = 1e-12)
 expect_identical(onFactor$sd, unitOf(unstated))
 # the unit is creation's: neither the weights nor a mask moves it
-unstated$setWeights(rep(1, length(unstated$data@y)))
+unstated$setWeights(rep(
+  1,
+  length(unname(model.response(model.frame(unstated$data))))
+))
 expect_identical(unstated$getLeafPrior(2L), onFactor)
 unstated$setActiveRows(rep(
   c(TRUE, FALSE),
-  length.out = length(unstated$data@y)
+  length.out = length(unname(model.response(model.frame(unstated$data))))
 ))
 expect_identical(unstated$getLeafPrior(2L)$sd, onFactor$sd)
 # and a stated sd is divided by that unit, so one from the wrong rows shows
 statedOnFactor <- suppressWarnings(threeForests(0.5))
 expectStated(statedOnFactor, 2L, 0.5, "rows in the likelihood")
-statedOnFactor$setWeights(rep(1, length(statedOnFactor$data@y)))
+statedOnFactor$setWeights(rep(
+  1,
+  length(unname(model.response(model.frame(statedOnFactor$data))))
+))
 expectStated(statedOnFactor, 2L, 0.5, "after setWeights")
 # where the rows in hold one value the unit is over every row, under
 # creation's one warning

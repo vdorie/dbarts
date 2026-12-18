@@ -82,7 +82,10 @@ timeFrame <- data.frame(
 )
 fit <- quietBart(y ~ ., timeFrame, keepTrees = TRUE)
 expect_equal(dim(predict(fit, timeFrame[1:2, ])), c(5L, 2L))
-expect_equal(unname(fit$fit$data@x[, "z"]), as.double(timeFrame$z))
+expect_equal(
+  unname(dbarts:::dataPredictors(fit$fit$data)[, "z"]),
+  as.double(timeFrame$z)
+)
 fit <- quietBart(timeFrame[-1L], timeFrame$y, keepTrees = TRUE)
 expect_equal(dim(predict(fit, timeFrame[1:2, -1L])), c(5L, 2L))
 posixlt <- list(y = rnorm(3L), w = as.POSIXlt(Sys.time() + 1:3))
@@ -423,8 +426,12 @@ expect_identical(
   "bartMultinomial"
 )
 expect_identical(
-  dbarts(responseX, asColumn(twoLabels), n.trees = 5L)$data@y,
-  dbarts(responseX, twoLabels, n.trees = 5L)$data@y
+  unname(model.frame(
+    dbarts(responseX, asColumn(twoLabels), n.trees = 5L)$data
+  )[[1L]]),
+  unname(model.frame(
+    dbarts(responseX, twoLabels, n.trees = 5L)$data
+  )[[1L]])
 )
 manyMessage <- function(y) {
   tryCatch(

@@ -36,12 +36,12 @@ f.term <- fitWith(formula = y ~ a + offset(o), data = d)
 f.arg <- fitWith(formula = y ~ a, data = d, offset = d$o)
 expect_identical(f.term$yhat.train, f.arg$yhat.train)
 expect_identical(f.term$sigma, f.arg$sigma)
-expect_identical(f.term$fit$data@offset, d$o)
+expect_identical(model.offset(model.frame(f.term$fit$data)), d$o)
 
 f.scalar <- fitWith(formula = y ~ a + offset(o), data = d, offset = 2)
-expect_identical(f.scalar$fit$data@offset, d$o + 2)
+expect_identical(model.offset(model.frame(f.scalar$fit$data)), d$o + 2)
 f.vector <- fitWith(formula = y ~ a + offset(o), data = d, offset = rep(1, n))
-expect_identical(f.vector$fit$data@offset, d$o + 1)
+expect_identical(model.offset(model.frame(f.vector$fit$data)), d$o + 1)
 expect_identical(
   dbartsData(y ~ a + offset(o), d, keep.data = FALSE)@offset,
   d$o
@@ -132,7 +132,10 @@ if (requireNamespace("survival", quietly = TRUE)) {
     family = "hazard"
   )
   expect_identical(f.haz.term$yhat.train, f.haz.arg$yhat.train)
-  expect_identical(f.haz.term$fit$data@offset, f.haz.arg$fit$data@offset)
+  expect_identical(
+    model.offset(model.frame(f.haz.term$fit$data)),
+    model.offset(model.frame(f.haz.arg$fit$data))
+  )
 }
 
 # ---- data-dependent terms rebuild from the training values

@@ -72,16 +72,18 @@ refuses <- function(formula, pattern, ..., fixed = TRUE) {
 }
 forestRecords <- function(result) result$fit$model@forests
 forestVars <- function(result) lapply(forestRecords(result), slot, "vars")
-predictors <- function(result) colnames(result$fit$data@x)
+predictors <- function(result) {
+  colnames(dbarts:::dataPredictors(result$fit$data))
+}
 # the terms a fit stores, which predict reads new rows by
-storedTerms <- function(result) attr(result$fit$data@x, "terms")
+storedTerms <- function(result) dbarts:::predictorAttr(result$fit$data, "terms")
 storedFormula <- function(result) {
   paste(deparse(stats::formula(storedTerms(result))), collapse = " ")
 }
 # the design without the terms it was built from: two spellings of one model
 # may write those differently
 design <- function(result) {
-  x <- result$fit$data@x
+  x <- dbarts:::dataPredictors(result$fit$data)
   attr(x, "terms") <- NULL
   x
 }
@@ -306,7 +308,7 @@ placements <- list(
   y ~ x1 + x2 + offset(o) + forest(x1, basis = ~z) - 1
 )
 reference <- fit(y ~ x1 + x2 + offset(o) + forest(x1, basis = ~z))
-expect_identical(reference$fit$data@offset, o)
+expect_identical(model.offset(model.frame(reference$fit$data)), o)
 expect_identical(splitsOn(reference), list(c("x1", "x2"), "x1"))
 # the fit's stored terms carry the intercept term, wherever it is written
 expect_identical(attr(storedTerms(reference), "intercept"), 1L)
@@ -333,7 +335,11 @@ expect_identical(
 for (formula in placements) {
   placed <- fit(formula)
   expect_identical(predictors(placed), c("x1", "x2"), info = deparse(formula))
-  expect_identical(placed$fit$data@offset, o, info = deparse(formula))
+  expect_identical(
+    model.offset(model.frame(placed$fit$data)),
+    o,
+    info = deparse(formula)
+  )
   expect_identical(
     placed$yhat.train,
     reference$yhat.train,
@@ -362,7 +368,10 @@ separate <- dbarts::dbarts(
   ),
   n.trees = 5L
 )
-expect_identical(colnames(separate$data@x), c("x1", "x2", "x3"))
+expect_identical(
+  colnames(dbarts:::dataPredictors(separate$data)),
+  c("x1", "x2", "x3")
+)
 expect_identical(
   lapply(separate$model@forests, slot, "vars"),
   list(1:2, 3L)
@@ -386,7 +395,7 @@ expect_identical(
   splitsOn(called),
   list(c("log(x1)", "factor(g)", "x2"), c("log(x1)", "factor(g)"))
 )
-expect_identical(called$fit$data@x[, "log(x1)"], log(x1))
+expect_identical(dbarts:::dataPredictors(called$fit$data)[, "log(x1)"], log(x1))
 # a term of several columns is all of them
 several <- fit(y ~ x1 + forest(poly(x2, 2), basis = ~z))
 expect_identical(predictors(several), c("x1", "poly(x2, 2).1", "poly(x2, 2).2"))
@@ -861,7 +870,10 @@ expect_identical(writtenAlone$sigma, plain$sigma)
 expect_identical(length(forestRecords(writtenAlone)), 1L)
 expect_null(attr(writtenAlone$fit$model, "forests.declared"))
 expect_identical(writtenAlone$fit$control@n.trees, plain$fit$control@n.trees)
-expect_identical(writtenAlone$fit$data@x, plain$fit$data@x)
+expect_identical(
+  dbarts:::dataPredictors(writtenAlone$fit$data),
+  dbarts:::dataPredictors(plain$fit$data)
+)
 # with 'test', 'subset', weights and an offset, as any single-forest fit
 expect_identical(
   fit(y ~ forest(x1 + x2), test = d[1:7, ])$yhat.test,
@@ -1187,7 +1199,7 @@ reversed <- allMultiplied(
   y ~ forest(x2, basis = ~b) + forest(x1, basis = ~a),
   d
 )
-expect_identical(colnames(written$data@x), c("x1", "x2"))
+expect_identical(colnames(dbarts:::dataPredictors(written$data)), c("x1", "x2"))
 expect_identical(engineTreeCounts(written), c(50L, 50L))
 # n.trees reaches no forest of an all-basis model
 expect_identical(written$control@n.trees, NA_integer_)
@@ -1217,7 +1229,10 @@ expect_identical(writtenRun$sigma, listedRun$sigma)
 expect_identical(written$getForestAmplitudes(), listed$getForestAmplitudes())
 # the two terms swapped are the same forests in the other order, each under
 # the same count and prior, and other draws: forests are swept in order
-expect_identical(colnames(reversed$data@x), c("x2", "x1"))
+expect_identical(
+  colnames(dbarts:::dataPredictors(reversed$data)),
+  c("x2", "x1")
+)
 expect_identical(engineTreeCounts(reversed), c(50L, 50L))
 expect_identical(
   forestParamsOf(reversed$model),
@@ -1343,7 +1358,7 @@ fitTwin <- fitNames(y ~ ., twin)
 for (formula in list(y ~ ., y ~ `1x` + `x-y` + `x:y` + `if` + `a b`)) {
   fitOdd <- fitNames(formula, odd)
   expect_identical(
-    colnames(fitOdd$fit$data@x),
+    colnames(dbarts:::dataPredictors(fitOdd$fit$data)),
     c("1x", "x-y", "x:y", "if", "a b")
   )
   expect_identical(fitOdd$yhat.train, fitTwin$yhat.train)

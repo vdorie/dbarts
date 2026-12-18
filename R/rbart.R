@@ -384,9 +384,9 @@ rbart_vi <- function(
     stop("'rbart_vi' fits a continuous or binary response only")
   }
   if (
-    all(data@y %in% c(0, 1)) &&
-      !is.null(data@weights) &&
-      !all(data@weights %in% c(0, 1))
+    all(dataResponse(data) %in% c(0, 1)) &&
+      !is.null(dataWeights(data)) &&
+      !all(dataWeights(data) %in% c(0, 1))
   ) {
     stop(
       "'rbart_vi' takes only 0 and 1 weights with a binary response; ",
@@ -394,7 +394,7 @@ rbart_vi <- function(
     )
   }
 
-  if (length(group.by) != length(data@y)) {
+  if (length(group.by) != length(dataResponse(data))) {
     stop(
       "'group.by' not of length equal to that of data; check for NAs in original data, and for name collisions with `data` argument and calling environment"
     )
@@ -644,7 +644,7 @@ rbart_vi_run <- function(
   posteriorClosure <- prior$posteriorClosure
   evalEnv <- prior$evalEnv
 
-  numObservations <- length(sampler$data@y)
+  numObservations <- length(dataResponse(sampler$data))
   numTestObservations <- NROW(sampler$data@x.test)
 
   samples <- list(tau = rep(NA_real_, n.samples))
@@ -666,7 +666,11 @@ rbart_vi_run <- function(
       if (rbartArgs$keepTestFits) numTestObservations else 0L,
       n.samples
     )
-    samples$varcount <- matrix(NA_integer_, ncol(sampler$data@x), n.samples)
+    samples$varcount <- matrix(
+      NA_integer_,
+      ncol(dataPredictors(sampler$data)),
+      n.samples
+    )
   }
 
   # order of update matters - need to store a ranef that goes with a prediction
@@ -834,7 +838,7 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   oldTestUsesRegularOffset <- sampler$data@testUsesRegularOffset
   sampler$dataHeld@testUsesRegularOffset <- FALSE
 
-  y <- sampler$data@y
+  y <- dataResponse(sampler$data)
   rel.scale <- if (!control@binary) sd(y) else 0.5
 
   g <- as.integer(rbartArgs$group.by)
@@ -842,9 +846,9 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   numRanef <- nlevels(rbartArgs$group.by)
   g.sel <- lapply(seq_len(numRanef), function(j) g == j)
   n.g <- sapply(g.sel, sum)
-  offset.orig <- sampler$data@offset
+  offset.orig <- dataOffset(sampler$data)
   # a binary fit keeps its 0/1 weights as the active rows
-  weights <- sampler$data@weights
+  weights <- dataWeights(sampler$data)
   if (
     is.null(weights) ||
       (isMaskedWeightFamily(sampler$model@family) && all(weights == 1))
@@ -1019,7 +1023,7 @@ packageRbartResults <- function(
 
   result <- list(
     call = storedFitCall(control@call),
-    y = data@y,
+    y = dataResponse(data),
     group.by = group.by
   )
   if (!responseIsBinary) {

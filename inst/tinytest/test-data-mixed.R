@@ -230,15 +230,18 @@ expect_error(sampler$setData(dbartsData(x.frame, y)), pattern = "sparse")
 # kinds named in the SAME call; data@x stays a container throughout
 x1.new <- x1 * 1.1 + 0.05
 expect_silent(sampler$setPredictor(x1.new, column = 1L, forceUpdate = TRUE))
-expect_inherits(sampler$data@x, "dbartsMixedMatrix")
-expect_equal(as.matrix(sampler$data@x)[, 1L], x1.new)
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dbartsMixedMatrix")
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data))[, 1L], x1.new)
 
 sv.new <- as.double(sv)
 sv.new[sv.new != 0] <- sv.new[sv.new != 0] * 1.5
 sv.new[c(1L, 2L)] <- c(0.9, 1.1)
 expect_silent(sampler$setPredictor(sv.new, column = 3L, forceUpdate = TRUE))
-expect_equal(as.matrix(sampler$data@x)[, 3L], sv.new)
-expect_equal(diff(sampler$data@x$sparse@p)[1L], sum(sv.new != 0))
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data))[, 3L], sv.new)
+expect_equal(
+  diff(dbarts:::dataPredictors(sampler$data)$sparse@p)[1L],
+  sum(sv.new != 0)
+)
 
 sm1.new <- sm.dense[, 1L] * 2
 expect_silent(
@@ -248,17 +251,26 @@ expect_silent(
     forceUpdate = TRUE
   )
 )
-expect_equal(as.matrix(sampler$data@x)[, 1L], x1)
-expect_equal(as.matrix(sampler$data@x)[, 4L], sm1.new)
-expect_equal(diff(sampler$data@x$sparse@p)[2L], sum(sm1.new != 0))
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data))[, 1L], x1)
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data))[, 4L], sm1.new)
+expect_equal(
+  diff(dbarts:::dataPredictors(sampler$data)$sparse@p)[2L],
+  sum(sm1.new != 0)
+)
 # the untouched CSC column is bit-identical
-expect_equal(as.matrix(sampler$data@x)[, 5L], sm.dense[, 2L])
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler$data))[, 5L],
+  sm.dense[, 2L]
+)
 
 # per-observation updates run on a DENSE-backed column of a mixed design (the
 # IRT latent case) and stay refused on a CSC-backed one
 installed <- sampler$setPredictor(x1.new, column = 1L, forceUpdate = "partial")
 expect_true(is.logical(installed) && length(installed) == n)
-expect_equal(as.matrix(sampler$data@x)[installed, 1L], x1.new[installed])
+expect_equal(
+  as.matrix(dbarts:::dataPredictors(sampler$data))[installed, 1L],
+  x1.new[installed]
+)
 expect_error(
   sampler$setPredictor(sv.new, column = 3L, forceUpdate = "partial"),
   pattern = "per-observation updates require a dense-backed column"
@@ -285,13 +297,19 @@ x.frame.whole$sv <- Matrix::sparseVector(
 )
 x.whole <- dbartsData(x.frame.whole, y)@x
 expect_silent(sampler$setPredictor(x.whole, forceUpdate = TRUE))
-expect_inherits(sampler$data@x, "dbartsMixedMatrix")
-expect_equal(unname(as.matrix(sampler$data@x)), unname(x.whole.dense))
-expect_equal(diff(sampler$data@x$sparse@p)[1L], n)
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dbartsMixedMatrix")
+expect_equal(
+  unname(as.matrix(dbarts:::dataPredictors(sampler$data))),
+  unname(x.whole.dense)
+)
+expect_equal(diff(dbarts:::dataPredictors(sampler$data)$sparse@p)[1L], n)
 # the categorical column keeps its declared levels through the splice
-expect_equal(attr(sampler$data@x, "factor.levels")[[2L]], levels(f))
+expect_equal(
+  dbarts:::predictorAttr(sampler$data, "factor.levels")[[2L]],
+  levels(f)
+)
 # a rejected transactional whole-matrix replacement leaves data@x untouched
-x.before <- as.matrix(sampler$data@x)
+x.before <- as.matrix(dbarts:::dataPredictors(sampler$data))
 x.frame.flat <- x.frame
 x.frame.flat$x1 <- 0
 x.frame.flat$f <- factor(rep("a", n), levels = levels(f))
@@ -299,7 +317,7 @@ x.frame.flat$sv <- 0
 x.flat <- suppressWarnings(dbartsData(x.frame.flat, y))@x
 accepted.whole <- sampler$setPredictor(x.flat, forceUpdate = FALSE)
 expect_false(isTRUE(accepted.whole))
-expect_equal(as.matrix(sampler$data@x), x.before)
+expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data)), x.before)
 
 # the mirror gate: re-creating the sampler from the mutated container (the
 # transparent rebuild after save/load) continues the chains from the same

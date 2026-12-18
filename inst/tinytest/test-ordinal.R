@@ -159,10 +159,13 @@ rm(fitKeepSampler)
 
 # --- the retained $fit is the engine that ran: reads and mutations
 # succeed ---
-expect_equal(ncol(fit$fit$data@x), ncol(x))
+expect_equal(ncol(dbarts:::dataPredictors(fit$fit$data)), ncol(x))
 expect_equal(predict(fit, x.test), fit$yhat.test)
 expect_silent(fit$fit$setResponse(as.double(codes)))
-expect_identical(fit$fit$data@y, as.double(codes))
+expect_identical(
+  fit$fit$data@y,
+  as.double(codes)
+)
 expect_silent(fit$fit$setData(dbartsData(x, as.double(codes))))
 expect_silent(invisible(fit$fit$run(0L, 1L)))
 
@@ -300,7 +303,7 @@ expect_inherits(
 )
 # weights identically 1 are kept as given and run as none
 samplerW1 <- dbarts(x, y, family = "ordinal", weights = rep(1, n))
-expect_identical(samplerW1$data@weights, rep(1, n))
+expect_identical(model.frame(samplerW1$data)[["(weights)"]], rep(1, n))
 
 # --- dbarts()-direct sampler: coding, attribute, and state ---
 
@@ -401,9 +404,15 @@ expect_error(sampler$setResponse(rep(4, n)), ordinalRefusal)
 expect_error(sampler$setResponse(as.double(codesNew) + 0.5), ordinalRefusal)
 # a refused swap leaves the installed response alone, and a valid one still
 # lands afterwards
-expect_identical(sampler$data@y, as.double(codesNew))
+expect_identical(
+  sampler$data@y,
+  as.double(codesNew)
+)
 sampler$setResponse(as.double(codes))
-expect_identical(sampler$data@y, as.double(codes))
+expect_identical(
+  sampler$data@y,
+  as.double(codes)
+)
 
 # --- recovery: probabilities and the free threshold, statistically ---
 

@@ -82,7 +82,7 @@ handed <- dbarts::dbartsData(
   keep.data = FALSE
 )
 sampler$setData(handed)
-expect_identical(sampler$data@x, handed@x)
+expect_identical(dbarts:::dataPredictors(sampler$data), handed@x)
 expect_identical(sampler$data@x.test, handed@x.test)
 
 # fewer levels, the last two dropped, on each kind of factor: the record keeps
@@ -96,7 +96,7 @@ for (kind in list(c(FALSE, FALSE), c(TRUE, FALSE), c(TRUE, TRUE))) {
     frameOf(letters[1:4], letters[1:4], 2L, kind[1L], kind[2L])
   ))
   expect_identical(
-    attr(sampler$data@x, "factor.levels")[[2L]],
+    dbarts:::predictorAttr(sampler$data, "factor.levels")[[2L]],
     letters[1:6],
     info = info
   )
@@ -142,7 +142,11 @@ for (ordered in c(FALSE, TRUE)) {
     byLabel(dropped),
     test = byLabel(test)
   ))
-  expect_identical(sampler$data@x, twin$data@x, info = ordered)
+  expect_identical(
+    dbarts:::dataPredictors(sampler$data),
+    dbarts:::dataPredictors(twin$data),
+    info = ordered
+  )
   expect_equal(predictAt(sampler, c("c", "e"), ordered), before, info = ordered)
   set.seed(9L)
   result <- sampler$run(0L, 2L)
@@ -157,10 +161,13 @@ drawn <- frameOf(letters[1:6], letters[c(1L, 3:6)], 2L)
 drawn$f <- as.character(drawn$f)
 sampler$setData(dbarts::dbartsData(y ~ a + f, drawn))
 expect_identical(
-  as.character(sampler$data@x$dense[[2L]]),
+  as.character(dbarts:::dataPredictors(sampler$data)$dense[[2L]]),
   drawn$f
 )
-expect_identical(levels(sampler$data@x$dense[[2L]]), letters[1:6])
+expect_identical(
+  levels(dbarts:::dataPredictors(sampler$data)$dense[[2L]]),
+  letters[1:6]
+)
 
 # the levels reordered, unordered and ordered: read by label, the sampler's
 # order standing, and a copy continues as the original
@@ -173,7 +180,11 @@ for (ordered in c(FALSE, TRUE)) {
     y ~ a + f,
     byLabel(reordered)
   ))
-  expect_identical(sampler$data@x, twin$data@x, info = ordered)
+  expect_identical(
+    dbarts:::dataPredictors(sampler$data),
+    dbarts:::dataPredictors(twin$data),
+    info = ordered
+  )
   copied <- sampler$copy()
   expect_equal(fitsOf(copied), fitsOf(sampler), info = ordered)
 }
@@ -184,7 +195,10 @@ sampler$setData(dbarts::dbartsData(
   y ~ a + f,
   frameOf(letters[1:8], letters[1:6], 2L)
 ))
-expect_identical(attr(sampler$data@x, "factor.levels")[[2L]], letters[1:6])
+expect_identical(
+  dbarts:::predictorAttr(sampler$data, "factor.levels")[[2L]],
+  letters[1:6]
+)
 copied <- sampler$copy()
 expect_equal(fitsOf(copied), fitsOf(sampler))
 
@@ -259,7 +273,10 @@ twin$setData(dbarts::dbartsData(
   yes.fl,
   test = yes.fl[1:9, ]
 ))
-expect_identical(sampler$data@x, twin$data@x)
+expect_identical(
+  dbarts:::dataPredictors(sampler$data),
+  dbarts:::dataPredictors(twin$data)
+)
 expect_identical(sampler$data@x.test, twin$data@x.test)
 expect_identical(fitsOf(sampler), fitsOf(twin))
 renamed <- yes.fl
@@ -276,7 +293,10 @@ expect_error(
   )
 )
 expect_identical(untouched(sampler), held)
-expect_identical(sampler$data@x$dense, twin$data@x$dense)
+expect_identical(
+  dbarts:::dataPredictors(sampler$data)$dense,
+  dbarts:::dataPredictors(twin$data)$dense
+)
 
 # an NA level is matched to the NA level, and a missing value stays missing
 levels.na <- c("a", "b", "c", NA)
@@ -294,7 +314,7 @@ reversed$f <- structure(
   class = "factor"
 )
 sampler$setData(dbarts::dbartsData(y ~ a + f, reversed))
-expect_identical(sampler$data@x$dense[[2L]], frame.na$f)
+expect_identical(dbarts:::dataPredictors(sampler$data)$dense[[2L]], frame.na$f)
 
 # two factor columns with other tables, handed in another order: each column
 # by its name and each row by its label, training and test, as a twin handed
@@ -340,7 +360,11 @@ for (ordered in c(FALSE, TRUE)) {
     hand(handed),
     test = hand(test)
   ))
-  expect_identical(pairs[[1L]]$data@x, pairs[[2L]]$data@x, info = ordered)
+  expect_identical(
+    dbarts:::dataPredictors(pairs[[1L]]$data),
+    dbarts:::dataPredictors(pairs[[2L]]$data),
+    info = ordered
+  )
   expect_identical(
     pairs[[1L]]$data@x.test,
     pairs[[2L]]$data@x.test,
@@ -361,7 +385,10 @@ twin$setData(dbarts::dbartsData(
   y ~ a + f,
   byLabel(reordered)
 ))
-expect_identical(sampler$data@x, twin$data@x)
+expect_identical(
+  dbarts:::dataPredictors(sampler$data),
+  dbarts:::dataPredictors(twin$data)
+)
 expect_identical(sampler$data@varTypes, twin$data@varTypes)
 
 # data that do not carry every name of the sampler's are refused, one of the
@@ -423,7 +450,11 @@ for (term in c("poly(a, 2)", "ns(a, df = 3)")) {
     handed
   ))
   pairs[[2L]]$setData(dbarts::dbartsData(inOrder, handed))
-  expect_identical(pairs[[1L]]$data@x, pairs[[2L]]$data@x, info = term)
+  expect_identical(
+    dbarts:::dataPredictors(pairs[[1L]]$data),
+    dbarts:::dataPredictors(pairs[[2L]]$data),
+    info = term
+  )
   expect_identical(
     pairs[[1L]]$predict(rows),
     pairs[[2L]]$predict(rows),
@@ -466,16 +497,19 @@ expect_error(
 attr(codes, "factor.levels") <- list(NULL, rev(letters[1:6]))
 sampler$setData(dbarts::dbartsData(codes, frame$y))
 expect_identical(
-  sampler$data@x[, 2L],
+  dbarts:::dataPredictors(sampler$data)[, 2L],
   as.double(6L - as.integer(frame$f))
 )
 # a missing value there stays missing
 missing <- codes
 missing[c(3L, 9L), 2L] <- NA
 sampler$setData(dbarts::dbartsData(missing, frame$y))
-expect_identical(which(is.na(sampler$data@x[, 2L])), c(3L, 9L))
 expect_identical(
-  sampler$data@x[-c(3L, 9L), 2L],
+  which(is.na(dbarts:::dataPredictors(sampler$data)[, 2L])),
+  c(3L, 9L)
+)
+expect_identical(
+  dbarts:::dataPredictors(sampler$data)[-c(3L, 9L), 2L],
   as.double(6L - as.integer(frame$f))[-c(3L, 9L)]
 )
 codes[1L, 2L] <- 7
@@ -515,7 +549,7 @@ set.seed(4L)
 sampler <- dbarts::dbarts(codes, frame$y, control = control.fl, n.trees = 20L)
 codes[, 2L] <- rep_len(c(2, 0, 1), n.fl)
 sampler$setData(dbarts::dbartsData(codes, frame$y))
-expect_identical(sampler$data@x[, 2L], codes[, 2L])
+expect_identical(dbarts:::dataPredictors(sampler$data)[, 2L], codes[, 2L])
 
 # on samplers of several chains and threads under case weights, and of the
 # probit family under a 0/1 mask: kept draws predict as before the swap, and
@@ -584,7 +618,11 @@ for (case in cases) {
     weights = rev(case$w)
   ))
   expect_equal(pairs[[1L]]$predict(at), before, info = case$family)
-  expect_identical(pairs[[1L]]$data@x, pairs[[2L]]$data@x, info = case$family)
+  expect_identical(
+    dbarts:::dataPredictors(pairs[[1L]]$data),
+    dbarts:::dataPredictors(pairs[[2L]]$data),
+    info = case$family
+  )
   set.seed(9L)
   result <- pairs[[1L]]$run(0L, 2L)
   set.seed(9L)

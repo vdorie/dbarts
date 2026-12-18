@@ -224,7 +224,7 @@ swapWarnings <- collect(swapped$setData(dbartsData(
   newTest
 )))$warnings
 expect_equal(length(swapWarnings), 1L)
-swapRows <- nrow(swapped$data@x)
+swapRows <- nrow(dbarts:::dataPredictors(swapped$data))
 swapTestRows <- 3L * length(sampler$model@hazard.periods)
 expect_equal(nrow(swapped$data@x.test), swapTestRows)
 expect_equal(

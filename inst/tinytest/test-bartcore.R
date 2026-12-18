@@ -112,7 +112,10 @@ sampler.mut$setPredictor(
   forceUpdate = TRUE,
   updateCutPoints = "position"
 )
-expect_identical(unname(sampler.mut$data@x), x.degenerate)
+expect_identical(
+  unname(dbarts:::dataPredictors(sampler.mut$data)),
+  x.degenerate
+)
 result.forced <- sampler.mut$run(0L, 2L)
 expect_true(all(is.finite(result.forced$train)))
 
@@ -288,7 +291,7 @@ expect_equal(length(sampler.engine$getSigmas()), 1L)
 
 # column updates default to the transaction and resolve names
 expect_true(sampler.engine$setPredictor(
-  sampler.engine$data@x[, 2L] + rnorm(n, 0, 1e-4),
+  dbarts:::dataPredictors(sampler.engine$data)[, 2L] + rnorm(n, 0, 1e-4),
   "x2"
 ))
 # full-matrix setPredictor defaults to forceUpdate = TRUE, which always
@@ -301,12 +304,12 @@ expect_false(forcedReturn$visible)
 rm(forcedReturn)
 expect_true(all(is.finite(sampler.engine$run(0L, 2L)$train)))
 # a degenerate matrix rolls back when not forced, and data@x is untouched
-x.before <- sampler.engine$data@x
+x.before <- dbarts:::dataPredictors(sampler.engine$data)
 expect_false(sampler.engine$setPredictor(
   matrix(0.5, n, p),
   forceUpdate = FALSE
 ))
-expect_identical(sampler.engine$data@x, x.before)
+expect_identical(dbarts:::dataPredictors(sampler.engine$data), x.before)
 # partial updates return the per-observation mask
 installed.engine <- sampler.engine$setPredictor(
   rep(10, n),
@@ -359,7 +362,7 @@ expect_true(all(grepl(
 # data slot, nothing else touched
 w.engine <- runif(n, 0.5, 1.5)
 sampler.engine$setWeights(w.engine)
-expect_equal(sampler.engine$data@weights, w.engine)
+expect_equal(model.frame(sampler.engine$data)[["(weights)"]], w.engine)
 expect_true(all(is.finite(sampler.engine$run(0L, 2L)$train)))
 expect_error(sampler.engine$setWeights(rep(-1, n)), pattern = "non-negative")
 
@@ -504,12 +507,15 @@ expect_equal(dim(r.setdata$test), c(10L, 5L))
 expect_true(all(is.finite(r.setdata$train)))
 
 # invalid replacements error and roll the data slot back
-y.saved <- sampler.setdata$data@y
+y.saved <- unname(model.frame(sampler.setdata$data)[[1L]])
 expect_error(
   sampler.setdata$setData(dbartsData(x2[, 1:2], y2)),
   pattern = "same predictors"
 )
-expect_identical(sampler.setdata$data@y, y.saved)
+expect_identical(
+  unname(model.frame(sampler.setdata$data)[[1L]]),
+  y.saved
+)
 expect_true(all(is.finite(sampler.setdata$run(0L, 1L)$train)))
 
 # same column count, but a column's type changes (continuous to categorical)
@@ -519,7 +525,10 @@ expect_error(
   sampler.setdata$setData(dbartsData(x2.typed, y2)),
   pattern = "same predictor types"
 )
-expect_identical(sampler.setdata$data@y, y.saved)
+expect_identical(
+  unname(model.frame(sampler.setdata$data)[[1L]]),
+  y.saved
+)
 
 # whole-data replacement carries a test offset into the recorded test fits
 sampler.setdata$setData(dbartsData(x2, y2 + 0.5, test = x.test, offset = 0.5))

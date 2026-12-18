@@ -144,7 +144,10 @@ fits.after <- rowMeans(run.after$train)
 expect_true(mean(fits.before[m2.mv]) - mean(fits.before[!m2.mv]) < 1)
 expect_true(mean(fits.after[m2.mv]) - mean(fits.after[!m2.mv]) > 2)
 expect_true(all(is.finite(run.after$train)))
-expect_equal(which(is.na(sampler.mv$data@x[, "x1"])), which(m2.mv))
+expect_equal(
+  which(is.na(dbarts:::dataPredictors(sampler.mv$data)[, "x1"])),
+  which(m2.mv)
+)
 
 source(
   system.file("common", "stateContinuation.R", package = "dbarts"),

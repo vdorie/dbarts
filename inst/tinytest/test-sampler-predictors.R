@@ -20,15 +20,18 @@ n <- testData$n
 z <- testData$z
 
 sampler$setOffset(numeric(n))
-expect_equal(sampler$data@offset, numeric(n))
+expect_equal(model.offset(model.frame(sampler$data)), numeric(n))
 sampler$setOffset(NULL)
-expect_null(sampler$data@offset)
+expect_null(model.offset(model.frame(sampler$data)))
 
 invisible(sampler$setPredictor(numeric(n), 2L))
-expect_equal(as.numeric(sampler$data@x[, 2L]), numeric(n))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 2L]),
+  numeric(n)
+)
 
 invisible(sampler$setPredictor(x = z, column = 2L))
-expect_equal(as.numeric(sampler$data@x[, 2L]), z)
+expect_equal(as.numeric(dbarts:::dataPredictors(sampler$data)[, 2L]), z)
 
 sampler$setTestPredictor(x = 1 - z, column = 2L)
 expect_equal(as.numeric(sampler$data@x.test[, 2L]), 1 - z)
@@ -48,7 +51,10 @@ new.z <- as.double(rbinom(n, 1L, 0.5))
 new.data <- cbind(x = new.x, z = new.z)
 invisible(sampler$setPredictor(new.data))
 
-expect_equal(as.numeric(sampler$data@x), as.numeric(new.data))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)),
+  as.numeric(new.data)
+)
 
 rm(new.data, new.z, new.x, z, n, sampler)
 
@@ -80,11 +86,14 @@ n <- testData$n
 # design empties every non-root leaf) leaves the original data, names
 # included, untouched -- tried first, before any forced call below can
 # collapse the splits this relies on
-xBefore <- dimSampler$data@x
+xBefore <- dbarts:::dataPredictors(dimSampler$data)
 accepted <- dimSampler$setPredictor(matrix(0, n, 2L), forceUpdate = FALSE)
 expect_false(isTRUE(accepted))
-expect_equal(dimSampler$data@x, xBefore)
-expect_equal(colnames(dimSampler$data@x), c("qux", "frob"))
+expect_equal(dbarts:::dataPredictors(dimSampler$data), xBefore)
+expect_equal(
+  colnames(dbarts:::dataPredictors(dimSampler$data)),
+  c("qux", "frob")
+)
 
 # 2: a NAMED replacement installs its OWN names on a sampler that has none --
 # pins that incoming names win rather than the fallback below silently always
@@ -98,17 +107,26 @@ bareSampler <- dbarts::dbarts(
 invisible(bareSampler$run(50L, 1L))
 namedX <- matrix(rnorm(2L * n), n, dimnames = list(NULL, c("zork", "gleep")))
 invisible(bareSampler$setPredictor(namedX))
-expect_equal(colnames(bareSampler$data@x), c("zork", "gleep"))
+expect_equal(
+  colnames(dbarts:::dataPredictors(bareSampler$data)),
+  c("zork", "gleep")
+)
 
 # 3: an UNNAMED replacement falls back to the sampler's CURRENT names
 # (zork/gleep, installed by 2 above, not the original ones) -- pins that the
 # fallback reads the live matrix, not some cached original
 unnamedX <- matrix(rnorm(2L * n), n)
 invisible(bareSampler$setPredictor(unnamedX))
-expect_equal(colnames(bareSampler$data@x), c("zork", "gleep"))
+expect_equal(
+  colnames(dbarts:::dataPredictors(bareSampler$data)),
+  c("zork", "gleep")
+)
 # and on a sampler with names, an unnamed one keeps them
 invisible(dimSampler$setPredictor(unnamedX))
-expect_equal(colnames(dimSampler$data@x), c("qux", "frob"))
+expect_equal(
+  colnames(dbarts:::dataPredictors(dimSampler$data)),
+  c("qux", "frob")
+)
 
 # 4: by-name column resolution still works after both whole-matrix calls
 # above; forced so the assertion is about name lookup, not tree acceptance
@@ -117,7 +135,10 @@ invisible(bareSampler$setPredictor(
   column = "gleep",
   forceUpdate = TRUE
 ))
-expect_equal(as.numeric(bareSampler$data@x[, "gleep"]), numeric(n))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(bareSampler$data)[, "gleep"]),
+  numeric(n)
+)
 
 rm(
   dimTrain,
@@ -180,19 +201,28 @@ n <- testData$n
 # a shallow copy shares the creation-time predictor object, but the engine
 # keeps no matrix to write through: a mutation on one sampler is maintained
 # R-side (copy-on-write) and no longer propagates to the copy
-x.shared <- shallowCopy$data@x
+x.shared <- dbarts:::dataPredictors(shallowCopy$data)
 invisible(sampler$setPredictor(numeric(n), 2L))
-expect_equal(shallowCopy$data@x, x.shared)
-expect_equal(as.numeric(sampler$data@x[, 2L]), numeric(n))
+expect_equal(dbarts:::dataPredictors(shallowCopy$data), x.shared)
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 2L]),
+  numeric(n)
+)
 
 # extract() is the on-demand materializer of the current data@x, on both
 # the mutated original and the copy it no longer follows (the data@x
 # contract)
-expect_equal(extract(sampler, "predictors"), as.matrix(sampler$data@x))
-expect_equal(extract(shallowCopy, "predictors"), as.matrix(x.shared))
+expect_equal(
+  dbarts:::dataPredictorMatrix(sampler$data),
+  as.matrix(dbarts:::dataPredictors(sampler$data))
+)
+expect_equal(
+  dbarts:::dataPredictorMatrix(shallowCopy$data),
+  as.matrix(x.shared)
+)
 expect_false(isTRUE(all.equal(
-  extract(sampler, "predictors"),
-  extract(shallowCopy, "predictors")
+  dbarts:::dataPredictorMatrix(sampler$data),
+  dbarts:::dataPredictorMatrix(shallowCopy$data)
 )))
 
 rm(shallowCopy)
@@ -201,10 +231,19 @@ gc(verbose = FALSE)
 deepCopy <- sampler$copy(shallow = FALSE)
 
 invisible(sampler$setPredictor(1 - train$z, 2L))
-expect_false(all(sampler$data@x[, 2L] == deepCopy$data@x[, 2L]))
+expect_false(all(
+  dbarts:::dataPredictors(sampler$data)[, 2L] ==
+    dbarts:::dataPredictors(deepCopy$data)[, 2L]
+))
 
-invisible(sampler$setPredictor(deepCopy$data@x[, 2L], 2L))
-expect_equal(sampler$data@x, deepCopy$data@x)
+invisible(sampler$setPredictor(
+  dbarts:::dataPredictors(deepCopy$data)[, 2L],
+  2L
+))
+expect_equal(
+  dbarts:::dataPredictors(sampler$data),
+  dbarts:::dataPredictors(deepCopy$data)
+)
 
 rm(deepCopy, n, sampler)
 
@@ -217,7 +256,7 @@ sampler <- dbarts::dbarts(y ~ x + z, train, test, control = control)
 n <- testData$n
 
 partialCopy <- sampler$copy(shallow = TRUE)
-origZ <- as.numeric(sampler$data@x[, 2L])
+origZ <- as.numeric(dbarts:::dataPredictors(sampler$data)[, 2L])
 
 # fitted trees first, so the flip below can genuinely decline a row (an empty
 # leaf), not just report an install mask that is trivially all-TRUE on a
@@ -227,18 +266,18 @@ invisible(sampler$run(50L, 1L))
 installed <- sampler$setPredictor(1 - origZ, 2L, forceUpdate = "partial")
 expect_true(any(!installed)) # not vacuous: some row is actually declined
 
-predictors <- extract(sampler, "predictors")
-expect_equal(predictors, as.matrix(sampler$data@x))
+predictors <- dbarts:::dataPredictorMatrix(sampler$data)
+expect_equal(predictors, as.matrix(dbarts:::dataPredictors(sampler$data)))
 # unname(): a single-row selection carries the column name as a names
 # attribute, which the origZ side never has - a shape artifact of `[`, not a
 # value difference
 expect_equal(unname(predictors[installed, 2L]), (1 - origZ)[installed])
 expect_equal(unname(predictors[!installed, 2L]), origZ[!installed])
 
-expect_equal(extract(partialCopy, "predictors")[, 2L], origZ)
+expect_equal(dbarts:::dataPredictorMatrix(partialCopy$data)[, 2L], origZ)
 expect_false(isTRUE(all.equal(
-  extract(sampler, "predictors"),
-  extract(partialCopy, "predictors")
+  dbarts:::dataPredictorMatrix(sampler$data),
+  dbarts:::dataPredictorMatrix(partialCopy$data)
 )))
 
 rm(sampler, n, partialCopy, origZ, installed, predictors)
@@ -306,7 +345,10 @@ n <- testData$n
 z <- testData$z
 
 invisible(sampler$setPredictor(numeric(n), 2L))
-expect_equal(as.numeric(sampler$data@x[, 2L]), numeric(n))
+expect_equal(
+  as.numeric(dbarts:::dataPredictors(sampler$data)[, 2L]),
+  numeric(n)
+)
 expect_equal(as.numeric(x.train[, 2L]), z)
 
 rm(z, n, sampler, y.train, x.train)
@@ -323,7 +365,7 @@ colSampler <- dbarts::dbarts(
 )
 colSampler$run(5L, 1L)
 before <- list(
-  x = colSampler$data@x,
+  x = dbarts:::dataPredictors(colSampler$data),
   x.test = colSampler$data@x.test,
   cuts = colSampler$data@cutPoints
 )
@@ -367,7 +409,7 @@ for (column in list(c(2L, 2L), c("q", "q"))) {
     fixed = TRUE
   )
 }
-expect_identical(colSampler$data@x, before$x)
+expect_identical(dbarts:::dataPredictors(colSampler$data), before$x)
 expect_identical(colSampler$data@x.test, before$x.test)
 expect_identical(colSampler$data@cutPoints, before$cuts)
 colSampler$setTestPredictor(rep(0.5, 4L), 2L)

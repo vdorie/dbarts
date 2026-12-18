@@ -30,7 +30,7 @@ fit <- dbarts::bart(
 )
 trees <- dbarts::extract(fit, "trees")
 sampler <- fit$fit
-variableNames <- colnames(sampler$data@x)
+variableNames <- colnames(dbarts:::dataPredictors(sampler$data))
 expect_true("directions" %in% names(trees))
 
 # a tree's root holds every row, and the next row is its left child, so the
@@ -70,7 +70,10 @@ expect_true(all(is.na(trees$directions[zRows])))
 
 # what the sampler stores counts from 0: the data's codes and the cut points,
 # whose cut one below a rule's value is the rule's own
-expect_identical(as.integer(sampler$data@x[, "size"]), as.integer(size) - 1L)
+expect_identical(
+  as.integer(dbarts:::dataPredictors(sampler$data)[, "size"]),
+  as.integer(size) - 1L
+)
 cutPoints <- sampler$data@cutPoints[[match("size", variableNames)]]
 expect_true(all((trees$value[orderedRoots] - 1) %in% cutPoints))
 

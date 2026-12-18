@@ -31,8 +31,39 @@ linters: local({
         )
       })
     }
+    # The x, y, weights and offset slots of a data object are read and written
+    # only in R/dataAccess.R, through its accessors (a sparse matrix's own @x
+    # included, through sparseValues()). Any other file under the package's R/
+    # that names one of them with @ is flagged; @x.test, @xinfo and the like are
+    # other slots. attr() and slot() escapes are not seen by this rule.
+    slot_access_linter <- function() {
+      slots <- c("x", "y", "weights", "offset")
+      xpath <- paste0(
+        "//SLOT[",
+        paste0("text() = '", slots, "'", collapse = " or "),
+        "]"
+      )
+      lintr::Linter(linter_level = "file", function(source_expression) {
+        path <- normalizePath(source_expression$filename, mustWork = FALSE)
+        inPackageR <- identical(basename(dirname(path)), "R") &&
+          file.exists(file.path(dirname(dirname(path)), "DESCRIPTION"))
+        if (!inPackageR || identical(basename(path), "dataAccess.R")) {
+          return(list())
+        }
+        lintr::xml_nodes_to_lints(
+          xml2::xml_find_all(source_expression$full_xml_parsed_content, xpath),
+          source_expression,
+          lint_message = paste(
+            "read and write the x, y, weights and offset slots through the",
+            "accessors in R/dataAccess.R"
+          ),
+          type = "warning"
+        )
+      })
+    }
     linters_with_defaults(
       bare_expect_pattern_linter = bare_expect_pattern_linter(),
+      slot_access_linter = slot_access_linter(),
       # Layout is owned by the air formatter (air.toml, line-width = 80). These
       # linters are disabled where they contradict air's output rather than
       # fighting the formatter: line width (air breaks what it can; the remaining

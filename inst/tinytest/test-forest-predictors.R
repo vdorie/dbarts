@@ -1026,7 +1026,9 @@ onClash <- function(forests) {
   )
 }
 expect_identical(
-  colnames(onClash(quote(list(forest(), forest(g, basis = ~z))))$data@x),
+  colnames(dbarts:::dataPredictors(
+    onClash(quote(list(forest(), forest(g, basis = ~z))))$data
+  )),
   c("x1", "g.u", "g.v", "g.w", "g.total", "g2", "g.u")
 )
 for (case in list(

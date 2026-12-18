@@ -97,14 +97,17 @@ expect_error(
   sampler$setPredictor(matrix(numeric(n * 3L), n)),
   paste0(
     "dimension of x must be equal to ",
-    ncol(sampler$data@x),
+    ncol(dbarts:::dataPredictors(sampler$data)),
     ": a full update takes one column per predictor, and 'column' updates one"
   ),
   fixed = TRUE
 )
 expect_error(
   sampler$setPredictor(matrix(numeric((n - 1L) * 2L), n - 1L)),
-  paste0("dimension of x must be equal to ", nrow(sampler$data@x))
+  paste0(
+    "dimension of x must be equal to ",
+    nrow(dbarts:::dataPredictors(sampler$data))
+  )
 )
 expect_error(
   sampler$setPredictor(matrix(numeric(n * 2L), n), 1L),
@@ -118,16 +121,16 @@ expect_error(
 
 yBad <- testData$y
 yBad[1L] <- NA
-yBefore <- sampler$data@y
+yBefore <- unname(model.frame(sampler$data)[[1L]])
 expect_error(sampler$setResponse(yBad), "response contains missing values")
-expect_identical(sampler$data@y, yBefore)
+expect_identical(unname(model.frame(sampler$data)[[1L]]), yBefore)
 
-weightsBefore <- sampler$data@weights
+weightsBefore <- model.frame(sampler$data)[["(weights)"]]
 expect_error(
   sampler$setWeights(rep(1, n - 1L)),
   "'weights' must have the same length as 'y'"
 )
-expect_identical(sampler$data@weights, weightsBefore)
+expect_identical(model.frame(sampler$data)[["(weights)"]], weightsBefore)
 
 # NA and NaN case weights are refused as missing, a negative one as off the
 # support; the direct-.Call route below meets the family weight policy, which
@@ -135,12 +138,12 @@ expect_identical(sampler$data@weights, weightsBefore)
 weightsBad <- rep(1, n)
 weightsBad[1L] <- NA_real_
 expect_error(sampler$setWeights(weightsBad), "'weights' cannot be NA")
-expect_identical(sampler$data@weights, weightsBefore)
+expect_identical(model.frame(sampler$data)[["(weights)"]], weightsBefore)
 
 weightsBad <- rep(1, n)
 weightsBad[1L] <- NaN
 expect_error(sampler$setWeights(weightsBad), "'weights' cannot be NA")
-expect_identical(sampler$data@weights, weightsBefore)
+expect_identical(model.frame(sampler$data)[["(weights)"]], weightsBefore)
 
 weightsBad <- rep(1, n)
 weightsBad[1L] <- -1
@@ -148,7 +151,7 @@ expect_error(
   sampler$setWeights(weightsBad),
   "'weights' must all be non-negative"
 )
-expect_identical(sampler$data@weights, weightsBefore)
+expect_identical(model.frame(sampler$data)[["(weights)"]], weightsBefore)
 
 expect_error(
   .Call(
@@ -161,13 +164,13 @@ expect_error(
   ),
   "gaussian case weights must be finite and non-negative"
 )
-expect_identical(sampler$data@weights, weightsBefore)
+expect_identical(model.frame(sampler$data)[["(weights)"]], weightsBefore)
 
 offsetBad <- rep(0, n)
 offsetBad[1L] <- NA
-offsetBefore <- sampler$data@offset
+offsetBefore <- model.frame(sampler$data)[["(offset)"]]
 expect_error(sampler$setOffset(offsetBad), "'offset' contains missing values")
-expect_identical(sampler$data@offset, offsetBefore)
+expect_identical(model.frame(sampler$data)[["(offset)"]], offsetBefore)
 
 sigmasBefore <- sampler$getSigmas()
 expect_error(sampler$setSigma(c(1, 2)), "'sigma' must be of length 1")
@@ -350,13 +353,19 @@ expect_error(sampler.probit$setResponse(rnorm(length(yBinary))), binaryRefusal)
 expect_error(sampler.logistic$setResponse(yBinary + 0.5), binaryRefusal)
 # a well-formed swap still lands
 sampler.probit$setResponse(1 - yBinary)
-expect_identical(sampler.probit$data@y, 1 - yBinary)
+expect_identical(
+  unname(model.frame(sampler.probit$data)[[1L]]),
+  1 - yBinary
+)
 
 # the weight-change refusal names the family that refuses: the single message
 # it used to carry told an aft, ordinal or nbinom caller about "a binary
 # response" they never asked for
 expect_error(
-  sampler.aft$setWeights(rep(1, length(sampler.aft$data@y))),
+  sampler.aft$setWeights(rep(
+    1,
+    length(unname(model.frame(sampler.aft$data)[[1L]]))
+  )),
   "aft \\(survival\\) models do not support case weights"
 )
 
@@ -383,7 +392,7 @@ expect_error(
 # binding).
 onceWarnState <- dbarts:::onceWarnState
 onceWarnState$setResponsePositionalUpdateScale <- NULL
-yForResponse <- sampler$data@y
+yForResponse <- unname(model.frame(sampler$data)[[1L]])
 warnings.setResponsePositional <- captureWarnings({
   sampler$setResponse(yForResponse, TRUE)
   sampler$setResponse(yForResponse, TRUE)

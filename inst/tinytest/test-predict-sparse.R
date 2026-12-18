@@ -75,7 +75,7 @@ expect_identical(sampler$predict(test.sparse.rev), pred.dense)
 rm(levels.rev, test.dense.rev, test.sparse.rev)
 
 # a plain dense matrix test set takes the frozen dense entry, untouched
-x.mat <- extract(sampler, "predictors")
+x.mat <- dbarts:::dataPredictorMatrix(sampler$data)
 # (the entry the package's own callers use for codes it made; a user's matrix
 # of codes is refused by name on a design with a factor column, dec-B360)
 expect_error(

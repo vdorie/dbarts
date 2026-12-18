@@ -69,7 +69,10 @@ expect_identical(a$run(), b$run())
 expect_identical(dim(a$run(0L, 3L)$train), c(45L, K, 3L))
 expect_identical(dim(a$run(0L, 3L)$test), c(12L, K, 3L))
 expect_identical(a$data@counts, d2$counts)
-expect_identical(a$data@y, as.double(rowSums(d2$counts)))
+expect_identical(
+  a$data@y,
+  as.double(rowSums(d2$counts))
+)
 expect_false(a$data@counts.as.factor)
 expect_identical(a$data@offset.category, d2$offset)
 expect_identical(dim(a$predict(x.test, offset.test)), c(12L, K, 6L))
@@ -365,10 +368,10 @@ s <- fromFactor()
 invisible(s$run(0L, 2L))
 weights <- rep(c(1, 2, 3), 20L)
 s$setWeights(weights)
-expect_identical(s$data@weights, weights)
+expect_identical(model.frame(s$data)[["(weights)"]], weights)
 expect_identical(dim(s$run(0L, 2L)$train), c(60L, K, 2L))
 s$setWeights(weights, updateScale = TRUE)
-expect_identical(s$data@weights, weights)
+expect_identical(model.frame(s$data)[["(weights)"]], weights)
 # all ones are taken and run as a sampler with no weights; unit weights draw
 # the same whether dropped or installed, so this pins only that they are taken
 ones <- fromFactor()
@@ -380,7 +383,7 @@ expect_error(
   s$setWeights(rep(.Machine$integer.max, 60L)),
   "row totals no larger than"
 )
-expect_identical(s$data@weights, weights)
+expect_identical(model.frame(s$data)[["(weights)"]], weights)
 
 rm(a, b, s, ordered, reordered, restored, ones, none, byLabel, byCount)
 rm(viaData, direct, sampler, draws)

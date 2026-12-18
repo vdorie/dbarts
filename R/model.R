@@ -256,7 +256,10 @@ parsePriors <- function(
   # what packages are attached, and nothing is exported under generic names
   vocabulary <- c(
     dbartsPriors,
-    list(num.vars = ncol(data@x), numvars = ncol(data@x))
+    list(
+      num.vars = ncol(dataPredictors(data)),
+      numvars = ncol(dataPredictors(data))
+    )
   )
   # a bare constructor name (leaf.prior = normal) means its defaults; a value
   # that is already a prior object passes through
@@ -271,7 +274,7 @@ parsePriors <- function(
 
   tree.prior <- resolveTreePrior(
     matchedCall,
-    ncol(data@x),
+    ncol(dataPredictors(data)),
     parentEnv,
     treePrior
   )
@@ -466,7 +469,10 @@ resolveLeafCovariates <- function(prior, data) {
 
   # the engine reads raw covariate values from contiguous dense columns; a
   # mixed container serves them for its dense-backed columns only
-  if (!is.matrix(data@x) && !inherits(data@x, "dbartsMixedMatrix")) {
+  if (
+    !is.matrix(dataPredictors(data)) &&
+      !inherits(dataPredictors(data), "dbartsMixedMatrix")
+  ) {
     stop(
       label,
       " leaf priors are not supported with sparse predictor ",
@@ -474,7 +480,7 @@ resolveLeafCovariates <- function(prior, data) {
     )
   }
 
-  columnNames <- colnames(data@x)
+  columnNames <- colnames(dataPredictors(data))
   if (is.character(columns)) {
     if (is.null(columnNames)) {
       stop("cannot assign leaf covariates: model matrix has no column names")
@@ -491,7 +497,7 @@ resolveLeafCovariates <- function(prior, data) {
     if (
       anyNA(columnIndices) ||
         any(columnIndices < 1L) ||
-        any(columnIndices > ncol(data@x))
+        any(columnIndices > ncol(dataPredictors(data)))
     ) {
       stop("cannot assign leaf covariates: column indices out of range")
     }
@@ -509,8 +515,8 @@ resolveLeafCovariates <- function(prior, data) {
     )
   }
   if (
-    inherits(data@x, "dbartsMixedMatrix") &&
-      any(data@x$map[columnIndices] < 0L)
+    inherits(dataPredictors(data), "dbartsMixedMatrix") &&
+      any(dataPredictors(data)$map[columnIndices] < 0L)
   ) {
     stop(
       "leaf covariates must be dense columns; sparse-backed columns hold ",
@@ -567,16 +573,16 @@ resolveSplitProbabilities <- function(prior, data) {
   } else if (!is.null(names(split.probs))) {
     split.probs <- valuesByColumnName(
       split.probs,
-      data@x,
+      dataPredictors(data),
       "split probabilities"
     )
   } else {
-    if (length(split.probs) != ncol(data@x)) {
+    if (length(split.probs) != ncol(dataPredictors(data))) {
       stop(
         "cannot assign split probabilities: length of input (",
         length(split.probs),
         ") does not equal number of columns in model matrix (",
-        ncol(data@x),
+        ncol(dataPredictors(data)),
         ")"
       )
     }
@@ -933,8 +939,8 @@ resolveMonotone <- function(spec, data) {
   if (length(directions) == 0L) {
     return(NULL)
   }
-  numColumns <- ncol(data@x)
-  columnNames <- colnames(data@x)
+  numColumns <- ncol(dataPredictors(data))
+  columnNames <- colnames(dataPredictors(data))
   result <- integer(numColumns)
   assigned <- logical(numColumns)
 
@@ -961,7 +967,7 @@ resolveMonotone <- function(spec, data) {
       columns <- resolveTermColumns(
         name,
         columnNames,
-        attr(data@x, "term.labels")
+        predictorAttr(data, "term.labels")
       )
       if (is.null(columns)) {
         stop(
@@ -1034,8 +1040,8 @@ resolveVarianceColumns <- function(variance, data, argument = "variance") {
   if (statesConstantVariance(variance, argument)) {
     return(NULL)
   }
-  numColumns <- ncol(data@x)
-  columnNames <- colnames(data@x)
+  numColumns <- ncol(dataPredictors(data))
+  columnNames <- colnames(dataPredictors(data))
   if (inherits(variance, "dbartsForestCode")) {
     # varianceForest()'s predictors, read as forest()'s are; a switch held in
     # a variable is the switch
@@ -1084,7 +1090,7 @@ resolveVarianceColumns <- function(variance, data, argument = "variance") {
       columns <- resolveTermColumns(
         name,
         columnNames,
-        attr(data@x, "term.labels")
+        predictorAttr(data, "term.labels")
       )
       if (is.null(columns)) {
         stop(
@@ -1124,7 +1130,7 @@ resolveModerators <- function(moderators, data, argument = "moderators") {
     stop("'", argument, "' contains missing values")
   }
   if (is.character(moderators)) {
-    columnNames <- colnames(data@x)
+    columnNames <- colnames(dataPredictors(data))
     if (is.null(columnNames)) {
       stop("'", argument, "' given by name but the design has no column names")
     }
@@ -1140,7 +1146,7 @@ resolveModerators <- function(moderators, data, argument = "moderators") {
     moderators <- found
   } else {
     moderators <- coerceOrError(moderators, "integer", name = argument)
-    if (any(moderators < 1L | moderators > ncol(data@x))) {
+    if (any(moderators < 1L | moderators > ncol(dataPredictors(data)))) {
       stop("'", argument, "' column index out of range")
     }
   }
@@ -1201,10 +1207,10 @@ readSelectionTerms <- function(expr, data, refuseUnknown) {
     )
   }
   columnNames <- designColumnNames(data)
-  termLabels <- stripBackticks(attr(data@x, "term.labels"))
+  termLabels <- stripBackticks(predictorAttr(data, "term.labels"))
   columnsOf <- function(e) {
     if (identical(e, as.name("."))) {
-      return(seq_len(ncol(data@x)))
+      return(seq_len(ncol(dataPredictors(data))))
     }
     if (is.numeric(e)) {
       # alone a number is a position; among terms it would be a column's name
@@ -1265,9 +1271,9 @@ readSelectionTerms <- function(expr, data, refuseUnknown) {
 ## A design's column names, one for each column: a column with no name, an
 ## NA or an empty one, is "", which no name written by a caller matches.
 designColumnNames <- function(data) {
-  columnNames <- colnames(data@x)
+  columnNames <- colnames(dataPredictors(data))
   if (is.null(columnNames)) {
-    return(character(ncol(data@x)))
+    return(character(ncol(dataPredictors(data))))
   }
   columnNames[is.na(columnNames)] <- ""
   columnNames
@@ -1300,12 +1306,12 @@ resolveForestVars <- function(
   if (is.null(vars)) {
     return(NULL)
   }
-  columnNames <- if (is.null(colnames(data@x))) {
+  columnNames <- if (is.null(colnames(dataPredictors(data)))) {
     NULL
   } else {
     designColumnNames(data)
   }
-  termLabels <- stripBackticks(attr(data@x, "term.labels"))
+  termLabels <- stripBackticks(predictorAttr(data, "term.labels"))
   predictors <- if (length(termLabels) > 0L) termLabels else columnNames
   refuseUnknown <- function(name) {
     stop(
@@ -1341,7 +1347,7 @@ resolveForestVars <- function(
         ".",
         predictors,
         unlist(lapply(
-          c(attr(data@x, "term.labels"), columnNames),
+          c(predictorAttr(data, "term.labels"), columnNames),
           function(name) {
             tryCatch(all.vars(str2lang(name)), error = function(e) NULL)
           }
@@ -1444,7 +1450,7 @@ resolveForestVars <- function(
     }
     columns <- resolveModerators(vars, data, "vars")
   }
-  if (allIsNull && length(columns) == ncol(data@x)) {
+  if (allIsNull && length(columns) == ncol(dataPredictors(data))) {
     return(NULL)
   }
   columns
@@ -2604,9 +2610,9 @@ resolveInteractions <- function(interactions, data) {
       "?dbartsForests"
     )
   }
-  numColumns <- ncol(data@x)
-  columnNames <- colnames(data@x)
-  termLabels <- attr(data@x, "term.labels")
+  numColumns <- ncol(dataPredictors(data))
+  columnNames <- colnames(dataPredictors(data))
+  termLabels <- predictorAttr(data, "term.labels")
 
   maxOrder <- 0L
   if (!is.null(interactions$max.order)) {
@@ -2725,9 +2731,9 @@ resolveBlocks <- function(blocks, data, nTrees, availableColumns = NULL) {
   if (!inherits(blocks, "dbartsBlocks")) {
     stop("'blocks' must be a blocks() specification; see ?dbartsForests")
   }
-  numColumns <- ncol(data@x)
-  columnNames <- colnames(data@x)
-  termLabels <- attr(data@x, "term.labels")
+  numColumns <- ncol(dataPredictors(data))
+  columnNames <- colnames(dataPredictors(data))
+  termLabels <- predictorAttr(data, "term.labels")
 
   available <- if (is.null(availableColumns)) {
     seq_len(numColumns)

@@ -60,7 +60,7 @@ ordinalSampler <- function(...) {
 # the weighted arm and the hand-masked arm are the same sampler, so their
 # draws agree draw for draw and not merely in distribution
 weighted <- probitSampler(weights = a)
-expect_identical(weighted$data@weights, a)
+expect_identical(model.weights(model.frame(weighted$data)), a)
 expect_null(weighted$activeRows)
 byMask <- probitSampler()
 byMask$setActiveRows(a)
@@ -75,7 +75,7 @@ rm(weighted, byMask, draws.weighted, draws.byMask)
 
 # ordinal reaches the same channel on the same terms
 weighted.ord <- ordinalSampler(weights = a)
-expect_identical(weighted.ord$data@weights, a)
+expect_identical(model.weights(model.frame(weighted.ord$data)), a)
 expect_null(weighted.ord$activeRows)
 byMask.ord <- ordinalSampler()
 byMask.ord$setActiveRows(a)
@@ -127,7 +127,7 @@ rm(bad, expectRefusal)
 # than refusing, and installs no mask
 bySetWeights <- probitSampler()
 bySetWeights$setWeights(a)
-expect_identical(bySetWeights$data@weights, a)
+expect_identical(model.weights(model.frame(bySetWeights$data)), a)
 expect_null(bySetWeights$activeRows)
 byMask <- probitSampler()
 byMask$setActiveRows(a)
@@ -160,7 +160,7 @@ expect_error(
 # weights ride its data object, at the replacement's own n
 bySetData <- probitSampler()
 bySetData$setData(dbarts::dbartsData(x, y.binary, weights = a))
-expect_identical(bySetData$data@weights, a)
+expect_identical(model.weights(model.frame(bySetData$data)), a)
 byMask <- probitSampler()
 byMask$setData(dbarts::dbartsData(x, y.binary))
 byMask$setActiveRows(a)
@@ -186,7 +186,7 @@ spec <- dbarts::dbartsSpec(
 )
 expect_null(spec$active)
 expect_false("active" %in% names(spec))
-expect_identical(spec$data@weights, a)
+expect_identical(model.weights(model.frame(spec$data)), a)
 specSampler <- new("dbartsSampler", spec$control, spec$model, spec$data)
 byMask <- probitSampler()
 byMask$setActiveRows(a)
@@ -348,7 +348,7 @@ expect_true(inactiveFrozen(saved))
 
 restored <- unserialize(serialize(saved, NULL))
 expect_false(.Call(dbarts:::C_dbarts_bartcore_isValidPointer, restored$pointer))
-expect_identical(restored$data@weights, a)
+expect_identical(model.weights(model.frame(restored$data)), a)
 expect_true(inactiveFrozen(restored))
 
 # $setState re-creates the same way, and $copy builds a second engine
@@ -362,7 +362,7 @@ expect_true(inactiveFrozen(saved$copy()))
 swapped <- probitSampler(weights = a)
 swapped$setData(dbarts::dbartsData(x, y.binary))
 expect_null(swapped$activeRows)
-expect_null(swapped$data@weights)
+expect_null(model.weights(model.frame(swapped$data)))
 rm(swapped)
 
 # the detector is not vacuous: weights of 1 unfreeze those latents

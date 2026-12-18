@@ -44,7 +44,7 @@ sampler.rr <- dbarts(
   sigest = 1,
   n.trees = 15L
 )
-expect_inherits(sampler.rr$data@x, "dbartsMixedMatrix")
+expect_inherits(dbarts:::dataPredictors(sampler.rr$data), "dbartsMixedMatrix")
 expect_equal(sampler.rr$data@varTypes, c(1L, 2L, 0L, 1L))
 invisible(sampler.rr$run(30L, 5L))
 

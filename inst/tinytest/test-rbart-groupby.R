@@ -468,7 +468,9 @@ drawnFit <- rbart_vi(
   verbose = FALSE
 )
 expect_identical(length(dataDraws), 1L)
-drawnRows <- as.integer(drawnFit$fit[[1L]]$data@x[, "id"])
+drawnRows <- as.integer(dbarts:::dataPredictors(drawnFit$fit[[1L]]$data)[,
+  "id"
+])
 expect_identical(drawnRows, dataDraws[[1L]])
 expect_identical(
   as.integer(as.character(drawnFit$group.by)),
@@ -501,9 +503,14 @@ matrixFit <- rbart_vi(
 )
 expect_identical(length(dataDraws), 1L)
 expect_identical(testReadings, 1L)
-drawnRows <- as.integer(matrixFit$fit[[1L]]$data@x[, "id"])
+drawnRows <- as.integer(dbarts:::dataPredictors(matrixFit$fit[[1L]]$data)[,
+  "id"
+])
 expect_identical(drawnRows, dataDraws[[1L]])
-expect_identical(matrixFit$fit[[1L]]$data@y, drawnFrame$y[drawnRows])
+expect_identical(
+  unname(model.frame(matrixFit$fit[[1L]]$data)[[1L]]),
+  drawnFrame$y[drawnRows]
+)
 expect_identical(
   as.integer(as.character(matrixFit$group.by)),
   drawnFrame$g[drawnRows]

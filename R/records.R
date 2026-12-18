@@ -247,7 +247,7 @@ statedCountAttr <- "dbarts.statedCount"
 ## the last, named period; a hand-built matrix named otherwise is refused. A
 ## matrix without names is read by position, as dbarts() leaves one.
 refuseUnnamedPeriod <- function(data, hazard, where) {
-  nms <- colnames(data@x)
+  nms <- colnames(dataPredictors(data))
   if (hazard && !is.null(nms) && !identical(nms[length(nms)], "period")) {
     stop(
       where,
@@ -265,7 +265,7 @@ refuseUnnamedPeriod <- function(data, hazard, where) {
 restateCount <- function(data, hazard) {
   stated <- attr(data, statedCountAttr, exact = TRUE)
   if (!is.null(stated)) {
-    data@n.cuts <- readCutCounts(stated, data@x, hazard)
+    data@n.cuts <- readCutCounts(stated, dataPredictors(data), hazard)
     attr(data, statedCountAttr) <- NULL
   }
   data
@@ -281,9 +281,9 @@ applyCutSettings <- function(data, copies, hazard = FALSE) {
   cutsStated <- "n.cuts" %in% names(copies$stated)
   ruleStated <- "useQuantiles" %in% names(copies$stated)
   if (cutsStated) {
-    data@n.cuts <- readCutCounts(copies$n.cuts, data@x, hazard)
+    data@n.cuts <- readCutCounts(copies$n.cuts, dataPredictors(data), hazard)
   } else if (length(data@n.cuts) == 0L || anyNA(data@n.cuts)) {
-    data@n.cuts <- rep_len(100L, ncol(data@x))
+    data@n.cuts <- rep_len(100L, ncol(dataPredictors(data)))
   }
   if (ruleStated) {
     data <- stateDataRule(data, copies$useQuantiles)
@@ -602,7 +602,11 @@ takeControlReadings <- function(control, model, data) {
 ## object's governs there, and any binary flag beside a model that names its
 ## family.
 warnDirectDoorNotUsed <- function(control, model, data) {
-  held <- controlCopiesHeld(control, data@x, !is.null(model@hazard.periods))
+  held <- controlCopiesHeld(
+    control,
+    dataPredictors(data),
+    !is.null(model@hazard.periods)
+  )
   warnWrittenCopies(names(held$written))
   values <- held$carried
   if (!is.null(held$written$n.cuts)) {

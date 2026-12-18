@@ -72,7 +72,7 @@ sampler.mut <- dbarts(train.gap, y.gap, control = control, n.trees = 20L)
 labels.mut <- as.character(g.gap)
 labels.mut[1L] <- "d" # the declared-but-unobserved top level
 expect_true(sampler.mut$setPredictor(labels.mut, column = 2L))
-expect_equal(unname(sampler.mut$data@x[1L, 2L]), 3)
+expect_equal(unname(dbarts:::dataPredictors(sampler.mut$data)[1L, 2L]), 3)
 expect_true(all(is.finite(sampler.mut$run(20L, 20L)$train)))
 
 # a column update takes the column's labels, for the test set as for the
@@ -114,7 +114,7 @@ sampler.col$setPredictor(
   forceUpdate = TRUE
 )
 expect_equal(
-  unname(sampler.col$data@x[, 2L]),
+  unname(dbarts:::dataPredictors(sampler.col$data)[, 2L]),
   match(labels.mut, levels.gap) - 1
 )
 rm(sampler.col, whole)
@@ -136,7 +136,7 @@ for (column in c("g", "x1")) {
     sampler.seen$setTestPredictor(replace(test.gap[[column]], 2L, NA), column)
   )
 }
-expect_false(anyNA(sampler.seen$data@x))
+expect_false(anyNA(dbarts:::dataPredictors(sampler.seen$data)))
 expect_identical(unname(is.na(sampler.seen$data@x.test[2L, ])), c(TRUE, TRUE))
 rm(sampler.seen)
 
@@ -331,20 +331,23 @@ local({
     n.trees = 20L
   )
   invisible(sampler$run())
-  levelsBefore <- attr(sampler$data@x, "factor.levels")
+  levelsBefore <- dbarts:::predictorAttr(sampler$data, "factor.levels")
   low <- which(as.integer(frame$f) <= 3L & as.integer(frame$o) <= 3L)
   # a matrix of codes is refused on a design with factor columns (dec-B359);
   # the replacement is a data frame, coded by label, and the declared levels
   # stay though the new rows miss the top ones
   replacement <- frame[sample(low, n.keep, TRUE), c("a", "f", "o")]
   expect_error(
-    sampler$setPredictor(as.matrix(sampler$data@x)[
+    sampler$setPredictor(as.matrix(dbarts:::dataPredictors(sampler$data))[
       sample(low, n.keep, TRUE),
     ]),
     "the predictors 'f', 'o' are factors"
   )
   sampler$setPredictor(replacement, forceUpdate = TRUE)
-  expect_identical(attr(sampler$data@x, "factor.levels"), levelsBefore)
+  expect_identical(
+    dbarts:::predictorAttr(sampler$data, "factor.levels"),
+    levelsBefore
+  )
   sampler$storeState()
   copied <- sampler$copy()
   expect_true(all(is.finite(copied$run(0L, 2L)$train)))

@@ -26,28 +26,37 @@ predictors <- frame[c("a", "f", "b")]
 # setPredictor, no column: a data frame coded by label
 sampler <- make()
 invisible(sampler$run())
-levelsBefore <- attr(sampler$data@x, "factor.levels")
+levelsBefore <- dbarts:::predictorAttr(sampler$data, "factor.levels")
 replacement <- predictors[rev(seq_len(n)), ]
 sampler$setPredictor(replacement, forceUpdate = TRUE)
 expect_equal(
-  unname(sampler$data@x[, "a"]),
+  unname(dbarts:::dataPredictors(sampler$data)[, "a"]),
   replacement$a
 )
 expect_equal(
-  unname(sampler$data@x[, "f"]),
+  unname(dbarts:::dataPredictors(sampler$data)[, "f"]),
   as.double(match(as.character(replacement$f), levelsBefore[[2L]]) - 1L)
 )
-expect_identical(attr(sampler$data@x, "factor.levels"), levelsBefore)
+expect_identical(
+  dbarts:::predictorAttr(sampler$data, "factor.levels"),
+  levelsBefore
+)
 # columns found by name, in any order
 shuffled <- replacement[c("b", "f", "a")]
 sampler$setPredictor(shuffled, forceUpdate = TRUE)
-expect_equal(unname(sampler$data@x[, "b"]), replacement$b)
+expect_equal(
+  unname(dbarts:::dataPredictors(sampler$data)[, "b"]),
+  replacement$b
+)
 # a level the rows miss keeps its declared place
 sampler$setPredictor(
   within(predictors, f <- factor(rep("u", n), levels = c("u", "v", "w"))),
   forceUpdate = TRUE
 )
-expect_identical(attr(sampler$data@x, "factor.levels"), levelsBefore)
+expect_identical(
+  dbarts:::predictorAttr(sampler$data, "factor.levels"),
+  levelsBefore
+)
 # a label the column does not declare, a number for a factor, and a label for
 # a number are each refused by name
 expect_error(
@@ -73,7 +82,10 @@ expect_error(
 )
 # a matrix is refused on a design with a factor column
 expect_error(
-  sampler$setPredictor(as.matrix(sampler$data@x), forceUpdate = TRUE),
+  sampler$setPredictor(
+    as.matrix(dbarts:::dataPredictors(sampler$data)),
+    forceUpdate = TRUE
+  ),
   "'x' is a numeric matrix, but the predictor 'f' is a factor",
   fixed = TRUE
 )
@@ -92,11 +104,14 @@ invisible(numeric.sampler$run())
 numeric.matrix <- as.matrix(frame[c("a", "b")])[rev(seq_len(n)), ]
 numeric.sampler$setPredictor(numeric.matrix, forceUpdate = TRUE)
 expect_equal(
-  unname(numeric.sampler$data@x[, "a"]),
+  unname(dbarts:::dataPredictors(numeric.sampler$data)[, "a"]),
   unname(numeric.matrix[, "a"])
 )
 numeric.sampler$setPredictor(frame[c("b", "a")], forceUpdate = TRUE)
-expect_equal(unname(numeric.sampler$data@x[, "a"]), frame$a)
+expect_equal(
+  unname(dbarts:::dataPredictors(numeric.sampler$data)[, "a"]),
+  frame$a
+)
 
 # setTestPredictor and setTestPredictorAndOffset: the same rule
 test.rows <- predictors[1:10, ]
@@ -104,13 +119,15 @@ test.sampler <- make(test = test.rows)
 test.sampler$setTestPredictor(test.rows[10:1, ])
 expect_equal(unname(test.sampler$data@x.test[, "a"]), rev(test.rows$a))
 expect_error(
-  test.sampler$setTestPredictor(as.matrix(test.sampler$data@x)[1:10, ]),
+  test.sampler$setTestPredictor(as.matrix(dbarts:::dataPredictors(
+    test.sampler$data
+  ))[1:10, ]),
   "'x.test' is a numeric matrix, but the predictor 'f' is a factor",
   fixed = TRUE
 )
 expect_error(
   test.sampler$setTestPredictorAndOffset(
-    as.matrix(test.sampler$data@x)[1:10, ],
+    as.matrix(dbarts:::dataPredictors(test.sampler$data))[1:10, ],
     NULL
   ),
   "the predictor 'f' is a factor"
@@ -162,7 +179,9 @@ expect_equal(
 sampler.fit <- make()
 invisible(sampler.fit$run())
 expect_error(
-  sampler.fit$predict(as.matrix(sampler.fit$data@x)[1:5, ]),
+  sampler.fit$predict(as.matrix(dbarts:::dataPredictors(sampler.fit$data))[
+    1:5,
+  ]),
   "'x.test' is a numeric matrix, but the predictor 'f' is a factor",
   fixed = TRUE
 )
@@ -171,7 +190,7 @@ expect_error(
   dbarts(
     y ~ a + f + b,
     frame,
-    test = as.matrix(sampler.fit$data@x)[1:5, ],
+    test = as.matrix(dbarts:::dataPredictors(sampler.fit$data))[1:5, ],
     control = control,
     n.trees = 10L
   ),
@@ -181,7 +200,7 @@ expect_error(
   suppressWarnings(bart(
     predictors,
     frame$y,
-    test = as.matrix(sampler.fit$data@x)[1:5, ],
+    test = as.matrix(dbarts:::dataPredictors(sampler.fit$data))[1:5, ],
     n.trees = 5L,
     n.burn = 2L,
     n.samples = 2L,

@@ -178,7 +178,7 @@ expect_identical(countSampler$data@response.range, center)
 edited@weights <- as.double(x[, 1L] > 0.5)
 countSampler$setData(edited)
 expect_identical(countSampler$data@response.range, center)
-expect_identical(countSampler$data@weights, edited@weights)
+expect_identical(model.weights(model.frame(countSampler$data)), edited@weights)
 expect_null(countSampler$activeRows)
 countSampler$setData(edited, updateScale = TRUE)
 expect_equal(

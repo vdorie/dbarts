@@ -38,7 +38,7 @@ updatePredictorPerObservationJointly <- function(
   if (is.character(column)) {
     columnName <- column
   } else {
-    columnNames <- colnames(samplers[[1L]]$data@x)
+    columnNames <- colnames(dataPredictors(samplers[[1L]]$data))
     if (is.null(columnNames)) {
       stop(
         "column names not specified at initialization, so a numeric column ",
@@ -54,7 +54,7 @@ updatePredictorPerObservationJointly <- function(
 
   columnIndices <- integer(length(samplers))
   for (i in seq_along(samplers)) {
-    columnNames <- colnames(samplers[[i]]$data@x)
+    columnNames <- colnames(dataPredictors(samplers[[i]]$data))
     if (is.null(columnNames)) {
       stop(
         "column names not specified at initialization, so cannot be replaced ",
@@ -76,7 +76,7 @@ updatePredictorPerObservationJointly <- function(
   for (i in seq_along(samplers)) {
     refusePeriodUpdate(
       samplers[[i]]$model,
-      samplers[[i]]$data@x,
+      dataPredictors(samplers[[i]]$data),
       x,
       columnIndices[i],
       "updatePredictorPerObservationJointly(): "
@@ -97,8 +97,8 @@ updatePredictorPerObservationJointly <- function(
   # reference - each sampler merges its own slice of the shared installed
   # mask into its old column
   for (i in seq_along(samplers)) {
-    samplers[[i]]$dataHeld@x <- installPredictorColumns(
-      samplers[[i]]$data@x,
+    dataPredictors(samplers[[i]]$dataHeld) <- installPredictorColumns(
+      dataPredictors(samplers[[i]]$data),
       installed,
       columnIndices[i],
       x[installed]

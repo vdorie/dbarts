@@ -39,7 +39,10 @@ for (response in list(
   sampler$setResponse(response)
   expect_identical(sampler$data@counts, fresh$data@counts)
   expect_identical(sampler$data@counts, asCounts(labelsTwo))
-  expect_identical(sampler$data@y, fresh$data@y)
+  expect_identical(
+    sampler$data@y,
+    fresh$data@y
+  )
   expect_identical(
     sampler$run(2L, 3L),
     build(
@@ -137,7 +140,11 @@ for (family in c("probit", "logistic")) {
     binaryOther
   )) {
     sampler$setResponse(response)
-    expect_identical(sampler$data@y, code(binaryOther), info = family)
+    expect_identical(
+      sampler$data@y,
+      code(binaryOther),
+      info = family
+    )
   }
   sampler$setResponse(factor(binaryOther, levels = c("yes", "no")))
   expect_identical(sampler$run(2L, 3L), fresh$run(2L, 3L), info = family)
@@ -146,7 +153,11 @@ for (family in c("probit", "logistic")) {
   flipped <- factor(binaryOther, levels = c("yes", "no"))
   expect_identical(as.double(flipped), 2 - code(binaryOther))
   sampler$setResponse(flipped)
-  expect_identical(sampler$data@y, code(binaryOther), info = family)
+  expect_identical(
+    sampler$data@y,
+    code(binaryOther),
+    info = family
+  )
 
   # a label the sampler lacks, and a third level, are refused by name
   expect_error(
@@ -161,13 +172,25 @@ for (family in c("probit", "logistic")) {
     fixed = TRUE,
     info = family
   )
-  expect_identical(sampler$data@y, code(binaryOther), info = family)
+  expect_identical(
+    sampler$data@y,
+    code(binaryOther),
+    info = family
+  )
 
   # 0 and 1 as before, and a logical
   sampler$setResponse(code(binaryLabels))
-  expect_identical(sampler$data@y, code(binaryLabels), info = family)
+  expect_identical(
+    sampler$data@y,
+    code(binaryLabels),
+    info = family
+  )
   sampler$setResponse(binaryLabels == "yes")
-  expect_identical(sampler$data@y, code(binaryLabels), info = family)
+  expect_identical(
+    sampler$data@y,
+    code(binaryLabels),
+    info = family
+  )
 }
 
 # a sampler whose response was not given as a factor records no levels and
@@ -188,4 +211,7 @@ expect_error(
   fixed = TRUE
 )
 numeric$setResponse(code(binaryOther))
-expect_identical(numeric$data@y, code(binaryOther))
+expect_identical(
+  numeric$data@y,
+  code(binaryOther)
+)

@@ -43,13 +43,15 @@ plain <- function(d, seed, form = y ~ x1 + f + o) {
 
 # the position in the design of a column, and whether some tree splits on it
 splitsOn <- function(s, name) {
-  any(s$getTrees()$var == match(name, colnames(s$data@x)))
+  any(
+    s$getTrees()$var == match(name, colnames(dbarts:::dataPredictors(s$data)))
+  )
 }
 
 # what a sampler holds, byte for byte
 snapshot <- function(s) {
   s$storeState()
-  serialize(list(unclass(s$state), s$data@x), NULL)
+  serialize(list(unclass(s$state), dbarts:::dataPredictors(s$data)), NULL)
 }
 
 # the next level of a column, as labels
@@ -69,13 +71,15 @@ expectInstalled <- function(
   info
 ) {
   for (i in seq_along(samplers)) {
-    held <- levels[samplers[[i]]$data@x[, name] + 1L]
+    held <- levels[dbarts:::dataPredictors(samplers[[i]]$data)[, name] + 1L]
     want <- ifelse(mask, as.character(labels), before[[i]])
     expect_identical(held, want, info = paste(info, "sampler", i))
   }
 }
 
-heldLabels <- function(s, name, levels) levels[s$data@x[, name] + 1L]
+heldLabels <- function(s, name, levels) {
+  levels[dbarts:::dataPredictors(s$data)[, name] + 1L]
+}
 
 d <- makeData(200L, 1L)
 n <- nrow(d)
@@ -182,7 +186,11 @@ for (name in c("f", "o")) {
   twin$setPredictor(given, name, forceUpdate = "partial")
   copyLive <- live$copy()
   copyTwin <- twin$copy()
-  expect_identical(copyLive$data@x[, name], twin$data@x[, name], info = name)
+  expect_identical(
+    dbarts:::dataPredictors(copyLive$data)[, name],
+    dbarts:::dataPredictors(twin$data)[, name],
+    info = name
+  )
   expect_identical(
     copyLive$run(0L, 2L)$train,
     copyTwin$run(0L, 2L)$train,
@@ -196,7 +204,11 @@ for (name in c("f", "o")) {
   saveRDS(twin, file)
   reloadTwin <- readRDS(file)
   unlink(file)
-  expect_identical(reloadLive$data@x[, name], twin$data@x[, name], info = name)
+  expect_identical(
+    dbarts:::dataPredictors(reloadLive$data)[, name],
+    dbarts:::dataPredictors(twin$data)[, name],
+    info = name
+  )
   expect_identical(
     reloadLive$run(0L, 2L)$train,
     reloadTwin$run(0L, 2L)$train,
@@ -282,7 +294,10 @@ expectRefused(
 # as a factor and as text, each row installed in every sampler or in none, the first row missing
 # where it is
 seenF <- function(s) {
-  isTRUE(dbarts:::dataMissingSeen(s$data)[match("f", colnames(s$data@x))])
+  isTRUE(dbarts:::dataMissingSeen(s$data)[match(
+    "f",
+    colnames(dbarts:::dataPredictors(s$data))
+  )])
 }
 for (given in list(factor(missingLabel, levels = lv$f), missingLabel)) {
   live <- twinsOf(7L)
@@ -314,7 +329,9 @@ generatorOf <- function(s) {
 }
 sidesOnF <- function(s) {
   trees <- s$getTrees()
-  trees$missing[trees$var == match("f", colnames(s$data@x))]
+  trees$missing[
+    trees$var == match("f", colnames(dbarts:::dataPredictors(s$data)))
+  ]
 }
 found <- FALSE
 for (seed in 7:40) {
@@ -356,7 +373,7 @@ r <- updatePredictorPerObservationJointly(
 )
 expect_true(all(r))
 for (s in allHole) {
-  expect_true(is.na(s$data@x[1L, "f"]))
+  expect_true(is.na(dbarts:::dataPredictors(s$data)[1L, "f"]))
   expect_identical(heldLabels(s, "f", lv$f)[-1L], newF[-1L])
 }
 
@@ -366,7 +383,7 @@ withMissing <- factor(newF, levels = lv$f)
 withMissing[5L] <- NA
 r <- updatePredictorPerObservationJointly(list(sNA), withMissing, "f")
 expect_true(all(r))
-expect_true(is.na(sNA$data@x[5L, "f"]))
+expect_true(is.na(dbarts:::dataPredictors(sNA$data)[5L, "f"]))
 expect_identical(heldLabels(sNA, "f", lv$f)[-5L], newF[-5L])
 
 # ---- numbers are refused for a factor column, in setPredictor's words ------------------------
@@ -481,7 +498,10 @@ refusedNothingTouched(
 same <- differing(d, d)
 r <- updatePredictorPerObservationJointly(same, newF, "f")
 expect_true(all(r))
-expect_identical(same[[1L]]$data@x[, "f"], same[[3L]]$data@x[, "f"])
+expect_identical(
+  dbarts:::dataPredictors(same[[1L]]$data)[, "f"],
+  dbarts:::dataPredictors(same[[3L]]$data)[, "f"]
+)
 
 # ---- a column held as a factor in one sampler and as a number in another --------------------
 dNumF <- d
@@ -522,9 +542,9 @@ expectRefused(
 s <- plain(d, 16L)
 newX <- runif(n)
 r <- updatePredictorPerObservationJointly(list(s), newX, "x1")
-expect_identical(s$data@x[r, "x1"], newX[r])
+expect_identical(dbarts:::dataPredictors(s$data)[r, "x1"], newX[r])
 r <- updatePredictorPerObservationJointly(list(s), as.character(newX), "x1")
-expect_equal(s$data@x[r, "x1"], newX[r])
+expect_equal(dbarts:::dataPredictors(s$data)[r, "x1"], newX[r])
 for (given in list(
   factor(newF),
   newF,
@@ -550,16 +570,16 @@ for (given in list(
 )) {
   for (force in list(FALSE, "partial")) {
     s <- plain(d, 16L)
-    before <- s$data@x
+    before <- dbarts:::dataPredictors(s$data)
     expect_error(
       s$setPredictor(given, "x1", forceUpdate = force),
       "column 'x1' is numeric and cannot take labels; give its values as numbers, not labels",
       fixed = TRUE,
       info = paste(class(given)[1L], force)
     )
-    expect_identical(s$data@x, before)
+    expect_identical(dbarts:::dataPredictors(s$data), before)
   }
 }
 s <- plain(d, 16L)
 s$setPredictor(as.character(newX), "x1")
-expect_equal(unname(s$data@x[, "x1"]), newX)
+expect_equal(unname(dbarts:::dataPredictors(s$data)[, "x1"]), newX)

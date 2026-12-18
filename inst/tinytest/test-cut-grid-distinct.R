@@ -380,7 +380,11 @@ for (word in refreshWords) {
     FALSE,
     info = word
   )
-  expect_identical(sampler$data@x, twin$data@x, info = word)
+  expect_identical(
+    dbarts:::dataPredictors(sampler$data),
+    dbarts:::dataPredictors(twin$data),
+    info = word
+  )
   expect_identical(cutPointsOf(sampler), cutPointsOf(twin), info = word)
   expect_identical(sampler$getTrees(), twin$getTrees(), info = word)
   expect_identical(printedTrees(sampler), printedTrees(twin), info = word)

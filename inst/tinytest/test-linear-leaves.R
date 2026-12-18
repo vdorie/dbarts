@@ -173,7 +173,7 @@ list2env(
 )
 
 # views still refuse raw-predictor mutation under linear leaves
-x.view <- as.matrix(sampler.view$data@x)
+x.view <- as.matrix(dbarts:::dataPredictors(sampler.view$data))
 storage.mode(x.view) <- "double"
 expect_error(
   .Call(

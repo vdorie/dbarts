@@ -1551,7 +1551,10 @@ fit.bt <- bartBT(
   verbose = FALSE,
   seed = 2L
 )
-expect_identical(colnames(fit.bt$fit$data@x), c("a", "b", "c"))
+expect_identical(
+  colnames(dbarts:::dataPredictors(fit.bt$fit$data)),
+  c("a", "b", "c")
+)
 expect_identical(dim(predict(fit.bt, dfc[1:2, ])), c(10L, 2L))
 
 rm(x.mf, y.mf, dfx, fitMatrix, fit.mf, pinned, sampler.mf, dfc, fit.bt)

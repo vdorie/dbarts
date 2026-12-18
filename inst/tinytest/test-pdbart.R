@@ -479,7 +479,7 @@ expect_identical(legacyControl@n.samples, 2L)
 expect_identical(legacyControl@printEvery, 3L)
 expect_identical(
   pdbLegacy$fit$data@n.cuts,
-  rep(13L, ncol(pdbLegacy$fit$data@x))
+  rep(13L, ncol(dbarts:::dataPredictors(pdbLegacy$fit$data)))
 )
 expect_true(legacyControl@useQuantiles)
 expect_false(legacyControl@keepTrainingFits)
@@ -1032,7 +1032,11 @@ for (door in c("pdbart", "pd2bart")) {
   simDraws <- list()
   drawnPd <- pd(quote(drawSim()))
   expect_identical(length(simDraws), 1L, info = door)
-  expect_identical(drawnPd$fit$data@y, simDraws[[1L]]$y, info = door)
+  expect_identical(
+    unname(model.response(model.frame(drawnPd$fit$data))),
+    simDraws[[1L]]$y,
+    info = door
+  )
   expect_identical(drawnPd$fd, pd(quote(simDraws[[1L]]))$fd, info = door)
   expect_identical(drawnPd$bartcall$data, quote(drawSim()), info = door)
   expect_identical(
@@ -1246,7 +1250,11 @@ expect_error(
   fixed = TRUE
 )
 expect_error(
-  pd2bart(xindMatrix, xind = 1:2, newdata = xindMatrix$fit$data@x[0L, ]),
+  pd2bart(
+    xindMatrix,
+    xind = 1:2,
+    newdata = dbarts:::dataPredictors(xindMatrix$fit$data)[0L, ]
+  ),
   "'newdata' has no rows to average over",
   fixed = TRUE
 )

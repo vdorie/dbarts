@@ -61,7 +61,7 @@ describeAutoResponse <- function(data, survivalStatus = NULL) {
   } else if (!is.null(survivalStatus)) {
     "survival (Surv) response"
   } else if (data@response.type == "numeric") {
-    uniqueResponses <- unique(data@y)
+    uniqueResponses <- unique(dataResponse(data))
     if (
       length(uniqueResponses) == 2L && all(sort(uniqueResponses) == c(0, 1))
     ) {
@@ -1473,7 +1473,7 @@ sparseSigmaDesign <- function(x) {
     result <- list(X = X, term = term, dense = dense, imputed = imputed)
     structure(result, class = "dbartsSparseSigmaDesign")
   }
-  if (inherits(x, "dgCMatrix") && !anyNA(x@x)) {
+  if (inherits(x, "dgCMatrix") && !anyNA(sparseValues(x))) {
     return(design(x, rep.int(NA_integer_, p), logical(p), list()))
   }
   marked <- attr(x, "varTypes")
@@ -1583,7 +1583,7 @@ sparseStoredRange <- function(X) {
   p <- ncol(X)
   lo <- hi <- numeric(p)
   has <- diff(X@p) > 0L
-  sorted <- X@x[order(sparseEntryColumns(X), X@x)]
+  sorted <- sparseValues(X)[order(sparseEntryColumns(X), sparseValues(X))]
   lo[has] <- sorted[X@p[-(p + 1L)][has] + 1L]
   hi[has] <- sorted[X@p[-1L][has]]
   list(lo = lo, hi = hi)
@@ -1679,7 +1679,7 @@ sparseSigmaFrontEnd <- function(design, y, weights, offset, rows = NULL) {
   # 4 and 5 pair columns by their stored rows, found by the count and the sum
   # of the row numbers and confirmed row for row
   stored <- diff(X@p)
-  values <- X@x
+  values <- sparseValues(X)
   rowSum <- sparseColumnSums(X, as.numeric(X@i) + 1)
   range <- sparseStoredRange(X)
   partial <- stored > 0L & stored < n & !held
@@ -1738,7 +1738,7 @@ sparseSigmaFrontEnd <- function(design, y, weights, offset, rows = NULL) {
       group <- unmatched
     }
   }
-  X@x <- values
+  sparseValues(X) <- values
   live <- !(seq_len(ncol(X)) %in% dropped)
   X <- X[, live, drop = FALSE]
   term <- term[live]
@@ -1766,7 +1766,7 @@ sparseSigmaFrontEnd <- function(design, y, weights, offset, rows = NULL) {
   range <- sparseStoredRange(X)
   largest <- pmax(abs(range$lo), abs(range$hi))
   largest[largest == 0 | held] <- 1
-  X@x <- X@x / largest[sparseEntryColumns(X)]
+  sparseValues(X) <- sparseValues(X) / largest[sparseEntryColumns(X)]
 
   list(X = X, term = term, imputed = imputed, z = z, w = w, n = n)
 }
@@ -1862,7 +1862,9 @@ sparseSigmaRoutine <- function(front) {
       S <- Matrix::crossprod(others)
       scale <- Matrix::diag(S)
       scale <- 1 / sqrt(replace(scale, scale == 0, 1))
-      S@x <- S@x * scale[S@i + 1L] * scale[sparseEntryColumns(S)]
+      sparseValues(S) <- sparseValues(S) *
+        scale[S@i + 1L] *
+        scale[sparseEntryColumns(S)]
       S <- as.matrix(S)
       factor <- sigmaPivotedCholesky(S)
       kept <- factor$pivot[seq_len(factor$rank)]
@@ -1994,34 +1996,38 @@ estimateSigmaFromLinearModel <- function(
   data,
   rule = "auto",
   design = startingSigmaDesign(
-    data@x,
+    dataPredictors(data),
     rule,
     sigmaBasisColumns(data@bases, dataBasisLevels(data))
   ),
   frequency = FALSE
 ) {
   residual <- residualOfRowsIn(
-    if (!is.null(data@offset)) data@y - data@offset else data@y,
-    data@weights
+    if (!is.null(dataOffset(data))) {
+      dataResponse(data) - dataOffset(data)
+    } else {
+      dataResponse(data)
+    },
+    dataWeights(data)
   )
   sigma <- if (inherits(design, "dbartsSparseSigmaDesign")) {
     sparseResidualStandardError(
-      data@y,
+      dataResponse(data),
       design,
-      data@weights,
-      data@offset,
+      dataWeights(data),
+      dataOffset(data),
       frequency = frequency
     )
   } else {
     residualStandardError(
-      data@y,
+      dataResponse(data),
       design,
-      data@weights,
-      data@offset,
+      dataWeights(data),
+      dataOffset(data),
       frequency
     )
   }
-  weights <- residualOfRowsIn(data@weights, data@weights)
+  weights <- residualOfRowsIn(dataWeights(data), dataWeights(data))
   if (!is.finite(sigma)) {
     signalCondition(
       sigmaFallbackCondition(isWeightedStandIn(weights, frequency), frequency)
@@ -2551,7 +2557,7 @@ alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
         pointers[rank] + 1L,
         length.out = pointers[rank + 1L] - pointers[rank]
       )
-      stored <- x.test$sparse@x[entries]
+      stored <- sparseValues(x.test$sparse)[entries]
       codes <- match(oldLevels[stored + 1], trainingLevels) - 1L
       reference <-
         match(oldLevels[x.test$sparseReference[rank] + 1L], trainingLevels) - 1L
@@ -2577,7 +2583,7 @@ alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
       }
       # slot surgery, never Matrix's `[<-`: its drop0 is matrix-wide and would
       # strip the explicit zeros the container's other columns hold
-      x.test$sparse@x[entries] <- as.double(codes)
+      sparseValues(x.test$sparse)[entries] <- as.double(codes)
       x.test$sparseReference[rank] <- as.integer(reference)
       x.test$sparseCategoryCount[rank] <- length(trainingLevels)
     }
@@ -2681,7 +2687,7 @@ constantPredictorColumns <- function(x) {
     if (!is.na(sparseColumn)) {
       start <- sparseMatrix@p[[sparseColumn]]
       count <- sparseMatrix@p[[sparseColumn + 1L]] - start
-      stored <- sparseMatrix@x[seq_len(count) + start]
+      stored <- sparseValues(sparseMatrix)[seq_len(count) + start]
       values <- unique(c(stored, if (count < n) implicit))
     }
     constant[[j]] <- length(values) <= 1L
@@ -2701,11 +2707,11 @@ refuseUnsplittableFit <- function(data) {
   if (!is.null(data@bases) && !all(vapply(data@bases, is.null, NA))) {
     return(invisible())
   }
-  p <- ncol(data@x)
+  p <- ncol(dataPredictors(data))
   if (p < 1L) {
     return(invisible())
   }
-  constant <- constantPredictorColumns(data@x)
+  constant <- constantPredictorColumns(dataPredictors(data))
   if (length(constant) == p) {
     stop(
       "every predictor holds one value on the rows in the fit (",

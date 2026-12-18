@@ -139,8 +139,8 @@ for (kind in names(families)) {
     )
     if (kind == "hazard.probit") {
       # the person-period rows of the subjects in, as the expansion lays them
-      rows <- s$data@weights != 0
-      expected <- literal(s$data@x[, "x1"], rows, gp)
+      rows <- model.frame(s$data)[["(weights)"]] != 0
+      expected <- literal(dbarts:::dataPredictors(s$data)[, "x1"], rows, gp)
     } else if (kind == "logistic") {
       # counts of 2: every row read twice, as the data written out
       expected <- literal(rep(x1, 2L), gp = gp)
@@ -191,7 +191,7 @@ for (kind in names(families)) {
     ),
     if (kind == "hazard.probit") {
       s <- make(kind, NULL, dbartsPriors$linear("x1"))
-      expanded <- s$data@x
+      expanded <- dbarts:::dataPredictors(s$data)
       list(
         center = c(mean(expanded[, "x1"]), mean(expanded[, "x2"])),
         scale = c(stats::sd(expanded[, "x1"]), stats::sd(expanded[, "x2"])),
@@ -264,7 +264,11 @@ expect_identical(
     "hazard periods and the center and scale of \"x1\" are taken from all 200"
   )
 )
-expectRecord(made$value, literal(made$value$data@x[, "x1"]), "hazard.probit")
+expectRecord(
+  made$value,
+  literal(dbarts:::dataPredictors(made$value$data)[, "x1"]),
+  "hazard.probit"
+)
 # a gp leaf says so as a linear one does
 for (kind in c("gaussian", "probit")) {
   made <- fallbacks(make(kind, none, dbartsPriors$gp("x1")))
@@ -623,18 +627,28 @@ for (kind in c("probit", "ordinal", "hazard.probit")) {
       info = info
     )
     # a hazard fit's one subject in at time 1 takes one period, one row each
-    expect_identical(length(made$value$data@y), n, info = info)
-    expectRecord(made$value, literal(made$value$data@x[, "x1"], gp = gp), info)
+    expect_identical(
+      length(made$value$data@y),
+      n,
+      info = info
+    )
+    expectRecord(
+      made$value,
+      literal(dbarts:::dataPredictors(made$value$data)[, "x1"], gp = gp),
+      info
+    )
     expect_identical(allRowsFlag(made$value), TRUE, info = info)
     expect_true(all(is.finite(sweeps(made$value))), info = info)
   }
   # a setData that derives over one row in says so, last, as creation does
   s <- make(kind)
-  values <- s$data@x
+  values <- dbarts:::dataPredictors(s$data)
   made <- fallbacks(s$setData(dbartsData(
     values,
     s$data@y,
-    weights = as.double(seq_along(s$data@y) == 1L)
+    weights = as.double(
+      seq_along(s$data@y) == 1L
+    )
   )))
   expect_identical(
     made$warnings,
@@ -889,8 +903,8 @@ subjectIn <- function(i) as.double(seq_len(numSubjects) %in% i)
 # the rows in the likelihood: weight 1 and kept by the mask
 rowsInOf <- function(s) {
   rows <- rep(TRUE, length(s$data@y))
-  if (!is.null(s$data@weights)) {
-    rows <- rows & s$data@weights != 0
+  if (!is.null(model.frame(s$data)[["(weights)"]])) {
+    rows <- rows & model.frame(s$data)[["(weights)"]] != 0
   }
   if (!is.null(s$activeRows)) {
     rows <- rows & s$activeRows != 0
@@ -899,7 +913,9 @@ rowsInOf <- function(s) {
 }
 # the period rows of subject i, a subject's rows starting at its period 1
 subjectRows <- function(s, i) {
-  period <- s$data@x[, ncol(s$data@x)]
+  period <- dbarts:::dataPredictors(s$data)[, ncol(dbarts:::dataPredictors(
+    s$data
+  ))]
   as.double(cumsum(period == 1) %in% i)
 }
 # subject 5 is at risk for five periods, subject 1 for one
@@ -907,21 +923,39 @@ for (i in c(5L, 1L)) {
   info <- paste("subject", i, "in")
   made <- fallbacks(hazardFit(subjectIn(i)))
   expect_identical(made$warnings, oneSubjectOf(numSubjects), info = info)
-  expect_identical(length(made$value$data@y), 180L, info = info)
-  expect_identical(sum(made$value$data@weights), if (i == 5L) 5 else 1)
-  expectRecord(made$value, literal(made$value$data@x[, "x1"]), info)
+  expect_identical(
+    length(made$value$data@y),
+    180L,
+    info = info
+  )
+  expect_identical(
+    sum(model.frame(made$value$data)[["(weights)"]]),
+    if (i == 5L) 5 else 1
+  )
+  expectRecord(
+    made$value,
+    literal(dbarts:::dataPredictors(made$value$data)[, "x1"]),
+    info
+  )
   expect_identical(allRowsFlag(made$value), TRUE, info = info)
 }
 # the default periods, read off the one subject in
 made <- fallbacks(hazardFit(subjectIn(5L), breaks = NULL))
 expect_identical(made$warnings, oneSubjectOf(numSubjects))
-expectRecord(made$value, literal(made$value$data@x[, "x1"]), "default periods")
+expectRecord(
+  made$value,
+  literal(dbarts:::dataPredictors(made$value$data)[, "x1"]),
+  "default periods"
+)
 # two subjects in, over their nine rows, and refused at one value of x1
 made <- fallbacks(hazardFit(subjectIn(4:5)))
 expect_identical(made$warnings, character())
 expectRecord(
   made$value,
-  literal(made$value$data@x[, "x1"], rowsInOf(made$value)),
+  literal(
+    dbarts:::dataPredictors(made$value$data)[, "x1"],
+    rowsInOf(made$value)
+  ),
   "two subjects in"
 )
 sameValue <- subjects
@@ -937,7 +971,11 @@ replacement <- s$data
 replacement@weights <- subjectRows(s, 5L)
 made <- fallbacks(s$setData(replacement, updateStandardization = TRUE))
 expect_identical(made$warnings, oneSubjectOf(numSubjects))
-expectRecord(s, literal(s$data@x[, "x1"]), "setData, one subject in")
+expectRecord(
+  s,
+  literal(dbarts:::dataPredictors(s$data)[, "x1"]),
+  "setData, one subject in"
+)
 # by hand, no subject in is said in subjects too
 hazardData <- s$data
 hazardData@standardization <- NULL
@@ -979,7 +1017,9 @@ layout <- function(rows) {
   )
 }
 s <- hazardFit(NULL)
-values <- s$data@x[, seq_len(ncol(s$data@x))]
+values <- dbarts:::dataPredictors(
+  s$data
+)[, seq_len(ncol(dbarts:::dataPredictors(s$data)))]
 subject <- cumsum(values[, "period"] == 1)
 before <- recordOf(s)
 # the rows reversed: subject 5 would count as two
@@ -999,7 +1039,11 @@ first5 <- which(subject == 5L & values[, "period"] == 1)
 moved <- c(setdiff(seq_along(subject), first5), first5)
 rowsIn <- as.double(subject %in% 4:5 & seq_along(subject) != first5)[moved]
 expect_error(
-  s$setData(dbartsData(values[moved, ], s$data@y[moved], weights = rowsIn)),
+  s$setData(dbartsData(
+    values[moved, ],
+    s$data@y[moved],
+    weights = rowsIn
+  )),
   paste0(
     "$setData: ",
     layout(paste0("row ", first5, " is at period 2 after a row at period 4"))
@@ -1016,7 +1060,10 @@ for (case in list(
   outOfOrder <- values
   outOfOrder[case$row, "period"] <- case$period
   expect_error(
-    s$setData(dbartsData(outOfOrder, s$data@y)),
+    s$setData(dbartsData(
+      outOfOrder,
+      s$data@y
+    )),
     paste0(
       "$setData: ",
       layout(paste0(
@@ -1033,8 +1080,11 @@ for (case in list(
   )
 }
 expect_identical(recordOf(s), before)
-expect_identical(nrow(s$data@x), 180L)
-movedData <- dbartsData(values[moved, ], s$data@y[moved])
+expect_identical(nrow(dbarts:::dataPredictors(s$data)), 180L)
+movedData <- dbartsData(
+  values[moved, ],
+  s$data@y[moved]
+)
 expect_error(
   new("dbartsSampler", s$control, s$model, movedData, active = rowsIn),
   layout(paste0("row ", first5, " is at period 2 after a row at period 4")),
@@ -1074,7 +1124,7 @@ for (gp in c(FALSE, TRUE)) {
     before <- recordOf(s)
     expect_equal(
       before$center[[2L]],
-      mean(s$data@x[rowsInOf(s), "period"]),
+      mean(dbarts:::dataPredictors(s$data)[rowsInOf(s), "period"]),
       tolerance = 1e-12,
       info = info
     )
@@ -1150,9 +1200,9 @@ expect_identical(made$warnings, keptText(1L, both))
 expect_identical(recordOf(s), before)
 # two subjects in re-derive each covariate over their nine period rows, x1
 # kept where they hold it at one value, the period read again
-twoRead <- function(s, x1 = s$data@x[, "x1"]) {
+twoRead <- function(s, x1 = dbarts:::dataPredictors(s$data)[, "x1"]) {
   rows <- rowsInOf(s)
-  period <- s$data@x[, "period"]
+  period <- dbarts:::dataPredictors(s$data)[, "period"]
   list(
     center = c(mean(x1[rows]), mean(period[rows])),
     scale = c(stats::sd(x1[rows]), stats::sd(period[rows]))
@@ -1239,7 +1289,7 @@ for (gp in c(FALSE, TRUE)) {
     info <- paste("setPredictor,", door, if (gp) "gp" else "linear")
     s <- atSubject5(leaf)
     before <- recordOf(s)
-    design <- as.matrix(s$data@x)
+    design <- as.matrix(dbarts:::dataPredictors(s$data))
     made <- fallbacks(
       if (door == "matrix") {
         s$setPredictor(design, updateStandardization = TRUE)
@@ -1265,7 +1315,7 @@ for (gp in c(FALSE, TRUE)) {
 s <- atSubject5(dbartsPriors$linear("period"))
 before <- recordOf(s)
 made <- fallbacks(s$setPredictor(
-  as.matrix(s$data@x)[, "period"],
+  as.matrix(dbarts:::dataPredictors(s$data))[, "period"],
   "period",
   updateStandardization = TRUE
 ))
@@ -1275,7 +1325,7 @@ expect_identical(recordOf(s), before)
 s <- atSubject5(dbartsPriors$linear(c("x1", "period")))
 before <- recordOf(s)
 made <- fallbacks(s$setPredictor(
-  2 * as.matrix(s$data@x)[, "x2"],
+  2 * as.matrix(dbarts:::dataPredictors(s$data))[, "x2"],
   "x2",
   TRUE,
   updateStandardization = TRUE
@@ -1286,7 +1336,7 @@ expect_identical(recordOf(s), before)
 s <- atSubject5(dbartsPriors$linear(c("x1", "period")))
 s$setActiveRows(rep(0, 180L))
 made <- fallbacks(s$setPredictor(
-  as.matrix(s$data@x),
+  as.matrix(dbarts:::dataPredictors(s$data)),
   updateStandardization = TRUE
 ))
 expect_identical(made$warnings, keptText(0L, both))
@@ -1299,14 +1349,14 @@ made <- fallbacks(s$setActiveRows(
 ))
 expect_identical(made$warnings, keptText(1L, both))
 made <- fallbacks(s$setPredictor(
-  as.matrix(s$data@x),
+  as.matrix(dbarts:::dataPredictors(s$data)),
   updateStandardization = TRUE
 ))
 expect_identical(made$warnings, character())
 expect_identical(recordOf(s), before)
 s <- atSubject5(dbartsPriors$linear(c("x1", "period")))
 made <- fallbacks(s$setPredictor(
-  as.matrix(s$data@x)[, "period"],
+  as.matrix(dbarts:::dataPredictors(s$data))[, "period"],
   "period",
   updateStandardization = TRUE
 ))
@@ -1327,7 +1377,7 @@ s <- hazardFit(
 before <- recordOf(s)
 s$setActiveRows(subjectRows(s, 4:5))
 made <- fallbacks(s$setPredictor(
-  as.matrix(s$data@x),
+  as.matrix(dbarts:::dataPredictors(s$data)),
   updateStandardization = TRUE
 ))
 expect_identical(
@@ -1354,7 +1404,7 @@ for (link in c("probit", "logistic")) {
   before <- recordOf(s)
   s$setActiveRows(subjectRows(s, 4:5))
   made <- fallbacks(s$setPredictor(
-    as.matrix(s$data@x)[, "period"],
+    as.matrix(dbarts:::dataPredictors(s$data))[, "period"],
     "period",
     updateStandardization = TRUE
   ))
@@ -1380,18 +1430,18 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
     control = controlWith(),
     n.trees = 10L
   )
-  expect_true(dbarts:::predictorSourceIsSparse(s$data@x))
+  expect_true(dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(s$data)))
   s$setActiveRows(subjectRows(s, 5L))
   before <- recordOf(s)
   made <- fallbacks(s$setPredictor(
-    as.matrix(s$data@x),
+    as.matrix(dbarts:::dataPredictors(s$data)),
     updateStandardization = TRUE
   ))
   expect_identical(made$warnings, keptText(1L, both))
   expect_identical(recordOf(s), before)
   # a changed period column is refused on this route too, and the column
   # handed back as it is goes in
-  design <- as.matrix(s$data@x)
+  design <- as.matrix(dbarts:::dataPredictors(s$data))
   changed <- design
   changed[, "period"] <- rev(design[, "period"])
   expect_error(s$setPredictor(changed), periodRefusal, fixed = TRUE)
@@ -1399,13 +1449,16 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # the design handed as the container itself, whose length() counts its
   # fields, with the period's dense column reversed: refused, and handed back
   # as it is, taken
-  container <- s$data@x
+  container <- dbarts:::dataPredictors(s$data)
   periodSlot <- container$map[ncol(container)]
   reversedContainer <- container
   reversedContainer$dense[[periodSlot]] <- rev(container$dense[[periodSlot]])
   expect_error(s$setPredictor(reversedContainer), periodRefusal, fixed = TRUE)
   expect_identical(recordOf(s), before)
-  expect_identical(as.vector(as.matrix(s$data@x)), as.vector(design))
+  expect_identical(
+    as.vector(as.matrix(dbarts:::dataPredictors(s$data))),
+    as.vector(design)
+  )
   expect_silent(s$setPredictor(container))
   expect_silent(s$setPredictor(design))
 }
@@ -1478,7 +1531,10 @@ for (setter in c("setActiveRows", "setWeights", "setPredictor")) {
       s$setWeights(rows, updateStandardization = TRUE)
     } else {
       s$setActiveRows(rows)
-      s$setPredictor(as.matrix(s$data@x), updateStandardization = TRUE)
+      s$setPredictor(
+        as.matrix(dbarts:::dataPredictors(s$data)),
+        updateStandardization = TRUE
+      )
     }
   }
   made <- fallbacks(rowsTo(rep(1, 5L)))
@@ -1587,7 +1643,7 @@ expect_error(
 # checked, and take it handed back as it is
 s <- hazardFit(NULL)
 twin <- hazardFit(NULL)
-design <- as.matrix(s$data@x)
+design <- as.matrix(dbarts:::dataPredictors(s$data))
 period <- design[, "period"]
 reversed <- rev(period)
 # subject 5's periods 1 to 5 regrouped as 1, 2, 1, 2, 3: still laid out
@@ -1690,7 +1746,10 @@ for (new in list(periodNA, periodOff)) {
     jointRefusal,
     fixed = TRUE
   )
-  expect_identical(as.vector(as.matrix(s$data@x)), as.vector(design))
+  expect_identical(
+    as.vector(as.matrix(dbarts:::dataPredictors(s$data))),
+    as.vector(design)
+  )
 }
 # a row-by-row update of the wrong length, the period column's or not, is
 # refused for its length, whatever its values, and nothing moves
@@ -1718,7 +1777,10 @@ for (new in list(
     fixed = TRUE
   )
 }
-expect_identical(as.vector(as.matrix(s$data@x)), as.vector(design))
+expect_identical(
+  as.vector(as.matrix(dbarts:::dataPredictors(s$data))),
+  as.vector(design)
+)
 # the joint update with the hazard fit second
 other <- dbarts::dbarts(
   design,
@@ -1731,8 +1793,14 @@ expect_error(
   jointRefusal,
   fixed = TRUE
 )
-expect_identical(as.matrix(other$data@x)[, "period"], period)
-expect_identical(as.vector(as.matrix(s$data@x)), as.vector(design))
+expect_identical(
+  as.matrix(dbarts:::dataPredictors(other$data))[, "period"],
+  period
+)
+expect_identical(
+  as.vector(as.matrix(dbarts:::dataPredictors(s$data))),
+  as.vector(design)
+)
 expect_identical(s$run(0L, 3L)$train, twin$run(0L, 3L)$train)
 # handed back as it is, at every door
 expect_silent(s$setPredictor(design))
@@ -1744,7 +1812,10 @@ expect_silent(updatePredictorPerObservationJointly(
   period,
   "period"
 ))
-expect_identical(as.vector(as.matrix(s$data@x)), as.vector(design))
+expect_identical(
+  as.vector(as.matrix(dbarts:::dataPredictors(s$data))),
+  as.vector(design)
+)
 
 # rows out at one value, rows in spread: created, over the rows in
 outAtOne <- x
@@ -2198,7 +2269,7 @@ expectRecord(
 s <- make("probit", w)
 s$setData(s$data, updateStandardization = TRUE)
 expect_null(s$activeRows)
-expect_identical(s$data@weights, w)
+expect_identical(model.frame(s$data)[["(weights)"]], w)
 expectRecord(s, literal(x1, inRows), "probit, its own data object")
 
 # ---- the record through copies and reloads ---------------------------------
@@ -2416,11 +2487,13 @@ for (kind in c(
     s <- make(kind, w, leafPriorOf(gp))
     twin <- make(kind, w, leafPriorOf(gp))
     rows <- if (kind == "hazard.probit") {
-      as.double(seq_along(s$data@y) %% 3L != 0L)
+      as.double(
+        seq_along(s$data@y) %% 3L != 0L
+      )
     } else {
       wCall
     }
-    leafValues <- s$data@x[, c("x1", "x2")]
+    leafValues <- dbarts:::dataPredictors(s$data)[, c("x1", "x2")]
     before <- recordOf(s)
     if (gp) {
       s$setPredictor(leafValues, c("x1", "x2"), TRUE)
@@ -2642,7 +2715,7 @@ for (setter in c("setWeights", "setActiveRows")) {
   expect_identical(sweeps(s), sweeps(twin), info = setter)
   # NA and a string are refused, nothing installed
   for (value in list(NA, "1")) {
-    weights <- s$data@weights
+    weights <- model.frame(s$data)[["(weights)"]]
     active <- s$activeRows
     expect_error(
       setterOf(s, setter)(a, updateStandardization = value),
@@ -2650,7 +2723,7 @@ for (setter in c("setWeights", "setActiveRows")) {
       fixed = TRUE,
       info = setter
     )
-    expect_identical(s$data@weights, weights, info = setter)
+    expect_identical(model.frame(s$data)[["(weights)"]], weights, info = setter)
     expect_identical(s$activeRows, active, info = setter)
   }
 }
@@ -2790,7 +2863,7 @@ for (kind in c("gaussian", "probit")) {
     twin <- make(kind, w, dbartsPriors$gp("x1"), keepTrees = TRUE)
     invisible(s$run(5L, 5L))
     invisible(twin$run(5L, 5L))
-    weights <- s$data@weights
+    weights <- model.frame(s$data)[["(weights)"]]
     active <- s$activeRows
     before <- recordOf(s)
     expect_error(
@@ -2807,7 +2880,7 @@ for (kind in c("gaussian", "probit")) {
       fixed = TRUE,
       info = info
     )
-    expect_identical(s$data@weights, weights, info = info)
+    expect_identical(model.frame(s$data)[["(weights)"]], weights, info = info)
     expect_identical(s$activeRows, active, info = info)
     expect_identical(recordOf(s), before, info = info)
     expect_identical(sweeps(s, 3L), sweeps(twin, 3L), info = info)

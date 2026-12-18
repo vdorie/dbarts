@@ -108,7 +108,7 @@ expect_error(
 )
 held <- fitHurdle(y ~ a + b + f, data = d, weights = w)
 # a 0 row stays in both designs and is out of both likelihoods
-expect_identical(nrow(held$zero$fit$data@x), n)
+expect_identical(nrow(dbarts:::dataPredictors(held$zero$fit$data)), n)
 expect_identical(ncol(held$positive$yhat.test), n)
 expect_identical(held$weights, d$w)
 # fitted and residuals are reported at a 0 row, as lm reports them
