@@ -1594,8 +1594,8 @@ bartcoreSamplerSetPredictor <- function(
   # leaves as they are, before anything moves
   units <- rowSetterUnits(
     sampler,
-    dataWeights(heldData(sampler)),
-    dataActive(heldData(sampler)),
+    dataWeights(held),
+    dataActive(held),
     updateStandardization,
     "$setPredictor: "
   )

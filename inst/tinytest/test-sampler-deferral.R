@@ -407,11 +407,19 @@ expect_false(is.null(pendingOf(s)))
 
 # a second whole matrix replaces the pending one without folding, and the
 # older one's values are gone
-for (name in c("columns", "container")) {
-  s <- if (name == "columns") makeFormula(y ~ w + z) else polyMake()
-  P1 <- if (name == "columns") cbind(w = v1, z = v2) else cbind(v1, v2, v3)
-  P2 <- if (name == "columns") cbind(w = v3, z = v1) else cbind(v3, v1, v2)
-  if (name == "container") {
+for (name in c("plain container", "poly container")) {
+  s <- if (name == "plain container") makeFormula(y ~ w + z) else polyMake()
+  P1 <- if (name == "plain container") {
+    cbind(w = v1, z = v2)
+  } else {
+    cbind(v1, v2, v3)
+  }
+  P2 <- if (name == "plain container") {
+    cbind(w = v3, z = v1)
+  } else {
+    cbind(v3, v1, v2)
+  }
+  if (name == "poly container") {
     colnames(P1) <- colnames(P2) <- c("poly(w, 2).1", "poly(w, 2).2", "z")
   }
   expect_equal(
@@ -422,7 +430,7 @@ for (name in c("columns", "container")) {
     0L,
     info = name
   )
-  t <- if (name == "columns") makeFormula(y ~ w + z) else polyMake()
+  t <- if (name == "plain container") makeFormula(y ~ w + z) else polyMake()
   t$setPredictor(P2)
   expect_identical(draws(s), draws(t), info = name)
   expect_identical(
@@ -454,3 +462,38 @@ attr(oldData, "counts") <- NULL
 rm(list = c("dataHeld", "data"), envir = oldEnv)
 assign("data", oldData, envir = oldEnv)
 expect_error(old$run(1L, 1L), pattern = "saved by dbarts 0.9-x")
+
+# a second whole matrix on a design held as columns (bart() on a data frame)
+makeColumns <- function() {
+  suppressWarnings(suppressMessages(dbarts::bart(
+    d[c("w", "z")],
+    d$y,
+    ntree = 5L,
+    ndpost = 2L,
+    nskip = 1L,
+    keeptrees = TRUE,
+    verbose = FALSE,
+    seed = 5L
+  )))$fit
+}
+expect_identical(
+  dbarts:::predictorLayout(makeColumns()$dataHeld)$kind,
+  "columns"
+)
+s <- makeColumns()
+P1 <- cbind(w = v1, z = v2)
+P2 <- cbind(z = v1, w = v3)
+expect_equal(
+  countFolds({
+    s$setPredictor(P1)
+    s$setPredictor(P2)
+  }),
+  0L
+)
+t <- makeColumns()
+t$setPredictor(P2)
+expect_identical(draws(s), draws(t))
+expect_identical(
+  dbarts:::dataPredictors(s$data),
+  dbarts:::dataPredictors(t$data)
+)
