@@ -425,7 +425,12 @@ jobs:
   # The Polya-Gamma rule's exact gates: logistic-reference.R's single-tree
   # arms of the rule and the rescaling gate's logistic arms with the step
   # forced. A job of their own, as the step costs many unit draws a row and the
-  # main job has no room; exact-gates-weekly.yaml runs the list in full mode.
+  # main job has no room; exact-gates-weekly.yaml runs the list in full mode,
+  # one arm a line so each has its own limit. On one x86 core the arms took
+  # 2.7 minutes (logistic-reference), 8.5 (mixed), 7.5 (counts) and 3.0
+  # (counts-rule), 22 together. The route's pure arm, 53 minutes, runs only
+  # weekly: no entry of the mutation battery falls to it alone, its one entry
+  # (m101) also failing the pgrows suite of tests/cpp, which runs on each push.
   # geweke-mc.R's joint checks of the latent families are statistical, read at
   # a 5% false-alarm level, and run on sbc.yaml's schedule.
   polya-gamma-latents:
@@ -481,7 +486,8 @@ jobs:
         run: |
           latentArms="
             logistic-reference.R latent
-            probit-k-scale-exact.R logistic route pure mixed counts
+            probit-k-scale-exact.R logistic route mixed
+            probit-k-scale-exact.R logistic route counts
             probit-k-scale-exact.R logistic counts-rule
           "
           fail=0
