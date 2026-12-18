@@ -797,9 +797,9 @@ logisticBuild <- function() {
 }
 expectRefused(
   logisticBuild,
-  function(s) s$setWeights(replace(rep(2, n), 1L, 0.5), updateScale = TRUE),
-  "logistic weights are observation counts",
-  "logistic count of 0.5"
+  function(s) s$setWeights(replace(rep(2, n), 1L, 2e6), updateScale = TRUE),
+  "no larger than",
+  "logistic count over the cap"
 )
 expectRefused(
   function() mkS(),

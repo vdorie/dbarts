@@ -60,13 +60,23 @@ expect_error(
   dbarts::xbart(
     X,
     Z,
-    weights = rep(0.5, length(Z)),
+    weights = rep(-0.5, length(Z)),
     family = "logistic",
     n.reps = 1L,
     n.threads = 1L
   ),
-  pattern = "logistic weights are observation counts"
+  pattern = "non-negative"
 )
+expect_silent(dbarts::xbart(
+  X,
+  Z,
+  weights = rep(0.5, length(Z)),
+  family = "logistic",
+  n.reps = 1L,
+  n.threads = 1L,
+  n.samples = 5L,
+  n.burn = c(3L, 2L)
+))
 expect_silent(dbarts::xbart(
   X,
   Z,

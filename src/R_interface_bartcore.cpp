@@ -4028,9 +4028,9 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
 // probit or ordinal weight is membership, 0 or 1, the one thing those
 // families can read off a weight, since a weighted truncated-normal latent
 // likelihood has no tractable form; logistic treats weights as observation
-// counts (its PG(w, psi) latent is the sum of w PG(1, psi) draws), so they
-// must be finite non-negative whole numbers, a 0 a row out - an infinite
-// count never finishes its draw; gaussian takes any finite
+// counts, whole or not (a count multiplies the shape of its PG(w, psi)
+// latent), so they must be finite and non-negative, a 0 a row out - an
+// infinite count never finishes its draw; gaussian takes any finite
 // non-negative weight. The R layer mirrors this, so these errors backstop
 // direct-API consumers, and the mutation entries reuse it rather than stating
 // a second text.
@@ -4095,13 +4095,13 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                  "which mark rows in and out of the likelihood: a weighted "
                  "truncated-normal latent likelihood is not a coherent "
                  "model");
-  // logistic weights are counts, a 0 a row out of the likelihood
+  // logistic weights are counts, whole or not, a 0 a row out of the
+  // likelihood
   if (family == bartcore::ResponseFamily::logistic)
     for (size_t i = 0; i < numObservations; ++i) {
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
-          weights[i] != std::floor(weights[i]))
-        Rf_error("logistic weights are observation counts and must be "
-                 "non-negative whole numbers");
+      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
+        Rf_error("logistic weights are observation counts and must be finite "
+                 "and non-negative");
       if (weights[i] > bartcore::maximumCount)
         refuseCountOverCap(caller, "logistic", "'weights'",
                            "each unit of a count is a Polya-Gamma draw per "
@@ -8085,10 +8085,9 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
     Rf_error("length of weights must equal number of observations");
   const double* weights = REAL(weightsExpr);
   // the same values creation accepts, or the swap walks the sampler off its
-  // family's weight policy: a logistic count that is zero, negative or
-  // fractional is silently rounded by the PG draw's lround and leaves a row
-  // carrying a full PG(1, psi) precision it has no observation for. A
-  // multinomial sampler reports the logistic family and holds its own rule.
+  // family's weight policy: a negative or infinite logistic count has no
+  // Polya-Gamma shape. A multinomial sampler reports the logistic family and
+  // holds its own rule.
   if (shape.supportsCountsMutation) {
     bartcore_bridge::enforceMultinomialWeightPolicy(
       weights, numObservations, holder.ownedTrials.data(), "$setWeights");

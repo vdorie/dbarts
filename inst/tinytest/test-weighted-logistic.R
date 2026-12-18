@@ -1,6 +1,6 @@
-# Weighted logistic responses: weights are observation counts (positive
-# integers), so a weighted fit reproduces a fit on the physically replicated
-# data up to Monte Carlo error, and the count semantics are enforced.
+# Weighted logistic responses: weights are observation counts, whole or not,
+# so a weighted fit reproduces a fit on the physically replicated data up to
+# Monte Carlo error, and the count semantics are enforced.
 # Probit weights are refused (intractable); gaussian weights are unrestricted.
 
 # pin the sampler kind: the kind the process carries in is outside this file's
@@ -70,21 +70,26 @@ phat.rep <- fitted(fit.rep)[!duplicated(idx)]
 expect_true(cor(phat.w, phat.rep) > 0.99)
 expect_true(mean(abs(phat.w - phat.rep)) < 0.02)
 
-# non-integer weights are not counts and are refused
-expect_error(
-  bart(
-    y ~ x,
-    weights = runif(n, 0.5, 2),
-    family = "logistic",
-    n.samples = 5L,
-    n.burn = 5L,
-    n.trees = 10L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE
-  ),
-  pattern = "must be non-negative whole numbers"
+# a fractional count is a power of the row's likelihood: each row written
+# twice at half its count is the same posterior as the counts, within the
+# bounds above
+halves <- rep(seq_len(n), each = 2L)
+xh <- x[halves, , drop = FALSE]
+fit.half <- bart(
+  y[halves] ~ xh,
+  weights = w[halves] / 2,
+  family = "logistic",
+  n.samples = 200L,
+  n.burn = 100L,
+  n.trees = 50L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
 )
+phat.half <- fitted(fit.half)[c(TRUE, FALSE)]
+expect_true(cor(phat.w, phat.half) > 0.99)
+expect_true(mean(abs(phat.w - phat.half)) < 0.02)
+rm(halves, xh, fit.half, phat.half)
 
 # a zero count leaves the row out of the likelihood and is taken, the data
 # object warning of it as on every family

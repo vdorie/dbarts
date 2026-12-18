@@ -138,12 +138,12 @@ expect_error(
   ),
   fixed = TRUE
 )
-# 5, 6, 7: the count families take non-negative whole numbers
-expect_error(
+# 5, 6, 7: the count families take non-negative counts, whole except on
+# logistic
+expect_true(is(
   dbarts(x, df$yb, weights = w + 0.5, family = "logistic"),
-  "logistic weights are observation counts and must be non-negative whole numbers",
-  fixed = TRUE
-)
+  "dbartsSampler"
+))
 expect_error(
   dbarts(x, df$yc, weights = w + 0.5, family = "nbinom"),
   paste0(
@@ -1371,19 +1371,20 @@ gaussianTest <- quick(
 )
 gaussianTestDraws <- extract(gaussianTest, "ppd", sample = "test")
 expect_true(all(is.na(gaussianTestDraws[, 3L])))
-# each family's rule refuses a test value its training weights refuse
+# each family's rule takes a test value its training weights take: a
+# fractional weight is one 0/1 draw on logistic and refused on nbinom
 testRows$bad <- c(0.5, 1, 1, 1, 1, 1)
 train$bad <- w
-expect_error(
-  quick(
-    yb ~ x1 + x2,
-    train,
-    test = testRows,
-    weights = bad,
-    family = "logistic"
-  ),
-  "logistic weights are observation counts"
+fractionalTest <- quick(
+  yb ~ x1 + x2,
+  train,
+  test = testRows,
+  weights = bad,
+  family = "logistic"
 )
+fractionalDraws <- extract(fractionalTest, "ppd", sample = "test")
+expect_true(all(fractionalDraws[, 1L] %in% c(0, 1)))
+rm(fractionalTest, fractionalDraws)
 expect_error(
   quick(yc ~ x1 + x2, train, test = testRows, weights = bad, family = "nbinom"),
   "nbinom weights are observation counts"

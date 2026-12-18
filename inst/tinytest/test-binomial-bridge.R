@@ -204,14 +204,24 @@ expect_true(
   ),
   info = "binomial: a weight of 0 is taken, the row out, as on a binary response"
 )
+expect_true(
+  inherits(
+    create(withCounts(
+      cbind(successes, trials - successes),
+      replace(twice, 2L, 0.5)
+    )),
+    "externalptr"
+  ),
+  info = "binomial: a fractional weight is taken, as on a binary response"
+)
 expect_error(
   create(withCounts(
     cbind(successes, trials - successes),
-    replace(twice, 2L, 0.5)
+    replace(twice, 2L, -0.5)
   )),
-  "logistic weights are observation counts",
+  "logistic weights are observation counts and must be finite and non-negative",
   fixed = TRUE,
-  info = "binomial: a fractional weight is refused, as on a binary response"
+  info = "binomial: a negative weight is refused, as on a binary response"
 )
 
 # the counts entry, $setResponse's for a count matrix, stores and draws

@@ -137,12 +137,11 @@ expect_true(all(is.nan(loglik[, zeroed == 0])))
 expect_true(all(is.finite(loglik[, zeroed > 0])))
 rm(fit, loglik)
 
-# a fractional count is refused in the family's words, a negative one by the
-# data object first
-expect_error(
+# a fractional count is taken, a negative one refused by the data object
+expect_true(is(
   sampler(y.binary, "logistic", weights = replace(counts, 1L, 0.5)),
-  "logistic weights are observation counts and must be non-negative whole numbers"
-)
+  "dbartsSampler"
+))
 expect_error(
   sampler(y.binary, "logistic", weights = replace(counts, 1L, -1)),
   "'weights' must all be non-negative"

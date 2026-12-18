@@ -596,13 +596,13 @@ refuseNonCountWeights <- function(w, remedy = "", what) {
   invisible(NULL)
 }
 
-## A logistic fit's weights: observation counts, a 0 a row out of the
-## likelihood.
+## A logistic fit's weights: observation counts, whole or not, a 0 a row out
+## of the likelihood.
 refuseLogisticWeights <- function(w) {
-  if (anyNA(w) || any(w < 0) || !all(is.finite(w)) || any(w != round(w))) {
+  if (anyNA(w) || any(w < 0) || !all(is.finite(w))) {
     stop(
-      "logistic weights are observation counts and must be non-negative ",
-      "whole numbers",
+      "logistic weights are observation counts and must be finite and ",
+      "non-negative",
       call. = FALSE
     )
   }
@@ -633,9 +633,10 @@ refuseNonCountFamilyWeights <- function(w, family) {
 ## all 0 or 1 name the rows in the data set (isMaskedWeightFamily above),
 ## which the engine composes with the active-row mask; ordinal follows probit.
 ## The count families, logistic, nbinom and multinomial, read weights as
-## counts of identical observations (each copy's Polya-Gamma draw summed), so
-## they must be whole numbers, a 0 a row out; an nbinom vector of 0s and 1s is
-## kept as probit's is. Gaussian weights are unrestricted and reach here as a
+## counts of identical observations, a 0 a row out: a logistic count may be
+## fractional, the weight multiplying the shape of its Polya-Gamma latent,
+## while nbinom's and multinomial's are whole; an nbinom vector of 0s and 1s
+## is kept as probit's is. Gaussian weights are unrestricted and reach here as a
 ## no-op.
 ##
 ## Returns the data with the policy applied; the weights slot is kept as
@@ -726,8 +727,7 @@ refuseFamilyWeightValues <- function(w, family, what) {
       stop(
         "probit models do not support weights other than 0 and 1, which mark ",
         "rows in and out of the likelihood as the sampler's $setActiveRows ",
-        "does; fit integer count weights with family = \"logistic\", or ",
-        "model continuous weights' latents directly"
+        "does; fit other weights with family = \"logistic\""
       )
     } else {
       stop(
