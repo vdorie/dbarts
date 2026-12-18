@@ -4397,8 +4397,8 @@ checkSelf <- function(cell, link, rep) {
   }
   fitSampler <- do.call(bart, fitArgs)
   # the predictor matrices differ only in the response's name in their terms
-  px <- prior$data@x
-  fx <- fitSampler$data@x
+  px <- dbarts:::dataPredictorMatrix(prior$data)
+  fx <- dbarts:::dataPredictorMatrix(fitSampler$data)
   attr(px, "terms") <- NULL
   attr(fx, "terms") <- NULL
   cutsEqual <- identical(prior$data@cutPoints, fitSampler$data@cutPoints) &&

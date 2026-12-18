@@ -79,7 +79,7 @@ sampler <- dbarts(
 )
 # the censoring bounds as the sampler logged them, which exp/log need not
 # return bitwise
-obsLogT <- sampler$data@y
+obsLogT <- dbarts:::dataResponse(sampler$data)
 
 invisible(sampler$run(numBurnIn, 0L))
 

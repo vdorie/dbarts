@@ -632,7 +632,7 @@ doFlatC <- function(sampler, variant) {
   ptr <- sampler$getPointer()
   dims <- capiConsumer$CALL("capi_dims", ptr)
   effect(
-    dims[1L] == NROW(sampler$data@y),
+    dims[1L] == NROW(dbarts:::dataResponse(sampler$data)),
     "flat dimensions report the sampler's observations"
   )
   if (variant == "multinom") {
@@ -651,7 +651,7 @@ doFlatC <- function(sampler, variant) {
 # each takes the sampler and the variant it was built as
 mutate <- list(
   setWeights = function(s, v) {
-    nr <- length(s$data@y)
+    nr <- length(dbarts:::dataResponse(s$data))
     if (endsWith(v, ".bridge")) {
       # [f14]: the bridge takes counts that R's own setter refuses
       .Call(
@@ -678,7 +678,10 @@ mutate <- list(
       harnessStop("weights of length ", length(w), " for ", nr, " rows")
     }
     s$setWeights(w)
-    effect(isTRUE(all.equal(s$data@weights, w)), "weights read back")
+    effect(
+      isTRUE(all.equal(dbarts:::dataWeights(s$data), w)),
+      "weights read back"
+    )
   },
   setSigma = function(s, v) {
     s$setSigma(1.7)
@@ -692,7 +695,8 @@ mutate <- list(
       stop("$getLatents reports NULL on a multinomial sampler")
     }
     effect(
-      is.numeric(latents) && length(latents) == length(s$data@y),
+      is.numeric(latents) &&
+        length(latents) == length(dbarts:::dataResponse(s$data)),
       "latents are one number per row"
     )
   },
@@ -703,14 +707,17 @@ mutate <- list(
     stop("$getLatents reports NULL, as the '-' cell says", call. = FALSE)
   },
   updateScale = function(s, v) {
-    s$setOffset(rep(0, length(s$data@y)), updateScale = TRUE)
+    s$setOffset(
+      rep(0, length(dbarts:::dataResponse(s$data))),
+      updateScale = TRUE
+    )
   },
   updateScaleActiveRows = function(s, v) {
-    nr <- length(s$data@y)
+    nr <- length(dbarts:::dataResponse(s$data))
     s$setActiveRows(c(rep(1, nr - 1L), 0), updateScale = TRUE)
   },
   updateScaleWeights = function(s, v) {
-    nr <- length(s$data@y)
+    nr <- length(dbarts:::dataResponse(s$data))
     # logistic and multinomial weights are whole counts
     w <- if (grepl("logistic", v, fixed = TRUE) || v == "multinom") {
       sample(1:3, nr, replace = TRUE)
@@ -720,30 +727,36 @@ mutate <- list(
     s$setWeights(w, updateScale = TRUE)
   },
   testSurface = function(s, v) {
-    x <- s$data@x
+    x <- dbarts:::dataPredictorMatrix(s$data)
     s$setTestPredictor(x[seq_len(min(5L, nrow(x))), , drop = FALSE])
     effect(nrow(s$data@x.test) == min(5L, nrow(x)), "test predictors read back")
   },
   setResponse = function(s, v) {
-    y <- s$data@y
+    y <- dbarts:::dataResponse(s$data)
     if (v %in% c("gaussian", "student", "hetero", "bcf")) {
       s$setResponse(y + 1)
-      effect(isTRUE(all.equal(s$data@y, y + 1)), "response read back")
+      effect(
+        isTRUE(all.equal(dbarts:::dataResponse(s$data), y + 1)),
+        "response read back"
+      )
     } else {
       s$setResponse(y)
     }
   },
   setOffset = function(s, v) {
-    s$setOffset(rep(0.25, length(s$data@y)))
-    effect(all(s$data@offset == 0.25), "offset read back")
+    s$setOffset(rep(0.25, length(dbarts:::dataResponse(s$data))))
+    effect(all(dbarts:::dataOffset(s$data) == 0.25), "offset read back")
   },
   setPredictor = function(s, v) {
-    x <- s$data@x
+    x <- dbarts:::dataPredictorMatrix(s$data)
     s$setPredictor(x)
-    effect(isTRUE(all.equal(s$data@x, x)), "predictors read back")
+    effect(
+      isTRUE(all.equal(dbarts:::dataPredictorMatrix(s$data), x)),
+      "predictors read back"
+    )
   },
   activeRows = function(s, v) {
-    nr <- length(s$data@y)
+    nr <- length(dbarts:::dataResponse(s$data))
     mask <- c(rep(1, nr - 1L), 0)
     s$setActiveRows(mask)
     effect(
@@ -775,14 +788,23 @@ mutate <- list(
   growFromRoot = function(s, v) s$growFromRoot(1L),
   setData = function(s, v) {
     if (v == "gaussian") {
-      s$setData(dbartsData(s$data@x[1:30, ], s$data@y[1:30]))
-      effect(length(s$data@y) == 30L, "whole-data replacement read back")
+      s$setData(dbartsData(
+        dbarts:::dataPredictorMatrix(s$data)[1:30, ],
+        dbarts:::dataResponse(s$data)[1:30]
+      ))
+      effect(
+        length(dbarts:::dataResponse(s$data)) == 30L,
+        "whole-data replacement read back"
+      )
     } else {
       s$setData(s$data)
     }
   },
   setForestWeights = function(s, v) {
-    s$setForestWeights(1L, c(rep(1, length(s$data@y) - 1L), 0))
+    s$setForestWeights(
+      1L,
+      c(rep(1, length(dbarts:::dataResponse(s$data)) - 1L), 0)
+    )
   }
 )
 
