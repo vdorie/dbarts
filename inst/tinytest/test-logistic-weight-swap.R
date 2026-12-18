@@ -165,11 +165,13 @@ invisible(masked$run(0L, 1L))
 expect_identical(masked$getLatents()[1:5], held[1:5])
 expect_true(all(masked$getLatents()[-(1:5)] != held[-(1:5)]))
 
-# --- what a count may not be, on both conduits -----------------------------
-countRefusal <- "must be non-negative whole numbers"
+# --- what a count may be, on both conduits ---------------------------------
 pinned <- logisticSamplerWeightSwap(w2)
-expect_error(pinned$setWeights(w2 + 0.5), countRefusal)
-expect_error(pinned$setData(dbartsData(x, y, weights = w2 + 0.5)), countRefusal)
+pinned$setWeights(w2 + 0.5)
+expect_identical(pinned$data@weights, w2 + 0.5)
+pinned$setData(dbartsData(x, y, weights = w2 + 0.25))
+expect_identical(pinned$data@weights, w2 + 0.25)
+pinned$setWeights(w2)
 # a negative count is caught R-side first, on the rule every family shares
 expect_error(pinned$setWeights(replace(w2, 1L, -1)), "must all be non-negative")
 # every refusal leaves the mirrored vector where it was
@@ -191,26 +193,28 @@ expect_identical(model.weights(model.frame(pinned$data)), replace(w2, 1L, 0))
 pinned$setWeights(w2)
 
 # replacement data given WITHOUT weights is unweighted, as at creation and as
-# it is for gaussian - single-trial rows, unit counts. setData starts the
-# latents as creation does, so the build-vs-swap oracle holds on this conduit
-# too: a sampler created with counts and handed weightless data is bitwise one
-# built unweighted.
+# it is for gaussian - single-trial rows, unit counts. setData keeps each
+# row's latent at an unchanged row count and the next sweep draws every row
+# afresh, never reading the kept value, so the build-vs-swap oracle holds on
+# this conduit too: a sampler created with counts and handed weightless data
+# draws bitwise as one built unweighted.
 reset <- logisticSamplerWeightSwap(w2)
 unweighted <- logisticSamplerWeightSwap(w1)
+held <- reset$getLatents()
 reset$setData(dbartsData(x, y))
 expect_true(is.null(model.weights(model.frame(reset$data))))
-expect_identical(reset$getLatents(), unweighted$getLatents())
+expect_identical(reset$getLatents(), held)
 expect_identical(reset$run(0L, 2L)$train, unweighted$run(0L, 2L)$train)
-# not vacuous: the counts it was created with are gone, not carried through
+# not vacuous: the counts it was created with would move the draws
 expect_false(identical(
-  reset$getLatents(),
-  logisticSamplerWeightSwap(w2)$getLatents()
+  logisticSamplerWeightSwap(w1)$run(0L, 2L)$train,
+  logisticSamplerWeightSwap(w2)$run(0L, 2L)$train
 ))
-# and stated counts on the same conduit start where creation starts them
+# and stated counts on the same conduit draw as creation's do
 pinned$setData(dbartsData(x, y, weights = w2))
 expect_identical(
-  pinned$getLatents(),
-  logisticSamplerWeightSwap(w2)$getLatents()
+  pinned$run(0L, 2L)$train,
+  logisticSamplerWeightSwap(w2)$run(0L, 2L)$train
 )
 
 # --- the families that decline by identification ---------------------------

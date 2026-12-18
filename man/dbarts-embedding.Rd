@@ -62,8 +62,11 @@
     runs the sampler, reads \code{$getLatents()}, and draws its own quantity given those values.
     The other integrates the latent out, scoring a proposal with the probit likelihood
     \code{pnorm(f)} of the response, say, and then installing what it accepted; the next sweep
-    draws the latents under the accepted values, so the trees never fit a latent drawn before the
-    change. The order is also what makes a setter call and a restore undo each other exactly:
+    draws the latent of every row the change reached afresh, at any weight, whole or fractional,
+    so the trees never fit a latent drawn before the change. An outer step that reads the latents
+    while targeting the conditional without them is exact in neither case. A row that leaves the
+    likelihood and comes back is covered in \sQuote{Changing data between sweeps},
+    \code{\link[=dbartsSampler-class]{dbartsSampler}}. The order is also what makes a setter call and a restore undo each other exactly:
     \code{$setWeights} with the old weights and \code{$setState} with the stored state, in either
     order, leave the sampler continuing bit for bit as one that installed the stored state under the old weights would.
   }
@@ -86,7 +89,9 @@
     \code{$getLatents()} returns the values the last sweep's trees were drawn from, so after a run
     it and \code{$getFitsWithoutOffset()} are a joint draw, the latent being the value the fit was
     drawn from. Between a setter and the next run it returns the values from before the setter
-    (\code{$setData} starts them as creation does, an ordinal or negative-binomial sampler from the kept cutpoints or shape, and an \code{aft} \code{$setResponse}
+    (\code{$setData} keeps a \code{logistic} or \code{nbinom} row's where the number of rows is
+    unchanged and otherwise starts them as creation does, an ordinal or negative-binomial sampler
+    from the kept cutpoints or shape, and an \code{aft} \code{$setResponse}
     leaves a censored row at its new bound), not values drawn against the change; the next sweep
     draws them afresh.
   }
@@ -181,5 +186,37 @@
   helpers, \code{\link{dbartsValidateComposition}} for the calibration check,
   \code{\link{updatePredictorPerObservationJointly}} for the shared-predictor sweep, and
   \code{\link{samplePriorPredictive}} for inspecting a prior before fitting.
+}
+\examples{
+## a logistic model with a random intercept per group, at fractional
+## weights: each iteration runs one sweep, then draws every group's
+## intercept u from its normal conditional given the Polya-Gamma latents
+## and the trees' fit, and installs it as the offset
+set.seed(0)
+n <- 120L
+groups <- 6L
+tau <- 1
+g <- rep(seq_len(groups), length.out = n)
+x <- matrix(runif(n * 2L), n)
+y <- rbinom(n, 1L, plogis(2 * x[, 1L] - 1 + rnorm(groups, 0, tau)[g]))
+w <- runif(n, 0.2, 0.8)
+kappa <- w * (y - 0.5)
+u <- rep(0, groups)
+sampler <- dbarts(
+  x, y, weights = w, offset = u[g], family = "logistic", n.trees = 25L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+uDraws <- matrix(NA_real_, 200L, groups)
+for (i in seq_len(nrow(uDraws))) {
+  sampler$run(0L, 1L)
+  omega <- sampler$getLatents()
+  f <- sampler$getFitsWithoutOffset()[, 1L]
+  v <- 1 / (1 / tau^2 + tapply(omega, g, sum))
+  u <- rnorm(groups, v * tapply(kappa - omega * f, g, sum), sqrt(v))
+  sampler$setOffset(u[g])
+  uDraws[i, ] <- u
+}
+## posterior means of the intercepts, after 100 iterations of burn-in
+colMeans(uDraws[-(1:100), ])
 }
 \keyword{documentation}

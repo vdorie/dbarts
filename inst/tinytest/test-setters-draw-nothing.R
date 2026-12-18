@@ -252,7 +252,7 @@ expect_false(
 )
 
 # --- setData keeps the drawn family parameters ------------------------------
-# and starts the latents as creation does, drawing nothing
+# and draws nothing, the next sweep drawing the latents
 keptBySetData <- list(
   ordinal = list(
     make = families$ordinal$make,
