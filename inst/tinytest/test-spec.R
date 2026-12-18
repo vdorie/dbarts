@@ -117,7 +117,7 @@ aftSpec <- dbarts::dbartsSpec(
   n.trees = 10L
 )
 expect_equal(aftSpec$family, "aft")
-expect_equal(aftSpec$data@status, status)
+expect_equal(dbarts:::dataStatus(aftSpec$data), status)
 expect_error(
   dbarts::dbartsSpec(aftData, control = control, family = "aft", n.trees = 10L),
   "needs a 'survival' status vector"

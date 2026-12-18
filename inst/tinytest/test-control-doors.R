@@ -1269,7 +1269,7 @@ expectRow(row, rule = TRUE, d = quantile)
 expect_true(isQuantile(row$value))
 # a survival fit's data object under another family: its status stays behind
 aftFit <- dbarts(x, cbind(time, status), family = "aft", control = run())
-expect_false(is.null(aftFit$data@status))
+expect_false(is.null(dbarts:::dataStatus(aftFit$data)))
 aftSpec <- function() {
   spec <- dbartsSpec(aftFit$data, run())
   new("dbartsSampler", run(), spec$model, spec$data)
@@ -1283,7 +1283,7 @@ for (row in list(
   expectRow(row, 75L)
   if (!inherits(row$value, "error")) {
     expect_identical(row$value$model@family, "gaussian")
-    expect_null(row$value$data@status)
+    expect_null(dbarts:::dataStatus(row$value$data))
   }
 }
 row <- counted(dbarts(aftFit$data, control = run()))
@@ -1293,13 +1293,13 @@ if (!inherits(row$value, "error")) {
     row$value$run()$train,
     dbarts(
       dbarts:::dataPredictors(aftFit$data),
-      unname(model.frame(aftFit$data)[[1L]]),
+      dbarts:::dataResponse(aftFit$data),
       control = run()
     )$run()$train
   )
 }
 # and the sampler that has a status keeps it, and one that has none refuses one
-expect_false(is.null(aftFit$copy()$data@status))
+expect_false(is.null(dbarts:::dataStatus(aftFit$copy()$data)))
 expect_error(gauss()$setResponse(y, status = rep(1, n)), "non-aft")
 # a variance fit's control into a plain fit
 varianceFit <- gauss(variance = TRUE)

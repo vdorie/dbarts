@@ -222,11 +222,11 @@ fitNb <- bart(
 # --- $copy() carries an independent, running K-forest engine: mutating one
 # side leaves the other untouched ---
 dupe3 <- fit3$fit$copy(shallow = TRUE)
-originalCounts3 <- fit3$fit$data@counts
+originalCounts3 <- dbarts:::dataCounts(fit3$fit$data)
 swappedCounts3 <- originalCounts3[c(2:n3, 1L), , drop = FALSE]
 dupe3$setResponse(swappedCounts3)
-expect_identical(dupe3$data@counts, swappedCounts3)
-expect_identical(fit3$fit$data@counts, originalCounts3)
+expect_identical(dbarts:::dataCounts(dupe3$data), swappedCounts3)
+expect_identical(dbarts:::dataCounts(fit3$fit$data), originalCounts3)
 expect_silent(invisible(fit3$fit$run(0L, 1L)))
 
 # --- ordinal's $fit accepts mutation on the original and its copy alike ---

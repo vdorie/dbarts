@@ -550,7 +550,7 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
       stop(
         .Call(
           C_dbarts_bartcore_leafCovariateInfiniteMessage,
-          data,
+          engineData(data),
           as.integer(column),
           as.integer(row),
           is(leafPrior, "dbartsGPPrior")

@@ -437,7 +437,7 @@ setModelOnForests <- function(sampler, newModel, given) {
       C_dbarts_bartcore_setModelForests,
       ptr,
       stored,
-      sampler$data,
+      engineData(sampler$data),
       sampler$control,
       depths$bases,
       depths$powers,

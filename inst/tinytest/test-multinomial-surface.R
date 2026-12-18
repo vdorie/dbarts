@@ -537,7 +537,7 @@ expect_identical(probs3Formula, probs3Matrix)
 expect_equal(fit3Formula$levels, c("lo", "mid", "hi"))
 
 # predict on a data.frame newdata codes it through the retained terms
-# (makeModelMatrix via sampler$data@x's attributes), matching predict on
+# (makeModelMatrix via dbarts:::dataPredictors(sampler$data)'s attributes), matching predict on
 # the equivalent already-coded matrix exactly
 newdata3 <- as.data.frame(x3Named[seq_len(20L), , drop = FALSE])
 predFromFrame <- predict(fit3Formula, newdata3)

@@ -407,7 +407,7 @@ expect_error(
 naArgs <- fitArgs
 naArgs$n.samples <- 10L
 naArgs$n.burn <- 5L
-keptRows <- function(fit) fit$fit$data@y
+keptRows <- function(fit) dbarts:::dataResponse(fit$fit$data)
 actions <- list(na.omit = na.omit, na.exclude = na.exclude)
 for (nm in names(actions)) {
   fs <- do.call(

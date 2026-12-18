@@ -26,7 +26,7 @@ binary <- dbarts::dbarts(
 trials <- as.integer(1L + (seq_len(n) %% 4L))
 successes <- as.integer(rbinom(n, trials, plogis(2 * x[, 1L] - 1)))
 withCounts <- function(counts, weights = NULL) {
-  data <- binary$data
+  data <- dbarts:::engineData(binary$data)
   storage.mode(counts) <- "integer"
   data@counts <- counts
   data@y <- as.double(rowSums(counts))
@@ -72,7 +72,7 @@ expect_true(
 # one trial a row is the binary response, draw for draw
 expect_identical(
   run(create(withCounts(cbind(y, 1 - y))), 20L)$train,
-  run(create(binary$data), 20L)$train,
+  run(create(dbarts:::engineData(binary$data)), 20L)$train,
   info = "binomial: one trial a row draws what the binary response draws"
 )
 

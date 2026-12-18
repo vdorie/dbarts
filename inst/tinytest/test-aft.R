@@ -38,12 +38,17 @@ bc.a <- aftSampler(log.t, rep(1, n)) # every observation an event
 expect_identical(bc.a$model@family, "aft")
 res.a <- bc.a$run(100L, 200L)
 
-samp.g <- dbarts(x, bc.a$data@y, control = control, n.trees = 50L)
+samp.g <- dbarts(
+  x,
+  dbarts:::dataResponse(bc.a$data),
+  control = control,
+  n.trees = 50L
+)
 expect_identical(samp.g$model@family, "gaussian")
 res.g <- samp.g$run(100L, 200L)
 # the engine's own family: aft imputes a latent log-time per row, all of them
 # observed here, where a gaussian engine keeps none
-expect_identical(bc.a$getLatents(), bc.a$data@y)
+expect_identical(bc.a$getLatents(), dbarts:::dataResponse(bc.a$data))
 expect_null(samp.g$getLatents())
 
 expect_identical(res.g$train, res.a$train)
@@ -75,7 +80,7 @@ recover <- function(censor.rate) {
     mean.naive = mean(rowMeans(res.naive$train)),
     lat = bc$getLatents(),
     status = status,
-    obs = bc$data@y
+    obs = dbarts:::dataResponse(bc$data)
   )
 }
 
@@ -104,7 +109,7 @@ obs.log.t <- ifelse(status == 1, log.t, cens.time)
 bc.mut <- aftSampler(obs.log.t, status)
 invisible(bc.mut$run(100L, 1L))
 # shift every log-time up by 1; the fit should move up with it
-obs.log.t <- bc.mut$data@y
+obs.log.t <- dbarts:::dataResponse(bc.mut$data)
 bc.mut$setResponse(obs.log.t + 1)
 res.mut <- bc.mut$run(20L, 20L)
 expect_equal(dim(res.mut$train), c(n, 20L))
@@ -471,9 +476,9 @@ r5.aft <- function(status) {
 }
 s.created <- r5.aft(all.events)
 s.set <- r5.aft(status.set)
-s.set$setResponse(s.set$data@y, status = all.events)
+s.set$setResponse(dbarts:::dataResponse(s.set$data), status = all.events)
 # the mirror the re-creation path reads, written only after the engine accepts
-expect_equal(s.set$data@status, all.events)
+expect_equal(dbarts:::dataStatus(s.set$data), all.events)
 run.created <- s.created$run(50L, 50L)
 run.set <- s.set$run(50L, 50L)
 expect_identical(run.created$train, run.set$train)
@@ -482,9 +487,12 @@ expect_identical(run.created$sigma, run.set$sigma)
 # y and status in one call: the bounds follow the NEW response
 s.joint <- r5.aft(status.set)
 status.joint <- as.numeric(seq_len(n) %% 3L != 0L)
-s.joint$setResponse(s.joint$data@y + 0.75, status = status.joint)
+s.joint$setResponse(
+  dbarts:::dataResponse(s.joint$data) + 0.75,
+  status = status.joint
+)
 lat.joint <- s.joint$getLatents()
-y.joint <- s.joint$data@y
+y.joint <- dbarts:::dataResponse(s.joint$data)
 expect_equal(lat.joint[status.joint == 1], y.joint[status.joint == 1])
 expect_true(all(lat.joint[status.joint == 0] >= y.joint[status.joint == 0]))
 
@@ -493,27 +501,39 @@ expect_true(all(lat.joint[status.joint == 0] >= y.joint[status.joint == 0]))
 s.gauss <- dbarts(x, log.t, control = r5.control, n.trees = 50L)
 expect_error(s.gauss$setResponse(log.t, status = all.events), "non-aft")
 expect_error(
-  s.set$setResponse(s.set$data@y, status = all.events[-1L]),
+  s.set$setResponse(
+    dbarts:::dataResponse(s.set$data),
+    status = all.events[-1L]
+  ),
   "length"
 )
 bad.value <- status.set
 bad.value[3L] <- 2
-expect_error(s.set$setResponse(s.set$data@y, status = bad.value), "0 .*1")
+expect_error(
+  s.set$setResponse(dbarts:::dataResponse(s.set$data), status = bad.value),
+  "0 .*1"
+)
 bad.na <- status.set
 bad.na[3L] <- NA_real_
-expect_error(s.set$setResponse(s.set$data@y, status = bad.na), "cannot be NA")
+expect_error(
+  s.set$setResponse(dbarts:::dataResponse(s.set$data), status = bad.na),
+  "cannot be NA"
+)
 # a refusal installs nothing: the response and the mirror are the ones in force
-expect_equal(s.set$data@status, all.events)
-expect_equal(s.set$getLatents(), s.set$data@y)
+expect_equal(dbarts:::dataStatus(s.set$data), all.events)
+expect_equal(s.set$getLatents(), dbarts:::dataResponse(s.set$data))
 # the R5 method coerces, so an integer status reaches the engine as doubles;
 # the bridge still refuses a non-real vector from a raw caller, which it would
 # otherwise read as doubles
-expect_silent(s.set$setResponse(s.set$data@y, status = rep(1L, n)))
+expect_silent(s.set$setResponse(
+  dbarts:::dataResponse(s.set$data),
+  status = rep(1L, n)
+))
 expect_error(
   .Call(
     dbarts:::C_dbarts_bartcore_setResponse,
     s.set$getPointer(),
-    s.set$data@y,
+    dbarts:::dataResponse(s.set$data),
     FALSE,
     rep(1L, n)
   ),
@@ -550,7 +570,7 @@ invisible(s.hs$run(50L, 10L))
 expect_inherits(s.hs$state, "bartcoreState")
 # the mutators store nothing without an explicit TRUE, so the saved state is
 # the one the OLD censoring structure shaped
-s.hs$setResponse(s.hs$data@y, status = status.hs2)
+s.hs$setResponse(dbarts:::dataResponse(s.hs$data), status = status.hs2)
 hs.file <- tempfile(fileext = ".rds")
 saveRDS(s.hs, hs.file)
 s.reloaded <- readRDS(hs.file)
@@ -558,7 +578,7 @@ unlink(hs.file)
 # getPointer re-creates the engine from the CURRENT status and installs the
 # stored state into it
 lat.hs <- s.reloaded$getLatents()
-y.hs <- s.hs$data@y
+y.hs <- dbarts:::dataResponse(s.hs$data)
 # a row censored when the state was stored and an event after it keeps its
 # observed log event time: the state has no business overwriting data
 expect_equal(lat.hs[status.hs2 == 1], y.hs[status.hs2 == 1])
@@ -1136,12 +1156,20 @@ for (door in names(onceDoors)) {
     info = door
   )
   expect_identical(
-    sampler$data@status,
+    dbarts:::dataStatus(sampler$data),
     onceStatus[rows],
     info = door
   )
-  expect_identical(sampler$data@y, log(onceTime)[rows], info = door)
-  expect_identical(sampler$data@offset, onceOffset[rows], info = door)
+  expect_identical(
+    dbarts:::dataResponse(sampler$data),
+    log(onceTime)[rows],
+    info = door
+  )
+  expect_identical(
+    dbarts:::dataOffset(sampler$data),
+    onceOffset[rows],
+    info = door
+  )
 }
 # a gaussian fit and a hazard fit read it once as well
 subsetDraws <- list()
@@ -1157,9 +1185,9 @@ plainOnce <- dbarts(
 expect_identical(length(subsetDraws), 1L)
 rows <- as.integer(dbarts:::dataPredictors(plainOnce$data)[, "id"])
 expect_identical(rows, subsetDraws[[1L]])
-expect_identical(plainOnce$data@y, log(onceTime)[rows])
-expect_identical(plainOnce$data@weights, onceWeights[rows])
-expect_identical(plainOnce$data@offset, onceOffset[rows])
+expect_identical(dbarts:::dataResponse(plainOnce$data), log(onceTime)[rows])
+expect_identical(dbarts:::dataWeights(plainOnce$data), onceWeights[rows])
+expect_identical(dbarts:::dataOffset(plainOnce$data), onceOffset[rows])
 subsetDraws <- list()
 hazardOnce <- dbarts(
   onceX,
@@ -1220,7 +1248,7 @@ chainTransforms <- function(sampler) {
   )[, c("response.shift", "response.scale"), drop = FALSE]
 }
 expectObservedTransform <- function(sampler, offset, info) {
-  bounds <- range(sampler$data@y - offset)
+  bounds <- range(dbarts:::dataResponse(sampler$data) - offset)
   transforms <- chainTransforms(sampler)
   expect_identical(transforms[1L, ], transforms[2L, ], info = info)
   expect_equal(
@@ -1241,7 +1269,10 @@ for (case in names(rangeOffsets)) {
   latents <- matrix(sampler$getLatents(), n)
   censored <- rangeStatus == 0L
   # each chain holds its own drawn times, above the observed ones
-  expect_true(all(latents[censored, ] > sampler$data@y[censored]), info = case)
+  expect_true(
+    all(latents[censored, ] > dbarts:::dataResponse(sampler$data)[censored]),
+    info = case
+  )
   expect_false(
     identical(range(latents[, 1L] - offset), range(latents[, 2L] - offset)),
     info = case
@@ -1283,7 +1314,10 @@ for (case in names(rangeOffsets)) {
 offset <- rangeOffsets[[2L]]
 lone <- which.max(log(exp(log.t)) - offset)
 sampler <- rangeSampler(NULL, replace(rep(1L, n), lone, 0L))
-expect_true(all(matrix(sampler$getLatents(), n)[lone, ] > sampler$data@y[lone]))
+expect_true(all(
+  matrix(sampler$getLatents(), n)[lone, ] >
+    dbarts:::dataResponse(sampler$data)[lone]
+))
 sampler$setOffset(offset, updateScale = TRUE)
 expectObservedTransform(sampler, offset, "one censored row")
 

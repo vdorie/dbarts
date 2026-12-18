@@ -254,9 +254,12 @@ expect_error(sampler$setSigma(2), "variance forest owns the residual scale")
 # a re-anchoring response or offset swap restates the scale leaf and the drawn
 # surface on the new working scale, so both flavors are taken here as they are
 # under the gaussian family
-expect_silent(sampler$setResponse(sampler$data@y, updateScale = TRUE))
+expect_silent(sampler$setResponse(
+  dbarts:::dataResponse(sampler$data),
+  updateScale = TRUE
+))
 expect_silent(sampler$setOffset(rep(0.1, n), updateScale = TRUE))
-sampler$setResponse(sampler$data@y, updateScale = FALSE)
+sampler$setResponse(dbarts:::dataResponse(sampler$data), updateScale = FALSE)
 sampler$setOffset(rep(0.1, n), updateScale = FALSE)
 
 # aft's own refusals stand: the declined user weight channel is what frees the
@@ -304,7 +307,7 @@ res.a <- samp.a$run(100L, 100L)
 
 samp.g <- dbarts(
   x,
-  samp.a$data@y,
+  dbarts:::dataResponse(samp.a$data),
   control = control.seeded,
   variance = TRUE,
   n.trees = 25L
@@ -312,7 +315,7 @@ samp.g <- dbarts(
 expect_identical(samp.g$model@family, "gaussian")
 res.g <- samp.g$run(100L, 100L)
 # the engine's own family: aft imputes a latent log-time per row, all observed
-expect_identical(samp.a$getLatents(), samp.a$data@y)
+expect_identical(samp.a$getLatents(), dbarts:::dataResponse(samp.a$data))
 
 expect_identical(res.g$train, res.a$train)
 expect_identical(res.g$variance, res.a$variance)

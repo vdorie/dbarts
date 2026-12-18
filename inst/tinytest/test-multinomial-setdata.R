@@ -68,13 +68,13 @@ expect_identical(a$run(), b$run())
 # --- the record ---------------------------------------------------------------
 expect_identical(dim(a$run(0L, 3L)$train), c(45L, K, 3L))
 expect_identical(dim(a$run(0L, 3L)$test), c(12L, K, 3L))
-expect_identical(a$data@counts, d2$counts)
+expect_identical(dbarts:::dataCounts(a$data), d2$counts)
 expect_identical(
-  a$data@y,
+  dbarts:::dataResponse(a$data),
   as.double(rowSums(d2$counts))
 )
 expect_false(a$data@counts.as.factor)
-expect_identical(a$data@offset.category, d2$offset)
+expect_identical(dbarts:::dataCategoryOffset(a$data), d2$offset)
 expect_identical(dim(a$predict(x.test, offset.test)), c(12L, K, 6L))
 s <- fromFactor()
 invisible(s$run(0L, 2L))
@@ -97,7 +97,10 @@ invisible(ordered$run(2L, 2L))
 invisible(reordered$run(2L, 2L))
 ordered$setData(data2)
 reordered$setData(dataPermuted)
-expect_identical(reordered$data@counts, ordered$data@counts)
+expect_identical(
+  dbarts:::dataCounts(reordered$data),
+  dbarts:::dataCounts(ordered$data)
+)
 expect_identical(reordered$run(), ordered$run())
 
 # --- the saved draws, across another n and a grid that moves splits ---------
@@ -121,7 +124,7 @@ expect_identical(s$predict(x.test, offset.test), before)
 s <- dbarts(data2, family = "multinomial", control = control, n.trees = 8L)
 s$setData(dbartsData(d1$x[-5L, ], counts = d1$counts[-5L, ], test = x.test))
 expect_null(s$data@offset.category.test)
-expect_null(s$data@offset.category)
+expect_null(dbarts:::dataCategoryOffset(s$data))
 expect_silent(s$setTestPredictor(x.test[1:7, ]))
 expect_identical(dim(s$run(0L, 2L)$test), c(7L, K, 2L))
 
@@ -134,8 +137,8 @@ serialized <- tempfile(fileext = ".rds")
 saveRDS(s, serialized)
 restored <- readRDS(serialized)
 unlink(serialized)
-expect_identical(restored$data@counts, d2$counts)
-expect_identical(restored$data@offset.category, d2$offset)
+expect_identical(dbarts:::dataCounts(restored$data), d2$counts)
+expect_identical(dbarts:::dataCategoryOffset(restored$data), d2$offset)
 expect_identical(restored$data@offset.category.test, offset.test)
 expect_identical(
   restored$predict(x.test, offset.test),
@@ -241,7 +244,7 @@ refusedUntouched(
   "do not support a flat offset"
 )
 # a J < K matrix past the R checks is refused at the bridge, at both doors
-short <- s$data
+short <- dbarts:::engineData(s$data)
 short@counts <- short@counts[, 1:2]
 refusedUntouched(
   function() {
@@ -290,13 +293,13 @@ invisible(byLabel$run(2L, 2L))
 invisible(byCount$run(2L, 2L))
 byLabel$setData(dbartsData(d2$x, labels2))
 byCount$setData(dbartsData(d2$x, counts = oneHot(labels2)))
-expect_identical(byLabel$data@counts, oneHot(labels2))
-expect_identical(byLabel$data@y, rep(1, 45L))
+expect_identical(dbarts:::dataCounts(byLabel$data), oneHot(labels2))
+expect_identical(dbarts:::dataResponse(byLabel$data), rep(1, 45L))
 expect_true(byLabel$data@counts.as.factor)
 expect_identical(byLabel$run(), byCount$run())
 # a character response is labels too
 byLabel$setData(dbartsData(d2$x, as.character(labels2)))
-expect_identical(byLabel$data@counts, oneHot(labels2))
+expect_identical(dbarts:::dataCounts(byLabel$data), oneHot(labels2))
 # creation from a factor data object: its levels are the categories, and it
 # builds the sampler the factor handed to dbarts() directly builds
 viaData <- dbarts(
@@ -306,18 +309,23 @@ viaData <- dbarts(
   n.trees = 8L
 )
 direct <- fromFactor()
-expect_identical(viaData$data@counts, direct$data@counts)
+expect_identical(
+  dbarts:::dataCounts(viaData$data),
+  dbarts:::dataCounts(direct$data)
+)
 expect_identical(viaData$data, direct$data)
 expect_true(viaData$data@counts.as.factor)
 expect_identical(viaData$run(), direct$run())
 expect_identical(
   colnames(
-    dbarts(
-      dbartsData(d1$x, factor(labels, levels = rev(categories))),
-      family = "multinomial",
-      control = control,
-      n.trees = 8L
-    )$data@counts
+    dbarts:::dataCounts(
+      dbarts(
+        dbartsData(d1$x, factor(labels, levels = rev(categories))),
+        family = "multinomial",
+        control = control,
+        n.trees = 8L
+      )$data
+    )
   ),
   rev(categories)
 )

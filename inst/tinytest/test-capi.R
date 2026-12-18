@@ -1648,7 +1648,7 @@ binaryFit <- dbarts(
   control = binomialControl,
   n.trees = 5L
 )
-binomialData <- binaryFit$data
+binomialData <- dbarts:::engineData(binaryFit$data)
 binomialData@counts <- cbind(rep(1L, n), rep(2L, n))
 binomialData@y <- rep(3, n)
 ptrBinomial <- .Call(

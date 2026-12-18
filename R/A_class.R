@@ -1046,6 +1046,13 @@ methods::setClass(
     # the caller's data frame or list, whole, on an object that keeps its frame
     # (dbartsData(formula, data) with keep.data = TRUE); NULL on every other
     frame = "ANY",
+    # the model frame the data a sampler holds are kept in: one data frame of
+    # the response, the predictors the frame holds, '(weights)', '(offset)',
+    # '(status)' and '(offset.category)'; NULL on every other kind of object
+    model.frame = "ANY",
+    # the sparse columns of a sparse-bearing design, one dgCMatrix, beside a
+    # model frame that holds the dense ones; NULL on every other
+    x.sparse = "ANY",
     # the positions, in the frame handed over, of the rows kept after 'subset'
     # and the na.action, in order, repeats and a padded NA included; NULL when
     # every row is kept in order
@@ -1103,6 +1110,8 @@ methods::setClass(
 
     testUsesRegularOffset = NA,
     frame = NULL,
+    model.frame = NULL,
+    x.sparse = NULL,
     rows = NULL,
     rows.total = NULL,
     frame.columns = NULL,
@@ -1114,6 +1123,14 @@ methods::setValidity("dbartsData", function(object) {
   if (dataKeepsFrame(object)) {
     return(validateFrameKeepingData(object))
   }
+  if (dataHoldsModelFrame(object)) {
+    fault <- validateModelFrameData(object)
+    return(if (is.null(fault)) validateBlockData(engineData(object)) else fault)
+  }
+  validateBlockData(object)
+})
+
+validateBlockData <- function(object) {
   fault <- validateBlockSlotTypes(object)
   if (!is.null(fault)) {
     return(fault)
@@ -1354,7 +1371,7 @@ methods::setValidity("dbartsData", function(object) {
   }
 
   TRUE
-})
+}
 
 # An unordered-factor predictor in sparse form (the Matrix package's naming
 # convention): rows listed in i carry the level coded in values, every

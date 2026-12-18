@@ -43,8 +43,14 @@ for (given in list(
 )) {
   aft <- makeAft()
   aft$setResponse(given)
-  expect_identical(aft$data@y, reference$data@y)
-  expect_identical(aft$data@status, reference$data@status)
+  expect_identical(
+    dbarts:::dataResponse(aft$data),
+    dbarts:::dataResponse(reference$data)
+  )
+  expect_identical(
+    dbarts:::dataStatus(aft$data),
+    dbarts:::dataStatus(reference$data)
+  )
   # the sampler goes on from the same state as a call in log times
   expect_identical(
     aft$run(3L, 2L)$train,
@@ -56,15 +62,18 @@ for (given in list(
   )
 }
 # the times are logged, so the sampler's response is not the raw times
-expect_false(isTRUE(all.equal(reference$data@y, newTime)))
+expect_false(isTRUE(all.equal(dbarts:::dataResponse(reference$data), newTime)))
 
 # a status beside a response that carries its own is refused, and so are
 # creation's checks, and a refused call leaves the sampler as it was
 aft <- makeAft()
-before <- list(y = aft$data@y, status = aft$data@status)
+before <- list(
+  y = dbarts:::dataResponse(aft$data),
+  status = dbarts:::dataStatus(aft$data)
+)
 unchanged <- function() {
-  expect_identical(aft$data@y, before$y)
-  expect_identical(aft$data@status, before$status)
+  expect_identical(dbarts:::dataResponse(aft$data), before$y)
+  expect_identical(dbarts:::dataStatus(aft$data), before$status)
 }
 expect_error(
   aft$setResponse(Surv(newTime, newStatus), status = newStatus),
@@ -126,8 +135,8 @@ for (wide in list(
 }
 # log times as a vector, with or without a status, are as they were
 aft$setResponse(log(newTime))
-expect_identical(aft$data@y, log(newTime))
-expect_identical(aft$data@status, before$status)
+expect_identical(dbarts:::dataResponse(aft$data), log(newTime))
+expect_identical(dbarts:::dataStatus(aft$data), before$status)
 
 # ---- hazard: the response is the per-period event rows ----
 hazard <- dbarts(
@@ -137,7 +146,7 @@ hazard <- dbarts(
   control = control,
   n.trees = 5L
 )
-hazardRows <- hazard$data@y
+hazardRows <- dbarts:::dataResponse(hazard$data)
 hazardMessage <- paste0(
   "$setResponse: a hazard sampler's response is its per-period event rows, ",
   "one for each subject and period at risk, so it takes no Surv or (time, ",
@@ -151,12 +160,12 @@ for (given in list(
   data.frame(time, status, status)
 )) {
   expect_error(hazard$setResponse(given), hazardMessage, fixed = TRUE)
-  expect_identical(hazard$data@y, hazardRows)
+  expect_identical(dbarts:::dataResponse(hazard$data), hazardRows)
 }
 # its own rows are taken
 flipped <- 1 - hazardRows
 hazard$setResponse(flipped)
-expect_identical(hazard$data@y, flipped)
+expect_identical(dbarts:::dataResponse(hazard$data), flipped)
 
 # ---- other samplers keep the wording they had ----
 gauss <- dbarts(x, rnorm(n), control = control, n.trees = 5L)

@@ -257,21 +257,24 @@ expect_false(dbarts:::samplerCarriesCounts(sampler))
 # the formula route's data object holds the trials as its y, the pair as its
 # counts
 expect_identical(
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   as.double(trials)
 )
-expect_identical(unname(sampler$data@counts), unname(counts))
+expect_identical(unname(dbarts:::dataCounts(sampler$data)), unname(counts))
 invisible(sampler$run())
 # a successes vector against the trials held, or the pair
 fewer <- pmin(bnm$k, 1L)
 sampler$setResponse(fewer)
-expect_identical(unname(sampler$data@counts[, 1L]), as.integer(fewer))
 expect_identical(
-  as.double(sampler$data@y),
+  unname(dbarts:::dataCounts(sampler$data)[, 1L]),
+  as.integer(fewer)
+)
+expect_identical(
+  as.double(dbarts:::dataResponse(sampler$data)),
   as.double(trials)
 )
 sampler$setResponse(cbind(bnm$k, bnm$f))
-expect_identical(unname(sampler$data@counts), unname(counts))
+expect_identical(unname(dbarts:::dataCounts(sampler$data)), unname(counts))
 expect_error(
   sampler$setResponse(trials + 1L),
   "hold more successes than trials"
@@ -290,7 +293,7 @@ sampler$setTestPredictor(X[1:3, , drop = FALSE])
 expect_identical(length(sampler$predict(X[1:3, , drop = FALSE])), 3L)
 # setData takes the successes and failures, the number of rows free
 sampler$setData(dbarts::dbartsData(X[1:20, ], counts = counts[1:20, ]))
-expect_identical(nrow(sampler$data@counts), 20L)
+expect_identical(nrow(dbarts:::dataCounts(sampler$data)), 20L)
 expect_error(
   sampler$setData(dbarts::dbartsData(X, as.double(bnm$k > 0))),
   "a binomial sampler's data carry its response as the n x 2 counts"
@@ -362,7 +365,7 @@ expect_null(onceKeys[["binomialZeroTrials"]])
 seen <- zeroWarnings(setter$setResponse(emptied))
 expect_identical(length(seen), 1L)
 expect_true(grepl(message, seen, fixed = TRUE))
-expect_identical(unname(setter$data@counts), unname(emptied))
+expect_identical(unname(dbarts:::dataCounts(setter$data)), unname(emptied))
 expect_identical(zeroWarnings(setter$setResponse(emptied)), character())
 
 # $setData, from a key not yet spent
@@ -714,8 +717,8 @@ ordinalFromMatrix <- quietly(dbarts::dbarts(
   n.trees = 3L
 ))
 expect_identical(
-  ordinalFromMatrix$data@y,
-  ordinalFromVector$data@y
+  dbarts:::dataResponse(ordinalFromMatrix$data),
+  dbarts:::dataResponse(ordinalFromVector$data)
 )
 expect_identical(
   ordinalFromMatrix$data@response.levels,
@@ -1197,7 +1200,10 @@ matrixed <- quietly(dbarts::dbarts(
   family = binomial,
   n.trees = 5L
 ))
-expect_identical(framed$data@counts, matrixed$data@counts)
+expect_identical(
+  dbarts:::dataCounts(framed$data),
+  dbarts:::dataCounts(matrixed$data)
+)
 rm(framed, matrixed)
 rm(entry, refusal)
 

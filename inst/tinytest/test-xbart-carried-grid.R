@@ -113,7 +113,7 @@ expect_identical(
 X <- as.matrix(frame[c("x1", "x2")])
 fitMatrix <- dbarts(X, frame$y, n.cuts = 25L, control = run())
 invisible(fitMatrix$run(0L, 2L))
-edited <- fitMatrix$data
+edited <- dbarts:::engineData(fitMatrix$data)
 edited@x[, 1L] <- edited@x[, 1L] * 10
 X[, 1L] <- X[, 1L] * 10
 expect_false(identical(xb(edited), xb(dbartsData(X, frame$y, n.cuts = 25L))))

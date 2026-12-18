@@ -315,7 +315,7 @@ for (leaf in c("linear", "gp")) {
 # new(), dbarts() and bart() handed that data object take its record, where a
 # fresh object of the same values derives another
 holder <- holderOf()
-carried <- holder$data
+carried <- dbarts:::engineData(holder$data)
 doors <- list(
   new = new("dbartsSampler", holder$control, holder$model, carried),
   dbarts = dbarts::dbarts(
@@ -684,15 +684,18 @@ for (record in list(fits, list(lapply(fits[[1L]], unname)))) {
 # one renamed is refused (dec-B478)
 variants <- list(
   reordered = function(data) {
+    data <- dbarts:::engineData(data)
     data@x <- data@x[, c("b", "a")]
     data
   },
   unnamed = function(data) {
+    data <- dbarts:::engineData(data)
     colnames(data@x) <- NULL
     data
   }
 )
 renamedData <- function(data) {
+  data <- dbarts:::engineData(data)
   colnames(data@x) <- c("c", "d")
   data
 }
@@ -757,7 +760,7 @@ for (columns in list(c(1L, 3L), 2:1)) {
   )
 }
 byName <- make(leaf.prior = linear(columns = c("a", "b")))
-stripped <- byName$data
+stripped <- dbarts:::engineData(byName$data)
 stripped@x <- unname(stripped@x[, c("b", "a")])
 # the grids are the columns' in their old order; only the standardization
 # is under test
@@ -771,7 +774,7 @@ expect_identical(
   )),
   freshOn(unname(x[, c("b", "a")]), 1:2)
 )
-named <- byPosition$data
+named <- dbarts:::engineData(byPosition$data)
 named@x <- named@x[, c(2L, 1L, 3L)]
 colnames(named@x) <- c("b", "a", "c")
 named@cutPoints <- NULL
@@ -873,7 +876,7 @@ namedCarrier <- make(
   data = `colnames<-`(unnamed, c("a", "b", "x")),
   leaf.prior = linear(columns = 2:3)
 )
-renamed <- namedCarrier$data
+renamed <- dbarts:::engineData(namedCarrier$data)
 renamed@x <- repeated
 renamed@cutPoints <- NULL
 fromNamed <- dbarts::dbarts(

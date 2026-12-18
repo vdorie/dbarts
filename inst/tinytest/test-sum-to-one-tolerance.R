@@ -27,7 +27,7 @@ create <- function(control = sampler$control, model = sampler$model) {
     dbarts:::C_dbarts_bartcore_create,
     control,
     model,
-    sampler$data,
+    dbarts:::engineData(sampler$data),
     "",
     NULL,
     NULL

@@ -145,7 +145,7 @@ expect_identical(refusal(fit(zBoth)), infiniteText(3L))
 # the engine's text where a fit reaches it through a data object directly,
 # its standardization derived
 base <- make(z)
-infiniteData <- base$data
+infiniteData <- dbarts:::engineData(base$data)
 infiniteData@x[n, "z"] <- Inf
 infiniteData@standardization <- NULL
 expect_identical(
@@ -366,7 +366,7 @@ gpSaved <- dbarts::dbarts(
   n.trees = 10L
 )
 invisible(gpSaved$run())
-held <- gpSaved$data
+held <- dbarts:::engineData(gpSaved$data)
 held@x[5L, "z"] <- 1e308
 expect_identical(
   refusal(gpSaved$setData(held)),

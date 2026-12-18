@@ -49,7 +49,10 @@ expect_identical(
   viaBart(frame)$yhat.train,
   viaBart(counts)$yhat.train
 )
-expect_identical(viaDbarts(frame)$data@counts, viaDbarts(counts)$data@counts)
+expect_identical(
+  dbarts:::dataCounts(viaDbarts(frame)$data),
+  dbarts:::dataCounts(viaDbarts(counts)$data)
+)
 
 # a one-column character matrix is its labels
 labelMatrix <- matrix(labels, ncol = 1L)
@@ -58,8 +61,8 @@ expect_identical(
   viaBart(labels)$yhat.train
 )
 expect_identical(
-  viaDbarts(labelMatrix)$data@counts,
-  viaDbarts(labels)$data@counts
+  dbarts:::dataCounts(viaDbarts(labelMatrix)$data),
+  dbarts:::dataCounts(viaDbarts(labels)$data)
 )
 expect_true(viaDbarts(labelMatrix)$data@counts.as.factor)
 

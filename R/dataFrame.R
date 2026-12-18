@@ -316,7 +316,7 @@ validateBlockSlotTypes <- function(object) {
     return("'y' must be numeric")
   }
   for (name in c("weights", "offset")) {
-    value <- methods::slot(object, name)
+    value <- dataStandIn(object, name)
     if (!is.null(value) && !is.numeric(value)) {
       return(paste0("'", name, "' must be null or numeric"))
     }
@@ -326,7 +326,7 @@ validateBlockSlotTypes <- function(object) {
 
 validateFrameKeepingData <- function(object) {
   for (name in c("x", "y")) {
-    if (!inherits(methods::slot(object, name), "dbartsStandIn")) {
+    if (!inherits(dataStandIn(object, name), "dbartsStandIn")) {
       return(paste0(
         "'",
         name,
@@ -335,7 +335,7 @@ validateFrameKeepingData <- function(object) {
     }
   }
   for (name in c("weights", "offset")) {
-    value <- methods::slot(object, name)
+    value <- dataStandIn(object, name)
     if (!is.null(value) && !inherits(value, "dbartsStandIn")) {
       return(paste0(
         "'",
@@ -358,6 +358,40 @@ validateFrameKeepingData <- function(object) {
   TRUE
 }
 
+## What the data a sampler holds must be: stand-ins in the four slots, the
+## one in x carrying the layout, a model frame whose columns are as long as
+## its response, and the slots the frame holds empty.
+validateModelFrameData <- function(object) {
+  for (name in c("x", "y")) {
+    if (!inherits(dataStandIn(object, name), "dbartsStandIn")) {
+      return(paste0(
+        "'",
+        name,
+        "' must be a stand-in on data that hold a frame"
+      ))
+    }
+  }
+  frame <- object@model.frame
+  if (!is.data.frame(frame) || length(frame) < 1L) {
+    return("'model.frame' must be a data frame")
+  }
+  numObservations <- nrow(frame)
+  for (name in names(frame)) {
+    if (NROW(frame[[name]]) != numObservations) {
+      return(paste0("'model.frame' column '", name, "' has the wrong length"))
+    }
+  }
+  if (is.null(attr(dataStandIn(object, "x"), "layout", exact = TRUE))) {
+    return("'x' must carry the layout of the model frame")
+  }
+  for (name in c("counts", "status", "offset.category")) {
+    if (!is.null(methods::slot(object, name))) {
+      return(paste0("'", name, "' is held in the model frame"))
+    }
+  }
+  NULL
+}
+
 ## The block-holding object a frame-keeping one stands for: dbartsData()'s own
 ## formula branch run again on the stored frame, with the frozen variables, the
 ## kept positions as 'subset' and every row kept as it stands (the na.action
@@ -367,6 +401,9 @@ validateFrameKeepingData <- function(object) {
 ## build, and are not given again. Any other object passes as it is.
 resolveDataObject <- function(object) {
   refuseObjectSavedBy09x(object)
+  if (inherits(object, "dbartsData") && dataHoldsModelFrame(object)) {
+    return(engineData(object))
+  }
   if (!inherits(object, "dbartsData") || !dataKeepsFrame(object)) {
     return(object)
   }
@@ -390,9 +427,7 @@ resolveDataObject <- function(object) {
     eval(as.call(c(list(quoteInNamespace(dbartsData)), arguments)), held),
     warning = function(w) invokeRestart("muffleWarning")
   )
-  for (name in c("x", "y", "weights", "offset", "varTypes")) {
-    methods::slot(object, name) <- methods::slot(rebuilt, name)
-  }
+  object <- copyBlockSlots(object, rebuilt)
   rowNames <- object@rowNames
   train <- if (is.null(rowNames$train)) {
     rebuilt@rowNames$train
@@ -430,6 +465,9 @@ nobs.dbartsData <- function(object, ...) {
 model.frame.dbartsData <- function(formula, ...) {
   object <- formula
   refuseObjectSavedBy09x(object)
+  if (dataHoldsModelFrame(object)) {
+    return(decodeHeldFrame(object))
+  }
   if (!dataKeepsFrame(object)) {
     return(decodeBlockFrame(object))
   }
@@ -488,7 +526,7 @@ model.frame.dbartsData <- function(formula, ...) {
 ## with the response put back, so that model.response() reads it, and is not
 ## given where no formula was or a column the formula does not name was added
 ## (a hazard fit's period).
-decodeBlockFrame <- function(object) {
+decodeBlockFrame <- function(object, hazard = FALSE) {
   y <- dataResponse(object)
   response <- decodedResponse(object)
   x <- dataPredictors(object)
@@ -496,6 +534,14 @@ decodeBlockFrame <- function(object) {
   terms <- attr(x, "terms")
   classes <- attr(terms, "dataClasses")
   label <- dataResponseLabel(object)
+  # a hazard fit's response holds the 0/1 events, named as survSplit() names
+  # them, and its period is a term of the binary model
+  extra <- character()
+  if (hazard) {
+    label <- hazardResponseName(label)
+    extra <- "period"
+    response <- y
+  }
   frame <- data.frame(row.names = seq_len(NROW(y)))
   frame[[if (is.null(label)) "y" else label]] <- response
   labels <- attr(x, "term.labels", exact = TRUE)
@@ -517,6 +563,8 @@ decodeBlockFrame <- function(object) {
     }
     if (length(parts) > 0L && !term %in% names(predictors)) {
       frame[[term]] <- joinedTermColumns(x, predictors, parts, term)
+    } else if (identical(unname(classes[term]), "character")) {
+      frame[[term]] <- as.character(frame[[term]])
     }
     placed <- c(placed, parts)
     if (term %in% formulaLabels) {
@@ -535,17 +583,20 @@ decodeBlockFrame <- function(object) {
   if (
     !is.null(terms) &&
       !is.null(label) &&
-      all(names(predictors) %in% described)
+      all(setdiff(names(predictors), extra) %in% described)
   ) {
     sparse <- setdiff(
       names(frame)[vapply(frame, isS4, NA)],
       c(label, attr(terms, "term.labels"))
     )
-    attr(frame, "terms") <- termsWithSparse(
-      termsWithResponse(terms, label),
-      label,
-      sparse
-    )
+    kept <- termsWithResponse(terms, label)
+    if (length(extra) > 0L) {
+      attr(kept, "dataClasses") <- c(
+        structure("numeric", names = label),
+        attr(kept, "dataClasses")[-1L]
+      )
+    }
+    attr(frame, "terms") <- termsWithSparse(kept, label, c(extra, sparse))
   }
   attr(frame, "na.action") <- object@na.action
   frame
@@ -609,6 +660,9 @@ decodedResponse <- function(object) {
   )
   if (!is.null(object@counts)) {
     response <- object@counts
+  }
+  if (!is.null(object@status)) {
+    response <- survival::Surv(exp(y), object@status)
   }
   if (!is.null(attr(object, "survivalStatus", exact = TRUE))) {
     response <- survival::Surv(
@@ -692,6 +746,11 @@ joinedTermColumns <- function(x, predictors, parts, term) {
   }
   # the block names the one column of an unnamed one-column matrix (a plain
   # matrix, scale(x)) "1", which a frame of lm's leaves unnamed
+  template <- attr(x, "term.templates", exact = TRUE)[[term]]
+  if (!is.null(template)) {
+    attributes(columns) <- c(list(dim = dim(columns)), template$attributes)
+    return(columns)
+  }
   if (identical(suffixes, "1")) {
     return(columns)
   }
@@ -750,4 +809,210 @@ dataResponseLabel <- function(object) {
     ""
   )
   if (first %in% variables || startsWith(first, "(")) NULL else first
+}
+
+## The data a sampler holds, made from a block-holding object: one model frame
+## whose columns are the response as the sampler reads it (a count matrix
+## where the response is counts), each predictor as lm's frame holds it (a
+## matrix term whole under its own column names, a factor as a factor), the
+## matrix interface's matrix whole in a column x, then '(weights)', '(offset)',
+## '(status)' and '(offset.category)' where the object has them. The sparse
+## columns of a mixed design stay beside it in one dgCMatrix. A sampler's own
+## data are taken as they are. `hazard` names the response by the Surv() call's
+## status.
+samplerFrameData <- function(block, hazard = FALSE) {
+  if (dataHoldsModelFrame(block)) {
+    return(block)
+  }
+  numObservations <- dataNumObservations(block)
+  counts <- dataCounts(block)
+  label <- dataResponseLabel(block)
+  name <- if (hazard) {
+    hazardResponseName(label)
+  } else if (is.null(label)) {
+    "y"
+  } else {
+    label
+  }
+  built <- predictorColumns(dataPredictors(block), numObservations)
+  columns <- list(if (is.null(counts)) dataResponse(block) else counts)
+  names(columns) <- name
+  columns <- c(columns, built$columns)
+  extras <- list(
+    "(weights)" = dataWeights(block),
+    "(offset)" = dataOffset(block),
+    "(offset.category)" = dataCategoryOffset(block),
+    "(status)" = dataStatus(block)
+  )
+  columns <- c(columns, extras[!vapply(extras, is.null, NA)])
+  frame <- structure(
+    columns,
+    class = "data.frame",
+    row.names = .set_row_names(numObservations)
+  )
+  layout <- built$layout
+  layout$hazard <- hazard
+  holdModelFrame(block, frame, built$sparse, built$record, layout)
+}
+
+## What model.frame() returns of the data a sampler holds: the model's own
+## variables as the frame holds them, the response in its recorded type and
+## levels, a character column back to characters, a matrix term whole, a sparse
+## column sparse, and the matrix interface's matrix whole in a column x.
+decodeHeldFrame <- function(object) {
+  layout <- predictorLayout(object)
+  block <- engineData(object)
+  if (!identical(layout$kind, "matrix")) {
+    return(decodeBlockFrame(block, isTRUE(layout$hazard)))
+  }
+  label <- dataResponseLabel(block)
+  frame <- data.frame(row.names = seq_len(dataNumObservations(block)))
+  frame[[if (is.null(label)) "y" else label]] <- decodedResponse(block)
+  frame <- setFrameColumn(frame, "x", object@model.frame[[layout$column]])
+  if (!is.null(dataWeights(block))) {
+    frame[["(weights)"]] <- dataWeights(block)
+  }
+  if (!is.null(dataOffset(block))) {
+    frame[["(offset)"]] <- dataOffset(block)
+  }
+  attr(frame, "na.action") <- object@na.action
+  frame
+}
+
+## The name of a hazard fit's 0/1 response, as survival::survSplit() names it:
+## the status the Surv() call was written with, or "(event)" where it gave none
+## to name.
+hazardResponseName <- function(label) {
+  call <- if (!is.null(label)) {
+    tryCatch(str2lang(label), error = function(e) NULL)
+  }
+  if (is.call(call)) {
+    arguments <- as.list(call)[-1L]
+    given <- names(arguments)
+    if (is.null(given)) {
+      given <- rep("", length(arguments))
+    }
+    status <- if ("event" %in% given) {
+      arguments[["event"]]
+    } else {
+      unnamed <- arguments[given == ""]
+      if (length(unnamed) %in% 2:3) unnamed[[length(unnamed)]]
+    }
+    if (!is.null(status)) {
+      return(paste(deparse(status, width.cutoff = 500L), collapse = " "))
+    }
+  }
+  "(event)"
+}
+
+## The columns a model frame holds for the engine's predictors `x`, with the
+## record that makes the engine's predictors from them again: the layout and
+## the attributes the predictors carry, and the sparse columns kept beside.
+predictorColumns <- function(x, numObservations) {
+  if (inherits(x, "dgCMatrix")) {
+    return(list(
+      columns = list(x = x),
+      layout = list(kind = "matrix", column = "x"),
+      sparse = NULL,
+      record = list()
+    ))
+  }
+  if (is.matrix(x)) {
+    record <- attributes(x)
+    record <- record[setdiff(names(record), c("dim", "dimnames"))]
+    # the matrix interface's matrix, whatever hand-written attributes it
+    # carries, is held whole; only a design the formula coded is a column each
+    if (is.null(record$terms) && is.null(record$indicator.levels)) {
+      return(list(
+        columns = list(x = x),
+        layout = list(kind = "matrix", column = "x"),
+        sparse = NULL,
+        record = list()
+      ))
+    }
+    # a coded design (the indicator columns of a factor) is one column each
+    names <- colnames(x)
+    if (is.null(names)) {
+      names <- paste0("V", seq_len(ncol(x)))
+    }
+    columns <- lapply(seq_len(ncol(x)), function(j) as.vector(x[, j]))
+    names(columns) <- names
+    return(list(
+      columns = columns,
+      layout = list(kind = "columns", names = names, dimnames = dimnames(x)),
+      sparse = NULL,
+      record = record
+    ))
+  }
+  record <- attributes(x)
+  record <- record[setdiff(names(record), c("names", "class"))]
+  names <- x$columnNames
+  map <- x$map
+  numColumns <- length(map)
+  source <- ifelse(map > 0L, names, NA_character_)
+  part <- integer(numColumns)
+  templates <- attr(x, "term.templates", exact = TRUE)
+  labels <- attr(x, "term.labels", exact = TRUE)
+  walked <- 0L
+  matched <- length(templates) > 0L
+  if (matched) {
+    for (label in labels) {
+      width <- if (label %in% names(templates)) templates[[label]]$width else 1L
+      positions <- walked + seq_len(width)
+      plain <- !label %in% names(templates)
+      if (
+        max(positions) > numColumns ||
+          (plain && !identical(names[positions], label))
+      ) {
+        matched <- FALSE
+        break
+      }
+      if (!plain) {
+        source[positions] <- label
+        part[positions] <- seq_len(width)
+      }
+      walked <- walked + width
+    }
+  }
+  if (!matched) {
+    source <- ifelse(map > 0L, names, NA_character_)
+    part <- integer(numColumns)
+    templates <- NULL
+  }
+  columns <- list()
+  for (j in seq_len(numColumns)) {
+    if (map[j] < 0L || !is.na(match(source[j], names(columns)))) {
+      next
+    }
+    if (part[j] == 0L) {
+      columns[[source[j]]] <- x$dense[[map[j]]]
+    } else {
+      width <- templates[[source[j]]]$width
+      values <- do.call(
+        cbind,
+        lapply(seq_len(width), function(k) {
+          x$dense[[map[j + k - 1L]]]
+        })
+      )
+      attributes(values) <- c(
+        list(dim = dim(values)),
+        templates[[source[j]]]$attributes
+      )
+      columns[[source[j]]] <- values
+    }
+  }
+  rest <- unclass(x)
+  rest <- rest[setdiff(names(rest), c("dense", "sparse", "numObservations"))]
+  list(
+    columns = columns,
+    layout = list(
+      kind = "container",
+      fields = names(x),
+      rest = rest,
+      source = source,
+      part = part
+    ),
+    sparse = if (any(map < 0L)) x$sparse,
+    record = record
+  )
 }

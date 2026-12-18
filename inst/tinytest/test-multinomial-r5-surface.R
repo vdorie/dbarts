@@ -51,12 +51,12 @@ sampler <- dbarts(
 expect_inherits(sampler, "dbartsSampler")
 expect_identical(sampler$model@family, "multinomial")
 expect_false(sampler$control@binary)
-expect_identical(sampler$data@counts, oneHot)
-expect_identical(colnames(sampler$data@counts), levels(labels))
+expect_identical(dbarts:::dataCounts(sampler$data), oneHot)
+expect_identical(colnames(dbarts:::dataCounts(sampler$data)), levels(labels))
 # G1a: y is the TRIALS vector, so every length(data@y) reader stays meaningful
-expect_identical(sampler$data@y, rep(1.0, n))
-expect_identical(length(sampler$data@y), n)
-expect_null(sampler$data@offset.category)
+expect_identical(dbarts:::dataResponse(sampler$data), rep(1.0, n))
+expect_identical(length(dbarts:::dataResponse(sampler$data)), n)
+expect_null(dbarts:::dataCategoryOffset(sampler$data))
 expect_null(sampler$data@offset.category.test)
 
 # --- family gate 1: the degeneracy warning skips a count-carrying object -----
@@ -124,10 +124,13 @@ groupedSampler <- dbarts(
   n.trees = 25L
 )
 expect_identical(
-  groupedSampler$data@y,
+  dbarts:::dataResponse(groupedSampler$data),
   as.double(rowSums(grouped))
 )
-expect_identical(storage.mode(groupedSampler$data@counts), "integer")
+expect_identical(
+  storage.mode(dbarts:::dataCounts(groupedSampler$data)),
+  "integer"
+)
 expect_identical(dim(groupedSampler$run(4L, 8L)$train), c(n, K, 8L))
 
 # --- dbartsSpec reaches the same family through the data object -------------
@@ -327,9 +330,9 @@ set.seed(41)
 swapped <- matrix(0L, n, K, dimnames = list(NULL, levels(labels)))
 swapped[cbind(seq_len(n), sample.int(K, n, replace = TRUE))] <- 1L
 sampler$setResponse(swapped)
-expect_identical(sampler$data@counts, swapped)
+expect_identical(dbarts:::dataCounts(sampler$data), swapped)
 expect_identical(
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   as.double(rowSums(swapped))
 )
 expect_identical(dim(sampler$run(0L, 4L)$train), c(n, K, 4L))
@@ -341,18 +344,18 @@ expect_error(
 )
 # a rejected matrix leaves the sampler untouched
 expect_error(sampler$setResponse(swapped - 1L), "non-negative")
-expect_identical(sampler$data@counts, swapped)
+expect_identical(dbarts:::dataCounts(sampler$data), swapped)
 
 categoryOffset <- matrix(rnorm(n * K, 0, 0.3), n, K)
 sampler$setCategoryOffset(categoryOffset)
-expect_identical(sampler$data@offset.category, categoryOffset)
+expect_identical(dbarts:::dataCategoryOffset(sampler$data), categoryOffset)
 categoryTestOffset <- matrix(rnorm(nTest * K, 0, 0.3), nTest, K)
 sampler$setCategoryTestOffset(categoryTestOffset)
 expect_identical(sampler$data@offset.category.test, categoryTestOffset)
 expect_error(sampler$setCategoryOffset(matrix(0.0, n, K + 1L)), "3 categories")
 expect_error(sampler$setCategoryOffset(matrix(NA_real_, n, K)), "finite")
 sampler$setCategoryOffset(NULL)
-expect_null(sampler$data@offset.category)
+expect_null(dbarts:::dataCategoryOffset(sampler$data))
 sampler$setCategoryTestOffset(NULL)
 expect_null(sampler$data@offset.category.test)
 
@@ -536,12 +539,15 @@ saveRDS(roundTrip, serialized)
 restored <- readRDS(serialized)
 # the three slots are DATA and ride the object, so re-creation reads them where
 # creation did - there is no reapply step to forget
-expect_identical(restored$data@counts, roundTrip$data@counts)
-expect_identical(restored$data@offset.category, categoryOffset)
+expect_identical(
+  dbarts:::dataCounts(restored$data),
+  dbarts:::dataCounts(roundTrip$data)
+)
+expect_identical(dbarts:::dataCategoryOffset(restored$data), categoryOffset)
 expect_identical(restored$data@offset.category.test, categoryTestOffset)
 expect_identical(
-  restored$data@y,
-  roundTrip$data@y
+  dbarts:::dataResponse(restored$data),
+  dbarts:::dataResponse(roundTrip$data)
 )
 # and the re-created engine replays the same saved forests
 expect_identical(
@@ -561,8 +567,11 @@ unlink(serialized)
 
 # --- copy() carries the response ---------------------------------------------
 duplicate <- roundTrip$copy()
-expect_identical(duplicate$data@counts, roundTrip$data@counts)
-expect_identical(duplicate$data@offset.category, categoryOffset)
+expect_identical(
+  dbarts:::dataCounts(duplicate$data),
+  dbarts:::dataCounts(roundTrip$data)
+)
+expect_identical(dbarts:::dataCategoryOffset(duplicate$data), categoryOffset)
 expect_error(duplicate$setResponse(rep(1.0, n)), "n x K count matrix")
 expect_identical(dim(duplicate$run(0L, 4L)$train), c(n, K, 4L))
 

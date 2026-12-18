@@ -79,8 +79,8 @@ fromFactor <- dbarts(
   control = control,
   n.trees = 5L
 )
-expect_equal(unname(fromFactor$data@counts), expected)
-expect_equal(colnames(fromFactor$data@counts), c("0", "1", "2"))
+expect_equal(unname(dbarts:::dataCounts(fromFactor$data)), expected)
+expect_equal(colnames(dbarts:::dataCounts(fromFactor$data)), c("0", "1", "2"))
 fromCharacter <- dbarts(
   x,
   as.character(codes),
@@ -88,7 +88,10 @@ fromCharacter <- dbarts(
   control = control,
   n.trees = 5L
 )
-expect_identical(fromCharacter$data@counts, fromFactor$data@counts)
+expect_identical(
+  dbarts:::dataCounts(fromCharacter$data),
+  dbarts:::dataCounts(fromFactor$data)
+)
 fromMatrix <- dbarts(
   x,
   expected,
@@ -96,7 +99,7 @@ fromMatrix <- dbarts(
   control = control,
   n.trees = 5L
 )
-expect_equal(unname(fromMatrix$data@counts), expected)
+expect_equal(unname(dbarts:::dataCounts(fromMatrix$data)), expected)
 
 # the other doors a numeric vector could reach: a data object's counts takes a
 # matrix and refuses a vector by name, and a live multinomial sampler's
@@ -114,9 +117,9 @@ for (vector in list(codes, as.double(codes))) {
   )
 }
 fromFactor$setResponse(factor(codes))
-expect_equal(unname(fromFactor$data@counts), expected)
+expect_equal(unname(dbarts:::dataCounts(fromFactor$data)), expected)
 fromFactor$setResponse(as.character(codes))
-expect_equal(unname(fromFactor$data@counts), expected)
+expect_equal(unname(dbarts:::dataCounts(fromFactor$data)), expected)
 expect_error(
   fromFactor$setResponse(matrix(codes, n, 2L)),
   "'counts' must have 3 categories"

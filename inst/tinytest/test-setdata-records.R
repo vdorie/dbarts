@@ -148,13 +148,13 @@ expect_identical(copied$run(0L, 5L), reloaded$run(0L, 5L))
 sampler <- make()
 before <- readerOf(sampler)
 keptBefore <- kept(sampler)
-edited <- sampler$data
+edited <- dbarts:::engineData(sampler$data)
 edited@x[, 1L] <- 2 * x[, 1L]
 sampler$setData(edited)
 expect_identical(readerOf(sampler)$cutPoints, before$cutPoints)
 expect_identical(readerOf(sampler)$standardization, before$standardization)
 expect_identical(kept(sampler), keptBefore)
-edited <- sampler$data
+edited <- dbarts:::engineData(sampler$data)
 edited@y <- 3 * y + 10
 sampler$setData(edited)
 expect_identical(readerOf(sampler)$response.range, before$response.range)
@@ -171,7 +171,7 @@ countSampler <- dbarts::dbarts(
   n.trees = 15L
 )
 center <- countSampler$data@response.range
-edited <- countSampler$data
+edited <- dbarts:::engineData(countSampler$data)
 edited@y <- 2 * counts
 countSampler$setData(edited)
 expect_identical(countSampler$data@response.range, center)
@@ -211,7 +211,7 @@ expect_false(identical(fresh$data@response.range, freshCenter))
 # a count record that is no center's is refused naming the slot; one of
 # another width is read by its first number, the center, and recorded as
 # the window the family holds
-edited <- countSampler$data
+edited <- dbarts:::engineData(countSampler$data)
 edited@response.range <- c(2, 2)
 expect_error(
   countSampler$setData(edited),
@@ -268,7 +268,7 @@ student <- dbarts::dbarts(
 invisible(student$run(5L, 4L))
 before <- readerOf(student)$response.range
 keptBefore <- kept(student)
-edited <- student$data
+edited <- dbarts:::engineData(student$data)
 edited@y <- 3 * y + 10
 student$setData(edited)
 expect_identical(readerOf(student)$response.range, before)
@@ -592,7 +592,7 @@ gpSampler <- make(gp(columns = "b"))
 gpKept <- kept(gpSampler)
 expect_silent(gpSampler$setData(gpSampler$data))
 expect_identical(kept(gpSampler), gpKept)
-reordered <- gpSampler$data
+reordered <- dbarts:::engineData(gpSampler$data)
 reordered@x <- reordered@x[n:1, ]
 reordered@y <- reordered@y[n:1]
 expect_silent(gpSampler$setData(reordered))
@@ -778,7 +778,7 @@ fallbacks <- function(expr) {
   length(caught)
 }
 sampler <- make(normal())
-replacement <- sampler$data
+replacement <- dbarts:::engineData(sampler$data)
 replacement@weights <- oneIn
 before <- sampler$data@response.range
 expect_identical(fallbacks(sampler$setData(replacement)), 0L)

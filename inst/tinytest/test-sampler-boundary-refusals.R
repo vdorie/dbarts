@@ -126,7 +126,7 @@ expect_error(
   dbartsData(x, y, offset = replace(numeric(n), 3L, Inf)),
   "'offset' contains non-finite values"
 )
-badData <- sampler$data
+badData <- dbarts:::engineData(sampler$data)
 badData@y <- replace(y, 2L, Inf)
 expect_error(
   .Call(
@@ -141,7 +141,7 @@ expect_error(
   ),
   "\\$setData: response contains non-finite values"
 )
-badData <- sampler$data
+badData <- dbarts:::engineData(sampler$data)
 badData@offset <- replace(numeric(n), 2L, -Inf)
 expect_error(
   .Call(

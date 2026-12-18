@@ -213,7 +213,7 @@ expect_identical(
   expandStatus(statusA)
 )
 yHazardB <- expandStatus(statusB)
-expect_identical(hazardSampler(statusB)$data@y, yHazardB)
+expect_identical(dbarts:::dataResponse(hazardSampler(statusB)$data), yHazardB)
 
 # --- hazard: setResponse ---
 # setResponse draws nothing and the next sweep draws z first, against the

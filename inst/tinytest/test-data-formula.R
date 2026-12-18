@@ -399,7 +399,7 @@ for (door in names(onceDoors)) {
   for (kind in names(onceDraws)) {
     info <- paste(door, kind)
     dataDraws <- list()
-    built <- onceDoors[[door]](onceDraws[[kind]])
+    built <- dbarts:::engineData(onceDoors[[door]](onceDraws[[kind]]))
     expect_identical(length(dataDraws), 1L, info = info)
     drawn <- dataDraws[[1L]]
     rows <- as.integer(built@x[, "id"])
@@ -561,7 +561,7 @@ matrixDoors <- list(
 )
 for (door in names(matrixDoors)) {
   xDraws <- list()
-  built <- matrixDoors[[door]]()
+  built <- dbarts:::engineData(matrixDoors[[door]]())
   expect_identical(length(xDraws), 1L, info = door)
   rows <- as.integer(built@x[, "id"])
   expect_identical(rows, xDraws[[1L]], info = door)

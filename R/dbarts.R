@@ -2433,7 +2433,7 @@ samplePriorPredictive <- function(
   }
   if (trainingRows && is.null(offset.test)) {
     offset.test <- if (isMultinomial) {
-      sampler$data@offset.category
+      dataCategoryOffset(sampler$data)
     } else {
       dataOffset(sampler$data)
     }
@@ -2441,7 +2441,7 @@ samplePriorPredictive <- function(
   if (
     isMultinomial &&
       is.null(offset.test) &&
-      (!is.null(sampler$data@offset.category) ||
+      (!is.null(dataCategoryOffset(sampler$data)) ||
         !is.null(sampler$data@offset.category.test))
   ) {
     stop(
@@ -3502,7 +3502,11 @@ createEngine <- function(
 }
 
 recreatePointer <- function(control, model, data) {
-  createEngine(control, model, checkDerivedRecord(data, model))$pointer
+  createEngine(
+    control,
+    model,
+    engineData(checkDerivedRecord(data, model))
+  )$pointer
 }
 
 ## The refusal of a sampler whose engine is gone and that holds no stored
@@ -3734,7 +3738,7 @@ writeLeafPrior <- function(sampler, ptr, newModel) {
     C_dbarts_bartcore_setModel,
     ptr,
     newModel,
-    sampler$data,
+    engineData(sampler$data),
     sampler$control
   )
   if (
@@ -4006,6 +4010,12 @@ dbartsSampler <- setRefClass(
         tooFewUnitsIn(units)
       )
       .self$pointer <- created$pointer
+      # the data the sampler holds are a model frame from here on; the engine
+      # has read the layout of the object it was made from
+      .self$dataHeld <- samplerFrameData(
+        .self$dataHeld,
+        !is.null(model@hazard.periods)
+      )
       # what the engine holds is the record from here on, written on the
       # sampler's own data object and never on the caller's
       recordDerived(.self, .self$pointer, created$records)
@@ -4562,14 +4572,20 @@ dbartsSampler <- setRefClass(
       oldModel <- model
       selfEnv$model <- newModel
       tryResult <- tryCatch(
-        .Call(C_dbarts_bartcore_setModel, ptr, selfEnv$model, data, control),
+        .Call(
+          C_dbarts_bartcore_setModel,
+          ptr,
+          selfEnv$model,
+          engineData(data),
+          control
+        ),
         error = function(e) {
           selfEnv$model <- oldModel
           e$call <- quote(.Call(
             C_dbarts_bartcore_setModel,
             ptr,
             selfEnv$model,
-            data,
+            engineData(data),
             control
           ))
           e

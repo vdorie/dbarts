@@ -43,7 +43,7 @@ created <- function(model, data, family) {
   )
 }
 withCounts <- function(y, weights) {
-  data <- counts$data
+  data <- dbarts:::engineData(counts$data)
   data@y <- y
   data@weights <- weights
   data
@@ -206,7 +206,7 @@ categories <- dbarts::dbarts(
   n.trees = 5L
 )
 withRows <- function(weights, rowTotal = NULL) {
-  data <- categories$data
+  data <- dbarts:::engineData(categories$data)
   if (!is.null(rowTotal)) {
     data@counts[1L, ] <- c(rowTotal, 0L, 0L)
   }

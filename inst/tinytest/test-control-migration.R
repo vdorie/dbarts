@@ -289,16 +289,16 @@ aftOf <- function(status) {
 expected <- aftOf(rep(1, n))$run()$train
 expect_false(identical(aftOf(status)$run()$train, expected))
 setTo <- aftOf(status)
-expect_identical(setTo$data@status, as.double(status))
+expect_identical(dbarts:::dataStatus(setTo$data), as.double(status))
 expect_null(attr(setTo$control, "bartcore.survival"))
 setTo$setResponse(
-  unname(model.frame(setTo$data)[[1L]]),
+  dbarts:::dataResponse(setTo$data),
   status = rep(1, n)
 )
-expect_identical(setTo$data@status, rep(1, n))
+expect_identical(dbarts:::dataStatus(setTo$data), rep(1, n))
 copies <- twins(setTo, run = FALSE)
 for (twin in copies[c("copy", "reload")]) {
-  expect_identical(twin$data@status, rep(1, n))
+  expect_identical(dbarts:::dataStatus(twin$data), rep(1, n))
   expect_identical(twin$run()$train, expected)
 }
 rm(aftOf, expected, setTo, copies, twin)

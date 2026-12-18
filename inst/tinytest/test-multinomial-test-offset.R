@@ -722,7 +722,10 @@ sampler.nm$setCategoryOffset(
   named(offset[, rev3], c("r", "q", "p")),
   updateState = FALSE
 )
-expect_identical(sampler.nm$data@offset.category[, "p"], offset[, 1L])
+expect_identical(
+  dbarts:::dataCategoryOffset(sampler.nm$data)[, "p"],
+  offset[, 1L]
+)
 sampler.nm$setCategoryTestOffset(
   named(testOffset[, rev3], c("r", "q", "p"))
 )
@@ -742,7 +745,7 @@ expect_error(
 )
 # unnamed stays positional
 sampler.nm$setCategoryOffset(offset, updateState = FALSE)
-expect_equivalent(sampler.nm$data@offset.category, offset)
+expect_equivalent(dbarts:::dataCategoryOffset(sampler.nm$data), offset)
 # synthesized categories are the column positions, so names are ignored, a
 # permutation of the indices included
 sampler.ix <- buildSamplerTestOffset()
@@ -750,7 +753,7 @@ sampler.ix$setCategoryOffset(
   named(offset[, rev3], c("3", "2", "1")),
   updateState = FALSE
 )
-expect_equivalent(sampler.ix$data@offset.category, offset[, rev3])
+expect_equivalent(dbarts:::dataCategoryOffset(sampler.ix$data), offset[, rev3])
 sampler.ix$setCategoryTestOffset(
   named(testOffset, c("a", "b", "c"))
 )

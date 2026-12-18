@@ -101,7 +101,7 @@ expect_error(
 )
 sb <- make(pair, family = binomial)
 sb$setResponse(data.frame(k = 5L - k, f = k))
-expect_equal(unname(sb$data@counts[, 1L]), as.double(5L - k))
+expect_equal(unname(dbarts:::dataCounts(sb$data)[, 1L]), as.double(5L - k))
 
 # xbart and bartBT read the frame as they read its column
 xbartOf <- function(response) {
@@ -145,10 +145,10 @@ local({
   # an aft sampler reads a (time, status) frame as creation does
   aft$setResponse(data.frame(a = frame$a * 2, b = 1 - frame$b))
   expect_identical(
-    unname(model.frame(aft$data)[[1L]]),
+    dbarts:::dataResponse(aft$data),
     log(frame$a * 2)
   )
-  expect_identical(aft$data@status, as.double(1 - frame$b))
+  expect_identical(dbarts:::dataStatus(aft$data), as.double(1 - frame$b))
   expect_error(
     aft$setResponse(cbind(frame, c = frame$b)),
     "an aft sampler's response is a Surv, a two-column (time, status) matrix",

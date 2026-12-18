@@ -369,7 +369,7 @@ aft.fit <- dbarts(
 invisible(aft.fit$run())
 before <- keptDraws(aft.fit)
 aft.fit$setResponse(
-  unname(model.frame(aft.fit$data)[[1L]]) + 0.5,
+  dbarts:::dataResponse(aft.fit$data) + 0.5,
   updateScale = TRUE
 )
 expect_true(worstGap(before, keptDraws(aft.fit)) < 1e-12)

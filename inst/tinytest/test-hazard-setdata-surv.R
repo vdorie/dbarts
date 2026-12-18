@@ -51,7 +51,10 @@ expect_identical(
   dbarts:::dataPredictors(swapped$data),
   dbarts:::dataPredictors(fresh$data)
 )
-expect_identical(swapped$data@y, fresh$data@y)
+expect_identical(
+  dbarts:::dataResponse(swapped$data),
+  dbarts:::dataResponse(fresh$data)
+)
 expect_identical(swapped$data@varTypes, fresh$data@varTypes)
 expect_identical(swapped$run(0L, 4L)$train, fresh$run(0L, 4L)$train)
 
@@ -75,7 +78,7 @@ lateSampler$setData(dbartsData(form, late))
 lateCounts <- findInterval(late$time, periods, left.open = TRUE) + 1L
 lateCounts <- pmin(lateCounts, K)
 expect_equal(nrow(dbarts:::dataPredictors(lateSampler$data)), sum(lateCounts))
-expect_equal(sum(lateSampler$data@y[seq_len(5L * K)]), 0)
+expect_equal(sum(dbarts:::dataResponse(lateSampler$data)[seq_len(5L * K)]), 0)
 expect_equal(
   as.vector(dbarts:::dataPredictors(lateSampler$data)[
     seq_len(5L * K),
@@ -89,7 +92,7 @@ weighted <- sampler$copy()
 w <- rep(c(1, 0, 1), length.out = nrow(second))
 weighted$setData(dbartsData(form, second, weights = w))
 counts <- findInterval(second$time, periods, left.open = TRUE) + 1L
-expect_equal(weighted$data@weights, rep(w, counts))
+expect_equal(dbarts:::dataWeights(weighted$data), rep(w, counts))
 
 # a logistic hazard sampler takes it alike
 logistic <- dbarts(
@@ -136,7 +139,7 @@ expect_error(
 pp <- as.matrix(dbarts:::dataPredictors(sampler$data))
 handBuilt <- pp
 colnames(handBuilt)[ncol(handBuilt)] <- "t"
-given <- dbartsData(handBuilt, sampler$data@y)
+given <- dbartsData(handBuilt, dbarts:::dataResponse(sampler$data))
 expect_error(
   sampler$copy()$setData(given),
   "must be named 'period'.*Surv\\(time, status\\).*family = \"binomial\""
@@ -148,7 +151,7 @@ expect_error(
 # with a named count too, which would otherwise stop on the missing name
 given <- dbartsData(
   handBuilt,
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   n.cuts = c(x1 = 4L, x2 = 4L, t = 3L)
 )
 expect_error(sampler$copy()$setData(given), "must be named 'period'")
@@ -157,14 +160,14 @@ expect_error(
   "must be named 'period'"
 )
 # the same matrix under the name period, and the sampler's own data, stand
-renamedBack <- dbartsData(pp, sampler$data@y)
+renamedBack <- dbartsData(pp, dbarts:::dataResponse(sampler$data))
 expect_silent(sampler$copy()$setData(renamedBack))
 expect_silent(sampler$copy()$setData(sampler$data))
 # and the rows fit as a binary fit, the period a predictor under any name
 expect_silent(
   dbarts(
     handBuilt,
-    sampler$data@y,
+    dbarts:::dataResponse(sampler$data),
     family = "binomial",
     n.trees = 5L,
     control = run()

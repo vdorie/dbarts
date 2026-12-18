@@ -628,7 +628,7 @@ for (kind in c("probit", "ordinal", "hazard.probit")) {
     )
     # a hazard fit's one subject in at time 1 takes one period, one row each
     expect_identical(
-      length(made$value$data@y),
+      length(dbarts:::dataResponse(made$value$data)),
       n,
       info = info
     )
@@ -645,9 +645,9 @@ for (kind in c("probit", "ordinal", "hazard.probit")) {
   values <- dbarts:::dataPredictors(s$data)
   made <- fallbacks(s$setData(dbartsData(
     values,
-    s$data@y,
+    dbarts:::dataResponse(s$data),
     weights = as.double(
-      seq_along(s$data@y) == 1L
+      seq_along(dbarts:::dataResponse(s$data)) == 1L
     )
   )))
   expect_identical(
@@ -902,7 +902,7 @@ hazardFit <- function(
 subjectIn <- function(i) as.double(seq_len(numSubjects) %in% i)
 # the rows in the likelihood: weight 1 and kept by the mask
 rowsInOf <- function(s) {
-  rows <- rep(TRUE, length(s$data@y))
+  rows <- rep(TRUE, length(dbarts:::dataResponse(s$data)))
   if (!is.null(model.frame(s$data)[["(weights)"]])) {
     rows <- rows & model.frame(s$data)[["(weights)"]] != 0
   }
@@ -924,7 +924,7 @@ for (i in c(5L, 1L)) {
   made <- fallbacks(hazardFit(subjectIn(i)))
   expect_identical(made$warnings, oneSubjectOf(numSubjects), info = info)
   expect_identical(
-    length(made$value$data@y),
+    length(dbarts:::dataResponse(made$value$data)),
     180L,
     info = info
   )
@@ -967,7 +967,7 @@ expect_error(
 )
 # a setData that derives counts subjects as creation does
 s <- hazardFit(NULL)
-replacement <- s$data
+replacement <- dbarts:::engineData(s$data)
 replacement@weights <- subjectRows(s, 5L)
 made <- fallbacks(s$setData(replacement, updateStandardization = TRUE))
 expect_identical(made$warnings, oneSubjectOf(numSubjects))
@@ -1027,7 +1027,7 @@ reversed <- rev(seq_along(subject))
 expect_error(
   s$setData(dbartsData(
     values[reversed, ],
-    s$data@y[reversed],
+    dbarts:::dataResponse(s$data)[reversed],
     weights = as.double(subject == 5L)[reversed]
   )),
   paste0("$setData: ", layout("row 1 is at period 5, not 1")),
@@ -1041,7 +1041,7 @@ rowsIn <- as.double(subject %in% 4:5 & seq_along(subject) != first5)[moved]
 expect_error(
   s$setData(dbartsData(
     values[moved, ],
-    s$data@y[moved],
+    dbarts:::dataResponse(s$data)[moved],
     weights = rowsIn
   )),
   paste0(
@@ -1062,7 +1062,7 @@ for (case in list(
   expect_error(
     s$setData(dbartsData(
       outOfOrder,
-      s$data@y
+      dbarts:::dataResponse(s$data)
     )),
     paste0(
       "$setData: ",
@@ -1083,7 +1083,7 @@ expect_identical(recordOf(s), before)
 expect_identical(nrow(dbarts:::dataPredictors(s$data)), 180L)
 movedData <- dbartsData(
   values[moved, ],
-  s$data@y[moved]
+  dbarts:::dataResponse(s$data)[moved]
 )
 expect_error(
   new("dbartsSampler", s$control, s$model, movedData, active = rowsIn),
@@ -1509,7 +1509,7 @@ for (rows in list(twoOfFive, NULL)) {
     "rows in"
   )
   replacement <- hazardOne
-  replacement@weights <- rows
+  dbarts:::dataWeights(replacement) <- rows
   made <- fallbacks(s$setData(replacement, updateStandardization = TRUE))
   expect_identical(
     made$warnings,
@@ -2488,7 +2488,7 @@ for (kind in c(
     twin <- make(kind, w, leafPriorOf(gp))
     rows <- if (kind == "hazard.probit") {
       as.double(
-        seq_along(s$data@y) %% 3L != 0L
+        seq_along(dbarts:::dataResponse(s$data)) %% 3L != 0L
       )
     } else {
       wCall

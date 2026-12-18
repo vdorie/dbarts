@@ -158,7 +158,7 @@ expect_identical(
 # expanded design at the counts that gives, and at the period named as well to
 # one at the single count
 drawsOf <- function(fit, counts, seed = 5L) {
-  d <- fit$data
+  d <- dbarts:::engineData(fit$data)
   link <- fit$model@family
   twin <- dbarts(
     d@x,
@@ -230,7 +230,11 @@ personPeriod <- dbarts:::dataPredictors(hazardFit$data)
 atDoors <- function(value) {
   given <- NULL
   expect_silent(
-    given <- dbartsData(personPeriod, hazardFit$data@y, n.cuts = value),
+    given <- dbartsData(
+      personPeriod,
+      dbarts:::dataResponse(hazardFit$data),
+      n.cuts = value
+    ),
     info = deparse(value)
   )
   if (is.null(given)) {
@@ -278,13 +282,17 @@ fiveFit <- dbarts(
   seed = 5L,
   n.trees = 5L
 )
-fiveFit$setData(dbartsData(personPeriod, hazardFit$data@y, n.cuts = 7L))
+fiveFit$setData(dbartsData(
+  personPeriod,
+  dbarts:::dataResponse(hazardFit$data),
+  n.cuts = 7L
+))
 expect_identical(fiveFit$run(0L, 4L)$train, expected)
 by.hand <- new(
   "dbartsSampler",
   run(seed = 5L),
   seven$model,
-  dbartsData(personPeriod, hazardFit$data@y, n.cuts = 7L)
+  dbartsData(personPeriod, dbarts:::dataResponse(hazardFit$data), n.cuts = 7L)
 )
 expect_identical(by.hand$run(0L, 4L)$train, expected)
 
@@ -292,15 +300,23 @@ expect_identical(by.hand$run(0L, 4L)$train, expected)
 # per predictor only is refused
 plainFit <- dbarts(
   personPeriod,
-  hazardFit$data@y,
+  dbarts:::dataResponse(hazardFit$data),
   control = run(),
   n.trees = 5L
 )
-plainFit$setData(dbartsData(personPeriod, hazardFit$data@y, n.cuts = 7L))
+plainFit$setData(dbartsData(
+  personPeriod,
+  dbarts:::dataResponse(hazardFit$data),
+  n.cuts = 7L
+))
 expect_identical(plainFit$data@n.cuts, rep(7L, 4L))
 expect_error(
   plainFit$setData(
-    dbartsData(personPeriod, hazardFit$data@y, n.cuts = c(7L, 8L, 9L))
+    dbartsData(
+      personPeriod,
+      dbarts:::dataResponse(hazardFit$data),
+      n.cuts = c(7L, 8L, 9L)
+    )
   ),
   "predictor column"
 )
@@ -319,7 +335,7 @@ for (case in names(shortCounts)) {
   expect_silent(
     given <- dbartsData(
       personPeriod,
-      hazardFit$data@y,
+      dbarts:::dataResponse(hazardFit$data),
       n.cuts = shortCounts[[case]][[1L]]
     ),
     info = case

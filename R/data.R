@@ -4075,6 +4075,23 @@ dbartsData <- function(
       }
     }
     x <- makeModelMatrix(predictorFrame)
+    # what a matrix term (poly(), scale(), a matrix variable) was, its columns'
+    # names and attributes, which a sampler's model frame holds it whole by
+    matrixTerms <- vapply(
+      predictorFrame,
+      function(column) is.matrix(column) && !isS4(column),
+      NA
+    )
+    if (any(matrixTerms) && inherits(x, "dbartsMixedMatrix")) {
+      attr(x, "term.templates") <- lapply(
+        predictorFrame[matrixTerms],
+        function(column) {
+          kept <- attributes(column)
+          kept$dim <- NULL
+          list(width = ncol(column), attributes = kept)
+        }
+      )
+    }
     attr(x, "terms") <- predictorTerms(
       modelTerms,
       if (!dataIsMissing) formulaDataNames(data),

@@ -3698,10 +3698,10 @@ predict.bartMultinomial <- function(
     offset,
     rows,
     "offset",
-    if (!is.null(object$fit$data@offset.category)) matrix(0, 1L, object$K)
+    if (!is.null(dataCategoryOffset(object$fit$data))) matrix(0, 1L, object$K)
   )
   if (is.null(offset)) {
-    if (!is.null(object$fit$data@offset.category)) {
+    if (!is.null(dataCategoryOffset(object$fit$data))) {
       stop(
         "'offset' is required on a multinomial fit trained with a category ",
         "offset: the predicted rows are not the training rows, so pass ",

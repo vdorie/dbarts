@@ -550,7 +550,7 @@ expect_equal(
   length(caught(kept$setOffset(offKeep, updateScale = TRUE))$scale),
   1L
 )
-replacement <- kept$data
+replacement <- dbarts:::engineData(kept$data)
 expect_equal(
   length(caught(kept$setData(replacement, updateScale = TRUE))$scale),
   1L
@@ -776,7 +776,7 @@ expect_true(grepl(
 ))
 # setData to such rows: every row, the same one warning
 target <- sampler(y)
-replacement <- target$data
+replacement <- dbarts:::engineData(target$data)
 replacement@weights <- creationCases$one$w
 setDataCaught <- caught(target$setData(replacement, updateScale = TRUE))
 expect_equal(length(setDataCaught$scale), 1L)
@@ -789,7 +789,7 @@ expect_equal(recordedRange(target), range(y))
 # count: the fall back is judged over the rows kept, and said once
 ySameCount <- responseFor("same", countsA, 2)
 countTarget <- sampler(countsA, family = "nbinom")
-countReplacement <- countTarget$data
+countReplacement <- dbarts:::engineData(countTarget$data)
 countReplacement@y <- ySameCount
 countReplacement@weights <- keepRows$same
 countCaught <- caught(
@@ -869,7 +869,7 @@ target <- sampler(
   )
 )
 stored <- target$state
-replacement <- target$data
+replacement <- dbarts:::engineData(target$data)
 replacement@y <- 10 * y + 100
 replacement@weights <- oneIn
 result <- strictly(target$setData(replacement, updateScale = TRUE))
@@ -1420,7 +1420,7 @@ everyRowCenter <- log(sum(countsA) / n)
 viaDbarts <- sampler(countsA, weights = w, family = "nbinom")
 expect_equal(readers(viaDbarts)$response.shift, rowsInCenter, tolerance = 1e-14)
 viaSetData <- sampler(countsA, family = "nbinom")
-withWeights <- viaSetData$data
+withWeights <- dbarts:::engineData(viaSetData$data)
 withWeights@weights <- w
 viaSetData$setData(withWeights, updateScale = TRUE)
 expect_equal(
@@ -1601,7 +1601,7 @@ for (form in names(offsetForms)) {
     control = storing,
     n.trees = 10L
   ))$value
-  replacement <- masked$value$data
+  replacement <- dbarts:::engineData(masked$value$data)
   replacement@weights <- w
   replaced <- caught(target$setData(replacement))
   expect_equal(length(replaced$warnings), 0L, info = form)

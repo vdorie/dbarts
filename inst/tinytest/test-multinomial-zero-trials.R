@@ -167,9 +167,9 @@ sampler <- build(xAll, countsFilled, 11L)
 resetZeroTrialsKey()
 swapped <- countZeroTrialsWarnings(sampler$setResponse(countsEmpty))
 expect_identical(swapped$numWarnings, 1L)
-expect_identical(sampler$data@counts, countsEmpty)
+expect_identical(dbarts:::dataCounts(sampler$data), countsEmpty)
 expect_identical(
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   as.double(rowSums(countsEmpty))
 )
 

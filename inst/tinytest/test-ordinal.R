@@ -163,7 +163,7 @@ expect_equal(ncol(dbarts:::dataPredictors(fit$fit$data)), ncol(x))
 expect_equal(predict(fit, x.test), fit$yhat.test)
 expect_silent(fit$fit$setResponse(as.double(codes)))
 expect_identical(
-  fit$fit$data@y,
+  dbarts:::dataResponse(fit$fit$data),
   as.double(codes)
 )
 expect_silent(fit$fit$setData(dbartsData(x, as.double(codes))))
@@ -322,7 +322,7 @@ sampler <- dbarts(
 )
 expect_equal(sampler$model@family, "ordinal")
 expect_equal(sampler$model@n.categories, 3L)
-expect_equal(range(sampler$data@y), c(1, 3))
+expect_equal(range(dbarts:::dataResponse(sampler$data)), c(1, 3))
 expect_equal(sampler$data@response.levels, lv)
 expect_equal(sampler$model@leaf.scale, 3.0)
 
@@ -405,12 +405,12 @@ expect_error(sampler$setResponse(as.double(codesNew) + 0.5), ordinalRefusal)
 # a refused swap leaves the installed response alone, and a valid one still
 # lands afterwards
 expect_identical(
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   as.double(codesNew)
 )
 sampler$setResponse(as.double(codes))
 expect_identical(
-  sampler$data@y,
+  dbarts:::dataResponse(sampler$data),
   as.double(codes)
 )
 

@@ -256,6 +256,7 @@ matrixBasis <- dbarts::dbarts(
   control = basisControl,
   n.trees = 5L
 )$data
+matrixBasis <- dbarts:::engineData(matrixBasis)
 expect_equal(length(matrixBasis@y), keptBasis)
 expect_equal(nrow(matrixBasis@x), keptBasis)
 expect_equal(
@@ -272,6 +273,7 @@ matrixBasisOmit <- dbarts::dbarts(
   control = basisControl,
   n.trees = 5L
 )$data
+matrixBasisOmit <- dbarts:::engineData(matrixBasisOmit)
 expect_equal(length(matrixBasisOmit@y), nBasis - 2L)
 expect_equal(
   unname(matrixBasisOmit@bases[[2L]]),

@@ -175,5 +175,5 @@ expect_error(
   trialRefusal("$setResponse"),
   fixed = TRUE
 )
-expect_identical(multinomial$data@counts, atTrialCap)
+expect_identical(dbarts:::dataCounts(multinomial$data), atTrialCap)
 multinomial$setResponse(atTrialCap)

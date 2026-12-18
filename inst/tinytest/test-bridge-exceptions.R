@@ -98,7 +98,7 @@ create <- function(source, family) {
     dbarts:::C_dbarts_bartcore_create,
     source$control,
     source$model,
-    source$data,
+    dbarts:::engineData(source$data),
     family,
     NULL,
     NULL

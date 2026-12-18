@@ -335,7 +335,7 @@ expectRecordIsReader(sampler, "setPredictor")
 # the range taken from one response and held while another is handed over
 sampler$setResponse(3 * y + 10, updateScale = TRUE)
 sampler$setResponse(y)
-carried <- sampler$data
+carried <- dbarts:::engineData(sampler$data)
 expect_identical(carried@cutPoints[[2L]], three)
 expect_false(is.null(attr(carried@cutPoints[[1L]], "mass")))
 expect_false(identical(carried@cutPoints[[1L]], created))

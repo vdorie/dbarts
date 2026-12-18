@@ -52,7 +52,7 @@ new.data <- cbind(x = new.x, z = new.z)
 invisible(sampler$setPredictor(new.data))
 
 expect_equal(
-  as.numeric(dbarts:::dataPredictors(sampler$data)),
+  as.numeric(dbarts:::dataPredictorMatrix(sampler$data)),
   as.numeric(new.data)
 )
 

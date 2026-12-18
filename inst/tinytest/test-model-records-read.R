@@ -168,7 +168,7 @@ aftFit <- dbarts(
 )
 plain <- dbarts(x, y, control = run())
 plain$setData(aftFit$data)
-expect_null(plain$data@status)
+expect_null(dbarts:::dataStatus(plain$data))
 
 # each cell of a cross-validation has the grid's tree count: a loss counting the
 # distinct fits of a draw sees at most a stump's two at one tree, whichever order

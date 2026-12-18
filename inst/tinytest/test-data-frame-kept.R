@@ -777,7 +777,7 @@ expect_identical(fieldSampler$data, heldBefore)
 expect_true(is.numeric(fieldSampler$run(0L, 2L)$train))
 expect_identical(
   unname(model.response(model.frame(fieldSampler$copy()$data))),
-  heldBefore@y
+  dbarts:::dataResponse(heldBefore)
 )
 
 # a stand-in does not answer for values it does not hold ------------------------
@@ -967,20 +967,23 @@ for (extra in list(NULL, rep(100, n))) {
     unname(lmOffset)
   )
 }
-# where no formula was, or a hazard fit added its period, the frame has no
-# terms record
+# where no formula was, the frame has no terms record
 expect_null(attr(
   model.frame(dbartsData(as.matrix(d0[c("w", "x2")]), d0$y)),
   "terms"
 ))
-hazardFrame <- model.frame(
-  dbarts(
-    survival::Surv(ceiling(time * 3), status) ~ x1 + x2,
-    ds,
-    family = "hazard",
-    n.trees = 5L,
-    control = ctl
-  )$data
+hazardSampler <- dbarts(
+  survival::Surv(ceiling(time * 3), status) ~ x1 + x2,
+  ds,
+  family = "hazard",
+  n.trees = 5L,
+  control = ctl
 )
-expect_identical(names(hazardFrame)[4L], "period")
-expect_null(attr(hazardFrame, "terms"))
+hazardFrame <- model.frame(hazardSampler$data)
+# a hazard fit's frame names its 0/1 events as survSplit() names the status,
+# holds its period last, and its terms are the binary model's
+expect_identical(names(hazardFrame), c("status", "x1", "x2", "period"))
+expect_identical(
+  unname(model.response(hazardFrame)),
+  dbarts:::dataResponse(hazardSampler$data)
+)

@@ -677,7 +677,7 @@ packageBartResults <- function(
   # log-likelihood can take the survival tail on censored rows; the data
   # object carries it, and it is NULL (so the element stays absent) for every
   # non-survival family
-  result$status <- fit$data@status
+  result$status <- dataStatus(fit$data)
 
   # the discrete-time hazard period grid, present on every hazard fit (the
   # model records it) and NULL - so absent - on every other;
@@ -3041,8 +3041,8 @@ packageMultinomialResults <- function(
     result$na.action <- data@na.action
   }
   # the training category offset, for predict() with no newdata to replace
-  if (!is.null(data) && !is.null(data@offset.category)) {
-    result$offset <- data@offset.category
+  if (!is.null(data) && !is.null(dataCategoryOffset(data))) {
+    result$offset <- dataCategoryOffset(data)
   }
   # the compiled callback's values, in yhat.train's layout; absent without one
   result$callback <- convertSamplesFromDbartsToBart(

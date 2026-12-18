@@ -28,6 +28,7 @@ binaryOf <- function(x) {
 }
 binary <- binaryOf(x)
 withCounts <- function(data, counts) {
+  data <- dbarts:::engineData(data)
   storage.mode(counts) <- "integer"
   data@counts <- counts
   data@y <- as.double(rowSums(counts))
@@ -54,9 +55,12 @@ swapped <- binomialOf(withCounts(binary$data, counts))
 before <- swapped$getLatents()
 swapped$setResponse(newCounts)
 expect_identical(swapped$getLatents(), before)
-expect_identical(unname(swapped$data@counts), unname(fresh$data@counts))
 expect_identical(
-  swapped$data@y,
+  unname(dbarts:::dataCounts(swapped$data)),
+  unname(dbarts:::dataCounts(fresh$data))
+)
+expect_identical(
+  dbarts:::dataResponse(swapped$data),
   as.double(trials)
 )
 expect_identical(drawsOf(swapped), drawsOf(fresh))
@@ -67,7 +71,7 @@ fresh <- binomialOf(withCounts(binary$data, moreTrials))
 swapped <- binomialOf(withCounts(binary$data, counts))
 swapped$setResponse(moreTrials)
 expect_identical(
-  swapped$data@y,
+  dbarts:::dataResponse(swapped$data),
   as.double(rowSums(moreTrials))
 )
 expect_identical(drawsOf(swapped), drawsOf(fresh))
@@ -76,7 +80,7 @@ expect_identical(drawsOf(swapped), drawsOf(fresh))
 fresh <- binomialOf(withCounts(binary$data, newCounts))
 swapped <- binomialOf(withCounts(binary$data, counts))
 swapped$setResponse(newSuccesses)
-expect_identical(unname(swapped$data@counts), unname(newCounts))
+expect_identical(unname(dbarts:::dataCounts(swapped$data)), unname(newCounts))
 expect_identical(drawsOf(swapped), drawsOf(fresh))
 
 # the counts keep the sampler's column names, whatever names the new
@@ -91,7 +95,10 @@ for (response in list(
   successes
 )) {
   named$setResponse(response)
-  expect_identical(colnames(named$data@counts), c("successes", "failures"))
+  expect_identical(
+    colnames(dbarts:::dataCounts(named$data)),
+    c("successes", "failures")
+  )
 }
 
 # updateState stores the state after the swap, as on every other door
@@ -154,7 +161,7 @@ expect_error(
   fixed = TRUE
 )
 # a refusal leaves the response as it was
-expect_identical(unname(swapped$data@counts), unname(counts))
+expect_identical(unname(dbarts:::dataCounts(swapped$data)), unname(counts))
 
 # ---- $setData on a binomial sampler -------------------------------------------
 
@@ -171,7 +178,7 @@ newData <- withCounts(
 fresh <- binomialOf(newData)
 replaced <- binomialOf(withCounts(binary$data, counts))
 replaced$setData(newData)
-expect_identical(dim(replaced$data@counts), c(m, 2L))
+expect_identical(dim(dbarts:::dataCounts(replaced$data)), c(m, 2L))
 expect_identical(drawsOf(replaced), drawsOf(fresh))
 
 # the refusals: data that state no counts, and counts on a binary sampler
@@ -333,10 +340,13 @@ multinomialOf <- function(counts) {
 fresh <- multinomialOf(otherCounts)
 multinomial <- multinomialOf(categoryCounts)
 multinomial$setResponse(otherCounts)
-expect_identical(multinomial$data@counts, fresh$data@counts)
 expect_identical(
-  multinomial$data@y,
-  fresh$data@y
+  dbarts:::dataCounts(multinomial$data),
+  dbarts:::dataCounts(fresh$data)
+)
+expect_identical(
+  dbarts:::dataResponse(multinomial$data),
+  dbarts:::dataResponse(fresh$data)
 )
 expect_identical(drawsOf(multinomial), drawsOf(fresh))
 expect_error(
@@ -360,7 +370,7 @@ namedBy <- function(counts, names) {
 }
 categories <- c("p", "q", "r")
 namedSampler <- function() multinomialOf(namedBy(categoryCounts, categories))
-current <- function(sampler) sampler$data@counts
+current <- function(sampler) dbarts:::dataCounts(sampler$data)
 # in any order: the columns are put back in the sampler's order
 reordered <- namedSampler()
 reordered$setResponse(namedBy(otherCounts, categories)[, c("r", "p", "q")])

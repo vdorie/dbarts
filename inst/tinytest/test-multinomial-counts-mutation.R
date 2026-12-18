@@ -319,7 +319,7 @@ expect_warning(
   sampler.mn$setResponse(counts.empty),
   "zero trials"
 )
-expect_identical(sampler.mn$data@counts, counts.empty)
+expect_identical(dbarts:::dataCounts(sampler.mn$data), counts.empty)
 expect_silent(sampler.mn$setResponse(countsA))
 # a row sum past the trial cap, here far enough past it to overflow the int
 # the trials are counted in: the accumulation is checked, not wrapped

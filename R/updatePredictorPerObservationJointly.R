@@ -87,7 +87,7 @@ updatePredictorPerObservationJointly <- function(
   installed <- .Call(
     C_dbarts_bartcore_updatePredictorPerObservationJointly,
     ptrs,
-    lapply(samplers, function(sampler) sampler$data),
+    lapply(samplers, function(sampler) engineData(sampler$data)),
     x,
     as.integer(columnIndices)
   )
@@ -97,11 +97,15 @@ updatePredictorPerObservationJointly <- function(
   # reference - each sampler merges its own slice of the shared installed
   # mask into its old column
   for (i in seq_along(samplers)) {
-    dataPredictors(samplers[[i]]$dataHeld) <- installPredictorColumns(
-      dataPredictors(samplers[[i]]$data),
-      installed,
-      columnIndices[i],
-      x[installed]
+    samplers[[i]]$dataHeld <- absorbPredictors(
+      samplers[[i]]$dataHeld,
+      installPredictorColumns(
+        dataPredictors(samplers[[i]]$data),
+        installed,
+        columnIndices[i],
+        x[installed]
+      ),
+      columnIndices[i]
     )
     recordMissingSeen(samplers[[i]], ptrs[[i]])
   }

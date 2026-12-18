@@ -37,11 +37,14 @@ for (response in list(
 )) {
   sampler <- build(factor(labelsOne), family = "multinomial")
   sampler$setResponse(response)
-  expect_identical(sampler$data@counts, fresh$data@counts)
-  expect_identical(sampler$data@counts, asCounts(labelsTwo))
   expect_identical(
-    sampler$data@y,
-    fresh$data@y
+    dbarts:::dataCounts(sampler$data),
+    dbarts:::dataCounts(fresh$data)
+  )
+  expect_identical(dbarts:::dataCounts(sampler$data), asCounts(labelsTwo))
+  expect_identical(
+    dbarts:::dataResponse(sampler$data),
+    dbarts:::dataResponse(fresh$data)
   )
   expect_identical(
     sampler$run(2L, 3L),
@@ -64,7 +67,10 @@ sampler <- build(factor(labelsOne), family = "multinomial")
 twin <- build(factor(labelsOne), family = "multinomial")
 foreign <- replace(labelsTwo, 3L, "zzz")
 expect_error(sampler$setResponse(factor(foreign)), "'zzz'", fixed = TRUE)
-expect_identical(sampler$data@counts, twin$data@counts)
+expect_identical(
+  dbarts:::dataCounts(sampler$data),
+  dbarts:::dataCounts(twin$data)
+)
 expect_identical(sampler$run(2L, 3L), twin$run(2L, 3L))
 expect_error(
   sampler$setResponse(foreign),
@@ -141,7 +147,7 @@ for (family in c("probit", "logistic")) {
   )) {
     sampler$setResponse(response)
     expect_identical(
-      sampler$data@y,
+      dbarts:::dataResponse(sampler$data),
       code(binaryOther),
       info = family
     )
@@ -154,7 +160,7 @@ for (family in c("probit", "logistic")) {
   expect_identical(as.double(flipped), 2 - code(binaryOther))
   sampler$setResponse(flipped)
   expect_identical(
-    sampler$data@y,
+    dbarts:::dataResponse(sampler$data),
     code(binaryOther),
     info = family
   )
@@ -173,7 +179,7 @@ for (family in c("probit", "logistic")) {
     info = family
   )
   expect_identical(
-    sampler$data@y,
+    dbarts:::dataResponse(sampler$data),
     code(binaryOther),
     info = family
   )
@@ -181,13 +187,13 @@ for (family in c("probit", "logistic")) {
   # 0 and 1 as before, and a logical
   sampler$setResponse(code(binaryLabels))
   expect_identical(
-    sampler$data@y,
+    dbarts:::dataResponse(sampler$data),
     code(binaryLabels),
     info = family
   )
   sampler$setResponse(binaryLabels == "yes")
   expect_identical(
-    sampler$data@y,
+    dbarts:::dataResponse(sampler$data),
     code(binaryLabels),
     info = family
   )
@@ -212,6 +218,6 @@ expect_error(
 )
 numeric$setResponse(code(binaryOther))
 expect_identical(
-  numeric$data@y,
+  dbarts:::dataResponse(numeric$data),
   code(binaryOther)
 )
