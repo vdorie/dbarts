@@ -1122,8 +1122,8 @@ mutations <- c(
     r3(
       "m89",
       "R/data.R",
-      "    codes <- as.integer(data@y) + 1L",
-      "    codes <- as.integer(data@y)",
+      "    codes <- as.integer(dataResponse(data)) + if (held) 0L else 1L",
+      "    codes <- as.integer(dataResponse(data)) + 0L",
       kTests("test-ordinal.R"),
       "ordinal R ingestion: 0-based factor codes handed to the engine (control: the bridge refuses)"
     ),
