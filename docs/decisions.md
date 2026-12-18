@@ -9025,6 +9025,14 @@ Not built.
 See also: [dec-B805], [dec-B678], [dec-B957], [dec-A14].
 Record: docs/plans/basis-references-part-2.md (branch brp2-plan, Q1, slice 4); scratch/brp2-plan/decisions/q1.md, scratch/rulings-2026-12-17.md; board item basis-references-part-2. Marked: ruled by the maintainer, 2026-12-17. [dec-B958]
 
+**The shipped header's DBARTS_NOT_FINITE status stays one status for both non-finite stops, its fixed words "a sweep left values that are not finite or not accurate"**
+dec-B579 gives each status in the shipped header fixed words, returned by dbarts_statusString(); the words are folded into the header's API token, so a change after the header's rewrite moves the token and, after 1.0-0, the minor version. DBARTS_NOT_FINITE is the C side of R's dbartsNonFiniteSweepError (dec-B928), planned with the words "a sweep left values that are not finite". dec-B949 made a linear leaf at a k so small that rounding sets its values stop the fit with that same error, naming the cause; built on main, where it prints "k is too small for the linear leaves to be computed accurately", so the planned words are false for it. Both stops come from one check and end with the same advice (a very large response or offset, or a very small k or k prior scale), so a user does the same thing for either; R users see only the full sentence, the fixed words being read by C callers and bindings. 0.9-34 had no status codes and no such stop. Shown: (a) keep the status and widen its words to cover both, recommended; (b) keep the planned words; (c) rename the status to a name true of both (DBARTS_BAD_SWEEP_VALUES), the C name no longer echoing R's class; (d) a status of its own for the linear-leaf stop.
+The maintainer, 2026-12-17: "Does "not accurate vs not finite" matter to the user? Would they do different things?" (No: the advice is the same, which rules out (d) and leaves (a) against (b) a matter of the words being true.) Then: "(a) then".
+The rule: (a). DBARTS_NOT_FINITE covers both stops, its fixed words "a sweep left values that are not finite or not accurate". The alternatives were (b), (c) and (d). No cost: no status is in a released header.
+Not built; the header's rewrite builds it.
+See also: [dec-B579], [dec-B928], [dec-B949], [dec-B572].
+Record: docs/plans/host-neutral-engine.md (branch host-neutral-engine, calls 53 and 64); scratch/hne-amend8/decisions/c64.md, scratch/rulings-2026-12-17.md; board item host-neutral-engine. Marked: ruled by the maintainer, 2026-12-17. [dec-B959]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
