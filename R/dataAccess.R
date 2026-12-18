@@ -14,7 +14,16 @@
 ## engine's layout whichever way the object holds them.
 
 dataHoldsModelFrame <- function(data) {
-  methods::.hasSlot(data, "model.frame") && !is.null(data@model.frame)
+  is.data.frame(attr(data, "model.frame", exact = TRUE))
+}
+
+## Sets a slot as `@<-` does, without its class check, which the setters and
+## the engine view pay for at every call. NULL is the symbol a slot holds for
+## it.
+nullSlot <- as.name("\001NULL\001")
+putSlot <- function(object, name, value) {
+  attr(object, name) <- if (is.null(value)) nullSlot else value
+  object
 }
 
 ## The slot itself, a stand-in on an object that keeps a frame, and the four
@@ -64,7 +73,11 @@ dataResponse <- function(data) {
     if (is.matrix(data@model.frame[[1L]])) {
       stop("internal error: the trials of a count response are derived")
     }
-    data@model.frame <- setFrameColumn(data@model.frame, 1L, value)
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, 1L, value)
+    )
     return(data)
   }
   data@y <- value
@@ -81,8 +94,16 @@ dataWeights <- function(data) {
 
 `dataWeights<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame <- setFrameColumn(data@model.frame, "(weights)", value)
-    data@weights <- if (is.null(value)) NULL else frameStandIn("weights")
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, "(weights)", value)
+    )
+    data <- putSlot(
+      data,
+      "weights",
+      if (is.null(value)) NULL else frameStandIn("weights")
+    )
     return(data)
   }
   data@weights <- value
@@ -95,8 +116,16 @@ dataOffset <- function(data) {
 
 `dataOffset<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame <- setFrameColumn(data@model.frame, "(offset)", value)
-    data@offset <- if (is.null(value)) NULL else frameStandIn("offset")
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, "(offset)", value)
+    )
+    data <- putSlot(
+      data,
+      "offset",
+      if (is.null(value)) NULL else frameStandIn("offset")
+    )
     return(data)
   }
   data@offset <- value
@@ -116,7 +145,11 @@ dataCounts <- function(data) {
 
 `dataCounts<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame <- setFrameColumn(data@model.frame, 1L, value)
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, 1L, value)
+    )
     return(data)
   }
   data@counts <- value
@@ -129,7 +162,11 @@ dataStatus <- function(data) {
 
 `dataStatus<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame <- setFrameColumn(data@model.frame, "(status)", value)
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, "(status)", value)
+    )
     return(data)
   }
   data@status <- value
@@ -211,22 +248,22 @@ engineData <- function(data) {
   if (!dataHoldsModelFrame(data)) {
     return(data)
   }
-  frame <- data@model.frame
+  frame <- unclass(data@model.frame)
   view <- data
-  view@x <- engineX(data)
+  view <- putSlot(view, "x", engineX(data))
   response <- frame[[1L]]
   if (is.matrix(response)) {
-    view@counts <- response
-    view@y <- as.double(rowSums(response))
+    view <- putSlot(view, "counts", response)
+    view <- putSlot(view, "y", as.double(rowSums(response)))
   } else {
-    view@y <- response
+    view <- putSlot(view, "y", response)
   }
-  view@weights <- frame[["(weights)"]]
-  view@offset <- frame[["(offset)"]]
-  view@status <- frame[["(status)"]]
-  view@offset.category <- frame[["(offset.category)"]]
-  view@model.frame <- NULL
-  view@x.sparse <- NULL
+  view <- putSlot(view, "weights", frame[["(weights)"]])
+  view <- putSlot(view, "offset", frame[["(offset)"]])
+  view <- putSlot(view, "status", frame[["(status)"]])
+  view <- putSlot(view, "offset.category", frame[["(offset.category)"]])
+  view <- putSlot(view, "model.frame", NULL)
+  view <- putSlot(view, "x.sparse", NULL)
   view
 }
 
@@ -242,12 +279,12 @@ predictorLayout <- function(data) attr(data@x, "layout", exact = TRUE)
 engineX <- function(data) {
   standIn <- data@x
   layout <- attr(standIn, "layout", exact = TRUE)
-  frame <- data@model.frame
-  record <- attributes(standIn)
-  record <- record[setdiff(names(record), c("class", "layout"))]
+  frame <- unclass(data@model.frame)
   if (identical(layout$kind, "matrix")) {
     return(frame[[layout$column]])
   }
+  record <- attributes(standIn)
+  record <- record[setdiff(names(record), c("class", "layout"))]
   if (identical(layout$kind, "columns")) {
     x <- do.call(cbind, lapply(layout$names, function(name) frame[[name]]))
     dimnames(x) <- layout$dimnames
@@ -267,7 +304,7 @@ engineX <- function(data) {
   parts <- layout$rest
   parts["dense"] <- list(dense)
   parts["sparse"] <- list(data@x.sparse)
-  parts$numObservations <- nrow(frame)
+  parts$numObservations <- .row_names_info(data@model.frame, 2L)
   x <- parts[layout$fields]
   class(x) <- "dbartsMixedMatrix"
   for (name in names(record)) {
@@ -293,7 +330,11 @@ absorbPredictors <- function(data, x, columns) {
   layout <- attr(data@x, "layout", exact = TRUE)
   frame <- data@model.frame
   if (identical(layout$kind, "matrix")) {
-    data@model.frame <- setFrameColumn(frame, layout$column, x)
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(frame, layout$column, x)
+    )
     return(data)
   }
   if (is.null(columns)) {
@@ -303,7 +344,7 @@ absorbPredictors <- function(data, x, columns) {
     for (j in columns) {
       frame <- setFrameColumn(frame, layout$names[j], x[, j])
     }
-    data@model.frame <- frame
+    data <- putSlot(data, "model.frame", frame)
     return(data)
   }
   map <- layout$rest$map
@@ -335,7 +376,7 @@ absorbPredictors <- function(data, x, columns) {
   for (source in names(held)) {
     frame <- setFrameColumn(frame, source, held[[source]])
   }
-  data@model.frame <- frame
+  data <- putSlot(data, "model.frame", frame)
   data
 }
 
@@ -377,7 +418,11 @@ holdModelFrame <- function(block, frame, sparse, record, layout) {
 absorbMatrix <- function(data, x) {
   layout <- attr(data@x, "layout", exact = TRUE)
   if (identical(layout$kind, "matrix")) {
-    data@model.frame <- setFrameColumn(data@model.frame, layout$column, x)
+    data <- putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, layout$column, x)
+    )
     return(data)
   }
   levels <- attr(data@x, "factor.levels", exact = TRUE)
@@ -414,6 +459,6 @@ absorbMatrix <- function(data, x) {
   for (source in names(held)) {
     frame <- setFrameColumn(frame, source, held[[source]])
   }
-  data@model.frame <- frame
+  data <- putSlot(data, "model.frame", frame)
   data
 }
