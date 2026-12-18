@@ -26,7 +26,9 @@
 #                           wrong or errors, instead of stopping there
 #
 # Scratch build dirs default to tempdir(); override with the
-# MUTATION_BATTERY_SCRATCH_DIR env var. Equivalence killers scope to one
+# MUTATION_BATTERY_SCRATCH_DIR env var. MUTATION_BATTERY_KILLER_LOGS names a
+# directory that gets each killer's whole output, <id>-killer<k>.log; the run's
+# own log keeps the last 15 lines. Equivalence killers scope to one
 # scenario via EQUIVALENCE_SCENARIOS so a mutation run stays minutes, not the
 # full battery of scenarios equivalence.R carries.
 
@@ -1427,6 +1429,10 @@ modeVerifyAnchors <- function(muts) {
 
 modeRun <- function(muts, keepGoing) {
   scratchRoot <- Sys.getenv("MUTATION_BATTERY_SCRATCH_DIR", tempdir())
+  killerLogDir <- Sys.getenv("MUTATION_BATTERY_KILLER_LOGS", "")
+  if (nzchar(killerLogDir)) {
+    dir.create(killerLogDir, showWarnings = FALSE, recursive = TRUE)
+  }
   lib <- file.path(scratchRoot, "mutation-battery-lib")
   overallOk <- TRUE
   for (mut in muts) {
@@ -1454,7 +1460,8 @@ modeRun <- function(muts, keepGoing) {
           ))
         }
         result <- runEntry(mut, root, lib)
-        for (kr in result$killerResults) {
+        for (k in seq_along(result$killerResults)) {
+          kr <- result$killerResults[[k]]
           how <- if (kr$pass) "clean (exit 0)" else "CAUGHT (nonzero exit)"
           cat(sprintf(
             "[%s] killer %s: %s\n",
@@ -1463,6 +1470,12 @@ modeRun <- function(muts, keepGoing) {
             how
           ))
           cat(paste(" ", tail(kr$output, 15L)), sep = "\n")
+          if (nzchar(killerLogDir)) {
+            writeLines(
+              c(paste(kr$argv, collapse = " "), how, kr$output),
+              file.path(killerLogDir, sprintf("%s-killer%d.log", mut$id, k))
+            )
+          }
         }
         verdict <- if (result$anyCaught) "KILLED" else "SURVIVED"
         tag <- if (result$good) {
