@@ -19,9 +19,15 @@ dataHoldsModelFrame <- function(data) {
 }
 
 ## Sets a slot as `@<-` does, without its class check, which the setters and
-## the engine view pay for at every call.
+## the engine view pay for at every call. A slot that is not NULL is the
+## attribute of its name, which `attr<-` sets at less than half the cost of
+## `slot<-`; a NULL slot is stored as a marker only `slot<-` writes.
 putSlot <- function(object, name, value) {
-  methods::slot(object, name, check = FALSE) <- value
+  if (is.null(value)) {
+    methods::slot(object, name, check = FALSE) <- value
+  } else {
+    attr(object, name) <- value
+  }
   object
 }
 
@@ -65,7 +71,7 @@ dataPredictorMatrix <- function(data) {
 ## weights or offset. A count response is its row sums, the trials.
 dataResponse <- function(data) {
   if (dataHoldsModelFrame(data)) {
-    response <- data@model.frame[[1L]]
+    response <- .subset2(data@model.frame, 1L)
     return(if (is.matrix(response)) as.double(rowSums(response)) else response)
   }
   data@y
@@ -73,7 +79,7 @@ dataResponse <- function(data) {
 
 `dataResponse<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    if (is.matrix(data@model.frame[[1L]])) {
+    if (is.matrix(.subset2(data@model.frame, 1L))) {
       stop("internal error: the trials of a count response are derived")
     }
     data <- putSlot(
@@ -89,7 +95,7 @@ dataResponse <- function(data) {
 
 dataWeights <- function(data) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame[["(weights)"]]
+    .subset2(data@model.frame, "(weights)")
   } else {
     data@weights
   }
@@ -114,7 +120,11 @@ dataWeights <- function(data) {
 }
 
 dataOffset <- function(data) {
-  if (dataHoldsModelFrame(data)) data@model.frame[["(offset)"]] else data@offset
+  if (dataHoldsModelFrame(data)) {
+    .subset2(data@model.frame, "(offset)")
+  } else {
+    data@offset
+  }
 }
 
 `dataOffset<-` <- function(data, value) {
@@ -140,7 +150,7 @@ dataOffset <- function(data) {
 ## object, columns of a model frame.
 dataCounts <- function(data) {
   if (dataHoldsModelFrame(data)) {
-    response <- data@model.frame[[1L]]
+    response <- .subset2(data@model.frame, 1L)
     return(if (is.matrix(response)) response)
   }
   data@counts
@@ -160,7 +170,11 @@ dataCounts <- function(data) {
 }
 
 dataStatus <- function(data) {
-  if (dataHoldsModelFrame(data)) data@model.frame[["(status)"]] else data@status
+  if (dataHoldsModelFrame(data)) {
+    .subset2(data@model.frame, "(status)")
+  } else {
+    data@status
+  }
 }
 
 `dataStatus<-` <- function(data, value) {
@@ -178,7 +192,7 @@ dataStatus <- function(data) {
 
 dataCategoryOffset <- function(data) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame[["(offset.category)"]]
+    .subset2(data@model.frame, "(offset.category)")
   } else {
     data@offset.category
   }
@@ -201,7 +215,11 @@ dataCategoryOffset <- function(data) {
 ## sets from the '(active)' column, so that the doors that take the data read
 ## the mask where they read the rest.
 dataActive <- function(data) {
-  if (dataHoldsModelFrame(data)) data@model.frame[["(active)"]] else data@active
+  if (dataHoldsModelFrame(data)) {
+    .subset2(data@model.frame, "(active)")
+  } else {
+    data@active
+  }
 }
 
 `dataActive<-` <- function(data, value) {
@@ -267,7 +285,7 @@ forestWeightsColumn <- function(name) paste0("(forest.weights.", name, ")")
 
 ## The weight installed on the forest `name`, NULL where none is.
 dataForestWeights <- function(data, name) {
-  data@model.frame[[forestWeightsColumn(name)]]
+  .subset2(data@model.frame, forestWeightsColumn(name))
 }
 
 `dataForestWeights<-` <- function(data, name, value) {
@@ -446,7 +464,7 @@ namesOnlyData <- function(data) {
   layout <- predictorLayout(data)
   names <- switch(
     layout$kind,
-    matrix = colnames(data@model.frame[[layout$column]]),
+    matrix = colnames(.subset2(data@model.frame, layout$column)),
     columns = layout$dimnames[[2L]],
     layout$rest$columnNames
   )
@@ -624,17 +642,35 @@ absorbPredictors <- function(
 
 ## The data the sampler holds as they stand: a reader of this one reads no
 ## predictor values, and no predictor structure while a whole matrix is
-## pending.
-heldData <- function(sampler) sampler$dataHeld
+## pending. Read from the object's environment, as `$` on a sampler costs
+## several microseconds a read, which a setter pays for each; a sampler saved
+## by 0.9-x holds no such field, and `$` refuses it.
+heldData <- function(sampler) {
+  held <- get0("dataHeld", envir = as.environment(sampler), inherits = FALSE)
+  if (is.null(held)) sampler$dataHeld else held
+}
+
+## The data the sampler holds replaced by `data`, through the field's binding,
+## which checks its class as `$<-` does at half the cost; a sampler saved by
+## 0.9-x holds no such field, and `$<-` refuses it.
+putHeldData <- function(sampler, data) {
+  selfEnv <- as.environment(sampler)
+  if (exists("dataHeld", envir = selfEnv, inherits = FALSE)) {
+    assign("dataHeld", data, envir = selfEnv)
+  } else {
+    sampler$dataHeld <- data
+  }
+  invisible(NULL)
+}
 
 ## The data the sampler holds with the pending values folded in, and kept so.
 currentData <- function(sampler) {
-  held <- sampler$dataHeld
+  held <- heldData(sampler)
   if (is.null(held@pending)) {
     return(held)
   }
   held <- foldPending(held)
-  sampler$dataHeld <- held
+  putHeldData(sampler, held)
   held
 }
 
@@ -682,7 +718,10 @@ columnsDefer <- function(data, columns) {
   layout <- predictorLayout(data)
   switch(
     layout$kind,
-    matrix = !inherits(data@model.frame[[layout$column]], "sparseMatrix"),
+    matrix = !inherits(
+      .subset2(data@model.frame, layout$column),
+      "sparseMatrix"
+    ),
     container = all(layout$part[columns] > 0L),
     FALSE
   )
