@@ -13,7 +13,8 @@
 #   Rscript benchmarks/R/sbc.R probit  200 200 30
 #   Rscript benchmarks/R/sbc.R frequency 200 200 30 # real frequency weights
 #   Rscript benchmarks/R/sbc.R probit-k 600 99 1000  # k drawn under chi(1.5, 2)
-#   Rscript benchmarks/R/sbc.R logistic-step|binomial-step 200 150 30
+#   Rscript benchmarks/R/sbc.R logistic-step 200 150 20
+#   Rscript benchmarks/R/sbc.R binomial-step 200 150 120
 #     # logistic at unit weights and binomial rows, the Polya-Gamma latents
 #     # drawn by the accept-or-keep step at every unmarked row
 #   Rscript benchmarks/R/sbc.R ordinal 200 150 30   # family tiers, plan
@@ -71,6 +72,10 @@
 #   Rscript benchmarks/R/sbc.R pool <tree-dir> <base-dir> [arm:functional,...]
 #   Rscript benchmarks/R/sbc.R door bcf-weak 40 20 <seed> <out.rds>
 #   Rscript benchmarks/R/sbc.R door-compare <tree.rds> <base.rds>
+# An arm too long for one CI job runs as chunks on distinct driver seeds, each
+# with SBC_CHUNK set (env var, opt-in), which saves its ranks to SBC_RANKS_OUT
+# and leaves the report and verdict to the merged read of every chunk:
+#   Rscript benchmarks/R/sbc.R merge <dir>
 #
 # SELF-CONSISTENCY is the whole game: theta0 must come from the same prior the
 # sampler assumes in its posterior. The forest/leaf draw uses the sampler's own
@@ -3231,7 +3236,52 @@ sbcRankRecord <- function(fit, arm, seed, unscaledTrees) {
     unscaledTrees = unscaledTrees,
     version = as.character(packageVersion("dbarts")),
     library = dirname(find.package("dbarts")),
+    config = fit$config,
+    elapsed = fit$elapsed,
     ranks = fit$ranks
+  )
+}
+
+# The chunks of one arm, saved under SBC_CHUNK, as one run: their ranks
+# stacked, read at the arm's own level as a single run of every chunk's
+# replications would be. The chunks must share the arm, L, thin and burn, and
+# draw on distinct seeds.
+sbcMergeChunks <- function(dir) {
+  records <- sbcReadRankRecords(dir)
+  first <- records[[1L]]
+  for (x in records) {
+    if (
+      !identical(x$arm, first$arm) ||
+        !identical(c(x$L, x$thin, x$burn), c(first$L, first$thin, first$burn))
+    ) {
+      stop("the chunks in \"", dir, "\" differ in arm, L, thin or burn")
+    }
+  }
+  seeds <- vapply(records, function(x) as.integer(x$seed), 0L)
+  if (anyNA(seeds) || anyDuplicated(seeds) > 0L) {
+    stop("the chunks in \"", dir, "\" must each have their own seed")
+  }
+  ranks <- do.call(rbind, lapply(records, `[[`, "ranks"))
+  elapsed <- sum(vapply(records, `[[`, 0, "elapsed"))
+  cat(sprintf(
+    "merged %d chunks of %s (seeds %s): R = %d\n",
+    length(records),
+    first$arm,
+    paste(vapply(records, function(x) format(x$seed), ""), collapse = ", "),
+    nrow(ranks)
+  ))
+  list(
+    arm = first$arm,
+    fit = list(
+      ranks = ranks,
+      L = first$L,
+      thin = first$thin,
+      burn = first$burn,
+      R = nrow(ranks),
+      config = first$config,
+      elapsed = elapsed,
+      perRep = elapsed / nrow(ranks)
+    )
   )
 }
 
@@ -3637,6 +3687,23 @@ if (sys.nframe() == 0L) {
     }
     quit(status = 0L, save = "no")
   }
+  if (which == "merge") {
+    if (length(args) < 2L) {
+      stop("usage: sbc.R merge <dir>")
+    }
+    merged <- sbcMergeChunks(args[2])
+    expectedFlags <- strsplit(Sys.getenv("SBC_EXPECTED_FLAGS", ""), ",")[[1]]
+    expectedFlags <- trimws(expectedFlags[nzchar(trimws(expectedFlags))])
+    verdicts <- sbcReport(
+      merged$fit,
+      alpha = if (merged$arm %in% sbcMatrixConfigs) sbcMatrixAlpha else 0.05,
+      expectedFlags = expectedFlags
+    )
+    if (nzchar(Sys.getenv("SBC_FAIL_ON_FLAG", "")) && any(verdicts == "FLAG")) {
+      quit(status = 1L, save = "no")
+    }
+    quit(status = 0L, save = "no")
+  }
   if (which == "door") {
     if (length(args) < 6L || !args[2] %in% sbcBCFArms) {
       stop(
@@ -3691,6 +3758,14 @@ if (sys.nframe() == 0L) {
   # step can draw a FRESH stream at settings otherwise held fixed. Absent, the
   # driver's own pinned seed keeps every recorded run reproducible.
   runSeed <- if (length(args) >= 6L) as.integer(args[6]) else NULL
+  ranksOut <- Sys.getenv("SBC_RANKS_OUT", "")
+  chunk <- nzchar(Sys.getenv("SBC_CHUNK", ""))
+  if (chunk && (!nzchar(ranksOut) || is.null(runSeed))) {
+    stop(
+      "SBC_CHUNK saves a chunk's ranks for sbc.R merge: set SBC_RANKS_OUT ",
+      "and give the chunk its own seed"
+    )
+  }
   # probit-k: k and the leaves it scales are a funnel, which the probit
   # rescaling step moves along. With it, at thin 700 and this burn (about nine
   # times k's slowest autocorrelation time) every dataset of the arm keeps
@@ -3702,6 +3777,13 @@ if (sys.nframe() == 0L) {
   # prior's df off by one) about 80% of the time; R=100 does not.
   if (is.null(burnSweeps) && which == "probit-k") {
     burnSweeps <- 10000
+  }
+  # the two step arms: their 8000-sweep ladders over 24 prior-drawn datasets
+  # show no transient past the first 400-sweep block, so the burn is ten
+  # times that block. The worst ACF-under-0.1 lag is 18 for logistic and 113
+  # for binomial, which thin 20 and 120 clear
+  if (is.null(burnSweeps) && which %in% c("logistic-step", "binomial-step")) {
+    burnSweeps <- 4000
   }
 
   # Step-1 self-check mode: the discrete rank against a closed-form conjugate
@@ -4116,7 +4198,6 @@ if (sys.nframe() == 0L) {
       fit$floorFrac
     ))
   }
-  ranksOut <- Sys.getenv("SBC_RANKS_OUT", "")
   if (nzchar(ranksOut)) {
     saveRDS(
       sbcRankRecord(
@@ -4127,6 +4208,15 @@ if (sys.nframe() == 0L) {
       ),
       ranksOut
     )
+  }
+  if (chunk) {
+    cat(sprintf(
+      "\nchunk saved to %s: R=%d, %.1fs/rep; read with sbc.R merge\n",
+      ranksOut,
+      fit$R,
+      fit$perRep
+    ))
+    quit(status = 0L, save = "no")
   }
   # matrix arms are admitted at the Bonferroni'd level; every other config keeps
   # the per-functional 5% band its recorded result was read at
