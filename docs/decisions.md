@@ -4490,6 +4490,81 @@ Calls (orchestrator's, made as the ruling was applied; each with its alternative
 Open: the review's fixes and part 3b's sizing; the S2 builders' own calls are in their reports (scratch/apx-s2/report*.md) and come to this entry when S2 lands. The wind-down of 2026-12-15 (finish the work a ruled decision represents) is why S2 continues.
 Record: dbarts branch approximate-draws-s2, docs/plans/approximate-draws.md, docs/design/approximate-draws-proof/; scratch/apx-s2/, scratch/apx-s2-p1-review/, scratch/apx-s2-crit/, scratch/apx-bounds/, scratch/apx-ref-a/, scratch/apx-ref-b/, scratch/rulings-2026-12-15.md. Marked: call 1 ratified by the maintainer, 2026-12-16 ("(a)"; asked "Why would would do (b)? Just speed? It seems kinda wrong."); call 3 kept, not flagged by either lens (dec-B871), 2026-12-16; call 5 ratified by the maintainer, 2026-12-16 ("(a)"); call 6 kept, not flagged by either lens (dec-B871), 2026-12-16; call 7 rejected by the maintainer, 2026-12-16 ("(b)": the new formulas only from shape 100,000, the older below, re-timed); excluded as ruled by dec-B606, 2026-12-16; excluded as ruled by dec-B954, 2026-12-16; the rest not calls (dec-B893), 2026-12-16. See also: [dec-B954], [dec-B607], [dec-B494], [dec-A580]. [dec-A581]
 
+**S2's per-push polya-gamma-latents job is held to 45 minutes; the costliest arms move to the weekly twin**
+
+Approximate draws, slice S2 (dec-A581): the per-push polya-gamma-latents job is held to 45 minutes on one dbarts-x86 core, and its arms move to the weekly twin from the costliest down, except an arm that is an entry's only killer, which keeps a cut per-push form. The alternatives were to cut every arm's sweeps, or to keep all arms per-push and raise the job limit. The job was over its 60 minutes on one core, and moving the costliest arms keeps full-size sweeps where they are affordable while the one-killer rule keeps every ledger entry killed per push.
+Record: dbarts branch approximate-draws-s2, docs/plans/approximate-draws.md. Marked: See also: [dec-A581]. [dec-A582]
+
+**S2's SBC step arms run no main run in the slice; a sizing table comes first**
+
+Approximate draws, slice S2 (dec-A581): the SBC step arms make no main run in the slice, and a sizing table audited by the final review cuts mine. The alternative was to run the plan's 200 replications, about 67 core-hours. The plan priced 20 core-hours; the audited table sizes the arms before any hours are spent (the board's approximate-distributions item).
+Record: dbarts branch approximate-draws-s2, docs/plans/approximate-draws.md. Marked: See also: [dec-A581]. [dec-A583]
+
+**C41's docs fix lands on both plan copies, the builder committing once on apx-docs**
+
+Approximate draws: C41's docs fix lands on both plan copies, the S2 branch's and apx-docs', with the builder committing once on apx-docs. The alternative was a separate records agent on apx-docs. One commit by the builder avoids a second spawn for a change of a few lines.
+Record: dbarts branches approximate-draws-s2 and apx-docs, docs/plans/approximate-draws.md. Marked: See also: [dec-A581]. [dec-A584]
+
+**stan4bart's IHDP sim.data.gz stays untracked; S2's C9 harness takes its path**
+
+Stan4bart's logistic family, slice S2: the IHDP file sim.data.gz stays untracked, and S2's C9 harness takes its path as an argument. The alternative was to track the file in stan4bart. Keeping a data file out of the repository avoids growing it and its history.
+Record: stan4bart docs/plans/logistic-family.md. Marked: [dec-A585]
+
+**stan4bart S2 splits into a harness-and-sizing phase and a main-run phase, with an auditor on the table**
+
+Stan4bart's logistic family, slice S2: the work is split into a harness-and-sizing phase and a main-run phase, with an auditor checking the sizing table between them. The alternative was one run at the plan's sizes. The sizes were unchecked against cost, and the main run is the expensive part.
+Record: stan4bart docs/plans/logistic-family.md. Marked: [dec-A586]
+
+**stan4bart S2's phase 2 takes all seven audit changes**
+
+Stan4bart's logistic family, slice S2: phase 2 takes all seven audit changes: mutants first and the correct arms at the size they settle; the n 400 arm mutant-first; a third stuck-chain test (parameters' bulk ESS under 10); the level bar's off arm at 25 unless the on arm fails; correct SBC arms stop on a clear fail at ALPHA/10; the IHDP logit truth scaled as the logit tier is; and provenance. The alternative was the plan's sizes and rules as written, about 11.9 core-hours. The audit found the written sizes costlier than the questions need, and the changes keep every killing arm.
+Record: stan4bart docs/plans/logistic-family.md. Marked: [dec-A587]
+
+**Model-frame slice 1's lint-rule pin becomes tools/check-lint-rule.R, built without an auditor's check**
+
+Model-frame slice 1: the lint-rule pin becomes tools/check-lint-rule.R, run in lint.yaml after Lint and in the pre-push chain, and is built without an auditor's check first. The alternatives were an auditor first, or leaving the pin manual. The pin is the plan's own, critiqued with the plan, so an auditor would check nothing new.
+Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md. Marked: [dec-A588]
+
+**Model-frame slice 2's review fixes are built without an auditor's check**
+
+Model-frame slice 2: the review's fixes are built without an auditor's check first, and its lower findings 6 to 10 are taken while 11 (internal attributes visible) is left. The alternative was an auditor on fix 5 first. Each fix returns the build to its plan (step 3's names-only record, the doors table's dbartsSpec row, the named pins) or fixes a defect shown by a probe.
+Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md. Marked: [dec-A589]
+
+**Model-frame slice 3 moves draws and is built on Sonnet, as its plan sizes**
+
+Model-frame slice 3, though it moves draws (D1, D2), is built on Sonnet as its plan sizes. The alternative was Opus, as draw-changing work defaults. The battery pins every other draw bitwise, and D1 and D2 against a sampler masked explicitly, so a wrong draw is caught by the tests rather than by the model's care.
+Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md. Marked: See also: [dec-B882]. [dec-A590]
+
+**S2's SBC step arms add the final review's outer-10% rank binomial test**
+
+Approximate draws, slice S2 (dec-A581): the SBC step arms add the final review's outer-10% rank binomial test (0.05/96) to their verdict beside the band, without an auditor, in the same form as probit-k's paired chi-square. The alternative was the band alone, as built. The test catches 20% under-dispersion 52% of the time at R 200, at no compute.
+Record: dbarts branch approximate-draws-s2, docs/plans/approximate-draws.md. Marked: See also: [dec-A581]. [dec-A591]
+
+**stan4bart S2's C10 comparison is rerun at 20,000 kept draws**
+
+Stan4bart's logistic family, slice S2: the C10 comparison is rerun at 20,000 kept draws (0.2 core-hour), so that mutant (i) is caught near 0.99, not about 3 in 4. The alternative was the wording alone, as the review recommended.
+Record: stan4bart docs/plans/logistic-family.md. Marked: [dec-A592]
+
+**stan4bart S2's quiet-box timing row is not run**
+
+Stan4bart's logistic family, slice S2: the quiet-box timing row is not run, because the ratio was 1.869 over 15 rounds with one busy core, beside the quiet pilot's 1.86, both under the trigger of 2. The alternative was to rebuild on the box and time it when idle.
+Record: stan4bart docs/plans/logistic-family.md. Marked: [dec-A593]
+
+**No new engine build is started at 95% weekly usage**
+
+At 95% weekly usage, two points under the maintainer's 97% wind-down trigger, no new engine build is started (approximate-distributions S3, the host-neutral engine, test-mutations S1), and the running lines are left to finish. The alternative was to start the next engine build now, to finish under the wind-down.
+Record: .claude/handoff.md, "Calls this session". Marked: [dec-A594]
+
+**xbart of a masked sampler's data composes the mask into the fold weights**
+
+Model-frame slice 3: xbart(s$data) of a masked sampler composes the mask into the fold weights, as the plan's D2 lists xbart and the review recommended, and is not refused as the builder proposed. The alternatives were to refuse with a message, or to leave the mask ignored.
+Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md. Marked: [dec-A595]
+
+**Under the wind-down, model-frame slice 4 finishes and slices 5 and S3 are not started**
+
+Under the maintainer's wind-down of 2026-12-18, model-frame slice 4 finishes with its review and fix round, and slice 5 (the consumers) and approximate-distributions S3 are not started, though the feature lands only with slice 5. The alternative was to build slice 5 too, so the feature could land in this session. See also the wind-down command, dec-B629.
+Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md; .claude/handoff.md. Marked: See also: [dec-B629]. [dec-A596]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
