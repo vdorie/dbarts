@@ -512,12 +512,14 @@ pending folds it first, so no column is pending beside a whole matrix.
   weights) after them.
 - What defers: a column of the matrix interface's dense matrix, a column of a formula's matrix term where every
   column of the call is one, and a whole new matrix on a design held as columns (a coded design's layout, as `bart()`
-  on a data frame builds, and the formula's "container" layout). A call that mixes a plain column with a term's writes at once, and drops any value pending
-  for the columns it writes. A whole matrix on the matrix interface and a sparse matrix's column write at once.
+  on a data frame builds, and the formula's "container" layout). A call that mixes a plain column with a term's
+  writes at once, and drops any value pending for the columns it writes. A whole matrix on the matrix interface and
+  a sparse matrix's column write at once.
 - A column handed while a whole matrix is pending folds it first (the column then writes at once into the
   restored frame), and so does a partial update, which reads the folded data. A second whole dense matrix does not
-  fold (a sparse-bearing design's pending whole is a container: `pendingStandIn` returns NULL and the call folds): a structure-only stand-in (`pendingStandIn`) serves the setter's checks, and `deferWhole` replaces the
-  pending whole. The setter reads the sampler's `dataHeld` once into a local, writes from it, and `dropPending`
+  fold (a sparse-bearing design's pending whole is a container: `pendingStandIn` returns NULL and the call folds):
+  a structure-only stand-in (`pendingStandIn`) serves the setter's checks, and `deferWhole` replaces the pending
+  whole. The setter reads the sampler's `dataHeld` once into a local, writes from it, and `dropPending`
   keeps a pending whole when no column is left.
 - Accessors. The `data` field of the sampler is `currentData`: it folds, and keeps the folded data. `heldData`
   (the field `dataHeld`, no fold) is read by the setters of a response, offset, weights, mask, forest basis and
