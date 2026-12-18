@@ -890,3 +890,12 @@ alternating, one chain and thread, 100 burn-in and 400 kept sweeps; ratio of tip
 written (call 1): 0.995, 0.999 and 0.997. The run-to-run spread is about 1 percent, so no cost is resolved at 75
 trees. Multinomial K = 3, n = 5000, 20 trees, 200 burn-in and 100 kept sweeps, 7 rounds: 1.020 before call 4 and
 0.988 after. Not run: bench-sampler.R compare on a quiet machine (maintainer-run).
+
+## Landing note (follow-up)
+
+The stop's text now ends in one of two cause sentences, chosen by whether k is drawn (`NonFiniteSweep::describe`):
+
+- k drawn: "A very large response or offset can cause this. So can a very small scale in k's prior."
+- k fixed: "A very large response or offset can cause this. So can a very small k."
+
+A mix of forests keeps the drawn ending. rbart_vi names the chain that failed: `rbartViNameChain` sets the chain number in the message and `$chain`, on the serial path inside `withFitCall` and on the parallel path from the chain's index in the parent. The ledger entry is dec-A600.
