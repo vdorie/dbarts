@@ -1625,12 +1625,14 @@ dbarts <- function(
     family <- "aft"
     matchedCall$data <- survival$log.time
     survivalStatus <- survival$status
+    matrixSurvivalTime <- parseSurvivalResponse(data)$time
     # aft's row count is unchanged, unlike hazard's, so the data object
     # subsets x and the log times itself and only the status vector is cut
     # here: by the value of 'subset' that the data object is handed below,
     # so that the two are cut to the same rows
     if (!missing(subset)) {
       survivalStatus <- survivalStatus[subset]
+      matrixSurvivalTime <- matrixSurvivalTime[subset]
     }
   }
 
@@ -2023,6 +2025,15 @@ dbarts <- function(
   # the C bridge's own length check refuses the fit
   if (directResponse && !is.null(survivalStatus) && !is.null(data@na.action)) {
     survivalStatus <- survivalStatus[-unclass(data@na.action)]
+  }
+  # the times as given, for the frame to show
+  if (directResponse && !is.null(survivalStatus)) {
+    if (!is.null(data@na.action)) {
+      matrixSurvivalTime <- matrixSurvivalTime[-unclass(data@na.action)]
+    }
+    if (length(matrixSurvivalTime) == length(survivalStatus)) {
+      attr(data, "aftTime") <- matrixSurvivalTime
+    }
   }
 
   # where a numeric column's scale is read from every row with the

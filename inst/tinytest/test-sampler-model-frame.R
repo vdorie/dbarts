@@ -243,16 +243,27 @@ expect_true(is.null(unweighted$data@offset))
 unweighted$setWeights(runif(n, 1, 2))
 expect_inherits(unweighted$data@weights, "dbartsStandIn")
 
-# the indicators design is the same for a copy as it was made
+# the indicators design is the one a separately built data object has, for the
+# sampler, its copy, and after a column setter
 indicators <- make(y ~ w + f, d, factors = "indicators")
-expect_identical(
-  dbarts:::engineData(indicators$copy()$data)@x,
-  dbarts:::engineData(indicators$data)@x
+built <- as.vector(
+  dbartsData(y ~ w + f, d, factors = "indicators", keep.data = FALSE)@x
 )
-invisible(indicators$setPredictor(rnorm(n), 1L))
+expect_identical(as.vector(dbarts:::engineData(indicators$data)@x), built)
 expect_identical(
-  dbarts:::engineData(indicators$copy()$data)@x,
-  dbarts:::engineData(indicators$data)@x
+  as.vector(dbarts:::engineData(indicators$copy()$data)@x),
+  built
+)
+newW <- rnorm(n)
+invisible(indicators$setPredictor(newW, 1L))
+dNew <- d
+dNew$w <- newW
+builtNew <- as.vector(
+  dbartsData(y ~ w + f, dNew, factors = "indicators", keep.data = FALSE)@x
+)
+expect_identical(
+  as.vector(dbarts:::engineData(indicators$copy()$data)@x),
+  builtNew
 )
 expect_identical(ncol(dbarts:::engineData(indicators$data)@x), 4L)
 
@@ -285,3 +296,16 @@ expect_identical(
 frame <- model.frame(make(d[c("w", "x2")], d$y)$data)
 expect_identical(names(frame), c("y", "w", "x2"))
 expect_identical(attr(terms(frame), "term.labels"), c("w", "x2"))
+
+# the matrix interface's aft times show as given
+aftMatrix <- suppressMessages(dbarts(
+  as.matrix(d[c("w", "x2")]),
+  survival::Surv(d$t, d$st),
+  control = dbartsControl(n.threads = 1L, verbose = FALSE),
+  n.trees = 5L,
+  family = "aft"
+))
+expect_identical(
+  unname(unclass(model.response(model.frame(aftMatrix$data)))[, "time"]),
+  d$t
+)
