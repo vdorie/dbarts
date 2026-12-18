@@ -151,9 +151,9 @@ to you, since neither review flagged them: a status of its own for a sweep that 
 callback sharing the stopped and failed statuses; the chain view's operations typed as statuses; the guard placed in the
 entry itself; destroy returning a status; and the hook's R-error case closed in the same slice.
 
-One new question is yours, needed before this work writes the header: since 2026-12-15 the not-finite stop also covers a
-linear leaf at a k too small to compute, so that status's fixed words would say "a sweep left values that are not finite
-or not accurate". And one question belongs to the approximate draws: whether the header reports their close calls; ruled
+You ruled one more call on 2026-12-17 (dec-B959): since 2026-12-15 the not-finite stop also covers a linear leaf at a
+k too small to compute, so that status keeps its name and its fixed words are "a sweep left values that are not finite
+or not accurate". One question belongs to the approximate draws: whether the header reports their close calls; ruled
 before this work writes the header, the field lands with it; ruled later, it is an addition no package has to rebuild
 for.
 
@@ -671,7 +671,7 @@ static strings:
 | `DBARTS_OUT_OF_MEMORY` | `out of memory` |
 | `DBARTS_INTERRUPTED` | `interrupted` |
 | `DBARTS_CALLBACK_FAILED` | `a callback failed` |
-| `DBARTS_NOT_FINITE` | `a sweep left values that are not finite or not accurate` (Calls made, 64, pending the maintainer) |
+| `DBARTS_NOT_FINITE` | `a sweep left values that are not finite or not accurate` (Calls made, 64, dec-B959) |
 | `DBARTS_FAILED` | `the sampler could not complete the call` |
 | any other | `unknown status` |
 
@@ -1516,7 +1516,7 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     a run, numSavedSamples counts the draws stored before the run; the run's draws are counted once it returns."
     ([During a run](#during-a-run)).
 53. (2026-12-13; for the maintainer) A sweep that leaves values not finite returns a status of its own, `DBARTS_NOT_FINITE`
-    (-7, "a sweep left values that are not finite"; words revised by call 64, pending), so a binding can raise its own error class as R raises
+    (-7, "a sweep left values that are not finite"; words revised by call 64, ruled), so a binding can raise its own error class as R raises
     `dbartsNonFiniteSweepError`; `DBARTS_R_CHECK` raises that class from the fields the thread's record keeps.
     Alternative: FAILED with an R-only note in the record, a binding telling it apart from other failures only by text.
 54. (2026-12-13; for the maintainer) The sweep hook and the draw callback share STOPPED and CALLBACK_FAILED, whose words
@@ -1567,20 +1567,15 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     `createChainRngs`, so a refusal neither carries the prefix nor follows a `PutRNGstate` that wrote draws. Alternative: keep
     the prefix on a build-stage refusal reached from R, the words then depending on the route.
 
-64. (2026-12-17; a question for the maintainer, with a deadline) dec-B949 sends a linear leaf set by rounding through the
-    same stop as a value not finite (`NonFiniteSweep`, quantity `linearLeaves`; R raises one class,
-    `dbartsNonFiniteSweepError`), so call 53's status and words now cover a case the words do not describe. Recommended:
-    keep the status, `DBARTS_NOT_FINITE`, and widen its fixed words to "a sweep left values that are not finite or not
-    accurate"; the plan's Statuses table and header list show these words, pending the ruling. The message, the engine's
-    sentence, names the cause either way ("k is too small for the linear leaves to be computed accurately"). Alternatives:
-    keep call 53's words, which misdescribe the linear-leaf stop wherever a binding names its exception from them; rename
-    the enumerator (no status beyond OK, UNSUPPORTED and INVALID_ARGUMENT is on main yet, so a new name costs nothing
-    now), against R's class name, which keeps "non-finite"; or a status of its own, which a binding would map to a
-    different class where R raises one. The deadline: `DBARTS_STATUS_TEXT` stringizes each status's name, value and words
-    and `dbarts_apiToken` folds them, so the words S3 bakes are part of the token; a later change re-bakes it, and after
-    1.0-0 bumps the minor version. The question goes to the maintainer at a sitting he opens (/docket, dec-B956) before S3
-    builds its header; it is not taken by recommendation past that point. R users never read these words: R raises from
-    the engine's sentence. The message drafted for him: scratch/hne-amend8/decisions/c64.md.
+64. (2026-12-17; ruled (a) by the maintainer, dec-B959, 2026-12-17) dec-B949 sends a linear leaf set by rounding through
+    the same stop as a value not finite (`NonFiniteSweep`, quantity `linearLeaves`; R raises one class,
+    `dbartsNonFiniteSweepError`), so call 53's status covers a case its first words did not describe. Ruled: keep the
+    status, `DBARTS_NOT_FINITE`, and widen its fixed words to "a sweep left values that are not finite or not
+    accurate". The alternatives shown were keeping call 53's words, renaming the enumerator, and a status of its own.
+    The message, the engine's sentence, names the cause either way ("k is too small for the linear leaves to be
+    computed accurately"). `DBARTS_STATUS_TEXT` stringizes each status's name, value and words and `dbarts_apiToken`
+    folds them, so S3 bakes these words into the token. R users never read these words: R raises from the engine's
+    sentence.
 65. (2026-12-17) S2a does not wait for approximate-draws' merge; whichever feature merges second rebases over the
     other, and the plan states each order's work (calls 14, 35 and 44, S3). approximate-draws merges once, at its end
     (dec-B494, its call 6), and on 2026-12-17 has S2's last part, S3, S4 and S5 left (about 29 planned hours and their
@@ -1609,16 +1604,12 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
 The eight calls the 2026-12-13 amendment took by recommendation (51 to 58) were settled at that day's close-out
 (dec-A564; [Ruled](#ruled), 15): the maintainer was shown calls 52 and 56 and ratified both, each with a header sentence;
 calls 51, 53, 54, 55, 57 and 58 were kept because neither review lens flagged them (dec-B871), and he did not see them.
-Calls 60 to 63 are internal or ordering. Open on 2026-12-17:
+Calls 60 to 63 are internal or ordering. Call 64, the fixed words of NOT_FINITE now that a linear leaf set by rounding
+takes that stop (dec-B949), was ruled on 2026-12-17 (dec-B959): the status keeps its name and its words are "a sweep left
+values that are not finite or not accurate". It changes nothing an R user of dbarts or stan4bart reads (R raises the
+classed error from the engine's sentence). No call of this plan is open.
 
-| call | what a caller sees | recommended | the alternatives most worth his look |
-|---|---|---|---|
-| 64 | NOT_FINITE's fixed words, now that a linear leaf set by rounding takes that stop (dec-B949) | keep `DBARTS_NOT_FINITE`, words "a sweep left values that are not finite or not accurate" | keep "a sweep left values that are not finite"; rename the status |
-
-It changes nothing an R user of dbarts or stan4bart reads (R raises the classed error from the engine's sentence). Its
-words are folded into the API token (`DBARTS_STATUS_TEXT`), so it has a deadline: the maintainer rules it before S3 builds
-its header, at a sitting he opens (dec-B956); after 1.0-0 a change of words would bump the minor version. One more
-question is approximate-draws' and is put to him by that plan: whether dbarts.h reports the close-call count (its Calls
+One question is approximate-draws' and is put to him by that plan: whether dbarts.h reports the close-call count (its Calls
 left open; recommended there, two per-chain arrays in `dbarts_results`). It is not ruled on 2026-12-17. If he rules it
 before S3 starts, S3 adds the field (Calls made, 44); if later, it is an append to a size-led struct that no consumer
 rebuilds for, which re-bakes the token and, after 1.0-0, bumps the minor version (S3). Open call 8, the last of the
