@@ -4570,6 +4570,16 @@ Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md; .claude/
 Model-frame slice 4 (the deferral, dec-B958): the review's fix 2 was built without an auditor's check, so that a second whole matrix handed to a formula sampler replaces the pending one without folding it first, as the plan's step 1 says. It brought the setter back to main's speed (7,050 against 6,850 us; 0.9-34 10,600 us); the review's prototype had passed 922 battery scenarios, and the fix round's mutants M17 to M19 pin it. The alternative was to keep folding first and record the missed whole-matrix guard (about 10% slower than main, 30% faster than 0.9-34).
 Record: dbarts branch brp2-s4 (17b993232), docs/plans/basis-references-part-2.md; scratch/brp2-s4-review/, scratch/brp2-s4/. Marked: See also: [dec-B958]. [dec-A597]
 
+**Mid-wind-down, four In Progress lines started on the orchestrator's reading of the maintainer's words**
+
+Under the wind-down of 2026-12-18, with slice 4's fix check running, the maintainer wrote "since we have hours to wait for wind-down to complete, if there any other tasks you might run in parallel, we might as well not waste the time". The orchestrator read that as lifting the wind-down for In Progress board items by Order and started model-frame slice 5 (stan4bart), the bartCause slice of bartc-stan4bart-route-family, approximate-distributions S3 and the model-frame speed comparison on dbarts-x86, revising dec-A596. The maintainer then said "wind-down usually means just wind-down. If things are going to take several hours to do so, I guess I'd just like to be told that and I can just ask for more stuff to run"; asked what to do with the four lines, he chose "Keep all four". The alternative was to tell him the wait and let him pick what ran.
+Record: .claude/handoff.md; scratch/brp2-s5/, scratch/rf-s3/, scratch/apx-s3/, scratch/brp2-ab/ (each prompt.md). Marked: See also: [dec-A596], [dec-B629]. [dec-A598]
+
+**Model-frame slice 4's last pin and the fix check's three nits taken in one fix round, checked by reading**
+
+Model-frame slice 4: the fix check left one pin (the "columns" branch of the pending-matrix stand-in, whose mutant moved draws) and three nits (the setter passing its local held data, two plan sentences). All four went into one fix round (16ba4cfde), which the orchestrator checked by reading its diff and its logs (the two mutants killed, battery 5 0 of 236 differing) rather than by another review. The alternatives were the pin alone, or a second fix check.
+Record: dbarts branch brp2-s4 (16ba4cfde); scratch/brp2-s4-fixcheck/, scratch/brp2-s4-fix2/. Marked: See also: [dec-A597]. [dec-A599]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
