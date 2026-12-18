@@ -106,7 +106,9 @@
 # 3. HASH RESOLVABILITY: every 7-12 character hex token that looks like a
 #    commit reference in docs/design/*.md and
 #    benchmarks/baselines/MANIFEST must resolve via
-#    `git cat-file -e <hash>^{commit}`. Excludes the hex part of a
+#    `git cat-file -e <hash>^{commit}` and be reachable from HEAD,
+#    origin's branches or a tag (what CI's clone holds); a commit found
+#    only in the local repository is reported as not on origin. Excludes the hex part of a
 #    "0x..." API hash literal, a hash tagged nearby as pre-rebase, a
 #    hash whose own paragraph or table row names another repository
 #    (stan4bart, bartCause, pymc-bart, the dbarts-1.0 compat branch and
@@ -1027,7 +1029,9 @@ if (length(histRec) > 0L && historyUsable) {
   # --- (a) ancestry, over the distinct shas ---
   # Two git calls, not one per sha: expand every abbreviation to its full
   # oid, then test membership in the set of commits reachable from HEAD,
-  # which is exactly "is an ancestor of HEAD".
+  # which is exactly "is an ancestor of HEAD". That is stricter than
+  # Part 4's reachable-from-origin set, and CI checks out the pushed
+  # HEAD, so every ancestor here is in CI's clone.
   uniqueSha <- unique(hSha)
   nShaChecked <- length(uniqueSha)
   expanded <- suppressWarnings(system2(
@@ -1222,7 +1226,10 @@ if (!restricted) {
 #
 # Every 7-12 character hex token that looks like a commit reference in
 # docs/design/*.md and benchmarks/baselines/MANIFEST must resolve
-# with `git cat-file -e <hash>^{commit}`. A token must contain at least
+# with `git cat-file -e <hash>^{commit}` and be reachable from what CI's
+# clone holds (HEAD, refs/remotes/origin/* and tags): a commit that
+# resolves locally only (rebased away, on an unpushed branch, dangling)
+# is reported as not on origin. A token must contain at least
 # one a-f letter (otherwise it is far more likely a plain count/line
 # number than a hash) and is excluded when it is really the hex part of
 # a "0x..." API hash literal (an "x" is never a valid hex digit, so a
@@ -1346,24 +1353,44 @@ if (restricted || !historyUsable) {
       stdout = TRUE,
       stderr = FALSE
     ))
-    okCount <- length(grep("^[0-9a-fA-F]{40} commit [0-9]+$", batchOut))
-    missingToks <- sub(
-      "\\^\\{commit\\} missing$",
-      "",
-      grep("\\^\\{commit\\} missing$", batchOut, value = TRUE)
-    )
-    resolved <- !(uniqueToks %in% missingToks)
-    # A malformed/short batch-check response (should not happen) leaves
-    # every token unresolved rather than silently passing.
-    if (okCount + length(missingToks) != length(uniqueToks)) {
-      resolved[] <- FALSE
+    # One output line per input, in order. A line that is not
+    # "<sha40> commit <size>" (missing or ambiguous) is unresolved; a
+    # response of the wrong length leaves every token unresolved rather
+    # than silently passing.
+    fullOid <- rep(NA_character_, length(uniqueToks))
+    if (length(batchOut) == length(uniqueToks)) {
+      isOk <- grepl("^[0-9a-f]{40} commit [0-9]+$", batchOut)
+      fullOid[isOk] <- sub(" .*$", "", batchOut[isOk])
     }
+    # What CI's clone holds: HEAD, origin's branches and tags. A commit
+    # that resolves here but is in none of them (rebased away, on an
+    # unpushed branch, dangling) fails there.
+    onOrigin <- suppressWarnings(system2(
+      "git",
+      c("-C", root, "rev-list", "HEAD", "--remotes=origin", "--tags"),
+      stdout = TRUE,
+      stderr = FALSE
+    ))
+    resolved <- !is.na(fullOid)
+    held <- resolved & fullOid %in% onOrigin
     names(resolved) <- uniqueToks
+    names(held) <- uniqueToks
     for (idx in which(!resolved[candTok])) {
       report(
         candFile[idx],
         sprintf(
           "%s:%d: commit hash '%s' does not resolve",
+          candFile[idx],
+          candLine[idx],
+          candTok[idx]
+        )
+      )
+    }
+    for (idx in which(resolved[candTok] & !held[candTok])) {
+      report(
+        candFile[idx],
+        sprintf(
+          "%s:%d: commit hash '%s' is not on origin (rebased away or unpushed)",
           candFile[idx],
           candLine[idx],
           candTok[idx]
