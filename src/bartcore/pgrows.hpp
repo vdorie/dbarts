@@ -51,6 +51,15 @@ struct LatentStepCounts {
   }
 };
 
+// 1e5 rows over 25,000 sweeps pass 2^31 draws, and long is 32 bits on Windows
+static_assert(
+  sizeof(LatentStepCounts::steps) == 8 &&
+    sizeof(LatentStepCounts::rejections) == 8 &&
+    sizeof(LatentStepCounts::rejectionSplits) == 8 &&
+    sizeof(LatentStepCounts::closeCalls) == 8,
+  "the latent draw counts must be 64-bit"
+);
+
 /// What a row's draw did: drew a new value, kept the old one on a close
 /// call, or stopped before it settled because the run asked to.
 enum class RowDraw { drawn, closeCall, stopped };
@@ -111,8 +120,9 @@ public:
   /// draws' worth of work and is true when the run asked to stop, after which
   /// this returns stopped with \p omega as it was and nothing counted; the
   /// split is charged after every unit and once for its fraction's tries,
-  /// every other draw once, when it is done. A close call keeps \p omega. Throws LatentDrawRefused for a forced
-  /// rejection draw past kForcedRejectionLogTries.
+  /// every other draw once, when it is done. A close call keeps \p omega.
+  /// Throws LatentDrawRefused for a forced rejection draw past
+  /// kForcedRejectionLogTries.
   template <class Poll>
   RowDraw draw(
     std::size_t row,
