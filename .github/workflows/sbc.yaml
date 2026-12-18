@@ -296,7 +296,10 @@ jobs:
   # there; the step limit, 200 minutes, allows a runner 1.6 times slower and
   # the job's 240 the setup beside it. At R = 200 the band flags a shift of 0.4
   # posterior standard deviations in one functional about 93% of the time,
-  # and 0.3 about 55%; it almost never flags a scale error of 20 to 30%.
+  # and 0.3 about 55%; it almost never flags a scale error of 20 to 30%, so
+  # these arms also flag a functional whose outer-tenth ranks fail a binomial
+  # test at the same level, which flags a posterior 20% too narrow about 52%
+  # of the time.
   sbc-step:
     runs-on: ubuntu-latest
 

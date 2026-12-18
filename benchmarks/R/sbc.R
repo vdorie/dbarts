@@ -2974,12 +2974,22 @@ rankUniformity <- function(
     nullMax[s] <- max(abs(ecdfDiff(sample.int(L + 1L, R, replace = TRUE) - 1L)))
   }
   band <- as.numeric(quantile(nullMax, 1 - alpha))
+
+  # the share of ranks in the outer tenth, about 7 ranks at each end at L 150,
+  # against its uniform share by an exact two-sided binomial test: a posterior
+  # too narrow or too wide piles ranks there or empties it, which the band,
+  # built for shifts, barely sees
+  tailWidth <- floor(L / 20)
+  outer <- sum(ranks < tailWidth | ranks > L - tailWidth)
+  outerP <- binom.test(outer, R, 2 * tailWidth / (L + 1))$p.value
   list(
     counts = counts,
     nBins = nBins,
     expected = expected,
     chisqP = chisqP,
     ksP = ksP,
+    outer = outer,
+    outerP = outerP,
     ecdfDiff = observed,
     ecdfBand = band,
     pass = observed <= band,
@@ -3069,7 +3079,10 @@ sbcAsciiHistogram <- function(ranks, L, nBins = 20L, width = 40L) {
 # sbcMatrixAlpha) so that a whole matrix of arms passes with probability ~0.95
 # rather than each arm alarming at its own nominal 5%. k, where the arm draws it,
 # is also flagged when its chi-square p is below alpha: the ecdf band is blind to
-# a smooth pile-up of ranks that the 20 bins see.
+# a smooth pile-up of ranks that the 20 bins see. The arms that force the
+# Polya-Gamma step flag a functional too when its outer-tenth binomial p is
+# below alpha, as a step that over- or under-disperses the latents shows as a
+# posterior of the wrong width.
 sbcReport <- function(
   fit,
   nBins = 20L,
@@ -3132,6 +3145,10 @@ sbcReport <- function(
     if (kGated && u$chisqP < alpha) {
       u$pass <- FALSE
     }
+    widthGated <- identical(fit$config$latentMethod, "step")
+    if (widthGated && u$outerP < alpha) {
+      u$pass <- FALSE
+    }
     verdicts[i] <- if (u$pass) {
       "PASS"
     } else if (funcs[i] %in% expectedFlags) {
@@ -3148,6 +3165,15 @@ sbcReport <- function(
       u$ecdfBand,
       verdicts[i]
     ))
+    if (widthGated) {
+      cat(sprintf(
+        "  outer tenth: %d of %d ranks (uniform %.1f), binomial p %.2g\n",
+        u$outer,
+        length(ranked),
+        length(ranked) * 2 * floor(fit$L / 20) / (fit$L + 1),
+        u$outerP
+      ))
+    }
     if (length(ranked) < fit$R) {
       # the functional's own R, reported separately because it is not the
       # run's: the aft arm's censored latent is undefined whenever the
