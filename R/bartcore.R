@@ -1464,23 +1464,25 @@ bartcoreSamplerSetPredictor <- function(
   )
   updateStandardization <- checkUpdateStandardization(updateStandardization)
 
-  # the predictor setters read the data as held, folding only where they read
-  # values: a partial update merges into the column, and a pending whole matrix
-  # has put the frame's columns aside. A column or a whole matrix that defers
-  # is recorded, not written. Read once: a typed reference-class field's active
-  # binding takes a few microseconds a read, against a rejected update's whole
-  # cost of under a hundred. Nothing below writes the predictors before its last
-  # read.
+  # the predictor setters read the data as held, once, into a local, and write
+  # from it: a typed reference-class field's active binding takes about ten
+  # microseconds a read, against a rejected update's whole cost of under a
+  # hundred. They fold only where they read values: a partial update merges
+  # into the column, and a pending whole matrix has put the frame's columns
+  # aside, unless a whole new matrix replaces it, which needs only the
+  # structure. A column or a whole matrix that defers is recorded, not written.
+  # Nothing below writes the predictors before its last read.
   partialUpdate <- !is.null(forceUpdate) &&
     is.character(forceUpdate) &&
     length(forceUpdate) == 1L &&
     !is.na(forceUpdate) &&
     forceUpdate == "partial"
   held <- heldData(sampler)
-  if (partialUpdate || !is.null(held@pending$whole)) {
+  standIn <- if (is.null(column) && !partialUpdate) pendingStandIn(held)
+  if (is.null(standIn) && (partialUpdate || !is.null(held@pending$whole))) {
     held <- currentData(sampler)
   }
-  currentX <- dataPredictors(held)
+  currentX <- if (!is.null(standIn)) standIn else dataPredictors(held)
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
   # accepts column-granular and whole-matrix mutation, maintained R-side by
@@ -1558,7 +1560,7 @@ bartcoreSamplerSetPredictor <- function(
     installed <- .Call(
       C_dbarts_bartcore_updatePredictorPerObservation,
       ptr,
-      namesOnlyData(heldData(sampler)),
+      namesOnlyData(held),
       x,
       as.integer(column)
     )
@@ -1566,7 +1568,7 @@ bartcoreSamplerSetPredictor <- function(
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
     sampler$dataHeld <- absorbPredictors(
-      sampler$dataHeld,
+      held,
       installPredictorColumns(currentX, installed, column, x[installed]),
       column
     )
@@ -1670,7 +1672,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
-        namesOnlyData(heldData(sampler)),
+        namesOnlyData(held),
         x,
         forceUpdate,
         updateCutPoints,
@@ -1678,7 +1680,7 @@ bartcoreSamplerSetPredictor <- function(
         tooFew
       )
       if (forceUpdate || isTRUE(updateSuccessful)) {
-        sampler$dataHeld <- putWholePredictors(sampler$dataHeld, x)
+        sampler$dataHeld <- putWholePredictors(held, x)
       }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
@@ -1697,7 +1699,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
-        namesOnlyData(heldData(sampler)),
+        namesOnlyData(held),
         x,
         forceUpdate,
         updateCutPoints,
@@ -1705,7 +1707,7 @@ bartcoreSamplerSetPredictor <- function(
         tooFew
       )
       if (isTRUE(updateSuccessful)) {
-        sampler$dataHeld <- putWholePredictors(sampler$dataHeld, newX)
+        sampler$dataHeld <- putWholePredictors(held, newX)
       }
     }
   } else {
@@ -1755,7 +1757,7 @@ bartcoreSamplerSetPredictor <- function(
     updateSuccessful <- .Call(
       C_dbarts_bartcore_updatePredictor,
       ptr,
-      namesOnlyData(heldData(sampler)),
+      namesOnlyData(held),
       x,
       column,
       forceUpdate,
@@ -1765,10 +1767,10 @@ bartcoreSamplerSetPredictor <- function(
     )
     if (isTRUE(updateSuccessful)) {
       sampler$dataHeld <- if (defer) {
-        deferColumns(sampler$dataHeld, column, x)
+        deferColumns(held, column, x)
       } else {
         dropPending(
-          absorbPredictors(sampler$dataHeld, newX, column),
+          absorbPredictors(held, newX, column),
           column
         )
       }

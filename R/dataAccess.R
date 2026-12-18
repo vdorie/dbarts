@@ -705,9 +705,44 @@ deferColumns <- function(data, columns, values) {
   putSlot(data, "pending", pending)
 }
 
+## The pending whole matrix given the names and records of the predictors, as
+## far as the setter's checks read them; NULL where the layout needs the frame.
+pendingStandIn <- function(data) {
+  whole <- data@pending$whole
+  layout <- predictorLayout(data)
+  if (
+    is.null(whole) ||
+      !is.matrix(whole) ||
+      !(identical(layout$kind, "columns") ||
+        (identical(layout$kind, "container") && all(layout$rest$map > 0L)))
+  ) {
+    return(NULL)
+  }
+  record <- attributes(data@x)
+  record <- record[setdiff(
+    names(record),
+    c("class", "layout", "dim", "dimnames")
+  )]
+  dimnames(whole) <- if (identical(layout$kind, "columns")) {
+    layout$dimnames
+  } else {
+    list(NULL, layout$rest$columnNames)
+  }
+  for (name in names(record)) {
+    attr(whole, name) <- record[[name]]
+  }
+  whole
+}
+
 ## The data with the whole matrix `x` recorded and the frame's predictor columns
 ## put aside, whatever was pending before it gone.
 deferWhole <- function(data, x) {
+  if (!is.null(data@pending$whole)) {
+    pending <- data@pending
+    pending$whole <- x
+    pending$columns <- NULL
+    return(putSlot(data, "pending", pending))
+  }
   layout <- predictorLayout(data)
   frame <- data@model.frame
   held <- if (identical(layout$kind, "columns")) {
@@ -756,7 +791,11 @@ dropPending <- function(data, columns) {
     return(data)
   }
   pending$columns[as.character(columns)] <- NULL
-  putSlot(data, "pending", if (length(pending$columns) > 0L) pending)
+  putSlot(
+    data,
+    "pending",
+    if (length(pending$columns) > 0L || !is.null(pending$whole)) pending
+  )
 }
 
 ## A block-holding object made frame-holding: the model frame, the sparse

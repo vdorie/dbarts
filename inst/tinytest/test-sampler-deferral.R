@@ -280,3 +280,177 @@ expect_identical(
   unname(model.frame(s$data)$x[, 2L]),
   unname(model.frame(t$data)$x[, 2L])
 )
+
+v3 <- rnorm(n)
+polyMake <- function() makeFormula(y ~ poly(w, 2) + z)
+X2m <- cbind(a = rnorm(n), b = rnorm(n), c = rnorm(n))
+
+# (a) a reload draws on the pending values with nothing reading its data first
+for (name in c("matrix", "poly", "whole")) {
+  build <- list(matrix = makeMatrix, poly = polyMake, whole = function() {
+    makeFormula(y ~ w + z)
+  })[[name]]
+  set <- list(
+    matrix = function(s) s$setPredictor(v1, 2L, forceUpdate = TRUE),
+    poly = function(s) s$setPredictor(v1, 2L, forceUpdate = TRUE),
+    whole = function(s) {
+      s$setPredictor(cbind(w = v1, z = v2), forceUpdate = TRUE)
+    }
+  )[[name]]
+  lazy <- build()
+  set(lazy)
+  eager <- build()
+  set(eager)
+  eager$data
+  lazy$storeState()
+  eager$storeState()
+  file <- tempfile(fileext = ".rds")
+  saveRDS(lazy, file)
+  reloadedLazy <- readRDS(file)
+  saveRDS(eager, file)
+  reloadedEager <- readRDS(file)
+  unlink(file)
+  expect_identical(
+    draws(reloadedLazy),
+    draws(reloadedEager),
+    info = paste("reload", name)
+  )
+}
+
+# (b) saved trees replayed on the training predictors count the pending values
+ctlKeep <- ctl()
+ctlKeep@keepTrees <- TRUE
+for (name in c("matrix", "poly")) {
+  build <- function() {
+    suppressWarnings(suppressMessages(
+      if (name == "matrix") {
+        dbarts::dbarts(X, d$y, control = ctlKeep, n.trees = 5L)
+      } else {
+        dbarts::dbarts(y ~ poly(w, 2) + z, d, control = ctlKeep, n.trees = 5L)
+      }
+    ))
+  }
+  lazy <- build()
+  lazy$run()
+  lazy$setPredictor(v1, 2L, forceUpdate = TRUE)
+  eager <- build()
+  eager$run()
+  eager$setPredictor(v1, 2L, forceUpdate = TRUE)
+  eager$data
+  expect_identical(
+    lazy$getTrees(),
+    eager$getTrees(),
+    info = paste("saved trees", name)
+  )
+}
+
+# (c) a partial update of a pending term column keeps the rows it installs
+s <- polyMake()
+t <- polyMake()
+s$setPredictor(v1, 2L, forceUpdate = TRUE)
+t$setPredictor(v1, 2L, forceUpdate = TRUE)
+t$data
+new <- v1
+new[c(3L, 8L, 20L)] <- new[c(3L, 8L, 20L)] + 0.01
+s$setPredictor(new, 2L, forceUpdate = "partial")
+t$setPredictor(new, 2L, forceUpdate = "partial")
+expect_identical(
+  unname(model.frame(s$data)[["poly(w, 2)"]][, 2L]),
+  unname(model.frame(t$data)[["poly(w, 2)"]][, 2L])
+)
+
+# (d) a call mixing a term's column with a plain one replaces the pending value
+s <- polyMake()
+s$setPredictor(v1, 2L, forceUpdate = TRUE)
+s$setPredictor(cbind(v2, v3), c(2L, 3L), forceUpdate = TRUE)
+expect_identical(unname(model.frame(s$data)[["poly(w, 2)"]][, 2L]), v2)
+
+# (e) a whole matrix on the matrix interface replaces a pending column
+s <- makeMatrix()
+s$setPredictor(v1, 2L, forceUpdate = TRUE)
+s$setPredictor(X2m)
+expect_identical(unname(model.frame(s$data)$x[, 2L]), unname(X2m[, 2L]))
+
+# (f) the mask set while a whole matrix is pending: the response stays the frame's first column
+s <- makeFormula(y ~ w + z)
+s$setPredictor(cbind(w = v1, z = v2))
+keep <- rep(1, n)
+keep[c(2L, 7L)] <- 0
+s$setActiveRows(keep)
+s$data
+expect_identical(names(s$dataHeld@model.frame)[1L], "y")
+
+# (g) a copy after a whole matrix on a formula with a matrix term
+lazy <- polyMake()
+eager <- polyMake()
+P <- cbind(v1, v2, v3)
+colnames(P) <- c("poly(w, 2).1", "poly(w, 2).2", "z")
+lazy$setPredictor(P)
+eager$setPredictor(P)
+eager$data
+expect_identical(draws(lazy$copy()), draws(eager$copy()))
+
+# (h) the other setters fold nothing while a term column is pending, and keep it
+s <- polyMake()
+s$setPredictor(v1, 2L, forceUpdate = TRUE)
+expect_equal(
+  countFolds({
+    s$setResponse(d$y + 1)
+    s$setOffset(rep(0.5, n))
+    s$setWeights(rep(2, n))
+    s$setActiveRows(rep(1, n))
+    s$run(1L, 1L)
+  }),
+  0L
+)
+expect_false(is.null(pendingOf(s)))
+
+# a second whole matrix replaces the pending one without folding, and the
+# older one's values are gone
+for (name in c("columns", "container")) {
+  s <- if (name == "columns") makeFormula(y ~ w + z) else polyMake()
+  P1 <- if (name == "columns") cbind(w = v1, z = v2) else cbind(v1, v2, v3)
+  P2 <- if (name == "columns") cbind(w = v3, z = v1) else cbind(v3, v1, v2)
+  if (name == "container") {
+    colnames(P1) <- colnames(P2) <- c("poly(w, 2).1", "poly(w, 2).2", "z")
+  }
+  expect_equal(
+    countFolds({
+      s$setPredictor(P1)
+      s$setPredictor(P2)
+    }),
+    0L,
+    info = name
+  )
+  t <- if (name == "columns") makeFormula(y ~ w + z) else polyMake()
+  t$setPredictor(P2)
+  expect_identical(draws(s), draws(t), info = name)
+  expect_identical(
+    model.frame(s$data)[, -1L, drop = FALSE],
+    model.frame(t$data)[, -1L, drop = FALSE],
+    info = name
+  )
+}
+# and a column of the whole matrix pending is replaced as before
+s <- makeFormula(y ~ w + z)
+s$setPredictor(cbind(w = v1, z = v2))
+s$setPredictor(v3, 2L, forceUpdate = TRUE)
+expect_identical(unname(model.frame(s$data)$z), v3)
+expect_identical(unname(model.frame(s$data)$w), v1)
+
+# dropping the last pending column keeps a pending whole matrix
+held <- dbarts:::deferWhole(
+  makeFormula(y ~ w + z)$dataHeld,
+  cbind(w = v1, z = v2)
+)
+expect_false(is.null(dbarts:::dropPending(held, 1L)@pending$whole))
+
+# a sampler saved by 0.9-x holds its data in the field 'data', not 'dataHeld'
+s <- makeFormula(y ~ w + z)
+old <- unserialize(serialize(s, NULL))
+oldEnv <- as.environment(old)
+oldData <- get("dataHeld", envir = oldEnv)
+attr(oldData, "counts") <- NULL
+rm(list = c("dataHeld", "data"), envir = oldEnv)
+assign("data", oldData, envir = oldEnv)
+expect_error(old$run(1L, 1L), pattern = "saved by dbarts 0.9-x")

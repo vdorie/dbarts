@@ -494,11 +494,14 @@ no setting. Files: `R/A_class.R`, `R/dataAccess.R`, `R/dbarts.R`
   and 100 columns no slower than main's (2.3 and 4.4 ms; a timing probe of a few seconds, recorded in the landing
   note). The trace pin, not the timing, is the proof that it defers.
 
-Mutants for the review: every setter folding (the trace pin fails; the timing guard would not, main paying the
-copy already); the accessor not folding (the fold pin fails); the re-creation not folding (the reload pin fails:
-the engine built on the stale column draws otherwise); `getTrees` reading the held data (the tree pin fails); a
-column setter writing into the dropped frame under a pending whole matrix (the first interleaving pin fails); the
-whole setter keeping the stale columns (the no-stale-columns pin fails).
+Mutants for the review (the test file fails each): every
+setter folding; the accessor not folding; the re-creation not folding (the reload pin draws on the stale column);
+`getTrees` reading the held data (the saved-trees pin); a column setter writing into the dropped frame under a
+pending whole matrix; the whole setter keeping the stale columns; a partial update not folding; a mixed call not
+dropping the pending value; a copy reading the held data; the response not first after the fold; a setter that
+reads `data` and so folds; the first value kept where a second one is recorded; `$` reading `data`. A second
+whole matrix keeping the first one's columns cannot be told apart, as a column handed while a whole matrix is
+pending folds it first, so no column is pending beside a whole matrix.
 
 ### As built
 
@@ -511,10 +514,11 @@ whole setter keeping the stale columns (the no-stale-columns pin fails).
   column of the call is one, and a whole new matrix on a design held as columns (the formula's "columns" and
   "container" layouts). A call that mixes a plain column with a term's writes at once, and drops any value pending
   for the columns it writes. A whole matrix on the matrix interface and a sparse matrix's column write at once.
-- Where this differs from the steps: a column or a whole matrix handed while a whole matrix is pending folds it
-  first, rather than recording after it, so the frame with its predictor columns put aside is never written; a
-  partial update reads the folded data, not the pending vector. Both are correct and no slower than main; the
-  alternative is the fold-free record, which needs the structure of a design whose columns are gone.
+- A column handed while a whole matrix is pending folds it first (the column then writes at once into the
+  restored frame), and so does a partial update, which reads the folded data. A second whole matrix does not
+  fold: a structure-only stand-in (`pendingStandIn`) serves the setter's checks, and `deferWhole` replaces the
+  pending whole. The setter reads the sampler's `dataHeld` once into a local, writes from it, and `dropPending`
+  keeps a pending whole when no column is left.
 - Accessors. The `data` field of the sampler is `currentData`: it folds, and keeps the folded data. `heldData`
   (the field `dataHeld`, no fold) is read by the setters of a response, offset, weights, mask, forest basis and
   weights, category offset and counts, by the setPredictor path's reads of names, weights and mask, by `storeState`,
@@ -524,15 +528,18 @@ whole setter keeping the stale columns (the no-stale-columns pin fails).
   into a copy where they are handed one.
 - The held sites are those a grep of `heldData(` and of `dataHeld` reads lists; every other read is a `data` read
   and folds.
-- Timing, 20,000 rows, 75 trees, one thread, fastest of 5 alternating rounds against main's library on a loaded
-  laptop (load average about 4): `$setPredictor(v, 2L)` on the matrix interface at 15 columns 2.23 ms against main's
-  2.75 (forced 1.90 against 2.30), at 100 columns 2.23 against 4.90 (forced 1.98 against 3.60). A whole matrix on a
-  formula sampler of 15 columns, two calls alternated, 7.4 ms against main's 6.7: slice 3's tip, with no deferral,
-  already takes 6.6 against main's 6.1 (the split into frame columns, and the engine's predictors made from them at
-  each call), and the fold a second whole matrix makes first gives back what the record saves, so the deferral
-  recovers the difference only where something reads the data between the calls (6.2 against 6.2).
-- Tests: `test-sampler-deferral.R` pins the trace counts, both interleavings, the put-aside columns, the copy, the
-  reload, `setData(s$data)` and the tree readers against a twin that reads the data after each setter.
+- Timing, 20,000 rows, 75 trees, one thread, minimum of 4 alternating rounds on a loaded laptop (1-minute load
+  10 to 17), microseconds a call. A whole matrix on a 15-column formula sampler, two calls alternated: 0.9-34
+  10,550; main 6,950; slice 3's tip 7,500; this tip 7,050 (7,100 with a run between each call, main 7,100). The
+  matrix interface's column setter, forced, at 15 columns: 0.9-34 2,050; main 2,425; this tip 1,925. A first
+  build folded a second whole matrix first and took 7,500 to 7,600; the record does not give back what it saves,
+  and the stand-in is what removes the fold. The matrix interface's column setter at 100 columns was 2.2 ms
+  against main's 4.9 before the stand-in, which does not touch it.
+- Tests: `test-sampler-deferral.R` pins the trace counts (including two whole matrices in a row and the setters
+  that fold nothing), both interleavings, the put-aside columns, the copy, a reload drawn before its data are
+  read, saved trees, a partial update and a mixed call after a pending term column, the response's place after
+  the mask, `setData(s$data)` and the tree readers against a twin that reads the data after each setter, and the
+  `$` method's test for a sampler saved by 0.9-x with its data in the field `data`.
 
 ### Gates
 
