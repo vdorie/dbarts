@@ -1176,15 +1176,17 @@ void testLevelMoveOnTwoThreads() {
   printf("ok: pgrows, the level move on two threads (%zu moves)\n", moves);
 }
 
-/// setData through each response class: at an unchanged row count each row
-/// keeps its latent, the working response rebuilt from it and the served
-/// precisions recomposed (a row of count 0 out at 0); at another count every
-/// row starts at its PG(b, 0) mean, b/4, a row of count 0 at its shape as if
-/// the count were 1. Every row is marked either way. Logistic at fractional
-/// weights, nbinom at a fixed shape with rows of count 0.
+/// setData through each response class, at new weights: at an unchanged row
+/// count each row keeps its latent, the working response rebuilt from it
+/// under the new weights and the served precisions recomposed (a row of
+/// count 0 out at 0); at another count every row starts at its PG(b, 0)
+/// mean, b/4, a row of count 0 at its shape as if the count were 1. Every
+/// row is marked either way. Logistic at fractional weights, nbinom at a
+/// fixed shape with rows of count 0.
 void testSetDataKeepsLatents() {
   const std::vector<double> y = binaryRows(),
-                            weights = cycled({0.375, 2.5, 1.25, 0.75});
+                            weights = cycled({0.375, 2.5, 1.25, 0.75}),
+                            moved = cycled({0.625, 1.5, 3.25, 0.25});
   const std::vector<double> fits = logOdds(0.5, true);
   ext_rng* rng = seeded(171u);
   LogisticResponse logistic(y.data(), nullptr, weights.data(), loopN);
@@ -1194,12 +1196,12 @@ void testSetDataKeepsLatents() {
     logistic.latents(),
     logistic.latents() + loopN
   );
-  logistic.setData(y.data(), nullptr, weights.data(), nullptr, loopN, nullptr);
+  logistic.setData(y.data(), nullptr, moved.data(), nullptr, loopN, nullptr);
   bool rebuilt = true;
   for (std::size_t i = 0; i < loopN; ++i)
     rebuilt = rebuilt && sameBits(
                            logistic.workingResponse()[i],
-                           weights[i] * (y[i] - 0.5) / drawn[i] - 0.0
+                           moved[i] * (y[i] - 0.5) / drawn[i] - 0.0
                          );
   const bool kept = sameBits(logistic.latents(), drawn.data(), loopN) &&
                     rebuilt &&
@@ -1210,10 +1212,10 @@ void testSetDataKeepsLatents() {
                     );
   const std::size_t fewer = loopN - 2;
   logistic.refreshLatents(rng, fits.data(), 1.0);
-  logistic.setData(y.data(), nullptr, weights.data(), nullptr, fewer, nullptr);
+  logistic.setData(y.data(), nullptr, moved.data(), nullptr, fewer, nullptr);
   bool cold = logistic.rowMarks().size() == fewer;
   for (std::size_t i = 0; i < fewer; ++i)
-    cold = cold && sameBits(logistic.latents()[i], 0.25 * weights[i]);
+    cold = cold && sameBits(logistic.latents()[i], 0.25 * moved[i]);
   check(
     kept && cold,
     "pgrows: logistic setData keeps each row's latent at an unchanged row "
@@ -1221,16 +1223,26 @@ void testSetDataKeepsLatents() {
   );
 
   const std::vector<double> counts = cycled({0, 1, 4, 2, 7}),
-                            nbWeights = cycled({1, 0, 2});
+                            nbWeights = cycled({1, 0, 2}),
+                            nbMoved = cycled({2, 1, 0});
   const double r = 4.0;
   NBResponse nb(counts.data(), nullptr, loopN, r, nbWeights.data());
-  auto served = [&](const double* omega, std::size_t n) {
+  // the working response and the served precisions at nbMoved from omega
+  auto stated = [&](const double* omega, std::size_t n) {
     bool equal = true;
-    for (std::size_t i = 0; i < n; ++i)
-      equal = equal && sameBits(
-                         nb.workingWeights()[i],
-                         nbWeights[i] == 0.0 ? 0.0 : omega[i]
-                       );
+    for (std::size_t i = 0; i < n; ++i) {
+      const double half = 0.5 * (counts[i] - r),
+                   kappa = nbMoved[i] != 0.0 ? nbMoved[i] * half : half;
+      equal = equal &&
+              sameBits(
+                nb.workingResponse()[i],
+                kappa / omega[i] - TestPeer::anchor(nb, i)
+              ) &&
+              sameBits(
+                nb.workingWeights()[i],
+                nbMoved[i] == 0.0 ? 0.0 : omega[i]
+              );
+    }
     return equal;
   };
   std::vector<double> nbFits(loopN);
@@ -1238,23 +1250,20 @@ void testSetDataKeepsLatents() {
     nbFits[i] = fits[i] - TestPeer::anchor(nb, i);
   nb.refreshLatents(rng, nbFits.data(), 1.0);
   const std::vector<double> nbDrawn(nb.latents(), nb.latents() + loopN);
-  nb.setData(counts.data(), nullptr, nbWeights.data(), nullptr, loopN,
-             nullptr);
+  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, loopN, nullptr);
   const bool nbKept = sameBits(nb.latents(), nbDrawn.data(), loopN) &&
-                      served(nbDrawn.data(), loopN);
-  nb.setData(counts.data(), nullptr, nbWeights.data(), nullptr, fewer,
-             nullptr);
+                      stated(nbDrawn.data(), loopN);
+  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, fewer, nullptr);
   std::vector<double> nbCold(fewer);
   for (std::size_t i = 0; i < fewer; ++i)
     nbCold[i] =
-      0.25 * (nbWeights[i] > 0.0 ? (counts[i] + r) * nbWeights[i]
-                                 : counts[i] + r);
+      0.25 * (nbMoved[i] > 0.0 ? (counts[i] + r) * nbMoved[i] : counts[i] + r);
   check(
     nbKept && sameBits(nb.latents(), nbCold.data(), fewer) &&
-      served(nbCold.data(), fewer),
+      stated(nbCold.data(), fewer),
     "pgrows: nbinom setData keeps each row's latent at an unchanged row "
-    "count and cold-starts at another, the served precisions recomposed "
-    "from either"
+    "count and cold-starts at another, the working response rebuilt and "
+    "the served precisions recomposed from either"
   );
   ext_rng_destroy(rng);
   printf("ok: pgrows, setData's latents\n");
