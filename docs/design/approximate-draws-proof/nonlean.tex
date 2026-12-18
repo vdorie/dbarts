@@ -368,6 +368,10 @@ $2x<2^{900}$ ($4xw_0<2^{900}$ for the lean form), every $\psi$ (it enters only t
 [-v_{\max}^2,1)$ for Section~\ref{sec:so} and $w_0\ge1$ for Section~\ref{sec:lso}, and every node inside the
 gates; no constant depends on $b$. Outside the gates the old forms apply unchanged. Nothing here needs $b\ge1$; the
 check ran the form at $b=0.2$ and $0.5$ as well.
+\item Where the engine uses them: both forms are prepared only at $b\ge10^5$, and below it every node takes the old
+forms, as before them. Each form carries its own enclosure, so soundness does not depend on where the line is
+drawn; the line is set by cost. Below it the old forms' step floor is measured, not proven: at most
+$9.5\times10^{-12}$, just below $10^5$ at $|\psi|=0$, under the engine's gate of $2.3\times10^{-11}$.
 \item Size (Remark~\ref{rem:size}): measured, not proven. The Python model of the engine (which reproduces its
 radius at $b=10^6$, $\psi=0$ within 3 percent: $7.34$ against $7.17\times10^{-12}$) gives log~$f$'s radius at most
 $2.6\times10^{-14}$ and the step floor at most $8.7\times10^{-13}$ at every pin with $b\in[64,10^6]$,
