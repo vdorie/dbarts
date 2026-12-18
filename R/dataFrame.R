@@ -863,7 +863,7 @@ decodeHeldFrame <- function(object) {
   layout <- predictorLayout(object)
   block <- engineData(object)
   if (!identical(layout$kind, "matrix")) {
-    return(decodeBlockFrame(block, isTRUE(layout$hazard)))
+    return(withPlainTerms(decodeBlockFrame(block, isTRUE(layout$hazard))))
   }
   label <- dataResponseLabel(block)
   frame <- data.frame(row.names = seq_len(dataNumObservations(block)))
@@ -876,6 +876,26 @@ decodeHeldFrame <- function(object) {
     frame[["(offset)"]] <- dataOffset(block)
   }
   attr(frame, "na.action") <- object@na.action
+  withPlainTerms(frame)
+}
+
+## A frame no formula made gets the terms of the model it holds, the response
+## on its first column and the others on the rest, so that model.response()
+## reads it as it reads lm's frame.
+withPlainTerms <- function(frame) {
+  if (!is.null(attr(frame, "terms"))) {
+    return(frame)
+  }
+  columns <- names(frame)
+  predictors <- columns[-1L][!startsWith(columns[-1L], "(")]
+  quoted <- function(name) paste0("`", name, "`")
+  formula <- stats::reformulate(
+    quoted(predictors),
+    response = quoted(columns[1L])
+  )
+  terms <- stats::terms(formula)
+  environment(terms) <- baseenv()
+  attr(frame, "terms") <- terms
   frame
 }
 

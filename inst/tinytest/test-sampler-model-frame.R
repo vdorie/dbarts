@@ -110,3 +110,64 @@ expect_error(s$data@y[1L], "model.frame", fixed = TRUE)
 expect_identical(attr(s$data@x, "term.labels"), c("x2", "f"))
 expect_identical(attr(s$data@x, "factor.levels")[[2L]], c("a", "b", "c"))
 expect_true(is.null(s$data@weights))
+
+# the refusals worded from the sampler's data read as they did when the data
+# held the matrix: a leaf covariate's column by name, or by position where the
+# matrix has no names
+refusal <- function(expr) tryCatch(expr, error = conditionMessage)
+inf <- d$x2
+inf[3L] <- Inf
+named <- make(y ~ x2 + w, d, leaf.prior = dbarts::dbartsPriors$linear("x2"))
+infinite <- paste0(
+  " holds an infinite value (row 3), which a linear leaf cannot center and ",
+  "scale; drop it from linear(), or replace its infinite values"
+)
+expect_identical(
+  refusal(named$setPredictor(inf, "x2")),
+  paste0("$setPredictor: the leaf covariate \"x2\"", infinite)
+)
+Xl <- cbind(a = d$x2, b = d$w)
+byName <- make(Xl, d$y, leaf.prior = dbarts::dbartsPriors$linear(1L))
+Xl[3L, 1L] <- Inf
+expect_identical(
+  refusal(byName$setPredictor(Xl)),
+  paste0("$setPredictor: the leaf covariate \"a\"", infinite)
+)
+Xu <- unname(cbind(d$x2, d$w))
+unnamedSampler <- make(Xu, d$y, leaf.prior = dbarts::dbartsPriors$linear(1L))
+Xu[3L, 1L] <- Inf
+expect_identical(
+  refusal(unnamedSampler$setPredictor(Xu)),
+  paste0("$setPredictor: the leaf covariate in column 1", infinite)
+)
+
+# model.response(), model.weights() and model.offset() read the frame of a
+# formula sampler and of a matrix-interface sampler alike
+wts <- runif(n, 1, 2)
+off <- rnorm(n)
+fs <- make(y ~ x2 + w, d, weights = wts, offset = off)
+ms <- make(cbind(x2 = d$x2, w = d$w), d$y, weights = wts, offset = off)
+for (s in list(fs, ms)) {
+  frame <- model.frame(s$data)
+  expect_equal(unname(model.response(frame)), d$y)
+  expect_equal(unname(model.weights(frame)), wts)
+  expect_equal(unname(model.offset(frame)), off)
+}
+expect_identical(attr(terms(model.frame(ms$data)), "response"), 1L)
+
+# an object built from an environment holds the frame as a sampler's data do
+e <- new.env()
+e$y <- d$y
+e$x <- d$x2
+fromEnv <- dbarts::dbartsData(y ~ x, data = e)
+expect_inherits(fromEnv@x, "dbartsStandIn")
+expect_error(nrow(fromEnv@x), "model.frame", fixed = TRUE)
+expect_equal(unname(model.response(model.frame(fromEnv))), d$y)
+expect_equal(
+  unname(make(fromEnv)$data@model.frame[["x"]]),
+  d$x2
+)
+expect_false(inherits(
+  dbarts::dbartsData(y ~ x, data = e, keep.data = FALSE)@x,
+  "dbartsStandIn"
+))

@@ -1659,8 +1659,9 @@ bartcoreSamplerSetPredictor <- function(
       "$setPredictor: "
     )
     if (!sparseSource) {
-      # a pointer swap: the engine borrows the predictors, so install there
-      # first and revert if the transaction rolls back
+      # the engine copies the values it is given, but a refusal is worded from
+      # the data handed over, which must hold the new values: install them
+      # first and put the old ones back if the transaction rolls back
       oldData <- sampler$dataHeld
       sampler$dataHeld <- absorbMatrix(oldData, x)
       tryResult <- tryCatch(

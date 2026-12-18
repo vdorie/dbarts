@@ -85,12 +85,15 @@ expect_error(
 subsetX <- matrix(rnorm(40L * 10L), 40L, 10L)
 subsetY <- rnorm(40L)
 expect_identical(
-  ncol(dbarts::dbartsData(subsetY ~ subsetX[, 1:3])@x),
+  ncol(dbarts::dbartsData(subsetY ~ subsetX[, 1:3], keep.data = FALSE)@x),
   3L
 )
 expect_identical(
   ncol(
-    dbarts::dbartsData(subsetY ~ subsetX[, c(1:3, 6:10)])@x
+    dbarts::dbartsData(
+      subsetY ~ subsetX[, c(1:3, 6:10)],
+      keep.data = FALSE
+    )@x
   ),
   8L
 )

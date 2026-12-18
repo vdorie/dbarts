@@ -320,8 +320,8 @@ ee$y <- d$y
 ee$x1 <- d$x1
 oe <- dbartsData(y ~ x1, ee)
 ee$x1[1L] <- 9
-expect_identical(nrow(oe@x), n)
-expect_false(oe@x[1L, 1L] == 9)
+expect_identical(nrow(model.frame(oe)), n)
+expect_false(model.frame(oe)$x1[1L] == 9)
 ee$later <- 1
 ee$.hidden <- 2
 expect_identical(

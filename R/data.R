@@ -3450,6 +3450,7 @@ dbartsData <- function(
   # the frame handed over and what reads it again (dataFrame.R); the positions
   # of the rows kept, and the names of the data's columns
   frameData <- NULL
+  formulaBuild <- FALSE
   rowsKept <- NULL
   rowsTotal <- NA_integer_
   frameColumns <- NULL
@@ -3513,6 +3514,7 @@ dbartsData <- function(
     # already read; one arriving here was given to a door that reads none
     refuseForestTerm(formula, "dbartsData")
     formulaGiven <- formula
+    formulaBuild <- TRUE
     if (
       !dataIsMissing &&
         !is.data.frame(data) &&
@@ -4834,6 +4836,14 @@ dbartsData <- function(
         factors = factors
       )
     )
+  } else if (
+    keep.data &&
+      formulaBuild &&
+      !is.data.frame(frameData) &&
+      !is.list(frameData)
+  ) {
+    # the variables came from an environment: the object holds the model frame
+    result <- samplerFrameData(result, hazard = FALSE)
   }
   result
 }
