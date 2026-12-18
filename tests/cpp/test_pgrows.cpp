@@ -14,7 +14,10 @@
 //   moments at shapes 0.5 and 2.5 against PG(b, psi)'s;
 // - a sampler: the collapsed scale move's sweeps drawing every row fresh, a
 //   refusal putting the move back, and on two threads the level move's
-//   chain drawing fresh while the other steps.
+//   chain drawing fresh while the other steps;
+// - setData keeping each row's latent at an unchanged row count, through
+//   each response class and, as a start no draw reads, through a sampler;
+//   and a fractional row's shape dropping from 40,000.5 to 0.5 drawn fresh.
 //
 // Each case owns its generators and draws nothing from the shared runif01
 // stream.
@@ -1173,6 +1176,223 @@ void testLevelMoveOnTwoThreads() {
   printf("ok: pgrows, the level move on two threads (%zu moves)\n", moves);
 }
 
+/// setData through each response class: at an unchanged row count each row
+/// keeps its latent, the working response rebuilt from it and the served
+/// precisions recomposed (a row of count 0 out at 0); at another count every
+/// row starts at its PG(b, 0) mean, b/4, a row of count 0 at its shape as if
+/// the count were 1. Every row is marked either way. Logistic at fractional
+/// weights, nbinom at a fixed shape with rows of count 0.
+void testSetDataKeepsLatents() {
+  const std::vector<double> y = binaryRows(),
+                            weights = cycled({0.375, 2.5, 1.25, 0.75});
+  const std::vector<double> fits = logOdds(0.5, true);
+  ext_rng* rng = seeded(171u);
+  LogisticResponse logistic(y.data(), nullptr, weights.data(), loopN);
+  logistic.refreshLatents(rng, fits.data(), 1.0);
+  logistic.refreshLatents(rng, fits.data(), 1.0);
+  const std::vector<double> drawn(
+    logistic.latents(),
+    logistic.latents() + loopN
+  );
+  logistic.setData(y.data(), nullptr, weights.data(), nullptr, loopN, nullptr);
+  bool rebuilt = true;
+  for (std::size_t i = 0; i < loopN; ++i)
+    rebuilt = rebuilt && sameBits(
+                           logistic.workingResponse()[i],
+                           weights[i] * (y[i] - 0.5) / drawn[i] - 0.0
+                         );
+  const bool kept = sameBits(logistic.latents(), drawn.data(), loopN) &&
+                    rebuilt &&
+                    std::all_of(
+                      logistic.rowMarks().begin(),
+                      logistic.rowMarks().end(),
+                      [](std::uint8_t m) { return m != 0; }
+                    );
+  const std::size_t fewer = loopN - 2;
+  logistic.refreshLatents(rng, fits.data(), 1.0);
+  logistic.setData(y.data(), nullptr, weights.data(), nullptr, fewer, nullptr);
+  bool cold = logistic.rowMarks().size() == fewer;
+  for (std::size_t i = 0; i < fewer; ++i)
+    cold = cold && sameBits(logistic.latents()[i], 0.25 * weights[i]);
+  check(
+    kept && cold,
+    "pgrows: logistic setData keeps each row's latent at an unchanged row "
+    "count, the working response rebuilt, and cold-starts at another"
+  );
+
+  const std::vector<double> counts = cycled({0, 1, 4, 2, 7}),
+                            nbWeights = cycled({1, 0, 2});
+  const double r = 4.0;
+  NBResponse nb(counts.data(), nullptr, loopN, r, nbWeights.data());
+  auto served = [&](const double* omega, std::size_t n) {
+    bool equal = true;
+    for (std::size_t i = 0; i < n; ++i)
+      equal = equal && sameBits(
+                         nb.workingWeights()[i],
+                         nbWeights[i] == 0.0 ? 0.0 : omega[i]
+                       );
+    return equal;
+  };
+  std::vector<double> nbFits(loopN);
+  for (std::size_t i = 0; i < loopN; ++i)
+    nbFits[i] = fits[i] - TestPeer::anchor(nb, i);
+  nb.refreshLatents(rng, nbFits.data(), 1.0);
+  const std::vector<double> nbDrawn(nb.latents(), nb.latents() + loopN);
+  nb.setData(counts.data(), nullptr, nbWeights.data(), nullptr, loopN,
+             nullptr);
+  const bool nbKept = sameBits(nb.latents(), nbDrawn.data(), loopN) &&
+                      served(nbDrawn.data(), loopN);
+  nb.setData(counts.data(), nullptr, nbWeights.data(), nullptr, fewer,
+             nullptr);
+  std::vector<double> nbCold(fewer);
+  for (std::size_t i = 0; i < fewer; ++i)
+    nbCold[i] =
+      0.25 * (nbWeights[i] > 0.0 ? (counts[i] + r) * nbWeights[i]
+                                 : counts[i] + r);
+  check(
+    nbKept && sameBits(nb.latents(), nbCold.data(), fewer) &&
+      served(nbCold.data(), fewer),
+    "pgrows: nbinom setData keeps each row's latent at an unchanged row "
+    "count and cold-starts at another, the served precisions recomposed "
+    "from either"
+  );
+  ext_rng_destroy(rng);
+  printf("ok: pgrows, setData's latents\n");
+}
+
+/// A one-chain logistic sampler on \p data at \p weights, its generator
+/// seeded at \p seed.
+std::unique_ptr<ConstantLeafSampler>
+balancedLogistic(const BalancedData& data, const std::vector<double>& weights,
+                 ext_rng*& rng, std::uint32_t seed) {
+  SamplerOptions options;
+  options.numTrees = 5;
+  rng = seeded(seed);
+  return std::make_unique<ConstantLeafSampler>(
+    data.x.data(),
+    data.y.data(),
+    samplerN,
+    2,
+    weights.data(),
+    nullptr,
+    ResponseFamily::logistic,
+    1.0,
+    3.0,
+    1.0,
+    options,
+    &rng
+  );
+}
+
+/// The latents setData keeps are a starting value only: setData marks every
+/// row, so a sampler whose latents were set to cold values before setData
+/// draws bitwise as its twin that kept them, at whole weights under the rule
+/// and at fractional weights with the step forced, where every later sweep
+/// steps from the value the first one drew.
+void testSetDataStartIsNotRead() {
+  const BalancedData data;
+  struct Case {
+    const char* name;
+    std::vector<double> weights;
+    bool forceStep;
+  };
+  const std::vector<Case> cases = {
+    {"whole weights", cycled({1, 2, 3}, samplerN), false},
+    {"fractional weights", cycled({0.375, 2.5, 1.25}, samplerN), true},
+  };
+  for (const Case& c : cases) {
+    ext_rng *rngA = nullptr, *rngB = nullptr;
+    auto a = balancedLogistic(data, c.weights, rngA, 181u);
+    auto b = balancedLogistic(data, c.weights, rngB, 181u);
+    if (c.forceStep) {
+      a->setLatentMethod(LatentMethod::step);
+      b->setLatentMethod(LatentMethod::step);
+    }
+    Results results;
+    a->run(3, 0, results);
+    b->run(3, 0, results);
+    // both take the same state back, b's latents set to the cold start
+    SamplerStateData stateA, stateB;
+    a->getState(stateA);
+    b->getState(stateB);
+    for (std::size_t i = 0; i < samplerN; ++i)
+      stateB.chains[0].latents[i] = 0.25 * std::max(c.weights[i], 1.0);
+    check(a->setState(stateA, nullptr) && b->setState(stateB, nullptr),
+          "pgrows: the twins' states in");
+    const std::int64_t stepsBefore = a->chain(0).latentStepCounts().steps;
+    check(
+      a->setData(data.x.data(), data.y.data(), samplerN, c.weights.data(),
+                 nullptr, nullptr, 0) &&
+        b->setData(data.x.data(), data.y.data(), samplerN, c.weights.data(),
+                   nullptr, nullptr, 0),
+      "pgrows: the twins' data in"
+    );
+    const bool startsDiffer =
+      !sameBits(a->latents(0), b->latents(0), samplerN);
+    a->run(4, 0, results);
+    b->run(4, 0, results);
+    const bool stepped =
+      !c.forceStep || a->chain(0).latentStepCounts().steps > stepsBefore;
+    char label[200];
+    std::snprintf(
+      label,
+      sizeof label,
+      "pgrows: after setData a sampler started from cold latents draws "
+      "bitwise as its twin that kept them, at %s",
+      c.name
+    );
+    check(
+      startsDiffer && stepped &&
+        sameBits(a->latents(0), b->latents(0), samplerN) &&
+        TestPeer::treeFits(a->chain(0)) == TestPeer::treeFits(b->chain(0)),
+      label
+    );
+    ext_rng_destroy(rngA);
+    ext_rng_destroy(rngB);
+  }
+  printf("ok: pgrows, setData's start is not read\n");
+}
+
+/// A large shape drop with the step forced: rows 0 and 20, one cell's 0 and
+/// 1, at weight 40,000.5 step near log-odds 0, their latents near 1e4; row 0
+/// set to weight 0.5 by setWeights is marked, so the next sweep draws it
+/// fresh by the split, its latent then below 10, with no close call, where
+/// a step from 1e4 at shape 0.5 would leave it there.
+void testLargeShapeDrop() {
+  const BalancedData data;
+  std::vector<double> weights(samplerN, 1.0);
+  weights[0] = weights[20] = 40000.5;
+  ext_rng* rng = nullptr;
+  auto sampler = balancedLogistic(data, weights, rng, 191u);
+  sampler->setLatentMethod(LatentMethod::step);
+  Results results;
+  sampler->run(4, 0, results);
+  const LatentStepCounts before = sampler->chain(0).latentStepCounts();
+  const double large = sampler->latents(0)[0];
+  weights[0] = 0.5;
+  sampler->setWeights(weights.data());
+  sampler->run(1, 0, results);
+  const LatentStepCounts after = sampler->chain(0).latentStepCounts();
+  const double dropped = sampler->latents(0)[0];
+  sampler->run(3, 0, results);
+  const LatentStepCounts later = sampler->chain(0).latentStepCounts();
+  printf(
+    "pgrows: the large shape drop: row 0's latent %.4g before, %.4g after\n",
+    large,
+    dropped
+  );
+  check(
+    before.steps > 0 && large > 1e3 && dropped < 10.0 &&
+      after.rejectionSplits - before.rejectionSplits == 1 &&
+      after.steps - before.steps == static_cast<std::int64_t>(samplerN) - 1 &&
+      later.closeCalls == 0 && sampler->latents(0)[0] < 10.0,
+    "pgrows: a fractional row whose shape drops from 40,000.5 to 0.5 is "
+    "drawn fresh at the next sweep, with no close call"
+  );
+  ext_rng_destroy(rng);
+  printf("ok: pgrows, the large shape drop\n");
+}
+
 } // namespace
 
 void runPgrowsTests() {
@@ -1191,4 +1411,7 @@ void runPgrowsTests() {
   testCollapsedMoveDrawsFresh();
   testCollapsedMoveRefused();
   testLevelMoveOnTwoThreads();
+  testSetDataKeepsLatents();
+  testSetDataStartIsNotRead();
+  testLargeShapeDrop();
 }

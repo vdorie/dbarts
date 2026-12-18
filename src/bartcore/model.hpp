@@ -5664,8 +5664,10 @@ public:
 
   /// Whole-data replacement, possibly changing the number of observations;
   /// the latents start as creation starts them, since rows may differ in
-  /// number, and a drawn family parameter (the ordinal cutpoints, the
-  /// Student-t df, the negative-binomial shape) is kept. Models that rescale
+  /// number, except that a Polya-Gamma family keeps each row's latent, by
+  /// position, where the number is unchanged, every row marked all the same.
+  /// A drawn family parameter (the ordinal cutpoints, the Student-t df, the
+  /// negative-binomial shape) is kept. Models that rescale
   /// keep sigmaInOut fixed on the original scale. \p trials, borrowed and one
   /// per new row, are a binomial response's new trials, the successes in
   /// \p y: the caller passes them exactly where the response holds trials
@@ -7003,22 +7005,24 @@ private:
 /// N(eta_i, 1 / omega_i). The backfitting engine therefore sees working
 /// response kappa_i / omega_i - offset_i under per-iteration precision
 /// weights omega_i, running the same weighted conjugate updates as a
-/// weighted gaussian with sigma fixed at 1. Case weights are observation
-/// COUNTS, the augmentation's own shape parameter rather than a precision.
+/// weighted gaussian with sigma fixed at 1. Case weights are frequency
+/// weights, the augmentation's own shape parameter rather than a precision:
+/// a row of weight w stands for w copies of its observation, w a whole
+/// number or not, its likelihood term raised to the power w.
 /// latents() exposes the omega draws.
 ///
 /// A binomial response holds per-row trials n_i beside y, which then holds
-/// the successes k_i: a row of count w draws omega_i ~ PG(w n_i, eta_i) and
+/// the successes k_i: a row of weight w draws omega_i ~ PG(w n_i, eta_i) and
 /// its kappa is w (k_i - n_i / 2), the sum of its w n_i single trials'. A row
 /// of zero trials is out of the likelihood, as a masked row is, and reports a
 /// log-likelihood of 0. With null trials every expression is the binary
 /// one, operand for operand.
 class LogisticResponse final : public ResponseModel {
 public:
-  /// weights are observation counts (whole, a 0 the row out of the
-  /// likelihood as the mask leaves it) or null for unit weights; the host
-  /// validates integrality. A count-w observation's
-  /// Polya-Gamma latent is PG(w, psi), drawn exactly as the sum of w
+  /// weights are frequency weights, finite and non-negative (a 0 the row out
+  /// of the likelihood as the mask leaves it), or null for unit weights; the
+  /// host validates them. A row's Polya-Gamma latent is PG(w, psi), drawn by
+  /// PolyaGammaRows' rule, whose split draws a whole w as the sum of w
   /// independent PG(1, psi) variates, so null weights reproduce the
   /// unweighted stream bit for bit. trials, where not null, are the binomial
   /// trials (whole, at most the host's cap), y the successes in them.
@@ -7115,9 +7119,9 @@ public:
     rebuildWorking();
   }
 
-  /// The counts are the Polya-Gamma shape; an omega drawn under the old ones
+  /// The weights are the Polya-Gamma shape; an omega drawn under the old ones
   /// stands until the next sweep draws it as PG(w n, psi) under these. The
-  /// rows of count 0 are recomposed out, and a row a positive count brings
+  /// rows of weight 0 are recomposed out, and a row a positive weight brings
   /// back draws nothing here.
   void setWeights(const double* weights) override {
     weights_ = weights;
@@ -7151,11 +7155,14 @@ public:
     rebuildWorking();
   }
 
-  /// The response cold-starts on the new rows; a binomial one takes the new
-  /// trials, one per new row, the successes in y.
+  /// A binomial response takes the new trials, one per new row, the
+  /// successes in y. At an unchanged row count each row keeps its omega, as
+  /// the start the next sweep's draw replaces; at another count every row
+  /// cold-starts.
   void setData(const double* y, const double* offset, const double* weights,
                const double* trials, std::size_t numObservations,
                double*) override {
+    const bool keepLatents = numObservations == numObservations_;
     if (trials_ != nullptr) trials_ = trials;
     y_ = y;
     offset_ = offset;
@@ -7168,7 +7175,8 @@ public:
     working_.resize(numObservations);
     resetRowMarks(numObservations);
     if (trials_ != nullptr) computeLogChoose();
-    coldStart();
+    if (keepLatents) rebuildWorking();
+    else coldStart();
     composeRowsIn();
   }
 
@@ -7194,7 +7202,7 @@ public:
   double sigmaScale() const override { return 1.0; }
 
   /// w_i log dbinom(y_i, 1, plogis(eta_i)) with eta the log-odds f(x) + offset
-  /// and w_i the integer trial count (1 unweighted): -log(1 + exp(-eta)) for a
+  /// and w_i the row's weight (1 unweighted): -log(1 + exp(-eta)) for a
   /// success, -log(1 + exp(eta)) for a failure. A binomial row reports
   /// w_i log dbinom(k_i, n_i, plogis(eta_i)), its log choose constant
   /// included, and a row of zero trials 0. A row the mask or a count of 0
@@ -7254,7 +7262,7 @@ private:
     return rowsIn_.empty() || rowsIn_[i] != 0.0;
   }
 
-  /// Row i's Polya-Gamma shape: its count, times its trials on a binomial
+  /// Row i's Polya-Gamma shape: its weight, times its trials on a binomial
   /// response.
   double polyaGammaShape(std::size_t i) const {
     if (trials_ == nullptr) return weights_ != nullptr ? weights_[i] : 1.0;
@@ -7315,24 +7323,21 @@ private:
   }
 
   /// Deterministic cold start, the analog of probit's z = 2 y - 1: omega
-  /// at PG(w, 0)'s mean of w/4, so the working response starts at
-  /// 4 (y - 1/2) - offset independent of the weight; real draws replace it
-  /// after the first tree sweep. A row of count 0 starts at a quarter,
-  /// positive and finite though out of the likelihood. A binomial row starts
-  /// at PG(w n, 0)'s mean, at least a quarter, and at 4 (k / n - 1/2) -
-  /// offset, a row of zero trials at -2 - offset.
+  /// at PG(b, 0)'s mean of b/4, b the row's shape, so the working response
+  /// starts at 4 (y - 1/2) - offset independent of the weight, and on a
+  /// binomial row at 4 (k / n - 1/2) - offset; real draws replace it after
+  /// the first tree sweep. A row of no units, out of the likelihood, starts
+  /// at a quarter, positive and finite, a binomial one of zero trials at
+  /// -2 - offset.
   void coldStart() {
     for (std::size_t i = 0; i < numObservations_; ++i) {
       double offset = offset_ != nullptr ? offset_[i] : 0.0;
-      if (trials_ == nullptr) {
-        omega_[i] =
-          0.25 * std::max(weights_ != nullptr ? weights_[i] : 1.0, 1.0);
-        working_[i] = 4.0 * (y_[i] - 0.5) - offset;
-        continue;
-      }
-      double shape = trials_[i] * (weights_ != nullptr ? weights_[i] : 1.0);
-      omega_[i] = 0.25 * std::max(shape, 1.0);
-      working_[i] = 4.0 * (y_[i] / std::max(trials_[i], 1.0) - 0.5) - offset;
+      double shape = polyaGammaShape(i);
+      omega_[i] = 0.25 * (shape > 0.0 ? shape : 1.0);
+      working_[i] =
+        trials_ == nullptr
+          ? 4.0 * (y_[i] - 0.5) - offset
+          : 4.0 * (y_[i] / std::max(trials_[i], 1.0) - 0.5) - offset;
     }
   }
 
@@ -8495,8 +8500,9 @@ public:
     rebuildWorking();
   }
 
-  /// Data swap: re-anchor c, keep r, rebuild the kernel, and start omega as
-  /// creation does, at its PG(w (y + r), 0) mean; the next sweep's draw
+  /// Data swap: re-anchor c, keep r and rebuild the kernel. At an unchanged
+  /// row count each row keeps its omega, at another count every row starts
+  /// as at creation, at its PG(w (y + r), 0) mean; the next sweep's draw
   /// replaces it.
   void setData(const double* y, const double* offset, const double* weights,
                const double*, std::size_t numObservations, double*) override {
@@ -8512,6 +8518,7 @@ public:
   void replaceData(const double* y, const double* offset,
                    const double* weights, std::size_t numObservations,
                    const double* held) {
+    const bool keepLatents = numObservations == numObservations_;
     y_ = y;
     offset_ = offset;
     weights_ = weights;
@@ -8524,7 +8531,8 @@ public:
     composeRowsIn();
     shift_ = held != nullptr ? *held : deriveShift();
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
-    coldStart();
+    if (keepLatents) rebuildWorking();
+    else coldStart();
   }
 
   const double* latents() const override { return omega_.data(); }
@@ -8774,6 +8782,7 @@ private:
       omega_[i] = 0.25 * shape;
     }
     rebuildWorking();
+    recompose();
   }
 
   const double* y_;

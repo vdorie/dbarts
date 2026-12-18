@@ -74,12 +74,15 @@ struct MarkData {
   }
 };
 
-/// A logistic sampler of \p numChains chains on \p data, run one sweep so
-/// that every row's latent is drawn and no row is marked.
+/// A logistic sampler of \p numChains chains on \p data at \p weights
+/// (null for unit weights), run one sweep so that every row's latent is
+/// drawn and no row is marked.
 std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
                                                    std::size_t numChains,
                                                    std::vector<ext_rng*>& rngs,
-                                                   std::uint32_t seed) {
+                                                   std::uint32_t seed,
+                                                   const double* weights =
+                                                     nullptr) {
   SamplerOptions options;
   options.numTrees = 5;
   options.numChains = numChains;
@@ -89,7 +92,7 @@ std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
     ext_rng_setSeed(rngs[c], seed + static_cast<std::uint32_t>(c));
   }
   auto sampler = std::make_unique<ConstantLeafSampler>(
-    data.x.data(), data.binary.data(), markN, markP, nullptr, nullptr,
+    data.x.data(), data.binary.data(), markN, markP, weights, nullptr,
     ResponseFamily::logistic, 1.0, 3.0, 1.0, options, rngs.data());
   Results none;
   sampler->run(1, 0, none);
@@ -129,15 +132,49 @@ std::vector<std::vector<double>> totalsOf(const S& sampler, std::size_t c) {
 
 // ---- the setters -----------------------------------------------------------
 
+/// One sweep of \p sampler with the step forced: whether on every chain the
+/// rows in the likelihood (\p mask's rows of 1, every row where it is empty)
+/// that the sweep found unmarked all stepped and no other row did, with no
+/// close call. A marked row in the likelihood is then drawn by the rule
+/// without the step, a fresh draw, which its cleared mark shows.
+template <typename S>
+bool sweepDrawsMarkedFresh(S& sampler, const std::vector<double>& mask) {
+  const std::size_t numChains = sampler.numChains();
+  std::vector<LatentStepCounts> before(numChains);
+  std::vector<std::int64_t> unmarked(numChains, 0);
+  for (std::size_t c = 0; c < numChains; ++c) {
+    before[c] = sampler.chain(c).latentStepCounts();
+    const std::vector<std::uint8_t>& marks =
+      TestPeer::response(sampler.chain(c)).rowMarks();
+    for (std::size_t i = 0; i < markN; ++i)
+      if ((mask.empty() || mask[i] != 0.0) && marks[i] == 0) ++unmarked[c];
+  }
+  Results results;
+  sampler.run(1, 0, results);
+  bool fresh = true;
+  for (std::size_t c = 0; c < numChains; ++c) {
+    const LatentStepCounts after = sampler.chain(c).latentStepCounts();
+    fresh = fresh && after.steps - before[c].steps == unmarked[c] &&
+            after.closeCalls == before[c].closeCalls;
+  }
+  return fresh;
+}
+
 /// Creation marks every row and a sweep clears every row it draws. Each
 /// setter on a drawn two-chain logistic sampler then marks its set on
 /// every chain: every row for an offset, a response, a state, a forced
 /// predictor refresh, new cut points, the prior draws and new data; the rows
 /// whose weight changes for weights; the rows a mask leaves out; and, for an
-/// unforced predictor update, exactly the rows whose fit moved.
-void testSetterMarks() {
+/// unforced predictor update, exactly the rows whose fit moved. With the
+/// step forced, the sweep after each setter draws the rows it marked fresh
+/// and steps every other row in the likelihood. Run at unit weights and at
+/// \p base, fractional weights, where only the step reads a row's value.
+void testSetterMarks(const std::vector<double>& base) {
   MarkData data;
   const std::vector<std::size_t> all = everyRow(markN), none;
+  const double* created = base.empty() ? nullptr : base.data();
+  const char* at = base.empty() ? "" : " at fractional weights";
+  char label[200];
   std::vector<ext_rng*> rngs;
   {
     SamplerOptions options;
@@ -145,25 +182,35 @@ void testSetterMarks() {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 11u);
     ConstantLeafSampler fresh(data.x.data(), data.binary.data(), markN, markP,
-                              nullptr, nullptr, ResponseFamily::logistic, 1.0,
+                              created, nullptr, ResponseFamily::logistic, 1.0,
                               3.0, 1.0, options, &rng);
-    check(everyChainMarks(fresh, all), "marks: creation marks every row");
+    std::snprintf(label, sizeof label, "marks: creation marks every row%s",
+                  at);
+    check(everyChainMarks(fresh, all), label);
     ext_rng_destroy(rng);
   }
-  auto sampler = drawnLogistic(data, 2, rngs, 21u);
-  Results results;
-  check(everyChainMarks(*sampler, none),
-        "marks: a sweep clears every row it draws");
+  auto sampler = drawnLogistic(data, 2, rngs, 21u, created);
+  sampler->setLatentMethod(LatentMethod::step);
+  std::snprintf(label, sizeof label,
+                "marks: a sweep clears every row it draws%s", at);
+  check(everyChainMarks(*sampler, none), label);
 
+  // each setter runs on a sampler whose rows are all drawn, and the sweep
+  // after it draws the rows it marked
+  std::vector<double> mask;  // the rows in the likelihood, empty for all
   auto marksAfter = [&](const char* what, auto&& set,
                         const std::vector<std::size_t>& expected) {
-    sampler->run(1, 0, results);
     bool cleared = everyChainMarks(*sampler, none);
     set();
-    char label[160];
-    std::snprintf(label, sizeof label, "marks: %s marks %s on every chain",
-                  what, expected.size() == markN ? "every row" : "its rows");
+    std::snprintf(label, sizeof label, "marks: %s marks %s on every chain%s",
+                  what, expected.size() == markN ? "every row" : "its rows",
+                  at);
     check(cleared && everyChainMarks(*sampler, expected), label);
+    std::snprintf(label, sizeof label,
+                  "marks: the sweep after %s draws its marked rows fresh and "
+                  "steps the rest%s",
+                  what, at);
+    check(sweepDrawsMarkedFresh(*sampler, mask), label);
   };
 
   marksAfter("setOffset",
@@ -173,38 +220,50 @@ void testSetterMarks() {
   marksAfter("setResponse",
              [&] { sampler->setResponse(flipped.data(), false); }, all);
   // weights mark the rows whose weight changed, told from the sampler's own
-  // copy where the new values arrive in the buffer the old ones were read from
-  std::vector<double> buffer(data.weights);
+  // copy where the new values arrive in the buffer the old ones were read
+  // from: one more at the odd rows, then two more at row 4 in place, then
+  // back to the creation's
+  std::vector<double> buffer(markN);
+  for (std::size_t i = 0; i < markN; ++i)
+    buffer[i] = (base.empty() ? 1.0 : base[i]) + static_cast<double>(i % 2);
   std::vector<std::size_t> odd;
   for (std::size_t i = 1; i < markN; i += 2) odd.push_back(i);
   marksAfter("setWeights", [&] { sampler->setWeights(buffer.data()); }, odd);
   marksAfter("setWeights in place", [&] {
-    buffer[4] = 3.0;
+    buffer[4] += 2.0;
     sampler->setWeights(buffer.data());
   }, {4});
-  std::vector<std::size_t> notOne(odd);
-  notOne.insert(notOne.begin() + 2, 4);  // 1, 3, 4, 5, 7, ...
-  marksAfter("setWeights to none", [&] { sampler->setWeights(nullptr); },
-             notOne);
+  std::vector<std::size_t> notBase(odd);
+  notBase.insert(notBase.begin() + 2, 4);  // 1, 3, 4, 5, 7, ...
+  marksAfter("setWeights back", [&] { sampler->setWeights(created); },
+             notBase);
 
   // a mask marks the rows it changes and no other; a row out of the
   // likelihood is not drawn, so it stays marked through the sweep
   std::vector<double> maskA(markN, 1.0), maskB(markN, 1.0);
   maskA[3] = maskA[7] = 0.0;
   maskB[7] = maskB[9] = 0.0;
-  marksAfter("setActiveRows",
-             [&] { check(sampler->setActiveRows(maskA.data()), "mask in"); },
-             {3, 7});
-  sampler->run(1, 0, results);
+  marksAfter("setActiveRows", [&] {
+    check(sampler->setActiveRows(maskA.data()), "mask in");
+    mask = maskA;
+  }, {3, 7});
   bool outKept = everyChainMarks(*sampler, {3, 7});
   check(sampler->setActiveRows(maskB.data()), "mask moved");
-  check(outKept && everyChainMarks(*sampler, {3, 7, 9}),
-        "marks: a row out of the likelihood stays marked, and a moved mask "
-        "marks the rows it changes");
+  mask = maskB;
+  std::snprintf(label, sizeof label,
+                "marks: a row out of the likelihood stays marked, and a moved "
+                "mask marks the rows it changes%s",
+                at);
+  check(outKept && everyChainMarks(*sampler, {3, 7, 9}), label);
+  bool freshB = sweepDrawsMarkedFresh(*sampler, mask);
   check(sampler->setActiveRows(nullptr), "mask out");
-  sampler->run(1, 0, results);
-  check(everyChainMarks(*sampler, none),
-        "marks: a row back in the likelihood is drawn and cleared");
+  mask.clear();
+  bool freshOut = sweepDrawsMarkedFresh(*sampler, mask);
+  std::snprintf(label, sizeof label,
+                "marks: a row back in the likelihood is drawn fresh and "
+                "cleared%s",
+                at);
+  check(freshB && freshOut && everyChainMarks(*sampler, none), label);
 
   SamplerStateData state;
   sampler->getState(state);
@@ -216,7 +275,7 @@ void testSetterMarks() {
   // and those alone: seek a single row whose move a leaf survives
   bool movedSome = false;
   for (std::size_t j = 0; j < markN && !movedSome; ++j) {
-    sampler->run(1, 0, results);
+    bool fresh = sweepDrawsMarkedFresh(*sampler, mask);
     std::vector<std::vector<double>> before0 = totalsOf(*sampler, 0),
                                      before1 = totalsOf(*sampler, 1);
     std::vector<double> column(data.x.begin(), data.x.begin() + markN);
@@ -234,10 +293,16 @@ void testSetterMarks() {
       continue;
     }
     movedSome = true;
-    check(markedRows(*sampler, 0) == moved0 &&
-            markedRows(*sampler, 1) == moved1 && moved0.size() < markN,
-          "marks: an unforced predictor update marks the rows whose fit "
-          "moved and no other");
+    bool marksMoved = markedRows(*sampler, 0) == moved0 &&
+                      markedRows(*sampler, 1) == moved1 &&
+                      moved0.size() < markN;
+    std::snprintf(label, sizeof label,
+                  "marks: an unforced predictor update marks the rows whose "
+                  "fit moved and no other, and the sweep after draws them "
+                  "fresh and steps the rest%s",
+                  at);
+    check(fresh && marksMoved && sweepDrawsMarkedFresh(*sampler, mask),
+          label);
     marksAfter("a forced predictor refresh", [&] {
       sampler->updatePredictor(original.data(), &which, 1, true, false);
     }, all);
@@ -256,12 +321,12 @@ void testSetterMarks() {
   marksAfter("sampleNodeParametersFromPrior",
              [&] { sampler->sampleNodeParametersFromPrior(); }, all);
   marksAfter("setData", [&] {
-    check(sampler->setData(data.x.data(), data.binary.data(), markN, nullptr,
+    check(sampler->setData(data.x.data(), data.binary.data(), markN, created,
                            nullptr, nullptr, 0),
           "data in");
   }, all);
   destroyRngs(rngs);
-  printf("ok: marks, the setters\n");
+  printf("ok: marks, the setters%s\n", at);
 }
 
 /// The families' own marks: a binomial count install, a negative-binomial
@@ -1092,7 +1157,12 @@ void testInventory() {
 }  // namespace
 
 void runMarksTests() {
-  testSetterMarks();
+  testSetterMarks({});
+  std::vector<double> fractional(markN);
+  for (std::size_t i = 0; i < markN; ++i)
+    fractional[i] = 0.25 + 0.125 * static_cast<double>(i % 5) +
+                    (i % 3 == 0 ? 1.5 : 0.0);
+  testSetterMarks(fractional);
   testFamilyMarks();
   testKeptWeights();
   testFitMarks();
