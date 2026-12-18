@@ -224,6 +224,7 @@ fitSingleTree <- function(
 ) {
   set.seed(seed)
   control <- dbartsControl(
+    keepTrainingFits = FALSE, # rows x draws outgrows memory in the weight-1e-5 arm
     n.chains = 1L,
     n.threads = 1L,
     updateState = FALSE,
