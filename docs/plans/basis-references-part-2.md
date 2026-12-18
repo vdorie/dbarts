@@ -524,6 +524,13 @@ whole setter keeping the stale columns (the no-stale-columns pin fails).
   into a copy where they are handed one.
 - The held sites are those a grep of `heldData(` and of `dataHeld` reads lists; every other read is a `data` read
   and folds.
+- Timing, 20,000 rows, 75 trees, one thread, fastest of 5 alternating rounds against main's library on a loaded
+  laptop (load average about 4): `$setPredictor(v, 2L)` on the matrix interface at 15 columns 2.23 ms against main's
+  2.75 (forced 1.90 against 2.30), at 100 columns 2.23 against 4.90 (forced 1.98 against 3.60). A whole matrix on a
+  formula sampler of 15 columns, two calls alternated, 7.4 ms against main's 6.7: slice 3's tip, with no deferral,
+  already takes 6.6 against main's 6.1 (the split into frame columns, and the engine's predictors made from them at
+  each call), and the fold a second whole matrix makes first gives back what the record saves, so the deferral
+  recovers the difference only where something reads the data between the calls (6.2 against 6.2).
 - Tests: `test-sampler-deferral.R` pins the trace counts, both interleavings, the put-aside columns, the copy, the
   reload, `setData(s$data)` and the tree readers against a twin that reads the data after each setter.
 
