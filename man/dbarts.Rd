@@ -141,7 +141,7 @@ dbarts(
   \dQuote{Discrete sampler} refers to that \code{dbarts} is implemented using \link{ReferenceClasses}, so that there exists a mutable object constructed in C++ that is largely obscured from R. The \code{dbarts} function is the primary way of creating a \code{\link[=dbartsSampler-class]{dbartsSampler}}, for which a variety of methods exist.
 
   \subsection{Data frame ingestion}{
-    Data frame input is stored columnar: no \eqn{n \times p}{n x p} predictor matrix is retained. Code that previously reached into the sampler's stored data expecting a plain matrix should call \code{\link{extract}(sampler, "predictors")} - or \code{as.matrix} on it - to obtain the numeric predictor matrix, factor columns as their integer codes. See \code{\link{dbartsData}} for the column-type mapping (numeric, factor, sparse, and \code{\link{sparseFactor}}).
+    Data frame input is stored columnar: no \eqn{n \times p}{n x p} predictor matrix is retained. Code that previously reached into the sampler's stored data expecting a plain matrix should call \code{\link[=model.frame.dbartsData]{model.frame}(sampler$data)}, which returns the predictors as given, a factor as a factor. See \code{\link{dbartsData}} for the column-type mapping (numeric, factor, sparse, and \code{\link{sparseFactor}}).
   }
 
   \subsection{Test offset synchronization}{
