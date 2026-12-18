@@ -171,3 +171,117 @@ expect_false(inherits(
   dbarts::dbartsData(y ~ x, data = e, keep.data = FALSE)@x,
   "dbartsStandIn"
 ))
+
+# the frame against lm's or glm's for the families that change the response or
+# the offset: the response compared as it is held, a factor as a factor
+d$o1 <- rnorm(n)
+d$o2 <- rnorm(n)
+d$cnt <- rpois(n, 3L)
+d$yf <- factor(sample(c("lo", "hi"), n, TRUE))
+d$yo <- factor(
+  sample(c("L", "M", "H"), n, TRUE),
+  levels = c("L", "M", "H"),
+  ordered = TRUE
+)
+d$ym <- factor(sample(c("p", "q", "r"), n, TRUE))
+
+# offset() terms leave the formula, and their sum is the (offset) column
+frame <- model.frame(make(y ~ w + offset(o1) + offset(o2), d)$data)
+theirs <- model.frame(lm(y ~ w + offset(o1) + offset(o2), d))
+expect_identical(names(frame), c("y", "w", "(offset)"))
+expect_equal(frame$y, theirs$y)
+expect_equal(frame$w, theirs$w)
+expect_equal(model.offset(frame), model.offset(theirs))
+
+# a factor response under probit comes back a factor of its levels
+frame <- model.frame(make(yf ~ w + x2, d, family = "probit")$data)
+theirs <- model.frame(glm(yf ~ w + x2, binomial, d))
+expect_identical(model.response(frame), model.response(theirs))
+expect_identical(names(frame), names(theirs))
+
+# an ordinal response comes back the factor it was, ordered, its levels in order
+sampler <- make(yo ~ w + x2, d, family = "ordinal")
+frame <- model.frame(sampler$data)
+theirs <- model.frame(lm(as.numeric(yo) ~ w + x2, d))
+expect_identical(unname(model.response(frame)), d$yo)
+expect_equal(frame$w, theirs$w)
+expect_equal(frame$x2, theirs$x2)
+expect_identical(model.frame(sampler$copy()$data)[[1L]], frame[[1L]])
+sampler$setResponse(rev(as.integer(d$yo)))
+expect_identical(unname(model.response(model.frame(sampler$data))), rev(d$yo))
+
+# a binomial cbind() response is the count matrix as the formula wrote it
+frame <- model.frame(
+  make(cbind(cnt, 10L - cnt) ~ w + x2, d, family = binomial)$data
+)
+theirs <- model.frame(glm(cbind(cnt, 10L - cnt) ~ w + x2, binomial, d))
+expect_equal(unname(frame[[1L]]), unname(theirs[[1L]]))
+expect_identical(dim(frame[[1L]]), dim(theirs[[1L]]))
+
+# a multinomial factor is its one-hot matrix of levels
+frame <- model.frame(
+  make(
+    as.matrix(d[c("w", "x2")]),
+    d$ym,
+    family = "multinomial"
+  )$data
+)
+expect_equal(
+  unname(frame[[1L]]),
+  unname(model.matrix(~ 0 + ym, d)),
+  check.attributes = FALSE
+)
+
+# a stand-in follows its setter: absent after NULL, present after a value
+unweighted <- make(y ~ w + x2, d)
+expect_true(is.null(unweighted$data@weights))
+expect_true(is.null(unweighted$data@offset))
+unweighted$setOffset(rnorm(n))
+expect_inherits(unweighted$data@offset, "dbartsStandIn")
+unweighted$setOffset(NULL)
+expect_true(is.null(unweighted$data@offset))
+unweighted$setWeights(runif(n, 1, 2))
+expect_inherits(unweighted$data@weights, "dbartsStandIn")
+
+# the indicators design is the same for a copy as it was made
+indicators <- make(y ~ w + f, d, factors = "indicators")
+expect_identical(
+  dbarts:::engineData(indicators$copy()$data)@x,
+  dbarts:::engineData(indicators$data)@x
+)
+invisible(indicators$setPredictor(rnorm(n), 1L))
+expect_identical(
+  dbarts:::engineData(indicators$copy()$data)@x,
+  dbarts:::engineData(indicators$data)@x
+)
+expect_identical(ncol(dbarts:::engineData(indicators$data)@x), 4L)
+
+# an aft frame holds the times as given, and a status-only change keeps them
+d$t <- rexp(n) + 0.1
+d$st <- rbinom(n, 1L, 0.7)
+aft <- make(survival::Surv(t, st) ~ w, d, family = "aft")
+expect_identical(
+  unclass(model.response(model.frame(aft$data))),
+  unclass(model.response(model.frame(survival::survreg(
+    survival::Surv(t, st) ~ w,
+    d
+  ))))
+)
+before <- dbarts:::dataResponse(aft$data)
+y <- model.response(model.frame(aft$data))
+aft$setResponse(survival::Surv(y[, "time"], 1 - d$st))
+expect_identical(dbarts:::dataResponse(aft$data), before)
+expect_identical(unname(dbarts:::dataStatus(aft$data)), as.double(1 - d$st))
+
+# the frame's row names are the data's, as lm's frame has them
+named <- d
+rownames(named) <- paste0("r", seq_len(n))
+expect_identical(
+  rownames(model.frame(make(y ~ w + x2, named)$data)),
+  rownames(model.frame(lm(y ~ w + x2, named)))
+)
+
+# a data frame given to the matrix interface has the terms of its own columns
+frame <- model.frame(make(d[c("w", "x2")], d$y)$data)
+expect_identical(names(frame), c("y", "w", "x2"))
+expect_identical(attr(terms(frame), "term.labels"), c("w", "x2"))

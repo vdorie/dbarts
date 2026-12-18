@@ -148,17 +148,17 @@ samplePriorPredictive(
 }
 \examples{
 n <- 100
-x <- matrix(runif(n * 2), n, 2)
+x <- matrix(runif(n * 2), n, 2, dimnames = list(NULL, c("x1", "x2")))
 y <- x[, 1] - x[, 2] + rnorm(n, 0, 0.2)
 
-sampler <- dbarts(y ~ x, control = dbartsControl(n.chains = 1L, n.threads = 1L))
+sampler <- dbarts(x, y, control = dbartsControl(n.chains = 1L, n.threads = 1L))
 
 ## prior-predictive draws of a treatment effect f(x1) - f(x0), holding the
 ## other covariate fixed at its midpoint: calibrates the prior before ever
 ## touching y. Stacking both settings into one x.test pairs the forests, so
 ## the two columns of the result come from the same drawn function.
 xContrast <- rbind(c(0, 0.5), c(1, 0.5))
-colnames(xContrast) <- colnames(sampler$data@x)
+colnames(xContrast) <- colnames(x)
 
 f <- samplePriorPredictive(sampler, x.test = xContrast, n.samples = 500L)
 effect <- f[, 2] - f[, 1]

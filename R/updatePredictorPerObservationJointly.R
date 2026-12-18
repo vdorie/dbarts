@@ -87,7 +87,7 @@ updatePredictorPerObservationJointly <- function(
   installed <- .Call(
     C_dbarts_bartcore_updatePredictorPerObservationJointly,
     ptrs,
-    lapply(samplers, function(sampler) engineData(sampler$data)),
+    lapply(samplers, function(sampler) namesOnlyData(sampler$data)),
     x,
     as.integer(columnIndices)
   )

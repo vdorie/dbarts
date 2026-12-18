@@ -1552,7 +1552,7 @@ bartcoreSamplerSetPredictor <- function(
     installed <- .Call(
       C_dbarts_bartcore_updatePredictorPerObservation,
       ptr,
-      engineData(sampler$data),
+      namesOnlyData(sampler$data),
       x,
       as.integer(column)
     )
@@ -1659,32 +1659,20 @@ bartcoreSamplerSetPredictor <- function(
       "$setPredictor: "
     )
     if (!sparseSource) {
-      # the engine copies the values it is given, but a refusal is worded from
-      # the data handed over, which must hold the new values: install them
-      # first and put the old ones back if the transaction rolls back
-      oldData <- sampler$dataHeld
-      sampler$dataHeld <- absorbMatrix(oldData, x)
-      tryResult <- tryCatch(
-        updateSuccessful <- .Call(
-          C_dbarts_bartcore_setPredictor,
-          ptr,
-          engineData(sampler$data),
-          x,
-          forceUpdate,
-          updateCutPoints,
-          updateStandardization,
-          tooFew
-        ),
-        error = function(e) {
-          sampler$dataHeld <- oldData
-          e
-        }
+      # the engine copies the values it is given, so the predictors are
+      # written once it has accepted them, as the other branches do
+      updateSuccessful <- .Call(
+        C_dbarts_bartcore_setPredictor,
+        ptr,
+        namesOnlyData(sampler$data),
+        x,
+        forceUpdate,
+        updateCutPoints,
+        updateStandardization,
+        tooFew
       )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
-      if (!forceUpdate && !updateSuccessful) {
-        sampler$dataHeld <- oldData
+      if (forceUpdate || isTRUE(updateSuccessful)) {
+        sampler$dataHeld <- absorbPredictors(sampler$dataHeld, x, NULL)
       }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
@@ -1703,7 +1691,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
-        engineData(sampler$data),
+        namesOnlyData(sampler$data),
         x,
         forceUpdate,
         updateCutPoints,
@@ -1758,7 +1746,7 @@ bartcoreSamplerSetPredictor <- function(
     updateSuccessful <- .Call(
       C_dbarts_bartcore_updatePredictor,
       ptr,
-      engineData(sampler$data),
+      namesOnlyData(sampler$data),
       x,
       column,
       forceUpdate,

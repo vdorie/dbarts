@@ -900,6 +900,8 @@ resolveSamplerSpec <- function(
     ordinal <- resolveOrdinalResponse(data)
     dataResponse(data) <- ordinal$y
     data@response.levels <- ordinal$levels
+    # the codes are the engine's 1..K, where a factor's are held from 0
+    attr(data, "ordinalCodes") <- TRUE
     numCategories <- as.integer(ordinal$K)
     if (length(unique(ordinal$y[!is.na(ordinal$y)])) == 1L) {
       warnSingleCategory(family)
@@ -2067,7 +2069,7 @@ dbartsSpec <- function(
   data <- installFitBases(data, built)
   basisRecords <- fitBasisRecords(built)
 
-  resolveSamplerSpec(
+  spec <- resolveSamplerSpec(
     matchedCall,
     formals(dbartsSpec),
     control,
@@ -2099,4 +2101,7 @@ dbartsSpec <- function(
     weightsType = validateWeightsType(weights.type),
     door = "dbartsSpec()"
   )
+  # the data a spec hands out read as a sampler's own do
+  spec$data <- samplerFrameData(spec$data)
+  spec
 }

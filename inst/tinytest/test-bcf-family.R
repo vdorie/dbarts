@@ -546,7 +546,9 @@ doorSpec <- dbartsSpec(
   n.trees = 25L
 )
 doorSpec$model@family <- "aft"
-doorSpec$data@status <- rep(1, n)
+doorData <- dbarts:::engineData(doorSpec$data)
+doorData@status <- rep(1, n)
+doorSpec$data <- doorData
 expect_error(
   new("dbartsSampler", doorSpec$control, doorSpec$model, doorSpec$data),
   "does not support an AFT"

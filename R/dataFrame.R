@@ -646,23 +646,36 @@ termsWithSparse <- function(terms, label, sparse) {
 ## The response of a block-holding object in its recorded type and levels.
 decodedResponse <- function(object) {
   y <- dataResponse(object)
+  # an ordinal sampler's categories are held as 1..K, a factor's from 0
+  base <- if (isTRUE(attr(object, "ordinalCodes", exact = TRUE))) 0L else 1L
   response <- switch(
     object@response.type,
     factor = ,
     `ordered factor` = factor(
-      object@response.levels[y + 1L],
+      object@response.levels[y + base],
       levels = object@response.levels,
       ordered = object@response.type == "ordered factor"
     ),
-    logical = y == 1,
-    character = object@response.levels[y + 1L],
-    y
+    logical = y == if (base == 0L) 2 else 1,
+    character = object@response.levels[y + base],
+    if (base == 0L && !is.null(object@response.levels)) {
+      as.numeric(object@response.levels)[y]
+    } else {
+      y
+    }
   )
   if (!is.null(object@counts)) {
     response <- object@counts
   }
   if (!is.null(object@status)) {
-    response <- survival::Surv(exp(y), object@status)
+    # the times as given where the response still holds their logs
+    time <- attr(object, "aftTime", exact = TRUE)
+    time <- if (is.null(time)) {
+      exp(y)
+    } else {
+      ifelse(is.na(y) | log(time) == y, time, exp(y))
+    }
+    response <- survival::Surv(time, object@status)
   }
   if (!is.null(attr(object, "survivalStatus", exact = TRUE))) {
     response <- survival::Surv(
@@ -842,7 +855,8 @@ samplerFrameData <- function(block, hazard = FALSE) {
     "(weights)" = dataWeights(block),
     "(offset)" = dataOffset(block),
     "(offset.category)" = dataCategoryOffset(block),
-    "(status)" = dataStatus(block)
+    "(status)" = dataStatus(block),
+    "(time)" = attr(block, "aftTime", exact = TRUE)
   )
   columns <- c(columns, extras[!vapply(extras, is.null, NA)])
   frame <- structure(
@@ -852,6 +866,7 @@ samplerFrameData <- function(block, hazard = FALSE) {
   )
   layout <- built$layout
   layout$hazard <- hazard
+  attr(block, "aftTime") <- NULL
   holdModelFrame(block, frame, built$sparse, built$record, layout)
 }
 
@@ -863,7 +878,10 @@ decodeHeldFrame <- function(object) {
   layout <- predictorLayout(object)
   block <- engineData(object)
   if (!identical(layout$kind, "matrix")) {
-    return(withPlainTerms(decodeBlockFrame(block, isTRUE(layout$hazard))))
+    return(withRowNames(
+      withPlainTerms(decodeBlockFrame(block, isTRUE(layout$hazard))),
+      object
+    ))
   }
   label <- dataResponseLabel(block)
   frame <- data.frame(row.names = seq_len(dataNumObservations(block)))
@@ -876,7 +894,16 @@ decodeHeldFrame <- function(object) {
     frame[["(offset)"]] <- dataOffset(block)
   }
   attr(frame, "na.action") <- object@na.action
-  withPlainTerms(frame)
+  withRowNames(withPlainTerms(frame), object)
+}
+
+## The rows' names as the data gave them, as lm's frame has them.
+withRowNames <- function(frame, object) {
+  names <- dataRowNames(object, "train")
+  if (!is.null(names) && length(names) == nrow(frame)) {
+    attr(frame, "row.names") <- names
+  }
+  frame
 }
 
 ## A frame no formula made gets the terms of the model it holds, the response

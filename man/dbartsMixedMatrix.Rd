@@ -17,8 +17,8 @@
   x/y interface (and so \code{\link{dbarts}}'s and \code{\link{bart}}'s)
   returns one under the same condition and stores it in the resulting
   \code{dbartsData} object's \code{x}/\code{x.test} slot. A fit or sampler
-  made from a formula or a data frame holds one as its \code{data@x}
-  whether or not a column is sparse. The formula
+  made from a formula or a data frame holds its predictors in the engine's
+  layout, a container like this one wherever a column is sparse. The formula
   interface accepts a sparse column too, named like any other (including
   through \code{.}): a bare S4 column cannot survive
   \code{\link{model.frame}}, so it is lifted out of \code{data} first and

@@ -1938,6 +1938,8 @@ dbarts <- function(
     } else {
       family <- "aft"
       survivalStatus <- formulaSurvivalStatus
+      # the times as given, for the frame to show; the response holds their logs
+      attr(data, "aftTime") <- formulaSurvivalTime
     }
   } else if (
     is.formula(formula) && (family == "aft" || family %in% hazardTokens)

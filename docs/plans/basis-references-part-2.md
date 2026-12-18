@@ -366,7 +366,10 @@ held basis read), `man/dbartsSampler-class.Rd`, `man/dbarts.Rd`.
    `$setData()` handed data with an `(active)` column take it as the creation mask, through
    [`installCreationMask`](../../R/bartcore.R) at creation as a mask handed to the door is today, its scale read
    over the rows it keeps (dec-B296, dec-B363); a fit's data carry the mask a weighted nbinom fit installed at
-   creation, so `bart(fit$fit$data)` takes it again. About 15 lines.
+   creation, so `bart(fit$fit$data)` takes it again. The same doors take an ordinal sampler's data, which hold
+   the categories as 1 to K where `dbartsData()` holds a factor's from 0: `dbarts(s$data)` of an ordinal sampler
+   stops today at "must be an integer category index" (the slice 2 review), and this step reads the ordinal
+   sampler's codes as given (the data carry the mark `ordinalCodes`). About 15 lines.
 4. Help: `$setActiveRows`, `$setForestWeights` and `$setData` no longer say the mask rides a field and is cleared;
    `$setData(s$data)` keeps it, and a new sampler made from a sampler's data takes it. `model.frame(s$data)` shows
    the three kinds of column (dec-B685).

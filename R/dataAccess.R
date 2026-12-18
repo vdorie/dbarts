@@ -18,11 +18,9 @@ dataHoldsModelFrame <- function(data) {
 }
 
 ## Sets a slot as `@<-` does, without its class check, which the setters and
-## the engine view pay for at every call. NULL is the symbol a slot holds for
-## it.
-nullSlot <- as.name("\001NULL\001")
+## the engine view pay for at every call.
 putSlot <- function(object, name, value) {
-  attr(object, name) <- if (is.null(value)) nullSlot else value
+  methods::slot(object, name, check = FALSE) <- value
   object
 }
 
@@ -183,12 +181,11 @@ dataCategoryOffset <- function(data) {
 
 `dataCategoryOffset<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data@model.frame <- setFrameColumn(
-      data@model.frame,
-      "(offset.category)",
-      value
-    )
-    return(data)
+    return(putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, "(offset.category)", value)
+    ))
   }
   data@offset.category <- value
   data
@@ -262,9 +259,34 @@ engineData <- function(data) {
   view <- putSlot(view, "offset", frame[["(offset)"]])
   view <- putSlot(view, "status", frame[["(status)"]])
   view <- putSlot(view, "offset.category", frame[["(offset.category)"]])
+  if (!is.null(frame[["(time)"]])) {
+    attr(view, "aftTime") <- frame[["(time)"]]
+  }
   view <- putSlot(view, "model.frame", NULL)
   view <- putSlot(view, "x.sparse", NULL)
   view
+}
+
+## The data a setter's bridge call is handed: the bridge reads the predictors'
+## names there and nothing else, to word a refusal, so the matrix is made of
+## the names alone.
+namesOnlyData <- function(data) {
+  if (!dataHoldsModelFrame(data)) {
+    return(data)
+  }
+  layout <- predictorLayout(data)
+  names <- switch(
+    layout$kind,
+    matrix = colnames(data@model.frame[[layout$column]]),
+    columns = layout$dimnames[[2L]],
+    layout$rest$columnNames
+  )
+  x <- if (identical(layout$kind, "container")) {
+    structure(list(columnNames = names), class = "dbartsMixedMatrix")
+  } else {
+    matrix(0, 0L, length(names), dimnames = list(NULL, names))
+  }
+  putSlot(data, "x", x)
 }
 
 ## The coding record of a sampler's data: the attributes its predictors carry
@@ -325,42 +347,51 @@ engineColumn <- function(frame, layout, j) {
 ## The model frame with the engine's predictors `x` put in: every column, or
 ## those named in `columns` (positions among the engine's). A matrix the frame
 ## holds whole is replaced; a column of a matrix term is written into a copy of
-## the term.
+## the term, and a factor's column is made from its codes by the levels the
+## record keeps.
 absorbPredictors <- function(data, x, columns) {
   layout <- attr(data@x, "layout", exact = TRUE)
   frame <- data@model.frame
   if (identical(layout$kind, "matrix")) {
-    data <- putSlot(
+    return(putSlot(
       data,
       "model.frame",
       setFrameColumn(frame, layout$column, x)
-    )
-    return(data)
+    ))
   }
   if (is.null(columns)) {
-    columns <- seq_along(layout$source)
-  }
-  if (identical(layout$kind, "columns")) {
-    for (j in columns) {
-      frame <- setFrameColumn(frame, layout$names[j], x[, j])
+    columns <- if (identical(layout$kind, "columns")) {
+      seq_along(layout$names)
+    } else {
+      seq_along(layout$source)
     }
-    data <- putSlot(data, "model.frame", frame)
-    return(data)
   }
+  levels <- attr(data@x, "factor.levels", exact = TRUE)
+  container <- inherits(x, "dbartsMixedMatrix")
   map <- layout$rest$map
   held <- list()
   for (j in columns) {
-    if (map[j] < 0L) {
-      data@x.sparse <- x$sparse
+    if (container && map[j] < 0L) {
+      data <- putSlot(data, "x.sparse", x$sparse)
       next
     }
-    column <- x$dense[[x$map[j]]]
-    source <- layout$source[j]
-    if (layout$part[j] == 0L) {
-      frame <- setFrameColumn(frame, source, column)
+    column <- if (container) x$dense[[x$map[j]]] else x[, j]
+    declared <- if (j <= length(levels)) levels[[j]]
+    if (!is.null(declared) && !is.factor(column)) {
+      column <- structure(
+        as.integer(column) + 1L,
+        levels = declared,
+        class = "factor"
+      )
+    }
+    if (identical(layout$kind, "columns")) {
+      frame <- setFrameColumn(frame, layout$names[j], column)
+    } else if (layout$part[j] == 0L) {
+      frame <- setFrameColumn(frame, layout$source[j], column)
     } else {
+      source <- layout$source[j]
       term <- if (is.null(held[[source]])) frame[[source]] else held[[source]]
-      numObservations <- nrow(frame)
+      numObservations <- .row_names_info(frame, 2L)
       kept <- attributes(term)
       values <- as.vector(term)
       values[
@@ -376,8 +407,7 @@ absorbPredictors <- function(data, x, columns) {
   for (source in names(held)) {
     frame <- setFrameColumn(frame, source, held[[source]])
   }
-  data <- putSlot(data, "model.frame", frame)
-  data
+  putSlot(data, "model.frame", frame)
 }
 
 ## A block-holding object made frame-holding: the model frame, the sparse
@@ -409,56 +439,4 @@ holdModelFrame <- function(block, frame, sparse, record, layout) {
   out@status <- NULL
   out@offset.category <- NULL
   out
-}
-
-## The model frame with a plain matrix of the engine's codes `x` put in as every
-## predictor column: a matrix the frame holds whole is replaced, and for the
-## other kinds each column is written, a factor column from its codes by the
-## levels the record keeps.
-absorbMatrix <- function(data, x) {
-  layout <- attr(data@x, "layout", exact = TRUE)
-  if (identical(layout$kind, "matrix")) {
-    data <- putSlot(
-      data,
-      "model.frame",
-      setFrameColumn(data@model.frame, layout$column, x)
-    )
-    return(data)
-  }
-  levels <- attr(data@x, "factor.levels", exact = TRUE)
-  frame <- data@model.frame
-  held <- list()
-  for (j in seq_len(ncol(x))) {
-    column <- x[, j]
-    declared <- if (j <= length(levels)) levels[[j]]
-    if (!is.null(declared)) {
-      column <- factor(declared[column + 1L], levels = declared)
-    }
-    if (identical(layout$kind, "columns")) {
-      frame <- setFrameColumn(frame, layout$names[j], column)
-      next
-    }
-    source <- layout$source[j]
-    if (layout$part[j] == 0L) {
-      frame <- setFrameColumn(frame, source, column)
-    } else {
-      term <- if (is.null(held[[source]])) frame[[source]] else held[[source]]
-      kept <- attributes(term)
-      values <- as.vector(term)
-      numObservations <- nrow(frame)
-      values[
-        seq.int(
-          (layout$part[j] - 1L) * numObservations + 1L,
-          length.out = numObservations
-        )
-      ] <- column
-      attributes(values) <- kept
-      held[[source]] <- values
-    }
-  }
-  for (source in names(held)) {
-    frame <- setFrameColumn(frame, source, held[[source]])
-  }
-  data <- putSlot(data, "model.frame", frame)
-  data
 }
