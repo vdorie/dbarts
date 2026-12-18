@@ -762,13 +762,21 @@ pendingStandIn <- function(data) {
     names(record),
     c("class", "layout", "dim", "dimnames")
   )]
-  dimnames(whole) <- if (identical(layout$kind, "columns")) {
+  # set only where it differs: the matrix is the one recorded, and a write to
+  # it copies it, which the recorded matrix, carrying the names and record the
+  # setter gave it, does not need
+  names <- if (identical(layout$kind, "columns")) {
     layout$dimnames
   } else {
     list(NULL, layout$rest$columnNames)
   }
+  if (!identical(dimnames(whole), names)) {
+    dimnames(whole) <- names
+  }
   for (name in names(record)) {
-    attr(whole, name) <- record[[name]]
+    if (!identical(attr(whole, name, exact = TRUE), record[[name]])) {
+      attr(whole, name) <- record[[name]]
+    }
   }
   whole
 }
