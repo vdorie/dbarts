@@ -528,13 +528,12 @@ pending folds it first, so no column is pending beside a whole matrix.
   into a copy where they are handed one.
 - The held sites are those a grep of `heldData(` and of `dataHeld` reads lists; every other read is a `data` read
   and folds.
-- Timing, 20,000 rows, 75 trees, one thread, minimum of 4 alternating rounds on a loaded laptop (1-minute load
-  10 to 17), microseconds a call. A whole matrix on a 15-column formula sampler, two calls alternated: 0.9-34
-  10,550; main 6,950; slice 3's tip 7,500; this tip 7,050 (7,100 with a run between each call, main 7,100). The
-  matrix interface's column setter, forced, at 15 columns: 0.9-34 2,050; main 2,425; this tip 1,925. A first
+- Timing, 20,000 rows, 75 trees, one thread, minimum of 4 alternating rounds on a loaded laptop (1-minute load 7
+  to 10), microseconds a call. A whole matrix on a 15-column formula sampler, two calls alternated: 0.9-34
+  10,600; main 6,850; slice 3's tip 7,400; this tip 7,050 (with a run between each call: 6,900, main 7,000). The
+  matrix interface's column setter, forced, at 15 columns: 0.9-34 2,025; main 2,500; this tip 1,975. A first
   build folded a second whole matrix first and took 7,500 to 7,600; the record does not give back what it saves,
-  and the stand-in is what removes the fold. The matrix interface's column setter at 100 columns was 2.2 ms
-  against main's 4.9 before the stand-in, which does not touch it.
+  and the stand-in, which spares that fold, is what brings the call back to main's speed.
 - Tests: `test-sampler-deferral.R` pins the trace counts (including two whole matrices in a row and the setters
   that fold nothing), both interleavings, the put-aside columns, the copy, a reload drawn before its data are
   read, saved trees, a partial update and a mixed call after a pending term column, the response's place after
