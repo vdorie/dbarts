@@ -468,7 +468,8 @@ if ("fractional" %in% parts) {
       require = function(counts) {
         counts[1L, "steps"] == 0 &&
           counts[1L, "rejections"] + counts[1L, "rejection.splits"] ==
-            exactSeeds * (exactBurn + exactNdpost) * length(copies)
+            # in doubles: the weight-1e-5 arm's count passes 2^31
+            as.double(exactSeeds) * (exactBurn + exactNdpost) * length(copies)
       },
       x = x1[copies, , drop = FALSE],
       rowCell = cell[copies]
