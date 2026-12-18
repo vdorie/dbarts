@@ -181,7 +181,8 @@ environment.
 
 [`dbartsSampler`](../../R/dbarts.R): 43 methods, 7 fields (`pointer`,
 `control`, `model`, `data`, `state`, `hostFor` (retired: the field was
-deleted with the mechanism at S4/F1), [`forestWeights`](../../R/dbarts.R)).
+deleted with the mechanism at S4/F1), `forestWeights` (retired: the weights are
+columns of the sampler's data)).
 
 - **22 carry `refuseHostMutation`**: `run`, `sampleTreesFromPrior`,
   `sampleNodeParametersFromPrior`, `growFromRoot`, `setControl`,

@@ -1,6 +1,6 @@
 # basis-references, part 2: the sampler's model frame
 
-Status: PLANNED 2026-12-17; slices 1 and 2 built on branches brp2-s1 and brp2-s2, the rest not built. Design:
+Status: PLANNED 2026-12-17; slices 1 to 3 built on branches brp2-s1, brp2-s2 and brp2-s3, the rest not built. Design:
 [basis-references.md](../design/basis-references.md), sections 2.4 to 2.6, as revised by dec-B805; part 1 landed
 2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805,
 dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the later rulings that touch a sampler's data:
@@ -411,6 +411,22 @@ Mutants for the review: the mask column dropped at `$setData` (D1 fails); the ma
 fails); the creation mask installed with the scale of every row (D2 fails on nbinom); a held basis read by
 position, not label (the reordered-list pin of part 1 fails); a reload not reading `(forest.weights.<label>)` (the
 reload pin fails).
+
+### As built
+
+- The columns: `(active)`, `(basis.<label>)` and `(forest.weights.<label>)`, the label a forest's own or
+  `forest<i>`; a numeric basis is a plain column (a matrix whole where it has several columns), a levels basis a
+  factor. The block dimnames and per-forest column names ride the `layout` record of `x`; the engine's view
+  carries the mask in a new slot `active`.
+- D1 matched main's `$setData(s$data, updateScale = u)` followed by `$setActiveRows(a, updateScale = u)`, bitwise,
+  for gaussian and nbinom at `u` FALSE and TRUE. D2 matched main's sampler made with `active = a` handed to
+  `new("dbartsSampler", ...)`, bitwise, for gaussian, nbinom and probit; the form `$setActiveRows(a, updateScale =
+  TRUE)` after creation is not bitwise equal for gaussian (the standardization is read over the rows kept at
+  creation there). `s2$setData(s$data)` matched main's `setData` then `setActiveRows` as D1.
+- The ordinal sampler's data take the mark `ordinalCodes`; `dbarts(s$data, family = "ordinal")` fits.
+- Not done: `xbart(s$data)` fits every row, as before. The engine entry that builds a fold's view takes no mask,
+  and the fold's loss over a masked sampler's data is a question of its own; the call is open.
+- No equivalence scenario, and none of the four snapshot files, hands a masked sampler's data to a door (scanned).
 
 ### Gates
 
