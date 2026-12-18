@@ -700,7 +700,10 @@ latentSampler <- function(arm, spec) {
     n.thin = 1L,
     updateState = FALSE,
     verbose = FALSE,
-    keepTrainingFits = TRUE
+    keepTrainingFits = TRUE,
+    # the response drawn between refreshes reads no latent, so the step
+    # stays exact on the rows it does not reach, and it is the step under test
+    freshLatentsAfterChange = FALSE
   )
   dbarts(
     arm$x,

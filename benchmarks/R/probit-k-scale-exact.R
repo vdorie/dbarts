@@ -173,7 +173,10 @@ control <- dbartsControl(
   updateState = FALSE,
   verbose = FALSE,
   seed = 20261008L,
-  proposal.probs = c(frozen, birth = 0.5)
+  proposal.probs = c(frozen, birth = 0.5),
+  # the arms share one sampler, each set up by setters that read no latent;
+  # off, an arm owed the step still takes it after the arm before it ran
+  freshLatentsAfterChange = FALSE
 )
 
 # ---- the exact posterior ----

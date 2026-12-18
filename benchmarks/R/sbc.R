@@ -487,6 +487,11 @@ sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
   if (!is.null(config$proposalProbs)) {
     ctrlArgs$proposal.probs <- config$proposalProbs
   }
+  # the step arms reuse one sampler across replications, each installed by
+  # setters that read no latent; off, the step still runs after the first
+  if (identical(config$latentMethod, "step")) {
+    ctrlArgs$freshLatentsAfterChange <- FALSE
+  }
   ctrl <- do.call(dbartsControl, ctrlArgs)
   family <- sbcSamplerFamily(config)
   # Student-t errors are a residual DISTRIBUTION on a gaussian response, not a

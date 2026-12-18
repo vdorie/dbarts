@@ -200,6 +200,9 @@ jobs:
           #   level-shift-exact logistic, logistic-latent: the level move on
           #     a binomial logistic sampler, the larger sampler on the
           #     likelihood or on the latents, against importance sampling
+          #   outer-step-exact logistic-integrated-fractional,
+          #     logistic-conditional-fractional: the two logistic outer steps
+          #     at fractional weights, about a minute each on one x86 core
           arms="
             split-probs-exact.R vars
             bd-balance.R zeroweight
@@ -215,6 +218,7 @@ jobs:
             probit-k-scale-exact.R probit
             level-shift-exact.R logistic
             level-shift-exact.R logistic-latent
+            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
           "
           fail=0
           for g in $gates; do
@@ -428,7 +432,9 @@ jobs:
   # main job has no room; exact-gates-weekly.yaml runs the list in full mode,
   # one arm a line so each has its own limit. On one x86 core the arms took
   # 2.7 minutes (logistic-reference), 8.5 (mixed), 7.5 (counts) and 3.0
-  # (counts-rule), 22 together. The route's pure arm, 53 minutes, runs only
+  # (counts-rule), 22 together; fresh-latents-exact.R, the gate of
+  # control@freshLatentsAfterChange in both states, adds about 20 seconds on an
+  # arm64 core. The route's pure arm, 53 minutes, runs only
   # weekly: no entry of the mutation battery falls to it alone, its one entry
   # (m101) also failing the pgrows suite of tests/cpp, which runs on each push.
   # geweke-mc.R's joint checks of the latent families are statistical, read at
@@ -489,6 +495,7 @@ jobs:
             probit-k-scale-exact.R logistic route mixed
             probit-k-scale-exact.R logistic route counts
             probit-k-scale-exact.R logistic counts-rule
+            fresh-latents-exact.R
           "
           fail=0
           while read -r g a; do

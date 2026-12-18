@@ -39,6 +39,12 @@
 #               mode, which exact-gates.yaml leaves out for its 53 minutes on
 #               one x86 core (full mode would be about four times that);
 #               its limit 120 minutes.
+#   logistic-reference-fractional
+#               the single-tree reference's arm at fractional weights 0.01
+#               and 1e-5, in quick mode: 18 minutes on one x86 core, too long
+#               for exact-gates.yaml's polya-gamma-latents job, and full mode,
+#               3 hours there, longer than any job here; its limit 60
+#               minutes.
 #   monotone-enumeration-full
 #               the enumeration gate, one job per prior, and the successive-
 #               conditional check beside it, both in full mode. The enumeration
@@ -273,6 +279,55 @@ jobs:
       - name: Run the rescaling gate's pure arm under the route
         timeout-minutes: 120
         run: Rscript benchmarks/R/probit-k-scale-exact.R quick logistic route pure
+
+  logistic-reference-fractional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bound apt network stalls
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 15
+        with:
+          needs: check
+
+      - name: Install the package
+        run: R CMD INSTALL .
+
+      - name: Run the reference's fractional-weight arm
+        timeout-minutes: 60
+        run: Rscript benchmarks/R/logistic-reference.R quick fractional
 
   monotone-enumeration-full:
     runs-on: ubuntu-latest
