@@ -1,7 +1,9 @@
 # A forest's basis names a column of the data
 
 Status: PROPOSED, 2026-11-07, revised 2026-11-08 to the rulings dec-B674 to dec-B688, dec-B692 and dec-B704 to dec-B707; part 1 LANDED 2026-11-10
-([basis-references-part-1.md](../plans/basis-references-part-1.md)), part 2 not built.
+([basis-references-part-1.md](../plans/basis-references-part-1.md)), part 2 LANDED 2026-12-18
+([basis-references-part-2.md](../plans/basis-references-part-2.md)), as revised by dec-B805, dec-B957 and dec-B958; where
+the plan's Premises and Calls differ from this note, the plan stands (its stale call 30 and sizes are marked below).
 Follows dec-B663 (a forest's basis is a reference to a column of the data), dec-B666 (the frame kept on the
 data object), dec-B670 (the whole frame kept, and beside it as little derived from it as can be), dec-B671
 (what a fit of several forests keeps under `keepFits = FALSE`), dec-B674 (`keep.data = FALSE`, the frame kept
@@ -64,7 +66,8 @@ brackets:
 - **Saved sizes** stay within 0.001 MB of today's: a sampler is 4.55 MB, a `bart` fit kept with its sampler
   11.82 MB, bartCause's fits 2.18 and 2.34 MB, and stan4bart's fit 0.46 MB if its bundle keeps what it keeps
   today (Costs dec-B678 did not weigh). A saved sampler on main writes its data twice; 0.9-34 wrote it once,
-  2.32 MB (call 30).
+  2.32 MB (call 30). (Corrected 2026-12-18 by the plan's Premises: the data are saved once, since dec-A318 and
+  dec-A319, so a sampler saves at 2.455 MB, not 4.55 MB; the plan's gate is within 0.01 MB of main's.)
 - **Cost**: about 600 new lines of R, 360 lines changed where R reads a sampler's slots, a custom lint rule,
   about 15 lines in the bridge, up to about 740 test lines moved and 300 new, seven help pages, one NEWS
   entry, 6 lines in bartCause, and in stan4bart 4 lines plus its bundle (open).
@@ -350,7 +353,7 @@ Under dec-B674 an object built with `keep.data = FALSE`, and the matrix interfac
 holds the model frame made from those slots: a container's columns are shared in a session, and a matrix's
 are split into columns. A user who keeps a matrix-interface object beside its sampler holds the predictors
 twice in a session, n times p times 8 bytes (2.4 MB at 20,000 by 15); `dbarts(x, y)` with no object kept does
-not.
+not. (Corrected 2026-12-18 by dec-B957: the sampler's frame holds the matrix whole, so it is held once.)
 
 What bartCause and stan4bart read, set against the examination of what each should do:
 
@@ -390,7 +393,9 @@ of `x`, `y`, `weights`, `offset` and `bases`, sized as the frame saves from the 
 | bartCause `bartc()`, 750 rows, 25 covariates, bart response | 2.18 MB | 2.18 MB (each kept sampler's data within 0.001 MB) |
 | the same, bcf response | 2.34 MB | 2.34 MB |
 
-0.9-34 saved the same sampler at 2.32 MB, writing its data once.
+0.9-34 saved the same sampler at 2.32 MB, writing its data once. (Corrected 2026-12-18 by the plan's Premises: main's
+sampler saves its data once too, at 2.455 MB where the table says 4.55 MB, and a matrix-interface sampler at
+2.458 MB.)
 
 ### 2.7 The doors
 
@@ -626,7 +631,8 @@ Made in building dec-B678, agent calls as above:
     the pointer lives, and `save()` writes it a second time. Whether the bridge must keep it at all is examined
     apart, because a comment in the R setter says the engine borrows `data@x` and one in the bridge says it
     retains no pointer. Until then the design keeps today's protection, and with it the second copy, 4.55 MB
-    against 0.9-34's 2.32 MB. Alternative: the bridge parses the frame, about 150 lines under `src/`, with
+    against 0.9-34's 2.32 MB (stale, corrected 2026-12-18 by the plan's Premises: dec-A318 and dec-A319 fixed it, and
+    a saved sampler writes its data once, at 2.455 MB). Alternative: the bridge parses the frame, about 150 lines under `src/`, with
     every parse site retested.
 31. **The whole-matrix setter splits the matrix in the bridge**, about 15 lines, so no setter slows. In R the
     split takes 0.39 ms (0.37 to 0.84), against 0.08 ms for one copy, a call 5 percent slower and 11 percent
@@ -730,6 +736,8 @@ Also made here, agent calls as above:
 - **A matrix-interface object kept beside its sampler** holds the predictors twice in a session, because the
   sampler's frame splits the matrix (2.4 MB at 20,000 by 15). The design takes this cost for call 24's
   setters. Alternative: on such a sampler, the matrix kept as one matrix column, with today's sharing and
-  today's copy at each column's setter.
+  today's copy at each column's setter. (Corrected 2026-12-18 by dec-B957: the matrix is held whole, so it is held
+  once, and a column's setter defers.)
 - **The second copy of a saved sampler's data** (call 30). This is a regression against 0.9-34 that predates
-  the design, and call 30 keeps it until the engine question is settled.
+  the design, and call 30 keeps it until the engine question is settled. (Stale, corrected 2026-12-18: fixed by
+  dec-A318 and dec-A319; nothing of it is left.)

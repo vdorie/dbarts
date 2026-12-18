@@ -1,6 +1,7 @@
 # basis-references, part 2: the sampler's model frame
 
-Status: PLANNED 2026-12-17; slices 1 to 4 built on branches brp2-s1, brp2-s2, brp2-s3 and brp2-s4, the rest not built. Design:
+Status: LANDED 2026-12-18 in PR #103 (slices 1 to 4, the speed fix and extract-predictors-not-samples; stan4bart's slice 5
+on its main at 08bbf56; dec-A601, [Landing note](#landing-note)). Design:
 [basis-references.md](../design/basis-references.md), sections 2.4 to 2.6, as revised by dec-B805; part 1 landed
 2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805,
 dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the later rulings that touch a sampler's data:
@@ -700,3 +701,52 @@ close-out (dec-B629); the landing does not wait for them.
   term, no public call gives the engine's coded columns, as dec-B692 ruled. Alternative: the stand-in in `x`
   answering `colnames()` with the engine's column names, which keeps the vignette's four reads, at the cost of a
   stand-in that answers names and refuses values.
+
+## Landing note
+
+Landed 2026-12-18 as one pull request (PR #103) from branch brp2-land, the slice branches rebased onto main af94c1210:
+slices 1 to 4, the speed fix (branch brp2-speed) and extract-predictors-not-samples. Stan4bart's slice 5 landed on its
+main first (08bbf56, plan C9). No `src/` or header change. bartCause and treatSens needed no patch. Slice 5 as built:
+stan4bart's bundle keeps no sampler data and a rebuild runs the stored `dbartsSpec()` call, cut to `data`, `control`,
+`family` and `parentEnv`, on `fit$bartData`; `install_bart_range` and the offset check read the model frame;
+`mvbart` names its split counts from a throwaway `dbartsData(keep.data = FALSE)@x`, which keeps `poly(a, 2).1`.
+
+Reviews: slice 1, READY AFTER FIXES (a committed check of the lint rule, `tools/check-lint-rule.R`), closed. Slice 2,
+FIX, closed after ten fixes and one pin (the help example, the ordinal decode, the setters' names-only record, the
+row names, the aft times, `dbartsSpec(o)$data`). Slice 3, READY AFTER FIXES on two blocking findings (a masked nbinom
+sampler's prior draw moved; `xbart(s$data)` ignored the mask) and four surviving mutants, closed. Slice 4, READY AFTER
+FIXES (eight pins; a second whole matrix replaces the pending one, dec-A597), a fix check that left the "columns" pin
+(dec-A599), closed. The speed review, READY AFTER FIXES (three test gaps), LAND. Slice 5, READY AFTER FIXES (a prior
+that calls a helper function failed at rebuild), fixed.
+
+What changed from the plan:
+- `extract()` on a sampler gets R's own "no applicable method" (C10). A build that stopped with a message naming
+  `model.frame(s$data)` was reverted.
+- Slice 2 built the environment object (step 8, dec-B683), `dbartsSpec(o)$data` in the model-frame kind, the terms of
+  `y ~ x` on a frame no formula made, an aft `(time)` column and a matrix interface's given times, and the ordinal
+  mark `ordinalCodes`.
+- Slice 3 composes the mask into `xbart(s$data)`'s fold weights (dec-A595), and a copy or a prior draw is made from a
+  sampler's own data without reading the mask (`samplerFromOwnData`).
+- Slice 4 defers a second whole matrix without a fold (dec-A597); the whole-matrix setter on a formula sampler is
+  main's speed, and a matrix-interface column setter 0.41 to 0.68 of main's time.
+- The speed gate failed on dbarts-x86 at slices 2 and 4 (the offset step 1.07 to 1.09, `$setPredictor` accept and
+  reject 1.06 to 1.11, the whole-matrix setter 1.05). The fix, in R only (reads and writes of the held data through
+  the sampler's environment, `.subset2` for the frame's columns, `attr<-` in `putSlot`, a copy dropped in
+  `pendingStandIn`), passed at every arm: every bench-sampler arm within 1.006 of main, the offset step 0.91,
+  `$setPredictor` accept 0.90 and reject 0.93, a whole matrix on a formula sampler 0.995.
+- Saved sizes, as slice 2 measured them, stay within 0.001 MB of main's (a formula sampler 0.9199 to 0.9200, a `keepTrees` fit 1.1552 to 1.1556).
+  The design note's 4.55 MB and its call 30 were stale (see its Status); a saved sampler writes its data once.
+
+Gates at the tip (scratch/brp2-land/report.md): the full suite once in one process, 48098 results, 0 failed;
+equivalence 55 of 55, bcf 19 of 19 and multinomial 11 of 11 bitwise on the reference build, no "max |z|" line; the four
+snapshot files 14, 3, 7 and 3, 0 failed; the exact gates of `exact-gates.yaml` in `quick`, 35 gates and 14 arms, and the
+logistic and monotone arms, all exit 0; lintr 0, air, rc-codoc, win-drift, lint-rule (10 planted reads flagged, 5
+allowed passed) and doc freshness; the cross-library batteries identical to main's but for D1, D2, `xbart(s$data)` of a
+masked sampler, the ordinal `fromdata` scenarios and the sparse `model.frame()` reads, which are the plan's forms.
+Consumers: bartCause (main 25604d5) 5254 passed, 0 failed, the same counts against main's dbarts; treatSens (cc2b99a)
+571 passed, 0 failed; `bartc()` and `bcf()` fits identical to those on main; stan4bart's suite 4171 ok, 0 failed at 8829e5f on both
+dbarts shapes (the fix a8102bd's five touched files pass on both), and an unpatched stan4bart stops at a `keepTrees` fit on the new dbarts.
+
+Calls: dec-A601, besides dec-B957, dec-B958 and dec-A588 to dec-A599. Owed and not built: a read of the frame after a
+flat C call (C11, the frame shows the last values given through R); docs/design/data-ownership.md still says
+`extract(sampler, "predictors")` stays, history from before dec-B692.
