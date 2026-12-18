@@ -162,21 +162,50 @@ void testRuleCases() {
     "pgrows: a marked row past the crossover is the sum of its units"
   );
 
+  // the split's charge, exactly: a unit at a time, then the fraction's tries
+  // once, read off the same split drawn on a twin stream; the seeds are ones
+  // whose fraction takes more than one try
   poll = TallyPoll();
+  ext_rng_setSeed(rng, 13u);
+  ext_rng_setSeed(hand, 13u);
+  pg::ExtRngWordSource handWords{hand};
+  pg::FreshDraw split;
+  pg::drawSplit(
+    2.5,
+    0.5,
+    omega,
+    hand,
+    handWords,
+    [] { return false; },
+    0.0,
+    split
+  );
   drawn = drawOne(rows, rng, poll, 2.5, 0.5, false, omega);
   check(
-    drawn == RowDraw::drawn &&
+    drawn == RowDraw::drawn && split.tries > 1 &&
       sameCounts(rows.counts(), countsOf(1, 1, 1, 0)) && poll.calls == 3 &&
-      poll.charged >= 3,
+      poll.charged == 2 + split.tries,
     "pgrows: a fractional row below the crossover takes the split, "
     "counted, charged its two units and then its fraction's tries"
   );
   poll = TallyPoll();
+  ext_rng_setSeed(rng, 14u);
+  ext_rng_setSeed(hand, 14u);
+  pg::drawSplit(
+    0.5,
+    0.5,
+    omega,
+    hand,
+    handWords,
+    [] { return false; },
+    0.0,
+    split
+  );
   drawn = drawOne(rows, rng, poll, 0.5, 0.5, false, omega);
   check(
-    drawn == RowDraw::drawn &&
+    drawn == RowDraw::drawn && split.tries > 1 &&
       sameCounts(rows.counts(), countsOf(1, 1, 2, 0)) && poll.calls == 1 &&
-      poll.charged >= 1,
+      poll.charged == split.tries,
     "pgrows: a row below shape 1 draws only the fraction, charged its tries"
   );
   drawn = drawOne(rows, rng, poll, 300.5, 0.5, false, omega);
@@ -730,18 +759,28 @@ void testRefusalsPutBack() {
     ext_rng_destroy(rng);
   }
   {
+    // The refused refresh must move r for the put-back to show. These rows
+    // hold r at the grid's least value, 1, so r is set to 8 ahead of it, as a
+    // restore would; an unrefused twin on the same stream draws the r the
+    // refused refresh drew, since r is drawn ahead of every omega.
     std::vector<double> counts(n, 0.0);
     counts[refusedRow] = 5000.0;
+    const double heldShape = 8.0;
     NBResponse response(counts.data(), nullptr, n, -1.0);
+    NBResponse twin(counts.data(), nullptr, n, -1.0);
     ext_rng* rng = seeded(112u);
+    ext_rng* twinRng = seeded(112u);
     response.refreshLatents(rng, fits.data(), 1.0);
+    twin.refreshLatents(twinRng, fits.data(), 1.0);
     response.markRow(1);
+    response.restoreShape(heldShape);
+    twin.restoreShape(heldShape);
     const std::vector<double> before(
       response.latents(),
       response.latents() + n
     );
     const std::vector<std::uint8_t> marksBefore = response.rowMarks();
-    const double shape = response.shape();
+    twin.refreshLatents(twinRng, fits.data(), 1.0);
     response.polyaGammaRows()->setMethod(LatentMethod::rejection);
     bool refused = false;
     try {
@@ -750,12 +789,14 @@ void testRefusalsPutBack() {
       refused = e.row == refusedRow;
     }
     check(
-      refused && sameBits(response.latents(), before.data(), n) &&
-        response.shape() == shape && response.rowMarks() == marksBefore,
-      "pgrows: a refusal in the nbinom loop with a drawn shape puts the "
+      twin.shape() != heldShape && refused &&
+        sameBits(response.latents(), before.data(), n) &&
+        response.shape() == heldShape && response.rowMarks() == marksBefore,
+      "pgrows: a refusal in the nbinom loop whose drawn shape moved puts the "
       "omegas, the shape and the marks back"
     );
     ext_rng_destroy(rng);
+    ext_rng_destroy(twinRng);
   }
   printf("ok: pgrows, refusals through the loops\n");
 }
