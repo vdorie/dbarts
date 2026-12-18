@@ -832,7 +832,7 @@ resolveSamplerSpec <- function(
   )
   # multinomial (K-forest softmax): the response is
   # the n x K count matrix on the data object, so the family is DECLARED by the
-  # slot and not inferred from any response shape - data@y is that matrix's
+  # slot and not inferred from any response shape - the response is that matrix's
   # trials vector. A counts-carrying object resolves to it from "auto" (and
   # is announced like any other resolution, below), and every other
   # explicit family is refused rather than silently fitting the trials.
@@ -857,7 +857,7 @@ resolveSamplerSpec <- function(
     )
   }
   # a logistic family on two count columns is the binomial: successes and
-  # failures, data@y their trials
+  # failures, the response their trials
   binomial <- identical(family, "logistic") && !is.null(counts)
   if (binomial && ncol(counts) != 2L) {
     stop(binomialCountColumnsMessage(ncol(counts), "the data carry"))
@@ -880,7 +880,7 @@ resolveSamplerSpec <- function(
   if (identical(family, "multinomial")) {
     # the counts ARE the response and the bridge reads K off their column
     # count, so nothing is recoded and the model records no category count;
-    # data@y is already the trials. Two columns took a flat offset, which
+    # the response is already the trials. Two columns took a flat offset, which
     # might have been a binomial's
     if (!is.null(dataOffset(data))) {
       refuseFlatOffsetOnMultinomial(dataOffset(data))
@@ -921,7 +921,7 @@ resolveSamplerSpec <- function(
     # estimates it on the grid.
     shapeSpec <- resolveShape(shape)
   } else if (binomial) {
-    # the counts are the response, checked where they were read; data@y is
+    # the counts are the response, checked where they were read; the response is
     # their trials, which no 0/1 rule reads. Its offset is flat, as every
     # logistic fit's
     if (!is.null(data@offset.category)) {

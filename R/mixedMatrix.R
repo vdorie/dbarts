@@ -673,7 +673,7 @@ replaceSparseColumns <- function(sparse, ranks, implicits, values) {
 }
 
 ## Install a block of predictor columns into a sampler's stored source BY
-## REFERENCE - keeps data@x current under mutation without adding an R-side
+## REFERENCE - keeps the predictors current under mutation without adding an R-side
 ## copy on top of R's own copy-on-write. rows = NULL replaces columns whole;
 ## rows given merges only the addressed rows. Per-observation mutation of a
 ## CSC-backed column is refused upstream, so the partial-row merge below only

@@ -1842,7 +1842,7 @@ bart <- function(
       # predictor DATA FRAME, not the formula - dbartsData's own
       # data-frame-as-x.train branch codes it (makeModelMatrix, chosen by
       # 'factors' exactly as it would for any other family's formula fit),
-      # which is what threads term.labels/factor.levels onto sampler$data@x
+      # which is what threads term.labels/factor.levels onto the sampler's predictors
       # and makes predict's data.frame newdata coding (validateXTest) work
       matchedCall$formula <- extracted$x
     } else {
@@ -2235,7 +2235,7 @@ withFamilySpec <- function(familySpec, family, result) {
 # data-frame-as-x.train branch to code it - the same makeModelMatrix
 # call, choosing the categorical or indicators builder the same way via
 # 'factors' - so it carries the same term.labels/factor.levels/drop
-# attributes onto sampler$data@x that let predict.bartMultinomial's
+# attributes onto the sampler's predictors that let predict.bartMultinomial's
 # validateXTest code a data.frame newdata.
 extractMultinomialFormulaData <- function(
   matchedCall,
@@ -2762,7 +2762,7 @@ bart2Multinomial <- function(
   )
   # keepTrees retains the saved trees predict.bartMultinomial replays
   # through (the sampling sweeps wrote them regardless), and the sampler's
-  # coded design (sampler@data@x) codes newdata to the training columns.
+  # coded design (the sampler's predictors) codes newdata to the training columns.
   # keepSampler retains $fit on its own, independent of keepTrees, so a
   # caller can see the sampler without paying for the K forests' saved trees.
   if (control@keepTrees || keepSampler) {

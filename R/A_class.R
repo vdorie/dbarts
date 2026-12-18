@@ -1020,8 +1020,8 @@ methods::setClass(
     # for every other family. It rides the data object rather than an R5 field
     # for the reason the bases do - it is conditioning data, so a re-created
     # sampler carries it without further discipline and a saved fit reloads
-    # with it - and @y carries the trials n_i = sum_k counts[i, k], which is
-    # what keeps every length(data@y) reader meaningful on such a sampler.
+    # with it - and the response carries the trials n_i = sum_k counts[i, k], which is
+    # what keeps every reader of the response's length meaningful on such a sampler.
     counts = "matrixOrNULL",
     # How that response was written: TRUE for a factor (or character) vector,
     # FALSE for a count matrix, NA where the object carries no counts. Only
@@ -1030,7 +1030,7 @@ methods::setClass(
     # has none.
     counts.as.factor = "logical",
     # The n x K category offset, added to the raw per-category fits BEFORE the
-    # softmax; null for none. Not @offset, which is added after the blend and
+    # softmax; null for none. Not the offset, which is added after the blend and
     # is the softmax's own null direction besides.
     offset.category = "matrixOrNULL",
     # Its test twin, one row per test row rather than per training row.

@@ -2867,7 +2867,7 @@ resolveOrdinalResponse <- function(data) {
     codes <- match(dataResponse(data), levels)
     labels <- as.character(levels)
   } else {
-    # data@y holds 0-based factor codes (codeResponse); the engine wants 1..K
+    # the response holds 0-based factor codes (codeResponse); the engine wants 1..K
     codes <- as.integer(dataResponse(data)) + 1L
     if (data@response.type != "ordered factor") {
       message(
@@ -4561,7 +4561,7 @@ dbartsData <- function(
   # cheap, cause-agnostic hint rather than a claim of certainty.
   # The multinomial response: the n x K count
   # matrix IS the response, and 'y' is its trials vector n_i = sum_k
-  # counts[i, k], which is what keeps every length(data@y) reader meaningful on
+  # counts[i, k], which is what keeps every reader of the response's length meaningful on
   # such an object. DERIVED rather than taken, so the two cannot disagree and a
   # caller supplying 'counts' supplies no separate response.
   counts <- validateMultinomialCounts(

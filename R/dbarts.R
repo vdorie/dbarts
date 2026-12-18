@@ -1642,7 +1642,7 @@ dbarts <- function(
   # A factor or character response is the single-trial special case, one-hot
   # expanded here; a numeric vector is refused. The matrix interface only, as
   # the survival families are: a formula LHS carries no count matrix, and
-  # data@y is the DERIVED trials vector rather than anything the caller wrote.
+  # the response is the DERIVED trials vector rather than anything the caller wrote.
   multinomialCounts <- NULL
   # family = "auto" reads a count matrix (3+ columns of non-negative whole
   # numbers) as multinomial; announced with the other resolutions, below
@@ -1924,7 +1924,7 @@ dbarts <- function(
       }
       # dbartsData()'s own 'test' handling already built data@x.test (and
       # its offset/weights twins) family-agnostically, coded against the
-      # SAME pre-expansion training columns data@x just was - a held-out
+      # SAME pre-expansion training columns the predictors just were - a held-out
       # subject has no event time to place it by, so it expands to every
       # one of the SAME K periods, exactly as the matrix interface's own
       # hazard 'test' acceptance does (R/dbarts.R's directResponse block)
@@ -2017,7 +2017,7 @@ dbarts <- function(
   # cut by 'subset' alone, above - while dbartsData() has just applied
   # na.action to x and the log-time response internally; mirror the same
   # drop here, exactly as a term's basis is restricted above, or a
-  # predictor-NA row leaves the status vector one longer than data@y and
+  # predictor-NA row leaves the status vector one longer than the response and
   # the C bridge's own length check refuses the fit
   if (directResponse && !is.null(survivalStatus) && !is.null(data@na.action)) {
     survivalStatus <- survivalStatus[-unclass(data@na.action)]
@@ -5611,7 +5611,7 @@ dbartsSampler <- setRefClass(
         refuseLegacyState(state)
         # the new engine holds the cut points the data object records, and
         # the stored state goes onto them, forced, a split off them moved by
-        # value; data@x serves a column whose splits move (the engine keeps
+        # value; the predictors serve a column whose splits move (the engine keeps
         # no predictor matrix). A store sized through the flat API is in no
         # control, so the re-created sampler takes the stored state's
         # capacity
@@ -5903,7 +5903,7 @@ dbartsSampler <- setRefClass(
         indices
       }
       # saved-tree replay reads the current training predictors (the engine
-      # keeps no matrix); a sparse data@x is skipped for a NULL replay source
+      # keeps no matrix); sparse predictors are skipped for a NULL replay source
       trainingMatrix <- rawPredictorMatrix(dataPredictors(data))
       hasForestColumn <- bartcoreNumForests(ptr) > 1L
       blocks <- lapply(forestIndices, function(forestIndex) {

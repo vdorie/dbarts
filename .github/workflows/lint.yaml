@@ -80,6 +80,11 @@ jobs:
         env:
           LINTR_ERROR_ON_LINT: true
 
+      # A weakened slot_access_linter passes the step above, so plant the
+      # reads it must flag and the ones it must pass.
+      - name: Check the slot-access lint rule
+        run: Rscript tools/check-lint-rule.R .
+
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 15

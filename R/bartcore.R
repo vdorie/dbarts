@@ -15,7 +15,7 @@
 # the chains bitwise identically.
 
 # A public dbartsSampler created through the forests = spec branch carries
-# its forests' amplitude bases on data@bases, mirroring data@weights; this
+# its forests' amplitude bases on the data's bases, mirroring the weights; this
 # is the R-level capability probe, cheaper than
 # a round trip through the bridge's own (totalAmplitudes-based) one. It is a
 # CAPABILITY test - "carries amplitudes" - and deliberately not a forest count:
@@ -357,7 +357,7 @@ factorAsBinaryCodes <- function(sampler, y) {
 # A binomial sampler's response replaced: an n x 2 matrix of successes and
 # failures, or a vector of successes against each row's trials as they stand,
 # a count above its row's trials refused. Mirrored into data@counts, and the
-# trials into data@y, as the multinomial counts are.
+# trials into the response, as the multinomial counts are.
 bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   current <- dataCounts(sampler$data)
   n <- nrow(current)
@@ -1468,14 +1468,14 @@ bartcoreSamplerSetPredictor <- function(
 
   # read once: each sampler$data is a typed reference-class field's active
   # binding, a few microseconds a read, against a rejected update's whole
-  # cost of under a hundred. Nothing below writes data@x before its last read.
+  # cost of under a hundred. Nothing below writes the predictors before its last read.
   currentX <- dataPredictors(sampler$data)
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
   # accepts column-granular and whole-matrix mutation, maintained R-side by
   # installPredictorColumns rather than by the dense branch's pointer swap;
   # only per-observation replacement of a sparse-backed column stays fixed at
-  # creation. Read before data@x is swapped.
+  # creation. Read before the predictors are swapped.
   sparseSource <- predictorSourceIsSparse(currentX)
 
   # no BCF pre-check on the partial path either: the session's cell guard
@@ -1557,7 +1557,7 @@ bartcoreSamplerSetPredictor <- function(
       x,
       as.integer(column)
     )
-    # the engine keeps no predictor matrix, so maintain data@x R-side for the
+    # the engine keeps no predictor matrix, so maintain the predictors R-side for the
     # observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
     dataPredictors(sampler$dataHeld) <- installPredictorColumns(
@@ -1661,7 +1661,7 @@ bartcoreSamplerSetPredictor <- function(
       "$setPredictor: "
     )
     if (!sparseSource) {
-      # a pointer swap: the engine borrows data@x, so install there first and
+      # a pointer swap: the engine borrows the predictors, so install there first and
       # revert if the transaction rolls back
       oldX <- currentX
       dataPredictors(sampler$dataHeld) <- x
@@ -1689,9 +1689,9 @@ bartcoreSamplerSetPredictor <- function(
       }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
-      # than data@x, so nothing needs installing until it accepts. Splice the
+      # than the predictors, so nothing needs installing until it accepts. Splice the
       # replacement columns into the container BEFORE the call, so a throw
-      # there cannot leave data@x describing the old design (sampler
+      # there cannot leave the predictors describing the old design (sampler
       # re-creation after save/load reads it). A replaced sparse column stays
       # sparse: the engine and the splice both keep only the entries that
       # differ from its implicit value.
@@ -1738,12 +1738,12 @@ bartcoreSamplerSetPredictor <- function(
     if (!(sparseSource && predictorSourceIsSparse(x))) {
       x <- as.double(x)
     }
-    # the engine keeps no predictor matrix, so maintain data@x R-side when the
+    # the engine keeps no predictor matrix, so maintain the predictors R-side when the
     # update is applied (forceUpdate, or a non-rolled-back transaction);
     # install by reference - only the addressed columns change, the rest of the
     # container is shared. Build the replacement BEFORE the engine commits: a
     # CSC-backed column's install rewrites the container's sparse slots, and a
-    # throw there after acceptance would leave data@x describing the old design
+    # throw there after acceptance would leave the predictors describing the old design
     # (sampler re-creation after save/load reads it).
     refusePeriodUpdate(
       sampler$model,
@@ -1848,7 +1848,7 @@ bartcoreSamplerSetResponse <- function(
     )
   }
   # validate (the C length, family and support checks) before installing, so a
-  # rejected y or status never leaves data@y or data@status holding the bad
+  # rejected y or status never leaves the response or the status holding the bad
   # replacement
   scaleKept <- .Call(
     C_dbarts_bartcore_setResponse,
@@ -1861,7 +1861,7 @@ bartcoreSamplerSetResponse <- function(
   if (!is.null(status)) {
     # re-creation after save and load rebuilds the sampler from the control,
     # model and data it holds, so the status it reads must be the current one,
-    # as data@y is
+    # as the response is
     sampler$dataHeld@status <- status
   }
   invisible(scaleKept)
@@ -2037,7 +2037,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   ptr <- sampler$getPointer()
 
   # the engine copies the offset, so the mirror is installed only once the
-  # engine has taken it: a refused swap leaves data@offset what the live
+  # engine has taken it: a refused swap leaves the offset what the live
   # sampler holds, which a save and load re-creates from
   scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
   dataOffset(sampler$dataHeld) <- offset

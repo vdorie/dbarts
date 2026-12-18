@@ -924,7 +924,7 @@ resolveColumnVector <- function(
 ## Resolve the 'monotone' argument, a monotone() specification or the plain
 ## direction vector that is shorthand for monotone(directions) at the default
 ## prior, into list(directions = , prior = ): directions is a per-column
-## vector in {-1, 0, +1} of length ncol(data@x), a named vector assigning by
+## vector in {-1, 0, +1} with one entry per predictor, a named vector assigning by
 ## column or expanded-term name and an unnamed one of length p by position.
 ## Categorical predictors refuse the constraint (their codes are unordered);
 ## numeric and ordinal columns are eligible. NULL when no constraint is active.
@@ -1114,7 +1114,7 @@ resolveVarianceColumns <- function(variance, data, argument = "variance") {
 ## Resolve a column selector - the columns one forest of a multi-forest model
 ## may split on - to sorted 1-based model-matrix column
 ## indices, or NULL for an unrestricted forest. Column names resolve against
-## colnames(data@x), indices are range-checked; an explicitly empty selection
+## the predictors' column names, indices are range-checked; an explicitly empty selection
 ## is an error rather than a silent full forest. `argument` names the spelling
 ## the caller used, which is `vars` on a forest() specification and
 ## `moderators` on the internal two-forest constructor.

@@ -311,7 +311,7 @@ xbart <- function(
   )
   binomial <- identical(family, "logistic") && !is.null(dataCounts(data))
   if (binomial) {
-    # data@y is the trials, which no 0/1 rule reads
+    # the response is the trials, which no 0/1 rule reads
     counts <- dataCounts(data)
     if (
       all(counts[, 1L] == 0L, na.rm = TRUE) ||

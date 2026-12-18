@@ -92,7 +92,7 @@ updatePredictorPerObservationJointly <- function(
     as.integer(columnIndices)
   )
 
-  # the engine keeps no predictor matrix, so maintain each sampler's data@x
+  # the engine keeps no predictor matrix, so maintain each sampler's predictors
   # R-side for the observations the shared scan installed; install by
   # reference - each sampler merges its own slice of the shared installed
   # mask into its old column
