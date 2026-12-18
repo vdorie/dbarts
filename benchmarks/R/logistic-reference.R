@@ -325,8 +325,9 @@ checkExact <- function(
   if (!is.null(require)) {
     counts <- Reduce(`+`, lapply(fits, `[[`, "counts"))
     met <- require(counts)
+    # %.0f: the weight-1e-5 arm's rejections pass the largest integer
     cat(sprintf(
-      "%-22s latent draws: steps %d, rejections %d, splits %d, close calls %d -> %s\n",
+      "%-22s latent draws: steps %.0f, rejections %.0f, splits %.0f, close calls %.0f -> %s\n",
       "",
       counts[1L, "steps"],
       counts[1L, "rejections"],
