@@ -131,6 +131,14 @@ expect_error(
   dbarts:::setLatentTestSettings(sampler, widen = -1),
   "non-negative"
 )
+expect_error(
+  dbarts:::setLatentTestSettings(sampler, widen = NaN),
+  "non-negative"
+)
+expect_error(
+  dbarts:::setLatentTestSettings(sampler, stepKeep = NaN),
+  "from 0 to 1"
+)
 rm(sampler, first, second, quiet)
 
 # the burn-in and kept runs bart() makes warn once between them,

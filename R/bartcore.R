@@ -747,7 +747,9 @@ setLatentTestSettings <- function(
   regionScale = 1,
   stepKeep = 0
 ) {
-  if (!is.numeric(widen) || length(widen) != 1L || !(widen >= 0)) {
+  if (
+    !is.numeric(widen) || length(widen) != 1L || is.na(widen) || !(widen >= 0)
+  ) {
     stop("'widen' must be a single non-negative number")
   }
   if (
@@ -761,6 +763,7 @@ setLatentTestSettings <- function(
   if (
     !is.numeric(stepKeep) ||
       length(stepKeep) != 1L ||
+      is.na(stepKeep) ||
       !(stepKeep >= 0 && stepKeep <= 1)
   ) {
     stop("'stepKeep' must be a single number from 0 to 1")
