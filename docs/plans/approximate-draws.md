@@ -606,8 +606,12 @@ sampler that changes the offset every sweep marks every row every sweep, so its 
 throughout and the route's speed does not reach it; an approximate setting does.
 
 The proof ("Setters, marked rows and the two contracts") separates two kinds of larger sampler. One updates its
-own unknowns from their conditional given the latents, reading getLatents: every setter is then exact with either
-a fresh draw or the step at the rows it changed. The other integrates the latents out and does not read them: it
+own unknowns from their conditional given the latents, reading getLatents: every setter is then exact where the
+choice between a fresh draw and the step at each row does not depend on that row's latent. The rows such a
+sampler changes, or whether it changes any, can depend on the latents, and then the rows left to the step are a
+selection on their own latent, which two referees found not exact where the step runs (dec-B962). So a sampler
+changed between sweeps draws every row fresh at every sweep from then on, by default; a setting turns this off,
+and the marks rule then serves the sampler whose changes do not depend on the latents. The other integrates the latents out and does not read them: it
 is exact with fresh draws at changed rows, and the step at a changed fractional row leaves a small bias (in the
 proof's exact example, a stationary distribution 0.0154 from the target in total variation). Only a fresh draw
 corrects that, and every changed row is drawn fresh (dec-A581 call 1, ratified by the maintainer 2026-12-16), so the bias does not arise. An update that reads the latents while targeting the
@@ -669,13 +673,21 @@ dec-B607 takes every setter at fractional shapes and documents this (S3). The he
 setForestBasis, setResponse, setWeights, setActiveRows, setModel, setData and setState, and of getLatents, says:
 changing data mid-chain is exact when the larger sampler updates its own unknowns from their conditional given the
 latents or integrates them out (every changed row is drawn fresh, dec-A581 call 1, ratified by the maintainer 2026-12-16, so the first form's small
-bias at changed fractional rows goes); and an update that reads the latents while targeting the conditional without
-them is exact in neither case.
+bias at changed fractional rows goes, and from a change on every row is drawn fresh at every sweep, dec-B962); and
+an update that reads the latents while targeting the conditional without them is exact in neither case. The help
+of dbartsSampler's 'Changing data between sweeps' states the setting freshLatentsAfterChange, its cost by shape,
+and when off is safe: only if the larger sampler's own updates never use the latents. Measured on the laptop
+(shipped build, one tree, rows at log-odds near 0): a fresh draw costs 160 ns per unit of shape, 18 times the step at
+shape 3,000 and 110 times at 30,000 with the leaf scale fixed; with it drawn, as by default, the collapsed rescaling
+move already draws every row fresh on a quarter to a third of sweeps, and a sweep's latents take 2.6 and 4.5 times as
+long.
 
 Rows that enter the fit. The proof's result for the latent-reading sampler holds for a fixed set of rows: when the
 active set is among the larger sampler's unknowns, the target defines omega only on the active rows, so a move that
 brings row j in cannot condition on omega_j. An inactive row keeps its last omega, stale while the trees move (the
-engine skips it). At whole-number weights the returning row is marked and drawn fresh, exact either way. At a
+engine skips it). At whole-number weights the returning row is marked and drawn fresh, exact for a sampler that
+integrates the latents out; for one that reads them, where the step runs, only with every row drawn fresh
+(dec-B962). At a
 fractional weight, two independent referees found (dec-B591; their reports land with the proof in
 docs/design/approximate-draws-proof/, and the second checked by an exact finite-state example and against the
 engine on main):
@@ -686,8 +698,13 @@ engine on main):
   help says so, and such a sampler keeps whole-number weights on those rows. A drawn weight would need the ratio of
   two PG(b, 0) densities, a density evaluation. Since dec-A581 call 1 (ratified by the maintainer 2026-12-16) both
   rows are marked (setData marks every row, setWeights the changed ones) and drawn fresh, so this caveat goes.
-- setActiveRows reactivating a row is exact for a latent-reading sampler on a pseudo-prior extension of the target
-  (Carlin and Chib 1995), proven by the two referees: each inactive row carries omega_j ~ g_j = PG(b_j, 0), b_j its
+- Superseded by dec-B962 for the help, kept as the record: setActiveRows reactivating a row was proven exact for a
+  latent-reading sampler on a pseudo-prior extension of the target (Carlin and Chib 1995) by the two referees, for
+  a chain that steps every active row from its value, a returning row included, and carries no marks. The build
+  draws a returning row fresh and steps the rows that stayed, whose staying the update chose from their own omega;
+  two later referees found that chain not invariant where the step runs. With every row drawn fresh after a change
+  the extension is invariant again, but the route mixes at a rate that falls off exponentially in b_j |psi_j|, and
+  the help drops it for membership with the latents integrated out. The route as proven: each inactive row carries omega_j ~ g_j = PG(b_j, 0), b_j its
   shape when active, which does not depend on the trees, so the tree step is unchanged (the empty-leaf rule counts
   rows regardless of the mask), the frozen omega is invariant, and the target is the extension's marginal. Such a
   sampler updates each row's activity from its conditional given every row's omega, the stale ones included, with
@@ -707,9 +724,9 @@ engine on main):
   keeps its last omega, in LogisticResponse and NBResponse), so the help includes the toggle; S3's pseudo-prior
   tinytest runs one toggled row.
 
-The help carries the pseudo-prior route with a two-line example of the membership step; a tinytest runs it on a
-small logistic and an nbinom fit (r fixed) and checks its log factor at each row against the same factor computed
-independently in the test from the referees' formula. The proof, when it moves
+Under dec-B962 the help carries the membership step with the latents integrated out, in a three-line example; a
+tinytest checks its log odds against the row's log-likelihood and runs the toggle through weight 0 on a logistic and
+an nbinom fit (r fixed). The proof, when it moves
 into the tree in S1, gains the scope note on its result for latent-reading samplers: "for a fixed set of rows; an
 activity change at a fractional shape is covered only on the pseudo-prior extension". The setActiveRows help's
 sentence that "a caller that draws the mask from the fit with the latents integrated out ... need not call
@@ -769,8 +786,9 @@ exact setting:
 
 - Real weights on logistic, binomial and hazard.logistic are taken at creation, and every between-sweep setter and
   setState is taken (dec-B607), the rows they mark drawn fresh by dec-B954's rule with the step removed
-  (dec-A581 call 1, ratified by the maintainer 2026-12-16): exact for either kind of larger sampler ([Setters and marked
-  rows](#setters-and-marked-rows)).
+  (dec-A581 call 1, ratified by the maintainer 2026-12-16), and every row drawn fresh at every sweep once the sampler
+  is changed between sweeps (dec-B962): exact for either kind of larger sampler ([Setters and marked
+  rows](#setters-and-marked-rows)); with that setting off, for one whose changes do not depend on the latents.
   A starting point is served by the step as a cold start is. A forced sum at fractional weights has no draw; what
   it does is an open call at S5, refusing naming the method (recommended) or quietly taking the route
   ([Calls left open](#calls-left-open)). dbartsDrawLatents, a fresh draw, keeps refusing fractional weights. A fresh draw at fractional shapes, by rejection from
@@ -875,7 +893,7 @@ dec-B593's.
 | S1 | the certified PG density, f and q, at every x > 0 for every reachable (b, psi): the parabolic contour through the saddle with its a priori bound; the tilted, cancellation-free form; the lead in double-double with five double-double functions with bounds (four needed by the lead, cache or not); rounding carried rigorously; the proposal's pieces on one row (rates with r_1 rounded down, tail sums and (alpha, beta), K from D's closed form with its table test, the K + 1 gammas, the saddle solve) and a step on one row, enough for the pins and the timing; q from those rates; the cheaper certificate, its settings fixed before any evaluation and its open pieces proven before timing and checked by an independent referee before the timing gate is read; pins against reference tables generated in Arb and checked in (tests/cpp cannot call Arb); the double-double functions' gate; the floor gate; the timing harness, the timing gate on the x86 box and b*, the cache's materiality read against the threshold this plan fixes; the proof's source, scripts and referee reports moved into docs/design/approximate-draws-proof/ with a README and a requirements list, its setter passages brought up to the rulings, and the design note | engine, neutral | 2,130 planned; about 3,620 built (1.7 times) | 29.5 planned |
 | S2a | the per-row marks, family-neutral, at every setter and restore of the list, the C API's per-chain setOffset included; copied with the sampler, never state, cleared only after the row's draw; snapshotted and restored with the latents on the two paths that restore every row; their tests (each setter's mark set, a behavioral test on a threaded run, copies, cancels, the two restore paths). Nothing reads them until S2 wires the step, so no draw moves | engine, neutral (one review that runs mutants, as S1 took), landing first on the branch | 420 | 6.5 |
 | S2 | S1's step wired in at the sweep's start through LogisticResponse (logistic, binomial rows and hazard.logistic, on main's count and trials loop) and NBResponse (fixed- and estimated-r nbinom, psi_i = eta_i - log r, count weights); marked rows at whole shapes by the sum; the threaded behavioral test S2a leaves to it (after the chain view's setOffset on one chain, that chain's route-step count zero for the next sweep while another chain's rows step); the cache keyed on the point, allocated at a chain's first step, with its hit-count test (dec-B636); the break-even timing on the x86 box with the cache built, a running chain of steps per cell on the finer grid to b 1e6, and the region's interpolated constants (dec-B636); pins and the floor gate extended to b 1e6; the rule above the measured range; the moved-r rule; the K rule applied per row; the decision on enclosures with an interval uniform of at least 53 bits from the Mersenne-Twister words; close calls kept, counted per chain beside the route steps, read by getLatentStepCounts(), warned once (by run(), or by bart and bart2 from the summed count, run()'s own warnings muffled by a handler) and carried on their fits, with the test-only setting that provokes them; the cancel between rows, a stepped row charged to the poll at its cost, with its test; the setting's engine side and an internal R switch forcing the method, ahead of S5's door; the joint-distribution harnesses for logistic at unit weights, logistic with binomial rows and fixed- and estimated-r nbinom; the single-tree exact posterior with count weights and with binomial rows; the collapsed scale move's exact gate under the route; the automatic rule's arms and table test; simulation-based calibration's logistic and binomial arms, in CI; an equivalence scenario of logistic rows with whole count weights in the region; the freshness rule's pin and mutants and (a) for the collapsed scale move as the interim, re-ruled before merge; the math-library test; the rule for a current point log f cannot decide and the capped-K proposal, as calls 28 and 29 are ruled (in the figures as (b), about 80 lines and 1.5 hours; (b'), recommended, about 20 lines and 0.5 hours more; the bounds' proof and referee besides, 3 to 5 hours before S2) | engine, shifting where selected, with a small R piece for the count, the warning and the switch | 1,960 | 30.5 |
-| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows drawn fresh by S2's rule (dec-A581 call 1, ratified by the maintainer 2026-12-16); setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights | engine plus R surface | 520 | 12 |
+| S3 | real weights under the route on logistic, binomial, hazard.logistic; every setter and setState taken at fractional shapes, marked rows drawn fresh by S2's rule (dec-A581 call 1, ratified by the maintainer 2026-12-16); setData keeping each persisting row's omega at an unchanged row count, with its test; the help passage of the setters and getLatents, with the clause on rows that enter the fit, the pseudo-prior route with its two-line example and the example's tinytest (r fixed on nbinom, one row toggled through weight 0), and the setActiveRows sentence on integrated-out masks rewritten; the example, its tinytest at fractional weights and the outer-step gate's fractional arms; an equivalence scenario at fractional weights; added by dec-B962 (about 450 lines, 6 hours): every row drawn fresh at every sweep once the sampler is changed between sweeps, dbartsControl's freshLatentsAfterChange turning it off, the help's pseudo-prior route replaced by membership with the latents integrated out, the proof's Theorems sweep, rule and setters (a) corrected, and an exact gate of both states | engine plus R surface | 520 | 12 |
 | S4 | the series as an approximate method for all PG families including multinomial, its terms chosen per row from the tolerance by a table computed once by inversion (0 terms, the gamma, at the loose end); the normal only if step 13's check passes it; the design note's section for it | engine, posterior-changing where selected | 300 | 6 |
 | S5 | the setting at the doors users reach: the method by name, NULL the automatic rule, and a separate tolerance read only by the approximate method (dec-B593), the names put to the maintainer with the three calls below; what a forced route on multinomial and a forced sum at fractional weights do, as those calls are ruled (sized as refusals by name); dec-B740's one-time warning naming the projected sweep time in place of the count cap (board item count-time-warning), read from the route's and the sum's per-row costs, multinomial totals included, the negative binomial table's bound kept, with its tests and help; help quoting the engine's measured floor, unmeasured above \|psi\| 150, and the close-call count; NEWS; dec-B591's teensy vignette if S1 leaves the route a case worth motivating | R surface | 640 | 10 |
 
@@ -1260,8 +1278,8 @@ Left to the build, with the evidence named:
   pays, and written in S5 if it does.
 
 Checks by independent referees (dec-B591), before the step they gate: S1's own proofs, before its timing gate is
-read. The pseudo-prior route for rows that re-enter at fractional weights is checked by two referees and cited as
-proven. Call 28's bound on f past its decided range, if ruled, before S2 builds it: for shape 1 and up it is
+read. The pseudo-prior route for rows that re-enter at fractional weights is checked by two referees and proven for
+the chain they modeled, which is not the build's (dec-B962). Call 28's bound on f past its decided range, if ruled, before S2 builds it: for shape 1 and up it is
 stated and checked by the S1 review; below shape 1 only a direction exists (the remainder split at x / 2), and its
 evaluation needs log-gamma (misc_logGamma on main) and an outward rounding, neither yet stated.
 
@@ -1497,12 +1515,14 @@ Each item of the proof's "Changes the design needs", and where it is built:
 - Gamma and normal below 75 trees: arithmetic only, until step 13.
 - That effective draws per sweep match across arms beyond the two high-ESS cells and theory.
 - The cost of the table of terms behind the tolerance, estimated, not built.
-- The pseudo-prior route's convergence: the referees proved the extended target invariant (an out row's kept
-  latent is an identity step, which leaves its pseudo-prior in place), but Carlin and Chib (1995, Section 2.2) draw
-  the pseudo-prior's value afresh while the model is out and warn that keeping it is not a Gibbs sampler in the
-  strict sense, citing Gelfand and Sahu (1994) for such a chain that does not converge; no referee checked
-  convergence for this route. Its fixed-weight toggle is run: S3's tinytest holds a row out through weight 0 and
-  finds its latent kept bitwise.
+- The bias of the marks rule (freshLatentsAfterChange off) under a latent-reading larger sampler at default
+  settings: its exact gate raises the test-only stepKeep to see it, and the size at the step's own keep rate is
+  not measured. The rule as built (on) draws every row fresh after a change and is exact by the proof's Theorem
+  setters (a); the sweeps before the first change are a start.
+- The pseudo-prior route left the help (dec-B962); the first two referees proved its extension invariant for a
+  chain without marks, Carlin and Chib (1995, Section 2.2) warn that keeping an out quantity's value is not a Gibbs
+  sampler in the strict sense, and a third referee outlined its convergence where invariance holds. Its fixed-weight
+  toggle is run: S3's tinytest holds a row out through weight 0 and finds its latent kept bitwise.
 - That no current equivalence baseline on main reaches a shape above 64 (checked at the branch's base only).
 - The k move's interaction: the cost figures for options (a) and (b) are arithmetic from S1's timings, and which
   fits draw k by default is main's today, before k-move-pricing reports.

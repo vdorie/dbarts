@@ -202,15 +202,19 @@ is the trials times the row weight, with the weight entering as a power of the r
 
 \begin{theorem}[Sweep invariance]\label{thm:sweep}
 Let the latent step act as $L(\theta,\omega;d\omega')=\prod_iR_i(\omega_i,d\omega_i')$, where each $R_i$ leaves
-$\PG(b_i,\psi_i)$ invariant (a fresh draw or the step), chosen by anything except $\omega$ (marks, shape,
-settings). Let every other step of the sweep leave $\pi$ invariant. Then the sweep leaves $\pi$ invariant.
+$\PG(b_i,\psi_i)$ invariant (a fresh draw or the step), chosen by anything conditionally independent of $\omega$
+given $\theta$, the state the sweep starts from (shape, settings, randomness of its own). Let every other step of
+the sweep leave $\pi$ invariant. Then the sweep leaves $\pi$ invariant. Marks qualify only where they are such a
+choice: marks set by a larger sampler's step that read $\omega$, through the rows it changed or whether it changed
+any, are not (Theorem~\ref{thm:setters}).
 \end{theorem}
 \begin{proof}
 For a set $B$ with sections $B_\theta$,
 \[\int\pi(d\theta,d\omega)L(\theta,\omega;B_\theta)=\int\pi(d\theta)\int\prod_i\PG_i(d\omega_i)\,
 \Bigl(\prod_iR_i\Bigr)(\omega,B_\theta)=\int\pi(d\theta)\Bigl(\prod_i\PG_i\Bigr)(B_\theta),\]
 by
-Lemma~\ref{lem:condind} and invariance of each factor on the product measure; this is $\pi(B)$. A composition
+Lemma~\ref{lem:condind}, the choice of the $R_i$ being independent of $\omega$ given $\theta$, and invariance of
+each factor on the product measure; this is $\pi(B)$. A composition
 of invariant kernels is invariant. Rows taken one at a time give the same result, each $R_i$ being invariant for
 $\pi(\omega_i\mid\theta,\omega_{-i})=\PG_i$.
 \end{proof}
@@ -263,10 +267,12 @@ $\pi(r\mid\omega,\theta_{-r})$) needs none, and then the step is valid at every 
 \section{The per-row rule}\label{sec:rule}
 
 \begin{theorem}\label{thm:rule}
-Let row $i$ use the fresh draw when $\chi_i=1$ and the step when $\chi_i=0$, with $\chi_i$ any measurable function
-of $(\theta,\omega_{-i})$, the marks, the settings and randomness independent of $\omega_i$; dec-B590's rule is
-$\chi_i=1$ iff $b_i\le64$ and $b_i\in\mathbb Z$, or the row is marked. Then the row's update leaves
-$\PG(b_i,\psi_i)$ invariant. A $\chi_i$ read from $\omega_i$ can break invariance.
+Let row $i$ use the fresh draw when $\chi_i=1$ and the step when $\chi_i=0$, with $\chi_i$ conditionally
+independent of $\omega_i$ given $(\theta,\omega_{-i})$: a measurable function of $(\theta,\omega_{-i})$, the
+settings and randomness of its own, say. dec-B590's rule is $\chi_i=1$ iff $b_i\le64$ and $b_i\in\mathbb Z$, or
+the row is marked; a mark qualifies only where it is so independent, which a mark set by a larger sampler's step
+that read $\omega_i$ need not be (Theorem~\ref{thm:setters}). Then the row's update leaves $\PG(b_i,\psi_i)$
+invariant. A $\chi_i$ that depends on $\omega_i$ can break invariance.
 \end{theorem}
 \begin{proof}
 Given the conditioning variables, $\chi_i$ is fixed and both kernels are invariant. Counterexample for a choice
@@ -299,7 +305,11 @@ does not read $\omega$ (the latents are integrated out).
 \end{definition}
 
 \begin{theorem}\label{thm:setters}
-(a) Under contract C the composite chain leaves $\Pi$ invariant, with fresh draws or the step at marked rows.
+(a) Under contract C the composite chain leaves $\Pi$ invariant when, at every row, the choice between a fresh
+draw and the step is conditionally independent of the row's latent given the state the sweep starts from: when
+every row is drawn fresh at every sweep, and when the rows a change marks, and whether a change is made at all, do
+not depend on $\omega$. A marked set that depends on $\omega$, with the step at the rows it leaves out, does not
+keep $\Pi$ in general.
 (b) Under contract I it leaves $\Pi$ invariant when every marked row is drawn fresh at the next sweep's start and
 the marks cover every row whose conditional changed. (c) Under contract I the step at a marked row whose conditional changed does not keep
 $\Pi$ in general. This includes every row a setter or setState marks when its shape is fractional: the design
@@ -308,9 +318,15 @@ made between sweeps of a chain, changes such a row's $(b_i,\psi_i)$ or its activ
 conditional (the same data handed again, or a state saved under the data now installed) leaves the step exact
 (Section~\ref{sec:maint}, Question~2, gives the options and the ruling).
 \end{theorem}
+
 \begin{proof}
-(a) The $\phi$ step is invariant for $\Pi$ (a move for a full conditional); the sweep is invariant for
-$\pi_\phi$ at each $\phi$ (Theorem~\ref{thm:sweep}) whatever the marks choose. (b) From $(\phi,\theta,\omega)\sim
+(a) The $\phi$ step is invariant for $\Pi$ (a move for a full conditional), so $(\phi',\theta,\omega)\sim\Pi$.
+Under the condition, the latent step's choice is independent of $\omega$ given $(\phi',\theta)$, and the sweep is
+invariant for $\pi_{\phi'}$ (Theorem~\ref{thm:sweep}). Without it, row $i$ leaves the step distributed as
+$\PG_i+P(M_i=0)(q_iR_i-\PG_i)$, $M_i$ its mark and $q_i\propto\PG_i\,P(M_i=0\mid\omega_i)$, which is $\PG_i$
+only if $R_i$ carries $q_i$ to $\PG_i$ in one step; the pseudo-prior membership step and a Metropolis step that
+calls a setter only when it accepts are counterexamples, in exact arithmetic and in the engine (the two
+referees of 2026-12-18). (b) From $(\phi,\theta,\omega)\sim
 \Pi$, $\phi'\sim K_\theta(\phi,\cdot)$ not reading $\omega$, so $\omega\mid(\phi,\phi',\theta)\sim\prod_i\PG(b_i(
 \phi),\psi_i(\phi,\theta))$. Unmarked rows have the same factor at $\phi'$; marked rows are replaced by draws from
 their factor at $\phi'$; by conditional independence, $\omega'\mid(\phi,\phi',\theta)\sim\pi_{\phi'}(\omega\mid
@@ -320,17 +336,29 @@ stationary distribution $0.0154$ from $\Pi$ in $\TV$ ($\max|\Pi\widetilde P-\Pi|
 both variants under contract C are exact.
 \end{proof}
 
-\paragraph{Scope: a fixed set of rows.} Part (a) holds for a fixed set of rows; an activity change at a
-fractional shape is covered only on the pseudo-prior extension. When the active set is among the larger sampler's
+\paragraph{The rule as built (dec-B962).} A chain changed between sweeps after its first sweep draws every
+active row fresh at every sweep from then on; a chain nothing changes between sweeps keeps the per-row rule. From
+the first change on, the latent step is the full conditional draw, a choice independent of $\omega$, so the chain
+leaves $\Pi$ invariant under both contracts (by (a), and by (b), every row being marked); the sweeps before the
+first change are a start (Section~\ref{sec:starts}). With the setting off, a change draws fresh only the rows it
+marks: exact under contract I by (b), and under contract C where the marked set and whether a change is made do
+not depend on $\omega$, by (a).
+
+\paragraph{Scope: a fixed set of rows.} Part (a) holds for a fixed set of rows; an activity update that reads
+$\omega$ is covered only on the pseudo-prior extension. When the active set is among the larger sampler's
 unknowns, $\Pi$ defines $\omega$ only at the active rows, so a move that brings row $j$ in cannot condition on
 $\omega_j$; an inactive row keeps its last $\omega_j$, stale while the trees move. On the pseudo-prior extension
 (B.~P. Carlin and S.~Chib, 1995) each inactive row carries $\omega_j\sim\PG(b_j,0)$, $b_j$ its shape when
 active, which does not depend on the trees: the tree step and the frozen $\omega_j$ leave the extension invariant,
 its marginal is $\Pi$, and an activity update from its conditional given every row's $\omega$, the stale ones
-included, is a contract-C step on it. Two independent referees proved this; their reports are beside this note. A
-row that setData adds, or a weight moved from 0 to a value the larger sampler draws, starts from a value the step
-forgets only over sweeps, and is exact under neither contract until then. At whole-number shapes a returning row
-is drawn fresh and is exact either way.
+included, is a contract-C step on it. Two independent referees proved the extension invariant for the chain
+they modeled, which steps every active row from its value, a returning row included, and carries no marks; their
+reports are beside this note. The build draws a returning row fresh and steps the rows that stayed, whose staying
+the update chose from their own $\omega$, so by (a) that chain is not invariant where the step runs; under the
+rule as built every active row is drawn fresh at every sweep after the first change, and the extension is then
+invariant by (a). That route mixes at a rate that falls off exponentially in $b_i|\psi_i|$, and the help offers
+the activity update with the latents integrated out instead (contract I), exact by (b) with the marks. A row that
+setData adds, or a weight moved from 0 to a value the larger sampler draws, is marked and so drawn fresh.
 
 \paragraph{Outer steps under neither contract.} The two contracts do not cover every step a larger sampler can
 take. A step that reads $\omega$ (in its proposal, say) but is invariant only for $\Pi(\phi\mid\theta)$, or that
@@ -339,7 +367,8 @@ way neither $\Pi(\phi\mid\theta,\omega)$ nor the latent conditional accounts for
 not repair the unmarked rows, whose $\omega_i$ is now correlated with $\phi'$. Nothing is guaranteed for such a
 step, with the step or with today's fresh draws: Theorem~\ref{thm:setters} gives exactness for an outer step of
 kind C or of kind I only. The engine's documentation of getLatents and the setters should say so: reading the
-latents commits the caller to contract C (a move for $\phi$'s full conditional given $\omega$); not reading them,
+latents commits the caller to contract C (a move for $\phi$'s full conditional given $\omega$), which the rule as
+built keeps exact by drawing every row fresh after a change; not reading them,
 with a move for $\phi$ given $\theta$ alone, is contract I.
 
 \begin{lemma}[Only a fresh draw forgets the old conditional]\label{lem:complete}

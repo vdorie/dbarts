@@ -188,7 +188,7 @@ terms at each node and cell (item 8), adds more.
 shape and the tilt; the rule (fresh where $r$ moved, the step where it stayed) stands for the whole-number grid
 (Theorem~\ref{thm:nb}). A real dispersion needs an $r$ step that reads $\omega$.
 \item \textbf{Setters.} A caller that conditions on the latents (contract C) is exact with the step at marked
-rows, for a fixed set of rows (Theorem~\ref{thm:setters}); for one that integrates them out (contract I) the step
+rows only where the marked rows do not depend on the latents (Theorem~\ref{thm:setters}); for one that integrates them out (contract I) the step
 at a changed fractional row is not exact, and only a fresh draw, which does not exist there, would be. As ruled
 (Section~\ref{sec:maint}, Question~2), nothing is refused: every between-sweep setter and setState is taken at
 fractional shapes, its marked rows served by the step from their installed values. The help of getLatents and the
@@ -196,8 +196,12 @@ setters should say that changing data mid-chain is exact for a contract-C caller
 whole-number weights on the rows it changes, and that the guarantee covers the two kinds of outer step only; an
 activity change at a fractional shape is covered only on the pseudo-prior extension (Section~\ref{sec:setters}).
 As built under dec-B954, a fresh exact draw exists at every shape and every marked row takes it
-(Section~\ref{sec:alg}), so both contracts are exact at changed rows and at rows that re-enter the fit, and the help
-says only that changing data mid-chain is exact for either kind of outer step.
+(Section~\ref{sec:alg}). That serves contract I at changed rows and at rows that re-enter the fit; it does not
+serve contract C where the step runs, since the rows a latent-reading caller changes, or whether it changes any,
+can depend on the latents, and the stepped rows are then a selection on their own latent (Theorem~\ref{thm:setters}).
+As built under dec-B962, a sampler changed between sweeps draws every row fresh at every sweep from then on, so
+both contracts are exact and the help says that changing data mid-chain is exact for either kind of outer step; a
+setting turns this off for a caller whose updates never read the latents.
 \item \textbf{The cancel} is polled between rows, never inside a row's refinement.
 \item \textbf{Starts.} Any starting value is valid (Theorem~\ref{thm:starts}); the design's ``a start needs no
 exact draw, only a chain that converges from it'' is right, with convergence from a fixed start assumed as today.

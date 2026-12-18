@@ -74,4 +74,7 @@ cc -O2 -o termbench $B/termbench.c -lm
 - `reports/referee2-round4.md`: the second referee's confirmation of every point of that round.
 - `reports/referee2-reentry.md`: rows that re-enter the fit, the source of the pseudo-prior route.
 - `reports/referee1-reentry.md`, with its exact toy `reports/referee1-reentry-pseudo.R`: the first referee's
-  check of it.
+  check of it. Both proved the extension invariant for a chain that steps every active row, a returning row
+  included, and carries no marks; two later referees (2026-12-18, dec-B962) found the built chain, which draws
+  marked rows fresh and steps the rest, not invariant where the step runs when a larger sampler's changes depend
+  on the latents, which led to the rule that draws every row fresh after a change (p3, Theorem setters).
