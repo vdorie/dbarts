@@ -297,7 +297,7 @@ fitDescriptors <- function(sampler, samples = NULL) {
 ## The log-likelihood channel reports NaN at such a row, as the engine's own
 ## does, and cannot find the rows otherwise.
 fitActiveRows <- function(sampler) {
-  active <- sampler$activeRows
+  active <- dataActive(sampler$data)
   weights <- dataWeights(sampler$data)
   # all-ones weights are every row in, as none are
   if (
@@ -436,9 +436,13 @@ packageBartResults <- function(
   # is the K-margin reshape that handles it, landing the forest axis on the
   # trailing margin exactly as multinomial's category axis does. The forest
   # count comes from the sampler rather than the array's rank, which is
-  # ambiguous (a single-forest multi-chain channel is 3-D too); data@bases is
+  # ambiguous (a single-forest multi-chain channel is 3-D too); dataBases(data) is
   # the same probe samplerCarriesAmplitudes uses.
-  numForests <- if (!is.null(fit$data@bases)) length(fit$data@bases) else 1L
+  numForests <- if (!is.null(dataBases(fit$data))) {
+    length(dataBases(fit$data))
+  } else {
+    1L
+  }
   forestNames <- if (numForests > 1L) {
     forestMarginNames(fit$model, numForests)
   } else {
@@ -499,7 +503,7 @@ packageBartResults <- function(
     # implicit intercept is one column), the same layout $getForestAmplitudes()
     # documents
     widths <- vapply(
-      fit$data@bases,
+      dataBases(fit$data),
       function(basis) if (is.null(basis)) 1L else ncol(basis),
       integer(1L)
     )
@@ -4227,6 +4231,9 @@ hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
   )
   positive@x.test <- stackedTestDesign(ingested, trainingFits)
   # the per-row inputs follow the rows, and the test rows are the n rows
+  if (!is.null(dataActive(ingested))) {
+    dataActive(positive) <- dataActive(ingested)[split$positive]
+  }
   if (!is.null(dataWeights(ingested))) {
     dataWeights(positive) <- dataWeights(ingested)[split$positive]
   }

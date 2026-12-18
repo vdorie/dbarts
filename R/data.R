@@ -318,8 +318,9 @@ dataBasisScale <- function(data) {
 ## where `refuse` is FALSE, for the class's validity.
 checkBasisRecord <- function(data, refuse = TRUE) {
   levels <- dataBasisLevels(data)
-  for (index in seq_len(max(length(levels), length(data@bases)))) {
-    block <- if (index <= length(data@bases)) data@bases[[index]]
+  bases <- dataBases(data)
+  for (index in seq_len(max(length(levels), length(bases)))) {
+    block <- if (index <= length(bases)) bases[[index]]
     recorded <- if (index <= length(levels)) levels[[index]]
     width <- if (is.null(block)) 0L else NCOL(block)
     fault <- if (!is.null(recorded) && length(recorded) != width) {
@@ -889,7 +890,7 @@ methods::setMethod(
       .Object@weights.test <- modelMatrices$weights.test
       dataOffset(.Object) <- integerToDouble(modelMatrices$offset)
       .Object@offset.test <- integerToDouble(modelMatrices$offset.test)
-      .Object@bases <- modelMatrices$bases
+      dataBases(.Object) <- modelMatrices$bases
       .Object@basis.levels <- modelMatrices$basisLevels
       .Object@counts <- modelMatrices$counts
       # a count matrix as far as this constructor can tell; dbarts() states a
@@ -2867,10 +2868,12 @@ resolveOrdinalResponse <- function(data) {
     codes <- match(dataResponse(data), levels)
     labels <- as.character(levels)
   } else {
-    # the response holds 0-based factor codes (codeResponse); the engine wants
-    # 1..K
-    codes <- as.integer(dataResponse(data)) + 1L
-    if (data@response.type != "ordered factor") {
+    # the response holds 0-based factor codes (codeResponse) where the engine
+    # wants 1..K, unless it is a sampler's, whose codes are the engine's
+    # already (the mark ordinalCodes) and whose category order is settled
+    held <- isTRUE(attr(data, "ordinalCodes", exact = TRUE))
+    codes <- as.integer(dataResponse(data)) + if (held) 0L else 1L
+    if (!held && data@response.type != "ordered factor") {
       message(
         "family = \"ordinal\": the ",
         data@response.type,

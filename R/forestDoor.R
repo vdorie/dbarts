@@ -311,7 +311,7 @@ doorForestLabel <- function(model, index) {
 ## prior: one with no basis that states no sd, its record in `model` read as
 ## resolveForests reads a call's statement.
 takesLeafPriorSize <- function(sampler, index, model = sampler$model) {
-  is.null(sampler$data@bases[[index]]) && is.na(model@forests[[index]]@sd)
+  is.null(dataBases(sampler$data)[[index]]) && is.na(model@forests[[index]]@sd)
 }
 
 ## The checks creation applies to a forest's statement that read more than the
@@ -478,7 +478,7 @@ modelWithForestSd <- function(sampler, model, index, sd) {
   }
   model@forests[[index]]@sd <- sd
   model@forests[[index]]@share <- NA_real_
-  hasBasis <- !vapply(sampler$data@bases, is.null, NA)
+  hasBasis <- !vapply(dataBases(sampler$data), is.null, NA)
   recordedSd <- vapply(model@forests, methods::slot, 0, "sd")
   if (!any(!hasBasis & is.na(recordedSd))) {
     model <- modelWithLeafPriorUnclaimed(model)
@@ -497,7 +497,7 @@ modelWithCoefficient <- function(sampler, model, index, amplitude, sd) {
   if (!is.null(sd)) {
     model <- modelWithForestSd(sampler, model, index, sd)
   }
-  hasBasis <- !is.null(sampler$data@bases[[index]])
+  hasBasis <- !is.null(dataBases(sampler$data)[[index]])
   record <- model@forests[[index]]
   record@held.amplitude <- identical(amplitude, "fixed")
   record@amplitude.df <- if (is(amplitude, "dbartsStudentPrior")) {
@@ -533,7 +533,7 @@ modelWithStatedSd <- function(sampler, model, index, ptr) {
   }
   model@forests[[index]]@sd <- stated
   model@forests[[index]]@share <- NA_real_
-  hasBasis <- !vapply(sampler$data@bases, is.null, NA)
+  hasBasis <- !vapply(dataBases(sampler$data), is.null, NA)
   recordedSd <- vapply(model@forests, methods::slot, 0, "sd")
   if (!any(!hasBasis & is.na(recordedSd))) {
     model <- modelWithLeafPriorUnclaimed(model)

@@ -31,13 +31,14 @@ linters: local({
         )
       })
     }
-    # The x, y, weights and offset slots of a data object are read and written
-    # only in R/dataAccess.R, through its accessors (a sparse matrix's own @x
-    # included, through sparseValues()). Any other file under the package's R/
-    # that names one of them with @ is flagged; @x.test, @xinfo and the like are
-    # other slots. attr() and slot() escapes are not seen by this rule.
+    # The x, y, weights, offset, bases and active slots of a data object are
+    # read and written only in R/dataAccess.R, through its accessors (a sparse
+    # matrix's own @x included, through sparseValues()). Any other file under
+    # the package's R/ that names one of them with @ is flagged; @x.test,
+    # @xinfo and the like are other slots. attr() and slot() escapes are not
+    # seen by this rule.
     slot_access_linter <- function() {
-      slots <- c("x", "y", "weights", "offset")
+      slots <- c("x", "y", "weights", "offset", "bases", "active")
       xpath <- paste0(
         "//SLOT[",
         paste0("text() = '", slots, "'", collapse = " or "),
@@ -54,8 +55,8 @@ linters: local({
           xml2::xml_find_all(source_expression$full_xml_parsed_content, xpath),
           source_expression,
           lint_message = paste(
-            "read and write the x, y, weights and offset slots through the",
-            "accessors in R/dataAccess.R"
+            "read and write the x, y, weights, offset, bases and active slots",
+            "through the accessors in R/dataAccess.R"
           ),
           type = "warning"
         )

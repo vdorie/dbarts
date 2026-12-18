@@ -1991,7 +1991,7 @@ dbarts <- function(
   data@sigma <- sigest
 
   # Every basis is built now, on the rows the data object kept, a hazard
-  # fit's repeated over each subject's periods (buildFitBases). data@bases is
+  # fit's repeated over each subject's periods (buildFitBases). dataBases(data) is
   # positional against the forests, and a forests list states them in full:
   # what a data object handed in held is replaced, a held basis a forest
   # names kept.
@@ -2744,7 +2744,7 @@ priorPredictiveTrainingWeights <- function(sampler, scaled = TRUE) {
   weights <- if (length(dataWeights(data)) > 0L) {
     rep_len(as.double(dataWeights(data)), n)
   }
-  active <- sampler$activeRows
+  active <- dataActive(sampler$data)
   out <- !rowsInLikelihood(weights, active, n)
   scale <- NULL
   precision <- scaled &&
@@ -3259,7 +3259,7 @@ installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
 ## only by a first creation, which takes the scale.
 basisScaleFallbacks <- function(sampler) {
   ptr <- sampler$pointer
-  numForests <- length(sampler$data@bases)
+  numForests <- length(dataBases(sampler$data))
   Filter(
     function(forest) {
       raw <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, forest - 1L)
@@ -3307,9 +3307,9 @@ recordBasisScale <- function(sampler, ptr, index) {
   data <- sampler$data
   scales <- dataBasisScale(data)
   if (is.null(scales)) {
-    scales <- vector("list", length(data@bases))
+    scales <- vector("list", length(dataBases(data)))
   }
-  length(scales) <- max(length(scales), length(data@bases))
+  length(scales) <- max(length(scales), length(dataBases(data)))
   scales[[index + 1L]] <- raw[[1L, "basis.scale"]]
   data@basis.scale <- scales
   sampler$dataHeld <- data
@@ -3368,7 +3368,7 @@ recordBasisScales <- function(
   sigmaFromRows = FALSE
 ) {
   data <- sampler$data
-  numForests <- length(data@bases)
+  numForests <- length(dataBases(data))
   scales <- dataBasisScale(data)
   if (is.null(scales)) {
     scales <- vector("list", numForests)
@@ -3630,7 +3630,7 @@ reportLeafPrior <- function(sampler, raw, index) {
   # column's name where the basis has one
   column <- NULL
   if (multiplier == "numeric") {
-    column <- colnames(sampler$data@bases[[index + 1L]])
+    column <- colnames(dataBases(sampler$data)[[index + 1L]])
     if (length(column) == 1L && !is.na(column) && nzchar(column)) {
       names(sd) <- column
     }
@@ -3926,20 +3926,7 @@ dbartsSampler <- setRefClass(
       dataHeld
     },
     dataHeld = "dbartsData",
-    state = "ANY", # is either a list of states, or a promise to evaluate
-    # The per-forest, per-observation precision weight installed by
-    # setForestWeights, mirrored here because it does not ride the engine's
-    # saved state: forestWeights[[forest]] (1-based) holds the last vector
-    # installed on that forest, NULL where none is. getPointer, setState and
-    # copy all re-apply it on every re-creation.
-    forestWeights = "list",
-    # The active-row mask installed by setActiveRows, mirrored here for the
-    # same reason and re-applied on the same paths: NULL where no mask is in
-    # force, an all-ones vector installing none. Without the mirror a masked
-    # sampler re-created from its stored state - what getPointer does after a
-    # save and load - would silently return every masked row to the
-    # likelihood.
-    activeRows = "ANY"
+    state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
     initialize = function(
@@ -3963,6 +3950,11 @@ dbartsSampler <- setRefClass(
         stop("'data' must inherit from dbartsData")
       }
       data <- resolveDataObject(data)
+      # the mask the data carry is the creation mask where none is handed in,
+      # as a sampler's data carry it to every door that takes them
+      if (is.null(active)) {
+        active <- dataActive(data)
+      }
       # what holds of a sampler's data for its whole life, a copy coming
       # through here; never the class's validity, which refuses an object
       # saved before a slot existed
@@ -4006,8 +3998,6 @@ dbartsSampler <- setRefClass(
       .self$control <- control
       .self$model <- model
       .self$dataHeld <- data
-      .self$forestWeights <- list()
-      .self$activeRows <- NULL
 
       # "auto" (a hand-built model) keeps the bridge's own dispatch; the mask
       # handed in, installed below and composed with the data's weights,
@@ -4027,7 +4017,8 @@ dbartsSampler <- setRefClass(
       # has read the layout of the object it was made from
       .self$dataHeld <- samplerFrameData(
         .self$dataHeld,
-        !is.null(model@hazard.periods)
+        !is.null(model@hazard.periods),
+        forestColumnLabels(model)
       )
       # what the engine holds is the record from here on, written on the
       # sampler's own data object and never on the caller's
@@ -4220,10 +4211,12 @@ dbartsSampler <- setRefClass(
       # a copy introduces no rows, so it does not raise the creation warning,
       # and it is not a creation, so it does not print the forests' block
       dupe <- withoutZeroTrialsWarning(withoutForestBlock(
+        # the mask is put back on the copy below, not read at its creation as
+        # a new sampler's would be: the copy's scales are the record's
         if (shallow) {
-          dbartsSampler$new(control, model, data)
+          dbartsSampler$new(control, model, withoutMask(data))
         } else {
-          newData <- data
+          newData <- withoutMask(data)
           # only need to dupe things that can be changed internally, as the
           # rest will be simply swapped out
           dataPredictors(newData) <- .Call(
@@ -4248,13 +4241,9 @@ dbartsSampler <- setRefClass(
       } else {
         state
       }
-      # forestWeights is a plain list field: assigning it shares the
-      # underlying object, but R's copy-on-modify means a later
-      # setForestWeights on either sampler duplicates before mutating. The
-      # mask rides neither the state nor the data object, so the copy takes
-      # both mirrors before the install, which puts them back after the state.
-      dupe$forestWeights <- forestWeights
-      dupe$activeRows <- activeRows
+      # the mask and the forests' weights ride no state, so the copy takes
+      # their columns before the install, which puts them back after the state
+      dupe$dataHeld <- takeSamplerColumns(dupe$dataHeld, data)
       if (!is.null(installing)) {
         # as a reload installs it, not as a live setState: the state can hold
         # a saved-tree store of another capacity than this control names
@@ -4643,7 +4632,7 @@ dbartsSampler <- setRefClass(
       }
       # raised last, as warnScaleKept is: a warning turned into an error
       # leaves the record and the stored state the new data's
-      units <- likelihoodUnits(model, data, activeRows)
+      units <- likelihoodUnits(model, data, dataActive(data))
       warnRowsFallBack(
         units$n,
         units$numIn,
@@ -4837,7 +4826,7 @@ dbartsSampler <- setRefClass(
       units <- rowSetterUnits(
         .self,
         weights,
-        activeRows,
+        dataActive(data),
         updateStandardization,
         "$setWeights: "
       )
@@ -4960,15 +4949,22 @@ dbartsSampler <- setRefClass(
       }
 
       index <- samplerForestIndex(forest, model, data, getPointer())
+      if (index >= length(model@forests)) {
+        stop("forest index out of range")
+      }
       ptr <- getPointer()
       selfEnv <- parent.env(environment())
 
-      oldWeights <- forestWeights[index + 1L]
-      selfEnv$forestWeights[index + 1L] <- list(weights)
+      oldData <- data
+      dataForestWeights(
+        selfEnv$dataHeld,
+        forestColumnLabels(model)[[index + 1L]]
+      ) <-
+        weights
       tryResult <- tryCatch(
         .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights),
         error = function(e) {
-          selfEnv$forestWeights[index + 1L] <- oldWeights
+          selfEnv$dataHeld <- oldData
           e
         }
       )
@@ -4987,7 +4983,7 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       updateBasisScale = FALSE
     ) {
-      "Changes the basis the named forest's amplitudes multiply. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights and getLeafPrior/getK (a Bayesian causal forest's basis forest is 2). basis is a value, or a one-sided formula, which is read as the basis of a forest() is, its names found where the formula was written. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels (created with a factor, a character vector or a logical vector) takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros (a swap can leave one momentarily unobserved), and a row at a level the forest does not have, or at NA, is refused. Coefficient j multiplies level j's rows after any swap. Numbers are refused for such a forest, the level indicators the sampler stores among them; hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of all zeros among them (creation refuses one), and refuses several columns, a factor, a character vector and a logical vector; a forest created with no basis takes none. The sampler keeps the forest's block, in data@bases, and its levels, in data@basis.levels, each read by the forest's position (neither list has names, so a label does not index them), and not the factor it was handed: a caller that will hand a basis back keeps the factor it handed over. A state records the levels of each forest a factor multiplies, and setState puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ. No forest changes width, so the names the basis was created with stay, whatever names the replacement has. The forest's label does not change. This is the SOLE route by which a basis changes after creation, and the amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the sd per unit its creation gave it, a default one the scale of the column it was created on (data@basis.scale). updateBasisScale = TRUE, for burn-in, also takes a numeric forest's default scale again from the column installed, over the rows in the likelihood at the call (a positive weight, kept by the active-row mask; a forest's own weights are not read), which may differ from the rows the response's scale was read from at creation, and restates that forest's default sd from it from the next sweep, leaving the trees and the coefficients as they are; the new scale replaces the forest's entry of data@basis.scale, so a copy or a reload runs the new prior. Re-installing the column in force with TRUE rescales it after the weights or the mask change. Where fewer than two rows are in, the column is constant over them, or the weights are counts that total at most 1 over them, the column is installed and the scale in force kept, with a warning on the sampler's first keep. TRUE is refused on a forest that states its sd and on one multiplied by a factor, neither having a default taken from a column. The matrix is mirrored into data@bases as setWeights mirrors weights, so it survives the sampler's re-creation. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change."
+      "Changes the basis the named forest's amplitudes multiply. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights and getLeafPrior/getK (a Bayesian causal forest's basis forest is 2). basis is a value, or a one-sided formula, which is read as the basis of a forest() is, its names found where the formula was written. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels (created with a factor, a character vector or a logical vector) takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros (a swap can leave one momentarily unobserved), and a row at a level the forest does not have, or at NA, is refused. Coefficient j multiplies level j's rows after any swap. Numbers are refused for such a forest, the level indicators the sampler stores among them; hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of all zeros among them (creation refuses one), and refuses several columns, a factor, a character vector and a logical vector; a forest created with no basis takes none. The sampler keeps the forest's block, in dataBases(data), and its levels, in data@basis.levels, each read by the forest's position (neither list has names, so a label does not index them), and not the factor it was handed: a caller that will hand a basis back keeps the factor it handed over. A state records the levels of each forest a factor multiplies, and setState puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ. No forest changes width, so the names the basis was created with stay, whatever names the replacement has. The forest's label does not change. This is the SOLE route by which a basis changes after creation, and the amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the sd per unit its creation gave it, a default one the scale of the column it was created on (data@basis.scale). updateBasisScale = TRUE, for burn-in, also takes a numeric forest's default scale again from the column installed, over the rows in the likelihood at the call (a positive weight, kept by the active-row mask; a forest's own weights are not read), which may differ from the rows the response's scale was read from at creation, and restates that forest's default sd from it from the next sweep, leaving the trees and the coefficients as they are; the new scale replaces the forest's entry of data@basis.scale, so a copy or a reload runs the new prior. Re-installing the column in force with TRUE rescales it after the weights or the mask change. Where fewer than two rows are in, the column is constant over them, or the weights are counts that total at most 1 over them, the column is installed and the scale in force kept, with a warning on the sampler's first keep. TRUE is refused on a forest that states its sd and on one multiplied by a factor, neither having a default taken from a column. The matrix is mirrored into dataBases(data) as setWeights mirrors weights, so it survives the sampler's re-creation. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change."
       updateState <- checkUpdateState(updateState)
       updateBasisScale <- checkFlag(updateBasisScale, "updateBasisScale")
       refuseCountsMutation(
@@ -5000,19 +4996,19 @@ dbartsSampler <- setRefClass(
       if (is.null(basis)) {
         stop("'basis' cannot be NULL")
       }
-      if (is.null(data@bases)) {
+      if (is.null(dataBases(data))) {
         stop(
           "$setForestBasis",
           " is not available on a sampler that carries no forest amplitudes: ",
           "amplitudes are fixed at creation; make a new sampler instead"
         )
       }
-      if (index >= length(data@bases)) {
+      if (index >= length(dataBases(data))) {
         stop("forest index out of range")
       }
       # the forest takes the kind it was created with, read from the data
       # object, and nothing is stored before the value has been held to it
-      current <- data@bases[[index + 1L]]
+      current <- dataBases(data)[[index + 1L]]
       labels <- vapply(model@forests, methods::slot, "", "label")
       recorded <- dataBasisLevels(data)
       recorded <- if (index < length(recorded)) recorded[[index + 1L]]
@@ -5042,9 +5038,7 @@ dbartsSampler <- setRefClass(
       selfEnv <- parent.env(environment())
 
       oldData <- data
-      newBases <- data@bases
-      newBases[[index + 1L]] <- values
-      selfEnv$dataHeld@bases <- newBases
+      selfEnv$dataHeld <- putBasis(data, index + 1L, values)
       tryResult <- tryCatch(
         {
           kept <- .Call(
@@ -5080,7 +5074,7 @@ dbartsSampler <- setRefClass(
           length(dataResponse(data)),
           sum(rowsInLikelihood(
             dataWeights(data),
-            activeRows,
+            dataActive(data),
             length(dataResponse(data))
           ))
         )
@@ -5606,9 +5600,10 @@ dbartsSampler <- setRefClass(
       )
     },
     reapplyForestWeights = function(ptr) {
-      "Re-installs every forest weight mirrored on this sampler onto ptr, a freshly (re-)created or restated engine pointer that carries none of them. Called from getPointer, setState and copy, never recursing through getPointer."
-      for (forest in seq_along(forestWeights)) {
-        weights <- forestWeights[[forest]]
+      "Re-installs every forest weight the sampler's data hold onto ptr, a freshly (re-)created or restated engine pointer that carries none of them. Called from getPointer, setState and copy, never recursing through getPointer."
+      labels <- forestColumnLabels(model)
+      for (forest in seq_along(labels)) {
+        weights <- dataForestWeights(data, labels[[forest]])
         if (!is.null(weights)) {
           .Call(C_dbarts_bartcore_setForestWeights, ptr, forest - 1L, weights)
         }
@@ -5616,12 +5611,13 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     reapplyActiveRows = function(ptr) {
-      "Re-installs the active-row mask mirrored on this sampler onto ptr, a freshly (re-)created or restated engine pointer that carries none. Called from getPointer, setState and copy, never recursing through getPointer."
-      if (!is.null(activeRows)) {
+      "Re-installs the active-row mask the sampler's data hold onto ptr, a freshly (re-)created or restated engine pointer that carries none. Called from getPointer, setState and copy, never recursing through getPointer."
+      mask <- dataActive(data)
+      if (!is.null(mask)) {
         .Call(
           C_dbarts_bartcore_setActiveRows,
           ptr,
-          activeRows,
+          mask,
           FALSE,
           FALSE,
           NULL

@@ -1017,8 +1017,9 @@ refuseConstantBasis <- function(data, allRows, specs, labels) {
     rowsIn[] <- TRUE
   }
   levels <- dataBasisLevels(data)
-  for (index in seq_along(data@bases)) {
-    basis <- data@bases[[index]]
+  bases <- dataBases(data)
+  for (index in seq_along(bases)) {
+    basis <- bases[[index]]
     if (is.null(basis)) {
       next
     }
@@ -1307,8 +1308,9 @@ forestBasisKind <- function(basis, levels = NULL) {
 ## for that forest; the block for a forest of numbers; NULL for one with none.
 storedForestBases <- function(data) {
   levels <- dataBasisLevels(data)
-  lapply(seq_along(data@bases), function(index) {
-    block <- data@bases[[index]]
+  bases <- dataBases(data)
+  lapply(seq_along(bases), function(index) {
+    block <- bases[[index]]
     recorded <- if (index <= length(levels)) levels[[index]]
     if (forestBasisKind(block, recorded) != "levels") {
       return(block)
@@ -1754,16 +1756,16 @@ dataRowsTotal <- function(object) {
 
 ## The bases a data object holds, each with the text it was written as.
 heldForestBases <- function(object) {
-  if (is.null(object@bases)) {
+  if (is.null(dataBases(object))) {
     return(NULL)
   }
   texts <- if (methods::.hasSlot(object, "basis.written")) {
     object@basis.written
   }
-  numForests <- length(object@bases)
+  numForests <- length(dataBases(object))
   list(
     texts = if (is.null(texts)) rep(NA_character_, numForests) else texts,
-    bases = object@bases,
+    bases = dataBases(object),
     levels = dataBasisLevels(object),
     scale = dataBasisScale(object)
   )
@@ -2174,13 +2176,13 @@ fitBasisRecords <- function(built) {
 ## of one forest, which holds none.
 installFitBases <- function(data, built) {
   if (is.null(built)) {
-    data@bases <- NULL
+    dataBases(data) <- NULL
     data@basis.levels <- NULL
     data@basis.scale <- NULL
     data@basis.written <- NULL
     return(data)
   }
-  data@bases <- built$bases
+  dataBases(data) <- built$bases
   data@basis.levels <- built$levels
   data@basis.scale <- if (all(vapply(built$scale, is.null, NA))) {
     NULL

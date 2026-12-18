@@ -15,7 +15,7 @@ levelCandidates <- function(sampler) {
   if (samplerCarriesCounts(sampler)) {
     return(1L)
   }
-  which(vapply(sampler$data@bases, is.null, NA))
+  which(vapply(dataBases(sampler$data), is.null, NA))
 }
 
 ## The forests of `candidates` a depth name reaches on the sampler's model:
@@ -505,7 +505,7 @@ statedForestSds <- function(sampler, stored, givenSds) {
 ## was taken.
 defaultBasisSd <- function(sampler, index) {
   calibration <- dataForestCalibration(sampler$data)
-  if (is.null(sampler$data@bases[[index]]) || is.null(calibration)) {
+  if (is.null(dataBases(sampler$data)[[index]]) || is.null(calibration)) {
     return(NULL)
   }
   raw <- .Call(C_dbarts_bartcore_getLeafPrior, sampler$getPointer(), index - 1L)
@@ -585,7 +585,7 @@ noteSetModelKept <- function(sampler, stored, given) {
             label,
             "'s sd ",
             format(own@sd),
-            if (is.null(sampler$data@bases[[index]])) {
+            if (is.null(dataBases(sampler$data)[[index]])) {
               paste0(
                 " (the model states none, so a sampler created from it sizes ",
                 "the forest by the fitting function's leaf prior)"
@@ -613,7 +613,11 @@ noteSetModelKept <- function(sampler, stored, given) {
           stated@held.amplitude
         ))
     ) {
-      default <- if (is.null(sampler$data@bases[[index]])) fixed() else normal()
+      default <- if (is.null(dataBases(sampler$data)[[index]])) {
+        fixed()
+      } else {
+        normal()
+      }
       ownPrior <- validateForestAmplitude(ownPrior, label)
       default <- validateForestAmplitude(default, label)
       if (!sameCoefficientPrior(ownPrior, default)) {

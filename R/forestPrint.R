@@ -855,7 +855,7 @@ samplerForestLines <- function(sampler, full = FALSE) {
     vapply(records, methods::slot, "", "label"),
     storedForestBases(sampler$data),
     dataWeights(sampler$data),
-    sampler$activeRows,
+    dataActive(sampler$data),
     sampler$model@family,
     dataForestCalibration(sampler$data)[["unit"]],
     full,

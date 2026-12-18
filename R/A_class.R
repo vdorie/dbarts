@@ -1046,9 +1046,16 @@ methods::setClass(
     # the caller's data frame or list, whole, on an object that keeps its frame
     # (dbartsData(formula, data) with keep.data = TRUE); NULL on every other
     frame = "ANY",
+    # the 0/1 mask of the rows a sampler's data keep, read as the creation mask
+    # by the doors that take the data (the engine view of data that hold a
+    # model frame, whose '(active)' column is the mask itself); NULL where no
+    # row is out
+    active = "numericOrNULL",
     # the model frame the data a sampler holds are kept in: one data frame of
     # the response, the predictors the frame holds, '(weights)', '(offset)',
-    # '(status)' and '(offset.category)'; NULL on every other kind of object
+    # '(status)', '(offset.category)', '(active)' and, for a sampler of several
+    # forests, '(basis.<label>)' and '(forest.weights.<label>)'; NULL on every
+    # other kind of object
     model.frame = "ANY",
     # the sparse columns of a sparse-bearing design, one dgCMatrix, beside a
     # model frame that holds the dense ones; NULL on every other
@@ -1110,6 +1117,7 @@ methods::setClass(
 
     testUsesRegularOffset = NA,
     frame = NULL,
+    active = NULL,
     model.frame = NULL,
     x.sparse = NULL,
     rows = NULL,
@@ -1209,15 +1217,16 @@ validateBlockData <- function(object) {
   ) {
     return("'offset' must be null or have length equal to that of 'y'")
   }
-  if (!is.null(object@bases)) {
+  bases <- dataBases(object)
+  if (!is.null(bases)) {
     # a data object is a container, and one forest's basis is a well-formed
     # thing to carry; what refuses a one-forest model is the designed refusal at
     # spec resolution, which is the site both creation routes reach and the only
     # one that can name where the count came from
-    if (length(object@bases) < 1L) {
+    if (length(bases) < 1L) {
       return("'bases' must be null or name at least one forest")
     }
-    for (basis in object@bases) {
+    for (basis in bases) {
       if (is.null(basis)) {
         next
       }
@@ -1231,6 +1240,15 @@ validateBlockData <- function(object) {
         return("'bases' values must all be finite")
       }
     }
+  }
+  active <- dataActive(object)
+  if (
+    !is.null(active) &&
+      (length(active) != numObservations ||
+        anyNA(active) ||
+        any(active != 0 & active != 1))
+  ) {
+    return("'active' must be null or hold a 0 or 1 for each element of 'y'")
   }
   fault <- checkBasisRecord(object, refuse = FALSE)
   if (!is.null(fault)) {

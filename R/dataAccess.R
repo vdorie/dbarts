@@ -8,9 +8,10 @@
 ## object are) holds them in the slots. A frame-keeping object holds the
 ## caller's frame and stand-ins in the slots (dataFrame.R). The data a sampler
 ## holds keeps a model frame, one data frame whose columns are the response, the
-## predictors, '(weights)', '(offset)', '(status)' and '(offset.category)', and
-## its slots hold stand-ins, the one in x carrying the record of how the
-## frame's columns make the engine's. Every accessor below answers in the
+## predictors, '(weights)', '(offset)', '(status)', '(offset.category)',
+## '(active)', and for a sampler of several forests '(basis.<label>)' and
+## '(forest.weights.<label>)', and its slots hold stand-ins, the one in x
+## carrying the record of how the frame's columns make the engine's. Every accessor below answers in the
 ## engine's layout whichever way the object holds them.
 
 dataHoldsModelFrame <- function(data) {
@@ -191,6 +192,143 @@ dataCategoryOffset <- function(data) {
   data
 }
 
+## The 0/1 mask of the rows a data object keeps, NULL where every row is in: a
+## slot on a block-holding object, which the engine view of a sampler's data
+## sets from the '(active)' column, so that the doors that take the data read
+## the mask where they read the rest.
+dataActive <- function(data) {
+  if (dataHoldsModelFrame(data)) data@model.frame[["(active)"]] else data@active
+}
+
+`dataActive<-` <- function(data, value) {
+  if (dataHoldsModelFrame(data)) {
+    return(putSlot(
+      data,
+      "model.frame",
+      setFrameColumn(data@model.frame, "(active)", value)
+    ))
+  }
+  data@active <- value
+  data
+}
+
+## The data without the mask they carry.
+withoutMask <- function(data) {
+  dataActive(data) <- NULL
+  data
+}
+
+## The data `to`, a sampler's, with the mask and the forests' weights `from`, a
+## sampler's too, holds: the columns no engine keeps, which a copy puts back.
+takeSamplerColumns <- function(to, from) {
+  # a data object that holds blocks has no such columns
+  if (is.null(from@model.frame)) {
+    return(to)
+  }
+  held <- unclass(from@model.frame)
+  taken <- startsWith(names(held), "(active)") |
+    startsWith(names(held), "(forest.weights.")
+  frame <- to@model.frame
+  for (name in names(held)[taken]) {
+    frame <- setFrameColumn(frame, name, held[[name]])
+  }
+  putSlot(to, "model.frame", frame)
+}
+
+## The column of the frame holding a forest's per-observation weight, by the
+## forest's name, which is its label or "forest<i>".
+forestWeightsColumn <- function(name) paste0("(forest.weights.", name, ")")
+
+## The weight installed on the forest `name`, NULL where none is.
+dataForestWeights <- function(data, name) {
+  data@model.frame[[forestWeightsColumn(name)]]
+}
+
+`dataForestWeights<-` <- function(data, name, value) {
+  putSlot(
+    data,
+    "model.frame",
+    setFrameColumn(data@model.frame, forestWeightsColumn(name), value)
+  )
+}
+
+## The forests' bases, one entry for each forest: its matrix, n x 1 for numbers
+## and one column for each level of a factor, NULL for a forest with none; NULL
+## where the object carries no forests. A slot on a block-holding object, and
+## made from the model frame's '(basis.<label>)' columns on a sampler's data.
+dataBases <- function(data) {
+  if (!dataHoldsModelFrame(data)) {
+    return(data@bases)
+  }
+  held <- predictorLayout(data)$bases
+  if (is.null(held)) {
+    return(NULL)
+  }
+  frame <- unclass(data@model.frame)
+  blocks <- vector("list", length(held$columns))
+  for (index in which(!is.na(held$columns))) {
+    blocks[index] <- list(basisBlock(
+      frame[[held$columns[[index]]]],
+      held$dimnames[[index]]
+    ))
+  }
+  blocks
+}
+
+`dataBases<-` <- function(data, value) {
+  if (dataHoldsModelFrame(data)) {
+    stop("internal error: a forest's basis is written with putBasis()")
+  }
+  data@bases <- value
+  data
+}
+
+## One forest's basis written as a column of the frame: the number as a vector
+## (a matrix of more columns whole), the levels as a factor of them, which the
+## block's indicator columns say.
+basisColumn <- function(block, levels) {
+  if (!is.null(levels)) {
+    return(factor(
+      levels[drop(block %*% seq_len(ncol(block)))],
+      levels = levels
+    ))
+  }
+  dimnames(block) <- NULL
+  if (ncol(block) == 1L) as.vector(block) else block
+}
+
+## The block a forest's engine takes from the column that holds its basis.
+basisBlock <- function(column, dimnames) {
+  if (is.factor(column)) {
+    codes <- as.integer(column)
+    block <- matrix(0, length(codes), nlevels(column))
+    block[cbind(seq_along(codes), codes)] <- 1
+  } else {
+    block <- as.matrix(column)
+  }
+  dimnames(block) <- dimnames
+  block
+}
+
+## The basis of forest `index` replaced by `block`, written in its column.
+putBasis <- function(data, index, block) {
+  if (!dataHoldsModelFrame(data)) {
+    data@bases[[index]] <- block
+    return(data)
+  }
+  held <- predictorLayout(data)$bases
+  levels <- dataBasisLevels(data)
+  putSlot(
+    data,
+    "model.frame",
+    setFrameColumn(
+      data@model.frame,
+      held$columns[[index]],
+      basisColumn(block, if (index <= length(levels)) levels[[index]])
+    )
+  )
+}
+
 ## The number of observations, without making any column.
 dataNumObservations <- function(data) {
   if (dataHoldsModelFrame(data)) {
@@ -259,6 +397,8 @@ engineData <- function(data) {
   view <- putSlot(view, "offset", frame[["(offset)"]])
   view <- putSlot(view, "status", frame[["(status)"]])
   view <- putSlot(view, "offset.category", frame[["(offset.category)"]])
+  view <- putSlot(view, "bases", dataBases(data))
+  view <- putSlot(view, "active", frame[["(active)"]])
   if (!is.null(frame[["(time)"]])) {
     attr(view, "aftTime") <- frame[["(time)"]]
   }
@@ -438,5 +578,7 @@ holdModelFrame <- function(block, frame, sparse, record, layout) {
   out@counts <- NULL
   out@status <- NULL
   out@offset.category <- NULL
+  out@bases <- NULL
+  out@active <- NULL
   out
 }

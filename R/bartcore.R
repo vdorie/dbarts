@@ -23,7 +23,7 @@
 # numForests probe would misfire on it, as the bridge and the flat C entry each
 # record independently.
 samplerCarriesAmplitudes <- function(sampler) {
-  !is.null(sampler$data@bases)
+  !is.null(dataBases(sampler$data))
 }
 
 # Capability-specific wording for a mutation the bridge refuses through a guard
@@ -1587,7 +1587,7 @@ bartcoreSamplerSetPredictor <- function(
   units <- rowSetterUnits(
     sampler,
     dataWeights(sampler$data),
-    sampler$activeRows,
+    dataActive(sampler$data),
     updateStandardization,
     "$setPredictor: "
   )
@@ -2147,7 +2147,7 @@ bartcoreSamplerSetData <- function(
   }
   # the data of a sampler of several forests are rows, as at dbarts(): a
   # sampler of one forest takes them with the bases and their records dropped
-  if (!is.null(newData@bases)) {
+  if (!is.null(dataBases(newData))) {
     newData <- installFitBases(newData, NULL)
   }
   # a record that names levels for a block the data lack is
@@ -2234,10 +2234,11 @@ bartcoreSamplerSetData <- function(
   ptr <- sampler$getPointer()
   # a hazard fit's subjects in, which the engine cannot count, refused before
   # anything moves where the rows do not say who they belong to
+  mask <- dataActive(newData)
   tooFew <- tooFewUnitsIn(likelihoodUnits(
     sampler$model,
     newData,
-    NULL,
+    mask,
     "$setData: "
   ))
 
@@ -2254,7 +2255,7 @@ bartcoreSamplerSetData <- function(
       choices$grid,
       choices$range,
       choices$standardization,
-      NULL,
+      if (!is.null(mask)) as.double(mask),
       if (tooFew) TRUE
     ),
     error = function(e) {
@@ -2274,10 +2275,12 @@ bartcoreSamplerSetData <- function(
     sampler$model,
     sampler$data
   )
-  # the swap cleared whatever mask was in force, so the mirror that would
-  # otherwise re-apply one at re-creation goes with it
-  sampler$activeRows <- NULL
+  # the swap cleared whatever mask was in force; the data's own, which a
+  # sampler's data carry, goes in after it, the scale read over its rows
   rangeDerived <- choices$range == "derive"
+  if (!is.null(mask)) {
+    bartcoreSamplerSetActiveRows(sampler, mask, rangeDerived)
+  }
   # a derived range and a derived standardization are read as creation reads
   # them. Whether either had too little to read is the caller's to say, last:
   # the record and the stored state are still the replaced data's here
@@ -2746,14 +2749,14 @@ warnRowsFallBack <- function(
 }
 
 ## The mask's install for $setActiveRows, creation and setData, on a mask the
-## caller has checked: the engine takes it, then the mirror, normalized as the
-## engine normalizes (an all-ones vector installs nothing, so it records as no
-## mask and not as a vector to re-apply), then the record where the call
-## re-derived. With updateScale the engine takes the response's scale or the
+## caller has checked: the engine takes it, then the data's '(active)' column,
+## normalized as the engine normalizes (an all-ones vector installs nothing, so
+## it is held as no column and not as a vector to re-apply), then the record
+## where the call re-derived. With updateScale the engine takes the response's scale or the
 ## count center, and with updateStandardization every leaf covariate's center
 ## and scale, over the rows the mask leaves in, in the same call and after
 ## the install; nothing else is touched: no draw beyond the install's own, no
-## slot of the data object, no test offset here or in the engine. 'units',
+## column of the data but '(active)', no test offset here or in the engine. 'units',
 ## rowSetterUnits's answer, keeps every covariate. No store and no warning,
 ## both being the caller's; the answer is the bridge's, TRUE on the sampler's
 ## first re-derivation that kept the scale or a covariate's numbers
@@ -2774,7 +2777,8 @@ bartcoreSamplerSetActiveRows <- function(
     updateStandardization,
     if (!is.null(units)) TRUE
   )
-  sampler$activeRows <- if (is.null(active) || all(active == 1)) {
+  # an all-ones vector installs nothing, so it is held as no mask
+  dataActive(sampler$dataHeld) <- if (is.null(active) || all(active == 1)) {
     NULL
   } else {
     active
@@ -3607,7 +3611,7 @@ modelStructureRefusal <- function(sampler, newModel) {
     identical(reading$leaf.hyperprior, newModel@leaf.hyperprior) &&
       identical(reading$prior.scale, newModel@prior.scale)
   }
-  hasBasis <- !vapply(sampler$data@bases, is.null, NA)
+  hasBasis <- !vapply(dataBases(sampler$data), is.null, NA)
   statedSd <- vapply(newModel@forests, methods::slot, 0, "sd")
   unclaimed <- length(newModel@forests) > 1L &&
     length(hasBasis) == length(statedSd) &&

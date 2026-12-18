@@ -1998,7 +1998,7 @@ estimateSigmaFromLinearModel <- function(
   design = startingSigmaDesign(
     dataPredictors(data),
     rule,
-    sigmaBasisColumns(data@bases, dataBasisLevels(data))
+    sigmaBasisColumns(dataBases(data), dataBasisLevels(data))
   ),
   frequency = FALSE
 ) {
@@ -2704,7 +2704,7 @@ constantPredictorColumns <- function(x) {
 ## point, so the fit would be an intercept-only model. dbarts() and new() take
 ## such a sampler, for code that gives the column its values later.
 refuseUnsplittableFit <- function(data) {
-  if (!is.null(data@bases) && !all(vapply(data@bases, is.null, NA))) {
+  if (!is.null(dataBases(data)) && !all(vapply(dataBases(data), is.null, NA))) {
     return(invisible())
   }
   p <- ncol(dataPredictors(data))

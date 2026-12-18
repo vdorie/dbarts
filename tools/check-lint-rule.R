@@ -1,12 +1,12 @@
 #!/usr/bin/env Rscript
 
 # The package's slot_access_linter (.lintr) keeps every read and write of a
-# data object's x, y, weights and offset slots in R/dataAccess.R. A weakened
-# rule passes lint_package() and the test suite, so this script holds it: in a
-# temporary copy of the package it plants reads and writes of those slots in
-# R/bart.R and asserts each is flagged, then plants the cases the rule must
-# pass (other slots, and a sparse matrix's own @x in R/dataAccess.R) and
-# asserts none is.
+# data object's x, y, weights, offset, bases and active slots in
+# R/dataAccess.R. A weakened rule passes lint_package() and the test suite, so
+# this script holds it: in a temporary copy of the package it plants reads and
+# writes of those slots in R/bart.R and asserts each is flagged, then plants
+# the cases the rule must pass (other slots, and a sparse matrix's own @x in
+# R/dataAccess.R) and asserts none is.
 #
 # Usage: Rscript tools/check-lint-rule.R [pkg-root]
 
@@ -50,11 +50,17 @@ mustFlag <- c(
   "d@weights",
   "obj@offset",
   "o@offset <- v",
-  "data@x <- v"
+  "data@x <- v",
+  "fit$data@bases",
+  "d@active",
+  "data@bases <- v",
+  "o@active <- v"
 )
 mustPass <- list(
   list("o@x.test", "bart.R"),
   list("o@xinfo", "bart.R"),
+  list("o@basis.levels", "bart.R"),
+  list("o@x.sparse", "bart.R"),
   list("sparse@x", "dataAccess.R")
 )
 

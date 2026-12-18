@@ -321,7 +321,7 @@ fittingLevelCount <- function(model, data) {
 forestsWithNoBasis <- function(model, data) {
   numForests <- length(model@forests)
   hasBasis <- rep_len(FALSE, numForests)
-  bases <- data@bases
+  bases <- dataBases(data)
   if (!is.null(bases)) {
     hasBasis[seq_along(bases)] <- !vapply(bases, is.null, NA)
   }

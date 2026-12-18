@@ -853,7 +853,7 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
     is.null(weights) ||
       (isMaskedWeightFamily(sampler$model@family) && all(weights == 1))
   ) {
-    weights <- sampler$activeRows
+    weights <- dataActive(sampler$data)
   }
   w.g <- if (is.null(weights)) {
     n.g
@@ -1271,7 +1271,7 @@ packageRbartResults <- function(
 isLegacyRbart <- function(object) {
   !is.null(object$fit) &&
     !exists(
-      "activeRows",
+      "dataHeld",
       envir = as.environment(object$fit[[1L]]),
       inherits = FALSE
     )

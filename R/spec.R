@@ -462,7 +462,7 @@ estimateStartingSigma <- function(
     !is.na(dataResponse(data) + offset) & !is.na(weights) & weights > 0
   )
   fellBack <- FALSE
-  bases <- sigmaBasisColumns(data@bases, dataBasisLevels(data))
+  bases <- sigmaBasisColumns(dataBases(data), dataBasisLevels(data))
   tryResult <- tryCatch(
     withCallingHandlers(
       {
@@ -1062,7 +1062,7 @@ resolveSamplerSpec <- function(
   # bridge reads.
   # PER FOREST, not one flag for the model: the declarations have already
   # been built onto the data object, so this reads them back.
-  declaredBases <- data@bases
+  declaredBases <- dataBases(data)
   declaredHasBasis <- if (is.null(declaredBases)) {
     logical(0L)
   } else {
@@ -1554,10 +1554,10 @@ resolveSamplerSpec <- function(
   # records the C bridge reads, as the variance forest's does above. The bridge
   # cross-checks the two halves in both directions, so a stripped record is a
   # loud error, never a silent single-forest fit.
-  if (!is.null(data@bases)) {
+  if (!is.null(dataBases(data))) {
     # the RESOLVED forest count: the bases the call's declarations built,
     # which replace any the data object held
-    numForests <- length(data@bases)
+    numForests <- length(dataBases(data))
     # K = 1 is not a shipped configuration (dec-A109). Every creation route
     # reaches here - a forest() term and a forests = list, whose declarations
     # forestBasisDeclarations carries down at any length - so this is the
@@ -1725,7 +1725,7 @@ resolveSamplerSpec <- function(
     if (length(specs) < numForests) {
       specs <- c(specs, rep(list(NULL), numForests - length(specs)))
     }
-    hasBasis <- !vapply(data@bases, is.null, logical(1L))
+    hasBasis <- !vapply(dataBases(data), is.null, logical(1L))
     params <- forestParams(specs, hasBasis, fitTree)
     statements <- forestStatements(specs)
     treeCounts <- vapply(params, function(forest) as.integer(forest[1L]), 0L)
@@ -2102,6 +2102,9 @@ dbartsSpec <- function(
     door = "dbartsSpec()"
   )
   # the data a spec hands out read as a sampler's own do
-  spec$data <- samplerFrameData(spec$data)
+  spec$data <- samplerFrameData(
+    spec$data,
+    labels = forestColumnLabels(spec$model)
+  )
   spec
 }

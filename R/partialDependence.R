@@ -1189,8 +1189,8 @@ pdbart.frame <- function(
   if (length(dataWeights(data)) > 0L) {
     keep <- keep & dataWeights(data) > 0
   }
-  if (!is.null(sampler$activeRows)) {
-    keep <- keep & sampler$activeRows != 0
+  if (!is.null(dataActive(sampler$data))) {
+    keep <- keep & dataActive(sampler$data) != 0
   }
   drawn <- pdbart.subsample(
     keep,
@@ -1416,8 +1416,8 @@ pdbart.averagedRows <- function(sampler, x) {
   if (length(dataWeights(data)) > 0L) {
     keep <- keep & dataWeights(data) > 0
   }
-  if (!is.null(sampler$activeRows)) {
-    keep <- keep & sampler$activeRows != 0
+  if (!is.null(dataActive(sampler$data))) {
+    keep <- keep & dataActive(sampler$data) != 0
   }
   offset <- if (length(dataOffset(data)) > 0L) dataOffset(data)
   if (!all(keep)) {

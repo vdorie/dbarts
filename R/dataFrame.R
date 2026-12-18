@@ -384,7 +384,7 @@ validateModelFrameData <- function(object) {
   if (is.null(attr(dataStandIn(object, "x"), "layout", exact = TRUE))) {
     return("'x' must carry the layout of the model frame")
   }
-  for (name in c("counts", "status", "offset.category")) {
+  for (name in c("counts", "status", "offset.category", "bases", "active")) {
     if (!is.null(methods::slot(object, name))) {
       return(paste0("'", name, "' is held in the model frame"))
     }
@@ -830,10 +830,12 @@ dataResponseLabel <- function(object) {
 ## matrix term whole under its own column names, a factor as a factor), the
 ## matrix interface's matrix whole in a column x, then '(weights)', '(offset)',
 ## '(status)' and '(offset.category)' where the object has them. The sparse
-## columns of a mixed design stay beside it in one dgCMatrix. A sampler's own
-## data are taken as they are. `hazard` names the response by the Surv() call's
-## status.
-samplerFrameData <- function(block, hazard = FALSE) {
+## columns of a mixed design stay beside it in one dgCMatrix. A sampler of
+## several forests holds each forest's basis as a '(basis.<label>)' column, a
+## number or a factor, and the mask of the rows it keeps as '(active)'. A
+## sampler's own data are taken as they are. `hazard` names the response by the
+## Surv() call's status, `labels` the forests' labels.
+samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
   if (dataHoldsModelFrame(block)) {
     return(block)
   }
@@ -856,9 +858,11 @@ samplerFrameData <- function(block, hazard = FALSE) {
     "(offset)" = dataOffset(block),
     "(offset.category)" = dataCategoryOffset(block),
     "(status)" = dataStatus(block),
-    "(time)" = attr(block, "aftTime", exact = TRUE)
+    "(time)" = attr(block, "aftTime", exact = TRUE),
+    "(active)" = dataActive(block)
   )
-  columns <- c(columns, extras[!vapply(extras, is.null, NA)])
+  held <- heldBases(dataBases(block), dataBasisLevels(block), labels)
+  columns <- c(columns, extras[!vapply(extras, is.null, NA)], held$columns)
   frame <- structure(
     columns,
     class = "data.frame",
@@ -866,8 +870,44 @@ samplerFrameData <- function(block, hazard = FALSE) {
   )
   layout <- built$layout
   layout$hazard <- hazard
+  layout$bases <- held$layout
   attr(block, "aftTime") <- NULL
   holdModelFrame(block, frame, built$sparse, built$record, layout)
+}
+
+## The forests' names in the columns of a sampler's frame: each one's label,
+## forest<i> for one that has none.
+forestColumnLabels <- function(model) {
+  labels <- vapply(model@forests, methods::slot, "", "label")
+  none <- is.na(labels) | !nzchar(labels)
+  labels[none] <- paste0("forest", seq_along(labels))[none]
+  labels
+}
+
+## The column a forest's basis takes in a sampler's frame, by the forest's name.
+basisColumnName <- function(name) paste0("(basis.", name, ")")
+
+## The columns that hold the forests' bases, with the record that makes the
+## engine's blocks from them: each column's name, NA for a forest with no
+## basis, and the block's dimnames, which a column does not carry.
+heldBases <- function(bases, levels, labels) {
+  if (is.null(bases)) {
+    return(NULL)
+  }
+  names <- rep(NA_character_, length(bases))
+  dimnames <- vector("list", length(bases))
+  given <- seq_len(min(length(labels), length(bases)))
+  labels <- replace(paste0("forest", seq_along(bases)), given, labels[given])
+  columns <- list()
+  for (index in which(!vapply(bases, is.null, NA))) {
+    names[index] <- basisColumnName(labels[[index]])
+    columns[[names[index]]] <- basisColumn(
+      bases[[index]],
+      if (index <= length(levels)) levels[[index]]
+    )
+    dimnames[index] <- list(dimnames(bases[[index]]))
+  }
+  list(columns = columns, layout = list(columns = names, dimnames = dimnames))
 }
 
 ## What model.frame() returns of the data a sampler holds: the model's own
@@ -879,7 +919,10 @@ decodeHeldFrame <- function(object) {
   block <- engineData(object)
   if (!identical(layout$kind, "matrix")) {
     return(withRowNames(
-      withPlainTerms(decodeBlockFrame(block, isTRUE(layout$hazard))),
+      withPlainTerms(withSamplerColumns(
+        decodeBlockFrame(block, isTRUE(layout$hazard)),
+        object
+      )),
       object
     ))
   }
@@ -894,7 +937,20 @@ decodeHeldFrame <- function(object) {
     frame[["(offset)"]] <- dataOffset(block)
   }
   attr(frame, "na.action") <- object@na.action
-  withRowNames(withPlainTerms(frame), object)
+  withRowNames(withPlainTerms(withSamplerColumns(frame, object)), object)
+}
+
+## The frame with the sampler's own per-row columns as held: the mask of the
+## rows it keeps, each forest's basis and each forest's weight.
+withSamplerColumns <- function(frame, object) {
+  held <- unclass(object@model.frame)
+  own <- startsWith(names(held), "(active)") |
+    startsWith(names(held), "(basis.") |
+    startsWith(names(held), "(forest.weights.")
+  for (name in names(held)[own]) {
+    frame[[name]] <- held[[name]]
+  }
+  frame
 }
 
 ## The rows' names as the data gave them, as lm's frame has them.
