@@ -462,6 +462,25 @@ attr(oldData, "counts") <- NULL
 rm(list = c("dataHeld", "data"), envir = oldEnv)
 assign("data", oldData, envir = oldEnv)
 expect_error(old$run(1L, 1L), pattern = "saved by dbarts 0.9-x")
+expect_error(dbarts:::heldData(old), pattern = "saved by dbarts 0.9-x")
+
+# the stand-in for a pending whole matrix takes its names from the design,
+# whatever the matrix carried
+s <- makeFormula(y ~ w + z)
+w <- cbind(w = v1, z = v2)
+rownames(w) <- paste0("r", seq_len(n))
+stand <- dbarts:::pendingStandIn(dbarts:::deferWhole(s$dataHeld, w))
+expect_identical(dimnames(stand), list(NULL, c("w", "z")))
+w <- cbind(p = v1, q = v2)
+dimnames(w) <- list(paste0("r", seq_len(n)), c("p", "q"))
+stand <- dbarts:::pendingStandIn(dbarts:::deferWhole(s$dataHeld, w))
+expect_identical(dimnames(stand), list(NULL, c("w", "z")))
+
+# and it drops an attribute the recorded matrix lacks
+w <- cbind(w = v1, z = v2)
+attr(w, "term.labels") <- c("a", "b")
+stand <- dbarts:::pendingStandIn(dbarts:::deferWhole(s$dataHeld, w))
+expect_identical(attr(stand, "term.labels"), c("w", "z"))
 
 # a second whole matrix on a design held as columns (bart() on a data frame)
 makeColumns <- function() {

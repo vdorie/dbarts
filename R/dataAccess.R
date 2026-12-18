@@ -765,13 +765,13 @@ pendingStandIn <- function(data) {
   # set only where it differs: the matrix is the one recorded, and a write to
   # it copies it, which the recorded matrix, carrying the names and record the
   # setter gave it, does not need
-  names <- if (identical(layout$kind, "columns")) {
+  columnNames <- if (identical(layout$kind, "columns")) {
     layout$dimnames
   } else {
     list(NULL, layout$rest$columnNames)
   }
-  if (!identical(dimnames(whole), names)) {
-    dimnames(whole) <- names
+  if (!identical(dimnames(whole), columnNames)) {
+    dimnames(whole) <- columnNames
   }
   for (name in names(record)) {
     if (!identical(attr(whole, name, exact = TRUE), record[[name]])) {
