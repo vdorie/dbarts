@@ -93,8 +93,7 @@ for (name in names(natural)) {
 expect_true(grepl(
   paste0(
     "sigma is no longer finite (k = 2, fixed). A very large response or ",
-    "offset, or a very small k (or a very small scale in k's prior), can ",
-    "cause this."
+    "offset can cause this. So can a very small k."
   ),
   conditionMessage(caughtBy(natural[["sigma"]])),
   fixed = TRUE
@@ -421,6 +420,56 @@ caught <- caughtBy(rbartCall)
 armSweepCheck(NULL)
 expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_identical(conditionCall(caught), rbartCall)
+
+# each chain is a one-chain fit: a later chain's stop names its own number, in
+# the message and the condition, on the serial path (the hook armed as the
+# second of three chains starts) and for a condition handed back by a worker
+started <- new.env()
+started$n <- 0L
+trace(
+  "rbart_vi_fit",
+  bquote({
+    counter <- .(started)
+    counter$n <- counter$n + 1L
+    if (counter$n == 2L) {
+      .Call(C_dbarts_bartcore_setSweepCheckHook, "sigma", 1L, 3, FALSE)
+    }
+  }),
+  where = asNamespace("dbarts"),
+  print = FALSE
+)
+rbartCalls <- quote(rbart_vi(
+  y ~ x1 + x2,
+  d,
+  group.by = group,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 3L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+caught <- caughtBy(rbartCalls)
+untrace("rbart_vi_fit", where = asNamespace("dbarts"))
+armSweepCheck(NULL)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(caught$chain, 2L)
+expect_true(startsWith(
+  conditionMessage(caught),
+  "the fit stopped at chain 2, sweep 3: sigma is no longer finite"
+))
+expect_identical(conditionCall(caught), rbartCalls)
+handedBack <- dbarts:::rbartViNameChain(
+  structure(
+    class = c("dbartsNonFiniteSweepError", "error", "condition"),
+    list(message = "the fit stopped at chain 1, sweep 3: x", chain = 1L)
+  ),
+  3L
+)
+expect_identical(handedBack$chain, 3L)
+expect_identical(handedBack$message, "the fit stopped at chain 3, sweep 3: x")
+other <- simpleError("chain 1, other")
+expect_identical(dbarts:::rbartViNameChain(other, 3L), other)
 
 # bartBT, pdbart and pd2bart show their own calls, not the fit inside them
 wrappers <- list(

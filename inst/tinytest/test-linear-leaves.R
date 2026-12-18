@@ -486,8 +486,7 @@ local({
     paste(
       "the fit stopped at chain 1, sweep 1: k is too small for the linear",
       "leaves to be computed accurately (k = 1e-20, fixed). A very large",
-      "response or offset, or a very small k (or a very small scale in k's",
-      "prior), can cause this."
+      "response or offset can cause this. So can a very small k."
     )
   )
 
@@ -510,8 +509,8 @@ local({
     paste0(
       "^the fit stopped at chain 1, sweep [0-9]+: k is too small for the ",
       "linear leaves to be computed accurately \\(k = [-+.e0-9]+\\)\\. A very ",
-      "large response or offset, or a very small k \\(or a very small scale ",
-      "in k's prior\\), can cause this\\.$"
+      "large response or offset can cause this\\. So can a very small scale ",
+      "in k's prior\\.$"
     ),
     format(caught$message)
   ))

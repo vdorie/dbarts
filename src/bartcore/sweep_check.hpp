@@ -120,8 +120,9 @@ private:
       appendNumber(out, k[f]);
     }
     out += kIsDrawn ? ")" : ", fixed)";
-    out += ". A very large response or offset, or a very small k (or a very "
-           "small scale in k's prior), can cause this.";
+    out += ". A very large response or offset can cause this.";
+    out += kIsDrawn ? " So can a very small scale in k's prior."
+                    : " So can a very small k.";
     return out;
   }
 };

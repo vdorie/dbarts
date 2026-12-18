@@ -570,9 +570,13 @@ rbart_vi <- function(
         )
         runSingleThreaded <- TRUE
       } else {
-        for (chainResult in chainResults) {
+        for (chainNum in seq_along(chainResults)) {
+          chainResult <- chainResults[[chainNum]]
           if (inherits(chainResult, "condition")) {
-            withFitCall(stop(chainResult), sys.call())
+            withFitCall(
+              stop(rbartViNameChain(chainResult, chainNum)),
+              sys.call()
+            )
           }
         }
       }
@@ -592,6 +596,9 @@ rbart_vi <- function(
       chainResults[[chainNum]] <- withFitCall(
         withCallingHandlers(
           rbart_vi_fit(1L, NA_integer_, samplerArgs, rbartArgs),
+          dbartsNonFiniteSweepError = function(e) {
+            stop(rbartViNameChain(e, chainNum))
+          },
           dbartsScaleFallbackWarning = function(w) {
             invokeRestart("muffleWarning")
           }
@@ -768,6 +775,20 @@ rbart_vi_run <- function(
   }
 
   list(state = state, samples = samples)
+}
+
+## Each chain runs as a one-chain fit, so a stopped sweep names chain 1; this
+## puts the chain's own number in the message and the condition.
+rbartViNameChain <- function(e, chainNum) {
+  if (inherits(e, "dbartsNonFiniteSweepError")) {
+    e$chain <- as.integer(chainNum)
+    e$message <- sub(
+      "^the fit stopped at chain [0-9]+,",
+      paste0("the fit stopped at chain ", chainNum, ","),
+      e$message
+    )
+  }
+  e
 }
 
 ## rbart_vi_fit on a worker: an error comes back as its condition, without a

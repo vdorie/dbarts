@@ -426,9 +426,8 @@ void testRunStops() {
                      0) == 0,
           (what + "the message names the chain, the sweep and the quantity")
             .c_str());
-    const std::string cause = "). A very large response or offset, or a very "
-                              "small k (or a very small scale in k's prior), "
-                              "can cause this.";
+    const std::string cause = "). A very large response or offset can cause "
+                              "this. So can a very small scale in k's prior.";
     const std::string message = error.what();
     check(message.size() > cause.size() &&
             message.compare(message.size() - cause.size(), cause.size(),
@@ -527,8 +526,7 @@ void testPlacedFailure() {
                      "the fit stopped at chain 1, sweep 1: k cannot be drawn, "
                      "because the leaf values are too large or are not "
                      "numbers (k = 1e-12, fixed). A very large response or "
-                     "offset, or a very small k (or a very small scale in "
-                     "k's prior), can cause this.",
+                     "offset can cause this. So can a very small k.",
           "sweep check: a fixed k reads as fixed, with its own cause");
     destroyRngs(rngs);
   }
@@ -1165,8 +1163,8 @@ void testLinearLeafRounding() {
     check(std::string(error.what()) ==
             "the fit stopped at chain 1, sweep 1: k is too small for the "
             "linear leaves to be computed accurately (k = 1e-20, fixed). A "
-            "very large response or offset, or a very small k (or a very "
-            "small scale in k's prior), can cause this.",
+            "very large response or offset can cause this. So can a very "
+            "small k.",
           "sweep check: the linear leaves' message names the cause and k");
 
     Chain<LinearGaussianLeaf>& chain = sampler->chain(0);
@@ -1201,9 +1199,9 @@ void testLinearLeafRounding() {
             what.find(": k is too small for the linear leaves to be computed "
                       "accurately (k = ") != std::string::npos &&
             what.find(", fixed)") == std::string::npos &&
-            what.find("). A very large response or offset, or a very small "
-                      "k (or a very small scale in k's prior), can cause "
-                      "this.") != std::string::npos,
+            what.find("). A very large response or offset can cause this. "
+                      "So can a very small scale in k's prior.") !=
+              std::string::npos,
           "sweep check: under a k prior the linear leaves' message reads k "
           "as drawn");
     destroyRngs(rngs);
