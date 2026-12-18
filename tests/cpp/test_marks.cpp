@@ -76,7 +76,8 @@ struct MarkData {
 
 /// A logistic sampler of \p numChains chains on \p data at \p weights
 /// (null for unit weights), run one sweep so that every row's latent is
-/// drawn and no row is marked.
+/// drawn and no row is marked. freshLatentsAfterChange is off, so the sweep
+/// after a change draws fresh only the rows it marked.
 std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
                                                    std::size_t numChains,
                                                    std::vector<ext_rng*>& rngs,
@@ -86,6 +87,7 @@ std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
   SamplerOptions options;
   options.numTrees = 5;
   options.numChains = numChains;
+  options.freshLatentsAfterChange = false;
   rngs.resize(numChains);
   for (std::size_t c = 0; c < numChains; ++c) {
     rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);

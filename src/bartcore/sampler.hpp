@@ -483,6 +483,12 @@ public:
     for (auto& chain : chains_) chain->setLatentMethod(method);
   }
 
+  /// SamplerOptions::freshLatentsAfterChange, on every chain.
+  void setFreshLatentsAfterChange(bool fresh) {
+    options_.freshLatentsAfterChange = fresh;
+    for (auto& chain : chains_) chain->setFreshLatentsAfterChange(fresh);
+  }
+
   /// Chain::setLatentTestSettings on every chain.
   void setLatentTestSettings(const LatentTestSettings& settings) {
     for (auto& chain : chains_) chain->setLatentTestSettings(settings);

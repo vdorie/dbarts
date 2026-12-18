@@ -128,6 +128,16 @@ struct SamplerOptions {
   // with this off, draws byte-for-byte as with the step absent. Either value
   // keeps the posterior; Sampler::setRescaleTrees changes it between runs.
   bool rescaleTrees = true;
+  // Once a chain has been changed between sweeps (a row marked after its
+  // first sweep by anything but the sweep's own moves), every Polya-Gamma
+  // latent of the rows in its fit is drawn fresh at every sweep from then on,
+  // never by the accept-or-keep step. The step is exact only where the
+  // choice between it and a fresh draw does not depend on the row's latent
+  // given the state the sweep starts from; a larger sampler whose own update
+  // reads the latents and so decides which rows it changes breaks that, and
+  // the marks of a change cannot tell. Off, only the rows a change marked are
+  // drawn fresh. A chain nothing changes between sweeps draws as with it off.
+  bool freshLatentsAfterChange = true;
   std::uint32_t maxNumCuts = 100;
   // borrowed per-column override of maxNumCuts; copied during construction
   const std::uint32_t* maxNumCutsPerVariable = nullptr;
@@ -2714,7 +2724,9 @@ public:
   /// leaf's U'WU cache dropped where the draw moves the weights it is stated
   /// against. The fits are formed only for a family that holds latents; one
   /// that holds none draws nothing here (the multinomial draws its own inside
-  /// the tree loop). polled arms the run's cancel for the draw alone.
+  /// the tree loop). polled arms the run's cancel for the draw alone. A
+  /// completed draw clears the response's marksSet(), so what the sweep
+  /// itself marked does not read as a change at the next sweep's start.
   void drawAugmentation(bool polled) {
     if (response_->latents() != nullptr) {
       const double* fits = combinedFits();
@@ -2726,6 +2738,27 @@ public:
       if (response_->workingWeightsVaryPerSweep())
         for (Forest<L, ResidT>& forest : forests_)
           forest.leaf.invalidateStatistics();
+    response_->clearMarksSet();
+    augmentedOnce_ = true;
+  }
+
+  /// SamplerOptions::freshLatentsAfterChange, at a sweep's start: a row
+  /// marked since the last augmentation draw, once there has been one, is a
+  /// change between sweeps, and from the first such change on every row is
+  /// marked ahead of every sweep while the setting is on. Called before
+  /// anything the sweep marks itself (the collapsed rescaling move); a family
+  /// without Polya-Gamma latents has no step to turn off.
+  void markRowsAfterChange() {
+    if (!holdsPolyaGammaLatents()) return;
+    if (augmentedOnce_ && response_->marksSet()) changedBetweenSweeps_ = true;
+    if (changedBetweenSweeps_ && options_.freshLatentsAfterChange)
+      response_->markEveryRow();
+  }
+
+  /// Turns SamplerOptions::freshLatentsAfterChange on or off for the sweeps
+  /// to come; a change already made counts once it is on again.
+  void setFreshLatentsAfterChange(bool fresh) {
+    options_.freshLatentsAfterChange = fresh;
   }
 
   /// Whether the response holds Polya-Gamma latents (logistic and nbinom).
@@ -2906,6 +2939,7 @@ public:
       // stopped run never leaves the leaves scaled against latents drawn at
       // the fits before it. It declines before any generator call wherever
       // it does not apply.
+      markRowsAfterChange();
       const bool rescaled = maybeDrawCollapsedRescale();
       if (rescaled) response_->markEveryRow();
       // the augmentation draw follows, after the hook and before anything
@@ -2917,6 +2951,8 @@ public:
         drawAugmentation(true);
       } catch (...) {
         if (rescaled) undoCollapsedRescale();
+        // what this sweep marked is no change between sweeps
+        response_->clearMarksSet();
         throw;
       }
       // the working pointers are read after it every sweep, since a setter in
@@ -4093,6 +4129,7 @@ public:
         // the sweep's own order: the latents first, against the fits the
         // grown trees start from, then the working pointers. The draw arms no
         // cancel: a grow sweep is no run's sweep, even inside a run's hook
+        markRowsAfterChange();
         drawAugmentation(false);
         double* y = response_->workingResponse();
         const double* weights = response_->workingWeights();
@@ -10536,6 +10573,13 @@ private:
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;
+  // whether this chain has finished a sweep's augmentation draw since it was
+  // built, and whether a change has reached its rows between two sweeps
+  // since then (SamplerOptions::freshLatentsAfterChange). Neither is state:
+  // a chain built from a state starts with both false, and its first sweep
+  // draws every row fresh anyway.
+  bool augmentedOnce_ = false;
+  bool changedBetweenSweeps_ = false;
   // the sampling sweeps this chain has finished since it was built or its
   // state set, which the sweep check's report counts by; diagnostic only, so
   // no state carries it

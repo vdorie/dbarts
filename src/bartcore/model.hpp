@@ -5913,16 +5913,26 @@ public:
   /// it had not reached marked, and one that puts every latent back puts the
   /// marks back with them. Marks are not state: a state records none and its
   /// install marks every row. The Polya-Gamma families read them: a marked
-  /// row is never drawn by the accept-or-keep step (PolyaGammaRows).
+  /// row is never drawn by the accept-or-keep step (PolyaGammaRows). Any
+  /// write that marks a row also raises marksSet(), which the chain clears
+  /// after each sweep's augmentation draw, so a raised flag at the next
+  /// sweep's start says a change reached the rows between the two.
   /// @{
   void markRow(std::size_t i) noexcept {
     if (rowMarks_.empty()) return;
     assert(i < rowMarks_.size());
     rowMarks_[i] = 1;
+    marksSet_ = true;
   }
   void markEveryRow() noexcept {
+    if (rowMarks_.empty()) return;
     std::fill(rowMarks_.begin(), rowMarks_.end(), std::uint8_t{1});
+    marksSet_ = true;
   }
+  /// Whether a row has been marked since the last clearMarksSet(): the chain
+  /// reads it to tell a change made between sweeps.
+  bool marksSet() const noexcept { return marksSet_; }
+  void clearMarksSet() noexcept { marksSet_ = false; }
   /// A byte per row, nonzero where the row is marked, empty where the family
   /// holds no marks: what a refresh that may put every latent back keeps
   /// beside them.
@@ -5941,6 +5951,7 @@ protected:
   /// marked; a family that holds latents calls it wherever it starts them.
   void resetRowMarks(std::size_t numObservations) {
     rowMarks_.assign(numObservations, std::uint8_t{1});
+    marksSet_ = true;
   }
   /// Whether row \p i is marked, in a family that holds latents.
   bool rowIsMarked(std::size_t i) const noexcept {
@@ -5957,6 +5968,7 @@ protected:
 
 private:
   std::vector<std::uint8_t> rowMarks_;
+  bool marksSet_ = false;
 };
 
 class GaussianResponse final : public ResponseModel {

@@ -48,7 +48,7 @@ enum class FacadeVirtual {
   sampleHyperparametersFromPrior, growFromRoot, setNumThreads, setNumThin,
   setVerbose, setRescaleTrees, fitScale, gpFallbackTally, slowCountTally,
   kDivergence, latentStepCounts, setLatentMethod, setLatentTestSettings,
-  setTreeStorage,
+  setFreshLatentsAfterChange, setTreeStorage,
   setModel, setForestTreePrior, liveSplitOnZeroProbability,
   setResidualPrior, setFittingLeafPrior, setResidualDf,
   setNegativeBinomialShape, setLeafLengthscales, setDart, setMoveSettings,
@@ -223,6 +223,7 @@ public:
   SPY_RET(LatentStepCounts, latentStepCounts, (std::size_t c) const, (c))
   SPY_VOID(setLatentMethod, (LatentMethod m), (m))
   SPY_VOID(setLatentTestSettings, (const LatentTestSettings& s), (s))
+  SPY_VOID(setFreshLatentsAfterChange, (bool b), (b))
   SPY_VOID(setTreeStorage, (bool k, std::size_t n), (k, n))
   SPY_VOID(setModel, (const ModelParameters& m), (m))
   SPY_RET(bool, setForestTreePrior, (std::size_t f, double b, double p),
@@ -1379,6 +1380,24 @@ const Row rows[] = {
       check(counts.closeCalls > 0 && counts.closeCalls == counts.rejections,
             "facade setLatentTestSettings: every chain's decisions widen");
     }
+  }},
+  {FacadeVirtual::setFreshLatentsAfterChange, "setFreshLatentsAfterChange",
+   [](Fixtures& f) {
+    // the step forced, an offset set between sweeps: off, the sweeps after
+    // the one that redraws the changed rows step again on both chains
+    Fixture edge = f.edgeLogistic();
+    edge.base().setLatentMethod(LatentMethod::step);
+    edge.base().setFreshLatentsAfterChange(false);
+    Results results;
+    edge.impl().run(0, 2, results);
+    edge.base().setOffset(f.edgeOffset.data(), false);
+    std::int64_t before[2] = {edge.impl().latentStepCounts(0).steps,
+                             edge.impl().latentStepCounts(1).steps};
+    edge.impl().run(0, 3, results);
+    for (std::size_t c = 0; c < 2; ++c)
+      check(edge.impl().latentStepCounts(c).steps > before[c],
+            "facade setFreshLatentsAfterChange: off, every chain steps "
+            "after a change");
   }},
   {FacadeVirtual::setTreeStorage, "setTreeStorage", [](Fixtures& f) {
     check(f.d.impl().savedTreeCapacity() == 0,

@@ -436,6 +436,8 @@ public:
   virtual void setLatentMethod(LatentMethod method) = 0;
   /// Sampler::setLatentTestSettings.
   virtual void setLatentTestSettings(const LatentTestSettings& settings) = 0;
+  /// Sampler::setFreshLatentsAfterChange.
+  virtual void setFreshLatentsAfterChange(bool fresh) = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;
   virtual void setModel(const ModelParameters& model) = 0;
   /// Sampler::setForestTreePrior.
@@ -859,6 +861,9 @@ public:
   }
   void setLatentTestSettings(const LatentTestSettings& settings) override {
     impl_.setLatentTestSettings(settings);
+  }
+  void setFreshLatentsAfterChange(bool fresh) override {
+    impl_.setFreshLatentsAfterChange(fresh);
   }
   void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) override {
     impl_.setTreeStorage(keepTrees, numSamplesToStore);

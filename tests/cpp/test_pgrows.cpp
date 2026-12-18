@@ -1297,7 +1297,7 @@ balancedLogistic(const BalancedData& data, const std::vector<double>& weights,
 /// row, so a sampler whose latents were set to cold values before setData
 /// draws bitwise as its twin that kept them, at whole weights under the rule
 /// and at fractional weights with the step forced, where every later sweep
-/// steps from the value the first one drew.
+/// steps from the value the first one drew (freshLatentsAfterChange off).
 void testSetDataStartIsNotRead() {
   const BalancedData data;
   struct Case {
@@ -1317,6 +1317,9 @@ void testSetDataStartIsNotRead() {
       a->setLatentMethod(LatentMethod::step);
       b->setLatentMethod(LatentMethod::step);
     }
+    // the marks rule, under which the rows a change did not reach step
+    a->setFreshLatentsAfterChange(false);
+    b->setFreshLatentsAfterChange(false);
     Results results;
     a->run(3, 0, results);
     b->run(3, 0, results);
@@ -1362,7 +1365,8 @@ void testSetDataStartIsNotRead() {
   printf("ok: pgrows, setData's start is not read\n");
 }
 
-/// A large shape drop with the step forced: rows 0 and 20, one cell's 0 and
+/// A large shape drop with the step forced, freshLatentsAfterChange off so
+/// that the other rows step: rows 0 and 20, one cell's 0 and
 /// 1, at weight 40,000.5 step near log-odds 0, their latents near 1e4; row 0
 /// set to weight 0.5 by setWeights is marked, so the next sweep draws it
 /// fresh by the split, its latent then below 10, with no close call, where
@@ -1374,6 +1378,7 @@ void testLargeShapeDrop() {
   ext_rng* rng = nullptr;
   auto sampler = balancedLogistic(data, weights, rng, 191u);
   sampler->setLatentMethod(LatentMethod::step);
+  sampler->setFreshLatentsAfterChange(false);
   Results results;
   sampler->run(4, 0, results);
   const LatentStepCounts before = sampler->chain(0).latentStepCounts();
@@ -1402,6 +1407,104 @@ void testLargeShapeDrop() {
   printf("ok: pgrows, the large shape drop\n");
 }
 
+/// The steps of each of \p sweeps one-sweep runs of \p sampler.
+std::vector<std::int64_t> stepsPerSweep(ConstantLeafSampler& sampler,
+                                        std::size_t sweeps) {
+  std::vector<std::int64_t> steps;
+  Results results;
+  for (std::size_t s = 0; s < sweeps; ++s) {
+    const std::int64_t before = sampler.chain(0).latentStepCounts().steps;
+    sampler.run(1, 0, results);
+    steps.push_back(sampler.chain(0).latentStepCounts().steps - before);
+  }
+  return steps;
+}
+
+/// SamplerOptions::freshLatentsAfterChange, on a fit whose 40 rows at count
+/// 1,000 all step under the rule. A fit nothing changes between sweeps steps
+/// every row at every sweep after its first, a setter called before that
+/// sweep included. From one row's weight changed between sweeps on, no row
+/// steps at any sweep; off, every row steps again, and on again no row does,
+/// with no new change. Off from creation, the sweep after a change steps the
+/// rows it did not reach. A change inside a sweep hook and a state install
+/// count as a change; a drawn negative-binomial shape, which marks every row
+/// inside the sweeps where it moves, does not.
+void testFreshAfterChange() {
+  const BalancedData data;
+  std::vector<double> counts = cycled({1000}, samplerN);
+  const std::vector<double> zeros(samplerN, 0.0);
+  const std::int64_t n = static_cast<std::int64_t>(samplerN);
+  const std::vector<std::int64_t> every(3, n), none(3, 0);
+  ext_rng* rng = nullptr;
+
+  auto sampler = balancedLogistic(data, counts, rng, 201u);
+  sampler->setOffset(zeros.data(), false);
+  const bool first = stepsPerSweep(*sampler, 1)[0] == 0;
+  check(first && stepsPerSweep(*sampler, 3) == every,
+        "pgrows: a fit changed only before its first sweep steps every row "
+        "at every later sweep");
+  counts[5] = 1001.0;
+  sampler->setWeights(counts.data());
+  check(stepsPerSweep(*sampler, 3) == none,
+        "pgrows: from a change between sweeps on, every row is drawn fresh "
+        "at every sweep");
+  sampler->setFreshLatentsAfterChange(false);
+  const bool offSteps = stepsPerSweep(*sampler, 3) == every;
+  sampler->setFreshLatentsAfterChange(true);
+  check(offSteps && stepsPerSweep(*sampler, 3) == none,
+        "pgrows: turned off, every row steps; on again, none does with no "
+        "new change");
+  ext_rng_destroy(rng);
+
+  auto off = balancedLogistic(data, counts, rng, 202u);
+  off->setFreshLatentsAfterChange(false);
+  stepsPerSweep(*off, 2);
+  counts[5] = 1000.0;
+  off->setWeights(counts.data());
+  check(stepsPerSweep(*off, 2) == std::vector<std::int64_t>{n - 1, n},
+        "pgrows: off, the sweep after a change draws the row it reached "
+        "fresh and steps the rest");
+  ext_rng_destroy(rng);
+
+  for (const bool inHook : {true, false}) {
+    auto changed = balancedLogistic(data, counts, rng, inHook ? 203u : 204u);
+    stepsPerSweep(*changed, 2);
+    Results results;
+    if (inHook) {
+      auto body = [&](ChainView& view, std::size_t, std::size_t sweep, bool) {
+        if (sweep == 0) view.setOffsetHoldingScale(zeros.data());
+        return false;
+      };
+      SweepHook hook = sweepHookOf(body);
+      changed->run(3, 0, results, {}, hook);
+    } else {
+      SamplerStateData state;
+      changed->getState(state);
+      check(changed->setState(state, nullptr), "pgrows: the state in");
+    }
+    check(stepsPerSweep(*changed, 3) == none,
+          inHook ? "pgrows: a change inside a sweep hook is a change"
+                 : "pgrows: a state install between sweeps is a change");
+    ext_rng_destroy(rng);
+  }
+
+  const std::vector<double> nbCounts =
+    cycled({100, 900, 250, 2000, 400}, samplerN);
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.shape = -1.0;
+  rng = seeded(205u);
+  ConstantLeafSampler nb(data.x.data(), nbCounts.data(), samplerN, 2, nullptr,
+                         nullptr, ResponseFamily::nbinom, 1.0, 3.0, 1.0,
+                         options, &rng);
+  const std::vector<std::int64_t> nbSteps = stepsPerSweep(nb, 20);
+  check(std::count(nbSteps.begin() + 1, nbSteps.end(), 0L) <
+          static_cast<std::ptrdiff_t>(nbSteps.size()) - 1,
+        "pgrows: a drawn negative-binomial shape is no change");
+  ext_rng_destroy(rng);
+  printf("ok: pgrows, fresh latents after a change\n");
+}
+
 } // namespace
 
 void runPgrowsTests() {
@@ -1423,4 +1526,5 @@ void runPgrowsTests() {
   testSetDataKeepsLatents();
   testSetDataStartIsNotRead();
   testLargeShapeDrop();
+  testFreshAfterChange();
 }
