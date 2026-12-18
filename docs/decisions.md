@@ -9038,7 +9038,7 @@ dec-B804 refused a character treatment on every bartCause route and said the res
 The maintainer, 2026-12-17: "(a)".
 The rule: (a). A character outcome in bartc and a character response in dbarts' binary fitters are refused with a message naming the two values and writing both factor() calls and 0/1, as dec-B804's treatment message does; a factor (its second level the success, as glm), a logical and 0/1 are accepted. This supersedes dec-A438 call 9. The alternatives were (b) and (c). The cost is about 15 lines across dbarts and bartCause, a test in each, and a help sentence.
 Not built.
-See also: [dec-B804], [dec-A438], [dec-A262].
+See also: [dec-B804], [dec-A438].
 Record: scratch/rulings-2026-12-17.md; scratch/char-outcome/probe.R, probe2.R, probe3.R; board item character-outcome-success-value. Marked: ruled by the maintainer, 2026-12-17. [dec-B960]
 
 ## C. Agent-made decisions with no identified cost
