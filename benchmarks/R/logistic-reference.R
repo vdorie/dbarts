@@ -25,6 +25,15 @@
 # link without the offset) instead. Each arm's latent counts are reported and
 # must show the draw it is there for.
 #
+# Two more arms check that fractional weights reach the fit at their scale,
+# the same exact posterior with a cell's successes and trials its rows'
+# weighted sums: the 100 rows written out 10 times at weight 0.01 (1,000
+# rows, total weight 10) and 2,000 times at weight 1e-5 (200,000 rows, total
+# weight 2), every shape below 1 and drawn by one exact rejection draw. They
+# catch a draw that is frozen or read at the wrong scale, not a wrong
+# distribution, which tests/cpp's quantile tests check: at 1e-5 a row's
+# precision is about 2.5e-6.
+#
 # Part 2 (requires the BART package): posterior mean test probabilities
 # against BART::lbart / BART::pbart at ensemble scale (n.trees = 50/200),
 # under exactly matched priors (leaf sd qlogis(0.975) / (k sqrt(ntree)) for
@@ -49,24 +58,36 @@
 # rootings. The kernel's correctness at the shipped mixture is the balance
 # gates' job, not this one's.
 #
-# Usage: Rscript logistic-reference.R [quick] [exact] [latent] [bart]
+# Usage: Rscript logistic-reference.R [quick | smoke] [exact] [latent]
+#   [fractional] [bart]
 # exact runs part 1's logistic and probit arms, latent its four arms of the
-# Polya-Gamma rule and bart part 2; with none named, exact and bart, so the
-# latent arms run where they are named (exact-gates.yaml's job for them).
+# Polya-Gamma rule, fractional its two arms at fractional weights and bart
+# part 2; with none named, exact and bart, so the latent and fractional arms
+# run where they are named (exact-gates.yaml's job for the latent ones). smoke
+# runs a few hundred draws a fit to check the script runs, its verdict
+# meaningless.
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
-parts <- intersect(c("exact", "latent", "bart"), args)
+smoke <- "smoke" %in% args
+parts <- intersect(c("exact", "latent", "fractional", "bart"), args)
 if (length(parts) == 0L) {
   parts <- c("exact", "bart")
 }
 
 # ---- part 1: exact single-tree posteriors ----
 
-exactNdpost <- if (quick) 10000L else 50000L
-exactSeeds <- if (quick) 1L else 3L
+exactNdpost <- if (smoke) {
+  200L
+} else if (quick) {
+  10000L
+} else {
+  50000L
+}
+exactBurn <- if (smoke) 100L else 5000L
+exactSeeds <- if (quick || smoke) 1L else 3L
 exactTolerance <- if (quick) 0.01 else 0.005 # vs single-chain MC error
 # region (I)'s leaf value: its data are nearly uninformative and the latents
 # mix it slowly, a chain of 4e4 draws giving a mean within about 0.04, so the
@@ -197,7 +218,9 @@ fitSingleTree <- function(
   weights = NULL,
   method = NULL,
   regionScale = 1,
-  ndpost = exactNdpost
+  ndpost = exactNdpost,
+  x = x1,
+  rowCell = cell
 ) {
   set.seed(seed)
   control <- dbartsControl(
@@ -211,9 +234,9 @@ fitSingleTree <- function(
       birth = 0.5
     )
   )
-  rowOffsets <- offsets[cell]
+  rowOffsets <- offsets[rowCell]
   sampler <- dbarts(
-    x1,
+    x,
     response,
     test = x1.test,
     offset = rowOffsets,
@@ -232,7 +255,7 @@ fitSingleTree <- function(
   }
   dbarts:::setLatentTestSettings(sampler, regionScale = regionScale)
   sampler$setTestOffset(NULL) # engine fits exclude the offset
-  r <- sampler$run(5000L, ndpost)
+  r <- sampler$run(exactBurn, ndpost)
   list(
     probability = colMeans(linkinv(t(r$test) + offsets)),
     link = colMeans(t(r$test)),
@@ -260,7 +283,9 @@ checkExact <- function(
   tolerance = exactTolerance,
   require = NULL,
   seeds = exactSeeds,
-  ndpost = exactNdpost
+  ndpost = exactNdpost,
+  x = x1,
+  rowCell = cell
 ) {
   exact <- exactPosterior(
     linkLogProbability,
@@ -281,7 +306,9 @@ checkExact <- function(
     weights = weights,
     method = method,
     regionScale = regionScale,
-    ndpost = ndpost
+    ndpost = ndpost,
+    x = x,
+    rowCell = rowCell
   )
   fit <- colMeans(do.call(rbind, lapply(fits, `[[`, scale)))
   gap <- max(abs(fit - exact))
@@ -391,7 +418,8 @@ if ("latent" %in% parts) {
     require = function(counts) {
       # some rows step and some take the units: fewer steps than row draws
       counts[1L, "steps"] > 0 &&
-        counts[1L, "steps"] < exactSeeds * (5000 + exactNdpost) * length(cell)
+        counts[1L, "steps"] <
+          exactSeeds * (exactBurn + exactNdpost) * length(cell)
     }
   ) ||
     anyFailure
@@ -413,6 +441,39 @@ if ("latent" %in% parts) {
     ndpost = regionNdpost
   ) ||
     anyFailure
+}
+
+# the fractional arms (see the header): every row drawn afresh, by one
+# rejection draw of its whole shape, none stepped
+if ("fractional" %in% parts) {
+  for (arm in list(
+    list(name = "logistic, weight 0.01", copies = 10L, weight = 0.01),
+    list(name = "logistic, weight 1e-5", copies = 2000L, weight = 1e-5)
+  )) {
+    copies <- rep(seq_along(cell), arm$copies)
+    rowWeights <- rep(arm$weight, length(copies))
+    sumByCell <- function(v) as.vector(tapply(v, cell[copies], sum))
+    anyFailure <- checkExact(
+      arm$name,
+      "logistic",
+      qlogis(0.975),
+      rep(qlogis(mean(y1)), 4L),
+      logisticLogProbability,
+      plogis,
+      response = y1[copies],
+      weights = rowWeights,
+      successes = sumByCell(rowWeights * y1[copies]),
+      trials = sumByCell(rowWeights),
+      require = function(counts) {
+        counts[1L, "steps"] == 0 &&
+          counts[1L, "rejections"] + counts[1L, "rejection.splits"] ==
+            exactSeeds * (exactBurn + exactNdpost) * length(copies)
+      },
+      x = x1[copies, , drop = FALSE],
+      rowCell = cell[copies]
+    ) ||
+      anyFailure
+  }
 }
 
 # ---- part 2: BART package comparison (informational) ----

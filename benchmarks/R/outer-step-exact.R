@@ -15,12 +15,23 @@
 # Thirty-two rows in four cells of one ordinal predictor, one tree,
 # n.cuts = 3, so the tree space is enumerated under the CGM prior: every tree
 # times every gamma on the grid -1, -0.5, ..., 4, the leaves integrated by
-# quadrature and k by quadrature under its chi(1.5, 2) prior. Four arms, all
-# with k drawn, so the probit rescaling step runs:
+# quadrature and k by quadrature under its chi(1.5, 2) prior. Six arms, all
+# with k drawn, so the probit rescaling step runs, the last two only where
+# they are named:
 #   probit-integrated    probit, outer step integrating z out;
 #   probit-conditional   probit, outer step conditioning on z;
 #   logistic-integrated  logistic, outer step integrating omega out;
-#   logistic-conditional logistic, outer step conditioning on omega.
+#   logistic-conditional logistic, outer step conditioning on omega;
+#   logistic-integrated-fractional, logistic-conditional-fractional
+#                        the two logistic arms at fixed fractional weights,
+#                        uniform on (0.2, 0.8), each row's likelihood raised
+#                        to its weight: every row's shape is below 1, so each
+#                        sweep draws it by one exact rejection draw, and the
+#                        rows setOffset changes are drawn afresh.
+# One broken arm runs only where it is named and must fail:
+#   logistic-conditional-fractional-stale
+#                        the fractional conditional arm reading the latents
+#                        saved before the sweep rather than after it.
 # Compared, per arm: the long-run P(gamma = g) at each of the 11 grid points
 # (Rao-Blackwellized: the mean of the conditional gamma is drawn from) and the
 # posterior mean of the fit without the offset at each cell, by batch-means z.
@@ -43,28 +54,48 @@
 # the effects the arms exist to find (the integrated probit arm's P(gamma = 4)
 # is off by 0.03, about 15 standard errors at 400,000 sweeps).
 #
-# Usage: Rscript outer-step-exact.R [quick] [probit-integrated]
-#   [probit-conditional] [logistic-integrated] [logistic-conditional]
+# Usage: Rscript outer-step-exact.R [quick | smoke] [arm ...]
+# with no arm named, the first four above; smoke runs a few hundred sweeps a
+# chain to check the script runs, its verdict meaningless.
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
-allArms <- c(
+smoke <- "smoke" %in% args
+defaultArms <- c(
   "probit-integrated",
   "probit-conditional",
   "logistic-integrated",
   "logistic-conditional"
 )
+allArms <- c(
+  defaultArms,
+  "logistic-integrated-fractional",
+  "logistic-conditional-fractional",
+  "logistic-conditional-fractional-stale"
+)
 armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
-  armNames <- allArms
+  armNames <- defaultArms
 }
 
 numChains <- 4L
-batchSize <- if (quick) 5000L else 20000L
-numBatches <- if (quick) 50L else 100L
-burnIn <- 2000L
+batchSize <- if (smoke) {
+  200L
+} else if (quick) {
+  5000L
+} else {
+  20000L
+}
+numBatches <- if (smoke) {
+  5L
+} else if (quick) {
+  50L
+} else {
+  100L
+}
+burnIn <- if (smoke) 100L else 2000L
 engineSeed <- 20261105L
 zBound <- 4.5
 # a grid point with less exact mass than this is printed and not tested: its
@@ -84,6 +115,15 @@ sgn <- 2 * y - 1
 grid <- seq(-1, 4, by = 0.5)
 numGrid <- length(grid)
 offsetMatrix <- outer(v, grid)
+# the fractional arms' weights, drawn apart from the design so its draws stay
+# those of the whole-weight arms
+fractionalWeights <- local({
+  set.seed(20261218L)
+  runif(n, 0.2, 0.8)
+})
+armWeights <- function(arm) {
+  if (grepl("fractional", arm)) fractionalWeights else rep(1, n)
+}
 base <- 0.95
 power <- 2
 kPrior <- c(df = 1.5, scale = 2)
@@ -123,9 +163,10 @@ enumerateTrees <- function(loCell, hiCell, depth) {
 # independent given the tree, k and gamma, so each is a one-dimensional
 # integral, taken by the trapezoid rule on a fine grid in the leaf value (the
 # integrand is smooth and negligible at the ends, every leaf holding both
-# classes), and k by the trapezoid rule in log k.
+# classes), and k by the trapezoid rule in log k. A row's log-likelihood is
+# its weight times that of one observation.
 
-exactPosterior <- function(linkLogProbability, kScale) {
+exactPosterior <- function(linkLogProbability, kScale, weights) {
   muStep <- 0.01
   muGrid <- seq(-40, 40, by = muStep)
   logK <- seq(log(0.01), log(60), length.out = 600L)
@@ -152,7 +193,7 @@ exactPosterior <- function(linkLogProbability, kScale) {
       logLik <- numeric(length(muGrid))
       for (i in which(rows)) {
         logLik <- logLik +
-          linkLogProbability(sgn[i] * (muGrid + grid[g] * v[i]))
+          weights[i] * linkLogProbability(sgn[i] * (muGrid + grid[g] * v[i]))
       }
       top <- max(logLik)
       lik <- exp(logLik - top)
@@ -198,10 +239,11 @@ exactPosterior <- function(linkLogProbability, kScale) {
 
 # ---- the combined sampler ----
 
-makeSampler <- function(family, seed) {
+makeSampler <- function(family, seed, weights = NULL) {
   dbarts(
     matrix(as.double(cells), n, 1L),
     y,
+    weights = weights,
     family = family,
     n.trees = 1L,
     n.cuts = 3L,
@@ -218,21 +260,21 @@ makeSampler <- function(family, seed) {
 }
 
 # log conditional of gamma over the grid, given the fit f (without the
-# offset) and the latent latent
-logConditional <- function(arm, f, latent) {
+# offset), the latent latent and the rows' weights w; a logistic row's
+# kappa is w (y - 1/2)
+logConditional <- function(arm, f, latent, w) {
   switch(
-    arm,
+    sub("-fractional.*", "", arm),
     "probit-integrated" = colSums(pnorm(
       sgn * (f + offsetMatrix),
       log.p = TRUE
     )),
-    "logistic-integrated" = colSums(plogis(
-      sgn * (f + offsetMatrix),
-      log.p = TRUE
-    )),
+    "logistic-integrated" = colSums(
+      w * plogis(sgn * (f + offsetMatrix), log.p = TRUE)
+    ),
     "probit-conditional" = -0.5 * colSums((latent - f - offsetMatrix)^2),
     "logistic-conditional" = -0.5 *
-      colSums(latent * ((y - 0.5) / latent - f - offsetMatrix)^2)
+      colSums(latent * (w * (y - 0.5) / latent - f - offsetMatrix)^2)
   )
 }
 
@@ -241,7 +283,9 @@ logConditional <- function(arm, f, latent) {
 runChain <- function(arm, seed) {
   family <- sub("-.*", "", arm)
   needsLatent <- grepl("conditional", arm)
-  sampler <- makeSampler(family, seed)
+  stale <- grepl("stale", arm)
+  w <- armWeights(arm)
+  sampler <- makeSampler(family, seed, if (grepl("fractional", arm)) w)
   set.seed(seed + 1000000L)
   # the bridge entries $run, $setOffset and the reads call, without the
   # per-call argument handling, which at one sweep a call is most of the run
@@ -258,12 +302,15 @@ runChain <- function(arm, seed) {
   g <- 1L
   step <- function() {
     .Call(offsetEntry, pointer, grid[g] * v, FALSE)
-    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, NULL, 0L, keepFits)
-    f <- as.numeric(.Call(fitEntry, pointer))
-    if (needsLatent) {
+    if (stale) {
       latent <<- as.numeric(.Call(latentEntry, pointer, NULL))
     }
-    lp <- logConditional(arm, f, latent)
+    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, NULL, 0L, keepFits)
+    f <- as.numeric(.Call(fitEntry, pointer))
+    if (needsLatent && !stale) {
+      latent <<- as.numeric(.Call(latentEntry, pointer, NULL))
+    }
+    lp <- logConditional(arm, f, latent, w)
     p <- exp(lp - max(lp))
     p <- p / sum(p)
     g <<- sample.int(numGrid, 1L, prob = p)
@@ -323,18 +370,25 @@ anyFailure <- FALSE
 for (armIndex in seq_along(armNames)) {
   arm <- armNames[armIndex]
   family <- sub("-.*", "", arm)
-  if (is.null(exactCache[[family]])) {
-    kScale <- makeSampler(family, 1L)$getLeafPrior()$k.scale
-    exactCache[[family]] <- exactPosterior(
+  fractional <- grepl("fractional", arm)
+  key <- paste0(family, if (fractional) "-fractional")
+  if (is.null(exactCache[[key]])) {
+    kScale <- makeSampler(
+      family,
+      1L,
+      if (fractional) fractionalWeights
+    )$getLeafPrior()$k.scale
+    exactCache[[key]] <- exactPosterior(
       if (family == "probit") {
         function(q) pnorm(q, log.p = TRUE)
       } else {
         function(q) plogis(q, log.p = TRUE)
       },
-      kScale
+      kScale,
+      armWeights(arm)
     )
   }
-  exact <- exactCache[[family]]
+  exact <- exactCache[[key]]
   started <- proc.time()[3L]
   chains <- lapply(
     engineSeed + 100L * match(arm, allArms) + seq_len(numChains),

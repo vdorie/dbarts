@@ -1497,10 +1497,12 @@ Each item of the proof's "Changes the design needs", and where it is built:
 - Gamma and normal below 75 trees: arithmetic only, until step 13.
 - That effective draws per sweep match across arms beyond the two high-ESS cells and theory.
 - The cost of the table of terms behind the tolerance, estimated, not built.
-- How large the real step's bias under the integrating outer step is in the gate's design: S3 measures and
-  reports it, and the help quotes it.
-- The pseudo-prior route at a fixed-weight toggle: it needs weight 0 to skip the latent draw as the mask does, read
-  on main's code (2026-12-11), not yet run; S3's tinytest runs it.
+- The pseudo-prior route's convergence: the referees proved the extended target invariant (an out row's kept
+  latent is an identity step, which leaves its pseudo-prior in place), but Carlin and Chib (1995, Section 2.2) draw
+  the pseudo-prior's value afresh while the model is out and warn that keeping it is not a Gibbs sampler in the
+  strict sense, citing Gelfand and Sahu (1994) for such a chain that does not converge; no referee checked
+  convergence for this route. Its fixed-weight toggle is run: S3's tinytest holds a row out through weight 0 and
+  finds its latent kept bitwise.
 - That no current equivalence baseline on main reaches a shape above 64 (checked at the branch's base only).
 - The k move's interaction: the cost figures for options (a) and (b) are arithmetic from S1's timings, and which
   fits draw k by default is main's today, before k-move-pricing reports.
