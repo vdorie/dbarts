@@ -219,7 +219,9 @@ expect_error(
 )
 fractional <- d[1:8, ]
 fractional$w[2L] <- 2.5
-expect_error(predict(logistic, fractional, type = "ppd"), "weights")
+# a logistic fit takes fractional weights, so its column may hold one, and
+# the row draws one observation, as at a whole weight
+expect_true(all(drawn(logistic, fractional) %in% c(0, 1)))
 expect_error(predict(nbinom, fractional, type = "ppd"), "weights")
 # the values are the ones present: a missing one is na.action's
 expect_error(

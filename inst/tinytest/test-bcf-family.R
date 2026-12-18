@@ -485,9 +485,11 @@ for (name in names(binaryFits)) {
     latentsBefore <- fit$getLatents()
     fit$setWeights(rep(2, n))
     expect_identical(fit$getLatents(), latentsBefore)
+    fit$setWeights(rep(2.5, n))
+    expect_identical(fit$getLatents(), latentsBefore)
     expect_error(
-      fit$setWeights(rep(2.5, n)),
-      "must be non-negative whole numbers"
+      fit$setWeights(rep(-1, n)),
+      "non-negative"
     )
     rm(latentsBefore)
   }
