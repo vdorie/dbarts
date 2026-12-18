@@ -6,8 +6,9 @@ Rests on dec-B678 as revised by dec-B805, dec-B679, dec-B685, dec-B686, dec-B687
 later rulings that touch a sampler's data: dec-B753 (the data field read-only), dec-B755 and dec-B756 (what
 `model.frame(s$data)` shows), dec-B762 (`$setData` takes a several-forest sampler's rows), dec-B628 (`$setCounts`
 removed) and dec-B875 (an aft `$setResponse` reads a Surv). Board item extract-predictors-not-samples is folded in
-(dec-B692). Two questions are the maintainer's ([Calls](#calls)): slice 2's matrix interface waits on Q2 and slice 4 on Q1;
-slices 1 and 3 wait on neither. A blind critique (2026-12-17) found twelve points, taken in below.
+(dec-B692). The maintainer ruled both questions on 2026-12-17 ([Calls](#calls)): slice 2's matrix interface holds
+the matrix whole (Q2, dec-B957) and slice 4 defers by kind with no setting (Q1, dec-B958); none is open. A blind
+critique (2026-12-17) found twelve points, taken in below.
 
 agent: slices 1 to 4 serial, each one sonnet implementer; slices 2, 3 and 4 an opus review that runs its mutants
 (slice 2's engine view feeds every bridge call that reads values, slice 3 moves ruled draws, slice 4's fold comes
@@ -19,8 +20,7 @@ slice 3. Expected bitwise against equivalence-5ae9275e (55), bcf-equivalence-38d
 multinomial-equivalence-80b1c8d4 (11) after each slice; a moved stream is a stop.
 budget: about 715 lines of R added, 725 changed and 190 removed over four slices; no `src/` or header change;
 tests about 670 lines moved and 640 new; five help pages, two vignettes, one NEWS entry extended; about 35 lines in
-stan4bart, none in bartCause or treatSens. About 70 agent hours (see [Cost](#cost)); about 57 if Q1 is answered
-with no deferral.
+stan4bart, none in bartCause or treatSens. About 70 agent hours (see [Cost](#cost)).
 
 ## Goal
 
@@ -41,7 +41,7 @@ saved bundle keeps no sampler data (dec-B687).
   19 to 43; part 1's [What part 2 reshapes](basis-references-part-1.md#what-part-2-reshapes).
 - dec-B805 revises two things this plan builds: dec-B678's "kept current by the setters" (a setter may defer and
   mark the frame stale, a read or a save updating it first) and the note's call 24 (a matrix term is held whole,
-  not split into a column each). It leaves open whether a caller sees a switch for the deferral (question Q1).
+  not split into a column each). dec-B958 ruled that no setting shows the deferral (question Q1).
 - Today on main a sampler's data is the block-holding object part 1 left: the predictors in `x` (a
   `dbartsMixedMatrix` on the formula path, a plain matrix or `dgCMatrix` on the matrix interface), `y`, `weights`,
   `offset`, the `bases`, `counts` and `status` slots, held in the field `dataHeld` behind the read-only accessor
@@ -251,8 +251,8 @@ vignettes, `inst/NEWS.Rd`.
    offset (call 27); `(offset.category)`. Terms built from the frame's own columns, the response first and no
    `offset` attribute (call 38). The matrix interface's frame is `y` and a column `x` holding the matrix whole, a
    `dgCMatrix` sparse, an integer matrix as doubles (call C13), its own column names or none; a data frame handed
-   to the matrix interface gives its own columns, as on main (Q2; its alternative is a column each, main's
-   `model.frame()` today, a sparse matrix as one sparse column each). A hazard fit's frame (call C16) holds the
+   to the matrix interface gives its own columns, as on main (Q2, dec-B957; the alternative, a column each as main's
+   `model.frame()` shows today, was not chosen). A hazard fit's frame (call C16) holds the
    person-period rows, the 0/1 period events in a column named by the `Surv()` call's status argument as written
    (`st` for `Surv(t, st)`, as `survSplit()` names it; `(event)` for a `Surv()` with none), and `period` last; its
    terms are those of the binary model, so `model.response()` answers the events. From a frame-keeping object it
@@ -307,7 +307,7 @@ vignettes, `inst/NEWS.Rd`.
   holds log times).
 - The hazard frame: `nrow()` the person-period rows, names `st`, the predictors, `period`;
   `model.response(model.frame(s$data))` the 0/1 events the sampler runs on, where main's stops.
-- The matrix interface (under Q2's recommendation): names `y`, `x`; `model.frame(s$data)$x` is `identical()` to
+- The matrix interface (Q2, dec-B957): names `y`, `x`; `model.frame(s$data)$x` is `identical()` to
   the matrix handed in for a double matrix, named or unnamed; to the matrix turned to doubles for an integer one
   (C13); a `dgCMatrix` comes back `identical()`, where main stops; a data frame gives its own columns, as on
   main.
@@ -416,9 +416,8 @@ Slice 2's.
 ## Slice 4: the deferral (dec-B805)
 
 Tier: R surface, no draw change, with an opus review that runs its mutants: the fold comes before every
-re-creation, so a missed fold moves draws. Built as Q1 is answered; below is Q1's recommended form, the setters
-deferring by kind with no switch. Under Q1's (c) or (d) step 2 also reads the setting; under its (b) the slice is
-not built and the whole-matrix setter keeps slice 2's split. Files: `R/A_class.R`, `R/dataAccess.R`, `R/dbarts.R`
+re-creation, so a missed fold moves draws. Built as Q1 was ruled (dec-B958): the setters defer by kind, with
+no setting. Files: `R/A_class.R`, `R/dataAccess.R`, `R/dbarts.R`
 (the `data` accessor, the methods' reads), `R/bartcore.R`, `R/plotTree.R`, `R/partialDependence.R`,
 `man/dbartsSampler-class.Rd` (the Saving section).
 
@@ -431,7 +430,7 @@ not built and the whole-matrix setter keeps slice 2's split. Files: `R/A_class.R
    setter clears the column entries before it; a column setter after one is recorded after it, never written into
    the dropped frame. About 30 lines.
 2. The deferring setters, chosen by kind: a column setter on a matrix-valued column of the frame (a formula's
-   matrix term, the matrix interface's `x` under Q2's (a)), and the whole-matrix setter on a frame of separate
+   matrix term, the matrix interface's `x`, Q2's ruling), and the whole-matrix setter on a frame of separate
    predictor columns. Each records its values (about 20 us) instead of copying or splitting. Every other setter
    writes its column at once (about 5 us over today's slot write). About 20 lines.
 3. One fold, `foldPending()`, applies the pending values to the frame in their order, stores the result and
@@ -522,7 +521,7 @@ Lines of R (added / changed / removed), test lines (moved / new), agent hours (i
 About 70 agent hours, the critique's 60 to 75: the 38 of the first draft took no account of the observed 1.5 to 2
 times on plans of this size, the read audit of slice 4, the opus reviews of slices 2 and 4, the Q2 cases, the
 hazard frame and the doors' mask. Slice 1 is the tightest line (450 R lines in 25 files, 300 test lines in about
-70 files, a linter, in 14 hours). Under Q1's (b) slice 4 is not built: about 57 hours. The bridge's 15 lines
+70 files, a linter, in 14 hours). The bridge's 15 lines
 (call 31) are not built (C1).
 
 ## Records
@@ -549,37 +548,27 @@ nothing for `extract(s)` or the mask, which no release had.
 
 ## Calls
 
-Two kinds. The maintainer's questions change what users see or write and no ruling settles them; each is drafted
-for him in the house form. The agent calls are made by this plan, each with its alternative, and recorded for the
+Two kinds. The maintainer's questions changed what users see or write; both are ruled. The agent calls are made by this plan, each with its alternative, and recorded for the
 close-out (dec-B629); the landing does not wait for them.
 
-### For the maintainer
+### Ruled by the maintainer
 
-- **Q1, dec-B805's open point: whether a caller sees a switch for the deferral, or the setters decide.** Facts:
-  without a deferral no setter of part 2 is slower than main, since main already copies the matrix at the matrix
-  interface's column setter and splits it at the whole-matrix setter on a formula sampler; the deferral is a
-  gain over main of about 0.3 ms a call at 15 columns, 1.9 ms at 100 and 4.3 ms at 500, against an iteration of
-  about 3 ms at either width (at 100 columns the column setter takes 4.4 ms on main, 2.6 on 0.9-34, which wrote
-  in place from C). With the fold at every read and re-creation, a deferred frame is never seen stale, and a save
-  carries the pending values, so a switch would change only speed and, in one case, a saved size. 0.9-34's
-  `updateState` deferred the state, never the data; its default is `TRUE`, and the consumers set `FALSE`. "Decide
-  by cost" is read here as "decide by kind" (the two setters that copy or split a whole matrix); a size threshold
-  is set aside as an arbitrary cap (it was C4). Shown: (a) the two setters always defer, no switch, recommended;
-  (b) no deferral, every setter writing at once at main's cost (deferring only above main's cost comes to the
-  same, since none is above it); (c) `control@updateState` (dec-A14) governs it: under `TRUE`, the default, every
-  setter writes at once, so ordinary users never defer; under `FALSE` the two defer; (d) a new control setting.
-  Cost: (a) slice 4, about 13 hours; (b) none, about 13 hours saved; (c) and (d) (a)'s and about 20 lines and a
-  help sentence more. Slice 4 waits on it.
-- **Q2, the matrix interface's frame.** `dbarts(x, y)`'s and `bart(x.train = )`'s `model.frame(s$data)`: (a) `y`
-  and a column `x` holding the matrix whole, as lm's frame holds `y ~ x` and as 0.9-34's `s$data@x` held it: its
-  own column names or none, a `dgCMatrix` sparse (main stops), recommended; a column's setter then defers (slice
-  4), and a matrix kept beside its sampler is held once, not twice (the note's cost "held twice in a session",
-  2.4 MB at 20,000 by 15, goes); (b) a column each, as main's `model.frame(s$data)` shows today, placeholder names
-  `V1`, `V2` for an unnamed matrix, a `dgCMatrix` as one sparse column each; a column's setter then writes one
-  column and the whole-matrix setter defers. Under both: an integer matrix comes back as doubles (C13; 0.9-34
-  refused one), a data frame as its own columns, as on main (0.9-34 turned it into indicator columns), and the
-  column is named `x`, as the response is named `y`, not by the expression the caller wrote. Slice 2's matrix
-  interface waits on it.
+- **Q1, dec-B805's open point: whether a caller sees a switch for the deferral. Ruled (a), dec-B958, 2026-12-17: the
+  two setters that would copy or split a whole matrix always defer, with no setting.** The alternatives shown were
+  no deferral, `control@updateState` deciding, and a new control setting. Facts the slices rely on: without a
+  deferral no setter of part 2 is slower than main, since main already copies the matrix at the matrix interface's
+  column setter and splits it at the whole-matrix setter on a formula sampler; the deferral gains over main about
+  0.3 ms a call at 15 columns, 1.9 ms at 100 and 4.3 ms at 500, against an iteration of about 3 ms at either width.
+  With the fold at every read and re-creation, a deferred frame is never seen stale, and a save carries the
+  pending values. 0.9-34's `updateState` deferred the state, never the data. Deferral is by kind, never by a size
+  threshold (it was C4). Cost: slice 4, about 13 hours.
+- **Q2, the matrix interface's frame. Ruled (a), dec-B957, 2026-12-17: `model.frame(s$data)` of `dbarts(x, y)` and
+  `bart(x.train = )` holds `y` and a column `x` with the matrix whole.** The alternative shown was a column each, as
+  main shows today. The matrix keeps its own column names or none, and a `dgCMatrix` stays sparse (main stops); a
+  column's setter then defers (slice 4), and a matrix kept beside its sampler is held once, not twice (the note's
+  cost "held twice in a session", 2.4 MB at 20,000 by 15, goes). An integer matrix comes back as doubles (C13;
+  0.9-34 refused one), a data frame as its own columns, as on main (0.9-34 turned it into indicator columns), and
+  the column is named `x`, as the response is named `y`, not by the expression the caller wrote.
 
 ### Agent calls
 
@@ -590,7 +579,7 @@ close-out (dec-B629); the landing does not wait for them.
   folded at the first read or re-creation after reload: R calls no package code at a save, and the engine keeps
   codes, not values, so nothing can be read back from it. Alternatives: an ALTREP column whose serialized form is
   computed at the save (about 150 lines of C, an API R marks experimental); or `storeState()` folding, as 0.9-34's
-  state needed it (Q1's (c)).
+  state needed it (Q1's alternative (c)).
 - C3. The pending values live on the held data object as an internal slot that the `data` accessor folds away,
   so `$copy()` and a save carry them and no object a user is handed holds one. Alternative: a sampler field, as
   the mask is today, which data, model and state keep apart less cleanly.
@@ -599,8 +588,7 @@ close-out (dec-B629); the landing does not wait for them.
   successes and failures, as call 35 holds a multinomial one's, the trials made from it where read. Alternative:
   the trials stored beside it, a second copy.
 - C6. Slice 1 moves only the test reads whose answers slice 2 keeps (predictor reads to `dbarts:::` accessors,
-  response, weights and offset to `model.*()` where main's answer is slice 2's); the rest move in slice 2, after
-  Q2. Alternative: all reads to `model.frame(s$data)` in slice 1, which the first draft chose; main's frame differs
+  response, weights and offset to `model.*()` where main's answer is slice 2's); the rest move in slice 2. Alternative: all reads to `model.frame(s$data)` in slice 1, which the first draft chose; main's frame differs
   from slice 2's for aft, hazard, the matrix interface and a sparse design, so those tests would be edited twice.
 - C7. The lint rule covers `R/` only. Tests read the slots of block-holding user objects, which keep them.
   Alternative: tests too, with an exemption per user-object read.
