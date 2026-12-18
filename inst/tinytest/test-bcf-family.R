@@ -105,7 +105,7 @@ basisSampler <- function(y, bases, family = "auto", forests = NULL, ...) {
 }
 priorScales <- function(sampler) {
   unname(vapply(
-    seq_along(sampler$data@bases),
+    seq_along(dbarts:::dataBases(sampler$data)),
     function(f) sampler$getLeafPrior(f)$k.scale,
     numeric(1L)
   ))
@@ -126,7 +126,7 @@ engineSlot <- function(sampler, f, name) {
 # no half-Cauchy amplitude scale), and it runs. ---
 for (bases in list(unitBases2, unitBases3, scaledBases)) {
   fit <- basisSampler(yContinuous, bases)
-  expect_equal(length(fit$data@bases), length(bases))
+  expect_equal(length(dbarts:::dataBases(fit$data)), length(bases))
   for (forestIndex in seq_along(bases)) {
     reported <- fit$getLeafPrior(forestIndex)
     expect_equal(
@@ -318,7 +318,7 @@ mapSampler <- function(y, bases, family, forests = NULL, ...) {
 # one entry of the reader for each forest, NA where the forest has none
 readerSlot <- function(sampler, name) {
   vapply(
-    seq_along(sampler$data@bases),
+    seq_along(dbarts:::dataBases(sampler$data)),
     function(f) {
       value <- sampler$getLeafPrior(f)[[name]]
       if (is.null(value)) NA_real_ else unname(value)

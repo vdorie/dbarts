@@ -245,21 +245,23 @@ for (text in c(
     control = sizeControl(),
     n.trees = 5L
   )))
-  expect_identical(length(sampler$data@bases), 3L, info = text)
+  expect_identical(length(dbarts:::dataBases(sampler$data)), 3L, info = text)
   expect_identical(
-    vapply(sampler$data@bases[2:3], NCOL, 0L),
+    vapply(dbarts:::dataBases(sampler$data)[2:3], NCOL, 0L),
     if (text == "dose + age") c(1L, 1L) else c(2L, 2L),
     info = text
   )
 }
 expect_identical(
   ncol(
-    dbarts(
-      y ~ x1 + x2 + forest(x1, basis = dose),
-      d,
-      control = sizeControl(),
-      n.trees = 5L
-    )$data@bases[[2L]]
+    dbarts:::dataBases(
+      dbarts(
+        y ~ x1 + x2 + forest(x1, basis = dose),
+        d,
+        control = sizeControl(),
+        n.trees = 5L
+      )$data
+    )[[2L]]
   ),
   1L
 )
@@ -377,7 +379,7 @@ stayCode <- c(
 for (text in stayCode) {
   code <- str2lang(text)
   blocks <- lapply(names(codeDoors), function(door) {
-    codeDoors[[door]](code, FALSE)$data@bases[[2L]]
+    dbarts:::dataBases(codeDoors[[door]](code, FALSE)$data)[[2L]]
   })
   width <- if (text %in% stayCode[1:4]) 2L else 1L
   for (index in seq_along(blocks)) {
@@ -397,7 +399,7 @@ stayValues <- list(
 for (value in stayValues) {
   blocks <- lapply(valueDoors, function(door) {
     made <- door(value, FALSE)
-    made$data@bases[[2L]]
+    dbarts:::dataBases(made$data)[[2L]]
   })
   for (index in seq_along(blocks)) {
     expect_identical(
@@ -471,8 +473,11 @@ perColumn <- dbarts(
   control = sizeControl(),
   n.trees = 5L
 )
-expect_identical(length(perColumn$data@bases), 3L)
-expect_identical(vapply(perColumn$data@bases[2:3], ncol, 0L), c(1L, 1L))
+expect_identical(length(dbarts:::dataBases(perColumn$data)), 3L)
+expect_identical(
+  vapply(dbarts:::dataBases(perColumn$data)[2:3], ncol, 0L),
+  c(1L, 1L)
+)
 
 ## --- after creation: no forest changes width ---------------------------------
 numericSampler <- function() {
@@ -506,8 +511,11 @@ expect_identical(swapped$data, twin$data)
 expect_identical(swapped$run(0L, 5L), twin$run(0L, 5L))
 expect_identical(swapped$getForestAmplitudes(), twin$getForestAmplitudes())
 swapped$setForestBasis(2L, cbind(age))
-expect_identical(unname(swapped$data@bases[[2L]]), unname(cbind(age)))
-expect_identical(colnames(swapped$data@bases[[2L]]), "dose")
+expect_identical(
+  unname(dbarts:::dataBases(swapped$data)[[2L]]),
+  unname(cbind(age))
+)
+expect_identical(colnames(dbarts:::dataBases(swapped$data)[[2L]]), "dose")
 fit <- bart(
   y ~ x1 + x2 + forest(x1, basis = dose),
   d,
@@ -560,9 +568,12 @@ madeFrom <- list(
   },
   validObject = function(data, held) validObject(data)
 )
-twoColumns <- numericData
+twoColumns <- dbarts:::engineData(numericData)
 twoColumns@bases[[2L]] <- unname(B)
-threeLevels <- heldData(list(forest(), forest(basis = two)))
+threeLevels <- dbarts:::engineData(heldData(list(
+  forest(),
+  forest(basis = two)
+)))
 threeLevels@bases[[2L]] <- unname(gIndicators)
 threeLevels@basis.levels[[2L]] <- c("a", "b", "c")
 for (door in names(madeFrom)) {

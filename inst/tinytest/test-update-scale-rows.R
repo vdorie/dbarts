@@ -328,7 +328,7 @@ cleared$setActiveRows(w01, updateScale = TRUE)
 expectRange(cleared, inRange, "masked before the clear")
 cleared$setActiveRows(NULL, updateScale = TRUE)
 expectRange(cleared, range(yA - off), "setActiveRows(NULL, updateScale = TRUE)")
-expect_null(cleared$activeRows)
+expect_null(dbarts:::dataActive(cleared$data))
 # a named sd: k restated against the new scale
 named <- mkG(leaf.prior = normal(sd = 0.65))
 named$setWeights(w01, updateScale = TRUE)
@@ -427,7 +427,7 @@ for (bad in list(NA, "TRUE", c(TRUE, FALSE))) {
     "'updateScale' must be TRUE or FALSE"
   )
   expect_null(model.frame(s$data)[["(weights)"]])
-  expect_null(s$activeRows)
+  expect_null(dbarts:::dataActive(s$data))
   expectSame(s, twin, "bad updateScale")
 }
 
@@ -473,7 +473,7 @@ expectKeep <- function(builder, via, case, label, count = FALSE) {
   if (via == "setWeights") {
     expect_identical(model.frame(s$data)[["(weights)"]], wk, info = info)
   } else {
-    expect_identical(s$activeRows, wk, info = info)
+    expect_identical(dbarts:::dataActive(s$data), wk, info = info)
   }
   expect_identical(readers(s), before, info = info)
   expect_identical(recordedRange(s), recordedRange(twin), info = info)
@@ -627,7 +627,11 @@ for (via in c("setWeights", "setActiveRows")) {
       info = via
     )
   } else {
-    expect_identical(behind$activeRows, keepRows$same, info = via)
+    expect_identical(
+      dbarts:::dataActive(behind$data),
+      keepRows$same,
+      info = via
+    )
   }
   expect_identical(recordedRange(behind), recorded, info = via)
   stateNow <- behind$state
@@ -680,7 +684,11 @@ expectRefused <- function(build, call, pattern, label) {
     model.frame(twin$data)[["(weights)"]],
     info = label
   )
-  expect_identical(s$activeRows, twin$activeRows, info = label)
+  expect_identical(
+    dbarts:::dataActive(s$data),
+    dbarts:::dataActive(twin$data),
+    info = label
+  )
   expect_identical(readers(s), readers(twin), info = label)
   expect_identical(s$run(0L, 3L), twin$run(0L, 3L), info = label)
 }
@@ -713,7 +721,12 @@ maskLoop <- function(flag) {
     priors[[i]] <- readers(s)
     draws[[i]] <- s$run(0L, 3L)
   }
-  list(before = before, priors = priors, draws = draws, active = s$activeRows)
+  list(
+    before = before,
+    priors = priors,
+    draws = draws,
+    active = dbarts:::dataActive(s$data)
+  )
 }
 burnLoop <- maskLoop(function(i) i <= 2L)
 plainLoop <- maskLoop(function(i) FALSE)
@@ -922,7 +935,11 @@ expectByHand <- function(byHand, reference, info) {
   expect_identical(readers(byHand), readers(reference), info = info)
   expect_identical(byHand$model, reference$model, info = info)
   expect_identical(byHand$data, reference$data, info = info)
-  expect_identical(byHand$activeRows, reference$activeRows, info = info)
+  expect_identical(
+    dbarts:::dataActive(byHand$data),
+    dbarts:::dataActive(reference$data),
+    info = info
+  )
   expect_identical(engineState(byHand), engineState(reference), info = info)
   expect_identical(byHand$run(0L, 20L), reference$run(0L, 20L), info = info)
 }
@@ -1006,7 +1023,7 @@ expect_error(
   refusedHand$setActiveRows(w01, updateScale = TRUE),
   amplitudeText
 )
-expect_null(refusedHand$activeRows)
+expect_null(dbarts:::dataActive(refusedHand$data))
 # a gaussian and a student-t list with zero weights are dbarts()'s with no call
 for (family in list(NULL, studentFamily)) {
   gFrame <- data.frame(y = yA, x)

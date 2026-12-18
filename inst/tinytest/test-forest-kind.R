@@ -134,7 +134,7 @@ made <- function(door, B, response = y, ...) {
     {
       set.seed(7)
       sampler <- doors[[door]](B, response, more)
-      block <- sampler$data@bases[[2L]]
+      block <- dbarts:::dataBases(sampler$data)[[2L]]
       levels <- sampler$data@basis.levels
       set.seed(7)
       list(
@@ -708,15 +708,15 @@ expect_identical(
 )
 bareBlock <- function(block) matrix(as.vector(block), nrow(block))
 expect_identical(
-  bareBlock(declared$data@bases[[2L]]),
-  bareBlock(levelsData@bases[[2L]])
+  bareBlock(dbarts:::dataBases(declared$data)[[2L]]),
+  bareBlock(dbarts:::dataBases(levelsData)[[2L]])
 )
 settingsOnly <- dbartsSpec(
   levelsData,
   dbartsControl(n.chains = 1L, n.threads = 1L, n.samples = 10L, n.burn = 0L),
   forests = list(forest(n.trees = 12L), forest(n.trees = 8L))
 )
-expect_true(all(vapply(settingsOnly$data@bases, is.null, NA)))
+expect_true(all(vapply(dbarts:::dataBases(settingsOnly$data), is.null, NA)))
 expect_true(all(vapply(settingsOnly$data@basis.levels, is.null, NA)))
 renumbered <- dbartsSpec(
   levelsData,
@@ -726,8 +726,8 @@ renumbered <- dbartsSpec(
 )
 expect_identical(renumbered$data@basis.levels, list(NULL, NULL))
 expect_identical(
-  bareBlock(renumbered$data@bases[[2L]]),
-  bareBlock(numericData@bases[[2L]])
+  bareBlock(dbarts:::dataBases(renumbered$data)[[2L]]),
+  bareBlock(dbarts:::dataBases(numericData)[[2L]])
 )
 
 # a data object saved before the slot existed has none: it reads as numbers.
@@ -840,6 +840,7 @@ stripped <- dbarts(
   forests = heldForests("zc"),
   control = kindControl()
 )$data
+stripped <- dbarts:::engineData(stripped)
 stripped@bases <- NULL
 strippedText <- sub(
   "3 levels and its block in 'bases' has 2",
@@ -919,7 +920,11 @@ for (door in names(fitDoors)) {
     )
     # the block of an entry is the kept sampler's own
     block <- dbarts:::storedBasisBlock(fit$bases[[2L]])
-    expect_identical(block, unname(fit$fit$data@bases[[2L]]), info = door)
+    expect_identical(
+      block,
+      unname(dbarts:::dataBases(fit$fit$data)[[2L]]),
+      info = door
+    )
   }
   # the levels the kept rows leave
   fit <- fitDoors[[door]](arm, subset = keep)
@@ -931,7 +936,7 @@ for (door in names(fitDoors)) {
 }
 # a forest's contribution is the product with the kept sampler's block
 fit <- fitDoors$term(reversed)
-block <- unname(fit$fit$data@bases[[2L]])
+block <- unname(dbarts:::dataBases(fit$fit$data)[[2L]])
 glue <- fit$glue[, 2:3]
 contribution <- valueOf(
   unname(extract(fit, type = "forest", contribution = TRUE)[,, 2L])
@@ -1165,10 +1170,10 @@ held <- dbarts(
   control = kindControl(),
   n.trees = 15L
 )
-creationBlock <- held$data@bases[[2L]]
+creationBlock <- dbarts:::dataBases(held$data)[[2L]]
 expect_identical(creationBlock, unname(cbind(1 - z, z)))
 expect_null(refusalOf(held$setForestBasis(2L, reversed)))
-expect_identical(held$data@bases[[2L]], creationBlock)
+expect_identical(dbarts:::dataBases(held$data)[[2L]], creationBlock)
 expect_identical(held$data@basis.levels, list(NULL, c("control", "treated")))
 
 drawn <- swapSampler(zc)
@@ -1176,10 +1181,13 @@ before <- drawn$getForestAmplitudes()
 # a vector left with one value: the forest keeps its two columns, one of
 # them zero, and its coefficients, and has them back with the vector
 expect_null(refusalOf(drawn$setForestBasis(2L, rep("treated", n))))
-expect_identical(drawn$data@bases[[2L]], cbind(rep(0, n), rep(1, n)))
+expect_identical(
+  dbarts:::dataBases(drawn$data)[[2L]],
+  cbind(rep(0, n), rep(1, n))
+)
 expect_identical(drawn$getForestAmplitudes(), before)
 expect_null(refusalOf(drawn$setForestBasis(2L, zc)))
-expect_identical(drawn$data@bases[[2L]], creationBlock)
+expect_identical(dbarts:::dataBases(drawn$data)[[2L]], creationBlock)
 expect_identical(drawn$getForestAmplitudes(), before)
 # a row at a level the forest lacks is refused; the same level declared and
 # on no row is passed by, and the recorded levels are creation's afterwards
@@ -1190,7 +1198,7 @@ expect_error(
 )
 declaredMore <- factor(zc2, levels = c("other", "treated", "control"))
 expect_null(refusalOf(drawn$setForestBasis(2L, declaredMore)))
-expect_identical(drawn$data@bases[[2L]], creationBlock[n:1L, ])
+expect_identical(dbarts:::dataBases(drawn$data)[[2L]], creationBlock[n:1L, ])
 expect_identical(drawn$data@basis.levels, list(NULL, c("control", "treated")))
 # a name is the forest's level character for character
 nearLevels <- ifelse(z == 1, "treated", "a")
@@ -1227,14 +1235,14 @@ expect_null(refusalOf(drawn$setForestBasis(2L, addNA(factor(zc)))))
 # is taken again and gives the block of creation
 withUnused <- factor(zc, levels = c("control", "never", "treated"))
 fromUnused <- swapSampler(withUnused)
-expect_identical(fromUnused$data@bases[[2L]], creationBlock)
+expect_identical(dbarts:::dataBases(fromUnused$data)[[2L]], creationBlock)
 expect_null(refusalOf(fromUnused$setForestBasis(2L, rev(withUnused))))
 expect_null(refusalOf(fromUnused$setForestBasis(2L, withUnused)))
-expect_identical(fromUnused$data@bases[[2L]], creationBlock)
+expect_identical(dbarts:::dataBases(fromUnused$data)[[2L]], creationBlock)
 # the sampler's own stored block is numbers, which a forest of levels
 # refuses: a caller keeps the factor it handed over
 expect_error(
-  drawn$setForestBasis(2L, drawn$data@bases[[2L]]),
+  drawn$setForestBasis(2L, dbarts:::dataBases(drawn$data)[[2L]]),
   sprintf(levelsText(quotedLevels[["character"]]), "basis"),
   fixed = TRUE
 )
@@ -1257,7 +1265,7 @@ expect_error(
   fixed = TRUE
 )
 expect_null(refusalOf(basisFirst$setForestBasis(1L, reversed)))
-expect_identical(basisFirst$data@bases[[1L]], creationBlock)
+expect_identical(dbarts:::dataBases(basisFirst$data)[[1L]], creationBlock)
 
 # --- predict, by name ---
 trainRows <- data.frame(x1, x2)
@@ -1355,7 +1363,7 @@ expect_identical(
 )
 expect_null(refusalOf(three$setForestBasis(3L, upperFirst)))
 expect_identical(
-  three$data@bases[[3L]],
+  dbarts:::dataBases(three$data)[[3L]],
   cbind(half2 == "lower", half2 == "upper") + 0
 )
 threeFit <- packaged(twoOfLevels)
@@ -1397,7 +1405,11 @@ for (how in c("copy", "reload", "new")) {
   expect_identical(sampler$getLeafPrior(2L)$multiplier, "factor", info = how)
   flippedRows <- factor(zc2, levels = c("treated", "control"))
   expect_null(refusalOf(sampler$setForestBasis(2L, flippedRows)), info = how)
-  expect_identical(sampler$data@bases[[2L]], creationBlock[n:1L, ], info = how)
+  expect_identical(
+    dbarts:::dataBases(sampler$data)[[2L]],
+    creationBlock[n:1L, ],
+    info = how
+  )
   expect_error(
     sampler$setForestBasis(2L, cbind(1 - z, z)),
     sprintf(levelsText(quotedLevels[["character"]]), "basis"),
@@ -1417,11 +1429,15 @@ for (how in c("copy", "reload", "new")) {
     if (!expectSampler(sampler, how)) {
       next
     }
-    expect_identical(sampler$data@bases, swapped$data@bases, info = how)
+    expect_identical(
+      dbarts:::dataBases(sampler$data),
+      dbarts:::dataBases(swapped$data),
+      info = how
+    )
     expect_identical(
       sampler$getLeafPrior(2L)$multiplier,
       engineWord[[dbarts:::forestBasisKind(
-        swapped$data@bases[[2L]],
+        dbarts:::dataBases(swapped$data)[[2L]],
         swapped$data@basis.levels[[2L]]
       )]],
       info = how
@@ -1448,11 +1464,11 @@ expect_null(attr(numericForest$state, "basisLevels"))
 donorAmplitudes <- donor$getForestAmplitudes()
 # rows: forest 1's one coefficient, then forest 2's in its own level order
 swapped <- donorAmplitudes[c(1L, 3L, 2L), , drop = FALSE]
-ownBlock <- recipient$data@bases[[2L]]
+ownBlock <- dbarts:::dataBases(recipient$data)[[2L]]
 expect_identical(ownBlock, unname(cbind(z, 1 - z)))
 expect_true(valueOf(recipient$setState(donor$state)))
 expect_identical(recipient$getForestAmplitudes(), swapped)
-expect_identical(recipient$data@bases[[2L]], ownBlock)
+expect_identical(dbarts:::dataBases(recipient$data)[[2L]], ownBlock)
 expect_identical(
   recipient$data@basis.levels,
   list(NULL, c("treated", "control"))
@@ -1727,13 +1743,13 @@ untouched <- plain()
 takesRows <- plain()
 rowsTwin <- plain()
 expect_null(refusalOf(takesRows$setData(levelsData)))
-withoutBases <- levelsData
+withoutBases <- dbarts:::engineData(levelsData)
 withoutBases@bases <- NULL
 withoutBases@basis.levels <- NULL
 withoutBases@basis.written <- NULL
 withoutBases@basis.scale <- NULL
 expect_null(refusalOf(rowsTwin$setData(withoutBases)))
-expect_null(takesRows$data@bases)
+expect_null(dbarts:::dataBases(takesRows$data))
 expect_null(takesRows$data@basis.levels)
 expect_null(takesRows$data@basis.written)
 expect_identical(takesRows$data, rowsTwin$data)
@@ -1776,8 +1792,8 @@ for (vector in list(factor(zc), zc, z == 1)) {
   swapped <- swapSampler(vector)
   expect_null(refusalOf(swapped$setForestBasis(2L, oneDim)), info = info)
   expect_identical(
-    swapped$data@bases,
-    swapSampler(vector)$data@bases,
+    dbarts:::dataBases(swapped$data),
+    dbarts:::dataBases(swapSampler(vector)$data),
     info = info
   )
   frame <- data.frame(y = y, x1 = x1)

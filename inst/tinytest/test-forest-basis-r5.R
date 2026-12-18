@@ -85,7 +85,10 @@ expect_error(
   "forest \"x[, 4L]\" multiplies one numeric column, and 'basis' gives it 2",
   fixed = TRUE
 )
-expect_identical(unname(firstThenSecond$data@bases[[1L]][, 1L]), other)
+expect_identical(
+  unname(dbarts:::dataBases(firstThenSecond$data)[[1L]][, 1L]),
+  other
+)
 
 secondThenFirst <- numericFirst()
 secondThenFirst$run(5L, 2L)
@@ -117,7 +120,7 @@ reloaded <- readRDS(persistedFile)
 unlink(persistedFile)
 # forces getPointer()'s transparent re-creation
 reloaded$getPointer()
-expect_identical(unname(reloaded$data@bases[[1L]][, 1L]), other)
+expect_identical(unname(dbarts:::dataBases(reloaded$data)[[1L]][, 1L]), other)
 expect_identical(reloaded$getForestAmplitudes(), restoredAmplitudes)
 # and a swap applied AFTER that restore keeps the restored values, which is
 # the half a reapply running after setState would lose
@@ -126,7 +129,7 @@ expect_identical(reloaded$getForestAmplitudes(), restoredAmplitudes)
 
 # $copy() carries the mirror too, on the same terms setForestWeights' does
 copied <- persisted$copy()
-expect_identical(unname(copied$data@bases[[1L]][, 1L]), other)
+expect_identical(unname(dbarts:::dataBases(copied$data)[[1L]][, 1L]), other)
 expect_identical(copied$getForestAmplitudes(), restoredAmplitudes)
 
 # --- the state block carries PER-FOREST WIDTHS, not just a total. q = (1, 2)
@@ -205,7 +208,7 @@ threeForests$storeState()
 fitScale <- threeForests$state[[1L]]$fit.scale
 scale <- fitScale[2L] - fitScale[1L]
 internalTrain <- (threeResult$train - (scale * 0.5 + fitScale[1L])) / scale
-bases <- threeForests$data@bases
+bases <- dbarts:::dataBases(threeForests$data)
 reconstructionError <- 0
 for (sampleNum in seq_len(ncol(threeResult$glue))) {
   amplitudes <- threeResult$glue[, sampleNum]
@@ -346,8 +349,8 @@ continuousFit <- dbarts(
   control = seededControlForestBasisR5(),
   n.trees = 25L
 )
-expect_equal(ncol(continuousFit$data@bases[[2L]]), 1L)
-expect_equal(continuousFit$data@bases[[2L]][, 1L], continuous)
+expect_equal(ncol(dbarts:::dataBases(continuousFit$data)[[2L]]), 1L)
+expect_equal(dbarts:::dataBases(continuousFit$data)[[2L]][, 1L], continuous)
 continuousResult <- continuousFit$run(5L, 3L)
 expect_equal(dim(continuousResult$glue), c(2L, 3L))
 expect_equal(nrow(continuousFit$getForestAmplitudes(2L)), 1L)
@@ -574,7 +577,7 @@ expect_error(
   pattern = "not finite"
 )
 expect_true(all(is.finite(direct$run(0L, 2L)$sigma)))
-expect_equal(ncol(direct$data@bases[[2L]]), 2L)
+expect_equal(ncol(dbarts:::dataBases(direct$data)[[2L]]), 2L)
 
 # --- edge bases: a factor level no kept row takes is no column at creation,
 # in every spelling, while setForestBasis keeps a level of the forest that
@@ -584,13 +587,15 @@ emptyLevel <- factor(z, levels = 0:2)
 # written as code, a level no kept row has is no column, as in lm()
 expect_identical(
   colnames(
-    dbarts(
-      x,
-      y,
-      forests = list(forest(), forest(basis = emptyLevel)),
-      control = seededControlForestBasisR5(),
-      n.trees = 25L
-    )$data@bases[[2L]]
+    dbarts:::dataBases(
+      dbarts(
+        x,
+        y,
+        forests = list(forest(), forest(basis = emptyLevel)),
+        control = seededControlForestBasisR5(),
+        n.trees = 25L
+      )$data
+    )[[2L]]
   ),
   c("emptyLevel0", "emptyLevel1")
 )
@@ -603,7 +608,10 @@ fromValue <- dbarts(
   n.trees = 25L
 )
 expect_identical(fromValue$data@basis.levels, list(NULL, c("0", "1")))
-expect_identical(fromValue$data@bases[[2L]], unname(cbind(1 - z, z)))
+expect_identical(
+  dbarts:::dataBases(fromValue$data)[[2L]],
+  unname(cbind(1 - z, z))
+)
 expect_error(
   dbarts(
     x,

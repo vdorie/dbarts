@@ -224,9 +224,9 @@ expect_equal(
   length(unname(model.response(model.frame(formulaBasis$data)))),
   keptBasis
 )
-expect_equal(nrow(formulaBasis$data@bases[[2L]]), keptBasis)
+expect_equal(nrow(dbarts:::dataBases(formulaBasis$data)[[2L]]), keptBasis)
 expect_equal(
-  formulaBasis$data@bases[[2L]][, 1L],
+  dbarts:::dataBases(formulaBasis$data)[[2L]][, 1L],
   zBasis[-droppedRow]
 )
 
@@ -238,13 +238,13 @@ formulaBasisMatrix <- dbarts::dbarts(
   control = basisControl,
   n.trees = 5L
 )
-expect_equal(nrow(formulaBasisMatrix$data@bases[[2L]]), keptBasis)
+expect_equal(nrow(dbarts:::dataBases(formulaBasisMatrix$data)[[2L]]), keptBasis)
 expect_equal(
-  unname(formulaBasisMatrix$data@bases[[2L]]),
+  unname(dbarts:::dataBases(formulaBasisMatrix$data)[[2L]]),
   unname(basisMatrix[-droppedRow, , drop = FALSE])
 )
 expect_identical(
-  colnames(formulaBasisMatrix$data@bases[[2L]]),
+  colnames(dbarts:::dataBases(formulaBasisMatrix$data)[[2L]]),
   colnames(stats::model.matrix(~ 0 + basisFactor))
 )
 

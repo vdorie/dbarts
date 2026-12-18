@@ -145,7 +145,7 @@ basisNoNote <- dbartsSpec(
   oNoNote,
   forests = list(forest(), forest(basis = d$w))
 )
-expect_identical(NROW(basisNoNote$data@bases[[2L]]), n - 2L)
+expect_identical(NROW(dbarts:::dataBases(basisNoNote$data)[[2L]]), n - 2L)
 
 # the stand-ins ---------------------------------------------------------------
 

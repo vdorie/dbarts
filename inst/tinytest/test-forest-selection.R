@@ -327,22 +327,31 @@ named <- fourForests()
 placed <- fourForests()
 named$setForestWeights(weights, forest = "scale(age)")
 placed$setForestWeights(weights, forest = 3L)
-expect_identical(named$forestWeights, placed$forestWeights)
-expect_identical(named$forestWeights[[3L]], weights)
-expect_true(all(vapply(named$forestWeights[-3L], is.null, NA)))
+forestWeightsOf <- function(sampler) {
+  labels <- dbarts:::forestColumnLabels(sampler$model)
+  lapply(labels, function(label) {
+    dbarts:::dataForestWeights(sampler$data, label)
+  })
+}
+expect_identical(forestWeightsOf(named), forestWeightsOf(placed))
+expect_identical(forestWeightsOf(named)[[3L]], weights)
+expect_true(all(vapply(forestWeightsOf(named)[-3L], is.null, NA)))
 named$setForestWeights(weights * 2, forest = "forest1")
-expect_identical(named$forestWeights[[3L]], weights)
-expect_identical(named$forestWeights[[1L]], weights * 2)
-before <- named$data@bases
+expect_identical(forestWeightsOf(named)[[3L]], weights)
+expect_identical(forestWeightsOf(named)[[1L]], weights * 2)
+before <- dbarts:::dataBases(named$data)
 swap <- frame$dose * 2
 named$setForestBasis("a", swap)
 placed$setForestBasis(1L, swap)
-expect_identical(named$data@bases, placed$data@bases)
-expect_identical(named$data@bases[-1L], before[-1L])
-expect_false(identical(named$data@bases[[1L]], before[[1L]]))
+expect_identical(
+  dbarts:::dataBases(named$data),
+  dbarts:::dataBases(placed$data)
+)
+expect_identical(dbarts:::dataBases(named$data)[-1L], before[-1L])
+expect_false(identical(dbarts:::dataBases(named$data)[[1L]], before[[1L]]))
 named$setForestBasis("I(dose / 30)", frame$dose * 3)
-expect_identical(named$data@bases[2:3], before[2:3])
-expect_equivalent(named$data@bases[[4L]][, 1L], frame$dose * 3)
+expect_identical(dbarts:::dataBases(named$data)[2:3], before[2:3])
+expect_equivalent(dbarts:::dataBases(named$data)[[4L]][, 1L], frame$dose * 3)
 
 # what a number or a string names that is not a forest, and what is refused
 # by kind

@@ -125,7 +125,7 @@ expect_equal(termHeld$getForestAmplitudes()[2:3, 1L], c(0, 1))
 heldOnNumber <- function(sampler, forest = 2L) {
   sampler$run(0L, 5L)
   widths <- vapply(
-    sampler$data@bases,
+    dbarts:::dataBases(sampler$data),
     function(block) if (is.null(block)) 1L else NCOL(block),
     0L
   )
@@ -554,7 +554,10 @@ expect_error(
   "forest \"factor(z)\" multiplies a factor with the levels '0', '1', and 'basis' gives it numbers",
   fixed = TRUE
 )
-expect_identical(swapped$data@bases, twin$data@bases)
+expect_identical(
+  dbarts:::dataBases(swapped$data),
+  dbarts:::dataBases(twin$data)
+)
 # the stored description too; the record of a basis written as code holds
 # the place its formula was written, which the two builds do not share
 describedBy <- function(sampler) {
@@ -579,7 +582,10 @@ expect_error(
   "forest \"factor(z)\" multiplies a factor with the levels '0', '1', and 'basis' gives it numbers",
   fixed = TRUE
 )
-expect_identical(swapped$data@bases, twin$data@bases)
+expect_identical(
+  dbarts:::dataBases(swapped$data),
+  dbarts:::dataBases(twin$data)
+)
 expect_identical(describedBy(swapped), describedBy(twin))
 # a held forest created without a basis takes none
 plainSwap <- heldSwap()
@@ -589,8 +595,11 @@ expect_error(
   fixed = TRUE
 )
 plainTwin <- heldSwap()
-expect_null(plainSwap$data@bases[[1L]])
-expect_identical(plainSwap$data@bases, plainTwin$data@bases)
+expect_null(dbarts:::dataBases(plainSwap$data)[[1L]])
+expect_identical(
+  dbarts:::dataBases(plainSwap$data),
+  dbarts:::dataBases(plainTwin$data)
+)
 expect_identical(describedBy(plainSwap), describedBy(plainTwin))
 expect_identical(plainSwap$run(0L, 5L), plainTwin$run(0L, 5L))
 expect_equal(plainSwap$getForestAmplitudes()[, 1L], c(1, 0, 1))
@@ -605,7 +614,7 @@ numericSwap <- dbarts(
 )
 numericSwap$setForestBasis(2L, x[, 3L])
 expect_identical(
-  unname(numericSwap$data@bases[[2L]]),
+  unname(dbarts:::dataBases(numericSwap$data)[[2L]]),
   unname(x[, 3L, drop = FALSE])
 )
 expect_error(
@@ -614,7 +623,7 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(
-  unname(numericSwap$data@bases[[2L]]),
+  unname(dbarts:::dataBases(numericSwap$data)[[2L]]),
   unname(x[, 3L, drop = FALSE])
 )
 swapped$setForestBasis(2L, factor(z))

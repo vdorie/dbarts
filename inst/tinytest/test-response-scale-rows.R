@@ -1606,7 +1606,7 @@ for (form in names(offsetForms)) {
   replaced <- caught(target$setData(replacement))
   expect_equal(length(replaced$warnings), 0L, info = form)
   expect_identical(model.weights(model.frame(target$data)), w, info = form)
-  expect_null(target$activeRows, info = form)
+  expect_null(dbarts:::dataActive(target$data), info = form)
   engineState <- target$state
   target$storeState()
   expect_identical(target$state, engineState, info = form)

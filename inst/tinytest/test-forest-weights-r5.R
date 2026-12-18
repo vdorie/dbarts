@@ -106,10 +106,11 @@ expect_error(
 # itself with the mirror switched off, not a weighted build against a
 # different plain build - that comparison is satisfied by the stored-state
 # difference alone and stays green even with reapplyForestWeights deleted.
-# Forcing forestWeights to list() right before the site under test fires its
-# own reapply isolates exactly that call: identical seeds and identical
+# Taking the weight's column out of the data right before the site under test
+# fires its own reapply isolates exactly that call: identical seeds and identical
 # starting state mean the only way the continuations can still differ is
 # whether the weight was actually reinstalled ---
+treatmentLabel <- dbarts:::forestColumnLabels(build()$model)[[2L]]
 buildWeighted <- function() {
   s <- build()
   s$setForestWeights(2L, wt)
@@ -133,7 +134,8 @@ saveRDS(buildWeighted(), weightedFile)
 mirrorOn <- readRDS(weightedFile)
 mirrorOff <- readRDS(weightedFile)
 unlink(weightedFile)
-mirrorOff$forestWeights <- list() # before either copy's first engine access
+# before either copy's first engine access
+dbarts:::dataForestWeights(mirrorOff$dataHeld, treatmentLabel) <- NULL
 expect_false(identical(
   mirrorOn$run(0L, 1L)$train,
   mirrorOff$run(0L, 1L)$train
@@ -141,16 +143,15 @@ expect_false(identical(
 
 # site 2: setState()'s own reapply, reached with a pointer that never went
 # invalid - no serialization here at all - which isolates that call from the
-# getPointer branch exercised above. The field is written directly (as
-# forestWeights stores it, 1-based via a hole at index 1) rather than through
-# setForestWeights: that method's own C-level install would stick on an
-# already-valid pointer regardless of the field, since setState touches
+# getPointer branch exercised above. The column is written directly rather
+# than through setForestWeights: that method's own C-level install would stick
+# on an already-valid pointer regardless of the column, since setState touches
 # trees/sigma/k/leaf scale/shape/latents/residual df and nothing about
 # a forest weight buffer - so a real pre-install would confound this
 # comparison rather than isolate setState's reapply call
 donorState <- buildWeighted()$state
 stateMirrorOn <- build()
-stateMirrorOn$forestWeights <- list(NULL, wt)
+dbarts:::dataForestWeights(stateMirrorOn$dataHeld, treatmentLabel) <- wt
 stateMirrorOff <- build()
 stateMirrorOn$setState(donorState)
 stateMirrorOff$setState(donorState)
@@ -160,24 +161,27 @@ expect_false(identical(
 ))
 
 # site 3: $copy(), which builds the dupe through a plain $new + $setState
-# that on its own would reapply the dupe's still-empty forestWeights field.
+# that on its own would reapply the dupe's still-empty column.
 # A copy's dupe is always a FRESH pointer (state round trips restore tree
 # structure, sigma, and the like, never a chain's rng stream position -
 # see inst/common/stateContinuation.R - so a copy's continuation is not
 # comparable to the live original's own continuation regardless of forest
 # weights). The comparable pair is instead two sources sharing the SAME
-# donor state and differing only in forestWeights, each then copied: both
+# donor state and differing only in the weight's column, each then copied: both
 # dupes are equally fresh pointers, so the only remaining difference is
 # whichever weight $copy() reapplied
 donor <- buildWeighted()
 origOn <- build()
 origOn$setState(donor$state)
-origOn$forestWeights <- list(NULL, wt)
+dbarts:::dataForestWeights(origOn$dataHeld, treatmentLabel) <- wt
 origOff <- build()
 origOff$setState(donor$state)
 dupeOn <- origOn$copy()
 dupeOff <- origOff$copy()
-expect_identical(dupeOn$forestWeights, origOn$forestWeights)
+expect_identical(
+  dbarts:::dataForestWeights(dupeOn$data, treatmentLabel),
+  dbarts:::dataForestWeights(origOn$data, treatmentLabel)
+)
 expect_false(identical(
   dupeOn$run(0L, 1L)$train,
   dupeOff$run(0L, 1L)$train

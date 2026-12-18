@@ -72,9 +72,9 @@ publicResult <- publicSampler$run(0L, 10L)
 # and the level indicators the factor basis expanded to are the ones the slot
 # takes, forest by forest - the first forest declaring none
 expect_true(inherits(publicSampler, "dbartsSampler"))
-expect_null(publicSampler$data@bases[[1L]])
+expect_null(dbarts:::dataBases(publicSampler$data)[[1L]])
 expect_equal(
-  publicSampler$data@bases[[2L]],
+  dbarts:::dataBases(publicSampler$data)[[2L]],
   cbind("factor(z)0" = 1 - as.double(z), "factor(z)1" = as.double(z))
 )
 expect_true(all(is.finite(publicResult$train)))
@@ -94,7 +94,7 @@ swappedSampler <- dbarts(
   n.trees = 50L
 )
 expect_equal(
-  swappedSampler$data@bases[[2L]],
+  dbarts:::dataBases(swappedSampler$data)[[2L]],
   cbind(
     "factor(z, levels = c(1, 0))1" = as.double(z),
     "factor(z, levels = c(1, 0))0" = 1 - as.double(z)
@@ -325,7 +325,7 @@ valueBesideData <- function(value, ...) {
   )
 }
 subsetData <- valueBesideData(zFactor, subset = 1:100)$data
-expect_equal(unname(subsetData@bases[[2L]]), zBasis[1:100, ])
+expect_equal(unname(dbarts:::dataBases(subsetData)[[2L]]), zBasis[1:100, ])
 expect_error(
   valueBesideData(cbind(NA_real_, 1)),
   "forest 2's 'basis' has 1 row where the data were handed",
@@ -431,7 +431,7 @@ subsetForests <- dbarts(
   n.trees = 50L
 )
 expect_equal(
-  subsetForests$data@bases[[2L]],
+  dbarts:::dataBases(subsetForests$data)[[2L]],
   structure(
     zBasis[1:100, ],
     dimnames = list(NULL, c("factor(z)0", "factor(z)1"))
@@ -765,8 +765,8 @@ threeForests <- dbarts(
   control = control,
   n.trees = 50L
 )
-expect_equal(length(threeForests$data@bases), 3L)
-expect_equal(ncol(threeForests$data@bases[[3L]]), 1L)
+expect_equal(length(dbarts:::dataBases(threeForests$data)), 3L)
+expect_equal(ncol(dbarts:::dataBases(threeForests$data)[[3L]]), 1L)
 expect_equal(nrow(threeForests$getForestAmplitudes(3L)), 1L)
 expect_equal(dim(threeForests$run(0L, 3L)$glue), c(4L, 3L, 2L))
 
@@ -778,7 +778,7 @@ continuousBasis <- dbarts(
   control = control,
   n.trees = 50L
 )
-expect_equal(ncol(continuousBasis$data@bases[[2L]]), 1L)
+expect_equal(ncol(dbarts:::dataBases(continuousBasis$data)[[2L]]), 1L)
 expect_equal(nrow(continuousBasis$getForestAmplitudes(2L)), 1L)
 
 # a factor wider than two levels is refused, a forest having two levels or
@@ -1163,6 +1163,7 @@ expect_error(
   "no basis forest was configured"
 )
 strippedTreatment <- resolved
+strippedTreatment$data <- dbarts:::engineData(strippedTreatment$data)
 strippedTreatment$data@bases <- NULL
 strippedTreatment$data@basis.levels <- NULL
 expect_error(
@@ -1276,7 +1277,7 @@ firstForestSpecBuild <- dbartsSpec(
   )
 )
 expect_equal(
-  firstForestSpecBuild$data@bases[[1L]],
+  dbarts:::dataBases(firstForestSpecBuild$data)[[1L]],
   structure(zBasis, dimnames = list(NULL, c("factor(z)0", "factor(z)1")))
 )
 # the K = 1 route reaches the pre-existing "needs at least two forests"

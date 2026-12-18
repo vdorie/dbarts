@@ -431,7 +431,7 @@ live$setForest(3L, sd = 0.3)
 lines <- dbarts:::forestPriorLines(
   live$getLeafPrior(),
   c("x1", "x2", "x3", "z"),
-  live$data@bases,
+  dbarts:::dataBases(live$data),
   unit = 1,
   shares = shares(live)
 )

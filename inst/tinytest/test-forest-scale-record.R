@@ -215,7 +215,7 @@ latent <- dbarts(
 )
 expectRule(latent, sd(dose[w > 0]), info = "probit")
 expect_identical(model.weights(model.frame(latent$data)), w)
-expect_null(latent$activeRows)
+expect_null(dbarts:::dataActive(latent$data))
 latentBefore <- readingOf(latent)
 latent$setActiveRows(rep(TRUE, n))
 expect_identical(readingOf(latent), latentBefore)
@@ -941,7 +941,7 @@ expect_error(
 )
 # and the same through a creation from a data object whose record is cleared
 for (name in names(constants)) {
-  edited <- original$data
+  edited <- dbarts:::engineData(original$data)
   edited@bases[[2L]] <- matrix(constants[[name]], ncol = 1L)
   edited@basis.scale <- NULL
   expect_error(
@@ -977,7 +977,7 @@ alternating <- rep(c(-1, 1), length.out = n)
 tied <- function(times) 1 + times * 2^-26 * alternating
 for (times in c(0.9, 1.1)) {
   column <- tied(times)
-  edited <- original$data
+  edited <- dbarts:::engineData(original$data)
   edited@bases[[2L]] <- matrix(column, ncol = 1L)
   edited@basis.scale <- NULL
   if (times < 1) {

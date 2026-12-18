@@ -906,8 +906,8 @@ rowsInOf <- function(s) {
   if (!is.null(model.frame(s$data)[["(weights)"]])) {
     rows <- rows & model.frame(s$data)[["(weights)"]] != 0
   }
-  if (!is.null(s$activeRows)) {
-    rows <- rows & s$activeRows != 0
+  if (!is.null(dbarts:::dataActive(s$data))) {
+    rows <- rows & dbarts:::dataActive(s$data) != 0
   }
   rows
 }
@@ -2268,7 +2268,7 @@ expectRecord(
 # of it keeps the rows of weight 0 out, and a derivation reads the rows in
 s <- make("probit", w)
 s$setData(s$data, updateStandardization = TRUE)
-expect_null(s$activeRows)
+expect_null(dbarts:::dataActive(s$data))
 expect_identical(model.frame(s$data)[["(weights)"]], w)
 expectRecord(s, literal(x1, inRows), "probit, its own data object")
 
@@ -2716,7 +2716,7 @@ for (setter in c("setWeights", "setActiveRows")) {
   # NA and a string are refused, nothing installed
   for (value in list(NA, "1")) {
     weights <- model.frame(s$data)[["(weights)"]]
-    active <- s$activeRows
+    active <- dbarts:::dataActive(s$data)
     expect_error(
       setterOf(s, setter)(a, updateStandardization = value),
       "'updateStandardization' must be TRUE or FALSE",
@@ -2724,7 +2724,7 @@ for (setter in c("setWeights", "setActiveRows")) {
       info = setter
     )
     expect_identical(model.frame(s$data)[["(weights)"]], weights, info = setter)
-    expect_identical(s$activeRows, active, info = setter)
+    expect_identical(dbarts:::dataActive(s$data), active, info = setter)
   }
 }
 s <- make(weights = w, leaf.prior = leafPriorOf(FALSE), updateState = FALSE)
@@ -2864,7 +2864,7 @@ for (kind in c("gaussian", "probit")) {
     invisible(s$run(5L, 5L))
     invisible(twin$run(5L, 5L))
     weights <- model.frame(s$data)[["(weights)"]]
-    active <- s$activeRows
+    active <- dbarts:::dataActive(s$data)
     before <- recordOf(s)
     expect_error(
       setterOf(s, setter)(wCall, updateStandardization = TRUE),
@@ -2881,7 +2881,7 @@ for (kind in c("gaussian", "probit")) {
       info = info
     )
     expect_identical(model.frame(s$data)[["(weights)"]], weights, info = info)
-    expect_identical(s$activeRows, active, info = info)
+    expect_identical(dbarts:::dataActive(s$data), active, info = info)
     expect_identical(recordOf(s), before, info = info)
     expect_identical(sweeps(s, 3L), sweeps(twin, 3L), info = info)
   }
@@ -2983,7 +2983,7 @@ record <- recordOf(s)
 predicted <- s$predict(x)
 s$storeState()
 for (route in list(s$copy(), reloadOf(s))) {
-  expect_identical(route$activeRows, passes[[length(passes)]])
+  expect_identical(dbarts:::dataActive(route$data), passes[[length(passes)]])
   expect_identical(recordOf(route), record)
   expect_identical(readerOf(route), record)
   expect_equal(route$predict(x), predicted, tolerance = 1e-12)

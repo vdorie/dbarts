@@ -103,17 +103,17 @@ s2 <- dbarts(
   control = ctl,
   seed = 3L
 )
-expect_identical(length(s2$data@bases), 2L)
+expect_identical(length(dbarts:::dataBases(s2$data)), 2L)
 oneForest <- dbarts(s2$data, n.trees = 5L, control = ctl, seed = 3L)
 expect_identical(length(oneForest$model@forests), 1L)
-expect_null(oneForest$data@bases)
+expect_null(dbarts:::dataBases(oneForest$data))
 expect_identical(draws(oneForest), fitDraws(y ~ x1 + x2, d))
 plainTwo <- list(forest(n.trees = 4L), forest(n.trees = 3L))
 twoPlain <- function(data) {
   sampler <- dbarts(data, forests = plainTwo, control = ctl, seed = 3L)
   list(
     vapply(sampler$model@forests, methods::slot, 1L, "n.trees"),
-    all(vapply(sampler$data@bases, is.null, NA)),
+    all(vapply(dbarts:::dataBases(sampler$data), is.null, NA)),
     draws(sampler)
   )
 }
@@ -127,7 +127,7 @@ byStated <- {
   )
   list(
     vapply(sampler$model@forests, methods::slot, 1L, "n.trees"),
-    all(vapply(sampler$data@bases, is.null, NA)),
+    all(vapply(dbarts:::dataBases(sampler$data), is.null, NA)),
     draws(sampler)
   )
 }
@@ -198,7 +198,10 @@ kept <- dbarts(
   sigest = 0.3
 )
 expect_identical(dbarts:::dataBasisScale(kept$data)[[2L]], recorded)
-expect_identical(kept$data@bases[[2L]], s3$data@bases[[2L]])
+expect_identical(
+  dbarts:::dataBases(kept$data)[[2L]],
+  dbarts:::dataBases(s3$data)[[2L]]
+)
 # the swapped column in force under the recorded prior, as a sampler made from
 # the swapped one's model and data runs it
 expect_identical(
@@ -215,8 +218,14 @@ moved <- dbarts(
 )
 expect_identical(dbarts:::dataBasisScale(moved$data)[[3L]], recorded)
 expect_null(dbarts:::dataBasisScale(moved$data)[[2L]])
-expect_identical(moved$data@bases[[3L]], s3$data@bases[[2L]])
-expect_identical(moved$data@bases[[2L]], s3$data@bases[[3L]])
+expect_identical(
+  dbarts:::dataBases(moved$data)[[3L]],
+  dbarts:::dataBases(s3$data)[[2L]]
+)
+expect_identical(
+  dbarts:::dataBases(moved$data)[[2L]],
+  dbarts:::dataBases(s3$data)[[3L]]
+)
 
 # ---- D5: at the matrix interface a name reads the matrix's column ----
 x2 <- rev(d$x2)

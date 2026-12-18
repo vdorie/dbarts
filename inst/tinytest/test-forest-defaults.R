@@ -148,9 +148,12 @@ for (index in seq_along(plainSecond)) {
     lapply(second$model@forests, slot, "vars"),
     rev(lapply(first$model@forests, slot, "vars"))
   )
-  expect_identical(unname(second$data@bases), rev(unname(first$data@bases)))
-  expect_null(second$data@bases[[2L]])
-  expect_identical(dim(second$data@bases[[1L]]), c(n, 1L))
+  expect_identical(
+    unname(dbarts:::dataBases(second$data)),
+    rev(unname(dbarts:::dataBases(first$data)))
+  )
+  expect_null(dbarts:::dataBases(second$data)[[2L]])
+  expect_identical(dim(dbarts:::dataBases(second$data)[[1L]]), c(n, 1L))
   # the leaf prior's size is on the plain forest wherever it stands
   expect_identical(second$getLeafPrior(2L)$prior.sd.of, "forest")
   expect_identical(
@@ -170,14 +173,14 @@ copied <- second$copy()
 expect_identical(copied$model@forests, second$model@forests)
 expect_identical(dim(copied$run(0L, 3L)$forestFits), c(n, 2L, 3L))
 second$setForestBasis(1L, age)
-expect_identical(second$data@bases[[1L]][, 1L], age)
-expect_null(second$data@bases[[2L]])
+expect_identical(dbarts:::dataBases(second$data)[[1L]][, 1L], age)
+expect_null(dbarts:::dataBases(second$data)[[2L]])
 expect_error(
   second$setForestBasis(2L, dose),
   "'basis' gives forest 2 a basis, and forest 2 was created without one",
   fixed = TRUE
 )
-expect_null(second$data@bases[[2L]])
+expect_null(dbarts:::dataBases(second$data)[[2L]])
 expect_true(all(is.finite(second$run(0L, 3L)$train)))
 # and a fit of a basis forest beside a plain one predicts: at the training
 # rows, the training fit
@@ -811,7 +814,10 @@ for (door in names(heldDoors)) {
       # with the hold dropped the model is created
       if (row$drawn) {
         drawn <- heldDoors[[door]](row[[1L]], 0L)
-        expect_identical(length(drawn$data@bases), length(row[[1L]]))
+        expect_identical(
+          length(dbarts:::dataBases(drawn$data)),
+          length(row[[1L]])
+        )
       }
     }
   }

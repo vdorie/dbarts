@@ -63,7 +63,7 @@ expect_true(glue[2L, 1L] != glue[3L, 1L])
 # drawn under its prior until a row returns. Creation refuses such a column
 zeroBasis <- cbind(rep(1, n), rep(0, n))
 bcSampler$setForestBasis(2L, factor(rep(0, n), levels = 0:1))
-expect_identical(unname(bcSampler$data@bases[[2L]]), zeroBasis)
+expect_identical(unname(dbarts:::dataBases(bcSampler$data)[[2L]]), zeroBasis)
 expect_true(all(is.finite(bcSampler$run(0L, 2L)$train)))
 expect_true(all(is.finite(bcSampler$getForestAmplitudes())))
 bcSampler$setForestBasis(2L, factor(rep(c(0, 1), length.out = n)))
@@ -87,7 +87,10 @@ onNumber <- dbarts(
   n.trees = 5L
 )
 onNumber$setForestBasis(2L, ~ rep(0, n))
-expect_identical(unname(onNumber$data@bases[[2L]]), matrix(0, n, 1L))
+expect_identical(
+  unname(dbarts:::dataBases(onNumber$data)[[2L]]),
+  matrix(0, n, 1L)
+)
 expect_true(all(is.finite(onNumber$run(0L, 2L)$train)))
 bcSampler$setForestBasis(2L, ~ factor(z))
 

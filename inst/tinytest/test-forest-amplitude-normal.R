@@ -366,7 +366,7 @@ indexValue <- eval(
   indexExpression[[3L]],
   list(
     calibration = sampler$getLeafPrior(2L),
-    basis = sampler$data@bases[[2L]]
+    basis = dbarts:::dataBases(sampler$data)[[2L]]
   )
 )
 # the coefficients' draw from their prior times one tree at the prior's scale:
@@ -853,7 +853,7 @@ local({
     n.cuts = 20L,
     control = ctl()
   )
-  expect_identical(colnames(sampler$data@bases[[2L]]), "normal")
+  expect_identical(colnames(dbarts:::dataBases(sampler$data)[[2L]]), "normal")
   expect_true("normal" %in% colnames(dbarts:::dataPredictors(sampler$data)))
 })
 

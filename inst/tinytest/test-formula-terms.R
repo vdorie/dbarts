@@ -109,7 +109,11 @@ expectSameForest <- function(formulaA, formulaB, ...) {
     attr(storedTerms(fitB), "term.labels"),
     info = info
   )
-  expect_identical(fitA$fit$data@bases, fitB$fit$data@bases, info = info)
+  expect_identical(
+    dbarts:::dataBases(fitA$fit$data),
+    dbarts:::dataBases(fitB$fit$data),
+    info = info
+  )
   expect_identical(forestRecords(fitA), forestRecords(fitB), info = info)
   expect_identical(fitA$yhat.train, fitB$yhat.train, info = info)
   expect_identical(fitA$sigma, fitB$sigma, info = info)
@@ -205,7 +209,7 @@ for (case in crossed) {
   }
   rewritten <- fit(written)
   expect_equal(
-    rewritten$fit$data@bases[[2L]],
+    dbarts:::dataBases(rewritten$fit$data)[[2L]],
     matrix(as.double(case[[3L]]), n),
     check.attributes = FALSE,
     info = case[[2L]]
@@ -894,8 +898,8 @@ swapped <- expectSameForest(
   y ~ x1 + x2 + forest(x1, basis = ~z)
 )
 expect_identical(splitsOn(swapped), list(c("x1", "x2"), "x1"))
-expect_null(swapped$fit$data@bases[[1L]])
-expect_identical(dim(swapped$fit$data@bases[[2L]]), c(n, 1L))
+expect_null(dbarts:::dataBases(swapped$fit$data)[[1L]])
+expect_identical(dim(dbarts:::dataBases(swapped$fit$data)[[2L]]), c(n, 1L))
 # its terms are the first of the fit's predictors
 expectSameForest(
   y ~ forest(x2, basis = ~z) + forest(x1 + x2),
@@ -914,7 +918,7 @@ between <- expectSameForest(
 )
 expect_identical(splitsOn(between), list(c("x1", "x2"), "x1", "x2"))
 expect_identical(
-  lapply(between$fit$data@bases, dim),
+  lapply(dbarts:::dataBases(between$fit$data), dim),
   list(NULL, c(n, 1L), c(n, 2L))
 )
 # predict rebuilds each forest's basis by the forest's position; where every
@@ -1182,7 +1186,7 @@ allMultiplied <- function(..., n.trees = NULL) {
 }
 engineTreeCounts <- function(sampler) {
   vapply(
-    seq_along(sampler$data@bases),
+    seq_along(dbarts:::dataBases(sampler$data)),
     function(index) {
       dbarts:::bartcoreForestTreeCount(sampler$getPointer(), index - 1L)
     },
@@ -1211,7 +1215,7 @@ expect_identical(
 )
 expect_identical(lapply(written$model@forests, slot, "vars"), list(1L, 2L))
 expect_identical(
-  written$data@bases,
+  dbarts:::dataBases(written$data),
   list(
     matrix(a, n, 1L, dimnames = list(NULL, "a")),
     matrix(b, n, 1L, dimnames = list(NULL, "b"))
@@ -1221,7 +1225,10 @@ expect_identical(
   lapply(written$model@forests, slot, "vars"),
   lapply(listed$model@forests, slot, "vars")
 )
-expect_identical(written$data@bases, listed$data@bases)
+expect_identical(
+  dbarts:::dataBases(written$data),
+  dbarts:::dataBases(listed$data)
+)
 writtenRun <- written$run(0L, 20L)
 listedRun <- listed$run(0L, 20L)
 expect_identical(writtenRun$train, listedRun$train)
@@ -1238,7 +1245,10 @@ expect_identical(
   forestParamsOf(reversed$model),
   rev(forestParamsOf(written$model))
 )
-expect_identical(reversed$data@bases, rev(written$data@bases))
+expect_identical(
+  dbarts:::dataBases(reversed$data),
+  rev(dbarts:::dataBases(written$data))
+)
 expect_false(identical(reversed$run(0L, 20L)$train, writtenRun$train))
 # a count on the control has no forest to be the count of
 expect_error(
@@ -1268,12 +1278,16 @@ refuses(
 # a 'forests' list beside a data object built beforehand reads its frame
 dd <- dbarts::dbartsData(y ~ x1 + x2, d)
 expect_identical(
-  dbarts:::dbarts(dd, forests = list(forest(), forest(basis = ~z)))$data@bases,
-  dbarts:::dbarts(
-    y ~ x1 + x2,
-    d,
-    forests = list(forest(), forest(basis = ~z))
-  )$data@bases
+  dbarts:::dataBases(
+    dbarts:::dbarts(dd, forests = list(forest(), forest(basis = ~z)))$data
+  ),
+  dbarts:::dataBases(
+    dbarts:::dbarts(
+      y ~ x1 + x2,
+      d,
+      forests = list(forest(), forest(basis = ~z))
+    )$data
+  )
 )
 # the forests of a model are written one way in one call
 expect_error(

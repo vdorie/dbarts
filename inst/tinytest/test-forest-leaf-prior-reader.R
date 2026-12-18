@@ -119,7 +119,7 @@ expect_true(is(heldPrior$amplitude, "dbartsFixedPrior"))
 
 # --- through the engine: each forest's own scale is its sd ---
 expectEngine <- function(sampler, info) {
-  for (f in seq_along(sampler$data@bases)) {
+  for (f in seq_along(dbarts:::dataBases(sampler$data))) {
     prior <- sampler$getLeafPrior(f)
     where <- paste(info, f)
     if (is(prior$leaf.prior, "dbartsLeafPrior")) {

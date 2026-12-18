@@ -65,7 +65,7 @@ noSubset <- dbarts(
   control = seededControlForestBasisSubset(),
   n.trees = 5L
 )
-expect_equal(dim(noSubset$data@bases[[2L]]), c(n, 2L))
+expect_equal(dim(dbarts:::dataBases(noSubset$data)[[2L]]), c(n, 2L))
 
 ## --- (ii) subset present, basis at the FULL data's row count: now works,
 ## matching a fit of the manually pre-subset data and basis -----------------
@@ -78,7 +78,7 @@ subsetFull <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  subsetFull$data@bases[[2L]],
+  dbarts:::dataBases(subsetFull$data)[[2L]],
   named(zBasis[idx, ], c("zFactor0", "zFactor1"))
 )
 # the same basis handed over as a value is cut the same way
@@ -90,7 +90,7 @@ subsetValue <- dbarts(
   control = seededControlForestBasisSubset(),
   n.trees = 5L
 )
-expect_identical(subsetValue$data@bases[[2L]], zBasis[idx, ])
+expect_identical(dbarts:::dataBases(subsetValue$data)[[2L]], zBasis[idx, ])
 expect_identical(
   subsetValue$run(0L, 4L)$train,
   dbarts(
@@ -147,7 +147,7 @@ formulaNoSubset <- dbarts(
   control = seededControlForestBasisSubset(),
   n.trees = 5L
 )
-expect_equal(dim(formulaNoSubset$data@bases[[2L]]), c(n, 2L))
+expect_equal(dim(dbarts:::dataBases(formulaNoSubset$data)[[2L]]), c(n, 2L))
 
 # subset present, the formula evaluates against the full data by
 # construction: now works, matching the manual pre-subset fit
@@ -160,7 +160,7 @@ formulaSubset <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  formulaSubset$data@bases[[2L]],
+  dbarts:::dataBases(formulaSubset$data)[[2L]],
   named(zBasis[idx, ], c("factor(z)0", "factor(z)1"))
 )
 manualFormula <- dbarts(
@@ -200,7 +200,7 @@ termFit <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  termFit$data@bases[[2L]],
+  dbarts:::dataBases(termFit$data)[[2L]],
   matrix(as.double(z[idx]), dimnames = list(NULL, "z"))
 )
 expect_error(
@@ -226,7 +226,7 @@ xyFull <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  xyFull$data@bases[[2L]],
+  dbarts:::dataBases(xyFull$data)[[2L]],
   named(zBasis[idx, ], c("zFactor0", "zFactor1"))
 )
 expect_error(
@@ -264,7 +264,10 @@ subsetObject <- function(value, rows = idx) {
   )
 }
 directFull <- subsetObject(zFactor)
-expect_identical(unname(directFull$data@bases[[2L]]), zBasis[idx, ])
+expect_identical(
+  unname(dbarts:::dataBases(directFull$data)[[2L]]),
+  zBasis[idx, ]
+)
 
 ## a basis at the SUBSET's row count instead is refused by name, naming the
 ## forest and both counts - the same message dbarts(forests = ) gives
@@ -284,9 +287,12 @@ equalCountForests <- dbarts(
   control = seededControlForestBasisSubset(),
   n.trees = 5L
 )
-expect_identical(unname(equalCountDirect@bases[[2L]]), zBasis[recycled, ])
 expect_identical(
-  equalCountForests$data@bases[[2L]],
+  unname(dbarts:::dataBases(equalCountDirect)[[2L]]),
+  zBasis[recycled, ]
+)
+expect_identical(
+  dbarts:::dataBases(equalCountForests$data)[[2L]],
   named(zBasis[recycled, ], c("zFactor0", "zFactor1"))
 )
 

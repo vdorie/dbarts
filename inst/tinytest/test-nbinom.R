@@ -237,7 +237,7 @@ expect_identical(model.frame(samplerW1$data)[["(weights)"]], rep(1, n))
 mask01 <- rep_len(c(1, 1, 0), n)
 samplerMask <- dbarts(x, y, family = "nbinom", weights = mask01)
 expect_identical(model.frame(samplerMask$data)[["(weights)"]], mask01)
-expect_null(samplerMask$activeRows)
+expect_null(dbarts:::dataActive(samplerMask$data))
 fitMask <- bart(
   x,
   y,

@@ -296,7 +296,7 @@ expect_identical(
 )
 expect_identical(priorOf(oneIn), before)
 expect_identical(recordOf(oneIn), before$basis.scale)
-expect_identical(oneIn$data@bases[[3L]][, 1L], far)
+expect_identical(dbarts:::dataBases(oneIn$data)[[3L]][, 1L], far)
 # said once: a second keep, of either kind, is silent
 expect_identical(
   keptText(oneIn$setForestBasis(3L, dose, updateBasisScale = TRUE)),
@@ -333,7 +333,7 @@ expect_identical(
   )
 )
 expect_identical(priorOf(constant), before)
-expect_identical(constant$data@bases[[3L]][, 1L], flat)
+expect_identical(dbarts:::dataBases(constant$data)[[3L]][, 1L], flat)
 # a column of zeros, as a plain swap takes it
 zeros <- threeForests(dose)
 keptWarnings <- 0L

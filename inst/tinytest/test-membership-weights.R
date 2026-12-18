@@ -48,7 +48,7 @@ for (family in c("probit", "ordinal")) {
   swapped <- sampler(y, family, weights = a)
   swapped$setData(swapped$data)
   expect_identical(model.weights(model.frame(swapped$data)), a, info = family)
-  expect_null(swapped$activeRows, info = family)
+  expect_null(dbarts:::dataActive(swapped$data), info = family)
   byMask <- sampler(y, family)
   byMask$setData(dbarts::dbartsData(x, y))
   byMask$setActiveRows(a)
@@ -61,7 +61,7 @@ for (family in c("probit", "ordinal")) {
   reference <- trainDraws(composed)
   weightsFirst <- sampler(y, family, weights = a)
   weightsFirst$setActiveRows(b)
-  expect_identical(weightsFirst$activeRows, b, info = family)
+  expect_identical(dbarts:::dataActive(weightsFirst$data), b, info = family)
   expect_identical(trainDraws(weightsFirst), reference, info = family)
   maskFirst <- sampler(y, family)
   maskFirst$setActiveRows(b)
@@ -172,7 +172,7 @@ nbinomPair <- function(y, weights) {
 }
 pair <- nbinomPair(y.count, a)
 expect_identical(model.weights(model.frame(pair$weighted$data)), a)
-expect_null(pair$weighted$activeRows)
+expect_null(dbarts:::dataActive(pair$weighted$data))
 expect_identical(trainDraws(pair$weighted), trainDraws(pair$masked))
 rm(pair)
 

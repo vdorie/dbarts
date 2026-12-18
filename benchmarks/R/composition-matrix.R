@@ -760,7 +760,7 @@ mutate <- list(
     mask <- c(rep(1, nr - 1L), 0)
     s$setActiveRows(mask)
     effect(
-      identical(as.numeric(s$activeRows), mask),
+      identical(as.numeric(dbarts:::dataActive(s$data)), mask),
       "mask held by the sampler"
     )
   },

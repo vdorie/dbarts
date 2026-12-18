@@ -119,7 +119,7 @@ packaged <- function(sampler) {
     TRUE
   )
 }
-basisOf <- function(sampler) sampler$data@bases[[2L]]
+basisOf <- function(sampler) dbarts:::dataBases(sampler$data)[[2L]]
 draws <- function(sampler) {
   run <- sampler$run(0L, 10L)
   list(run$train, run$sigma, sampler$getForestAmplitudes())
@@ -523,7 +523,11 @@ for (text in fitted) {
   # a fit stores the factor for a forest of levels, so the columns are read
   # through its entry, and their names on the kept sampler's block
   stored <- bartFit(text)
-  expect_identical(stored$fit$data@bases[[2L]], expected, info = text)
+  expect_identical(
+    dbarts:::dataBases(stored$fit$data)[[2L]],
+    expected,
+    info = text
+  )
   expect_identical(
     unname(dbarts:::storedBasisBlock(stored$bases[[2L]])),
     unname(expected),
@@ -999,7 +1003,11 @@ for (text in rebuilt) {
       info = info
     )
     # at the fitted rows it is the basis the fit used
-    expect_equal(replayed(fit, frame), fit$fit$data@bases[[2L]], info = info)
+    expect_equal(
+      replayed(fit, frame),
+      dbarts:::dataBases(fit$fit$data)[[2L]],
+      info = info
+    )
     # and predict uses it: the same as the basis rebuilt by hand from the new
     # rows and handed over, a forest of levels being handed the levels
     handed <- if (text %in% c("factor(z)", "g", "zl")) {
@@ -1054,7 +1062,10 @@ unseen$g[2L] <- "new"
 expect_error(predict(levelFit, unseen), "new")
 droppedFit <- bartFit("g3", subset = noW)
 expect_identical(levels(droppedFit$bases[[2L]]), c("u", "v"))
-expect_identical(colnames(droppedFit$fit$data@bases[[2L]]), c("g3u", "g3v"))
+expect_identical(
+  colnames(dbarts:::dataBases(droppedFit$fit$data)[[2L]]),
+  c("g3u", "g3v")
+)
 expect_identical(
   replayed(droppedFit, newRows),
   atNewRows("g3", newRows)[, 1:2, drop = FALSE]
@@ -1072,7 +1083,10 @@ ordered <- frame
 ordered$h <- factor(frame$g, levels = c("v", "u"))
 orderFit <- bartFit("h", ordered)
 expect_identical(levels(orderFit$bases[[2L]]), c("v", "u"))
-expect_identical(colnames(orderFit$fit$data@bases[[2L]]), c("hv", "hu"))
+expect_identical(
+  colnames(dbarts:::dataBases(orderFit$fit$data)[[2L]]),
+  c("hv", "hu")
+)
 reordered <- newRows
 reordered$g <- c("v", "u", "u", "u", "v", "u", "v", "u", "v")
 inFitOrder <- cbind(
@@ -1460,12 +1474,12 @@ for (door in names(subsetDoors)) {
     )
     # the basis of exactly the fit's rows, in the fit's order
     expect_identical(
-      as.vector(sampler$data@bases[[2L]]),
+      as.vector(dbarts:::dataBases(sampler$data)[[2L]]),
       doseRows[rows],
       info = info
     )
     expect_identical(
-      unname(sampler$data@bases[[3L]]),
+      unname(dbarts:::dataBases(sampler$data)[[3L]]),
       unname(gIndicators[rows, ]),
       info = info
     )
@@ -1476,8 +1490,8 @@ for (door in names(subsetDoors)) {
       eval(subsetDoors[[door]](quote(rowed[rows, ]), NULL))
     }
     expect_identical(
-      unname(samplerOf(byHand)$data@bases[[2L]]),
-      unname(sampler$data@bases[[2L]]),
+      unname(dbarts:::dataBases(samplerOf(byHand)$data)[[2L]]),
+      unname(dbarts:::dataBases(sampler$data)[[2L]]),
       info = info
     )
     expect_identical(drawsOf(fit), drawsOf(byHand), info = info)
@@ -1518,15 +1532,15 @@ matrixComputed <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  matrixComputed$data@bases[[2L]],
+  dbarts:::dataBases(matrixComputed$data)[[2L]],
   lmColumns("scale(ageRows)", rows = outOfOrder)
 )
 expect_identical(
-  matrixComputed$data@bases[[3L]],
+  dbarts:::dataBases(matrixComputed$data)[[3L]],
   lmColumns("poly(doseRows, 1)", rows = outOfOrder)
 )
 expect_equal(
-  as.vector(matrixComputed$data@bases[[2L]]),
+  as.vector(dbarts:::dataBases(matrixComputed$data)[[2L]]),
   ((ageRows - mean(ageRows)) / stats::sd(ageRows))[outOfOrder]
 )
 # every forest's basis is built on the kept rows, a third forest's too: a
@@ -1564,7 +1578,7 @@ thirdForest <- list(
 )
 for (door in names(thirdForest)) {
   expect_identical(
-    unname(thirdForest[[door]]$data@bases[[3L]]),
+    unname(dbarts:::dataBases(thirdForest[[door]]$data)[[3L]]),
     unname(outer(g3Rows, c("u", "v"), "==")[withoutW, ] + 0),
     info = door
   )
@@ -1588,7 +1602,7 @@ expect_identical(
   2 * yRowed[keptLogical]
 )
 expect_identical(
-  as.vector(scaledResponse$data@bases[[2L]]),
+  as.vector(dbarts:::dataBases(scaledResponse$data)[[2L]]),
   doseRows[keptLogical]
 )
 
@@ -1703,12 +1717,12 @@ for (door in names(dataDoors)) {
         info = info
       )
       expect_identical(
-        as.vector(sampler$data@bases[[2L]]),
+        as.vector(dbarts:::dataBases(sampler$data)[[2L]]),
         twoLevel$dose[rows],
         info = info
       )
       expect_identical(
-        unname(sampler$data@bases[[3L]]),
+        unname(dbarts:::dataBases(sampler$data)[[3L]]),
         zlIndicators[rows, ],
         info = info
       )
@@ -1818,10 +1832,10 @@ keptBoth <- dbarts(
   n.trees = 5L
 )
 expect_identical(
-  unname(keptBoth$data@bases[[2L]]),
+  unname(dbarts:::dataBases(keptBoth$data)[[2L]]),
   zlIndicators[twoLevel$x1 > 0.3, ]
 )
 expect_identical(
-  as.vector(keptBoth$data@bases[[3L]]),
+  as.vector(dbarts:::dataBases(keptBoth$data)[[3L]]),
   twoLevel$dose[twoLevel$x1 > 0.3]
 )

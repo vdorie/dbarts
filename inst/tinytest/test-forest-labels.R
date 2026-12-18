@@ -339,34 +339,37 @@ created <- function() {
   listFit(quote(list(forest(), forest(basis = dose))))
 }
 replaced <- created()
-expect_identical(colnames(replaced$data@bases[[2L]]), "dose")
+expect_identical(colnames(dbarts:::dataBases(replaced$data)[[2L]]), "dose")
 # a value: the recorded name stays
 replacement <- frame$age / 10
 replaced$setForestBasis(2L, replacement)
 expect_identical(
-  replaced$data@bases[[2L]],
+  dbarts:::dataBases(replaced$data)[[2L]],
   matrix(replacement, n, dimnames = list(NULL, "dose"))
 )
 expect_identical(labelsOf(replaced), c("forest1", "dose"))
 # another name is ignored
 replaced$setForestBasis(2L, cbind(first = frame$age))
-expect_identical(colnames(replaced$data@bases[[2L]]), "dose")
-expect_identical(unname(replaced$data@bases[[2L]][, 1L]), frame$age)
+expect_identical(colnames(dbarts:::dataBases(replaced$data)[[2L]]), "dose")
+expect_identical(
+  unname(dbarts:::dataBases(replaced$data)[[2L]][, 1L]),
+  frame$age
+)
 # a forest of numbers is one column for life: two are refused, nothing being
 # installed
-before <- replaced$data@bases[[2L]]
+before <- dbarts:::dataBases(replaced$data)[[2L]]
 expect_error(
   replaced$setForestBasis(2L, cbind(dose = frame$dose, age = frame$age)),
   "forest \"dose\" multiplies one numeric column, and 'basis' gives it 2",
   fixed = TRUE
 )
-expect_identical(replaced$data@bases[[2L]], before)
+expect_identical(dbarts:::dataBases(replaced$data)[[2L]], before)
 # a one-sided formula is read as a basis is, and its names are found where it
 # was written
 doubled <- frame$dose * 2
 halved <- frame$age / 2
 replaced$setForestBasis(2L, ~halved)
-expect_identical(replaced$data@bases[[2L]], cbind(dose = halved))
+expect_identical(dbarts:::dataBases(replaced$data)[[2L]], cbind(dose = halved))
 expect_identical(labelsOf(replaced), c("forest1", "dose"))
 expect_error(
   replaced$setForestBasis(2L, ~ doubled + halved),
@@ -390,7 +393,7 @@ expect_error(
 )
 # the setter's refusals speak in its own terms: a string is no basis there,
 # and a name nothing binds was looked for where the formula was made
-before <- replaced$data@bases[[2L]]
+before <- dbarts:::dataBases(replaced$data)[[2L]]
 expect_error(
   replaced$setForestBasis(2L, "halved"),
   paste0(
@@ -412,7 +415,7 @@ expect_identical(
   ),
   "'basis' (notAFunction(halved)): could not find function \"notAFunction\""
 )
-expect_identical(replaced$data@bases[[2L]], before)
+expect_identical(dbarts:::dataBases(replaced$data)[[2L]], before)
 # the run that follows uses the replacement: the same draws as a sampler
 # given the same replacement as a value
 drawsAfter <- function(install) {
@@ -432,13 +435,13 @@ expect_false(identical(
 # a factor basis: the levels' names stay too, and a level may be left empty
 leveled <- listFit(quote(list(forest(), forest(basis = factor(z)))))
 expect_identical(
-  colnames(leveled$data@bases[[2L]]),
+  colnames(dbarts:::dataBases(leveled$data)[[2L]]),
   c("factor(z)0", "factor(z)1")
 )
 flipped <- factor(1L - frame$z)
 leveled$setForestBasis(2L, flipped)
 expect_identical(
-  leveled$data@bases[[2L]],
+  dbarts:::dataBases(leveled$data)[[2L]],
   matrix(
     as.double(c(frame$z, 1L - frame$z)),
     n,
@@ -446,9 +449,12 @@ expect_identical(
   )
 )
 leveled$setForestBasis(2L, ~ factor(rep(0L, n), levels = 0:1))
-expect_identical(unname(colSums(leveled$data@bases[[2L]])), c(n + 0, 0))
 expect_identical(
-  colnames(leveled$data@bases[[2L]]),
+  unname(colSums(dbarts:::dataBases(leveled$data)[[2L]])),
+  c(n + 0, 0)
+)
+expect_identical(
+  colnames(dbarts:::dataBases(leveled$data)[[2L]]),
   c("factor(z)0", "factor(z)1")
 )
 expect_identical(labelsOf(leveled), c("forest1", "factor(z)"))

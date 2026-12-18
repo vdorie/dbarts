@@ -122,7 +122,9 @@ valueFit <- function(value, ...) {
     n.trees = 6L
   )
 }
-basisOf <- function(sampler, index = 2L) sampler$data@bases[[index]]
+basisOf <- function(sampler, index = 2L) {
+  dbarts:::dataBases(sampler$data)[[index]]
+}
 labelsOf <- function(sampler) {
   vapply(sampler$model@forests, slot, "", "label")
 }

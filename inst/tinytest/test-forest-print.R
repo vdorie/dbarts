@@ -898,7 +898,7 @@ expect_identical(
   sum(model.weights(model.frame(maskedMade$sampler$data)) == 0),
   length(out)
 )
-expect_null(maskedMade$sampler$activeRows)
+expect_null(dbarts:::dataActive(maskedMade$sampler$data))
 expect_identical(maskedMade$full, maskedFull)
 expect_identical(
   shortOf(showLines(maskedMade$sampler)),

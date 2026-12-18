@@ -179,7 +179,7 @@ edited@weights <- as.double(x[, 1L] > 0.5)
 countSampler$setData(edited)
 expect_identical(countSampler$data@response.range, center)
 expect_identical(model.weights(model.frame(countSampler$data)), edited@weights)
-expect_null(countSampler$activeRows)
+expect_null(dbarts:::dataActive(countSampler$data))
 countSampler$setData(edited, updateScale = TRUE)
 expect_equal(
   countSampler$data@response.range[[1L]],

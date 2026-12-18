@@ -188,7 +188,7 @@ z2 <- rep(0, n)
 # ride on when the data happen to sit entirely in one of them
 mirror$setForestBasis(2L, factor(z2, levels = c(0, 1)))
 expect_equal(
-  mirror$data@bases[[2L]],
+  dbarts:::dataBases(mirror$data)[[2L]],
   cbind("factor(z)0" = 1 - z2, "factor(z)1" = z2)
 )
 
@@ -254,7 +254,7 @@ unlink(controlledFile)
 
 reloadedControlled$getPointer()
 expect_equal(
-  reloadedControlled$data@bases[[2L]],
+  dbarts:::dataBases(reloadedControlled$data)[[2L]],
   cbind("factor(z)0" = 1 - as.double(z), "factor(z)1" = as.double(z))
 )
 rerunControlled <- reloadedControlled$run(0L, 1L)

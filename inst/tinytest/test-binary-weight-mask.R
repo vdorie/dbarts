@@ -61,7 +61,7 @@ ordinalSampler <- function(...) {
 # draws agree draw for draw and not merely in distribution
 weighted <- probitSampler(weights = a)
 expect_identical(model.weights(model.frame(weighted$data)), a)
-expect_null(weighted$activeRows)
+expect_null(dbarts:::dataActive(weighted$data))
 byMask <- probitSampler()
 byMask$setActiveRows(a)
 draws.weighted <- weighted$run(20L, 10L)
@@ -76,7 +76,7 @@ rm(weighted, byMask, draws.weighted, draws.byMask)
 # ordinal reaches the same channel on the same terms
 weighted.ord <- ordinalSampler(weights = a)
 expect_identical(model.weights(model.frame(weighted.ord$data)), a)
-expect_null(weighted.ord$activeRows)
+expect_null(dbarts:::dataActive(weighted.ord$data))
 byMask.ord <- ordinalSampler()
 byMask.ord$setActiveRows(a)
 expect_identical(
@@ -128,7 +128,7 @@ rm(bad, expectRefusal)
 bySetWeights <- probitSampler()
 bySetWeights$setWeights(a)
 expect_identical(model.weights(model.frame(bySetWeights$data)), a)
-expect_null(bySetWeights$activeRows)
+expect_null(dbarts:::dataActive(bySetWeights$data))
 byMask <- probitSampler()
 byMask$setActiveRows(a)
 expect_identical(
@@ -343,7 +343,7 @@ saved <- probitSampler(weights = a)
 invisible(saved$run(20L, 5L))
 saved$storeState()
 kept <- saved$state
-expect_null(saved$activeRows)
+expect_null(dbarts:::dataActive(saved$data))
 expect_true(inactiveFrozen(saved))
 
 restored <- unserialize(serialize(saved, NULL))
@@ -361,7 +361,7 @@ expect_true(inactiveFrozen(saved$copy()))
 # weights is re-applied at its next re-creation
 swapped <- probitSampler(weights = a)
 swapped$setData(dbarts::dbartsData(x, y.binary))
-expect_null(swapped$activeRows)
+expect_null(dbarts:::dataActive(swapped$data))
 expect_null(model.weights(model.frame(swapped$data)))
 rm(swapped)
 
@@ -369,7 +369,7 @@ rm(swapped)
 unmasked <- probitSampler(weights = a)
 invisible(unmasked$run(20L, 5L))
 unmasked$setWeights(rep(1, n))
-expect_null(unmasked$activeRows)
+expect_null(dbarts:::dataActive(unmasked$data))
 expect_false(inactiveFrozen(unmasked))
 rm(saved, kept, restored, restated, unmasked, inactiveFrozen)
 
