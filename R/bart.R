@@ -1836,14 +1836,14 @@ bart <- function(
         )
         matchedCall$weights <- extracted$weights
       }
-      # from here on, y drives the same factor-vs-count-matrix dispatch as
-      # the matrix interface; the sampler it builds (bart2Multinomial/
-      # bart2MultinomialCounts, below) is built from the term-labeled
-      # predictor DATA FRAME, not the formula - dbartsData's own
-      # data-frame-as-x.train branch codes it (makeModelMatrix, chosen by
-      # 'factors' exactly as it would for any other family's formula fit),
-      # which is what threads term.labels/factor.levels onto the sampler's predictors
-      # and makes predict's data.frame newdata coding (validateXTest) work
+      # from here on, y drives the same factor-vs-count-matrix dispatch as the
+      # matrix interface; the sampler it builds (bart2Multinomial/
+      # bart2MultinomialCounts, below) is built from the term-labeled predictor
+      # DATA FRAME, not the formula - dbartsData's own data-frame-as-x.train
+      # branch codes it (makeModelMatrix, chosen by 'factors' exactly as it
+      # would for any other family's formula fit), which is what threads
+      # term.labels/factor.levels onto the sampler's predictors and makes
+      # predict's data.frame newdata coding (validateXTest) work
       matchedCall$formula <- extracted$x
     } else {
       if (missing(data) || is.null(data)) {
@@ -2760,11 +2760,11 @@ bart2Multinomial <- function(
     predictorNames = colnames(dataPredictors(sampler$data)),
     data = sampler$data
   )
-  # keepTrees retains the saved trees predict.bartMultinomial replays
-  # through (the sampling sweeps wrote them regardless), and the sampler's
-  # coded design (the sampler's predictors) codes newdata to the training columns.
-  # keepSampler retains $fit on its own, independent of keepTrees, so a
-  # caller can see the sampler without paying for the K forests' saved trees.
+  # keepTrees retains the saved trees predict.bartMultinomial replays through
+  # (the sampling sweeps wrote them regardless), and the sampler's coded design
+  # (the sampler's predictors) codes newdata to the training columns.
+  # keepSampler retains $fit on its own, independent of keepTrees, so a caller
+  # can see the sampler without paying for the K forests' saved trees.
   if (control@keepTrees || keepSampler) {
     if (control@keepTrees) {
       sampler$storeState()

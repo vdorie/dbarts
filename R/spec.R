@@ -830,12 +830,12 @@ resolveSamplerSpec <- function(
     shownFamily = requestedFamily,
     door = door
   )
-  # multinomial (K-forest softmax): the response is
-  # the n x K count matrix on the data object, so the family is DECLARED by the
-  # slot and not inferred from any response shape - the response is that matrix's
-  # trials vector. A counts-carrying object resolves to it from "auto" (and
-  # is announced like any other resolution, below), and every other
-  # explicit family is refused rather than silently fitting the trials.
+  # multinomial (K-forest softmax): the response is the n x K count matrix on
+  # the data object, so the family is DECLARED by the slot and not inferred from
+  # any response shape - the response is that matrix's trials vector. A
+  # counts-carrying object resolves to it from "auto" (and is announced like any
+  # other resolution, below), and every other explicit family is refused rather
+  # than silently fitting the trials.
   counts <- dataCounts(data)
   if (!is.null(counts) && identical(family, "auto")) {
     # two count columns read as successes and failures or as two categories,

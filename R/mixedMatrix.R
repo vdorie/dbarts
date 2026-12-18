@@ -673,10 +673,10 @@ replaceSparseColumns <- function(sparse, ranks, implicits, values) {
 }
 
 ## Install a block of predictor columns into a sampler's stored source BY
-## REFERENCE - keeps the predictors current under mutation without adding an R-side
-## copy on top of R's own copy-on-write. rows = NULL replaces columns whole;
-## rows given merges only the addressed rows. Per-observation mutation of a
-## CSC-backed column is refused upstream, so the partial-row merge below only
+## REFERENCE - keeps the predictors current under mutation without adding an
+## R-side copy on top of R's own copy-on-write. rows = NULL replaces columns
+## whole; rows given merges only the addressed rows. Per-observation mutation of
+## a CSC-backed column is refused upstream, so the partial-row merge below only
 ## ever addresses dense-backed columns.
 installPredictorColumns <- function(x, rows, columns, values) {
   if (is.matrix(x)) {

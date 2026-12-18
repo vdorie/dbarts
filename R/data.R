@@ -2867,7 +2867,8 @@ resolveOrdinalResponse <- function(data) {
     codes <- match(dataResponse(data), levels)
     labels <- as.character(levels)
   } else {
-    # the response holds 0-based factor codes (codeResponse); the engine wants 1..K
+    # the response holds 0-based factor codes (codeResponse); the engine wants
+    # 1..K
     codes <- as.integer(dataResponse(data)) + 1L
     if (data@response.type != "ordered factor") {
       message(
@@ -4553,17 +4554,17 @@ dbartsData <- function(
 
   # missingness is a predictor-only feature: rules route NAs in x, but the
   # response side must be complete. In a sparse x, NAs live only among the
-  # stored entries and implicit zeros are observed values, so the checks
-  # work off the slots without densifying. An out-of-range 'subset' is one
-  # way to reach this silently: data.frame row-indexing pads unmatched rows
-  # with NA rather than erroring, so a NA response here can be that instead
-  # of a genuinely incomplete row - naming 'subset' when it was given is a
-  # cheap, cause-agnostic hint rather than a claim of certainty.
-  # The multinomial response: the n x K count
-  # matrix IS the response, and 'y' is its trials vector n_i = sum_k
-  # counts[i, k], which is what keeps every reader of the response's length meaningful on
-  # such an object. DERIVED rather than taken, so the two cannot disagree and a
-  # caller supplying 'counts' supplies no separate response.
+  # stored entries and implicit zeros are observed values, so the checks work
+  # off the slots without densifying. An out-of-range 'subset' is one way to
+  # reach this silently: data.frame row-indexing pads unmatched rows with NA
+  # rather than erroring, so a NA response here can be that instead of a
+  # genuinely incomplete row - naming 'subset' when it was given is a cheap,
+  # cause-agnostic hint rather than a claim of certainty. The multinomial
+  # response: the n x K count matrix IS the response, and 'y' is its trials
+  # vector n_i = sum_k counts[i, k], which is what keeps every reader of the
+  # response's length meaningful on such an object. DERIVED rather than taken,
+  # so the two cannot disagree and a caller supplying 'counts' supplies no
+  # separate response.
   counts <- validateMultinomialCounts(
     counts,
     countsRows,

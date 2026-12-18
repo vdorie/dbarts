@@ -2,13 +2,13 @@
 
 Status: PLANNED 2026-12-17; slice 1 built on branch brp2-s1, the rest not built. Design:
 [basis-references.md](../design/basis-references.md), sections 2.4 to 2.6, as revised by dec-B805; part 1 landed
-2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805, dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the
-later rulings that touch a sampler's data: dec-B753 (the data field read-only), dec-B755 and dec-B756 (what
-`model.frame(s$data)` shows), dec-B762 (`$setData` takes a several-forest sampler's rows), dec-B628 (`$setCounts`
-removed) and dec-B875 (an aft `$setResponse` reads a Surv). Board item extract-predictors-not-samples is folded in
-(dec-B692). The maintainer ruled both questions on 2026-12-17 ([Calls](#calls)): slice 2's matrix interface holds
-the matrix whole (Q2, dec-B957) and slice 4 defers by kind with no setting (Q1, dec-B958); none is open. A blind
-critique (2026-12-17) found twelve points, taken in below.
+2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805,
+dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the later rulings that touch a sampler's data:
+dec-B753 (the data field read-only), dec-B755 and dec-B756 (what `model.frame(s$data)` shows), dec-B762 (`$setData`
+takes a several-forest sampler's rows), dec-B628 (`$setCounts` removed) and dec-B875 (an aft `$setResponse` reads a
+Surv). Board item extract-predictors-not-samples is folded in (dec-B692). The maintainer ruled both questions on
+2026-12-17 ([Calls](#calls)): slice 2's matrix interface holds the matrix whole (Q2, dec-B957) and slice 4 defers by
+kind with no setting (Q1, dec-B958); none is open. A blind critique (2026-12-17) found twelve points, taken in below.
 
 agent: slices 1 to 4 serial, each one sonnet implementer; slices 2, 3 and 4 an opus review that runs its mutants
 (slice 2's engine view feeds every bridge call that reads values, slice 3 moves ruled draws, slice 4's fold comes

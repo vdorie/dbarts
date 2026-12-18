@@ -1467,8 +1467,9 @@ bartcoreSamplerSetPredictor <- function(
   updateStandardization <- checkUpdateStandardization(updateStandardization)
 
   # read once: each sampler$data is a typed reference-class field's active
-  # binding, a few microseconds a read, against a rejected update's whole
-  # cost of under a hundred. Nothing below writes the predictors before its last read.
+  # binding, a few microseconds a read, against a rejected update's whole cost
+  # of under a hundred. Nothing below writes the predictors before its last
+  # read.
   currentX <- dataPredictors(sampler$data)
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
@@ -1557,8 +1558,8 @@ bartcoreSamplerSetPredictor <- function(
       x,
       as.integer(column)
     )
-    # the engine keeps no predictor matrix, so maintain the predictors R-side for the
-    # observations the scan installed; install by reference - the merge
+    # the engine keeps no predictor matrix, so maintain the predictors R-side
+    # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
     dataPredictors(sampler$dataHeld) <- installPredictorColumns(
       currentX,
@@ -1661,8 +1662,8 @@ bartcoreSamplerSetPredictor <- function(
       "$setPredictor: "
     )
     if (!sparseSource) {
-      # a pointer swap: the engine borrows the predictors, so install there first and
-      # revert if the transaction rolls back
+      # a pointer swap: the engine borrows the predictors, so install there
+      # first and revert if the transaction rolls back
       oldX <- currentX
       dataPredictors(sampler$dataHeld) <- x
       tryResult <- tryCatch(
@@ -1689,11 +1690,11 @@ bartcoreSamplerSetPredictor <- function(
       }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
-      # than the predictors, so nothing needs installing until it accepts. Splice the
-      # replacement columns into the container BEFORE the call, so a throw
-      # there cannot leave the predictors describing the old design (sampler
-      # re-creation after save/load reads it). A replaced sparse column stays
-      # sparse: the engine and the splice both keep only the entries that
+      # than the predictors, so nothing needs installing until it accepts.
+      # Splice the replacement columns into the container BEFORE the call, so a
+      # throw there cannot leave the predictors describing the old design
+      # (sampler re-creation after save/load reads it). A replaced sparse column
+      # stays sparse: the engine and the splice both keep only the entries that
       # differ from its implicit value.
       newX <- installPredictorColumns(
         currentX,
@@ -1738,13 +1739,14 @@ bartcoreSamplerSetPredictor <- function(
     if (!(sparseSource && predictorSourceIsSparse(x))) {
       x <- as.double(x)
     }
-    # the engine keeps no predictor matrix, so maintain the predictors R-side when the
-    # update is applied (forceUpdate, or a non-rolled-back transaction);
-    # install by reference - only the addressed columns change, the rest of the
-    # container is shared. Build the replacement BEFORE the engine commits: a
-    # CSC-backed column's install rewrites the container's sparse slots, and a
-    # throw there after acceptance would leave the predictors describing the old design
-    # (sampler re-creation after save/load reads it).
+    # the engine keeps no predictor matrix, so maintain the predictors R-side
+    # when the update is applied (forceUpdate, or a non-rolled-back
+    # transaction); install by reference - only the addressed columns change,
+    # the rest of the container is shared. Build the replacement BEFORE the
+    # engine commits: a CSC-backed column's install rewrites the container's
+    # sparse slots, and a throw there after acceptance would leave the
+    # predictors describing the old design (sampler re-creation after save/load
+    # reads it).
     refusePeriodUpdate(
       sampler$model,
       currentX,

@@ -1015,13 +1015,13 @@ methods::setClass(
     # creation and kept through a swap, so that a forest naming the same text
     # beside this object keeps the held columns
     basis.written = "characterOrNULL",
-    # The multinomial (K-forest softmax) response: an n x K integer matrix
-    # whose column k holds category k's counts, null
-    # for every other family. It rides the data object rather than an R5 field
-    # for the reason the bases do - it is conditioning data, so a re-created
-    # sampler carries it without further discipline and a saved fit reloads
-    # with it - and the response carries the trials n_i = sum_k counts[i, k], which is
-    # what keeps every reader of the response's length meaningful on such a sampler.
+    # The multinomial (K-forest softmax) response: an n x K integer matrix whose
+    # column k holds category k's counts, null for every other family. It rides
+    # the data object rather than an R5 field for the reason the bases do - it
+    # is conditioning data, so a re-created sampler carries it without further
+    # discipline and a saved fit reloads with it - and the response carries the
+    # trials n_i = sum_k counts[i, k], which is what keeps every reader of the
+    # response's length meaningful on such a sampler.
     counts = "matrixOrNULL",
     # How that response was written: TRUE for a factor (or character) vector,
     # FALSE for a count matrix, NA where the object carries no counts. Only

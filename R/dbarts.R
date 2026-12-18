@@ -1634,15 +1634,15 @@ dbarts <- function(
     }
   }
 
-  # multinomial (K-forest softmax): the response is
-  # an n x K count matrix, which the response vector every other family takes
-  # has no shape for, so it rides the data object's own 'counts' argument -
-  # where 'subset' reaches it, where the validity method constrains it, and
-  # where a re-created or reloaded sampler finds it without further discipline.
-  # A factor or character response is the single-trial special case, one-hot
-  # expanded here; a numeric vector is refused. The matrix interface only, as
-  # the survival families are: a formula LHS carries no count matrix, and
-  # the response is the DERIVED trials vector rather than anything the caller wrote.
+  # multinomial (K-forest softmax): the response is an n x K count matrix, which
+  # the response vector every other family takes has no shape for, so it rides
+  # the data object's own 'counts' argument - where 'subset' reaches it, where
+  # the validity method constrains it, and where a re-created or reloaded
+  # sampler finds it without further discipline. A factor or character response
+  # is the single-trial special case, one-hot expanded here; a numeric vector is
+  # refused. The matrix interface only, as the survival families are: a formula
+  # LHS carries no count matrix, and the response is the DERIVED trials vector
+  # rather than anything the caller wrote.
   multinomialCounts <- NULL
   # family = "auto" reads a count matrix (3+ columns of non-negative whole
   # numbers) as multinomial; announced with the other resolutions, below
@@ -1922,12 +1922,12 @@ dbarts <- function(
         hazardFormulaRecord <- omittedRows$record
         hazardNames$train <- omittedRows$names
       }
-      # dbartsData()'s own 'test' handling already built data@x.test (and
-      # its offset/weights twins) family-agnostically, coded against the
-      # SAME pre-expansion training columns the predictors just were - a held-out
-      # subject has no event time to place it by, so it expands to every
-      # one of the SAME K periods, exactly as the matrix interface's own
-      # hazard 'test' acceptance does (R/dbarts.R's directResponse block)
+      # dbartsData()'s own 'test' handling already built data@x.test (and its
+      # offset/weights twins) family-agnostically, coded against the SAME
+      # pre-expansion training columns the predictors just were - a held-out
+      # subject has no event time to place it by, so it expands to every one of
+      # the SAME K periods, exactly as the matrix interface's own hazard 'test'
+      # acceptance does (R/dbarts.R's directResponse block)
       data <- expandHazardTest(data, K)
       # the remap: the engine-facing family is now an ordinary binary link
       family <- if (identical(family, "hazard.logistic")) {
@@ -5609,12 +5609,11 @@ dbartsSampler <- setRefClass(
           stopWithoutStoredState()
         }
         refuseLegacyState(state)
-        # the new engine holds the cut points the data object records, and
-        # the stored state goes onto them, forced, a split off them moved by
-        # value; the predictors serve a column whose splits move (the engine keeps
-        # no predictor matrix). A store sized through the flat API is in no
-        # control, so the re-created sampler takes the stored state's
-        # capacity
+        # the new engine holds the cut points the data object records, and the
+        # stored state goes onto them, forced, a split off them moved by value;
+        # the predictors serve a column whose splits move (the engine keeps no
+        # predictor matrix). A store sized through the flat API is in no
+        # control, so the re-created sampler takes the stored state's capacity
         ptr <- recreatePointer(control, model, data)
         status <- installStateOnto(
           .self,
