@@ -1,6 +1,6 @@
 # basis-references, part 2: the sampler's model frame
 
-Status: PLANNED 2026-12-17; slice 1 built on branch brp2-s1, the rest not built. Design:
+Status: PLANNED 2026-12-17; slices 1 and 2 built on branches brp2-s1 and brp2-s2, the rest not built. Design:
 [basis-references.md](../design/basis-references.md), sections 2.4 to 2.6, as revised by dec-B805; part 1 landed
 2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805,
 dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the later rulings that touch a sampler's data:
