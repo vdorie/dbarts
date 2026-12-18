@@ -352,6 +352,7 @@ methods::setClass(
     n.perturb.cuts = "numeric",
     seed = "integer",
     updateState = "logical",
+    freshLatentsAfterChange = "logical",
     call = "language"
   ),
   prototype = list(
@@ -387,6 +388,7 @@ methods::setClass(
     n.perturb.cuts = 1,
     seed = NA_integer_,
     updateState = TRUE,
+    freshLatentsAfterChange = TRUE,
     call = quote(call("NA"))
   )
 )
@@ -554,6 +556,12 @@ methods::setValidity("dbartsControl", function(object) {
   # a forest exactly where that forest's structural mixture is frozen
   if (is.na(object@keepTrees)) {
     return("'keepTrees' must be TRUE or FALSE")
+  }
+  if (
+    length(object@freshLatentsAfterChange) != 1L ||
+      is.na(object@freshLatentsAfterChange)
+  ) {
+    return("'freshLatentsAfterChange' must be TRUE or FALSE")
   }
 
   if (

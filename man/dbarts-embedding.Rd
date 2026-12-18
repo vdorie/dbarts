@@ -61,12 +61,15 @@
     Two kinds of outer step are both exact under this order. One conditions on the latent: it
     runs the sampler, reads \code{$getLatents()}, and draws its own quantity given those values.
     The other integrates the latent out, scoring a proposal with the probit likelihood
-    \code{pnorm(f)} of the response, say, and then installing what it accepted; the next sweep
-    draws the latent of every row the change reached afresh, at any weight, whole or fractional,
-    so the trees never fit a latent drawn before the change. An outer step that reads the latents
-    while targeting the conditional without them is exact in neither case. A row that leaves the
-    likelihood and comes back is covered in \sQuote{Changing data between sweeps},
-    \code{\link[=dbartsSampler-class]{dbartsSampler}}. The order is also what makes a setter call and a restore undo each other exactly:
+    \code{pnorm(f)} of the response, say, and then installing what it accepted. A
+    \code{logistic}, \code{binomial} or \code{nbinom} sampler draws its latents at large shapes
+    by a faster step from their last values; once it has been changed between sweeps, every sweep
+    from then on draws the latent of every row afresh, at any weight, whole or fractional, so the
+    trees never fit a latent drawn before a change. An outer step that reads the latents while
+    targeting the conditional without them is exact in neither case. What the fresh draws cost,
+    when \code{\link{dbartsControl}(freshLatentsAfterChange = FALSE)} can keep the step, and a
+    row that leaves the likelihood and comes back are covered in \sQuote{Changing data between
+    sweeps}, \code{\link[=dbartsSampler-class]{dbartsSampler}}. The order is also what makes a setter call and a restore undo each other exactly:
     \code{$setWeights} with the old weights and \code{$setState} with the stored state, in either
     order, leave the sampler continuing bit for bit as one that installed the stored state under the old weights would.
   }
