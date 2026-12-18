@@ -218,6 +218,30 @@ withoutMask <- function(data) {
   data
 }
 
+## The data with the mask folded into the weights, and no mask: a row is in
+## where its weight is positive and the mask keeps it. For a door that has no
+## mask of its own to take.
+withMaskAsWeights <- function(data) {
+  mask <- dataActive(data)
+  if (is.null(mask)) {
+    return(data)
+  }
+  weights <- dataWeights(data)
+  dataWeights(data) <- (if (is.null(weights)) 1 else weights) * mask
+  withoutMask(data)
+}
+
+## The names of the frame's columns that start with any of `prefixes`: the
+## sampler's own per-row columns, '(active)', '(basis.<label>)' and
+## '(forest.weights.<label>)'.
+samplerColumnNames <- function(frame, prefixes) {
+  names <- names(frame)
+  names[Reduce(
+    `|`,
+    lapply(prefixes, function(prefix) startsWith(names, prefix))
+  )]
+}
+
 ## The data `to`, a sampler's, with the mask and the forests' weights `from`, a
 ## sampler's too, holds: the columns no engine keeps, which a copy puts back.
 takeSamplerColumns <- function(to, from) {
@@ -226,10 +250,8 @@ takeSamplerColumns <- function(to, from) {
     return(to)
   }
   held <- unclass(from@model.frame)
-  taken <- startsWith(names(held), "(active)") |
-    startsWith(names(held), "(forest.weights.")
   frame <- to@model.frame
-  for (name in names(held)[taken]) {
+  for (name in samplerColumnNames(held, c("(active)", "(forest.weights."))) {
     frame <- setFrameColumn(frame, name, held[[name]])
   }
   putSlot(to, "model.frame", frame)

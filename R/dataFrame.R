@@ -944,10 +944,10 @@ decodeHeldFrame <- function(object) {
 ## rows it keeps, each forest's basis and each forest's weight.
 withSamplerColumns <- function(frame, object) {
   held <- unclass(object@model.frame)
-  own <- startsWith(names(held), "(active)") |
-    startsWith(names(held), "(basis.") |
-    startsWith(names(held), "(forest.weights.")
-  for (name in names(held)[own]) {
+  for (name in samplerColumnNames(
+    held,
+    c("(active)", "(basis.", "(forest.weights.")
+  )) {
     frame[[name]] <- held[[name]]
   }
   frame

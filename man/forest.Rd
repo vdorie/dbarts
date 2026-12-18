@@ -278,7 +278,7 @@ forest(
     columns, which is read and named before it is refused and whose refusal
     quotes the names, \code{dose}, \code{age}, \code{poly(dose, 2)1},
     \code{poly(dose, 2)2} and \code{(Intercept)} for the column of ones. They
-    are the names of the basis's columns in the sampler's blocks, and a forest's
+    name the basis's coefficients, in the order of its columns, and a forest's
     basis is held in \code{model.frame(sampler$data)} as the column
     \code{(basis.<label>)}. A forest's label,
     where its place in a \code{forests} list has no name, is the text of its

@@ -226,9 +226,10 @@ xbart <- function(
   # which resolves counts to multinomial from "auto"
   refuseCountsCarryingData(formula, "xbart()", family)
   # beside a data object, as at bart(), no forests list gives one forest: the
-  # bases a sampler's data hold are not part of the model
+  # bases a sampler's data hold are not part of the model; the mask they hold
+  # keeps its rows out of every fold's fit and loss as weights of 0 do
   if (inherits(formula, "dbartsData")) {
-    formula <- installFitBases(formula, NULL)
+    formula <- withMaskAsWeights(installFitBases(formula, NULL))
   }
   refuseResponseFreeFormula(formula, "xbart()")
   refuseForestTerm(formula, "xbart")

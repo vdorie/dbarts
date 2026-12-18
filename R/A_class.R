@@ -983,19 +983,19 @@ methods::setClass(
     # the per-forest amplitude bases a multi-forest fit combines its forests
     # through, null for an ordinary single-forest fit. Element f is forest
     # f's numeric matrix, n x 1 for numbers and one column for each of a
-    # factor's two levels, or NULL for a forest
-    # whose basis is the implicit intercept its single amplitude scales. They
-    # ride the data object rather than the control, exactly as `weights` does:
-    # they are conditioning data, so the setter that replaces one mirrors into
-    # this slot and a re-created sampler carries it without further
-    # discipline - and, because they arrive at CREATION, a swap applied after
-    # a state restore preserves the restored amplitudes rather than the
-    # constructed ones.
+    # factor's two levels, or NULL for a forest whose basis is the implicit
+    # intercept its single amplitude scales. The slot is the engine view's
+    # (engineData): a sampler's data hold each basis as the column
+    # '(basis.<label>)' of the model frame, so that the setter that replaces
+    # one writes the column and a re-created sampler carries it without
+    # further discipline - and, because they arrive at CREATION, a swap
+    # applied after a state restore preserves the restored amplitudes rather
+    # than the constructed ones.
     bases = "listOrNULL",
     # the levels of each forest whose basis is a factor's, a character
     # vector's or a logical vector's, in the order of its block's columns in
-    # 'bases': NULL, or a list with one entry per forest, NULL where a forest
-    # has no basis or multiplies numbers. Written with 'bases' at creation
+    # the basis: NULL, or a list with one entry per forest, NULL where a forest
+    # has no basis or multiplies numbers. Written with the basis at creation
     # and never afterwards, so it is what says which kind a forest is. A data
     # object saved before the slot existed lacks it, so every read goes
     # through dataBasisLevels.
@@ -1011,7 +1011,7 @@ methods::setClass(
     basis.scale = "listOrNULL",
     # the text each forest's basis was written as, where it was written as
     # code: NULL, or a character vector with one entry per forest, NA where a
-    # forest has no basis or was handed a value. Written with 'bases' at
+    # forest has no basis or was handed a value. Written with the basis at
     # creation and kept through a swap, so that a forest naming the same text
     # beside this object keeps the held columns
     basis.written = "characterOrNULL",
