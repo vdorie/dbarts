@@ -103,7 +103,7 @@ expect_identical(
   firstThenSecond$run(0L, 3L)$forestFits
 )
 
-# --- arm 7, persistence. The bases ride CREATION (data@bases), so a swap
+# --- arm 7, persistence. The bases ride CREATION (the data's basis columns), so a swap
 # applied after a state restore preserves the RESTORED amplitudes rather than
 # the constructed ones - the restore-then-swap half of the contract, asserted
 # on the amplitude VALUES. ---

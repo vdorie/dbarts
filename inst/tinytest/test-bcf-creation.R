@@ -877,7 +877,7 @@ expect_identical(
 # used to do different and separately wrong things with it: the data
 # route refused in the data object's own vocabulary, and the forests route
 # reached no error at all - forestBasisDeclarations' two-forest floor meant the
-# basis never reached data@bases, so an ordinary single-forest model was fit
+# basis never reached the data's bases, so an ordinary single-forest model was fit
 # with the declaration SILENTLY DROPPED. Both now reach one designed refusal at
 # the site both pass through, which is what lets it name the RESOLVED count and
 # where that count came from. ---

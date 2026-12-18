@@ -365,8 +365,8 @@ held basis read), `man/dbartsSampler-class.Rd`, `man/dbarts.Rd`.
 3. The creation doors (call C15): `dbarts()`, `bart()`, `xbart()`, `rbart_vi()`, `dbartsSpec()` and
    `$setData()` handed data with an `(active)` column take it as the creation mask, through
    [`installCreationMask`](../../R/bartcore.R) at creation as a mask handed to the door is today, its scale read
-   over the rows it keeps (dec-B296, dec-B363); a fit's data carry the mask a weighted nbinom fit installed at
-   creation, so `bart(fit$fit$data)` takes it again. The same doors take an ordinal sampler's data, which hold
+   over the rows it keeps (dec-B296, dec-B363); a weighted nbinom fit installs no mask: its weights ride its data's
+   `(weights)` column, so `bart(fit$fit$data)` takes them again (a guard). The same doors take an ordinal sampler's data, which hold
    the categories as 1 to K where `dbartsData()` holds a factor's from 0: `dbarts(s$data)` of an ordinal sampler
    stops today at "must be an integer category index" (the slice 2 review), and this step reads the ordinal
    sampler's codes as given (the data carry the mark `ordinalCodes`). About 15 lines.
@@ -424,8 +424,11 @@ reload pin fails).
   TRUE)` after creation is not bitwise equal for gaussian (the standardization is read over the rows kept at
   creation there). `s2$setData(s$data)` matched main's `setData` then `setActiveRows` as D1.
 - The ordinal sampler's data take the mark `ordinalCodes`; `dbarts(s$data, family = "ordinal")` fits.
-- Not done: `xbart(s$data)` fits every row, as before. The engine entry that builds a fold's view takes no mask,
-  and the fold's loss over a masked sampler's data is a question of its own; the call is open.
+- `xbart(s$data)` composes the mask into the fold weights (the data's weights, or 1, times the mask, the mask then
+  dropped), so a masked row has weight 0 in every fold's fit and loss; it is bitwise `xbart(dbartsData(y ~ ., d,
+  weights = a))`. The engine entry that builds a fold's view takes no mask, so this needs no engine change.
+- A sampler made from a sampler's own data, for a copy or a prior draw (`samplerFromOwnData`), is not a creation and
+  does not read the mask: `samplePriorPredictive` of a masked nbinom sampler is bitwise main's.
 - No equivalence scenario, and none of the four snapshot files, hands a masked sampler's data to a door (scanned).
 
 ### Gates

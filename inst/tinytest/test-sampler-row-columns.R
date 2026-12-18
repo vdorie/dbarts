@@ -251,15 +251,30 @@ expect_identical(
   dbarts:::dataBases(copied$data),
   dbarts:::dataBases(numeric$data)
 )
-file <- tempfile(fileext = ".rds")
+# the weight is in the engine again: the copy and the reload of a sampler
+# whose column was taken out first draw otherwise
+bare <- numeric$copy()
+dbarts:::dataForestWeights(bare$dataHeld, labels[[2L]]) <- NULL
+expect_false(identical(
+  numeric$copy()$run(0L, 3L)$train,
+  bare$copy()$run(0L, 3L)$train
+))
 numeric$storeState()
+bare$storeState()
+file <- tempfile(fileext = ".rds")
 saveRDS(numeric, file)
 reloaded <- readRDS(file)
+saveRDS(bare, file)
+reloadedBare <- readRDS(file)
 unlink(file)
 expect_identical(
   dbarts:::dataForestWeights(reloaded$data, labels[[2L]]),
   weights
 )
+expect_false(identical(
+  reloaded$run(0L, 3L)$train,
+  reloadedBare$run(0L, 3L)$train
+))
 expect_error(numeric$setForestWeights(3L, weights), "out of range")
 expect_identical(
   dbarts:::dataForestWeights(numeric$data, labels[[2L]]),
@@ -275,3 +290,155 @@ expect_true(all(
   ) %in%
     names(model.frame(numeric$data))
 ))
+
+# a sampler made from a sampler's own data is not a creation: a prior draw
+# and a copy leave the count center as the sampler records it, where the
+# mask is read for a new sampler's
+nb <- d
+nb$cnt[mask == 0] <- nb$cnt[mask == 0] + 20L
+maskedCount <- suppressWarnings(dbarts::dbarts(
+  cnt ~ w + z,
+  nb,
+  control = ctl(),
+  n.trees = 5L,
+  family = "nbinom"
+))
+twin <- suppressWarnings(dbarts::dbarts(
+  cnt ~ w + z,
+  nb,
+  control = ctl(),
+  n.trees = 5L,
+  family = "nbinom"
+))
+maskedCount$setActiveRows(mask)
+for (type in "ev") {
+  set.seed(9)
+  fromMasked <- dbarts::samplePriorPredictive(
+    maskedCount,
+    n.samples = 5L,
+    type = type,
+    n.threads = 1L
+  )
+  set.seed(9)
+  fromTwin <- dbarts::samplePriorPredictive(
+    twin,
+    n.samples = 5L,
+    type = type,
+    n.threads = 1L
+  )
+  expect_identical(fromMasked, fromTwin, info = type)
+}
+expect_identical(
+  maskedCount$copy()$data@response.range,
+  maskedCount$data@response.range
+)
+
+# a creation reads the scale over the rows the mask keeps: a sampler made from
+# the masked data records what one made on the kept rows does
+made <- suppressWarnings(dbarts::dbarts(
+  maskedCount$data,
+  control = ctl(),
+  n.trees = 5L,
+  family = "nbinom"
+))
+onKept <- suppressWarnings(dbarts::dbarts(
+  cnt ~ w + z,
+  nb[mask == 1, ],
+  control = ctl(),
+  n.trees = 5L,
+  family = "nbinom"
+))
+expect_identical(made$data@response.range, onKept$data@response.range)
+expect_false(identical(made$data@response.range, twin$data@response.range))
+
+# $setData(s$data) hands the mask to the engine for a linear leaf's
+# standardization too
+linear <- function() {
+  suppressWarnings(dbarts::dbarts(
+    y ~ w + z,
+    d,
+    control = ctl(),
+    n.trees = 5L,
+    leaf.prior = dbarts::dbartsPriors$linear("w")
+  ))
+}
+kept <- linear()
+kept$setActiveRows(mask)
+kept$setData(kept$data, updateStandardization = TRUE)
+after <- linear()
+after$setData(after$data, updateStandardization = TRUE)
+after$setActiveRows(mask, updateStandardization = TRUE)
+expect_identical(draws(kept), draws(after))
+
+# a fit of data with weights takes them again from its own data
+weighted <- rep_len(c(2, 0, 1, 3), n)
+first <- suppressWarnings(dbarts::bart(
+  cnt ~ w + z,
+  d,
+  family = "nbinom",
+  weights = weighted,
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 3L,
+  keepTrees = TRUE,
+  verbose = FALSE
+))
+second <- suppressWarnings(dbarts::bart(
+  first$fit$data,
+  family = "nbinom",
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 3L,
+  keepTrees = TRUE,
+  verbose = FALSE
+))
+expect_identical(first$yhat.train, second$yhat.train)
+
+# the hurdle fit's positive part is cut to its rows' mask
+hd <- d
+hd$y <- ifelse(rbinom(n, 1L, 0.3) == 1L, 0, exp(rnorm(n)))
+sh <- suppressWarnings(dbarts::dbarts(
+  y ~ w + z,
+  hd,
+  control = ctl(),
+  n.trees = 5L
+))
+sh$setActiveRows(mask)
+hurdle <- suppressWarnings(suppressMessages(dbarts::bart(
+  sh$data,
+  family = "hurdle.lognormal",
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 3L,
+  verbose = FALSE
+)))
+expect_identical(hurdle$positive$active, mask[hd$y > 0])
+
+# xbart takes the mask as weights of 0, as data given those weights do
+xb <- function(...) {
+  suppressWarnings(suppressMessages(dbarts::xbart(
+    ...,
+    n.trees = 5L,
+    n.reps = 2L,
+    n.burn = c(5L, 5L),
+    n.samples = 10L,
+    n.threads = 1L,
+    seed = 3L,
+    k = 2
+  )))
+}
+sx <- make(y ~ w + z)
+sx$setActiveRows(mask)
+byMask <- xb(sx$data)
+byWeights <- xb(dbarts::dbartsData(y ~ w + z, d, weights = mask))
+expect_identical(byMask, byWeights)
+expect_false(identical(byMask, xb(make(y ~ w + z)$data)))

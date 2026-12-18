@@ -1,5 +1,5 @@
 # The dbartsSampler surface over a public Bayesian causal forest:
-# $setForestBasis mirrors the engine and data@bases,
+# $setForestBasis mirrors the engine and the data's basis column,
 # $getForestFits/$getForestAmplitudes/$getForestVariableCounts read the
 # per-forest channels, refused mutations get a BCF-specific message rather
 # than the generic multi-forest one, and $setControl carries bartcore.*
@@ -173,7 +173,7 @@ plain <- dbarts(x, y, control = seededControlBcfR5Surface(), n.trees = 40L)
 expect_silent(plain$setResponse(y, updateScale = TRUE))
 
 # --- the basis-mirror contract, both halves: $setForestBasis mirrors the
-# engine AND data@bases, and a save/load round trip continues from the
+# engine AND the data's basis column, and a save/load round trip continues from the
 # mirrored assignment rather than the one the sampler was created with ---
 mirror <- dbarts(
   x,
@@ -233,7 +233,7 @@ expect_true(diffOriginalZ > 1e-6)
 # getPointer()'s re-creation after a save/load round trip succeeds and
 # carries the same bases. Pre-fix, this raised "the data carry forest bases
 # but no basis forest was configured": setControl replaced control wholesale,
-# dropping the attribute, so createHolder saw data@bases with no matching
+# dropping the attribute, so createHolder saw the data's bases with no matching
 # forest configuration (the bidirectional cross-check firing on the
 # half setControl silently orphaned). ---
 controlled <- dbarts(
