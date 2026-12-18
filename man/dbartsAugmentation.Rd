@@ -44,7 +44,8 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   }
   \item{weights}{
     \code{"logistic"} only, refused by name elsewhere: observation counts, positive whole numbers no larger than \eqn{10^6}{1e6},
-    each entering as the sum of that many independent \eqn{PG(1, \psi)}{PG(1, psi)} draws.
+    each entering as the sum of that many independent \eqn{PG(1, \psi)}{PG(1, psi)} draws. A logistic sampler takes
+    fractional counts; this function does not.
   }
   \item{offset}{
     A numeric vector of length \eqn{n}{n} added to \code{fit} to form the linear predictor, or

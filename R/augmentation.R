@@ -9,8 +9,8 @@ augFamilies <- c("probit", "logistic", "ordinal", "aft", "nbinom", "student")
 
 # A finite numeric vector, optionally of a required length ('reference' names
 # the argument that length came from); counts = TRUE additionally requires
-# positive whole numbers, the rule the logistic weights follow, each being a
-# sum of that many independent PG(1, psi) draws.
+# positive whole numbers, each being a sum of that many independent PG(1, psi)
+# draws (a sampler's logistic weights may be fractional; these may not).
 augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   if (!is.numeric(x) || length(x) == 0L || !all(is.finite(x))) {
     stop(sprintf("'%s' must be a finite, non-empty numeric vector", name))

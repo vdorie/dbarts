@@ -276,7 +276,8 @@ bart(
     \tabular{llll}{
       \strong{family} \tab \strong{NULL reads} \tab \strong{\code{"precision"}} \tab \strong{\code{"frequency"}} \cr
       gaussian, \code{student}, a variance forest \tab precision \tab taken, real \eqn{w \ge 0}{w >= 0} \tab taken, real \eqn{w \ge 0}{w >= 0} \cr
-      logistic, hazard.logistic, nbinom, multinomial \tab frequency, counts \tab refused \tab whole \eqn{w \ge 0}{w >= 0} \cr
+      logistic, hazard.logistic \tab frequency, counts \tab refused \tab real \eqn{w \ge 0}{w >= 0} \cr
+      nbinom, multinomial \tab frequency, counts \tab refused \tab whole \eqn{w \ge 0}{w >= 0} \cr
       probit, hazard, hazard.probit, ordinal \tab frequency, membership \tab refused \tab 0 and 1 only \cr
       hurdle.lognormal \tab frequency, membership \tab refused \tab 0 and 1 only \cr
       aft \tab precision, no weights \tab no weights \tab refused \cr
