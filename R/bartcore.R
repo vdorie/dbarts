@@ -23,7 +23,7 @@
 # numForests probe would misfire on it, as the bridge and the flat C entry each
 # record independently.
 samplerCarriesAmplitudes <- function(sampler) {
-  !is.null(dataBases(sampler$data))
+  !is.null(dataBases(sampler$dataHeld))
 }
 
 # Capability-specific wording for a mutation the bridge refuses through a guard
@@ -53,7 +53,7 @@ refuseAmplitudeMutation <- function(sampler, what, ...) {
 # numForests. The read goes through the migration guard, so a sampler restored
 # from a fit saved before the slot existed answers FALSE rather than raising.
 samplerCarriesCounts <- function(sampler) {
-  !is.null(dataCounts(sampler$data)) &&
+  !is.null(dataCounts(sampler$dataHeld)) &&
     !identical(sampler$model@family, "logistic")
 }
 
@@ -61,7 +61,7 @@ samplerCarriesCounts <- function(sampler) {
 # successes and failures, the trials their row sums.
 samplerHoldsTrials <- function(sampler) {
   identical(sampler$model@family, "logistic") &&
-    !is.null(dataCounts(sampler$data))
+    !is.null(dataCounts(sampler$dataHeld))
 }
 
 # Capability-specific wording for a channel the K-forest softmax gives no
@@ -95,7 +95,7 @@ requireCountsCapability <- function(sampler, what) {
 # which itself refuses before it installs anything, so the mirror runs only on
 # a write that took.
 bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   if (!is.matrix(counts) && !is.data.frame(counts)) {
     stop(
       "$setResponse: a multinomial sampler's response is the n x K count ",
@@ -207,7 +207,7 @@ countColumnOrder <- function(counts, recorded) {
 ## dbartsData() lines them up with the counts' own columns, and y their row
 ## sums. The object's record of how the response was written is its own.
 takeDataCounts <- function(sampler, newData) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   if (is.null(dataCounts(newData)) && dataCarriesLabels(newData)) {
     if (is.null(colnames(current))) {
       stop(
@@ -291,7 +291,7 @@ responseLabels <- function(y, levels, n, where, kind) {
 ## sampler records no category names, the trials cannot be read off a label
 ## and the count matrix is named.
 factorAsCounts <- function(sampler, y) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   levels <- colnames(current)
   trials <- rowSums(current)
   if (any(trials != 1L)) {
@@ -336,7 +336,7 @@ factorAsCounts <- function(sampler, y) {
 ## (numbers, a logical, a hazard fit's survival data) recorded no levels and
 ## takes only 0 and 1.
 factorAsBinaryCodes <- function(sampler, y) {
-  levels <- sampler$data@response.levels
+  levels <- sampler$dataHeld@response.levels
   if (length(levels) != 2L || !is.character(levels)) {
     stop(
       "$setResponse: this sampler's response was not given as a factor, so it ",
@@ -346,7 +346,7 @@ factorAsBinaryCodes <- function(sampler, y) {
   labels <- responseLabels(
     y,
     levels,
-    length(dataResponse(sampler$data)),
+    length(dataResponse(sampler$dataHeld)),
     "a binary sampler",
     "levels"
   )
@@ -358,7 +358,7 @@ factorAsBinaryCodes <- function(sampler, y) {
 # a count above its row's trials refused. Mirrored into data@counts, and the
 # trials into the response, as the multinomial counts are.
 bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   n <- nrow(current)
   trials <- rowSums(current)
   # labels give no count: a factor stands for one trial a row, and the rows
@@ -467,7 +467,7 @@ alignSamplerCategoryColumns <- function(offset, counts, argument) {
 }
 
 bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   offset <- validateDataCategoryOffset(
     offset,
     nrow(current),
@@ -485,7 +485,7 @@ bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
 }
 
 bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
-  current <- dataCounts(sampler$data)
+  current <- dataCounts(sampler$dataHeld)
   offset.test <- validateDataCategoryOffset(
     offset.test,
     NULL,
@@ -1464,11 +1464,23 @@ bartcoreSamplerSetPredictor <- function(
   )
   updateStandardization <- checkUpdateStandardization(updateStandardization)
 
-  # read once: each sampler$data is a typed reference-class field's active
-  # binding, a few microseconds a read, against a rejected update's whole cost
-  # of under a hundred. Nothing below writes the predictors before its last
+  # the predictor setters read the data as held, folding only where they read
+  # values: a partial update merges into the column, and a pending whole matrix
+  # has put the frame's columns aside. A column or a whole matrix that defers
+  # is recorded, not written. Read once: a typed reference-class field's active
+  # binding takes a few microseconds a read, against a rejected update's whole
+  # cost of under a hundred. Nothing below writes the predictors before its last
   # read.
-  currentX <- dataPredictors(sampler$data)
+  partialUpdate <- !is.null(forceUpdate) &&
+    is.character(forceUpdate) &&
+    length(forceUpdate) == 1L &&
+    !is.na(forceUpdate) &&
+    forceUpdate == "partial"
+  held <- heldData(sampler)
+  if (partialUpdate || !is.null(held@pending$whole)) {
+    held <- currentData(sampler)
+  }
+  currentX <- dataPredictors(held)
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
   # accepts column-granular and whole-matrix mutation, maintained R-side by
@@ -1481,12 +1493,6 @@ bartcoreSamplerSetPredictor <- function(
   # caches every forest, pruned to the trees the column can move, so a row
   # installs only if it empties no leaf anywhere and a two-forest sampler
   # takes it
-  partialUpdate <- !is.null(forceUpdate) &&
-    is.character(forceUpdate) &&
-    length(forceUpdate) == 1L &&
-    !is.na(forceUpdate) &&
-    forceUpdate == "partial"
-
   column <- resolveColumnIndex(currentX, column, "current X")
   if (!is.null(column)) {
     x <- codeCategoricalColumnUpdate(currentX, x, column)
@@ -1552,7 +1558,7 @@ bartcoreSamplerSetPredictor <- function(
     installed <- .Call(
       C_dbarts_bartcore_updatePredictorPerObservation,
       ptr,
-      namesOnlyData(sampler$data),
+      namesOnlyData(heldData(sampler)),
       x,
       as.integer(column)
     )
@@ -1586,8 +1592,8 @@ bartcoreSamplerSetPredictor <- function(
   # leaves as they are, before anything moves
   units <- rowSetterUnits(
     sampler,
-    dataWeights(sampler$data),
-    dataActive(sampler$data),
+    dataWeights(heldData(sampler)),
+    dataActive(heldData(sampler)),
     updateStandardization,
     "$setPredictor: "
   )
@@ -1664,7 +1670,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
-        namesOnlyData(sampler$data),
+        namesOnlyData(heldData(sampler)),
         x,
         forceUpdate,
         updateCutPoints,
@@ -1672,7 +1678,7 @@ bartcoreSamplerSetPredictor <- function(
         tooFew
       )
       if (forceUpdate || isTRUE(updateSuccessful)) {
-        sampler$dataHeld <- absorbPredictors(sampler$dataHeld, x, NULL)
+        sampler$dataHeld <- putWholePredictors(sampler$dataHeld, x)
       }
     } else {
       # a sparse-bearing source: the engine borrows the argument matrix rather
@@ -1691,7 +1697,7 @@ bartcoreSamplerSetPredictor <- function(
       updateSuccessful <- .Call(
         C_dbarts_bartcore_setPredictor,
         ptr,
-        namesOnlyData(sampler$data),
+        namesOnlyData(heldData(sampler)),
         x,
         forceUpdate,
         updateCutPoints,
@@ -1699,7 +1705,7 @@ bartcoreSamplerSetPredictor <- function(
         tooFew
       )
       if (isTRUE(updateSuccessful)) {
-        sampler$dataHeld <- absorbPredictors(sampler$dataHeld, newX, NULL)
+        sampler$dataHeld <- putWholePredictors(sampler$dataHeld, newX)
       }
     }
   } else {
@@ -1742,11 +1748,14 @@ bartcoreSamplerSetPredictor <- function(
       column,
       "$setPredictor: "
     )
-    newX <- installPredictorColumns(currentX, NULL, column, x)
+    # a column of the matrix interface's matrix or of a matrix term is
+    # recorded, not written: writing it copies the whole matrix
+    defer <- is.double(x) && columnsDefer(held, column)
+    newX <- if (!defer) installPredictorColumns(currentX, NULL, column, x)
     updateSuccessful <- .Call(
       C_dbarts_bartcore_updatePredictor,
       ptr,
-      namesOnlyData(sampler$data),
+      namesOnlyData(heldData(sampler)),
       x,
       column,
       forceUpdate,
@@ -1755,7 +1764,14 @@ bartcoreSamplerSetPredictor <- function(
       tooFew
     )
     if (isTRUE(updateSuccessful)) {
-      sampler$dataHeld <- absorbPredictors(sampler$dataHeld, newX, column)
+      sampler$dataHeld <- if (defer) {
+        deferColumns(sampler$dataHeld, column, x)
+      } else {
+        dropPending(
+          absorbPredictors(sampler$dataHeld, newX, column),
+          column
+        )
+      }
     }
   }
   recordMissingSeen(sampler, ptr)
@@ -1778,7 +1794,7 @@ bartcoreSamplerSetPredictor <- function(
     value = if (!forceUpdate) updateSuccessful,
     visible = !forceUpdate,
     kept = if (!is.null(kept)) {
-      leafCovariateLabels(sampler$model, sampler$data)[kept]
+      leafCovariateLabels(sampler$model, currentData(sampler))[kept]
     },
     units = units
   )
@@ -1963,7 +1979,7 @@ rowSetterUnits <- function(
   }
   units <- likelihoodUnits(
     sampler$model,
-    sampler$data,
+    currentData(sampler),
     active,
     prefix,
     weights = weights
@@ -1985,7 +2001,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # NA marks "leave the test offset alone"
   offset.test <- NA
   if (is.null(offset)) {
-    if (identical(sampler$data@testUsesRegularOffset, TRUE)) {
+    if (identical(sampler$dataHeld@testUsesRegularOffset, TRUE)) {
       offset.test <- NULL
     }
   } else {
@@ -1997,24 +2013,24 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
       stop("'offset' contains non-finite values")
     }
     if (length(offset) == 1L) {
-      if (identical(sampler$data@testUsesRegularOffset, TRUE)) {
-        offset.test <- if (!is.null(sampler$data@x.test)) {
-          rep_len(offset, nrow(sampler$data@x.test))
+      if (identical(sampler$dataHeld@testUsesRegularOffset, TRUE)) {
+        offset.test <- if (!is.null(sampler$dataHeld@x.test)) {
+          rep_len(offset, nrow(sampler$dataHeld@x.test))
         } else {
           NULL
         }
       }
-      offset <- rep_len(offset, length(dataResponse(sampler$data)))
+      offset <- rep_len(offset, length(dataResponse(sampler$dataHeld)))
     } else {
-      if (length(offset) != length(dataResponse(sampler$data))) {
+      if (length(offset) != length(dataResponse(sampler$dataHeld))) {
         stop(
           "length of replacement offset is not equal to number of observations"
         )
       }
-      if (identical(sampler$data@testUsesRegularOffset, TRUE)) {
+      if (identical(sampler$dataHeld@testUsesRegularOffset, TRUE)) {
         offset.test <- if (
-          !is.null(sampler$data@x.test) &&
-            length(offset) == nrow(sampler$data@x.test)
+          !is.null(sampler$dataHeld@x.test) &&
+            length(offset) == nrow(sampler$dataHeld@x.test)
         ) {
           offset
         } else {
@@ -2033,10 +2049,10 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   dataOffset(sampler$dataHeld) <- offset
 
   if (!identical(offset.test, NA)) {
-    oldOffset.test <- sampler$data@offset.test
+    oldOffset.test <- sampler$dataHeld@offset.test
     sampler$dataHeld@offset.test <- offset.test
     tryResult <- tryCatch(
-      .Call(C_dbarts_bartcore_setTestOffset, ptr, sampler$data@offset.test),
+      .Call(C_dbarts_bartcore_setTestOffset, ptr, sampler$dataHeld@offset.test),
       error = function(e) {
         sampler$dataHeld@offset.test <- oldOffset.test
         e

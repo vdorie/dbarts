@@ -311,23 +311,21 @@ twin <- suppressWarnings(dbarts::dbarts(
   family = "nbinom"
 ))
 maskedCount$setActiveRows(mask)
-for (type in "ev") {
-  set.seed(9)
-  fromMasked <- dbarts::samplePriorPredictive(
-    maskedCount,
-    n.samples = 5L,
-    type = type,
-    n.threads = 1L
-  )
-  set.seed(9)
-  fromTwin <- dbarts::samplePriorPredictive(
-    twin,
-    n.samples = 5L,
-    type = type,
-    n.threads = 1L
-  )
-  expect_identical(fromMasked, fromTwin, info = type)
-}
+set.seed(9)
+fromMasked <- dbarts::samplePriorPredictive(
+  maskedCount,
+  n.samples = 5L,
+  type = "ev",
+  n.threads = 1L
+)
+set.seed(9)
+fromTwin <- dbarts::samplePriorPredictive(
+  twin,
+  n.samples = 5L,
+  type = "ev",
+  n.threads = 1L
+)
+expect_identical(fromMasked, fromTwin)
 expect_identical(
   maskedCount$copy()$data@response.range,
   maskedCount$data@response.range

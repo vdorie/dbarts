@@ -12,7 +12,13 @@ refObjectDollar <- methods::getMethod("$", "envRefClass")
 
 setMethod("$", "dbartsSampler", function(x, name) {
   if (!(name %in% savedSamplerFields)) {
-    data <- get0("data", envir = as.environment(x), inherits = FALSE)
+    # the data as held, so that this test folds nothing pending; a sampler
+    # saved by 0.9-x holds its data in the field 'data'
+    selfEnv <- as.environment(x)
+    data <- get0("dataHeld", envir = selfEnv, inherits = FALSE)
+    if (is.null(data)) {
+      data <- get0("data", envir = selfEnv, inherits = FALSE)
+    }
     if (
       inherits(data, "dbartsData") &&
         !("counts" %in% names(attributes(data)))

@@ -39,7 +39,11 @@ copyBlockSlots <- function(to, from) {
 ## The predictors as the engine reads them: the matrix, mixed matrix or sparse
 ## matrix the object holds, or made from the model frame.
 dataPredictors <- function(data) {
-  if (dataHoldsModelFrame(data)) engineX(data) else data@x
+  if (dataHoldsModelFrame(data)) {
+    engineX(if (!is.null(data@pending$whole)) foldPending(data) else data)
+  } else {
+    data@x
+  }
 }
 
 `dataPredictors<-` <- function(data, value) {
@@ -405,6 +409,9 @@ engineData <- function(data) {
   if (!dataHoldsModelFrame(data)) {
     return(data)
   }
+  if (!is.null(data@pending)) {
+    data <- foldPending(data)
+  }
   frame <- unclass(data@model.frame)
   view <- data
   view <- putSlot(view, "x", engineX(data))
@@ -510,11 +517,26 @@ engineColumn <- function(frame, layout, j) {
 ## those named in `columns` (positions among the engine's). A matrix the frame
 ## holds whole is replaced; a column of a matrix term is written into a copy of
 ## the term, and a factor's column is made from its codes by the levels the
-## record keeps.
-absorbPredictors <- function(data, x, columns) {
+## record keeps. `recorded`, a list of vectors named by the column's position,
+## stands for `x` where given, and `shapes`, the attributes of each matrix term
+## by its column's name, stands for a term the frame no longer holds.
+absorbPredictors <- function(
+  data,
+  x,
+  columns,
+  recorded = NULL,
+  shapes = NULL
+) {
   layout <- attr(data@x, "layout", exact = TRUE)
   frame <- data@model.frame
   if (identical(layout$kind, "matrix")) {
+    data <- putSlot(data, "pending", NULL)
+    if (!is.null(recorded)) {
+      x <- frame[[layout$column]]
+      for (name in names(recorded)) {
+        x[, as.integer(name)] <- recorded[[name]]
+      }
+    }
     return(putSlot(
       data,
       "model.frame",
@@ -537,7 +559,13 @@ absorbPredictors <- function(data, x, columns) {
       data <- putSlot(data, "x.sparse", x$sparse)
       next
     }
-    column <- if (container) x$dense[[x$map[j]]] else x[, j]
+    column <- if (!is.null(recorded)) {
+      recorded[[as.character(j)]]
+    } else if (container) {
+      x$dense[[x$map[j]]]
+    } else {
+      x[, j]
+    }
     declared <- if (j <= length(levels)) levels[[j]]
     if (!is.null(declared) && !is.factor(column)) {
       column <- structure(
@@ -552,24 +580,183 @@ absorbPredictors <- function(data, x, columns) {
       frame <- setFrameColumn(frame, layout$source[j], column)
     } else {
       source <- layout$source[j]
-      term <- if (is.null(held[[source]])) frame[[source]] else held[[source]]
+      term <- if (!is.null(held[[source]])) {
+        held[[source]]
+      } else if (!is.null(frame[[source]])) {
+        frame[[source]]
+      } else {
+        # the term was put aside with its shape: its values come from `column`s
+        structure(
+          double(prod(shapes[[source]]$dim)),
+          dim = shapes[[source]]$dim
+        )
+      }
+      kept <- if (is.null(frame[[source]]) && !is.null(shapes[[source]])) {
+        shapes[[source]]
+      } else {
+        attributes(term)
+      }
       numObservations <- .row_names_info(frame, 2L)
-      kept <- attributes(term)
-      values <- as.vector(term)
-      values[
+      flat <- as.vector(term)
+      flat[
         seq.int(
           (layout$part[j] - 1L) * numObservations + 1L,
           length.out = numObservations
         )
       ] <- as.double(column)
-      attributes(values) <- kept
-      held[[source]] <- values
+      attributes(flat) <- kept
+      held[[source]] <- flat
     }
   }
   for (source in names(held)) {
     frame <- setFrameColumn(frame, source, held[[source]])
   }
   putSlot(data, "model.frame", frame)
+}
+
+## The deferral. A setter that would copy a whole matrix term or the matrix
+## interface's matrix, or split a whole new matrix into columns, records its
+## values on the data the sampler holds instead, in `pending`: the whole matrix
+## given (`whole`, the frame's predictor columns then put aside, with their
+## order and the shape of each matrix term) and, after it, the newest vector for
+## each engine column (`columns`, named by the column's position). A read that
+## needs the values folds them in first.
+
+## The data the sampler holds as they stand: a reader of this one reads no
+## predictor values, and no predictor structure while a whole matrix is
+## pending.
+heldData <- function(sampler) sampler$dataHeld
+
+## The data the sampler holds with the pending values folded in, and kept so.
+currentData <- function(sampler) {
+  held <- sampler$dataHeld
+  if (is.null(held@pending)) {
+    return(held)
+  }
+  held <- foldPending(held)
+  sampler$dataHeld <- held
+  held
+}
+
+## The data with the pending values in the frame and the slot empty.
+foldPending <- function(data) {
+  pending <- data@pending
+  data <- putSlot(data, "pending", NULL)
+  if (!is.null(pending$whole)) {
+    data <- absorbPredictors(
+      data,
+      pending$whole,
+      NULL,
+      shapes = pending$shapes
+    )
+    frame <- data@model.frame
+    kept <- attributes(frame)
+    # the columns put aside go back where they were, a column added since
+    # (the mask, the weights) after them
+    order <- c(
+      intersect(pending$order, names(frame)),
+      setdiff(names(frame), pending$order)
+    )
+    frame <- unclass(frame)[order]
+    attributes(frame) <- c(
+      list(names = order),
+      kept[setdiff(names(kept), "names")]
+    )
+    data <- putSlot(data, "model.frame", frame)
+  }
+  if (length(pending$columns) > 0L) {
+    data <- absorbPredictors(
+      data,
+      NULL,
+      as.integer(names(pending$columns)),
+      recorded = pending$columns
+    )
+  }
+  data
+}
+
+## Whether a setter of the engine's columns `columns` defers: each sits in a
+## matrix-valued column of the frame, the matrix the matrix interface holds or
+## a column of a matrix term.
+columnsDefer <- function(data, columns) {
+  layout <- predictorLayout(data)
+  switch(
+    layout$kind,
+    matrix = !inherits(data@model.frame[[layout$column]], "sparseMatrix"),
+    container = all(layout$part[columns] > 0L),
+    FALSE
+  )
+}
+
+## Whether a whole new matrix defers: the frame holds the predictors as columns
+## of their own, which it would split the matrix into.
+wholeDefers <- function(data) {
+  predictorLayout(data)$kind %in% c("columns", "container")
+}
+
+## The data with `values`, one vector per engine column in `columns`, recorded
+## after what is pending.
+deferColumns <- function(data, columns, values) {
+  pending <- if (is.null(data@pending)) list() else data@pending
+  values <- matrix(values, ncol = length(columns))
+  for (k in seq_along(columns)) {
+    pending$columns[[as.character(columns[k])]] <- values[, k]
+  }
+  putSlot(data, "pending", pending)
+}
+
+## The data with the whole matrix `x` recorded and the frame's predictor columns
+## put aside, whatever was pending before it gone.
+deferWhole <- function(data, x) {
+  layout <- predictorLayout(data)
+  frame <- data@model.frame
+  held <- if (identical(layout$kind, "columns")) {
+    layout$names
+  } else {
+    unique(layout$source[!is.na(layout$source)])
+  }
+  terms <- if (identical(layout$kind, "container")) {
+    unique(layout$source[layout$part > 0L])
+  } else {
+    character()
+  }
+  shapes <- lapply(
+    stats::setNames(terms, terms),
+    function(name) attributes(frame[[name]])
+  )
+  pending <- list(
+    whole = x,
+    order = names(frame),
+    shapes = shapes
+  )
+  for (name in held) {
+    frame <- setFrameColumn(frame, name, NULL)
+  }
+  data <- putSlot(data, "model.frame", frame)
+  data <- putSlot(data, "x.sparse", NULL)
+  putSlot(data, "pending", pending)
+}
+
+## The data with a whole new matrix `x` of predictors in: recorded where the
+## frame holds the predictors as columns of their own, written where it holds
+## one matrix.
+putWholePredictors <- function(data, x) {
+  if (wholeDefers(data)) {
+    deferWhole(data, x)
+  } else {
+    absorbPredictors(data, x, NULL)
+  }
+}
+
+## The data with no value pending for the engine columns `columns`, which a
+## write has just replaced.
+dropPending <- function(data, columns) {
+  pending <- data@pending
+  if (is.null(pending)) {
+    return(data)
+  }
+  pending$columns[as.character(columns)] <- NULL
+  putSlot(data, "pending", if (length(pending$columns) > 0L) pending)
 }
 
 ## A block-holding object made frame-holding: the model frame, the sparse

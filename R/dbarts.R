@@ -3920,9 +3920,10 @@ dbartsSampler <- setRefClass(
     pointer = "externalptr",
     control = "dbartsControl",
     model = "dbartsModel",
-    # the data the sampler runs on, always the block-holding kind, read-only
-    # from outside: a write would change the R-side copy and not the engine,
-    # so it stops and names the setter; the package writes dataHeld
+    # the data the sampler runs on, read-only from outside: a write would
+    # change the R-side copy and not the engine, so it stops and names the
+    # setter; the package writes dataHeld. A read folds in the values a setter
+    # has recorded and the frame has not taken
     data = function(value) {
       if (!missing(value)) {
         stop(
@@ -3931,6 +3932,10 @@ dbartsSampler <- setRefClass(
           call. = FALSE
         )
       }
+      if (is.null(dataHeld@pending)) {
+        return(dataHeld)
+      }
+      dataHeld <<- foldPending(dataHeld)
       dataHeld
     },
     dataHeld = "dbartsData",
@@ -4800,7 +4805,7 @@ dbartsSampler <- setRefClass(
         )
       }
       weights <- as.double(weights)
-      if (length(weights) != length(dataResponse(data))) {
+      if (length(weights) != length(dataResponse(dataHeld))) {
         stop("'weights' must have the same length as 'y'")
       }
       if (anyNA(weights)) {
@@ -4833,12 +4838,12 @@ dbartsSampler <- setRefClass(
       units <- rowSetterUnits(
         .self,
         weights,
-        dataActive(data),
+        dataActive(dataHeld),
         updateStandardization,
         "$setWeights: "
       )
 
-      oldWeights <- dataWeights(data)
+      oldWeights <- dataWeights(dataHeld)
       dataWeights(selfEnv$dataHeld) <- weights
       tryResult <- tryCatch(
         .Call(
@@ -4905,7 +4910,7 @@ dbartsSampler <- setRefClass(
       }
       if (!is.null(active)) {
         active <- as.double(active)
-        if (length(active) != length(dataResponse(data))) {
+        if (length(active) != length(dataResponse(dataHeld))) {
           stop("'active' must have the same length as 'y'")
         }
         if (anyNA(active)) {
@@ -4918,7 +4923,7 @@ dbartsSampler <- setRefClass(
 
       units <- rowSetterUnits(
         .self,
-        dataWeights(data),
+        dataWeights(dataHeld),
         active,
         updateStandardization,
         "$setActiveRows: "
@@ -4946,7 +4951,7 @@ dbartsSampler <- setRefClass(
         "the other K - 1, so no forest carries a precision of its own"
       )
       weights <- as.double(weights)
-      if (length(weights) != length(dataResponse(data))) {
+      if (length(weights) != length(dataResponse(dataHeld))) {
         stop("'weights' must have the same length as 'y'")
       }
       # matches the bridge's !R_FINITE(w) || w < 0.0: a forest weight, unlike
@@ -4955,14 +4960,14 @@ dbartsSampler <- setRefClass(
         stop("forest weights must be finite and non-negative")
       }
 
-      index <- samplerForestIndex(forest, model, data, getPointer())
+      index <- samplerForestIndex(forest, model, dataHeld, getPointer())
       if (index >= length(model@forests)) {
         stop("forest index out of range")
       }
       ptr <- getPointer()
       selfEnv <- parent.env(environment())
 
-      oldData <- data
+      oldData <- dataHeld
       dataForestWeights(
         selfEnv$dataHeld,
         forestColumnLabels(model)[[index + 1L]]
@@ -4999,34 +5004,34 @@ dbartsSampler <- setRefClass(
         "its forests are its categories, which carry no amplitudes and so no ",
         "basis for any to multiply"
       )
-      index <- samplerForestIndex(forest, model, data, getPointer())
+      index <- samplerForestIndex(forest, model, dataHeld, getPointer())
       if (is.null(basis)) {
         stop("'basis' cannot be NULL")
       }
-      if (is.null(dataBases(data))) {
+      if (is.null(dataBases(dataHeld))) {
         stop(
           "$setForestBasis",
           " is not available on a sampler that carries no forest amplitudes: ",
           "amplitudes are fixed at creation; make a new sampler instead"
         )
       }
-      if (index >= length(dataBases(data))) {
+      if (index >= length(dataBases(dataHeld))) {
         stop("forest index out of range")
       }
       # the forest takes the kind it was created with, read from the data
       # object, and nothing is stored before the value has been held to it
-      current <- dataBases(data)[[index + 1L]]
+      current <- dataBases(dataHeld)[[index + 1L]]
       labels <- vapply(model@forests, methods::slot, "", "label")
-      recorded <- dataBasisLevels(data)
+      recorded <- dataBasisLevels(dataHeld)
       recorded <- if (index < length(recorded)) recorded[[index + 1L]]
       values <- conformBasis(
-        replacementForestBasis(basis, length(dataResponse(data))),
+        replacementForestBasis(basis, length(dataResponse(dataHeld))),
         forestBasisKind(current, recorded),
         recorded,
         "basis",
         forestName(index + 1L, labels)
       )
-      if (nrow(values) != length(dataResponse(data))) {
+      if (nrow(values) != length(dataResponse(dataHeld))) {
         stop("'basis' must have the same length as 'y'")
       }
       # a forest keeps its width for life, so the names recorded at creation
@@ -5044,8 +5049,8 @@ dbartsSampler <- setRefClass(
       }
       selfEnv <- parent.env(environment())
 
-      oldData <- data
-      selfEnv$dataHeld <- putBasis(data, index + 1L, values)
+      oldData <- dataHeld
+      selfEnv$dataHeld <- putBasis(dataHeld, index + 1L, values)
       tryResult <- tryCatch(
         {
           kept <- .Call(
@@ -5078,11 +5083,11 @@ dbartsSampler <- setRefClass(
         warnBasisScaleKept(
           tryResult,
           forestName(index + 1L, labels),
-          length(dataResponse(data)),
+          length(dataResponse(dataHeld)),
           sum(rowsInLikelihood(
-            dataWeights(data),
-            dataActive(data),
-            length(dataResponse(data))
+            dataWeights(dataHeld),
+            dataActive(dataHeld),
+            length(dataResponse(dataHeld))
           ))
         )
       }
@@ -5756,7 +5761,7 @@ dbartsSampler <- setRefClass(
     storeState = function(ptr = getPointer()) {
       "Updates the cached internal state used for saving/loading: the chains and the units they are stored in, no prior or fixed value, with the cut points and weights in force, against which a reload moves the stored splits onto the ones its data object records. Call it before saving after the cut points change, so that a reload has the chain as it stands."
       selfEnv <- parent.env(environment())
-      selfEnv$state <- storedState(ptr, data)
+      selfEnv$state <- storedState(ptr, dataHeld)
       invisible(NULL)
     },
     installTrees = function(donor, samples = NULL, forceUpdate = FALSE) {

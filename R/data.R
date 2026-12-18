@@ -350,7 +350,7 @@ checkBasisRecord <- function(data, refuse = TRUE) {
 ## moved, a write of the data field costing more than the read.
 recordMissingSeen <- function(sampler, ptr) {
   seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
-  if (!identical(seen, dataMissingSeen(sampler$data))) {
+  if (!identical(seen, dataMissingSeen(heldData(sampler)))) {
     sampler$dataHeld@missing.seen <- seen
   }
   invisible(NULL)
@@ -740,7 +740,7 @@ recordDerived <- function(sampler, ptr, records = NULL) {
   if (is.null(records)) {
     records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
   }
-  data <- sampler$data
+  data <- heldData(sampler)
   data@cutPoints <- records$cutPoints
   data@response.range <- records$response.range
   data@forest.calibration <- records$forest.calibration
@@ -787,17 +787,18 @@ recordResponseRange <- function(
 ) {
   records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, FALSE)
   if (
-    range && !identical(records$response.range, dataResponseRange(sampler$data))
+    range &&
+      !identical(records$response.range, dataResponseRange(heldData(sampler)))
   ) {
     sampler$dataHeld@response.range <- records$response.range
   }
   if (standardization) {
     keyed <- keyStandardization(
       sampler$model,
-      sampler$data,
+      heldData(sampler),
       records$standardization
     )
-    if (!identical(keyed, sampler$data@standardization)) {
+    if (!identical(keyed, heldData(sampler)@standardization)) {
       sampler$dataHeld@standardization <- keyed
     }
   }

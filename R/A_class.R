@@ -1060,6 +1060,10 @@ methods::setClass(
     # the sparse columns of a sparse-bearing design, one dgCMatrix, beside a
     # model frame that holds the dense ones; NULL on every other
     x.sparse = "ANY",
+    # the predictor values a setter has recorded and the frame has not yet
+    # taken (a list the data object folds in on read), NULL on every object a
+    # user is handed; see foldPending
+    pending = "ANY",
     # the positions, in the frame handed over, of the rows kept after 'subset'
     # and the na.action, in order, repeats and a padded NA included; NULL when
     # every row is kept in order
@@ -1120,6 +1124,7 @@ methods::setClass(
     active = NULL,
     model.frame = NULL,
     x.sparse = NULL,
+    pending = NULL,
     rows = NULL,
     rows.total = NULL,
     frame.columns = NULL,

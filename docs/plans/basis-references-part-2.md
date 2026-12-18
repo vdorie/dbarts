@@ -1,6 +1,6 @@
 # basis-references, part 2: the sampler's model frame
 
-Status: PLANNED 2026-12-17; slices 1 to 3 built on branches brp2-s1, brp2-s2 and brp2-s3, the rest not built. Design:
+Status: PLANNED 2026-12-17; slices 1 to 4 built on branches brp2-s1, brp2-s2, brp2-s3 and brp2-s4, the rest not built. Design:
 [basis-references.md](../design/basis-references.md), sections 2.4 to 2.6, as revised by dec-B805; part 1 landed
 2026-11-10 ([basis-references-part-1.md](basis-references-part-1.md)). Rests on dec-B678 as revised by dec-B805,
 dec-B679, dec-B685, dec-B686, dec-B687, dec-B688 and dec-B692, with the later rulings that touch a sampler's data:
@@ -499,6 +499,33 @@ copy already); the accessor not folding (the fold pin fails); the re-creation no
 the engine built on the stale column draws otherwise); `getTrees` reading the held data (the tree pin fails); a
 column setter writing into the dropped frame under a pending whole matrix (the first interleaving pin fails); the
 whole setter keeping the stale columns (the no-stale-columns pin fails).
+
+### As built
+
+- `pending` is a list on the held data: `whole` (the matrix the whole setter gave), `order` (the frame's column
+  order when the predictor columns were put aside), `shapes` (the attributes of each matrix term, so a fold
+  rebuilds a term the frame no longer holds) and `columns` (the newest vector for each engine column, named by its
+  position). The fold re-adds the put-aside columns where they were, a column gained since (the mask, the
+  weights) after them.
+- What defers: a column of the matrix interface's dense matrix, a column of a formula's matrix term where every
+  column of the call is one, and a whole new matrix on a design held as columns (the formula's "columns" and
+  "container" layouts). A call that mixes a plain column with a term's writes at once, and drops any value pending
+  for the columns it writes. A whole matrix on the matrix interface and a sparse matrix's column write at once.
+- Where this differs from the steps: a column or a whole matrix handed while a whole matrix is pending folds it
+  first, rather than recording after it, so the frame with its predictor columns put aside is never written; a
+  partial update reads the folded data, not the pending vector. Both are correct and no slower than main; the
+  alternative is the fold-free record, which needs the structure of a design whose columns are gone.
+- Accessors. The `data` field of the sampler is `currentData`: it folds, and keeps the folded data. `heldData`
+  (the field `dataHeld`, no fold) is read by the setters of a response, offset, weights, mask, forest basis and
+  weights, category offset and counts, by the setPredictor path's reads of names, weights and mask, by `storeState`,
+  and by the three recorders (`recordMissingSeen`, `recordDerived`, `recordResponseRange`). Every other read, the
+  `$` method's test for a sampler saved by 0.9-x excepted (it reads `dataHeld`, `data` in an old one, so a
+  method call folds nothing), goes through `data`. `dataPredictors` and `engineData` fold a pending whole matrix
+  into a copy where they are handed one.
+- The held sites are those a grep of `heldData(` and of `dataHeld` reads lists; every other read is a `data` read
+  and folds.
+- Tests: `test-sampler-deferral.R` pins the trace counts, both interleavings, the put-aside columns, the copy, the
+  reload, `setData(s$data)` and the tree readers against a twin that reads the data after each setter.
 
 ### Gates
 
