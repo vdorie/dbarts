@@ -190,6 +190,31 @@ expect_error(
   charMessageFor("ychar"),
   fixed = TRUE
 )
+# family = "ordinal" at two values is the probit model: refused the same way
+expect_error(
+  dbarts(
+    ychar ~ x1 + x2 + x3,
+    df,
+    family = "ordinal",
+    control = controlFactorResponse()
+  ),
+  charMessageFor("ychar"),
+  fixed = TRUE
+)
+expect_error(
+  bart(
+    ychar ~ x1 + x2 + x3,
+    df,
+    family = "ordinal",
+    n.samples = 10L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  charMessageFor("ychar"),
+  fixed = TRUE
+)
 # the values are the data's: another pair, and NA, which is no value
 expect_error(
   dbarts(x, ifelse(yb == 1L, "Zed", "alpha")[c(NA, seq_len(n - 1L))]),

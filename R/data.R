@@ -2757,6 +2757,14 @@ resolveClassificationFamily <- function(
   # disjoint key: an unordered K >= 3 factor stays multinomial.
   if (allowOrdinal) {
     if (identical(family, "ordinal")) {
+      # two categories are the probit model, whose success the sort order
+      # would pick
+      if (responseType == "character" && K == 2L) {
+        stop(
+          characterResponseMessage(data@response.levels, response),
+          call. = FALSE
+        )
+      }
       return("ordinal")
     }
     # a 2-level ordered factor is binary (probit); only a 3+-level ordered
