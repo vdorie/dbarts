@@ -4565,6 +4565,11 @@ Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md. Marked: 
 Under the maintainer's wind-down of 2026-12-18, model-frame slice 4 finishes with its review and fix round, and slice 5 (the consumers) and approximate-distributions S3 are not started, though the feature lands only with slice 5. The alternative was to build slice 5 too, so the feature could land in this session. See also the wind-down command, dec-B629.
 Record: dbarts branch brp2-plan, docs/plans/basis-references-part-2.md; .claude/handoff.md. Marked: See also: [dec-B629]. [dec-A596]
 
+**Model-frame slice 4's review fix 2 built without an auditor: a second whole matrix replaces the pending one**
+
+Model-frame slice 4 (the deferral, dec-B958): the review's fix 2 was built without an auditor's check, so that a second whole matrix handed to a formula sampler replaces the pending one without folding it first, as the plan's step 1 says. It brought the setter back to main's speed (7,050 against 6,850 us; 0.9-34 10,600 us); the review's prototype had passed 922 battery scenarios, and the fix round's mutants M17 to M19 pin it. The alternative was to keep folding first and record the missed whole-matrix guard (about 10% slower than main, 30% faster than 0.9-34).
+Record: dbarts branch brp2-s4 (17b993232), docs/plans/basis-references-part-2.md; scratch/brp2-s4-review/, scratch/brp2-s4/. Marked: See also: [dec-B958]. [dec-A597]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
