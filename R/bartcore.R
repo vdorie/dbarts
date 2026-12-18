@@ -1465,13 +1465,13 @@ bartcoreSamplerSetPredictor <- function(
   updateStandardization <- checkUpdateStandardization(updateStandardization)
 
   # the predictor setters read the data as held, once, into a local, and write
-  # from it: a typed reference-class field's active binding takes about ten
-  # microseconds a read, against a rejected update's whole cost of under a
-  # hundred. They fold only where they read values: a partial update merges
-  # into the column, and a pending whole matrix has put the frame's columns
-  # aside, unless a whole new matrix replaces it, which needs only the
-  # structure. A column or a whole matrix that defers is recorded, not written.
-  # Nothing below writes the predictors before its last read.
+  # from it: a read of the field takes a few microseconds, against a rejected
+  # update's whole cost of about a hundred. They fold only where they read
+  # values: a partial update merges into the column, and a pending whole matrix
+  # has put the frame's columns aside, unless a whole new matrix replaces it,
+  # which needs only the structure. A column or a whole matrix that defers is
+  # recorded, not written. Nothing below writes the predictors before its last
+  # read.
   partialUpdate <- !is.null(forceUpdate) &&
     is.character(forceUpdate) &&
     length(forceUpdate) == 1L &&
