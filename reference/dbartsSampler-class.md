@@ -1664,10 +1664,12 @@ created from it is the sampler `dbarts` builds
 `data`, gives the by-hand route). `active` is a 0/1 mask installed once
 the sampler is built, as `setActiveRows(active)` installs it, composing
 with the weights; a sampler created with it reads over the rows in,
-those the weights and the mask both keep, the center of an `"nbinom"`
-count, a `linear` or `gp` leaf's covariate center and scale, and under
-`"probit"` and `"logistic"` the default `sd` of a forest on a numeric
-column that states none.
+those the weights and the mask both keep, the response's scale, the
+center of an `"nbinom"` count, a `linear` or `gp` leaf's covariate
+center and scale, and the default `sd` of a forest on a numeric column
+that states none, as it does for rows of weight 0. The starting sigma is
+the one in the data, which `dbartsSpec` took before this mask was given.
+Cut points are read over every row.
 
 A sampler made this way takes its tree count from the model and its
 quantile rule and cut count from the data object, where they state them.
