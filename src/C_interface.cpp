@@ -22,6 +22,7 @@
 using std::size_t;
 using bartcore_bridge::adoptVector;
 using bartcore_bridge::DrawCallbackProtection;
+using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
 using bartcore_bridge::refuseEmptyTreeStore;
@@ -87,24 +88,28 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
                                  const size_t* columns, size_t numColumns,
                                  size_t numRowsRequired, const char* caller) {
   if (source == NULL)
-    Rf_error("%s: the predictor source cannot be NULL", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the predictor source cannot be NULL", caller);
   // as dbarts_sampler_run's results do: a zero structSize means the caller
   // forgot to set it, and reading every member as absent would silently make a
   // null source of a populated one
   if (source->structSize == 0)
-    Rf_error("%s: source.structSize is 0 - set it to "
-             "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
-             "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: source.structSize is 0 - set it to "
+           "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
+           "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
 
   size_t numRows = SOURCE_NUM(source, numRows);
   if (SOURCE_NUM(source, numColumns) != numColumns)
-    Rf_error("%s: the source declares %lu columns; %lu are required", caller,
-             static_cast<unsigned long>(SOURCE_NUM(source, numColumns)),
-             static_cast<unsigned long>(numColumns));
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the source declares %lu columns; %lu are required", caller,
+           static_cast<unsigned long>(SOURCE_NUM(source, numColumns)),
+           static_cast<unsigned long>(numColumns));
   if (numRowsRequired != 0 && numRows != numRowsRequired)
-    Rf_error("%s: the source declares %lu rows; %lu are required", caller,
-             static_cast<unsigned long>(numRows),
-             static_cast<unsigned long>(numRowsRequired));
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the source declares %lu rows; %lu are required", caller,
+           static_cast<unsigned long>(numRows),
+           static_cast<unsigned long>(numRowsRequired));
 
   const double* denseValues = SOURCE_PTR(source, denseValues);
   size_t numCscColumns = SOURCE_NUM(source, numCscColumns);
@@ -133,20 +138,23 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
     if (columnTypes != NULL && columnTypes[j] != DBARTS_COLUMN_ORDINAL &&
         columnTypes[j] != DBARTS_COLUMN_CATEGORICAL &&
         columnTypes[j] != DBARTS_COLUMN_ORDERED_FACTOR)
-      Rf_error("%s: source.columnTypes[%lu] is not one of "
-               "DBARTS_COLUMN_ORDINAL, DBARTS_COLUMN_CATEGORICAL, "
-               "DBARTS_COLUMN_ORDERED_FACTOR", caller,
-               static_cast<unsigned long>(j));
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.columnTypes[%lu] is not one of "
+             "DBARTS_COLUMN_ORDINAL, DBARTS_COLUMN_CATEGORICAL, "
+             "DBARTS_COLUMN_ORDERED_FACTOR", caller,
+             static_cast<unsigned long>(j));
     if (categoryCounts != NULL && categoryCounts[j] > bartcore::maxCategories)
-      Rf_error("%s: source.categoryCounts[%lu] exceeds the %lu category limit",
-               caller, static_cast<unsigned long>(j),
-               static_cast<unsigned long>(bartcore::maxCategories));
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.categoryCounts[%lu] exceeds the %lu category limit",
+             caller, static_cast<unsigned long>(j),
+             static_cast<unsigned long>(bartcore::maxCategories));
     if (referenceCodes != NULL &&
         static_cast<std::int64_t>(referenceCodes[j]) >
           static_cast<std::int64_t>(bartcore::maxCategories))
-      Rf_error("%s: source.referenceCodes[%lu] exceeds the %lu category limit",
-               caller, static_cast<unsigned long>(j),
-               static_cast<unsigned long>(bartcore::maxCategories));
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.referenceCodes[%lu] exceeds the %lu category limit",
+             caller, static_cast<unsigned long>(j),
+             static_cast<unsigned long>(bartcore::maxCategories));
     std::int32_t which =
       columnSources != NULL ? columnSources[j] : static_cast<std::int32_t>(j);
     if (which >= 0) {
@@ -154,26 +162,29 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
       if (denseCodes != NULL &&
           storeTypes[j] != bartcore::ColumnKind::numeric) {
         if (static_cast<size_t>(which) >= numDenseCodeColumns)
-          Rf_error("%s: source.columnSources[%lu] names code column %lu, but "
-                   "the source declares %lu", caller,
-                   static_cast<unsigned long>(j),
-                   static_cast<unsigned long>(which),
-                   static_cast<unsigned long>(numDenseCodeColumns));
+          refuse(DBARTS_INVALID_ARGUMENT,
+                 "%s: source.columnSources[%lu] names code column %lu, but "
+                 "the source declares %lu", caller,
+                 static_cast<unsigned long>(j),
+                 static_cast<unsigned long>(which),
+                 static_cast<unsigned long>(numDenseCodeColumns));
         anyCodedDense = true;
       } else {
         if (static_cast<size_t>(which) >= numColumns)
-          Rf_error("%s: source.columnSources[%lu] names dense column %lu, past "
-                   "the source's own width", caller,
-                   static_cast<unsigned long>(j),
-                   static_cast<unsigned long>(which));
+          refuse(DBARTS_INVALID_ARGUMENT,
+                 "%s: source.columnSources[%lu] names dense column %lu, past "
+                 "the source's own width", caller,
+                 static_cast<unsigned long>(j),
+                 static_cast<unsigned long>(which));
         anyDoubleDense = true;
       }
     } else {
       if (static_cast<size_t>(~which) >= numCscColumns)
-        Rf_error("%s: source.columnSources[%lu] names CSC column %lu, but the "
-                 "source declares %lu", caller, static_cast<unsigned long>(j),
-                 static_cast<unsigned long>(~which),
-                 static_cast<unsigned long>(numCscColumns));
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: source.columnSources[%lu] names CSC column %lu, but the "
+               "source declares %lu", caller, static_cast<unsigned long>(j),
+               static_cast<unsigned long>(~which),
+               static_cast<unsigned long>(numCscColumns));
       anyCsc = true;
     }
   }
@@ -181,12 +192,15 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
   // being present: a code channel beside a numeric dense column does not
   // supply that column's values
   if (anyDoubleDense && denseValues == NULL)
-    Rf_error("%s: a dense-backed column names no denseValues", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a dense-backed column names no denseValues", caller);
   if (anyCodedDense && denseCodes == NULL)
-    Rf_error("%s: a factor column names no denseCodes", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a factor column names no denseCodes", caller);
   if (anyCsc && (cscColumnPointers == NULL || cscRowIndices == NULL ||
                  cscValues == NULL))
-    Rf_error("%s: a CSC-backed column names an incomplete CSC triple", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a CSC-backed column names an incomplete CSC triple", caller);
 
   // one rule, one implementation: the bridge's own refusal, over the
   // per-CSC-column NA_INTEGER encoding it keys on (< 0 here is "declared
@@ -260,23 +274,17 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
 void refuseTestMissingness(const bartcore::ColumnStore& store,
                            const bartcore::PredictorSource& source,
                            const char* caller) {
-  // The reader owns heap storage (the CSC columns' rank bitmaps) and Rf_error
-  // longjmps past its destructor, so the scan runs in a scope that closes
-  // before the raise and reports the offending column by value.
-  size_t offending = [&]() -> size_t {
-    bartcore::PredictorSourceColumns columns(source, store.types.data());
-    for (size_t j = 0; j < source.numColumns; ++j) {
-      if (store.hasMissing[j]) continue;
-      bartcore::PredictorSourceColumnReader column = columns.column(j);
-      for (size_t i = 0; i < source.numRows; ++i)
-        if (bartcore::isNA(column.at(i))) return j;
-    }
-    return source.numColumns;
-  }();
-  if (offending < source.numColumns)
-    Rf_error("%s: test column %zu (counted from 0) has missing values but "
-             "the training column had none, so no rule routes them", caller,
-             offending);
+  bartcore::PredictorSourceColumns columns(source, store.types.data());
+  for (size_t j = 0; j < source.numColumns; ++j) {
+    if (store.hasMissing[j]) continue;
+    bartcore::PredictorSourceColumnReader column = columns.column(j);
+    for (size_t i = 0; i < source.numRows; ++i)
+      if (bartcore::isNA(column.at(i)))
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: test column %zu (counted from 0) has missing values but "
+               "the training column had none, so no rule routes them", caller,
+               j);
+  }
 }
 
 // The test-side entries' shared refusals, in the order the R bridge runs them:

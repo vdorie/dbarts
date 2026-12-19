@@ -553,7 +553,9 @@ same text; `refuseCountOverCap` loses `[[noreturn]]`'s R raise the same way. Not
 dec-A426 every .Call entry and every `unwindProtect` body runs under `callRaisingExceptions`, which raises `what()` as an R
 error once the unwind has run, and since dec-B787 every flat entry runs under its guard, which S3 turns into a status and the
 thread's message. So no exception crosses an R frame by construction, as it did not before for an engine exception, and
-the shared code needs no R header.
+the shared code needs no R header. The flat guard labels what it catches with the entry's name, which today's `Rf_error`
+jumped past, so it raises a `Refusal` with its own words and no label; every other exception keeps the label (Calls made,
+70).
 
 What S2a must hold, since a thrown refusal reaches R by a different path from today's `Rf_error`. The seventh critique read
 every `captureExceptions` site in R_interface_bartcore.cpp at 0db6eb9cb and found each encloses engine calls only, the
@@ -1598,6 +1600,13 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     per chain, as every other `dbarts_results` array but `varcount` is; a count is exact in a double to 2^53. Alternative:
     `int64_t*`, the engine's own type, a second element type a binding must handle for one field. The type is frozen at
     1.0-0, so approximate-draws' message on the field states it.
+70. (2026-12-19, S2a, the coordinator's call) A `Refusal` passes the flat guard with its own text: `captureExceptions`
+    marks it on `CapturedError`, as it marks the non-finite sweep, and `callRaisingExceptions` adds the entry's name to
+    every other exception only. Thrown under the label, "dbarts_sampler_setOffset: offset contains non-finite values"
+    named its entry twice and the shared texts that name none (a sparse leaf covariate's, for one) gained a name, so every
+    refusal a flat entry raises would have changed. Alternatives: drop the name from the validators' text and let the
+    guards add it, which changes R's words, the .Call guard having no label to add; or leave the flat validators on
+    `Rf_error` until S3, which keeps the shared code on R and undoes the split this slice makes.
 
 ## Open calls
 

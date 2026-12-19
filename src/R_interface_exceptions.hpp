@@ -18,6 +18,8 @@
 
 #include "bartcore/sweep_check.hpp" // NonFiniteSweep
 
+#include "refusal.hpp" // Refusal
+
 namespace bartcore_bridge {
 
 /// R's continuation for an error longjmp caught at the LEAF that raised it -
@@ -56,6 +58,9 @@ inline SEXP unwindContinuation() {
 struct CapturedError {
   char message[8192];
   bool failed = false;
+  /// Set where the failure was a Refusal, whose words are already the whole
+  /// message, so the raise adds no label to them.
+  bool refused = false;
   /// Set where the failure was the sweep check's (bartcore::NonFiniteSweep),
   /// whose fields follow: the entries a fit's runs pass through raise it as
   /// R's classed condition rather than a plain error (stopNonFiniteSweep).
@@ -83,6 +88,10 @@ void captureExceptions(CapturedError& into, Body&& body) {
     body();
   } catch (const UnwindJump&) {
     throw;
+  } catch (const Refusal& error) {
+    std::snprintf(into.message, sizeof(into.message), "%s", error.what());
+    into.failed = true;
+    into.refused = true;
   } catch (const bartcore::NonFiniteSweep& error) {
     std::snprintf(into.message, sizeof(into.message), "%s", error.what());
     into.failed = true;
@@ -102,10 +111,11 @@ void captureExceptions(CapturedError& into, Body&& body) {
 
 /// Runs \p body with every C++ outcome turned into the R one: an escaping
 /// exception becomes an R error carrying its message, after "caller: " when
-/// \p caller is not null, and an UnwindJump resumes the jump it carries. Both
-/// are raised once the handler is left and every frame beneath has unwound, so
-/// the owners in those frames are freed and nothing is in flight at the
-/// longjmp.
+/// \p caller is not null, and an UnwindJump resumes the jump it carries. A
+/// Refusal takes no label: the check that threw it wrote the message a user
+/// reads, which names the entry where it is meant to. Both are raised once the
+/// handler is left and every frame beneath has unwound, so the owners in those
+/// frames are freed and nothing is in flight at the longjmp.
 ///
 /// This is the one conversion on the R side. Every .Call entry is registered
 /// through GuardedEntry and every flat C API entry through GuardedApiEntry,
@@ -125,7 +135,8 @@ void callRaisingExceptions(const char* caller, Body&& body) {
   }
   if (continuation != NULL) R_ContinueUnwind(continuation); // does not return
   if (!error.failed) return;
-  if (caller != NULL) Rf_error("%s: %s", caller, error.message);
+  if (caller != NULL && !error.refused)
+    Rf_error("%s: %s", caller, error.message);
   Rf_error("%s", error.message);
 }
 
@@ -189,7 +200,8 @@ const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
 /// same signature, refused during its sampler's own run before the body reads
 /// an argument (refuseDuringRun), and the body run under callRaisingExceptions
 /// labeled with the name, so an exception escaping any entry becomes an R error
-/// naming it and carrying its what(). A compiled consumer calls an entry from
+/// naming it and carrying its what(), a Refusal one carrying its what() alone.
+/// A compiled consumer calls an entry from
 /// its own frames, which no exception may cross. A value-returning entry that
 /// raises returns nothing, the raise being a jump; this is where an engine
 /// reporting errors without R would return a negative status and keep the

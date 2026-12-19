@@ -45,6 +45,7 @@ using bartcore_bridge::computeWorkingResponse;
 using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
 using bartcore_bridge::enforceBinaryWeightPolicy;
+using bartcore_bridge::refuse;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
@@ -2654,7 +2655,7 @@ void refuseInvalidCategoryCodes(bartcore::DenseColumnValues values,
     double value = values.at(i);
     if (bartcore::isNA(value)) continue;  // the reserved missing category
     if (value < 0.0 || value >= bound || value != std::floor(value))
-      Rf_error("%s", message);
+      refuse(DBARTS_INVALID_ARGUMENT, "%s", message);
   }
 }
 
@@ -3856,8 +3857,9 @@ bool isMultiForest(const bartcore::SamplerBase& sampler) {
 void refuseMultiForestMutation(const bartcore::SamplerBase& sampler,
                                const char* caller) {
   if (!bartcore_bridge::isMultiForest(sampler)) return;
-  Rf_error("%s: a multi-forest sampler fixes its data at creation; make a "
-           "new sampler instead", caller);
+  refuse(DBARTS_UNSUPPORTED,
+         "%s: a multi-forest sampler fixes its data at creation; make a "
+         "new sampler instead", caller);
 }
 
 // A donor warm start would ANSWER at more than one forest rather than raise:
@@ -3879,9 +3881,10 @@ void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
                                 const char* caller) {
   size_t numForests = sampler.shape().numForests;
   if (numForests < 2) return;
-  Rf_error("%s: a multi-forest sampler (%lu forests) has no tested warm "
-           "start from a donor; draw from the prior or grow from the root "
-           "instead", caller, static_cast<unsigned long>(numForests));
+  refuse(DBARTS_UNSUPPORTED,
+         "%s: a multi-forest sampler (%lu forests) has no tested warm "
+         "start from a donor; draw from the prior or grow from the root "
+         "instead", caller, static_cast<unsigned long>(numForests));
 }
 
 // The response, offset and weight conduits are one rule under three names. The
@@ -3931,18 +3934,21 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
     // must not be made to state two.
     if (shape.supportsCountsMutation) {
       if (conduit == ResponseConduit::offset)
-        Rf_error("%s: this sampler's offset is its n x K category matrix, "
-                 "which a flat offset cannot express; write it through the "
-                 "category offset channel", caller);
-      Rf_error("%s: this sampler's response is its n x K count matrix; replace "
-               "it through the counts channel", caller);
+        refuse(DBARTS_UNSUPPORTED,
+               "%s: this sampler's offset is its n x K category matrix, "
+               "which a flat offset cannot express; write it through the "
+               "category offset channel", caller);
+      refuse(DBARTS_UNSUPPORTED,
+             "%s: this sampler's response is its n x K count matrix; replace "
+             "it through the counts channel", caller);
     }
     const char* fixed = "fixes its response at creation";
     if (conduit == ResponseConduit::offset) fixed = "carries no offset";
     else if (conduit == ResponseConduit::weights)
       fixed = "fixes its case weights at creation";
-    Rf_error("%s: this multi-forest sampler %s; make a new sampler instead",
-             caller, fixed);
+    refuse(DBARTS_UNSUPPORTED,
+           "%s: this multi-forest sampler %s; make a new sampler instead",
+           caller, fixed);
   }
   // the K-forest softmax has no response scale to move, so its mask and its
   // case weights take the request and derive nothing
@@ -3953,9 +3959,10 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
     else if (conduit == ResponseConduit::weights) what = "a case-weight swap";
     else if (conduit == ResponseConduit::activeRows)
       what = "an active-row mask";
-    Rf_error("%s: a multi-forest sampler supports %s only with "
-             "updateScale = FALSE, which pins the response transform its "
-             "per-forest leaf calibrations are stated against", caller, what);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a multi-forest sampler supports %s only with "
+           "updateScale = FALSE, which pins the response transform its "
+           "per-forest leaf calibrations are stated against", caller, what);
   }
 }
 
@@ -4003,10 +4010,11 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
   bartcore::SamplerShape shape = sampler.shape();
   if (!holdsSavedGPDraws(shape) || !familyHasResponseScale(shape.family))
     return;
-  Rf_error("%s: 'updateScale' cannot be TRUE for a sampler with gp leaves "
-           "that holds saved draws: re-derive the scale during burn-in, "
-           "before draws are saved (burn-in sweeps, or keepTrees off until "
-           "the scale is fixed), or make a new sampler", caller);
+  refuse(DBARTS_INVALID_ARGUMENT,
+         "%s: 'updateScale' cannot be TRUE for a sampler with gp leaves "
+         "that holds saved draws: re-derive the scale during burn-in, "
+         "before draws are saved (burn-in sweeps, or keepTrees off until "
+         "the scale is fixed), or make a new sampler", caller);
 }
 
 // No one response transform fits chains on their own offsets, so the refusal
@@ -4018,10 +4026,11 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
       !familyHasResponseScale(sampler.shape().family) ||
       !sampler.chainsHoldOwnOffsets())
     return;
-  Rf_error("%s: 'updateScale' cannot be TRUE while chains hold offsets their "
-           "sweep hook wrote, since no one response transform fits chains on "
-           "their own offsets; set a sampler-wide offset first, or pass "
-           "updateScale = FALSE", caller);
+  refuse(DBARTS_INVALID_ARGUMENT,
+         "%s: 'updateScale' cannot be TRUE while chains hold offsets their "
+         "sweep hook wrote, since no one response transform fits chains on "
+         "their own offsets; set a sampler-wide offset first, or pass "
+         "updateScale = FALSE", caller);
 }
 
 // The weight policy, stated once for creation and every mutation conduit: a
@@ -4036,8 +4045,9 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
 // a second text.
 void refuseCountOverCap(const char* caller, const char* family,
                         const char* what, const char* reason) {
-  Rf_error("%s: family \"%s\" requires %s no larger than %.0f; %s", caller,
-           family, what, bartcore::maximumCount, reason);
+  refuse(DBARTS_INVALID_ARGUMENT,
+         "%s: family \"%s\" requires %s no larger than %.0f; %s", caller,
+         family, what, bartcore::maximumCount, reason);
 }
 
 void refuseWeightedCountsOverCap(const char* caller, const double* weights,
@@ -4068,10 +4078,11 @@ void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
 void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
                                 const char* caller) {
   if (!shape.holdsTrials) return;
-  Rf_error("%s: its response is the n x 2 count pair of successes and "
-           "failures, which this entry, taking one vector, does not read; "
-           "pass the pair, or the successes against the trials held, to the "
-           "R sampler's $setResponse, or make a new sampler", caller);
+  refuse(DBARTS_UNSUPPORTED,
+         "%s: its response is the n x 2 count pair of successes and "
+         "failures, which this entry, taking one vector, does not read; "
+         "pass the pair, or the successes against the trials held, to the "
+         "R sampler's $setResponse, or make a new sampler", caller);
 }
 
 void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
@@ -4084,24 +4095,27 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
   if (family == bartcore::ResponseFamily::probit)
     for (size_t i = 0; i < numObservations; ++i)
       if (weights[i] != 0.0 && weights[i] != 1.0)
-        Rf_error("probit models do not support weights other than 0 and 1, "
-                 "which mark rows in and out of the likelihood: a weighted "
-                 "probit has no tractable latent-variable form, and weighted "
-                 "binary regression is family = \"logistic\"");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "probit models do not support weights other than 0 and 1, "
+               "which mark rows in and out of the likelihood: a weighted "
+               "probit has no tractable latent-variable form, and weighted "
+               "binary regression is family = \"logistic\"");
   if (family == bartcore::ResponseFamily::ordinal)
     for (size_t i = 0; i < numObservations; ++i)
       if (weights[i] != 0.0 && weights[i] != 1.0)
-        Rf_error("ordinal models do not support weights other than 0 and 1, "
-                 "which mark rows in and out of the likelihood: a weighted "
-                 "truncated-normal latent likelihood is not a coherent "
-                 "model");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "ordinal models do not support weights other than 0 and 1, "
+               "which mark rows in and out of the likelihood: a weighted "
+               "truncated-normal latent likelihood is not a coherent "
+               "model");
   // logistic weights are counts, a 0 a row out of the likelihood
   if (family == bartcore::ResponseFamily::logistic)
     for (size_t i = 0; i < numObservations; ++i) {
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
           weights[i] != std::floor(weights[i]))
-        Rf_error("logistic weights are observation counts and must be "
-                 "non-negative whole numbers");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "logistic weights are observation counts and must be "
+               "non-negative whole numbers");
       if (weights[i] > bartcore::maximumCount)
         refuseCountOverCap(caller, "logistic", "'weights'",
                            "each unit of a count is a Polya-Gamma draw per "
@@ -4113,9 +4127,10 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
           weights[i] != std::floor(weights[i]))
-        Rf_error("nbinom weights are observation counts and must be "
-                 "non-negative whole numbers; an exposure belongs in the "
-                 "offset as a log-exposure term");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "nbinom weights are observation counts and must be "
+               "non-negative whole numbers; an exposure belongs in the "
+               "offset as a log-exposure term");
   // a gaussian weight enters the leaf sufficient statistics as a precision, so
   // a negative one subtracts information and NaN/Inf poisons the sum - both
   // fit silently rather than erroring. !(w >= 0.0) catches NaN. The O(n) scan
@@ -4124,8 +4139,9 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
   if (family == bartcore::ResponseFamily::gaussian)
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        Rf_error("gaussian case weights must be finite and non-negative: a "
-                 "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "gaussian case weights must be finite and non-negative: a "
+               "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
 }
 
 // The post-creation half of that policy: gaussian, logistic and nbinom accept a
@@ -4142,8 +4158,9 @@ static bool familyCarriesNoWeights(const bartcore::SamplerBase& sampler) {
 
 void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
   if (!familyCarriesNoWeights(sampler)) return;
-  Rf_error("aft (survival) models do not support case weights, so no "
-           "weighted likelihood can be set after creation");
+  refuse(DBARTS_UNSUPPORTED,
+         "aft (survival) models do not support case weights, so no "
+         "weighted likelihood can be set after creation");
 }
 
 // The post-creation half of the response-support policy the R surface applies
@@ -4173,8 +4190,9 @@ void validateResponseSupport(bartcore::ResponseFamily family,
   if (family == bartcore::ResponseFamily::logistic && trials != NULL) {
     for (size_t i = 0; i < numObservations; ++i)
       if (!(y[i] >= 0.0 && y[i] <= trials[i]) || y[i] != std::floor(y[i]))
-        Rf_error("%s: a binomial response's successes must be whole numbers "
-                 "from 0 to the row's trials", caller);
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: a binomial response's successes must be whole numbers "
+               "from 0 to the row's trials", caller);
     return;
   }
   switch (family) {
@@ -4182,24 +4200,27 @@ void validateResponseSupport(bartcore::ResponseFamily family,
   case bartcore::ResponseFamily::logistic:
     for (size_t i = 0; i < numObservations; ++i)
       if (y[i] != 0.0 && y[i] != 1.0)
-        Rf_error("%s: a binary (probit/logistic) response must be coded 0 or "
-                 "1; fit family = \"gaussian\" for a continuous response",
-                 caller);
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: a binary (probit/logistic) response must be coded 0 or "
+               "1; fit family = \"gaussian\" for a continuous response",
+               caller);
     break;
   case bartcore::ResponseFamily::ordinal:
     for (size_t i = 0; i < numObservations; ++i)
       if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 1.0 ||
           y[i] > static_cast<double>(numCategories))
-        Rf_error("%s: an ordinal response must be an integer category index "
-                 "in [1, %lu], the coding fixed when the sampler was created; "
-                 "make a new sampler to change the category set", caller,
-                 static_cast<unsigned long>(numCategories));
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: an ordinal response must be an integer category index "
+               "in [1, %lu], the coding fixed when the sampler was created; "
+               "make a new sampler to change the category set", caller,
+               static_cast<unsigned long>(numCategories));
     break;
   case bartcore::ResponseFamily::nbinom:
     for (size_t i = 0; i < numObservations; ++i) {
       if (!std::isfinite(y[i]) || y[i] < 0.0 || y[i] != std::floor(y[i]))
-        Rf_error("%s: family \"nbinom\" requires a non-negative integer "
-                 "(count) response", caller);
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: family \"nbinom\" requires a non-negative integer "
+               "(count) response", caller);
       if (y[i] > bartcore::maximumCount)
         refuseCountOverCap(caller, "nbinom", "counts",
                            "the shape grid's count histogram is sized from "
@@ -4229,7 +4250,8 @@ void refuseNonFinite(const double* values, size_t count, const char* caller,
   if (values == NULL) return;
   for (size_t i = 0; i < count; ++i)
     if (!std::isfinite(values[i]))
-      Rf_error("%s: %s contains non-finite values", caller, what);
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: %s contains non-finite values", caller, what);
 }
 
 void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
@@ -4265,18 +4287,20 @@ bool testFitsAreUndefined(const bartcore::SamplerBase& sampler) {
 void refuseUndefinedTestFits(const bartcore::SamplerBase& sampler,
                              const char* caller) {
   if (!testFitsAreUndefined(sampler)) return;
-  Rf_error("%s: a sampler of several forests has no combined fit at rows other "
-           "than its own; replay the forests separately with $predictForests "
-           "and recombine them instead",
-           caller);
+  refuse(DBARTS_UNSUPPORTED,
+         "%s: a sampler of several forests has no combined fit at rows other "
+         "than its own; replay the forests separately with $predictForests "
+         "and recombine them instead",
+         caller);
 }
 
 void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
                           const char* caller) {
   bartcore::SamplerShape shape = sampler.shape();
   if (shape.savedTreeCapacity > 0 && shape.numSavedDraws == 0)
-    Rf_error("%s: the saved-tree store holds no recorded draws; run the "
-             "sampler with keepTrees on before reading from it", caller);
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the saved-tree store holds no recorded draws; run the "
+           "sampler with keepTrees on before reading from it", caller);
 }
 
 // A sampler whose residual sd is not a free parameter has none to set:
@@ -4304,12 +4328,14 @@ void refusePinnedSigmaChange(const bartcore::SamplerBase& sampler,
                              const char* caller) {
   if (!sigmaIsPinned(sampler)) return;
   if (sampler.shape().hasVarianceForest)
-    Rf_error("%s: this sampler's variance forest owns the residual scale; "
-             "there is no single sigma to set", caller);
+    refuse(DBARTS_UNSUPPORTED,
+           "%s: this sampler's variance forest owns the residual scale; "
+           "there is no single sigma to set", caller);
   // the only other disjunct, so no second test
-  Rf_error("%s: this response family fixes the residual standard deviation "
-           "by definition; only gaussian and aft samplers carry a sigma to "
-           "set", caller);
+  refuse(DBARTS_UNSUPPORTED,
+         "%s: this response family fixes the residual standard deviation "
+         "by definition; only gaussian and aft samplers carry a sigma to "
+         "set", caller);
 }
 
 // The value half of the active-row contract, apart from the engine's
@@ -4322,9 +4348,10 @@ void refuseNonBinaryMask(const double* active, size_t numObservations) {
   if (active == NULL) return;
   for (size_t i = 0; i < numObservations; ++i)
     if (active[i] != 0.0 && active[i] != 1.0)
-      Rf_error("active rows must be exactly 0 or 1: a fractional value is a "
-               "weighted likelihood, which the latent families have no "
-               "coherent form for");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "active rows must be exactly 0 or 1: a fractional value is a "
+             "weighted likelihood, which the latent families have no "
+             "coherent form for");
 }
 
 void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
@@ -4338,7 +4365,7 @@ void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
       : "ordered factor predictor values must be existing level codes";
   for (size_t i = 0; i < numValues; ++i) {
     if (!store.categoricalValueIsValid(column, values[i]))
-      Rf_error("%s", message);
+      refuse(DBARTS_INVALID_ARGUMENT, "%s", message);
   }
 }
 
@@ -4362,8 +4389,9 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
       continue;
     size_t source = static_cast<size_t>(~columnSources[j]);
     if (source < numSparseColumns && referenceMeta[source] != NA_INTEGER)
-      Rf_error("a sparse predictor column may declare a reference level only "
-               "for a categorical predictor");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "a sparse predictor column may declare a reference level only "
+             "for a categorical predictor");
   }
 }
 
@@ -4377,8 +4405,9 @@ void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
                                const bartcore::PredictorSource& source) {
   for (size_t k = 0; k < shape.numLeafCovariates; ++k)
     if (source.sourceOf(shape.leafCovariateColumns[k]) < 0)
-      Rf_error("a leaf covariate column cannot be a sparse test column; "
-               "supply it as a dense test column");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "a leaf covariate column cannot be a sparse test column; "
+             "supply it as a dense test column");
 }
 
 // Bound a parsed test view's factor codes, over BOTH kinds, against the
@@ -8586,8 +8615,8 @@ SEXP bartcore_setPredictor(SEXP ptrExpr, SEXP dataExpr, SEXP xExpr,
                            SEXP forceUpdateExpr, SEXP updateCutPointsExpr,
                            SEXP updateStandardizationExpr,
                            SEXP tooFewUnitsExpr) {
-  // the parsed buffers are owned across validateSourceColumnValues, whose
-  // refusal longjmps past their destructors
+  // the parsed buffers are owned across the parse's own refusals, which longjmp
+  // past their destructors
   return unwindProtect(
     [&, parsed = ParsedMutationSource{},
      refused = std::optional<bartcore::LeafStandardizationError>{}]() mutable
