@@ -260,6 +260,15 @@ expect_identical(
 )
 expect_null(objects$Surv@survival)
 expect_null(samplers$aft$data@survival)
+# a fit of the object, as it is and reloaded, is the fit of the formula
+timesFit <- make(surv, d)$run()
+for (shape in c("Surv", "Surv, not kept")) {
+  object <- objects[[shape]]
+  reloaded <- unserialize(serialize(object, NULL))
+  expect_identical(reloaded@survival, object@survival, info = shape)
+  expect_identical(make(object)$run(), timesFit, info = shape)
+  expect_identical(make(reloaded)$run(), timesFit, info = shape)
+}
 for (shape in c("aft", "aft matrix")) {
   expect_identical(
     model.frame(samplers[[shape]]$data)[[1L]],
@@ -312,27 +321,28 @@ for (shape in names(samplers)) {
   before <- recordsOf(s$data)
   frame <- model.frame(s$data)
   made <- methods::new("dbartsSampler", s$control, s$model, s$data)
-  made <- list(made = made, data = recordsOf(made$data))
+  expectRecords(recordsOf(made$data), before, paste(shape, "new"))
+  expect_identical(model.frame(made$data), frame, info = paste(shape, "new"))
   draws <- s$run()
   # rows turned off after creation are off at the new sampler's
   if (shape != "mask") {
-    expect_identical(made$made$run(), draws, info = paste(shape, "new"))
+    expect_identical(made$run(), draws, info = paste(shape, "new"))
   }
 
   invisible(s$state)
   reloaded <- unserialize(serialize(s, NULL))
   ways <- list(copy = s$copy(), "save and reload" = reloaded)
-  for (way in names(ways)) {
-    info <- paste(shape, way)
-    expectRecords(recordsOf(ways[[way]]$data), before, info)
-    expect_identical(model.frame(ways[[way]]$data), frame, info = info)
-  }
   # both start at the state, whose residuals are summed again; the sampler
   # itself goes on from its own, equal but for rounding
   draws <- ways$copy$run()
   expect_identical(reloaded$run(), draws, info = shape)
   expect_equal(s$run(), draws, info = shape)
-  expectRecords(made$data, before, paste(shape, "new"))
+  # read after the run, which is what rebuilds a reloaded sampler
+  for (way in names(ways)) {
+    info <- paste(shape, way)
+    expectRecords(recordsOf(ways[[way]]$data), before, info)
+    expect_identical(model.frame(ways[[way]]$data), frame, info = info)
+  }
 
   if (shape %in% refusesData) {
     expect_error(

@@ -452,12 +452,10 @@ engineData <- function(data) {
   view <- putSlot(view, "weights", frame[["(weights)"]])
   view <- putSlot(view, "offset", frame[["(offset)"]])
   view <- putSlot(view, "status", frame[["(status)"]])
+  view <- putSlot(view, "time", frame[["(time)"]])
   view <- putSlot(view, "offset.category", frame[["(offset.category)"]])
   view <- putSlot(view, "bases", dataBases(data))
   view <- putSlot(view, "active", frame[["(active)"]])
-  if (!is.null(frame[["(time)"]])) {
-    view <- putSlot(view, "time", frame[["(time)"]])
-  }
   view <- putSlot(view, "model.frame", NULL)
   view <- putSlot(view, "layout", NULL)
   view <- putSlot(view, "x.sparse", NULL)
