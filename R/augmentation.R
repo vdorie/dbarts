@@ -1,5 +1,5 @@
 # The exported augmentation helpers: the per-observation draws a response
-# family's engine site runs every sweep, made callable from R against R's own
+# family's engine site runs every sweep, made callable from R under R's own
 # random number stream. 'fit' is the location
 # WITHOUT the offset - what $getFitsWithoutOffset() reports - and the bridge
 # forms the linear predictor as fit + offset; for nbinom that is the log mean,
@@ -9,8 +9,8 @@ augFamilies <- c("probit", "logistic", "ordinal", "aft", "nbinom", "student")
 
 # A finite numeric vector, optionally of a required length ('reference' names
 # the argument that length came from); counts = TRUE additionally requires
-# positive whole numbers, each being a sum of that many independent PG(1, psi)
-# draws (a sampler's logistic weights may be fractional; these may not).
+# positive numbers, whole or not, each being the shape of its row's
+# Polya-Gamma draw.
 augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   if (!is.numeric(x) || length(x) == 0L || !all(is.finite(x))) {
     stop(sprintf("'%s' must be a finite, non-empty numeric vector", name))
@@ -18,8 +18,8 @@ augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   if (!is.null(n) && length(x) != n) {
     stop(sprintf("'%s' must have length %d, that of '%s'", name, n, reference))
   }
-  if (counts && (any(x <= 0) || any(x != round(x)))) {
-    stop(sprintf("'%s' are observation counts: positive whole numbers", name))
+  if (counts && any(x <= 0)) {
+    stop(sprintf("'%s' are observation counts: they must be positive", name))
   }
   as.double(x)
 }
@@ -118,7 +118,8 @@ dbartsDrawLatents <- function(
     }
   }
 
-  .Call(
+  # the last argument provokes close calls, for tests
+  result <- .Call(
     C_dbarts_bartcore_drawLatents,
     family,
     fit,
@@ -128,8 +129,12 @@ dbartsDrawLatents <- function(
     naIfNull(sigma),
     naIfNull(shape),
     thresholds,
-    naIfNull(df)
+    naIfNull(df),
+    0
   )
+  warnOnCloseCalls(result, redrawn = TRUE)
+  attr(result, "close.calls") <- NULL
+  result
 }
 
 dbartsWorkingResponse <- function(

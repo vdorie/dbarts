@@ -97,7 +97,7 @@ SEXP bartcore_clearFlatSigma(SEXP ptr);
 SEXP bartcore_getLatents(SEXP ptr, SEXP result);
 SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,
                           SEXP offset, SEXP sigma, SEXP shape,
-                          SEXP ordinalThresholds, SEXP df);
+                          SEXP ordinalThresholds, SEXP df, SEXP widen);
 SEXP bartcore_workingResponse(SEXP family, SEXP latent, SEXP y, SEXP weights,
                               SEXP offset, SEXP shape);
 SEXP bartcore_predict(SEXP ptr, SEXP x_test, SEXP offset_test,

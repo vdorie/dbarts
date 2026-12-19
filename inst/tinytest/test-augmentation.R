@@ -1,5 +1,5 @@
 # dbartsDrawLatents / dbartsWorkingResponse: the engine's per-sweep
-# augmentation draws, run from R against R's own stream.
+# augmentation draws, run from R under R's own stream.
 #
 # THREE ORACLES, each gating what the others cannot see.
 # (1) DISTRIBUTIONAL: the draw distributions against CLOSED FORMS -
@@ -106,6 +106,19 @@ for (psi in c(0, 0.5, 2, 5)) {
   expect_true(abs(var(weighted) / pgMoments(3, psi)[["var"]] - 1) < 0.05)
   expect_true(abs(var(counts) / pgMoments(5, psi)[["var"]] - 1) < 0.05)
   expect_true(all(unit > 0) && all(weighted > 0) && all(counts > 0))
+}
+
+# logistic at fractional weights, below and above one: PG(w, psi) at the whole
+# weight's floor or ceiling misses every one of these moments. At psi 12 the
+# row is drawn whole rather than as units and a fraction.
+for (w in c(0.3, 1.5, 4.75)) {
+  for (psi in c(0, 0.5, -2, 12)) {
+    draws <- dbartsDrawLatents("logistic", rep(psi, N), oneN, rep(w, N))
+    moments <- pgMoments(w, psi)
+    expect_true(abs(momentZ(draws, moments)) < 4)
+    expect_true(abs(var(draws) / moments[["var"]] - 1) < 0.12)
+    expect_true(all(draws > 0))
+  }
 }
 
 # Student-t's scale mixer is Gamma((df + 1) / 2, 2 / (df + r^2 / sigma^2)) at
@@ -391,6 +404,92 @@ set.seed(78L)
 expect_identical(rnorm(3L), interleavedNormal)
 expect_identical(dbartsDrawLatents("probit", fitRng, yRng), interleavedLatent)
 
+# logistic seeds a generator of its own by ONE number of R's stream, whatever
+# R's kind, so its draws reproduce and the stream moves by that one number
+logisticCall <- function() {
+  dbartsDrawLatents("logistic", fitRng, yRng, weights = rep(2.5, 6L))
+}
+oldKind <- RNGkind()
+for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+  RNGkind(kind)
+  set.seed(79L)
+  firstCall <- logisticCall()
+  secondCall <- logisticCall()
+  nextNumber <- runif(1L)
+  expect_false(any(firstCall == secondCall))
+  set.seed(79L)
+  expect_identical(logisticCall(), firstCall)
+  expect_identical(logisticCall(), secondCall)
+  set.seed(79L)
+  expect_identical(runif(3L)[3L], nextNumber)
+}
+do.call(RNGkind, as.list(oldKind))
+
+# a logistic draw rounding leaves undecided is made again, and counted: widened
+# bounds provoke some, no draw is left at the w / 4 each try starts from, and
+# the warning states the count. A call that meets none carries no count.
+widenedDraws <- function(widen) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_drawLatents,
+    "logistic",
+    rep(1, 2000L),
+    rep(1, 2000L),
+    rep(0.5, 2000L),
+    NULL,
+    NA_real_,
+    NA_real_,
+    NULL,
+    NA_real_,
+    widen
+  )
+}
+set.seed(80L)
+widened <- widenedDraws(0.05)
+expect_true(attr(widened, "close.calls") > 0)
+expect_false(any(widened == 0.125))
+expect_null(attr(widenedDraws(0), "close.calls"))
+expect_warning(
+  dbarts:::warnOnCloseCalls(structure(0, close.calls = 2), redrawn = TRUE),
+  paste(
+    "^2 random draws were made again because of rounding error; this is rare",
+    "and has a negligible effect on the result$"
+  ),
+  class = "dbartsCloseCallWarning"
+)
+
+# an interrupt stops a long logistic draw, R's stream left one number on
+interruptAfter <- function(polls) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_setMonotoneCountHooks,
+    NA_real_,
+    FALSE,
+    polls
+  )
+}
+set.seed(81L)
+invisible(interruptAfter(2L))
+stopped <- tryCatch(
+  dbartsDrawLatents("logistic", 0, 1, weights = 2e5),
+  interrupt = function(condition) "interrupted"
+)
+invisible(interruptAfter(0L))
+expect_identical(stopped, "interrupted")
+afterStop <- runif(1L)
+set.seed(81L)
+expect_identical(runif(2L)[2L], afterStop)
+
+# the working response at fractional weights, w (y - 1/2) / omega - offset
+expect_equal(
+  dbartsWorkingResponse(
+    "logistic",
+    c(0.2, 0.4, 1.5),
+    c(1, 0, 1),
+    weights = c(0.3, 1.5, 4.75),
+    offset = c(0, 0.25, -1)
+  ),
+  c(0.75, -2.125, 4.75 / 3 + 1)
+)
+
 # --- the by-name refusals: each optional argument belongs to a family, and its
 # own family requires it
 
@@ -462,10 +561,16 @@ expect_error(
   dbartsDrawLatents("probit", fitRng, yRng[-1L]),
   "'y' must have length 6, that of 'fit'"
 )
-expect_error(
-  dbartsDrawLatents("logistic", fitRng, yRng, weights = rep(1.5, 6L)),
-  "positive whole numbers"
-)
+for (bad in c(0, -1.5)) {
+  expect_error(
+    dbartsDrawLatents("logistic", fitRng, yRng, weights = c(bad, rep(1, 5L))),
+    "'weights' are observation counts: they must be positive"
+  )
+  expect_error(
+    dbartsWorkingResponse("logistic", c(1, 1), c(0, 1), weights = c(1, bad)),
+    "'weights' are observation counts: they must be positive"
+  )
+}
 expect_error(
   dbartsDrawLatents("nbinom", fitRng, rep(2, 6L), shape = 1.5),
   "'shape' must be a whole number"

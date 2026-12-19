@@ -2909,6 +2909,12 @@ std::unique_ptr<bartcore::SamplerBase> createSamplerOrRaise(Factory&& factory) {
   return sampler;
 }
 
+/// A Mersenne Twister's seed from one number of R's stream, whatever kind R's
+/// generator is; the caller brackets it with GetRNGstate and PutRNGstate.
+static std::uint_least32_t drawTwisterSeed() {
+  return static_cast<std::uint_least32_t>(unif_rand() * 4294967295.0);
+}
+
 // Every chain gets its own Mersenne twister, so worker threads never touch
 // the R API and results do not depend on the thread count. A control rngSeed
 // makes results reproducible without R's stream: it seeds a dedicated
@@ -2930,9 +2936,7 @@ void createChainRngs(bartcore_bridge::ChainRngs& rngs,
     streamSeeds = reinterpret_cast<std::uint_least32_t*>(
       R_alloc(numChains, sizeof(std::uint_least32_t)));
     GetRNGstate();
-    for (size_t c = 0; c < numChains; ++c)
-      streamSeeds[c] =
-        static_cast<std::uint_least32_t>(unif_rand() * 4294967295.0);
+    for (size_t c = 0; c < numChains; ++c) streamSeeds[c] = drawTwisterSeed();
     PutRNGstate();
   }
   rngs = bartcore_bridge::ChainRngs(numChains);
@@ -10182,10 +10186,9 @@ SEXP bartcore_getLatents(SEXP ptrExpr, SEXP resultExpr) {
 }
 
 // ---- the exported augmentation helpers, dbartsDrawLatents and
-// dbartsWorkingResponse: the per-sweep augmentation draws, run against R's own
+// dbartsWorkingResponse: the per-sweep augmentation draws, run under R's own
 // stream on a caller's fit rather than inside a sampler. The distributions
-// themselves live in bartcore_bridge, which the flat C API's wrapped forms
-// call too.
+// themselves live in bartcore_bridge.
 
 /// The inputs both helpers read off R; the flat forms fill the same struct
 /// from their own arguments.
@@ -10232,7 +10235,7 @@ static void refuseAugmentationCountsOverCap(const AugmentationInputs& in,
 SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
                           SEXP weightsExpr, SEXP offsetExpr, SEXP sigmaExpr,
                           SEXP shapeExpr, SEXP ordinalThresholdsExpr,
-                          SEXP dfExpr) {
+                          SEXP dfExpr, SEXP widenExpr) {
   AugmentationDistribution distribution =
     augmentationDistribution(CHAR(STRING_ELT(familyExpr, 0)));
   AugmentationInputs in =
@@ -10248,7 +10251,9 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
   SEXP result =
     PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(in.numObservations)));
   bool precision = distributionDrawsPrecision(distribution);
-  drawAugmentation(distribution, in, REAL(result), "dbartsDrawLatents");
+  attachCloseCalls(result,
+                   drawAugmentation(distribution, in, Rf_asReal(widenExpr),
+                                    REAL(result), "dbartsDrawLatents"));
   setAttribByName(result, "quantity",
                   Rf_mkString(precision ? "precision" : "location"));
   UNPROTECT(1);
@@ -10282,8 +10287,9 @@ namespace bartcore_bridge {
 
 // ---- the augmentation cores, reached by the R helpers
 // dbartsDrawLatents/dbartsWorkingResponse above; the flat C header carries no
-// augmentation entry. The distributions are RESTATED here rather than shared
-// with the response models, which run against a different generator.
+// augmentation entry. The logistic draw is the samplers' own per-row rule; the
+// other distributions are RESTATED here rather than shared with the response
+// models, which run against a different generator.
 
 // Every dispatch below names every AugmentationDistribution enumerator and
 // carries no default arm, which makes an unhandled distribution a -Wswitch
@@ -10338,24 +10344,29 @@ bool distributionDrawsPrecision(AugmentationDistribution distribution) {
   return false; // unreached: the switch above is total
 }
 
-/// A per-call generator drawing R's stream, held BY an unwindProtect closure:
-/// its cleanup runs this deleter on Rf_error's longjmp as well as on the
-/// normal return, where a bare local's destructor would not. Never cached -
-/// native mode holds no state of its own.
-struct NativeRngDeleter {
+/// A per-call generator, held BY an unwindProtect closure: its cleanup runs
+/// this deleter on a longjmp as well as on the normal return, where a bare
+/// local's destructor would not. Never cached.
+struct CallRngDeleter {
   void operator()(ext_rng* rng) const { ext_rng_destroy(rng); }
 };
-typedef std::unique_ptr<ext_rng, NativeRngDeleter> NativeRng;
+typedef std::unique_ptr<ext_rng, CallRngDeleter> CallRng;
 
 /// One draw per observation, each from the distribution its engine site draws
 /// (ProbitResponse::refreshLatents, OrdinalResponse::drawLatents,
 /// AFTResponse::refreshLatents, LogisticResponse::refreshLatents,
 /// NBResponse::drawOmega, TResponse::refreshLatents), NaN fallbacks included.
-static void drawAugmentationDistributions(ext_rng* rng,
+/// The logistic rows are drawn by \p rows, which polls for an interrupt as it
+/// goes; false when one stopped the draws.
+static bool drawAugmentationDistributions(ext_rng* rng,
+                                          bartcore::PolyaGammaRows& rows,
                                           AugmentationDistribution distribution,
                                           const AugmentationInputs& in,
                                           double* result) {
   using AL = AugmentationDistribution;
+  const std::function<bool()> interrupted = userInterrupted;
+  bartcore::RefreshPoll poll;
+  poll.set(&interrupted);
   for (size_t i = 0; i < in.numObservations; ++i) {
     double psi = in.fit[i] + (in.offset != NULL ? in.offset[i] : 0.0);
     // the switch names every enumerator and carries no default arm, so a
@@ -10396,14 +10407,11 @@ static void drawAugmentationDistributions(ext_rng* rng,
       result[i] = !std::isnan(draw) ? draw : in.y[i];
       break;
     }
-    case AL::logistic: {
-      long reps = in.weights != NULL ? std::lround(in.weights[i]) : 1L;
-      double omega = ext_rng_simulatePolyaGamma(rng, psi);
-      for (long c = 1; c < reps; ++c)
-        omega += ext_rng_simulatePolyaGamma(rng, psi);
-      result[i] = omega;
+    case AL::logistic:
+      if (!rows.drawFresh(in.weights != NULL ? in.weights[i] : 1.0, psi, rng,
+                          poll, result[i]))
+        return false;
       break;
-    }
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
       result[i] = bartcore::simulatePolyaGammaShape(
         rng, in.y[i] + in.shape, psi - std::log(in.shape));
@@ -10417,24 +10425,44 @@ static void drawAugmentationDistributions(ext_rng* rng,
     }
     }
   }
+  return true;
 }
 
-void drawAugmentation(AugmentationDistribution distribution,
-                      const AugmentationInputs& in, double* result,
-                      const char* caller) {
+std::uint64_t drawAugmentation(AugmentationDistribution distribution,
+                               const AugmentationInputs& in, double widen,
+                               double* result, const char* caller) {
+  const bool ownStream = distribution == AugmentationDistribution::logistic;
+  std::uint64_t closeCalls = 0;
   // the caller has already allocated result, and the generator is made in the
-  // body, not the capture: unwindProtect allocates before it runs the body
+  // body, not the capture: unwindProtect allocates before it runs the body. A
+  // generator of the call's own leaves R's stream written back ahead of the
+  // draws, whose interrupt checks can run R code
   GetRNGstate();
-  unwindProtect([&, rng = NativeRng{}]() mutable -> SEXP {
-    rng.reset(ext_rng_createDefault(true));
-    if (rng == nullptr) {
-      PutRNGstate();
+  const std::uint_least32_t seed = ownStream ? drawTwisterSeed() : 0;
+  if (ownStream) PutRNGstate();
+  unwindProtect([&, rng = CallRng{}]() mutable -> SEXP {
+    rng.reset(ownStream
+                ? ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL)
+                : ext_rng_createDefault(true));
+    if (rng == nullptr ||
+        (ownStream && ext_rng_setSeed(rng.get(), seed) != 0)) {
+      if (!ownStream) PutRNGstate();
       Rf_error("%s: could not create a random number generator", caller);
     }
-    drawAugmentationDistributions(rng.get(), distribution, in, result);
-    PutRNGstate();
+    bool finished;
+    {
+      // out of scope before the raise below, which jumps
+      bartcore::PolyaGammaRows rows;
+      rows.setTestSettings(bartcore::LatentTestSettings{.widen = widen});
+      finished = drawAugmentationDistributions(rng.get(), rows, distribution,
+                                               in, result);
+      closeCalls = rows.counts().closeCalls;
+    }
+    if (!ownStream) PutRNGstate();
+    if (!finished) raiseInterrupt();
     return R_NilValue;
   });
+  return closeCalls;
 }
 
 void computeWorkingResponse(AugmentationDistribution distribution,

@@ -5,7 +5,7 @@
 \title{Augmentation Draws For A Composed Sampler}
 \description{
   The per-observation data augmentation a non-gaussian \code{\linkS4class{dbartsSampler}} runs
-  inside each sweep, callable from R against R's own random number stream.
+  inside each sweep, callable from R under R's own random number stream.
   \code{dbartsDrawLatents} draws the augmentation variable at a supplied fit - the quantity
   \code{\link[=dbartsSampler-class]{getLatents}} reports for that family - and
   \code{dbartsWorkingResponse} turns a drawn latent into the response the outer sampler regresses on. Neither
@@ -43,9 +43,9 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
     \code{"student"} constrains nothing.
   }
   \item{weights}{
-    \code{"logistic"} only, refused by name elsewhere: observation counts, positive whole numbers no larger than \eqn{10^6}{1e6},
-    each entering as the sum of that many independent \eqn{PG(1, \psi)}{PG(1, psi)} draws. A logistic sampler takes
-    fractional counts; this function does not.
+    \code{"logistic"} only, refused by name elsewhere: observation counts, positive and no larger than \eqn{10^6}{1e6}.
+    They may be fractional, as a logistic sampler's may: a row of weight \eqn{w}{w} draws its latent from
+    \eqn{PG(w, \psi)}{PG(w, psi)}.
   }
   \item{offset}{
     A numeric vector of length \eqn{n}{n} added to \code{fit} to form the linear predictor, or
@@ -89,7 +89,10 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 
   \strong{Random numbers.} The draws come from R's own stream, through a generator created and
   destroyed within the call: \code{\link{set.seed}} reproduces them, they advance the stream, and
-  they compose with any other R draw. They never touch a sampler's chain generator, which is seeded
+  they compose with any other R draw. \code{"logistic"} takes one number from the stream, whatever its
+  \code{\link{RNGkind}}, as the seed of a generator of its own, and draws each latent as a sampler
+  draws one afresh. In rare cases rounding error leaves such a draw undecided; it is then made again, and
+  a warning gives the number of these. The draws never touch a sampler's chain generator, which is seeded
   separately and never advances R's stream. That stream is \emph{not} thread safe, so these
   functions must not be called from a worker thread; call them on the main thread and hand the
   result to the workers.

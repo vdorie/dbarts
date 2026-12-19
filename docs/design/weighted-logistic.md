@@ -81,7 +81,8 @@ where the draw is exact). The augmentation is the one above at real shape,
 draw of the whole shape where the log-odds are extreme, or the
 accept-or-keep step where it costs less, all through the one rule of
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp). Binomial rows take shape
-`w` times the trials under the same rule. What the fractional count means is unchanged
+`w` times the trials under the same rule, and `dbartsDrawLatents` draws each
+row as a fit draws one afresh. What the fractional count means is unchanged
 from the discussion below: it is a power of the likelihood, not a survey or
 analysis weight.
 

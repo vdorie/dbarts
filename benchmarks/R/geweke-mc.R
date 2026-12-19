@@ -91,7 +91,7 @@
 #
 # The Polya-Gamma families (family=, below) run the same two simulators over
 # (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b,
-# psi) at theta and y, drawn by dbartsDrawLatents' exact sum of unit draws, an
+# psi) at theta and y, drawn by dbartsDrawLatents' nbinom sum of unit draws, an
 # implementation the sampler's accept-or-keep step shares nothing with but the
 # unit draw. Each refresh of y marks every row, and a marked row is drawn fresh,
 # so the chain runs three sweeps between refreshes and the second and third
@@ -658,11 +658,13 @@ latentSpec <- function(family) {
         list(mean = arm$trials * p, variance = arm$trials * p * (1 - p))
       }
     },
+    # for binomial rows too by the nbinom sum, PG(trials, f) at shape 1: a
+    # logistic draw would take the sampler's own rule
     drawOmega = function(f, y, r, arm) {
       if (nbinomRows) {
         dbartsDrawLatents("nbinom", f, y, shape = r)
       } else {
-        dbartsDrawLatents("logistic", f, rep(1, arm$n), weights = arm$trials)
+        dbartsDrawLatents("nbinom", f, arm$trials - 1, shape = 1)
       }
     }
   )

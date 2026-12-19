@@ -995,15 +995,19 @@ bartcore::ResponseFamily supportFamily(AugmentationDistribution distribution);
 bool distributionDrawsPrecision(AugmentationDistribution distribution);
 
 /// One draw per observation into result, each the distribution its engine site
-/// draws, from a per-call generator seeded off R's own stream: main R thread
-/// only, and the bracket is taken here rather than by the caller. Both surfaces
-/// reach the stream through this one function, so a flat and an R call under
-/// one seed agree bitwise. caller labels the error a generator that cannot be
-/// created raises; every argument the distribution reads is the caller's to
-/// have validated.
-void drawAugmentation(AugmentationDistribution distribution,
-                      const AugmentationInputs& in, double* result,
-                      const char* caller);
+/// draws: main R thread only, and R's stream is read and written back here
+/// rather than by the caller. Logistic rows are drawn by the rule a sampler
+/// draws a marked row by (PolyaGammaRows), whose generator must be a Mersenne
+/// Twister whatever R's kind, so one is made for the call and seeded by one
+/// number of R's stream; every other distribution draws R's stream itself.
+/// caller labels the error a generator that cannot be created raises; every
+/// argument the distribution reads is the caller's to have validated. widen,
+/// 0 but in tests, provokes close calls (LatentTestSettings). Returns the
+/// logistic close calls, each drawn again. Raises R's interrupt when one lands
+/// in a logistic draw, with R's stream already written back.
+std::uint64_t drawAugmentation(AugmentationDistribution distribution,
+                               const AugmentationInputs& in, double widen,
+                               double* result, const char* caller);
 
 /// The quantity a host regresses on given the drawn latent, read off the same
 /// engine sites: a Polya-Gamma distribution divides its kappa by the drawn

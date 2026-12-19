@@ -398,7 +398,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_flatSigma", bartcore_flatSigma, 1),
   DEF_FUNC("dbarts_bartcore_clearFlatSigma", bartcore_clearFlatSigma, 1),
   DEF_FUNC("dbarts_bartcore_getLatents", bartcore_getLatents, 2),
-  DEF_FUNC("dbarts_bartcore_drawLatents", bartcore_drawLatents, 9),
+  DEF_FUNC("dbarts_bartcore_drawLatents", bartcore_drawLatents, 10),
   DEF_FUNC("dbarts_bartcore_workingResponse", bartcore_workingResponse, 6),
   DEF_FUNC("dbarts_bartcore_predict", bartcore_predict, 4),
   DEF_FUNC("dbarts_bartcore_predictPerForest", bartcore_predictPerForest, 4),

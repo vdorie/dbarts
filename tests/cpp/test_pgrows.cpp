@@ -804,6 +804,57 @@ void testRefusalsPutBack() {
   printf("ok: pgrows, refusals through the loops\n");
 }
 
+/// drawFresh(), the draw of a caller with no row: bitwise a marked row's
+/// draw at every case of the rule, the step's region included, which it never
+/// steps in; after a close call drawn again and counted, so the value a try
+/// starts from is never returned; false where the poll stops it.
+void testDrawFresh() {
+  ext_rng* rng = seeded(221u);
+  ext_rng* twin = seeded(221u);
+  PolyaGammaRows fresh, rows;
+  TallyPoll poll, twinPoll;
+  bool same = true;
+  for (double b : {0.3, 1.0, 2.0, 2.5, 1000.0}) {
+    for (double psi : {0.0, 0.5, -2.0, 12.0}) {
+      double omega = 0.0, marked = 0.25 * b;
+      same = same && fresh.drawFresh(b, psi, rng, poll, omega) &&
+             drawOne(rows, twin, twinPoll, b, psi, true, marked) ==
+               RowDraw::drawn &&
+             sameBits(omega, marked);
+    }
+  }
+  check(
+    same && sameStream(rng, twin) && poll.charged == twinPoll.charged &&
+      sameCounts(fresh.counts(), rows.counts()) && fresh.counts().steps == 0,
+    "pgrows: drawFresh draws as a marked row is drawn"
+  );
+
+  fresh.setTestSettings(LatentTestSettings{.widen = 0.05});
+  bool drawn = true;
+  for (int i = 0; i < 2000; ++i) {
+    double omega = 0.0;
+    drawn = drawn && fresh.drawFresh(0.5, 1.0, rng, poll, omega) &&
+            omega > 0.0 && omega != 0.125;
+  }
+  check(
+    drawn && fresh.counts().closeCalls > 0 &&
+      fresh.counts().rejectionSplits ==
+        rows.counts().rejectionSplits + 2000 + fresh.counts().closeCalls,
+    "pgrows: drawFresh draws again after a close call and counts it"
+  );
+
+  TallyPoll stops;
+  stops.stopAt = 3;
+  double omega = 0.0;
+  check(
+    !fresh.drawFresh(1000.0, 0.5, rng, stops, omega) && stops.calls == 3,
+    "pgrows: drawFresh stops where its poll does"
+  );
+  ext_rng_destroy(rng);
+  ext_rng_destroy(twin);
+  printf("ok: pgrows, a fresh draw without a row\n");
+}
+
 /// PG(b, psi)'s mean and variance.
 void pgMoments(double b, double psi, double& mean, double& variance) {
   if (psi == 0.0) {
@@ -1575,6 +1626,7 @@ void runPgrowsTests() {
   testRuleCases();
   testForcedMethods();
   testCloseCallsAndStops();
+  testDrawFresh();
   testRegionOneRows();
   testBelowCrossover();
   testMarksThroughTheLoop();

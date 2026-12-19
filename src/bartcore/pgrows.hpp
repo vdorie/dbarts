@@ -212,6 +212,20 @@ public:
     return RowDraw::stopped;
   }
 
+  /// Draws one PG(\p b, \p psi), b > 0, into \p omega for a caller that holds
+  /// no row and no earlier value: as draw() draws a marked row, and again
+  /// after a close call, each one counted. False where \p poll stops it.
+  template <class Poll>
+  bool
+  drawFresh(double b, double psi, ext_rng* rng, Poll& poll, double& omega) {
+    RowDraw drawn;
+    do {
+      omega = 0.25 * b;
+      drawn = draw(0, b, psi, true, rng, poll, omega);
+    } while (drawn == RowDraw::closeCall);
+    return drawn == RowDraw::drawn;
+  }
+
   /// How the rows were drawn since this object was made.
   const LatentStepCounts& counts() const { return counts_; }
 

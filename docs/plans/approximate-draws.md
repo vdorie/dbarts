@@ -175,8 +175,9 @@ calling lgamma being refused by a check target (commit 17ec03908 on main). [`NBR
 ([`NBShapePrior`](../../src/bartcore/model.hpp)), then [`NBResponse::drawOmega`](../../src/bartcore/model.hpp) at the
 new r. Since latents-first the setters draw nothing and every active row's latent is drawn at the sweep's start;
 no per-row mark exists (the latents-first plan's section on accept-or-keep latents: "Not built here"), so S2a builds
-the marks. [`dbartsDrawLatents`](../../R/augmentation.R) is a fresh draw and keeps refusing fractional weights
-(augVector's counts rule): none exists.
+the marks. [`dbartsDrawLatents`](../../R/augmentation.R) is a fresh draw; it refused fractional weights while none
+existed, and since dec-B568's draw was built takes them, each logistic row drawn as a marked row is
+([`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)).
 
 The proof (dec-B591): "The accept-or-keep Polya-Gamma step: where it keeps the posterior exact, and where it does
 not", 2026-11-06, checked by two independent referees, the second confirming every point of its last round. Its
@@ -797,9 +798,9 @@ exact setting:
   that takes those that read the latents first ([Setters and marked rows](#setters-and-marked-rows)); with that setting off, for one whose changes do not depend on the latents.
   A starting point is served by the step as a cold start is. A forced sum at fractional weights has no draw; what
   it does is an open call at S5, refusing naming the method (recommended) or quietly taking the route
-  ([Calls left open](#calls-left-open)). dbartsDrawLatents, a fresh draw, keeps refusing fractional weights. A fresh draw at fractional shapes, by rejection from
-  the proposal once its bound is certified or by a transport of the distribution functions, would make the
-  integrated-out case exact too; research, not built.
+  ([Calls left open](#calls-left-open)). dbartsDrawLatents takes fractional weights, each row a fresh draw by the
+  fit's own rule. The fresh draw at fractional shapes is dec-B954's, which S2 built; no bound on the proposal and
+  no transport of the distribution functions was needed.
 - At fractional shapes the step is the only exact draw, and costly: under the certificate as first specified, 40 to
   90 us a row step at |psi| <= 50 and about 320 at 150, against the sizing's 7. S1 measures it; its cells above
   70 us go into the help of real weights.
@@ -1421,8 +1422,8 @@ orchestrator amended them:
    setData cold-starting every row, which S3 changes: [Setters and marked rows](#setters-and-marked-rows).
 10. The close-call count testable through a test-only setting, read by an accessor, warned by run(), on the fits;
     the C header's reader an open call at S2: the route (the decision), [Calls left open](#calls-left-open).
-11. Order with frequency-weights; that plan's paragraph brought up to date in S3; dbartsDrawLatents keeps refusing:
-    Context, Constraints.
+11. Order with frequency-weights; that plan's paragraph brought up to date in S3; dbartsDrawLatents keeps refusing
+    (until S3's fix round, which lets it take them): Context, Constraints.
 12. Baselines checked bitwise, new equivalence scenarios under P17, an internal switch forcing the method: S2's and
     S3's gates.
 13. The sizing re-audited with compute per gate: [What is built](#what-is-built).
