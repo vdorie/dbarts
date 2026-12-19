@@ -1281,6 +1281,26 @@ expect_error(
   ),
   "CSC column"
 )
+# a refusal reaches the caller in its own words alone: one that names the entry
+# names it once, and one that names none gains none
+refusedSource <- function(dense) {
+  tryCatch(
+    CALL(
+      "capi_predict_source",
+      ptrSrc,
+      makeSource(nTestSrc, ncol(dense), dense = dense)
+    ),
+    error = conditionMessage
+  )
+}
+expect_identical(
+  refusedSource(cbind(denseTestSrc, x1TestSrc)),
+  "dbarts_sampler_predict: the source declares 3 columns; 2 are required"
+)
+expect_identical(
+  refusedSource(cbind(x1TestSrc, replace(codesTestSrc, 1L, 9))),
+  "categorical test predictors must hold existing category codes"
+)
 
 # the read guard on the caller-filled struct, the input-side twin of the
 # results write guard: a caller whose struct predates the typing channel pins
