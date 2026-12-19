@@ -35,6 +35,7 @@
 using std::size_t;
 using std::uint32_t;
 using bartcore_bridge::adoptVector;
+using bartcore_bridge::allOnes;
 using bartcore_bridge::augmentationDistribution;
 using bartcore_bridge::AugmentationDistribution;
 using bartcore_bridge::AugmentationInputs;
@@ -45,8 +46,11 @@ using bartcore_bridge::categoricalTestMessage;
 using bartcore_bridge::computeWorkingResponse;
 using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
+using bartcore_bridge::dropsUnitWeights;
 using bartcore_bridge::enforceBinaryWeightPolicy;
+using bartcore_bridge::enforceMultinomialWeightPolicy;
 using bartcore_bridge::engineHook;
+using bartcore_bridge::monotoneProposalMixMessage;
 using bartcore_bridge::orderedFactorTestMessage;
 using bartcore_bridge::ParsedCscCodes;
 using bartcore_bridge::PredictorDescription;
@@ -56,6 +60,7 @@ using bartcore_bridge::refuseBinomialResponseSwap;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
 using bartcore_bridge::refuseEmptyTreeStore;
 using bartcore_bridge::refuseInvalidCategoryCodes;
+using bartcore_bridge::refuseLevelCountPastCeiling;
 using bartcore_bridge::refuseMultiForestMutation;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseMultiForestWarmStart;
@@ -883,21 +888,6 @@ void parseMixedContainerBlock(PredictorDescription& source, SEXP denseExpr,
   source.denseCodes = numCodeColumns > 0 ? codes : NULL;
   source.numDenseCodeColumns = numCodeColumns;
   source.denseChannels = denseChannels->data();
-}
-
-// Refuse a level count past what the column's kind can hold. The ceilings are
-// the store's own, read from it rather than restated, so the bridge fires with
-// a message wherever the build would answer a bare refusal status - a declared
-// count is the one channel that reaches the store without passing the code
-// sweep below, and a sparse container declares one for every factor column.
-void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
-  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
-  if (count <= static_cast<double>(ceiling)) return;
-  if (kind == bartcore::ColumnKind::categorical)
-    Rf_error("a categorical predictor supports at most %u levels",
-             static_cast<unsigned int>(ceiling));
-  Rf_error("an ordered factor predictor supports at most %u levels",
-           static_cast<unsigned int>(ceiling));
 }
 
 // Resolve each CSC-backed categorical column's reference code (and, for the
@@ -1810,20 +1800,6 @@ bool proposalMixIsRefused(bartcore::LeafModelKind kind,
           model.ruleGibbsProbability != 0.0);
 }
 
-const char* const monotoneProposalMixMessage =
-  "a monotone sampler proposes only birth and death moves: 'proposal.probs' "
-  "must give swap, change, perturb and rule_gibbs zero probability";
-
-/// proposalMixIsRefused on one forest's resolved settings.
-bool proposalMixIsRefused(bartcore::LeafModelKind kind,
-                          const bartcore::MoveSettings& settings) {
-  return kind == bartcore::LeafModelKind::monotone &&
-         (settings.swapProbability != 0.0 ||
-          settings.changeProbability != 0.0 ||
-          settings.perturbProbability != 0.0 ||
-          settings.ruleGibbsProbability != 0.0);
-}
-
 /// The move settings as the bridge reads them: the control's own, which every
 /// forest stating none of its own runs, and each forest's from the `moves` of
 /// its record on the model, and the variance record's, where the R surface
@@ -1936,7 +1912,8 @@ const char* resolveMoveSettings(std::vector<bartcore::MoveSettings>& forests,
     variance = record.variance;
   }
   for (const bartcore::MoveSettings& settings : forests)
-    if (proposalMixIsRefused(shape.leafModel, settings))
+    if (bartcore_bridge::proposalMixIsRefused(shape.leafModel,
+                                              settings))
       return monotoneProposalMixMessage;
   return nullptr;
 }
@@ -2921,11 +2898,9 @@ const double* validateSurvivalStatus(SEXP statusExpr, size_t numObservations) {
       static_cast<size_t>(Rf_xlength(statusExpr)) != numObservations)
     Rf_error("survival status must be a numeric vector of length equal to the "
              "number of observations");
-  const double* raw = REAL(statusExpr);
-  for (size_t i = 0; i < numObservations; ++i)
-    if (raw[i] != 0.0 && raw[i] != 1.0)
-      Rf_error("survival status must be 0 (censored) or 1 (event)");
-  return raw;
+  bartcore_bridge::refuseInvalidSurvivalStatus(REAL(statusExpr),
+                                               numObservations);
+  return REAL(statusExpr);
 }
 
 // AFT survival status arrives on the data object's status slot alongside the
@@ -3657,28 +3632,8 @@ void parseBinomialCounts(ParsedData& data, SEXP dataExpr,
   data.y = data.binomialSuccesses.data();
 }
 
-// All-ones weights run as no weights: the data object keeps them as given, and
-// the engine is handed none. That holds for probit, ordinal, nbinom and
-// multinomial, where a vector of ones is the unweighted model; logistic and
-// gaussian keep an all-ones vector, which they treat as weights. A multinomial
-// sampler reports the logistic family, so a live sampler is asked through its
-// shape; its creation drops them itself (parseMultinomialData).
-static bool dropsUnitWeights(bartcore::ResponseFamily family) {
-  return family == bartcore::ResponseFamily::probit ||
-         family == bartcore::ResponseFamily::ordinal ||
-         family == bartcore::ResponseFamily::nbinom;
-}
-
-static bool dropsUnitWeights(const bartcore::SamplerShape& shape) {
-  return shape.supportsCountsMutation || dropsUnitWeights(shape.family);
-}
-
-static bool allOnes(const double* weights, size_t n) {
-  for (size_t i = 0; i < n; ++i)
-    if (weights[i] != 1.0) return false;
-  return true;
-}
-
+// Where weights that are all 1 drop, the data object keeps them as given and
+// the engine is handed none.
 static void dropUnitWeights(ParsedData& data) {
   if (data.weights != NULL && allOnes(data.weights, data.numObservations))
     data.weights = NULL;
@@ -4295,37 +4250,6 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
     return R_NilValue;
   });
   return holder;
-}
-
-// A multinomial row of count w is w identical rows, PG(w n_i, .) per category:
-// the counts must be finite non-negative whole numbers, a 0 a row out of the
-// likelihood as a zero-trial row is, and a row of count w > 1 draws no more
-// than bartcore::maximumCount units, at w = 1 the row totals' own cap standing.
-// Null weights are a no-op; trials are the row totals in force, null to check
-// the values alone.
-static void refuseMultinomialWeightsOverCap(const double* weights,
-                                            size_t n, const int* trials,
-                                            const char* caller) {
-  if (weights == NULL || trials == NULL) return;
-  for (size_t i = 0; i < n; ++i)
-    if (weights[i] > 1.0 &&
-        weights[i] * static_cast<double>(trials[i]) > bartcore::maximumCount)
-      refuseCountOverCap(caller, "multinomial",
-                         "'weights' times the 'counts' row totals",
-                         "each trial is a Polya-Gamma draw per category per "
-                         "sweep");
-}
-
-static void enforceMultinomialWeightPolicy(const double* weights, size_t n,
-                                           const int* trials,
-                                           const char* caller) {
-  if (weights == NULL) return;
-  for (size_t i = 0; i < n; ++i)
-    if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
-        weights[i] != std::floor(weights[i]))
-      Rf_error("multinomial weights are observation counts and must be "
-               "non-negative whole numbers");
-  refuseMultinomialWeightsOverCap(weights, n, trials, caller);
 }
 
 // The softmax is invariant to a common per-observation shift, so a data

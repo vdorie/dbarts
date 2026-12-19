@@ -481,6 +481,18 @@ void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
   }
 }
 
+void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
+  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
+  if (count <= static_cast<double>(ceiling)) return;
+  if (kind == bartcore::ColumnKind::categorical)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "a categorical predictor supports at most %u levels",
+           static_cast<unsigned int>(ceiling));
+  refuse(DBARTS_INVALID_ARGUMENT,
+         "an ordered factor predictor supports at most %u levels",
+         static_cast<unsigned int>(ceiling));
+}
+
 void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
                                     const std::int32_t* columnSources,
                                     size_t numColumns, const int* referenceMeta,
@@ -496,6 +508,84 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
       refuse(DBARTS_INVALID_ARGUMENT,
              "a sparse predictor column may declare a reference level only "
              "for a categorical predictor");
+  }
+}
+
+// Present-by-size read of a caller-filled struct's member: the input-side twin
+// of the dbarts_results write guard, so a caller compiled against an older
+// (smaller) layout is never READ past its own buffer either. Every optional
+// member of dbarts_predictor_source below arrives through it.
+#define SOURCE_PTR(source, field) \
+  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
+     ? (source)->field : NULL)
+#define SOURCE_NUM(source, field) \
+  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
+     ? (source)->field : 0)
+
+PredictorDescription describeSource(const dbarts_predictor_source* source,
+                                    const char* caller) {
+  if (source == NULL)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the predictor source cannot be NULL", caller);
+  // as dbarts_sampler_run's results do: a zero structSize means the caller
+  // forgot to set it, and reading every member as absent would silently make a
+  // null source of a populated one
+  if (source->structSize == 0)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: source.structSize is 0 - set it to "
+           "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
+           "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
+
+  PredictorDescription description;
+  description.numRows = SOURCE_NUM(source, numRows);
+  description.numColumns = SOURCE_NUM(source, numColumns);
+  description.denseValues = SOURCE_PTR(source, denseValues);
+  description.numDenseColumns = description.numColumns;
+  description.denseCodes = SOURCE_PTR(source, denseCodes);
+  description.numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
+  description.numCscColumns = SOURCE_NUM(source, numCscColumns);
+  description.cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
+  description.cscRowIndices = SOURCE_PTR(source, cscRowIndices);
+  description.cscValues = SOURCE_PTR(source, cscValues);
+  description.columnSources = SOURCE_PTR(source, columnSources);
+  description.columnTypes = SOURCE_PTR(source, columnTypes);
+  description.categoryCounts = SOURCE_PTR(source, categoryCounts);
+  description.referenceCodes = SOURCE_PTR(source, referenceCodes);
+  return description;
+}
+
+#undef SOURCE_PTR
+#undef SOURCE_NUM
+
+void assignDenseChannels(PredictorDescription& source,
+                         const bartcore::ColumnKind* storeTypes,
+                         size_t numColumns,
+                         std::vector<std::int32_t>& denseChannels) {
+  bool anyCoded = false, anyCsc = false;
+  // read only where the source is as wide as the sampler, since the stage has
+  // not refused one that is not
+  if (source.numColumns == numColumns) {
+    denseChannels.resize(numColumns);
+    for (size_t j = 0; j < numColumns; ++j) {
+      std::int32_t which = source.columnSources != NULL
+        ? source.columnSources[j] : static_cast<std::int32_t>(j);
+      bool coded = which >= 0 && source.denseCodes != NULL &&
+        storeTypes[j] != bartcore::ColumnKind::numeric;
+      denseChannels[j] = coded ? ~which : which;
+      anyCoded = anyCoded || coded;
+      anyCsc = anyCsc || which < 0;
+    }
+  }
+  source.denseChannels = anyCoded ? denseChannels.data() : NULL;
+  if (!anyCoded) {
+    source.denseCodes = NULL;
+    source.numDenseCodeColumns = 0;
+  }
+  // handed on only when a column reads it, so a caller that leaves stray CSC
+  // pointers beside an all-dense map keeps the dense fast path
+  if (!anyCsc) {
+    source.cscColumnPointers = source.cscRowIndices = NULL;
+    source.cscValues = NULL;
   }
 }
 
@@ -647,6 +737,86 @@ void validateTestContainerAgainstStore(
     double reference = static_cast<double>(view.referenceCodeOf(j));
     refuseInvalidCategoryCodes(&reference, 1, bound, testMessage);
   }
+}
+
+void refuseTestMissingness(
+    const bartcore::PredictorSource& source,
+    const bartcore::ColumnKind* columnTypes,
+    const std::function<bool(size_t)>& trainingHadMissing,
+    const char* caller) {
+  bartcore::PredictorSourceColumns columns(source, columnTypes);
+  for (size_t j = 0; j < source.numColumns; ++j) {
+    bartcore::PredictorSourceColumnReader column = columns.column(j);
+    bool anyMissing = false;
+    for (size_t i = 0; !anyMissing && i < source.numRows; ++i)
+      anyMissing = bartcore::isNA(column.at(i));
+    if (anyMissing && !trainingHadMissing(j))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: test column %lu (counted from 0) has missing values but "
+             "the training column had none, so no rule routes them", caller,
+             static_cast<unsigned long>(j));
+  }
+}
+
+void refuseInvalidSurvivalStatus(const double* status, size_t n) {
+  for (size_t i = 0; i < n; ++i)
+    if (status[i] != 0.0 && status[i] != 1.0)
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "survival status must be 0 (censored) or 1 (event)");
+}
+
+bool dropsUnitWeights(bartcore::ResponseFamily family) {
+  return family == bartcore::ResponseFamily::probit ||
+         family == bartcore::ResponseFamily::ordinal ||
+         family == bartcore::ResponseFamily::nbinom;
+}
+
+bool dropsUnitWeights(const bartcore::SamplerShape& shape) {
+  return shape.supportsCountsMutation || dropsUnitWeights(shape.family);
+}
+
+bool allOnes(const double* weights, size_t n) {
+  for (size_t i = 0; i < n; ++i)
+    if (weights[i] != 1.0) return false;
+  return true;
+}
+
+void refuseMultinomialWeightsOverCap(const double* weights,
+                                     size_t n, const int* trials,
+                                     const char* caller) {
+  if (weights == NULL || trials == NULL) return;
+  for (size_t i = 0; i < n; ++i)
+    if (weights[i] > 1.0 &&
+        weights[i] * static_cast<double>(trials[i]) > bartcore::maximumCount)
+      refuseCountOverCap(caller, "multinomial",
+                         "'weights' times the 'counts' row totals",
+                         "each trial is a Polya-Gamma draw per category per "
+                         "sweep");
+}
+
+void enforceMultinomialWeightPolicy(const double* weights, size_t n,
+                                    const int* trials, const char* caller) {
+  if (weights == NULL) return;
+  for (size_t i = 0; i < n; ++i)
+    if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
+        weights[i] != std::floor(weights[i]))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "multinomial weights are observation counts and must be "
+             "non-negative whole numbers");
+  refuseMultinomialWeightsOverCap(weights, n, trials, caller);
+}
+
+const char* const monotoneProposalMixMessage =
+  "a monotone sampler proposes only birth and death moves: 'proposal.probs' "
+  "must give swap, change, perturb and rule_gibbs zero probability";
+
+bool proposalMixIsRefused(bartcore::LeafModelKind kind,
+                          const bartcore::MoveSettings& settings) {
+  return kind == bartcore::LeafModelKind::monotone &&
+         (settings.swapProbability != 0.0 ||
+          settings.changeProbability != 0.0 ||
+          settings.perturbProbability != 0.0 ||
+          settings.ruleGibbsProbability != 0.0);
 }
 
 } // namespace bartcore_bridge

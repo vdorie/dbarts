@@ -706,6 +706,12 @@ extern const char* const orderedFactorTestMessage;
 /// the value R's NA_INTEGER has.
 constexpr int undeclaredReference = std::numeric_limits<int>::min();
 
+/// Errors on a level count past what the column's kind can hold. The ceilings
+/// are the store's own, read from it rather than restated, so a refusal names
+/// the limit where the build would answer a bare status: a declared count is
+/// the one channel that reaches the store without passing a sweep of the codes.
+void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count);
+
 /// Errors when a CSC-backed column declares a reference level against a
 /// store-ORDINAL column: a reference is the code the column's IMPLICIT rows
 /// take, which only a categorical column has, so the engine would read those
@@ -757,6 +763,29 @@ struct PredictorDescription {
   const std::int32_t* referenceCodes = nullptr;
 };
 
+/// What a caller's struct says of its predictors, each member read only where
+/// its structSize covers it; the CSC triple's structure is trusted. Errors on a
+/// null source and on a structSize of 0. The dense codes' columns are still the
+/// reader's to assign (assignDenseChannels).
+PredictorDescription describeSource(const dbarts_predictor_source* source,
+                                    const char* caller);
+
+/// Settles what dbarts_predictor_source leaves to the store's column types: a
+/// dense-backed factor column reads its codes where the source has any, and
+/// every other one the double block, at the same columnSources entry in either.
+/// Drops a block no column reads. \p denseChannels must outlive \p source.
+void assignDenseChannels(PredictorDescription& source,
+                         const bartcore::ColumnKind* storeTypes,
+                         std::size_t numColumns,
+                         std::vector<std::int32_t>& denseChannels);
+
+/// What a translated source's view points into beside the caller's own arrays;
+/// it must outlive the view.
+struct SourceBuffers {
+  std::vector<std::int32_t> denseChannels;
+  std::vector<bartcore::xint_t> referenceCodes;
+};
+
 /// The engine's view of \p source, over the caller's own blocks: the one place
 /// a described predictor set becomes one the engine reads. Errors on a width
 /// other than \p numColumns, on a column that names a block it lacks or lies
@@ -790,6 +819,56 @@ void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
 /// setTestData would otherwise quantize an unbounded code into the test store.
 void validateTestContainerAgainstStore(const bartcore::ColumnStore& store,
                                        const bartcore::PredictorSource& view);
+
+/// Errors on a missing test value in a column \p trainingHadMissing is false
+/// of: such a value takes a rule's learned missing direction, and a rule learns
+/// one only where the training column had some, so it would take one fixed
+/// branch at every split. The R surface refuses first and names the column;
+/// this has only the index.
+void refuseTestMissingness(
+  const bartcore::PredictorSource& source,
+  const bartcore::ColumnKind* columnTypes,
+  const std::function<bool(std::size_t)>& trainingHadMissing,
+  const char* caller);
+
+/// Errors on a survival status that is neither 1, an event, nor 0, a
+/// right-censored observation; a NaN is neither.
+void refuseInvalidSurvivalStatus(const double* status,
+                                 std::size_t numObservations);
+
+/// Whether weights that are all 1 run as no weights: under probit, ordinal,
+/// nbinom and multinomial, where they are the unweighted model. Logistic and
+/// gaussian keep them as weights. A multinomial sampler reports the logistic
+/// family, so a live sampler is asked through its shape.
+bool dropsUnitWeights(bartcore::ResponseFamily family);
+bool dropsUnitWeights(const bartcore::SamplerShape& shape);
+bool allOnes(const double* weights, std::size_t numObservations);
+
+/// Errors where a multinomial row of weight w > 1 would draw more than
+/// bartcore::maximumCount Polya-Gamma units a category per sweep, w times its
+/// trials; at w = 1 the row totals' own cap stands. Null weights or trials are
+/// a no-op.
+void refuseMultinomialWeightsOverCap(const double* weights,
+                                     std::size_t numObservations,
+                                     const int* trials, const char* caller);
+
+/// Errors on a multinomial weight that is not a finite non-negative whole
+/// number, a row of count w being w identical rows and one of 0 out of the
+/// likelihood, and on one past the cap above. Null weights are a no-op; null
+/// \p trials checks the values alone.
+void enforceMultinomialWeightPolicy(const double* weights,
+                                    std::size_t numObservations,
+                                    const int* trials, const char* caller);
+
+/// Whether a forest of \p kind leaves cannot run \p settings: a monotone
+/// sampler proposes birth and death only, since swap, change, perturb and
+/// rule_gibbs would each score a constrained integral over more than two
+/// leaves. A mixture of zeros proposes nothing and is allowed.
+bool proposalMixIsRefused(bartcore::LeafModelKind kind,
+                          const bartcore::MoveSettings& settings);
+
+/// The words for that refusal.
+extern const char* const monotoneProposalMixMessage;
 
 } // namespace bartcore_bridge
 
