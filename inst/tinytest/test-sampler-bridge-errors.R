@@ -115,8 +115,12 @@ rm(value)
 # seed is drawn, so R's stream is where set.seed left it
 refusedCreation <- function(data = list(), control = list()) {
   objects <- list(sampler$control, sampler$model, sampler$data)
-  for (slot in names(control)) attr(objects[[1L]], slot) <- control[[slot]]
-  for (slot in names(data)) attr(objects[[3L]], slot) <- data[[slot]]
+  for (slot in names(control)) {
+    attr(objects[[1L]], slot) <- control[[slot]]
+  }
+  for (slot in names(data)) {
+    attr(objects[[3L]], slot) <- data[[slot]]
+  }
   set.seed(1)
   text <- tryCatch(
     {
