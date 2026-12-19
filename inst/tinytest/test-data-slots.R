@@ -1,0 +1,356 @@
+# What only the package reads of a data object is a declared slot of it: the
+# object carries no other attribute, and neither does what its slots hold,
+# but for the short list here. And each such slot survives a copy, a save and
+# reload, $setData() with the sampler's own data and a new sampler made on
+# them, with the same draws after.
+
+n <- 60L
+set.seed(4)
+d <- data.frame(
+  y = rnorm(n),
+  x1 = rnorm(n),
+  x2 = runif(n),
+  f = factor(sample(letters[1:3], n, TRUE)),
+  o = factor(sample(letters[1:3], n, TRUE), ordered = TRUE),
+  w = runif(n) + 0.5,
+  off = rnorm(n) / 10,
+  time = rexp(n) + 0.1,
+  period = sample(1:4, n, TRUE),
+  event = rep(0:1, length.out = n)
+)
+d$sp <- Matrix::rsparsematrix(n, 1L, 0.3)
+d$M <- matrix(rnorm(2L * n), n)
+X <- cbind(a = d$x1, b = d$x2)
+Xs <- Matrix::Matrix(X * (X > 0.5), sparse = TRUE)
+counts <- t(rmultinom(n, 3L, c(a = 0.2, b = 0.3, c = 0.5)))
+wide <- data.frame(
+  y = rnorm(300L),
+  g = factor(rep(1:150, 2L)),
+  z = rnorm(300L)
+)
+ctl <- dbarts::dbartsControl(
+  n.samples = 4L,
+  n.burn = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+make <- function(...) {
+  suppressMessages(dbarts::dbarts(
+    ...,
+    control = ctl,
+    n.trees = 4L,
+    seed = 11L
+  ))
+}
+full <- y ~ x1 + f + o + poly(x2, 2) + splines::ns(x1, df = 3) + M + sp
+surv <- survival::Surv(time, event) ~ x1 + poly(x2, 2)
+
+objects <- list(
+  matrix = dbarts::dbartsData(X, d$y),
+  "matrix, test, cuts" = dbarts::dbartsData(
+    X,
+    d$y,
+    X[1:5, ],
+    weights = d$w,
+    offset = d$off,
+    offset.test = 0,
+    n.cuts = 7L,
+    useQuantiles = TRUE
+  ),
+  sparse = dbarts::dbartsData(Xs, d$y),
+  counts = dbarts::dbartsData(X, counts = counts),
+  frame = dbarts::dbartsData(full, d, d[1:7, ], weights = w, offset = off),
+  "frame, not kept" = dbarts::dbartsData(
+    full,
+    d,
+    d[1:7, ],
+    weights = w,
+    offset = off,
+    keep.data = FALSE
+  ),
+  indicators = dbarts::dbartsData(
+    y ~ x1 + f,
+    d,
+    factors = "indicators",
+    keep.data = FALSE
+  ),
+  "sparse indicators" = dbarts::dbartsData(
+    y ~ g + z,
+    wide,
+    factors = "indicators",
+    keep.data = FALSE
+  ),
+  Surv = dbarts::dbartsData(surv, d),
+  "Surv, not kept" = dbarts::dbartsData(surv, d, keep.data = FALSE)
+)
+samplers <- list(
+  matrix = make(
+    X,
+    d$y,
+    X[1:5, ],
+    weights = d$w,
+    offset = d$off,
+    offset.test = 0,
+    n.cuts = 5L
+  ),
+  sparse = make(Xs, d$y),
+  frame = make(full, d, d[1:7, ], weights = w, offset = off),
+  indicators = make(y ~ x1 + f, d, factors = "indicators"),
+  "sparse indicators" = make(y ~ g + z, wide, factors = "indicators"),
+  quantiles = make(y ~ x1, d, useQuantiles = TRUE),
+  probit = make(event ~ x1 + x2, d),
+  aft = make(surv, d),
+  "aft matrix" = make(X, survival::Surv(d$time, d$event)),
+  hazard = make(
+    survival::Surv(period, event) ~ x1 + poly(x2, 2),
+    d,
+    offset = off,
+    family = "hazard"
+  ),
+  ordinal = make(o ~ x1 + x2, d, family = "ordinal"),
+  counts = make(X, counts, family = "multinomial"),
+  forests = make(
+    y ~ x1 + x2 + f,
+    d,
+    forests = list(
+      mu = forest(),
+      tau = forest(basis = event),
+      groups = forest(basis = factor(event))
+    )
+  ),
+  mask = make(y ~ x1 + x2, d)
+)
+invisible(samplers$mask$setActiveRows(d$event))
+
+# --- no attribute outside this list --------------------------------------------
+# R's own, which any value may have
+structural <- c("names", "dim", "dimnames", "class", "levels", "row.names")
+# the coding record: what reads new rows as the training rows were read
+coding <- c(
+  "term.labels",
+  "terms",
+  "factor.levels",
+  "varTypes",
+  "drop",
+  "indicator.levels"
+)
+# what poly() and ns() record on the column they make
+terms <- c("coefs", "degree", "knots", "Boundary.knots", "intercept")
+allowedAt <- function(path) {
+  c(
+    structural,
+    if (grepl("^(x|x\\.test|build\\$coding\\$x)$", path)) coding,
+    if (grepl("^cutPoints\\$", path)) "mass",
+    if (grepl("^model\\.frame\\$", path)) terms
+  )
+}
+unlisted <- function(value, path) {
+  # a formula's, a terms object's and a Matrix's attributes are their own
+  if (
+    is.null(value) ||
+      is.environment(value) ||
+      is.function(value) ||
+      is.language(value) ||
+      isS4(value)
+  ) {
+    return(character())
+  }
+  held <- attributes(value)
+  own <- setdiff(names(held), allowedAt(path))
+  found <- if (length(own) > 0L) paste0(path, "@", own)
+  if (is.list(value)) {
+    value <- unclass(value)
+    labels <- names(value)
+    if (is.null(labels)) {
+      labels <- seq_along(value)
+    }
+    for (i in seq_along(value)) {
+      found <- c(found, unlisted(value[[i]], paste0(path, "$", labels[i])))
+    }
+  }
+  as.character(found)
+}
+slots <- methods::slotNames("dbartsData")
+strays <- function(data) {
+  loose <- setdiff(names(attributes(data)), c("class", slots))
+  held <- lapply(slots, function(name) {
+    unlisted(methods::slot(data, name), name)
+  })
+  c(loose, unlist(held))
+}
+for (shape in names(objects)) {
+  expect_identical(strays(objects[[shape]]), character(), info = shape)
+}
+for (shape in names(samplers)) {
+  s <- samplers[[shape]]
+  expect_identical(strays(s$data), character(), info = shape)
+  expect_identical(strays(s$dataHeld), character(), info = shape)
+  expect_identical(strays(s$copy()$data), character(), info = shape)
+}
+# a fit's: the two parts of a hurdle fit, and a fit with varying intercepts
+fitted <- function(fitter, ...) {
+  suppressMessages(fitter(
+    ...,
+    n.samples = 3L,
+    n.burn = 1L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 4L,
+    verbose = FALSE,
+    keepTrees = TRUE
+  ))
+}
+d$amount <- ifelse(d$event == 1L, exp(d$y), 0)
+hurdle <- fitted(
+  dbarts::bart,
+  amount ~ x1 + poly(x2, 2),
+  d,
+  family = "hurdle.lognormal",
+  offset = off
+)
+varying <- fitted(
+  dbarts::rbart_vi,
+  y ~ x1 + poly(x2, 2),
+  d,
+  group.by = f,
+  n.thin = 1L
+)
+fits <- list(zero = hurdle$zero, positive = hurdle$positive, varying = varying)
+for (part in names(fits)) {
+  fit <- fits[[part]]$fit
+  for (sampler in if (is.list(fit)) fit else list(fit)) {
+    expect_identical(strays(sampler$data), character(), info = part)
+  }
+}
+expect_identical(names(hurdle$zero$fit$data@term.templates), "poly(x2, 2)")
+expect_identical(hurdle$positive$fit$data@written$offset$text, "off")
+expect_null(hurdle$zero$fit$data@written$offset)
+
+# the walk finds one put on the object, on a slot's value and inside one
+stray <- objects[["frame, not kept"]]
+attr(stray, "loose") <- 1
+attr(stray@x, "layout") <- list()
+attr(stray@written$offset, "mark") <- TRUE
+expect_identical(strays(stray), c("loose", "x@layout", "written$offset@mark"))
+
+# --- the records are where they are said to be ---------------------------------
+block <- objects[["frame, not kept"]]
+expect_identical(
+  names(block@term.templates),
+  c("poly(x2, 2)", "splines::ns(x1, df = 3)", "M")
+)
+expect_identical(samplers$frame$data@term.templates, block@term.templates)
+expect_null(objects$frame@term.templates)
+expect_identical(block@written$offset$text, "off")
+expect_identical(block@written$weights[[2L]], quote(w))
+expect_identical(samplers$frame$data@written$offset, block@written$offset)
+expect_identical(samplers$frame$data@written$weights, block@written$weights)
+expect_identical(objects[["matrix, test, cuts"]]@written$n.cuts, 7L)
+expect_null(samplers$matrix$data@written$n.cuts)
+expect_identical(samplers$frame$data@written$useQuantiles, NA)
+expect_null(samplers$quantiles$data@written$useQuantiles)
+expect_true(objects[["sparse indicators"]]@sparse.from.indicators)
+expect_true(samplers[["sparse indicators"]]$data@sparse.from.indicators)
+expect_false(objects$indicators@sparse.from.indicators)
+expect_false(samplers$sparse$data@sparse.from.indicators)
+expect_identical(
+  objects[["Surv, not kept"]]@survival,
+  list(status = as.double(d$event), time = d$time)
+)
+expect_null(objects$Surv@survival)
+expect_null(samplers$aft$data@survival)
+for (shape in c("aft", "aft matrix")) {
+  expect_identical(
+    model.frame(samplers[[shape]]$data)[[1L]],
+    survival::Surv(d$time, d$event),
+    info = shape
+  )
+}
+expect_true(samplers$ordinal$data@ordinal.codes)
+expect_false(samplers$frame$data@ordinal.codes)
+for (shape in names(samplers)) {
+  expect_false(is.null(samplers[[shape]]$data@layout), info = shape)
+}
+
+# --- they survive a copy, a save, $setData() and a new sampler -----------------
+records <- c(
+  "layout",
+  "term.templates",
+  "sparse.from.indicators",
+  "time",
+  "survival",
+  "ordinal.codes",
+  "written"
+)
+recordsOf <- function(data) {
+  sapply(records, function(name) methods::slot(data, name), simplify = FALSE)
+}
+expectRecords <- function(after, before, info) {
+  for (name in records) {
+    expect_identical(after[[name]], before[[name]], info = paste(info, name))
+  }
+}
+# $setData() is refused on these: what they fix at creation it cannot replace
+refusesData <- c(
+  "sparse",
+  "frame",
+  "sparse indicators",
+  "aft",
+  "aft matrix",
+  "forests"
+)
+samplers[["frame, dense"]] <- make(
+  update(full, . ~ . - sp),
+  d,
+  d[1:7, ],
+  weights = w,
+  offset = off
+)
+for (shape in names(samplers)) {
+  s <- samplers[[shape]]
+  before <- recordsOf(s$data)
+  frame <- model.frame(s$data)
+  made <- methods::new("dbartsSampler", s$control, s$model, s$data)
+  made <- list(made = made, data = recordsOf(made$data))
+  draws <- s$run()
+  # rows turned off after creation are off at the new sampler's
+  if (shape != "mask") {
+    expect_identical(made$made$run(), draws, info = paste(shape, "new"))
+  }
+
+  invisible(s$state)
+  reloaded <- unserialize(serialize(s, NULL))
+  ways <- list(copy = s$copy(), "save and reload" = reloaded)
+  for (way in names(ways)) {
+    info <- paste(shape, way)
+    expectRecords(recordsOf(ways[[way]]$data), before, info)
+    expect_identical(model.frame(ways[[way]]$data), frame, info = info)
+  }
+  # both start at the state, whose residuals are summed again; the sampler
+  # itself goes on from its own, equal but for rounding
+  draws <- ways$copy$run()
+  expect_identical(reloaded$run(), draws, info = shape)
+  expect_equal(s$run(), draws, info = shape)
+  expectRecords(made$data, before, paste(shape, "new"))
+
+  if (shape %in% refusesData) {
+    expect_error(
+      s$setData(s$data),
+      "fix the (design|censoring)|carries forest amplitudes",
+      info = shape
+    )
+    next
+  }
+  # the trees are drawn anew over the data, so beside the same data reloaded
+  ways <- list(s$copy(), s$copy())
+  own <- ways[[1L]]
+  invisible(own$setData(own$data))
+  invisible(ways[[2L]]$setData(unserialize(serialize(s$data, NULL))))
+  for (other in ways) {
+    info <- paste(shape, "setData")
+    expectRecords(recordsOf(other$data), before, info)
+    expect_identical(model.frame(other$data), frame, info = info)
+  }
+  expect_identical(own$run(), ways[[2L]]$run(), info = paste(shape, "setData"))
+}

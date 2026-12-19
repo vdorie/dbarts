@@ -48,7 +48,8 @@ One class, one set of slots, two kinds of data object:
   response as the sampler reads it, the weights, the summed offset, the active-row mask, and each forest's
   basis and weights. The caller's frame is dropped. The R setters write into it. `model.frame(s$data)`
   returns it decoded to the model's own shape, so that it matches `model.frame(o)` but for the differences of
-  call 39. `s$data@x` and its kin are stand-ins carrying the coding record's attributes.
+  call 39. `s$data@x` and its kin are stand-ins; `x`'s carries the coding record's attributes, and what
+  only dbarts reads is in slots of its own (2.9).
 
 The engine's input is unchanged: before each call that hands the bridge a data object, R makes today's
 layout from the frame, sharing its columns. A forest's basis given in a forests list beside a user's object
@@ -454,6 +455,11 @@ declaring list, and the refusal of a model of one forest with a basis.
   - `x.sparse`: a sparse-bearing sampler's sparse columns.
   - `frame.columns`: the frame's or the environment's names.
   - the coding record.
+  - what only dbarts reads (dec-B967): `layout`, how the model frame's columns make the engine's;
+    `term.templates`, what each matrix term of the formula was; `sparse.from.indicators`; `survival` and
+    `time`, a `Surv` response's values; `ordinal.codes`; and `written`, the arguments as the caller wrote
+    them. No such record is an attribute of the object or of a slot's value; `test-data-slots.R` walks a
+    data object of every shape for one.
 
   Where `frame` or `model.frame` is set, `x`, `y`, `weights` and `offset` hold stand-ins; where neither is,
   they hold the block and the values. The class's validity checks each kind. The help describes the slots as

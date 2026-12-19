@@ -1059,7 +1059,8 @@ methods::setClass(
     # formula, where they name columns of the data, which new rows supply.
     # n.cuts: the count, which a sampler reads again over the columns it holds
     # and then drops. useQuantiles: NA on a sampler's data whose FALSE no
-    # caller wrote. Read through dataWritten
+    # caller wrote. Read through dataWritten where a fit saved by 0.9-x, whose
+    # data have no such slot, can arrive
     written = "listOrNULL",
 
     testUsesRegularOffset = "logical",
