@@ -351,7 +351,7 @@ Tier: changes draws, for dec-B688 and its reading at the creation doors (call C1
 review that runs its mutants. Files: `R/A_class.R`, `R/dataAccess.R`,
 `R/dbarts.R` (the two fields go; `getPointer`, `$copy`, `$setState`, the creation mask read from the data), `R/bartcore.R`
 ([`bartcoreSamplerSetActiveRows`](../../R/bartcore.R), [`bartcoreSamplerSetData`](../../R/bartcore.R),
-[`installCreationMask`](../../R/bartcore.R)), `R/dataFrame.R` (the doors' resolution), `R/forestBasis.R` (the
+`installCreationMask`, removed since), `R/dataFrame.R` (the doors' resolution), `R/forestBasis.R` (the
 held basis read), `man/dbartsSampler-class.Rd`, `man/dbarts.Rd`.
 
 ### Steps
@@ -365,7 +365,7 @@ held basis read), `man/dbartsSampler-class.Rd`, `man/dbarts.Rd`.
    45 lines added, 60 removed.
 3. The creation doors (call C15): `dbarts()`, `bart()`, `xbart()`, `rbart_vi()`, `dbartsSpec()` and
    `$setData()` handed data with an `(active)` column take it as the creation mask, through
-   [`installCreationMask`](../../R/bartcore.R) at creation as a mask handed to the door is today, its scale read
+   `installCreationMask` (removed since) at creation as a mask handed to the door is today, its scale read
    over the rows it keeps (dec-B296, dec-B363); a weighted nbinom fit installs no mask: its weights ride its data's
    `(weights)` column, so `bart(fit$fit$data)` takes them again (a guard). The same doors take an ordinal sampler's data, which hold
    the categories as 1 to K where `dbartsData()` holds a factor's from 0: `dbarts(s$data)` of an ordinal sampler

@@ -815,10 +815,11 @@ struct AmplitudeSpec {
   // handed the anchor. NaN derives it from the data.
   double unit = std::numeric_limits<double>::quiet_NaN();
   // The 0/1 active-row mask the host installs on the response once the chain
-  // is built, null for none; borrowed for the construction only. A family
-  // whose response reads no rows of its own (probit, logistic) reads the rows
-  // in the likelihood from it for a numeric column's scale, and nothing else
-  // reads it.
+  // is built, null for none; borrowed for the construction only. A gaussian
+  // response is made under it, so its scale, the calibration map's anchor and
+  // unit and a numeric column's scale are read over the rows in; a family
+  // whose response reads no rows of its own (probit, logistic) reads them from
+  // it for a numeric column's scale.
   const double* activeRows = nullptr;
 };
 

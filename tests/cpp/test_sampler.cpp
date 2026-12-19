@@ -12046,6 +12046,19 @@ static void testBasisColumnScale() {
              literal, 4.0) &&
           !allRows,
         "basis scale: under probit, the rows the mask keeps in");
+  allRows = true;
+  check(ulps(scaleOf(ResponseFamily::gaussian, y.data(), nullptr, mask.data(),
+                     dose, &allRows),
+             literal, 4.0) &&
+          !allRows,
+        "basis scale: under gaussian, the rows the mask keeps in");
+  allRows = false;
+  check(ulps(scaleOf(ResponseFamily::gaussian, flat.data(), nullptr,
+                     mask.data(), dose, &allRows),
+             sampleSd(dose, nullptr), 4.0) &&
+          allRows,
+        "basis scale: under gaussian, every row where the rows the mask keeps "
+        "hold one response value");
   std::vector<double> none(n, 0.0);
   allRows = false;
   check(ulps(scaleOf(ResponseFamily::gaussian, y.data(), none.data(), nullptr,

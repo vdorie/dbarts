@@ -3775,15 +3775,15 @@ private:
   /// in); fewer than two rows in arrive as every row (leafRowsFrom).
   LeafRows withResponseFallback(LeafRows rows, const double* y,
                                 const double* offset, size_t n) const {
-    bool gaussian = family_ == ResponseFamily::gaussian;
-    if (rows.rows == nullptr ||
-        (!gaussian && family_ != ResponseFamily::nbinom))
+    bool ranged = family_ == ResponseFamily::gaussian ||
+                  family_ == ResponseFamily::aft;
+    if (rows.rows == nullptr || (!ranged && family_ != ResponseFamily::nbinom))
       return rows;
     double first = 0.0;
     bool seen = false;
     for (size_t i = 0; i < n; ++i) {
       if (rows.rows[i] == 0) continue;
-      double value = gaussian && offset != nullptr ? y[i] - offset[i] : y[i];
+      double value = ranged && offset != nullptr ? y[i] - offset[i] : y[i];
       if (seen && value != first) return rows;
       first = value;
       seen = true;

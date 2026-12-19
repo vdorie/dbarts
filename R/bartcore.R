@@ -2816,26 +2816,6 @@ bartcoreSamplerSetActiveRows <- function(
   invisible(kept)
 }
 
-## Creation's install of the mask handed to its door. A count sampler takes
-## its center over the rows the mask keeps in the same call; where those hold
-## fewer than two distinct counts, or the sampler carries amplitudes, the
-## center derived at creation stands. The rows have just been found to hold two
-## counts, so the engine keeps nothing and its once-per-sampler warning is not
-## spent; the bridge answers TRUE on a first keep, and that is an internal
-## error here.
-installCreationMask <- function(sampler, active) {
-  active <- as.double(active)
-  updateScale <- identical(sampler$model@family, "nbinom") &&
-    !samplerCarriesAmplitudes(sampler) &&
-    !scaleRowsFallBack(sampler$data, "nbinom", active, warn = FALSE)
-  if (isTRUE(bartcoreSamplerSetActiveRows(sampler, active, updateScale))) {
-    stop(
-      "internal error: the engine kept the scale on rows R found to hold two counts"
-    )
-  }
-  invisible(NULL)
-}
-
 bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
   splits <- matchCutPointRule(splits, c("position", "value"), "splits")
   # a missing column stays NULL: the bridge then takes one entry per column

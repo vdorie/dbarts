@@ -1011,7 +1011,11 @@ forestCallText <- function(predictors, basis) {
 ## row and what counts as constant are basisColumnScale's. Not at a later swap,
 ## which is taken, nor at a re-creation, which reads the column a swap left.
 refuseConstantBasis <- function(data, allRows, specs, labels) {
-  rowsIn <- rowsInLikelihood(dataWeights(data), n = length(dataResponse(data)))
+  rowsIn <- rowsInLikelihood(
+    dataWeights(data),
+    dataActive(data),
+    length(dataResponse(data))
+  )
   fellBack <- allRows || sum(rowsIn) < 2L
   if (fellBack) {
     rowsIn[] <- TRUE

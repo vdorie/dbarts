@@ -3427,7 +3427,7 @@ recordBasisScales <- function(
       "fewer than two distinct values of the response are in the ",
       "likelihood (",
       countInLikelihood(
-        sum(rowsInLikelihood(dataWeights(data), NULL, n)),
+        sum(rowsInLikelihood(dataWeights(data), active, n)),
         n,
         "observation"
       ),
@@ -3481,8 +3481,8 @@ applyAnchor <- function(ptr, data) {
 ## calibration map's anchor and unit and a numeric column's scale go in at
 ## construction, the range by the move applyAnchor makes. active is the mask
 ## handed to the creation door, handed only to a first creation, which reads
-## a numeric column's scale over its rows; a re-creation is handed the
-## recorded scale and installs its mask afterward. Returns the pointer and the
+## every number but the cut points over its rows; a re-creation is handed the
+## recorded ones and installs its mask afterward. Returns the pointer and the
 ## engine's records.
 createEngine <- function(
   control,
@@ -3900,8 +3900,8 @@ multinomialLeafPriorMessage <- paste0(
 
 ## A sampler made from a sampler's own data object, for a copy or a draw from
 ## its prior: not a creation, so the mask its data carry is not read as a
-## creation mask, which would take the scale again over the rows it keeps. The
-## record the data hold is the sampler's own.
+## creation mask, and no number is taken again over the rows it keeps. The
+## records the data hold are the sampler's own.
 samplerFromOwnData <- function(control, model, data) {
   dbartsSampler$new(control, model, withoutMask(data))
 }
@@ -3957,7 +3957,8 @@ dbartsSampler <- setRefClass(
       data <- resolveDataObject(data)
       # the mask the data carry is the creation mask where none is handed in,
       # as a sampler's data carry it to every door that takes them
-      if (is.null(active)) {
+      maskIsHanded <- !is.null(active)
+      if (!maskIsHanded) {
         active <- dataActive(data)
       }
       # what holds of a sampler's data for its whole life, a copy coming
@@ -4006,9 +4007,9 @@ dbartsSampler <- setRefClass(
 
       # "auto" (a hand-built model) keeps the bridge's own dispatch; the mask
       # handed in, installed below and composed with the data's weights,
-      # gives the rows a numeric column's scale is read from, and a hazard
-      # fit's subjects in, which the engine cannot count, whether too few are
-      # in
+      # gives the rows every number the data do not record is read from, the
+      # cut points apart, and a hazard fit's subjects in, which the engine
+      # cannot count, whether too few are in
       units <- likelihoodUnits(.self$model, .self$data, active)
       created <- createEngine(
         .self$control,
@@ -4055,12 +4056,11 @@ dbartsSampler <- setRefClass(
         eval.env = as.environment(.self),
         assign.env = as.environment(.self)
       )
-      # the mask handed in, which the creation read the rows of a numeric
-      # column's scale from, composed with the data's weights. No store: a fresh
-      # sampler's state stays the promise that captures the state current at
-      # first read.
+      # the mask the creation read its rows from, composed with the data's
+      # weights; the numbers read stand. No store: a fresh sampler's state
+      # stays the promise that captures the state current at first read.
       if (!is.null(active)) {
-        installCreationMask(.self, active)
+        bartcoreSamplerSetActiveRows(.self, as.double(active), FALSE)
       }
       # once, at a creation: a copy is not one; verbose asks for the detail
       if (.self$control@verbose && !isTRUE(forestPrintState[["held"]])) {
@@ -4074,11 +4074,10 @@ dbartsSampler <- setRefClass(
         warnRowsFallBack(
           units$n,
           units$numIn,
-          model@family %in% c("gaussian", "nbinom"),
+          model@family %in% c("gaussian", "aft", "nbinom"),
           fromAllRows,
           periods,
-          byMask = model@family %in%
-            c("logistic", "aft") &&
+          byMask = identical(model@family, "logistic") &&
             !is.null(active) &&
             (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
           subjects = units$subjects,
@@ -4090,6 +4089,15 @@ dbartsSampler <- setRefClass(
           countedRange = fallbackCountsRange(model, dataWeights(data)),
           sigmaFromRows = sigmaFromRows
         )
+      } else if (
+        maskIsHanded &&
+          is.null(dataResponseRange(data)) &&
+          length(basisScaleFallbacks(.self)) == 0L &&
+          !scaleRowsFallBack(data, model@family, dataActive(data), warn = FALSE)
+      ) {
+        # dbartsSpec() has asked of the weights and of the data's own mask; of
+        # one handed in here nothing has, and no text above named the response
+        scaleRowsFallBack(data, model@family, active)
       }
 
       callSuper(...)

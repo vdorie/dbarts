@@ -9197,7 +9197,8 @@ static void testLeafStandardizationRows() {
         records.leafCenters.data(), records.leafScales.data(),
         gp ? records.leafLengthscales.data() : nullptr};
       std::unique_ptr<SamplerBase> supplied =
-        make(x, f.y, weights, f.family, optionsFor(gp, nullptr, same), 10);
+        make(x, f.y, weights, f.family,
+             optionsFor(gp, f.byMask ? mask.data() : nullptr, same), 10);
       if (f.byMask) {
         check(derived->setActiveRows(mask.data()) &&
                 supplied->setActiveRows(mask.data()),
@@ -9286,6 +9287,18 @@ static void testLeafStandardizationRows() {
                f.name + (gp ? ", gp" : ", linear")).c_str());
       }
     }
+
+    // a survival time read less its offset is a response with a range: where
+    // the rows kept hold one value of it, the range and the leaf's numbers
+    // are both every row's
+    std::vector<double> oneTime(y), events(n, 1.0);
+    oneTime[1] = oneTime[0];
+    SamplerOptions aftOptions = optionsFor(false, twoMask.data());
+    aftOptions.survivalStatus = events.data();
+    check(readsEveryRow(*make(x, oneTime.data(), nullptr, ResponseFamily::aft,
+                              aftOptions, 57),
+                        mean, sd),
+          "leaf rows: an aft mask keeping one response value reads every row");
 
     // a fold's sampler over a store view, its one row in by the mask
     ColumnStore parent, view;

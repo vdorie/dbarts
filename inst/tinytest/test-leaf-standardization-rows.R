@@ -660,7 +660,7 @@ for (kind in c("probit", "ordinal", "hazard.probit")) {
 }
 # through bart(), and by hand: the spec's mask under probit, and a mask given
 # to new() under logistic and aft, which take no 0/1 weights; the aft data
-# object drops the record its fit wrote, so that the creation derives
+# object drops the records its fit wrote, so that the creation derives
 viaBart <- fallbacks(bart(
   x,
   yBinary,
@@ -707,7 +707,7 @@ made <- fallbacks(new(
   spec$data,
   active = oneIn
 ))
-# logistic and aft weights cannot leave a row out, so the mask is named
+# logistic weights cannot leave a row out, so the mask is named
 oneRowMask <- sub(
   "has a positive weight",
   "is kept by the active-row mask",
@@ -719,6 +719,7 @@ expectRecord(made$value, literal(x1, gp = TRUE), "one row in, logistic")
 aftFit <- make("aft")
 aftData <- aftFit$data
 aftData@standardization <- NULL
+aftData@response.range <- NULL
 made <- fallbacks(new(
   "dbartsSampler",
   aftFit$control,
@@ -726,7 +727,16 @@ made <- fallbacks(new(
   aftData,
   active = oneIn
 ))
-expect_identical(made$warnings, oneRowMask)
+# an aft response has a scale, read from every row with the leaf's numbers
+expect_identical(length(made$warnings), 1L)
+expect_true(grepl(
+  paste0(
+    "^fewer than two distinct values of the response are in the likelihood .*",
+    "the response's scale, the prior's center and the center and scale of ",
+    "\"x1\" are taken from all"
+  ),
+  made$warnings
+))
 expectRecord(made$value, literal(x1), "one row in, aft")
 # a gp leaf whose lengthscale is stated reads every row as well, where the
 # one value took the placeholder before

@@ -5772,15 +5772,19 @@ class GaussianResponse final : public ResponseModel {
 public:
   /// sigmaRawScale is qchisq(1 - quantile, df) / df; offset may be null.
   /// Under \p reading frequency the weights are also the rows' counts, until
-  /// an owner names others (setCounts).
+  /// an owner names others (setCounts). \p active is the 0/1 mask in force
+  /// from the start, copied, null for none: the range, and sigma's start and
+  /// prior on it, are read over the rows it keeps, as over those of positive
+  /// weight.
   GaussianResponse(const double* y, const double* offset, const double* weights,
                    std::size_t numObservations, double sigmaEstimate,
                    double sigmaDf, double sigmaRawScale,
-                   WeightsReading reading = WeightsReading::precision)
+                   WeightsReading reading = WeightsReading::precision,
+                   const double* active = nullptr)
     : y_(y), offset_(offset), weights_(weights), userWeights_(weights),
       counts_(reading == WeightsReading::frequency ? weights : nullptr),
       numObservations_(numObservations), reading_(reading) {
-    rowCount_ = countRowsIn(weights);
+    installMask(active);
     yRescaled_.resize(numObservations);
     rescale();
 
@@ -5874,15 +5878,8 @@ public:
   /// which installWeights RECOUNTS off the composite rather than leaving at
   /// the unmasked total, under either reading.
   bool setActiveRows(const double* active) override {
-    if (active == nullptr) {
-      if (activeRows_.empty()) return true;
-      activeRows_.clear();
-      installWeights(userWeights_);  // the pre-mask pointer, by identity
-      return true;
-    }
-    activeRows_.assign(active, active + numObservations_);
-    composite_.resize(numObservations_);
-    recomposeActiveRows();
+    if (active == nullptr && activeRows_.empty()) return true;
+    installMask(active);
     return true;
   }
 
@@ -6059,6 +6056,18 @@ private:
       if (in) total += counts_ != nullptr ? counts_[i] : 1.0;
     }
     return total;
+  }
+
+  /// Takes \p active, copied, or no mask where it is null, and serves the
+  /// precisions under it.
+  void installMask(const double* active) {
+    if (active == nullptr) {
+      activeRows_.clear();
+    } else {
+      activeRows_.assign(active, active + numObservations_);
+      composite_.resize(numObservations_);
+    }
+    recomposeActiveRows();
   }
 
   /// c_i = w_i a_i, or the borrowed user pointer BY IDENTITY when no mask is
@@ -7247,10 +7256,11 @@ class AFTResponse final : public ResponseModel {
 public:
   /// logTime holds log of the observed time (event or censoring time);
   /// status[i] != 0 marks an uncensored event, 0 a right-censored observation
-  /// whose logTime is its truncation lower bound. offset may be null.
+  /// whose logTime is its truncation lower bound. offset may be null, and so
+  /// may \p active, the 0/1 mask in force from the start (GaussianResponse).
   AFTResponse(const double* logTime, const double* status, const double* offset,
               std::size_t numObservations, double sigmaEstimate, double sigmaDf,
-              double sigmaRawScale)
+              double sigmaRawScale, const double* active = nullptr)
     : numObservations_(numObservations),
       logT_(logTime, logTime + numObservations) {
     for (std::size_t i = 0; i < numObservations; ++i)
@@ -7258,9 +7268,11 @@ public:
         censoredIndices_.push_back(i);
         censorBound_.push_back(logTime[i]);
       }
+    if (active != nullptr)
+      activeRows_.assign(active, active + numObservations);
     gaussian_ = std::make_unique<GaussianResponse>(
       logT_.data(), offset, nullptr, numObservations, sigmaEstimate, sigmaDf,
-      sigmaRawScale);
+      sigmaRawScale, WeightsReading::precision, active);
   }
 
   double* workingResponse() override { return gaussian_->workingResponse(); }
@@ -7653,23 +7665,29 @@ class TResponse final : public ResponseModel {
 public:
   /// residualDf > 0 fixes nu there; a non-positive or non-finite residualDf
   /// estimates nu on the grid, cold-started at its median. offset and weights
-  /// may be null.
+  /// may be null, and so may \p active, the 0/1 mask in force from the start
+  /// (GaussianResponse).
   TResponse(const double* y, const double* offset, const double* weights,
             std::size_t numObservations, double sigmaEstimate, double sigmaDf,
             double sigmaRawScale, double residualDf,
-            WeightsReading reading = WeightsReading::precision)
+            WeightsReading reading = WeightsReading::precision,
+            const double* active = nullptr)
     : y_(y), userWeights_(weights), numObservations_(numObservations),
       reading_(reading), estimateNu_(!(residualDf > 0.0)),
       nu_(estimateNu_ ? ResidualDfPrior::grid[ResidualDfPrior::medianIndex]
                       : residualDf) {
+    if (active != nullptr)
+      activeRows_.assign(active, active + numObservations);
     markInformative();
     startLatents();
     composite_.resize(numObservations);
     for (std::size_t i = 0; i < numObservations; ++i)
-      composite_[i] = frequency() ? (informative_[i] != 0 ? lambda_[i] : 0.0)
+      composite_[i] = informative_[i] == 0 ? 0.0
+                    : frequency()          ? lambda_[i]
                     : userWeights_ != nullptr ? userWeights_[i] : 1.0;
-    // the cold composite is the user weights, so the range read here is by
-    // membership; once it carries lambda the Gaussian reads the marks instead
+    // the cold composite is the user weights of the rows in, so the range read
+    // here is by membership; once it carries lambda the Gaussian reads the
+    // marks instead
     gaussian_ = std::make_unique<GaussianResponse>(
       y, offset, composite_.data(), numObservations, sigmaEstimate, sigmaDf,
       sigmaRawScale, reading);
@@ -8109,9 +8127,9 @@ private:
 /// sigma is fixed at 1.
 ///
 /// c is the response transform: log(max(sum y, 1/2) / sum exp(offset)), the
-/// intercept of the Poisson model with offset, over every row at creation. A
-/// mask does not move it; a re-derivation under one reads the rows it keeps
-/// (deriveShift). It is fitShift, so reported fits and the leaf prior's
+/// intercept of the Poisson model with offset, over the rows in at creation.
+/// A later mask does not move it; a re-derivation under one reads the rows it
+/// keeps (deriveShift). It is fitShift, so reported fits and the leaf prior's
 /// center carry it; fitScale stays 1. The state block stores it as
 /// (c, c + 1), which decodes exactly; a state whose pair is not increasing is
 /// not from this model.
@@ -8137,10 +8155,11 @@ public:
   /// shape > 0 fixes r there (an integer; the host validates integrality);
   /// a non-positive shape estimates r on the grid, cold-started at its
   /// median. offset may be null, and weights, whole counts the host
-  /// validates, null for one row each.
+  /// validates, null for one row each, and \p active, the 0/1 mask in force
+  /// from the start, copied, null for none.
   NBResponse(const double* y, const double* offset,
              std::size_t numObservations, double shape,
-             const double* weights = nullptr)
+             const double* weights = nullptr, const double* active = nullptr)
     : y_(y), offset_(offset), weights_(weights),
       numObservations_(numObservations), estimateR_(!(shape > 0.0)),
       r_(estimateR_ ? NBShapePrior::grid[NBShapePrior::medianIndex]
@@ -8148,6 +8167,8 @@ public:
       logR_(std::log(r_)), shift_(0.0) {
     omega_.resize(numObservations);
     working_.resize(numObservations);
+    if (active != nullptr)
+      activeRows_.assign(active, active + numObservations);
     composeRowsIn();
     shift_ = deriveShift();
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);

@@ -10051,6 +10051,64 @@ static void testScaleRowsRange() {
     ext_rng_destroy(rng);
   }
 
+  // created under a mask: the transform, sigma's start, its prior through a
+  // draw, and the served precisions are those of a model created with the rows
+  // out at weight 0, and installing the same mask again moves none of them.
+  // aft takes no weights and is held to the gaussian model, every time an event
+  {
+    std::vector<double> composed(n);
+    for (std::size_t i = 0; i < n; ++i) composed[i] = positive[i] * mask[i];
+    std::vector<double> status(n, 1.0), fits(n, 0.1);
+    auto sigmaDraw = [&](ResponseModel& model) {
+      ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rng, 20261219u);
+      double sigma = model.drawSigma(rng, fits.data(), 0.4);
+      ext_rng_destroy(rng);
+      return sigma;
+    };
+    auto agree = [&](ResponseModel& made, ResponseModel& atZero,
+                     const char* what) {
+      auto same = [&]() {
+        bool precisions = true;
+        for (std::size_t i = 0; i < n; ++i)
+          if (made.workingWeights()[i] != atZero.workingWeights()[i])
+            precisions = false;
+        return precisions && transformIs(made, y, offset.data(), rowsIn) &&
+               made.initialSigma() == atZero.initialSigma() &&
+               sigmaDraw(made) == sigmaDraw(atZero);
+      };
+      check(same() && made.setActiveRows(mask.data()) && same(), what);
+    };
+    for (WeightsReading reading :
+         {WeightsReading::precision, WeightsReading::frequency}) {
+      GaussianResponse byMask(y.data(), offset.data(), positive.data(), n, 1.0,
+                              sigmaDf, rawScale, reading, mask.data());
+      GaussianResponse byWeight(y.data(), offset.data(), composed.data(), n,
+                                1.0, sigmaDf, rawScale, reading);
+      agree(byMask, byWeight, "a gaussian response created under a mask");
+      TResponse studentByMask(y.data(), offset.data(), positive.data(), n, 1.0,
+                              sigmaDf, rawScale, 5.0, reading, mask.data());
+      TResponse studentByWeight(y.data(), offset.data(), composed.data(), n,
+                                1.0, sigmaDf, rawScale, 5.0, reading);
+      agree(studentByMask, studentByWeight,
+            "a Student-t response created under a mask");
+    }
+    AFTResponse aft(y.data(), status.data(), offset.data(), n, 1.0, sigmaDf,
+                    rawScale, mask.data());
+    GaussianResponse events(y.data(), offset.data(), mask.data(), n, 1.0,
+                            sigmaDf, rawScale);
+    agree(aft, events, "an aft response created under a mask");
+
+    // one row kept: the every-row range, as at one row of positive weight
+    std::vector<double> one(n, 0.0);
+    one[5] = 1.0;
+    GaussianResponse lone(y.data(), offset.data(), nullptr, n, 1.0, sigmaDf,
+                          rawScale, WeightsReading::precision, one.data());
+    check(transformIs(lone, y, offset.data(), everyRow) &&
+            lone.scaleRows() == nullptr,
+          "a mask keeping one row at creation reads every row");
+  }
+
   // aft carries no weights: a mask, then setOffset. The range is that of
   // the OBSERVED log-times the mask keeps, a censored row at its censoring
   // time whatever its latent has been drawn to
@@ -11046,6 +11104,18 @@ static void testNBShiftRowsIn() {
   check(plain.fitShift() == std::log(total / exposure),
         "and re-derived with no mask");
   plain.setOffset(nullptr, true, nullptr);
+
+  // created under the mask, and under counts of 0 at the rows it leaves out:
+  // one center and one set of served precisions
+  NBResponse made(y.data(), offset.data(), n, 3.0, nullptr, mask.data());
+  NBResponse counted(y.data(), offset.data(), n, 3.0, mask.data());
+  bool samePrecisions = true;
+  for (std::size_t i = 0; i < n; ++i)
+    if (made.workingWeights()[i] != counted.workingWeights()[i])
+      samePrecisions = false;
+  check(made.fitShift() == counted.fitShift() && samePrecisions &&
+          std::fabs(made.fitShift() - std::log(totalIn / exposureIn)) < 1e-14,
+        "nb c at creation is that of the rows the mask keeps");
 
   // held across the mask, then re-derived over the rows it keeps
   check(plain.setActiveRows(mask.data()) && exposed.setActiveRows(mask.data()) &&

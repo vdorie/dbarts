@@ -6,8 +6,8 @@ steps, the gates and the calls made in planning; this note is the standing state
 What a fit takes from the response to place or size a prior - the gaussian and Student-t response range, a
 count fit's center, the unit of a forest's sd in a model of several forests (the number a stated sd is divided by, and a default is a multiple of; see [forest-sd-unit.md](forest-sd-unit.md)), sigest's stand-in and its
 floor, and a hazard fit's periods - is taken from the rows in the likelihood when the sampler is created. A
-survival (aft) fit takes no weights, so it has no row out at creation and its range is every row's then; a mask
-installed afterwards is where the rule reaches it, at a re-derivation. A row is IN when its weight is positive
+survival (aft) fit takes no weights, so only a mask puts a row of it out, at creation (section 5) or at a later
+re-derivation. A row is IN when its weight is positive
 and no mask switches it off, OUT otherwise. A row of weight 0 stays in the design: it occupies a leaf and
 receives a fitted value, so a fit with zero weights is close to the fit on the remaining rows without being it.
 What it no longer does is move the numbers the prior is stated against.
@@ -88,7 +88,7 @@ with their response 50 higher):
 
 | quantity | read by | before | rows in |
 | --- | --- | --- | --- |
-| response range | [`GaussianResponse::rescale`](../../src/bartcore/model.hpp), inherited by Student-t, and by aft, which meets a row out only at a re-derivation under a mask | [-2.165, 56.371] | [-2.165, 6.029] |
+| response range | [`GaussianResponse::rescale`](../../src/bartcore/model.hpp), inherited by Student-t, and by aft, which meets a row out only under a mask | [-2.165, 56.371] | [-2.165, 6.029] |
 | count center | [`NBResponse::computeShift`](../../src/bartcore/model.hpp) | 0.2964 | 0.9895 (half the rows structural zeros) |
 | unit of a forest's sd | [`scaledResponseSd`](../../src/bartcore/chain.hpp) | 25.25 in y | 1.466 |
 | sigest's stand-in | [`floorSigmaEstimate`](../../R/utility.R) | 25.245 (three rows in, two predictors) | 0.890 |
@@ -152,19 +152,32 @@ engine reads every row there by the same rule.
 
 Of the families whose 0/1 weights state membership only the count family takes anything from the response. The
 weights ride the data object into creation, and the engine derives its center over the rows in, those of weight 1,
-as a gaussian fit's scale is derived over its rows of positive weight; a mask handed to `new("dbartsSampler", ...,
-active = )` is installed after creation with the re-derivation in one bridge call
-([`installCreationMask`](../../R/bartcore.R)), the call `$setActiveRows(mask, updateScale = TRUE)` makes. In rule 4's
+as a gaussian fit's scale is derived over its rows of positive weight. In rule 4's
 case the center is read over every row, a row of weight 0 as one of weight 1, as the mask's every-row center reads it,
 so a fit created with 0/1 weights draws what one created without them and masked at those rows draws, `identical()`
 in every reader and draw. A sampler built by hand from [`dbartsSpec`](../../R/spec.R) and
 `new("dbartsSampler", spec$control, spec$model, spec$data)` is `dbarts()`'s, and warns once, at `dbartsSpec`, where
 the rows in keep fewer than two distinct counts.
 
-The data of a sampler whose rows were switched off carry the mask to a new fit. `resolveSamplerSpec` asks rule 4's
-question with it, an aft fit included, and hands sigest's regression the data with the mask folded into the weights
-([`withMaskAsWeights`](../../R/dataAccess.R), which `xbart` uses for its folds), so a row switched off and a row at
-weight 0 give one sigest and one warning.
+The data of a sampler whose rows were switched off carry the mask to a new fit, and `new("dbartsSampler", ...,
+active = )` takes one. A fit created under a mask is the fit created with those rows at weight 0, in every number read
+from the data and in every draw. Three places read it.
+
+- Sigest: `resolveSamplerSpec` asks rule 4's question with the mask, an aft fit included, and hands the regression the
+  data with the mask folded into the weights ([`withMaskAsWeights`](../../R/dataAccess.R), which `xbart` uses for its
+  folds).
+- The engine: the response model is constructed under the mask (the `active` argument of
+  [`GaussianResponse`](../../src/bartcore/model.hpp), `TResponse`, `AFTResponse` and `NBResponse`, from
+  `SamplerOptions::activeRows` or `AmplitudeSpec::activeRows`), so the range, sigma's start and prior, and the count
+  center come of the expressions weight 0 goes through. What is read from the response model after it follows: the
+  anchor and unit of several forests and, by `scaleRows()`, a numeric basis's scale. A linear or gp leaf reads the same
+  mask in `Sampler::initializeChains`. The caller then installs the mask, which re-derives nothing.
+- The refusal of a basis constant over the rows in ([`refuseConstantBasis`](../../R/forestBasis.R)).
+
+`$setActiveRows(mask, updateScale = TRUE)` on a sampler made with every row in gives the same numbers, sigma's start to
+its last digit: there it is the quotient by the every-row range, rescaled. A sampler of several forests refuses that
+call, so for it the creation mask is the only route. A copy, a reload and a draw from the prior are not creations: they
+are built on the numbers the data record, with the mask installed afterward.
 
 ## 6. The hazard grid
 

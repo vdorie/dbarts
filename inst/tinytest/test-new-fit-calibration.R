@@ -317,3 +317,378 @@ expect_identical(
   draws(newFit(maskedData(y ~ x + z, m, mask = rep(1, n)))),
   draws(newFit(y ~ x + z, m))
 )
+
+# --- every number under a mask ------------------------------------------------
+# a fit made from masked data is the fit made with the same rows at weight 0:
+# in each number creation reads from the data and in every draw
+
+numbersOf <- function(sampler) {
+  data <- sampler$data
+  prior <- sampler$getLeafPrior()
+  list(
+    sigma = data@sigma,
+    range = dbarts:::dataResponseRange(data),
+    calibration = dbarts:::dataForestCalibration(data),
+    basis = dbarts:::dataBasisScale(data),
+    leaf = data@standardization,
+    prior = prior,
+    cuts = dbarts:::dataCutPoints(data),
+    # the engine's own, a leaf's lengthscale among them
+    engine = .Call(
+      dbarts:::C_dbarts_bartcore_derivedRecords,
+      sampler$getPointer(),
+      FALSE
+    )
+  )
+}
+# The data of a sampler with rows switched off, and the same data with those
+# rows at weight 0; the numbers that sampler wrote of its predictors are
+# dropped, so that the new fit reads its own.
+twoWays <- function(data, w = rep(1, n)) {
+  data@standardization <- NULL
+  data@basis.scale <- NULL
+  zero <- dbarts:::withoutMask(data)
+  dbarts:::dataWeights(zero) <- w * dbarts:::dataActive(data)
+  list(mask = data, zero = zero)
+}
+expectSameFit <- function(ways, ..., info) {
+  made <- newFit(ways$mask, ...)
+  atZero <- newFit(ways$zero, ...)
+  madeNumbers <- numbersOf(made)
+  zeroNumbers <- numbersOf(atZero)
+  for (what in names(zeroNumbers)) {
+    expect_identical(
+      madeNumbers[[what]],
+      zeroNumbers[[what]],
+      info = paste0(info, ": ", what)
+    )
+  }
+  expect_identical(draws(made), draws(atZero), info = paste0(info, ": draws"))
+  invisible(list(made = made, numbers = madeNumbers))
+}
+m$count <- rep(c(1, 2, 4, 30), c(15L, 15L, 10L, 20L)) + rep(0:1, 30L)
+m$b <- rep(0:1, 30L)
+m$two <- gl(2L, 1L, n)
+m$o <- factor(rep(1:3, 20L), ordered = TRUE)
+# the rows out hold the extremes of every column read
+m$y[41:42] <- c(-40, 40)
+m$t[41:42] <- c(-30, 30)
+m$x[43:44] <- c(-20, 20)
+ways <- twoWays(maskedData(y ~ x + z, m))
+
+gaussianFit <- expectSameFit(ways, info = "gaussian")
+expect_identical(gaussianFit$numbers$range, range(m$y[rowsIn]))
+everyFit <- newFit(y ~ x + z, m)
+expect_identical(dbarts:::dataResponseRange(everyFit$data), range(m$y))
+# the cut points span every row either way
+expect_identical(gaussianFit$numbers$cuts, numbersOf(everyFit)$cuts)
+expectSameFit(ways, leaf.prior = normal(sd = 0.4), info = "named sd")
+expectSameFit(
+  ways,
+  variance = varianceForest(n.trees = 3L),
+  info = "variance forest"
+)
+expectSameFit(ways, family = student(4), info = "student")
+expectSameFit(ways, family = student(), info = "student, df drawn")
+expectSameFit(
+  twoWays(maskedData(y ~ x + z, m, weights = w), m$w),
+  info = "precision weights"
+)
+expectSameFit(
+  twoWays(
+    maskedData(y ~ x + z, m, weights = w, weights.type = "frequency"),
+    m$w
+  ),
+  weights.type = "frequency",
+  info = "frequency weights"
+)
+expectSameFit(
+  twoWays(maskedData(y ~ x + z, m, offset = off)),
+  info = "offset"
+)
+
+# several forests: the anchor, a stated sd's unit and the basis's scale
+basisFit <- expectSameFit(
+  ways,
+  forests = list(forest(), forest(basis = m$t)),
+  info = "numeric basis"
+)
+expect_equal(
+  basisFit$numbers$basis[[2L]],
+  sd(m$t[rowsIn]),
+  tolerance = 1e-12
+)
+unitFit <- expectSameFit(
+  ways,
+  forests = list(forest(sd = 0.5), forest(basis = m$t, sd = 0.3)),
+  info = "stated sds"
+)
+expect_equal(
+  unitFit$numbers$calibration[["unit"]] /
+    newFit(
+      y ~ x + z,
+      m,
+      subset = rowsIn,
+      forests = list(forest(sd = 0.5), forest(basis = t, sd = 0.3))
+    )$data@forest.calibration[["unit"]],
+  1,
+  tolerance = 1e-12
+)
+expectSameFit(
+  ways,
+  forests = list(forest(), forest(basis = m$two)),
+  info = "factor basis"
+)
+
+# a linear or gp leaf's covariate
+leafFit <- expectSameFit(ways, leaf.prior = linear("x"), info = "linear leaf")
+expect_equal(
+  unlist(leafFit$numbers$leaf[[1L]], use.names = FALSE),
+  c(mean(m$x[rowsIn]), sd(m$x[rowsIn])),
+  tolerance = 1e-12
+)
+expectSameFit(ways, leaf.prior = gp("x"), info = "gp leaf")
+
+# a count fit's center, and the families that read no scale off the response
+countWays <- twoWays(maskedData(count ~ x + z, m, family = "nbinom"))
+countFit <- expectSameFit(countWays, family = "nbinom", info = "nbinom")
+expect_equal(
+  countFit$numbers$range[1L],
+  log(mean(m$count[rowsIn])),
+  tolerance = 1e-12
+)
+binaryWays <- twoWays(maskedData(b ~ x + z, m, family = "probit"))
+for (family in c("probit", "logistic")) {
+  expectSameFit(binaryWays, family = family, info = family)
+  expectSameFit(
+    binaryWays,
+    family = family,
+    forests = list(forest(), forest(basis = m$t)),
+    info = paste(family, "numeric basis")
+  )
+  expectSameFit(
+    binaryWays,
+    family = family,
+    leaf.prior = linear("x"),
+    info = paste(family, "linear leaf")
+  )
+}
+expectSameFit(
+  twoWays(maskedData(o ~ x + z, m, family = "ordinal")),
+  family = "ordinal",
+  info = "ordinal"
+)
+
+# a survival fit takes no weights: with every time an event it is the
+# gaussian fit of the log times, and a censored row kept counts at its time
+handFit <- function(spec) {
+  new("dbartsSampler", spec$control, spec$model, spec$data)
+}
+survivalFit <- function(status, ..., data = m, mask = m$mask) {
+  x <- as.matrix(data[c("x", "z")])
+  s <- newFit(x, cbind(exp(data$y), status), family = "aft", ...)
+  s$setActiveRows(mask)
+  dbartsSpec(
+    s$data,
+    ctl,
+    n.trees = 5L,
+    seed = 3L,
+    family = "aft",
+    survival = status,
+    ...
+  )
+}
+events <- handFit(survivalFit(rep(1, n)))
+logTime <- log(exp(m$y))
+atZeroTime <- newFit(
+  as.matrix(m[c("x", "z")]),
+  logTime,
+  weights = m$mask
+)
+expect_identical(
+  numbersOf(events)[c("sigma", "range", "prior", "cuts")],
+  numbersOf(atZeroTime)[c("sigma", "range", "prior", "cuts")]
+)
+expect_identical(draws(events), draws(atZeroTime))
+censored <- handFit(survivalFit(rep(c(1, 1, 0), 20L)))
+expect_identical(
+  dbarts:::dataResponseRange(censored$data),
+  range(logTime[rowsIn])
+)
+
+# --- the same by hand -----------------------------------------------------------
+# made with every row in and then told the mask, with updateScale = TRUE, the
+# sampler is the one a masked creation makes. The call restates sigma's start
+# from the range of every row to that of the rows in, which can round in the last
+# digit; both ranges here are powers of two, so that nothing rounds
+byHand <- function(spec) {
+  mask <- dbarts:::dataActive(spec$data)
+  spec$data <- dbarts:::withoutMask(spec$data)
+  s <- handFit(spec)
+  s$setActiveRows(mask, updateScale = TRUE)
+  s
+}
+specOf <- function(...) dbartsSpec(..., ctl, n.trees = 5L, seed = 3L)
+plain <- m
+plain$x <- rnorm(n)
+plain$y <- pmax(pmin(plain$x + plain$z / 2, 1.9), -1.9)
+plain$y[c(1:2, 41:42)] <- c(-2, 2, -8, 8)
+plainMask <- maskedData(y ~ x + z, plain)
+specs <- list(
+  gaussian = specOf(plainMask),
+  student = specOf(plainMask, family = student(4)),
+  aft = survivalFit(rep(c(1, 1, 0), 20L), data = plain),
+  nbinom = specOf(
+    maskedData(count ~ x + z, m, family = "nbinom"),
+    family = "nbinom"
+  )
+)
+for (family in names(specs)) {
+  made <- handFit(specs[[family]])
+  hand <- byHand(specs[[family]])
+  expect_identical(
+    dbarts:::dataResponseRange(made$data),
+    dbarts:::dataResponseRange(hand$data),
+    info = family
+  )
+  expect_identical(draws(made), draws(hand), info = family)
+}
+
+# --- held afterward ------------------------------------------------------------
+# a copy, a reload, a state put back and the sampler's own data keep the
+# numbers, whether the mask came at creation or later. A sampler masked later
+# holds every row's numbers, and what is made of its data for a copy or a draw
+# from its prior does not read them again over the rows kept
+later <- newFit(y ~ x + z, m, leaf.prior = linear("x"))
+later$setActiveRows(m$mask)
+laterBasis <- newFit(y ~ x + z, m, forests = list(forest(), forest(basis = t)))
+laterBasis$setActiveRows(m$mask)
+holders <- list(
+  creation = newFit(ways$mask, leaf.prior = linear("x")),
+  later = later,
+  creationBasis = basisFit$made,
+  laterBasis = laterBasis
+)
+for (label in names(holders)) {
+  s <- holders[[label]]
+  held <- numbersOf(s)
+  expect_identical(numbersOf(s$copy()), held, info = paste(label, "copy"))
+  s$storeState()
+  stored <- s$state
+  file <- tempfile(fileext = ".rds")
+  saveRDS(s, file)
+  reloaded <- readRDS(file)
+  unlink(file)
+  invisible(reloaded$getPointer())
+  expect_identical(numbersOf(reloaded), held, info = paste(label, "reload"))
+  s$setState(stored)
+  expect_identical(numbersOf(s), held, info = paste(label, "setState"))
+  # a sampler of several forests takes no new data
+  if (length(s$model@forests) < 2L) {
+    s$setData(s$data)
+    expect_identical(numbersOf(s), held, info = paste(label, "setData"))
+  }
+}
+expect_identical(
+  dbarts:::dataResponseRange(later$data),
+  dbarts:::dataResponseRange(everyFit$data)
+)
+expect_identical(
+  numbersOf(dbarts:::samplerFromOwnData(
+    later$control,
+    later$model,
+    later$data
+  )),
+  numbersOf(later)
+)
+expect_null(dbarts:::dataActive(
+  dbarts:::samplerFromOwnData(later$control, later$model, later$data)$data
+))
+
+# --- too little to read under a mask ---------------------------------------------
+# each number comes from every row, under one warning that names them all
+oneRowFit <- function(...) {
+  heard(newFit(twoWays(maskedData(y ~ x + z, m, mask = single))$mask, ...))
+}
+plainFallback <- oneRowFit()
+expect_identical(
+  dbarts:::dataResponseRange(plainFallback$value$data),
+  range(m$y)
+)
+expect_identical(plainFallback$fallback, TRUE)
+leafFallback <- oneRowFit(leaf.prior = linear("x"))
+expect_equal(
+  unlist(
+    leafFallback$value$data@standardization[[1L]],
+    use.names = FALSE
+  ),
+  c(mean(m$x), sd(m$x)),
+  tolerance = 1e-12
+)
+expect_identical(leafFallback$fallback, TRUE)
+expect_true(grepl(
+  "response's scale, .*starting sigma and the center and scale of \"x\"",
+  leafFallback$said
+))
+basisFallback <- oneRowFit(forests = list(forest(), forest(basis = m$t)))
+expect_equal(
+  dbarts:::dataBasisScale(basisFallback$value$data)[[2L]],
+  sd(m$t),
+  tolerance = 1e-12
+)
+expect_identical(basisFallback$fallback, TRUE)
+expect_true(grepl(
+  "\\(1 of 60 observations is in it\\).*starting sigma and the scale of forest",
+  basisFallback$said
+))
+countFallback <- heard(newFit(
+  maskedData(count ~ x + z, m, family = "nbinom", mask = single),
+  family = "nbinom"
+))
+expect_equal(
+  dbarts:::dataResponseRange(countFallback$value$data)[1L],
+  log(mean(m$count)),
+  tolerance = 1e-12
+)
+expect_identical(countFallback$fallback, TRUE)
+survivalFallback <- heard(handFit(survivalFit(rep(1, n), mask = single)))
+expect_identical(
+  dbarts:::dataResponseRange(survivalFallback$value$data),
+  range(logTime)
+)
+expect_identical(survivalFallback$fallback, TRUE)
+# a mask handed to new() is counted there, once, whatever else it reads
+for (arguments in list(
+  list(),
+  list(leaf.prior = dbartsPriors$linear("x")),
+  list(
+    forests = list(dbartsForests$forest(), dbartsForests$forest(basis = m$t))
+  )
+)) {
+  spec <- do.call(specOf, c(list(dbartsData(y ~ x + z, m)), arguments))
+  made <- heard(new(
+    "dbartsSampler",
+    spec$control,
+    spec$model,
+    spec$data,
+    active = single
+  ))
+  expect_identical(made$fallback, TRUE)
+  expect_true(grepl("the response's scale", made$said))
+  expect_identical(dbarts:::dataResponseRange(made$value$data), range(m$y))
+}
+
+# a basis constant over the rows kept is refused as at weight 0, though it
+# varies over every row
+m$flat <- ifelse(rowsIn, 2, m$t)
+m$oneLevel <- factor(ifelse(rowsIn, "a", "b"))
+for (data in ways) {
+  expect_error(
+    newFit(data, forests = list(forest(), forest(basis = m$flat))),
+    "is constant \\(2 on every row in the likelihood\\)"
+  )
+  expect_error(
+    newFit(data, forests = list(forest(), forest(basis = m$oneLevel))),
+    "on every row in the likelihood, so its other level has no observations"
+  )
+}

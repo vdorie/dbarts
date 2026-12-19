@@ -224,9 +224,11 @@ struct SamplerOptions {
   SuppliedStandardization suppliedStandardization;
 
   // the 0/1 active-row mask the host installs once the sampler is built, one
-  // value per observation, null for none: read at construction only for the
-  // rows a linear or gp leaf's standardization is derived over, beside the
-  // weights (Sampler::leafRowsFrom). Borrowed; consumed at construction.
+  // value per observation, null for none: the rows the response's scale or
+  // center and a linear or gp leaf's standardization are derived over, beside
+  // the weights. The response is made under it; the coupling and the
+  // sampler's own record take it from that install, which must follow.
+  // Borrowed; consumed at construction.
   const double* activeRows = nullptr;
 
   // set by a host that groups the observations into units, a discrete-time
@@ -1249,17 +1251,18 @@ public:
       if (std::isfinite(options.residualDf))
         response_ = std::make_unique<TResponse>(
           y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
-          sigmaRawScale, options.residualDf, options.weightsReading);
+          sigmaRawScale, options.residualDf, options.weightsReading,
+          options.activeRows);
       else
         response_ = std::make_unique<GaussianResponse>(
           y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
-          sigmaRawScale, options.weightsReading);
+          sigmaRawScale, options.weightsReading, options.activeRows);
       break;
     case ResponseFamily::aft:
       // y holds the log survival/censoring times; status marks the censored
       response_ = std::make_unique<AFTResponse>(
         y, options.survivalStatus, offset, numObservations, sigmaEstimate,
-        sigmaDf, sigmaRawScale);
+        sigmaDf, sigmaRawScale, options.activeRows);
       break;
     case ResponseFamily::ordinal:
       // y holds one-based category indices in {1..K}; a ConstantGaussianLeaf
@@ -1273,7 +1276,8 @@ public:
       // the Polya-Gamma augmentation, sigma fixed at 1, with shape r fixed
       // (options.shape > 0) or grid-estimated; the weights are counts
       response_ = std::make_unique<NBResponse>(y, offset, numObservations,
-                                               options.shape, weights);
+                                               options.shape, weights,
+                                               options.activeRows);
       break;
     }
     options_.survivalStatus = nullptr;  // consumed above
@@ -1429,7 +1433,7 @@ public:
     case ResponseFamily::nbinom:
       response_ = std::make_unique<GaussianResponse>(
         y, offset, weights, data.numObservations, sigmaEstimate, sigmaDf,
-        sigmaRawScale, options.weightsReading);
+        sigmaRawScale, options.weightsReading, spec.activeRows);
       break;
     }
     family_ = spec.family;
