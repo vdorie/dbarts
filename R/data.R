@@ -317,6 +317,14 @@ dataWritten <- function(data, name) {
   if (methods::.hasSlot(data, "written")) data@written[[name]]
 }
 
+## Records one, or with NULL drops it; the slot is NULL when nothing is in it.
+`dataWritten<-` <- function(data, name, value) {
+  held <- as.list(data@written)
+  held[[name]] <- value
+  data@written <- if (length(held) > 0L) held
+  data
+}
+
 ## What a data object's record must hold for as long as a sampler has it: a
 ## forest's recorded levels are as many as its block has columns, and its
 ## basis is of a size this version takes (basisSizeFault), read from the
@@ -3544,7 +3552,7 @@ stateDataCuts <- function(data, counts, x = dataPredictors(data)) {
       )
     }
   )
-  data@written$n.cuts <- counts
+  dataWritten(data, "n.cuts") <- counts
   data
 }
 
@@ -4991,8 +4999,8 @@ dbartsData <- function(
       "frame"
     }
   }
-  result@written$offset <- offsetArgument
-  result@written$weights <- weightsArgument
+  dataWritten(result, "offset") <- offsetArgument
+  dataWritten(result, "weights") <- weightsArgument
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)
   }

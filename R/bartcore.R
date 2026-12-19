@@ -2144,7 +2144,7 @@ takeDataCutSettings <- function(newData, own, carriesGrid, keepsGrid) {
     return(holdDataRule(newData))
   }
   newData@useQuantiles <- own@useQuantiles
-  newData@written$useQuantiles <- own@written$useQuantiles
+  dataWritten(newData, "useQuantiles") <- dataWritten(own, "useQuantiles")
   newData
 }
 

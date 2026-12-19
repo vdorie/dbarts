@@ -392,7 +392,8 @@ dataNumObservations <- function(data) {
 }
 
 ## An attribute of the coding record the predictors carry: "term.labels",
-## "terms", "factor.levels" or "varTypes".
+## "terms", "factor.levels" or "varTypes". The record of a design of indicators
+## has "drop" and "indicator.levels", its factor levels, besides.
 predictorAttr <- function(data, which) {
   if (dataHoldsModelFrame(data)) {
     attr(data@x, which, exact = TRUE)

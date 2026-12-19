@@ -218,13 +218,13 @@ readDoorCopies <- function(control, flat, written) {
 
 ## Whether a data object's caller stated its rule.
 dataStatesRule <- function(data) {
-  !is.na(data@useQuantiles) && is.null(data@written$useQuantiles)
+  !is.na(data@useQuantiles) && is.null(dataWritten(data, "useQuantiles"))
 }
 
 ## A data object with its rule stated.
 stateDataRule <- function(data, useQuantiles) {
   data@useQuantiles <- useQuantiles
-  data@written$useQuantiles <- NULL
+  dataWritten(data, "useQuantiles") <- NULL
   data
 }
 
@@ -232,7 +232,7 @@ stateDataRule <- function(data, useQuantiles) {
 holdDataRule <- function(data) {
   if (is.na(data@useQuantiles)) {
     data@useQuantiles <- FALSE
-    data@written$useQuantiles <- NA
+    dataWritten(data, "useQuantiles") <- NA
   }
   data
 }
@@ -259,10 +259,10 @@ refuseUnnamedPeriod <- function(data, hazard, where) {
 ## over the columns the sampler holds, a hazard fit's period among them, which
 ## dbartsData() cannot know.
 restateCount <- function(data, hazard) {
-  stated <- data@written$n.cuts
+  stated <- dataWritten(data, "n.cuts")
   if (!is.null(stated)) {
     data@n.cuts <- readCutCounts(stated, dataPredictors(data), hazard)
-    data@written$n.cuts <- NULL
+    dataWritten(data, "n.cuts") <- NULL
   }
   data
 }

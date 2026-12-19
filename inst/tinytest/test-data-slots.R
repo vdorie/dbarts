@@ -43,7 +43,8 @@ make <- function(...) {
     seed = 11L
   ))
 }
-full <- y ~ x1 + f + o + poly(x2, 2) + splines::ns(x1, df = 3) + M + sp
+full <- y ~
+  x1 + f + o + poly(x2, 2) + splines::ns(x1, df = 3) + scale(x2) + M + sp
 surv <- survival::Surv(time, event) ~ x1 + poly(x2, 2)
 
 objects <- list(
@@ -58,6 +59,7 @@ objects <- list(
     n.cuts = 7L,
     useQuantiles = TRUE
   ),
+  "cuts alone" = dbarts::dbartsData(X, d$y, n.cuts = 7L, useQuantiles = TRUE),
   sparse = dbarts::dbartsData(Xs, d$y),
   counts = dbarts::dbartsData(X, counts = counts),
   frame = dbarts::dbartsData(full, d, d[1:7, ], weights = w, offset = off),
@@ -94,6 +96,7 @@ samplers <- list(
     offset.test = 0,
     n.cuts = 5L
   ),
+  "cuts alone" = make(objects[["cuts alone"]]),
   sparse = make(Xs, d$y),
   frame = make(full, d, d[1:7, ], weights = w, offset = off),
   indicators = make(y ~ x1 + f, d, factors = "indicators"),
@@ -135,8 +138,16 @@ coding <- c(
   "drop",
   "indicator.levels"
 )
-# what poly() and ns() record on the column they make
-terms <- c("coefs", "degree", "knots", "Boundary.knots", "intercept")
+# what poly(), ns() and scale() record on the column they make
+terms <- c(
+  "coefs",
+  "degree",
+  "knots",
+  "Boundary.knots",
+  "intercept",
+  "scaled:center",
+  "scaled:scale"
+)
 allowedAt <- function(path) {
   c(
     structural,
@@ -238,7 +249,7 @@ expect_identical(strays(stray), c("loose", "x@layout", "written$offset@mark"))
 block <- objects[["frame, not kept"]]
 expect_identical(
   names(block@term.templates),
-  c("poly(x2, 2)", "splines::ns(x1, df = 3)", "M")
+  c("poly(x2, 2)", "splines::ns(x1, df = 3)", "scale(x2)", "M")
 )
 expect_identical(samplers$frame$data@term.templates, block@term.templates)
 expect_null(objects$frame@term.templates)
@@ -250,6 +261,20 @@ expect_identical(objects[["matrix, test, cuts"]]@written$n.cuts, 7L)
 expect_null(samplers$matrix$data@written$n.cuts)
 expect_identical(samplers$frame$data@written$useQuantiles, NA)
 expect_null(samplers$quantiles$data@written$useQuantiles)
+# with nothing in it the slot is NULL, the one count a sampler has read among
+# them, and a fit saved by 0.9-x, whose data have no such slot, reads NULL
+expect_null(objects$matrix@written)
+expect_identical(objects[["cuts alone"]]@written, list(n.cuts = 7L))
+expect_null(samplers[["cuts alone"]]$data@written)
+given <- make(X, d$y, useQuantiles = TRUE)
+invisible(given$setData(objects[["cuts alone"]]))
+expect_null(given$data@written)
+unwritten <- dbarts:::stateDataRule(make(X, d$y)$data, FALSE)
+expect_null(unwritten@written)
+older <- objects[["frame, not kept"]]
+attr(older, "written") <- NULL
+expect_false(methods::.hasSlot(older, "written"))
+expect_null(dbarts:::dataWritten(older, "offset"))
 expect_true(objects[["sparse indicators"]]@sparse.from.indicators)
 expect_true(samplers[["sparse indicators"]]$data@sparse.from.indicators)
 expect_false(objects$indicators@sparse.from.indicators)
@@ -287,7 +312,6 @@ records <- c(
   "layout",
   "term.templates",
   "sparse.from.indicators",
-  "time",
   "survival",
   "ordinal.codes",
   "written"

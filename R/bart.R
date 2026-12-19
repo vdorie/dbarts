@@ -4226,7 +4226,7 @@ hurdlePartData <- function(
   }
   dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test
-  zero@written$offset <- zeroOffset$record
+  dataWritten(zero, "offset") <- zeroOffset$record
   positive <- ingested
   dataResponse(positive) <- split$logPositive
   dataPredictors(positive) <- selectDesignRows(

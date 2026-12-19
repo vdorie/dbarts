@@ -252,7 +252,8 @@ The test rows stay where they are, in `x.test`, `weights.test`, `offset.test` an
 training part of `rowNames`. `x`, `y`, `weights` and `offset` hold stand-ins naming
 `model.frame(s$data)`. The stand-in in `x` carries the coding record's attributes (`term.labels`,
 `factor.levels`, `varTypes`, `terms`, `drop`) but no `dim`, so `nrow()` and `[` still stop and `attr()` reads
-answer rightly (call 36). Two sampler fields go as well, `forestWeights` and `activeRows`.
+answer rightly (call 36). `indicator.levels`, the factor levels of a `factors = "indicators"` design, is part of
+the same record and stays there too. Two sampler fields go as well, `forestWeights` and `activeRows`.
 
 **What `model.frame(s$data)` returns.** The frame decoded on read to the model's own shape (call 39):
 
