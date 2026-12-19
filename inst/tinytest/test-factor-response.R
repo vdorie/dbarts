@@ -190,31 +190,157 @@ expect_error(
   charMessageFor("ychar"),
   fixed = TRUE
 )
-# family = "ordinal" at two values is the probit model: refused the same way
+# --- family = "ordinal" refuses text whatever its number of values (its
+# --- categories have no order; the sort order, which depends on the locale,
+# --- would make one) and writes the factor() call from the data's values
+ordMessage <- function(label, values) {
+  paste0(
+    label,
+    " is text, so its categories have no order. For an ordinal fit, make it ",
+    "a factor with the levels from lowest to highest: factor(",
+    label,
+    ", levels = c(",
+    paste0("\"", values, "\"", collapse = ", "),
+    ")), reordered as needed."
+  )
+}
+ord3 <- c("high", "low", "Mid")[sample(3L, n, TRUE)]
+ordNum <- as.character(sample(1:5, n, TRUE))
+df$ord3 <- ord3
+df$ordNum <- ordNum
+ordArgs <- list(
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+for (case in list(
+  list(response = "ychar", values = c("no", "yes")),
+  list(response = "ord3", values = c("Mid", "high", "low")),
+  list(response = "ordNum", values = as.character(1:5))
+)) {
+  label <- case$response
+  want <- ordMessage(label, case$values)
+  frm <- as.formula(paste(label, "~ x1 + x2 + x3"))
+  expect_error(
+    dbarts(
+      frm,
+      df,
+      family = "ordinal",
+      control = controlFactorResponse(),
+      n.trees = 5L
+    ),
+    want,
+    fixed = TRUE
+  )
+  expect_error(
+    do.call(bart, c(list(frm, df, family = "ordinal"), ordArgs)),
+    want,
+    fixed = TRUE
+  )
+  expect_error(
+    dbartsSpec(dbartsData(frm, df), family = "ordinal"),
+    ordMessage("y", case$values),
+    fixed = TRUE
+  )
+  expect_error(
+    dbarts(
+      x,
+      df[[label]],
+      family = "ordinal",
+      control = controlFactorResponse(),
+      n.trees = 5L
+    ),
+    "is text, so its categories have no order",
+    fixed = TRUE
+  )
+  expect_error(
+    do.call(bart, c(list(x, df[[label]], family = "ordinal"), ordArgs)),
+    ordMessage("y", case$values),
+    fixed = TRUE
+  )
+}
+# many values: five are listed, then "..."
 expect_error(
   dbarts(
-    ychar ~ x1 + x2 + x3,
+    x,
+    letters[sample(9L, n, TRUE)],
+    family = "ordinal",
+    control = controlFactorResponse(),
+    n.trees = 5L
+  ),
+  "levels = c(\"a\", \"b\", \"c\", \"d\", \"e\", ...)), with all 9 values,",
+  fixed = TRUE
+)
+# an unordered factor stays accepted, with its note
+expect_message(
+  dbarts(
+    y3 ~ x1 + x2 + x3,
     df,
     family = "ordinal",
-    control = controlFactorResponse()
+    control = controlFactorResponse(),
+    n.trees = 5L
   ),
-  charMessageFor("ychar"),
+  "category order is taken from the level order",
+  fixed = TRUE
+)
+# multinomial keeps taking text
+expect_silent(suppressMessages(
+  do.call(bart, c(list(x, ord3, family = "multinomial"), ordArgs))
+))
+
+# --- setData: a data object built from text is refused by a binary sampler
+# --- (a 0/1 one and a factor one) and by an ordinal one, and a multinomial
+# --- sampler still takes three-value text
+sampler01 <- suppressMessages(dbarts(
+  x,
+  yb,
+  control = controlFactorResponse(),
+  n.trees = 5L
+))
+samplerFac <- suppressMessages(dbarts(
+  x,
+  yf2,
+  control = controlFactorResponse(),
+  n.trees = 5L
+))
+charData <- dbartsData(ychar ~ x1 + x2 + x3, df)
+for (s in list(sampler01, samplerFac)) {
+  expect_error(
+    s$setData(charData),
+    charMessageFor("y"),
+    fixed = TRUE
+  )
+}
+ordFit <- suppressMessages(dbarts(
+  ordered(sample(c("a", "b", "c"), n, TRUE)) ~ x1 + x2 + x3,
+  df,
+  family = "ordinal",
+  control = controlFactorResponse(),
+  n.trees = 5L
+))
+expect_error(
+  ordFit$setData(dbartsData(ychar ~ x1 + x2 + x3, df)),
+  ordMessage("y", c("no", "yes")),
   fixed = TRUE
 )
 expect_error(
-  bart(
-    ychar ~ x1 + x2 + x3,
-    df,
-    family = "ordinal",
-    n.samples = 10L,
-    n.burn = 5L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE
-  ),
-  charMessageFor("ychar"),
+  ordFit$setData(dbartsData(ord3 ~ x1 + x2 + x3, df)),
+  ordMessage("y", c("Mid", "high", "low")),
   fixed = TRUE
 )
+multiSampler <- suppressMessages(dbarts(
+  x,
+  ord3,
+  family = "multinomial",
+  control = controlFactorResponse(),
+  n.trees = 5L
+))
+expect_silent(multiSampler$setData(dbartsData(ord3 ~ x1 + x2 + x3, df)))
+# the refused sampler is as it was, and 0/1 data still go in
+expect_silent(sampler01$setData(dbartsData(yb ~ x1 + x2 + x3, df)))
+
 # the values are the data's: another pair, and NA, which is no value
 expect_error(
   dbarts(x, ifelse(yb == 1L, "Zed", "alpha")[c(NA, seq_len(n - 1L))]),

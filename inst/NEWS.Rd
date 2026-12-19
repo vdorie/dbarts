@@ -372,7 +372,10 @@
             taken from the sort order, which depends on the locale, with
             no message; 0.9-34 stopped on such a response. A factor (its
             second level the success, as \code{glm}), a logical and 0/1
-            fit as before.
+            fit as before. \code{family = "ordinal"} refuses a character
+            response of any number of values, as text has no order, with
+            a message that writes the \code{factor()} call from its
+            values; \code{sampler$setData} refuses such data too.
       \item \code{dbartsControl()} puts an attribute on each of
             \code{verbose}, \code{keepFits}, \code{keepTrees},
             \code{n.burn} and \code{n.threads} that its call leaves out,

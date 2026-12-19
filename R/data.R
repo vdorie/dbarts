@@ -2757,11 +2757,11 @@ resolveClassificationFamily <- function(
   # disjoint key: an unordered K >= 3 factor stays multinomial.
   if (allowOrdinal) {
     if (identical(family, "ordinal")) {
-      # two categories are the probit model, whose success the sort order
-      # would pick
-      if (responseType == "character" && K == 2L) {
+      # text has no order: the sort order, which depends on the locale, would
+      # make one
+      if (responseType == "character") {
         stop(
-          characterResponseMessage(data@response.levels, response),
+          ordinalCharacterMessage(data@response.levels, response),
           call. = FALSE
         )
       }
@@ -2882,6 +2882,33 @@ characterResponseMessage <- function(levels, response = "y") {
     ") if ",
     code(levels[2L]),
     " is, or 0/1"
+  )
+}
+
+## The refusal of a character response in an ordinal fit, whatever its number
+## of values, written from its values in code point order (the same in every
+## locale). Past five values the call lists five and ends with "...".
+ordinalCharacterMessage <- function(levels, response = "y") {
+  levels <- sort(unique(levels), method = "radix")
+  n <- length(levels)
+  shown <- paste0(
+    vapply(utils::head(levels, 5L), function(x) deparse(x), ""),
+    collapse = ", "
+  )
+  paste0(
+    response,
+    " is text, so its categories have no order. For an ordinal fit, make it ",
+    "a factor with the levels from lowest to highest: factor(",
+    response,
+    ", levels = c(",
+    shown,
+    if (n > 5L) ", ...",
+    ")), ",
+    if (n > 5L) {
+      paste0("with all ", n, " values, reordered as needed.")
+    } else {
+      "reordered as needed."
+    }
   )
 }
 
