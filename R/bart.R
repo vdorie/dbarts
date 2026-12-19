@@ -1708,7 +1708,7 @@ bart <- function(
     # read as a flat per-row offset). A flat vector stays refused - it points
     # exactly along the softmax's null direction (a common per-observation
     # shift) and is identically inert, exactly as the data object's own
-    # flat offset is (parseMultinomialData, refused separately, below).
+    # flat offset is (refuseMultinomialFlatOffsets, refused separately, below).
     multinomialOffset <- NULL
     multinomialTestWeights <- NULL
     multinomialWeightsArgument <- NULL

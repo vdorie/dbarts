@@ -346,16 +346,12 @@ struct dbarts_sampler_t {
 
   // COPY-ON-SET: the four value vectors the engine borrows for the sampler's
   // lifetime. No R vector and no flat caller's array is ever retained. Every
-  // route a dbartsSampler object's pointer can come from - and so every handle
-  // the flat C API can be given - sizes all four at creation, whether the
-  // specification fills them or not, so a later set is a copy into storage
-  // that already exists (see adoptVector). bartcore_createFromHandle is the
-  // exception and is allowed to be: it sizes ownedResponse alone, leaving the
-  // three optional buffers empty unless the view carries them, and its holder
-  // is xbart-internal - it lives in a plain environment and never becomes an
-  // R5 object's pointer, so no handle names it. Default-initialized so a
-  // creation site lists only the three fields above and every owned buffer
-  // defaults to empty (no partial-aggregate hazard).
+  // creation sizes all four, whether the specification fills them or not, so a
+  // later set is a copy into storage that already exists (see adoptVector); a
+  // multinomial one, which takes no y and no flat offset, sizes the weights
+  // alone. Default-initialized so the creation site lists only the three fields
+  // above and every owned buffer defaults to empty (no partial-aggregate
+  // hazard).
   std::vector<double> ownedResponse{}, ownedWeights{}, ownedOffset{},
                       ownedTestOffset{};
 
@@ -389,7 +385,7 @@ struct dbarts_sampler_t {
 
   // whether the flat run has raised its slow-count warning on this holder,
   // which lives as long as the engine handle. The flags are LAST, because
-  // the creation sites build the holder by positional aggregate
+  // the creation site and the tests build the holder by positional aggregate
   // initialization: a member placed anywhere else would shift every
   // initializer after it.
   bool slowCountWarned = false;
@@ -434,13 +430,11 @@ inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
 }
 
 /// Copies \p count values into \p owned and returns the pointer the engine
-/// borrows, resizing only where the buffer is not already that wide: every
-/// creation route a flat C handle can name sizes all four buffers, so an
-/// ordinary set there allocates nothing, which is the
-/// no-allocation-after-creation guarantee the flat C header states. The resize
-/// is what the two R conduits that MOVE a count (bartcore_setData,
-/// bartcore_setTestPredictorAndOffset) go through, and what covers the R-only route
-/// (bartcore_createFromHandle) that sizes the response alone.
+/// borrows, resizing only where the buffer is not already that wide: a creation
+/// sizes every buffer a later set can fill, so an ordinary set allocates
+/// nothing, which is the no-allocation-after-creation guarantee the flat C
+/// header states. The resize is what the two R conduits that MOVE a count
+/// (bartcore_setData, bartcore_setTestPredictorAndOffset) go through.
 /// A null \p values installs nothing and returns null, which is the removal
 /// the offset conduits admit.
 const double* adoptVector(std::vector<double>& owned, const double* values,

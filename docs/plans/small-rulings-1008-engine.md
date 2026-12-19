@@ -143,7 +143,7 @@ up to w positions either side, clipped to the node's interval.
   `.Machine$integer.max` are taken.
 - R, setControl: `mixtureMoved` in [`setControl`](../../R/dbarts.R) compares `n.perturb.cuts` beside
   `proposal.probs`, so a changed width goes through the same model install and rollback.
-- Bridge: [`parseProposalProbs`](../../src/R_interface_bartcore.cpp) reads it and clamps anything at or
+- Bridge: [`parseMoveRecord`](../../src/R_interface_bartcore.cpp) reads it and clamps anything at or
   above the cut cap (65533) to the cap. The clamp is exact, the window being clipped to the node's
   interval, and it is the bound that keeps `current + width` inside `int32_t`. The bridge backstops the
   R checks with its own refusal. Four fill sites carry it: the sampler options, `forest.forest`,

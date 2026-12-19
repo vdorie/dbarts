@@ -794,7 +794,7 @@ expect_error(
 )
 rm(samplerSigma)
 
-# --- argument leaks: buildMultinomialSampler
+# --- argument leaks: createMultinomialCountsHolder
 # copies only power/base/proposal-probability fields into the K-forest
 # engine, so dart(), split probabilities that are not equal, monotone, and
 # variance are refused by name rather than silently dropped. Monotone and

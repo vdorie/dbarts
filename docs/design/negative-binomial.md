@@ -438,7 +438,7 @@ and the chain family switch ([`Chain::Chain`](../../src/bartcore/chain.hpp)) a c
 NBResponse(y, offset, numObservations, rSpec), with the r spec (a fixed integer,
 or the grid-estimate flag; the residualDf convention of "positive fixes,
 non-positive estimates" carries over) threaded through the options struct as
-residualDf and numCategories are ([`optionsFromParsed`](../../src/R_interface_bartcore.cpp)).
+residualDf and numCategories are ([`fillOptions`](../../src/sampler_build.cpp)).
 
 **Offset.** o_i = log(exposure_i), entering the mean multiplicatively (section 1);
 a fixed-unit-scale family keeps its zero offset meaningful ([`resolveSamplerSpec`](../../R/spec.R)),

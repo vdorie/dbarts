@@ -146,7 +146,7 @@ the response. Run on scratch/libs/tmut (main, shipped mode, built 2026-12-11; pr
    offset, so the value is null here. Chains are swapped one after another, so threads add nothing.
 8. `bartcore_setWeights` drops all-ones weights only where `dropsUnitWeights(shape.family)` says so. That reads
    `logistic` for a multinomial sampler, so an all-ones vector would be installed, although creation drops one
-   ([`parseMultinomialData`](../../src/R_interface_bartcore.cpp) calls `dropUnitWeights`) and the comment on
+   ([`createMultinomialCountsHolder`](../../src/R_interface_bartcore.cpp) calls `dropUnitWeights`) and the comment on
    `dropsUnitWeights` lists multinomial. The draws are the same (w = 1 multiplies exactly), but the paths should
    read one predicate.
 9. `dbartsData()` lines a category offset up with the counts' OWN column order

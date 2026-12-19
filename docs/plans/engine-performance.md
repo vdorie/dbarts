@@ -892,7 +892,7 @@ Step 16: four new `dbartsControl` settings - `categoricalExhaustiveCap`,
 `testFitParallelCutoff`, `predictParallelCutoff`,
 `sparseDensityThreshold` - each with a validity check and bridge
 plumbing through the single
-[`optionsFromParsed`](../../src/R_interface_bartcore.cpp) seam, so BCF,
+[`fillOptions`](../../src/sampler_build.cpp) seam, so BCF,
 multinomial and survival samplers see them too since they share that
 seam. `setControl` refuses a change to any of the four on an existing
 sampler (a review finding: it had accepted one silently, leaving the

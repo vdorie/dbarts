@@ -77,7 +77,7 @@ is gone (section 1.5).
 
 MEASURED: two `bartcore_create` calls per fit for ordinal and nbinom -
 the R stream advances at both, and the count scales with `n.chains`
-([`createChainRngs`](../../src/R_interface_bartcore.cpp), draws one
+([`makeGenerators`](../../src/sampler_build.cpp), draws one
 uniform per chain when `haveSeed` is false).
 
 ### 1.2 The asymmetry the defect record flattens

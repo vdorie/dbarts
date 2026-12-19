@@ -40,7 +40,7 @@ tier is "Changes draws" ([Process by risk](README.md#process-by-risk)).
   [`controlArgumentFromSlot`](../../R/dbarts.R) and `setControl`'s creation-fixed list (both special-case the
   `levelGibbs` slot's name, which this slice avoids), the slot in [A_class.R](../../R/A_class.R),
   [`parseControl`](../../src/R_interface_bartcore.cpp), [`printInitialSummary`](../../src/R_interface_bartcore.cpp),
-  [`optionsFromParsed`](../../src/R_interface_bartcore.cpp) and [`SamplerOptions`](../../src/bartcore/chain.hpp).
+  [`fillOptions`](../../src/sampler_build.cpp) and [`SamplerOptions`](../../src/bartcore/chain.hpp).
 
 ## The move
 

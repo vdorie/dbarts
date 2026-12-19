@@ -184,9 +184,9 @@ treatSens build against the new header and pass their suites.
   [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and [`createMultinomialSampler`](../../src/bartcore/facade.hpp). What
   is R-shaped is the stage above them.
 - The R parse: [`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp) fills three bridge structs from the S4
-  objects, [`optionsFromParsed`](../../src/R_interface_bartcore.cpp) turns them into options (reading the DART prior off the model
+  objects, `optionsFromParsed` (since S2b the build stage's [`fillOptions`](../../src/sampler_build.cpp)) turns them into options (reading the DART prior off the model
   object directly), and [`createHolder`](../../src/R_interface_bartcore.cpp) adds the survival status, the variance record, the
-  forest records and bases, the move record, the chain generators ([`createChainRngs`](../../src/R_interface_bartcore.cpp)), the
+  forest records and bases, the move record, the chain generators ([`makeGenerators`](../../src/sampler_build.cpp)), the
   factory call through [`createSamplerOrRaise`](../../src/R_interface_bartcore.cpp), the test predictors and the verbose summary
   ([`printInitialSummary`](../../src/R_interface_bartcore.cpp)). Two more routes build engines,
   [`createMultinomialCountsHolder`](../../src/R_interface_bartcore.cpp) and

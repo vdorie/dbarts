@@ -79,12 +79,12 @@ Read, and run on main at 7c264c37 (shipped build, arm64 macOS):
   restates a forest's `sd` and refuses any other knob as "fixed at creation"
   (`resolveForestSpreads`; run).
 - The mixture and window at creation. The bridge reads the control's slots
-  ([`parseProposalProbs`](../../src/R_interface_bartcore.cpp)) into
+  ([`parseMoveRecord`](../../src/R_interface_bartcore.cpp)) into
   [`SamplerOptions`](../../src/bartcore/chain.hpp). The single-forest chain copies them onto its one
   [`Forest`](../../src/bartcore/combiner.hpp) and [`buildVarianceForest`](../../src/bartcore/chain.hpp) onto
   the [`VarianceForest`](../../src/bartcore/chain.hpp); [`applyAmplitudeSpec`](../../src/R_interface_bartcore.cpp)
   writes the same values onto every forest's [`ForestStructureSpec`](../../src/bartcore/combiner.hpp), and
-  [`buildMultinomialSampler`](../../src/R_interface_bartcore.cpp) onto the one
+  [`fillMultinomial`](../../src/sampler_build.cpp) onto the one
   [`MultinomialForestSpec`](../../src/bartcore/combiner.hpp) every category forest is built from. Every
   creation, a copy's, a reload's and a dead-pointer `setState`'s included, enters at
   [`bartcore_create`](../../src/R_interface_bartcore.cpp), which sends a multinomial sampler to
@@ -205,7 +205,7 @@ Read, and run on main at 7c264c37 (shipped build, arm64 macOS):
 7. `printInitialSummary` prints forest 1's resolved mixture and mode, and one line for each other forest, and
    the variance forest, whose values differ.
 8. Comments brought to the new rule, among them `applyAmplitudeSpec`'s and
-   [`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)'s notes that the mixture is the
+   [`refuseForestComposition`](../../src/sampler_build.cpp)'s notes that the mixture is the
    fit's and not a forest's.
 
 The engine never sees the record or the control: it is handed each forest's values.

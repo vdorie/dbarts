@@ -513,7 +513,7 @@ Open `src/R_interface_bartcore.cpp`:
 [`bartcore_predict`](../../src/R_interface_bartcore.cpp),
 [`bartcore_predictPerForest`](../../src/R_interface_bartcore.cpp),
 [`bartcore_getTrees`](../../src/R_interface_bartcore.cpp); then the shared
-guards [`refusedAmplitudeFamilyReason`](../../src/R_interface_bartcore.cpp),
+guards [`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp),
 [`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp),
 [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp),
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) and

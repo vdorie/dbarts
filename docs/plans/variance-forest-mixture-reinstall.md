@@ -24,7 +24,7 @@ Facts, read and run on d5b637ee (shipped build, 2026-10-11):
 - At creation the variance forest takes the control's mixture and width:
   [`buildVarianceForest`](../../src/bartcore/chain.hpp) copies the seven fields of
   [`SamplerOptions`](../../src/bartcore/chain.hpp) the mean forest is given, which the bridge's
-  [`parseProposalProbs`](../../src/R_interface_bartcore.cpp) reads off the control.
+  [`parseMoveRecord`](../../src/R_interface_bartcore.cpp) reads off the control.
   [`varianceForest`](../../R/model.R) takes `vars`, `n.trees`, `base` and `power` only, no mixture or
   width of its own, and [`sweepVarianceForest`](../../src/bartcore/chain.hpp) states the intent: "the
   variance forest reads the same mixture as the mean forest, so an all-zero one freezes both". Run: under

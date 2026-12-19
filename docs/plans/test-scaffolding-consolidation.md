@@ -56,7 +56,7 @@ are.
   - cut counts: a per-column `n.cuts` vector on `dbartsControl`;
   - binary families: `family = "logistic"`;
   - test offset: `$setTestOffset(NULL)`.
-- Creation seeding: [`createChainRngs`](../../src/R_interface_bartcore.cpp)
+- Creation seeding: [`makeGenerators`](../../src/sampler_build.cpp)
   draws one R uniform per chain at every unseeded creation, so removing
   a second creation moves the chain seeds.
 - Public routes already bitwise (critique-confirmed): retired: [`bartcoreBCFSampler`](../../R/bartcore.R) (deleted in S5) equaled

@@ -153,7 +153,7 @@ one refinement and two reviewer fixes):
 24. The seven retired names ride [`consolidatedArgsFor`](../../R/tombstones.R)
 with reasons naming their objects; `k` and `sigest` stay. The tree-move
 mixture is a `dbartsControl` slot and formal read by
-[`parseProposalProbs`](../../src/R_interface_bartcore.cpp) from the
+[`parseMoveRecord`](../../src/R_interface_bartcore.cpp) from the
 control; a mid-run change still reaches the engine, through
 `$setControl` re-installing the model, and a refused install rolls the
 stored control back. Both doors merge a supplied control through

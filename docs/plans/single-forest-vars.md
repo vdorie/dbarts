@@ -145,8 +145,8 @@ every tree prior, DART included: its Dirichlet is laid over C and the other colu
    column's probability is 0. With no mask every expression is what it is now. tests/cpp: an unrestricted
    DART chain is bitwise unchanged; a restricted one reports 0 for excluded columns.
 3. Bridge: [`parseModel`](../../src/R_interface_bartcore.cpp) reads the model's resolved columns (integer,
-   in range, else an error), [`optionsFromParsed`](../../src/R_interface_bartcore.cpp) hands them to the
-   options, [`buildMultinomialSampler`](../../src/R_interface_bartcore.cpp) to the category spec.
+   in range, else an error), [`fillOptions`](../../src/sampler_build.cpp) hands them to the
+   options, [`fillMultinomial`](../../src/sampler_build.cpp) to the category spec.
 4. R, in [`resolveSamplerSpec`](../../R/spec.R): the first forest's `vars` is resolved once; on a model
    with no bases it is attached to the model (omitted when it names every column) and it narrows what
    `blocks` must partition; on a multi-forest model it narrows the first forest's blocks the same way.

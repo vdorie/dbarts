@@ -1,0 +1,127 @@
+#ifndef SAMPLER_BUILD_HPP
+#define SAMPLER_BUILD_HPP
+
+// The one way a description becomes a sampler, with no R in it: every creation
+// route fills a dbarts_sampler_spec and, beside it, what that struct does not
+// yet state.
+
+#include <cstddef> // size_t
+#include <memory>  // unique_ptr
+#include <vector>
+
+#include <dbarts/dbarts.h>
+
+#include "bridge_core.hpp"
+#include "spec_internal.h"
+
+namespace bartcore_bridge {
+
+/// Copies a caller's structSize-led struct at \p given into the \p knownSize
+/// bytes at \p known, which lead with a size_t set to \p knownSize, reading
+/// \p given's own size and taking what lies past it as zero. Errors on a size
+/// of 0, the remedy being \p initializer, on one below \p firstSize, the
+/// struct's size at its first release, and on one past knownSize where a byte
+/// there is not zero, naming the first. \p type names the struct, \p caller
+/// labels the errors.
+void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
+                     const void* given, const char* type,
+                     const char* initializer, const char* caller);
+
+/// A description's two predictor sets as the store reads them, with the
+/// buffers the views point into.
+struct PredictorViews {
+  std::vector<bartcore::ColumnKind> kinds;
+  SourceBuffers buffers, testBuffers;
+  bartcore::PredictorSource x;
+  bartcore::PredictorSource xTest; ///< no rows where there is no test set
+};
+
+/// A store built of a description's predictors, for several samplers to take
+/// rows of, with the raw values of \p gatherColumns kept for their leaves.
+/// Reads the spec's data fields and sparseDensityThreshold alone.
+std::unique_ptr<bartcore::ColumnStore>
+buildStore(const dbarts_sampler_spec& spec, const SpecExtension& extension,
+           const std::vector<std::size_t>& gatherColumns, const char* caller);
+
+/// A sampler in the making. prepare() does everything that can be known
+/// without a random number and finish() the rest, so that a caller who draws
+/// the chains' seeds from a stream of its own draws none for a description
+/// that is refused. Every refusal is a Refusal, worded for any caller and
+/// labeled with prepare's where its words name an entry; the engine's own
+/// leaf, basis and sd errors (bartcore::LeafStandardizationError,
+/// BasisScaleError, ForestSdUnitError) pass through finish() as they are.
+class SamplerBuild {
+public:
+  /// Checks and translates \p spec and \p extension, copying the responses,
+  /// weights and offsets into the buffers the sampler will borrow. Everything
+  /// either names stays the caller's and is read again by finish().
+  void prepare(const dbarts_sampler_spec* spec, const SpecExtension& extension,
+               const char* caller);
+
+  /// Makes the chains' generators, which is where the seeds are read, and then
+  /// the sampler, with its moves and its test set. Call it once, after
+  /// prepare().
+  std::unique_ptr<dbarts_sampler_t> finish();
+
+  /// What prepare() settled: the engine's options, the family it fits, and the
+  /// moves in force on each forest, the variance forest's last.
+  const bartcore::SamplerOptions& options() const { return options_; }
+  bartcore::ResponseFamily family() const { return family_; }
+  const std::vector<bartcore::MoveSettings>& forestMoves() const {
+    return forestMoves_;
+  }
+  const bartcore::MoveSettings& varianceMoves() const {
+    return varianceMoves_;
+  }
+
+private:
+  bool isMultinomial() const {
+    return spec_.family == DBARTS_FAMILY_MULTINOMIAL;
+  }
+  bool hasSeveralForests() const { return extension_.numForests > 0; }
+
+  void readFamily();
+  void readWeights();
+  void readResponse();
+  void refuseBadPriors() const;
+  void refuseBadRun() const;
+  void fillOptions();
+  void fillMoves();
+  void refuseSinglePrecision() const;
+  void fillForests();
+  void fillMultinomial();
+  void refuseForestComposition() const;
+  void adoptData();
+  void makeGenerators();
+  std::unique_ptr<bartcore::SamplerBase> createEngine();
+  void installMoves();
+  void installTestSet();
+
+  dbarts_sampler_spec spec_ = DBARTS_SAMPLER_SPEC_INIT;
+  SpecExtension extension_{};
+  const char* caller_ = "";
+
+  std::size_t numObservations_ = 0, numPredictors_ = 0, numTestRows_ = 0;
+  PredictorViews views_;
+  const double* weights_ = nullptr; ///< the spec's, or null where they drop
+  bartcore::ResponseFamily family_ = bartcore::ResponseFamily::gaussian;
+  bartcore::SamplerOptions options_;
+  bartcore::AmplitudeSpec amplitude_;
+  bartcore::MultinomialSpec multinomial_;
+  /// Each forest's basis in the engine's row-major layout.
+  std::vector<std::vector<double>> bases_;
+  bartcore::MoveSettings moves_; ///< of every forest that states none
+  std::vector<bartcore::MoveSettings> forestMoves_;
+  bartcore::MoveSettings varianceMoves_;
+  /// The sampler's holder, whose buffers the engine borrows.
+  std::unique_ptr<dbarts_sampler_t> holder_;
+};
+
+/// prepare() and finish() together, for a caller whose seeds \p spec holds.
+std::unique_ptr<dbarts_sampler_t>
+buildSampler(const dbarts_sampler_spec* spec, const SpecExtension& extension,
+             const char* caller);
+
+} // namespace bartcore_bridge
+
+#endif // SAMPLER_BUILD_HPP

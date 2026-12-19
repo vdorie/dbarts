@@ -428,7 +428,7 @@ Steps:
 4. The bridge: the 35 F sites read `responseFacts(kind)`; `refusedAmplitudeFamilyReason`,
    `enforceBinaryWeightPolicy`, `defaultLeafScale` and `supportFamily` key on the kind with their wording or constant
    kept at the reader (`defaultLeafScale` mirrors R's default, a model setting the record does not hold), and `supportFamily`
-   maps Student-t to its own kind (its "documentary" gaussian arm goes); [`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)
+   maps Student-t to its own kind (its "documentary" gaussian arm goes); [`refuseForestComposition`](../../src/sampler_build.cpp)
    keeps its cascade order, the family reason read from the request's base kind so "Student-t residuals" still
    fires where it does; `dbarts_sampler_family` maps the kind. `SamplerShape` gains `responseKind`, loses `family`,
    `carriesShape`, `carriesResidualDf` and `supportsActiveRows` (with the bridge's unreachable refusal). Wherever a
@@ -665,8 +665,8 @@ chain.hpp 45, facade.hpp 7, sampler.hpp 3, combiner.hpp 1, R_interface_bartcore.
 | [`AmplitudeSpec`](../../src/bartcore/combiner.hpp)'s family default | 1 | kept (a request) |
 | [`resolveFamily`](../../src/R_interface_bartcore.cpp), the resid.df request check | 7 | kept (parsing) |
 | [`applySurvivalStatus`](../../src/R_interface_bartcore.cpp), the setResponse status and setData refusals | 3 | carriesCensoring |
-| [`refusedAmplitudeFamilyReason`](../../src/R_interface_bartcore.cpp) | 6 | admittedByAmplitudeCoupling, wording by kind |
-| [`defaultLeafScale`](../../src/R_interface_bartcore.cpp) | 6 | a switch over the kind, constants at the reader |
+| [`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp) | 6 | admittedByAmplitudeCoupling, wording by kind |
+| [`defaultLeafScale`](../../src/sampler_build.cpp) | 6 | a switch over the kind, constants at the reader |
 | the creation weights reading, the aft weights refusal, [`familyCarriesNoWeights`](../../src/bridge_core.cpp) | 4 | weights |
 | [`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp) | 5 | a switch over the kind, wording kept |
 | the nbinom shape and weighted-count caps at creation, setResponse, setData, setWeights | 5 | carriesShape |
