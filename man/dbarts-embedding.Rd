@@ -58,23 +58,27 @@
     \code{$setState} store what they are given, and the next sweep draws the latents against the
     change.
 
-    Two kinds of outer step are exact with this sweep. One conditions on the latent: it
-    runs the sampler, reads \code{$getLatents()}, and draws its own quantity given those values.
-    The other integrates the latent out, scoring a proposal with the probit likelihood
-    \code{pnorm(f)} of the response, say, and then installing what it accepted. An outer sampler
-    may use both, but their order matters. When it does both between two runs, the updates that
-    read the latents come first: after the other kind, \code{$getLatents()} returns old values
-    until the next run. This holds for every family that draws latents, \code{probit} included. An
-    outer step that reads the latents while targeting the conditional without them is not exact in
-    any order.
+    Your code can update its own unknowns in two ways that are exact with this sweep:
+    \itemize{
+      \item Condition on the latents. Run the sampler, read \code{$getLatents()}, and draw your
+      own quantity given those values.
+      \item Integrate the latents out. Score a proposal with the likelihood of the response,
+      \code{pnorm(f)} for \code{probit}, say, and then install what you accepted.
+    }
+    You may use both, but their order matters. If your code makes both kinds of update between two
+    runs, the updates that read the latents come first. After an update of the other kind,
+    \code{$getLatents()} returns old values until the next run. This holds for every family that
+    draws latents, \code{probit} included. An update that reads the latents while targeting the
+    conditional without them is not exact in any order.
 
-    A \code{logistic}, \code{binomial} or \code{nbinom} sampler draws its latents at large
-    shapes by a faster step from their last values; once it has been changed between sweeps, every sweep
-    from then on draws the latent of every row afresh, at any weight, whole or fractional, so the
-    trees never fit a latent drawn before a change. What the fresh draws cost,
-    when \code{\link{dbartsControl}(freshLatentsAfterChange = FALSE)} can keep the step, and a
-    row that leaves the likelihood and comes back are covered in \sQuote{Changing data between
-    sweeps}, \code{\link[=dbartsSampler-class]{dbartsSampler}}.
+    A \code{logistic}, \code{binomial} or \code{nbinom} sampler draws its latents at large shapes
+    by a faster step from their last values. Once it has been changed between sweeps, every sweep
+    from then on draws the latent of every row afresh, at any weight, whole or fractional. So the
+    trees never fit a latent drawn before a change. The fresh draws take longer, and
+    \code{\link{dbartsControl}(freshLatentsAfterChange = FALSE)} turns them off. For their cost,
+    when it is safe to turn them off, and what happens to a row that leaves the likelihood and
+    comes back, see \sQuote{Changing data between sweeps} in
+    \code{\link[=dbartsSampler-class]{dbartsSampler}}.
 
     That a sweep draws its latents first is also what makes a setter call and a restore undo each other exactly:
     \code{$setWeights} with the old weights and \code{$setState} with the stored state, in either
