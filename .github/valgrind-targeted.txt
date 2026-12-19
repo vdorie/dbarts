@@ -16,6 +16,7 @@
 # reaches.
 
 test-capi.R                       # flat C API: consumer predict/canary, callbacks, conditional-sampling workout (leaks 2026-09-06 refuseTestMissingness, 2026-10-09 canary)
+test-capi-frame.R                 # values set through the C API copied into R's data; errors part way through the copy
 test-sweep-order.R                # runWithCallback entry: result-buffer refusals, hook error and stop (leak 2026-10-09 sweep std::function)
 test-interrupt-saved-trees.R      # runWithCallback stops: callback return, closure TRUE, error; saved trees kept
 test-monotone.R                   # interrupt poll hook on both run routes (stands in for the signal test); monotone trees
