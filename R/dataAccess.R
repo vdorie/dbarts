@@ -456,7 +456,7 @@ engineData <- function(data) {
   view <- putSlot(view, "bases", dataBases(data))
   view <- putSlot(view, "active", frame[["(active)"]])
   if (!is.null(frame[["(time)"]])) {
-    attr(view, "aftTime") <- frame[["(time)"]]
+    view <- putSlot(view, "time", frame[["(time)"]])
   }
   view <- putSlot(view, "model.frame", NULL)
   view <- putSlot(view, "layout", NULL)
@@ -901,6 +901,7 @@ holdModelFrame <- function(block, frame, sparse, record, layout) {
   }
   out@counts <- NULL
   out@status <- NULL
+  out@time <- NULL
   out@offset.category <- NULL
   out@bases <- NULL
   out@active <- NULL

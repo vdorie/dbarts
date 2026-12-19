@@ -380,7 +380,7 @@ rbart_vi <- function(
   # a sampler's data fit one forest, as at bart(): the bases they hold are not
   # part of the model
   data <- installFitBases(data, NULL)
-  if (!is.null(attr(data, "survivalStatus")) || !is.null(data@counts)) {
+  if (!is.null(data@survival) || !is.null(data@counts)) {
     stop("'rbart_vi' fits a continuous or binary response only")
   }
   if (

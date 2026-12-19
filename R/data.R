@@ -3051,8 +3051,8 @@ resolveOrdinalResponse <- function(data) {
   } else {
     # the response holds 0-based factor codes (codeResponse) where the engine
     # wants 1..K, unless it is a sampler's, whose codes are the engine's
-    # already (the mark ordinalCodes) and whose category order is settled
-    held <- isTRUE(attr(data, "ordinalCodes", exact = TRUE))
+    # already (its slot ordinal.codes) and whose category order is settled
+    held <- data@ordinal.codes
     codes <- as.integer(dataResponse(data)) + if (held) 0L else 1L
     if (!held && data@response.type != "ordered factor") {
       message(
@@ -3605,14 +3605,12 @@ dbartsData <- function(
   # (dataRowNames); NULL for unnamed rows
   trainRowNames <- NULL
 
-  # a Surv formula response's raw event/censoring time and 0/1 status,
-  # parked as attributes on the returned object (below) rather than a slot -
-  # dbartsData() has no family vocabulary to log-transform or person-period
-  # expand it itself, so dbarts() decodes them once the caller's requested
-  # family is known. NULL for every response that is not Surv.
-  survivalStatus <- NULL
-  survivalTime <- NULL
-  survivalTimeOmitted <- NULL
+  # a Surv formula response's raw event/censoring time and 0/1 status, parked
+  # in the returned object's survival slot - dbartsData() has no family
+  # vocabulary to log-transform or person-period expand it itself, so dbarts()
+  # decodes them once the caller's requested family is known. NULL for every
+  # response that is not Surv.
+  survivalRecord <- NULL
 
   offsetGivenAsScalar <- NA
   testUsesRegularOffset <- NA
@@ -4131,20 +4129,19 @@ dbartsData <- function(
     # a Surv response short-circuits codeResponse, which has no vocabulary
     # for it: the working response becomes the log event/censoring time (the
     # aft transform, extractSurvivalResponse's own), and the raw time/status
-    # ride as attributes on the returned object (below) for whichever family
+    # ride in the returned object's survival slot for whichever family
     # dbarts() resolves this into - aft reads status directly, a hazard
     # token additionally re-expands x/y by the raw time (R/dbarts.R). Read
     # off THIS already-model.frame-subsetted response - subset and na.action
     # both already applied - never re-evaluated.
     if (inherits(y, "Surv")) {
       survival <- extractSurvivalTimes(y)
-      survivalStatus <- survival$status
-      survivalTime <- survival$time
+      survivalRecord <- survival[c("status", "time")]
       # a hazard fit expands only the kept subjects, and its na.action record
       # has to name the person-period rows the dropped ones would have had,
       # which their own times decide
       if (!is.null(naOmitted)) {
-        survivalTimeOmitted <- as.double(unclass(model.response(
+        survivalRecord$omitted <- as.double(unclass(model.response(
           eval(modelFrameCall, parent.frame())
         ))[unclass(naOmitted), 1L])
       }
@@ -4999,15 +4996,7 @@ dbartsData <- function(
   result@response.type <- responseInfo$type
   result@response.n.levels <- as.integer(responseInfo$n.levels)
   result@response.levels <- responseInfo$levels
-  # a Surv formula response's raw time/status, for dbarts() to decode
-  # (above) - not a slot, since every other creation route (the matrix
-  # interface, a pre-built dbartsData) has no use for it and carries it
-  # through its own channel instead (the data object's status)
-  if (!is.null(survivalStatus)) {
-    attr(result, "survivalStatus") <- survivalStatus
-    attr(result, "survivalTime") <- survivalTime
-    attr(result, "survivalTimeOmitted") <- survivalTimeOmitted
-  }
+  result@survival <- survivalRecord
   if (
     keep.data &&
       (is.data.frame(frameData) || is.list(frameData)) &&

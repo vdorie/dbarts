@@ -905,7 +905,7 @@ resolveSamplerSpec <- function(
     dataResponse(data) <- ordinal$y
     data@response.levels <- ordinal$levels
     # the codes are the engine's 1..K, where a factor's are held from 0
-    attr(data, "ordinalCodes") <- TRUE
+    data@ordinal.codes <- TRUE
     numCategories <- as.integer(ordinal$K)
     if (length(unique(ordinal$y[!is.na(ordinal$y)])) == 1L) {
       warnSingleCategory(family)

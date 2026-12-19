@@ -1408,12 +1408,12 @@ dbarts <- function(
   responseIsSurv <- directResponse && inherits(data, "Surv")
   # a caller-built dbartsData object (dbartsData(Surv(...) ~ ., data), called
   # directly rather than through dbarts()) can ALREADY carry the same
-  # attributes the formula route stashes below - dbartsData() returns such
+  # record the formula route stashes below - dbartsData() returns such
   # an object unchanged (R/data.R), so an explicit family = "aft"/hazard
   # token on it is a legitimate request, not the unsupported-interface case
   # the guards further down otherwise refuse
   survivalDataObject <- inherits(formula, "dbartsData") &&
-    !is.null(attr(formula, "survivalStatus"))
+    !is.null(formula@survival)
   hazardTokens <- hazardFamilyTokens
   # a hazard fit with no subject in takes its periods from every subject;
   # held for the creation, whose leaves then read every row too, to say both
@@ -1849,14 +1849,12 @@ dbarts <- function(
   # short-circuit (R/data.R), which has no family vocabulary to dispatch on -
   # decode its stashed status/time now, against the SAME conflict guard and
   # auto-dispatch-to-aft the direct-response form applies above
-  formulaSurvivalStatus <- attr(data, "survivalStatus")
+  formulaSurvival <- data@survival
   hazardFormulaRecord <- NULL
-  if (!is.null(formulaSurvivalStatus)) {
-    formulaSurvivalTime <- attr(data, "survivalTime")
-    formulaSurvivalTimeOmitted <- attr(data, "survivalTimeOmitted")
-    attr(data, "survivalStatus") <- NULL
-    attr(data, "survivalTime") <- NULL
-    attr(data, "survivalTimeOmitted") <- NULL
+  if (!is.null(formulaSurvival)) {
+    formulaSurvivalStatus <- formulaSurvival$status
+    formulaSurvivalTime <- formulaSurvival$time
+    data@survival <- NULL
     if (family %not_in% c("auto", "aft", hazardTokens)) {
       stop(
         "a survival (Surv) response cannot be fit with family \"",
@@ -1913,7 +1911,7 @@ dbarts <- function(
       if (!is.null(data@na.action)) {
         omittedRows <- hazardOmittedRows(
           data@na.action,
-          formulaSurvivalTimeOmitted,
+          formulaSurvival$omitted,
           expansion,
           dataRowNames(data, "train")
         )
@@ -1937,7 +1935,7 @@ dbarts <- function(
       family <- "aft"
       survivalStatus <- formulaSurvivalStatus
       # the times as given, for the frame to show; the response holds their logs
-      attr(data, "aftTime") <- formulaSurvivalTime
+      data@time <- formulaSurvivalTime
     }
   } else if (
     is.formula(formula) && (family == "aft" || family %in% hazardTokens)
@@ -2024,7 +2022,7 @@ dbarts <- function(
       matrixSurvivalTime <- matrixSurvivalTime[-unclass(data@na.action)]
     }
     if (length(matrixSurvivalTime) == length(survivalStatus)) {
-      attr(data, "aftTime") <- matrixSurvivalTime
+      data@time <- matrixSurvivalTime
     }
   }
 

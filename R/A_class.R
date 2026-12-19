@@ -1038,6 +1038,18 @@ methods::setClass(
     # an aft fit's censoring status, one value per row, NULL on every other
     # family
     status = "numericOrNULL",
+    # an aft fit's times as given, whose logs are the response, for
+    # model.frame() to show; NULL where there are none and on every other family
+    time = "numericOrNULL",
+    # a Surv response whose family is not yet known: list(status, time), with
+    # omitted, the times of the rows the na.action dropped, beside them. Taken
+    # by the door that learns the family, so NULL on a sampler's data; an
+    # object that keeps its frame holds omitted alone, the rest read again
+    # from the response
+    survival = "listOrNULL",
+    # whether the response holds an ordinal sampler's codes, 1 to K, where a
+    # factor's are held from 0
+    ordinal.codes = "logical",
     # whether a predictor's grid is taken at its quantiles where it is
     # derived, NA where its caller stated no rule, which reads as uniform
     useQuantiles = "logical",
@@ -1129,6 +1141,9 @@ methods::setClass(
     offset.category = NULL,
     offset.category.test = NULL,
     status = NULL,
+    time = NULL,
+    survival = NULL,
+    ordinal.codes = FALSE,
     useQuantiles = NA,
 
     testUsesRegularOffset = NA,

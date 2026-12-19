@@ -2330,8 +2330,8 @@ leafFromAllRows <- function(sampler, records) {
   leafCovariateLabels(sampler$model, sampler$data)[flags]
 }
 
-## A data object built from a Surv response (its time and status ride it as
-## attributes), expanded onto a hazard sampler's own periods as dbarts() expands
+## A data object built from a Surv response (its time and status are in its
+## survival slot), expanded onto a hazard sampler's own periods as dbarts() expands
 ## at creation: one row per period at risk, the period column last and ordinal,
 ## the offset and weights repeated per subject, held-out subjects at every
 ## period, and the names and the na.action record restated over the rows. A
@@ -2341,10 +2341,11 @@ leafFromAllRows <- function(sampler, records) {
 ## sampler's runs over the rows is projected and warned of before they are
 ## built, as at creation, from the sampler's control and its trees.
 spreadSurvivalOnPeriods <- function(data, sampler) {
-  status <- attr(data, "survivalStatus", exact = TRUE)
-  if (is.null(status)) {
+  survival <- data@survival
+  if (is.null(survival)) {
     return(data)
   }
+  status <- survival$status
   periods <- sampler$model@hazard.periods
   ptr <- sampler$getPointer()
   numTrees <- sum(vapply(
@@ -2352,11 +2353,9 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
     function(forest) bartcoreForestTreeCount(ptr, forest),
     0L
   ))
-  time <- attr(data, "survivalTime", exact = TRUE)
-  timeOmitted <- attr(data, "survivalTimeOmitted", exact = TRUE)
-  attr(data, "survivalStatus") <- NULL
-  attr(data, "survivalTime") <- NULL
-  attr(data, "survivalTimeOmitted") <- NULL
+  time <- survival$time
+  timeOmitted <- survival$omitted
+  data@survival <- NULL
   termVars <- unlist(lapply(
     predictorAttr(data, "term.labels"),
     function(label) all.vars(str2lang(label))

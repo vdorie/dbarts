@@ -521,7 +521,7 @@ fitCountWords <- function(door, model, data, forests) {
 takeControlReadings <- function(control, model, data) {
   if (
     !is.null(model@hazard.periods) &&
-      !is.null(attr(data, "survivalStatus", exact = TRUE))
+      !is.null(data@survival)
   ) {
     stop(
       "new: a sampler is not made from survival data; give them to dbarts() ",

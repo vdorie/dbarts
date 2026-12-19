@@ -496,9 +496,8 @@ sibling <- function(label, call, family = "auto", fit = TRUE) {
   expect_identical(r@na.action, k@na.action, info = label)
   expect_identical(r@rowNames, k@rowNames, info = label)
   expect_identical(r@rows, k@rows, info = label)
-  for (name in c("survivalStatus", "survivalTime", "survivalTimeOmitted")) {
-    expect_identical(attr(r, name), attr(k, name), info = label)
-  }
+  expect_identical(r@survival, k@survival, info = label)
+  expect_identical(r@term.templates, k@term.templates, info = label)
   if (!fit) {
     return(invisible(NULL))
   }

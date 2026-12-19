@@ -305,8 +305,8 @@ keepFrameInObject <- function(result, frame, build) {
     rowNames
   }
   # the status and time are read again from the response
-  attr(result, "survivalStatus") <- NULL
-  attr(result, "survivalTime") <- NULL
+  omitted <- result@survival$omitted
+  result@survival <- if (!is.null(omitted)) list(omitted = omitted)
   result
 }
 
@@ -385,7 +385,14 @@ validateModelFrameData <- function(object) {
   if (is.null(object@layout)) {
     return("'layout' must say how the columns of 'model.frame' are read")
   }
-  for (name in c("counts", "status", "offset.category", "bases", "active")) {
+  for (name in c(
+    "counts",
+    "status",
+    "time",
+    "offset.category",
+    "bases",
+    "active"
+  )) {
     if (!is.null(methods::slot(object, name))) {
       return(paste0("'", name, "' is held in the model frame"))
     }
@@ -397,7 +404,7 @@ validateModelFrameData <- function(object) {
 ## formula branch run again on the stored frame, with the frozen variables, the
 ## kept positions as 'subset' and every row kept as it stands (the na.action
 ## ran at the build and its record is put back), so that the block, the response,
-## the weights, the offset and a Surv response's attributes come from the build's
+## the weights, the offset and a Surv response's record come from the build's
 ## own code in the build's order. The build's warnings were given once, at the
 ## build, and are not given again. Any other object passes as it is.
 resolveDataObject <- function(object) {
@@ -442,8 +449,9 @@ resolveDataObject <- function(object) {
   }
   object@frame <- NULL
   object@build <- NULL
-  attr(object, "survivalStatus") <- attr(rebuilt, "survivalStatus")
-  attr(object, "survivalTime") <- attr(rebuilt, "survivalTime")
+  if (!is.null(rebuilt@survival)) {
+    object@survival <- c(rebuilt@survival, object@survival["omitted"])
+  }
   object
 }
 
@@ -654,7 +662,7 @@ termsWithSparse <- function(terms, label, sparse) {
 decodedResponse <- function(object) {
   y <- dataResponse(object)
   # an ordinal sampler's categories are held as 1..K, a factor's from 0
-  base <- if (isTRUE(attr(object, "ordinalCodes", exact = TRUE))) 0L else 1L
+  base <- if (object@ordinal.codes) 0L else 1L
   response <- switch(
     object@response.type,
     factor = ,
@@ -676,7 +684,7 @@ decodedResponse <- function(object) {
   }
   if (!is.null(object@status)) {
     # the times as given where the response still holds their logs
-    time <- attr(object, "aftTime", exact = TRUE)
+    time <- object@time
     time <- if (is.null(time)) {
       exp(y)
     } else {
@@ -684,11 +692,8 @@ decodedResponse <- function(object) {
     }
     response <- survival::Surv(time, object@status)
   }
-  if (!is.null(attr(object, "survivalStatus", exact = TRUE))) {
-    response <- survival::Surv(
-      attr(object, "survivalTime", exact = TRUE),
-      attr(object, "survivalStatus", exact = TRUE)
-    )
+  if (!is.null(object@survival)) {
+    response <- survival::Surv(object@survival$time, object@survival$status)
   }
   response
 }
@@ -869,7 +874,7 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
     "(offset)" = dataOffset(block),
     "(offset.category)" = dataCategoryOffset(block),
     "(status)" = dataStatus(block),
-    "(time)" = attr(block, "aftTime", exact = TRUE),
+    "(time)" = block@time,
     "(active)" = dataActive(block)
   )
   held <- heldBases(dataBases(block), dataBasisLevels(block), labels)
@@ -882,7 +887,6 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
   layout <- built$layout
   layout$hazard <- hazard
   layout$bases <- held$layout
-  attr(block, "aftTime") <- NULL
   holdModelFrame(block, frame, built$sparse, built$record, layout)
 }
 
