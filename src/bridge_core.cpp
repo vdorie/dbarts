@@ -1,6 +1,7 @@
 #include "bridge_core.hpp"
 
-#include <cstring> // memcpy
+#include <algorithm> // max
+#include <cstring>   // memcpy
 
 using std::size_t;
 
@@ -603,6 +604,130 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
              "a sparse predictor column may declare a reference level only "
              "for a categorical predictor");
   }
+}
+
+// Every refusal here exists because the source declares its own shape: an
+// argument that does not describe itself is refused rather than read to the
+// sampler's width.
+bartcore::PredictorSource
+translateSource(const PredictorDescription& source,
+                const bartcore::ColumnKind* storeTypes, size_t numColumns,
+                size_t numRowsRequired, const char* caller,
+                std::vector<bartcore::xint_t>& referenceCodes) {
+  if (source.numColumns != numColumns)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the source declares %lu columns; %lu are required", caller,
+           static_cast<unsigned long>(source.numColumns),
+           static_cast<unsigned long>(numColumns));
+  if (numRowsRequired != 0 && source.numRows != numRowsRequired)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the source declares %lu rows; %lu are required", caller,
+           static_cast<unsigned long>(source.numRows),
+           static_cast<unsigned long>(numRowsRequired));
+
+  // per channel, whether any column reads it: a channel a column needs must be
+  // present, which is what is refused below the sweep
+  bool anyDoubleDense = false, anyCodedDense = false, anyCsc = false;
+  for (size_t j = 0; j < numColumns; ++j) {
+    unsigned long column = static_cast<unsigned long>(j);
+    if (source.columnTypes != NULL &&
+        source.columnTypes[j] != DBARTS_COLUMN_ORDINAL &&
+        source.columnTypes[j] != DBARTS_COLUMN_CATEGORICAL &&
+        source.columnTypes[j] != DBARTS_COLUMN_ORDERED_FACTOR)
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.columnTypes[%lu] is not one of "
+             "DBARTS_COLUMN_ORDINAL, DBARTS_COLUMN_CATEGORICAL, "
+             "DBARTS_COLUMN_ORDERED_FACTOR", caller, column);
+    if (source.categoryCounts != NULL &&
+        source.categoryCounts[j] > bartcore::maxCategories)
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.categoryCounts[%lu] exceeds the %lu category limit",
+             caller, column,
+             static_cast<unsigned long>(bartcore::maxCategories));
+    if (source.referenceCodes != NULL &&
+        static_cast<std::int64_t>(source.referenceCodes[j]) >
+          static_cast<std::int64_t>(bartcore::maxCategories))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: source.referenceCodes[%lu] exceeds the %lu category limit",
+             caller, column,
+             static_cast<unsigned long>(bartcore::maxCategories));
+    std::int32_t which = source.columnSources != NULL
+      ? source.columnSources[j] : static_cast<std::int32_t>(j);
+    if (which < 0) {
+      if (static_cast<size_t>(~which) >= source.numCscColumns)
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: source.columnSources[%lu] names CSC column %lu, but the "
+               "source declares %lu", caller, column,
+               static_cast<unsigned long>(~which),
+               static_cast<unsigned long>(source.numCscColumns));
+      anyCsc = true;
+      continue;
+    }
+    std::int32_t channel =
+      source.denseChannels != NULL ? source.denseChannels[j] : which;
+    if (channel < 0) {
+      if (static_cast<size_t>(~channel) >= source.numDenseCodeColumns)
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: source.columnSources[%lu] names code column %lu, but "
+               "the source declares %lu", caller, column,
+               static_cast<unsigned long>(~channel),
+               static_cast<unsigned long>(source.numDenseCodeColumns));
+      anyCodedDense = true;
+    } else {
+      if (static_cast<size_t>(channel) >= source.numDenseColumns)
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "%s: source.columnSources[%lu] names dense column %lu, past "
+               "the source's own width", caller, column,
+               static_cast<unsigned long>(channel));
+      anyDoubleDense = true;
+    }
+  }
+  // a channel is required by the columns that read it, not by the other one
+  // being present: a code channel beside a numeric dense column does not
+  // supply that column's values
+  if (anyDoubleDense && source.denseValues == NULL)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a dense-backed column names no denseValues", caller);
+  if (anyCodedDense && source.denseCodes == NULL)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a factor column names no denseCodes", caller);
+  if (anyCsc && (source.cscColumnPointers == NULL ||
+                 source.cscRowIndices == NULL || source.cscValues == NULL))
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: a CSC-backed column names an incomplete CSC triple", caller);
+
+  // the shared rule reads a reference per CSC column, so one declared for any
+  // column a CSC column backs counts against every other it backs
+  if (anyCsc && source.referenceCodes != NULL) {
+    std::vector<int> declared(source.numCscColumns, undeclaredReference);
+    for (size_t j = 0; j < numColumns; ++j)
+      if (source.columnSources[j] < 0 && source.referenceCodes[j] >= 0)
+        declared[static_cast<size_t>(~source.columnSources[j])] =
+          source.referenceCodes[j];
+    refuseCscReferenceAgainstStore(storeTypes, source.columnSources,
+                                   numColumns, declared.data(),
+                                   source.numCscColumns);
+  }
+
+  bartcore::PredictorSource view;
+  view.numRows = source.numRows;
+  view.numColumns = numColumns;
+  view.denseValues = source.denseValues;
+  view.denseCodes = source.denseCodes;
+  view.denseChannels = source.denseChannels;
+  view.cscColumnPointers = source.cscColumnPointers;
+  view.cscRowIndices = source.cscRowIndices;
+  view.cscValues = source.cscValues;
+  view.columnSources = source.columnSources;
+  view.categoryCounts = source.categoryCounts;
+  if (source.referenceCodes != NULL) {
+    referenceCodes.resize(numColumns);
+    for (size_t j = 0; j < numColumns; ++j)
+      referenceCodes[j] = static_cast<bartcore::xint_t>(
+        std::max(source.referenceCodes[j], std::int32_t{0}));
+    view.referenceCodes = referenceCodes.data();
+  }
+  return view;
 }
 
 // A designated leaf covariate reads contiguous raw values, which CSC storage

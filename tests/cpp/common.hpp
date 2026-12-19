@@ -566,7 +566,8 @@ void runShapeTests(ext_rng* rng);
 void runFacadeTests();
 // the flat C API's per-draw struct and its registration; takes no rng
 void runCapiTests();
-// the R-free half of the bridge: the shared refusals; own rngs
+// the R-free half of the bridge: the shared refusals and the translate stage;
+// own rngs
 void runBridgeCoreTests();
 void runStateTests(ext_rng* rng);
 // no rng argument on purpose: the ensemble oracle owns its generator and

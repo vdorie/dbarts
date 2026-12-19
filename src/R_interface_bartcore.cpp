@@ -49,6 +49,7 @@ using bartcore_bridge::enforceBinaryWeightPolicy;
 using bartcore_bridge::engineHook;
 using bartcore_bridge::orderedFactorTestMessage;
 using bartcore_bridge::ParsedCscCodes;
+using bartcore_bridge::PredictorDescription;
 using bartcore_bridge::parsedCscCodes;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
@@ -68,6 +69,7 @@ using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
 using bartcore_bridge::supportFamily;
+using bartcore_bridge::translateSource;
 using bartcore_bridge::validateColumnValues;
 using bartcore_bridge::validateResponseSupport;
 using bartcore_bridge::validateTestContainerAgainstStore;
@@ -262,9 +264,12 @@ struct ParsedTestContainer {
   std::vector<std::int32_t> codeAssembly;
   std::vector<std::int32_t> denseChannels;
   std::vector<std::int32_t> columnSources;
-  std::vector<bartcore::xint_t> cscReferenceCodes;
+  // the reference codes as the container declares them, and as the view
+  // carries them
+  std::vector<std::int32_t> declaredReferences;
+  std::vector<bartcore::xint_t> referenceCodes;
   // the borrowed view the test build takes, over the buffers above and the
-  // container's sparse part; published once each is final
+  // container's sparse part
   bartcore::PredictorSource view;
 };
 
@@ -276,6 +281,7 @@ struct ParsedTestContainer {
 struct ParsedMutationSource {
   std::vector<double> denseAssembly;
   std::vector<std::int32_t> columnSources;
+  std::vector<std::int32_t> declaredReferences;
   std::vector<bartcore::xint_t> referenceCodes;
   std::vector<bartcore::ColumnKind> storeTypes;
   // the argument's per-sparse-column reference metadata, borrowed from the
@@ -283,7 +289,9 @@ struct ParsedMutationSource {
   // own storage means
   const int* referenceMeta = NULL;
   const int* categoryCountMeta = NULL;
-  size_t numSparseColumns = 0;
+  // the argument as parseMutationSource finds it, and the view
+  // prepareMutationSource makes of it
+  PredictorDescription source;
   bartcore::PredictorSource view;
 };
 
@@ -300,8 +308,7 @@ struct ParsedData {
   // The borrowed view every training entrance reads: a plain matrix and the
   // dense columnar container leave it unmapped over denseAssembly or the R
   // matrix, while a dgCMatrix and the mixed container map each column onto the
-  // CSC triple (negative) or the dense block (nonnegative). Published field by
-  // field below, as each owning buffer becomes final.
+  // CSC triple (negative) or the dense block (nonnegative).
   bartcore::PredictorSource predictors;
   // the storage FLAVOR the parse saw, kept for the refusal texts and the
   // CSC code-validation memory-safety gates that must not key on the map
@@ -311,17 +318,17 @@ struct ParsedData {
   // per sparse column of a mixed container: the reference level's 0-based
   // code and the level count K, borrowed from the container (null unless it
   // carries a sparse block, whose metadata the parse validates). Resolved per
-  // predictor into cscReferenceCodes / categoryCounts once varTypes marks the
+  // predictor into declaredReferences / categoryCounts once varTypes marks the
   // CSC-backed categorical columns.
   const int* cscReferenceMeta = NULL;
   const int* cscCategoryCountMeta = NULL;
-  size_t numSparseColumns = 0;
   // per predictor, the level count its host declares (0 = infer from the
   // codes): a CSC-backed categorical column's from the container metadata
   // above, a dense-backed one's from the attr(x, "factor.levels") table the
   // model-matrix builders attach. Empty when nothing declares one.
   std::vector<std::uint32_t> categoryCounts;
-  std::vector<bartcore::xint_t> cscReferenceCodes;
+  std::vector<std::int32_t> declaredReferences;
+  std::vector<bartcore::xint_t> referenceCodes;
   // a columnar container's transiently assembled dense block (the view's
   // denseValues either flavor); owned here so it lives exactly as long as the
   // parse result, which is all either build needs - an unmapped build
@@ -763,13 +770,41 @@ void mapColumnSources(std::vector<std::int32_t>& out, const int* map,
   }
 }
 
-// Assemble a mixed container's dense values and column-source map, the shared
-// core of the three mixed call sites: code each dense column into
-// \p denseAssembly via codeDenseColumn, publish its base through
-// \p denseValues (null if empty), and fill \p columnSources via
-// mapColumnSources. \p rowLengthMessage and \p malformedMessage carry the
-// side's wording. The CSC slots and reference resolution stay at each call
-// site (sparse requirement / resolve order differ).
+// Hand a validated CSC matrix's slots to a description.
+void describeCsc(PredictorDescription& source, const CscSlots& csc) {
+  source.numCscColumns = csc.numColumns;
+  source.cscColumnPointers = csc.pointers;
+  source.cscRowIndices = csc.rows;
+  source.cscValues = csc.values;
+}
+
+// Describe a bare dgCMatrix: column j is CSC column j, the engine's ~j.
+// Spelling the identity out in \p columnSources lets the bare matrix take the
+// mapped path a container does, so nothing keys a rule on "no map means dense".
+void describeAllCsc(PredictorDescription& source, const CscSlots& csc,
+                    std::vector<std::int32_t>& columnSources) {
+  columnSources.resize(csc.numColumns);
+  for (size_t j = 0; j < csc.numColumns; ++j)
+    columnSources[j] = ~static_cast<std::int32_t>(j);
+  source.numColumns = csc.numColumns;
+  source.columnSources = columnSources.data();
+  describeCsc(source, csc);
+}
+
+// Size a transient block, leaving it an address to describe even at no rows.
+template <typename T> T* sizeBlock(std::vector<T>& block, size_t length) {
+  block.reserve(std::max<size_t>(length, 1));
+  block.resize(length);
+  return block.data();
+}
+
+// Assemble a mixed container's dense values and column-source map into
+// \p source, whose row and column counts are set, the shared core of the three
+// mixed call sites: code each dense column into \p denseAssembly via
+// codeDenseColumn and fill \p columnSources via mapColumnSources.
+// \p rowLengthMessage and \p malformedMessage carry the side's wording. The
+// CSC slots and reference resolution stay at each call site (sparse
+// requirement / resolve order differ).
 //
 // A non-null \p codeAssembly asks for the SPLIT layout instead: a factor
 // column crosses as its own int32 level codes and \p denseChannels addresses
@@ -778,18 +813,18 @@ void mapColumnSources(std::vector<std::int32_t>& out, const int* map,
 // reading the result a column at a time; the MUTATION entrances take the
 // single double block, which the view's identity channel addresses. The
 // split layout packs both channels per PREDICTOR, which is what a view is
-// indexed by, so \p denseChannels must be published whenever it is taken; a
-// map naming one dense column twice then gives it a slot per predictor.
-void parseMixedContainerBlock(SEXP denseExpr, const int* map,
-                              size_t numPredictors, size_t numRows,
-                              size_t numCscColumns,
+// indexed by, so the channel map is described whether or not a factor column
+// is there; a map naming one dense column twice then gives it a slot per
+// predictor.
+void parseMixedContainerBlock(PredictorDescription& source, SEXP denseExpr,
+                              const int* map, size_t numCscColumns,
                               std::vector<double>& denseAssembly,
-                              const double*& denseValues,
                               std::vector<std::int32_t>& columnSources,
                               const char* rowLengthMessage,
                               const char* malformedMessage,
                               std::vector<std::int32_t>* codeAssembly = NULL,
                               std::vector<std::int32_t>* denseChannels = NULL) {
+  size_t numPredictors = source.numColumns, numRows = source.numRows;
   size_t numDenseColumns = Rf_isNull(denseExpr)
     ? 0 : static_cast<size_t>(rc_getLength(denseExpr));
   // every dense column is shaped and typed here, mapped or not, so a
@@ -803,13 +838,15 @@ void parseMixedContainerBlock(SEXP denseExpr, const int* map,
   }
   mapColumnSources(columnSources, map, numPredictors, numDenseColumns,
                    numCscColumns, malformedMessage);
+  source.columnSources = columnSources.data();
   if (codeAssembly == NULL) {
-    denseAssembly.resize(numDenseColumns * numRows);
+    double* values = sizeBlock(denseAssembly, numDenseColumns * numRows);
     for (size_t k = 0; k < numDenseColumns; ++k)
-      codeDenseColumn(denseAssembly.data() + k * numRows,
+      codeDenseColumn(values + k * numRows,
                       VECTOR_ELT(denseExpr, static_cast<R_xlen_t>(k)), numRows,
                       malformedMessage);
-    denseValues = numDenseColumns > 0 ? denseAssembly.data() : NULL;
+    source.denseValues = numDenseColumns > 0 ? values : NULL;
+    source.numDenseColumns = numDenseColumns;
     return;
   }
   denseChannels->assign(numPredictors, 0);
@@ -827,28 +864,46 @@ void parseMixedContainerBlock(SEXP denseExpr, const int* map,
       ? ~static_cast<std::int32_t>(numCodeColumns++)
       : static_cast<std::int32_t>(numValueColumns++);
   }
-  denseAssembly.resize(numValueColumns * numRows);
-  codeAssembly->resize(numCodeColumns * numRows);
+  double* values = sizeBlock(denseAssembly, numValueColumns * numRows);
+  std::int32_t* codes = sizeBlock(*codeAssembly, numCodeColumns * numRows);
   for (size_t j = 0; j < numPredictors; ++j) {
     if (columnSources[j] < 0) continue;
     SEXP columnExpr =
       VECTOR_ELT(denseExpr, static_cast<R_xlen_t>(columnSources[j]));
     std::int32_t channel = (*denseChannels)[j];
     if (channel < 0)
-      codeDenseCodeColumn(
-        codeAssembly->data() + static_cast<size_t>(~channel) * numRows,
-        columnExpr, numRows);
+      codeDenseCodeColumn(codes + static_cast<size_t>(~channel) * numRows,
+                          columnExpr, numRows);
     else
-      codeDenseColumn(
-        denseAssembly.data() + static_cast<size_t>(channel) * numRows,
-        columnExpr, numRows, malformedMessage);
+      codeDenseColumn(values + static_cast<size_t>(channel) * numRows,
+                      columnExpr, numRows, malformedMessage);
   }
-  denseValues = numValueColumns > 0 ? denseAssembly.data() : NULL;
+  source.denseValues = numValueColumns > 0 ? values : NULL;
+  source.numDenseColumns = numValueColumns;
+  source.denseCodes = numCodeColumns > 0 ? codes : NULL;
+  source.numDenseCodeColumns = numCodeColumns;
+  source.denseChannels = denseChannels->data();
+}
+
+// Refuse a level count past what the column's kind can hold. The ceilings are
+// the store's own, read from it rather than restated, so the bridge fires with
+// a message wherever the build would answer a bare refusal status - a declared
+// count is the one channel that reaches the store without passing the code
+// sweep below, and a sparse container declares one for every factor column.
+void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
+  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
+  if (count <= static_cast<double>(ceiling)) return;
+  if (kind == bartcore::ColumnKind::categorical)
+    Rf_error("a categorical predictor supports at most %u levels",
+             static_cast<unsigned int>(ceiling));
+  Rf_error("an ordered factor predictor supports at most %u levels",
+           static_cast<unsigned int>(ceiling));
 }
 
 // Resolve each CSC-backed categorical column's reference code (and, for the
 // training side via non-null \p categoryCountsOut, its level count K) from the
-// per-sparse-column metadata in level order. \p boundMessage covers the
+// per-sparse-column metadata in level order, every other column's left the
+// negative that declares none. \p boundMessage covers the
 // redundant source-range check (unreachable: mapColumnSources already bounds
 // it) and \p referenceMessage the [0, K) validation; both carry the side's
 // wording.
@@ -857,10 +912,10 @@ void resolveCscCategoricalReferences(
     const std::int32_t* columnSources, size_t numPredictors,
     const int* referenceMeta, const int* categoryCountMeta,
     size_t numSparseColumns,
-    std::vector<bartcore::xint_t>& referenceCodesOut,
+    std::vector<std::int32_t>& referenceCodesOut,
     std::vector<std::uint32_t>* categoryCountsOut, const char* boundMessage,
     const char* referenceMessage) {
-  referenceCodesOut.assign(numPredictors, 0);
+  referenceCodesOut.assign(numPredictors, -1);
   if (categoryCountsOut != nullptr)
     categoryCountsOut->assign(numPredictors, 0);
   for (size_t j = 0; j < numPredictors; ++j) {
@@ -875,9 +930,11 @@ void resolveCscCategoricalReferences(
     if (count <= 0 || reference == NA_INTEGER || reference < 0 ||
         reference >= count)
       Rf_error("%s", referenceMessage);
-    if (categoryCountsOut != nullptr)
+    if (categoryCountsOut != nullptr) {
+      refuseLevelCountPastCeiling(columnTypes[j], static_cast<double>(count));
       (*categoryCountsOut)[j] = static_cast<std::uint32_t>(count);
-    referenceCodesOut[j] = static_cast<bartcore::xint_t>(reference);
+    }
+    referenceCodesOut[j] = reference;
   }
 }
 
@@ -931,8 +988,9 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
       INTEGER(numObsExpr)[0] < 0)
     Rf_error("malformed mixed test container");
   size_t numTest = static_cast<size_t>(INTEGER(numObsExpr)[0]);
-  out.view.numRows = numTest;
-  out.view.numColumns = numPredictors;
+  PredictorDescription source;
+  source.numRows = numTest;
+  source.numColumns = numPredictors;
   const int* map = INTEGER(mapExpr);
 
   bool hasSparse = Rf_inherits(sparseExpr, "dgCMatrix");
@@ -944,23 +1002,12 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
   if (hasSparse) csc = parseCscMatrix(sparseExpr, numTest);
   size_t numCscColumns = hasSparse ? csc.numColumns : 0;
 
-  parseMixedContainerBlock(denseExpr, map, numPredictors, numTest,
-                           numCscColumns, out.denseAssembly,
-                           out.view.denseValues, out.columnSources,
+  parseMixedContainerBlock(source, denseExpr, map, numCscColumns,
+                           out.denseAssembly, out.columnSources,
                            "number of rows of 'x.test' columns must match",
                            "malformed mixed test container",
                            &out.codeAssembly, &out.denseChannels);
-  out.view.columnSources = out.columnSources.data();
-  // the split layout packs the double channel per predictor too, so the map
-  // is what addresses either channel
-  out.view.denseChannels = out.denseChannels.data();
-  if (!out.codeAssembly.empty())
-    out.view.denseCodes = out.codeAssembly.data();
-  if (hasSparse) {
-    out.view.cscColumnPointers = csc.pointers;
-    out.view.cscRowIndices = csc.rows;
-    out.view.cscValues = csc.values;
-  }
+  if (hasSparse) describeCsc(source, csc);
 
   // Reference metadata is present whenever the container carries a sparse
   // block, independent of whether any CSC column happens to be
@@ -987,19 +1034,21 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
   bool anyTestCscCategorical = false;
   for (size_t j = 0; j < numPredictors; ++j)
     if (columnTypes[j] == bartcore::ColumnKind::categorical &&
-        out.view.sourceOf(j) < 0) {
+        out.columnSources[j] < 0) {
       anyTestCscCategorical = true;
       break;
     }
   if (anyTestCscCategorical) {
     resolveCscCategoricalReferences(
       columnTypes, out.columnSources.data(), numPredictors, referenceMeta,
-      categoryCountMeta, numCscColumns, out.cscReferenceCodes, nullptr,
+      categoryCountMeta, numCscColumns, out.declaredReferences, nullptr,
       "malformed mixed test container",
       "sparse categorical test predictor columns require reference "
       "metadata");
-    out.view.referenceCodes = out.cscReferenceCodes.data();
+    source.referenceCodes = out.declaredReferences.data();
   }
+  out.view = translateSource(source, columnTypes, numPredictors, 0, "'x.test'",
+                             out.referenceCodes);
   UNPROTECT(3);
 }
 
@@ -1031,15 +1080,11 @@ void parseTestSource(ParsedTestContainer& out, SEXP xTestExpr,
   CscSlots csc = parseCscMatrix(xTestExpr, numTest);
   if (csc.numColumns != numPredictors)
     Rf_error("number of columns in 'x.test' must equal that of 'x'");
-  out.columnSources.resize(numPredictors);
-  for (size_t j = 0; j < numPredictors; ++j)
-    out.columnSources[j] = ~static_cast<std::int32_t>(j);
-  out.view.numRows = numTest;
-  out.view.numColumns = numPredictors;
-  out.view.columnSources = out.columnSources.data();
-  out.view.cscColumnPointers = csc.pointers;
-  out.view.cscRowIndices = csc.rows;
-  out.view.cscValues = csc.values;
+  PredictorDescription source;
+  source.numRows = numTest;
+  describeAllCsc(source, csc, out.columnSources);
+  out.view = translateSource(source, storeTypes, numPredictors, 0, "'x.test'",
+                             out.referenceCodes);
 }
 
 // Mutation-side wording for the shared parse helpers; the creation-flavored
@@ -1050,7 +1095,7 @@ const char* const mutationReferenceMessage =
   "sparse categorical predictor columns require reference metadata";
 
 // Parse a sparse mutation argument - a bare dgCMatrix or a dbartsMixedMatrix -
-// into a borrowed view of \p numRows rows over the \p numColumns predictor
+// into a description of \p numRows rows over the \p numColumns predictor
 // columns it replaces. Returns false with \p out untouched for anything else,
 // leaving the entrance to refuse it; \p shapeMessage is the entrance's own
 // wording for a disagreeing shape.
@@ -1059,12 +1104,8 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
   if (Rf_inherits(xExpr, "dgCMatrix")) {
     CscSlots csc = parseCscMatrix(xExpr, numRows, shapeMessage);
     if (csc.numColumns != numColumns) Rf_error("%s", shapeMessage);
-    out.columnSources.resize(numColumns);
-    for (size_t j = 0; j < numColumns; ++j)
-      out.columnSources[j] = ~static_cast<std::int32_t>(j);
-    out.view.cscColumnPointers = csc.pointers;
-    out.view.cscRowIndices = csc.rows;
-    out.view.cscValues = csc.values;
+    out.source.numRows = numRows;
+    describeAllCsc(out.source, csc, out.columnSources);
   } else if (Rf_inherits(xExpr, "dbartsMixedMatrix")) {
     SEXP denseExpr = PROTECT(rc_getListElement(xExpr, "dense"));
     SEXP sparseExpr = PROTECT(rc_getListElement(xExpr, "sparse"));
@@ -1078,25 +1119,21 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
       Rf_error("%s", mutationContainerMessage);
     CscSlots csc;
     if (hasSparse) csc = parseCscMatrix(sparseExpr, numRows, shapeMessage);
-    parseMixedContainerBlock(denseExpr, INTEGER(mapExpr), numColumns, numRows,
+    out.source.numRows = numRows;
+    out.source.numColumns = numColumns;
+    parseMixedContainerBlock(out.source, denseExpr, INTEGER(mapExpr),
                              csc.numColumns, out.denseAssembly,
-                             out.view.denseValues, out.columnSources,
-                             shapeMessage, mutationContainerMessage);
+                             out.columnSources, shapeMessage,
+                             mutationContainerMessage);
     if (hasSparse) {
-      out.view.cscColumnPointers = csc.pointers;
-      out.view.cscRowIndices = csc.rows;
-      out.view.cscValues = csc.values;
+      describeCsc(out.source, csc);
       requireCscReferenceMeta(xExpr, csc.numColumns, out.referenceMeta,
                               out.categoryCountMeta, mutationContainerMessage);
-      out.numSparseColumns = csc.numColumns;
     }
     UNPROTECT(3);
   } else {
     return false;
   }
-  out.view.numRows = numRows;
-  out.view.numColumns = numColumns;
-  out.view.columnSources = out.columnSources.data();
   return true;
 }
 
@@ -1104,21 +1141,23 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
 // rule: \p storeTypes gives the store's type of each column the argument
 // names. A declared reference against a non-categorical store column is
 // refused before anything is read; a categorical column's reference is
-// resolved into the view, per argument column.
+// resolved per argument column.
 void prepareMutationSource(ParsedMutationSource& parsed,
                            const bartcore::ColumnKind* storeTypes) {
-  size_t numColumns = parsed.view.numColumns;
-  refuseCscReferenceAgainstStore(storeTypes, parsed.columnSources.data(),
-                                 numColumns, parsed.referenceMeta,
-                                 parsed.numSparseColumns);
+  PredictorDescription& source(parsed.source);
+  refuseCscReferenceAgainstStore(storeTypes, source.columnSources,
+                                 source.numColumns, parsed.referenceMeta,
+                                 source.numCscColumns);
   if (parsed.referenceMeta != NULL) {
     resolveCscCategoricalReferences(
-      storeTypes, parsed.columnSources.data(), numColumns,
-      parsed.referenceMeta, parsed.categoryCountMeta, parsed.numSparseColumns,
-      parsed.referenceCodes, nullptr, mutationContainerMessage,
+      storeTypes, source.columnSources, source.numColumns,
+      parsed.referenceMeta, parsed.categoryCountMeta, source.numCscColumns,
+      parsed.declaredReferences, nullptr, mutationContainerMessage,
       mutationReferenceMessage);
-    parsed.view.referenceCodes = parsed.referenceCodes.data();
+    source.referenceCodes = parsed.declaredReferences.data();
   }
+  parsed.view = translateSource(source, storeTypes, source.numColumns, 0,
+                                "$setPredictor", parsed.referenceCodes);
 }
 
 // validateColumnValues over argument column k of a mutation view, filling
@@ -1332,20 +1371,13 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   // re-pointed at every field parsed after it.
   SEXP factorLevelsExpr =
     PROTECT(Rf_getAttrib(slotExpr, Rf_install("factor.levels")));
+  PredictorDescription source;
+  source.numRows = data.numObservations;
   if (Rf_inherits(slotExpr, "dgCMatrix")) {
     CscSlots csc = parseCscMatrix(slotExpr, data.numObservations);
     data.numPredictors = csc.numColumns;
     data.xIsSparse = true;
-    // the all-CSC map: column j is CSC column j, the engine's ~j. Spelling the
-    // identity out lets the bare matrix take the same mapped path a container
-    // does, so nothing keys a rule on "no map means dense"
-    data.columnSources.resize(data.numPredictors);
-    for (size_t j = 0; j < data.numPredictors; ++j)
-      data.columnSources[j] = ~static_cast<std::int32_t>(j);
-    data.predictors.columnSources = data.columnSources.data();
-    data.predictors.cscColumnPointers = csc.pointers;
-    data.predictors.cscRowIndices = csc.rows;
-    data.predictors.cscValues = csc.values;
+    describeAllCsc(source, csc, data.columnSources);
   } else if (Rf_inherits(slotExpr, "dbartsMixedMatrix")) {
     SEXP denseExpr = PROTECT(rc_getListElement(slotExpr, "dense"));
     SEXP sparseExpr = PROTECT(rc_getListElement(slotExpr, "sparse"));
@@ -1398,13 +1430,16 @@ void parseData(ParsedData& data, SEXP dataExpr) {
             columnExpr, data.numObservations,
             "malformed mixed predictor container");
       }
-      data.predictors.denseValues =
+      source.numColumns = data.numPredictors;
+      source.denseValues =
         numValueColumns > 0 ? data.denseAssembly.data() : NULL;
+      source.numDenseColumns = numValueColumns;
       // no factor column leaves the view the single dense block it has always
       // been, channel map and all
       if (numCodeColumns > 0) {
-        data.predictors.denseCodes = data.codeAssembly.data();
-        data.predictors.denseChannels = data.denseChannels.data();
+        source.denseCodes = data.codeAssembly.data();
+        source.numDenseCodeColumns = numCodeColumns;
+        source.denseChannels = data.denseChannels.data();
       }
     } else {
       // the mixed flavor: a per-column dense list (factors carrying their
@@ -1422,31 +1457,21 @@ void parseData(ParsedData& data, SEXP dataExpr) {
       CscSlots csc = parseCscMatrix(sparseExpr, data.numObservations);
 
       data.numPredictors = rc_getLength(mapExpr);
-      const int* map = INTEGER(mapExpr);
+      source.numColumns = data.numPredictors;
       parseMixedContainerBlock(
-        denseExpr, map, data.numPredictors, data.numObservations,
-        csc.numColumns, data.denseAssembly, data.predictors.denseValues,
-        data.columnSources,
+        source, denseExpr, INTEGER(mapExpr), csc.numColumns,
+        data.denseAssembly, data.columnSources,
         "number of rows of 'x' must equal length of 'y'",
         "malformed mixed predictor container", &data.codeAssembly,
         &data.denseChannels);
       data.xIsMixed = true;
-      data.predictors.columnSources = data.columnSources.data();
-      // the split layout packs the double channel per predictor too, so the
-      // map is what addresses either channel
-      data.predictors.denseChannels = data.denseChannels.data();
-      if (!data.codeAssembly.empty())
-        data.predictors.denseCodes = data.codeAssembly.data();
-      data.predictors.cscColumnPointers = csc.pointers;
-      data.predictors.cscRowIndices = csc.rows;
-      data.predictors.cscValues = csc.values;
+      describeCsc(source, csc);
 
       // the per-sparse-column reference metadata a CSC-backed categorical
       // column needs, borrowed from the container (protected via dataExpr)
       requireCscReferenceMeta(slotExpr, csc.numColumns, data.cscReferenceMeta,
                               data.cscCategoryCountMeta,
                               "malformed mixed predictor container");
-      data.numSparseColumns = csc.numColumns;
     }
     UNPROTECT(3);
   } else {
@@ -1455,11 +1480,11 @@ void parseData(ParsedData& data, SEXP dataExpr) {
                             rc_asRLength(2), RC_VALUE | RC_EQ,
                             static_cast<int>(data.numObservations), RC_END);
     int* dims = INTEGER(Rf_getAttrib(slotExpr, R_DimSymbol));
-    data.predictors.denseValues = REAL(slotExpr);
     data.numPredictors = static_cast<size_t>(dims[1]);
+    source.numColumns = data.numPredictors;
+    source.denseValues = REAL(slotExpr);
+    source.numDenseColumns = data.numPredictors;
   }
-  data.predictors.numRows = data.numObservations;
-  data.predictors.numColumns = data.numPredictors;
 
   REPROTECT_SLOT(slotExpr, dataExpr, "varTypes", slotIndex);
   rc_assertIntConstraints(slotExpr, "variable types", RC_LENGTH | RC_EQ,
@@ -1481,8 +1506,6 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     }
     data.anyFactor = true;
   }
-  data.predictors.columnTypes =
-    data.anyFactor ? data.columnTypes.data() : NULL;
   // keyed on the parse-time flavor, never on the map: a bare dgCMatrix carries
   // an all-CSC map exactly as a container's sparse columns do, and only the
   // former lacks the reference metadata a categorical column needs
@@ -1504,17 +1527,24 @@ void parseData(ParsedData& data, SEXP dataExpr) {
       resolveCscCategoricalReferences(
         data.columnTypes.data(), data.columnSources.data(),
         data.numPredictors, data.cscReferenceMeta, data.cscCategoryCountMeta,
-        data.numSparseColumns, data.cscReferenceCodes,
+        source.numCscColumns, data.declaredReferences,
         &data.categoryCounts, "malformed mixed predictor container",
         "sparse categorical predictor columns require reference "
         "metadata");
-      data.predictors.referenceCodes = data.cscReferenceCodes.data();
+      source.referenceCodes = data.declaredReferences.data();
     }
   }
   // the dense-backed categorical columns' declared counts, on top of whatever
   // the CSC resolution above settled (which stays authoritative for the
   // columns it owns - a container declares its own K)
   if (data.anyFactor) readDeclaredCategoryCounts(data, factorLevelsExpr);
+  data.predictors = translateSource(source, data.columnTypes.data(),
+                                    data.numPredictors, data.numObservations,
+                                    "'x'", data.referenceCodes);
+  // the typing the store is about to fix, which no other view carries; its
+  // counts are held to each kind's own ceiling by the creation's code sweep
+  data.predictors.columnTypes =
+    data.anyFactor ? data.columnTypes.data() : NULL;
   data.predictors.categoryCounts =
     data.categoryCounts.empty() ? NULL : data.categoryCounts.data();
 
@@ -1539,8 +1569,13 @@ void parseData(ParsedData& data, SEXP dataExpr) {
                             static_cast<int>(data.numPredictors), RC_END);
     int* testDims = INTEGER(Rf_getAttrib(slotExpr, R_DimSymbol));
     data.numTestObservations = static_cast<size_t>(testDims[0]);
-    data.testPredictors = bartcore::densePredictorSource(
-      REAL(slotExpr), data.numTestObservations, data.numPredictors);
+    source = PredictorDescription{};
+    source.numRows = data.numTestObservations;
+    source.numColumns = source.numDenseColumns = data.numPredictors;
+    source.denseValues = REAL(slotExpr);
+    data.testPredictors = translateSource(source, data.columnTypes.data(),
+                                          data.numPredictors, 0, "'x.test'",
+                                          data.testContainer.referenceCodes);
   }
 
   REPROTECT_SLOT(slotExpr, dataExpr, "weights", slotIndex);
@@ -2574,18 +2609,6 @@ bartcore::ResponseFamily resolveFamily(const ParsedModel& model,
   return bartcore::ResponseFamily::gaussian;
 }
 
-// Column j's dense slice of a parsed view, in whichever channel holds it: the
-// plain matrix's own column, the block column the source map names, or the
-// int32 codes a host handed over as integers. Empty for a CSC-backed column
-// (coded by its container, nothing contiguous to scan) and for a view with no
-// values at all. The sweep below reads it a cell at a time, so a coded column
-// is scanned where it lies rather than widened into a block first - which is
-// the block the code channel exists not to build.
-bartcore::DenseColumnValues rawViewColumn(
-    const bartcore::PredictorSource& view, size_t j) {
-  return view.denseColumn(j);
-}
-
 // The two refusal texts the categorical entrances share - the training side
 // reporting representability, the test side membership in the training levels.
 // The dense entrances have always spelled them this way and the CSC views
@@ -2594,20 +2617,6 @@ const char* const categoricalTrainingMessage =
   "categorical predictors must hold integer category codes in [0, 65535)";
 const char* const orderedFactorTrainingMessage =
   "ordered factor predictors must hold integer level codes in [0, 65534)";
-// Refuse a level count past what the column's kind can hold. The ceilings are
-// the store's own, read from it rather than restated, so the bridge fires with
-// a message wherever the build would answer a bare refusal status - a declared
-// count is the one channel that reaches the store without passing the code
-// sweep below, and a sparse container declares one for every factor column.
-void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
-  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
-  if (count <= static_cast<double>(ceiling)) return;
-  if (kind == bartcore::ColumnKind::categorical)
-    Rf_error("a categorical predictor supports at most %u levels",
-             static_cast<unsigned int>(ceiling));
-  Rf_error("an ordered factor predictor supports at most %u levels",
-           static_cast<unsigned int>(ceiling));
-}
 
 // Column j's host-declared level count, or 0 where nothing declares one.
 double declaredCategoryCount(const ParsedData& data, size_t j) {
@@ -2624,7 +2633,7 @@ double declaredCategoryCount(const ParsedData& data, size_t j) {
 double trainingCategoryBound(const ParsedData& data, size_t j) {
   double declared = declaredCategoryCount(data, j);
   if (data.predictors.sourceOf(j) < 0) return declared;
-  bartcore::DenseColumnValues column = rawViewColumn(data.predictors, j);
+  bartcore::DenseColumnValues column = data.predictors.denseColumn(j);
   double maxValue = -1.0;
   for (size_t i = 0; i < data.numObservations; ++i) {
     double value = column.at(i);
@@ -2677,7 +2686,7 @@ void validateCategoricalPredictors(const ParsedData& data) {
                                  message);
       continue;
     }
-    refuseInvalidCategoryCodes(rawViewColumn(data.predictors, j),
+    refuseInvalidCategoryCodes(data.predictors.denseColumn(j),
                                data.numObservations, bound, message);
   }
   if (!data.anyFactor || data.numTestObservations == 0) return;
@@ -2699,7 +2708,7 @@ void validateCategoricalPredictors(const ParsedData& data) {
       continue;
     }
     bartcore::DenseColumnValues testColumn =
-      rawViewColumn(data.testPredictors, j);
+      data.testPredictors.denseColumn(j);
     if (!testColumn.isPresent()) continue;  // no test view of this column
     refuseInvalidCategoryCodes(testColumn, data.numTestObservations, bound,
                                testMessage);

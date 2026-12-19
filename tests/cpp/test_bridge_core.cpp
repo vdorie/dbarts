@@ -1,6 +1,8 @@
 // The R-free half of the bridge: each shared refusal throws a Refusal carrying
-// its status and its whole text, and lets through what it should. The text is
-// compared whole because a guard passes it on as it stands, on every surface.
+// its status and its whole text, and lets through what it should, and the one
+// translate stage reads a described predictor set in the blocks it names. The
+// text is compared whole because a guard passes it on as it stands, on every
+// surface.
 
 #include "common.hpp"
 
@@ -369,12 +371,163 @@ void testValueRefusals(Samplers& samplers) {
                "bridge: a fractional mask is refused");
 }
 
+/// A three-row source of four columns, one per way a column is stored: doubles,
+/// codes, and two CSC columns, the last a categorical one whose absent rows
+/// take level 2.
+struct MixedSource {
+  const double values[6] = { 0.5, 1.5, 2.5, -1.0, -2.0, -3.0 };
+  const std::int32_t codes[6] = { 9, 9, 9, 1, bartcore::naDenseCode, 0 };
+  const std::int32_t channels[4] = { 1, ~1, 0, 0 };
+  const std::int32_t sources[4] = { 1, 1, ~0, ~1 };
+  const std::int32_t pointers[3] = { 0, 1, 2 };
+  const std::int32_t rows[2] = { 2, 0 };
+  const double stored[2] = { 7.0, 1.0 };
+  std::int32_t types[4] = { 0, 2, 0, 1 };
+  std::uint32_t counts[4] = { 0, 2, 0, 3 };
+  std::int32_t references[4] = { -1, -1, -1, 2 };
+  const ColumnKind kinds[4] = { ColumnKind::numeric, ColumnKind::orderedFactor,
+                                ColumnKind::numeric, ColumnKind::categorical };
+
+  bartcore_bridge::PredictorDescription description() const {
+    bartcore_bridge::PredictorDescription source;
+    source.numRows = 3;
+    source.numColumns = 4;
+    source.denseValues = values;
+    source.numDenseColumns = 2;
+    source.denseCodes = codes;
+    source.numDenseCodeColumns = 2;
+    source.denseChannels = channels;
+    source.numCscColumns = 2;
+    source.cscColumnPointers = pointers;
+    source.cscRowIndices = rows;
+    source.cscValues = stored;
+    source.columnSources = sources;
+    source.columnTypes = types;
+    source.categoryCounts = counts;
+    source.referenceCodes = references;
+    return source;
+  }
+};
+
+// What a translated source reads, cell by cell, whichever block holds it.
+void testTranslatedCells() {
+  const double na = std::numeric_limits<double>::quiet_NaN();
+  MixedSource mixed;
+  std::vector<bartcore::xint_t> references;
+  PredictorSource view = bartcore_bridge::translateSource(
+    mixed.description(), mixed.kinds, 4, 3, "e", references);
+  // column 0 is double column 1 and column 1 code column 1, the index the two
+  // share naming a different column of each block; the other block's column at
+  // that index holds other values, so a column read in the wrong one shows
+  const double expected[4][3] = {
+    { -1.0, -2.0, -3.0 }, { 1.0, na, 0.0 }, { 0.0, 0.0, 7.0 }, { 1.0, 2.0, 2.0 }
+  };
+  bartcore::PredictorSourceColumns columns(view, mixed.kinds);
+  bool matches = view.numRows == 3 && view.numColumns == 4;
+  for (std::size_t j = 0; j < 4; ++j)
+    for (std::size_t i = 0; i < 3; ++i) {
+      double cell = columns.column(j).at(i);
+      matches = matches && (std::isnan(expected[j][i])
+                              ? std::isnan(cell) : cell == expected[j][i]);
+    }
+  check(matches, "bridge translate: every column reads in the block its "
+                 "channel names");
+  check(view.columnTypes == nullptr && view.categoryCounts == mixed.counts &&
+          view.referenceCodes == references.data() &&
+          references == std::vector<bartcore::xint_t>{ 0, 0, 0, 2 },
+        "bridge translate: counts and references carry over, types do not");
+
+  bartcore_bridge::PredictorDescription dense;
+  dense.numRows = 3;
+  dense.numColumns = dense.numDenseColumns = 2;
+  dense.denseValues = mixed.values;
+  references.clear();
+  view = bartcore_bridge::translateSource(dense, mixed.kinds, 2, 0, "e",
+                                          references);
+  check(view.isDenseBlock() && view.denseValues == mixed.values &&
+          view.numRows == 3 && view.referenceCodes == nullptr &&
+          references.empty(),
+        "bridge translate: a plain matrix stays one block");
+}
+
+// Each way a description can fail to describe itself.
+void testTranslateRefusals() {
+  std::vector<bartcore::xint_t> references;
+  auto refused = [&](const MixedSource& mixed, auto&& spoil,
+                     const std::string& text, const char* what) {
+    bartcore_bridge::PredictorDescription source = mixed.description();
+    spoil(source);
+    checkRefused(
+      [&] {
+        bartcore_bridge::translateSource(source, mixed.kinds, 4, 3, "e",
+                                         references);
+      },
+      DBARTS_INVALID_ARGUMENT, text, what);
+  };
+  using Source = bartcore_bridge::PredictorDescription;
+  MixedSource mixed;
+  refused(mixed, [](Source& s) { s.numColumns = 3; },
+          "e: the source declares 3 columns; 4 are required",
+          "bridge translate: the width is the entry's");
+  refused(mixed, [](Source& s) { s.numRows = 2; },
+          "e: the source declares 2 rows; 3 are required",
+          "bridge translate: the rows are the entry's where it asks");
+  refused(mixed, [](Source& s) { s.numDenseColumns = 1; },
+          "e: source.columnSources[0] names dense column 1, past the source's "
+          "own width",
+          "bridge translate: a double column is bounded by its block");
+  refused(mixed, [](Source& s) { s.numDenseCodeColumns = 1; },
+          "e: source.columnSources[1] names code column 1, but the source "
+          "declares 1",
+          "bridge translate: a code column is bounded by its block");
+  refused(mixed, [](Source& s) { s.numCscColumns = 1; },
+          "e: source.columnSources[3] names CSC column 1, but the source "
+          "declares 1",
+          "bridge translate: a CSC column is bounded by the triple");
+  refused(mixed, [](Source& s) { s.denseValues = nullptr; },
+          "e: a dense-backed column names no denseValues",
+          "bridge translate: the double block is needed");
+  refused(mixed, [](Source& s) { s.denseCodes = nullptr; },
+          "e: a factor column names no denseCodes",
+          "bridge translate: the code block is needed");
+  refused(mixed, [](Source& s) { s.cscRowIndices = nullptr; },
+          "e: a CSC-backed column names an incomplete CSC triple",
+          "bridge translate: the whole CSC triple is needed");
+  auto keep = [](Source&) {};
+  MixedSource badType;
+  badType.types[2] = 3;
+  refused(badType, keep,
+          "e: source.columnTypes[2] is not one of DBARTS_COLUMN_ORDINAL, "
+          "DBARTS_COLUMN_CATEGORICAL, DBARTS_COLUMN_ORDERED_FACTOR",
+          "bridge translate: a column type is one of three");
+  MixedSource badCount;
+  badCount.counts[3] = bartcore::maxCategories + 1;
+  refused(badCount, keep,
+          "e: source.categoryCounts[3] exceeds the 65535 category limit",
+          "bridge translate: a category count has a ceiling");
+  MixedSource badReference;
+  badReference.references[3] = static_cast<std::int32_t>(
+    bartcore::maxCategories + 1);
+  refused(badReference, keep,
+          "e: source.referenceCodes[3] exceeds the 65535 category limit",
+          "bridge translate: a reference code has a ceiling");
+  MixedSource numericReference;
+  numericReference.references[2] = 0;
+  refused(numericReference, keep,
+          "a sparse predictor column may declare a reference level only for a "
+          "categorical predictor",
+          "bridge translate: a numeric column declares no reference");
+}
+
 }  // namespace
 
 void runBridgeCoreTests() {
   testRefuse();
+  testTranslatedCells();
+  testTranslateRefusals();
   Samplers samplers;
   testSamplerRefusals(samplers);
   testValueRefusals(samplers);
   printf("ok: shared refusals carry their status and whole text\n");
+  printf("ok: a described predictor set reads as its blocks say\n");
 }

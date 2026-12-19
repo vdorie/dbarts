@@ -603,10 +603,10 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler);
 /// nothing, so they pass through. Memory safety, not only modeling:
 /// NBShapePrior::computeKernel sizes its count histogram from lround(max y),
 /// which a negative element underflows into a ~1.8e19 allocation and an
-/// unbounded positive one grows linearly out of memory. numCategories is K for ordinal and ignored
-/// otherwise; a null y is a no-op. Called at creation (so the flat C API, which
-/// has no R surface ahead of it, states the same rule) and on every conduit
-/// that swaps y. caller labels the error.
+/// unbounded positive one grows linearly out of memory. numCategories is K for
+/// ordinal and ignored otherwise; a null y is a no-op. Called at creation (so
+/// the flat C API, which has no R surface ahead of it, states the same rule)
+/// and on every conduit that swaps y. caller labels the error.
 void validateResponseSupport(bartcore::ResponseFamily family,
                              std::size_t numCategories, const double* y,
                              std::size_t numObservations, const char* caller,
@@ -725,6 +725,58 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
                                     std::size_t numColumns,
                                     const int* referenceMeta,
                                     std::size_t numSparseColumns);
+
+/// A predictor set as a caller describes it, before any of it is checked: the
+/// borrowed blocks and, beside each, the width the caller says it has, so that
+/// an index into it is bounded rather than trusted. Every surface fills one,
+/// the flat C API from its caller's struct and the R parse from the R object,
+/// and translateSource turns it into the engine's view. Absent parts are null
+/// and zero.
+struct PredictorDescription {
+  std::size_t numRows = 0;
+  std::size_t numColumns = 0;
+
+  const double* denseValues = nullptr; ///< column-major, numRows per column
+  std::size_t numDenseColumns = 0;     ///< the columns denseValues holds
+  /// Int32 level codes, column-major, bartcore::naDenseCode for a missing one.
+  const std::int32_t* denseCodes = nullptr;
+  std::size_t numDenseCodeColumns = 0; ///< the columns denseCodes holds
+  /// Per column, where a dense-backed one lies: k >= 0 is column k of
+  /// denseValues, k < 0 column ~k of denseCodes. Null puts every one in
+  /// denseValues, at its own columnSources entry.
+  const std::int32_t* denseChannels = nullptr;
+
+  std::size_t numCscColumns = 0; ///< the columns the CSC triple holds
+  const std::int32_t* cscColumnPointers = nullptr;
+  const std::int32_t* cscRowIndices = nullptr;
+  const double* cscValues = nullptr;
+
+  /// Per column, v >= 0 for a dense-backed one and v < 0 for CSC column ~v;
+  /// null is the dense identity.
+  const std::int32_t* columnSources = nullptr;
+
+  const std::int32_t* columnTypes = nullptr;     ///< dbarts_column_type values
+  const std::uint32_t* categoryCounts = nullptr; ///< 0 for none declared
+  /// Per column, the level code a CSC-backed categorical one's absent rows
+  /// take; negative for none declared.
+  const std::int32_t* referenceCodes = nullptr;
+};
+
+/// The engine's view of \p source, over the caller's own blocks: the one place
+/// a described predictor set becomes one the engine reads. Errors on a shape
+/// other than \p numColumns columns by \p numRowsRequired rows (0 takes the
+/// source's own), on a column that names a block it lacks or lies past the
+/// block's width, on a malformed typing entry, and on a reference code declared
+/// for a column \p storeTypes does not hold categorical. \p storeTypes is
+/// indexed by the source's columns. The CSC triple's structure is trusted, not
+/// read. \p referenceCodes receives the codes in the engine's width and must
+/// outlive the view. The view carries the declared category counts and no
+/// column types, which are the store's to fix. \p caller labels the errors.
+bartcore::PredictorSource
+translateSource(const PredictorDescription& source,
+                const bartcore::ColumnKind* storeTypes, std::size_t numColumns,
+                std::size_t numRowsRequired, const char* caller,
+                std::vector<bartcore::xint_t>& referenceCodes);
 
 /// Errors when a designated leaf covariate column arrives CSC-backed in a test
 /// view: a leaf covariate reads contiguous raw values, which CSC storage does

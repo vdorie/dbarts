@@ -25,7 +25,6 @@ using bartcore_bridge::DrawCallbackProtection;
 using bartcore_bridge::engineHook;
 using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
-using bartcore_bridge::refuseCscReferenceAgainstStore;
 using bartcore_bridge::refuseEmptyTreeStore;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseSavedGPDrawReanchor;
@@ -42,7 +41,7 @@ using bartcore_bridge::validateTestContainerAgainstStore;
 
 namespace {
 
-// dbarts_sampler_t IS the bridge's holder (R_interface_bartcore_common.hpp), so
+// dbarts_sampler_t IS the bridge's holder (bridge_core.hpp), so
 // the address in an R sampler object's external pointer is the handle dbarts.h
 // declares. Nothing is wrapped and nothing is owned here.
 inline bartcore::SamplerBase& samplerOf(dbarts_sampler* sampler) {
@@ -63,31 +62,20 @@ inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
   (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
      ? (source)->field : 0)
 
-// A caller's predictor source, validated and translated: the engine's borrowed
-// view, plus the STORE's column types indexed by the VIEW's own columns, which
-// is what the CSC implicit-value rule and the reference refusal both key on
-// (a view that names store columns of its own would index the two
-// differently; the flat surface has no such entry).
-struct TranslatedSource {
-  bartcore::PredictorSource view;
-  const bartcore::ColumnKind* storeTypes;
+// What a translated source's view points into beside the caller's own arrays;
+// it must outlive the view.
+struct SourceBuffers {
+  std::vector<std::int32_t> denseChannels;
+  std::vector<bartcore::xint_t> referenceCodes;
 };
 
-// Validate a caller's source against the sampler and translate it into the
-// engine's view. \p columns maps view column j onto store column columns[j]
-// (null for the identity, and range-checked by the caller before it gets
-// here), \p numColumns is the width the entry requires, and \p numRowsRequired
-// the row count it requires (0 leaves the rows the source's own, which is what
-// the test-side entries take). Scratch rides R's transient stack, so the
-// refusals below cost no cleanup on the way out.
-//
-// Every refusal here exists because the source declares its own shape: an
-// argument that does not describe itself is refused rather than read to the
-// sampler's width, which is the whole reason these entries take a struct.
-TranslatedSource translateSource(const bartcore::ColumnStore& store,
-                                 const dbarts_predictor_source* source,
-                                 const size_t* columns, size_t numColumns,
-                                 size_t numRowsRequired, const char* caller) {
+// The engine's view of a caller's source over every predictor of \p store: the
+// fields the caller's structSize covers, read into the description the shared
+// stage checks and translates.
+bartcore::PredictorSource
+translateSource(const bartcore::ColumnStore& store,
+                const dbarts_predictor_source* source, const char* caller,
+                SourceBuffers& buffers) {
   if (source == NULL)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: the predictor source cannot be NULL", caller);
@@ -100,168 +88,50 @@ TranslatedSource translateSource(const bartcore::ColumnStore& store,
            "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
            "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
 
-  size_t numRows = SOURCE_NUM(source, numRows);
-  if (SOURCE_NUM(source, numColumns) != numColumns)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the source declares %lu columns; %lu are required", caller,
-           static_cast<unsigned long>(SOURCE_NUM(source, numColumns)),
-           static_cast<unsigned long>(numColumns));
-  if (numRowsRequired != 0 && numRows != numRowsRequired)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the source declares %lu rows; %lu are required", caller,
-           static_cast<unsigned long>(numRows),
-           static_cast<unsigned long>(numRowsRequired));
+  bartcore_bridge::PredictorDescription description;
+  description.numRows = SOURCE_NUM(source, numRows);
+  description.numColumns = SOURCE_NUM(source, numColumns);
+  description.denseValues = SOURCE_PTR(source, denseValues);
+  description.numDenseColumns = description.numColumns;
+  description.numCscColumns = SOURCE_NUM(source, numCscColumns);
+  description.columnSources = SOURCE_PTR(source, columnSources);
+  description.columnTypes = SOURCE_PTR(source, columnTypes);
+  description.categoryCounts = SOURCE_PTR(source, categoryCounts);
+  description.referenceCodes = SOURCE_PTR(source, referenceCodes);
 
-  const double* denseValues = SOURCE_PTR(source, denseValues);
-  size_t numCscColumns = SOURCE_NUM(source, numCscColumns);
-  const std::int32_t* cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
-  const std::int32_t* cscRowIndices = SOURCE_PTR(source, cscRowIndices);
-  const double* cscValues = SOURCE_PTR(source, cscValues);
-  const std::int32_t* columnSources = SOURCE_PTR(source, columnSources);
-  const std::int32_t* columnTypes = SOURCE_PTR(source, columnTypes);
-  const std::uint32_t* categoryCounts = SOURCE_PTR(source, categoryCounts);
-  const std::int32_t* referenceCodes = SOURCE_PTR(source, referenceCodes);
+  // What the struct leaves to the sampler: a dense-backed factor column reads
+  // its codes, everything else the double block, both at the same
+  // columnSources entry within the channel the kind selects. Read only where
+  // the source is as wide as the sampler, since the stage has not refused one
+  // that is not.
   const std::int32_t* denseCodes = SOURCE_PTR(source, denseCodes);
-  size_t numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
-
-  // the STORE's types, gathered onto the view's own columns; read below to
-  // decide which channel each dense-backed column's index bounds against, so
-  // it must precede the sweep rather than follow it
-  bartcore::ColumnKind* storeTypes = reinterpret_cast<bartcore::ColumnKind*>(
-    R_alloc(numColumns > 0 ? numColumns : 1, sizeof(bartcore::ColumnKind)));
-  for (size_t j = 0; j < numColumns; ++j)
-    storeTypes[j] = store.types[columns != NULL ? columns[j] : j];
-
-  // per channel, whether any dense-backed column reads it: a channel a column
-  // needs must be present, which is what the sweep below refuses on
-  bool anyDoubleDense = false, anyCodedDense = false, anyCsc = false;
-  for (size_t j = 0; j < numColumns; ++j) {
-    if (columnTypes != NULL && columnTypes[j] != DBARTS_COLUMN_ORDINAL &&
-        columnTypes[j] != DBARTS_COLUMN_CATEGORICAL &&
-        columnTypes[j] != DBARTS_COLUMN_ORDERED_FACTOR)
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "%s: source.columnTypes[%lu] is not one of "
-             "DBARTS_COLUMN_ORDINAL, DBARTS_COLUMN_CATEGORICAL, "
-             "DBARTS_COLUMN_ORDERED_FACTOR", caller,
-             static_cast<unsigned long>(j));
-    if (categoryCounts != NULL && categoryCounts[j] > bartcore::maxCategories)
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "%s: source.categoryCounts[%lu] exceeds the %lu category limit",
-             caller, static_cast<unsigned long>(j),
-             static_cast<unsigned long>(bartcore::maxCategories));
-    if (referenceCodes != NULL &&
-        static_cast<std::int64_t>(referenceCodes[j]) >
-          static_cast<std::int64_t>(bartcore::maxCategories))
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "%s: source.referenceCodes[%lu] exceeds the %lu category limit",
-             caller, static_cast<unsigned long>(j),
-             static_cast<unsigned long>(bartcore::maxCategories));
-    std::int32_t which =
-      columnSources != NULL ? columnSources[j] : static_cast<std::int32_t>(j);
-    if (which >= 0) {
-      // one index, bounded against the channel the column's kind selects
-      if (denseCodes != NULL &&
-          storeTypes[j] != bartcore::ColumnKind::numeric) {
-        if (static_cast<size_t>(which) >= numDenseCodeColumns)
-          refuse(DBARTS_INVALID_ARGUMENT,
-                 "%s: source.columnSources[%lu] names code column %lu, but "
-                 "the source declares %lu", caller,
-                 static_cast<unsigned long>(j),
-                 static_cast<unsigned long>(which),
-                 static_cast<unsigned long>(numDenseCodeColumns));
-        anyCodedDense = true;
-      } else {
-        if (static_cast<size_t>(which) >= numColumns)
-          refuse(DBARTS_INVALID_ARGUMENT,
-                 "%s: source.columnSources[%lu] names dense column %lu, past "
-                 "the source's own width", caller,
-                 static_cast<unsigned long>(j),
-                 static_cast<unsigned long>(which));
-        anyDoubleDense = true;
-      }
-    } else {
-      if (static_cast<size_t>(~which) >= numCscColumns)
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "%s: source.columnSources[%lu] names CSC column %lu, but the "
-               "source declares %lu", caller, static_cast<unsigned long>(j),
-               static_cast<unsigned long>(~which),
-               static_cast<unsigned long>(numCscColumns));
-      anyCsc = true;
+  bool anyCoded = false, anyCsc = false;
+  if (description.numColumns == store.numPredictors) {
+    buffers.denseChannels.resize(store.numPredictors);
+    for (size_t j = 0; j < store.numPredictors; ++j) {
+      std::int32_t which = description.columnSources != NULL
+        ? description.columnSources[j] : static_cast<std::int32_t>(j);
+      bool coded = which >= 0 && denseCodes != NULL && store.isFactor(j);
+      buffers.denseChannels[j] = coded ? ~which : which;
+      anyCoded = anyCoded || coded;
+      anyCsc = anyCsc || which < 0;
     }
   }
-  // a channel is required by the columns that read it, not by the other one
-  // being present: a code channel beside a numeric dense column does not
-  // supply that column's values
-  if (anyDoubleDense && denseValues == NULL)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: a dense-backed column names no denseValues", caller);
-  if (anyCodedDense && denseCodes == NULL)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: a factor column names no denseCodes", caller);
-  if (anyCsc && (cscColumnPointers == NULL || cscRowIndices == NULL ||
-                 cscValues == NULL))
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: a CSC-backed column names an incomplete CSC triple", caller);
-
-  // one rule, one implementation: the bridge's own refusal, over the
-  // per-CSC-column NA_INTEGER encoding it keys on (< 0 here is "declared
-  // none", which is the absence a uint code cannot express)
-  if (anyCsc && referenceCodes != NULL) {
-    int* referenceMeta =
-      reinterpret_cast<int*>(R_alloc(numCscColumns, sizeof(int)));
-    for (size_t s = 0; s < numCscColumns; ++s) referenceMeta[s] = NA_INTEGER;
-    for (size_t j = 0; j < numColumns; ++j) {
-      if (columnSources[j] >= 0 || referenceCodes[j] < 0) continue;
-      referenceMeta[static_cast<size_t>(~columnSources[j])] = referenceCodes[j];
-    }
-    refuseCscReferenceAgainstStore(storeTypes, columnSources, numColumns,
-                                   referenceMeta, numCscColumns);
+  if (anyCoded) {
+    description.denseCodes = denseCodes;
+    description.numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
+    description.denseChannels = buffers.denseChannels.data();
   }
-
-  TranslatedSource translated;
-  translated.storeTypes = storeTypes;
-  translated.view.numRows = numRows;
-  translated.view.numColumns = numColumns;
-  translated.view.denseValues = denseValues;
-  // published only when a column actually reads it, so a caller that leaves
-  // stray CSC pointers beside an all-dense map keeps the dense fast path
+  // handed on only when a column reads it, so a caller that leaves stray CSC
+  // pointers beside an all-dense map keeps the dense fast path
   if (anyCsc) {
-    translated.view.cscColumnPointers = cscColumnPointers;
-    translated.view.cscRowIndices = cscRowIndices;
-    translated.view.cscValues = cscValues;
+    description.cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
+    description.cscRowIndices = SOURCE_PTR(source, cscRowIndices);
+    description.cscValues = SOURCE_PTR(source, cscValues);
   }
-  translated.view.columnSources = columnSources;
-  translated.view.categoryCounts = categoryCounts;
-  if (referenceCodes != NULL) {
-    bartcore::xint_t* codes = reinterpret_cast<bartcore::xint_t*>(R_alloc(
-      numColumns > 0 ? numColumns : 1, sizeof(bartcore::xint_t)));
-    for (size_t j = 0; j < numColumns; ++j)
-      codes[j] = referenceCodes[j] >= 0
-        ? static_cast<bartcore::xint_t>(referenceCodes[j]) : bartcore::xint_t{0};
-    translated.view.referenceCodes = codes;
-  }
-
-  // The code channel, resolved against the STORE's kinds: a dense-backed
-  // factor column reads its codes, everything else the double block, both at
-  // the same columnSources[j] within the channel the kind selects. Only the
-  // dense columns: any CSC storage stays sparse, so a coded source keeps
-  // every rule an uncoded one has, the sparse leaf-covariate refusal
-  // included. The channel rides the view from here: every consumer reads a
-  // view a column at a time - the replay, the refusal sweeps, the test-store
-  // build - so the codes stay where they lie.
-  if (anyCodedDense) {
-    std::int32_t* channels = reinterpret_cast<std::int32_t*>(
-      R_alloc(numColumns > 0 ? numColumns : 1, sizeof(std::int32_t)));
-    for (size_t j = 0; j < numColumns; ++j) {
-      std::int32_t which = translated.view.sourceOf(j);
-      channels[j] =
-        which >= 0 && storeTypes[j] != bartcore::ColumnKind::numeric
-          ? ~which : which;
-    }
-    translated.view.denseCodes = denseCodes;
-    translated.view.denseChannels = channels;
-  }
-  return translated;
+  return bartcore_bridge::translateSource(
+    description, store.types.data(), store.numPredictors, 0, caller,
+    buffers.referenceCodes);
 }
 
 #undef SOURCE_PTR
@@ -294,10 +164,11 @@ void refuseTestMissingness(const bartcore::ColumnStore& store,
 // view's author cannot see, and a test NA is refused wherever the training
 // column carried none.
 void validateTestSource(const bartcore::SamplerBase& engine,
-                        const TranslatedSource& source, const char* caller) {
-  refuseSparseLeafCovariate(engine.shape(), source.view);
-  validateTestContainerAgainstStore(engine.data(), source.view);
-  refuseTestMissingness(engine.data(), source.view, caller);
+                        const bartcore::PredictorSource& source,
+                        const char* caller) {
+  refuseSparseLeafCovariate(engine.shape(), source);
+  validateTestContainerAgainstStore(engine.data(), source);
+  refuseTestMissingness(engine.data(), source, caller);
 }
 
 } // namespace
@@ -913,20 +784,18 @@ int dbarts_sampler_predict(dbarts_sampler* sampler,
   // unwind frees both before the entry's guard reports it to R.
   refuseEmptyTreeStore(engine, "dbarts_sampler_predict");
   bartcore::SamplerShape shape = engine.shape();
-  void* scratch = vmaxget();
-  TranslatedSource source = translateSource(
-    engine.data(), xTest, NULL, shape.numPredictors, 0,
-    "dbarts_sampler_predict");
+  SourceBuffers buffers;
+  bartcore::PredictorSource source = translateSource(
+    engine.data(), xTest, "dbarts_sampler_predict", buffers);
   // a read-only replay builds no store, so the leaf-covariate rule is
   // checked on the view itself rather than answered by a store build
   validateTestSource(engine, source, "dbarts_sampler_predict");
-  size_t numTestObservations = source.view.numRows;
+  size_t numTestObservations = source.numRows;
 
   // F > 1: the offset is the per-category matrix the replay adds to each
   // category's raw fits; F = 1: a vector added to the fits after
-  engine.predict(source.view, numTestObservations,
+  engine.predict(source, numTestObservations,
                  numLocations > 1 ? offsetTest : NULL, numThreads, out);
-  vmaxset(scratch);
 
   if (offsetTest != NULL && numLocations == 1) {
     size_t capacity = shape.savedTreeCapacity;
