@@ -329,7 +329,6 @@ rm(
   flatFit,
   masked,
   mask,
-  countRefusal,
   pinned,
   reset,
   unweighted,
