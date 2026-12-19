@@ -94,6 +94,16 @@ inline bool rngStreamsAgree(ext_rng* a, ext_rng* b, int numDraws = 32) {
   return true;
 }
 
+// PG(b, z) at a whole shape b as the sum of its units, lround(b) independent
+// PG(1, z) draws: the reference whole rows drawn as units are held to.
+inline double simulatePolyaGammaShape(ext_rng* rng, double b, double z) {
+  long reps = std::lround(b);
+  double omega = 0.0;
+  for (long c = 0; c < reps; ++c)
+    omega += ext_rng_simulatePolyaGamma(rng, z);
+  return omega;
+}
+
 // Two draw vectors equal to the bit, NaN in the same place included: a
 // heteroscedastic sampler records sigma as NaN, which == never equals.
 inline bool sameBits(const std::vector<double>& a,

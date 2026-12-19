@@ -994,17 +994,21 @@ bartcore::ResponseFamily supportFamily(AugmentationDistribution distribution);
 /// getLatents reports per family and what the R helper stamps its result with.
 bool distributionDrawsPrecision(AugmentationDistribution distribution);
 
+/// True where the drawn latent is Polya-Gamma: the rows drawn by the rule a
+/// sampler draws a marked row by (PolyaGammaRows).
+bool distributionDrawsPolyaGamma(AugmentationDistribution distribution);
+
 /// One draw per observation into result, each the distribution its engine site
 /// draws: main R thread only, and R's stream is read and written back here
-/// rather than by the caller. Logistic rows are drawn by the rule a sampler
-/// draws a marked row by (PolyaGammaRows), whose generator must be a Mersenne
-/// Twister whatever R's kind, so one is made for the call and seeded by one
-/// number of R's stream; every other distribution draws R's stream itself.
-/// caller labels the error a generator that cannot be created raises; every
-/// argument the distribution reads is the caller's to have validated. widen,
-/// 0 but in tests, provokes close calls (LatentTestSettings). Returns the
-/// logistic close calls, each drawn again. Raises R's interrupt when one lands
-/// in a logistic draw, with R's stream already written back.
+/// rather than by the caller. The generator of a Polya-Gamma draw
+/// (distributionDrawsPolyaGamma) must be a Mersenne Twister whatever R's kind,
+/// so one is made for the call and seeded by one number of R's stream; every
+/// other distribution draws R's stream itself. caller labels the error a
+/// generator that cannot be created raises; every argument the distribution
+/// reads is the caller's to have validated. widen, 0 but in tests, provokes
+/// close calls (LatentTestSettings). Returns the Polya-Gamma close calls, each
+/// drawn again. Raises R's interrupt when one lands in a Polya-Gamma draw, with
+/// R's stream already written back.
 std::uint64_t drawAugmentation(AugmentationDistribution distribution,
                                const AugmentationInputs& in, double widen,
                                double* result, const char* caller);

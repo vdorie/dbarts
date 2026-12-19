@@ -16,7 +16,8 @@ r = 64 does. b <= 64 keeps today's integer sum of PG(1) draws bit for bit.
 
 ## Context
 
-- Today: [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp) sums round(b) draws of
+- When this was written (the approximate-draws plan has since replaced the seam in the engine, and it is the tests'
+  reference): [`simulatePolyaGammaShape`](../../tests/cpp/common.hpp) sums round(b) draws of
   [`ext_rng_simulatePolyaGamma`](../../src/external/random.c) (Devroye). Callers: [`NBResponse::drawOmega`](../../src/bartcore/model.hpp)
   and the bridge's nbinom arm of [`drawAugmentation`](../../src/R_interface_bartcore.cpp). Logistic count
   weights ([`LogisticResponse::refreshLatents`](../../src/bartcore/model.hpp), the bridge's logistic arm) and
@@ -131,7 +132,7 @@ Placement: a new host-agnostic C file, src/external/randomPolyaGamma.c, beside t
 `ext_rng_simulatePolyaGammaLargeShape(generator, b, psi)` through src/include/external/random.h. It uses only
 the support library's math ([`ext_pnorm`](../../src/include/external/nmath.h), lgamma) and a chi-squared
 probability added beside it there, R's pchisq under R and its copy in standalone/nmath otherwise.
-The threshold lives at the seam: [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp) keeps the integer sum
+The threshold lives at the seam: [`simulatePolyaGammaShape`](../../tests/cpp/common.hpp) keeps the integer sum
 for b <= 64 and calls the new primitive above that. Both nbinom callers go through the seam, so both are
 covered. The seam's comment promising "an approximate primitive" for fractional b is rewritten (dec-B14).
 
@@ -167,7 +168,7 @@ their draws and needs its own ruling (dec-B143 names nbinom only).
    alpha_l, alpha_r over x_c), recorded in the design section.
 3. Envelope and proposal (log-space weights, truncated IG, gamma tail sampler) plus the two-stage loop;
    `ext_rng_simulatePolyaGammaLargeShape`.
-4. Seam: threshold 64 in [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp); rewrite its comment.
+4. Seam: threshold 64 in [`simulatePolyaGammaShape`](../../tests/cpp/common.hpp); rewrite its comment.
 5. Tests: extend [`testNBPolyaGammaShapeMoments`](../../tests/cpp/test_model.cpp) (b = 1..64 still equals the
    sum bit for bit at seeded streams; b in {65, 100, 1e3, 1e4, 1e5, 1e6} x psi in {0, 1, 4, 20, 80}: mean
    b tanh(psi/2)/(2 psi) within 5 SE and variance b (sinh psi - psi)/(4 psi^3 cosh^2(psi/2)) within 3%);

@@ -5594,18 +5594,6 @@ inline double logOnePlusExp(double x) {
   return x > 0.0 ? x + std::log1p(std::exp(-x)) : std::log1p(std::exp(x));
 }
 
-/// A Polya-Gamma draw PG(b, z) at a whole shape b, the exact sum of lround(b)
-/// independent PG(1, z) draws; at b = 1 bit for bit the PG(1) Devroye draw.
-/// For nbinom draws outside a sampler, whose callers refuse fractional shapes;
-/// a sampler's rows are drawn by PolyaGammaRows.
-inline double simulatePolyaGammaShape(ext_rng* rng, double b, double z) {
-  long reps = std::lround(b);
-  double omega = 0.0;
-  for (long c = 0; c < reps; ++c)
-    omega += ext_rng_simulatePolyaGamma(rng, z);
-  return omega;
-}
-
 /// Which vector a re-derivation of the response transform is about to take.
 enum class IncomingVector { response, offset };
 

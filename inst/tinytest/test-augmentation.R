@@ -405,24 +405,30 @@ set.seed(78L)
 expect_identical(rnorm(3L), interleavedNormal)
 expect_identical(dbartsDrawLatents("probit", fitRng, yRng), interleavedLatent)
 
-# logistic seeds a generator of its own by ONE number of R's stream, whatever
-# R's kind, so its draws reproduce and the stream moves by that one number
-logisticCall <- function() {
-  dbartsDrawLatents("logistic", fitRng, yRng, weights = rep(2.5, 6L))
-}
+# logistic and nbinom seed a generator of their own by ONE number of R's
+# stream, whatever R's kind, so their draws reproduce and the stream moves by
+# that one number
+polyaGammaCalls <- list(
+  function() {
+    dbartsDrawLatents("logistic", fitRng, yRng, weights = rep(2.5, 6L))
+  },
+  function() dbartsDrawLatents("nbinom", fitRng, yRng, shape = 3)
+)
 oldKind <- RNGkind()
 for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
   RNGkind(kind)
-  set.seed(79L)
-  firstCall <- logisticCall()
-  secondCall <- logisticCall()
-  nextNumber <- runif(1L)
-  expect_false(any(firstCall == secondCall))
-  set.seed(79L)
-  expect_identical(logisticCall(), firstCall)
-  expect_identical(logisticCall(), secondCall)
-  set.seed(79L)
-  expect_identical(runif(3L)[3L], nextNumber)
+  for (drawCall in polyaGammaCalls) {
+    set.seed(79L)
+    firstCall <- drawCall()
+    secondCall <- drawCall()
+    nextNumber <- runif(1L)
+    expect_false(any(firstCall == secondCall))
+    set.seed(79L)
+    expect_identical(drawCall(), firstCall)
+    expect_identical(drawCall(), secondCall)
+    set.seed(79L)
+    expect_identical(runif(3L)[3L], nextNumber)
+  }
 }
 do.call(RNGkind, as.list(oldKind))
 
@@ -432,40 +438,79 @@ set.seed(82L)
 oneDraw <- function(i) as.numeric(dbartsDrawLatents("logistic", 0, 1))
 expect_equal(anyDuplicated(vapply(seq_len(2000L), oneDraw, 0)), 0L)
 
-# a logistic draw rounding leaves undecided is made again: widened bounds
-# provoke some, the call warns with their count, and neither that count nor the
-# w / 4 each try starts from is left on the result
-widenedDraws <- function(widen) {
-  oneHalf <- rep(0.5, 2000L)
-  dbarts:::augDraw(
+# every other family draws R's stream itself, one number or more a row
+ownStreamCalls <- list(
+  function() dbartsDrawLatents("probit", fitRng, yRng),
+  function() {
+    dbartsDrawLatents("ordinal", fitRng, yRng + 1, thresholds = c(0, 1))
+  },
+  function() dbartsDrawLatents("aft", fitRng, yRng, sigma = 1),
+  function() dbartsDrawLatents("student", fitRng, yRng, sigma = 1, df = 4)
+)
+for (drawCall in ownStreamCalls) {
+  set.seed(79L)
+  invisible(drawCall())
+  nextNumber <- runif(1L)
+  set.seed(79L)
+  expect_false(nextNumber %in% runif(6L))
+}
+
+# an nbinom row is the logistic row of weight y + r at the log-odds
+# fit - log(r), bit for bit: below, at and past the |psi| from which a row is
+# drawn whole rather than as units
+nbFit <- c(0, 0.4, -2, 3, 14, -12)
+nbCount <- c(0, 3, 40, 1, 2, 5)
+set.seed(83L)
+nbDraws <- dbartsDrawLatents("nbinom", nbFit, nbCount, shape = 3)
+set.seed(83L)
+expect_identical(
+  nbDraws,
+  dbartsDrawLatents(
     "logistic",
-    fit = 2 * oneHalf,
-    y = 2 * oneHalf,
-    weights = oneHalf,
+    nbFit - log(3),
+    rep(1, 6L),
+    weights = nbCount + 3
+  )
+)
+
+# a draw rounding leaves undecided is made again: widened bounds provoke some,
+# the call warns with their count, and neither that count nor the quarter of
+# the shape each try starts from is left on the result. The logistic rows have
+# shape 1/2; the nbinom rows, of shape 1, are drawn whole.
+widenedDraws <- function(family, widen) {
+  ones <- rep(1, 2000L)
+  isLogistic <- family == "logistic"
+  dbarts:::augDraw(
+    family,
+    fit = if (isLogistic) ones else -6 * ones,
+    y = if (isLogistic) ones else 0 * ones,
+    weights = if (isLogistic) 0.5 * ones,
     offset = NULL,
     sigma = NULL,
-    shape = NULL,
+    shape = if (!isLogistic) 1,
     thresholds = NULL,
     df = NULL,
     widen = widen
   )
 }
-set.seed(80L)
-widened <- NULL
-expect_warning(
-  widened <- widenedDraws(0.05),
-  paste(
-    "^[0-9]+ random draws were made again because of rounding error; this is",
-    "rare and has a negligible effect on the result$"
-  ),
-  class = "dbartsCloseCallWarning"
-)
-expect_identical(names(attributes(widened)), "quantity")
-expect_false(any(widened == 0.125))
-expect_silent(widenedDraws(0))
+for (family in c("logistic", "nbinom")) {
+  set.seed(80L)
+  widened <- NULL
+  expect_warning(
+    widened <- widenedDraws(family, 0.05),
+    paste(
+      "^[0-9]+ random draws were made again because of rounding error; this is",
+      "rare and has a negligible effect on the result$"
+    ),
+    class = "dbartsCloseCallWarning"
+  )
+  expect_identical(names(attributes(widened)), "quantity")
+  expect_false(any(widened == if (family == "logistic") 0.125 else 0.25))
+  expect_silent(widenedDraws(family, 0))
+}
 
-# an interrupt stops a long logistic draw, R's stream left one number on: one
-# long row, and rows each too short to reach a check of their own
+# an interrupt stops a long Polya-Gamma draw, R's stream left one number on:
+# one long row, and rows each too short to reach a check of their own
 interruptAfter <- function(polls) {
   .Call(
     dbarts:::C_dbarts_bartcore_setMonotoneCountHooks,
@@ -474,19 +519,28 @@ interruptAfter <- function(polls) {
     polls
   )
 }
-for (units in list(2e5, rep(2e4, 10L))) {
-  rows <- length(units)
-  set.seed(81L)
-  invisible(interruptAfter(2L))
-  stopped <- tryCatch(
-    dbartsDrawLatents("logistic", numeric(rows), rep(1, rows), weights = units),
-    interrupt = function(condition) "interrupted"
-  )
-  invisible(interruptAfter(0L))
-  expect_identical(stopped, "interrupted")
-  afterStop <- runif(1L)
-  set.seed(81L)
-  expect_identical(runif(2L)[2L], afterStop)
+longDraws <- list(
+  function(units, zeros) {
+    dbartsDrawLatents("logistic", zeros, zeros + 1, weights = units)
+  },
+  function(units, zeros) {
+    dbartsDrawLatents("nbinom", zeros, units - 1, shape = 1)
+  }
+)
+for (longDraw in longDraws) {
+  for (units in list(2e5, rep(2e4, 10L))) {
+    set.seed(81L)
+    invisible(interruptAfter(2L))
+    stopped <- tryCatch(
+      longDraw(units, 0 * units),
+      interrupt = function(condition) "interrupted"
+    )
+    invisible(interruptAfter(0L))
+    expect_identical(stopped, "interrupted")
+    afterStop <- runif(1L)
+    set.seed(81L)
+    expect_identical(runif(2L)[2L], afterStop)
+  }
 }
 
 # the working response at fractional weights, w (y - 1/2) / omega - offset

@@ -25,7 +25,7 @@ augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
 }
 
 # A single positive number; whole = TRUE additionally requires an integer, the
-# rule the engine's integer-shape Polya-Gamma reduction rounds to anyway.
+# rule a sampler holds a fixed negative-binomial shape to.
 augScalar <- function(x, name, whole = FALSE) {
   if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0) {
     stop(sprintf("'%s' must be a single positive finite number", name))

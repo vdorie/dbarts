@@ -10828,10 +10828,9 @@ static void testSparseTestDataEndToEnd() {
   printf("ok: sparse test data end to end\n");
 }
 
-// Moments of the shape-parameterized PG helper: PG(b, z) for integer b is the
-// sum of b iid PG(1, z), so its mean and variance are b times PG(1, z)'s. Plus the
-// stream identity that b = 1 consumes exactly the shipped PG(1) Devroye draw bit
-// for bit (the ordinal K = 2 identity analog). Local generators, restored state.
+// Moments of the tests' own reference draw of PG(b, z) at a whole b: the sum of
+// b iid PG(1, z), so its mean and variance are b times PG(1, z)'s. Local
+// generators, restored state.
 static void testNBPolyaGammaShapeMoments(ext_rng*) {
   std::uint64_t savedRngState = rngState;
   const double zs[] = {0.0, 1.5, -3.0};
@@ -10865,22 +10864,6 @@ static void testNBPolyaGammaShapeMoments(ext_rng*) {
     }
   }
 
-  // b = 1 is bit-for-bit the shipped PG(1) Devroye stream
-  ext_rng* rShape = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* rDevroye = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rShape, 8675309u);
-  ext_rng_setSeed(rDevroye, 8675309u);
-  bool identical = true;
-  for (int i = 0; i < 256; ++i) {
-    double z = 0.02 * i - 2.5;
-    if (simulatePolyaGammaShape(rShape, 1.0, z) !=
-        ext_rng_simulatePolyaGamma(rDevroye, z))
-      identical = false;
-  }
-  check(identical, "nb PG(1, z) equals the shipped Devroye stream bit for bit");
-
-  ext_rng_destroy(rDevroye);
-  ext_rng_destroy(rShape);
   ext_rng_destroy(localRng);
   rngState = savedRngState;
   printf("ok: nb polya-gamma shape moments\n");

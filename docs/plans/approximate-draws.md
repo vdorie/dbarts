@@ -163,8 +163,8 @@ Rulings, quoted, not reopened:
   Polya-Gamma families), dec-B143, dec-B15 (integer dispersion), dec-B202 (the one-million cap, its time cap
   replaced by dec-B740's warning).
 
-Engine: the seam [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp) sums round(b) draws of
-[`ext_rng_simulatePolyaGamma`](../../src/external/random.c). [`LogisticResponse::refreshLatents`](../../src/bartcore/model.hpp)
+Engine: the seam [`simulatePolyaGammaShape`](../../tests/cpp/common.hpp) (in the engine then; only the tests'
+reference since S3's fix round) sums round(b) draws of [`ext_rng_simulatePolyaGamma`](../../src/external/random.c). [`LogisticResponse::refreshLatents`](../../src/bartcore/model.hpp)
 (logistic, binomial, hazard.logistic) and [`MultinomialForestCombiner::drawForestGlue`](../../src/bartcore/combiner.hpp)
 sum in their own loops. Main has moved under these since the branch's base (980bc50f9), and the cites here are the
 branch's until the rebase before S2: on main LogisticResponse carries a binomial response's trials beside the
@@ -176,7 +176,7 @@ calling lgamma being refused by a check target (commit 17ec03908 on main). [`NBR
 new r. Since latents-first the setters draw nothing and every active row's latent is drawn at the sweep's start;
 no per-row mark exists (the latents-first plan's section on accept-or-keep latents: "Not built here"), so S2a builds
 the marks. [`dbartsDrawLatents`](../../R/augmentation.R) is a fresh draw; it refused fractional weights while none
-existed, and since dec-B568's draw was built takes them, each logistic row drawn as a marked row is
+existed, and since dec-B568's draw was built takes them, each logistic and nbinom row drawn as a marked row is
 ([`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)).
 
 The proof (dec-B591): "The accept-or-keep Polya-Gamma step: where it keeps the posterior exact, and where it does

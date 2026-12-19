@@ -89,8 +89,8 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 
   \strong{Random numbers.} The draws come from R's own stream, through a generator created and
   destroyed within the call: \code{\link{set.seed}} reproduces them, they advance the stream, and
-  they compose with any other R draw. \code{"logistic"} takes one number from the stream, whatever its
-  \code{\link{RNGkind}}, as the seed of a generator of its own, and draws each latent as a sampler
+  they compose with any other R draw. \code{"logistic"} and \code{"nbinom"} take one number from the stream,
+  whatever its \code{\link{RNGkind}}, as the seed of a generator of their own, and draw each latent as a sampler
   draws one afresh. In rare cases rounding error leaves such a draw undecided; it is then made again, and
   a warning gives the number of these. The draws never touch a sampler's chain generator, which is seeded
   separately and never advances R's stream. That stream is \emph{not} thread safe, so these

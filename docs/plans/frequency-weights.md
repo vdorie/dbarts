@@ -141,7 +141,7 @@ but a weighted logistic fit with a linear leaf or a numeric basis, whose read-of
   every setter draw retired with latents-first (dec-A263); none of `weightsDigest`, `reapplyWeights` or `redrawEntering`
   remains in src or R on main 6f84b5a66, and a sweep draws its augmentation variables first in `Chain::drawAugmentation`
   ([chain.hpp](../../src/bartcore/chain.hpp)).
-- The Polya-Gamma draw seam: [`simulatePolyaGammaShape`](../../src/bartcore/model.hpp), the unit-draw loops in
+- The Polya-Gamma draw seam: [`simulatePolyaGammaShape`](../../tests/cpp/common.hpp) (now the tests' reference), the unit-draw loops in
   `LogisticResponse::refreshLatents`, `NBResponse::drawOmega` and the combiner, which approximate-draws' route replaces where
   selected.
 - Math: [nmath.h](../../src/include/external/nmath.h), the six ext_ math names (Rmath on the R build, the dbarts_nmath_ copy

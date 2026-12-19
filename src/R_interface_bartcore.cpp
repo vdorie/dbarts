@@ -10287,9 +10287,9 @@ namespace bartcore_bridge {
 
 // ---- the augmentation cores, reached by the R helpers
 // dbartsDrawLatents/dbartsWorkingResponse above; the flat C header carries no
-// augmentation entry. The logistic draw is the samplers' own per-row rule; the
-// other distributions are RESTATED here rather than shared with the response
-// models, which run against a different generator.
+// augmentation entry. The Polya-Gamma draws are the samplers' own per-row rule;
+// the other distributions are RESTATED here rather than shared with the
+// response models, which run against a different generator.
 
 // Every dispatch below names every AugmentationDistribution enumerator and
 // carries no default arm, which makes an unhandled distribution a -Wswitch
@@ -10298,8 +10298,9 @@ namespace bartcore_bridge {
 static_assert(bartcore_bridge::numAugmentationDistributions == 6,
               "a distribution was added to AugmentationDistribution: "
               "augmentationDistribution, supportFamily, "
-              "distributionDrawsPrecision, drawAugmentationDistributions and "
-              "computeWorkingResponse each need an arm for it");
+              "distributionDrawsPrecision, distributionDrawsPolyaGamma, "
+              "drawAugmentationDistributions and computeWorkingResponse each "
+              "need an arm for it");
 
 AugmentationDistribution augmentationDistribution(const char* name) {
   using AL = AugmentationDistribution;
@@ -10344,6 +10345,21 @@ bool distributionDrawsPrecision(AugmentationDistribution distribution) {
   return false; // unreached: the switch above is total
 }
 
+bool distributionDrawsPolyaGamma(AugmentationDistribution distribution) {
+  using AL = AugmentationDistribution;
+  switch (distribution) {
+  case AL::logistic:
+  case AL::nbinom:
+    return true;
+  case AL::probit:
+  case AL::ordinal:
+  case AL::aft:
+  case AL::studentT:
+    return false;
+  }
+  return false; // unreached: the switch above is total
+}
+
 /// A per-call generator, held BY an unwindProtect closure: its cleanup runs
 /// this deleter on a longjmp as well as on the normal return, where a bare
 /// local's destructor would not. Never cached.
@@ -10356,8 +10372,8 @@ typedef std::unique_ptr<ext_rng, CallRngDeleter> CallRng;
 /// (ProbitResponse::refreshLatents, OrdinalResponse::drawLatents,
 /// AFTResponse::refreshLatents, LogisticResponse::refreshLatents,
 /// NBResponse::drawOmega, TResponse::refreshLatents), NaN fallbacks included.
-/// The logistic rows are drawn by \p rows, which polls for an interrupt as it
-/// goes; false when one stopped the draws.
+/// The Polya-Gamma rows are drawn by \p rows, which polls for an interrupt as
+/// it goes; false when one stopped the draws.
 static bool drawAugmentationDistributions(ext_rng* rng,
                                           bartcore::PolyaGammaRows& rows,
                                           AugmentationDistribution distribution,
@@ -10413,8 +10429,9 @@ static bool drawAugmentationDistributions(ext_rng* rng,
         return false;
       break;
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
-      result[i] = bartcore::simulatePolyaGammaShape(
-        rng, in.y[i] + in.shape, psi - std::log(in.shape));
+      if (!rows.drawFresh(in.y[i] + in.shape, psi - std::log(in.shape), rng,
+                          poll, result[i]))
+        return false;
       break;
     case AL::studentT: { // the Student-t scale mixer
       double residual = in.y[i] - psi;
@@ -10431,7 +10448,7 @@ static bool drawAugmentationDistributions(ext_rng* rng,
 std::uint64_t drawAugmentation(AugmentationDistribution distribution,
                                const AugmentationInputs& in, double widen,
                                double* result, const char* caller) {
-  const bool ownStream = distribution == AugmentationDistribution::logistic;
+  const bool ownStream = distributionDrawsPolyaGamma(distribution);
   std::uint64_t closeCalls = 0;
   // the caller has already allocated result, and the generator is made in the
   // body, not the capture: unwindProtect allocates before it runs the body. A

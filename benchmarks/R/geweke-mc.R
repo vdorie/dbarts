@@ -90,29 +90,32 @@
 # the transcribed sigma prior.
 #
 # The Polya-Gamma families (family=, below) run the same two simulators over
-# (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b,
-# psi) at theta and y, drawn by dbartsDrawLatents' nbinom sum of unit draws, an
-# implementation the sampler's accept-or-keep step shares nothing with but the
-# unit draw. Each refresh of y marks every row, and a marked row is drawn fresh,
-# so the chain runs three sweeps between refreshes and the second and third
-# take the step from the row's own omega: the method is forced to the step
-# (setLatentMethod), except in binomial-rule, which runs the automatic rule with
-# its step region scaled by 8 (setLatentTestSettings) so the binomial rows'
-# trials straddle its edge. The step is lazy, keeping its row without
-# proposing with chance keep= (0.5 by default; setLatentTestSettings'
+# (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b, psi)
+# at theta and y, drawn as the sum of b draws of PG(1, psi) by
+# dbartsDrawLatents, which the sampler's accept-or-keep step shares nothing with
+# but the unit draw. A fresh draw shares more: past |psi| of about 4.6 a PG(1,
+# psi) is itself the sampler's rejection draw, so a fault common to that draw at
+# shape 1 and at larger shapes would not show here; tests/cpp's pgdraw suite
+# holds it to PG(b, psi)'s quantiles. Each refresh of y marks every row, and a
+# marked row is drawn fresh, so the chain runs three sweeps between refreshes
+# and the second and third take the step from the row's own omega: the method is
+# forced to the step (setLatentMethod), except in binomial-rule, which runs the
+# automatic rule with its step region scaled by 8 (setLatentTestSettings) so the
+# binomial rows' trials straddle its edge. The step is lazy, keeping its row
+# without proposing with chance keep= (0.5 by default; setLatentTestSettings'
 # stepKeep): the lazy step keeps every distribution the step keeps, and a row
 # stepped from a value that is not a draw of its conditional (a stale latent, a
 # choice read from omega) stays there where the functionals see it, where the
-# step's proposal, accepted nearly always, would replace it. The recorded triple is (theta_t, omega_t, y_t-1),
-# omega_t being the values the last sweep's trees were drawn from, so its
-# conditional at theta_t is PG(b, psi) exactly; omega.z, the rows' omega
-# standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
-# omega pivot. nbinom-r starts each chain at a prior draw of r installed
-# through setState, so the chain is stationary from step 0 there too. The
-# arms: logistic (b 1), binomial (trials 2 to 90), binomial-rule, nbinom
-# (r fixed at 5) and nbinom-r (r on the shipped grid under its prior). An
-# engine mutant that breaks the step's exactness (the mutation battery's
-# Polya-Gamma entries) must fire one of them.
+# step's proposal, accepted nearly always, would replace it. The recorded triple
+# is (theta_t, omega_t, y_t-1), omega_t being the values the last sweep's trees
+# were drawn from, so its conditional at theta_t is PG(b, psi) exactly; omega.z,
+# the rows' omega standardized by PG(b, psi)'s mean and sd and summed over
+# sqrt(n), is the omega pivot. nbinom-r starts each chain at a prior draw of r
+# installed through setState, so the chain is stationary from step 0 there too.
+# The arms: logistic (b 1), binomial (trials 2 to 90), binomial-rule, nbinom (r
+# fixed at 5) and nbinom-r (r on the shipped grid under its prior). An engine
+# mutant that breaks the step's exactness (the mutation battery's Polya-Gamma
+# entries) must fire one of them.
 #
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
 #   [family=gaussian|logistic|binomial|binomial-rule|nbinom|nbinom-r]
@@ -610,9 +613,17 @@ pgMoments <- function(b, psi) {
   )
 }
 
+## One draw of PG(b, psi) per row at whole shapes b, as the sum of b draws of
+## PG(1, psi), each a logistic row of weight 1.
+drawUnitSum <- function(b, psi) {
+  row <- rep(seq_along(b), b)
+  units <- dbartsDrawLatents("logistic", psi[row], rep(1, length(row)))
+  as.vector(rowsum(as.vector(units), row))
+}
+
 ## The family's pieces: its response at build, its draws of y and r, each
 ## row's shape b and log-odds psi from the link fit f (the log mean, c
-## included, for nbinom), y's mean and variance, and omega's exact draw.
+## included, for nbinom), and y's mean and variance.
 latentSpec <- function(family) {
   binomialRows <- family %in% c("binomial", "binomial-rule")
   nbinomRows <- family %in% c("nbinom", "nbinom-r")
@@ -656,15 +667,6 @@ latentSpec <- function(family) {
       } else {
         p <- plogis(f)
         list(mean = arm$trials * p, variance = arm$trials * p * (1 - p))
-      }
-    },
-    # for binomial rows too by the nbinom sum, PG(trials, f) at shape 1: a
-    # logistic draw would take the sampler's own rule
-    drawOmega = function(f, y, r, arm) {
-      if (nbinomRows) {
-        dbartsDrawLatents("nbinom", f, y, shape = r)
-      } else {
-        dbartsDrawLatents("nbinom", f, arm$trials - 1, shape = 1)
       }
     }
   )
@@ -746,7 +748,7 @@ latentMarginalPool <- function(sampler, arm, spec, nDraw) {
     pool[i, ] <- latentFunctionals(
       f,
       y,
-      spec$drawOmega(f, y, r, arm),
+      drawUnitSum(spec$shape(y, r, arm), spec$logOdds(f, r)),
       r,
       sampler$getTrees(current = TRUE),
       arm,
