@@ -2562,8 +2562,8 @@ bartcore::SuppliedCutGrid suppliedCutGridOf(const ParsedData& data) {
 /// The label of a creation's refusals, where one names its entry.
 const char* const creationCaller = "sampler creation";
 
-/// One creation's description and what it points into that neither the R objects
-/// nor the parse hold in its shape. It rides the entry's closure and outlives
+/// One creation's description and what it points into that neither the R
+/// objects nor the parse hold in its shape. It rides the entry's closure and outlives
 /// the build.
 struct CreationSpec {
   dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
@@ -3005,9 +3005,9 @@ void applyAmplitudeSpec(CreationSpec& creation, SEXP recordsExpr,
 }
 
 // Hands each forest its basis off the data object, with what it multiplies,
-// nothing where the entry is null. A numeric forest that states no sd is handed the scale the data object records
-// for it, checked here and nowhere else; the statements are read first
-// (applyForestStatements).
+// nothing where the entry is null. A numeric forest that states no sd is
+// handed the scale the data object records for it, checked here and nowhere
+// else; the statements are read first (applyForestStatements).
 void applyForestBases(CreationSpec& creation, const ParsedData& data) {
   creation.basisScales.assign(creation.forests.size(), 0.0);
   creation.extension.recreation.basisScales = creation.basisScales.data();
@@ -3143,6 +3143,7 @@ void applyForestRecords(CreationSpec& creation, SEXP modelExpr,
   creation.extension.forests = creation.forests.data();
 }
 
+/// The engine's move settings as a description states them.
 ForestMoves forestMovesOf(const bartcore::MoveSettings& settings) {
   ForestMoves moves;
   moves.birthOrDeath = settings.birthOrDeathProbability;
@@ -3152,10 +3153,11 @@ ForestMoves forestMovesOf(const bartcore::MoveSettings& settings) {
   moves.ruleGibbs = settings.ruleGibbsProbability;
   moves.birth = settings.birthProbability;
   moves.perturbWidth = settings.perturbWidth;
-  moves.levelGibbs =
-    settings.levelGibbs == bartcore::LevelGibbsMode::on ? bartcore_bridge::LEVEL_GIBBS_ALWAYS
+  moves.levelGibbs = settings.levelGibbs == bartcore::LevelGibbsMode::on
+    ? bartcore_bridge::LEVEL_GIBBS_ALWAYS
     : settings.levelGibbs == bartcore::LevelGibbsMode::off
-      ? bartcore_bridge::LEVEL_GIBBS_NEVER : bartcore_bridge::LEVEL_GIBBS_AUTOMATIC;
+        ? bartcore_bridge::LEVEL_GIBBS_NEVER
+        : bartcore_bridge::LEVEL_GIBBS_AUTOMATIC;
   return moves;
 }
 
@@ -3216,9 +3218,9 @@ void refuseMutationOnView(const bartcore::SamplerBase& sampler,
 // are blended, so on the one multi-forest model whose test blend IS defined
 // (the multinomial softmax) it would shift the reported probabilities off the
 // simplex rather than shift any latent. refuseMultinomialFlatOffsets refuses
-// a test offset at creation; refuse the post-creation install to match. Ordered after
-// refuseUndefinedTestFits at every call site, so an amplitude coupling keeps
-// its own message.
+// a test offset at creation; refuse the post-creation install to match. Ordered
+// after refuseUndefinedTestFits at every call site, so an amplitude coupling
+// keeps its own message.
 //
 // The flat vector stays refused on the softmax coupling FOREVER, and truthfully
 // - after the blend it leaves the simplex, and before it a common
