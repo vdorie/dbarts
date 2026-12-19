@@ -1053,6 +1053,14 @@ methods::setClass(
     # whether a predictor's grid is taken at its quantiles where it is
     # derived, NA where its caller stated no rule, which reads as uniform
     useQuantiles = "logical",
+    # the arguments as the caller wrote them, where the slot of the name holds
+    # only what they came to: NULL, or a list of those there are. offset:
+    # list(formula = , text = ), evaluated again on new rows. weights: a
+    # formula, where they name columns of the data, which new rows supply.
+    # n.cuts: the count, which a sampler reads again over the columns it holds
+    # and then drops. useQuantiles: NA on a sampler's data whose FALSE no
+    # caller wrote. Read through dataWritten
+    written = "listOrNULL",
 
     testUsesRegularOffset = "logical",
     # the caller's data frame or list, whole, on an object that keeps its frame
@@ -1145,6 +1153,7 @@ methods::setClass(
     survival = NULL,
     ordinal.codes = FALSE,
     useQuantiles = NA,
+    written = NULL,
 
     testUsesRegularOffset = NA,
     frame = NULL,

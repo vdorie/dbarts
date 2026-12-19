@@ -346,7 +346,7 @@ fitWeightsRecord <- function(sampler) {
   record <- list(weights = weights)
   # the weights' columns, which a fit without its trees could not otherwise
   # name to a caller whose rows hold none
-  argument <- attr(data, "weights.argument")
+  argument <- dataWritten(data, "weights")
   if (!is.null(argument)) {
     record$weights.argument <- argument
   }
@@ -3781,7 +3781,8 @@ hurdleIngestedArguments <- c(
 
 # The one data object a hurdle fit's parts are cut from, made as dbarts() makes
 # its own: the predictors and response, or a formula, or a data object taken
-# whole, with the arguments that hold rows read once and handed on as values.
+# whole, with the arguments that hold rows read once and handed on as values,
+# and beside it, `zero`, the zero part's own offset, NULL where it has none.
 ingestHurdleData <- function(
   matchedCall,
   callingEnv,
@@ -3922,7 +3923,7 @@ ingestHurdleData <- function(
   handed$formula <- markFitDoor(handed$formula)
   ingested <- eval(handOn(dataCall, handed), callingEnv)
   if (!hasZeroOffset && !hasZeroTest) {
-    return(ingested)
+    return(list(data = ingested, zero = NULL))
   }
 
   zero <- list(offset = NULL, offset.test = NULL, record = NULL)
@@ -3962,7 +3963,7 @@ ingestHurdleData <- function(
     merged <- mergeZeroOffsetRows(ingested, zeroData)
     ingested <- merged$ingested
     zero$offset <- merged$offset
-    zero$record <- attr(zeroData, "offset.argument")
+    zero$record <- dataWritten(zeroData, "offset")
   }
   zero$offset.test <- zeroTestOffset(
     zero,
@@ -3972,8 +3973,7 @@ ingestHurdleData <- function(
     ingested,
     callingEnv
   )
-  attr(ingested, "hurdleZeroOffset") <- zero
-  ingested
+  list(data = ingested, zero = zero)
 }
 
 # How an offset (or offset.test) argument is written: a plain expression or
@@ -4206,11 +4206,15 @@ stackedTestNames <- function(trainNames, testNames, n, m, trainingFits) {
 # The two parts' data objects, cut from the hurdle's. The zero part keeps every
 # row and fits 1{y > 0}. The positive part keeps the positive rows and fits log
 # y, and its test rows are the n rows of the design, the zero rows among them,
-# which it never trained on.
-hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
+# which it never trained on. `zeroOffset` is the zero part's own offset, as
+# ingestHurdleData returns it.
+hurdlePartData <- function(
+  ingested,
+  split,
+  zeroOffset = NULL,
+  trainingFits = TRUE
+) {
   rowNames <- dataRowNames(ingested, "train")
-  zeroOffset <- attr(ingested, "hurdleZeroOffset")
-  attr(ingested, "hurdleZeroOffset") <- NULL
   zero <- ingested
   dataResponse(zero) <- split$z
   zero@na.action <- NULL
@@ -4222,7 +4226,7 @@ hurdlePartData <- function(ingested, split, trainingFits = TRUE) {
   }
   dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test
-  attr(zero, "offset.argument") <- zeroOffset$record
+  zero@written$offset <- zeroOffset$record
   positive <- ingested
   dataResponse(positive) <- split$logPositive
   dataPredictors(positive) <- selectDesignRows(
@@ -4375,7 +4379,7 @@ bart2Hurdle <- function(
     if (!missing(subset)) list(subset),
     if (!missing(weights)) list(weights)
   ))
-  ingested <- ingestion$value
+  ingested <- ingestion$value$data
   omitted <- ingested@na.action
 
   # the combined mean is read from the training fits unless a test set gives
@@ -4395,7 +4399,12 @@ bart2Hurdle <- function(
     warning(ingestion$held)
   }
   refuseHurdlePositiveMissingness(dataPredictors(ingested), split$positive)
-  parts <- hurdlePartData(ingested, split, control@keepTrainingFits)
+  parts <- hurdlePartData(
+    ingested,
+    split,
+    ingestion$value$zero,
+    control@keepTrainingFits
+  )
 
   # independent per-component seeds derived deterministically from the
   # user's seed (the per-chain seed derivation); politely

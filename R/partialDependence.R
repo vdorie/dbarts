@@ -1005,7 +1005,7 @@ pdbart.averageWeights <- function(weights, n, rows) {
 # vector, and each row takes its own stored share; the offset() terms of a
 # formula are evaluated by predict on the rows in either case.
 pdbart.storedOffset <- function(sampler, all, rows, index) {
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(NULL)
   }
@@ -1025,7 +1025,7 @@ pdbart.storedOffset <- function(sampler, all, rows, index) {
 # argument's share of that offset, the rows' offset() terms evaluated by
 # predict.
 pdbart.gridOffset <- function(sampler, rows) {
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(NULL)
   }
@@ -1061,7 +1061,7 @@ pdbart.hurdleParts <- function(fit) {
 # any other part's is evaluated by predict. NULL when neither part needs one.
 pdbart.hurdleStoredOffset <- function(fit, all, rows, index) {
   shares <- lapply(pdbart.hurdleParts(fit), function(part) {
-    argument <- attr(part$sampler$data, "offset.argument")
+    argument <- dataWritten(part$sampler$data, "offset")
     if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
       return(NULL)
     }
@@ -1080,7 +1080,7 @@ pdbart.hurdleStoredOffset <- function(fit, all, rows, index) {
 # The same for pd2bart's grid rows when every row has one offset.
 pdbart.hurdleGridOffset <- function(fit, rows) {
   shares <- lapply(pdbart.hurdleParts(fit), function(part) {
-    argument <- attr(part$sampler$data, "offset.argument")
+    argument <- dataWritten(part$sampler$data, "offset")
     if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
       return(NULL)
     }
@@ -1111,7 +1111,7 @@ pdbart.hurdleConstantOffset <- function(fit) {
 # part.
 pdbart.hurdleRefuseNewdataOffset <- function(fit, newdata) {
   for (name in names(pdbart.hurdleParts(fit))) {
-    argument <- attr(fit[[name]]$fit$data, "offset.argument")
+    argument <- dataWritten(fit[[name]]$fit$data, "offset")
     if (isFALSE(evaluateOffsetArgument(argument, newdata))) {
       stop(
         "the ",
@@ -1129,7 +1129,7 @@ pdbart.hurdleRefuseNewdataOffset <- function(fit, newdata) {
 # A fit offset that cannot be evaluated on 'newdata', a plain vector given
 # for the training rows, is refused naming how to write it instead.
 pdbart.refuseNewdataOffset <- function(sampler, newdata) {
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   if (isFALSE(evaluateOffsetArgument(argument, newdata))) {
     stop(
       "the fit's 'offset' was given as ",
@@ -1295,7 +1295,7 @@ pdbart.hazardFrame <- function(
   )
   index <- drawn$index
   share <- NULL
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   if (!is.null(argument)) {
     share <- evaluateOffsetArgument(argument, all)
     if (isFALSE(share)) {
@@ -1339,7 +1339,7 @@ pdbart.codeSubjects <- function(sampler, rows) {
 # predict evaluates them, and a subject's stored share where the argument
 # cannot be evaluated there.
 pdbart.hazardSubjects <- function(sampler, frame, rows, caller) {
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   terms <- predictorAttr(sampler$data, "terms")
   offset <- if (!is.null(argument) || !is.null(attr(terms, "offset"))) {
     share <- if (
@@ -1835,7 +1835,7 @@ pdbart.aftAverage <- function(
 # be evaluated on the chunk, and the chunk's share of its value on all the
 # rows where it cannot.
 pdbart.chunkOffset <- function(sampler, frame, rows) {
-  argument <- attr(sampler$data, "offset.argument")
+  argument <- dataWritten(sampler$data, "offset")
   function(chunk) {
     if (!is.null(frame$offset)) {
       return(

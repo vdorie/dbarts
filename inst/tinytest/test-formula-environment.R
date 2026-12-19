@@ -63,7 +63,7 @@ argumentInside <- function(data) {
 fit.argument <- argumentInside(d)
 expect_true(serializedSize(fit.argument) < serializedSize(topLevel) + 1e5)
 expect_identical(
-  environment(attr(fit.argument$fit$data, "offset.argument")),
+  environment(fit.argument$fit$data@written$offset$formula),
   baseenv()
 )
 expect_equal(

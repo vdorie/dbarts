@@ -706,12 +706,12 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
-  argument <- evaluateOffsetArgument(attr(data, "offset.argument"), newdata)
+  argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {
       stop(
         "the fit's 'offset' was given as ",
-        describeOffsetArgument(attr(data, "offset.argument")),
+        describeOffsetArgument(dataWritten(data, "offset")),
         ", which cannot be evaluated on the rows of 'newdata'; give ",
         caller,
         " an 'offset' for them"
@@ -820,7 +820,7 @@ trainingRowWeights <- function(object, weights, type) {
 ## weights were not a column, newdata lacks one of its columns, or the value is
 ## not one number per row; the rows then draw as they do with no weights.
 newdataWeightsColumn <- function(object, newdata) {
-  argument <- attr(object$fit$data, "weights.argument")
+  argument <- dataWritten(object$fit$data, "weights")
   if (is.null(argument)) {
     argument <- object[["weights.argument"]]
   }
@@ -2313,7 +2313,7 @@ fitPpdWeights <- function(object, sample) {
 ## new rows; none where the weights were a value, a vector or an outside
 ## variable.
 fitWeightsColumns <- function(object) {
-  argument <- attr(object$fit$data, "weights.argument")
+  argument <- dataWritten(object$fit$data, "weights")
   if (is.null(argument)) {
     argument <- object[["weights.argument"]]
   }

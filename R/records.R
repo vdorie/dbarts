@@ -211,21 +211,20 @@ readDoorCopies <- function(control, flat, written) {
 }
 
 ## A sampler's data object holds its rule as plain TRUE or FALSE. That no caller
-## stated a FALSE is this marker, read where a rule written on a control is used
-## beside one nobody stated and where $setData keeps the sampler's beside it. It
-## goes in dbarts 1.1-0 with dbartsControl()'s useQuantiles argument.
-ruleUnstatedAttr <- "dbarts.ruleUnstated"
+## stated a FALSE is the NA its written slot then holds, read where a rule
+## written on a control is used beside one nobody stated and where $setData keeps
+## the sampler's beside it. It goes in dbarts 1.1-0 with dbartsControl()'s
+## useQuantiles argument.
 
 ## Whether a data object's caller stated its rule.
 dataStatesRule <- function(data) {
-  !is.na(data@useQuantiles) &&
-    is.null(attr(data, ruleUnstatedAttr, exact = TRUE))
+  !is.na(data@useQuantiles) && is.null(data@written$useQuantiles)
 }
 
 ## A data object with its rule stated.
 stateDataRule <- function(data, useQuantiles) {
   data@useQuantiles <- useQuantiles
-  attr(data, ruleUnstatedAttr) <- NULL
+  data@written$useQuantiles <- NULL
   data
 }
 
@@ -233,15 +232,10 @@ stateDataRule <- function(data, useQuantiles) {
 holdDataRule <- function(data) {
   if (is.na(data@useQuantiles)) {
     data@useQuantiles <- FALSE
-    attr(data, ruleUnstatedAttr) <- TRUE
+    data@written$useQuantiles <- NA
   }
   data
 }
-
-## The cut count a caller stated to dbartsData(), as written. A sampler reads it
-## again over the columns it holds, a hazard fit's period among them, which
-## dbartsData() cannot know, and a sampler's own data object carries none.
-statedCountAttr <- "dbarts.statedCount"
 
 ## A hazard sampler builds its own person-period rows and its period column is
 ## the last, named period; a hand-built matrix named otherwise is refused. A
@@ -261,12 +255,14 @@ refuseUnnamedPeriod <- function(data, hazard, where) {
   invisible(data)
 }
 
-## A data object with its stated count read as a sampler of `hazard` reads it.
+## A data object with its stated count read as a sampler of `hazard` reads it,
+## over the columns the sampler holds, a hazard fit's period among them, which
+## dbartsData() cannot know.
 restateCount <- function(data, hazard) {
-  stated <- attr(data, statedCountAttr, exact = TRUE)
+  stated <- data@written$n.cuts
   if (!is.null(stated)) {
     data@n.cuts <- readCutCounts(stated, dataPredictors(data), hazard)
-    attr(data, statedCountAttr) <- NULL
+    data@written$n.cuts <- NULL
   }
   data
 }

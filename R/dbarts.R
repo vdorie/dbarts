@@ -1947,7 +1947,7 @@ dbarts <- function(
   # survivalProbabilities form it, never the person-period vector the
   # expansion turned it into
   if (!is.null(hazardOffsetArgument)) {
-    attr(data, "offset.argument") <- hazardOffsetArgument
+    data@written$offset <- hazardOffsetArgument
   }
   if (!is.null(hazardNames)) {
     # the matrix interface expands before the na.action runs, so any rows it

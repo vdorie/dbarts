@@ -238,7 +238,7 @@ parts <- dbarts:::hurdlePartData(
 )
 expect_null(attr(attr(parts$zero@x, "terms"), "offset"))
 expect_null(parts$zero@offset)
-expect_null(attr(parts$zero, "offset.argument"))
+expect_null(parts$zero@written$offset)
 expect_false(is.null(attr(attr(parts$positive@x, "terms"), "offset")))
 expect_identical(parts$positive@offset, offsetData@offset[offsetData@y > 0])
 

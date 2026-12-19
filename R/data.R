@@ -310,6 +310,13 @@ dataBasisScale <- function(data) {
   data@basis.scale
 }
 
+## An argument a data object records as its caller wrote it, NULL where it
+## records none. The data object of a fit saved by 0.9-x, which can still be
+## read, has no such slot.
+dataWritten <- function(data, name) {
+  if (methods::.hasSlot(data, "written")) data@written[[name]]
+}
+
 ## What a data object's record must hold for as long as a sampler has it: a
 ## forest's recorded levels are as many as its block has columns, and its
 ## basis is of a size this version takes (basisSizeFault), read from the
@@ -1701,13 +1708,12 @@ formulaTermOffset <- function(x.train, newdata, argument) {
   result
 }
 
-## The 'offset' argument as written, kept on the data object as its
-## "offset.argument" attribute (not on the design matrix, which is often the
-## caller's own and would be copied): a one-sided formula carrying the
-## expression and
-## the environment it is evaluated in, so that predict and the test-set default
-## re-evaluate it on new rows, as predict.lm re-evaluates lm's call$offset. An
-## argument forwarded through a wrapper's dots is recovered as written.
+## The 'offset' argument as written, kept in the data object's written slot:
+## `formula`, a one-sided formula carrying the expression and the environment it
+## is evaluated in, so that predict and the test-set default re-evaluate it on
+## new rows, as predict.lm re-evaluates lm's call$offset, and `text`, the
+## expression for messages, NULL for a plain vector. An argument forwarded
+## through a wrapper's dots is recovered as written.
 offsetArgumentFormula <- function(expr, env, dataNames, numRows) {
   if (isDotsReference(expr)) {
     written <- recoverForwardedArgument(expr, env)
@@ -1728,18 +1734,18 @@ offsetArgumentFormula <- function(expr, env, dataNames, numRows) {
       )
     }
   )
-  result <- stats::as.formula(call("~", frozen), env = baseenv())
-  # the expression as written, for messages
-  attr(result, "written") <- if (is.language(expr)) deparse1(expr)
-  result
+  list(
+    formula = stats::as.formula(call("~", frozen), env = baseenv()),
+    text = if (is.language(expr)) deparse1(expr)
+  )
 }
 
 ## The 'weights' argument of a formula fit as written when it names columns of
-## the fit's data, kept on the data object as its "weights.argument" attribute:
-## a one-sided formula whose expression reads those columns from new rows alone
-## (freezeExpression), so that predict finds them in newdata and never in the
-## caller's frame. NULL where the weights name no column: a vector, a constant,
-## or a fit with no data to name columns.
+## the fit's data, kept in the data object's written slot: a one-sided formula
+## whose expression reads those columns from new rows alone (freezeExpression),
+## so that predict finds them in newdata and never in the caller's frame. NULL
+## where the weights name no column: a vector, a constant, or a fit with no data
+## to name columns.
 weightsArgumentFormula <- function(expr, env, dataNames) {
   # d$w reads a vector from an object, not a column of the data
   if (
@@ -1777,7 +1783,7 @@ evaluateOffsetExpression <- function(expr, data, env) {
 ## How an offset argument reads in a message: its expression, or a plain
 ## vector by its kind.
 describeOffsetArgument <- function(argument) {
-  text <- attr(argument, "written")
+  text <- argument$text
   if (is.null(text)) {
     return("a numeric vector")
   }
@@ -1804,8 +1810,9 @@ evaluateOffsetArgument <- function(argument, newdata) {
     as.data.frame(newdata)
   }
   n <- NROW(newdata)
+  formula <- argument$formula
   value <- tryCatch(
-    as.double(eval(argument[[2L]], data, environment(argument))),
+    as.double(eval(formula[[2L]], data, environment(formula))),
     error = function(e) NULL
   )
   if (is.null(value) || (length(value) != 1L && length(value) != n)) {
@@ -3537,7 +3544,7 @@ stateDataCuts <- function(data, counts, x = dataPredictors(data)) {
       )
     }
   )
-  attr(data, statedCountAttr) <- counts
+  data@written$n.cuts <- counts
   data
 }
 
@@ -4984,12 +4991,8 @@ dbartsData <- function(
       "frame"
     }
   }
-  if (!is.null(offsetArgument)) {
-    attr(result, "offset.argument") <- offsetArgument
-  }
-  if (!is.null(weightsArgument)) {
-    attr(result, "weights.argument") <- weightsArgument
-  }
+  result@written$offset <- offsetArgument
+  result@written$weights <- weightsArgument
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)
   }

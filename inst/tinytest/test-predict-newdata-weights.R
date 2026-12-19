@@ -86,7 +86,7 @@ expect_identical(
 )
 # a fit whose weights were a vector draws at weight 1 whatever newdata holds
 vectorFit <- quick(y ~ x1 + x2, d, weights = d$w)
-expect_null(attr(vectorFit$fit$data, "weights.argument"))
+expect_null(vectorFit$fit$data@written$weights)
 expect_identical(drawn(vectorFit, d), drawn(vectorFit, noColumn))
 callerWeights <- d$w
 callerFit <- quick(y ~ x1 + x2, d, weights = callerWeights)
@@ -331,8 +331,8 @@ viaDots <- wrapped(y ~ x1 + x2, d, weights = w)
 expect_identical(viaDots$yhat.train, direct$yhat.train)
 expect_identical(model.weights(model.frame(viaDots$fit$data)), d$w)
 expect_identical(
-  attr(viaDots$fit$data, "weights.argument"),
-  attr(direct$fit$data, "weights.argument")
+  viaDots$fit$data@written$weights,
+  direct$fit$data@written$weights
 )
 expect_identical(
   wrapped(y ~ x1 + x2, d, weights = w, n.thin = 1L)$yhat.train,
