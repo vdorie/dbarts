@@ -4911,6 +4911,38 @@ Under dec-B967 and board item data-internal-records-in-slots, on branch data-slo
 dec-B967 was shown with the statement that `print(s$data)` and `str(s$data)` show neither record, which is not so of slots; the maintainer was told on 2026-12-19 and ruled printing in dec-B971.
 Record: R/A_class.R, R/data.R, R/dataAccess.R and the files reading the records; inst/tinytest/test-data-slots.R; docs/design/basis-references.md; board item data-internal-records-in-slots. Marked: blank. See also: [dec-B967], [dec-B971], [dec-B972], [dec-B761], [dec-B686]. [dec-A616]
 
+**Approximate draws, slice S3 (fractional weights, the setters and the fresh latents after a change) built and reviewed: its calls since dec-A607**
+Under dec-B954, dec-B962, dec-B966, dec-B970 and dec-B973, board item approximate-distributions, on dbarts branch approximate-draws-s3 (tip 7a75a0a91, not merged, not pushed; the feature merges once, at the end). The slice's earlier calls are dec-A607's 18 to 34; its call 22 (`dbartsDrawLatents` kept whole counts) is undone here as dec-B568 rules. Built since: once a sampler is changed between sweeps every sweep draws every row's latent afresh, with `freshLatentsAfterChange` in `dbartsControl` turning that off; `dbartsDrawLatents` takes fractional weights and draws logistic and nbinom rows by the per-row rule a fit uses; a rejection draw whose proposal rounds to 0 ends; the proof's setter and Harris passages corrected; the help rewritten in short sentences. Process tier: changes draws; one engine review with three checks of fix rounds, READY with no fix owed. The four snapshot files and the equivalence trio are bitwise, nothing re-recorded. The calls, each with its alternative:
+1. [Builder] The setting is a logical in `dbartsControl` alone, not an argument of `bart`. The alternative was a character option.
+2. [Builder] A change is any row marked after the chain's first latent draw: `setState` and sweep hooks count, setters before the first sweep and the sweep's own marks do not. The alternative was a flag set by hand in each setter.
+3. [Builder] The record of a change is not part of the state, and is kept while the setting is off. The alternatives were to store it, or to record only while the setting is on.
+4. [Builder] `dbarts.h` is unchanged; C callers get the setting through the control. The alternative was a C field.
+5. [Orchestrator] A copy of a changed sampler forgets the change, and the help says so. The alternative was a copy that inherits it.
+6. [Reviewer, orchestrator] The order of updates is a sentence of the help. The alternative was to redraw latents inside setters, which draw nothing.
+7. [Builder] dec-B966's unsigned types are applied to the latent counts and the split's unit count only. The alternative was every signed count, left to board item engine-integer-types-uniform.
+8. [Builder] The help states the measured costs (18 and 110 times), not the figures quoted at the ruling. The alternative was the quoted ones.
+9. [Builder] R-loaded ASan covered the touched test files. The alternative was a full run of about an hour.
+10. [Builder] The baseline is named after the newest commit under src/. No alternative was stated.
+11. [Orchestrator] In `dbartsDrawLatents` the one-million cap stays and a weight of 0 is refused. No alternative was stated.
+12. [Orchestrator, builder] Its Polya-Gamma draws use a generator made for the call and seeded by one number from R's stream. No alternative was stated.
+13. [Reviewer, orchestrator] nbinom there follows the per-row rule too, which moves that function's draws. The alternative was to keep its sum of unit draws.
+14. [Reviewer] nbinom's shape there stays whole. The alternative was fractional shapes, which a sampler does not take.
+15. [Fix builder] Its warning on a draw made again says so. The alternative was the fits' wording, "kept their previous values", false here.
+16. [Fix builder] Its refusal reads "'weights' are observation counts: they must be positive". The alternative dropped "observation counts".
+17. [Fix builder, reviewer] A test-only argument of the internal `.Call`, reached through an unexported function, provokes close calls. The alternatives were no test of the redraw through R, or a separate entry point.
+18. [Fix builder, reviewer] The rejection draw returns the smallest double after its uniform is drawn, so no finished draw moves its stream. The alternative was the reviewer's return before it.
+19. [Reviewer, orchestrator] geweke-mc's reference draws are sums of weight-1 logistic draws, the part shared with the sampler stated in the file. The alternative was a unit draw written in R.
+20. [Reviewer] `simulatePolyaGammaShape` moved to the tests. The alternative was an unused function in the engine.
+21. [Fix builder] The seed's width is tested by 2,000 calls with no repeat, and variance bounds are four standard errors (0.08 at shape 1). The alternatives were to leave that mutant alive, and about three times the draws.
+22. [Fix builder] The test that a unit-shape draw equals the PG(1) draw bit for bit is dropped, trivial now. The alternative was to keep it.
+23. [Fix builder] The proof argues that the chain has period 1 from the classes of forests. The alternative was the single clause the reviewer asked for, which the builder found short of a whole forest.
+24. [Reviewer, fix builder] The proof and the code comment state the factor the Levy form adds to the acceptance chance (above 1 - 2^-21). The alternative was to leave both, no conclusion changing.
+25. [Fix builder] The referees' reports are copied into the proof's `reports/`. The alternative was to cite them in scratch.
+26. [Fix builder] The order of updates is stated in the two help pages, the control's help and NEWS, and the ten method strings point to `?dbartsSampler` for when off is safe. The alternatives were the two pages only, and the rule restated in each string.
+27. [Orchestrator] "The order of updates given above matters here too." follows the maintainer's text of dec-B973 as a sentence of its own. The alternative was the reviewer's "Besides the order above, two things must hold", which changes his words.
+28. [Fix builder, reviewer] The compiled code was gated one commit below the tip, which changed a test file only. The alternative was to run every gate again.
+Record: branch approximate-draws-s3, docs/plans/approximate-draws.md, docs/design/approximate-draws.md and its proof; board item approximate-distributions. Marked: blank. See also: [dec-A607], [dec-B568], [dec-B954], [dec-B962], [dec-B966], [dec-B970], [dec-B973]. [dec-A617]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
