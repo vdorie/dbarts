@@ -689,8 +689,8 @@ typedef enum { DBARTS_WEIGHTS_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_weights_type
 /// dbarts() resolves per family, beside the initializer's:
 ///   nodeScale  0.5 under GAUSSIAN, STUDENT and AFT; 3 under PROBIT, ORDINAL
 ///              and NBINOM; pi * sqrt(3) under LOGISTIC
-///   kIsDrawn   1 under PROBIT and LOGISTIC, with kPriorDf 1.5 and kPriorScale
-///              2, k then the starting value; 0 elsewhere
+///   kIsDrawn   1 under PROBIT, LOGISTIC and NBINOM, with kPriorDf 1.5 and
+///              kPriorScale 2, k then the starting value; 0 elsewhere
 ///   weightsType  FREQUENCY under LOGISTIC, NBINOM, PROBIT and ORDINAL
 ///
 /// The struct grows by appending fields, under these rules.
@@ -740,7 +740,8 @@ typedef struct dbarts_sampler_spec_t {
   const double* survivalStatus; ///< AFT: n of them, 1 an event, 0 censored
   const dbarts_predictor_source* xTest; ///< NULL or 0 rows for no test set
   const double* testOffset;     ///< one per test row, or NULL
-  uint32_t numCuts;             ///< the most cuts of every numeric column
+  uint32_t numCuts;             ///< the most cuts of every numeric column, 1
+                                ///< to 65533
   const uint32_t* maxNumCuts;   ///< p of them in numCuts' place, or NULL
   int useQuantiles;             ///< cut at quantiles rather than evenly
 
@@ -756,8 +757,10 @@ typedef struct dbarts_sampler_spec_t {
   double shape;           ///< NBINOM: positive fixes it, else estimated
 
   /* the leaf prior */
-  double k;           ///< the prior's sd is nodeScale over k
-  double nodeScale;
+  double k;           ///< the prior's sd of the whole fit is nodeScale over k
+  double nodeScale;   ///< under GAUSSIAN, STUDENT and AFT on the response
+                      ///< scaled to run from -0.5 to 0.5, elsewhere on the
+                      ///< latent one
   double namedSd;     ///< the prior's sd in the response's units in place of
                       ///< nodeScale over k, 0 for none
   int kIsDrawn;       ///< draw k under a chi prior, starting at k
@@ -768,12 +771,17 @@ typedef struct dbarts_sampler_spec_t {
   size_t numTrees;
   double base, power; ///< a node at depth d splits with probability
                       ///< base / (1 + d)^power
-  const double* splitProbabilities; ///< p of them, or NULL for equal ones
-  int useDart;            ///< draw them, under a Dirichlet prior
-  double dartA, dartB;    ///< read with useDart, as the four below
+  /// The probability of a split on each column: p of them, none negative, that
+  /// sum to 1 (to 1.5e-8), refused otherwise; NULL for equal ones.
+  const double* splitProbabilities;
+  /// Draw them instead, under a symmetric Dirichlet prior whose p parameters
+  /// sum to alpha, where alpha / (alpha + dartRho) has a Beta(dartA, dartB)
+  /// prior. The fields below are read with it.
+  int useDart;
+  double dartA, dartB;    ///< a smaller dartA favors fewer columns
   double dartRho;         ///< 0 for p
-  double dartAlpha;
-  int dartUpdateAlpha;
+  double dartAlpha;       ///< alpha, or where dartUpdateAlpha its first value
+  int dartUpdateAlpha;    ///< draw alpha
   size_t dartUpdateDelay; ///< iterations before the first draw of them
 
   /* the run */
@@ -783,7 +791,8 @@ typedef struct dbarts_sampler_spec_t {
   int keepTrees;
   size_t numSamplesToStore; ///< draws of trees kept a chain, with keepTrees
   int verbose;
-  size_t printEvery;        ///< with verbose, kept iterations between lines
+  size_t printEvery;        ///< with verbose, kept iterations between lines; at
+                            ///< least 1 even without it
   int singlePrecisionResidual; ///< GAUSSIAN only
   /// Either hasSeed with seed, every value of which is valid and from which
   /// each chain's own is drawn, or chainSeeds, numChains of them used as they
@@ -792,10 +801,20 @@ typedef struct dbarts_sampler_spec_t {
   uint32_t seed;
   const uint32_t* chainSeeds;
 
-  /* the engine's limits; only the first changes the draws */
+  /* the engine's limits: the first changes what is proposed, the middle two
+     the time alone, and the last the time, the memory and the rounding */
+  /// A forest grown from its roots tries every way of splitting a categorical
+  /// column's levels in two where at most this many, 2 to 30, reach the node,
+  /// and past it only the cuts of those levels sorted by their means.
   size_t categoricalExhaustiveCap;
+  /// Test rows at which a chain shares their fitting among its threads, 0 for
+  /// any number.
   size_t testFitParallelCutoff;
+  /// Rows times trees times draws at which a prediction is shared among the
+  /// threads, 0 for the initializer's.
   size_t predictParallelCutoff;
+  /// The fraction of nonzero values, 0 to 1, at or below which a compressed
+  /// sparse column of x is kept sparse.
   double sparseDensityThreshold;
   /* 1.0-0 field boundary: every future append goes below this line, never
      above, and bumps DBARTS_C_API_MINOR after 1.0-0. The struct ends on a
