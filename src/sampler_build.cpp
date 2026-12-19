@@ -256,8 +256,8 @@ const char* refusedAmplitudeFamilyReason(bartcore::ResponseFamily family) {
     return "an AFT (survival) response: it draws sigma, which the coupling "
            "pins, and its censoring status reaches no K-forest creation path";
   case bartcore::ResponseFamily::ordinal:
-    return "an ordinal response: its threshold block is not shown to interleave "
-           "with the amplitude block";
+    return "an ordinal response: its threshold block is not shown to "
+           "interleave with the amplitude block";
   case bartcore::ResponseFamily::nbinom:
     return "a count (nbinom) response: its shape block is not shown to "
            "interleave with the amplitude block";

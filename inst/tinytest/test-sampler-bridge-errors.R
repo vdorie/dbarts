@@ -113,8 +113,12 @@ rm(value)
 
 # a creation from objects whose slots were written by hand is refused before a
 # seed is drawn, so R's stream is where set.seed left it
-refusedCreation <- function(data = list(), control = list()) {
-  objects <- list(sampler$control, sampler$model, sampler$data)
+refusedCreation <- function(
+  data = list(),
+  control = list(),
+  from = sampler
+) {
+  objects <- list(from$control, from$model, from$data)
   for (slot in names(control)) {
     attr(objects[[1L]], slot) <- control[[slot]]
   }
@@ -161,6 +165,34 @@ expect_identical(
       "the training column had none, so no rule routes them"
     ),
     unmoved
+  )
+)
+# the parse's own words come ahead of the build's for the same value
+unresolved <- refusedCreation(data = list(sigma = NA_real_))
+expect_true(startsWith(
+  unresolved[[1L]],
+  "sampler creation: a gaussian or aft sampler calibrates its residual variance"
+))
+expect_identical(unresolved[[2L]], unmoved)
+rm(unresolved)
+# a refusal only the finished sampler can give comes in its own words too
+expect_identical(
+  refusedCreation(
+    control = list(
+      proposal.probs = c(
+        birth_death = 0.5,
+        swap = 0,
+        change = 0.5,
+        perturb = 0,
+        rule_gibbs = 0,
+        birth = 0.5
+      )
+    ),
+    from = dbarts(x, y, control = control, n.trees = 10L, monotone = c(1, 0))
+  )[[1L]],
+  paste(
+    "a monotone sampler proposes only birth and death moves: 'proposal.probs'",
+    "must give swap, change, perturb and rule_gibbs zero probability"
   )
 )
 rm(refusedCreation, unmoved)

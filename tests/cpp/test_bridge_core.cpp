@@ -704,6 +704,12 @@ void testSpecCoverage(const Samplers& samplers) {
         "spec coverage: numCategories");
   check(optionsOf(DBARTS_FAMILY_AFT, [](auto&) {}).survivalStatus != nullptr,
         "spec coverage: survivalStatus");
+  const std::vector<double> four(n, 4.0);
+  check(optionsOf(DBARTS_FAMILY_LOGISTIC, [](auto&) {}).trials == nullptr &&
+          optionsOf(DBARTS_FAMILY_LOGISTIC, [&](auto& s) {
+            s.trials = four.data();
+          }).trials != nullptr,
+        "spec coverage: trials");
   auto readingOf = [&](int code, int type) {
     return optionsOf(code, [type](auto& s) { s.weightsType = type; })
       .weightsReading;
