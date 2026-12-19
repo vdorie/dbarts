@@ -4943,6 +4943,27 @@ Under dec-B954, dec-B962, dec-B966, dec-B970 and dec-B973, board item approximat
 28. [Fix builder, reviewer] The compiled code was gated one commit below the tip, which changed a test file only. The alternative was to run every gate again.
 Record: branch approximate-draws-s3, docs/plans/approximate-draws.md, docs/design/approximate-draws.md and its proof; board item approximate-distributions. Marked: blank. See also: [dec-A607], [dec-B568], [dec-B954], [dec-B962], [dec-B966], [dec-B970], [dec-B973]. [dec-A617]
 
+**Host-neutral engine, slice S2a (shared refusals thrown as an exception, the bridge header split, one translate stage) built and reviewed: its calls**
+Board item host-neutral-engine, on branch host-neutral-engine (S2a's tip d4fff8955, not merged; the feature merges once, at S3, dec-B494). Process tier: engine, bit for bit; one engine review, READY after two sentences that slice S2b took as its first commit. The calls, under their numbers in the plan's Calls made:
+70. [Orchestrator] A refusal passes the flat API's guard with its own text, no entry name added. The alternatives were to move the name into the guard alone, which changes R's words, or to keep the flat file's validators on R's error call until S3.
+71. [Reviewer] No counter of the unwind bodies. The alternative was a test hook in every build that nothing reads.
+72. [Builder] `translateSource` publishes a sparse triple as given. The alternative was to drop one no column names, hiding it from the parse's checks.
+73. [Builder] A hand-written sparse container past 65,535 levels with a reference code past it is refused, where main wrapped the code round. The alternative was the wrap.
+74. [Builder] A refusal of something the sampler can never do is UNSUPPORTED, every other INVALID_ARGUMENT. The alternative was to leave the split to S3.
+75. [Reviewer, orchestrator] A test frame of no rows with a dense factor beside a sparse numeric column is taken by the two test setters, as creation took it. The alternative was main's refusal, whose message names a leaf covariate the sampler does not have.
+Record: branch host-neutral-engine, docs/plans/host-neutral-engine.md, Calls made 70 to 75. Marked: blank. See also: [dec-B494], [dec-B902], [dec-B949]. [dec-A618]
+
+**The orchestrator's calls of 2026-12-19 outside the landed items' own entries**
+1. frame-live-after-c-setters and data-internal-records-in-slots landed as one stack by pull request 107. Pull request 106, the first alone, had passed nine of its ten owed checks when its macOS package check reached the 45-minute limit, and the merge script refuses such a head for good. The job never answered the cancel and closed 10 minutes late, where 14 earlier timeouts closed within 20 seconds; a second attempt passed in 11 minutes; the whole suite ran six times on arm64 macOS in 290 to 301 seconds each, no hang. Every owed check passed on the stack's head. The alternative was to hold both until the cause was proven. The cost is that a lost runner is inferred, not shown. dec-A281 did the same.
+2. Host-neutral engine's S2a was built on main, ahead of sampler-core-and-family-records, and S2b without that item's first three slices, which are not built. The alternative was to build them first.
+3. masked-creation-sigest was built without a plan and critique of its own, dec-B296 stating the rule: its builder wrote a table of the routes first and an engine review followed. The alternative was the full process.
+4. The independent check of the integrated-out membership step in approximate draws' S3 was the engine reviewer's. The alternative was a referee of its own.
+5. The line limit of data-internal-records-in-slots was raised from 150 to 330 when the inventory found twelve kinds of record. The alternative was a second item.
+6. dbarts-x86 was used for builds and checks alongside the laptop, as the maintainer offered that day.
+7. After s4b-far-start-cross-host's measurement (a chain started at init_r 10 stays stuck in 5 of 100 fits on arm64 and 6 of 100 on x86, none at the default start), its test is left as it is until the maintainer decides on a sampling move that would cure the main cause. The alternative was to narrow the test now to the two quantities its subject governs.
+8. The plan's recheck of approximate draws' S4 ran beside S3's last fix round, before the wind-down; its findings go to S4's brief. The alternative was to wait for S3.
+Record: dbarts pull requests 106 and 107; scratch/frame-live/hang/, scratch/far-start/, scratch/apx-s4-prep/. Marked: blank. See also: [dec-A281], [dec-B494], [dec-B296]. [dec-A619]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
