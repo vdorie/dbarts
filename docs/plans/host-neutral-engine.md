@@ -1607,6 +1607,19 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     refusal a flat entry raises would have changed. Alternatives: drop the name from the validators' text and let the
     guards add it, which changes R's words, the .Call guard having no label to add; or leave the flat validators on
     `Rf_error` until S3, which keeps the shared code on R and undoes the split this slice makes.
+71. (2026-12-19, S2a) The unwind-body counter of mutant 6 is in every build, an int on R's thread beside the test hooks the
+    bridge already registers. Alternative: a build flag, which would leave the shipped build's scopes unread.
+72. (2026-12-19, S2a) `translateSource` publishes a CSC triple as it was given, with no `columns` argument, since no caller
+    asks for a subset; the flat wrapper drops a triple no column names, so an old caller's unused pointers reach the engine
+    as before. Alternative: the stage drops it, which would hide a sparse part from the R parse's own checks.
+73. (2026-12-19, S2a) The level-count ceiling check runs before a sparse factor's reference codes are resolved, so "supports
+    at most" stays the text a user meets. One input reads differently, a container written by hand that declares more
+    than 65535 levels and a reference code past 65535: the 16-bit code wrapped round, so the container was accepted under
+    another reference or refused as holding no existing code, and the stage now refuses it as past the limit. Every route
+    that builds a container matches its levels to the sampler's first. Alternative: keep the wrap.
+74. (2026-12-19, S2a) A multi-forest, pinned-sigma, undefined-test-fit or fixed-weight refusal is UNSUPPORTED, the sampler
+    never able to do it; every other shared refusal is INVALID_ARGUMENT. No route reads the status before S3. Alternative:
+    leave the split to S3, with every validator's status then revisited.
 
 ## Open calls
 
@@ -1689,6 +1702,16 @@ rchk-findings lands); the x86 leg.
 
 Budget (2026-12-13, after the seventh critique): ~520 lines (the throw replaces the wrapping; the split and the move are as
 before; the recount table in place of about 80 lines of pins). Agent ~8.5, review ~4.5, gates ~3.5: ~16.5 hours.
+
+As built (2026-12-19, on main 965322459). The R-free core is bridge_core.hpp with bridge_core.cpp, beside refusal.hpp's
+[`Refusal`](../../src/refusal.hpp): the holder, its registered hooks, the twenty-two validators, the checks a predictor view
+meets and the one `translateSource`, which turns a [`PredictorDescription`](../../src/bridge_core.hpp) (the shipped source's
+fields plus `denseChannels`) into the engine's view. tests/cpp compiles both with no R include path
+(`bridge-core-standalone`) and runs them as the suite "bridge". The flat file keeps a wrapper that reads the shipped struct
+and owns what a transient R allocation held; the R parse of creation, setData, test data and mixed or sparse replacement
+predictors fills a description. A plain numeric matrix handed to predict or to a setter has one block and nothing declared,
+so it keeps `densePredictorSource`. [`unwindProtect`](../../src/R_interface_bartcore.cpp) counts the bodies it holds, the
+counter mutant 6 asks for. dbarts.h is untouched. Calls made 70 to 74.
 
 ### S2b: the plain-C specification (bridge)
 
@@ -1984,9 +2007,10 @@ its review and are recorded as run:
    form, a context catch prefixing a refusal, cannot be built: no validator runs under such a catch.)
 6. S2a (revised after the seventh critique; its seed-pin half dropped, no validator running inside a bracket):
    `callRaisingExceptions` removed from one `unwindProtect` body that calls a validator - the thrown refusal crosses R's frame (on arm64 macOS silently, the
-   critic's probe: the cleanup never runs), caught by LeakSanitizer on the x86 leg and by a test-build counter of
-   `unwindProtect` cleanups against bodies entered, read by a tinytest hook, on every host.
-7. S2a: a dense column read in the block its kind selects instead of through the channels - consumer.c's packed-blocks arm.
+   critic's probe: the cleanup never runs), caught by LeakSanitizer on the x86 leg and by a counter of the bodies
+   `unwindProtect` holds, read by test-bridge-exceptions.R through a hook, on every host.
+7. S2a: a dense column read in the block its kind selects instead of through the channels - tests/cpp's translate unit and
+   the mixed-container tests; consumer.c's packed-blocks arm once S3 ships the field.
 8. S2b: one spec field (perturbProbability) not copied into the options - the field coverage suite, and the perturb scenario.
 9. S2b: `chainSeeds` ignored in favor of `seed` - every unseeded tinytest snapshot and the C-versus-R identity arm.
 10. S2b: one R-worded refusal moved behind the spec fill, reworded by the shared stage - its tinytest pin.
@@ -2017,8 +2041,9 @@ its review and are recorded as run:
 32. S2b: a non-NULL `trials` accepted off LOGISTIC - a tests/cpp unit of the build stage (S2b) and consumer.c's trials refusal
     arm (S3).
 33. S2a (revised 2026-12-13 and after the seventh critique): `refuseCountOverCap` throwing a plain `std::runtime_error`
-    instead of a `Refusal` - the flat route's status arm (FAILED where INVALID_ARGUMENT is read), so it is S3's to kill;
-    on the R route before S3 the mutant is equivalent, `callRaisingExceptions` raising `what()` either way.
+    instead of a `Refusal` - tests/cpp's suite "bridge" (2026-12-19: since call 70 the flat route shows it before S3 too,
+    the entry's name printed twice), and from S3 the flat route's status arm (FAILED where INVALID_ARGUMENT is read); on
+    the R route the mutant is equivalent, `callRaisingExceptions` raising `what()` either way.
 34. S3: `usesVarianceForest` answering `usesDart` - test-capi.R's variance-forest arm (critique amendment 1's mutant, moved
     to the field).
 35. S3: `usesStudentResidual` reading `carriesShape` - the Student-t arm and the nbinom arm, against the preset
