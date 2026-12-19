@@ -456,18 +456,25 @@ for (drawCall in ownStreamCalls) {
 }
 
 # an nbinom row is the logistic row of weight y + r at the log-odds
-# fit - log(r), bit for bit: below, at and past the |psi| from which a row is
-# drawn whole rather than as units
+# fit + offset - log(r), bit for bit, on both sides of the |psi| past which a
+# row is drawn whole rather than as units
 nbFit <- c(0, 0.4, -2, 3, 14, -12)
+nbOffset <- c(0.5, -0.25, 1, 0, -1, 2)
 nbCount <- c(0, 3, 40, 1, 2, 5)
 set.seed(83L)
-nbDraws <- dbartsDrawLatents("nbinom", nbFit, nbCount, shape = 3)
+nbDraws <- dbartsDrawLatents(
+  "nbinom",
+  nbFit,
+  nbCount,
+  offset = nbOffset,
+  shape = 3
+)
 set.seed(83L)
 expect_identical(
   nbDraws,
   dbartsDrawLatents(
     "logistic",
-    nbFit - log(3),
+    nbFit + nbOffset - log(3),
     rep(1, 6L),
     weights = nbCount + 3
   )
