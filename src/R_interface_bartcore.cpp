@@ -495,6 +495,12 @@ SEXP slotOrNull(SEXP object, const char* name) {
 #define REPROTECT_SLOT(target, parent, name, index) \
   REPROTECT((target) = Rf_getAttrib((parent), Rf_install(name)), (index))
 
+/// The closures unwindProtect holds: none once every call has returned or
+/// raised, unless an exception passed R_UnwindProtect's frame, which abandons
+/// the closure there without a word on a platform whose C frames unwind. R's
+/// thread alone.
+int liveUnwindBodies = 0;
+
 /// Runs \p body and frees what it captures by value however the body ends.
 ///
 /// An R error longjmps past C++ destructors, so an owner (a std::vector, a
@@ -527,11 +533,15 @@ SEXP unwindProtect(Body body) {
   // longjmp on OOM, and a copy made first would leak past that jump
   SEXP continuation = PROTECT(R_MakeUnwindCont());
   Body* held = new Body(std::move(body));
+  ++liveUnwindBodies;
   SEXP result = R_UnwindProtect(
     [](void* p) -> SEXP {
       return callRaisingExceptions(*static_cast<Body*>(p));
     }, held,
-    [](void* p, Rboolean) { delete static_cast<Body*>(p); }, held,
+    [](void* p, Rboolean) {
+      delete static_cast<Body*>(p);
+      --liveUnwindBodies;
+    }, held,
     continuation);
   UNPROTECT(1);
   return result;
@@ -6094,6 +6104,12 @@ SEXP bartcore_setTestStoreHooks(SEXP failNextBuildExpr) {
   bartcore::testStoreHooks().failNextBuild.store(
     Rf_asLogical(failNextBuildExpr) == TRUE);
   return R_NilValue;
+}
+
+// Test hook, unexported: the closures unwindProtect still holds, 0 wherever
+// every one has been freed.
+SEXP bartcore_countLiveUnwindBodies() {
+  return Rf_ScalarInteger(liveUnwindBodies);
 }
 
 // Test hook, unexported: arms the sweep check to report \p quantity, one of
