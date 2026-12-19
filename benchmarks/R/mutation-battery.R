@@ -1047,7 +1047,7 @@ mutations <- c(
     ),
     r3(
       "m82",
-      "src/R_interface_bartcore.cpp",
+      "src/bridge_core.cpp",
       "y[i] != std::floor(y[i]) || y[i] < 1.0 ||",
       "y[i] != std::floor(y[i]) || y[i] < 0.0 ||",
       kTests("test-ordinal.R", "test-sampler-bridge-errors.R"),
@@ -1055,7 +1055,7 @@ mutations <- c(
     ),
     r3(
       "m83",
-      "src/R_interface_bartcore.cpp",
+      "src/bridge_core.cpp",
       "if (!std::isfinite(y[i]) || y[i] < 0.0 || y[i] != std::floor(y[i]))",
       "if (!std::isfinite(y[i]) || y[i] < 0.0)",
       kTests("test-nbinom.R", "test-sampler-bridge-errors.R"),
@@ -1063,7 +1063,7 @@ mutations <- c(
     ),
     r3(
       "m84",
-      "src/R_interface_bartcore.cpp",
+      "src/bridge_core.cpp",
       "if (active[i] != 0.0 && active[i] != 1.0)",
       "if (active[i] != 0.0 && active[i] > 1.0)",
       kTests("test-active-rows-pins.R", "test-sampler-bridge-errors.R"),
