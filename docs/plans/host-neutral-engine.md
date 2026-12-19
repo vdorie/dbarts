@@ -83,7 +83,7 @@ the fix round unless the fixes change engine behavior. Tier "Changes draws" for 
 meant to move a draw, but every creation route and every flat entry is rewritten, and the gates are the draw-changing tier's.
 rng: neutral, bit for bit, on the R build: the equivalence trio, the four snapshot files, tests/cpp and the full tinytest suite
 do not move against the baselines benchmarks/baselines/MANIFEST names at the branch's base (at 0db6eb9cb the
-equivalence baseline re-recorded for gp-leaf-k-zero, dec-A548, and any later records), and no R message changes. The standalone build is new; its math is bitwise equal to Rmath on the reference host and within a relative
+equivalence baseline re-recorded for gp-leaf-k-zero, dec-A548, and any later records), and no R message changes but at the two inputs of calls 73 and 75. The standalone build is new; its math is bitwise equal to Rmath on the reference host and within a relative
 floor elsewhere; see [RNG class](#rng-class).
 window: before the 1.0-0 submission (dec-B85: "post merging into main, but before 1.0 since it might change a number of packages
 and is an interface change"). Two features. S1 (build-time math and printing) LANDED on main 2026-11-03. The main feature
@@ -168,7 +168,7 @@ results as draws. So both are rebuilt from source.
 
 The engine, the support libraries and the flat C entry file compile and run with no R header and no R library: a tests/cpp
 recipe builds them into a plain C consumer that creates, runs, predicts, reads sigma and the sampler's facts and refuses through
-statuses alone, and no R symbol is in its binary. Under R every draw, every message and every printed line is what main produces at the base of each
+statuses alone, and no R symbol is in its binary. Under R every draw, every message (but at the two inputs of Calls made, 73 and 75) and every printed line is what main produces at the base of each
 branch. Every creation route, R's and the new flat one, fills one plain-C specification and passes one translate-and-validate
 stage. Every flat entry that can fail returns a `dbarts_status`, its message readable on the calling thread. stan4bart and
 treatSens build against the new header and pass their suites.
@@ -1179,9 +1179,10 @@ source change in either consumer unless the header's text changes a call.
 
 ## Refusals
 
-R's words do not change: every refusal an R user can reach is raised by the R parse before the spec is filled, or by the shared
-stage with the text it has today, and the tinytest pins hold them. New words reach a C caller of `dbarts_sampler_create` or
-`dbarts_sampler_spec_init` only, read back through `dbarts_lastErrorMessage`, each prefixed with the entry's name (R7):
+R's words do not change: every refusal an R user can reach is raised by the R parse before the spec is filled, or by the
+shared stage with the text it has today, and the tinytest pins hold them. Two inputs S2a answers differently than main are
+calls 73 and 75. New words reach a C caller of `dbarts_sampler_create` or `dbarts_sampler_spec_init` only, read back through
+`dbarts_lastErrorMessage`, each prefixed with the entry's name (R7):
 
 - `spec is NULL`; `spec.structSize is 0 - set it to sizeof(dbarts_sampler_spec) (e.g. dbarts_sampler_spec s =
   DBARTS_SAMPLER_SPEC_INIT, or dbarts_sampler_spec_init(&s, sizeof s))`; `structSize %zu is smaller than any dbarts_sampler_spec`;
@@ -1607,8 +1608,10 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     refusal a flat entry raises would have changed. Alternatives: drop the name from the validators' text and let the
     guards add it, which changes R's words, the .Call guard having no label to add; or leave the flat validators on
     `Rf_error` until S3, which keeps the shared code on R and undoes the split this slice makes.
-71. (2026-12-19, S2a) The unwind-body counter of mutant 6 is in every build, an int on R's thread beside the test hooks the
-    bridge already registers. Alternative: a build flag, which would leave the shipped build's scopes unread.
+71. (2026-12-19, S2a, revised after its engine review) No counter of the bodies `unwindProtect` holds. Mutant 6 crashes R
+    on arm64 macOS and on x86 Linux as it raises the refusal, so the crash is the sign and a counter is never read.
+    Alternative: the counter, a hook in every build for a platform whose R frames let an exception through silently, of
+    which none was found.
 72. (2026-12-19, S2a) `translateSource` publishes a CSC triple as it was given, with no `columns` argument, since no caller
     asks for a subset; the flat wrapper drops a triple no column names, so an old caller's unused pointers reach the engine
     as before. Alternative: the stage drops it, which would hide a sparse part from the R parse's own checks.
@@ -1616,10 +1619,16 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     at most" stays the text a user meets. One input reads differently, a container written by hand that declares more
     than 65535 levels and a reference code past 65535: the 16-bit code wrapped round, so the container was accepted under
     another reference or refused as holding no existing code, and the stage now refuses it as past the limit. Every route
-    that builds a container matches its levels to the sampler's first. Alternative: keep the wrap.
+    that builds a container matches its levels to the sampler's first. Alternative: keep the wrap. The text is pinned in
+    test-sparse-factor.R.
 74. (2026-12-19, S2a) A multi-forest, pinned-sigma, undefined-test-fit or fixed-weight refusal is UNSUPPORTED, the sampler
     never able to do it; every other shared refusal is INVALID_ARGUMENT. No route reads the status before S3. Alternative:
     leave the split to S3, with every validator's status then revisited.
+75. (2026-12-19, S2a's engine review) A test frame of no rows with a dense factor beside a sparse numeric column is taken,
+    as every other frame of no rows is, by `$setTestPredictor`, `$setTestPredictorAndOffset` and creation's `test`; the
+    next run has no test fits. Main refused that one shape with "a leaf covariate column cannot be a sparse test column",
+    wrongly, the sampler having no leaf covariate. Pinned in test-sparse-factor-frames.R. Alternative: restore main's
+    refusal.
 
 ## Open calls
 
@@ -1710,8 +1719,9 @@ fields plus `denseChannels`) into the engine's view. tests/cpp compiles both wit
 (`bridge-core-standalone`) and runs them as the suite "bridge". The flat file keeps a wrapper that reads the shipped struct
 and owns what a transient R allocation held; the R parse of creation, setData, test data and mixed or sparse replacement
 predictors fills a description. A plain numeric matrix handed to predict or to a setter has one block and nothing declared,
-so it keeps `densePredictorSource`. [`unwindProtect`](../../src/R_interface_bartcore.cpp) counts the bodies it holds, the
-counter mutant 6 asks for. dbarts.h is untouched. Calls made 70 to 74.
+so it keeps `densePredictorSource`. `translateSource` checks no row count: every S2a caller takes the count from the source,
+as the 1.0 spec does, which carries no other; an entry of S3's that gains a count of its own adds the check. dbarts.h is
+untouched. Calls made 70 to 75.
 
 ### S2b: the plain-C specification (bridge)
 
@@ -2007,10 +2017,8 @@ its review and are recorded as run:
    form, a context catch prefixing a refusal, cannot be built: no validator runs under such a catch.)
 6. S2a (revised after the seventh critique; its seed-pin half dropped, no validator running inside a bracket):
    `callRaisingExceptions` removed from one `unwindProtect` body that calls a validator - the thrown refusal crosses R's frame (on arm64 macOS silently, the
-   critic's probe: the cleanup never runs), caught by LeakSanitizer on the x86 leg and by a counter of the bodies
-   `unwindProtect` holds, read by test-bridge-exceptions.R through a hook, on every host.
-   As run 2026-12-19, on arm64 macOS and on x86 Linux: not silent on either, R crashing as it raises the refusal, so
-   test-bridge-exceptions.R dies before the counter is read; the counter speaks only where the crossed frame survives.
+   critic's probe: the cleanup never runs), caught by test-bridge-exceptions.R. As run 2026-12-19, on arm64 macOS and
+   on x86 Linux: not silent on either, R crashing as it raises the refusal, which is the sign (Calls made, 71).
 7. S2a: a dense column read in the block its kind selects instead of through the channels - tests/cpp's translate unit and
    the mixed-container tests; consumer.c's packed-blocks arm once S3 ships the field.
 8. S2b: one spec field (perturbProbability) not copied into the options - the field coverage suite, and the perturb scenario.
