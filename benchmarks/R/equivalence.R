@@ -1527,6 +1527,24 @@ makeScenarios <- function() {
     )
   )
 
+  # logistic family with fractional count weights from 0.2 to 3.5: a row of
+  # shape below 1 is drawn by one rejection draw, and one above by the sum of
+  # its whole units and one rejection draw of its fraction
+  set.seed(5153L)
+  x <- matrix(runif(600L * 10L), 600L)
+  result$wtlogisticfrac <- list(
+    x = x,
+    y = rbinom(600L, 1L, plogis(scale(friedman(x)))),
+    weights = runif(600L, 0.2, 3.5),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    samplerApi = TRUE,
+    samplerArgs = list(
+      family = "logistic",
+      leaf.prior = dbarts:::normal(dbarts:::chi(1.5, Inf))
+    )
+  )
+
   result
 }
 

@@ -96,4 +96,4 @@ jobs:
       - name: Run the statistical equivalence gate
         run: |
           Rscript benchmarks/R/equivalence.R compare \
-            benchmarks/baselines/equivalence-17ef0de8.rds --strict-coverage
+            benchmarks/baselines/equivalence-ad0edeeb.rds --strict-coverage
