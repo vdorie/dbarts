@@ -123,7 +123,7 @@ expectSameData <- function(pair, info) {
   expect_true(identical(frameOf(pair$flat), frameOf(pair$r)), info = info)
 }
 
-for (shape in names(makers)) {
+checkShape <- function(shape) {
   pair <- pairOf(shape)
   start <- dbarts:::dataResponse(pair$r$data)
   rows <- length(start)
@@ -186,11 +186,17 @@ for (shape in names(makers)) {
   }
   expect_null(model.offset(model.frame(pair$flat$data)), info = info("none"))
   expect_identical(drawsOf(pair$flat), drawsOf(pair$r), info = info("live"))
+  "checked"
 }
-rm(start, rows, values, offsets, scales, info, status, loaded, copies)
+for (shape in names(makers)) {
+  expect_identical(
+    tryCatch(checkShape(shape), error = conditionMessage),
+    "checked",
+    info = shape
+  )
+}
 
-# an ordinal response shows its categories, and one written as a factor of two
-# the 0s and 1s a set through R leaves
+# an ordinal response shows its categories counted from 1, as R counts them
 pair <- pairOf("ordinal")
 setBoth(pair, "ordinal", "response", rev(as.double(d$grade)), FALSE)
 expect_identical(
@@ -294,7 +300,10 @@ for (door in names(between)) {
       lapply(model.frame(s$data), identity)
     })
     expect_identical(sort(names(frames$flat)), sort(names(frames$r)))
-    expect_identical(frames$flat[names(frames$r)], frames$r, info = door)
+    expect_true(
+      identical(frames$flat[names(frames$r)], frames$r),
+      info = door
+    )
     expect_identical(
       dbarts:::dataResponseRange(samplers$flat$data),
       dbarts:::dataResponseRange(samplers$r$data),
