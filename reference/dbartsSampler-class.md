@@ -2151,6 +2151,10 @@ wrappers this class's methods delegate to are internal to the package
 and unexported, so a consumer below this reference class has `dbarts.h`
 and nothing else.
 
+A response or an offset that compiled code sets through `dbarts.h` is in
+`data`, in a copy and in a save made after `storeState()`, as one set by
+`setResponse` or `setOffset` is.
+
 Through `dbarts.h` a compiled consumer may also register a sweep hook
 (`dbarts_sampler_setSweepHook`) that sets each chain's own offset and
 sigma before every sweep of a run that header makes. Those per-chain

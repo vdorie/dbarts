@@ -485,8 +485,20 @@ data
 #> Slot "status":
 #> NULL
 #> 
+#> Slot "time":
+#> NULL
+#> 
+#> Slot "survival":
+#> NULL
+#> 
+#> Slot "ordinal.codes":
+#> [1] FALSE
+#> 
 #> Slot "useQuantiles":
 #> [1] NA
+#> 
+#> Slot "written":
+#> NULL
 #> 
 #> Slot "testUsesRegularOffset":
 #> [1] NA
@@ -560,6 +572,15 @@ data
 #> Slot "model.frame":
 #> NULL
 #> 
+#> Slot "layout":
+#> NULL
+#> 
+#> Slot "term.templates":
+#> NULL
+#> 
+#> Slot "sparse.from.indicators":
+#> [1] FALSE
+#> 
 #> Slot "x.sparse":
 #> NULL
 #> 
@@ -581,7 +602,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x564dbf053f78>
+#> <environment: 0x55e292fc26d0>
 #> 
 #> $weights
 #> NULL
