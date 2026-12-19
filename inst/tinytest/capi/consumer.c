@@ -103,6 +103,11 @@ static dbarts_predictor_source sourceFromList(SEXP spec) {
   dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
   SEXP element;
 
+  /* a caller who skips DBARTS_PREDICTOR_SOURCE_INIT leaves structSize 0 */
+  element = getElement(spec, "structSize");
+  if (!Rf_isNull(element))
+    source.structSize = (size_t) Rf_asInteger(element);
+
   source.numRows = (size_t) Rf_asInteger(getElement(spec, "numRows"));
   source.numColumns = (size_t) Rf_asInteger(getElement(spec, "numColumns"));
 
@@ -719,18 +724,21 @@ static dbarts_predictor_source denseSource(SEXP xExpr) {
 
 /* the predict wrappers hand back NULL on a capability 0, the shape
  * capi_get_latents already has: the buffer is untouched there, so returning it
- * would report uninitialized memory as fits */
+ * would report uninitialized memory as fits. A NULL spec is a NULL source,
+ * which the entry must refuse before it reads one. */
 SEXP capi_predict_source(SEXP ptrExpr, SEXP specExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  dbarts_predictor_source source = sourceFromList(specExpr);
+  int isGiven = !Rf_isNull(specExpr);
+  dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
+  if (isGiven) source = sourceFromList(specExpr);
   size_t saved = dbarts_sampler_numSavedSamples(sampler);
   size_t numSamples = saved > 0 ? saved : 1;
   size_t length =
     source.numRows * numSamples * dbarts_sampler_numChains(sampler);
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int predicted = dbarts_sampler_predict(sampler, &source, NULL, 0,
-                                         REAL(result));
+  int predicted = dbarts_sampler_predict(sampler, isGiven ? &source : NULL,
+                                         NULL, 0, REAL(result));
   UNPROTECT(1);
   return predicted ? result : R_NilValue;
 }

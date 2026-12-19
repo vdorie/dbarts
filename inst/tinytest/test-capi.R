@@ -1146,6 +1146,61 @@ expect_error(
   "names no denseValues"
 )
 
+# an ORDERED factor's codes come from the same channel, though its column
+# splits on order and is stored as a numeric one is: the code channel is chosen
+# by the column being a factor, not by the rule it splits on. The dense block
+# holds other codes for it, so a source read there answers differently
+frameOrdered <- data.frame(
+  x1 = frameSrc$x1,
+  f = factor(labelsSrc, levels = levelsSrc, ordered = TRUE)
+)
+specOrdered <- dbarts(frameOrdered, ySrc, control = controlSrc, n.trees = 20L)
+ptrOrdered <- specOrdered$getPointer()
+CALL("capi_set_tree_storage", ptrOrdered, TRUE, 4L)
+invisible(CALL("capi_run", ptrOrdered, 20L, 4L, FALSE, FALSE))
+predOrdered <- CALL("capi_predict", ptrOrdered, denseTestSrc, NULL)
+misleading <- c(x1TestSrc, 2 - codesTestSrc)
+expect_false(identical(
+  CALL(
+    "capi_predict_source",
+    ptrOrdered,
+    makeSource(nTestSrc, 2L, dense = misleading)
+  ),
+  predOrdered
+))
+expect_identical(
+  CALL(
+    "capi_predict_source",
+    ptrOrdered,
+    makeSource(
+      nTestSrc,
+      2L,
+      dense = misleading,
+      codes = c(rep(0L, nTestSrc), codesIntSrc)
+    )
+  ),
+  predOrdered
+)
+rm(frameOrdered, specOrdered, ptrOrdered, predOrdered, misleading)
+
+# no source, and a source whose size was never set, are refused before either
+# is read
+expect_identical(
+  tryCatch(CALL("capi_predict_source", ptrSrc, NULL), error = conditionMessage),
+  "dbarts_sampler_predict: the predictor source cannot be NULL"
+)
+expect_identical(
+  tryCatch(
+    CALL("capi_predict_source", ptrSrc, c(srcNoCodes, structSize = 0L)),
+    error = conditionMessage
+  ),
+  paste0(
+    "dbarts_sampler_predict: source.structSize is 0 - set it to ",
+    "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x = ",
+    "DBARTS_PREDICTOR_SOURCE_INIT)"
+  )
+)
+
 # and the code block declares its own extent, so an index past it is refused
 # rather than read past the caller's array: the identity map with a PACKED
 # one-column code block is exactly that mistake

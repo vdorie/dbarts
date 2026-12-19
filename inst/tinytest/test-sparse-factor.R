@@ -1461,3 +1461,32 @@ rm(
   fit.wide.dense,
   fit.wide.sparse
 )
+
+# a sparse factor may have more levels than a column's codes can number: the
+# engine then refuses it by the count, whichever level the implicit rows take.
+# Here that is the 65,537th, whose code reads as the first level's once
+# narrowed to a column's width
+levels.many <- paste0("l", seq_len(80000L))
+codes.many <- rep(65537L, 40L)
+codes.many[1:5] <- 1:5
+f.many <- sparseFactor(
+  factor(levels.many[codes.many], levels = levels.many),
+  reference = levels.many[65537L]
+)
+set.seed(8)
+d.many <- data.frame(a = runif(40L))
+d.many$f <- f.many
+expect_identical(
+  tryCatch(
+    dbarts(
+      d.many,
+      d.many$a + rnorm(40L),
+      control = dbartsControl(n.chains = 1L, n.threads = 1L),
+      n.trees = 5L,
+      sigest = 1
+    ),
+    error = conditionMessage
+  ),
+  "a categorical predictor supports at most 65535 levels"
+)
+rm(levels.many, codes.many, f.many, d.many)
