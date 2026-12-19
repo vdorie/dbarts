@@ -2821,9 +2821,39 @@ resolveClassificationFamily <- function(
         }
       )
     }
+    stop(familyCannotFitMessage(shownFamily, responseType, K))
+  }
+  if (family == "auto") {
+    family <- "probit"
+  } else if (family %in% incompatibleFamilies) {
+    stop(familyCannotFitMessage(shownFamily, responseType, K))
+  }
+  if (responseType == "character" && K == 2L) {
     stop(
+      characterResponseMessage(data@response.levels, response),
+      call. = FALSE
+    )
+  }
+  family
+}
+
+## The refusal of a family that cannot fit a categorical response, as
+## dbarts() words it and as a sampler's setData words it. A response of three
+## or more levels is multinomial, or ordinal if it is an ordered factor.
+## Text of two values is told to become a factor or 0/1 for a binary fit; the
+## sentence about family = "auto" is for a factor, as auto refuses text.
+familyCannotFitMessage <- function(family, responseType, K) {
+  if (K >= 3L) {
+    isOrdered <- identical(responseType, "ordered factor")
+    model <- if (isOrdered) "ordinal" else "multinomial"
+    suggestion <- if (isOrdered) {
+      "bart(x, y, family = \"ordinal\")"
+    } else {
+      "bart(x, y, family = \"multinomial\")"
+    }
+    return(paste0(
       "family \"",
-      shownFamily,
+      family,
       "\" cannot fit a ",
       K,
       "-level ",
@@ -2835,27 +2865,68 @@ resolveClassificationFamily <- function(
       " (",
       suggestion,
       ")"
-    )
+    ))
   }
-  if (family == "auto") {
-    family <- "probit"
-  } else if (family %in% incompatibleFamilies) {
-    stop(
-      "family \"",
-      shownFamily,
-      "\" cannot fit a ",
-      responseType,
-      " response; a 2-level factor is a binary classification ",
+  ending <- if (identical(responseType, "character")) {
+    if (identical(K, 2L)) {
+      "; for a binary fit, make it a factor or 0/1"
+    } else {
+      ""
+    }
+  } else {
+    paste0(
+      "; a 2-level factor is a binary classification ",
       "(family = \"auto\" fits probit)"
     )
   }
-  if (responseType == "character" && K == 2L) {
-    stop(
-      characterResponseMessage(data@response.levels, response),
-      call. = FALSE
-    )
+  paste0(
+    "family \"",
+    family,
+    "\" cannot fit a ",
+    responseType,
+    " response",
+    ending
+  )
+}
+
+## The message of a survival or hazard family given a response that holds no
+## survival times.
+survivalNeededMessage <- function(family) {
+  paste0(
+    "family \"",
+    family,
+    "\" needs a survival::Surv or two-column (time, status) response"
+  )
+}
+
+## What a sampler's setData does with a data object built from text, as
+## dbarts() does it at creation: a multinomial sampler takes it; a survival
+## sampler needs survival times; an ordinal one refuses text of any number of
+## values; a probit or logistic one refuses two values, whose success the sort
+## order would pick; any other family cannot fit it. 'hazard' is TRUE for a
+## hazard sampler, whose family is probit or logistic.
+refuseCharacterData <- function(data, family, hazard, response = "y") {
+  if (!identical(data@response.type, "character")) {
+    return(invisible(NULL))
   }
-  family
+  K <- data@response.n.levels
+  message <- if (identical(family, "multinomial")) {
+    NULL
+  } else if (hazard || identical(family, "aft")) {
+    survivalNeededMessage(if (hazard) "hazard" else "aft")
+  } else if (identical(family, "ordinal")) {
+    ordinalCharacterMessage(data@response.levels, response)
+  } else if (family %in% c("probit", "logistic")) {
+    if (identical(K, 2L)) {
+      characterResponseMessage(data@response.levels, response)
+    }
+  } else {
+    familyCannotFitMessage(family, "character", K)
+  }
+  if (!is.null(message)) {
+    stop(message, call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 ## The refusal of a two-value character response in a binary fit, written from
@@ -2916,7 +2987,7 @@ ordinalCharacterMessage <- function(levels, response = "y") {
 ## else the argument y where it is a name or a short call, else "y".
 responseWrittenAs <- function(matchedCall, env = parent.frame()) {
   short <- function(expr) {
-    text <- paste0(deparse(expr), collapse = "")
+    text <- paste0(deparse(expr, backtick = TRUE), collapse = "")
     if (nchar(text) <= 60L && !grepl("<", text, fixed = TRUE)) text else NULL
   }
   fit <- matchedCall[["formula"]]

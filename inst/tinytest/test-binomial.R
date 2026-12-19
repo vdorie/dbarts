@@ -702,28 +702,15 @@ expect_true(
 )
 rm(pairText)
 # a one-column matrix of labels is read as its vector of labels, here under an
-# ordinal family, as the vector is
+# ordinal family, where both are refused, as text has no order
 labelVector <- rep(c("a", "b", "c"), length.out = n)
-ordinalFromVector <- quietly(dbarts::dbarts(
-  X,
-  labelVector,
-  family = "ordinal",
-  n.trees = 3L
-))
-ordinalFromMatrix <- quietly(dbarts::dbarts(
-  X,
-  matrix(labelVector, n, 1L),
-  family = "ordinal",
-  n.trees = 3L
-))
-expect_identical(
-  dbarts:::dataResponse(ordinalFromMatrix$data),
-  dbarts:::dataResponse(ordinalFromVector$data)
-)
-expect_identical(
-  ordinalFromMatrix$data@response.levels,
-  ordinalFromVector$data@response.levels
-)
+for (labels in list(labelVector, matrix(labelVector, n, 1L))) {
+  expect_error(
+    dbarts::dbarts(X, labels, family = "ordinal", n.trees = 3L),
+    "is text, so its categories have no order",
+    fixed = TRUE
+  )
+}
 # xbart takes the pair on both routes, alike
 xbartFormula <- quietly(do.call(
   dbarts::xbart,

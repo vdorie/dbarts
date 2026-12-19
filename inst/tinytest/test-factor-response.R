@@ -338,6 +338,76 @@ multiSampler <- suppressMessages(dbarts(
   n.trees = 5L
 ))
 expect_silent(multiSampler$setData(dbartsData(ord3 ~ x1 + x2 + x3, df)))
+# any other family says what its creation says
+samplerGaussian <- suppressMessages(dbarts(
+  x,
+  rnorm(n),
+  control = controlFactorResponse(),
+  n.trees = 5L
+))
+expect_error(
+  samplerGaussian$setData(dbartsData(ychar ~ x1 + x2 + x3, df)),
+  tryCatch(
+    dbarts(ychar ~ x1 + x2 + x3, df, family = "gaussian", n.trees = 5L),
+    error = conditionMessage
+  ),
+  fixed = TRUE
+)
+expect_error(
+  samplerGaussian$setData(dbartsData(ychar ~ x1 + x2 + x3, df)),
+  "family \"gaussian\" cannot fit a character response; for a binary fit, make it a factor or 0/1",
+  fixed = TRUE
+)
+expect_error(
+  samplerGaussian$setData(dbartsData(ord3 ~ x1 + x2 + x3, df)),
+  tryCatch(
+    dbarts(ord3 ~ x1 + x2 + x3, df, family = "gaussian", n.trees = 5L),
+    error = conditionMessage
+  ),
+  fixed = TRUE
+)
+# a 2-level factor keeps its sentence about family = "auto"
+expect_error(
+  dbarts(yf2 ~ x1 + x2 + x3, df, family = "gaussian", n.trees = 5L),
+  "cannot fit a factor response; a 2-level factor is a binary classification (family = \"auto\" fits probit)",
+  fixed = TRUE
+)
+# a survival sampler needs survival times, as at creation
+if (requireNamespace("survival", quietly = TRUE)) {
+  df$time <- rexp(n)
+  df$status <- rbinom(n, 1L, 0.7)
+  for (fam in c("aft", "hazard")) {
+    surv <- suppressMessages(dbarts(
+      survival::Surv(time, status) ~ x1 + x2 + x3,
+      df,
+      family = fam,
+      control = controlFactorResponse(),
+      n.trees = 5L
+    ))
+    expect_error(
+      surv$setData(dbartsData(ychar ~ x1 + x2 + x3, df)),
+      paste0(
+        "family \"",
+        fam,
+        "\" needs a survival::Surv or two-column (time, status) response"
+      ),
+      fixed = TRUE
+    )
+  }
+}
+# setResponse of text on an ordinal sampler: the ordinal message
+expect_error(
+  ordFit$setResponse(ord3),
+  ordMessage("y", c("Mid", "high", "low")),
+  fixed = TRUE
+)
+# a name that is not syntactic is written with backticks
+names(df)[names(df) == "ychar"] <- "my y"
+expect_error(
+  dbarts(`my y` ~ x1 + x2 + x3, df, family = "ordinal", n.trees = 5L),
+  "factor(`my y`, levels = c(\"no\", \"yes\"))",
+  fixed = TRUE
+)
 # the refused sampler is as it was, and 0/1 data still go in
 expect_silent(sampler01$setData(dbartsData(yb ~ x1 + x2 + x3, df)))
 
