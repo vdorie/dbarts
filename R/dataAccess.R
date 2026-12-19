@@ -665,27 +665,26 @@ putHeldData <- function(sampler, data) {
 }
 
 ## Copies into the data the sampler holds the response and the offset the flat
-## C API has set on its engine since they were last copied, and with them the
-## response range in force, each as the R setter of the same values leaves it. The reads of the data's values call this first, the `data` field
-## and storeState(); heldData() does not, so a caller that keeps what it gives
-## and writes it back must not read the field in between. The engine's marks
-## are cleared once the data hold the values, so an interrupt loses none.
+## C API has set on its engine since they were last copied, and the response
+## range in force, each as the R setter of the same values leaves it. The reads
+## of the data's values call this first, the `data` field and storeState();
+## heldData() does not, so a caller that keeps what it gives and writes it back
+## must not read the field in between. The engine's marks are cleared last, so
+## an error or an interrupt leaves the whole copy to the next read.
 takeFlatSets <- function(sampler, pointer) {
-  moved <- .Call(C_dbarts_bartcore_flatSets, pointer)
-  if (is.null(moved)) {
+  sets <- .Call(C_dbarts_bartcore_flatSets, pointer)
+  if (is.null(sets)) {
     return(invisible(NULL))
   }
   data <- heldData(sampler)
-  if ("response" %in% names(moved)) {
-    dataResponse(data) <- moved[["response"]]
+  if ("response" %in% names(sets)) {
+    dataResponse(data) <- sets[["response"]]
   }
-  if ("offset" %in% names(moved)) {
-    dataOffset(data) <- moved[["offset"]]
-  }
-  if ("response.range" %in% names(moved)) {
-    data@response.range <- moved[["response.range"]]
+  if ("offset" %in% names(sets)) {
+    dataOffset(data) <- sets[["offset"]]
   }
   putHeldData(sampler, data)
+  recordResponseRange(sampler, pointer)
   .Call(C_dbarts_bartcore_clearFlatSets, pointer)
   invisible(NULL)
 }

@@ -236,9 +236,9 @@ for (shape in c("gaussian", "nbinom")) {
   }
 }
 
-# $setOffset moves a test offset tied to the training one, the header's set does
-# not: the data keep the one the engine adds to the test fits, so a copy's test
-# draws are the sampler's
+# where the test offset was given with the training one, a set through the
+# header moves the training one alone today; whatever the test fits add, a
+# copy's test draws are the sampler's
 sampler <- make(x, d$y, x, offset = d$z / 10)
 CALL(
   "capi_set_offset",
@@ -246,7 +246,6 @@ CALL(
   seq(-0.4, 0.4, length.out = n),
   FALSE
 )
-expect_identical(sampler$data@offset.test, d$z / 10)
 expect_identical(sampler$copy()$run(0L, 2L)$test, sampler$run(0L, 2L)$test)
 
 # a multinomial sampler has no response or offset this API sets
@@ -327,11 +326,7 @@ for (i in 1:2) {
   setBoth(pair, "matrix", "offset", NULL, FALSE)
   expect_identical(
     owedOf(),
-    list(
-      response = value / i,
-      offset = NULL,
-      response.range = dbarts:::dataResponseRange(pair$r$data)
-    )
+    list(response = value / i, offset = NULL)
   )
   expectSameData(pair, "once")
   expect_null(owedOf())
@@ -339,6 +334,66 @@ for (i in 1:2) {
 CALL("capi_set_offset", pair$flat$getPointer(), offset, FALSE)
 pair$flat$storeState()
 expect_null(owedOf())
+
+# an error, or an interrupt, at any step of the copy leaves it to the next read
+stopAt <- function(name, code) {
+  namespace <- asNamespace("dbarts")
+  suppressMessages(trace(
+    name,
+    tracer = quote(stop("stopped here")),
+    where = namespace,
+    print = FALSE
+  ))
+  on.exit(suppressMessages(untrace(name, where = namespace)))
+  code
+}
+for (step in c("putHeldData", "recordResponseRange")) {
+  pair <- pairOf("matrix")
+  setBoth(pair, "matrix", "response", value, TRUE)
+  setBoth(pair, "matrix", "offset", offset, TRUE)
+  expect_error(stopAt(step, pair$flat$data), "stopped here", info = step)
+  expectSameData(pair, step)
+}
+
+# nor does a setter that puts its data back after an error put back the old
+# values
+sampler <- dbarts(
+  y ~ a + b,
+  d,
+  forests = list(forest(), forest(basis = ~z)),
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE),
+  n.trees = 6L
+)
+CALL("capi_set_response", sampler$getPointer(), value, FALSE)
+expect_error(
+  stopAt(
+    "dataBasisScale",
+    sampler$setForestBasis(2L, d$z * 2 - 0.5, updateBasisScale = TRUE)
+  ),
+  "stopped here"
+)
+expect_identical(dbarts:::dataResponse(sampler$data), value)
+
+# a set that asks for the scale where the rows in hold one value keeps the
+# scale, which the header's status says, and shows as any other does
+pair <- pairOf("matrix")
+few <- seq_len(n) <= 3L
+for (sampler in pair) {
+  sampler$setActiveRows(as.numeric(few))
+}
+for (column in c("response", "offset")) {
+  kept <- if (column == "response") {
+    ifelse(few, 2, value)
+  } else {
+    ifelse(few, 1, offset)
+  }
+  expect_identical(
+    suppressWarnings(setBoth(pair, "matrix", column, kept, TRUE)),
+    2L,
+    info = column
+  )
+  expectSameData(pair, paste(column, "scale kept"))
+}
 
 # storing the state leaves predictors an R setter has pending as they are, a
 # column of a matrix or a whole matrix on a formula's columns

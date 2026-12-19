@@ -131,9 +131,9 @@
 ///   R-side conduit, and it is the one thing that resizes those buffers.) The
 ///   copy is what the caller conditions on, so a value changed by writing
 ///   through the array afterwards is not seen at all - call the setter again.
-///   The R object shows it from its next read: its data, their model frame, a
-///   copy and a state it stores go with the values set here, until the engine
-///   is destroyed.
+///   While the engine lives, the R object shows the values set here from its
+///   next read: its data, their model frame, a copy and a save made after its
+///   $storeState() all hold them.
 ///   Nothing else here retains a pointer either: dbarts_sampler_predict reads
 ///   its source and its offset for the call alone.
 /// - Matrices are column-major. Result and prediction layouts put samples and

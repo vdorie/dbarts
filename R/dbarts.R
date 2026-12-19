@@ -3296,7 +3296,9 @@ refuseBasisScaleUpdate <- function(raw, name) {
 ## from the object is to be handed.
 recordBasisScale <- function(sampler, ptr, index) {
   raw <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, index)
-  data <- sampler$data
+  # as held: on an error the caller puts back the data it held before this, and
+  # a read of the field would have taken the flat C API's sets into the rest
+  data <- heldData(sampler)
   scales <- dataBasisScale(data)
   if (is.null(scales)) {
     scales <- vector("list", length(dataBases(data)))
