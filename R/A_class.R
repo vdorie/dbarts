@@ -1057,6 +1057,18 @@ methods::setClass(
     # forests, '(basis.<label>)' and '(forest.weights.<label>)'; NULL on every
     # other kind of object
     model.frame = "ANY",
+    # how the columns of that frame make the engine's, a list; NULL where
+    # 'model.frame' is
+    layout = "listOrNULL",
+    # what each matrix term of the formula (poly(), scale(), a matrix variable)
+    # was: NULL, or a list named by the terms, each list(width, attributes),
+    # by which model.frame() gives the term whole, as the formula made it.
+    # NULL on an object that keeps its frame, which makes them again
+    term.templates = "listOrNULL",
+    # whether every sparse column of the predictors was made here from a
+    # factor's levels, so that the starting sigma reads them as the dense design
+    # the caller gave
+    sparse.from.indicators = "logical",
     # the sparse columns of a sparse-bearing design, one dgCMatrix, beside a
     # model frame that holds the dense ones; NULL on every other
     x.sparse = "ANY",
@@ -1123,6 +1135,9 @@ methods::setClass(
     frame = NULL,
     active = NULL,
     model.frame = NULL,
+    layout = NULL,
+    term.templates = NULL,
+    sparse.from.indicators = FALSE,
     x.sparse = NULL,
     pending = NULL,
     rows = NULL,

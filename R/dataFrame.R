@@ -287,6 +287,7 @@ keepFrameInObject <- function(result, frame, build) {
   )
   result@build <- build
   dataPredictors(result) <- frameStandIn("x")
+  result@term.templates <- NULL
   dataResponse(result) <- frameStandIn("y")
   if (!is.null(dataWeights(result))) {
     dataWeights(result) <- frameStandIn("weights")
@@ -358,9 +359,9 @@ validateFrameKeepingData <- function(object) {
   TRUE
 }
 
-## What the data a sampler holds must be: stand-ins in the four slots, the
-## one in x carrying the layout, a model frame whose columns are as long as
-## its response, and the slots the frame holds empty.
+## What the data a sampler holds must be: stand-ins in the four slots, a model
+## frame whose columns are as long as its response, the layout beside it, and
+## the slots the frame holds empty.
 validateModelFrameData <- function(object) {
   for (name in c("x", "y")) {
     if (!inherits(dataStandIn(object, name), "dbartsStandIn")) {
@@ -381,8 +382,8 @@ validateModelFrameData <- function(object) {
       return(paste0("'model.frame' column '", name, "' has the wrong length"))
     }
   }
-  if (is.null(attr(dataStandIn(object, "x"), "layout", exact = TRUE))) {
-    return("'x' must carry the layout of the model frame")
+  if (is.null(object@layout)) {
+    return("'layout' must say how the columns of 'model.frame' are read")
   }
   for (name in c("counts", "status", "offset.category", "bases", "active")) {
     if (!is.null(methods::slot(object, name))) {
@@ -562,7 +563,13 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
       joinedTermParts(predictors, term, placed, classes[term])
     }
     if (length(parts) > 0L && !term %in% names(predictors)) {
-      frame[[term]] <- joinedTermColumns(x, predictors, parts, term)
+      frame[[term]] <- joinedTermColumns(
+        x,
+        predictors,
+        parts,
+        term,
+        object@term.templates[[term]]
+      )
     } else if (identical(unname(classes[term]), "character")) {
       frame[[term]] <- as.character(frame[[term]])
     }
@@ -748,9 +755,10 @@ joinedTermParts <- function(predictors, term, placed, class) {
   }
 }
 
-## A matrix term's columns joined into one, named as the term named them (none
-## for a lone "1"): a sparse matrix where the block holds every part sparse.
-joinedTermColumns <- function(x, predictors, parts, term) {
+## A matrix term's columns joined into one, as `template`, the object's record
+## of the term, has them, or else named as the term named them (none for a lone
+## "1"): a sparse matrix where the block holds every part sparse.
+joinedTermColumns <- function(x, predictors, parts, term, template) {
   suffixes <- substring(parts, nchar(term) + 2L)
   if (all(vapply(predictors[parts], isS4, NA))) {
     columns <- x$sparse[, -x$map[match(parts, x$columnNames)], drop = FALSE]
@@ -759,7 +767,6 @@ joinedTermColumns <- function(x, predictors, parts, term) {
   }
   # the block names the one column of an unnamed one-column matrix (a plain
   # matrix, scale(x)) "1", which a frame of lm's leaves unnamed
-  template <- attr(x, "term.templates", exact = TRUE)[[term]]
   if (!is.null(template)) {
     attributes(columns) <- c(list(dim = dim(columns)), template$attributes)
     return(columns)
@@ -849,7 +856,11 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
   } else {
     label
   }
-  built <- predictorColumns(dataPredictors(block), numObservations)
+  built <- predictorColumns(
+    dataPredictors(block),
+    numObservations,
+    block@term.templates
+  )
   columns <- list(if (is.null(counts)) dataResponse(block) else counts)
   names(columns) <- name
   columns <- c(columns, built$columns)
@@ -915,7 +926,7 @@ heldBases <- function(bases, levels, labels) {
 ## levels, a character column back to characters, a matrix term whole, a sparse
 ## column sparse, and the matrix interface's matrix whole in a column x.
 decodeHeldFrame <- function(object) {
-  layout <- predictorLayout(object)
+  layout <- object@layout
   block <- engineData(object)
   if (!identical(layout$kind, "matrix")) {
     return(withRowNames(
@@ -1011,7 +1022,8 @@ hazardResponseName <- function(label) {
 ## The columns a model frame holds for the engine's predictors `x`, with the
 ## record that makes the engine's predictors from them again: the layout and
 ## the attributes the predictors carry, and the sparse columns kept beside.
-predictorColumns <- function(x, numObservations) {
+## `templates` is the object's record of its matrix terms.
+predictorColumns <- function(x, numObservations, templates) {
   if (inherits(x, "dgCMatrix")) {
     return(list(
       columns = list(x = x),
@@ -1054,7 +1066,6 @@ predictorColumns <- function(x, numObservations) {
   numColumns <- length(map)
   source <- ifelse(map > 0L, names, NA_character_)
   part <- integer(numColumns)
-  templates <- attr(x, "term.templates", exact = TRUE)
   labels <- attr(x, "term.labels", exact = TRUE)
   walked <- 0L
   matched <- length(templates) > 0L

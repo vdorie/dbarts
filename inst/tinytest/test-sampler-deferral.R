@@ -146,7 +146,7 @@ for (f in c("w + z", "poly(w, 2) + z")) {
   info <- f
   form <- stats::as.formula(paste("y ~", f))
   s <- makeFormula(form)
-  width <- length(dbarts:::predictorLayout(s$dataHeld)$source)
+  width <- length(s$dataHeld@layout$source)
   X2 <- matrix(rnorm(n * width), n, width)
   colnames(X2) <- colnames(dbarts:::dataPredictors(s$dataHeld))
   s$setPredictor(X2)
@@ -496,7 +496,7 @@ makeColumns <- function() {
   )))$fit
 }
 expect_identical(
-  dbarts:::predictorLayout(makeColumns()$dataHeld)$kind,
+  makeColumns()$dataHeld@layout$kind,
   "columns"
 )
 s <- makeColumns()

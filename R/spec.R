@@ -464,7 +464,12 @@ estimateStartingSigma <- function(
   tryResult <- tryCatch(
     withCallingHandlers(
       {
-        design <- startingSigmaDesign(dataPredictors(data), rule, bases)
+        design <- startingSigmaDesign(
+          dataPredictors(data),
+          rule,
+          bases,
+          data@sparse.from.indicators
+        )
         sparse <- inherits(design, "dbartsSparseSigmaDesign")
         size[2L] <- if (sparse) ncol(design$X) else ncol(design)
         announceStartingSigma(

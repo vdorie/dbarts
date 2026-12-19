@@ -3627,6 +3627,8 @@ dbartsData <- function(
   # the 'weights' argument as written when it names data columns, re-read from
   # new rows (weightsArgumentFormula)
   weightsArgument <- NULL
+  # what a formula's matrix terms were, for the object's slot of the name
+  termTemplates <- NULL
   # the response's original type, recorded on the result so the fitters can
   # route family = "auto" and reject a categorical response an unsupported
   # family cannot fit; each y-producing branch below refreshes it
@@ -4269,7 +4271,7 @@ dbartsData <- function(
       NA
     )
     if (any(matrixTerms) && inherits(x, "dbartsMixedMatrix")) {
-      attr(x, "term.templates") <- lapply(
+      termTemplates <- lapply(
         predictorFrame[matrixTerms],
         function(column) {
           kept <- attributes(column)
@@ -4931,6 +4933,12 @@ dbartsData <- function(
     }
   }
 
+  # the mark of the indicator builder, its own or on a design handed back, is
+  # the object's record and not the design's
+  fromIndicators <- isTRUE(attr(x, "sparse.from.indicators"))
+  if (fromIndicators) {
+    attr(x, "sparse.from.indicators") <- NULL
+  }
   result <- newValidated(
     "dbartsData",
     modelMatrices = namedList(
@@ -4949,6 +4957,8 @@ dbartsData <- function(
     n.cuts = NA_integer_,
     sigma = NA_real_
   )
+  result@term.templates <- termTemplates
+  result@sparse.from.indicators <- fromIndicators
   if (!is.null(stated$n.cuts)) {
     result <- stateDataCuts(result, stated$n.cuts)
   }

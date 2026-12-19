@@ -10,9 +10,10 @@
 ## holds keeps a model frame, one data frame whose columns are the response, the
 ## predictors, '(weights)', '(offset)', '(status)', '(offset.category)',
 ## '(active)', and for a sampler of several forests '(basis.<label>)' and
-## '(forest.weights.<label>)', and its slots hold stand-ins, the one in x
-## carrying the record of how the frame's columns make the engine's. Every accessor below answers in the
-## engine's layout whichever way the object holds them.
+## '(forest.weights.<label>)', its 'layout' slot says how the frame's columns
+## make the engine's, and its slots hold stand-ins, the one in x carrying the
+## coding record. Every accessor below answers in the engine's layout whichever
+## way the object holds them.
 
 dataHoldsModelFrame <- function(data) {
   is.data.frame(attr(data, "model.frame", exact = TRUE))
@@ -32,11 +33,18 @@ putSlot <- function(object, name, value) {
 }
 
 ## The slot itself, a stand-in on an object that keeps a frame, and the four
-## slots set from another object's.
+## slots set from another object's, with the records made beside them.
 dataStandIn <- function(data, which) methods::slot(data, which)
 
 copyBlockSlots <- function(to, from) {
-  for (name in c("x", "y", "weights", "offset", "varTypes")) {
+  for (name in c(
+    "x",
+    "y",
+    "weights",
+    "offset",
+    "varTypes",
+    "term.templates"
+  )) {
     methods::slot(to, name) <- methods::slot(from, name)
   }
   to
@@ -305,7 +313,7 @@ dataBases <- function(data) {
   if (!dataHoldsModelFrame(data)) {
     return(data@bases)
   }
-  held <- predictorLayout(data)$bases
+  held <- data@layout$bases
   if (is.null(held)) {
     return(NULL)
   }
@@ -361,7 +369,7 @@ putBasis <- function(data, index, block) {
     data@bases[[index]] <- block
     return(data)
   }
-  held <- predictorLayout(data)$bases
+  held <- data@layout$bases
   levels <- dataBasisLevels(data)
   putSlot(
     data,
@@ -451,6 +459,7 @@ engineData <- function(data) {
     attr(view, "aftTime") <- frame[["(time)"]]
   }
   view <- putSlot(view, "model.frame", NULL)
+  view <- putSlot(view, "layout", NULL)
   view <- putSlot(view, "x.sparse", NULL)
   view
 }
@@ -462,7 +471,7 @@ namesOnlyData <- function(data) {
   if (!dataHoldsModelFrame(data)) {
     return(data)
   }
-  layout <- predictorLayout(data)
+  layout <- data@layout
   names <- switch(
     layout$kind,
     matrix = colnames(.subset2(data@model.frame, layout$column)),
@@ -477,24 +486,18 @@ namesOnlyData <- function(data) {
   putSlot(data, "x", x)
 }
 
-## The coding record of a sampler's data: the attributes its predictors carry
-## in the engine's layout, and the layout itself, which says how the model
-## frame's columns make the engine's columns.
-predictorLayout <- function(data) attr(data@x, "layout", exact = TRUE)
-
 ## The engine's predictors from the model frame and the layout. A matrix the
 ## object holds whole is the column itself; otherwise the columns the layout
 ## names are put in the engine's order, a matrix term split into its columns,
 ## an integer or logical column turned to doubles.
 engineX <- function(data) {
-  standIn <- data@x
-  layout <- attr(standIn, "layout", exact = TRUE)
+  layout <- data@layout
   frame <- unclass(data@model.frame)
   if (identical(layout$kind, "matrix")) {
     return(frame[[layout$column]])
   }
-  record <- attributes(standIn)
-  record <- record[setdiff(names(record), c("class", "layout"))]
+  record <- attributes(data@x)
+  record <- record[names(record) != "class"]
   if (identical(layout$kind, "columns")) {
     x <- do.call(cbind, lapply(layout$names, function(name) frame[[name]]))
     dimnames(x) <- layout$dimnames
@@ -546,7 +549,7 @@ absorbPredictors <- function(
   recorded = NULL,
   shapes = NULL
 ) {
-  layout <- attr(data@x, "layout", exact = TRUE)
+  layout <- data@layout
   frame <- data@model.frame
   if (identical(layout$kind, "matrix")) {
     data <- putSlot(data, "pending", NULL)
@@ -741,7 +744,7 @@ foldPending <- function(data) {
 ## matrix-valued column of the frame, the matrix the matrix interface holds or
 ## a column of a matrix term.
 columnsDefer <- function(data, columns) {
-  layout <- predictorLayout(data)
+  layout <- data@layout
   switch(
     layout$kind,
     matrix = !inherits(
@@ -756,7 +759,7 @@ columnsDefer <- function(data, columns) {
 ## Whether a whole new matrix defers: the frame holds the predictors as columns
 ## of their own, which it would split the matrix into.
 wholeDefers <- function(data) {
-  predictorLayout(data)$kind %in% c("columns", "container")
+  data@layout$kind %in% c("columns", "container")
 }
 
 ## The data with `values`, one vector per engine column in `columns`, recorded
@@ -774,7 +777,7 @@ deferColumns <- function(data, columns, values) {
 ## far as the setter's checks read them; NULL where the layout needs the frame.
 pendingStandIn <- function(data) {
   whole <- data@pending$whole
-  layout <- predictorLayout(data)
+  layout <- data@layout
   if (
     is.null(whole) ||
       !is.matrix(whole) ||
@@ -786,7 +789,7 @@ pendingStandIn <- function(data) {
   record <- attributes(data@x)
   record <- record[setdiff(
     names(record),
-    c("class", "layout", "dim", "dimnames")
+    c("class", "dim", "dimnames")
   )]
   # set only where it differs: the matrix is the one recorded, and a write to
   # it copies it, which the recorded matrix, carrying the names and record the
@@ -816,7 +819,7 @@ deferWhole <- function(data, x) {
     pending$columns <- NULL
     return(putSlot(data, "pending", pending))
   }
-  layout <- predictorLayout(data)
+  layout <- data@layout
   frame <- data@model.frame
   held <- if (identical(layout$kind, "columns")) {
     layout$names
@@ -872,18 +875,18 @@ dropPending <- function(data, columns) {
 }
 
 ## A block-holding object made frame-holding: the model frame, the sparse
-## columns beside it, the coding record and layout the x stand-in carries, and
-## a stand-in for each of the response, weights and offset the frame holds. The
-## slots the frame now holds are cleared.
+## columns and the layout beside it, the coding record the x stand-in carries,
+## and a stand-in for each of the response, weights and offset the frame holds.
+## The slots the frame now holds are cleared.
 holdModelFrame <- function(block, frame, sparse, record, layout) {
   out <- block
   out@model.frame <- frame
   out@x.sparse <- sparse
+  out@layout <- layout
   standIn <- frameStandIn("x")
   for (name in names(record)) {
     attr(standIn, name) <- record[[name]]
   }
-  attr(standIn, "layout") <- layout
   out@x <- standIn
   out@y <- frameStandIn("y")
   out@weights <- if (is.null(frame[["(weights)"]])) {

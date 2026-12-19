@@ -1038,7 +1038,8 @@ makeIndicatorModelMatrix <- function(x, drop = TRUE, storage = "auto") {
   attr(result, "term.labels") <- names(x)
   attr(result, "indicator.levels") <- levelTable
   # every sparse column was built here, not supplied: the starting sigma's
-  # "auto" rule reads the design as the caller's dense one (startingSigmaRoute)
+  # "auto" rule reads the design as the caller's dense one (startingSigmaRoute).
+  # dbartsData() moves the mark to the data object
   if (!any(columnIsSparse)) {
     attr(result, "sparse.from.indicators") <- TRUE
   }
@@ -1352,13 +1353,12 @@ forwardedSigest <- function(sigest, caller) {
 ## sparse one where the caller supplied a sparse-stored column and lm.fit
 ## otherwise, whatever storage R gave a factor's indicator columns and whether
 ## or not Matrix is installed: without it no caller can pass a sparse column.
-startingSigmaRoute <- function(x, rule = "auto") {
+## `indicators` is the data object's sparse.from.indicators.
+startingSigmaRoute <- function(x, rule = "auto", indicators = FALSE) {
   if (rule != "auto") {
     return(rule)
   }
-  callerSparse <- predictorSourceIsSparse(x) &&
-    !isTRUE(attr(x, "sparse.from.indicators"))
-  if (callerSparse) "sparse" else "dense"
+  if (predictorSourceIsSparse(x) && !indicators) "sparse" else "dense"
 }
 
 ## The design the starting sigma's regression reads, factors as indicators,
@@ -1371,8 +1371,13 @@ startingSigmaRoute <- function(x, rule = "auto") {
 ## pivot and, on the sparse route, to the front end's duplicate-column step and
 ## the pivoted Cholesky; the rank either returns counts the columns only where
 ## they add to that span.
-startingSigmaDesign <- function(x, rule = "auto", bases = NULL) {
-  if (startingSigmaRoute(x, rule) == "sparse") {
+startingSigmaDesign <- function(
+  x,
+  rule = "auto",
+  bases = NULL,
+  indicators = FALSE
+) {
+  if (startingSigmaRoute(x, rule, indicators) == "sparse") {
     design <- sparseSigmaDesign(x)
     if (!is.null(bases)) {
       design$X <- Matrix::cbind2(
@@ -1998,7 +2003,8 @@ estimateSigmaFromLinearModel <- function(
   design = startingSigmaDesign(
     dataPredictors(data),
     rule,
-    sigmaBasisColumns(dataBases(data), dataBasisLevels(data))
+    sigmaBasisColumns(dataBases(data), dataBasisLevels(data)),
+    data@sparse.from.indicators
   ),
   frequency = FALSE
 ) {

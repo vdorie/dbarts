@@ -633,7 +633,11 @@ xbart <- function(
     sigmaPerFold <- if (fellBack) {
       "marginal"
     } else {
-      startingSigmaRoute(dataPredictors(data), sigestRule)
+      startingSigmaRoute(
+        dataPredictors(data),
+        sigestRule,
+        data@sparse.from.indicators
+      )
     }
   }
   model <- newValidated(
@@ -1273,7 +1277,10 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
     startingSigmaDesign(dataPredictors(data), route)
   }
   delayedAssign("functionDesign", {
-    design <- startingSigmaDesign(dataPredictors(data))
+    design <- startingSigmaDesign(
+      dataPredictors(data),
+      indicators = data@sparse.from.indicators
+    )
     if (inherits(design, "dbartsSparseSigmaDesign")) {
       writeImputedRows(design$X, design$term, design$imputed)
     } else {
