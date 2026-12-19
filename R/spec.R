@@ -376,15 +376,13 @@ rowsInLackTwoValues <- function(value, rowsIn) {
 
 ## Whether a data object created with rows out has too little in the
 ## likelihood to read the response's scale or the prior's center from, for the
-## families that take something from the response and can be created with a
-## row out (gaussian with any residual distribution, and nbinom; no other: an
-## aft sampler takes no weights, and a mask reaches it only after creation,
-## where the engine answers). The scale and the center are then taken over
-## every row, and so is the starting sigma: the caller hands the estimate the
-## data without its weights. 'active' is a mask composed with the weights,
-## NULL for none. Raises the creation warning unless 'warn' is FALSE; the
-## warning names the starting sigma where 'sigma' says one is estimated from
-## the rows.
+## families that take something from the response: gaussian with any residual
+## distribution, nbinom, and aft, which takes no weights, so that only a mask
+## puts a row of it out. The scale and the center are then taken over every
+## row, and so is the starting sigma: the caller hands the estimate the data
+## without its weights. 'active' is a mask composed with the weights, NULL for
+## none. Raises the creation warning unless 'warn' is FALSE; the warning names
+## the starting sigma where 'sigma' says one is estimated from the rows.
 scaleRowsFallBack <- function(
   data,
   family,
@@ -392,7 +390,7 @@ scaleRowsFallBack <- function(
   warn = TRUE,
   sigma = FALSE
 ) {
-  if (!(family %in% c("gaussian", "nbinom"))) {
+  if (!(family %in% c("gaussian", "aft", "nbinom"))) {
     return(FALSE)
   }
   n <- length(dataResponse(data))
@@ -1003,13 +1001,14 @@ resolveSamplerSpec <- function(
   )
   data <- enforceWeightPolicy(data, family)
 
-  # the rows in the likelihood leave nothing to read a scale from: every
-  # number is taken over every row, the starting sigma's regression included
+  # the rows in the likelihood, by the weights and by the mask a sampler's
+  # data carry, leave nothing to read a scale from: every number is taken over
+  # every row, the starting sigma's regression included
   allRows <- scaleRowsFallBack(
     data,
     family,
-    sigma = identical(family, "gaussian") &&
-      is.na(data@sigma) &&
+    active = dataActive(data),
+    sigma = is.na(data@sigma) &&
       !fixedUnitScale &&
       !is(residPrior, "dbartsFixedPrior")
   )
@@ -1231,7 +1230,7 @@ resolveSamplerSpec <- function(
       sqrt(residPrior@value)
     } else {
       estimateStartingSigma(
-        if (allRows) withoutWeights(data) else data,
+        if (allRows) withoutWeights(data) else withMaskAsWeights(data),
         sigestRule,
         control@verbose,
         frequency = identical(weightsType, "frequency")

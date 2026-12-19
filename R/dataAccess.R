@@ -242,7 +242,8 @@ withoutMask <- function(data) {
 
 ## The data with the mask folded into the weights, and no mask: a row is in
 ## where its weight is positive and the mask keeps it. For a door that has no
-## mask of its own to take.
+## mask of its own to take, and for the starting sigma's regression, which reads
+## its rows off the weights.
 withMaskAsWeights <- function(data) {
   mask <- dataActive(data)
   if (is.null(mask)) {

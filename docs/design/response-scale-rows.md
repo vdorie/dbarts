@@ -161,6 +161,11 @@ in every reader and draw. A sampler built by hand from [`dbartsSpec`](../../R/sp
 `new("dbartsSampler", spec$control, spec$model, spec$data)` is `dbarts()`'s, and warns once, at `dbartsSpec`, where
 the rows in keep fewer than two distinct counts.
 
+The data of a sampler whose rows were switched off carry the mask to a new fit. `resolveSamplerSpec` asks rule 4's
+question with it, an aft fit included, and hands sigest's regression the data with the mask folded into the weights
+([`withMaskAsWeights`](../../R/dataAccess.R), which `xbart` uses for its folds), so a row switched off and a row at
+weight 0 give one sigest and one warning.
+
 ## 6. The hazard grid
 
 [`hazardGridTimes`](../../R/dbarts.R) hands the grid the times of the subjects in; both callers of
