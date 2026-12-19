@@ -2079,6 +2079,12 @@ plan yet" are the 2026-11-07 record; what has happened since:
   `SamplerOptions` and live through the control setter, which S2b carries in the extension (Calls made, 67). Neither
   adds a shared refusal or a header entry. S2a's recount at its start takes the bridge as they leave it.
 
+- Landed between 26fef62a9 and 965322459 (2026-12-19), in src/, inst/include and tests/cpp: one commit, a3f9822c2, the
+  non-finite stop's two cause endings (src/bartcore/sweep_check.hpp and tests/cpp/test_sweep_check.cpp). S2a: none, no
+  shared refusal in it. The model-frame feature (pull request 103) changes no C or C++. S2a's recount on this base: 114
+  bridge lines (74 call sites, 22 definitions, 18 using-declarations) and 22 flat (13 call sites, 9 using-declarations),
+  the lines unmoved since 0db6eb9cb, and no catch site or bracket between any call and its guard.
+
 - Landed since the sixth amendment, each taken as it stands: rchk-findings (dec-A271), small-rulings-1107 (dec-A272),
   frequency weights (dec-A276), state-basis-levels, multinomial-setdata (dec-A541; the dec-B640 slice below), threaded-chains
   (dec-A453, dec-A508; the sweep hook, the chain view, the channel mask, the during-run refusal), level-shift-capi
