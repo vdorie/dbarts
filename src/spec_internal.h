@@ -52,7 +52,7 @@ struct BlockRecord {
 
 /// The leaves of THE forest. model names one of dbarts_leaf_model's:
 /// LINEAR and GP read covariates, GP the two below them, and a direction per
-/// predictor in {-1, 0, 1} asks for MONOTONE leaves.
+/// predictor in {-1, 0, 1} goes with MONOTONE leaves.
 struct LeafRecord {
   int model;
   const std::size_t* covariates;

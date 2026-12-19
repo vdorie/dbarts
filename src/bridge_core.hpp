@@ -684,6 +684,13 @@ struct ParsedCscCodes {
 ParsedCscCodes parsedCscCodes(const int* columnPointers, const double* values,
                               std::int32_t source);
 
+/// How far from 1 the total of a vector of probabilities may be:
+/// sqrt(DBL_EPSILON) = 2^-26 = 1.4901161193847656e-08, which R's all.equal,
+/// tinytest::expect_equal and testthat all default to when asked whether two
+/// numbers are the same; shares combiner.hpp's zeroMultiplierTolerance
+/// derivation. Written as a hex literal because 2^-26 is exact.
+inline constexpr double sumToOneTolerance = 0x1p-26;
+
 /// Errors with \p message on a level code outside [0, \p bound): a code must be
 /// integral, and only the reserved missing value is exempt. Every entrance that
 /// takes a factor column calls it, each with its own words.

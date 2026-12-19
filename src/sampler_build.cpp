@@ -1,7 +1,7 @@
 #include "sampler_build.hpp"
 
 #include <algorithm> // min
-#include <cmath>     // floor, isfinite, sqrt
+#include <cmath>     // fabs, floor, isfinite, sqrt
 #include <cstddef>   // offsetof
 #include <cstring>   // memcpy, memset
 #include <limits>    // quiet_NaN
@@ -301,16 +301,17 @@ double defaultLeafScale(bartcore::ResponseFamily family) {
 } // namespace
 
 void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
-                     const void* given, const char* type,
+                     const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller) {
   if (given == nullptr)
-    refuse(DBARTS_INVALID_ARGUMENT, "%s: spec is NULL", caller);
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
   size_t givenSize;
   std::memcpy(&givenSize, given, sizeof givenSize);
   if (givenSize == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: spec.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s, "
-           "or %s_init(&s, sizeof s))", caller, type, type, initializer, type);
+           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s, "
+           "or %s_init(&s, sizeof s))", caller, name, type, type, initializer,
+           type);
   if (givenSize < firstSize)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: structSize %lu is smaller than any %s", caller,
@@ -319,8 +320,8 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   for (size_t i = knownSize; i < givenSize; ++i)
     if (bytes[i] != 0)
       refuse(DBARTS_UNSUPPORTED,
-             "%s: the description is larger than this build knows and byte %lu "
-             "past its end is not zero", caller,
+             "%s: %s is larger than this build knows and byte %lu past its end "
+             "is not zero", caller, name,
              static_cast<unsigned long>(i - knownSize));
   std::memset(known, 0, knownSize);
   std::memcpy(known, given, std::min(givenSize, knownSize));
@@ -356,8 +357,8 @@ void SamplerBuild::prepare(const dbarts_sampler_spec* spec,
   readSizedStruct(&spec_, sizeof spec_,
                   offsetof(dbarts_sampler_spec, sparseDensityThreshold) +
                     sizeof spec_.sparseDensityThreshold,
-                  spec, "dbarts_sampler_spec", "DBARTS_SAMPLER_SPEC_INIT",
-                  caller);
+                  spec, "spec", "dbarts_sampler_spec",
+                  "DBARTS_SAMPLER_SPEC_INIT", caller);
   readFamily();
   if (extension_.store == nullptr) {
     readPredictorViews(views_, spec_, extension_, caller_);
@@ -501,11 +502,11 @@ void SamplerBuild::readResponse() {
   refuseNonFinite(spec_.offset, numObservations_, caller_, "offset");
 }
 
+void SamplerBuild::require(bool holds, const char* message) const {
+  if (!holds) refuse(DBARTS_INVALID_ARGUMENT, "%s: %s", caller_, message);
+}
+
 void SamplerBuild::refuseBadPriors() const {
-  auto require = [&](bool holds, const char* message) {
-    if (!holds)
-      refuse(DBARTS_INVALID_ARGUMENT, "%s: %s", caller_, message);
-  };
   auto isPositiveFinite = [](double value) {
     return std::isfinite(value) && value > 0.0;
   };
@@ -528,6 +529,16 @@ void SamplerBuild::refuseBadPriors() const {
   require(spec_.k > 0.0, "k must be positive");
   require(isPositiveFinite(spec_.nodeScale),
           "nodeScale must be finite and positive");
+  const LeafRecord& leaf = extension_.leaf;
+  if (leaf.model < DBARTS_LEAF_CONSTANT || leaf.model > DBARTS_LEAF_GP)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %d is not a dbarts_leaf_model",
+           caller_, leaf.model);
+  // directions beside linear or gp leaves are the factory's to refuse
+  if (leaf.model == DBARTS_LEAF_CONSTANT || leaf.model == DBARTS_LEAF_MONOTONE)
+    require((leaf.monotoneDirections != nullptr) ==
+              (leaf.model == DBARTS_LEAF_MONOTONE),
+            "monotoneDirections are given with DBARTS_LEAF_MONOTONE, and only "
+            "then");
   require(spec_.namedSd == 0.0 || isPositiveFinite(spec_.namedSd),
           "namedSd must be finite and positive, or 0 for none");
   require(spec_.kIsDrawn == 0 ||
@@ -540,10 +551,16 @@ void SamplerBuild::refuseBadPriors() const {
     require(spec_.base > 0.0 && spec_.base < 1.0, "base must be in (0, 1)");
     require(spec_.power > 0.0, "power must be positive");
   }
-  for (size_t j = 0; spec_.splitProbabilities != nullptr && j < numPredictors_;
-       ++j)
-    require(spec_.splitProbabilities[j] >= 0.0,
-            "splitProbabilities must not be negative");
+  if (spec_.splitProbabilities != nullptr) {
+    bool noneNegative = true;
+    double total = 0.0;
+    for (size_t j = 0; j < numPredictors_; ++j) {
+      noneNegative = noneNegative && spec_.splitProbabilities[j] >= 0.0;
+      total += spec_.splitProbabilities[j];
+    }
+    require(noneNegative && std::fabs(total - 1.0) < sumToOneTolerance,
+            "splitProbabilities must not be negative and must sum to 1");
+  }
   if (spec_.useDart != 0)
     require(isPositiveFinite(spec_.dartA) && isPositiveFinite(spec_.dartB) &&
               isPositiveFinite(spec_.dartAlpha) &&
@@ -561,10 +578,6 @@ void SamplerBuild::refuseBadPriors() const {
 }
 
 void SamplerBuild::refuseBadRun() const {
-  auto require = [&](bool holds, const char* message) {
-    if (!holds)
-      refuse(DBARTS_INVALID_ARGUMENT, "%s: %s", caller_, message);
-  };
   require(spec_.numChains >= 1, "numChains must be at least 1");
   require(spec_.numThreads >= 1, "numThreads must be at least 1");
   require(spec_.numThin >= 1, "numThin must be at least 1");

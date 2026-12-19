@@ -21,10 +21,10 @@ namespace bartcore_bridge {
 /// \p given's own size and taking what lies past it as zero. Errors on a size
 /// of 0, the remedy being \p initializer, on one below \p firstSize, the
 /// struct's size at its first release, and on one past knownSize where a byte
-/// there is not zero, naming the first. \p type names the struct, \p caller
-/// labels the errors.
+/// there is not zero, naming the first byte. \p name is the caller's word for
+/// the struct and \p type its C type, \p caller labels the errors.
 void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
-                     const void* given, const char* type,
+                     const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller);
 
 /// A description's two predictor sets as the store reads them, with the
@@ -45,10 +45,11 @@ buildStore(const dbarts_sampler_spec& spec, const SpecExtension& extension,
 
 /// A sampler in the making. prepare() does everything that can be known
 /// without a random number and finish() the rest, so that a caller who draws
-/// the chains' seeds from a stream of its own draws none for a description
-/// that is refused. Every refusal is a Refusal, worded for any caller and
-/// labeled with prepare's where its words name an entry; the engine's own
-/// leaf, basis and sd errors (bartcore::LeafStandardizationError,
+/// the chains' seeds from a stream of its own, between the two, draws none for
+/// a description that prepare() refuses; what finish() refuses, as only the
+/// engine can tell, comes after them. Every refusal is a Refusal, worded for
+/// any caller and labeled with prepare's where its words name an entry; the
+/// engine's own leaf, basis and sd errors (bartcore::LeafStandardizationError,
 /// BasisScaleError, ForestSdUnitError) pass through finish() as they are.
 class SamplerBuild {
 public:
@@ -83,6 +84,8 @@ private:
   void readFamily();
   void readWeights();
   void readResponse();
+  /// Refuses with \p message, under the caller's label, unless \p holds.
+  void require(bool holds, const char* message) const;
   void refuseBadPriors() const;
   void refuseBadRun() const;
   void fillOptions();

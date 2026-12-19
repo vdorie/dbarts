@@ -590,11 +590,13 @@ struct Described {
 std::vector<double> drawsOf(SamplerBase& sampler, std::size_t numTestRows) {
   const std::size_t numSamples = 6;
   const std::size_t draws = numSamples * sampler.shape().numChains;
-  std::vector<double> values(draws * (1 + n + numTestRows));
   Results results;
+  results.numReportedLocations = sampler.shape().numReportedLocations;
+  const std::size_t fits = draws * results.numReportedLocations;
+  std::vector<double> values(draws + fits * (n + numTestRows));
   results.sigma = values.data();
   results.trainingFits = results.sigma + draws;
-  if (numTestRows > 0) results.testFits = results.trainingFits + draws * n;
+  if (numTestRows > 0) results.testFits = results.trainingFits + fits * n;
   sampler.run(4, numSamples, results);
   return values;
 }
@@ -742,15 +744,38 @@ void testSpecCoverage(const Samplers& samplers) {
         "spec coverage: an empty extension adds nothing");
 }
 
-// Each field of the extension, the same way.
+/// A generator per chain, as a description of \p seeds makes them.
+bartcore_bridge::ChainRngs generatorsOf(const std::uint32_t (&seeds)[2]) {
+  bartcore_bridge::ChainRngs rngs(2);
+  for (std::size_t c = 0; c < 2; ++c) {
+    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[c], seeds[c]);
+  }
+  return rngs;
+}
+
+/// A forest's own moves, as the extension and as the engine state them.
+constexpr bartcore_bridge::ForestMoves ownMoves = {
+  0.9, 0.0, 0.1, 0.0, 0.0, 0.55, 3, bartcore_bridge::LEVEL_GIBBS_NEVER
+};
+MoveSettings ownMoveSettings() {
+  MoveSettings settings;
+  settings.birthOrDeathProbability = 0.9;
+  settings.changeProbability = 0.1;
+  settings.birthProbability = 0.55;
+  settings.perturbWidth = 3;
+  settings.levelGibbs = bartcore::LevelGibbsMode::off;
+  return settings;
+}
+
+// Each field of the extension the options hold, the same way; those of the
+// several forests and of a multinomial response are read off the built sampler
+// (testForestRecords, testMultinomialRecord).
 void testExtensionCoverage(const Samplers& samplers) {
   Described given(samplers);
   given.spec.numTrees = 6;
   const bartcore_bridge::ForestMoves moves = {
     0.31, 0.11, 0.21, 0.16, 0.21, 0.45, 8, bartcore_bridge::LEVEL_GIBBS_ALWAYS
-  };
-  const bartcore_bridge::ForestMoves own = {
-    0.9, 0.0, 0.1, 0.0, 0.0, 0.55, 3, bartcore_bridge::LEVEL_GIBBS_NEVER
   };
   const std::size_t covariates[1] = { 1 }, columns[2] = { 1, 0 };
   const std::size_t pairs[2] = { 0, 1 }, trees[2] = { 2, 4 };
@@ -768,7 +793,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   extension.blocks = { 2, blockOf, trees };
   extension.moves = &moves;
   extension.skipsRescale = 1;
-  extension.variance = { 5, 0.8, 1.3, columns, 1, &own };
+  extension.variance = { 5, 0.8, 1.3, columns, 1, &ownMoves };
   extension.recreation.missingSeen = missingSeen;
   extension.recreation.cutGrid = { &points, &mass };
   extension.recreation.standardization.centers = lengthscales;
@@ -818,6 +843,139 @@ void testExtensionCoverage(const Samplers& samplers) {
         "extension coverage: what only R states");
 }
 
+// Each field of a forest's record, and what a re-creation states of several
+// forests, reaches the sampler finish() makes: its draws are those of the one
+// the engine's factory makes of the same values.
+void testForestRecords(const Samplers& samplers) {
+  using bartcore_bridge::ForestRecord;
+  Described given(samplers);
+  std::vector<double> levels(2 * n), levelsByRow(2 * n);
+  for (std::size_t i = 0; i < n; ++i) {
+    levels[i] = levelsByRow[2 * i] = 1.0 - given.binary[i];
+    levels[i + n] = levelsByRow[2 * i + 1] = given.binary[i];
+  }
+  const std::size_t second[1] = { 1 }, pair[2] = { 0, 1 }, trees[2] = { 1, 3 };
+  const std::int32_t blockOf[p] = { 1, 0 };
+  // the last two share one prior total, as forests that multiply nothing and
+  // state no size do
+  const ForestRecord records[5] = {
+    { .numTrees = 3, .base = 0.9, .power = 1.5, .sd = 0.4, .updateAmplitude = 1,
+      .amplitudeDf = 3.0, .columns = second, .numColumns = 1,
+      .moves = &ownMoves },
+    { .numTrees = 5, .base = 0.8, .power = 1.2, .updateAmplitude = 1,
+      .kind = bartcore_bridge::FOREST_KIND_NUMERIC, .basis = given.x.data(),
+      .numBasisColumns = 1, .interactions = { 1, nullptr, 0 } },
+    { .numTrees = 4, .base = 0.95, .power = 0.7, .sdMultiple = 0.7,
+      .updateAmplitude = 0, .kind = bartcore_bridge::FOREST_KIND_LEVELS,
+      .basis = levels.data(), .numBasisColumns = 2,
+      .interactions = { 0, pair, 1 } },
+    { .numTrees = 4, .base = 0.95, .power = 0.5,
+      .blocks = { 2, blockOf, trees } },
+    { .numTrees = 2, .base = 0.7, .power = 1.0 }
+  };
+  const double basisScales[5] = { 0.0, 0.8, 0.0, 0.0, 0.0 };
+  const double shares[5] = { 0.0, 0.0, 0.0, 0.2, 0.8 };
+  given.extension.numForests = 5;
+  given.extension.forests = records;
+  given.extension.recreation.forestAnchor = 1.3;
+  given.extension.recreation.forestUnit = 0.9;
+  given.extension.recreation.basisScales = basisScales;
+  given.extension.recreation.forestShares = shares;
+  auto built = bartcore_bridge::buildSampler(&given.spec, given.extension, "e");
+
+  AmplitudeSpec spec;
+  spec.anchor = 1.3;
+  spec.unit = 0.9;
+  spec.forests.resize(5);
+  for (std::size_t f = 0; f < 5; ++f) {
+    spec.forests[f].forest.numTrees = records[f].numTrees;
+    spec.forests[f].forest.base = records[f].base;
+    spec.forests[f].forest.power = records[f].power;
+    spec.forests[f].updateAmplitude = records[f].updateAmplitude != 0;
+  }
+  bartcore::ForestSpec* forests = spec.forests.data();
+  forests[0].sd = 0.4;
+  forests[0].amplitudeDf = 3.0;
+  forests[0].forest.columns = second;
+  forests[0].forest.numColumns = 1;
+  forests[1].kind = bartcore::ForestKind::numeric;
+  forests[1].basis = given.x.data();
+  forests[1].basisScale = 0.8;
+  forests[1].forest.interactionMaxOrder = 1;
+  forests[2].sdMultiple = 0.7;
+  forests[2].kind = bartcore::ForestKind::levels;
+  forests[2].basis = levelsByRow.data();
+  forests[2].numBasisColumns = 2;
+  forests[2].forest.interactionForbiddenPairs = pair;
+  forests[2].forest.interactionNumForbiddenPairs = 1;
+  forests[3].share = 0.2;
+  forests[3].forest.numBlocks = 2;
+  forests[3].forest.blockOfColumn = blockOf;
+  forests[3].forest.blockTreeCounts = trees;
+  forests[4].share = 0.8;
+  SamplerOptions options;
+  options.numChains = 2;
+  bartcore_bridge::ChainRngs rngs = generatorsOf(given.chainSeeds);
+  std::unique_ptr<SamplerBase> direct = createAmplitudeSampler(
+    given.x.data(), given.y.data(), n, p, nullptr, nullptr, 0.7,
+    given.spec.sigmaPriorDf, given.spec.sigmaPriorScale, options, spec,
+    rngs.data());
+  std::vector<MoveSettings> moves(5);
+  moves[0] = ownMoveSettings();
+  direct->setMoveSettings(moves, nullptr);
+  check(drawsOf(*built->sampler, 0) == drawsOf(*direct, 0),
+        "extension coverage: the records of several forests");
+}
+
+// The same of a multinomial response's record, with the one forest's columns
+// and moves, which every category's takes.
+void testMultinomialRecord(const Samplers& samplers) {
+  Described given(samplers);
+  std::vector<int> counts(samplers.categoryCounts), trials(samplers.trials);
+  counts[3] += 2;
+  trials[3] += 2;
+  std::vector<double> offset(2 * n), testOffset(2 * Described::numTest);
+  for (std::size_t i = 0; i < 2 * n; ++i) offset[i] = 0.5 * given.x[i];
+  for (std::size_t i = 0; i < testOffset.size(); ++i)
+    testOffset[i] = 0.1 * static_cast<double>(i);
+  const std::size_t second[1] = { 1 };
+  given.spec.family = DBARTS_FAMILY_MULTINOMIAL;
+  given.spec.numCategories = 2;
+  given.spec.weights = given.weights.data();
+  given.spec.xTest = &given.testSource;
+  given.extension.columns = second;
+  given.extension.numColumns = 1;
+  given.extension.forestMoves = &ownMoves;
+  given.extension.multinomial = { counts.data(), trials.data(), offset.data(),
+                                  testOffset.data() };
+  auto built = bartcore_bridge::buildSampler(&given.spec, given.extension, "e");
+
+  MultinomialSpec spec;
+  spec.numCategories = 2;
+  spec.counts = counts.data();
+  spec.trials = trials.data();
+  spec.offset = offset.data();
+  spec.weights = given.weights.data();
+  spec.forest.numTrees = 4;
+  spec.forest.columns = second;
+  spec.forest.numColumns = 1;
+  SamplerOptions options;
+  options.numChains = 2;
+  bartcore_bridge::ChainRngs rngs = generatorsOf(given.chainSeeds);
+  std::unique_ptr<SamplerBase> direct = createMultinomialSampler(
+    given.x.data(), n, p, options, spec, rngs.data());
+  direct->setMoveSettings({ ownMoveSettings(), ownMoveSettings() }, nullptr);
+  bartcore::PredictorSource test;
+  test.numRows = Described::numTest;
+  test.numColumns = p;
+  test.denseValues = given.testX.data();
+  direct->setTestData(test);
+  direct->setCategoryTestOffset(testOffset.data());
+  check(drawsOf(*built->sampler, Described::numTest) ==
+          drawsOf(*direct, Described::numTest),
+        "extension coverage: a multinomial response's record");
+}
+
 // A description's sampler is the one the engine's factory makes of the same
 // values: what the options do not hold - the response, the weights, the
 // offsets, sigma and its prior, the seeds - reaches it in its own place.
@@ -837,11 +995,7 @@ void testBuiltSampler(const Samplers& samplers) {
   bartcore::SamplerOptions options;
   options.numTrees = 4;
   options.numChains = 2;
-  bartcore_bridge::ChainRngs rngs(2);
-  for (std::size_t c = 0; c < 2; ++c) {
-    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rngs[c], given.chainSeeds[c]);
-  }
+  bartcore_bridge::ChainRngs rngs = generatorsOf(given.chainSeeds);
   std::unique_ptr<SamplerBase> direct = createSampler(
     given.x.data(), given.y.data(), n, p, given.weights.data(),
     given.offset.data(), ResponseFamily::gaussian, 0.7, 5.0, 0.3, options,
@@ -917,7 +1071,8 @@ void testSizedRead() {
     auto sized = given;
     sized.structSize = structSize;
     bartcore_bridge::readSizedStruct(&known, sizeof known, sizeof(First),
-                                     &sized, "thing", "THING_INIT", "e");
+                                     &sized, "given", "thing", "THING_INIT",
+                                     "e");
   };
   Later known{ 0, 9.0, 9.0, 9.0 };
   // the caller's c is past the size it states, so it is never read
@@ -933,11 +1088,11 @@ void testSizedRead() {
   Later asks{ 0, 1.0, 2.0, 0.0 };
   reinterpret_cast<unsigned char*>(&asks.c)[3] = 1;
   checkRefused([&] { read(older, asks, sizeof(Later)); }, DBARTS_UNSUPPORTED,
-               "e: the description is larger than this build knows and byte 3 "
-               "past its end is not zero",
+               "e: given is larger than this build knows and byte 3 past its "
+               "end is not zero",
                "sized read: a larger struct asking for something is refused");
   checkRefused([&] { read(older, asks, 0); }, DBARTS_INVALID_ARGUMENT,
-               "e: spec.structSize is 0 - set it to sizeof(thing) (e.g. thing "
+               "e: given.structSize is 0 - set it to sizeof(thing) (e.g. thing "
                "s = THING_INIT, or thing_init(&s, sizeof s))",
                "sized read: a size no one set");
   checkRefused([&] { read(older, asks, sizeof(First) - 8); },
@@ -1114,10 +1269,16 @@ void testCreationRefusals(const Samplers& samplers) {
   number("numTrees must be at least 1", &Spec::numTrees, std::size_t(0));
   number("base must be in (0, 1)", &Spec::base, 1.0);
   number("power must be positive", &Spec::power, 0.0);
-  invalid("e: splitProbabilities must not be negative", [](Described& d) {
-    static const double splits[p] = { 1.5, -0.5 };
+  static const double unfair[][p] = {
+    { 1.5, -0.5 }, { 0.5, 0.5 + 1e-7 }, { 0.0, 0.0 }, { 1.0, inf }
+  };
+  for (const double (&splits)[p] : unfair)
+    invalid("e: splitProbabilities must not be negative and must sum to 1",
+            [&](Described& d) { d.spec.splitProbabilities = splits; });
+  checkAccepted(prepared([](Described& d) {
+    static const double splits[p] = { 0.5, 0.5 + 1e-9 };
     d.spec.splitProbabilities = splits;
-  });
+  }), "creation: split probabilities summing to 1 but for rounding pass");
   invalid("e: dartA, dartB and dartAlpha must be finite and positive, and "
           "dartRho finite", [](Described& d) {
     d.spec.useDart = 1;
@@ -1149,6 +1310,19 @@ void testCreationRefusals(const Samplers& samplers) {
          &Spec::sparseDensityThreshold, 1.5);
 
   // what the extension adds
+  static const std::int8_t rising[p] = { 1, 0 };
+  invalid("e: 4 is not a dbarts_leaf_model",
+          [](Described& d) { d.extension.leaf.model = 4; });
+  invalid("e: -1 is not a dbarts_leaf_model",
+          [](Described& d) { d.extension.leaf.model = -1; });
+  const std::string directed =
+    "e: monotoneDirections are given with DBARTS_LEAF_MONOTONE, and only then";
+  invalid(directed, [](Described& d) {
+    d.extension.leaf.monotoneDirections = rising;
+  });
+  invalid(directed, [](Described& d) {
+    d.extension.leaf.model = DBARTS_LEAF_MONOTONE;
+  });
   invalid("e: block tree counts must sum to numTrees", [](Described& d) {
     static const std::int32_t blockOf[p] = { 0, 1 };
     static const std::size_t trees[2] = { 1, 1 };
@@ -1193,6 +1367,16 @@ void testCreationRefusals(const Samplers& samplers) {
     static const std::uint32_t cuts[p] = { 10u, 11u };
     d.spec.maxNumCuts = cuts;
   });
+  invalid("a forest basis value is not finite", [](Described& d) {
+    static const std::vector<double> basis(n, inf);
+    static const bartcore_bridge::ForestRecord forest = {
+      .numTrees = 3, .base = 0.9, .power = 1.5,
+      .kind = bartcore_bridge::FOREST_KIND_NUMERIC, .basis = basis.data(),
+      .numBasisColumns = 1
+    };
+    d.extension.numForests = 1;
+    d.extension.forests = &forest;
+  });
 
   // what only a built sampler can say is refused by finish()
   auto build = [&](auto&& spoil) {
@@ -1202,7 +1386,6 @@ void testCreationRefusals(const Samplers& samplers) {
       bartcore_bridge::buildSampler(&given.spec, given.extension, "e");
     };
   };
-  static const std::int8_t rising[p] = { 1, 0 };
   static const bartcore_bridge::ForestMoves changing = {
     0.6, 0.0, 0.4, 0.0, 0.0, 0.5, 1, 0
   };
@@ -1242,6 +1425,8 @@ void runBridgeCoreTests() {
   testSizedRead();
   testSpecCoverage(samplers);
   testExtensionCoverage(samplers);
+  testForestRecords(samplers);
+  testMultinomialRecord(samplers);
   testBuiltSampler(samplers);
   testCreationRefusals(samplers);
   printf("ok: a described sampler is the engine's, or is refused\n");

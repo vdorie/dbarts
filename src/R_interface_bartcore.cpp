@@ -74,6 +74,7 @@ using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
 using bartcore_bridge::SamplerBuild;
 using bartcore_bridge::SpecExtension;
+using bartcore_bridge::sumToOneTolerance;
 using bartcore_bridge::supportFamily;
 using bartcore_bridge::translateSource;
 using bartcore_bridge::validateColumnValues;
@@ -96,13 +97,6 @@ enum {
   PROT_BORROWED = 0,
   PROT_COUNT
 };
-
-// Tolerance for a user-supplied probability vector that must sum to 1.0:
-// sqrt(DBL_EPSILON) = 2^-26 = 1.4901161193847656e-08, which R's all.equal,
-// tinytest::expect_equal and testthat all default to when asked whether two
-// numbers are the same; shares combiner.hpp's zeroMultiplierTolerance
-// derivation. Written as a hex literal because 2^-26 is exact.
-static constexpr double sumToOneTolerance = 0x1p-26;
 
 // Holds in the pointer's protection slot the @i and @x of the dgCMatrix a
 // train build over \p dataExpr reads its CSC columns from - the data's x
