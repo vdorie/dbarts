@@ -2919,6 +2919,8 @@ refuseCharacterData <- function(data, family, hazard, response = "y") {
   } else if (family %in% c("probit", "logistic")) {
     if (identical(K, 2L)) {
       characterResponseMessage(data@response.levels, response)
+    } else if (K >= 3L) {
+      familyCannotFitMessage(family, "character", K)
     }
   } else {
     familyCannotFitMessage(family, "character", K)

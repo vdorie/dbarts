@@ -408,6 +408,12 @@ expect_error(
   "factor(`my y`, levels = c(\"no\", \"yes\"))",
   fixed = TRUE
 )
+# three-value text into a probit sampler says what creation says
+expect_error(
+  sampler01$setData(dbartsData(ord3 ~ x1 + x2 + x3, df)),
+  "family \"probit\" cannot fit a 3-level character response; a 3+-level character is multinomial",
+  fixed = TRUE
+)
 # the refused sampler is as it was, and 0/1 data still go in
 expect_silent(sampler01$setData(dbartsData(yb ~ x1 + x2 + x3, df)))
 

@@ -711,6 +711,16 @@ for (labels in list(labelVector, matrix(labelVector, n, 1L))) {
     fixed = TRUE
   )
 }
+ordinalMessage <- function(labels) {
+  tryCatch(
+    dbarts::dbarts(X, labels, family = "ordinal", n.trees = 3L),
+    error = conditionMessage
+  )
+}
+expect_identical(
+  ordinalMessage(labelVector),
+  ordinalMessage(matrix(labelVector, n, 1L))
+)
 # xbart takes the pair on both routes, alike
 xbartFormula <- quietly(do.call(
   dbarts::xbart,
