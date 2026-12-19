@@ -1189,7 +1189,7 @@ calls 73 and 75, and hand-written slots S2b refuses are call 80. New words reach
 - `the response is NULL`; `the response must be finite`; then the support rule's existing words, family by family;
 - `family 0 (AUTO) is not a family; state a dbarts_family from GAUSSIAN to STUDENT` (INVALID_ARGUMENT); `this build creates no
   multinomial sampler from C` and `family %d is not one this build creates` (UNSUPPORTED, for 8 and every value past it);
-- `the description is larger than this build knows and byte %zu past its end is not zero` (UNSUPPORTED);
+- `spec is larger than this build knows and byte %zu past its end is not zero` (UNSUPPORTED);
 - `weightsType %d is not a dbarts_weights_type`; the frequency and precision refusals in frequency weights' words;
 - `trials is read under DBARTS_FAMILY_LOGISTIC only; family %d takes no trial counts`; the binomial count refusals (successes
   above the trials, a negative or fractional count) in frequency weights' words;
@@ -1637,18 +1637,23 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     freeze its size at 1.0-0.
 77. (S2b) `namedSd` is 0 for none, so every field of the spec and the extension reads zero as absent. Alternative: NaN, the
     engine's spelling, which an all-zero description could not say.
-78. (S2b) Creation is two halves. `SamplerBuild::prepare` checks and translates and draws nothing; `finish` reads the seeds
-    and builds. The R parse draws its chains' seeds between them, so no refusal of a description moves R's stream, and
-    `buildSampler` is the two together for a caller whose seeds the spec holds. Alternative: one call, the seeds drawn
-    ahead of it, under which a refusal moves the stream that base leaves alone.
+78. (S2b) Creation is two halves. `SamplerBuild::prepare` checks and translates and draws nothing; `finish` reads the
+    seeds and builds. The R parse draws its chains' seeds between them, so no refusal by `prepare` moves R's stream;
+    those in `finish`, which only the engine can tell, come after the seeds, as on main. `buildSampler` is the two
+    together for a caller whose seeds the spec holds. Alternative: one call, the seeds drawn ahead of it, under which a
+    refusal moves the stream that base leaves alone.
 79. (S2b) A size in a refusal is printed with `%lu` and a cast, as every other message of the bridge is. Alternative: the
     `gnu_printf` attribute under MinGW, one change that lets S3's messages keep `%zu`, at the price of a second macro for
     one compiler and two spellings in the bridge. S3's messages take the cast too.
-80. (S2b) The build refuses every value the engine could not run: what the R parse refuses first (its words stand, the build's
-    reach a C caller) and five that only a hand-written slot brings from R, each taken by main: a response or offset that is
-    not finite, `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, and a missing test value in a column that had
-    none in training. An infinite test offset and an infinite or zero sigma prior scale pass, since a public call reaches
-    them and main takes them. Alternative: check these in the C entry alone, two lists to keep equal.
+80. (S2b) The build refuses every value the engine could not run: what the R parse refuses first (its words stand, the
+    build's reach a C caller) and six that only a hand-written slot brings from R, each taken by main: a response or
+    offset that is not finite, `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, a missing test value in a
+    column that had none in training, and a `sparseDensityThreshold` above 1 (main ran it as 1). R's parse does not
+    catch the last, though it states the bound: `assertDoubleConstraint` in src/rc/bounds.c holds RC_LEQ on a double
+    only where the bound is infinite, a fault older than this slice. A control with a slot set by hand reaches the
+    build through `xbart(control = )`, which call 89 closes, and `n.thin` through `$setControl` followed by `$copy()`.
+    An infinite test offset and an infinite or zero sigma prior scale pass, since a public call reaches them and main
+    takes them. Alternative: check these in the C entry alone, two lists to keep equal.
 81. (S2b) Where two things are wrong with hand-written objects, the one named can differ from main's, the fill reading the
     objects before the build checks their values. Alternative: none that keeps the checks in one place.
 82. (S2b) A several-forest record's `sd` or `amplitude.df` of 0, which only a hand-written record holds, is refused by the
@@ -1667,6 +1672,19 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     Alternative: an exception in the one adopter for a holder no setter reaches.
 88. (S2b) A fold still ignores a variance record and several-forest records, and a multinomial creation a variance record,
     as main does: the R surface refuses both. Alternative: refuse them in the build, which no caller can reach.
+89. (S2b, after review) `xbart` checks its control's validity once its own settings are on it, as `dbarts`, `bart` and
+    `dbartsSpec` do, in the plain words `bart` gives, so a slot set by hand is refused in R's words. It refuses a hand-set
+    `storage` other than the two as well, which ran as "double". Alternatives: the bare `validObject`, as `dbarts` calls
+    it, whose message leads with the class; or the build taking a threshold above 1.
+90. (S2b, after review) The build holds `splitProbabilities` to a sum of 1 at the R parse's tolerance, in one constant, which
+    refuses all-zero and infinite ones too. Alternative: the header says the engine divides by the sum at each node, which
+    leaves all-zero and infinite ones to fail there.
+91. (S2b, after review) The build refuses a `LeafRecord.model` outside the list, MONOTONE without directions and CONSTANT with
+    them. Directions beside LINEAR or GP stay the factory's refusal, whose text R shows, and all-zero ones there pass, as on
+    main. Alternative: refuse those in the build too, which changes R's words.
+92. (S2b, after review) The fields of `ForestRecord` and `MultinomialRecord`, the shares, basis scales, anchor and unit are
+    read off the built sampler, whose draws the tests compare with those of the engine's factory handed the same values.
+    Alternative: accessors on `SamplerBuild` for the two engine specs, which only a test would call.
 
 ## Open calls
 
