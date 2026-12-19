@@ -238,7 +238,9 @@ struct FreshDraw {
 /// The exact rejection draw of PG(b, psi) for b < 2^52 and
 /// fl(b |psi|) < 2^222, from oldOmega, the row's current value, which a
 /// close call keeps. Each try takes a normal, under the inverse Gaussian a
-/// uniform for the root, then a 53-bit interval uniform from two words.
+/// uniform for the root, then a 53-bit interval uniform from two words. A try
+/// ends the draw with probability (1 + e^-|psi|)^-b to within rounding, its
+/// smallest values included, which end it at kSmallestDraw.
 template <class WordSource>
 FreshDraw drawRejection(
   double b,
@@ -262,8 +264,16 @@ FreshDraw drawRejection(
       const double u = ext_rng_simulateContinuousUniform(rng);
       y = inverseGaussianDraw(b, absPsi, p, z, u);
     }
-    y = std::max(y, kSmallestDraw);
     const UniformInterval U = drawUniformInterval(words);
+    // A proposal that rounds to 0 is taken as the smallest draw, untested: the
+    // tilt at that value can be 0, which would reject every try. A proposal its
+    // own tilt rejects would be drawn again and round to 0 again but for a
+    // chance that moves the draw's distribution by at most (b |psi|)^2 / (4 pi),
+    // below 2^-43.
+    if (y < kSmallestDraw) {
+      r.omega = kSmallestDraw;
+      return r;
+    }
     const TryDecision d =
       decideTry(b, absPsi, levy, y, U.thresholds(), testWiden);
     if (d.verdict == Verdict::accept) {

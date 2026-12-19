@@ -206,7 +206,16 @@ The latent step runs at the start of each sweep, after the per-sweep hook and be
 the set of rows marked by setters since their last fresh draw. $\mathrm{Fresh}(b,\psi)$ is an exact draw at any
 $b>0$, as built under dec-B954: the mean draw where $\mathrm{fl}(b|\psi|)\ge2^{222}$, one rejection draw of the
 whole shape in the region where it needs few tries (region (I)), and otherwise the package's sum of $\lfloor
-b\rfloor$ exact $\PG(1,\psi)$ draws plus an exact rejection draw of the fraction (the S2 bounds note). At a
+b\rfloor$ exact $\PG(1,\psi)$ draws plus an exact rejection draw of the fraction (the S2 bounds note). A rejection
+try is accepted with probability $(1+e^{-|\psi|})^{-b}$, at least $\frac12$ at a fraction, so the draw ends with
+probability one. In binary64 a proposal that rounds to $0$ ends it untested at $s=2^{-1074}$, the smallest double:
+under the Levy form the test at the value raised to $s$ carries the tilt $e^{-\tau}$, $\tau=\psi^2s/2$, which can be $0$
+to rounding and would reject every try. This moves the draw's distribution by less than $2^{-43}$ in $\TV$. The
+error is at most the chance that a try proposes below $s$ and the tilt rejects it, times the chance that the next
+accepted try lies above $s$. From the density $\frac{b}{2\sqrt{2\pi}}y^{-3/2}$, which bounds the proposal's, the two are at
+most $\frac{b|\psi|\sqrt{2\tau}}{2\sqrt{2\pi}}$ and, to first order in $b|\psi|$, $\frac{b|\psi|e^{-\tau}}{\sqrt{2\pi}\sqrt{2\tau}}$; the product
+is at most $(b\psi)^2/(4\pi)$, and the form is used only where $b|\psi|<2^{-20}$. The inverse Gaussian form has no tilt, and
+its test at such a value passes but for a chance far below $2^{-53}$. At a
 whole-number $b$ outside those two regions it is the package's sum.
 
 \begin{algorithm}[H]

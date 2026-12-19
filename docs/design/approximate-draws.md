@@ -84,6 +84,11 @@ marked, never the row's omega, so each row keeps its conditional target. In orde
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 
+A rejection draw has no cap on its tries: each is accepted with probability (1 + e^-|psi|)^-b, at least 1/2 at a
+fraction. A proposal that rounds to 0, which needs b below about 1e-160, is taken as 2^-1074, the smallest double,
+without its test: where psi^2 2^-1075 is large the test at the raised value fails at every try, and the draw would not
+end. The proof's algorithm section bounds what this changes by 2^-43.
+
 A whole row outside cases 2 to 4 draws exactly as before. Where the step costs less is
 [`stepCostsLess`](../../src/bartcore/pgstep.hpp): b above 64 and the timed ratio of the step's cost to the sum's,
 interpolated in (log b, |psi|), below 1. It was timed on one x86 core at shapes 64 to 1e6 and |psi| up to the

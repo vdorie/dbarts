@@ -496,8 +496,13 @@ or the level move, nor changes a larger sampler makes between sweeps.
 
 \emph{Irreducible and aperiodic.} Pruning a pair of leaves of a valid tree leaves a valid tree, so from any forest
 deaths lead to single leaves and births from there to any other, each with positive probability; the leaves, $k$ and
-fresh latents have positive densities. So $S_F$ is $\pi$-irreducible. A rejected move leaves a tree as it was, so a
-forest is returned to after one sweep and after two, and the chain is aperiodic. Both pass to $S_R$ by (b).
+fresh latents have positive densities. So $S_F$ is $\pi$-irreducible. A birth and the death that undoes it have
+reciprocal acceptance ratios, so unless both are $1$ one of them is rejected with positive probability; the ratios
+depend on the latents, which have a density, and are both $1$ only on a null set. Suppose $S_F$ had period $d$. The
+leaves, $k$ and latents of the next state have positive densities whatever the last state was, so its cyclic class
+would be a function $c$ of the forest alone, up to null sets. Where a move in one tree may be accepted or rejected,
+both outcomes are in one class, whatever the other trees' moves are; so $c$ does not change with a birth or a death in
+any tree, all forests are in one class, and $d=1$: $S_F$ is aperiodic. Both pass to $S_R$ by (b).
 
 \emph{Recurrent with fresh draws.} Under $S_F$ the state after one sweep has a density with respect to $\pi$ from
 every start: the latents are drawn fresh, every leaf value and $k$ are then redrawn from densities, and the trees are

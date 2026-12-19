@@ -10214,7 +10214,7 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
 }
 
 // The count bound a sampler holds its logistic weights and a fixed shape to,
-// stated for the helpers too, which draw the same number of variates.
+// stated for the helpers too, whose draws cost what a sampler's do.
 static void refuseAugmentationCountsOverCap(const AugmentationInputs& in,
                                             const char* caller) {
   if (in.weights != NULL)

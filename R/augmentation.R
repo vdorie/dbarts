@@ -118,7 +118,23 @@ dbartsDrawLatents <- function(
     }
   }
 
-  # the last argument provokes close calls, for tests
+  augDraw(family, fit, y, weights, offset, sigma, shape, thresholds, df)
+}
+
+# dbartsDrawLatents past its checks: the draw, and the warning for the draws
+# made again. Tests pass 'widen' to provoke some; it is 0 in every other call.
+augDraw <- function(
+  family,
+  fit,
+  y,
+  weights,
+  offset,
+  sigma,
+  shape,
+  thresholds,
+  df,
+  widen = 0
+) {
   result <- .Call(
     C_dbarts_bartcore_drawLatents,
     family,
@@ -130,7 +146,7 @@ dbartsDrawLatents <- function(
     naIfNull(shape),
     thresholds,
     naIfNull(df),
-    0
+    widen
   )
   warnOnCloseCalls(result, redrawn = TRUE)
   attr(result, "close.calls") <- NULL

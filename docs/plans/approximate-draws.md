@@ -619,7 +619,7 @@ corrects that, and every changed row is drawn fresh (dec-A581 call 1, ratified b
 larger sampler that has updates of both kinds is exact when, between two runs, those that read the latents come
 first, and not in general otherwise: S3's engine review measured an intercept's mean of 0.73 to 0.76 where 1.115 is
 exact, with membership drawn before an intercept that reads the latents. An update that reads the latents while targeting the
-conditional without them is exact in neither case, fresh draws or not.
+conditional without them is not exact in any order, fresh draws or not.
 
 The freshness rule and the collapsed scale move (S2; the branch open to the maintainer). The rule (Context;
 dec-A472's held text, applied here with one correction below): a step that moves a row's conditional between latent
@@ -680,7 +680,7 @@ latents or integrates them out (every changed row is drawn fresh, dec-A581 call 
 bias at changed fractional rows goes, and from a change on every row is drawn fresh at every sweep, dec-B962); when it
 does both between two runs, the updates that read the latents come first, since after the other kind getLatents
 returns old values until the next run (the proof's Theorem setters (d) and (e), which the setting does not replace); and
-an update that reads the latents while targeting the conditional without them is exact in neither case. The help
+an update that reads the latents while targeting the conditional without them is not exact in any order. The help
 of dbartsSampler's 'Changing data between sweeps' states the setting freshLatentsAfterChange, its cost by shape,
 and when off is safe: only if the larger sampler's own updates never use the latents. Measured on the laptop
 (shipped build, one tree, rows at log-odds near 0): a fresh draw costs 160 ns per unit of shape, 18 times the step at

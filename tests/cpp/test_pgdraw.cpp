@@ -34,6 +34,7 @@
 #include <cstring>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include <external/random.h>
@@ -1020,6 +1021,62 @@ void testCloseCallKeeps() {
   ext_rng_destroy(rng);
 }
 
+/// Words for at most \p left calls, so a draw that would not end throws.
+struct LimitedWords {
+  pg::ExtRngWordSource source;
+  int left;
+  std::uint32_t operator()() {
+    if (left-- == 0)
+      throw std::runtime_error("out of words");
+    return source();
+  }
+};
+
+/// A proposal below the smallest double ends the draw there, on the numbers a
+/// try always takes, also where the tilt at the smallest double is 0: judged
+/// there, every try would be rejected and the draw would not end.
+void testSmallestDraw() {
+  const double cells[][2] = {
+    {1e-170, 1e163},
+    {1e-310, 1e300},
+    {0x1p-1074, 1e300}
+  };
+  for (const auto& cell : cells) {
+    check(
+      cell[0] * cell[1] < pg::kLevyEdge &&
+        0.5 * cell[1] * (cell[1] * pg::kSmallestDraw) > 200.0,
+      "pgdraw: the smallest draw's cells are tilted to 0 there"
+    );
+    ext_rng* r1 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng* r2 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng_setSeed(r1, 7u);
+    ext_rng_setSeed(r2, 7u);
+    LimitedWords words{{r1}, 2000};
+    pg::ExtRngWordSource handWords{r2};
+    bool smallest = true;
+    try {
+      for (int i = 0; i < 1000; ++i) {
+        const pg::FreshDraw r =
+          pg::drawRejection(cell[0], cell[1], 1.0, r1, words, 0.0);
+        ext_rng_simulateStandardNormal(r2);
+        pg::drawUniformInterval(handWords);
+        smallest = smallest && r.omega == pg::kSmallestDraw && r.tries == 1 &&
+                   !r.closeCall;
+      }
+    } catch (const std::runtime_error&) {
+      smallest = false;
+    }
+    check(
+      smallest && ext_rng_simulateContinuousUniform(r1) ==
+                    ext_rng_simulateContinuousUniform(r2),
+      "pgdraw: a proposal that rounds to 0 ends the draw at the smallest "
+      "double, after one try"
+    );
+    ext_rng_destroy(r1);
+    ext_rng_destroy(r2);
+  }
+}
+
 void testPoll() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 4u);
@@ -1079,6 +1136,7 @@ void runPgdrawTests() {
   testSelector();
   testSplitComposition();
   testCloseCallKeeps();
+  testSmallestDraw();
   testPoll();
   testQuantiles();
   testThirdClause();
