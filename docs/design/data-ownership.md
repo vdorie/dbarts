@@ -155,9 +155,10 @@ source - the per-column values R mapped at creation - with an accepted
 mutation swapping the affected column(s) in by reference at the mutating
 call; it is never a representation of the engine's quantized state and is
 never written during sampling (data-ownership-3-mutation.md). The
-extraction verb, extract(sampler, "predictors") (no new generic), stays
-the on-demand, container-authoritative materializer for both
-reference-installed and untouched columns, and is the canonical source for
+extraction verb, extract(sampler, "predictors"), was removed (dec-A601; no
+release had it); the predictors are read with model.frame(s$data), the
+on-demand, container-authoritative materializer for both
+reference-installed and untouched columns, and the canonical source for
 getTrees replay.
 
 ### Call-time raw supply
@@ -297,9 +298,10 @@ though none of them survived contact with a simpler alternative.
   subset of it - is the current raw store. The final model differs from
   the proposal accordingly: @x reconciles to the collected raw source for
   ANY reference-installed column, not just ones that would have been
-  flagged mutable, and extract(sampler, "predictors") stays the on-demand,
-  container-authoritative materializer, with no engine-side raw to
-  reroute to.
+  flagged mutable, and extract(sampler, "predictors") was removed (dec-A601;
+  no release had it): the predictors are read with model.frame(s$data), the
+  on-demand, container-authoritative materializer, with no engine-side raw
+  to reroute to.
 
 ## Standing numerical guardrail
 
