@@ -1619,15 +1619,15 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     at most" stays the text a user meets. One input reads differently, a container written by hand that declares more
     than 65535 levels and a reference code past 65535: the 16-bit code wrapped round, so the container was accepted under
     another reference or refused as holding no existing code, and the stage now refuses it as past the limit. Every route
-    that builds a container matches its levels to the sampler's first. Alternative: keep the wrap. The text is pinned in
-    test-sparse-factor.R.
+    that builds a container matches its levels to the sampler's first. Alternative: keep the wrap.
+    test-sparse-factor.R pins the text a user meets, "a categorical predictor supports at most 65535 levels".
 74. (2026-12-19, S2a) A multi-forest, pinned-sigma, undefined-test-fit or fixed-weight refusal is UNSUPPORTED, the sampler
     never able to do it; every other shared refusal is INVALID_ARGUMENT. No route reads the status before S3. Alternative:
     leave the split to S3, with every validator's status then revisited.
 75. (2026-12-19, S2a's engine review) A test frame of no rows with a dense factor beside a sparse numeric column is taken,
     as every other frame of no rows is, by `$setTestPredictor`, `$setTestPredictorAndOffset` and creation's `test`; the
-    next run has no test fits. Main refused that one shape with "a leaf covariate column cannot be a sparse test column",
-    wrongly, the sampler having no leaf covariate. Pinned in test-sparse-factor-frames.R. Alternative: restore main's
+    next run has no test fits. Main's creation took it too; its two setters refused that one shape with "a leaf covariate
+    column cannot be a sparse test column", wrongly, the sampler having no leaf covariate. Pinned in test-sparse-factor-frames.R. Alternative: restore main's
     refusal.
 
 ## Open calls

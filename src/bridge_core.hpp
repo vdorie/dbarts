@@ -439,7 +439,7 @@ inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
 /// ordinary set there allocates nothing, which is the
 /// no-allocation-after-creation guarantee the flat C header states. The resize
 /// is what the two R conduits that MOVE a count (bartcore_setData,
-/// bartcore_setTestPredictor) go through, and what covers the R-only route
+/// bartcore_setTestPredictorAndOffset) go through, and what covers the R-only route
 /// (bartcore_createFromHandle) that sizes the response alone.
 /// A null \p values installs nothing and returns null, which is the removal
 /// the offset conduits admit.
