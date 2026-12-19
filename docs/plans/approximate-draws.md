@@ -614,7 +614,10 @@ changed between sweeps draws every row fresh at every sweep from then on, by def
 and the marks rule then serves the sampler whose changes do not depend on the latents. The other integrates the latents out and does not read them: it
 is exact with fresh draws at changed rows, and the step at a changed fractional row leaves a small bias (in the
 proof's exact example, a stationary distribution 0.0154 from the target in total variation). Only a fresh draw
-corrects that, and every changed row is drawn fresh (dec-A581 call 1, ratified by the maintainer 2026-12-16), so the bias does not arise. An update that reads the latents while targeting the
+corrects that, and every changed row is drawn fresh (dec-A581 call 1, ratified by the maintainer 2026-12-16), so the bias does not arise. A
+larger sampler that has updates of both kinds is exact when, between two runs, those that read the latents come
+first, and not in general otherwise: S3's engine review measured an intercept's mean of 0.73 to 0.76 where 1.115 is
+exact, with membership drawn before an intercept that reads the latents. An update that reads the latents while targeting the
 conditional without them is exact in neither case, fresh draws or not.
 
 The freshness rule and the collapsed scale move (S2; the branch open to the maintainer). The rule (Context;
@@ -673,7 +676,9 @@ dec-B607 takes every setter at fractional shapes and documents this (S3). The he
 setForestBasis, setResponse, setWeights, setActiveRows, setModel, setData and setState, and of getLatents, says:
 changing data mid-chain is exact when the larger sampler updates its own unknowns from their conditional given the
 latents or integrates them out (every changed row is drawn fresh, dec-A581 call 1, ratified by the maintainer 2026-12-16, so the first form's small
-bias at changed fractional rows goes, and from a change on every row is drawn fresh at every sweep, dec-B962); and
+bias at changed fractional rows goes, and from a change on every row is drawn fresh at every sweep, dec-B962); when it
+does both between two runs, the updates that read the latents come first, since after the other kind getLatents
+returns old values until the next run (the proof's Theorem setters (d) and (e), which the setting does not replace); and
 an update that reads the latents while targeting the conditional without them is exact in neither case. The help
 of dbartsSampler's 'Changing data between sweeps' states the setting freshLatentsAfterChange, its cost by shape,
 and when off is safe: only if the larger sampler's own updates never use the latents. Measured on the laptop
@@ -726,7 +731,8 @@ engine on main):
 
 Under dec-B962 the help carries the membership step with the latents integrated out, in a three-line example; a
 tinytest checks its log odds against the row's log-likelihood and runs the toggle through weight 0 on a logistic and
-an nbinom fit (r fixed). The proof, when it moves
+an nbinom fit (r fixed). The help adds that membership is drawn after any update that reads the latents, and that a
+likelihood of its own for a row that is out is subtracted from the log odds. The proof, when it moves
 into the tree in S1, gains the scope note on its result for latent-reading samplers: "for a fixed set of rows; an
 activity change at a fractional shape is covered only on the pseudo-prior extension". The setActiveRows help's
 sentence that "a caller that draws the mask from the fit with the latents integrated out ... need not call
@@ -787,8 +793,8 @@ exact setting:
 - Real weights on logistic, binomial and hazard.logistic are taken at creation, and every between-sweep setter and
   setState is taken (dec-B607), the rows they mark drawn fresh by dec-B954's rule with the step removed
   (dec-A581 call 1, ratified by the maintainer 2026-12-16), and every row drawn fresh at every sweep once the sampler
-  is changed between sweeps (dec-B962): exact for either kind of larger sampler ([Setters and marked
-  rows](#setters-and-marked-rows)); with that setting off, for one whose changes do not depend on the latents.
+  is changed between sweeps (dec-B962): exact for either kind of larger sampler, and for one with updates of both kinds
+  that takes those that read the latents first ([Setters and marked rows](#setters-and-marked-rows)); with that setting off, for one whose changes do not depend on the latents.
   A starting point is served by the step as a cold start is. A forced sum at fractional weights has no draw; what
   it does is an open call at S5, refusing naming the method (recommended) or quietly taking the route
   ([Calls left open](#calls-left-open)). dbartsDrawLatents, a fresh draw, keeps refusing fractional weights. A fresh draw at fractional shapes, by rejection from

@@ -1,5 +1,5 @@
 """Exact finite-state checks (rational arithmetic, no rounding) of the chain
-statements of proof.tex: Theorems 4-7 and Propositions 2.4, 7.3, 9.1.
+statements of proof.tex; each toy names its own.
 
 Each toy builds the exact transition matrix of a sweep and reports
   max |pi P - pi|  (0 means pi is invariant, exactly)
@@ -249,6 +249,50 @@ def toy_choice():
     return residual(target, K), residual(target, fresh), residual(target, bad), tv(stationary(bad), target)
 
 
+# --------------------------------------------------------------------------
+# Toy 7 (the setters theorem, (d) and (e)): two outer parameters, a updated
+# given the latent (contract C) and e with it integrated out (contract I),
+# both between two sweeps. Target pi(a, e, f, w). The sweep: the latent step,
+# then f ~ pi(f | a, e, w). The latent is drawn fresh, or fresh where e moved
+# and by IMH where it stayed.
+def toy_order():
+    A, E, F, W = 2, 2, 2, 3
+    joint = rpos(A * E * F * W)
+    idx = lambda a, e, f, w: ((a * E + e) * F + f) * W + w
+    prop = {(a, e, f): rpos(W) for a in range(A) for e in range(E) for f in range(F)}
+    n = A * E * F * W
+    states = list(itertools.product(range(A), range(E), range(F), range(W)))
+    def cond_w(a, e, f):
+        s = sum(joint[idx(a, e, f, w)] for w in range(W))
+        return [joint[idx(a, e, f, w)] / s for w in range(W)]
+    def outer(a, e, f, w, order):
+        """the outer updates' moves from a state: (probability, a, e, whether e moved)"""
+        for a2 in range(A):
+            for e2 in range(E):
+                a_at_e, e_at_a = (a2, e) if order == "C, I" else (a, e2)
+                pa = joint[idx(a2, e_at_a, f, w)] / sum(joint[idx(z, e_at_a, f, w)] for z in range(A))
+                marg = [sum(joint[idx(a_at_e, z, f, v)] for v in range(W)) for z in range(E)]
+                yield pa * marg[e2] / sum(marg), a2, e2, e2 != e
+    out = {}
+    for order in ("C, I", "I, C"):
+        for latent in ("fresh", "marks"):
+            P1 = [[Fr(0)] * n for _ in range(n)]
+            for a, e, f, w in states:
+                for pr, a2, e2, moved in outer(a, e, f, w, order):
+                    cw = cond_w(a2, e2, f)
+                    row = cw if latent == "fresh" or moved else imh(cw, prop[(a2, e2, f)])[w]
+                    for w2 in range(W):
+                        P1[idx(a, e, f, w)][idx(a2, e2, f, w2)] += pr * row[w2]
+            P2 = [[Fr(0)] * n for _ in range(n)]
+            for a, e, f, w in states:
+                s = sum(joint[idx(a, e, f2, w)] for f2 in range(F))
+                for f2 in range(F):
+                    P2[idx(a, e, f, w)][idx(a, e, f2, w)] = joint[idx(a, e, f2, w)] / s
+            P = matmul(P1, P2)
+            out[(order, latent)] = (residual(joint, P), tv(stationary(P), joint))
+    return out
+
+
 if __name__ == "__main__":
     nb = toy_nb()
     print("Toy 1, estimated r: designed rule  |piP - pi| =", float(nb["designed"][0]),
@@ -266,3 +310,5 @@ if __name__ == "__main__":
         print("Toy 4, contract %s, latent %-5s |piP - pi| = %.3g  TV = %.3g" % (key[0], key[1], float(r), float(t)))
     a, b, c, d = toy_choice()
     print("Toy 5, IMH %g, fresh %g, choice read from w: |piP - pi| = %.3g, TV = %.3g" % (float(a), float(b), float(c), float(d)))
+    for (order, latent), (r, t) in toy_order().items():
+        print("Toy 7, outer order %s, latent %-5s |piP - pi| = %.3g  TV = %.3g" % (order, latent, float(r), float(t)))

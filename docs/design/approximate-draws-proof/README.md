@@ -78,3 +78,11 @@ cc -O2 -o termbench $B/termbench.c -lm
   included, and carries no marks; two later referees (2026-12-18, dec-B962) found the built chain, which draws
   marked rows fresh and steps the rest, not invariant where the step runs when a larger sampler's changes depend
   on the latents, which led to the rule that draws every row fresh after a change (p3, Theorem setters).
+- `reports/referee3-marks.md` and `reports/referee4-marks.md`: those two referees' reports of 2026-12-18, the
+  second checking the first, each with its base-R toys beside it (`referee3-*.R`, `referee4-*.R`).
+- `reports/membership.md`, with `membership-order-*.R`: an independent proof (2026-12-18) that membership drawn with
+  the latents integrated out is exact, and the counterexamples to drawing it before an update that reads them, which
+  led to the ordering condition of Theorem setters (d) and (e).
+
+The reports are the referees' own text, with paths shortened and scripts renamed to those here; where one names
+`scratch/` or a probe not listed, it was not kept.

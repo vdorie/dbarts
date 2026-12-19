@@ -1,6 +1,7 @@
 # Weighted logistic responses
 
-Status: LANDED 2026-07-05.
+Status: LANDED 2026-07-05. Amended 2026-12-18: logistic, binomial and hazard.logistic weights are real counts,
+not whole ones only; see [Real counts](#real-counts).
 
 ## Motivation
 
@@ -34,9 +35,9 @@ logistic:
 
 Decision (Vincent, 2026-07-05): support the common "multiple copies"
 interpretation, so weights mean the same thing (copies) in both families.
-That is `omega_i ~ PG(w_i, psi_i)`. For now this is restricted to positive
-integer counts (see "Why integer only, for now" below); arbitrary real
-weights are deferred.
+That is `omega_i ~ PG(w_i, psi_i)`. The first version took positive
+integer counts only (see "Why integer only, at first" below); real counts
+followed ([Real counts](#real-counts)).
 
 ## Sampling PG(w, psi)
 
@@ -55,9 +56,10 @@ it.
 
 ## v1 boundaries
 
-- Weights for a logistic model must be positive integers (observation
-  counts). Non-integer weights are not copies and are refused; a zero
-  count is a dropped row, also refused. Continuous weighting of a binary
+- Weights for a logistic model had to be positive integers (observation
+  counts), a fractional or zero one refused. SUPERSEDED: a weight is any
+  non-negative real count, a row of weight 0 leaving the likelihood
+  ([Real counts](#real-counts)). Continuous weighting of a binary
   outcome (e.g. inverse-probability weights) is a different, analysis-
   weight semantics and is out of scope.
 - Probit weights stay refused: a weighted probit has no tractable latent-
@@ -69,7 +71,25 @@ it.
   (docs/design/r-c-division.md, "The latent-family weight channel"). Probit and the other latent families
   stay refused.
 
-## Why integer only, for now
+## Real counts
+
+A logistic weight `w` raises its row's likelihood to the power `w`, for any
+real `w >= 0` up to the count cap (dec-B568: frequency weights may be real
+where the draw is exact). The augmentation is the one above at real shape,
+`omega_i ~ PG(w_i, psi_i)`, and every draw of it is exact (dec-B954):
+`floor(w)` unit draws plus a rejection draw of the fraction, one rejection
+draw of the whole shape where the log-odds are extreme, or the
+accept-or-keep step where it costs less, all through the one rule of
+[`PolyaGammaRows`](../../src/bartcore/pgrows.hpp). Binomial rows take shape
+`w` times the trials under the same rule. What the fractional count means is unchanged
+from the discussion below: it is a power of the likelihood, not a survey or
+analysis weight.
+
+## Why integer only, at first
+
+SUPERSEDED by [Real counts](#real-counts): the sampler this section lacked
+now exists. Its argument against reading a survey weight as a likelihood
+weight stands.
 
 Non-integer `w` invokes the power likelihood `likelihood^w`, whose exact
 augmentation is `PG(w, psi)` for real shape. That is legitimate and is what
@@ -107,7 +127,7 @@ in-model IPW.
 | family   | weights at creation           | weight mutation |
 | -------- | ----------------------------- | --------------- |
 | gaussian | any positive real (unchanged) | allowed         |
-| logistic | positive integers only        | allowed (counts) |
+| logistic | real counts, 0 or more        | allowed (counts) |
 | probit   | refused (intractable)         | refused         |
 
 ## Landing notes

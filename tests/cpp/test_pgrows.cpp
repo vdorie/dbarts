@@ -819,22 +819,34 @@ void pgMoments(double b, double psi, double& mean, double& variance) {
 /// The draws' mean and variance through each response class's own loop at
 /// shapes 0.5 (no unit) and 2.5 (two units and the fraction), at psi 0 and
 /// 1.5, against PG(b, psi)'s: the mean within 4.5 standard errors, the
-/// variance within 6%.
+/// variance within 6%. A binomial row reaches the shape as four trials at
+/// the weight b / 4, so a rounded weight misses it.
 void testLoopMoments() {
   const std::size_t n = 20000;
   const std::vector<double> y = binaryRows(n);
   for (double b : {0.5, 2.5}) {
     for (double psi : {0.0, 1.5}) {
-      for (int family = 0; family < 2; ++family) {
+      for (const char* family : {"logistic", "nbinom", "binomial"}) {
         std::vector<double> fits(n, psi);
         std::vector<double> weights(n, b), counts(n, b - 0.5);
+        const std::vector<double> trials(n, 4.0), successes(n, 1.0),
+          shares(n, b / 4.0);
         std::unique_ptr<ResponseModel> response;
-        if (family == 0) {
+        const std::string name(family);
+        if (name == "logistic") {
           response = std::make_unique<LogisticResponse>(
             y.data(),
             nullptr,
             weights.data(),
             n
+          );
+        } else if (name == "binomial") {
+          response = std::make_unique<LogisticResponse>(
+            successes.data(),
+            nullptr,
+            shares.data(),
+            n,
+            trials.data()
           );
         } else {
           auto nb =
@@ -843,7 +855,7 @@ void testLoopMoments() {
             fits[i] = psi - TestPeer::anchor(*nb, i);
           response = std::move(nb);
         }
-        ext_rng* rng = seeded(81u + static_cast<std::uint32_t>(family));
+        ext_rng* rng = seeded(name == "nbinom" ? 82u : 81u);
         response->refreshLatents(rng, fits.data(), 1.0);
         double sum = 0.0, sumSq = 0.0;
         for (std::size_t i = 0; i < n; ++i) {
@@ -862,7 +874,7 @@ void testLoopMoments() {
           sizeof what,
           "pgrows: %s at b %g, psi %g: mean z %.2f, variance "
           "ratio %.4f",
-          family == 0 ? "logistic" : "nbinom",
+          family,
           b,
           psi,
           z,
@@ -1427,8 +1439,9 @@ std::vector<std::uint64_t> stepsPerSweep(ConstantLeafSampler& sampler,
 /// steps at any sweep; off, every row steps again, and on again no row does,
 /// with no new change. Off from creation, the sweep after a change steps the
 /// rows it did not reach. A change inside a sweep hook and a state install
-/// count as a change; a drawn negative-binomial shape, which marks every row
-/// inside the sweeps where it moves, does not.
+/// count as a change, and so do one made while off and one whose marks
+/// growFromRoot's own draw clears; a drawn negative-binomial shape, which
+/// marks every row inside the sweeps where it moves, does not.
 void testFreshAfterChange() {
   const BalancedData data;
   std::vector<double> counts = cycled({1000}, samplerN);
@@ -1464,6 +1477,18 @@ void testFreshAfterChange() {
   check(stepsPerSweep(*off, 2) == std::vector<std::uint64_t>{n - 1, n},
         "pgrows: off, the sweep after a change draws the row it reached "
         "fresh and steps the rest");
+  off->setFreshLatentsAfterChange(true);
+  check(stepsPerSweep(*off, 2) == std::vector<std::uint64_t>(2, 0),
+        "pgrows: a change made while off counts once the setting is on");
+  ext_rng_destroy(rng);
+
+  auto grown = balancedLogistic(data, counts, rng, 206u);
+  stepsPerSweep(*grown, 2);
+  counts[5] = 1001.0;
+  grown->setWeights(counts.data());
+  grown->growFromRoot(1);
+  check(stepsPerSweep(*grown, 3) == none,
+        "pgrows: a change whose marks growFromRoot's draw clears still counts");
   ext_rng_destroy(rng);
 
   for (const bool inHook : {true, false}) {
@@ -1505,6 +1530,44 @@ void testFreshAfterChange() {
   printf("ok: pgrows, fresh latents after a change\n");
 }
 
+/// What a canceled sweep marked is no change between sweeps. At count 2,000
+/// the refresh polls once on a sweep the collapsed move takes, which draws
+/// every row fresh, and never on one whose rows step, so a run stopped at
+/// its second poll stopped inside the refresh of a sweep whose move marked
+/// every row. Every row steps again at later sweeps.
+void testCanceledSweepIsNoChange() {
+  const BalancedData data;
+  const std::vector<double> counts = cycled({2000}, samplerN);
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.nodeScale = 3.0;
+  options.updateK = true;
+  options.kHyperprior.degreesOfFreedom = 1.5;
+  options.kHyperprior.scale = 2.0;
+  options.collapsedRescaleForest = true;
+  ext_rng* rng = seeded(211u);
+  ConstantLeafSampler sampler(data.x.data(), data.y.data(), samplerN, 2,
+                              counts.data(), nullptr, ResponseFamily::logistic,
+                              1.0, 3.0, 1.0, options, &rng);
+  stepsPerSweep(sampler, 2);
+  Results results;
+  bool stopped = false;
+  int calls = 0;
+  for (int i = 0; i < 100 && !stopped; ++i) {
+    calls = 0;
+    std::function<bool()> cancel = [&calls]() { return ++calls >= 2; };
+    stopped = sampler.chain(0).run(1, 0, results, nullptr, 0, &cancel);
+  }
+  const std::vector<std::uint64_t> later = stepsPerSweep(sampler, 20);
+  check(stopped && calls == 2 &&
+          std::count(later.begin(), later.end(),
+                     static_cast<std::uint64_t>(samplerN)) > 0,
+        "pgrows: a canceled sweep whose collapsed move marked every row is no "
+        "change between sweeps");
+  ext_rng_destroy(rng);
+  printf("ok: pgrows, a canceled sweep is no change\n");
+}
+
 } // namespace
 
 void runPgrowsTests() {
@@ -1527,4 +1590,5 @@ void runPgrowsTests() {
   testSetDataStartIsNotRead();
   testLargeShapeDrop();
   testFreshAfterChange();
+  testCanceledSweepIsNoChange();
 }

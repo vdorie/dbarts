@@ -379,6 +379,14 @@ void testFamilyMarks() {
     check(nbinom.setNegativeBinomialShape(6.0), "shape in");
     check(cleared && everyChainMarks(nbinom, all),
           "marks: a negative-binomial shape marks every row");
+    nbinom.run(1, 0, results);
+    cleared = everyChainMarks(nbinom, none);
+    check(nbinom.setData(data.x.data(), counts.data(), markN, nullptr, nullptr,
+                         nullptr, 0),
+          "nbinom data in");
+    check(cleared && everyChainMarks(nbinom, all),
+          "marks: nbinom setData at an unchanged row count, which keeps the "
+          "latents, marks every row");
     ext_rng_destroy(rng);
   }
   {

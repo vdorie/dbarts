@@ -253,24 +253,26 @@ at $\rho_0=r'$ regardless of the input. So given $(r,r')$, $\omega'\sim\pi(\cdot
 $P(r'\in C)=\int\pi(dr\mid\theta_{-r})K(r,C)=\pi(C\mid\theta_{-r})$. Hence $(r',\omega')\sim\pi(r,\omega\mid
 \theta_{-r})$, and the block, holding $\theta_{-r}$ fixed, is invariant for $\pi$. Positive probability of
 $\{r'=r\}$ is not needed. All of $b_i$, $\kappa_i$ and $\psi_i=\eta_i-\log r$ involve $r$; on
-$\{r'=r\}$ none changes, and on $\{r'\ne r\}$ the fresh draw is at $(y_i+r',\eta_i-\log r')$. The grid has whole-number values and nbinom takes no row weights, so every $b_i$ is a whole number and the
-fresh draw exists.
+$\{r'=r\}$ none changes, and on $\{r'\ne r\}$ the fresh draw is at $(y_i+r',\eta_i-\log r')$. With a row weight $w_i$ the shape is
+$w_i(y_i+r')$ and the argument is unchanged; the fresh draw exists at every such shape, whole or not
+(Section~\ref{sec:alg}).
 \end{proof}
 
 Applying the step after $r$ moved is not invariant: in exact arithmetic (Toy 1) the stationary distribution is
 $0.039$ from $\pi$ in $\TV$, while the designed rule is exact. This is the situation of \cite[Sec.~3, Sampler
 Fragment 1 and the remark after it]{vdj}: ``an MH update in a step that follows a reduced step is
 problematic''; the fresh draw is their remedy, a direct draw after the reduced step. A real-valued dispersion
-makes $b_i$ fractional when $r$ moves, with no fresh draw; an $r$ step that reads $\omega$ (invariant for
-$\pi(r\mid\omega,\theta_{-r})$) needs none, and then the step is valid at every row.
+would make $b_i$ fractional when $r$ moves, and the same fresh draw serves it; an $r$ step that reads $\omega$
+(invariant for $\pi(r\mid\omega,\theta_{-r})$) needs none, and then the step is valid at every row.
 
 \section{The per-row rule}\label{sec:rule}
 
 \begin{theorem}\label{thm:rule}
 Let row $i$ use the fresh draw when $\chi_i=1$ and the step when $\chi_i=0$, with $\chi_i$ conditionally
 independent of $\omega_i$ given $(\theta,\omega_{-i})$: a measurable function of $(\theta,\omega_{-i})$, the
-settings and randomness of its own, say. dec-B590's rule is $\chi_i=1$ iff $b_i\le64$ and $b_i\in\mathbb Z$, or
-the row is marked; a mark qualifies only where it is so independent, which a mark set by a larger sampler's step
+settings and randomness of its own, say. The rule as built is $\chi_i=1$ iff the row is marked or the step costs
+no less than a fresh draw at $(b_i,|\psi_i|)$, at whole and fractional shapes alike, and never steps at
+$b_i\le64$ (Section~\ref{sec:alg}); a mark qualifies only where it is so independent, which a mark set by a larger sampler's step
 that read $\omega_i$ need not be (Theorem~\ref{thm:setters}). Then the row's update leaves $\PG(b_i,\psi_i)$
 invariant. A $\chi_i$ that depends on $\omega_i$ can break invariance.
 \end{theorem}
@@ -296,12 +298,16 @@ The code that runs the BART sampler inside a larger sampler has its own unknowns
 (offsets, weights, responses, predictors) through setters between sweeps; a setter marks every row whose
 $(b_i,\psi_i)$ or activity it may change, and setData and setState mark every row. The joint target is
 $\Pi(\phi,\theta,\omega)=p(\phi)\,\pi_\phi(\theta,\omega)$, where $p(\phi)$ is $\phi$'s marginal under $\Pi$ (its
-prior times the marginal likelihood of the BART part, normalized), not its prior.
+prior times the marginal likelihood of the BART part, normalized), not its prior. Between two sweeps the larger
+sampler makes a finite sequence of updates, each of all of $\phi$ or of some of its components, and installs what
+they changed.
 
 \begin{definition}[Contracts]
-Under \emph{contract C} the larger sampler's step on $\phi$ leaves $\Pi(\phi\mid\theta,\omega)$ invariant; it may
-read $\omega$ (through getLatents). Under \emph{contract I} its step leaves $\Pi(\phi\mid\theta)$ invariant and
-does not read $\omega$ (the latents are integrated out).
+An update is under \emph{contract C} when it leaves $\Pi(\phi\mid\theta,\omega)$ invariant; it may read $\omega$
+(through getLatents). It is under \emph{contract I} when it leaves $\Pi(\phi\mid\theta)$ invariant and, given
+$(\phi,\theta)$, does not depend on $\omega$ (the latents are integrated out). A larger sampler is under one of the
+contracts when all its updates are. One whose updates are of both kinds meets the \emph{ordering condition} when,
+between any two sweeps, no contract-C update comes after a contract-I update.
 \end{definition}
 
 \begin{theorem}\label{thm:setters}
@@ -311,12 +317,14 @@ every row is drawn fresh at every sweep, and when the rows a change marks, and w
 not depend on $\omega$. A marked set that depends on $\omega$, with the step at the rows it leaves out, does not
 keep $\Pi$ in general.
 (b) Under contract I it leaves $\Pi$ invariant when every marked row is drawn fresh at the next sweep's start and
-the marks cover every row whose conditional changed. (c) Under contract I the step at a marked row whose conditional changed does not keep
-$\Pi$ in general. This includes every row a setter or setState marks when its shape is fractional: the design
-serves them by the step from the installed value, and under contract I that is the case of (c) whenever the call,
-made between sweeps of a chain, changes such a row's $(b_i,\psi_i)$ or its activity. A call that changes no row's
-conditional (the same data handed again, or a state saved under the data now installed) leaves the step exact
-(Section~\ref{sec:maint}, Question~2, gives the options and the ruling).
+the marks cover every row whose conditional changed.
+(c) Under contract I the step at a row whose conditional changed does not keep $\Pi$ in general.
+(d) With updates of both kinds under the ordering condition the composite chain leaves $\Pi$ invariant when every
+row is drawn fresh at the next sweep's start. It does so too when the rows drawn fresh cover every row whose
+conditional the contract-I updates changed, and the choice of any others meets (a)'s condition at the state the
+contract-C updates leave.
+(e) Without the ordering condition it does not leave $\Pi$ invariant in general, even with every row drawn fresh
+at every sweep.
 \end{theorem}
 
 \begin{proof}
@@ -326,23 +334,61 @@ invariant for $\pi_{\phi'}$ (Theorem~\ref{thm:sweep}). Without it, row $i$ leave
 $\PG_i+P(M_i=0)(q_iR_i-\PG_i)$, $M_i$ its mark and $q_i\propto\PG_i\,P(M_i=0\mid\omega_i)$, which is $\PG_i$
 only if $R_i$ carries $q_i$ to $\PG_i$ in one step; the pseudo-prior membership step and a Metropolis step that
 calls a setter only when it accepts are counterexamples, in exact arithmetic and in the engine (the two
-referees of 2026-12-18). (b) From $(\phi,\theta,\omega)\sim
-\Pi$, $\phi'\sim K_\theta(\phi,\cdot)$ not reading $\omega$, so $\omega\mid(\phi,\phi',\theta)\sim\prod_i\PG(b_i(
-\phi),\psi_i(\phi,\theta))$. Unmarked rows have the same factor at $\phi'$; marked rows are replaced by draws from
-their factor at $\phi'$; by conditional independence, $\omega'\mid(\phi,\phi',\theta)\sim\pi_{\phi'}(\omega\mid
-\theta)$, while $(\phi',\theta)$ has the $\Pi$ marginal by invariance of $K$. So $(\phi',\theta,\omega')\sim\Pi$;
-then the rest of the sweep. (c) Toy 4 in exact arithmetic: under contract I the step at the changed row leaves a
+referees of 2026-12-18, \texttt{reports/referee3-marks.md} and \texttt{reports/referee4-marks.md}).
+
+(b) This is (d) with no contract-C update.
+
+(c) Toy 4 in exact arithmetic: under contract I the step at the changed row leaves a
 stationary distribution $0.0154$ from $\Pi$ in $\TV$ ($\max|\Pi\widetilde P-\Pi|=0.00323$); the fresh draw and
 both variants under contract C are exact.
+
+(d) Start from $(\phi_0,\theta,\omega)\sim\Pi$, as the last sweep left it. Each contract-C update leaves $\Pi$
+invariant, so after all of them $(\phi_1,\theta,\omega)\sim\Pi$: in particular $(\phi_1,\theta)$ has the
+$\Pi$ marginal and, given it, $\omega\sim\prod_i\PG(b_i(\phi_1),\psi_i(\phi_1,\theta))$. The contract-I updates come
+next and take $\phi_1$ to $\phi_2$ by a kernel that leaves $\Pi(\phi\mid\theta)$ invariant and does not depend on
+$\omega$. So $(\phi_2,\theta)$ has the $\Pi$ marginal too, and conditioning on $\phi_2$ as well changes nothing for
+the latents:
+\begin{equation}\label{eq:order}
+\omega\mid(\phi_1,\phi_2,\theta)\sim\prod_i\PG(b_i(\phi_1),\psi_i(\phi_1,\theta)).
+\end{equation}
+If every row is drawn fresh at $\phi_2$, then $\omega'\mid(\phi_2,\theta)\sim\pi_{\phi_2}(\omega\mid\theta)$
+whatever $\omega$ was, so $(\phi_2,\theta,\omega')\sim\Pi$, and the rest of the sweep leaves $\pi_{\phi_2}$
+invariant. Otherwise let $M$ be the set drawn fresh by reason of a change. The part the contract-I updates add is a
+function of $(\phi_1,\phi_2,\theta)$, and the choice of the rest is independent of $\omega$ given
+$(\phi_1,\theta)$, by (a)'s condition, and of $\phi_2$'s draw; so \eqref{eq:order} holds given $M$ as well. A row
+outside $M$ has the same conditional at $\phi_1$ and at $\phi_2$, and a fresh draw or the step, chosen without its
+latent, keeps it; a row in $M$ is drawn from its conditional at $\phi_2$. Rows are independent given
+$(\phi_1,\phi_2,\theta,M)$, so $\omega'\sim\pi_{\phi_2}(\omega\mid\theta)$ given them, and again
+$(\phi_2,\theta,\omega')\sim\Pi$.
+
+(e) After a contract-I update the state is $(\phi_2,\theta,\omega)$ with $\omega$ distributed by \eqref{eq:order},
+at $\phi_1$ and not at $\phi_2$. A contract-C update is invariant from $\Pi$, and this is not $\Pi$: its draw of
+$\phi$ conditions on latents that belong to the old values, and leaves $(\phi,\theta)$ off its marginal. A fresh
+draw at the next sweep comes after that draw and does not undo it. Toy 7 in exact arithmetic, every
+latent drawn fresh at every sweep: contract C before contract I is exact, and contract I before contract C leaves a
+stationary distribution $0.0071$ from $\Pi$ in $\TV$. In the engine, six logistic rows of weight 4 with membership
+drawn with the latents integrated out and an intercept drawn given them: the intercept's mean is $1.115$ $(0.009)$
+by importance sampling from the prior, $1.130$ $(0.012)$ with the intercept drawn first, and $0.728$ $(0.011)$ and
+$0.758$ $(0.009)$ (two seeds) with membership drawn first (\texttt{reports/membership.md}, an independent
+proof of the membership step with its own counterexamples).
 \end{proof}
+
+\paragraph{What was built for fractional shapes.} The design as first written had no fresh draw at a fractional
+shape and served a marked row there by the step from its installed value: case (c) under contract I. The build has
+an exact fresh draw at every shape (Section~\ref{sec:alg}) and gives it to every marked row, so (b) and (d) hold at
+every weight the families take. A call that changes no row's conditional (the same data handed again, or a state
+saved under the data now installed) would leave the step exact as well.
 
 \paragraph{The rule as built (dec-B962).} A chain changed between sweeps after its first sweep draws every
 active row fresh at every sweep from then on; a chain nothing changes between sweeps keeps the per-row rule. From
 the first change on, the latent step is the full conditional draw, a choice independent of $\omega$, so the chain
-leaves $\Pi$ invariant under both contracts (by (a), and by (b), every row being marked); the sweeps before the
-first change are a start (Section~\ref{sec:starts}). With the setting off, a change draws fresh only the rows it
-marks: exact under contract I by (b), and under contract C where the marked set and whether a change is made do
-not depend on $\omega$, by (a).
+leaves $\Pi$ invariant under either contract, and with updates of both kinds under the ordering condition (by (a),
+(b) and (d)); the sweeps before the first change are a start (Section~\ref{sec:starts}). With the setting off, a
+change draws fresh only the rows it marks: exact under contract I by (b), and, where the marked set and whether a
+change is made do not depend on $\omega$, under contract C by (a) and with both kinds in order by (d). Rows let
+in by a mask for the first time are not counted as a change, and need not be: each holds the mark it was
+created with and is drawn fresh when it first comes in. No setting replaces the ordering condition: the fresh draws
+come at the next sweep, after a contract-C update out of order has read the old latents.
 
 \paragraph{Scope: a fixed set of rows.} Part (a) holds for a fixed set of rows; an activity update that reads
 $\omega$ is covered only on the pseudo-prior extension. When the active set is among the larger sampler's
@@ -352,24 +398,25 @@ $\omega_j$; an inactive row keeps its last $\omega_j$, stale while the trees mov
 active, which does not depend on the trees: the tree step and the frozen $\omega_j$ leave the extension invariant,
 its marginal is $\Pi$, and an activity update from its conditional given every row's $\omega$, the stale ones
 included, is a contract-C step on it. Two independent referees proved the extension invariant for the chain
-they modeled, which steps every active row from its value, a returning row included, and carries no marks; their
-reports are beside this note. The build draws a returning row fresh and steps the rows that stayed, whose staying
+they modeled, which steps every active row from its value, a returning row included, and carries no marks
+(\texttt{reports/referee2-reentry.md} and \texttt{reports/referee1-reentry.md}). The build draws a returning row fresh and steps the rows that stayed, whose staying
 the update chose from their own $\omega$, so by (a) that chain is not invariant where the step runs; under the
 rule as built every active row is drawn fresh at every sweep after the first change, and the extension is then
 invariant by (a). That route mixes at a rate that falls off exponentially in $b_i|\psi_i|$, and the help offers
-the activity update with the latents integrated out instead (contract I), exact by (b) with the marks. A row that
+the activity update with the latents integrated out instead (contract I), exact by (b) with the marks. A larger
+sampler that also has an update that reads the latents draws the activity after it, by (d): until the next sweep a
+row just brought in holds the latent it left with, or its starting value, and not one drawn given the current fit.
+A row that
 setData adds, or a weight moved from 0 to a value the larger sampler draws, is marked and so drawn fresh.
 
 \paragraph{Outer steps under neither contract.} The two contracts do not cover every step a larger sampler can
-take. A step that reads $\omega$ (in its proposal, say) but is invariant only for $\Pi(\phi\mid\theta)$, or that
-mixes steps of both kinds, is covered by neither: after it, $\omega$ and $\phi'$ are dependent given $\theta$ in a
-way neither $\Pi(\phi\mid\theta,\omega)$ nor the latent conditional accounts for, and fresh draws at marked rows do
-not repair the unmarked rows, whose $\omega_i$ is now correlated with $\phi'$. Nothing is guaranteed for such a
-step, with the step or with today's fresh draws: Theorem~\ref{thm:setters} gives exactness for an outer step of
-kind C or of kind I only. The engine's documentation of getLatents and the setters should say so: reading the
-latents commits the caller to contract C (a move for $\phi$'s full conditional given $\omega$), which the rule as
-built keeps exact by drawing every row fresh after a change; not reading them,
-with a move for $\phi$ given $\theta$ alone, is contract I.
+take. A single update that reads $\omega$ (in its proposal, say) but is invariant only for $\Pi(\phi\mid\theta)$ is
+covered by neither: after it, $\omega$ and $\phi'$ are dependent given $\theta$ in a way neither
+$\Pi(\phi\mid\theta,\omega)$ nor the latent conditional accounts for, and nothing is guaranteed, in any order, with
+the step or with fresh draws. Two kinds of update out of order are not covered either, by (e).
+Theorem~\ref{thm:setters} gives exactness for updates of kind C, of kind I, and of both with C first. The help says
+so in those words: between two runs the updates that read the latents come first, since after the other kind
+getLatents returns old values until the next run.
 
 \begin{lemma}[Only a fresh draw forgets the old conditional]\label{lem:complete}
 Let $K$ be a Markov kernel on $(0,\infty)$ with $\int\PG(b,\psi_0)(dx)K(x,A)=\PG(b,\psi_1)(A)$ for every Borel
@@ -386,13 +433,12 @@ the intervals with rational endpoints, a countable class closed under intersecti
 \begin{corollary}[Fractional-shape marked rows]\label{cor:frac}
 Let a marked row's kernel $K_{\psi_1}$ depend on the new $\psi_1$ and the row's data but not on the old $\psi_0$
 (the step keeps no record of it). If the chain leaves $\Pi$ invariant for every contract-I outer step, then
-$K_{\psi_1}(x,\cdot)=\PG(b,\psi_1)$ for almost every $x$: it is an exact fresh draw. At fractional $b$ none is available here: none is published below 1, and the sampler of
+$K_{\psi_1}(x,\cdot)=\PG(b,\psi_1)$ for almost every $x$: it is an exact fresh draw. So a marked row must be drawn
+fresh at every shape, and the build does so. At fractional $b$ the draw is the engine's own
+(Section~\ref{sec:alg}), as none was at hand: none is published below 1, and the sampler of
 \cite[Sec.~4]{wps} for non-integer shapes rests on their Conjecture 8, of which they write ``We numerically verify this is the case for $h\in[1,4]$''.
 Kernels that use $\psi_0$ exist in principle, such as the transport $x\mapsto F_{\psi_1}^{-1}(F_{\psi_0}(x))$ of
-the distribution functions, or rejection from $q$ given a certified $M^*$; neither is built. So, at fractional
-shapes, no kernel built here keeps every contract-I caller exact after a mid-chain change; contract-C callers are
-exact with the step. The design takes every setter at fractional shapes (Section~\ref{sec:maint}, Question~2),
-and its help tells a contract-I caller to keep whole-number weights on the rows it changes.
+the distribution functions; none is built or needed.
 \end{corollary}
 \begin{proof}
 Under contract I, $\omega_i\mid(\phi,\phi',\theta)\sim\PG(b,\psi_0)$ with $\psi_0=\psi_i(\phi,\theta)$, so
@@ -442,6 +488,31 @@ So exactness needs invariance and convergence from the start used; the start its
 installed value, the creation value, or a draw from $q$). What is not proven, here or for today's sampler, is
 convergence from every fixed start (Section~\ref{sec:notproven}).
 
+\begin{remark}[Irreducibility and recurrence, the plain sampler only]\label{rem:harris}
+An argument, not checked by a referee, for the hypotheses of Theorem~\ref{thm:starts}(c) and for convergence from
+every start. Its scope is the plain sampler: trees moved by births and deaths among others, leaf values drawn every
+sweep, $k$ drawn or fixed, a fixed set of active rows, a fixed shape per row. It does not cover DART's split weights
+or the level move, nor changes a larger sampler makes between sweeps.
+
+\emph{Irreducible and aperiodic.} Pruning a pair of leaves of a valid tree leaves a valid tree, so from any forest
+deaths lead to single leaves and births from there to any other, each with positive probability; the leaves, $k$ and
+fresh latents have positive densities. So $S_F$ is $\pi$-irreducible. A rejected move leaves a tree as it was, so a
+forest is returned to after one sweep and after two, and the chain is aperiodic. Both pass to $S_R$ by (b).
+
+\emph{Recurrent with fresh draws.} Under $S_F$ the state after one sweep has a density with respect to $\pi$ from
+every start: the latents are drawn fresh, every leaf value and $k$ are then redrawn from densities, and the trees are
+countably many. So if $\pi(A)=0$ then $P(\xi_n\in A\text{ for all }n\ge1\mid\xi_0)=0$ for every $\xi_0$, which for a
+$\varphi$-irreducible chain with stationary distribution $\pi$ is equivalent to Harris recurrence, and so to
+convergence from every start \cite[Thm.~6, (vi), (i) and (iii)]{rrh}.
+
+\emph{Recurrent with the step.} Under $S_R$ a row keeps its old latent until its step first accepts. Given that
+every row has been drawn fresh or has accepted at least once, the latents have a joint density, as each was drawn
+from one given the past and the event only restricts it, and the rest of the state was then redrawn from densities.
+The step runs only at $|\psi_i|$ below a bound set by $b_i$ (Section~\ref{sec:alg}), where it accepts with
+probability at least $\inf1/M^*(b_i,\psi_i)>0$ by (a), so the probability that some row has never moved falls to 0
+and the same criterion holds.
+\end{remark}
+
 \section{Multinomial}\label{sec:multi}
 
 With categories $k$ and forests $f_k$, category $k$'s rows have shape $n_i$ and $\psi_{ik}=f_{ik}-C_{ik}$,
@@ -489,11 +560,12 @@ Prop.~\ref{prop:fresh} & declining a fresh draw on an undecided decision\\
 Lemma~\ref{lem:condind}, Thm.~\ref{thm:sweep}, Prop.~\ref{prop:steps} & the step at the sweep's start (latents
 first); rows independent given the trees\\
 Thm.~\ref{thm:nb} & estimated-$r$ nbinom: fresh where $r$ moved, the step where it stayed\\
-Thm.~\ref{thm:rule} & dec-B590's per-row rule\\
+Thm.~\ref{thm:rule} & the per-row rule (dec-B590, as dec-B636 and dec-B954 revised it)\\
 Thm.~\ref{thm:setters}, Lemma~\ref{lem:complete}, Cor.~\ref{cor:frac} & marked rows, setters (setData and
-setState included), every setter taken at fractional shapes, a fixed set of rows, outer steps of neither kind\\
+setState included), every setter taken at fractional shapes, a fixed set of rows, the order of updates of the two
+kinds, outer steps of neither kind\\
 Thm.~\ref{thm:rule}, the cancel paragraph & the cancel polled between rows\\
-Thm.~\ref{thm:starts} & starting points served by the step from the installed value\\
+Thm.~\ref{thm:starts}, Remark~\ref{rem:harris} & starting points served by the step from the installed value\\
 Thm.~\ref{thm:multi} & multinomial keeps the sum\\\bottomrule
 \end{tabular}
 \end{center}

@@ -8,3 +8,7 @@ Toy 4, contract C, latent route |piP - pi| = 0  TV = 0
 Toy 4, contract I, latent fresh |piP - pi| = 0  TV = 0
 Toy 4, contract I, latent route |piP - pi| = 0.00323  TV = 0.0154
 Toy 5, IMH 0, fresh 0, choice read from w: |piP - pi| = 0.167, TV = 0.258
+Toy 7, outer order C, I, latent fresh |piP - pi| = 0  TV = 0
+Toy 7, outer order C, I, latent marks |piP - pi| = 0  TV = 0
+Toy 7, outer order I, C, latent fresh |piP - pi| = 0.00135  TV = 0.0071
+Toy 7, outer order I, C, latent marks |piP - pi| = 0.0021  TV = 0.00923

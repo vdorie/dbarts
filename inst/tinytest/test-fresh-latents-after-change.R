@@ -2,7 +2,8 @@
 # 1,000 near log-odds 0, take the accept-or-keep step under the rule: a
 # sampler nothing changes between sweeps steps; once changed between sweeps,
 # no row steps at any sweep from then on; set off through $setControl, rows
-# step again (test-flags-take-numbers.R refuses a value not TRUE or FALSE).
+# step again, as they do where it is set off at creation
+# (test-flags-take-numbers.R refuses a value not TRUE or FALSE).
 
 n <- 40L
 x <- cbind((seq_len(n) - 1L) %% 4L / 4, (seq_len(n) - 1L) %% 5L / 5)
@@ -41,4 +42,17 @@ expect_identical(stepsOver(sampler), 0)
 sampler$setControl(latentControl(fresh = FALSE))
 expect_true(stepsOver(sampler) > 0)
 
-rm(n, x, y, w, latentControl, sampler, stepsOver)
+# set off at creation, rows step after a change
+off <- dbarts::dbarts(
+  x,
+  y,
+  weights = w,
+  family = "logistic",
+  n.trees = 5L,
+  control = latentControl(fresh = FALSE)
+)
+invisible(off$run(1L, 1L))
+off$setWeights(replace(w, 5L, 1001))
+expect_true(stepsOver(off) > 0)
+
+rm(n, x, y, w, latentControl, sampler, off, stepsOver)

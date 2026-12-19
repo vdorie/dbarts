@@ -82,9 +82,10 @@ a setter changed, when the larger sampler integrates the latents out. The design
 fractional shapes through every between-sweep setter and setState; as built it does not arise, since every row a
 setter or setState marks is drawn fresh and exactly at every shape (dec-B954's rule with the step removed,
 Section~\ref{sec:alg}), so changed rows and rows that re-enter the fit are exact for both ways of using the
-latents (Section~\ref{sec:setters}). (3) Multinomial fits.
+latents, and for a larger sampler that uses both when the updates that read the latents come first between two runs
+(Section~\ref{sec:setters}). (3) Multinomial fits.
 (4) Choosing between the step and the sum by looking at the latent's own value. (5) A larger sampler whose step
-fits neither of the two ways defined in Section~\ref{sec:setters}.
+fits neither of the two ways defined in Section~\ref{sec:setters}, or takes them in the other order.
 
 \textbf{What is not proven.} A sharp bound on how far the proposal can fall below the target, so the speed of
 convergence has no usable number. The math library's accuracy, for the engine's double-precision version (the
@@ -320,12 +321,14 @@ $\omega$.
 \item \emph{Per-row rule.} Any per-row choice between the sum and the step that depends on anything but the row's
 own $\omega_i$ keeps the row's conditional; a choice read from $\omega_i$ can break it.
 \item \emph{Setters.} Under contract C (the larger sampler's step conditions on $\omega$) the composite chain is
-exact with fresh draws or the step at marked rows. Under contract I (it integrates $\omega$ out and does not read
+exact when the choice between a fresh draw and the step at each row does not depend on the row's latent, as when
+every row is drawn fresh after a change. Under contract I (it integrates $\omega$ out and does not read
 it) it is exact with fresh draws at marked rows and not with the step at a row whose conditional changed; so the
 step at fractional rows after a setter or setState that changes their $(b_i,\psi_i)$ or activity, as the design was
 first written, is not exact under contract I. A remedy exact for every contract-I step either is a fresh draw or
 uses the row's previous conditional; the build takes the fresh draw at every marked row (Section~\ref{sec:alg}), so
-both contracts are exact. Outer steps of neither kind are not covered.
+both contracts are exact. Updates of both kinds between two sweeps are exact with those of contract C first, and not
+in general otherwise. Outer steps of neither kind are not covered.
 \item \emph{Starts.} Exactness needs invariance and convergence from the start used; an exact draw at the start
 is neither needed nor, with the trees at a fixed start, sufficient. The step inherits irreducibility and
 aperiodicity from today's sampler.

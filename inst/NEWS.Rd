@@ -720,7 +720,8 @@
             that changes the offset, predictors or sigma between sweeps is
             exact whether its own step reads \code{$getLatents()} or
             integrates the latents out; in 0.9-34 the second was not, the
-            next sweep's trees fitting latents drawn before the change.
+            next sweep's trees fitting latents drawn before the change. One
+            that does both between two sweeps reads the latents first.
             \code{$setResponse} on a probit sampler no longer redraws the
             latents, as it did in 0.9-34; \code{$getLatents()} returns the
             earlier values until the next sweep draws them.
