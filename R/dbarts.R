@@ -4068,15 +4068,18 @@ dbartsSampler <- setRefClass(
       }
       # a leaf covariate's center and scale read from every row, too few rows
       # being in the likelihood: under a family that reads the response, whose
-      # scale was then read from every row too, one text names both
+      # scale was then read from every row too unless the data record it, one
+      # text names both
       fromAllRows <- leafFromAllRows(.self, created$records)
+      readsResponse <- model@family %in% c("gaussian", "aft", "nbinom")
       if (length(fromAllRows) > 0L || !is.null(periods)) {
         warnRowsFallBack(
           units$n,
           units$numIn,
-          model@family %in% c("gaussian", "aft", "nbinom"),
+          readsResponse && is.null(dataResponseRange(data)),
           fromAllRows,
           periods,
+          response = readsResponse,
           byMask = identical(model@family, "logistic") &&
             !is.null(active) &&
             (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),

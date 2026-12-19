@@ -9196,9 +9196,12 @@ static void testLeafStandardizationRows() {
       SuppliedStandardization same{
         records.leafCenters.data(), records.leafScales.data(),
         gp ? records.leafLengthscales.data() : nullptr};
+      // a count center is read over the creation mask's rows too, so its twin
+      // needs the mask; the others' has the record alone to take them from
+      bool centered = f.family == ResponseFamily::nbinom;
       std::unique_ptr<SamplerBase> supplied =
         make(x, f.y, weights, f.family,
-             optionsFor(gp, f.byMask ? mask.data() : nullptr, same), 10);
+             optionsFor(gp, centered ? mask.data() : nullptr, same), 10);
       if (f.byMask) {
         check(derived->setActiveRows(mask.data()) &&
                 supplied->setActiveRows(mask.data()),

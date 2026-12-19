@@ -161,7 +161,9 @@ the rows in keep fewer than two distinct counts.
 
 The data of a sampler whose rows were switched off carry the mask to a new fit, and `new("dbartsSampler", ...,
 active = )` takes one. A fit created under a mask is the fit created with those rows at weight 0, in every number read
-from the data and in every draw. Three places read it.
+from the data and in every draw. Two exceptions: a mask handed to `new()` leaves sigest as `dbartsSpec` took it, and
+where every row is read in place of too few, a masked row counts at its own weight and a row of weight 0 as 1. Three
+places read the mask.
 
 - Sigest: `resolveSamplerSpec` asks rule 4's question with the mask, an aft fit included, and hands the regression the
   data with the mask folded into the weights ([`withMaskAsWeights`](../../R/dataAccess.R), which `xbart` uses for its
@@ -174,10 +176,10 @@ from the data and in every draw. Three places read it.
   mask in `Sampler::initializeChains`. The caller then installs the mask, which re-derives nothing.
 - The refusal of a basis constant over the rows in ([`refuseConstantBasis`](../../R/forestBasis.R)).
 
-`$setActiveRows(mask, updateScale = TRUE)` on a sampler made with every row in gives the same numbers, sigma's start to
-its last digit: there it is the quotient by the every-row range, rescaled. A sampler of several forests refuses that
-call, so for it the creation mask is the only route. A copy, a reload and a draw from the prior are not creations: they
-are built on the numbers the data record, with the mask installed afterward.
+`$setActiveRows(mask, updateScale = TRUE)` on a sampler made with every row in gives the same numbers, sigma's start and
+its prior's scale to their last digits: there they are quotients by the every-row range, rescaled. A sampler of several
+forests refuses that call, so for it the creation mask is the only route. A copy, a reload and a draw from the prior are
+not creations: they are built on the numbers the data record, with the mask installed afterward.
 
 ## 6. The hazard grid
 

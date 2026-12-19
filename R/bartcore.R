@@ -2688,13 +2688,17 @@ fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
 ## into its own. 'counted' says the leaf's numbers were read from every row at
 ## its weight's count (fallbackCountsRows), the range from every row alike
 ## unless 'countedRange' (fallbackCountsRange) says it was read so too.
-## 'sigmaFromRows' says the starting sigma was estimated from every row too.
+## 'response' says the family reads the response: where the data record its
+## scale, the leaf's numbers still follow its distinct values, and the text
+## names them alone. 'sigmaFromRows' says the starting sigma was estimated
+## from every row too.
 warnRowsFallBack <- function(
   n,
   rowsIn,
   range,
   leaf,
   periods = NULL,
+  response = range,
   byMask = FALSE,
   subjects = FALSE,
   counted = FALSE,
@@ -2745,14 +2749,15 @@ warnRowsFallBack <- function(
     )
     return(invisible(NULL))
   }
-  lead <- if (!range) {
+  lead <- if (!response) {
     paste0(fewRowsInLead(n, rowsIn, byMask, subjects), ", so ")
   } else {
     paste0(
       "fewer than two distinct values of the response are in the likelihood (",
       countInLikelihood(rowsIn, n, "observation"),
-      "), so the response's scale",
-      if (is.null(what)) {
+      "), so ",
+      if (range) "the response's scale",
+      if (range && is.null(what)) {
         if (sigmaRead) {
           ", the prior's center and the starting sigma"
         } else {
@@ -2760,7 +2765,7 @@ warnRowsFallBack <- function(
         }
       } else if (sigmaRead) {
         ", the prior's center, the starting sigma and "
-      } else {
+      } else if (range) {
         ", the prior's center and "
       }
     )

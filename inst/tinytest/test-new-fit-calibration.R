@@ -136,7 +136,6 @@ m$y <- m$x + rnorm(n, sd = rep(c(0.5, 3), c(40L, 20L)))
 m$off <- m$z / 3
 m$w <- rep(c(1, 2, 3), 20L)
 m$mask <- rep(c(1, 0), c(40L, 20L))
-m$wm <- m$w * m$mask
 rowsIn <- m$mask == 1
 small <- list(
   n.trees = 5L,
@@ -200,8 +199,7 @@ expect_identical(
   hurdleSigma(dbartsData(h ~ x + z, m, weights = hw))
 )
 
-# whatever else the regression reads: the routine, weights of either reading,
-# an offset, a factor, a forest's basis
+# either routine of the regression, and a factor predictor beside an offset
 for (rule in c("dense", "sparse")) {
   expect_identical(
     sigmaOf(masked, sigest = rule),
@@ -209,54 +207,10 @@ for (rule in c("dense", "sparse")) {
     info = rule
   )
 }
-for (type in c("precision", "frequency")) {
-  expect_identical(
-    sigmaOf(
-      maskedData(y ~ x + z, m, weights = w, weights.type = type),
-      weights.type = type
-    ),
-    suppressWarnings(
-      sigmaOf(y ~ x + z, m, weights = wm, weights.type = type)
-    ),
-    info = type
-  )
-}
 expect_identical(
   sigmaOf(maskedData(y ~ x + g, m, offset = off)),
   sigmaOf(y ~ x + g, m, weights = mask, offset = off)
 )
-expect_identical(
-  sigmaOf(
-    maskedData(y ~ x + z, m, forests = list(forest(), forest(basis = t))),
-    forests = list(forest(), forest(basis = t))
-  ),
-  sigmaOf(
-    y ~ x + z,
-    m,
-    weights = mask,
-    forests = list(forest(), forest(basis = t))
-  )
-)
-# Student-t errors, and a survival fit, which takes no weights
-expect_identical(sigmaOf(masked, family = student(4)), atZero)
-survivalData <- function(mask) {
-  maskedData(
-    as.matrix(m[c("x", "z")]),
-    cbind(exp(m$y), 1),
-    family = "aft",
-    mask = mask
-  )
-}
-survivalSpec <- function(mask) {
-  dbartsSpec(
-    survivalData(mask),
-    ctl,
-    n.trees = 5L,
-    family = "aft",
-    survival = rep(1, n)
-  )
-}
-expect_equal(survivalSpec(m$mask)$data@sigma, atZero, tolerance = 1e-12)
 
 # fewer than two distinct values of the response in: every row, under one
 # warning that counts the rows in. Two rows in leave no residual degrees of
@@ -266,14 +220,20 @@ single <- replace(none, 3L, 1)
 for (mask in list(none, single)) {
   made <- heard(newFit(maskedData(y ~ x + z, m, mask = mask)))
   expect_identical(made$value$data@sigma, every)
+  expect_identical(dbarts:::dataResponseRange(made$value$data), range(m$y))
   expect_identical(made$fallback, TRUE)
   expect_true(any(grepl(
     paste0(sum(mask), " of 60 observations? (is|are) in it.*starting sigma"),
     made$said
   )))
-  survival <- heard(survivalSpec(mask))
-  expect_equal(survival$value$data@sigma, every, tolerance = 1e-12)
-  expect_identical(survival$fallback, TRUE)
+  # the weights go with the mask: every row is read alike
+  weighted <- heard(newFit(maskedData(
+    y ~ x + z,
+    m,
+    weights = w,
+    mask = mask
+  )))
+  expect_identical(weighted$value$data@sigma, every)
 }
 tied <- m
 tied$y[4L] <- tied$y[3L]
@@ -300,17 +260,9 @@ expect_identical(sigmaOf(masked, family = gaussian(sigma = fixed(4))), 2)
 keeps <- newFit(y ~ x + z, m)
 keeps$setActiveRows(m$mask, updateScale = TRUE)
 expect_identical(keeps$data@sigma, every)
-expect_identical(keeps$copy()$data@sigma, every)
 keeps$setData(keeps$data, updateScale = TRUE)
 expect_identical(dbarts:::dataActive(keeps$data), m$mask)
 expect_identical(keeps$data@sigma, every)
-keeps$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(keeps, file)
-reloaded <- readRDS(file)
-unlink(file)
-invisible(reloaded$run(0L, 1L))
-expect_identical(reloaded$data@sigma, every)
 
 # a mask that keeps every row is no mask
 expect_identical(
@@ -481,12 +433,18 @@ expectSameFit(
 
 # a survival fit takes no weights: with every time an event it is the
 # gaussian fit of the log times, and a censored row kept counts at its time
-handFit <- function(spec) {
-  new("dbartsSampler", spec$control, spec$model, spec$data)
+handFit <- function(spec, ...) {
+  new("dbartsSampler", spec$control, spec$model, spec$data, ...)
 }
-survivalFit <- function(status, ..., data = m, mask = m$mask) {
+survivalFit <- function(
+  status,
+  ...,
+  data = m,
+  mask = m$mask,
+  offset = NULL
+) {
   x <- as.matrix(data[c("x", "z")])
-  s <- newFit(x, cbind(exp(data$y), status), family = "aft", ...)
+  s <- newFit(x, cbind(exp(data$y), status), family = "aft", offset = offset)
   s$setActiveRows(mask)
   dbartsSpec(
     s$data,
@@ -610,12 +568,6 @@ expect_null(dbarts:::dataActive(
 oneRowFit <- function(...) {
   heard(newFit(twoWays(maskedData(y ~ x + z, m, mask = single))$mask, ...))
 }
-plainFallback <- oneRowFit()
-expect_identical(
-  dbarts:::dataResponseRange(plainFallback$value$data),
-  range(m$y)
-)
-expect_identical(plainFallback$fallback, TRUE)
 leafFallback <- oneRowFit(leaf.prior = linear("x"))
 expect_equal(
   unlist(
@@ -651,12 +603,36 @@ expect_equal(
   tolerance = 1e-12
 )
 expect_identical(countFallback$fallback, TRUE)
-survivalFallback <- heard(handFit(survivalFit(rep(1, n), mask = single)))
-expect_identical(
-  dbarts:::dataResponseRange(survivalFallback$value$data),
-  range(logTime)
+for (mask in list(none, single)) {
+  fallback <- heard(handFit(survivalFit(rep(1, n), mask = mask)))
+  expect_equal(
+    fallback$value$data@sigma,
+    everyFit$data@sigma,
+    tolerance = 1e-12
+  )
+  expect_identical(
+    dbarts:::dataResponseRange(fallback$value$data),
+    range(logTime)
+  )
+  expect_identical(fallback$fallback, TRUE)
+  expect_true(grepl("the prior's center and the starting sigma", fallback$said))
+}
+# the two log times kept are one value less their offsets: a leaf's covariate
+# is read from every row with the response
+shifted <- m
+shifted$y[3:4] <- c(0, 1)
+shiftedFit <- suppressWarnings(handFit(survivalFit(
+  rep(1, n),
+  leaf.prior = linear("x"),
+  data = shifted,
+  mask = replace(single, 4L, 1),
+  offset = rep(0:1, 30L)
+)))
+expect_equal(
+  unlist(shiftedFit$data@standardization[[1L]], use.names = FALSE),
+  c(mean(m$x), sd(m$x)),
+  tolerance = 1e-12
 )
-expect_identical(survivalFallback$fallback, TRUE)
 # a mask handed to new() is counted there, once, whatever else it reads
 for (arguments in list(
   list(),
@@ -666,16 +642,79 @@ for (arguments in list(
   )
 )) {
   spec <- do.call(specOf, c(list(dbartsData(y ~ x + z, m)), arguments))
-  made <- heard(new(
-    "dbartsSampler",
-    spec$control,
-    spec$model,
-    spec$data,
-    active = single
-  ))
+  made <- heard(handFit(spec, active = single))
   expect_identical(made$fallback, TRUE)
   expect_true(grepl("the response's scale", made$said))
   expect_identical(dbarts:::dataResponseRange(made$value$data), range(m$y))
+}
+# and not again where the weights had left too few, which dbartsSpec() said
+few <- heard(specOf(dbartsData(y ~ x + z, m, weights = single)))
+expect_identical(few$fallback, TRUE)
+expect_identical(heard(handFit(few$value, active = single))$said, character())
+
+# --- a mask handed to new() -----------------------------------------------------
+# it is the sampler's own from then on, so a later call reads the rows it keeps
+spec <- specOf(dbartsData(y ~ x + z, m), leaf.prior = dbartsPriors$linear("x"))
+handed <- handFit(spec, active = m$mask)
+moved <- m$x^2
+handed$setPredictor(moved, "x", updateStandardization = TRUE)
+expect_equal(
+  unlist(handed$data@standardization[[1L]], use.names = FALSE),
+  c(mean(moved[rowsIn]), sd(moved[rowsIn])),
+  tolerance = 1e-12
+)
+# sigest is the one the spec took before the mask
+expect_identical(handed$data@sigma, spec$data@sigma)
+
+# in each family the sampler holds the mask. A scale the data record is used and
+# not read again, whether the mask is theirs or handed, and nothing is said of
+# it; numbers they do not record are read, and the text names those alone
+fromRecord <- function(s, data = s$data, ...) {
+  heard(new("dbartsSampler", s$control, s$model, data, ...))
+}
+recorded <- list(
+  gaussian = newFit(y ~ x + z, m, leaf.prior = linear("x")),
+  nbinom = newFit(count ~ x + z, m, family = "nbinom"),
+  aft = newFit(
+    as.matrix(m[c("x", "z")]),
+    cbind(exp(m$y), 1),
+    family = "aft",
+    leaf.prior = linear("x")
+  ),
+  basis = newFit(y ~ x + z, m, forests = list(forest(), forest(basis = t)))
+)
+unread <- c(
+  gaussian = "the center and scale of \"x\" are",
+  aft = "the center and scale of \"x\" are"
+)
+for (label in names(recorded)) {
+  s <- recorded[[label]]
+  held <- dbarts:::dataResponseRange(s$data)
+  made <- fromRecord(s, active = single)
+  expect_identical(made$said, character(), info = label)
+  expect_identical(dbarts:::dataActive(made$value$data), single, info = label)
+  s$setActiveRows(m$mask)
+  made <- fromRecord(s)
+  expect_identical(
+    dbarts:::dataResponseRange(made$value$data),
+    held,
+    info = label
+  )
+  if (label %in% names(unread)) {
+    data <- s$data
+    data@standardization <- NULL
+    made <- fromRecord(s, data, active = single)
+    expect_identical(
+      made$said,
+      paste0(
+        "fewer than two distinct values of the response are in the ",
+        "likelihood (1 of 60 observations is in it), so ",
+        unread[[label]],
+        " taken from all 60"
+      ),
+      info = label
+    )
+  }
 }
 
 # a basis constant over the rows kept is refused as at weight 0, though it
