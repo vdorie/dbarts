@@ -439,8 +439,13 @@ xbart(
   `family = binomial` or `"logistic"` also taking a binomial response,
   `cbind(successes, failures)`, as
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) does. A
-  two-level factor, logical, or two-level character response is detected
-  and fit as probit; a factor with three or more levels is an error, as
+  two-level factor (its second level the success, as
+  [`glm`](https://rdrr.io/r/stats/glm.html) reads it) or logical
+  response is detected and fit as probit, while a two-value character
+  response is refused, as its sort order, which depends on the locale,
+  would otherwise pick the success: the message gives the
+  [`factor()`](https://rdrr.io/r/base/factor.html) call that says which
+  value it is; a factor with three or more levels is an error, as
   `xbart` does not cross-validate the multinomial model, and neither is
   another matrix response (per-category counts or a (time, status)
   pair), which is refused naming `bart`. A survival response - a `Surv`

@@ -751,11 +751,16 @@ dbarts(
   `bart`; a two-column matrix, or a data object carrying two count
   columns, is refused, naming the readings, successes and failures under
   `family = binomial` and (time, status); three or more count columns
-  are multinomial). A two-level factor, logical, or two-level character
-  response is also detected and fit as probit. Every resolution of
-  `"auto"` is reported in a one-line message naming the family fit
-  (printed only under `verbose = TRUE`), while an unordered factor (or
-  character) response with three or more levels is an error directing to
+  are multinomial). A two-level factor (its second level the success, as
+  [`glm`](https://rdrr.io/r/stats/glm.html) reads it) or logical
+  response is also detected and fit as probit, while a two-value
+  character response is refused, as its sort order, which depends on the
+  locale, would otherwise pick the success: the message gives the
+  [`factor()`](https://rdrr.io/r/base/factor.html) call that says which
+  value it is. Every resolution of `"auto"` is reported in a one-line
+  message naming the family fit (printed only under `verbose = TRUE`),
+  while an unordered factor (or character) response with three or more
+  levels is an error directing to
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
   `family = "multinomial"`. An explicit family that a factor response
   cannot support (e.g. `"gaussian"`) is also an error rather than a
@@ -854,12 +859,14 @@ dbarts(
   factor with three or more levels is detected and fit as ordinal,
   reporting the choice in a one-line message (a two-level ordered factor
   is binary and resolves to probit). `family = "ordinal"` given
-  explicitly also accepts an unordered factor or character response -
-  with a message that the category order is taken from the level order -
-  and a numeric response, whose ordered levels are `sort(unique(y))`.
-  Like probit, the latent scale is fixed at 1, fits are on the latent
-  scale, and weights are not supported. `bart` reports ordinal fits as
-  \\n \times K\\ category probabilities; see
+  explicitly also accepts an unordered factor - with a message that the
+  category order is taken from the level order - and a numeric response,
+  whose ordered levels are `sort(unique(y))`. A character response is
+  refused whatever its number of values, as text has no order; the
+  message writes the [`factor()`](https://rdrr.io/r/base/factor.html)
+  call to make it ordered. Like probit, the latent scale is fixed at 1,
+  fits are on the latent scale, and weights are not supported. `bart`
+  reports ordinal fits as \\n \times K\\ category probabilities; see
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md).
 
   `"nbinom"` fits a non-negative integer (count) response by a

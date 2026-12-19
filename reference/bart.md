@@ -580,14 +580,19 @@ nobs(object, ...)
   The response family. `"auto"` (the default) fits gaussian models to
   continuous responses and probit models to those coded 0/1, exactly as
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md); a
-  two-level factor, logical, or two-level character response is also
-  detected and fit as probit, an unordered factor (or character)
-  response with three or more levels is detected and fit as multinomial,
-  and an ordered factor with three or more levels is detected and fit as
-  ordinal, and an n x K matrix (K \>= 3) of non-negative whole numbers,
-  on the matrix interface, as a `cbind(c1, ..., cK)` left-hand side, or
-  held as one data-frame column, is read as per-category counts and fit
-  as multinomial (an `NA` cell marks a missing row, as it does for
+  two-level factor (its second level the success, as
+  [`glm`](https://rdrr.io/r/stats/glm.html) reads it) or logical
+  response is also detected and fit as probit, while a two-value
+  character response is refused, as its sort order, which depends on the
+  locale, would otherwise pick the success: the message gives the
+  [`factor()`](https://rdrr.io/r/base/factor.html) call that says which
+  value it is, an unordered factor (or character) response with three or
+  more levels is detected and fit as multinomial, and an ordered factor
+  with three or more levels is detected and fit as ordinal, and an n x K
+  matrix (K \>= 3) of non-negative whole numbers, on the matrix
+  interface, as a `cbind(c1, ..., cK)` left-hand side, or held as one
+  data-frame column, is read as per-category counts and fit as
+  multinomial (an `NA` cell marks a missing row, as it does for
   `family = "multinomial"`). Every resolution of `"auto"` - gaussian,
   probit, multinomial, ordinal, aft for a `Surv` response - is reported
   once per call in a one-line message naming the family fit (suppressed
@@ -820,20 +825,23 @@ nobs(object, ...)
   message (an unordered factor stays multinomial - the two never
   overlap, the dispatch key is `is.ordered`); a two-level ordered factor
   is binary and resolves to probit. Given explicitly,
-  `family = "ordinal"` also accepts an unordered factor or character
-  response (with a message that the category order is taken from the
-  level order - usually alphabetical, so order the levels yourself) and
-  a numeric response, whose ordered levels are `sort(unique(y.train))`.
-  `weights` are taken as 0 and 1 only, marking rows in and out of the
-  likelihood as on a probit fit (a weighted truncated-normal latent
-  likelihood is not a coherent model); `warm.start` and `n.grow.sweeps`
-  are taken as on a gaussian fit. `samplerOnly` is supported, unlike
-  multinomial: it returns the fitted sampler unrun, the same object
-  `fit` is under `keepSampler`. `test` and `keepTrees` are supported as
-  for multinomial, and `predict` replays the saved trees at new
-  predictors, differencing the cumulative probit at the stored per-draw
-  thresholds. `xbart` does not fit ordinal responses. The fit's class is
-  `"bartOrdinal"`, not `"bart"`: see ‘Value’ below.
+  `family = "ordinal"` also accepts an unordered factor (with a message
+  that the category order is taken from the level order - usually
+  alphabetical, so order the levels yourself) and a numeric response,
+  whose ordered levels are `sort(unique(y.train))`. A character response
+  is refused whatever its number of values, as text has no order; the
+  message writes the [`factor()`](https://rdrr.io/r/base/factor.html)
+  call to make it ordered. `weights` are taken as 0 and 1 only, marking
+  rows in and out of the likelihood as on a probit fit (a weighted
+  truncated-normal latent likelihood is not a coherent model);
+  `warm.start` and `n.grow.sweeps` are taken as on a gaussian fit.
+  `samplerOnly` is supported, unlike multinomial: it returns the fitted
+  sampler unrun, the same object `fit` is under `keepSampler`. `test`
+  and `keepTrees` are supported as for multinomial, and `predict`
+  replays the saved trees at new predictors, differencing the cumulative
+  probit at the stored per-draw thresholds. `xbart` does not fit ordinal
+  responses. The fit's class is `"bartOrdinal"`, not `"bart"`: see
+  ‘Value’ below.
 
   `family = "nbinom"` fits a non-negative integer (count) response by a
   negative-binomial model on a log link with the Polya-Gamma
@@ -2690,7 +2698,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001805
+#> total seconds in loop: 0.001830
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2727,7 +2735,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000965
+#> total seconds in loop: 0.000964
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2762,7 +2770,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001334
+#> total seconds in loop: 0.001417
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2816,7 +2824,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001937
+#> total seconds in loop: 0.002057
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 
