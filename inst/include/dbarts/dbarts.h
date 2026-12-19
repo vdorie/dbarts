@@ -667,6 +667,164 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
   X(DBARTS_FAMILY_MULTINOMIAL, 8)
 typedef enum { DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR) } dbarts_family;
 
+/// How a sampler reads its weights. PRECISION: a weight multiplies the row's
+/// precision, the row's variance the residual one over it. FREQUENCY: a weight
+/// counts identical observations, the row standing for that many, and 0 leaves
+/// it out of the likelihood.
+#define DBARTS_WEIGHTS_TYPE_LIST(X) \
+  X(DBARTS_WEIGHTS_PRECISION, 1) \
+  X(DBARTS_WEIGHTS_FREQUENCY, 2)
+typedef enum { DBARTS_WEIGHTS_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_weights_type;
+
+/// A complete description of a sampler of one forest, every value resolved:
+/// the data, the response family, the priors, the run settings and the seeds.
+/// The caller MUST set structSize to sizeof(dbarts_sampler_spec) as it
+/// compiled it, which DBARTS_SAMPLER_SPEC_INIT does.
+///
+/// Nothing here says "the default": the initializer holds dbarts()'s defaults
+/// for a gaussian response wherever they are numbers, and a caller writes over
+/// what differs. It must give x, y, numThreads if more than one, the seeds and,
+/// for a family with a residual scale (GAUSSIAN, STUDENT, AFT), sigmaEstimate,
+/// whose default dbarts() takes from a regression of the response. The values
+/// dbarts() resolves per family, beside the initializer's:
+///   nodeScale  0.5 under GAUSSIAN, STUDENT and AFT; 3 under PROBIT, ORDINAL
+///              and NBINOM; pi * sqrt(3) under LOGISTIC
+///   kIsDrawn   1 under PROBIT and LOGISTIC, with kPriorDf 1.5 and kPriorScale
+///              2, k then the starting value; 0 elsewhere
+///   weightsType  FREQUENCY under LOGISTIC, NBINOM, PROBIT and ORDINAL
+///
+/// The struct grows by appending fields, under these rules.
+/// - Zero means absent: an appended field whose bytes are all zero (0, NULL)
+///   leaves the sampler the one a library without the field builds, and the
+///   initializer zeroes what it does not set.
+/// - The library reads structSize bytes and takes every field past them as
+///   zero, so a description compiled against an older header means what it
+///   meant.
+/// - A description larger than the library's own is accepted only where every
+///   byte past the library's is zero, and is refused (DBARTS_UNSUPPORTED,
+///   naming the first such byte) otherwise: a newer caller that asks for
+///   nothing new runs on an older library, and one that asks for something new
+///   is told.
+/// - numTrees, base and power describe the one forest. A later description of
+///   several forests states each forest's own, and these are then not read;
+///   the leaf prior's fields keep one meaning, the model's.
+/// - family names the likelihood. AUTO is refused (DBARTS_INVALID_ARGUMENT);
+///   GAUSSIAN to STUDENT are created; MULTINOMIAL and every larger value are
+///   reserved and refused (DBARTS_UNSUPPORTED). No value is ever renumbered.
+/// - A field is read only under the families named beside it, a set that may
+///   grow and never shrinks. trials is refused outside its families rather than
+///   left unread.
+/// - An array of structs that a later description adds is read at the element
+///   size the caller states, once, for the array.
+///
+/// Every pointer is borrowed for the creation alone, with one exception: a
+/// compressed sparse column of x stays the caller's arrays, which must outlive
+/// the sampler. The two sources are pointers so that the struct they name may
+/// grow by its own rule.
+typedef struct dbarts_sampler_spec_t {
+  size_t structSize; ///< caller sets to sizeof(dbarts_sampler_spec)
+
+  /* the data; n and p are x's rows and columns */
+  /// The predictors, whose columnTypes and categoryCounts are READ here, as
+  /// nothing else fixes them: a NULL columnTypes is all ordinal, and a count of
+  /// 0 the largest code plus one.
+  const dbarts_predictor_source* x;
+  /// n responses: numbers under GAUSSIAN and STUDENT, 0 or 1 under PROBIT and
+  /// LOGISTIC, the successes under LOGISTIC with trials, log times under AFT,
+  /// levels counted from 1 under ORDINAL, counts under NBINOM.
+  const double* y;
+  const double* trials;         ///< LOGISTIC: n trial counts, NULL for a 0/1 y
+  const double* weights;        ///< n of them, or NULL
+  int weightsType;              ///< a dbarts_weights_type, read with weights
+  const double* offset;         ///< n of them, or NULL
+  const double* survivalStatus; ///< AFT: n of them, 1 an event, 0 censored
+  const dbarts_predictor_source* xTest; ///< NULL or 0 rows for no test set
+  const double* testOffset;     ///< one per test row, or NULL
+  uint32_t numCuts;             ///< the most cuts of every numeric column
+  const uint32_t* maxNumCuts;   ///< p of them in numCuts' place, or NULL
+  int useQuantiles;             ///< cut at quantiles rather than evenly
+
+  /* the family */
+  int family;             ///< a dbarts_family, GAUSSIAN to STUDENT
+  double sigmaEstimate;   ///< GAUSSIAN, STUDENT, AFT: the residual sd at the start
+  int sigmaIsFixed;       ///< those: hold it there, and read no prior
+  double sigmaPriorDf;    ///< those: the chi-squared prior's df
+  double sigmaPriorScale; ///< those: qchisq(1 - q, df) / df, q the prior
+                          ///< probability that the sd is below sigmaEstimate
+  double residualDf;      ///< STUDENT: positive fixes it, 0 estimates it
+  size_t numCategories;   ///< ORDINAL: the levels, at least 2
+  double shape;           ///< NBINOM: positive fixes it, else estimated
+
+  /* the leaf prior */
+  double k;           ///< the prior's sd is nodeScale over k
+  double nodeScale;
+  double namedSd;     ///< the prior's sd in the response's units in place of
+                      ///< nodeScale over k, 0 for none
+  int kIsDrawn;       ///< draw k under a chi prior, starting at k
+  double kPriorDf;    ///< read with kIsDrawn
+  double kPriorScale; ///< read with kIsDrawn; may be infinite
+
+  /* the tree prior */
+  size_t numTrees;
+  double base, power; ///< a node at depth d splits with probability
+                      ///< base / (1 + d)^power
+  const double* splitProbabilities; ///< p of them, or NULL for equal ones
+  int useDart;            ///< draw them, under a Dirichlet prior
+  double dartA, dartB;    ///< read with useDart, as the four below
+  double dartRho;         ///< 0 for p
+  double dartAlpha;
+  int dartUpdateAlpha;
+  size_t dartUpdateDelay; ///< iterations before the first draw of them
+
+  /* the run */
+  size_t numChains;
+  size_t numThreads;
+  size_t numThin;           ///< keep every numThin-th iteration
+  int keepTrees;
+  size_t numSamplesToStore; ///< draws of trees kept a chain, with keepTrees
+  int verbose;
+  size_t printEvery;        ///< with verbose, kept iterations between lines
+  int singlePrecisionResidual; ///< GAUSSIAN only
+  /// Either hasSeed with seed, every value of which is valid and from which
+  /// each chain's own is drawn, or chainSeeds, numChains of them used as they
+  /// stand; chainSeeds is read first. A description with neither is refused.
+  int hasSeed;
+  uint32_t seed;
+  const uint32_t* chainSeeds;
+
+  /* the engine's limits; only the first changes the draws */
+  size_t categoricalExhaustiveCap;
+  size_t testFitParallelCutoff;
+  size_t predictParallelCutoff;
+  double sparseDensityThreshold;
+  /* 1.0-0 field boundary: every future append goes below this line, never
+     above, and bumps DBARTS_C_API_MINOR after 1.0-0. The struct ends on a
+     double, so it has no tail padding an appended field could fall into. */
+} dbarts_sampler_spec;
+
+/// Value-initializer: sets structSize, dbarts()'s defaults for a gaussian
+/// response where they are numbers, NULL for every vector and no seed. Every
+/// member is spelled out in order; a later field is 0 here unless its own
+/// default says otherwise.
+///   dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+#define DBARTS_SAMPLER_SPEC_INIT \
+  { sizeof(dbarts_sampler_spec), \
+    /* x to testOffset */ NULL, NULL, NULL, NULL, DBARTS_WEIGHTS_PRECISION, \
+    NULL, NULL, NULL, NULL, \
+    /* numCuts, maxNumCuts, useQuantiles */ 100, NULL, 0, \
+    /* family; sigma's estimate, fixed, df, scale */ DBARTS_FAMILY_GAUSSIAN, \
+    0.0, 0, 3.0, 0.19479145805172779, \
+    /* residualDf, numCategories, shape */ 0.0, 0, 0.0, \
+    /* k, nodeScale, namedSd, kIsDrawn, kPriorDf, kPriorScale */ 2.0, 0.5, \
+    0.0, 0, 1.5, 2.0, \
+    /* numTrees, base, power, splitProbabilities */ 75, 0.95, 2.0, NULL, \
+    /* useDart, a, b, rho, alpha, updateAlpha, updateDelay */ 0, 0.5, 1.0, \
+    0.0, 1.0, 1, 100, \
+    /* numChains, numThreads, numThin */ 4, 1, 1, \
+    /* keepTrees, numSamplesToStore, verbose, printEvery */ 0, 0, 0, 100, \
+    /* singlePrecisionResidual, hasSeed, seed, chainSeeds */ 0, 0, 0, NULL, \
+    /* the engine's limits */ 10, 65536, 50000, 0.2 }
+
 /// What dbarts_sampler_setResponse and dbarts_sampler_setOffset return, as an
 /// int. NONE is the capability 0: the sampler admits no such swap and nothing
 /// was touched. DONE and SCALE_KEPT both say the swap was made, so a caller
