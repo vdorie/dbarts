@@ -118,7 +118,7 @@ refusedCreation <- function(
   control = list(),
   from = sampler
 ) {
-  objects <- list(from$control, from$model, from$data)
+  objects <- list(from$control, from$model, dbarts:::engineData(from$data))
   for (slot in names(control)) {
     attr(objects[[1L]], slot) <- control[[slot]]
   }
