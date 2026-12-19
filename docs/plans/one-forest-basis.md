@@ -59,9 +59,9 @@ Four facts found while planning correct the record this ruling was made on.
 3. **Six bridge guards and four R gates key on a forest count of two or more**, where the property they mean is
    "carries amplitudes": [`isMultiForest`](../../src/R_interface_bartcore.cpp) (setData, setModel),
    [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp),
-   [`responseConduitIsFixed`](../../src/R_interface_bartcore.cpp) and the scale arm of
+   [`responseConduitIsFixed`](../../src/bridge_core.cpp) and the scale arm of
    [`refuseMultiForestResponseMutation`](../../src/R_interface_bartcore.cpp),
-   [`testFitsAreUndefined`](../../src/R_interface_bartcore.cpp),
+   [`testFitsAreUndefined`](../../src/bridge_core.cpp),
    [`refuseMultiForestTestOffset`](../../src/R_interface_bartcore.cpp); R's
    [`refuseMultiForestWarmStart`](../../R/bartcore.R), and in the fit object
    [`packageBartResults`](../../R/bart.R)'s `hasForestReporting` and forest naming,

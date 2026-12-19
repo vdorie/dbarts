@@ -1593,7 +1593,7 @@ docs/design/bart-as-a-component.md, where it lives. Appendix B carries
 the reading list for the four design docs: about 4,200 of their 15,100
 words. The critic caught one checkable claim the code contradicts -
 updateScale's refusal is keyed on the sampler's forest count
-([`responseConduitIsFixed`](../../src/R_interface_bartcore.cpp)), not on
+([`responseConduitIsFixed`](../../src/bridge_core.cpp)), not on
 bases - and an ambiguous heading anchor into this log, replaced by a
 plain pointer. check-doc-freshness OK; docs/plans/INDEX.md's row
 updated; the stamp stays 849f08ea, the last code commit.

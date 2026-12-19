@@ -14,6 +14,7 @@
 
 #include "R_interface_bartcore_common.hpp"
 
+using bartcore_bridge::engineHook;
 using bartcore_bridge::fillShippedDraw;
 using bartcore_bridge::ShippedDrawHook;
 using bartcore_bridge::ShippedSweepHook;
@@ -99,12 +100,12 @@ void testAdapterCopiesEveryField() {
 // register, clear, re-register: the whole of the setter.
 void testRegistration() {
   ShippedDrawHook hook;
-  check(hook.engineHook().fn == nullptr,
+  check(engineHook(hook).fn == nullptr,
         "capi draw: nothing is registered by default");
 
   CallLog first;
   hook.set(&logCall, &first, DBARTS_DRAW_TRAIN | DBARTS_DRAW_LATENTS);
-  DrawHook engine = hook.engineHook();
+  DrawHook engine = engineHook(hook);
   check(engine.fn != nullptr &&
           engine.channels == (bartcore::drawTrain | bartcore::drawLatents),
         "capi draw: a registration installs a hook for the channels named");
@@ -119,7 +120,7 @@ void testRegistration() {
   CallLog second;
   second.returnValue = 1;
   hook.set(&logCall, &second, DBARTS_DRAW_ALL);
-  engine = hook.engineHook();
+  engine = engineHook(hook);
   check(engine.fn(engine.context, &info) == 1 && second.calls == 1 &&
           first.calls == 1 && engine.channels == bartcore::drawAllChannels,
         "capi draw: a second registration replaces the function, context and "
@@ -128,12 +129,12 @@ void testRegistration() {
   // a null function clears, and drops the context with it
   hook.set(nullptr, &second, DBARTS_DRAW_ALL);
   check(hook.fn == nullptr && hook.context == nullptr && hook.channels == 0 &&
-          hook.engineHook().fn == nullptr,
+          engineHook(hook).fn == nullptr,
         "capi draw: a null function clears the hook, its context and channels");
   // and a cleared hook installs nothing, so refuseCall is unreachable
   hook.set(&refuseCall, nullptr, DBARTS_DRAW_ALL);
   hook.set(nullptr, nullptr, 0);
-  DrawHook cleared = hook.engineHook();
+  DrawHook cleared = engineHook(hook);
   check(cleared.fn == nullptr && cleared.context == nullptr,
         "capi draw: a cleared hook is empty on both halves");
 }

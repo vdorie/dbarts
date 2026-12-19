@@ -63,7 +63,7 @@ do not introduce them now).
 A value drawn from a closed set of choices (family name, class name used as an
 echoed value) is quoted the same way; a descriptive category noun used as the
 sentence's own subject stays bare - `"probit models do not support weights"`
-(["probit models do not support weights"](../../src/R_interface_bartcore.cpp)), not
+(["probit models do not support weights"](../../src/bridge_core.cpp)), not
 `"'probit' models"`.
 
 **External evidence.** The two external sources disagree, and the disagreement
@@ -237,7 +237,7 @@ One main clause stating the refusal, optionally followed by ONE more clause
 
 - Conformance: `"%s: a multi-forest sampler fixes its data at creation; make
   a new sampler instead"`
-  (["a multi-forest sampler fixes its data at creation"](../../src/R_interface_bartcore.cpp))
+  (["a multi-forest sampler fixes its data at creation"](../../src/bridge_core.cpp))
   - main + one remedy clause.
 - Both prior violations were fixed while they stood: `refuseHostMutation`'s
   message was refusal plus one remedy clause (retired - the function and every
@@ -596,7 +596,7 @@ S4). The shape survives in its replacements, `refuseCountsMutation`
 per-slot refusal ([`dbartsSampler$setControl`](../../R/dbarts.R)). C-side backstops
 keep their own idiom under R7/R8 (`"%s: a multi-forest sampler fixes its data
 at creation; make a new sampler instead"`,
-["a multi-forest sampler fixes its data at creation"](../../src/R_interface_bartcore.cpp)).
+["a multi-forest sampler fixes its data at creation"](../../src/bridge_core.cpp)).
 Conformance: `setModel`'s structure refusal
 ([`modelStructureRefusal`](../../R/bartcore.R)) names the subject and the two
 values, then ends `"make a new sampler instead"`, matching this rule.

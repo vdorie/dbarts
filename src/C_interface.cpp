@@ -22,6 +22,7 @@
 using std::size_t;
 using bartcore_bridge::adoptVector;
 using bartcore_bridge::DrawCallbackProtection;
+using bartcore_bridge::engineHook;
 using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
@@ -717,7 +718,7 @@ void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
       canceled = runHolder(
         *sampler, numBurnIn, numSamples, engineResults,
         bartcore_bridge::userInterrupted, onSweep,
-        sampler->drawHook.engineHook(), stoppedByCallback);
+        engineHook(sampler->drawHook), stoppedByCallback);
     });
   } catch (const UnwindJump& jump) {
     // the protection is disarmed by now: the throw ran every destructor

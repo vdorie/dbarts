@@ -42,8 +42,8 @@ differently.
 | sparse column | [`SparseColumnData`](../../src/bartcore/data.hpp) | sampler | 0.1875*n + 2*nnz | per rank-stored column, replacing its 2*n codes | a CSC column at or below 20 pct density |
 | owned dense raw | [`ColumnStore::ownedDenseValues`](../../src/bartcore/data.hpp), [`ColumnStore::ownedTestValues`](../../src/bartcore/data.hpp) | sampler | 8 | n (nTest) per real dense-backed column | CSC/mixed build; test side on any test build |
 | gathered leaf raw | [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) and the leaf's standardized copy of it | sampler | 16 | n*q | a designated-covariate leaf (linear, gp) |
-| owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/R_interface_bartcore_common.hpp), [`BartcoreHolder::ownedWeights`](../../src/R_interface_bartcore_common.hpp), [`BartcoreHolder::ownedOffset`](../../src/R_interface_bartcore_common.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
-| owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/R_interface_bartcore_common.hpp) | test row | 8 | nTest | always, same site |
+| owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedWeights`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedOffset`](../../src/bridge_core.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
+| owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
 | predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per tree splitting on the column | an open update session, over every chain |
 | index buffer | [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp), sliced into [`Tree::indices`](../../src/bartcore/tree.hpp) | chain | 4 | n*T per forest | always |
 | leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 4 | n*T per forest | constant leaf |

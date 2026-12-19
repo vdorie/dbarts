@@ -321,7 +321,7 @@ confirmed)
    note - a derived nbinom magnitude cap of 1e6 inside
    `validateResponseSupport`'s nbinom arm, so one edit covers creation and
    every y-swapping conduit on both surfaces
-   ([`validateResponseSupport`](../../src/R_interface_bartcore_common.hpp)).
+   ([`validateResponseSupport`](../../src/bridge_core.hpp)).
 2. SILENTLY WRONG: probit/ordinal setResponse accept out-of-support
    responses (non-0/1 y gives latents in the hundreds; constant 0.5
    collapses every latent to zero). setTreatment already shows the

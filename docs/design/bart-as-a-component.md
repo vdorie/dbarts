@@ -43,7 +43,7 @@ The price is a per-call fixed cost, not a per-sweep one. See "Measured".
 Single-forest samplers admit every conduit; the predicates below are all
 multi-forest, and all live in the bridge's shared header so the R bridge and
 the flat C API cannot state different rules
-(`src/R_interface_bartcore_common.hpp`).
+(`src/bridge_core.hpp`).
 
 `refuseMultiForestMutation` ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) fires on a
 bare `numForests >= 2` and covers the whole-object conduits, which would

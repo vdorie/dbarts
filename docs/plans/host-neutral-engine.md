@@ -205,7 +205,7 @@ treatSens build against the new header and pass their suites.
   one it consumed, at five sites on main: the flat run, the R run, its burn-in route, the sweep-closure entry and S-C's
   [`bartcore_sampleHyperparametersFromPrior`](../../src/R_interface_bartcore.cpp), which polls once after a call that made
   joint draws; a slow monotone count warns through [`raiseSlowCountWarning`](../../src/C_interface.cpp). The handle is the
-  bridge's holder, [`dbarts_sampler_t`](../../src/R_interface_bartcore_common.hpp), which carries no R type.
+  bridge's holder, [`dbarts_sampler_t`](../../src/bridge_core.hpp), which carries no R type.
 - R frames and C++ exceptions: since dec-A426 (2026-11-10) every .Call entry is registered as
   [`GuardedEntry`](../../src/R_interface_exceptions.hpp) and [`unwindProtect`](../../src/R_interface_bartcore.cpp) runs its
   body under the same `callRaisingExceptions` inside `R_UnwindProtect`, so an exception thrown anywhere under an R entry or
