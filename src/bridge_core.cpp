@@ -7,16 +7,6 @@ using std::size_t;
 
 namespace bartcore_bridge {
 
-// COPY-ON-SET, both surfaces': the engine borrows a value vector for the
-// sampler's lifetime, so what it borrows is a holder-owned buffer rather than
-// an R vector or a flat caller's array. Every creation route a flat C handle
-// can name sizes each buffer to the sampler's own counts, so a set there is a
-// copy into storage that already exists; the resize is what the two R conduits
-// that move a count (bartcore_setData, bartcore_setTestPredictor) go through,
-// and what covers bartcore_createFromHandle, which sizes ownedResponse alone
-// and whose holder no handle can name. It is the only allocation any set
-// performs. A null \c values installs nothing, which is the removal the offset
-// conduits admit.
 const double* adoptVector(std::vector<double>& owned, const double* values,
                           std::size_t count) {
   if (values == NULL) return NULL;
@@ -64,9 +54,7 @@ void refuseInvalidCategoryCodes(bartcore::DenseColumnValues values,
 // a replacement that grew n would over-read every basis and a fixed-n one
 // would silently re-pair the old bases with new rows - a lifted refusal must
 // take the bases in the same call. setForestBasis, the one supported basis
-// swap, routes through the combiner and stays allowed; setResponse is opt-in
-// and scale-pinned rather than refused, and carries its own condition in
-// refuseMultiForestResponseMutation below.
+// swap, routes through the combiner and stays allowed.
 bool isMultiForest(const bartcore::SamplerBase& sampler) {
   return sampler.shape().numForests >= 2;
 }
@@ -79,21 +67,16 @@ void refuseMultiForestMutation(const bartcore::SamplerBase& sampler,
          "new sampler instead", caller);
 }
 
-// A donor warm start would ANSWER at more than one forest rather than raise:
 // installForests reassembles each chain's trees from a saved slot but takes
 // hasAmplitudes/amplitudes/amplitudeVariances off the donor's LIVE chain
 // state, so a slot-sourced multi-forest install pairs one draw's forests with
-// another's glue and the fit comes back legal-looking and miscalibrated -
-// the silent-wrong-answer shape rather than a bug a run would show. Nothing
-// covers the result: no R test, no component pin above one forest, no
-// equivalence scenario, no calibration evidence. Refuse it at the forest
-// count until something does; a single-forest sampler is untouched, and the
-// K-forest softmax is caught here too, having no coverage of its own either.
-// The OTHER initialization is not refused: growForestFromRoot composes through
-// the combiner inside its own sweep - drawForestGlue, formForestResponse and
-// drawGlue, the same calls run() makes - and its two-forest branch is
-// exercised from R (test-prior-init-composed-distribution.R) and pinned in
-// tests/cpp.
+// another's glue. Nothing covers the result: no R test, no component pin above
+// one forest, no equivalence scenario, no calibration evidence. The K-forest
+// softmax is caught here too, having no coverage of its own either.
+// growForestFromRoot composes through the combiner inside its own sweep -
+// drawForestGlue, formForestResponse and drawGlue, the same calls run() makes -
+// and its two-forest branch is exercised from R
+// (test-prior-init-composed-distribution.R) and pinned in tests/cpp.
 void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
                                 const char* caller) {
   size_t numForests = sampler.shape().numForests;
@@ -106,28 +89,18 @@ void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
 
 // The response, offset and weight conduits are one rule under three names. The
 // coupling must re-derive every per-forest residual AND precision from y and w
-// each sweep, caching nothing across sweeps (supportsResponseMutation), and the
-// response transform must stay where the per-forest leaf calibrations were
-// stated against it: updateScale = TRUE would re-anchor it while both forests
-// keep the old calibration, silently decalibrating them. NA is not FALSE here -
-// only an explicit FALSE takes the permitted branch. The offset conduit is the
-// response-side swap under a different pointer (for a gaussian response
-// setOffset(yBuild - yNew, FALSE) re-maps through the pinned transform exactly
-// as setResponse(yNew, FALSE) does), so it carries both conditions; a coupling
-// that does not opt in has no offset semantics at all, since the K-forest
-// softmax is invariant to a common per-observation shift. Weights carry no
-// scale - setWeights never moves the transform, and BCF's scaledResponseSd is
-// unweighted - so only the opt-in half applies to them, unless the call also
-// asks for the transform to be re-derived over the rows the weights leave in.
-// A mask is no response conduit - every coupling takes one - so it is held to
-// the scale half alone, on the same request, and so are the case weights of a
-// coupling that owns its counts, which reads them as counts of its rows. That
-// coupling has no response scale, so on it both take the request and derive
-// nothing.
-// The flat C API reuses this guard's SCALE arm on its own setResponse and
-// setOffset entries, and answers the conduit arm - a fixed property of the
-// sampler, so no argument would have worked - through the predicate below
-// rather than by unwinding.
+// each sweep, and the response transform must stay where the per-forest leaf
+// calibrations were stated against it: updateScale = TRUE would re-anchor it
+// while both forests keep the old calibration, silently decalibrating them. NA
+// is not FALSE here. The offset conduit is the response-side swap under a
+// different pointer (for a gaussian response setOffset(yBuild - yNew, FALSE)
+// re-maps through the pinned transform exactly as setResponse(yNew, FALSE)
+// does), so it carries both conditions; a coupling that does not opt in has no
+// offset semantics at all, since the K-forest softmax is invariant to a common
+// per-observation shift. Weights carry no scale - setWeights never moves the
+// transform, and BCF's scaledResponseSd is unweighted - so only the opt-in half
+// applies to them, unless the call also asks for the transform to be
+// re-derived over the rows the weights leave in.
 bool responseConduitIsFixed(const bartcore::SamplerShape& shape) {
   return shape.numForests >= 2 && !shape.supportsResponseMutation;
 }
@@ -143,12 +116,9 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
   if (!scaleHalfOnly && responseConduitIsFixed(shape)) {
     // A coupling that owns its response as a count matrix does not fix it at
     // creation - it swaps through its own entry - so naming the channel is the
-    // whole repair. The offset conduit names the
-    // other half: a flat offset really is inert under a softmax, but an n x K
-    // one is not, and it has its own entry too. Both this bridge and the flat C
-    // API call this helper, so the hint lands on both surfaces, which is the
-    // point: a guard that exists so two surfaces cannot state different rules
-    // must not be made to state two.
+    // whole repair. The offset conduit names the other half: a flat offset
+    // really is inert under a softmax, but an n x K one is not, and it has its
+    // own entry too.
     if (shape.supportsCountsMutation) {
       if (conduit == ResponseConduit::offset)
         refuse(DBARTS_UNSUPPORTED,
@@ -183,10 +153,6 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
   }
 }
 
-// A saved gp draw is a set of kernel weights: it has no mean term a new
-// response shift could be carried into and no record of the center, scale or
-// lengthscale it replays under, so the conversions every other leaf model's
-// saved draws get have nothing to act on.
 bool holdsSavedGPDraws(const bartcore::SamplerShape& shape) {
   return shape.usesFunctionLeaves && shape.numSavedDraws > 0;
 }
@@ -213,11 +179,6 @@ static bool familyHasResponseScale(bartcore::ResponseFamily family) {
   return true;
 }
 
-// The refusal is blind to the values - a rule that passed the re-anchors
-// leaving the midpoint alone would let one line of calling code through on
-// one sweep and stop it on the next - but not to the family: only a family
-// with a response scale has one to re-derive, and a scale-free sampler takes
-// updateScale = TRUE as setData does.
 void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
                                const char* caller, int updateScale) {
   if (updateScale == 0) return;
@@ -231,9 +192,6 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
          "the scale is fixed), or make a new sampler", caller);
 }
 
-// No one response transform fits chains on their own offsets, so the refusal
-// is the whole answer; a family with no response scale has none to re-derive
-// and takes the request.
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale) {
   if (updateScale == 0 ||
@@ -289,23 +247,10 @@ void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
          "R sampler's $setResponse, or make a new sampler", caller);
 }
 
-// The weight policy, stated once for creation and every mutation conduit: a
-// probit or ordinal weight is membership, 0 or 1, the one thing those
-// families can read off a weight, since a weighted truncated-normal latent
-// likelihood has no tractable form; logistic treats weights as observation
-// counts (its PG(w, psi) latent is the sum of w PG(1, psi) draws), so they
-// must be finite non-negative whole numbers, a 0 a row out - an infinite
-// count never finishes its draw; gaussian takes any finite
-// non-negative weight. The R layer mirrors this, so these errors backstop
-// direct-API consumers, and the mutation entries reuse it rather than stating
-// a second text.
 void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                                const double* weights,
                                size_t numObservations, const char* caller) {
   if (weights == NULL) return;
-  // probit and ordinal weights are membership, a row in at 1 and out at 0,
-  // composed with the active-row mask: a weighted truncated-normal latent
-  // likelihood is not a coherent model
   if (family == bartcore::ResponseFamily::probit)
     for (size_t i = 0; i < numObservations; ++i)
       if (weights[i] != 0.0 && weights[i] != 1.0)
@@ -322,7 +267,6 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "which mark rows in and out of the likelihood: a weighted "
                "truncated-normal latent likelihood is not a coherent "
                "model");
-  // logistic weights are counts, a 0 a row out of the likelihood
   if (family == bartcore::ResponseFamily::logistic)
     for (size_t i = 0; i < numObservations; ++i) {
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
@@ -335,8 +279,7 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                            "each unit of a count is a Polya-Gamma draw per "
                            "sweep");
     }
-  // nbinom weights are counts as logistic's are, a 0 a row out of the
-  // likelihood; the product with the count is capped where y is known
+  // the product with the count is capped where y is known
   if (family == bartcore::ResponseFamily::nbinom)
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
@@ -345,11 +288,8 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "nbinom weights are observation counts and must be "
                "non-negative whole numbers; an exposure belongs in the "
                "offset as a log-exposure term");
-  // a gaussian weight enters the leaf sufficient statistics as a precision, so
-  // a negative one subtracts information and NaN/Inf poisons the sum - both
-  // fit silently rather than erroring. !(w >= 0.0) catches NaN. The O(n) scan
-  // is at a setter, and the flat entrance has no R layer ahead of it to have
-  // scanned already
+  // a value past this scan fits silently rather than erroring, and !(w >= 0.0)
+  // catches NaN
   if (family == bartcore::ResponseFamily::gaussian)
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
@@ -358,14 +298,6 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
 }
 
-// The post-creation half of that policy: gaussian, logistic and nbinom accept a
-// weight change - a count one is a model change with a defined meaning, since
-// the counts are its Polya-Gamma shape and the next sweep draws the latents
-// against them - probit and ordinal a change of their 0/1 membership, which
-// composes with the active-row mask, while aft carries no weights to change
-// under any surface.
-// The flat C API has no weight entry, so weights reach the engine only through
-// the R methods' conduits, which raise through refuseBinaryWeightChange.
 static bool familyCarriesNoWeights(const bartcore::SamplerBase& sampler) {
   return sampler.shape().family == bartcore::ResponseFamily::aft;
 }
@@ -377,25 +309,14 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
          "weighted likelihood can be set after creation");
 }
 
-// The post-creation half of the response-support policy the R surface applies
-// at creation (R/spec.R): mutation must accept exactly what creation does, or a
-// swap walks the sampler off its family's support. Two harms, both confirmed:
-// probit/ordinal latents drawn against an out-of-support y are silently garbage
-// (a non-0/1 y drives probit latents into the hundreds), and an nbinom count
-// that is negative underflows NBShapePrior::computeKernel's
-// static_cast<size_t>(lround(y)) into a ~1.8e19 histogram allocation - an
-// uncatchable crash, not an error. gaussian and aft impose nothing (aft's y is
-// a log survival time, any real), so they pass through; multinomial counts are
-// not reachable by this conduit. Magnitude is bounded at
-// bartcore::maximumCount for the same allocation reason the sign is - the
-// histogram holds maxCount + 1 doubles, so y = 1e9 asks for 8 GB where no R
-// error can be raised - at creation and at every mutation alike. A
-// multinomial sampler reports the logistic family, but the multi-forest
-// response guard refuses every conduit that reaches this ahead of it and
-// $setData's multinomial branch does not call it, so its counts are never
-// read against the binary rule.
-// The creation prologue and the flat C API both call this, so creation and
-// every mutation conduit state one rule.
+// Two harms, both confirmed: probit/ordinal latents drawn against an
+// out-of-support y are silently garbage (a non-0/1 y drives probit latents into
+// the hundreds), and the nbinom histogram holds maxCount + 1 doubles, so a
+// negative count underflows its size and y = 1e9 asks for 8 GB where no R error
+// can be raised. A multinomial sampler reports the logistic family, but the
+// multi-forest response guard refuses every conduit that reaches this ahead of
+// it and $setData's multinomial branch does not call it, so its counts are
+// never read against the binary rule.
 void validateResponseSupport(bartcore::ResponseFamily family,
                              size_t numCategories, const double* y,
                              size_t numObservations, const char* caller,
@@ -481,17 +402,6 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                                 sampler.shapeParameter(0), shape.drawsShape);
 }
 
-// The single-forest test-fit and prediction surface has no meaning on a
-// coupling whose amplitudes have no off-sample basis to multiply: the blend
-// sum_f dot(a_f, B_f(i,.)) f_f(x_i) is ill-defined off the training rows, so
-// the engine would fall back to the bare first forest and silently misreport.
-// Reject test data and out-of-sample prediction there; consumers recombine per
-// forest via getForestFits + the amplitude glue. Gated on
-// testFitsAreDefined rather than the forest count so a multi-forest model
-// whose test blend IS defined (multinomial softmax over the K forests'
-// totalTestFits) is allowed through; only the couplings that leave the channel
-// undefined are refused. The flat C API answers the same condition on its own
-// predict entry, through the predicate below.
 bool testFitsAreUndefined(const bartcore::SamplerBase& sampler) {
   bartcore::SamplerShape shape = sampler.shape();
   return shape.numForests >= 2 && !shape.testFitsAreDefined;
@@ -516,20 +426,13 @@ void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
            "sampler with keepTrees on before reading from it", caller);
 }
 
-// A sampler whose residual sd is not a free parameter has none to set:
 // Chain::setSigma installs the value unconditionally and the constant-leaf
 // draws divide by sigma_ * sigma_, but sigmaIsFixed_ gates off the redraw that
-// would correct it, so the value silently rescales every leaf posterior
-// precision for the sampler's life. Two structurally pinned cases: a family
-// whose sigmaScale() is 1 by the model definition (probit and logistic - the
-// mark multinomial gives itself - and the latent-augmented ordinal/nbinom),
-// and a heteroscedastic variance forest, which IS the residual variance
-// (buildVarianceForest leaves family_ gaussian, so the family test alone would
-// miss it). Keyed on the family, NOT on sigmaIsFixed_: a gaussian sampler with
-// family = gaussian(sigma = fixed(value)) pins sigma too, and driving it per
-// sweep is the supported outer-Gibbs conditioning idiom.
-// The flat C API answers the same condition on dbarts_sampler_setSigma, through
-// the predicate below.
+// would correct it, so a value set here would stand for the sampler's life.
+// buildVarianceForest leaves family_ gaussian, so the family test alone would
+// miss a heteroscedastic sampler. Keyed on the family, NOT on sigmaIsFixed_: a
+// gaussian sampler with family = gaussian(sigma = fixed(value)) pins sigma too,
+// and driving it per sweep is the supported outer-Gibbs conditioning idiom.
 bool sigmaIsPinned(const bartcore::SamplerBase& sampler) {
   bartcore::SamplerShape shape = sampler.shape();
   return shape.hasVarianceForest ||
@@ -551,12 +454,8 @@ void refusePinnedSigmaChange(const bartcore::SamplerBase& sampler,
          "set", caller);
 }
 
-// The value half of the active-row contract, apart from the engine's
-// capability bool: a mask element that is neither 0 nor 1 is recoverable - a
-// different mask would have worked - so it raises on both surfaces, leaving
-// the engine's false to mean "this family implements no mask" alone. The scan
-// is the engine's own (bartcore/chain.hpp), restated here so a surface can
-// refuse before the install rather than after it.
+// The scan is the engine's own (bartcore/chain.hpp), restated here so a surface
+// can refuse before the install rather than after it.
 void refuseNonBinaryMask(const double* active, size_t numObservations) {
   if (active == NULL) return;
   for (size_t i = 0; i < numObservations; ++i)
@@ -582,12 +481,6 @@ void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
   }
 }
 
-// A sparse column's declared reference level is the code its IMPLICIT rows
-// take, which only a categorical column has: whatever the container declares,
-// the engine reads an ordinal column's implicit rows as the quantized zero, so
-// a reference against one is malformed rather than an alternative implicit
-// value - and the container's own densification would read that column
-// differently from the engine.
 void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
                                     const std::int32_t* columnSources,
                                     size_t numColumns, const int* referenceMeta,
@@ -612,18 +505,13 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
 bartcore::PredictorSource
 translateSource(const PredictorDescription& source,
                 const bartcore::ColumnKind* storeTypes, size_t numColumns,
-                size_t numRowsRequired, const char* caller,
+                const char* caller,
                 std::vector<bartcore::xint_t>& referenceCodes) {
   if (source.numColumns != numColumns)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: the source declares %lu columns; %lu are required", caller,
            static_cast<unsigned long>(source.numColumns),
            static_cast<unsigned long>(numColumns));
-  if (numRowsRequired != 0 && source.numRows != numRowsRequired)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the source declares %lu rows; %lu are required", caller,
-           static_cast<unsigned long>(source.numRows),
-           static_cast<unsigned long>(numRowsRequired));
 
   // per channel, whether any column reads it: a channel a column needs must be
   // present, which is what is refused below the sweep
@@ -730,10 +618,6 @@ translateSource(const PredictorDescription& source,
   return view;
 }
 
-// A designated leaf covariate reads contiguous raw values, which CSC storage
-// does not serve. The test-store entrances answer this with setTestData's false
-// return; a read-only replay builds no store, so it checks the view itself and
-// raises the same text.
 void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
                                const bartcore::PredictorSource& source) {
   for (size_t k = 0; k < shape.numLeafCovariates; ++k)
@@ -743,14 +627,6 @@ void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
              "supply it as a dense test column");
 }
 
-// Bound a parsed test view's factor codes, over BOTH kinds, against the
-// STORE's fixed level counts - the training-side bound the view's author
-// cannot see, since its own declared K is the caller's, not the sampler's.
-// Covers a dense-backed column's slice, a CSC-backed column's stored codes, and
-// the reference code its implicit rows read. The container mutation entrances
-// run this after parseTestContainer and before any store change: creation-time
-// validation is long past there, and setTestData would otherwise quantize an
-// unbounded code straight into the test store.
 void validateTestContainerAgainstStore(
     const bartcore::ColumnStore& store,
     const bartcore::PredictorSource& view) {

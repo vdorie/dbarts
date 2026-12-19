@@ -350,15 +350,31 @@ void testValueRefusals(Samplers& samplers) {
                "bridge: a negative gaussian weight is refused");
   checkAccepted(policy(ResponseFamily::probit, 0.0),
                 "bridge: a probit weight of 0 is a row out");
-  check(outcomeOf(policy(ResponseFamily::probit, 0.5)).status ==
-            DBARTS_INVALID_ARGUMENT &&
-          outcomeOf(policy(ResponseFamily::ordinal, 2.0)).status ==
-            DBARTS_INVALID_ARGUMENT &&
-          outcomeOf(policy(ResponseFamily::logistic, 0.5)).status ==
-            DBARTS_INVALID_ARGUMENT &&
-          outcomeOf(policy(ResponseFamily::nbinom, 0.5)).status ==
-            DBARTS_INVALID_ARGUMENT,
-        "bridge: a fractional weight is refused by every latent family");
+  checkRefused(policy(ResponseFamily::probit, 0.5), DBARTS_INVALID_ARGUMENT,
+               "probit models do not support weights other than 0 and 1, "
+               "which mark rows in and out of the likelihood: a weighted "
+               "probit has no tractable latent-variable form, and weighted "
+               "binary regression is family = \"logistic\"",
+               "bridge: a probit weight is 0 or 1");
+  checkRefused(policy(ResponseFamily::ordinal, 2.0), DBARTS_INVALID_ARGUMENT,
+               "ordinal models do not support weights other than 0 and 1, "
+               "which mark rows in and out of the likelihood: a weighted "
+               "truncated-normal latent likelihood is not a coherent model",
+               "bridge: an ordinal weight is 0 or 1");
+  checkRefused(policy(ResponseFamily::logistic, 0.5), DBARTS_INVALID_ARGUMENT,
+               "logistic weights are observation counts and must be "
+               "non-negative whole numbers",
+               "bridge: a logistic weight is a count");
+  checkRefused(policy(ResponseFamily::logistic, bartcore::maximumCount + 1),
+               DBARTS_INVALID_ARGUMENT,
+               "e: family \"logistic\" requires 'weights' no larger than "
+               "1000000; each unit of a count is a Polya-Gamma draw per sweep",
+               "bridge: a logistic weight meets the cap");
+  checkRefused(policy(ResponseFamily::nbinom, 0.5), DBARTS_INVALID_ARGUMENT,
+               "nbinom weights are observation counts and must be "
+               "non-negative whole numbers; an exposure belongs in the offset "
+               "as a log-exposure term",
+               "bridge: an nbinom weight is a count");
 
   const double mask[2] = { 1.0, 0.5 };
   checkAccepted([&] { bartcore_bridge::refuseNonBinaryMask(mask, 1); },
@@ -415,7 +431,7 @@ void testTranslatedCells() {
   MixedSource mixed;
   std::vector<bartcore::xint_t> references;
   PredictorSource view = bartcore_bridge::translateSource(
-    mixed.description(), mixed.kinds, 4, 3, "e", references);
+    mixed.description(), mixed.kinds, 4, "e", references);
   // column 0 is double column 1 and column 1 code column 1, the index the two
   // share naming a different column of each block; the other block's column at
   // that index holds other values, so a column read in the wrong one shows
@@ -442,7 +458,7 @@ void testTranslatedCells() {
   dense.numColumns = dense.numDenseColumns = 2;
   dense.denseValues = mixed.values;
   references.clear();
-  view = bartcore_bridge::translateSource(dense, mixed.kinds, 2, 0, "e",
+  view = bartcore_bridge::translateSource(dense, mixed.kinds, 2, "e",
                                           references);
   check(view.isDenseBlock() && view.denseValues == mixed.values &&
           view.numRows == 3 && view.referenceCodes == nullptr &&
@@ -459,7 +475,7 @@ void testTranslateRefusals() {
     spoil(source);
     checkRefused(
       [&] {
-        bartcore_bridge::translateSource(source, mixed.kinds, 4, 3, "e",
+        bartcore_bridge::translateSource(source, mixed.kinds, 4, "e",
                                          references);
       },
       DBARTS_INVALID_ARGUMENT, text, what);
@@ -469,9 +485,6 @@ void testTranslateRefusals() {
   refused(mixed, [](Source& s) { s.numColumns = 3; },
           "e: the source declares 3 columns; 4 are required",
           "bridge translate: the width is the entry's");
-  refused(mixed, [](Source& s) { s.numRows = 2; },
-          "e: the source declares 2 rows; 3 are required",
-          "bridge translate: the rows are the entry's where it asks");
   refused(mixed, [](Source& s) { s.numDenseColumns = 1; },
           "e: source.columnSources[0] names dense column 1, past the source's "
           "own width",

@@ -130,7 +130,7 @@ translateSource(const bartcore::ColumnStore& store,
     description.cscValues = SOURCE_PTR(source, cscValues);
   }
   return bartcore_bridge::translateSource(
-    description, store.types.data(), store.numPredictors, 0, caller,
+    description, store.types.data(), store.numPredictors, caller,
     buffers.referenceCodes);
 }
 
@@ -152,9 +152,9 @@ void refuseTestMissingness(const bartcore::ColumnStore& store,
     for (size_t i = 0; i < source.numRows; ++i)
       if (bartcore::isNA(column.at(i)))
         refuse(DBARTS_INVALID_ARGUMENT,
-               "%s: test column %zu (counted from 0) has missing values but "
+               "%s: test column %lu (counted from 0) has missing values but "
                "the training column had none, so no rule routes them", caller,
-               j);
+               static_cast<unsigned long>(j));
   }
 }
 

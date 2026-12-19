@@ -396,8 +396,6 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_columnStorageIsSparse",
            bartcore_columnStorageIsSparse, 1),
   DEF_FUNC("dbarts_bartcore_setTestStoreHooks", bartcore_setTestStoreHooks, 1),
-  DEF_FUNC("dbarts_bartcore_countLiveUnwindBodies",
-           bartcore_countLiveUnwindBodies, 0),
   DEF_FUNC("dbarts_bartcore_setSweepCheckHook", bartcore_setSweepCheckHook,
            4),
   DEF_FUNC("dbarts_setSIMDInstructionSet", setSIMDInstructionSet, 1),

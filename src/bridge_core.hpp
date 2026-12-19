@@ -438,8 +438,9 @@ inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
 /// creation route a flat C handle can name sizes all four buffers, so an
 /// ordinary set there allocates nothing, which is the
 /// no-allocation-after-creation guarantee the flat C header states. The resize
-/// is what the two R conduits that MOVE a count go through, and what covers
-/// the R-only route (bartcore_createFromHandle) that sizes the response alone.
+/// is what the two R conduits that MOVE a count (bartcore_setData,
+/// bartcore_setTestPredictor) go through, and what covers the R-only route
+/// (bartcore_createFromHandle) that sizes the response alone.
 /// A null \p values installs nothing and returns null, which is the removal
 /// the offset conduits admit.
 const double* adoptVector(std::vector<double>& owned, const double* values,
@@ -457,9 +458,9 @@ void validateColumnValues(const bartcore::ColumnStore& store,
 /// longjmp; one predicate, two channels.
 bool isMultiForest(const bartcore::SamplerBase& sampler);
 
-/// Errors on a multi-forest sampler (BCF, numForests >= 2): a whole-data or
-/// whole-model mutation (setData, setModel) rebuilds or reprices only
-/// forest 0, leaving the rest against stale data or an uncalibrated prior.
+/// Errors on a multi-forest sampler (BCF, numForests >= 2) asked for a
+/// whole-data or whole-model mutation (setData, setModel), which would leave
+/// its forests on another data set's bases or an uncalibrated prior.
 /// setResponse and setWeights are governed by
 /// refuseMultiForestResponseMutation below, not this guard. caller labels
 /// the error.
@@ -467,16 +468,10 @@ void refuseMultiForestMutation(const bartcore::SamplerBase& sampler,
                                const char* caller);
 
 /// Errors on a multi-forest sampler (numForests >= 2) asked to seed its
-/// forests from a DONOR (installForests). It would ANSWER rather than raise:
-/// the trees come from a saved slot while the amplitudes come off the donor's
-/// LIVE chain state, so a slot-sourced multi-forest install pairs one draw's
-/// forests with another's glue and returns a miscalibrated fit without a word.
-/// Nothing covers the result - no R test, no component pin above one forest,
-/// no equivalence scenario and no calibration evidence. The other
-/// initialization, grow-from-root, is NOT covered here: it composes through
-/// the combiner every sweep and is exercised at two forests both from R and in
-/// tests/cpp. The R5 method raises its own wording ahead of this guard. caller
-/// labels the error.
+/// forests from a DONOR (installForests), which would ANSWER rather than raise,
+/// with a miscalibrated fit and not a word. The other initialization,
+/// grow-from-root, is not refused. The R5 method raises its own wording ahead
+/// of this guard. caller labels the error.
 void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
                                 const char* caller);
 
@@ -491,9 +486,10 @@ enum class ResponseConduit { response, offset, weights, activeRows };
 /// is refuseMultiForestResponseMutation's first arm alone: the sampler caches
 /// something per forest across sweeps rather than re-deriving it. Takes the
 /// shape rather than the sampler so a caller reading it for other reasons pays
-/// for one shape(). The second arm - a scale update against a pinned transform
-/// - is NOT covered here: it depends on the conduit and on updateScale, and it
-/// stays a raise on both surfaces.
+/// for one shape(), and the flat C API answers this arm through its return
+/// value. The second arm - a scale update against a pinned transform - is NOT
+/// covered here: it depends on the conduit and on updateScale, and it stays a
+/// raise on both surfaces.
 bool responseConduitIsFixed(const bartcore::SamplerShape& shape);
 
 /// Errors on a multi-forest sampler (numForests >= 2) that either fixes
@@ -547,19 +543,18 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
 /// Errors on a weight vector its family cannot carry: probit and ordinal on
 /// any element other than 0 and 1, which are membership composed with the
 /// active-row mask (a weighted truncated-normal latent likelihood is not a
-/// coherent model), logistic on any element that is not a finite
-/// non-negative whole number no larger than bartcore::maximumCount, a 0 a
-/// row out, since its weights are observation counts and
-/// PG(w, psi) is the sum of w PG(1, psi) draws, nbinom on any element that
-/// is not a finite non-negative whole number, its weights also counts and a 0
-/// a row out, and
-/// gaussian on any element that is not finite and non-negative, since a case
-/// weight is a precision multiplier there and a negative one subtracts
-/// information from a leaf's sufficient statistics. numObservations sizes the
-/// per-family scan, and caller names the entry in the cap's refusal; a null
-/// weights pointer is a no-op. Called at creation and
-/// on every conduit that installs weights afterwards, so one text states the
-/// rule wherever it is enforced, and no caller repeats it.
+/// coherent model), logistic on any element that is not a finite non-negative
+/// whole number no larger than bartcore::maximumCount, a 0 a row out, since its
+/// weights are observation counts and PG(w, psi) is the sum of w PG(1, psi)
+/// draws, nbinom on any element that is not a finite non-negative whole number,
+/// its weights also counts and a 0 a row out, and gaussian on any element that
+/// is not finite and non-negative, since a case weight is a precision
+/// multiplier there and a negative one subtracts information from a leaf's
+/// sufficient statistics. numObservations sizes the per-family scan, and caller
+/// names the entry in the cap's refusal; a null weights pointer is a no-op.
+/// Called at creation and on every conduit that installs weights afterwards, so
+/// one text states the rule wherever it is enforced. The R layer states it
+/// first; these errors stand behind it.
 void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                                const double* weights,
                                std::size_t numObservations, const char* caller);
@@ -763,25 +758,26 @@ struct PredictorDescription {
 };
 
 /// The engine's view of \p source, over the caller's own blocks: the one place
-/// a described predictor set becomes one the engine reads. Errors on a shape
-/// other than \p numColumns columns by \p numRowsRequired rows (0 takes the
-/// source's own), on a column that names a block it lacks or lies past the
-/// block's width, on a malformed typing entry, and on a reference code declared
-/// for a column \p storeTypes does not hold categorical. \p storeTypes is
-/// indexed by the source's columns. The CSC triple's structure is trusted, not
-/// read. \p referenceCodes receives the codes in the engine's width and must
-/// outlive the view. The view carries the declared category counts and no
-/// column types, which are the store's to fix. \p caller labels the errors.
+/// a described predictor set becomes one the engine reads. Errors on a width
+/// other than \p numColumns, on a column that names a block it lacks or lies
+/// past the block's width, on a malformed typing entry, and on a reference code
+/// declared for a column \p storeTypes does not hold categorical. The rows are
+/// the source's own. \p storeTypes is indexed by the source's columns. The CSC
+/// triple's structure is trusted, not read. \p referenceCodes receives the
+/// codes in the engine's width and must outlive the view. The view carries the
+/// declared category counts and no column types, which are the store's to fix.
+/// \p caller labels the errors.
 bartcore::PredictorSource
 translateSource(const PredictorDescription& source,
                 const bartcore::ColumnKind* storeTypes, std::size_t numColumns,
-                std::size_t numRowsRequired, const char* caller,
+                const char* caller,
                 std::vector<bartcore::xint_t>& referenceCodes);
 
 /// Errors when a designated leaf covariate column arrives CSC-backed in a test
 /// view: a leaf covariate reads contiguous raw values, which CSC storage does
 /// not serve. The store entrances answer this with setTestData's false return;
-/// a read-only replay builds no store, so it checks the view itself.
+/// a read-only replay builds no store, so it checks the view itself and raises
+/// the same text.
 void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
                                const bartcore::PredictorSource& source);
 

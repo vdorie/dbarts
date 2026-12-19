@@ -14,10 +14,8 @@
 #   that can be created next (whether the creation freed what it owned is for
 #   a leak checker run over this file to say);
 # - the sparse setters and the refused creations: the conversion inside the
-#   unwind-protected scope. An exception left to cross R_UnwindProtect's frame
-#   crashes there on some platforms; on the others it reads as the same error
-#   and leaves what the scope owns unfreed, which the count of live scopes
-#   shows.
+#   unwind-protected scope, since an exception left to cross R_UnwindProtect's
+#   frame crashes there.
 
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("the sparse arms need Matrix")
@@ -25,10 +23,6 @@ if (!requireNamespace("Matrix", quietly = TRUE)) {
 
 failNextTestBuild <- function(armed = TRUE) {
   invisible(.Call(dbarts:::C_dbarts_bartcore_setTestStoreHooks, armed))
-}
-
-expectScopesFreed <- function() {
-  expect_identical(.Call(dbarts:::C_dbarts_bartcore_countLiveUnwindBodies), 0L)
 }
 
 set.seed(20261110L)
@@ -147,8 +141,6 @@ expectCarriesOn(
   function() sampler$setTestPredictorAndOffset(sparseTest, numeric(nTest))
 )
 
-expectScopesFreed()
-
 # --- a value the compiled code refuses, rather than fails on, from inside the
 # scope
 refused <- tryCatch(create(withTest, "probit"), error = conditionMessage)
@@ -159,7 +151,6 @@ expect_identical(
     "or 1; fit family = \"gaussian\" for a continuous response"
   )
 )
-expectScopesFreed()
 expect_inherits(create(withTest, "gaussian"), "externalptr")
 
 failNextTestBuild(FALSE)

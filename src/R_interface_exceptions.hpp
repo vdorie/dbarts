@@ -201,11 +201,10 @@ const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
 /// an argument (refuseDuringRun), and the body run under callRaisingExceptions
 /// labeled with the name, so an exception escaping any entry becomes an R error
 /// naming it and carrying its what(), a Refusal one carrying its what() alone.
-/// A compiled consumer calls an entry from
-/// its own frames, which no exception may cross. A value-returning entry that
-/// raises returns nothing, the raise being a jump; this is where an engine
-/// reporting errors without R would return a negative status and keep the
-/// message instead.
+/// A compiled consumer calls an entry from its own frames, which no exception
+/// may cross. A value-returning entry that raises returns nothing, the raise
+/// being a jump; this is where an engine reporting errors without R would
+/// return a negative status and keep the message instead.
 template <auto Entry, EntryName Name, typename Signature = decltype(Entry)>
 struct GuardedApiEntry;
 

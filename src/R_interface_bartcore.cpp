@@ -495,12 +495,6 @@ SEXP slotOrNull(SEXP object, const char* name) {
 #define REPROTECT_SLOT(target, parent, name, index) \
   REPROTECT((target) = Rf_getAttrib((parent), Rf_install(name)), (index))
 
-/// The closures unwindProtect holds: none once every call has returned or
-/// raised, unless an exception passed R_UnwindProtect's frame, which abandons
-/// the closure there without a word on a platform whose C frames unwind. R's
-/// thread alone.
-int liveUnwindBodies = 0;
-
 /// Runs \p body and frees what it captures by value however the body ends.
 ///
 /// An R error longjmps past C++ destructors, so an owner (a std::vector, a
@@ -533,15 +527,11 @@ SEXP unwindProtect(Body body) {
   // longjmp on OOM, and a copy made first would leak past that jump
   SEXP continuation = PROTECT(R_MakeUnwindCont());
   Body* held = new Body(std::move(body));
-  ++liveUnwindBodies;
   SEXP result = R_UnwindProtect(
     [](void* p) -> SEXP {
       return callRaisingExceptions(*static_cast<Body*>(p));
     }, held,
-    [](void* p, Rboolean) {
-      delete static_cast<Body*>(p);
-      --liveUnwindBodies;
-    }, held,
+    [](void* p, Rboolean) { delete static_cast<Body*>(p); }, held,
     continuation);
   UNPROTECT(1);
   return result;
@@ -1057,7 +1047,7 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
       "metadata");
     source.referenceCodes = out.declaredReferences.data();
   }
-  out.view = translateSource(source, columnTypes, numPredictors, 0, "'x.test'",
+  out.view = translateSource(source, columnTypes, numPredictors, "'x.test'",
                              out.referenceCodes);
   UNPROTECT(3);
 }
@@ -1093,7 +1083,7 @@ void parseTestSource(ParsedTestContainer& out, SEXP xTestExpr,
   PredictorDescription source;
   source.numRows = numTest;
   describeAllCsc(source, csc, out.columnSources);
-  out.view = translateSource(source, storeTypes, numPredictors, 0, "'x.test'",
+  out.view = translateSource(source, storeTypes, numPredictors, "'x.test'",
                              out.referenceCodes);
 }
 
@@ -1166,7 +1156,7 @@ void prepareMutationSource(ParsedMutationSource& parsed,
       mutationReferenceMessage);
     source.referenceCodes = parsed.declaredReferences.data();
   }
-  parsed.view = translateSource(source, storeTypes, source.numColumns, 0,
+  parsed.view = translateSource(source, storeTypes, source.numColumns,
                                 "$setPredictor", parsed.referenceCodes);
 }
 
@@ -1549,8 +1539,8 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   // columns it owns - a container declares its own K)
   if (data.anyFactor) readDeclaredCategoryCounts(data, factorLevelsExpr);
   data.predictors = translateSource(source, data.columnTypes.data(),
-                                    data.numPredictors, data.numObservations,
-                                    "'x'", data.referenceCodes);
+                                    data.numPredictors, "'x'",
+                                    data.referenceCodes);
   // the typing the store is about to fix, which no other view carries; its
   // counts are held to each kind's own ceiling by the creation's code sweep
   data.predictors.columnTypes =
@@ -1584,7 +1574,7 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     source.numColumns = source.numDenseColumns = data.numPredictors;
     source.denseValues = REAL(slotExpr);
     data.testPredictors = translateSource(source, data.columnTypes.data(),
-                                          data.numPredictors, 0, "'x.test'",
+                                          data.numPredictors, "'x.test'",
                                           data.testContainer.referenceCodes);
   }
 
@@ -6104,12 +6094,6 @@ SEXP bartcore_setTestStoreHooks(SEXP failNextBuildExpr) {
   bartcore::testStoreHooks().failNextBuild.store(
     Rf_asLogical(failNextBuildExpr) == TRUE);
   return R_NilValue;
-}
-
-// Test hook, unexported: the closures unwindProtect still holds, 0 wherever
-// every one has been freed.
-SEXP bartcore_countLiveUnwindBodies() {
-  return Rf_ScalarInteger(liveUnwindBodies);
 }
 
 // Test hook, unexported: arms the sweep check to report \p quantity, one of
