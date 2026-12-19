@@ -683,8 +683,8 @@ returns old values until the next run (the proof's Theorem setters (d) and (e), 
 an update that reads the latents while targeting the conditional without them is not exact in any order. The help
 of dbartsSampler's 'Changing data between sweeps' states the setting freshLatentsAfterChange, its cost by shape,
 and when off is safe: when nothing the larger sampler draws depends on the latents, or when they play no part in
-whether it calls a setter and values drawn using them go only to the four setters that reach every row (setOffset,
-setResponse, setData, setState). Measured on the laptop
+whether it calls a setter and values drawn using them go only to setOffset, setResponse and setData, which reach every
+row (dec-B973; a setState that declines reaches none), the updates in the order above either way. Measured on the laptop
 (shipped build, one tree, rows at log-odds near 0): a fresh draw costs 160 ns per unit of shape, 18 times the step at
 shape 3,000 and 110 times at 30,000 with the leaf scale fixed; with it drawn, as by default, the collapsed rescaling
 move already draws every row fresh on a quarter to a third of sweeps, and a sweep's latents take 2.6 and 4.5 times as

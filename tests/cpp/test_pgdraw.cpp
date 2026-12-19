@@ -1036,15 +1036,20 @@ struct LimitedWords {
 /// try always takes, also where the tilt at the smallest double is 0: judged
 /// there, every try would be rejected and the draw would not end.
 void testSmallestDraw() {
-  const double cells[][2] = {
-    {1e-170, 1e163},
-    {1e-310, 1e300},
-    {0x1p-1074, 1e300}
+  struct Cell {
+    double b, psi;
+    bool levy;
   };
-  for (const auto& cell : cells) {
+  const Cell cells[] = {
+    {1e-170, 1e163, true},
+    {1e-310, 1e300, true},
+    {0x1p-1074, 1e300, true},
+    {1e-200, 1e200, false}
+  };
+  for (const Cell& cell : cells) {
     check(
-      cell[0] * cell[1] < pg::kLevyEdge &&
-        0.5 * cell[1] * (cell[1] * pg::kSmallestDraw) > 200.0,
+      (cell.b * cell.psi < pg::kLevyEdge) == cell.levy &&
+        0.5 * cell.psi * (cell.psi * pg::kSmallestDraw) > 200.0,
       "pgdraw: the smallest draw's cells are tilted to 0 there"
     );
     ext_rng* r1 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
@@ -1057,8 +1062,9 @@ void testSmallestDraw() {
     try {
       for (int i = 0; i < 1000; ++i) {
         const pg::FreshDraw r =
-          pg::drawRejection(cell[0], cell[1], 1.0, r1, words, 0.0);
+          pg::drawRejection(cell.b, cell.psi, 1.0, r1, words, 0.0);
         ext_rng_simulateStandardNormal(r2);
+        if (!cell.levy) ext_rng_simulateContinuousUniform(r2);
         pg::drawUniformInterval(handWords);
         smallest = smallest && r.omega == pg::kSmallestDraw && r.tries == 1 &&
                    !r.closeCall;

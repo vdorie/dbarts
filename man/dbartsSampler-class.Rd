@@ -617,7 +617,7 @@ for (i in seq_len(n.burn + n.keep)) {
     }
     The result is exact when each update is of one of these two kinds and they come in the right order. If your code makes both kinds between two runs, the updates that read the latents come first. After an update of the other kind, \code{getLatents()} returns old values until the next run. An update that reads the latents while targeting the conditional without them is not exact in any order.
 
-    The fresh draws cost time only at large shapes. A row's shape is its weight. For a binomial row it is the weight times the trials, and for an nbinom row the weight times \eqn{y_i + r}{y_i + r}. Below a shape of about 200 every row is drawn afresh anyway. Above it a fresh draw takes about 160 nanoseconds per unit of shape. That is about 18 times as long as the step at a shape of 3,000, and about 110 times at 30,000. When the leaf scale is drawn, as it is by default for these families, a share of sweeps draws every row afresh anyway. The latents of a sweep then take about 3 times as long at a shape of 3,000, and about 4.5 times at 30,000.
+    The fresh draws cost time only at large shapes. A row's shape is its weight. For a binomial row it is the weight times the trials, and for an nbinom row the weight times \eqn{y_i + r}{y_i + r}. Below a shape of about 200 every row is drawn afresh anyway. Above it a fresh draw takes about 160 nanoseconds per unit of shape. That is about 18 times as long as the step at a shape of 3,000, and about 110 times at 30,000. When the leaf scale is drawn, as it is by default for these families, a share of sweeps draws every row afresh anyway. With the fresh draws on, the latents of a sweep take about 3 times as long as with them off at a shape of 3,000, and about 4.5 times at 30,000.
 
     The \code{freshLatentsAfterChange} setting of \code{\link{dbartsControl}} turns these fresh draws on or off. It is on by default. With it off, only the rows a change reached are drawn afresh, and the other rows keep the step.
 
@@ -626,9 +626,9 @@ for (i in seq_len(n.burn + n.keep)) {
     Turning it off can also be safe when your code does use the latents. Two things must hold:
     \itemize{
       \item The latents play no part in whether you call a setter.
-      \item Values drawn using the latents go only to \code{setOffset}, \code{setResponse}, \code{setData} or \code{setState}, which change every row. \code{setPredictor}, \code{setWeights} and \code{setActiveRows} may change only some.
+      \item Values drawn using the latents go only to \code{setOffset}, \code{setResponse} or \code{setData}, which change every row. \code{setPredictor}, \code{setWeights}, \code{setActiveRows} and \code{setState} may change only some, or none.
     }
-    If you call one of those first four at every iteration, every latent is drawn afresh anyway, so turning this off saves nothing.
+    If you call one of those first three before every sweep, every latent is drawn afresh anyway, so turning this off saves nothing. The order of updates given above matters here too.
 
     A row is out of the likelihood when the mask or a weight of 0 takes it out. It keeps its last latent while it is out, and is drawn afresh when it comes back in. If your code moves rows in and out, draw their membership with the latents integrated out, from each row's likelihood given the fit. Membership drawn given the latents mixes slowly at large shapes, where a row's latent all but decides whether it is in. For logistic rows in with prior probability \code{p.in}, after a run of a sampler of one chain:
     \preformatted{psi <- sampler$getFitsWithoutOffset()[, 1L] + offset

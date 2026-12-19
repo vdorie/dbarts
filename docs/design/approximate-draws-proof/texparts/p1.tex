@@ -207,7 +207,8 @@ the set of rows marked by setters since their last fresh draw. $\mathrm{Fresh}(b
 $b>0$, as built under dec-B954: the mean draw where $\mathrm{fl}(b|\psi|)\ge2^{222}$, one rejection draw of the
 whole shape in the region where it needs few tries (region (I)), and otherwise the package's sum of $\lfloor
 b\rfloor$ exact $\PG(1,\psi)$ draws plus an exact rejection draw of the fraction (the S2 bounds note). A rejection
-try is accepted with probability $(1+e^{-|\psi|})^{-b}$, at least $\frac12$ at a fraction, so the draw ends with
+try is accepted with probability $(1+e^{-|\psi|})^{-b}$, times $e^{-b|\psi|/2}>1-2^{-21}$ under the Levy form, at
+least $0.49$ at a fraction, so the draw ends with
 probability one. In binary64 a proposal that rounds to $0$ ends it untested at $s=2^{-1074}$, the smallest double:
 under the Levy form the test at the value raised to $s$ carries the tilt $e^{-\tau}$, $\tau=\psi^2s/2$, which can be $0$
 to rounding and would reject every try. This moves the draw's distribution by less than $2^{-43}$ in $\TV$. The

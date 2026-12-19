@@ -239,8 +239,9 @@ struct FreshDraw {
 /// fl(b |psi|) < 2^222, from oldOmega, the row's current value, which a
 /// close call keeps. Each try takes a normal, under the inverse Gaussian a
 /// uniform for the root, then a 53-bit interval uniform from two words. A try
-/// ends the draw with probability (1 + e^-|psi|)^-b to within rounding, its
-/// smallest values included, which end it at kSmallestDraw.
+/// ends the draw with probability (1 + e^-|psi|)^-b, times e^(-b |psi| / 2),
+/// above 1 - 2^-21, under the Levy form, its smallest values included, which
+/// end it at kSmallestDraw.
 template <class WordSource>
 FreshDraw drawRejection(
   double b,
