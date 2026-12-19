@@ -2009,6 +2009,8 @@ its review and are recorded as run:
    `callRaisingExceptions` removed from one `unwindProtect` body that calls a validator - the thrown refusal crosses R's frame (on arm64 macOS silently, the
    critic's probe: the cleanup never runs), caught by LeakSanitizer on the x86 leg and by a counter of the bodies
    `unwindProtect` holds, read by test-bridge-exceptions.R through a hook, on every host.
+   As run 2026-12-19, on arm64 macOS and on x86 Linux: not silent on either, R crashing as it raises the refusal, so
+   test-bridge-exceptions.R dies before the counter is read; the counter speaks only where the crossed frame survives.
 7. S2a: a dense column read in the block its kind selects instead of through the channels - tests/cpp's translate unit and
    the mixed-container tests; consumer.c's packed-blocks arm once S3 ships the field.
 8. S2b: one spec field (perturbProbability) not copied into the options - the field coverage suite, and the perturb scenario.
