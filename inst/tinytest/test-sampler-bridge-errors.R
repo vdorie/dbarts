@@ -111,6 +111,67 @@ for (value in c(0.5, -1, 2)) {
 }
 rm(value)
 
+# a creation from objects whose slots were written by hand is refused before a
+# seed is drawn, so R's stream is where set.seed left it
+refusedCreation <- function(data = list(), control = list()) {
+  objects <- list(sampler$control, sampler$model, sampler$data)
+  for (slot in names(control)) attr(objects[[1L]], slot) <- control[[slot]]
+  for (slot in names(data)) attr(objects[[3L]], slot) <- data[[slot]]
+  set.seed(1)
+  text <- tryCatch(
+    {
+      .Call(
+        dbarts:::C_dbarts_bartcore_create,
+        objects[[1L]],
+        objects[[2L]],
+        objects[[3L]],
+        "",
+        NULL,
+        NULL
+      )
+      "not refused"
+    },
+    error = conditionMessage
+  )
+  list(text, runif(1))
+}
+set.seed(1)
+unmoved <- runif(1)
+expect_identical(
+  refusedCreation(data = list(y = replace(y, 1L, Inf))),
+  list("sampler creation: the response must be finite", unmoved)
+)
+expect_identical(
+  refusedCreation(data = list(offset = replace(y, 1L, NaN))),
+  list("sampler creation: offset contains non-finite values", unmoved)
+)
+expect_identical(
+  refusedCreation(control = list(n.thin = 0L)),
+  list("sampler creation: numThin must be at least 1", unmoved)
+)
+expect_identical(
+  refusedCreation(data = list(x.test = cbind(NA_real_, x[1:2, 2L]))),
+  list(
+    paste(
+      "sampler creation: test column 0 (counted from 0) has missing values but",
+      "the training column had none, so no rule routes them"
+    ),
+    unmoved
+  )
+)
+rm(refusedCreation, unmoved)
+
+# an infinite test offset moves the test fits and nothing else
+offsetTest <- dbarts(
+  y ~ x,
+  test = x[1:2, ],
+  offset.test = c(Inf, -Inf),
+  control = control,
+  n.trees = 10L
+)
+expect_identical(c(offsetTest$run(1L, 1L)$test), c(Inf, -Inf))
+rm(offsetTest)
+
 rm(sampler, control, x, y, n)
 
 for (key in c("tombstone.control.n.trees", "tombstone.control.useQuantiles")) {

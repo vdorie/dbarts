@@ -588,7 +588,8 @@ struct Described {
 
 /// The draws of a short run, every chain's, as one vector.
 std::vector<double> drawsOf(SamplerBase& sampler, std::size_t numTestRows) {
-  const std::size_t numSamples = 6, draws = numSamples * sampler.shape().numChains;
+  const std::size_t numSamples = 6;
+  const std::size_t draws = numSamples * sampler.shape().numChains;
   std::vector<double> values(draws * (1 + n + numTestRows));
   Results results;
   results.sigma = values.data();
@@ -693,9 +694,9 @@ void testSpecCoverage(const Samplers& samplers) {
   };
   check(optionsOf(DBARTS_FAMILY_STUDENT, [](auto& s) { s.residualDf = 6.5; })
             .residualDf == 6.5 &&
-          std::isnan(
-            optionsOf(DBARTS_FAMILY_GAUSSIAN, [](auto& s) { s.residualDf = 6.5; })
-              .residualDf),
+          std::isnan(optionsOf(DBARTS_FAMILY_GAUSSIAN, [](auto& s) {
+            s.residualDf = 6.5;
+          }).residualDf),
         "spec coverage: residualDf, under STUDENT alone");
   check(optionsOf(DBARTS_FAMILY_NBINOM, [](auto& s) { s.shape = 2.5; }).shape ==
           2.5, "spec coverage: shape");
@@ -930,8 +931,8 @@ void testSizedRead() {
                "past its end is not zero",
                "sized read: a larger struct asking for something is refused");
   checkRefused([&] { read(older, asks, 0); }, DBARTS_INVALID_ARGUMENT,
-               "e: spec.structSize is 0 - set it to sizeof(thing) (e.g. thing s "
-               "= THING_INIT, or thing_init(&s, sizeof s))",
+               "e: spec.structSize is 0 - set it to sizeof(thing) (e.g. thing "
+               "s = THING_INIT, or thing_init(&s, sizeof s))",
                "sized read: a size no one set");
   checkRefused([&] { read(older, asks, sizeof(First) - 8); },
                DBARTS_INVALID_ARGUMENT,
@@ -999,7 +1000,7 @@ void testCreationRefusals(const Samplers& samplers) {
   checkAccepted(prepared([](Described& d) {
     d.testX[0] = d.x[7] = nan;
     d.spec.xTest = &d.testSource;
-  }), "creation: a missing test value passes where the training column had one");
+  }), "creation: a missing test value passes where training had one");
   invalid("ordered factor predictors must hold integer level codes in "
           "[0, 65534)", [](Described& d) {
     static const int types[p] = { DBARTS_COLUMN_ORDINAL,
@@ -1062,9 +1063,9 @@ void testCreationRefusals(const Samplers& samplers) {
     d.spec.weights = d.weights.data();
     d.spec.weightsType = 3;
   });
-  invalid("e: weights.type = \"precision\" needs a residual scale, and family "
-          "3 has none: its weights count identical observations or, at 0 and 1, "
-          "mark rows in and out", [](Described& d) {
+  invalid("e: weights.type = \"precision\" needs a residual scale, and "
+          "family 3 has none: its weights count identical observations or, at "
+          "0 and 1, mark rows in and out", [](Described& d) {
     d.fit(DBARTS_FAMILY_LOGISTIC);
     d.spec.weights = d.weights.data();
   });
@@ -1072,11 +1073,11 @@ void testCreationRefusals(const Samplers& samplers) {
     d.offset[0] = nan;
     d.spec.offset = d.offset.data();
   });
-  invalid("e: test offset contains non-finite values", [](Described& d) {
-    d.testOffset[0] = nan;
+  checkAccepted(prepared([](Described& d) {
+    d.testOffset[0] = inf;
     d.spec.xTest = &d.testSource;
     d.spec.testOffset = d.testOffset.data();
-  });
+  }), "creation: an infinite test offset passes, as a later set's does");
 
   // the priors and the run: one number each, at the edge of what is allowed
   auto number = [&](const std::string& text, auto field, auto value) {
@@ -1086,8 +1087,8 @@ void testCreationRefusals(const Samplers& samplers) {
   number("a gaussian, Student-t or aft sampler needs a finite positive "
          "sigmaEstimate", &Spec::sigmaEstimate, 0.0);
   const char* const sigmaPrior =
-    "sigmaPriorDf must be finite and positive, and sigmaPriorScale finite and "
-    "not negative";
+    "sigmaPriorDf must be finite and positive, and sigmaPriorScale not "
+    "negative";
   number(sigmaPrior, &Spec::sigmaPriorDf, 0.0);
   number(sigmaPrior, &Spec::sigmaPriorScale, -1.0);
   invalid("e: residualDf must be positive to fix the degrees of freedom, or 0 "

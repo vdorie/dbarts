@@ -499,7 +499,6 @@ void SamplerBuild::readResponse() {
     refuseInvalidSurvivalStatus(spec_.survivalStatus, numObservations_);
   }
   refuseNonFinite(spec_.offset, numObservations_, caller_, "offset");
-  refuseNonFinite(spec_.testOffset, numTestRows_, caller_, "test offset");
 }
 
 void SamplerBuild::refuseBadPriors() const {
@@ -515,13 +514,12 @@ void SamplerBuild::refuseBadPriors() const {
     require(isPositiveFinite(spec_.sigmaEstimate),
             "a gaussian, Student-t or aft sampler needs a finite positive "
             "sigmaEstimate");
-    // a scale of 0 is a quantile that rounds to it
+    // a quantile can round to 0 and can be infinite, and is then the caller's
     require(spec_.sigmaIsFixed != 0 ||
               (isPositiveFinite(spec_.sigmaPriorDf) &&
-               std::isfinite(spec_.sigmaPriorScale) &&
                spec_.sigmaPriorScale >= 0.0),
             "sigmaPriorDf must be finite and positive, and sigmaPriorScale "
-            "finite and not negative");
+            "not negative");
   }
   if (spec_.family == DBARTS_FAMILY_STUDENT)
     require(std::isfinite(spec_.residualDf) && spec_.residualDf >= 0.0,
