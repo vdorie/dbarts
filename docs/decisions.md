@@ -9539,6 +9539,13 @@ The rule: (b). The control's and the model's internal records are declared slots
 See also: [dec-B967], [dec-B971].
 Record: board item control-model-records-in-slots; scratch/rulings-2026-12-19.md. Marked: ruled by the maintainer, 2026-12-19. [dec-B972]
 
+**The help on turning fresh latent draws off puts setState with the setters that may change only some rows, and says "before every sweep"**
+dec-B970 approved the help's text for when `freshLatentsAfterChange` can safely be turned off, with its two conditions still to be checked against the proof and the code. The check (S3 builder, 2026-12-19, a probe over logistic, binomial, negative binomial and two-forest samplers counting the steps of the next sweep) found two sentences not quite true. `setState` without `forceUpdate` can decline a state and return FALSE, which changes no row (the next sweep stepped all 80 rows), so a state drawn using the latents could leave the rows drawn afresh depending on them. And "at every iteration" holds only where an iteration is one sweep: with three sweeps after each `setOffset`, 160 of 240 draws were steps, so turning the setting off did save time. Shown: (a) correct both, `setState` moving from the first list to the second and "before every sweep" replacing "at every iteration", recommended; (b) correct only the second; (c) keep the text as approved. The maintainer, 2026-12-19: "(a)".
+The rule: the help reads "Turning it off can also be safe when your code does use the latents. Two things must hold: The latents play no part in whether you call a setter. Values drawn using the latents go only to `setOffset`, `setResponse` or `setData`, which change every row. `setPredictor`, `setWeights`, `setActiveRows` and `setState` may change only some, or none. If you call one of those first three before every sweep, every latent is drawn afresh anyway, so turning this off saves nothing." The main rule of dec-B970 stands as approved. Revises dec-B970's text.
+The alternatives were (b) and (c). The cost is that code passing a latent-drawn state to `setState` is told to leave the setting on. Not built.
+See also: [dec-B970], [dec-B962].
+Record: man/dbartsSampler-class.Rd, "Changing data between sweeps"; board item approximate-distributions (S3); scratch/rulings-2026-12-19.md. Marked: ruled by the maintainer, 2026-12-19. [dec-B973]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
