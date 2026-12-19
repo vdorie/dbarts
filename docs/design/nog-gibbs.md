@@ -274,7 +274,7 @@ forest, the variance forest's copy, the two `MoveContext` initializers and the t
 from BCF and multinomial fits and silently zero. EIGHT in
 [`ParsedModel`, `parseModel`, `printInitialSummary`, `bartcore_setModel`](../../src/R_interface_bartcore.cpp), `optionsFromParsed`,
 `refuseUnsupportedAmplitudeComposition` and `buildMultinomialSampler` (the last three now in
-[the build stage](../../src/sampler_build.cpp)),
+[`SamplerBuild`](../../src/sampler_build.hpp)),
 spread over seven declarations and not the two a shorter list implies: `ParsedModel`'s field; `parseModel`'s slot read and its sum
 check's fifth term; `printInitialSummary`'s creation printout; `optionsFromParsed`'s `SamplerOptions` copy;
 `refuseUnsupportedAmplitudeComposition`'s hard-coded two-forest mixture; `buildMultinomialSampler`'s forest-spec copy; and

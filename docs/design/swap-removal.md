@@ -53,7 +53,7 @@ SEVEN initializers carrying the old literals; `ParsedModel`'s are dead on the cr
 the field still goes.
 
 **Eight sites in [`parseModel`, `bartcore_setModel`](../../src/R_interface_bartcore.cpp), `refuseUnsupportedAmplitudeComposition` and
-`buildMultinomialSampler`, now in [the build stage](../../src/sampler_build.cpp)**:
+`buildMultinomialSampler`, now in [`SamplerBuild`](../../src/sampler_build.hpp)**:
 `ParsedModel`'s field, the `p.swap` slot read, the sum-to-one check's third term, the creation printout's format string and its
 argument, the `SamplerOptions` copy, the two-forest refusal's hard-coded mixture, the multinomial spec copy and `setModel`'s
 `ModelParameters` copy. The refusal's literal is load-bearing: the two-forest path never reads a proposal probability off the model
