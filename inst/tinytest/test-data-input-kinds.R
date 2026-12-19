@@ -381,9 +381,9 @@ rm(
 
 # ---- a one-column character matrix as the response ----
 # read as its vector of labels at every door that takes x and y apart, so the
-# vector's rules apply: two labels are a probit response, three or more are
-# refused by dbarts() and fitted as multinomial by bart(), and numerals are
-# labels
+# vector's rules apply: two labels are refused, as the response of a binary
+# fit (the data object takes them), three or more are refused by dbarts() and
+# fitted as multinomial by bart(), and numerals are labels
 set.seed(92L)
 responseX <- matrix(runif(60L), 30L, 2L)
 twoLabels <- sample(c("u", "v"), 30L, TRUE)
@@ -408,14 +408,23 @@ for (labels in list(twoLabels, threeLabels, numerals)) {
     dbartsData(responseX, asColumn(labels))@y,
     dbartsData(responseX, labels)@y
   )
+  if (identical(labels, twoLabels)) {
+    next
+  }
   expect_identical(
     fitOf(quickMatrix(responseX, asColumn(labels))),
     fitOf(quickMatrix(responseX, labels))
   )
 }
-expect_identical(
-  quickMatrix(responseX, asColumn(twoLabels))$family,
-  "probit"
+expect_error(
+  quickMatrix(responseX, asColumn(twoLabels)),
+  "a character response does not say which value is the success",
+  fixed = TRUE
+)
+expect_error(
+  quickMatrix(responseX, twoLabels),
+  "a character response does not say which value is the success",
+  fixed = TRUE
 )
 expect_identical(
   class(quickMatrix(responseX, asColumn(threeLabels)))[1L],
@@ -425,13 +434,18 @@ expect_identical(
   class(quickMatrix(responseX, asColumn(numerals)))[1L],
   "bartMultinomial"
 )
+# the same refusal, the label aside, for the column as for its vector
 expect_identical(
-  unname(model.frame(
-    dbarts(responseX, asColumn(twoLabels), n.trees = 5L)$data
-  )[[1L]]),
-  unname(model.frame(
-    dbarts(responseX, twoLabels, n.trees = 5L)$data
-  )[[1L]])
+  gsub(
+    "asColumn(twoLabels)",
+    "twoLabels",
+    tryCatch(
+      dbarts(responseX, asColumn(twoLabels), n.trees = 5L),
+      error = conditionMessage
+    ),
+    fixed = TRUE
+  ),
+  tryCatch(dbarts(responseX, twoLabels, n.trees = 5L), error = conditionMessage)
 )
 manyMessage <- function(y) {
   tryCatch(
@@ -448,23 +462,18 @@ expect_true(grepl(
   manyMessage(asColumn(threeLabels)),
   fixed = TRUE
 ))
-expect_identical(
-  suppressWarnings(bartBT(
-    responseX,
-    asColumn(twoLabels),
-    ntree = 5L,
-    nskip = 5L,
-    ndpost = 5L,
-    verbose = FALSE,
-    seed = 1L
-  ))$yhat.train,
-  suppressWarnings(bartBT(
-    responseX,
-    twoLabels,
-    ntree = 5L,
-    nskip = 5L,
-    ndpost = 5L,
-    verbose = FALSE,
-    seed = 1L
-  ))$yhat.train
-)
+for (labels in list(asColumn(twoLabels), twoLabels)) {
+  expect_error(
+    suppressWarnings(bartBT(
+      responseX,
+      labels,
+      ntree = 5L,
+      nskip = 5L,
+      ndpost = 5L,
+      verbose = FALSE,
+      seed = 1L
+    )),
+    "a character response does not say which value is the success",
+    fixed = TRUE
+  )
+}

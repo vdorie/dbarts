@@ -308,7 +308,8 @@ xbart <- function(
     data,
     family,
     "xbart",
-    "gaussian"
+    "gaussian",
+    response = responseWrittenAs(matchedCall, evalEnv)
   )
   binomial <- identical(family, "logistic") && !is.null(dataCounts(data))
   if (binomial) {

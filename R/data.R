@@ -2743,7 +2743,8 @@ resolveClassificationFamily <- function(
   splitMultinomialMessage = FALSE,
   allowOrdinal = FALSE,
   shownFamily = family,
-  door = "dbarts()"
+  door = "dbarts()",
+  response = "y"
 ) {
   responseType <- data@response.type
   K <- data@response.n.levels
@@ -2756,6 +2757,14 @@ resolveClassificationFamily <- function(
   # disjoint key: an unordered K >= 3 factor stays multinomial.
   if (allowOrdinal) {
     if (identical(family, "ordinal")) {
+      # text has no order: the sort order, which depends on the locale, would
+      # make one
+      if (responseType == "character") {
+        stop(
+          ordinalCharacterMessage(data@response.levels, response),
+          call. = FALSE
+        )
+      }
       return("ordinal")
     }
     # a 2-level ordered factor is binary (probit); only a 3+-level ordered
@@ -2812,9 +2821,39 @@ resolveClassificationFamily <- function(
         }
       )
     }
+    stop(familyCannotFitMessage(shownFamily, responseType, K))
+  }
+  if (family == "auto") {
+    family <- "probit"
+  } else if (family %in% incompatibleFamilies) {
+    stop(familyCannotFitMessage(shownFamily, responseType, K))
+  }
+  if (responseType == "character" && K == 2L) {
     stop(
+      characterResponseMessage(data@response.levels, response),
+      call. = FALSE
+    )
+  }
+  family
+}
+
+## The refusal of a family that cannot fit a categorical response, as
+## dbarts() words it and as a sampler's setData words it. A response of three
+## or more levels is multinomial, or ordinal if it is an ordered factor.
+## Text of two values is told to become a factor or 0/1 for a binary fit; the
+## sentence about family = "auto" is for a factor, as auto refuses text.
+familyCannotFitMessage <- function(family, responseType, K) {
+  if (K >= 3L) {
+    isOrdered <- identical(responseType, "ordered factor")
+    model <- if (isOrdered) "ordinal" else "multinomial"
+    suggestion <- if (isOrdered) {
+      "bart(x, y, family = \"ordinal\")"
+    } else {
+      "bart(x, y, family = \"multinomial\")"
+    }
+    return(paste0(
       "family \"",
-      shownFamily,
+      family,
       "\" cannot fit a ",
       K,
       "-level ",
@@ -2826,21 +2865,162 @@ resolveClassificationFamily <- function(
       " (",
       suggestion,
       ")"
-    )
+    ))
   }
-  if (family == "auto") {
-    family <- "probit"
-  } else if (family %in% incompatibleFamilies) {
-    stop(
-      "family \"",
-      shownFamily,
-      "\" cannot fit a ",
-      responseType,
-      " response; a 2-level factor is a binary classification ",
+  ending <- if (identical(responseType, "character")) {
+    if (identical(K, 2L)) {
+      "; for a binary fit, make it a factor or 0/1"
+    } else {
+      ""
+    }
+  } else {
+    paste0(
+      "; a 2-level factor is a binary classification ",
       "(family = \"auto\" fits probit)"
     )
   }
-  family
+  paste0(
+    "family \"",
+    family,
+    "\" cannot fit a ",
+    responseType,
+    " response",
+    ending
+  )
+}
+
+## The message of a survival or hazard family given a response that holds no
+## survival times.
+survivalNeededMessage <- function(family) {
+  paste0(
+    "family \"",
+    family,
+    "\" needs a survival::Surv or two-column (time, status) response"
+  )
+}
+
+## What a sampler's setData does with a data object built from text, as
+## dbarts() does it at creation: a multinomial sampler takes it; a survival
+## sampler needs survival times; an ordinal one refuses text of any number of
+## values; a probit or logistic one refuses two values, whose success the sort
+## order would pick; any other family cannot fit it. 'hazard' is TRUE for a
+## hazard sampler, whose family is probit or logistic.
+refuseCharacterData <- function(data, family, hazard, response = "y") {
+  if (!identical(data@response.type, "character")) {
+    return(invisible(NULL))
+  }
+  K <- data@response.n.levels
+  message <- if (identical(family, "multinomial")) {
+    NULL
+  } else if (hazard || identical(family, "aft")) {
+    survivalNeededMessage(if (hazard) "hazard" else "aft")
+  } else if (identical(family, "ordinal")) {
+    ordinalCharacterMessage(data@response.levels, response)
+  } else if (family %in% c("probit", "logistic")) {
+    if (identical(K, 2L)) {
+      characterResponseMessage(data@response.levels, response)
+    } else if (K >= 3L) {
+      familyCannotFitMessage(family, "character", K)
+    }
+  } else {
+    familyCannotFitMessage(family, "character", K)
+  }
+  if (!is.null(message)) {
+    stop(message, call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+## The refusal of a two-value character response in a binary fit, written from
+## its values: a character vector does not say which value is the success, and
+## its sort order, which depends on the locale, would decide. 'levels' are the
+## two values, listed in code point order so the message is the same in every
+## locale, and 'response' is the response as the caller wrote
+## it.
+characterResponseMessage <- function(levels, response = "y") {
+  code <- function(x) paste0(deparse(x), collapse = "")
+  levels <- sort(levels, method = "radix")
+  paste0(
+    "the response must be binary, and a character response does not say ",
+    "which value is the success: write factor(",
+    response,
+    ", levels = ",
+    code(rev(levels)),
+    ") if ",
+    code(levels[1L]),
+    " is the success, or factor(",
+    response,
+    ", levels = ",
+    code(levels),
+    ") if ",
+    code(levels[2L]),
+    " is, or 0/1"
+  )
+}
+
+## The refusal of a character response in an ordinal fit, whatever its number
+## of values, written from its values in code point order (the same in every
+## locale). Past five values the call lists five and ends with "...".
+ordinalCharacterMessage <- function(levels, response = "y") {
+  levels <- sort(unique(levels), method = "radix")
+  n <- length(levels)
+  shown <- paste0(
+    vapply(utils::head(levels, 5L), function(x) deparse(x), ""),
+    collapse = ", "
+  )
+  paste0(
+    response,
+    " is text, so its categories have no order. For an ordinal fit, make it ",
+    "a factor with the levels from lowest to highest: factor(",
+    response,
+    ", levels = c(",
+    shown,
+    if (n > 5L) ", ...",
+    ")), ",
+    if (n > 5L) {
+      paste0("with all ", n, " values, reordered as needed.")
+    } else {
+      "reordered as needed."
+    }
+  )
+}
+
+## The response as a call wrote it, for a message: the left side of a formula,
+## else the argument y where it is a name or a short call, else "y".
+responseWrittenAs <- function(matchedCall, env = parent.frame()) {
+  short <- function(expr) {
+    text <- paste0(deparse(expr, backtick = TRUE), collapse = "")
+    if (nchar(text) <= 60L && !grepl("<", text, fixed = TRUE)) text else NULL
+  }
+  fit <- matchedCall[["formula"]]
+  if (is.symbol(fit)) {
+    fit <- tryCatch(eval(fit, env), error = function(e) NULL)
+  }
+  if (
+    (is.call(fit) && identical(fit[[1L]], as.symbol("~"))) ||
+      inherits(fit, "formula")
+  ) {
+    if (length(fit) == 3L) {
+      left <- short(fit[[2L]])
+      return(if (is.null(left)) "y" else left)
+    }
+    return("y")
+  }
+  # the x/y form: the response is the second argument, named y or, as bart()
+  # and dbarts() take it, in the place of data
+  y <- if (!is.null(matchedCall[["y"]])) {
+    matchedCall[["y"]]
+  } else {
+    matchedCall[["data"]]
+  }
+  if (
+    (is.symbol(y) || is.call(y)) &&
+      !is.null(short(y)) &&
+      is.character(tryCatch(eval(y, env), error = function(e) NULL))
+  ) {
+    return(short(y))
+  }
+  "y"
 }
 
 # Resolve the ordered category structure for an ordinal (cumulative-probit) fit

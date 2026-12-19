@@ -828,7 +828,8 @@ resolveSamplerSpec <- function(
     splitMultinomialMessage = TRUE,
     allowOrdinal = TRUE,
     shownFamily = requestedFamily,
-    door = door
+    door = door,
+    response = responseWrittenAs(matchedCall, evalEnv)
   )
   # multinomial (K-forest softmax): the response is the n x K count matrix on
   # the data object, so the family is DECLARED by the slot and not inferred from
