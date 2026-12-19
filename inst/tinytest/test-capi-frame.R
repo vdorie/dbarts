@@ -1,0 +1,439 @@
+# The data a sampler shows are a current view of its response and its offset,
+# whichever setter changed them. Every shape the flat C API's two setters take
+# is set through them, from the compiled consumer, and compared with a twin set
+# through R with the same values: what s$data and its model frame hold, and
+# what a copy and a reload go on to draw.
+
+source(
+  system.file("common", "capiConsumer.R", package = "dbarts"),
+  local = TRUE
+)
+consumer <- compileCapiConsumer("capiFrame", "the C API consumer")
+if (!is.null(consumer$skip)) {
+  exit_file(consumer$skip)
+}
+CALL <- consumer$CALL
+
+set.seed(1105)
+n <- 60L
+d <- data.frame(a = rnorm(n), b = rnorm(n), z = rep(0:1, n / 2L))
+d$y <- d$a + rnorm(n)
+d$event <- as.integer(d$y > 0)
+d$side <- factor(ifelse(d$y > 0, "yes", "no"))
+d$count <- rpois(n, 3)
+d$grade <- factor(
+  cut(d$y, quantile(d$y, 0:3 / 3), include.lowest = TRUE),
+  labels = c("low", "mid", "high"),
+  ordered = TRUE
+)
+d$time <- exp(d$y)
+d$period <- rep(1:3, n / 3L)
+d$wins <- rbinom(n, 5L, 0.4)
+d$w <- rep(1:2, n / 2L)
+x <- as.matrix(d[c("a", "b")])
+
+make <- function(..., n.chains = 2L, updateState = FALSE) {
+  dbarts(
+    ...,
+    control = dbartsControl(
+      n.chains = n.chains,
+      n.threads = 1L,
+      updateState = updateState,
+      seed = 3L
+    ),
+    n.trees = 6L
+  )
+}
+hasSurvival <- requireNamespace("survival", quietly = TRUE)
+makers <- list(
+  gaussian = function() make(y ~ a + b, d, offset = z / 10),
+  weighted = function() make(y ~ a + poly(b, 2), d, weights = w),
+  matrix = function() make(x, d$y),
+  student = function() make(y ~ a + b, d, family = "student"),
+  variance = function() {
+    make(y ~ a + b, d, variance = varianceForest(n.trees = 3L))
+  },
+  linear = function() make(y ~ a + b, d, leaf.prior = linear(columns = 1L)),
+  gp = function() make(y ~ a + b, d, leaf.prior = gp(columns = 2L)),
+  forests = function() {
+    make(y ~ a + b, d, forests = list(forest(), forest(basis = ~ factor(z))))
+  },
+  probit = function() make(event ~ a + b, d, family = "probit"),
+  factor = function() make(side ~ a + b, d),
+  logistic = function() make(event ~ a + b, d, family = "logistic"),
+  binomial = function() {
+    make(cbind(wins, 5 - wins) ~ a + b, d, family = "binomial")
+  },
+  ordinal = function() make(grade ~ a + b, d, family = "ordinal"),
+  nbinom = function() make(count ~ a + b, d, family = "nbinom")
+)
+if (hasSurvival) {
+  makers$aft <- function() make(survival::Surv(time, event) ~ a + b, d)
+  makers$hazard <- function() {
+    make(survival::Surv(period, event) ~ a + b, d, family = "hazard")
+  }
+}
+hasScale <- setdiff(
+  names(makers),
+  c("forests", "probit", "factor", "logistic", "binomial", "ordinal", "hazard")
+)
+
+# one set on each of a pair, the first through the header, which counts an
+# ordinal's categories from 0, the second through R
+setBoth <- function(pair, shape, column, value, updateScale) {
+  if (column == "response") {
+    flat <- if (shape == "ordinal") value - 1 else value
+    status <- CALL(
+      "capi_set_response",
+      pair$flat$getPointer(),
+      flat,
+      updateScale
+    )
+    pair$r$setResponse(value, updateScale = updateScale)
+  } else {
+    status <- CALL(
+      "capi_set_offset",
+      pair$flat$getPointer(),
+      value,
+      updateScale
+    )
+    pair$r$setOffset(value, updateScale = updateScale)
+  }
+  status
+}
+pairOf <- function(shape) {
+  pair <- list(flat = makers[[shape]](), r = makers[[shape]]())
+  for (sampler in pair) {
+    invisible(sampler$run(2L, 1L))
+  }
+  pair
+}
+drawsOf <- function(sampler) sampler$run(0L, 2L)[c("train", "sigma")]
+reloaded <- function(sampler) {
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  saveRDS(sampler, file)
+  readRDS(file)
+}
+frameOf <- function(sampler) {
+  tryCatch(model.frame(sampler$data), error = conditionMessage)
+}
+expectSameData <- function(pair, info) {
+  expect_true(identical(pair$flat$data, pair$r$data), info = info)
+  expect_true(identical(frameOf(pair$flat), frameOf(pair$r)), info = info)
+}
+
+for (shape in names(makers)) {
+  pair <- pairOf(shape)
+  start <- dbarts:::dataResponse(pair$r$data)
+  rows <- length(start)
+  values <- switch(
+    shape,
+    probit = ,
+    factor = ,
+    logistic = ,
+    hazard = ,
+    ordinal = list(rev(start), c(start[-1L], start[1L])),
+    nbinom = list(rev(start) + 2, start + 1),
+    list(rev(start) * 1.5 + 0.5, start - 2)
+  )
+  values <- lapply(values, as.double)
+  offsets <- list(seq(-0.4, 0.4, length.out = rows), rep(0.2, rows), NULL)
+  scales <- shape %in% hasScale
+  info <- function(what) paste(shape, what)
+
+  # a stored state alone, then a save: nothing has read the data between
+  if (shape == "binomial") {
+    expect_error(
+      CALL("capi_set_response", pair$flat$getPointer(), start, FALSE),
+      "count pair"
+    )
+  } else {
+    setBoth(pair, shape, "response", values[[1L]], FALSE)
+  }
+  setBoth(pair, shape, "offset", offsets[[1L]], scales)
+  for (sampler in pair) {
+    sampler$storeState()
+  }
+  loaded <- lapply(pair, reloaded)
+  expectSameData(loaded, info("reload"))
+  expect_identical(
+    drawsOf(loaded$flat),
+    drawsOf(loaded$r),
+    info = info("reload draws")
+  )
+
+  # a second set, the response's after the first was taken, read by a copy
+  # with no store before it
+  if (shape != "binomial") {
+    status <- setBoth(pair, shape, "response", values[[2L]], scales)
+    expect_identical(status, 1L, info = info("status"))
+  }
+  setBoth(pair, shape, "offset", offsets[[2L]], FALSE)
+  copies <- lapply(pair, function(sampler) sampler$copy())
+  expectSameData(copies, info("copy"))
+  expect_identical(
+    drawsOf(copies$flat),
+    drawsOf(copies$r),
+    info = info("copy draws")
+  )
+
+  # read off the data themselves, once per change, and the offset removed
+  expectSameData(pair, info("data"))
+  for (value in offsets) {
+    setBoth(pair, shape, "offset", value, FALSE)
+    expectSameData(pair, info("offset"))
+  }
+  expect_null(model.offset(model.frame(pair$flat$data)), info = info("none"))
+  expect_identical(drawsOf(pair$flat), drawsOf(pair$r), info = info("live"))
+}
+rm(start, rows, values, offsets, scales, info, status, loaded, copies)
+
+# an ordinal response shows its categories, and one written as a factor of two
+# the 0s and 1s a set through R leaves
+pair <- pairOf("ordinal")
+setBoth(pair, "ordinal", "response", rev(as.double(d$grade)), FALSE)
+expect_identical(
+  dbarts:::dataResponse(pair$flat$data),
+  rev(as.double(d$grade))
+)
+
+# the recorded range follows updateScale: a set that holds the scale leaves the
+# record, and one that takes it again moves it, as either setter's R twin
+for (shape in c("gaussian", "nbinom")) {
+  for (column in c("response", "offset")) {
+    pair <- pairOf(shape)
+    value <- if (column == "response") {
+      as.double(dbarts:::dataResponse(pair$r$data) * 2 + 1)
+    } else {
+      seq(0.1, 0.9, length.out = n)
+    }
+    range <- dbarts:::dataResponseRange(pair$flat$data)
+    setBoth(pair, shape, column, value, FALSE)
+    expect_identical(
+      dbarts:::dataResponseRange(pair$flat$data),
+      range,
+      info = paste(shape, column)
+    )
+    setBoth(pair, shape, column, value, TRUE)
+    moved <- dbarts:::dataResponseRange(pair$flat$data)
+    expect_false(identical(moved, range), info = paste(shape, column))
+    expect_identical(
+      moved,
+      dbarts:::dataResponseRange(pair$r$data),
+      info = paste(shape, column)
+    )
+    # a later set that holds the scale does not lose one that moved it
+    setBoth(pair, shape, column, value + 3, TRUE)
+    setBoth(pair, shape, column, value, FALSE)
+    expectSameData(pair, paste(shape, column, "held after"))
+  }
+}
+
+# $setOffset moves a test offset tied to the training one, the header's set does
+# not: the data keep the one the engine adds to the test fits, so a copy's test
+# draws are the sampler's
+sampler <- make(x, d$y, x, offset = d$z / 10)
+CALL(
+  "capi_set_offset",
+  sampler$getPointer(),
+  seq(-0.4, 0.4, length.out = n),
+  FALSE
+)
+expect_identical(sampler$data@offset.test, d$z / 10)
+expect_identical(sampler$copy()$run(0L, 2L)$test, sampler$run(0L, 2L)$test)
+
+# a multinomial sampler has no response or offset this API sets
+multinomial <- make(x, d$grade, family = "multinomial")
+before <- multinomial$data
+expect_identical(
+  CALL("capi_set_response", multinomial$getPointer(), as.double(d$y), FALSE),
+  0L
+)
+expect_identical(
+  CALL("capi_set_offset", multinomial$getPointer(), as.double(d$y), FALSE),
+  0L
+)
+expect_identical(multinomial$data, before)
+rm(multinomial, before)
+
+# sets from both sides in either order leave the last, and the R setters that
+# write other columns, predictors they leave pending among them, lose none; a
+# column the frame did not have is added when it is first copied in, so only
+# the places of the offset, the weights and the mask differ
+value <- as.double(rev(d$y) * 1.5)
+offset <- seq(-0.4, 0.4, length.out = n)
+between <- list(
+  response = function(s) s$setResponse(value / 2, updateScale = FALSE),
+  offset = function(s) s$setOffset(NULL),
+  scale = function(s) s$setOffset(offset / 2, updateScale = TRUE),
+  weights = function(s) s$setWeights(rep(c(1, 0.5), n / 2L)),
+  mask = function(s) s$setActiveRows(rep(c(1, 1, 0), n / 3L)),
+  predictor = function(s) s$setPredictor(x[, "a"] / 2, column = "a"),
+  predictors = function(s) {
+    s$setPredictor(x[rev(seq_len(n)), ], forceUpdate = TRUE)
+  },
+  sigma = function(s) s$setSigma(0.8),
+  data = function(s) s$setData(dbartsData(x / 2, d$y, offset = offset)),
+  own = function(s) s$setData(s$data),
+  test = function(s) s$setTestPredictor(x[1:5, ])
+)
+for (door in names(between)) {
+  pair <- pairOf("matrix")
+  setBoth(pair, "matrix", "response", value, TRUE)
+  setBoth(pair, "matrix", "offset", offset, FALSE)
+  for (sampler in pair) {
+    between[[door]](sampler)
+  }
+  for (sampler in pair) {
+    sampler$storeState()
+  }
+  loaded <- lapply(pair, reloaded)
+  for (samplers in list(loaded, pair)) {
+    frames <- lapply(samplers, function(s) {
+      lapply(model.frame(s$data), identity)
+    })
+    expect_identical(sort(names(frames$flat)), sort(names(frames$r)))
+    expect_identical(frames$flat[names(frames$r)], frames$r, info = door)
+    expect_identical(
+      dbarts:::dataResponseRange(samplers$flat$data),
+      dbarts:::dataResponseRange(samplers$r$data),
+      info = door
+    )
+  }
+  expect_identical(drawsOf(loaded$flat), drawsOf(loaded$r), info = door)
+  expect_identical(drawsOf(pair$flat), drawsOf(pair$r), info = door)
+}
+rm(between, door)
+
+# the values are copied in once per change: a read takes them, and the next has
+# nothing to take until another set
+pair <- pairOf("matrix")
+owedOf <- function() {
+  .Call(dbarts:::C_dbarts_bartcore_flatSets, pair$flat$getPointer())
+}
+expect_null(owedOf())
+for (i in 1:2) {
+  setBoth(pair, "matrix", "response", value / i, TRUE)
+  setBoth(pair, "matrix", "offset", NULL, FALSE)
+  expect_identical(
+    owedOf(),
+    list(
+      response = value / i,
+      offset = NULL,
+      response.range = dbarts:::dataResponseRange(pair$r$data)
+    )
+  )
+  expectSameData(pair, "once")
+  expect_null(owedOf())
+}
+CALL("capi_set_offset", pair$flat$getPointer(), offset, FALSE)
+pair$flat$storeState()
+expect_null(owedOf())
+
+# storing the state leaves predictors an R setter has pending as they are, a
+# column of a matrix or a whole matrix on a formula's columns
+turned <- x[rev(seq_len(n)), ]
+for (shape in c("matrix", "gaussian")) {
+  pair <- pairOf(shape)
+  for (sampler in pair) {
+    if (shape == "matrix") {
+      sampler$setPredictor(turned[, "a"], column = "a", forceUpdate = TRUE)
+    } else {
+      sampler$setPredictor(turned, forceUpdate = TRUE)
+    }
+  }
+  setBoth(pair, shape, "response", value, FALSE)
+  pair$flat$storeState()
+  expect_false(is.null(pair$flat$dataHeld@pending), info = shape)
+  expectSameData(pair, paste(shape, "pending"))
+}
+
+# the state a sampler captures at its first read goes with the data of then
+sampler <- make(x, d$y, updateState = TRUE)
+CALL("capi_set_response", sampler$getPointer(), value, TRUE)
+invisible(sampler$state)
+expect_identical(dbarts:::dataResponse(reloaded(sampler)$data), value)
+
+# a save that stores no state after the set keeps the data the state goes with
+sampler <- makers$matrix()
+sampler$storeState()
+CALL("capi_set_response", sampler$getPointer(), value, FALSE)
+stale <- reloaded(sampler)
+expect_identical(dbarts:::dataResponse(stale$data), d$y)
+expect_identical(dbarts:::dataResponse(sampler$data), value)
+
+# a sampler whose engine is gone has nothing left to show: it reads as last
+# read or stored, and goes on from there as a reload does
+pair <- list(flat = makers$matrix(), r = makers$matrix())
+for (sampler in pair) {
+  sampler$storeState()
+}
+CALL("capi_set_response", pair$flat$getPointer(), value, TRUE)
+CALL("capi_destroy", pair$flat$pointer)
+expectSameData(pair, "destroyed")
+expect_identical(drawsOf(pair$flat), drawsOf(reloaded(pair$r)))
+
+# read from inside a run, where no set is taken: the values the run is on, and
+# the read moves no draw; a closure run takes one chain
+pair <- list(
+  flat = make(x, d$y, n.chains = 1L),
+  r = make(x, d$y, n.chains = 1L)
+)
+setBoth(pair, "matrix", "response", value, FALSE)
+seen <- NULL
+runWith <- function(sampler, closure) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_runWithCallback,
+    sampler$getPointer(),
+    0L,
+    2L,
+    list(),
+    closure,
+    environment()
+  )
+}
+runWith(pair$flat, function(i) {
+  answer <- CALL("capi_set_response", pair$flat$pointer, value / 2, FALSE)
+  seen <<- c(
+    seen,
+    answer == -2L && identical(dbarts:::dataResponse(pair$flat$data), value)
+  )
+  NULL
+})
+runWith(pair$r, function(i) NULL)
+expect_identical(seen, c(TRUE, TRUE))
+expectSameData(pair, "in a run")
+expect_identical(drawsOf(pair$flat), drawsOf(pair$r))
+
+# a set made from a sweep hook is refused and shows nowhere
+for (entry in c("setResponse", "setOffset")) {
+  pair <- pairOf("matrix")
+  ptr <- pair$flat$getPointer()
+  index <- match(
+    paste0("dbarts_sampler_", entry),
+    CALL("capi_entry_names")$in.run
+  )
+  CALL("capi_set_in_run", ptr, index - 1L, 1L)
+  expect_true(CALL("capi_run_plain", ptr, 0L, 2L))
+  expect_identical(CALL("capi_in_run_answer"), -2)
+  CALL("capi_set_in_run", ptr, 0L, 0L)
+  expectSameData(pair, entry)
+}
+
+# the offsets a sweep hook gives its chains are theirs alone: the data show the
+# sampler-wide one, before and after a set of it
+pair <- pairOf("matrix")
+setBoth(pair, "matrix", "offset", offset, FALSE)
+ptr <- pair$flat$getPointer()
+CALL("capi_gibbs_reset", ptr, FALSE, -1L, -1L, 1L)
+CALL("capi_set_gibbs_hooks", ptr, 2L)
+invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
+expectSameData(pair, "chain offsets")
+setBoth(pair, "matrix", "response", value, FALSE)
+invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
+expectSameData(pair, "chain offsets, response set")
+setBoth(pair, "matrix", "offset", NULL, FALSE)
+invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
+expectSameData(pair, "chain offsets, none sampler-wide")
+CALL("capi_set_gibbs_hooks", ptr, 0L)

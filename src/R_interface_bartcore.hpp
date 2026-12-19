@@ -86,6 +86,8 @@ SEXP bartcore_getShape(SEXP ptr);
 SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row,
                                            SEXP gp);
 SEXP bartcore_isValidPointer(SEXP ptr);
+SEXP bartcore_flatSets(SEXP ptr);
+SEXP bartcore_clearFlatSets(SEXP ptr);
 SEXP bartcore_getLatents(SEXP ptr, SEXP result);
 SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,
                           SEXP offset, SEXP sigma, SEXP shape,

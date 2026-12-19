@@ -378,6 +378,14 @@ private:
   std::vector<ext_rng*> rngs_;
 };
 
+/// What the flat entries have set on a sampler since the R object's data last
+/// copied it in (bartcore_flatSets): marks alone, so a set allocates nothing.
+/// The values are the ones in force when they are copied, so a set from R in
+/// between, which writes the R data itself, needs no mark and clears none.
+struct FlatSets {
+  bool response = false, offset = false;
+};
+
 } // namespace bartcore_bridge
 
 /// The bridge's per-sampler holder, and - under this exact name - the opaque
@@ -409,6 +417,9 @@ struct dbarts_sampler_t {
   // and the per-chain offsets its views write, on the draw hook's rule: not
   // part of a saved state, a copy or the R object's data.
   bartcore_bridge::ShippedSweepHook sweepHook{};
+  // The response and offset sets made through the flat C API that the R
+  // object's data do not show yet.
+  bartcore_bridge::FlatSets flatSets{};
 
   /// The first flat entry without a status called on this sampler during the
   /// run in flight, null for none: written by the refused call, on whichever

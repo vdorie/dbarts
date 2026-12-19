@@ -792,6 +792,7 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
   bartcore_bridge::refuseBinomialResponseSwap(samplerOf(sampler).shape(),
                                               "dbarts_sampler_setResponse");
   const bartcore::SamplerShape shape = samplerOf(sampler).shape();
+  const double* owned;
   if (shape.family == bartcore::ResponseFamily::ordinal) {
     // an ordinal sampler holds its categories from 1, as R codes them; this
     // door counts them from 0, as every category code here does. The range
@@ -807,20 +808,19 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
                  "the sampler was created; make a new sampler to change the "
                  "category set",
                  static_cast<unsigned long>(numCategories - 1));
-    double* owned = const_cast<double*>(
-      adoptVector(sampler->ownedResponse, y, shape.numObservations));
-    for (size_t i = 0; i < shape.numObservations; ++i) owned[i] += 1.0;
-    return swapStatus(
-      samplerOf(sampler).setResponse(owned, updateScale != 0));
+    owned = adoptVector(sampler->ownedResponse, y, shape.numObservations);
+    for (double& code : sampler->ownedResponse) code += 1.0;
+  } else {
+    // the one place minimal validation is not enough: an out-of-support y is a
+    // silently garbage latent draw for probit/ordinal and, for nbinom, an
+    // uncatchable crash inside the count histogram (see
+    // validateResponseSupport) or, past the weighted count cap, a sweep that
+    // never ends
+    refuseSwappedResponse(samplerOf(sampler), y, "dbarts_sampler_setResponse");
+    owned = adoptVector(sampler->ownedResponse, y, shape.numObservations);
   }
-  // the one place minimal validation is not enough: an out-of-support y is a
-  // silently garbage latent draw for probit/ordinal and, for nbinom, an
-  // uncatchable crash inside the count histogram (see validateResponseSupport)
-  // or, past the weighted count cap, a sweep that never ends
-  refuseSwappedResponse(samplerOf(sampler), y, "dbarts_sampler_setResponse");
-  return swapStatus(samplerOf(sampler).setResponse(
-    adoptVector(sampler->ownedResponse, y, shape.numObservations),
-    updateScale != 0));
+  sampler->flatSets.response = true;
+  return swapStatus(samplerOf(sampler).setResponse(owned, updateScale != 0));
 }
 
 int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
@@ -836,6 +836,7 @@ int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
                             updateScale);
   refuseNonFinite(offset, samplerOf(sampler).shape().numObservations,
                   "dbarts_sampler_setOffset", "offset");
+  sampler->flatSets.offset = true;
   return swapStatus(samplerOf(sampler).setOffset(
     adoptVector(sampler->ownedOffset, offset,
                 samplerOf(sampler).shape().numObservations),

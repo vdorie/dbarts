@@ -2318,6 +2318,9 @@ public:
       if (chain->offset() != sharedOffset_)
         chain->setOffset(sharedOffset_, false);
   }
+  /// The sampler-wide offset in force, null for none: what the last
+  /// sampler-wide install handed every chain, never one a sweep hook wrote.
+  const double* offset() const { return sharedOffset_; }
   ResponseUpdateResult setResponse(const double* y, bool updateScale) {
     bool keep = updateScale && chains_[0]->lacksDistinctRowsIn(
                                  IncomingVector::response, y);

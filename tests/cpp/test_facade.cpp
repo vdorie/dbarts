@@ -34,7 +34,7 @@ namespace {
 /// One enumerator per SamplerBase pure virtual, in declaration order.
 enum class FacadeVirtual {
   shape, run, isRunning, setOffset, setResponse, chainsHoldOwnOffsets,
-  restoreSharedOffset, setWeights, weights, setSurvivalStatus,
+  restoreSharedOffset, offset, setWeights, weights, setSurvivalStatus,
   setSigma, setTestData, setTestOffset, setData, rederiveStandardization,
   setPredictor,
   updatePredictor, setCutPoints, updatePredictorPerObservation,
@@ -114,6 +114,7 @@ public:
           (y, u))
   SPY_RET(bool, chainsHoldOwnOffsets, () const, ())
   SPY_VOID(restoreSharedOffset, (), ())
+  SPY_RET(const double*, offset, () const, ())
   SPY_VOID(setWeights, (const double* w), (w))
   SPY_RET(const double*, weights, () const, ())
   SPY_VOID(setSurvivalStatus, (const double* s), (s))
@@ -732,6 +733,22 @@ const Row rows[] = {
             f.g.impl().sumOfSquaredResiduals(0) != residuals,
           "facade restoreSharedOffset: chain 0 leaves the offset its hook "
           "wrote for the sampler-wide one");
+  }},
+  {FacadeVirtual::offset, "offset", [](Fixtures& f) {
+    f.g.base().setOffset(f.offset3.data(), false);
+    auto write = [&](ChainView& chain, std::size_t c, std::size_t, bool) {
+      if (c == 0) chain.setOffsetHoldingScale(f.offset.data());
+      return false;
+    };
+    Results results;
+    f.g.base().run(1, 0, results, {}, sweepHookOf(write));
+    check(f.g.base().chainsHoldOwnOffsets() &&
+            f.g.base().offset() == f.offset3.data(),
+          "facade offset: the sampler-wide offset while chain 0 holds its own");
+    f.g.base().restoreSharedOffset();
+    f.g.base().setOffset(nullptr, false);
+    check(f.g.base().offset() == nullptr,
+          "facade offset: null once the offset is removed");
   }},
   {FacadeVirtual::setWeights, "setWeights", [](Fixtures& f) {
     f.g.base().setWeights(f.weights.data());

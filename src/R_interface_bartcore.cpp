@@ -8476,6 +8476,61 @@ SEXP bartcore_isValidPointer(SEXP ptrExpr) {
     holder != NULL && holder->sampler != NULL ? TRUE : FALSE);
 }
 
+// What the flat entries have set since the R object's data last copied it in,
+// as the sampler holds it now: a list of the response, the offset, or both, and
+// on a family with one the response range, which such a set may have moved; or
+// NULL where nothing is marked, the answer to nearly every read of those data.
+// The response is the holder's own buffer, on the scale and in the codes
+// $setResponse writes; the offset is the sampler-wide one, never a chain's own,
+// and a removed one an entry of NULL. The marks stand until
+// bartcore_clearFlatSets, once the data hold the values. A sampler with no live
+// engine has none to give, and neither has an object still being made, whose
+// field holds no pointer.
+SEXP bartcore_flatSets(SEXP ptrExpr) {
+  const BartcoreHolder* holder = TYPEOF(ptrExpr) != EXTPTRSXP ? NULL
+    : static_cast<const BartcoreHolder*>(R_ExternalPtrAddr(ptrExpr));
+  if (holder == NULL || holder->sampler == NULL) return R_NilValue;
+  const bartcore_bridge::FlatSets sets = holder->flatSets;
+  if (!sets.response && !sets.offset) return R_NilValue;
+  const bartcore::SamplerBase& sampler(*holder->sampler);
+  const bartcore::SamplerShape shape = sampler.shape();
+
+  struct { const double* values; size_t length; } moved[3];
+  const char* names[] = {"", "", "", ""};
+  int numMoved = 0;
+  if (sets.response) {
+    names[numMoved] = "response";
+    moved[numMoved++] = {holder->ownedResponse.data(), shape.numObservations};
+  }
+  if (sets.offset) {
+    names[numMoved] = "offset";
+    moved[numMoved++] = {sampler.offset(), shape.numObservations};
+  }
+  double range[2];
+  if (bartcore_bridge::familyHasResponseScale(shape.family)) {
+    sampler.getAnchor(range[0], range[1]);
+    names[numMoved] = "response.range";
+    moved[numMoved++] = {range, 2};
+  }
+
+  SEXP resultExpr = PROTECT(Rf_mkNamed(VECSXP, names));
+  for (int k = 0; k < numMoved; ++k) {
+    if (moved[k].values == NULL) continue;
+    SEXP valuesExpr =
+      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(moved[k].length));
+    SET_VECTOR_ELT(resultExpr, k, valuesExpr);
+    std::memcpy(REAL(valuesExpr), moved[k].values,
+                moved[k].length * sizeof(double));
+  }
+  UNPROTECT(1);
+  return resultExpr;
+}
+
+SEXP bartcore_clearFlatSets(SEXP ptrExpr) {
+  holderFromExpression(ptrExpr).flatSets = bartcore_bridge::FlatSets();
+  return R_NilValue;
+}
+
 SEXP bartcore_getSigmas(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   size_t numChains = holder.sampler->shape().numChains;

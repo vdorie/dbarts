@@ -3914,8 +3914,9 @@ dbartsSampler <- setRefClass(
     model = "dbartsModel",
     # the data the sampler runs on, read-only from outside: a write would
     # change the R-side copy and not the engine, so it stops and names the
-    # setter; the package writes dataHeld. A read folds in the values a setter
-    # has recorded and the frame has not taken
+    # setter; the package writes dataHeld. A read copies in what the flat C
+    # API has set and folds in the values a setter has recorded and the frame
+    # has not taken
     data = function(value) {
       if (!missing(value)) {
         stop(
@@ -3924,6 +3925,7 @@ dbartsSampler <- setRefClass(
           call. = FALSE
         )
       }
+      takeFlatSets(.self, pointer)
       if (is.null(dataHeld@pending)) {
         return(dataHeld)
       }
@@ -5778,6 +5780,7 @@ dbartsSampler <- setRefClass(
     storeState = function(ptr = getPointer()) {
       "Updates the cached internal state used for saving/loading: the chains and the units they are stored in, no prior or fixed value, with the cut points and weights in force, against which a reload moves the stored splits onto the ones its data object records. Call it before saving after the cut points change, so that a reload has the chain as it stands."
       selfEnv <- parent.env(environment())
+      takeFlatSets(.self, ptr)
       selfEnv$state <- storedState(ptr, dataHeld)
       invisible(NULL)
     },

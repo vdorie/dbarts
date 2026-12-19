@@ -145,7 +145,8 @@ Premises of the board item and the design note that main contradicts:
   handed today, in the same layout.
 - No object a user is handed carries a deferred update: `s$data`, `dbartsSpec()`'s `data`, a copy, a reload.
 - A block-holding user object (`keep.data = FALSE`, `dbartsData(x, y)`) keeps its real slots (dec-B674).
-- The flat C API's setters write no frame (call 42, kept; see [Calls](#calls)).
+- The flat C API's setters write no frame (call 42, kept; see [Calls](#calls)). Revised since by dec-B963: a read
+  copies in what they set (C11).
 - Out of scope: the never-run sampler's reload (dec-B864, its own board item); a test frame in place of `x.test`
   (call 29); bartCause's and stan4bart's other examination items (consumer-slot-writes); call 21.
 - Nothing saved by a development build is owed a reader (dec-B461).
@@ -669,7 +670,7 @@ close-out (dec-B629); the landing does not wait for them.
   sampler"; the engine cannot give back predictors, but it does hold the response and offset, so a read could pull
   them back when a C call changed them. Its users (stan4bart, treatSens) read no frame after a C call, and
   stan4bart's bundle keeps no data (dec-B687). Alternative: a change counter in the holder and a read pulling the
-  response and offset back, about 40 lines in the bridge, no header change.
+  response and offset back, about 40 lines in the bridge, no header change. dec-B963 took the alternative.
 - C12. Slices 2, 3 and 4 take an opus review that runs its mutants (slice 2's engine view and slice 4's fold move
   draws when wrong; slice 3 moves ruled draws); slice 1 a sonnet review. The cross-library battery runs each
   setter followed by `$copy()` and by reload. Alternative: the first draft's sonnet reviews on slices 2 and 4,
@@ -747,6 +748,6 @@ Consumers: bartCause (main 25604d5) 5254 passed, 0 failed, the same counts again
 571 passed, 0 failed; `bartc()` and `bcf()` fits identical to those on main; stan4bart's suite 4171 ok, 0 failed at 8829e5f on both
 dbarts shapes (the fix a8102bd's five touched files pass on both), and an unpatched stan4bart stops at a `keepTrees` fit on the new dbarts.
 
-Calls: dec-A601, besides dec-B957, dec-B958 and dec-A588 to dec-A599. Owed and not built: a read of the frame after a
-flat C call (C11, the frame shows the last values given through R); docs/design/data-ownership.md still says
+Calls: dec-A601, besides dec-B957, dec-B958 and dec-A588 to dec-A599. Owed then and built since: a read of the
+frame after a flat C call (C11, dec-B963). Owed: docs/design/data-ownership.md still says
 `extract(sampler, "predictors")` stays, history from before dec-B692.

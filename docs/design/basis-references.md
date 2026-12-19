@@ -690,7 +690,8 @@ Made in building dec-B678, agent calls as above:
 42. **The flat C API's setters do not write the frame**: they change the engine only, as they write no slot
     today, and the header does not change. `model.frame(s$data)` shows the last values given through R, and a
     copy or a reload rebuilds from them; the help says so. Alternative: an R-side mirror kept by the C entries,
-    an ABI change and the maintainer's.
+    an ABI change and the maintainer's. Revised by dec-B963: the R object's data show what they set from the
+    next read.
 43. **A row cut clears the frame's `na.action`**, since the cut's own rows drop no missing value and the old
     record numbers another frame's rows. Alternative: rebuilding it through the cut, which nothing reads.
 

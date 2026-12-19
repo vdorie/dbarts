@@ -171,6 +171,9 @@ public:
   /// Puts every chain back on the sampler-wide offset
   /// (Sampler::restoreSharedOffset).
   virtual void restoreSharedOffset() = 0;
+  /// The sampler-wide offset in force, borrowed, null for none, whatever
+  /// offset of its own a chain holds (Sampler::offset).
+  virtual const double* offset() const = 0;
   virtual void setWeights(const double* weights) = 0;
   /// The case weights in force, borrowed, null for none.
   virtual const double* weights() const = 0;
@@ -656,6 +659,7 @@ public:
     return impl_.chainsHoldOwnOffsets();
   }
   void restoreSharedOffset() override { impl_.restoreSharedOffset(); }
+  const double* offset() const override { return impl_.offset(); }
   void setWeights(const double* weights) override {
     impl_.setWeights(weights);
   }
