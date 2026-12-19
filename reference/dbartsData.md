@@ -78,9 +78,10 @@ dbartsData(
   again, and holds no predictors, response, weights or offset: see ‘Data
   kept’. `FALSE` keeps the model matrix, the response, the weights and
   the offset in the object, as it was in 0.9-34, and no frame. An object
-  built from an environment, with no `data`, or from the matrix
-  interface keeps its matrix either way. `formula` being a `dbartsData`
-  object takes the argument quietly.
+  built from an environment or with no `data` holds the model frame, as
+  a sampler's data do, and one from the matrix interface keeps its
+  matrix, either way. `formula` being a `dbartsData` object takes the
+  argument quietly.
 
 - counts:
 
@@ -156,16 +157,18 @@ A sampler, and
 gives, which the fitting functions make from a frame-keeping one by
 evaluating the formula against the frame again, on the kept rows, with
 the caller's variables as they were at the build; the sampler's data
-hold no frame. A frame-keeping object loaded in another session does
-this at its first fit, so the packages its formula calls must be
-installed there. A build whose formula, `weights` or `offset` draw from
-R's random-number generator, as `rnorm(n) ~ x` and `y ~ jitter(x)` do,
-keeps no frame and holds the values drawn, as `keep.data = FALSE` does,
-so that every fit from the object fits the same values; drawing `data`
-or `subset` does not count, as the frame and the rows are kept. A term
-drawing from a generator outside R's, which leaves R's stream where it
-was, is not seen: the object keeps its frame and draws again at each
-fit.
+hold a model frame (see
+[`model.frame.dbartsData`](https://vdorie.github.io/dbarts/reference/model.frame.dbartsData.md)),
+which its `set*` methods write. A frame-keeping object loaded in another
+session does this at its first fit, so the packages its formula calls
+must be installed there. A build whose formula, `weights` or `offset`
+draw from R's random-number generator, as `rnorm(n) ~ x` and
+`y ~ jitter(x)` do, keeps no frame and holds the values drawn, as
+`keep.data = FALSE` does, so that every fit from the object fits the
+same values; drawing `data` or `subset` does not count, as the frame and
+the rows are kept. A term drawing from a generator outside R's, which
+leaves R's stream where it was, is not seen: the object keeps its frame
+and draws again at each fit.
 
 ### Data frame ingestion
 
@@ -253,9 +256,8 @@ that storage, materializing no dense matrix of their own.
 Data frame input is stored columnar: no \\n \times p\\ double matrix is
 retained. Code that previously reached into the data object's `x` slot
 expecting a plain matrix should call
-[`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(sampler, "predictors")` -
-or `as.matrix` on the slot - to obtain the numeric predictor matrix,
-factor columns as their integer codes.
+[`model.frame`](https://vdorie.github.io/dbarts/reference/model.frame.dbartsData.md)`(sampler$data)`,
+which returns the predictors as given, a factor as a factor.
 
 ## Value
 
@@ -268,20 +270,20 @@ on its outputs as the row names paragraph of
 section describes. Its `bases`, `basis.levels`, `basis.written` and
 `basis.scale` slots are `NULL` as created: a forest's basis is stated on
 the forest (see
-[`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), and
-these slots are written on the data object a sampler of several forests
-holds. There `bases` holds each forest's block as the sampler uses it, a
-factor's level indicators among them; `basis.levels` records, for each
-forest of levels, the levels in the order of the block's columns, and
-`NULL` for a forest of numbers or with no basis; and `basis.written` the
-text each basis written as code was written as, `NA` for a basis handed
-over as a value and for a forest with none, by which a forest beside
-these data keeps the held basis (`forest(basis = factor(z))` for one
-written `factor(z)`). `basis.scale` is `NULL` as created; on the data
-object a sampler holds it records, for each forest of numbers that
-states no `sd`, the standard deviation of its column over the rows in
-the likelihood when the sampler was first created, which that forest's
-default `sd` was taken from (see `sd` in
+[`forest`](https://vdorie.github.io/dbarts/reference/forest.md)). A
+sampler of several forests holds each forest's basis as a column of its
+data's model frame, `(basis.<label>)` in `model.frame(sampler$data)`,
+and writes the other three slots on the data object. There
+`basis.levels` records, for each forest of levels, the levels in the
+order of the basis's columns, and `NULL` for a forest of numbers or with
+no basis; and `basis.written` the text each basis written as code was
+written as, `NA` for a basis handed over as a value and for a forest
+with none, by which a forest beside these data keeps the held basis
+(`forest(basis = factor(z))` for one written `factor(z)`). `basis.scale`
+is `NULL` as created; on the data object a sampler holds it records, for
+each forest of numbers that states no `sd`, the standard deviation of
+its column over the rows in the likelihood when the sampler was first
+created, which that forest's default `sd` was taken from (see `sd` in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), and a
 sampler created from such an object is handed it, so a copy, a reload
 and a sampler made again from its own control, model and data have the
@@ -376,7 +378,6 @@ model supplies is used in place of the record's.
 
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
 [`model.frame.dbartsData`](https://vdorie.github.io/dbarts/reference/model.frame.dbartsData.md),
-[`extract.dbartsSampler`](https://vdorie.github.io/dbarts/reference/extract.dbartsSampler.md),
 [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)
 
 ## Examples
@@ -553,6 +554,18 @@ data
 #> 59 0.12781466 c  0.132526675
 #> 60 0.27968351 a  0.272371030
 #> 
+#> Slot "active":
+#> NULL
+#> 
+#> Slot "model.frame":
+#> NULL
+#> 
+#> Slot "x.sparse":
+#> NULL
+#> 
+#> Slot "pending":
+#> NULL
+#> 
 #> Slot "rows":
 #> NULL
 #> 
@@ -568,7 +581,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55ff61b3d810>
+#> <environment: 0x55d1a6762c40>
 #> 
 #> $weights
 #> NULL

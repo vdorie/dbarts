@@ -16,9 +16,10 @@ x/y interface (and so
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s) returns
 one under the same condition and stores it in the resulting `dbartsData`
 object's `x`/`x.test` slot. A fit or sampler made from a formula or a
-data frame holds one as its `data@x` whether or not a column is sparse.
-The formula interface accepts a sparse column too, named like any other
-(including through `.`): a bare S4 column cannot survive
+data frame holds its predictors in the engine's layout, a container like
+this one wherever a column is sparse. The formula interface accepts a
+sparse column too, named like any other (including through `.`): a bare
+S4 column cannot survive
 [`model.frame`](https://rdrr.io/r/stats/model.frame.html), so it is
 lifted out of `data` first and re-attached, row-subset under `subset`
 and `na.action`, to the assembled predictor matrix afterward.

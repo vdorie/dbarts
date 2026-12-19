@@ -142,7 +142,10 @@ order (<code>forest1</code>, <code>forest2</code> and so on for a forest
 with none), so that <code>trees$forest == "z"</code> selects a forest
 and <code>as.integer(trees$forest)</code> gives its position.</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">trees</span> <span class="op">&lt;-</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="../reference/bartBT.html">extract</a></span><span class="op">(</span><span class="va">bartFit</span>, <span class="st">"trees"</span><span class="op">)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">trees</span> <span class="op">&lt;-</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="../reference/bartBT.html">extract</a></span><span class="op">(</span><span class="va">bartFit</span>, <span class="st">"trees"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># the variable a node's `var` indexes, in order</span></span>
+<span><span class="va">variableNames</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="../reference/bartBT.html">extract</a></span><span class="op">(</span><span class="va">bartFit</span>, <span class="st">"varcount"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="flattened-trees">Flattened Trees<a class="anchor" aria-label="anchor" href="#flattened-trees"></a>
@@ -205,9 +208,10 @@ coefficient; <code>NA</code> on internal nodes, absent entirely under
 the default constant leaf</li>
 </ul>
 <p>The mapping between the values of <code>var</code> and the variable
-names can be looked up in the internal copy of the data that the sampler
-stores. This can be found in a fitted model as the element
-<code>fit$data@x</code>, as seen below.</p>
+names is the order of the columns of
+<code>extract(fit, "varcount")</code>, so
+<code>colnames(extract(fit, "varcount"))[var]</code> names the variable
+a node splits on, as seen below.</p>
 </div>
 <div class="section level2">
 <h2 id="categorical-splits">Categorical Splits<a class="anchor" aria-label="anchor" href="#categorical-splits"></a>
@@ -248,10 +252,10 @@ unordered factor, and <code>value</code> counts the levels from 1, as
 <code>as.integer(x) &lt;= value</code> go left, and
 <code>levels(x)[floor(value)]</code> is the last level that goes left.
 The sampler itself stores an ordered factor’s level codes and cut points
-counting from 0, as <code>fit$data@x</code> and
-<code>fit$data@cutPoints</code> show, so <code>value</code> is one more
-than the cut point stored there; <code>plotTree</code> labels the rule
-with the level, as in <code>size &lt;= medium</code>.</p>
+counting from 0, as <code>fit$data@cutPoints</code> shows, so
+<code>value</code> is one more than the cut point stored there;
+<code>plotTree</code> labels the rule with the level, as in
+<code>size &lt;= medium</code>.</p>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">78</span><span class="op">)</span></span>
 <span><span class="va">n.ord</span> <span class="op">&lt;-</span> <span class="fl">80</span></span>
@@ -287,7 +291,7 @@ ahead the appropriate number of rows. For example:</p>
 <div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Turns a flattened tree data frame into a list of lists, or a "natural" tree</span></span>
 <span><span class="co"># structure.</span></span>
-<span><span class="va">rebuildTree</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">tree</span>, <span class="va">object</span><span class="op">)</span> <span class="op">{</span></span>
+<span><span class="va">rebuildTree</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">tree</span>, <span class="va">variableNames</span><span class="op">)</span> <span class="op">{</span></span>
 <span>    <span class="co"># A linear leaf's beta.&lt;column&gt; columns ride along automatically; a</span></span>
 <span>    <span class="co"># constant leaf has none.</span></span>
 <span>    <span class="va">slopeColumns</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">tree</span><span class="op">)</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/startsWith.html" class="external-link">startsWith</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">tree</span><span class="op">)</span>, <span class="st">"beta."</span><span class="op">)</span><span class="op">]</span></span>
@@ -327,15 +331,13 @@ ahead the appropriate number of rows. For example:</p>
 <span></span>
 <span>        <span class="kw"><a href="https://rdrr.io/r/base/function.html" class="external-link">return</a></span><span class="op">(</span><span class="va">node</span><span class="op">)</span></span>
 <span>    <span class="op">}</span></span>
-<span>    <span class="va">variableNames</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">object</span><span class="op">$</span><span class="va">fit</span><span class="op">$</span><span class="va">data</span><span class="op">@</span><span class="va">x</span><span class="op">)</span></span>
-<span></span>
 <span>    <span class="va">result</span> <span class="op">&lt;-</span> <span class="fu">rebuildTreeRecurse</span><span class="op">(</span><span class="va">tree</span><span class="op">)</span></span>
 <span>    <span class="va">result</span><span class="op">$</span><span class="va">n_nodes</span> <span class="op">&lt;-</span> <span class="cn">NULL</span></span>
 <span>    <span class="kw"><a href="https://rdrr.io/r/base/function.html" class="external-link">return</a></span><span class="op">(</span><span class="va">result</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
 <span></span>
 <span><span class="va">treeOfInterest</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">trees</span>, <span class="va">chain</span> <span class="op">==</span> <span class="fl">1</span> <span class="op">&amp;</span> <span class="va">sample</span> <span class="op">==</span> <span class="fl">3</span> <span class="op">&amp;</span> <span class="va">tree</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="va">bartFit</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="va">variableNames</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## $value</span></span>
 <span><span class="co">## [1] 0.4645467</span></span>
 <span><span class="co">## </span></span>
@@ -393,7 +395,7 @@ each leaf’s slopes as <code>$beta</code>:</p>
 <span>    n.trees <span class="op">=</span> <span class="fl">3L</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="va">linearFit</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">linearTrees</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">linearFit</span><span class="op">$</span><span class="fu">getTrees</span><span class="op">(</span><span class="op">)</span>, <span class="va">sample</span> <span class="op">==</span> <span class="fl">1</span> <span class="op">&amp;</span> <span class="va">tree</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">linearTrees</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fit <span class="op">=</span> <span class="va">linearFit</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">linearTrees</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"x1.lin"</span>, <span class="st">"x2.lin"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## $value</span></span>
 <span><span class="co">## [1] 0.3726957</span></span>
 <span><span class="co">## </span></span>
@@ -430,7 +432,7 @@ trees at once:</p>
 <span>    data    <span class="op">=</span> <span class="va">trees</span>,</span>
 <span>    INDICES <span class="op">=</span> <span class="va">trees</span><span class="op">[</span>,<span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"chain"</span>, <span class="st">"sample"</span>, <span class="st">"tree"</span><span class="op">)</span><span class="op">]</span>,</span>
 <span>    FUN     <span class="op">=</span> <span class="va">rebuildTree</span>, </span>
-<span>    object  <span class="op">=</span> <span class="va">bartFit</span><span class="op">)</span></span>
+<span>    variableNames <span class="op">=</span> <span class="va">variableNames</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># One way to index the result of this:</span></span>
 <span><span class="co">#    allTrees[chain = "1", sample = "2", tree = "3"]</span></span></code></pre></div>
@@ -453,11 +455,12 @@ giving the predicted value of that tree on input data. It requires data
 in the same format as the fitted bart model so that it can evaluate the
 splits. As written it assumes an ordinal split and a constant leaf; a
 categorical split’s condition instead reads <code>directions</code>, and
-a column of an ordered factor, which <code>data@x</code> holds as level
-codes from 0 where <code>value</code> counts from 1, is named in
-<code>orderedColumns</code>, and a linear or gp leaf’s fitted value
-depends on the leaf’s covariates rather than being a single number - use
-<code>predict</code> for those.</p>
+a column of an ordered factor, which the sampler holds as level codes
+from 0 where <code>value</code> counts from 1 (<code><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer()</a></code>
+of the factor counts from 1), is named in <code>orderedColumns</code>,
+and a linear or gp leaf’s fitted value depends on the leaf’s covariates
+rather than being a single number - use <code>predict</code> for
+those.</p>
 <div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">getPredictionsForTree</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">tree</span>, <span class="va">x</span>, <span class="va">orderedColumns</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">integer</a></span><span class="op">(</span><span class="fl">0</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
 <span>    <span class="va">predictions</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="cn">NA_real_</span>, <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">x</span><span class="op">)</span><span class="op">)</span></span>
@@ -488,7 +491,7 @@ depends on the leaf’s covariates rather than being a single number - use
 <span>    <span class="kw"><a href="https://rdrr.io/r/base/function.html" class="external-link">return</a></span><span class="op">(</span><span class="va">predictions</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
 <span></span>
-<span><span class="fu">getPredictionsForTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="va">bartFit</span><span class="op">$</span><span class="va">fit</span><span class="op">$</span><span class="va">data</span><span class="op">@</span><span class="va">x</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>,<span class="op">]</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu">getPredictionsForTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix</a></span><span class="op">(</span><span class="va">data</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>, <span class="va">variableNames</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## [1] 0.009059387 0.158028894 0.158028894 0.009059387 0.065306342</span></span></code></pre>
 <p>A <code>by</code> statement can be used to obtain all predictions for
 all trees.</p>
@@ -592,8 +595,7 @@ backtracking.</p>
 <span>    <span class="kw"><a href="https://rdrr.io/r/base/function.html" class="external-link">return</a></span><span class="op">(</span><span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
 <span></span>
-<span><span class="va">numVariables</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">ncol</a></span><span class="op">(</span><span class="va">bartFit</span><span class="op">$</span><span class="va">fit</span><span class="op">$</span><span class="va">data</span><span class="op">@</span><span class="va">x</span><span class="op">)</span></span>
-<span><span class="va">variableNames</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">bartFit</span><span class="op">$</span><span class="va">fit</span><span class="op">$</span><span class="va">data</span><span class="op">@</span><span class="va">x</span><span class="op">)</span></span>
+<span><span class="va">numVariables</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">variableNames</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Define this as an environment as they are mutable</span></span>
 <span><span class="va">interactionData</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list2env.html" class="external-link">list2env</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>

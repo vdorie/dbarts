@@ -992,7 +992,8 @@ The result of `extract` will be a data frame with columns:
 - `n` - number of observations in node, drawn from the training data or
   from `newdata` when supplied
 
-- `var` - either the index of the variable used for splitting or -1 if
+- `var` - either the index of the variable used for splitting (the
+  position of its name in `colnames(extract(fit, "varcount"))`) or -1 if
   the node is a leaf
 
 - `value` - either the value such that observations less than or equal
@@ -1008,9 +1009,9 @@ The result of `extract` will be a data frame with columns:
 
 The order of nodes in the result corresponds to a depth-first traversal,
 going down the left-side first. The names of variables used in splitting
-can be recovered by examining the column names of the `fit$data@x`
-element of a fitted `bartBT` or `bart` model. See the package vignette
-“Working with dbarts Saved Trees”.
+can be recovered by examining the column names of
+`extract(fit, "varcount")` for a fitted `bartBT` or `bart` model. See
+the package vignette “Working with dbarts Saved Trees”.
 
 A fit made with `keeptrees`/`keepTrees` `FALSE` but a sampler kept
 anyway (`keepSampler = TRUE`, or a `bart` fit with `fit` present per
@@ -1498,7 +1499,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.120793
+#> total seconds in loop: 0.166244
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

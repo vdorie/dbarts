@@ -305,10 +305,12 @@ forest(
   `factor(z)1`; and, for a basis of several columns, which is read and
   named before it is refused and whose refusal quotes the names, `dose`,
   `age`, `poly(dose, 2)1`, `poly(dose, 2)2` and `(Intercept)` for the
-  column of ones. They are the column names of `data@bases[[f]]` on the
-  sampler. A forest's label, where its place in a `forests` list has no
-  name, is the text of its basis, `"scale(age)"`, or `forest<i>` for a
-  forest with no basis or with one given as a value; see
+  column of ones. They name the basis's coefficients, in the order of
+  its columns, and a forest's basis is held in
+  `model.frame(sampler$data)` as the column `(basis.<label>)`. A
+  forest's label, where its place in a `forests` list has no name, is
+  the text of its basis, `"scale(age)"`, or `forest<i>` for a forest
+  with no basis or with one given as a value; see
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md).
   Wherever a method or an `extract` or `predict` takes a `forest`, a
   string is a forest's label (failing an exact match, the label that is
@@ -947,19 +949,20 @@ amplitudes <- sampler$getForestAmplitudes()
 # the induced prior sd of the combined location, read off the sampler rather
 # than recomputed from the call: forest 2 is the one carrying a basis
 calibration <- sampler$getLeafPrior(2L)
-basis <- sampler$data@bases[[2L]]
+basis <- model.matrix(~ 0 + model.frame(sampler$data)[["(basis.factor(z))"]])
 # its coefficients' prior variance is 1/2 over 0.674^2
 indexSd <- sqrt((calibration$k.scale / 0.674)^2 * 0.5 * rowSums(basis^2))
 
-# the same model written in a formula, the first forest written out; the
-# columns of a basis are named as lm() would name them
+# the same model written in a formula, the first forest written out; a basis
+# is a column of the sampler's data, named by its forest's label
 d <- data.frame(y = y, x1 = x[, 1], x2 = x[, 2], x3 = x[, 3], z = z,
                 w = 50 + 10 * rnorm(n))
 written <- dbarts(y ~ forest(x1 + x2 + x3) +
                     forest(x1 + x3, basis = factor(z), n.trees = 25L, sd = 1.5),
                   d, control = dbartsControl(n.chains = 1L), n.trees = 25L)
-colnames(written$data@bases[[2L]])
-#> [1] "factor(z)0" "factor(z)1"
+names(model.frame(written$data))
+#> [1] "y"                 "x1"                "x2"               
+#> [4] "x3"                "(basis.factor(z))"
 
 # a standardized multiplier: predict centers and scales the new rows by the
 # training rows' mean and sd of w
@@ -998,7 +1001,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000405
+#> total seconds in loop: 0.000594
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 2 5 2 3 2 
@@ -1027,18 +1030,17 @@ for (k in c(25, 100))
   forests[[length(forests) + 1L]] <- forest(x1, basis = I(w / k))
 looped <- dbarts(y ~ x1 + x3, d, forests = forests,
                  control = dbartsControl(n.chains = 1L), n.trees = 10L)
-vapply(looped$data@bases[-1L], function(basis) basis[1L, 1L], 0) * c(25, 100)
-#> [1] 58.93674 58.93674
+loopedFrame <- model.frame(looped$data)
+vapply(loopedFrame[startsWith(names(loopedFrame), "(basis.")],
+       function(basis) basis[1L], 0) * c(25, 100)
+#>   (basis.I(w/k)) (basis.I(w/k).1) 
+#>         58.93674         58.93674 
 
 # two columns are a forest each, with a coefficient each; I() holds arithmetic
 perColumn <- dbarts(y ~ forest(x1 + x3) + forest(x1, basis = z) +
                       forest(x1, basis = I(w / 50)),
                     d, control = dbartsControl(n.chains = 1L), n.trees = 10L)
-lapply(perColumn$data@bases[-1L], colnames)
-#> [[1]]
-#> [1] "z"
-#> 
-#> [[2]]
-#> [1] "I(w/50)"
-#> 
+names(model.frame(perColumn$data))
+#> [1] "y"               "x1"              "x3"              "(basis.z)"      
+#> [5] "(basis.I(w/50))"
 ```

@@ -444,30 +444,33 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `updateStandardization = FALSE` takes the data under the sampler's
   own. A probit, ordinal or negative-binomial sampler's 0/1 weights ride
   its own data object, so `setData(sampler$data)` keeps the rows of
-  weight 0 out; only a mask set by `setActiveRows` is cleared, so call
-  `setActiveRows` after to restore it. A leaf covariate that holds a
-  single value is centered at it and divided by 1, so a leaf reads zero
-  for it on every row and its slope adds nothing to the fit. Where a
-  covariate is such a column on one side of the call only, the current
-  coefficients are still rewritten by the formula, with 1 for that
-  side's scale, so each leaf keeps its function of the covariate: onto
-  such a column it takes the value its function has at the new constant,
-  and off one the slope no row informed is carried onto the new data's
-  spread, so the fit may move until the sampler has run on them. Where
-  it is such a column on both sides the current coefficients are left as
-  they are. A column that `setPredictor` has since given other values is
-  read as what it then holds: one moved to another single value no
-  longer sits at its center and is rewritten as any other column is, by
-  the formula, which keeps the function of the covariate. The data fixed
-  that function at one point only, so new data that spread the covariate
-  widely can carry the current fit far from where it was until the
-  sampler has run on them. Saved draws are rewritten by the formula in
-  every case, with 1 for the scale. The saved draws of a
-  Gaussian-process (`gp`) leaf cannot be rewritten: a sampler with such
-  leaves that holds saved draws refuses a call that would derive the
-  standardization or the range, as one given a data object that records
-  neither does, or that would take a recorded one other than its own; it
-  takes one that keeps both, as `setData(sampler$data)` or
+  weight 0 out; a mask set by `setActiveRows` is a column of the
+  sampler's data, so `setData(sampler$data)` keeps it too, its scale
+  read over the rows kept where the call derives it; data made by
+  [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
+  carry none and clear it. A leaf covariate that holds a single value is
+  centered at it and divided by 1, so a leaf reads zero for it on every
+  row and its slope adds nothing to the fit. Where a covariate is such a
+  column on one side of the call only, the current coefficients are
+  still rewritten by the formula, with 1 for that side's scale, so each
+  leaf keeps its function of the covariate: onto such a column it takes
+  the value its function has at the new constant, and off one the slope
+  no row informed is carried onto the new data's spread, so the fit may
+  move until the sampler has run on them. Where it is such a column on
+  both sides the current coefficients are left as they are. A column
+  that `setPredictor` has since given other values is read as what it
+  then holds: one moved to another single value no longer sits at its
+  center and is rewritten as any other column is, by the formula, which
+  keeps the function of the covariate. The data fixed that function at
+  one point only, so new data that spread the covariate widely can carry
+  the current fit far from where it was until the sampler has run on
+  them. Saved draws are rewritten by the formula in every case, with 1
+  for the scale. The saved draws of a Gaussian-process (`gp`) leaf
+  cannot be rewritten: a sampler with such leaves that holds saved draws
+  refuses a call that would derive the standardization or the range, as
+  one given a data object that records neither does, or that would take
+  a recorded one other than its own; it takes one that keeps both, as
+  `setData(sampler$data)` or
   `updateStandardization = FALSE, updateScale = FALSE` do, whatever cut
   points it is given, a saved draw holding its thresholds by value. Pass
   those two, or make a new sampler. A family with no response range
@@ -516,39 +519,40 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   refused naming the count in force. The trees carry over, fitted to the
   previous counts exactly as `setResponse` leaves any sampler's, and the
   next `run` forms every category's working response against the new
-  matrix. The matrix is written to both the engine and `data@counts`
-  (its row sums to `data@y`), so `getPointer`'s transparent re-creation
-  after save and load carries the current response rather than the one
-  the sampler was created with. Cost, not a defect: the sweep draws
-  \\n_i\\ Polya-Gamma variates per observation per category, so
-  replacing single-trial labels with grouped counts multiplies sweep
-  cost by `mean(n_i)`. A missing count is refused, as a missing response
-  is; to leave a row out of the likelihood mid-chain, mark it inactive
-  with `setActiveRows`, as in every family, or write zeros into it,
-  which is the same as far as the likelihood goes. A vector of numbers
-  is refused there, since with each row's trials held it cannot say how
-  they split among the categories. A factor, or a character vector read
-  as one, is taken where every row holds one trial, as in a sampler
-  built from a factor: its labels are matched by name to the categories
-  the sampler records, in any order, a label it lacks is refused by
-  name, the response is then recorded as written as a factor, so
-  `predict(type = "ppd")` draws categories, and where any row holds more
-  than one trial the factor is refused, naming the count matrix. On a
-  `probit` or `logistic` sampler whose response was written as a
-  two-level factor, a factor or character vector is taken the same way,
-  its labels matched by name to the two levels the sampler recorded, the
-  first coded 0 and the second 1 whatever order the new factor lists its
-  levels in (unlike `glm`, which reads level position, so a releveled
-  factor does not flip the model); a label the sampler lacks is refused
-  by name, and a sampler whose response was written as numbers records
-  no levels and takes only 0 and 1. On a binomial sampler, a `logistic`
-  one whose data carry the response as counts of successes and failures,
-  `y` is the \\n \times 2\\ matrix of successes and failures, or a
-  vector of successes with each row's trials held, a count above its
-  row's trials refused; `setData` takes new data whose counts give both,
-  the number of rows free. A count sampler has no response scale to
-  re-anchor and ignores `updateScale`. This draws nothing; the next
-  sweep draws the augmentation variables against the change.
+  matrix. The matrix is written to both the engine and the sampler's
+  data (its row sums are the trials the sampler holds), so
+  `getPointer`'s transparent re-creation after save and load carries the
+  current response rather than the one the sampler was created with.
+  Cost, not a defect: the sweep draws \\n_i\\ Polya-Gamma variates per
+  observation per category, so replacing single-trial labels with
+  grouped counts multiplies sweep cost by `mean(n_i)`. A missing count
+  is refused, as a missing response is; to leave a row out of the
+  likelihood mid-chain, mark it inactive with `setActiveRows`, as in
+  every family, or write zeros into it, which is the same as far as the
+  likelihood goes. A vector of numbers is refused there, since with each
+  row's trials held it cannot say how they split among the categories. A
+  factor, or a character vector read as one, is taken where every row
+  holds one trial, as in a sampler built from a factor: its labels are
+  matched by name to the categories the sampler records, in any order, a
+  label it lacks is refused by name, the response is then recorded as
+  written as a factor, so `predict(type = "ppd")` draws categories, and
+  where any row holds more than one trial the factor is refused, naming
+  the count matrix. On a `probit` or `logistic` sampler whose response
+  was written as a two-level factor, a factor or character vector is
+  taken the same way, its labels matched by name to the two levels the
+  sampler recorded, the first coded 0 and the second 1 whatever order
+  the new factor lists its levels in (unlike `glm`, which reads level
+  position, so a releveled factor does not flip the model); a label the
+  sampler lacks is refused by name, and a sampler whose response was
+  written as numbers records no levels and takes only 0 and 1. On a
+  binomial sampler, a `logistic` one whose data carry the response as
+  counts of successes and failures, `y` is the \\n \times 2\\ matrix of
+  successes and failures, or a vector of successes with each row's
+  trials held, a count above its row's trials refused; `setData` takes
+  new data whose counts give both, the number of rows free. A count
+  sampler has no response scale to re-anchor and ignores `updateScale`.
+  This draws nothing; the next sweep draws the augmentation variables
+  against the change.
 
 - status:
 
@@ -566,13 +570,15 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   while a row that becomes an event is restored to that time - data,
   rather than a draw. A `Surv` or (time, status) response given as `y`
   carries its own status, which is installed the same way, and `status`
-  is then left out. A status-only change is
-  `setResponse(sampler$data@y, status = s)`. The number of observations
-  is fixed, the status being stated over it; `setData`, whose
-  replacement may change it, refuses an `aft` sampler and names this
-  channel instead. The vector is validated - real, of length \\n\\,
+  is then left out. A status-only change reads the response from the
+  sampler's data, `y <- model.response(model.frame(sampler$data))`, and
+  gives it back with the new status,
+  `setResponse(survival::Surv(y[, "time"], s))`. The number of
+  observations is fixed, the status being stated over it; `setData`,
+  whose replacement may change it, refuses an `aft` sampler and names
+  this channel instead. The vector is validated - real, of length \\n\\,
   every element exactly 0 or 1, `NA` refused - before anything installs,
-  so a refused call leaves the sampler, `data@y` and the recorded status
+  so a refused call leaves the sampler, its data and the recorded status
   exactly as they were; it is written to the sampler's data object only
   after the engine accepts it, so `getPointer`'s re-creation after save
   and load carries the current censoring rather than the one the sampler
@@ -648,16 +654,15 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   on such a sampler. Only the row-centered part is identified: adding a
   constant to a whole row leaves every reported probability unchanged,
   and the entrance leaves the matrix as given rather than re-centering
-  it. It shifts the TRAINING latent only. Mirrored into
-  `data@offset.category`, so a re-created sampler carries it. Column
-  names, when present, are matched to the sampler's category names (the
-  column names of its counts; `"1"`, ..., `"K"` when it has none): a
-  permutation is reordered by name and other names are refused, except
-  that a sampler without count column names reorders a permutation of
-  its indices and ignores other names. Unnamed columns stay positional.
-  `setOffset` draws nothing: the next sweep draws the augmentation
-  variables against the new offset, on a logistic sampler as on every
-  other family.
+  it. It shifts the TRAINING latent only. Mirrored into the sampler's
+  data, so a re-created sampler carries it. Column names, when present,
+  are matched to the sampler's category names (the column names of its
+  counts; `"1"`, ..., `"K"` when it has none): a permutation is
+  reordered by name and other names are refused, except that a sampler
+  without count column names reorders a permutation of its indices and
+  ignores other names. Unnamed columns stay positional. `setOffset`
+  draws nothing: the next sweep draws the augmentation variables against
+  the new offset, on a logistic sampler as on every other family.
 
 - updateScale:
 
@@ -746,18 +751,18 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   else. Its rows are the CURRENT test rows, so replacing those rows
   while it is installed is refused rather than silently reinterpreted -
   clear it first - and out-of-sample `predict` does not read it at all,
-  taking its own matrix for the rows it is given. Mirrored into
-  `data@offset.category.test`. For `predict` on a multinomial sampler,
-  likewise a per-category matrix, one row per PREDICTED row: a flat
-  vector is refused there for the same reason, and a sampler holding
-  either resident category offset refuses an unnamed call rather than
-  reporting the offset-free surface, which an explicit all-zero matrix
-  asks for on purpose. Column names, when present, are matched to the
-  sampler's category names (the column names of its counts; `"1"`, ...,
-  `"K"` when it has none): a permutation is reordered by name and other
-  names are refused, except that a sampler without count column names
-  reorders a permutation of its indices and ignores other names. Unnamed
-  columns stay positional.
+  taking its own matrix for the rows it is given. Mirrored into the
+  sampler's data. For `predict` on a multinomial sampler, likewise a
+  per-category matrix, one row per PREDICTED row: a flat vector is
+  refused there for the same reason, and a sampler holding either
+  resident category offset refuses an unnamed call rather than reporting
+  the offset-free surface, which an explicit all-zero matrix asks for on
+  purpose. Column names, when present, are matched to the sampler's
+  category names (the column names of its counts; `"1"`, ..., `"K"` when
+  it has none): a permutation is reordered by name and other names are
+  refused, except that a sampler without count column names reorders a
+  permutation of its indices and ignores other names. Unnamed columns
+  stay positional.
 
 - n.threads:
 
@@ -895,12 +900,13 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   guarantee. The weight does not ride the sampler's saved `state` - a
   sampler rebuilt with `setState` from a stored state silently drops it
   while `statesAgree` still reports agreement - so it is additionally
-  mirrored on an R5 field that `getPointer`, `setState`, and `copy` all
-  reinstall on every re-creation; a caller never reinstalls it by hand.
-  `setData` needs no clearing rule here the way it does for `active`: it
-  is refused outright on any multi-forest sampler (“a multi-forest
-  sampler fixes its data at creation”), so the two channels never
-  interact.
+  held as a column of the sampler's data, `(forest.weights.<label>)` in
+  `model.frame(sampler$data)` under the forest's label, that
+  `getPointer`, `setState`, and `copy` all reinstall on every
+  re-creation; a caller never reinstalls it by hand. `setData` needs no
+  clearing rule here the way it does for `active`: it is refused
+  outright on any multi-forest sampler (“a multi-forest sampler fixes
+  its data at creation”), so the two channels never interact.
 
 - active:
 
@@ -926,10 +932,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   weights, unless the call carries `updateScale = TRUE`, and a `linear`
   or `gp` leaf's covariate standardization unless it carries
   `updateStandardization = TRUE`. On a `probit`, `ordinal` or `nbinom`
-  sampler, whose 0/1 weights state membership too, `activeRows` holds
-  only what `setActiveRows` installed, and a row either channel brings
-  back in draws nothing at the call, the next sweep drawing its latent
-  first.
+  sampler, whose 0/1 weights state membership too, the mask holds only
+  what `setActiveRows` installed, and a row either channel brings back
+  in draws nothing at the call, the next sweep drawing its latent first.
 
   An inactive row (`active[i] == 0`) contributes nothing to any leaf
   sufficient statistic, branch log-likelihood, birth-scan weight total,
@@ -997,10 +1002,19 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   The mask does not ride a sampler's saved `state` - the state carries
   derived quantities and no raw conditioning vector - so, exactly as
-  `setForestWeights`'s per-forest weight is, it is mirrored on an R5
-  field that `getPointer`, `setState` and `copy` all reinstall on every
+  `setForestWeights`'s per-forest weight is, it is held as a column of
+  the sampler's data, `(active)` in `model.frame(sampler$data)`, that
+  `getPointer`, `setState` and `copy` all reinstall on every
   re-creation: a masked sampler saved and reloaded goes on masked, and a
-  caller never reinstalls it by hand. What the mirror cannot do is
+  caller never reinstalls it by hand. The mask goes where the data go:
+  `sampler$setData(sampler$data)` keeps it, and a new sampler made from
+  the sampler's data
+  ([`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
+  [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md),
+  `bart`, `rbart_vi`) starts with it, its scale read over the rows kept
+  as an `active` handed to creation reads it; `xbart` takes it as a
+  weight of 0 on those rows, in every fold's fit and loss, as
+  `dbartsData(..., weights = )` does. What the mirror cannot do is
   travel with the state itself. Installing a stored state into a
   DIFFERENT sampler object leaves that object's own mask in force,
   whatever the donor's was - a destination that never had one stays
@@ -1038,11 +1052,12 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   a factor, a character vector and a logical vector;
   [`as.numeric()`](https://rdrr.io/r/base/numeric.html) of a logical
   vector is its 0/1 column. A forest created with no basis takes none.
-  The sampler keeps the forest's block, one column for each level of a
-  factor with no reference level dropped, in `data@bases[[f]]`, and its
-  levels in `data@basis.levels[[f]]`, `f` the forest's position (neither
-  list has names, so a label does not index them), and not the factor it
-  was handed: a caller that will hand a basis back, to restore a
+  The sampler keeps the forest's basis as the column `(basis.<label>)`
+  of `model.frame(sampler$data)`, the engine's block of it one column
+  for each level of a factor with no reference level dropped, and its
+  levels in `data@basis.levels[[f]]`, `f` the forest's position (that
+  list has no names, so a label does not index it), and not the factor
+  it was handed: a caller that will hand a basis back, to restore a
   proposal it rejected, keeps the factor it handed over. No forest
   changes width, held or drawn, so the names its columns were created
   with stay, whatever names the replacement has. The forest's label does
@@ -1064,15 +1079,15 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   column, or a complementary 0/1 pair) moves that forest onto the
   general amplitude conditional, which is a model fact and not
   revertible by a later data swap. The matrix is written to both the
-  engine and `data@bases`, so `getPointer`'s transparent re-creation
-  after save/load carries the current assignment rather than the one the
-  sampler was created with; because the bases ride creation, a swap
-  applied after a state restore preserves the *restored* amplitudes. A
-  state records the levels of each forest a factor multiplies, and
-  `setState` puts each of its coefficients on this sampler's level of
-  the same name, refusing a state whose names differ (see ‘Saving’).
-  This draws nothing; the next sweep draws the augmentation variables
-  against the change.
+  engine and the data's basis column, so `getPointer`'s transparent
+  re-creation after save/load carries the current assignment rather than
+  the one the sampler was created with; because the bases ride creation,
+  a swap applied after a state restore preserves the *restored*
+  amplitudes. A state records the levels of each forest a factor
+  multiplies, and `setState` puts each of its coefficients on this
+  sampler's level of the same name, refusing a state whose names differ
+  (see ‘Saving’). This draws nothing; the next sweep draws the
+  augmentation variables against the change.
 
 - updateBasisScale:
 
@@ -1579,12 +1594,17 @@ Route changes through the `set*` methods instead.
   A
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
   holding the current predictors, response, test data, weights, and
-  offset. Its `x` slot is stored columnar for data-frame input and so
-  need not be a plain matrix; use
-  [`extract`](https://vdorie.github.io/dbarts/reference/extract.dbartsSampler.md)`(sampler, "predictors")`
-  for the numeric predictor matrix, which is what tree replay and
-  `getTrees` count against. Replace with `setData`, or a piece at a time
-  with the other `set*` methods; writing the field
+  offset as a model frame, which the `set*` methods write. Its `x`, `y`,
+  `weights` and `offset` slots hold no values and stop where read; use
+  `model.frame(sampler$data)` for the response, the predictors, the
+  weights and the offset, as a model frame holds them, and, where the
+  sampler has them, its own per-row columns: `(active)`, the mask of the
+  rows it keeps, `(basis.<label>)`, a forest's basis and
+  `(forest.weights.<label>)`, a forest's weight, each forest under its
+  label (`model.response`, `model.weights` and `model.offset` read it).
+  `attr(sampler$data@x, "term.labels")` and `"factor.levels"` name the
+  predictors and a factor's levels. Replace with `setData`, or a piece
+  at a time with the other `set*` methods; writing the field
   (`sampler$data <- newData`) stops and names `setData`, as such a write
   would change the R-side copy and not the sampler.
 
@@ -1746,6 +1766,16 @@ the sampler before saving, e.g. for the object `sampler`, execute
 its trees has done so at the end of its fit); this captures the
 sampler's current state into the serializable `state` field regardless
 of the `updateState` setting.
+
+`setPredictor` puts a column of the matrix interface's matrix, a column
+of a matrix term such as `poly(w, 2)`, and a whole new matrix given to a
+sampler made from a formula, beside the sampler's data and not into them
+at once, since writing them would copy or split the whole matrix. The
+data take them in the next time `sampler$data` is read, the sampler is
+copied or its engine is rebuilt, so no data a caller is handed lacks
+them. A sampler saved before then carries such a column twice, once in
+its data and once beside them, and takes it in when its data are first
+read or its engine is rebuilt after the reload.
 
 The state object is opaque and engine-specific, and carries a format
 version and the package version that wrote it. A state loads only within
@@ -2101,14 +2131,14 @@ it for validity first. If the engine the cached pointer refers to is no
 longer live (typically after a
 [`load`](https://rdrr.io/r/base/load.html)), it transparently re-creates
 one from `control`, `model`, `data` and the stored `state`, reinstalls
-every recorded forest weight and any recorded active-row mask (see
+every forest weight and any active-row mask the sampler's data hold (see
 `reapplyForestWeights` below, since neither rides the saved state) so
 the replacement matches a freshly built engine, and only then replaces
 the cached pointer; a re-creation that fails leaves the sampler exactly
 as it was. `reapplyForestWeights(ptr)` re-installs every per-forest
-weight mirrored on the sampler onto a freshly (re-)created `ptr`, and
-`reapplyActiveRows(ptr)` the mirrored active-row mask; they are called
-only from `getPointer`, `setState` and `copy`, never directly.
+weight the sampler's data hold onto a freshly (re-)created `ptr`, and
+`reapplyActiveRows(ptr)` the active-row mask the data hold; they are
+called only from `getPointer`, `setState` and `copy`, never directly.
 
 `getPointer()` is the only R-level primitive for exchanging engine
 pointers with code that drives the engine directly through `dbarts.h`:
@@ -2161,16 +2191,16 @@ sampler's forests, and it is declined in all of them otherwise.
 
 Column names after a whole-matrix replacement: a transactional or forced
 whole-matrix `setPredictor(x, ...)` (`column` missing) carries column
-names onto the installed `sampler$data@x`. When `x` itself has column
-names they are matched to the sampler's, which it keeps, a name that is
-not the sampler's being refused, and a sampler with no column names
-takes `x`'s; when it does not (a bare matrix, or a vector reshaped
-through `dim`), the sampler's existing column names are kept instead.
-Either way, a later *by-name* column reference on that sampler -
+names onto the installed predictors. When `x` itself has column names
+they are matched to the sampler's, which it keeps, a name that is not
+the sampler's being refused, and a sampler with no column names takes
+`x`'s; when it does not (a bare matrix, or a vector reshaped through
+`dim`), the sampler's existing column names are kept instead. Either
+way, a later *by-name* column reference on that sampler -
 `setPredictor`'s own `column` argument given as a character string, or
 [`updatePredictorPerObservationJointly`](https://vdorie.github.io/dbarts/reference/updatePredictorPerObservationJointly.md)'s
-shared-column match - continues to resolve against
-`colnames(sampler$data@x)` as it did before the replacement.
+shared-column match - continues to resolve against the sampler's column
+names as it did before the replacement.
 
 ### Prior draws
 
@@ -2558,20 +2588,20 @@ column, as an unordered factor's is, and its `value` counts the levels
 from 1, as `as.integer(x)` does: `as.integer(x) <= value` is the
 observations that go left, and `levels(x)[floor(value)]` is the last
 level that goes left. What the sampler stores for an ordered factor
-counts levels from 0 (its level codes, its `data@cutPoints`, its
-`data@x`), so `value` is one more than the cut point stored. A
-categorical rule carries no data value (its `value` is `NA`) and its
-split is reported in the `directions` column instead. When the sampler
-has any categorical or ordered-factor predictors the result gains a
-`directions` column decoding each such rule into one `"L"`/`"R"`
-character per level, in level order (level `k` goes right when its
-character is `"R"`); ordinal rules and leaves are `NA`. When any
-predictor contains missing values the result gains a `missing` column
-giving the branch (`"L"`/`"R"`) each rule sends missing values down;
-rules on complete columns and leaves are `NA`. Under a `linear` leaf
-prior each leaf's `value` is its intercept and the result gains one
-`beta.<column>` column per designated covariate holding that leaf's
-slope on the internal standardized scale; internal nodes are `NA`.
+counts levels from 0 (its level codes and its `data@cutPoints`), so
+`value` is one more than the cut point stored. A categorical rule
+carries no data value (its `value` is `NA`) and its split is reported in
+the `directions` column instead. When the sampler has any categorical or
+ordered-factor predictors the result gains a `directions` column
+decoding each such rule into one `"L"`/`"R"` character per level, in
+level order (level `k` goes right when its character is `"R"`); ordinal
+rules and leaves are `NA`. When any predictor contains missing values
+the result gains a `missing` column giving the branch (`"L"`/`"R"`) each
+rule sends missing values down; rules on complete columns and leaves are
+`NA`. Under a `linear` leaf prior each leaf's `value` is its intercept
+and the result gains one `beta.<column>` column per designated covariate
+holding that leaf's slope on the internal standardized scale; internal
+nodes are `NA`.
 
 For `getSigmas`, a numeric vector of length equal to the number of
 chains, giving each chain's current residual standard deviation on the

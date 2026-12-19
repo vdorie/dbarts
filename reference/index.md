@@ -160,8 +160,6 @@ weights can change between draws, for use inside larger MCMC schemes.
 - [`dbartsDrawLatents()`](https://vdorie.github.io/dbarts/reference/dbartsAugmentation.md)
   [`dbartsWorkingResponse()`](https://vdorie.github.io/dbarts/reference/dbartsAugmentation.md)
   : Augmentation Draws For A Composed Sampler
-- [`extract(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/extract.dbartsSampler.md)
-  : Extract the Predictor Matrix From a Sampler
 - [`samplePriorPredictive()`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
   : Draw From The BART Prior
 - [`sparseFactor()`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)

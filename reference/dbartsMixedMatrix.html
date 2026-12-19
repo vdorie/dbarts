@@ -9,8 +9,8 @@
   x/y interface (and so dbarts's and bart's)
   returns one under the same condition and stores it in the resulting
   dbartsData object's x/x.test slot. A fit or sampler
-  made from a formula or a data frame holds one as its data@x
-  whether or not a column is sparse. The formula
+  made from a formula or a data frame holds its predictors in the engine's
+  layout, a container like this one wherever a column is sparse. The formula
   interface accepts a sparse column too, named like any other (including
   through .): a bare S4 column cannot survive
   model.frame, so it is lifted out of data first and
@@ -25,8 +25,8 @@
   x/y interface (and so dbarts's and bart's)
   returns one under the same condition and stores it in the resulting
   dbartsData object's x/x.test slot. A fit or sampler
-  made from a formula or a data frame holds one as its data@x
-  whether or not a column is sparse. The formula
+  made from a formula or a data frame holds its predictors in the engine's
+  layout, a container like this one wherever a column is sparse. The formula
   interface accepts a sparse column too, named like any other (including
   through .): a bare S4 column cannot survive
   model.frame, so it is lifted out of data first and
@@ -81,8 +81,8 @@
   x/y interface (and so <code><a href="dbarts.html">dbarts</a></code>'s and <code><a href="bart.html">bart</a></code>'s)
   returns one under the same condition and stores it in the resulting
   <code>dbartsData</code> object's <code>x</code>/<code>x.test</code> slot. A fit or sampler
-  made from a formula or a data frame holds one as its <code>data@x</code>
-  whether or not a column is sparse. The formula
+  made from a formula or a data frame holds its predictors in the engine's
+  layout, a container like this one wherever a column is sparse. The formula
   interface accepts a sparse column too, named like any other (including
   through <code>.</code>): a bare S4 column cannot survive
   <code><a href="https://rdrr.io/r/stats/model.frame.html" class="external-link">model.frame</a></code>, so it is lifted out of <code>data</code> first and

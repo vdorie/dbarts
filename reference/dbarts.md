@@ -522,11 +522,12 @@ dbarts(
   family's latents. The result is an ordinary `dbartsSampler`;
   per-forest fits and the per-forest amplitudes are read off the sampler
   rather than from the run's combined `train` channel. The columns of
-  each basis are stored on the sampler's data object, as `data@bases`,
-  named as `lm` would name them, on the rows `subset` and the
-  `na.action` keep, and survive a sampler's re-creation. Beside any
-  data, a sampler's data included, the list states the forests in full,
-  as
+  each basis are held as columns of the sampler's data,
+  `(basis.<label>)` in `model.frame(sampler$data)`, each forest under
+  its label, its coefficients named as `lm` would name them, on the rows
+  `subset` and the `na.action` keep, and survive a sampler's
+  re-creation. Beside any data, a sampler's data included, the list
+  states the forests in full, as
   [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
   reads it: a forest declaring no basis has none, a list of forests with
   no basis gives that many plain forests, and no list gives one forest;
@@ -814,8 +815,9 @@ dbarts(
   since an unordered categorical response is equally a candidate for
   several models. The response rides
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)'s
-  `counts` argument, and `data@y` is the derived trials vector; a data
-  object built from a factor or character response,
+  `counts` argument, and the response the sampler holds is the derived
+  trials vector, the count matrix's row sums; a data object built from a
+  factor or character response,
   `dbarts(dbartsData(x, f), family = "multinomial")`, is read as the
   one-hot matrix of its levels, as the factor given directly is; the
   per-category shift is an \\n \times K\\ matrix `offset` (entering the
@@ -1000,9 +1002,8 @@ for which a variety of methods exist.
 Data frame input is stored columnar: no \\n \times p\\ predictor matrix
 is retained. Code that previously reached into the sampler's stored data
 expecting a plain matrix should call
-[`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(sampler, "predictors")` -
-or `as.matrix` on it - to obtain the numeric predictor matrix, factor
-columns as their integer codes. See
+[`model.frame`](https://vdorie.github.io/dbarts/reference/model.frame.dbartsData.md)`(sampler$data)`,
+which returns the predictors as given, a factor as a factor. See
 [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
 for the column-type mapping (numeric, factor, sparse, and
 [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)).
@@ -1099,7 +1100,6 @@ A reference object of
 ## See also
 
 [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md),
-[`extract.dbartsSampler`](https://vdorie.github.io/dbarts/reference/extract.dbartsSampler.md),
 [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)
 
 ## References
