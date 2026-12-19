@@ -166,6 +166,7 @@ xbart <- function(
   control@keepTrainingFits <- FALSE
   control@updateState <- FALSE
   control@verbose <- FALSE
+  tryCatch(validObject(control), error = rethrowValidityError)
   # the seed is the sweep's own: it is read above as 'seed' and drives the
   # per-replication splits and the per-sampler seeds every cell sampler is
   # created under, each handed to a fresh copy of this control's @seed below.

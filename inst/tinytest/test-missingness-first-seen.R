@@ -229,6 +229,17 @@ for (route in list(duplicate, reloaded)) {
   expect_identical(seen(route), c(TRUE, FALSE, FALSE))
 }
 expect_identical(duplicate$run(0L, 5L), reloaded$run(0L, 5L))
+# so a test set may have a missing value there while the training column has
+# none, and the sampler is copied and reloaded with it
+duplicate$setTestPredictor(asked)
+duplicate$storeState()
+tested <- duplicate$copy()
+saveRDS(duplicate, path)
+retested <- readRDS(path)
+unlink(path)
+draws <- tested$run(0L, 5L)
+expect_true(all(is.finite(draws$test)))
+expect_identical(retested$run(0L, 5L), draws)
 # a sampler over a data handle, as xbart's folds are, takes the record with
 # its data object, here complete: the rules on a recorded column draw their
 # sides, and a view of some columns reads the record by the handle's

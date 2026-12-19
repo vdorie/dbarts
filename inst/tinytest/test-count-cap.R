@@ -177,3 +177,23 @@ expect_error(
 )
 expect_identical(dbarts:::dataCounts(multinomial$data), atTrialCap)
 multinomial$setResponse(atTrialCap)
+# the totals are read with the weights at creation, ahead of the chains' seeds:
+# a refusal leaves R's stream where it was
+set.seed(1)
+unmoved <- runif(1)
+set.seed(1)
+expect_error(
+  dbarts(
+    dbartsData(x, counts = atTrialCap, weights = rep(2, n)),
+    family = "multinomial",
+    control = dbartsControl(n.chains = 1L, n.threads = 1L),
+    n.trees = 5L
+  ),
+  refusal(
+    "sampler creation",
+    "multinomial",
+    "'weights' times the 'counts' row totals"
+  ),
+  fixed = TRUE
+)
+expect_identical(runif(1), unmoved)
