@@ -1391,7 +1391,7 @@ const Row rows[] = {
     Results results;
     edge.impl().run(0, 2, results);
     edge.base().setOffset(f.edgeOffset.data(), false);
-    std::int64_t before[2] = {edge.impl().latentStepCounts(0).steps,
+    std::uint64_t before[2] = {edge.impl().latentStepCounts(0).steps,
                              edge.impl().latentStepCounts(1).steps};
     edge.impl().run(0, 3, results);
     for (std::size_t c = 0; c < 2; ++c)

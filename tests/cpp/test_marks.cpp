@@ -143,7 +143,7 @@ template <typename S>
 bool sweepDrawsMarkedFresh(S& sampler, const std::vector<double>& mask) {
   const std::size_t numChains = sampler.numChains();
   std::vector<LatentStepCounts> before(numChains);
-  std::vector<std::int64_t> unmarked(numChains, 0);
+  std::vector<std::uint64_t> unmarked(numChains, 0);
   for (std::size_t c = 0; c < numChains; ++c) {
     before[c] = sampler.chain(c).latentStepCounts();
     const std::vector<std::uint8_t>& marks =

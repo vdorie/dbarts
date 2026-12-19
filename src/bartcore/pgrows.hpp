@@ -25,6 +25,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <external/random.h>
@@ -36,11 +37,11 @@ namespace bartcore {
 
 /// How a chain's Polya-Gamma rows were drawn, counted from the chain's start.
 struct LatentStepCounts {
-  std::int64_t steps = 0;      ///< by the accept-or-keep step
-  std::int64_t rejections = 0; ///< by one rejection draw of the whole shape
+  std::uint64_t steps = 0;      ///< by the accept-or-keep step
+  std::uint64_t rejections = 0; ///< by one rejection draw of the whole shape
   /// by the split, with a fraction's rejection draw
-  std::int64_t rejectionSplits = 0;
-  std::int64_t closeCalls = 0; ///< draws of any kind that kept the row's value
+  std::uint64_t rejectionSplits = 0;
+  std::uint64_t closeCalls = 0; ///< draws of any kind that kept the row's value
 
   LatentStepCounts& operator+=(const LatentStepCounts& other) {
     steps += other.steps;
@@ -51,13 +52,17 @@ struct LatentStepCounts {
   }
 };
 
-// 1e5 rows over 25,000 sweeps pass 2^31 draws, and long is 32 bits on Windows
+// 1e5 rows over 43,000 sweeps pass 2^32 draws, and long is 32 bits on Windows
 static_assert(
   sizeof(LatentStepCounts::steps) == 8 &&
     sizeof(LatentStepCounts::rejections) == 8 &&
     sizeof(LatentStepCounts::rejectionSplits) == 8 &&
-    sizeof(LatentStepCounts::closeCalls) == 8,
-  "the latent draw counts must be 64-bit"
+    sizeof(LatentStepCounts::closeCalls) == 8 &&
+    std::is_unsigned_v<decltype(LatentStepCounts::steps)> &&
+    std::is_unsigned_v<decltype(LatentStepCounts::rejections)> &&
+    std::is_unsigned_v<decltype(LatentStepCounts::rejectionSplits)> &&
+    std::is_unsigned_v<decltype(LatentStepCounts::closeCalls)>,
+  "the latent draw counts must be unsigned 64-bit"
 );
 
 /// What a row's draw did: drew a new value, kept the old one on a close

@@ -74,10 +74,10 @@ bool sameCounts(const LatentStepCounts& a, const LatentStepCounts& b) {
 
 LatentStepCounts
 countsOf(
-  std::int64_t steps,
-  std::int64_t rejections,
-  std::int64_t rejectionSplits,
-  std::int64_t closeCalls
+  std::uint64_t steps,
+  std::uint64_t rejections,
+  std::uint64_t rejectionSplits,
+  std::uint64_t closeCalls
 ) {
   LatentStepCounts counts;
   counts.steps = steps;
@@ -662,9 +662,9 @@ void testMovedShapeDrawsFresh() {
   long moved = 0, stayed = 0, movedStepped = 0, stayedStill = 0;
   for (int sweep = 0; sweep < 200; ++sweep) {
     const double r = nb.shape();
-    const std::int64_t steps = nb.polyaGammaRows()->counts().steps;
+    const std::uint64_t steps = nb.polyaGammaRows()->counts().steps;
     nb.refreshLatents(rng, fits.data(), 1.0);
-    const std::int64_t taken = nb.polyaGammaRows()->counts().steps - steps;
+    const std::uint64_t taken = nb.polyaGammaRows()->counts().steps - steps;
     if (nb.shape() != r) {
       ++moved;
       movedStepped += taken != 0;
@@ -959,8 +959,8 @@ struct BalancedData {
 /// Each sweep's steps on each chain, read at the next sweep's hook and after
 /// the run.
 struct SweepSteps {
-  std::int64_t last = 0;
-  std::vector<std::int64_t> steps;
+  std::uint64_t last = 0;
+  std::vector<std::uint64_t> steps;
   std::vector<bool> moved; // whether the hook before that sweep moved
 };
 
@@ -997,7 +997,7 @@ void testCollapsedMoveDrawsFresh() {
   SweepSteps seen;
   seen.last = sampler.chain(0).latentStepCounts().steps;
   auto body = [&](ChainView&, std::size_t c, std::size_t sweep, bool) {
-    std::int64_t now = sampler.chain(c).latentStepCounts().steps;
+    std::uint64_t now = sampler.chain(c).latentStepCounts().steps;
     if (sweep > 0)
       seen.steps.push_back(now - seen.last);
     seen.last = now;
@@ -1131,7 +1131,7 @@ void testLevelMoveOnTwoThreads() {
     seen[c].last = sampler.chain(c).latentStepCounts().steps;
   auto body = [&](ChainView& view, std::size_t c, std::size_t sweep, bool) {
     SweepSteps& s = seen[c];
-    std::int64_t now = sampler.chain(c).latentStepCounts().steps;
+    std::uint64_t now = sampler.chain(c).latentStepCounts().steps;
     if (sweep > 0) {
       s.steps.push_back(now - s.last);
       s.moved.push_back(movedLast[c]);
@@ -1331,7 +1331,7 @@ void testSetDataStartIsNotRead() {
       stateB.chains[0].latents[i] = 0.25 * std::max(c.weights[i], 1.0);
     check(a->setState(stateA, nullptr) && b->setState(stateB, nullptr),
           "pgrows: the twins' states in");
-    const std::int64_t stepsBefore = a->chain(0).latentStepCounts().steps;
+    const std::uint64_t stepsBefore = a->chain(0).latentStepCounts().steps;
     check(
       a->setData(data.x.data(), data.y.data(), samplerN, c.weights.data(),
                  nullptr, nullptr, 0) &&
@@ -1398,7 +1398,7 @@ void testLargeShapeDrop() {
   check(
     before.steps > 0 && large > 1e3 && dropped < 10.0 &&
       after.rejectionSplits - before.rejectionSplits == 1 &&
-      after.steps - before.steps == static_cast<std::int64_t>(samplerN) - 1 &&
+      after.steps - before.steps == static_cast<std::uint64_t>(samplerN) - 1 &&
       later.closeCalls == 0 && sampler->latents(0)[0] < 10.0,
     "pgrows: a fractional row whose shape drops from 40,000.5 to 0.5 is "
     "drawn fresh at the next sweep, with no close call"
@@ -1408,12 +1408,12 @@ void testLargeShapeDrop() {
 }
 
 /// The steps of each of \p sweeps one-sweep runs of \p sampler.
-std::vector<std::int64_t> stepsPerSweep(ConstantLeafSampler& sampler,
+std::vector<std::uint64_t> stepsPerSweep(ConstantLeafSampler& sampler,
                                         std::size_t sweeps) {
-  std::vector<std::int64_t> steps;
+  std::vector<std::uint64_t> steps;
   Results results;
   for (std::size_t s = 0; s < sweeps; ++s) {
-    const std::int64_t before = sampler.chain(0).latentStepCounts().steps;
+    const std::uint64_t before = sampler.chain(0).latentStepCounts().steps;
     sampler.run(1, 0, results);
     steps.push_back(sampler.chain(0).latentStepCounts().steps - before);
   }
@@ -1433,8 +1433,8 @@ void testFreshAfterChange() {
   const BalancedData data;
   std::vector<double> counts = cycled({1000}, samplerN);
   const std::vector<double> zeros(samplerN, 0.0);
-  const std::int64_t n = static_cast<std::int64_t>(samplerN);
-  const std::vector<std::int64_t> every(3, n), none(3, 0);
+  const std::uint64_t n = static_cast<std::uint64_t>(samplerN);
+  const std::vector<std::uint64_t> every(3, n), none(3, 0);
   ext_rng* rng = nullptr;
 
   auto sampler = balancedLogistic(data, counts, rng, 201u);
@@ -1461,7 +1461,7 @@ void testFreshAfterChange() {
   stepsPerSweep(*off, 2);
   counts[5] = 1000.0;
   off->setWeights(counts.data());
-  check(stepsPerSweep(*off, 2) == std::vector<std::int64_t>{n - 1, n},
+  check(stepsPerSweep(*off, 2) == std::vector<std::uint64_t>{n - 1, n},
         "pgrows: off, the sweep after a change draws the row it reached "
         "fresh and steps the rest");
   ext_rng_destroy(rng);
@@ -1497,7 +1497,7 @@ void testFreshAfterChange() {
   ConstantLeafSampler nb(data.x.data(), nbCounts.data(), samplerN, 2, nullptr,
                          nullptr, ResponseFamily::nbinom, 1.0, 3.0, 1.0,
                          options, &rng);
-  const std::vector<std::int64_t> nbSteps = stepsPerSweep(nb, 20);
+  const std::vector<std::uint64_t> nbSteps = stepsPerSweep(nb, 20);
   check(std::count(nbSteps.begin() + 1, nbSteps.end(), 0L) <
           static_cast<std::ptrdiff_t>(nbSteps.size()) - 1,
         "pgrows: a drawn negative-binomial shape is no change");

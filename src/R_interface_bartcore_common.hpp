@@ -9,7 +9,7 @@
 #include <atomic>     // atomic
 #include <cmath>      // isfinite
 #include <cstddef>    // size_t
-#include <cstdint>    // int32_t, int64_t
+#include <cstdint>    // int32_t, int64_t, uint64_t
 #include <exception>  // exception
 #include <functional> // function
 #include <memory>     // unique_ptr
@@ -817,11 +817,11 @@ extern std::atomic<int> interruptAfterPolls;
 void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler);
 
 /// The close calls of every chain of \p sampler since it started, summed.
-std::int64_t totalCloseCalls(const bartcore::SamplerBase& sampler);
+std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler);
 
 /// Attaches \p closeCalls to \p target as its "close.calls" attribute,
 /// absent when there were none; R warns from it (warnOnCloseCalls).
-void attachCloseCalls(SEXP target, std::int64_t closeCalls);
+void attachCloseCalls(SEXP target, std::uint64_t closeCalls);
 
 /// Attaches the last run's chains whose k grew without bound to \p target as
 /// its "k.diverged" attribute, a list of the chains counted from 1, the number

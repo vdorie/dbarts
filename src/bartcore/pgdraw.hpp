@@ -297,11 +297,11 @@ bool drawSplit(
 ) {
   // b - n is exact: below 2^52 n and b share an exponent or n is 0, and from
   // there b is whole
-  const std::int64_t n = static_cast<std::int64_t>(std::floor(b));
-  static_assert(sizeof n == 8, "a split's unit count runs to 2^63");
+  const std::uint64_t n = static_cast<std::uint64_t>(std::floor(b));
+  static_assert(sizeof n == 8, "a split's unit count runs to 2^64");
   const double phi = b - static_cast<double>(n);
   double sum = 0.0;
-  for (std::int64_t unit = 0; unit < n; ++unit) {
+  for (std::uint64_t unit = 0; unit < n; ++unit) {
     sum += ext_rng_simulatePolyaGamma(rng, psi);
     if (stop())
       return false;
