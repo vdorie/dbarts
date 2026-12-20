@@ -500,9 +500,6 @@ data
 #> Slot "written":
 #> NULL
 #> 
-#> Slot "testUsesRegularOffset":
-#> [1] NA
-#> 
 #> Slot "frame":
 #>             x g            y
 #> 1  0.16804153 a  0.177577428
@@ -602,7 +599,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55a6cbd31ef0>
+#> <environment: 0x55a9706393a8>
 #> 
 #> $weights
 #> NULL

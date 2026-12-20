@@ -456,12 +456,13 @@ nobs(object, ...)
   [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) evaluates
   them, and added to it, so `newdata` must then be a data frame carrying
   their data columns; every other name in them was fixed at its value
-  when fitting. An `offset` argument given as a plain vector for the
-  training rows applies only to a `newdata` of as many rows, as in `lm`;
-  on any other `newdata` `predict` refuses unless given an `offset`,
-  which takes its place. The same holds for `predict` on a `bartOrdinal`
-  fit, whose latent is shifted by the offset before the thresholds are
-  applied, and for
+  when fitting. An `offset` argument given as a vector that is not a
+  column of the data, `d$o` included, holds one value for each training
+  row and says nothing of other rows, however many there are, so
+  `predict` then stops and asks for an `offset` for `newdata`, which
+  takes its place. For the training rows themselves leave `newdata` out.
+  The same holds for `predict` on a `bartOrdinal` fit, whose latent is
+  shifted by the offset before the thresholds are applied, and for
   [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md).
 
   For `predict` on a `bartMultinomial` fit, the same name carries a
@@ -501,9 +502,11 @@ nobs(object, ...)
   out, each element a vector or an expression over the data (recorded as
   written, so `predict` can evaluate it on `newdata`). `offset.test`
   takes the same forms and defaults to `offset`, each element evaluated
-  on the test frame, or reused where the rows match, or refused asking
-  for `offset.test`. This differs from pscl's `hurdle`, where
-  `y ~ x + offset(log(t))` reaches both parts: here it reaches the
+  on the test frame; a plain vector holds only the training rows'
+  values, and `offset.test` is then asked for. An element left out of an
+  `offset.test` list takes its part's default, and one written as `NULL`
+  gives that part no test offset. This differs from pscl's `hurdle`,
+  where `y ~ x + offset(log(t))` reaches both parts: here it reaches the
   positive part only, and a zero-part offset is written
   `offset = list(zero = )`. `type = "prob"` carries the zero part's
   offset, `"bart"` (the link) the positive part's, and `"ev"` and
@@ -522,17 +525,20 @@ nobs(object, ...)
   the `offset` argument evaluated on `test`, as `predict` evaluates it
   on `newdata`, plus the formula's
   [`offset()`](https://rdrr.io/r/stats/offset.html) terms evaluated
-  there: a scalar is reused, `offset = log(exposure)` reads `test`'s
-  `exposure`, and a vector given for the training rows applies only to a
-  test set of as many rows, any other length refused by name rather than
-  silently recycled. Given explicitly, it is likewise a scalar or one
-  value per test row, a bare name is looked up in `test` before `data`,
-  and `offset` named in it is the argument's own value, the formula's
+  there: a single number applies to every row, and
+  `offset = log(exposure)` reads `test`'s `exposure`. A vector that is
+  not a column of the data, `d$o` included, holds one value for each
+  training row, however many rows `test` has, so the call stops and asks
+  for `offset.test`: give the values for the test rows, or write
+  `offset.test = offset` where they are the training rows.
+  `offset.test = NULL` is no test offset. Given explicitly, it is
+  likewise a scalar or one value per test row, a bare name is looked up
+  in `test` before `data`, and `offset` named in it is the argument's
+  own value, the formula's
   [`offset()`](https://rdrr.io/r/stats/offset.html) terms being
-  evaluated on `test` and added to it. See
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
-  ‘Test offset synchronization’ details for how a live sampler keeps the
-  two linked after fitting.
+  evaluated on `test` and added to it. A sampler kept from the fit
+  changes the two separately (see ‘Test offset after creation’ in
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
 - na.action:
 
@@ -774,32 +780,29 @@ nobs(object, ...)
   refused by name, since a common per-observation shift is the softmax's
   own null direction and is identically inert. `offset.test` takes an m
   x K numeric matrix for the m `test` rows, in the same column layout as
-  `offset`; omitted, it defaults to `offset` when the row counts match,
-  and an `offset` beside a `test` set of another length is refused by
-  name asking for `offset.test`. An explicit `offset.test = NULL` means
-  no test offset. A reused default is a copy taken at fit time: on a
-  kept sampler, neither `$setOffset` nor `$setCategoryOffset` moves it
-  (see [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
-  ‘Test offset synchronization’, which describes a directly built
-  sampler). A data frame is accepted for `offset` and `offset.test`
-  alike, and column names, when present, are matched to the category
-  levels (a permutation is reordered by name, other names are refused;
-  an unnamed count-matrix fit matches offset columns by position,
-  whatever names they carry), for `predict`'s `offset` as well. A flat
-  `offset.test` is refused like a flat `offset`, and a missing or
-  non-finite value is refused as in `offset`. `yhat.test` then carries
-  the test offset and equals `predict`'s replay at `test` given
-  `offset = offset.test`. `test` is supported: an `x.test` of the same
-  column structure as `x.train` reports the K-category softmax
-  probabilities on the held-out rows as `yhat.test`, shaped and
-  levels-named exactly like `yhat.train` (see ‘Value’). `keepTrees` is
-  supported too: it retains every one of the K forests' trees so
-  `predict` can replay them at new predictors afterward, reproducing
-  `yhat.test` bitwise when `newdata` matches the fit-time `test`;
-  without `keepTrees`, `predict` errors. A fit trained with an `offset`
-  replays as well, given `predict`'s `offset` at the new rows, and
-  refuses by name without it: no resident offset describes rows the fit
-  never saw. The per-forest leaf scale follows its own K-dependent
+  `offset`; an `offset` beside a `test` set needs one, since its rows
+  are the training rows. Write `offset.test = offset` where the test
+  rows are those rows; `offset.test = NULL` means no test offset. On a
+  kept sampler `$setCategoryOffset` leaves it alone, and
+  `$setCategoryTestOffset` changes it. A data frame is accepted for
+  `offset` and `offset.test` alike, and column names, when present, are
+  matched to the category levels (a permutation is reordered by name,
+  other names are refused; an unnamed count-matrix fit matches offset
+  columns by position, whatever names they carry), for `predict`'s
+  `offset` as well. A flat `offset.test` is refused like a flat
+  `offset`, and a missing or non-finite value is refused as in `offset`.
+  `yhat.test` then carries the test offset and equals `predict`'s replay
+  at `test` given `offset = offset.test`. `test` is supported: an
+  `x.test` of the same column structure as `x.train` reports the
+  K-category softmax probabilities on the held-out rows as `yhat.test`,
+  shaped and levels-named exactly like `yhat.train` (see ‘Value’).
+  `keepTrees` is supported too: it retains every one of the K forests'
+  trees so `predict` can replay them at new predictors afterward,
+  reproducing `yhat.test` bitwise when `newdata` matches the fit-time
+  `test`; without `keepTrees`, `predict` errors. A fit trained with an
+  `offset` replays as well, given `predict`'s `offset` at the new rows,
+  and refuses by name without it: no resident offset describes rows the
+  fit never saw. The per-forest leaf scale follows its own K-dependent
   calibration (the K = 2 scale is the logistic scale \\\pi\sqrt{3}\\
   divided by \\\sqrt{2}\\, for the identified pairwise log-odds); `k` is
   read from the usual leaf prior exactly as for any other family, but
@@ -2089,10 +2092,13 @@ leaves, see
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)),
 the warning that the rows in the likelihood leave nothing to read the
 response's scale from, so every row is used
-(`dbartsScaleFallbackWarning`; see the `weights` item), and the warning
-that a hazard fit's projected memory exceeds the machine's
+(`dbartsScaleFallbackWarning`; see the `weights` item), the warning that
+a hazard fit's projected memory exceeds the machine's
 (`dbartsMemoryWarning`; see
-[`dbartsFamilies`](https://vdorie.github.io/dbarts/reference/dbartsFamilies.md)).
+[`dbartsFamilies`](https://vdorie.github.io/dbarts/reference/dbartsFamilies.md)),
+and the warning that a sampler's `setOffset` left the test rows' offset
+where dbarts 0.9-x moved it (`dbartsTestOffsetKeptWarning`; see
+[`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)).
 Every other warning is an ordinary one, matched by its text.
 
 **Chains and `n.threads`.** Results never depend on the thread count: a
@@ -2698,7 +2704,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001299
+#> total seconds in loop: 0.001544
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
@@ -2735,7 +2741,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000647
+#> total seconds in loop: 0.000761
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2770,7 +2776,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001043
+#> total seconds in loop: 0.001122
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2824,7 +2830,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001488
+#> total seconds in loop: 0.001732
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

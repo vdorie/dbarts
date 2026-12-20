@@ -162,9 +162,9 @@ plot(
   Rows to average over in place of the fit's own, coded as
   [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md) codes
   them, a data frame in a formula fit. The fit's offset is evaluated on
-  them as `predict` evaluates it; an offset given as a plain vector
-  cannot be, unless `newdata` has as many rows, and is refused. The
-  default grid is taken from these rows.
+  them as `predict` evaluates it; an offset given as a vector that is
+  not a column of the data has no values for them, and is refused: write
+  it as a column of the data. The default grid is taken from these rows.
 
 - n.average.rows:
 

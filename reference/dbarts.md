@@ -191,14 +191,18 @@ dbarts(
   The equivalent of `offset` for test observations. By default the
   expression `offset` was given as is evaluated on `test`, as
   [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) evaluates it
-  on new data: a scalar is reused, and a vector given for the training
-  rows applies only to a test set of as many rows, any other length
-  refused. Given explicitly, it is a single number or one value per row
-  of `test`, any other length refused, and a bare name is looked up in
-  `test` before `data`. A formula's
-  [`offset()`](https://rdrr.io/r/stats/offset.html) terms are evaluated
-  on `test`, which must then be a data frame carrying their variables,
-  and added to it.
+  on new data: a single number applies to every row, and an expression
+  in columns of the data reads `test`'s. A vector that is not a column
+  of the data, `d$o` included, holds one value for each training row and
+  says nothing of other rows, however many there are, so a call with a
+  `test` then stops and asks for `offset.test`: give the values for the
+  test rows, or write `offset.test = offset` where they are the training
+  rows. `offset.test = NULL` is no test offset. Given explicitly, it is
+  a single number or one value per row of `test`, any other length
+  refused, and a bare name is looked up in `test` before `data`. A
+  formula's [`offset()`](https://rdrr.io/r/stats/offset.html) terms are
+  evaluated on `test`, which must then be a data frame carrying their
+  variables, and added to it.
 
 - verbose:
 
@@ -1015,15 +1019,16 @@ which returns the predictors as given, a factor as a factor. See
 for the column-type mapping (numeric, factor, sparse, and
 [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)).
 
-### Test offset synchronization
+### Test offset after creation
 
-When `offset.test` is left at its default and that evaluates to the
-training `offset` itself (a scalar, or a vector given for as many rows),
-the sampler links the two: the sampler's `setOffset` method re-derives
-`offset.test` from each new `offset` it is given. Calling the sampler's
-`setTestOffset` or `setTestPredictorAndOffset` methods breaks this link
-– `offset.test` is set independently from then on, and the link never
-re-forms, even if the two are later set to equal values.
+The default of `offset.test` gives the test offset its first value only,
+and so does `offset.test = offset`. From then on the two offsets are
+separate: the sampler's `setOffset` method changes the offset of the
+training rows, and `setTestOffset` or `setTestPredictorAndOffset` that
+of the test rows. In dbarts 0.9-x `setOffset` changed both where the
+test offset had been taken from `offset`; the first `setOffset` call of
+a session that would have done so warns that the test rows keep theirs
+(class `dbartsTestOffsetKeptWarning`).
 
 ### Response scaling
 

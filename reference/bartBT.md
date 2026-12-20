@@ -226,7 +226,12 @@ family(object, ...)
   \Phi(f(x) + \mathrm{binaryOffset})\\, allowing fits with probabilities
   shrunk towards values other than \\0.5\\. \\\Phi\\ is the link for the
   default probit family; a `family = "logistic"` fit uses `plogis`
-  instead, as noted in the value section below.
+  instead, as noted in the value section below. One number, or one value
+  for each row of `x.train`; a vector cannot be given with `x.test`,
+  whose rows it has no values for and which this function has no
+  argument for: use
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md), which
+  takes `offset` and `offset.test`.
 
 - weights:
 
@@ -492,15 +497,16 @@ family(object, ...)
   it carries its own name rather than that one's. `NULL` (the default,
   when missing) takes the fit's own offset: its `binaryOffset`, and the
   [`offset()`](https://rdrr.io/r/stats/offset.html) terms and `offset`
-  argument of a formula fit evaluated on `newdata`, a plain vector for
-  the training rows applying only to a `newdata` of as many rows. A
-  given `offset` is added to a `binaryOffset`. Refused, by name, with
-  `type = "forest"`: an offset shifts the recombination of the forests,
-  never any one forest's own total, so it belongs to the arithmetic
-  under ‘Value’ rather than to what comes back. On an amplitude-coupled
-  fit's combined arms (`type = "ev"`, `"ppd"`, `"bart"`) it is that
-  recombination, and enters the sum of trees before the family's link,
-  exactly as it does for a single forest.
+  argument of a formula fit evaluated on `newdata`. A vector that is not
+  a column of the data holds only the training rows' values, so
+  `predict` then stops and asks for an `offset`, which takes its place.
+  A given `offset` is added to a `binaryOffset` of one number. Refused,
+  by name, with `type = "forest"`: an offset shifts the recombination of
+  the forests, never any one forest's own total, so it belongs to the
+  arithmetic under ‘Value’ rather than to what comes back. On an
+  amplitude-coupled fit's combined arms (`type = "ev"`, `"ppd"`,
+  `"bart"`) it is that recombination, and enters the sum of trees before
+  the family's link, exactly as it does for a single forest.
 
 - sampleronly:
 
@@ -1499,7 +1505,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.151331
+#> total seconds in loop: 0.165261
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

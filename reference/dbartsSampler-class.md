@@ -639,8 +639,10 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 - offset:
 
   A numeric vector of length equal to that with which the sampler was
-  created, or `NULL`. If `offset.test` was set from `offset`, will
-  attempt to update that as well.
+  created, or `NULL`. `setOffset` changes the offset of the training
+  rows only; the test rows keep theirs, which `setTestOffset` changes
+  (see ‘Test offset after creation’ in
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
   For `setCategoryOffset`, a multinomial sampler's per-category shift
   instead: an \\n \times K\\ numeric matrix, or `NULL` to clear one. The
@@ -2153,7 +2155,9 @@ and nothing else.
 
 A response or an offset that compiled code sets through `dbarts.h` is in
 `data`, in a copy and in a save made after `storeState()`, as one set by
-`setResponse` or `setOffset` is.
+`setResponse` or `setOffset` is. A fixed residual standard deviation set
+through `dbarts.h` is in `model`, in a copy and in a save made after
+`storeState()` or after `model` is read, as one set by `setSigma` is.
 
 Through `dbarts.h` a compiled consumer may also register a sweep hook
 (`dbarts_sampler_setSweepHook`) that sets each chain's own offset and
