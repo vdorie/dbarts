@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -188,12 +189,20 @@ struct WarmRows {
   }
 };
 
-/// One sum a node of a tree, each kept in four banks by the lane a row falls
-/// in: with a single accumulator every add would wait for the last.
+/// What AddToLeaf sums over a node's rows: z, or w and w z.
+enum class LeafSum { response, weightAndResponse };
+
+/// The sums of each node of a tree that a kind takes, each kept in four banks
+/// by the lane a row falls in: with a single accumulator every add would wait
+/// for the last.
 ///
 /// The banks fix the order of summation and so are part of the draws. Row i of
 /// n falls in bank 0 among the first n % 4 rows and in bank (i - n % 4) % 4
 /// after them, whatever the build and the thread count.
+///
+/// A node's sums share one slot a bank, so a row finds its slot once for both:
+/// held apart, the compiler cannot tell that two banks have the same layout.
+template <LeafSum kind>
 class LeafBanks {
 public:
   static constexpr std::size_t count = 4;
@@ -201,51 +210,79 @@ public:
   /// Zeroes the sums of a tree of numNodes nodes.
   void reset(std::size_t numNodes) {
     numNodes_ = numNodes;
-    sums_.assign(count * numNodes, 0.0);
+    slots_.assign(count * numNodes, Slot{});
   }
 
   BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
-                                  double value) {
-    sums_[bank * numNodes_ + node] += value;
+                                  double response)
+    requires(kind == LeafSum::response)
+  {
+    slots_[bank * numNodes_ + node].response += response;
   }
 
-  /// A node's sum, ((b0 + b1) + b2) + b3: any other grouping is another draw.
-  double total(std::size_t node) const {
-    double sum = sums_[node];
-    for (std::size_t bank = 1; bank < count; ++bank)
-      sum += sums_[bank * numNodes_ + node];
-    return sum;
+  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
+                                  double weightedResponse, double weight)
+    requires(kind == LeafSum::weightAndResponse)
+  {
+    Slot& slot = slots_[bank * numNodes_ + node];
+    slot.response += weightedResponse;
+    slot.weight += weight;
+  }
+
+  /// A node's sum of z, or of w z, ((b0 + b1) + b2) + b3: any other grouping
+  /// is another draw.
+  double response(std::size_t node) const {
+    return total(node, &Slot::response);
+  }
+
+  /// A node's sum of w, in the same order.
+  double weight(std::size_t node) const
+    requires(kind == LeafSum::weightAndResponse)
+  {
+    return total(node, &Slot::weight);
   }
 
 private:
-  std::vector<double> sums_;
+  struct ResponseSlot {
+    double response = 0.0;
+  };
+  struct WeightedSlot {
+    double response = 0.0;
+    double weight = 0.0;
+  };
+  using Slot = std::conditional_t<kind == LeafSum::response, ResponseSlot,
+                                  WeightedSlot>;
+
+  double total(std::size_t node, double Slot::* sum) const {
+    double result = slots_[node].*sum;
+    for (std::size_t bank = 1; bank < count; ++bank)
+      result += slots_[bank * numNodes_ + node].*sum;
+    return result;
+  }
+
+  std::vector<Slot> slots_;
   std::size_t numNodes_ = 0;
 };
 
-/// What AddToLeaf sums over a node's rows: z, or w and w z.
-enum class LeafSum { response, weightAndResponse };
-
-/// Adds a row's value to the sums of the node it falls in. weights and weight
-/// are read for the weighted kind alone.
+/// Adds a row's value to the sums of the node it falls in. weights is read for
+/// the weighted kind alone.
 template <LeafSum kind>
 struct AddToLeaf {
-  static constexpr std::size_t batch = LeafBanks::count;
+  static constexpr std::size_t batch = LeafBanks<kind>::count;
 
   const std::uint32_t* leafOf;
   const double* weights;
-  LeafBanks& response;
-  LeafBanks& weight;
+  LeafBanks<kind>& banks;
 
   BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
                                          double value) const {
     const std::size_t node = leafOf[i];
     if constexpr (kind == LeafSum::response) {
-      response.add(lane, node, value);
+      banks.add(lane, node, value);
     } else {
       // read once: the compiler has to allow that the sums overwrite it
       const double w = weights[i];
-      response.add(lane, node, w * value);
-      weight.add(lane, node, w);
+      banks.add(lane, node, w * value, w);
     }
   }
 };

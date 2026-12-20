@@ -8639,8 +8639,8 @@ private:
       Tree& tree(forest.trees[t]);
       // before the passes' pointers are read: a call between them and the loop
       // has the compiler load the one row-to-leaf map twice a row
-      responseBanks_.reset(tree.nodes.size());
-      if (weighted) weightBanks_.reset(tree.nodes.size());
+      if (weighted) weightedBanks_.reset(tree.nodes.size());
+      else responseBanks_.reset(tree.nodes.size());
       const std::uint32_t* leafOf =
         forest.leafOf.data() + t * data_.numObservations;
 
@@ -8661,21 +8661,24 @@ private:
       if (weighted)
         rollPass(forest, t, forestY, warm, store,
                  AddToLeaf<LeafSum::weightAndResponse>{
-                   leafOf, forestWeights, responseBanks_, weightBanks_});
+                   leafOf, forestWeights, weightedBanks_});
       else
         rollPass(forest, t, forestY, warm, store,
-                 AddToLeaf<LeafSum::response>{leafOf, forestWeights,
-                                              responseBanks_, weightBanks_});
+                 AddToLeaf<LeafSum::response>{leafOf, nullptr,
+                                              responseBanks_});
 
       tree.bottomScratch.clear();
       tree.fillBottom(0, tree.bottomScratch);
       for (int32_t b : tree.bottomScratch) {
         Node& node(tree.at(b));
         const size_t slot = static_cast<size_t>(b);
-        node.sumWeights = weighted
-                            ? weightBanks_.total(slot)
-                            : static_cast<double>(node.numObservations());
-        node.sumWeightedResponse = responseBanks_.total(slot);
+        if (weighted) {
+          node.sumWeights = weightedBanks_.weight(slot);
+          node.sumWeightedResponse = weightedBanks_.response(slot);
+        } else {
+          node.sumWeights = static_cast<double>(node.numObservations());
+          node.sumWeightedResponse = responseBanks_.response(slot);
+        }
       }
       ++fusedSuffstatRuns_;
       return true;
@@ -10467,11 +10470,12 @@ private:
   // forests borrow it through routeTestRows.
   misc_mt_manager_t testFitPool_ = nullptr;
 
-  // The fused roll's sums by node, the weights' used by a weighted pass alone.
-  // They grow to the largest tree this chain has swept and then stop
-  // allocating. Chain-owned mutable scratch: safe only because a chain's sweep
-  // is sequential, and any in-chain parallelism has to privatize them.
-  LeafBanks responseBanks_, weightBanks_;
+  // The fused roll's sums by node, one set a kind of pass. They grow to the
+  // largest tree this chain has swept and then stop allocating. Chain-owned
+  // mutable scratch: safe only because a chain's sweep is sequential, and any
+  // in-chain parallelism has to privatize them.
+  LeafBanks<LeafSum::response> responseBanks_;
+  LeafBanks<LeafSum::weightAndResponse> weightedBanks_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

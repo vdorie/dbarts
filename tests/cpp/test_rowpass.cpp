@@ -120,12 +120,13 @@ void testLeafSums(std::size_t n, const char* type) {
   const ResponseLess value{
     rows.y.data(), rows.total.data(),
     GatheredFit{rows.mu.data(), rows.leafOf.data(), numNodes}};
-  LeafBanks response, weight;
-  auto expectSums = [&](const LeafBanks& banks,
-                        const std::vector<double>& terms, const char* of) {
+  LeafBanks<LeafSum::response> response;
+  LeafBanks<LeafSum::weightAndResponse> weighted;
+  auto expectSums = [&](auto total, const std::vector<double>& terms,
+                        const char* of) {
     bool same = true;
     for (std::size_t j = 0; j < numNodes; ++j)
-      same &= banks.total(j) == sumByBank(terms, rows.leafOf, j);
+      same &= total(j) == sumByBank(terms, rows.leafOf, j);
     std::snprintf(what, sizeof what, "%s, n = %zu: %s by node", type, n, of);
     check(same, what);
   };
@@ -134,17 +135,18 @@ void testLeafSums(std::size_t n, const char* type) {
   response.reset(numNodes);
   forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
                      AddToLeaf<LeafSum::response>{rows.leafOf.data(), nullptr,
-                                                  response, weight});
-  expectSums(response, values, "sum z");
+                                                  response});
+  expectSums([&](std::size_t j) { return response.response(j); }, values,
+             "sum z");
 
-  response.reset(numNodes);
-  weight.reset(numNodes);
+  weighted.reset(numNodes);
   forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
                      AddToLeaf<LeafSum::weightAndResponse>{
-                       rows.leafOf.data(), rows.weights.data(), response,
-                       weight});
-  expectSums(response, products, "sum w z");
-  expectSums(weight, rows.weights, "sum w");
+                       rows.leafOf.data(), rows.weights.data(), weighted});
+  expectSums([&](std::size_t j) { return weighted.response(j); }, products,
+             "sum w z");
+  expectSums([&](std::size_t j) { return weighted.weight(j); }, rows.weights,
+             "sum w");
 
   bool stored = true;
   for (std::size_t i = 0; i < n; ++i)
@@ -251,23 +253,24 @@ void testFloatRows() {
   const std::vector<double> y(n, 1.0 / 3.0), zeros(n, 0.0), ones(n, 1.0);
   const std::vector<std::uint32_t> leafOf(n, 0);
   std::vector<float> out(n);
-  LeafBanks response, weight;
+  LeafBanks<LeafSum::response> response;
+  LeafBanks<LeafSum::weightAndResponse> weighted;
   response.reset(1);
-  weight.reset(1);
+  weighted.reset(1);
   const double held = static_cast<double>(1.0f / 3.0f);
   const ResponseLess value{y.data(), zeros.data(), DenseFit{zeros.data()}};
   forEachRow<float>(n, value, StoreRow{out.data()},
                     AddToLeaf<LeafSum::response>{leafOf.data(), nullptr,
-                                                 response, weight});
-  check(response.total(0) == static_cast<double>(n) * held,
+                                                 response});
+  check(response.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum z is n times the stored value");
-  response.reset(1);
   forEachRow<float>(n, value, StoreRow{out.data()},
                     AddToLeaf<LeafSum::weightAndResponse>{
-                      leafOf.data(), ones.data(), response, weight});
-  check(response.total(0) == static_cast<double>(n) * held,
+                      leafOf.data(), ones.data(), weighted});
+  check(weighted.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum w z is n times the stored value");
-  check(sumRows(out.data(), nullptr, n, nullptr).response == response.total(0),
+  check(sumRows(out.data(), nullptr, n, nullptr).response ==
+          response.response(0),
         "tied float rows: a later read of the rows gives the same sum");
 
   std::vector<float> large(10, 1.0f);
@@ -281,15 +284,28 @@ void testFloatRows() {
 /// that order each small term rounds away, while a pairwise grouping adds the
 /// small ones first and returns 1 + 2.2e-16.
 void testBankOrder() {
-  LeafBanks banks;
+  LeafBanks<LeafSum::response> banks;
   banks.reset(2);
   banks.add(0, 1, 1.0);
-  for (std::size_t bank = 1; bank < LeafBanks::count; ++bank)
+  for (std::size_t bank = 1; bank < banks.count; ++bank)
     banks.add(bank, 1, 1e-16);
-  check(banks.total(1) == 1.0, "a node's banks combine left to right");
-  check(banks.total(0) == 0.0, "a node's banks are its own");
+  check(banks.response(1) == 1.0, "a node's banks combine left to right");
+  check(banks.response(0) == 0.0, "a node's banks are its own");
   banks.reset(3);
-  check(banks.total(1) == 0.0, "reset zeroes the banks");
+  check(banks.response(1) == 0.0, "reset zeroes the banks");
+
+  LeafBanks<LeafSum::weightAndResponse> weighted;
+  weighted.reset(2);
+  weighted.add(0, 1, 1.0, 2.0);
+  for (std::size_t bank = 1; bank < weighted.count; ++bank)
+    weighted.add(bank, 1, 1e-16, 2e-16);
+  check(weighted.response(1) == 1.0 && weighted.weight(1) == 2.0,
+        "a node's two sums combine left to right");
+  check(weighted.response(0) == 0.0 && weighted.weight(0) == 0.0,
+        "a node's two sums are its own");
+  weighted.reset(3);
+  check(weighted.response(1) == 0.0 && weighted.weight(1) == 0.0,
+        "reset zeroes both sums");
 }
 
 }  // namespace
