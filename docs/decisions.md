@@ -9629,6 +9629,12 @@ The rule: a record sits on the object it describes, under base R's name where ba
 See also: [dec-B676], [dec-B678], [dec-B686], [dec-B761], [dec-B967], [dec-A616].
 Record: board item standin-attributes-two-only; scratch/close-out-2026-12-19/rulings.md. Marked: ruled by the maintainer, 2026-12-19. [dec-B978]
 
+**dbartsDrawLatents and dbartsWorkingResponse take a weight of 0: the row's latent is 0**
+Both functions, new in 1.0-0 and for people who write their own sampler, refuse a weight of 0 ("'weights' are observation counts: they must be positive"), where `bart()`, a sampler and `glm` take it as the row being out (dec-B570, which is about fits). A latent of weight w has shape w, so at 0 its distribution is the single value 0, and the row has no weight in the caller's regression; the working response is w (y - 1/2) / latent - offset, 0 / 0 there. Base R's `rgamma(shape = 0)` and `rbinom(size = 0)` give 0, and `glm` a finite working response at a prior weight of 0. Shown: (a) keep refusing (dec-A617 call 11); (b) take it, a latent of 0 and a finite working response, recommended; (c) take it and return NaN. The maintainer, 2026-12-19: "(b)".
+The rule: (b). The latent of such a row is 0, drawn without a random number, and its working response is minus the offset, the number the formula gives with any positive latent. Rejects dec-A617 call 11's refusal. The call's other half stands as ruled before: the cap of one million per count stays (dec-B378) until the samplers' goes (dec-B740, slice S5), and goes with it. The alternatives were (a) and (c). The cost is an estimated 20 to 30 lines with tests and a help sentence, in both functions; a caller who divides by the latent gets Inf at that row. Goes on the approximate-draws branch before it merges. Not built.
+See also: [dec-B378], [dec-B568], [dec-B570], [dec-B740], [dec-A617].
+Record: board item draw-latents-zero-weight; scratch/close-out-2026-12-19/rulings.md. Marked: ruled by the maintainer, 2026-12-19. [dec-B979]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
