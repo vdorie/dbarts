@@ -2172,9 +2172,12 @@ dec-B980, with the choice it left open. Each Polya-Gamma chain holds one history
 ([`LatentHistory`](../../src/bartcore/combiner.hpp)): undrawn until its first sweep has drawn the latents, unchanged
 from then on, changed once a row is marked between two sweeps. The state records it as the chain block
 `latents.changed`, absent where undrawn and in a state stored before the block, and counts a change made since the last
-sweep. A sampler that has run no sweep takes the state's history
-([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in one that has, an install is a change, as before, and
-marks every row. An install that has to move a tree is a change too, the latents having been drawn at other fits.
+sweep. A chain whose history is undrawn, as a new sampler's is until its first sweep or its first install, takes the
+state's history ([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in any other an install is a change, as
+before, and marks every row. So `setState` is a change on a live sampler and the same on its copy or reload, which
+hold a state of their own, and every re-creation of an engine (a copy, a reload, a rebuild) still continues, since it
+installs into a new one. An install that has to move a tree is a change too, the latents having been drawn at other
+fits.
 
 The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
 before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
@@ -2193,8 +2196,8 @@ the maintainer asked for, one idea a sentence, and the item `freshLatentsAfterCh
 `?dbartsControl` uses its words. Four sentences of it were corrected against the code: a setter
 draws no latents, though it can draw a side for missing values; rows out since before the first run come in without a
 change only by clearing the mask, a mask that leaves a row out marking it; only a logistic or binomial sampler draws
-every row fresh with its leaf scale, an nbinom one doing so when r moves; and setData keeps a logistic or nbinom row's
-latent where the number of rows is unchanged, which the page had contradicted elsewhere.
+every row fresh with its leaf scale, an nbinom one doing so when r moves; and setData keeps a logistic, binomial or
+nbinom row's latent where the number of rows is unchanged, which the page had contradicted elsewhere.
 
 ### The latent loop at small counts
 
@@ -2204,12 +2207,29 @@ the step. Callgrind puts it in the loop around the unit draws, not in the draws:
 draws are the same.
 
 [`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp) now sums a row's units at once where the rule's answer can only
-be the whole split (`isUnitSum`: a whole shape up to the step's floor and a log-odds below the rejection draw's region),
-and the rule's cases stand out of line behind it. The rest is inlined in both families' loops, by attribute since clang
-and gcc each otherwise keep a call: 93 instructions. The test reads the row's own shape at its own draw, so it needs
-nothing kept when weights, trials, the count response or r change. The alternative was a decision for the whole fit,
-kept when the shapes are set and read once a sweep; it could save the 1 ns a row left on x86, and every route that moves
-a shape would have to keep it.
+be the whole split (`isUnitSum`: a whole shape up to the step's floor and a log-odds below the rejection draw's region,
+or a shape of 0, the empty sum), and the rule's cases stand out of line behind it. The rest is inlined in both
+families' loops: 93 instructions. Clang keeps `draw` out of line without its attribute; gcc 13 inlines it and
+`drawUnits` without either, but with `draw` forced in keeps `drawUnits` out of line (121 instructions a row), so both
+carry one. The test reads the row's own shape at its own draw, so it needs nothing kept when weights, trials, the count
+response or r change. The alternative was a decision for the whole fit, kept when the shapes are set and read once a
+sweep; it could save the 1 ns a row left on x86, and every route that moves a shape would have to keep it.
 
-Whole sweeps at 50 trees on arm64, the median ratio to main over eight rounds: logistic 1.04 to 1.06 before and 1.00 to
-1.01 after; binomial and nbinom 1.01 to 1.02 before and 1.00 after, within main's own spread.
+Whole sweeps at 50 trees, the median ratio to main over eight alternating rounds at 200, 5,000 and 100,000 rows. On
+arm64, logistic 1.042 to 1.072 before and 1.001 to 1.018 after, binomial 1.014 to 1.018 before and 0.996 to 1.002
+after, nbinom 1.007 to 1.013 before and 0.986 to 1.000 after, every one after within main's own spread (1.03 to 1.06).
+On x86 the after ratios are 1.001 to 1.011, the largest past main's spread by 0.1 to 0.3 percent (binomial and nbinom
+at 100,000 rows, logistic at 5,000), where callgrind counts the binomial sweep at fewer instructions than main's.
+
+### The engine review's fixes
+
+An install counts as a change wherever the chain's history is past undrawn, as it did before the review round: an
+interim rule that let a sampler which had not swept continue from every state given to it made a copy or a reload
+treat `setState` as no change where the original counted one. The tests that encoded the interim rule now install
+once, or give `setState` to both the sampler and its continuation. `latentsCanStep` is one body on the response base,
+read through each family's `polyaGammaShape`. A row of shape 0 is the empty sum under every method and at any
+log-odds, so `dbartsDrawLatents` gives a weight of 0 no case of its own. `dbartsWorkingResponse` refuses a count over
+the cap because it takes the counts `dbartsDrawLatents` takes. The help's cost figure is now measured: a whole sweep,
+after one change, in a logistic sampler of 200 rows and 5 trees on arm64, 2.4 to 6 times as long with fresh draws on
+as off at a shape of 3,000 (four seeds) and 7 to 75 times at 30,000 (three); the spread is how often the leaf scale's
+move happened to draw every row fresh.

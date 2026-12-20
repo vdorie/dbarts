@@ -15,7 +15,7 @@ nothing else, and installing one should leave the model alone.
 | trees, leaf values, a linear leaf's slopes, a gp leaf's fits | the forest | state | installed |
 | saved draws (the six `saved.*` blocks) | the kept trees `predict` replays | state | installed; from a store of another size, the newest that fit ([install-surface.md](install-surface.md)) |
 | latents, ordinal thresholds | the augmentation variables | state | installed |
-| `latents.changed`, `marked.rows` (logistic, binomial and nbinom) | whether the sampler was changed between sweeps, and the rows owed a fresh latent ([approximate-draws.md](approximate-draws.md)) | state | taken by a sampler that has run no sweep; in any other the install is itself a change |
+| `latents.changed`, `marked.rows` (logistic, binomial and nbinom) | whether the sampler was changed between sweeps, and the rows owed a fresh latent ([approximate-draws.md](approximate-draws.md)) | state | taken by a chain whose history is undrawn (a new engine, before its first sweep or install); in any other the install is itself a change |
 | DART split weights and delay counter | the split prior's current draw | state | installed |
 | the generator | the random stream | state | installed |
 | variance-forest trees, live and saved | the scale surface | state | installed |
