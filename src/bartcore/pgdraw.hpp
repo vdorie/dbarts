@@ -289,10 +289,9 @@ FreshDraw drawRejection(
 }
 
 /// n units of PG(1, psi), their sum in \p sum and stop() polled after each.
-/// False, with \p sum short, once stop() asks to stop. Inlined in its callers:
-/// most rows are one unit.
+/// False, with \p sum short, once stop() asks to stop.
 template <class Stop>
-[[gnu::always_inline]] inline bool drawUnits(
+inline bool drawUnits(
   std::uint64_t n,
   double psi,
   ext_rng* rng,

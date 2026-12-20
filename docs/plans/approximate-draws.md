@@ -2209,17 +2209,16 @@ draws are the same.
 [`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp) now sums a row's units at once where the rule's answer can only
 be the whole split (`isUnitSum`: a whole shape up to the step's floor and a log-odds below the rejection draw's region,
 or a shape of 0, the empty sum), and the rule's cases stand out of line behind it. The rest is inlined in both
-families' loops: 93 instructions. Clang keeps `draw` out of line without its attribute; gcc 13 inlines it and
-`drawUnits` without either, but with `draw` forced in keeps `drawUnits` out of line (121 instructions a row), so both
-carry one. The test reads the row's own shape at its own draw, so it needs nothing kept when weights, trials, the count
+families' loops: 93 instructions. `draw` carries `always_inline`, since clang otherwise keeps it out of line; gcc 13
+inlines it without one, and both compilers inline `drawUnits` without one. The test reads the row's own shape at its own draw, so it needs nothing kept when weights, trials, the count
 response or r change. The alternative was a decision for the whole fit, kept when the shapes are set and read once a
 sweep; it could save the 1 ns a row left on x86, and every route that moves a shape would have to keep it.
 
 Whole sweeps at 50 trees, the median ratio to main over eight alternating rounds at 200, 5,000 and 100,000 rows. On
 arm64, logistic 1.042 to 1.072 before and 1.001 to 1.018 after, binomial 1.014 to 1.018 before and 0.996 to 1.002
 after, nbinom 1.007 to 1.013 before and 0.986 to 1.000 after, every one after within main's own spread (1.03 to 1.06).
-On x86 the after ratios are 1.001 to 1.011, the largest past main's spread by 0.1 to 0.3 percent (binomial and nbinom
-at 100,000 rows, logistic at 5,000), where callgrind counts the binomial sweep at fewer instructions than main's.
+On x86, at the engine review's fixes, 0.997 to 1.005, every one within main's own spread (1.002 to 1.022); callgrind
+counts the binomial sweep at fewer instructions than main's.
 
 ### The engine review's fixes
 
