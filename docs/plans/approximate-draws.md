@@ -2195,3 +2195,21 @@ draws no latents, though it can draw a side for missing values; rows out since b
 change only by clearing the mask, a mask that leaves a row out marking it; only a logistic or binomial sampler draws
 every row fresh with its leaf scale, an nbinom one doing so when r moves; and setData keeps a logistic or nbinom row's
 latent where the number of rows is unchanged, which the page had contradicted elsewhere.
+
+### The latent loop at small counts
+
+A logistic sweep was 2 to 4 percent slower than main's, about 14 ns a row on arm64, though no row of such a fit reaches
+the step. Callgrind puts it in the loop around the unit draws, not in the draws: 230 instructions a row against main's
+55, spent asking the rule for the row's case and entering the split, two calls a row, where main drew the unit. The
+draws are the same.
+
+[`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp) now sums a row's units at once where the rule's answer can only
+be the whole split (`isUnitSum`: a whole shape up to the step's floor and a log-odds below the rejection draw's region),
+and the rule's cases stand out of line behind it. The rest is inlined in both families' loops, by attribute since clang
+and gcc each otherwise keep a call: 93 instructions. The test reads the row's own shape at its own draw, so it needs
+nothing kept when weights, trials, the count response or r change. The alternative was a decision for the whole fit,
+kept when the shapes are set and read once a sweep; it could save the 1 ns a row left on x86, and every route that moves
+a shape would have to keep it.
+
+Whole sweeps at 50 trees on arm64, the median ratio to main over eight rounds: logistic 1.04 to 1.06 before and 1.00 to
+1.01 after; binomial and nbinom 1.01 to 1.02 before and 1.00 after, within main's own spread.

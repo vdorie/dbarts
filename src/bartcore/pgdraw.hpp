@@ -288,6 +288,26 @@ FreshDraw drawRejection(
   }
 }
 
+/// n units of PG(1, psi), their sum in \p sum and stop() polled after each.
+/// False, with \p sum short, once stop() asks to stop. Inlined in its callers:
+/// most rows are one unit.
+template <class Stop>
+[[gnu::always_inline]] inline bool drawUnits(
+  std::uint64_t n,
+  double psi,
+  ext_rng* rng,
+  Stop&& stop,
+  double& sum
+) {
+  sum = 0.0;
+  for (std::uint64_t unit = 0; unit < n; ++unit) {
+    sum += ext_rng_simulatePolyaGamma(rng, psi);
+    if (stop())
+      return false;
+  }
+  return true;
+}
+
 /// The split's draw of PG(b, psi), 0 < b < 2^63 with fl(phi |psi|) < 2^222 for
 /// the fraction phi (the rejection draw's range): n = floor(b) units of PG(1,
 /// psi), stop() polled after each, then where phi = b - n > 0 the rejection
@@ -311,12 +331,9 @@ bool drawSplit(
   const std::uint64_t n = static_cast<std::uint64_t>(std::floor(b));
   static_assert(sizeof n == 8, "a split's unit count runs to 2^64");
   const double phi = b - static_cast<double>(n);
-  double sum = 0.0;
-  for (std::uint64_t unit = 0; unit < n; ++unit) {
-    sum += ext_rng_simulatePolyaGamma(rng, psi);
-    if (stop())
-      return false;
-  }
+  double sum;
+  if (!drawUnits(n, psi, rng, stop, sum))
+    return false;
   out = FreshDraw{};
   out.omega = sum;
   if (phi > 0.0) {

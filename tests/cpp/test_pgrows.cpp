@@ -1,7 +1,8 @@
 // The per-row Polya-Gamma draw (pgrows.hpp) and the loops that call it:
 //
 // - PolyaGammaRows alone: the case each row takes under the rule and under
-//   each forced method, what each case counts and charges to the poll, the
+//   each forced method, the unit sum drawn ahead of the rule where the rule
+//   would give it, what each case counts and charges to the poll, the
 //   forced rejection draw's refusal past four mean tries, a close call
 //   keeping the row's value, a stop leaving the row and the counts as they
 //   were, and the test settings' lazy step;
@@ -235,6 +236,69 @@ void testRuleCases() {
   ext_rng_destroy(rng);
   ext_rng_destroy(hand);
   printf("ok: pgrows, the rule's cases\n");
+}
+
+/// draw() sums a row's units without asking the rule where the rule's answer
+/// is the whole split: on a grid across the edges of that shortcut, shapes
+/// about 1 and the step's floor and log-odds about the rejection draw's, each
+/// row takes the case selectLatentDraw gives it, and a split is drawSplit's,
+/// bitwise and charge for charge.
+void testUnitSumEdges() {
+  const double below = std::nextafter(pg::kNoRejectionAbsPsi, 0.0);
+  bool cases = true, splits = true;
+  int numSplits = 0, numOthers = 0;
+  for (double b : {0.5, 1.0, 1.5, 2.0, 191.5, 192.0, 193.0, 196.0, 256.0})
+    for (double psi :
+         {0.0, -2.0, below, -below, pg::kNoRejectionAbsPsi, -5.0, 12.0})
+      for (bool marked : {false, true}) {
+        ext_rng* rng = seeded(15u);
+        ext_rng* hand = seeded(15u);
+        PolyaGammaRows rows;
+        TallyPoll poll, handPoll;
+        double omega = 0.25 * b;
+        pg::FreshDraw split;
+        const pg::LatentDraw answer =
+          pg::selectLatentDraw(b, psi, marked, pg::stepCostsLess);
+        const bool isSplit = answer == pg::LatentDraw::split;
+        if (isSplit) {
+          pg::ExtRngWordSource words{hand};
+          pg::drawSplit(
+            b,
+            psi,
+            omega,
+            hand,
+            words,
+            [&handPoll] { return handPoll.charge(1); },
+            0.0,
+            split
+          );
+          if (split.tries > 0) handPoll.charge(split.tries);
+        }
+        drawOne(rows, rng, poll, b, psi, marked, omega);
+        cases = cases &&
+                sameCounts(
+                  rows.counts(),
+                  countsOf(
+                    answer == pg::LatentDraw::step,
+                    answer == pg::LatentDraw::rejection,
+                    isSplit && b != std::floor(b),
+                    0
+                  )
+                );
+        if (isSplit)
+          splits = splits && sameBits(omega, split.omega) &&
+                   sameStream(rng, hand) && poll.calls == handPoll.calls &&
+                   poll.charged == handPoll.charged;
+        ++(isSplit ? numSplits : numOthers);
+        ext_rng_destroy(rng);
+        ext_rng_destroy(hand);
+      }
+  check(
+    cases && numSplits > 0 && numOthers > 0,
+    "pgrows: each row takes the case the rule gives it"
+  );
+  check(splits, "pgrows: a split row is the split, bitwise, charged as it is");
+  printf("ok: pgrows, the edges of the unit sum\n");
 }
 
 /// The forced methods: the split at every finite row, bitwise the units
@@ -1739,6 +1803,7 @@ void testCanceledSweepIsNoChange() {
 void runPgrowsTests() {
   printf("pgrows tests\n");
   testRuleCases();
+  testUnitSumEdges();
   testForcedMethods();
   testCloseCallsAndStops();
   testDrawFresh();

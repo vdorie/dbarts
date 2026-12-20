@@ -129,7 +129,101 @@ public:
   /// Throws LatentDrawRefused for a forced rejection draw past
   /// kForcedRejectionLogTries.
   template <class Poll>
-  RowDraw draw(
+  [[gnu::always_inline]] RowDraw draw(
+    std::size_t row,
+    double b,
+    double psi,
+    bool marked,
+    ext_rng* rng,
+    Poll& poll,
+    double& omega
+  ) {
+    if (!isUnitSum(b, psi))
+      return drawByCase(row, b, psi, marked, rng, poll, omega);
+    double sum;
+    if (!pgdensity::drawUnits(
+          static_cast<std::uint64_t>(static_cast<std::int64_t>(b)),
+          psi,
+          rng,
+          [&poll]() { return poll.charge(1); },
+          sum
+        ))
+      return RowDraw::stopped;
+    omega = sum;
+    return RowDraw::drawn;
+  }
+
+  /// Draws one PG(\p b, \p psi), b > 0, into \p omega for a caller that holds
+  /// no row and no earlier value: as draw() draws a marked row, and again
+  /// after a close call, each one counted. False where \p poll stops it.
+  template <class Poll>
+  bool
+  drawFresh(double b, double psi, ext_rng* rng, Poll& poll, double& omega) {
+    RowDraw drawn;
+    do {
+      omega = 0.25 * b;
+      drawn = draw(0, b, psi, true, rng, poll, omega);
+    } while (drawn == RowDraw::closeCall);
+    return drawn == RowDraw::drawn;
+  }
+
+  /// How the rows were drawn since this object was made.
+  const LatentStepCounts& counts() const { return counts_; }
+
+  /// Whether a row of shape \p b takes the step at some log-odds, its draw
+  /// then reading its mark.
+  bool canStep(double b) const {
+    return method_ == LatentMethod::step ||
+           (method_ == LatentMethod::rule &&
+            test_.regionScale * b > pgdensity::kStepShapeFloor);
+  }
+
+  /// The method the rows are drawn by: the rule unless a test forces one.
+  LatentMethod method() const { return method_; }
+  /// Forces \p method on every later draw, or restores the rule.
+  void setMethod(LatentMethod method) {
+    method_ = method;
+    boundUnitSum();
+  }
+
+  /// Replaces the test-only settings; the defaults are every fit's.
+  void setTestSettings(const LatentTestSettings& settings) {
+    test_ = settings;
+    boundUnitSum();
+  }
+
+private:
+  /// The step's charge to the poll, in unit draws: a step takes about 40 to
+  /// 120 us where the rule takes it, a unit about 0.17 us.
+  static constexpr long kStepPollCharge = 512;
+
+  struct StepState {
+    pgdensity::Proposal proposal;
+    pgdensity::StepWorkspace workspace;
+  };
+
+  /// Whether a row's draw is the unit sum whatever its mark: under the rule, at
+  /// a whole shape the step never takes and a log-odds whose size is below the
+  /// rejection draw's region at any shape from 1. Every row of a fit without
+  /// large counts passes but those at extreme log-odds, so draw() settles it
+  /// ahead of select(), whose answer there would be the split. The cast stands
+  /// in for a floor, which baseline x86-64 has no instruction for.
+  bool isUnitSum(double b, double psi) const {
+    return std::fabs(psi) < pgdensity::kNoRejectionAbsPsi &&
+           b <= unitSumShape_ &&
+           b == static_cast<double>(static_cast<std::int64_t>(b));
+  }
+  /// Restates unitSumShape_ under the method and the region scale.
+  void boundUnitSum() {
+    unitSumShape_ = method_ == LatentMethod::rule
+                      ? pgdensity::kStepShapeFloor / test_.regionScale
+                      : 0.0;
+  }
+
+  /// draw() at a row isUnitSum() turns away, kept out of line: draw() is inlined
+  /// in each family's row loop, where a call costs a few percent of a unit.
+  template <class Poll>
+  [[gnu::noinline]] RowDraw drawByCase(
     std::size_t row,
     double b,
     double psi,
@@ -212,49 +306,6 @@ public:
     return RowDraw::stopped;
   }
 
-  /// Draws one PG(\p b, \p psi), b > 0, into \p omega for a caller that holds
-  /// no row and no earlier value: as draw() draws a marked row, and again
-  /// after a close call, each one counted. False where \p poll stops it.
-  template <class Poll>
-  bool
-  drawFresh(double b, double psi, ext_rng* rng, Poll& poll, double& omega) {
-    RowDraw drawn;
-    do {
-      omega = 0.25 * b;
-      drawn = draw(0, b, psi, true, rng, poll, omega);
-    } while (drawn == RowDraw::closeCall);
-    return drawn == RowDraw::drawn;
-  }
-
-  /// How the rows were drawn since this object was made.
-  const LatentStepCounts& counts() const { return counts_; }
-
-  /// Whether a row of shape \p b takes the step at some log-odds, its draw
-  /// then reading its mark.
-  bool canStep(double b) const {
-    return method_ == LatentMethod::step ||
-           (method_ == LatentMethod::rule &&
-            test_.regionScale * b > pgdensity::kStepShapeFloor);
-  }
-
-  /// The method the rows are drawn by: the rule unless a test forces one.
-  LatentMethod method() const { return method_; }
-  /// Forces \p method on every later draw, or restores the rule.
-  void setMethod(LatentMethod method) { method_ = method; }
-
-  /// Replaces the test-only settings; the defaults are every fit's.
-  void setTestSettings(const LatentTestSettings& settings) { test_ = settings; }
-
-private:
-  /// The step's charge to the poll, in unit draws: a step takes about 40 to
-  /// 120 us where the rule takes it, a unit about 0.17 us.
-  static constexpr long kStepPollCharge = 512;
-
-  struct StepState {
-    pgdensity::Proposal proposal;
-    pgdensity::StepWorkspace workspace;
-  };
-
   /// The case row \p row takes under the method.
   pgdensity::LatentDraw
   select(std::size_t row, double b, double psi, bool marked) const {
@@ -307,6 +358,8 @@ private:
   LatentStepCounts counts_;
   LatentMethod method_ = LatentMethod::rule;
   LatentTestSettings test_;
+  // the largest shape isUnitSum() takes, no shape under a forced method
+  double unitSumShape_ = pgdensity::kStepShapeFloor;
   std::unique_ptr<StepState> step_;
   // one row's log f at its point, read only at the same point and b, so an
   // entry stays valid whichever row it was written for

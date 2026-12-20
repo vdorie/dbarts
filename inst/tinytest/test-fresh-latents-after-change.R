@@ -56,6 +56,58 @@ invisible(off$run(1L, 1L))
 off$setWeights(replace(w, 5L, 1001))
 expect_true(stepsOver(off) > 0)
 
+# A row's size is read at each sweep, so rows too small to step do once a call
+# makes them large, whichever call it is, and do not once another makes them
+# small. An nbinom row's size is its count plus r, a binomial row's its trials.
+sized <- function(y, family, weights = NULL) {
+  dbarts::dbarts(
+    x,
+    y,
+    weights = weights,
+    family = family,
+    n.trees = 5L,
+    control = latentControl(fresh = FALSE)
+  )
+}
+shaped <- function(shape) dbarts::dbartsFamilies$nbinom(shape = shape)
+ones <- rep(1, n)
+routes <- list(
+  setWeights = list(
+    sized(y, "logistic", ones),
+    function(s) s$setWeights(w),
+    function(s) s$setWeights(ones)
+  ),
+  setData = list(
+    sized(y, "logistic", ones),
+    function(s) s$setData(dbarts::dbartsData(x, y, weights = w)),
+    function(s) s$setData(dbarts::dbartsData(x, y, weights = ones))
+  ),
+  trials = list(
+    sized(cbind(y, 2 - y), "binomial"),
+    function(s) s$setResponse(cbind(500 + y, 500 - y)),
+    function(s) s$setResponse(cbind(y, 2 - y))
+  ),
+  counts = list(
+    sized(y, shaped(3)),
+    function(s) s$setResponse(1000 + y),
+    function(s) s$setResponse(y)
+  ),
+  shape = list(
+    sized(y, shaped(3)),
+    function(s) s$setModel(sized(y, shaped(1000))$model),
+    function(s) s$setModel(sized(y, shaped(3))$model)
+  )
+)
+for (route in names(routes)) {
+  resized <- routes[[route]][[1L]]
+  invisible(resized$run(1L, 1L))
+  expect_identical(stepsOver(resized), 0, info = route)
+  routes[[route]][[2L]](resized)
+  expect_true(stepsOver(resized) > 0, info = route)
+  routes[[route]][[3L]](resized)
+  expect_identical(stepsOver(resized), 0, info = route)
+}
+
 # A copy, a reload and a new sampler given the state go on as the sampler does,
 # changed between sweeps or not: over four sweeps of two chains at weights of
 # 3,000 the fits agree but for rounding and each sweep steps the same rows.
@@ -254,4 +306,4 @@ rm(n, x, y, w, latentControl, sampler, off, stepsOver, largeWeights)
 rm(largeSampler, continuations, sweepOf, mask, changes, fresh, change, how)
 rm(swept, original, other, label, sweep, a, b, blocksOf, held, stored, small)
 rm(withBlocks, older, state, changed, rows, counted, size, marked)
-rm(active, masked)
+rm(active, masked, sized, shaped, ones, routes, route, resized)
