@@ -8519,7 +8519,8 @@ SEXP bartcore_flatSets(SEXP ptrExpr) {
 }
 
 SEXP bartcore_clearFlatSets(SEXP ptrExpr) {
-  holderFromExpression(ptrExpr).flatSets = bartcore_bridge::FlatSets();
+  bartcore_bridge::FlatSets& marked = holderFromExpression(ptrExpr).flatSets;
+  marked.response = marked.offset = false;
   return R_NilValue;
 }
 
@@ -8529,13 +8530,14 @@ SEXP bartcore_clearFlatSets(SEXP ptrExpr) {
 SEXP bartcore_flatSigma(SEXP ptrExpr) {
   const BartcoreHolder* holder = TYPEOF(ptrExpr) != EXTPTRSXP ? NULL
     : static_cast<const BartcoreHolder*>(R_ExternalPtrAddr(ptrExpr));
-  if (holder == NULL || holder->sampler == NULL || holder->flatSigma == 0.0)
+  if (holder == NULL || holder->sampler == NULL ||
+      holder->flatSets.sigma == 0.0)
     return R_NilValue;
-  return Rf_ScalarReal(holder->flatSigma);
+  return Rf_ScalarReal(holder->flatSets.sigma);
 }
 
 SEXP bartcore_clearFlatSigma(SEXP ptrExpr) {
-  holderFromExpression(ptrExpr).flatSigma = 0.0;
+  holderFromExpression(ptrExpr).flatSets.sigma = 0.0;
   return R_NilValue;
 }
 

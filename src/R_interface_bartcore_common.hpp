@@ -378,12 +378,17 @@ private:
   std::vector<ext_rng*> rngs_;
 };
 
-/// What the flat entries have set on a sampler since the R object's data last
-/// copied it in (bartcore_flatSets): marks alone, so a set allocates nothing.
-/// The values are the ones in force when they are copied, so a set from R in
-/// between, which writes the R data itself, needs no mark and clears none.
+/// What the flat entries have set on a sampler since the R object last copied
+/// it in, so a set allocates nothing. The response and offset are marks, read
+/// into the R object's data (bartcore_flatSets): the values are the ones in
+/// force when they are copied, so a set from R in between, which writes the R
+/// data itself, needs no mark and clears none. The sigma is read into its model
+/// (bartcore_flatSigma) and cleared apart, since the two are read at different
+/// times; it is the value itself, 0 for none, as a sweep hook may have moved a
+/// chain's own sigma off it by the time it is read.
 struct FlatSets {
   bool response = false, offset = false;
+  double sigma = 0.0;
 };
 
 } // namespace bartcore_bridge
@@ -417,13 +422,8 @@ struct dbarts_sampler_t {
   // and the per-chain offsets its views write, on the draw hook's rule: not
   // part of a saved state, a copy or the R object's data.
   bartcore_bridge::ShippedSweepHook sweepHook{};
-  // The response and offset sets made through the flat C API that the R
-  // object's data do not show yet.
+  // The sets made through the flat C API that the R object does not show yet.
   bartcore_bridge::FlatSets flatSets{};
-  // The sigma last handed to dbarts_sampler_setSigma that the R object's model
-  // has not been asked to take yet, 0 for none. The value itself, since a sweep
-  // hook may have moved a chain's own sigma off it by the time it is read.
-  double flatSigma = 0.0;
 
   /// The first flat entry without a status called on this sampler during the
   /// run in flight, null for none: written by the refused call, on whichever

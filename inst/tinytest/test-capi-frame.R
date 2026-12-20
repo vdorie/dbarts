@@ -503,8 +503,9 @@ expectSameData(pair, "chain offsets, none sampler-wide")
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 
 # a sigma the sampler holds fixed is part of its model: one set through the
-# header is kept, as $setSigma's is, by a copy, by a state stored after it and
-# by the sampler's own model given back to it
+# header is kept, as $setSigma's is, by a copy, by a state stored after it, by
+# the sampler's own model given back to it, read before a change or not, and by
+# the setters that rewrite the model
 makeFixed <- function(..., n.chains = 1L, updateState = FALSE) {
   make(
     x,
@@ -530,6 +531,16 @@ routes <- list(
   model = function(s) {
     s$setModel(s$model)
     s
+  },
+  held = function(s) {
+    m <- s$model
+    m@tree.prior@power <- 3
+    s$setModel(m)
+    s
+  },
+  treePrior = function(s) {
+    s$setTreePrior(power = 3)
+    s$copy()
   },
   # the last set wins, whichever side it came from
   twice = function(s) {
@@ -577,14 +588,22 @@ sampler$setModel(own)
 expect_identical(sampler$getSigmas(), 1)
 expect_identical(sampler$copy()$getSigmas(), 1)
 
-# the set does nothing in R, and a save that stores no state after it holds
-# what was last stored
+# the set does nothing in R: the model shows it from its next read, and a save
+# made before any read holds what was last stored
 sampler <- makeFixed()
 sampler$storeState()
 setFlatSigma(sampler, 2)
-expect_identical(fixedSigmaOf(sampler), 1)
 expect_identical(reloaded(sampler)$getSigmas(), 1)
+expect_identical(fixedSigmaOf(sampler), 2)
+expect_identical(reloaded(sampler)$getSigmas(), 2)
 expect_identical(sampler$getSigmas(), 2)
+# a model written to the field replaces the set, as it replaces $setSigma's
+sampler <- makeFixed()
+own <- sampler$model
+setFlatSigma(sampler, 2)
+sampler$model <- own
+expect_identical(fixedSigmaOf(sampler), 1)
+expect_identical(fixedSigmaOf(sampler$copy()), 1)
 
 # the state a sampler captures at its first read goes with the sigma of then
 sampler <- makeFixed(updateState = TRUE)

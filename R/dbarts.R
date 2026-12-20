@@ -3929,7 +3929,18 @@ dbartsSampler <- setRefClass(
   fields = list(
     pointer = "externalptr",
     control = "dbartsControl",
-    model = "dbartsModel",
+    # the model the sampler runs on, held in modelHeld. A read first takes in
+    # a fixed sigma the flat C API has set, as $setSigma writes its own; a
+    # write replaces the model, that sigma included
+    model = function(value) {
+      takeFlatSigma(.self, pointer)
+      if (missing(value)) {
+        return(modelHeld)
+      }
+      modelHeld <<- value
+      invisible(value)
+    },
+    modelHeld = "dbartsModel",
     # the data the sampler runs on, read-only from outside: a write would
     # change the R-side copy and not the engine, so it stops and names the
     # setter; the package writes dataHeld. A read copies in what the flat C

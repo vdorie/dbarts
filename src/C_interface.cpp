@@ -853,7 +853,7 @@ int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
   if (!R_finite(sigma) || sigma <= 0.0)
     Rf_error("dbarts_sampler_setSigma: sigma must be finite and positive");
   samplerOf(sampler).setSigma(sigma);
-  sampler->flatSigma = sigma;
+  sampler->flatSets.sigma = sigma;
   return 1;
 }
 
