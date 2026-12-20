@@ -649,6 +649,14 @@ void testRegion() {
     stepCostsLess(256.0, edge - 1e-9) && !stepCostsLess(256.0, edge + 1e-9),
     "pgstep region: interpolated in |psi| between two values"
   );
+  bool below = false;
+  for (double b : {64.0, 100.0, 150.0, pg::kStepShapeFloor})
+    for (double absPsi = 0.0; absPsi <= 20.0; absPsi += 0.125)
+      below = below || stepCostsLess(b, absPsi);
+  check(
+    pg::kStepShapeFloor == 192.0 && !below && stepCostsLess(196.0, 2.0),
+    "pgstep region: no row steps up to the floor, and one does just past it"
+  );
   // every row outside the rejection draw's region has its four corners
   int missing = 0;
   for (int i = 0; i + 1 < pg::kNumRegionShapes; ++i) {

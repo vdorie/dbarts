@@ -63,6 +63,15 @@ struct ForestStateData {
   std::vector<double> leafLengthscales;
 };
 
+/// What a chain's Polya-Gamma latents have been through since the chain, or
+/// the one whose state it continues, was built
+/// (SamplerOptions::freshLatentsAfterChange).
+enum class LatentHistory {
+  undrawn,   ///< no sweep has finished drawing them
+  unchanged, ///< drawn, with no change to a row between two sweeps since
+  changed    ///< a change has reached a row between two sweeps
+};
+
 /// Everything a chain's posterior state comprises, in host-exchangeable form:
 /// one-or-more forests' trees, plus the chain-shared sigma (internal scale),
 /// response latents, DART state, the serialized rng, and BCF's glue scalars.
@@ -103,6 +112,12 @@ struct ChainStateData {
   // the DART concentration where it is drawn; NaN marks absent
   double dartAlpha = std::numeric_limits<double>::quiet_NaN();
   size_t dartNumUpdatesSkipped = 0;
+  // logistic and nbinom responses only: what the latents had been through,
+  // undrawn on every other family; and, where a row's shape can reach the
+  // accept-or-keep step, the rows owed a fresh draw, in order. Read only
+  // under a history past undrawn, before which every row is owed one.
+  LatentHistory latentHistory = LatentHistory::undrawn;
+  std::vector<std::size_t> markedRows;
   std::vector<unsigned char> rngState;
   // The amplitude glue a combining response carries; false off a coupling
   // that carries none. RAGGED, because a total is not a

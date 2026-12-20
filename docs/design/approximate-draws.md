@@ -100,6 +100,12 @@ or membership, the family's shape, the negative binomial r on a refresh whose dr
 sweeps the collapsed scale move takes. A marked row skips case 4 and is drawn fresh, and its draw clears the mark, so
 the step only ever starts from a draw of the row's current conditional.
 
+A sampler changed between sweeps draws every row fresh at every sweep from then on
+([`SamplerOptions::freshLatentsAfterChange`](../../src/bartcore/sampler.hpp)). A state records that it was changed and,
+where a row's shape can reach the step, which rows are marked, so a copy, a reload and a new sampler given the state go
+on as the stored sampler does ([`LatentHistory`](../../src/bartcore/combiner.hpp)). A state is taken to be over the data
+it was stored under, as `setState` asks.
+
 Each chain counts its steps, its rejection draws, its fractions' rejection draws and its close calls
 ([`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
 

@@ -229,6 +229,14 @@ public:
   /// How the rows were drawn since this object was made.
   const LatentStepCounts& counts() const { return counts_; }
 
+  /// Whether a row of shape \p b takes the step at some log-odds, its draw
+  /// then reading its mark.
+  bool canStep(double b) const {
+    return method_ == LatentMethod::step ||
+           (method_ == LatentMethod::rule &&
+            test_.regionScale * b > pgdensity::kStepShapeFloor);
+  }
+
   /// The method the rows are drawn by: the rule unless a test forces one.
   LatentMethod method() const { return method_; }
   /// Forces \p method on every later draw, or restores the rule.

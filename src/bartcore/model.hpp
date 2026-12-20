@@ -5899,8 +5899,8 @@ public:
   /// whose precisions its coupling draws, and a row whose draw was a close
   /// call, which kept its latent. A refresh stopped part way leaves every row
   /// it had not reached marked, and one that puts every latent back puts the
-  /// marks back with them. Marks are not state: a state records none and its
-  /// install marks every row. The Polya-Gamma families read them: a marked
+  /// marks back with them. A state records the marks only where a draw can read
+  /// them (Chain::getState). The Polya-Gamma families read them: a marked
   /// row is never drawn by the accept-or-keep step (PolyaGammaRows). Any
   /// write that marks a row also raises marksSet(), which the chain clears
   /// after each sweep's augmentation draw, so a raised flag at the next
@@ -5931,6 +5931,26 @@ public:
   void restoreRowMarks(const std::vector<std::uint8_t>& marks) noexcept {
     assert(marks.size() == rowMarks_.size());
     std::copy(marks.begin(), marks.end(), rowMarks_.begin());
+  }
+  /// Whether a draw of the latents can read a mark: whether some row, in or out
+  /// of the likelihood, has a shape the accept-or-keep step can take.
+  virtual bool latentsCanStep() const { return false; }
+  /// The marked rows in order, as a state records them.
+  std::vector<std::size_t> markedRows() const {
+    std::vector<std::size_t> rows;
+    for (std::size_t i = 0; i < rowMarks_.size(); ++i)
+      if (rowMarks_[i] != 0) rows.push_back(i);
+    return rows;
+  }
+  /// Leaves marked exactly \p rows, markedRows() of the response whose latents
+  /// this one now holds, with marksSet() lowered: no change is made to them.
+  void restoreMarkedRows(const std::vector<std::size_t>& rows) noexcept {
+    std::fill(rowMarks_.begin(), rowMarks_.end(), std::uint8_t{0});
+    for (std::size_t i : rows) {
+      assert(i < rowMarks_.size());
+      rowMarks_[i] = 1;
+    }
+    marksSet_ = false;
   }
   /// @}
 
@@ -7184,6 +7204,11 @@ public:
   PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
+  }
+  bool latentsCanStep() const override {
+    for (std::size_t i = 0; i < numObservations_; ++i)
+      if (polyaGammaRows_.canStep(polyaGammaShape(i))) return true;
+    return false;
   }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
@@ -8540,6 +8565,11 @@ public:
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
   }
+  bool latentsCanStep() const override {
+    for (std::size_t i = 0; i < numObservations_; ++i)
+      if (polyaGammaRows_.canStep(polyaGammaShape(i))) return true;
+    return false;
+  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -8729,6 +8759,13 @@ private:
       composite_[i] = rowsIn_[i] * omega_[i];
   }
 
+  /// Row i's Polya-Gamma shape at the r in force: w_i (y_i + r).
+  double polyaGammaShape(std::size_t i) const {
+    double shape = y_[i] + r_;
+    if (weights_ != nullptr) shape *= weights_[i];
+    return shape;
+  }
+
   /// kappa_i = w_i (y_i - r)/2, the copies' sum. A row of count 0, out of
   /// the likelihood, is stated at a count of 1, so its working response is
   /// the one a masked row holds and its fitted value is bitwise the masked
@@ -8753,12 +8790,10 @@ private:
       for (std::size_t i = 0; i < numObservations_; ++i) {
         if (!isActive(i)) continue;
         double a = anchor(i);
-        double shape = y_[i] + r_;
-        if (weights_ != nullptr) shape *= weights_[i];
         double omega = omega_[i];
         const RowDraw drawn = polyaGammaRows_.draw(
-          i, shape, totalFits[i] + a, rowIsMarked(i), rng, refreshPoll_,
-          omega);
+          i, polyaGammaShape(i), totalFits[i] + a, rowIsMarked(i), rng,
+          refreshPoll_, omega);
         if (drawn == RowDraw::stopped) throw RefreshCanceled();
         omega_[i] = omega;
         working_[i] = kappa(i) / omega - a;

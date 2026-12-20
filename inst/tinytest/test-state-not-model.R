@@ -55,13 +55,15 @@ stored <- function(sampler) {
 sweeps <- function(sampler) sampler$run(0L, 3L)
 # the units a sampler's numbers are in, the sampler's transform
 units <- function(sampler) stored(sampler)[[1L]]$fit.scale
-# a state's numbers, less its record of the mapping it was read under. A gp
+# a state's numbers, less its record of the mapping it was read under and of
+# whether an nbinom sampler was changed, as an install changes one. A gp
 # leaf's parameters are its per-observation fits; the values its flat trees
 # carry are reporting means, formed again at each read, and are dropped where
 # 'means' is FALSE; the read-back compares them as doubles to rounding.
 unlabeled <- function(state, means = TRUE) {
   for (chain in seq_along(state)) {
     state[[chain]]$fit.scale <- NULL
+    state[[chain]]$latents.changed <- NULL
     if (!means) {
       for (f in seq_along(state[[chain]]$forests)) {
         state[[chain]]$forests[[f]]$tree.values <- NULL
@@ -311,7 +313,7 @@ expect_identical(withShape$getShape(), c(10, 10))
 # the reader is the recipient's across an install from a sampler on another
 # response, under another mapping, for every naming and leaf model; nothing
 # is converted, so the install is clean and the state read back is the
-# installed one but for its record of the mapping
+# installed one but for its records of the mapping and of a change
 rescaled <- 3 * y + 10
 stretched <- 3 * centered # another range, the same shift
 acrossUnits <- function(

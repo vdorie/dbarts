@@ -608,7 +608,7 @@ for (i in seq_len(n.burn + n.keep)) {
 
     A \code{logistic}, \code{binomial} or \code{nbinom} sampler has two ways to draw a row's latent. It can draw the latent afresh from its conditional. At a large shape it can instead take a faster step from the row's last latent. A sampler that nothing changes between sweeps keeps the step.
 
-    A change between sweeps can come from a setter, \code{setState} or a sweep hook. Once one has reached a row, every sweep from then on draws the latent of every row in the fit afresh, at any weight. Letting in rows with \code{setActiveRows} is not such a change when they have been out since before the first run, but each of those rows starts with a fresh draw. A copy of a sampler counts only the changes made to the copy after its own first run.
+    A change between sweeps can come from a setter, \code{setState} or a sweep hook. Once one has reached a row, every sweep from then on draws the latent of every row in the fit afresh, at any weight. Letting in rows with \code{setActiveRows} is not such a change when they have been out since before the first run, but each of those rows starts with a fresh draw. A copy remembers that the sampler was changed, and so does a sampler you save and reload.
 
     Your code can update its own unknowns in two ways:
     \itemize{

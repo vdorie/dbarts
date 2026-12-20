@@ -10603,6 +10603,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     SLOT_VARIANCE_SAVED_VARS, SLOT_VARIANCE_SAVED_VALUES,
     SLOT_VARIANCE_SAVED_SIZES, SLOT_VARIANCE_SAVED_FLAGS,
     SLOT_VARIANCE_SAVED_MASKS,
+    SLOT_LATENTS_CHANGED, SLOT_MARKED_ROWS,
     SLOT_COUNT
   };
   static const char* slotNames[SLOT_COUNT] = {
@@ -10613,7 +10614,8 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     "variance.vars", "variance.values", "variance.sizes", "variance.flags",
     "variance.masks",
     "variance.saved.vars", "variance.saved.values", "variance.saved.sizes",
-    "variance.saved.flags", "variance.saved.masks"
+    "variance.saved.flags", "variance.saved.masks",
+    "latents.changed", "marked.rows"
   };
 
   SEXP resultExpr =
@@ -10715,6 +10717,20 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
       std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
                   chainState.latents.data(),
                   numObservations * sizeof(double));
+    }
+    // a logistic or nbinom chain's alone, once it has drawn its latents
+    if (chainState.latentHistory != bartcore::LatentHistory::undrawn)
+      SET_VECTOR_ELT(chainExpr, SLOT_LATENTS_CHANGED,
+                     Rf_ScalarLogical(chainState.latentHistory ==
+                                      bartcore::LatentHistory::changed));
+    // 1-based, and absent where no row is marked
+    if (!chainState.markedRows.empty()) {
+      SET_VECTOR_ELT(chainExpr, SLOT_MARKED_ROWS,
+                     Rf_allocVector(INTSXP, static_cast<R_xlen_t>(
+                                      chainState.markedRows.size())));
+      int* markedRows = INTEGER(VECTOR_ELT(chainExpr, SLOT_MARKED_ROWS));
+      for (size_t i = 0; i < chainState.markedRows.size(); ++i)
+        markedRows[i] = static_cast<int>(chainState.markedRows[i] + 1);
     }
 
     if (!chainState.dartProbabilities.empty()) {
@@ -10989,6 +11005,21 @@ static bool readMissingColumns(SEXP stateExpr,
   missingColumns.resize(static_cast<size_t>(length));
   for (R_xlen_t j = 0; j < length; ++j)
     missingColumns[static_cast<size_t>(j)] = LOGICAL(recordExpr)[j] != FALSE;
+  return true;
+}
+
+/// Reads a chain's "marked.rows" block, 1-based row numbers, into \p rows.
+/// False for one that is not an integer vector of rows 1 to \p numRows.
+static bool readMarkedRows(SEXP rowsExpr, size_t numRows,
+                           std::vector<size_t>& rows) {
+  if (!Rf_isInteger(rowsExpr)) return false;
+  size_t length = static_cast<size_t>(Rf_xlength(rowsExpr));
+  rows.resize(length);
+  for (size_t i = 0; i < length; ++i) {
+    int row = INTEGER(rowsExpr)[i];
+    if (row < 1 || static_cast<size_t>(row) > numRows) return false;
+    rows[i] = static_cast<size_t>(row) - 1;
+  }
   return true;
 }
 
@@ -11306,6 +11337,30 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
       }
       chainState.latents.assign(
         REAL(latentsExpr), REAL(latentsExpr) + Rf_xlength(latentsExpr));
+    }
+
+    // OPTIONAL: absent in a state whose chain had drawn no Polya-Gamma
+    // latents or that was stored before the blocks existed, and every row is
+    // then drawn fresh first
+    SEXP latentsChangedExpr = rc_getListElement(chainExpr, "latents.changed");
+    if (!Rf_isNull(latentsChangedExpr)) {
+      if (!Rf_isLogical(latentsChangedExpr) ||
+          Rf_xlength(latentsChangedExpr) != 1 ||
+          LOGICAL(latentsChangedExpr)[0] == NA_LOGICAL) {
+        errorMessage = malformedBlock("latents.changed");
+        break;
+      }
+      chainState.latentHistory = LOGICAL(latentsChangedExpr)[0] != FALSE
+        ? bartcore::LatentHistory::changed
+        : bartcore::LatentHistory::unchanged;
+    }
+    SEXP markedRowsExpr = rc_getListElement(chainExpr, "marked.rows");
+    if (!Rf_isNull(markedRowsExpr)) {
+      if (!readMarkedRows(markedRowsExpr, shape.numObservations,
+                          chainState.markedRows)) {
+        errorMessage = malformedBlock("marked.rows");
+        break;
+      }
     }
 
     SEXP dartProbabilitiesExpr =

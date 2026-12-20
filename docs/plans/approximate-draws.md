@@ -590,7 +590,7 @@ set by setOffset, setForestBasis, setResponse, setData, setModel's shape and set
 per-chain setOffset on the sweep hook's chain view (threaded-chains, landed on main 2026-12-09: it copies a new
 offset into that chain's own, on the worker that owns the chain, without passing through the sampler's setOffset)
 marks every row of its chain, and a sampler-wide offset that puts every chain back on one offset marks every row of
-every chain; copied with the sampler; never state; each cleared only after the row's draw, so a cancel leaves it
+every chain; copied with the sampler; in its state only where a draw can read them (dec-B980); each cleared only after the row's draw, so a cancel leaves it
 set, and restored with the latents where a cancel restores them all (the cancel, above). Tests in tests/cpp pin
 each of these: after each setter, the set of marked rows equals the list above for it (every row, the moved rows,
 the changed rows), inside the per-sweep hook as well; a copied sampler carries its original's marks; a cancel
@@ -1900,8 +1900,9 @@ What is built:
   proposal and run settings, test rows and hooks.
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
-- A copy is a new sampler with the original's state installed, and an install marks every row, so a copy holds
-  its original's marks and more.
+- A copy is a new sampler with the original's state installed. As S2a built it an install marks every row, so a copy
+  held its original's marks and more; since dec-B980 a sampler that has run no sweep takes the state's own
+  (below, A changed sampler in the state).
 - Left to S2: the plan's threaded behavioral test (after the chain view's setOffset on one chain, that chain's
   route-step count zero for the next sweep while another chain's rows step) needs the route; S2a checks the marks
   themselves on a threaded run, and S2's scope above carries the test.
@@ -2162,3 +2163,25 @@ logged in full: m93 to m98 are killed by each killer they name, m96's joint-dist
 mutant's simulator draws counts past the family's limit) rather than by its statistics. m101's pgrows killer fails at
 the tip (run apart from the battery); its other killer, the route's pure arm, was still running under the mutant
 after three and a half hours, against 53 minutes clean.
+
+## After S3's review
+
+### A changed sampler in the state
+
+dec-B980, with the choice it left open. Each Polya-Gamma chain holds one history in place of two booleans
+([`LatentHistory`](../../src/bartcore/combiner.hpp)): undrawn until its first sweep has drawn the latents, unchanged
+from then on, changed once a row is marked between two sweeps. The state records it as the chain block
+`latents.changed`, absent where undrawn and in a state stored before the block, and counts a change made since the last
+sweep. A sampler that has run no sweep takes the state's history
+([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in one that has, an install is a change, as before, and
+marks every row. An install that has to move a tree is a change too, the latents having been drawn at other fits.
+
+The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
+before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
+number in the block `marked.rows`, written only where some row's shape is past the step's floor
+([`kStepShapeFloor`](../../src/bartcore/pgstep.hpp), 192, read off the region's table) and a row is marked; a sweep
+leaves none marked but the rows out of the likelihood and a close call's. Nothing is added to a sweep. The alternative
+was a byte a row on every such fit, whether or not a row is marked, and the sentence in the help instead of the marks.
+
+The R object puts the mask and the forest weights into a new engine ahead of the state, as a live sampler holds them
+([`reapplyMirrors`](../../R/dbarts.R)): put in after it, the mask would count as a change to the copy.

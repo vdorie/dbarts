@@ -2739,7 +2739,16 @@ public:
         for (Forest<L, ResidT>& forest : forests_)
           forest.leaf.invalidateStatistics();
     response_->clearMarksSet();
-    augmentedOnce_ = true;
+    hasDrawnLatents_ = true;
+    if (latentHistory_ == LatentHistory::undrawn)
+      latentHistory_ = LatentHistory::unchanged;
+  }
+
+  /// latentHistory_ with a change made since the last sweep counted: what the
+  /// next sweep acts on, and what a state records.
+  LatentHistory latentHistoryNow() const {
+    return latentHistory_ == LatentHistory::unchanged &&
+        response_->marksSet() ? LatentHistory::changed : latentHistory_;
   }
 
   /// SamplerOptions::freshLatentsAfterChange, at a sweep's start: a row
@@ -2750,8 +2759,9 @@ public:
   /// without Polya-Gamma latents has no step to turn off.
   void markRowsAfterChange() {
     if (!holdsPolyaGammaLatents()) return;
-    if (augmentedOnce_ && response_->marksSet()) changedBetweenSweeps_ = true;
-    if (changedBetweenSweeps_ && options_.freshLatentsAfterChange)
+    latentHistory_ = latentHistoryNow();
+    if (latentHistory_ == LatentHistory::changed &&
+        options_.freshLatentsAfterChange)
       response_->markEveryRow();
   }
 
@@ -6062,6 +6072,14 @@ public:
     } else {
       state.latents.clear();
     }
+    state.latentHistory = LatentHistory::undrawn;
+    state.markedRows.clear();
+    if (holdsPolyaGammaLatents()) {
+      state.latentHistory = latentHistoryNow();
+      if (state.latentHistory != LatentHistory::undrawn &&
+          response_->latentsCanStep())
+        state.markedRows = response_->markedRows();
+    }
     // a t response's lambda rides latents above; its nu, where drawn, is the
     // companion scalar block
     state.residualDf =
@@ -6505,6 +6523,8 @@ public:
     if (!state.latents.empty() &&
         !response_->canHoldLatents(state.latents.data(), n))
       return false;
+    for (size_t row : state.markedRows)
+      if (row >= n) return false;
     // a t sampler needs its mixing precisions (lambda, in latents); a state
     // from a gaussian sampler carries none and cannot continue the mixture.
     // The df is judged only where this sampler draws it and the state holds
@@ -7184,8 +7204,9 @@ public:
   /// stored, a number on the internal scale read against this chain's
   /// transform and standardization; neither the transform nor the
   /// standardization the state records is read, so a state from another one
-  /// is not converted: a linear leaf's slopes go in as stored. A state holds
-  /// no row marks, and every row is marked.
+  /// is not converted: a linear leaf's slopes go in as stored. A chain that
+  /// has drawn no latents goes on from the state's (continueLatents); any
+  /// other marks every row, the install a change like a setter's.
   ///
   /// altered, when non-null, is set if a live tree, mean or variance, was
   /// installed other than as stored (rebuildLiveForest,
@@ -7226,11 +7247,12 @@ public:
     // ordinal sampler; z was restored above under these same cutpoints
     if (response_->carriesOrdinalThresholds())
       response_->restoreOrdinalThresholds(state.ordinalThresholds.data());
+    bool moved = false;
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       const ForestStateData& fs = state.forests[f];
-      if (!rebuildLiveForest(f, fs, params, altered)) return false;
+      if (!rebuildLiveForest(f, fs, params, &moved)) return false;
       if (fs.savedTrees.size() != forest.savedTrees.size()) {
         size_t stateCapacity = fs.savedTrees.size() / forest.numTrees;
         for (size_t i = 0; i < newest.count; ++i) {
@@ -7268,7 +7290,7 @@ public:
     // restored positive factors (stateIsValid checked count, form, positivity)
     if (varianceForest_) {
       if (!rebuildVarianceForest(state.varianceTrees, state.varianceTreeMasks,
-                                 altered))
+                                 &moved))
         return false;
       // the mean side's shape: an empty block carries nothing, which off
       // keepTrees is the only thing there is to carry, and a block of another
@@ -7308,6 +7330,8 @@ public:
     if (!state.rngState.empty() &&
         state.rngState.size() == ext_rng_getSerializedStateLength(rng_))
       ext_rng_readSerializedState(rng_, state.rngState.data());
+    if (!hasDrawnLatents_) continueLatents(state, moved);
+    if (altered != nullptr && moved) *altered = true;
     sweepCount_ = 0;
     return true;
   }
@@ -7366,6 +7390,18 @@ public:
 
 private:
   friend struct TestPeer;
+
+  /// Takes over the history of the latents \p state installed in a chain that
+  /// has drawn none, and with it the state's own marks in place of every
+  /// row's, so the chain goes on as the stored one does. Where the install
+  /// \p moved a tree, the latents were drawn at other fits: every row stays
+  /// marked, which the next sweep counts as a change. A state whose history
+  /// is undrawn, as one stored without it is, leaves every row marked.
+  void continueLatents(const ChainStateData& state, bool moved) {
+    latentHistory_ = state.latentHistory;
+    if (latentHistory_ == LatentHistory::undrawn || moved) return;
+    response_->restoreMarkedRows(state.markedRows);
+  }
 
   /// Forest f's per-tree fit slabs, tree-major (numObservations x numTrees); a
   /// consistency read of the cached fits for tests.
@@ -10573,13 +10609,13 @@ private:
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;
-  // whether this chain has finished a sweep's augmentation draw since it was
-  // built, and whether a change has reached its rows between two sweeps
-  // since then (SamplerOptions::freshLatentsAfterChange). Neither is state:
-  // a chain built from a state starts with both false, and its first sweep
-  // draws every row fresh anyway.
-  bool augmentedOnce_ = false;
-  bool changedBetweenSweeps_ = false;
+  // moved on from undrawn by the first augmentation draw and to changed by a
+  // row marked since the last one; state, installed by continueLatents
+  LatentHistory latentHistory_ = LatentHistory::undrawn;
+  // whether this chain has itself finished an augmentation draw, whatever the
+  // history an installed state gave it: until then an install goes on from its
+  // state, however many there are. Not state
+  bool hasDrawnLatents_ = false;
   // the sampling sweeps this chain has finished since it was built or its
   // state set, which the sweep check's report counts by; diagnostic only, so
   // no state carries it

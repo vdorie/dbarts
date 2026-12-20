@@ -68,7 +68,7 @@ bool sendFirstOrdinalRuleMissingRight(
 // are let through rather than guessed at. Honest, not airtight - a small field
 // can hide in existing padding - which is why the table-driven coverage test
 // beside the fuzz snapshot exists as well.
-static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 384,
+static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 416,
               "ChainStateData gained or lost a field; add its comparison to "
               "statesAgree and statesIdentical below and update this size");
 static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 224,
@@ -156,6 +156,7 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
         !sameBits(x.dartProbabilities, y.dartProbabilities) ||
         !sameBits(x.dartAlpha, y.dartAlpha) ||
         x.dartNumUpdatesSkipped != y.dartNumUpdatesSkipped ||
+        x.latentHistory != y.latentHistory || x.markedRows != y.markedRows ||
         x.rngState != y.rngState || x.hasAmplitudes != y.hasAmplitudes ||
         x.amplitudeWidths != y.amplitudeWidths ||
         !sameBits(x.amplitudes, y.amplitudes) ||
@@ -205,6 +206,7 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
         x.savedVarianceTreeMasks != y.savedVarianceTreeMasks)
       return false;
     if (x.latents != y.latents ||
+        x.latentHistory != y.latentHistory || x.markedRows != y.markedRows ||
         x.dartProbabilities != y.dartProbabilities ||
         x.rngState != y.rngState)
       return false;

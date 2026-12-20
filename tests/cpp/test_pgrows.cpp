@@ -1581,6 +1581,121 @@ void testFreshAfterChange() {
   printf("ok: pgrows, fresh latents after a change\n");
 }
 
+/// A sampler built from a state goes on as the stored one: \p original,
+/// changed between sweeps or not, against a new sampler holding its state,
+/// over sweeps at counts of 1,000. Each sweep steps the same number of rows and
+/// the fits agree but for rounding, at either setting, a row marked when the
+/// state was read drawn fresh in both. A state whose trees the install has to
+/// move counts as a change, and so does a change to the new sampler before its
+/// first sweep, but not where the stored one had not swept.
+void testStoredHistory() {
+  const BalancedData data;
+  const std::vector<double> counts = cycled({1000}, samplerN);
+  std::vector<double> moved = counts;
+  moved[5] = 1001.0;
+  const std::uint64_t n = static_cast<std::uint64_t>(samplerN);
+  const std::vector<std::uint64_t> every(3, n), none(3, 0);
+  const std::vector<std::uint64_t> allButOne = {n - 1, n, n};
+  ext_rng *rng = nullptr, *newRng = nullptr;
+  Results results;
+
+  struct Case {
+    const char* name;
+    bool change, fresh;
+    const std::vector<std::uint64_t>& steps;
+  };
+  const Case cases[] = {
+    {"unchanged", false, true, every},
+    {"changed", true, true, none},
+    {"unchanged, the setting off", false, false, every},
+    {"changed, the setting off", true, false, allButOne}};
+  for (const Case& c : cases) {
+    auto original = balancedLogistic(data, counts, rng, 221u);
+    original->setFreshLatentsAfterChange(c.fresh);
+    original->run(3, 0, results);
+    const std::vector<double>& weights = c.change ? moved : counts;
+    if (c.change) original->setWeights(weights.data());
+    SamplerStateData state;
+    original->getState(state);
+    auto copy = balancedLogistic(data, weights, newRng, 222u);
+    copy->setFreshLatentsAfterChange(c.fresh);
+    // twice, as a sampler reloaded with a state and then given one: only a
+    // sweep of its own makes an install a change
+    check(copy->setState(state, nullptr) && copy->setState(state, nullptr),
+          "pgrows: the state in");
+    bool agree = true;
+    std::vector<std::uint64_t> steps, copySteps;
+    for (int sweep = 0; sweep < 3; ++sweep) {
+      steps.push_back(stepsPerSweep(*original, 1)[0]);
+      copySteps.push_back(stepsPerSweep(*copy, 1)[0]);
+      const auto& fits = TestPeer::totalFitsInForest(original->chain(0), 0);
+      const auto& copyFits = TestPeer::totalFitsInForest(copy->chain(0), 0);
+      for (std::size_t i = 0; i < samplerN; ++i)
+        agree = agree && std::fabs(fits[i] - copyFits[i]) < 1e-9;
+    }
+    const std::string name(c.name);
+    check(steps == c.steps && copySteps == c.steps,
+          ("pgrows: " + name + ", a new sampler holding the state steps the "
+           "rows the stored one steps").c_str());
+    check(agree, ("pgrows: " + name + ", its fits are the stored one's but "
+                  "for rounding").c_str());
+    ext_rng_destroy(rng);
+    ext_rng_destroy(newRng);
+  }
+
+  for (const std::size_t swept : {0, 2}) {
+    auto original = balancedLogistic(data, counts, rng, 223u);
+    if (swept > 0) original->run(swept, 0, results);
+    SamplerStateData state;
+    original->getState(state);
+    auto copy = balancedLogistic(data, counts, newRng, 224u);
+    check(copy->setState(state, nullptr), "pgrows: the state in");
+    copy->setWeights(moved.data());
+    const bool steps = stepsPerSweep(*copy, 2)[1] != 0;
+    check(steps == (swept == 0),
+          swept == 0 ? "pgrows: a change before the first sweep of either is "
+                       "no change"
+                     : "pgrows: a change before a new sampler's first sweep "
+                       "counts where the stored one had swept");
+    ext_rng_destroy(rng);
+    ext_rng_destroy(newRng);
+  }
+
+  // Predictors that no longer separate the rows leave stored leaves empty: every
+  // value 0, so the cut points differ too, or 0 but at one row for each other
+  // value of a column, the other column's 0 there, so they do not. The stored
+  // sampler runs on until its trees have such a leaf.
+  for (const bool sameCuts : {false, true}) {
+    BalancedData flat = data;
+    std::fill(flat.x.begin(), flat.x.end(), 0.0);
+    if (sameCuts) {
+      for (std::size_t i = 1; i < 4; ++i) flat.x[i] = data.x[i];
+      for (std::size_t i = 1; i < 5; ++i)
+        flat.x[samplerN + 4 + i] = data.x[samplerN + i];
+    }
+    auto original = balancedLogistic(data, counts, rng, 225u);
+    bool altered = false, cutsDiffer = false, steps = true;
+    for (int tries = 0; tries < 50 && !altered; ++tries) {
+      original->run(5, 0, results);
+      SamplerStateData state;
+      original->getState(state);
+      auto copy = balancedLogistic(flat, counts, newRng, 226u);
+      check(copy->setState(state, flat.x.data(), nullptr, &altered,
+                           keepStoreCapacity, true, nullptr, &cutsDiffer),
+            "pgrows: the state in");
+      steps = stepsPerSweep(*copy, 3) != none;
+      ext_rng_destroy(newRng);
+    }
+    check(altered && cutsDiffer != sameCuts && !steps,
+          sameCuts ? "pgrows: a state whose trees the install merges counts as "
+                     "a change"
+                   : "pgrows: a state installed across cut points counts as a "
+                     "change");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: pgrows, a stored history\n");
+}
+
 /// What a canceled sweep marked is no change between sweeps. At count 2,000
 /// the refresh polls once on a sweep the collapsed move takes, which draws
 /// every row fresh, and never on one whose rows step, so a run stopped at
@@ -1642,5 +1757,6 @@ void runPgrowsTests() {
   testSetDataStartIsNotRead();
   testLargeShapeDrop();
   testFreshAfterChange();
+  testStoredHistory();
   testCanceledSweepIsNoChange();
 }

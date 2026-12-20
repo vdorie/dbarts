@@ -78,16 +78,30 @@ inline constexpr double kRegionLogCostRatio[kNumRegionShapes][kNumRegionAbsPsi] 
 };
 // clang-format on
 
+/// The largest tabled shape up to which the step costs no less than the sum at
+/// every timed corner, so no row at or below it steps, whatever its |psi|.
+constexpr double stepShapeFloor() {
+  int last = 0;
+  for (int i = 0; i < kNumRegionShapes; ++i) {
+    for (double ratio : kRegionLogCostRatio[i])
+      if (ratio < 0.0)
+        return kRegionShapes[last];
+    last = i;
+  }
+  return kRegionShapes[last];
+}
+inline constexpr double kStepShapeFloor = stepShapeFloor();
+
 /// Whether the step costs less than the sum at whole shape \p b and
 /// \p absPsi: log(c_R / c_S) interpolated bilinearly in (log b, |psi|)
-/// between the timed corners is negative. False at b <= 64, past the timed
-/// shapes or |psi|, and where a corner is untimed, which no row outside the
-/// rejection draw's region meets.
+/// between the timed corners is negative. False at b <= kStepShapeFloor, past
+/// the timed shapes or |psi|, and where a corner is untimed, which no row
+/// outside the rejection draw's region meets.
 inline bool stepCostsLess(double b, double absPsi) {
   constexpr const double* shapes = kRegionShapes;
   constexpr const double* psis = kRegionAbsPsi;
-  if (!(b > shapes[0] && b <= shapes[kNumRegionShapes - 1] && absPsi >= 0.0 &&
-        absPsi <= psis[kNumRegionAbsPsi - 1]))
+  if (!(b > kStepShapeFloor && b <= shapes[kNumRegionShapes - 1] &&
+        absPsi >= 0.0 && absPsi <= psis[kNumRegionAbsPsi - 1]))
     return false;
   int i = 0;
   while (b > shapes[i + 1])

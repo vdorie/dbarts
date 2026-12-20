@@ -75,15 +75,16 @@ struct MarkData {
 };
 
 /// A logistic sampler of \p numChains chains on \p data at \p weights
-/// (null for unit weights), run one sweep so that every row's latent is
-/// drawn and no row is marked. freshLatentsAfterChange is off, so the sweep
-/// after a change draws fresh only the rows it marked.
+/// (null for unit weights), run \p sweeps sweeps, of which one draws every
+/// row's latent and leaves no row marked. freshLatentsAfterChange is off, so
+/// the sweep after a change draws fresh only the rows it marked.
 std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
                                                    std::size_t numChains,
                                                    std::vector<ext_rng*>& rngs,
                                                    std::uint32_t seed,
                                                    const double* weights =
-                                                     nullptr) {
+                                                     nullptr,
+                                                   std::size_t sweeps = 1) {
   SamplerOptions options;
   options.numTrees = 5;
   options.numChains = numChains;
@@ -97,7 +98,7 @@ std::unique_ptr<ConstantLeafSampler> drawnLogistic(const MarkData& data,
     data.x.data(), data.binary.data(), markN, markP, weights, nullptr,
     ResponseFamily::logistic, 1.0, 3.0, 1.0, options, rngs.data());
   Results none;
-  sampler->run(1, 0, none);
+  if (sweeps > 0) sampler->run(sweeps, 0, none);
   return sampler;
 }
 
@@ -872,26 +873,49 @@ void testLevelMoveMarks() {
 
 // ---- copies ----------------------------------------------------------------
 
-/// A copy is a new sampler with the original's state installed, so it holds
-/// every row marked: the original's marks and more, never fewer.
+/// The marks a state carries to a sampler it is installed in, over two
+/// chains. At weights past the accept-or-keep step's floor the state lists the
+/// rows marked, here the masked one, and a sampler that has run no sweep holds
+/// exactly those. At weights below it the state lists none, no draw reading
+/// them. A state stored before the first sweep, and one put into a sampler
+/// that has swept, leaves every row marked.
 void testCopyMarks() {
   MarkData data;
-  std::vector<ext_rng*> rngs, copyRngs;
-  auto original = drawnLogistic(data, 2, rngs, 91u);
+  const std::vector<double> large(markN, 3000.0);
   std::vector<double> mask(markN, 1.0);
   mask[5] = 0.0;
-  check(original->setActiveRows(mask.data()), "mask in");
-  auto copy = drawnLogistic(data, 2, copyRngs, 101u);
-  SamplerStateData state;
-  original->getState(state);
-  bool cleared = everyChainMarks(*copy, {});
-  check(copy->setState(state, nullptr), "state in");
-  check(everyChainMarks(*original, {5}) && cleared &&
-          everyChainMarks(*copy, everyRow(markN)),
-        "marks: a copied sampler carries its original's marks, every row "
-        "marked by the install");
-  destroyRngs(rngs);
-  destroyRngs(copyRngs);
+  struct Case {
+    const char* name;
+    const double* weights;
+    std::size_t originalSweeps, copySweeps;
+    std::vector<std::size_t> recorded, held;
+  };
+  const Case cases[] = {
+    {"a fresh sampler at large weights", large.data(), 1, 0, {5}, {5}},
+    {"a fresh sampler at small weights", data.weights.data(), 1, 0, {}, {}},
+    {"a state of no sweeps", large.data(), 0, 0, {}, everyRow(markN)},
+    {"a sampler that has swept", large.data(), 1, 1, {5}, everyRow(markN)}};
+  for (const Case& c : cases) {
+    std::vector<ext_rng*> rngs, copyRngs;
+    auto original =
+      drawnLogistic(data, 2, rngs, 91u, c.weights, c.originalSweeps);
+    check(original->setActiveRows(mask.data()), "mask in");
+    auto copy = drawnLogistic(data, 2, copyRngs, 101u, c.weights, c.copySweeps);
+    SamplerStateData state;
+    original->getState(state);
+    bool recorded = true;
+    for (const ChainStateData& chain : state.chains)
+      recorded = recorded && chain.markedRows == c.recorded;
+    check(copy->setState(state, nullptr), "state in");
+    std::string name(c.name);
+    check(recorded && everyChainMarks(*copy, c.held),
+          (name + ": the marks the state lists and the copy holds").c_str());
+    state.chains[1].markedRows.push_back(markN);
+    check(!copy->setState(state, nullptr),
+          (name + ": a marked row past the last is refused").c_str());
+    destroyRngs(rngs);
+    destroyRngs(copyRngs);
+  }
   printf("ok: marks, a copy\n");
 }
 

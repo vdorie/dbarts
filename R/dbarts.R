@@ -3239,19 +3239,18 @@ stateLevelOrder <- function(state, data, model) {
 }
 
 ## The install every re-creation shares - getPointer, $setState and copy: the
-## state goes into the engine at ptr, then what rides no state is put back from
-## the sampler's own mirrors, in this order. adopt is TRUE only where the
-## engine was just created from a control that can name another saved-tree
-## capacity than the state holds. force installs a state a tree of which has
-## to be changed to fit, changing it; without it such a state is not
-## installed, the engine and the mirrors are left alone and 0L is returned.
-## The engine's cut points and weights are never written: a re-created engine
-## holds the ones its data object records. Returns 1L for a state that went
-## in, and 2L for one that went in onto cut points or weights other than the
-## ones it records.
+## state goes into the engine at ptr, which holds what rides no state already
+## (reapplyMirrors). adopt is TRUE only where the engine was just created from
+## a control that can name another saved-tree capacity than the state holds.
+## force installs a state a tree of which has to be changed to fit, changing
+## it; without it such a state is not installed, the engine is left alone and
+## 0L is returned. The engine's cut points and weights are never written: a
+## re-created engine holds the ones its data object records. Returns 1L for a
+## state that went in, and 2L for one that went in onto cut points or weights
+## other than the ones it records.
 installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
   levelOrder <- stateLevelOrder(state, sampler$data, sampler$model)
-  status <- .Call(
+  .Call(
     C_dbarts_bartcore_setState,
     ptr,
     state,
@@ -3260,12 +3259,6 @@ installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
     force,
     levelOrder
   )
-  if (status == 0L) {
-    return(0L)
-  }
-  sampler$reapplyForestWeights(ptr)
-  sampler$reapplyActiveRows(ptr)
-  status
 }
 
 ## The forests whose numeric column's scale the engine read from every row,
@@ -3530,12 +3523,27 @@ createEngine <- function(
   list(pointer = ptr, records = records)
 }
 
-recreatePointer <- function(control, model, data) {
-  createEngine(
-    control,
-    model,
-    engineData(checkDerivedRecord(data, model))
+## A new engine for a sampler whose own is gone, on its model and its data
+## object's record, holding what rides no state.
+recreatePointer <- function(sampler) {
+  data <- checkDerivedRecord(sampler$data, sampler$model)
+  ptr <- createEngine(
+    sampler$control,
+    sampler$model,
+    engineData(data)
   )$pointer
+  reapplyMirrors(sampler, ptr)
+  ptr
+}
+
+## Puts what rides no state, the forest weights and the active-row mask, into
+## an engine just created, from the sampler's data, which hold them as
+## columns. It goes in ahead of any state, as it stands in a live sampler: a
+## mask set after one would count as a change to the rows it leaves out.
+reapplyMirrors <- function(sampler, ptr) {
+  sampler$reapplyForestWeights(ptr)
+  sampler$reapplyActiveRows(ptr)
+  invisible(NULL)
 }
 
 ## The refusal of a sampler whose engine is gone and that holds no stored
@@ -4296,8 +4304,9 @@ dbartsSampler <- setRefClass(
         state
       }
       # the mask and the forests' weights ride no state, so the copy takes
-      # their columns before the install, which puts them back after the state
+      # their columns and puts them into its engine ahead of the install
       dupe$dataHeld <- takeSamplerColumns(dupe$dataHeld, data)
+      reapplyMirrors(dupe, dupe$pointer)
       if (!is.null(installing)) {
         # as a reload installs it, not as a live setState: the state can hold
         # a saved-tree store of another capacity than this control names
@@ -4320,9 +4329,6 @@ dbartsSampler <- setRefClass(
         } else {
           installing
         }
-      } else {
-        dupe$reapplyForestWeights(dupe$pointer)
-        dupe$reapplyActiveRows(dupe$pointer)
       }
       dupe
     },
@@ -5669,7 +5675,7 @@ dbartsSampler <- setRefClass(
       )
     },
     reapplyForestWeights = function(ptr) {
-      "Re-installs every forest weight the sampler's data hold onto ptr, a freshly (re-)created or restated engine pointer that carries none of them. Called from getPointer, setState and copy, never recursing through getPointer."
+      "Re-installs every forest weight the sampler's data hold onto ptr, a newly created engine pointer that carries none of them. Never recurses through getPointer."
       labels <- forestColumnLabels(model)
       for (forest in seq_along(labels)) {
         weights <- dataForestWeights(data, labels[[forest]])
@@ -5680,7 +5686,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     reapplyActiveRows = function(ptr) {
-      "Re-installs the active-row mask the sampler's data hold onto ptr, a freshly (re-)created or restated engine pointer that carries none. Called from getPointer, setState and copy, never recursing through getPointer."
+      "Re-installs the active-row mask the sampler's data hold onto ptr, a newly created engine pointer that carries none. Never recurses through getPointer."
       mask <- dataActive(data)
       if (!is.null(mask)) {
         .Call(
@@ -5708,7 +5714,7 @@ dbartsSampler <- setRefClass(
         # the predictors serve a column whose splits move (the engine keeps no
         # predictor matrix). A store sized through the flat API is in no
         # control, so the re-created sampler takes the stored state's capacity
-        ptr <- recreatePointer(control, model, data)
+        ptr <- recreatePointer(.self)
         status <- installStateOnto(
           .self,
           ptr,
@@ -5748,7 +5754,7 @@ dbartsSampler <- setRefClass(
         # its data object records, from its own saved state where it has one
         # that installs, as getPointer rebuilds it, so that the call below
         # gives what it gives a live sampler
-        ptr <- recreatePointer(control, model, data)
+        ptr <- recreatePointer(.self)
         if (!is.null(state)) {
           rebuilt <- tryCatch(
             {
@@ -5765,7 +5771,7 @@ dbartsSampler <- setRefClass(
             error = function(e) 0L
           )
           if (rebuilt == 0L) {
-            ptr <- recreatePointer(control, model, data)
+            ptr <- recreatePointer(.self)
           } else {
             # this engine carries the sampler's own state: bound now, a state
             # then refused or declined leaves the sampler it would leave

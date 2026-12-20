@@ -141,18 +141,14 @@ expect_false(identical(
   mirrorOff$run(0L, 1L)$train
 ))
 
-# site 2: setState()'s own reapply, reached with a pointer that never went
-# invalid - no serialization here at all - which isolates that call from the
-# getPointer branch exercised above. The column is written directly rather
-# than through setForestWeights: that method's own C-level install would stick
-# on an already-valid pointer regardless of the column, since setState touches
-# trees/sigma/k/leaf scale/shape/latents/residual df and nothing about
-# a forest weight buffer - so a real pre-install would confound this
-# comparison rather than isolate setState's reapply call
+# site 2: setState()'s own re-creation, of a sampler whose engine is gone. A
+# live engine holds its forest weights already, and setState leaves them
 donorState <- buildWeighted()$state
-stateMirrorOn <- build()
+bare <- build()
+bare$storeState()
+stateMirrorOn <- reloadRds(bare)
 dbarts:::dataForestWeights(stateMirrorOn$dataHeld, treatmentLabel) <- wt
-stateMirrorOff <- build()
+stateMirrorOff <- reloadRds(bare)
 stateMirrorOn$setState(donorState)
 stateMirrorOff$setState(donorState)
 expect_false(identical(
