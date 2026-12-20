@@ -364,11 +364,11 @@ struct SamplerOptions {
   bool verbose = false;
   size_t printEvery = 100;
 
-  // opt-in fp32 running residual: stores Forest::treeY in fp32 with
-  // fp64-accumulated reductions,
-  // halving the dominant suffstat gather's memory traffic at large n. The
-  // factory mints the fp32 instantiation ONLY for the gaussian constant-leaf
-  // path; the default (false) instantiation is byte-for-byte the fp64 engine.
+  // opt-in fp32 running residual: stores Forest::treeY in fp32, halving the
+  // memory a sweep's passes over it move, while every value is computed and
+  // every sum taken in double. It runs the fp64 engine's own passes. The
+  // factory mints the fp32 instantiation only for a gaussian response with
+  // constant leaves.
   bool fp32Residual = false;
 };
 
@@ -1156,8 +1156,7 @@ public:
   static_assert(std::is_same_v<ResidT, double> || std::is_same_v<ResidT, float>,
                 "the residual storage type is fp64 (default) or opt-in fp32");
   // ResidT is the running-residual (treeY) element type: double by default,
-  // byte-identical to the fp64 engine; float only for the opt-in gaussian
-  // constant-leaf path the factory mints.
+  // float only for the opt-in gaussian constant-leaf path the factory mints.
 
   /// Scalar and function-valued leaves read per-node weighted means
   /// (function leaves because their over-cap nodes delegate to the constant
@@ -8617,7 +8616,6 @@ private:
   /// clause holds, each compile-time or O(1):
   ///   leafIsConstant     - a row is summed at leafOf[i], and only the
   ///                        constant leaf keeps that map
-  ///   ResidT == double   - the fp32 residual still takes the two passes
   ///   !leafOfStale[t]    - a stale map still describes the PREVIOUS
   ///                        partition, so it names node ids the current tree
   ///                        need not have
@@ -8631,7 +8629,7 @@ private:
   bool rollAndSetNodeAveragesFused(Forest<L, ResidT>& forest, size_t t,
                                    const double* forestY,
                                    const double* forestWeights) {
-    if constexpr (!leafIsConstant || !std::is_same_v<ResidT, double>) {
+    if constexpr (!leafIsConstant) {
       (void) forest; (void) t; (void) forestY; (void) forestWeights;
       return false;
     } else {
@@ -8710,10 +8708,10 @@ private:
 
   /// Whether a constant-leaf forest's cached totalFits is within additive
   /// rounding of its leaves gathered in tree order:
-  /// 1e-8 (1 + |totalFits_i| + scale) on every row, where scale is the
-  /// forest's running maximum of |forestY|. The sweep's difference updates
-  /// round at that scale, so the bound is far above what they accumulate
-  /// and far below any gap a transform has multiplied.
+  /// forestCacheTolerance<ResidT> (1 + |totalFits_i| + scale) on every row,
+  /// where scale is the forest's running maximum of |forestY|. The sweep's
+  /// difference updates round at that scale, so the bound is above what they
+  /// accumulate and far below any gap a transform has multiplied.
   bool totalFitsMatchLeaves(const Forest<L, ResidT>& forest,
                             double scale) const {
     size_t n = data_.numObservations;
@@ -8726,19 +8724,17 @@ private:
         gather += forest.muByTree[t][forest.leafOf[t * n + i]];
       double total = forest.totalFits[i];
       if (!(std::fabs(total - gather) <=
-            1.0e-8 * (1.0 + std::fabs(total) + scale)))
+            forestCacheTolerance<ResidT> * (1.0 + std::fabs(total) + scale)))
         return false;
     }
     return true;
   }
 
   /// The forest cache rule ForestCombiner::afterCombine states, asserted at
-  /// the end of every sweep run() and growForestFromRoot() take. A float
-  /// chain's residual is stored in fp32 and carries larger gaps by design, so
-  /// it is exempt. R's build defines NDEBUG, so this is live only in
-  /// tests/cpp.
+  /// the end of every sweep run() and growForestFromRoot() take. R's build
+  /// defines NDEBUG, so this is live only in tests/cpp.
   void assertForestCachesMatchLeaves() const {
-    if constexpr (leafIsConstant && std::is_same_v<ResidT, double>)
+    if constexpr (leafIsConstant)
       for (size_t f = 0; f < forests_.size(); ++f) {
         assert(totalFitsMatchLeaves(
           forests_[f],
@@ -8948,18 +8944,20 @@ private:
 
   /// Whether drawSharedLevelShift can apply, on properties fixed at creation:
   /// one plain constant-leaf mean forest (the monotone leaf included) with no
-  /// combiner and no variance forest, double residual storage, and a
-  /// gaussian response with normal errors, a probit one or a logistic one,
-  /// binary or binomial, with counts and the mask - the families whose rows
-  /// read the forest and the offset only through their sum, with no latent
-  /// rebuilt from them at an offset write. A logistic row's augmented term
+  /// combiner and no variance forest, and a gaussian response with normal
+  /// errors, a probit one or a logistic one, binary or binomial, with counts
+  /// and the mask - the families whose rows read the forest and the offset
+  /// only through their sum, with no latent rebuilt from them at an offset
+  /// write. The residual's precision does not enter: the move writes the leaf
+  /// values, the total fit and the offset, all double, and the next sweep
+  /// forms the residual from them. A logistic row's augmented term
   /// reads that sum and its held Polya-Gamma latent only, and an offset write
   /// rebuilds the working response from the held latents and draws none, so
   /// the latents stay a draw from their conditional across the move. A
   /// multinomial chain also carries the logistic family, and the combiner and
   /// forest-count checks refuse it.
   bool sharedLevelShiftApplies() const {
-    if constexpr (!leafIsConstant || !std::is_same_v<ResidT, double>) {
+    if constexpr (!leafIsConstant) {
       return false;
     } else {
       return !combiner_ && forests_.size() == 1 && !hasVarianceForest() &&

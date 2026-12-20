@@ -212,7 +212,7 @@ struct Moments {
   }
 };
 
-template <IntegrableLeafModel L>
+template <IntegrableLeafModel L, typename ResidT = double>
 void runOrbitCase(const OrbitCase& spec) {
   constexpr bool monotone = std::is_same_v<L, MonotoneConstantGaussianLeaf>;
   const bool logistic = spec.family == ResponseFamily::logistic;
@@ -256,10 +256,10 @@ void runOrbitCase(const OrbitCase& spec) {
   ext_rng* hostRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(chainRng, spec.seed);
   ext_rng_setSeed(hostRng, spec.seed + 1u);
-  Sampler<L> sampler(x.data(), y.data(), n, p,
-                     spec.weighted ? weights.data() : nullptr, offset.data(),
-                     spec.family, 1.0, 3.0, 0.37804942330213542, options,
-                     &chainRng);
+  Sampler<L, ResidT> sampler(x.data(), y.data(), n, p,
+                             spec.weighted ? weights.data() : nullptr,
+                             offset.data(), spec.family, 1.0, 3.0,
+                             0.37804942330213542, options, &chainRng);
   Results none;
   sampler.run(80, 0, none);
   auto& chain = sampler.chain(0);
@@ -1005,7 +1005,7 @@ void runStatusCases() {
     Sampler<ConstantGaussianLeaf, float> sampler(
       x.data(), y.data(), n, p, noWeights, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, 0.37804942330213542, options, &r);
-    expectRefused(sampler, "fp32 residual storage", DBARTS_UNSUPPORTED);
+    expectMoved(sampler, "fp32 residual storage");
   }
   {
     SamplerOptions student = options;
@@ -1201,6 +1201,10 @@ void runLevelShiftTests() {
     gaussian.stale = true;
   gaussian.seed = 7001u;
   runOrbitCase<ConstantGaussianLeaf>(gaussian);
+  OrbitCase single = gaussian;
+  single.label = "gaussian, single residual";
+  single.seed = 7008u;
+  runOrbitCase<ConstantGaussianLeaf, float>(single);
   OrbitCase probit{"probit"};
   probit.family = ResponseFamily::probit;
   probit.emptyLeaf = probit.stale = true;

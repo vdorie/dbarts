@@ -768,10 +768,10 @@ typedef enum {
 /// sampler-wide offset replaces it. S is 0, with nothing drawn, when no tree
 /// can move this sweep. DBARTS_UNSUPPORTED, nothing drawn or touched, unless
 /// the sampler has one mean forest of constant or monotone constant leaves,
-/// no combiner, no variance forest, double residual storage, and a gaussian
-/// response with normal errors, a probit response or a logistic response,
-/// binary or binomial: properties fixed at creation. DBARTS_INVALID_ARGUMENT,
-/// nothing drawn or touched, on a precision negative or not finite, a location
+/// no combiner, no variance forest, and a gaussian response with normal
+/// errors, a probit response or a logistic response, binary or binomial:
+/// properties fixed at creation. DBARTS_INVALID_ARGUMENT, nothing drawn or
+/// touched, on a precision negative or not finite, a location
 /// not finite, or a factor that is not finite once converted to the forest's
 /// internal scale. The checks run in that order: the arguments
 /// (DBARTS_INVALID_ARGUMENT), then the sampler (DBARTS_UNSUPPORTED), then

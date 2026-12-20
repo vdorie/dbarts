@@ -255,6 +255,7 @@ static void testGatherTailShapes(ext_rng* rng) {
 //
 // n sweeps all four residues of the n % 4 prologue, plus the short shapes where
 // the prologue is the whole vector.
+template <typename ResidT>
 static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                                     bool weighted) {
   const size_t p = 3;
@@ -270,17 +271,18 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
 
   SamplerOptions options;
   options.numTrees = 12;
-  ConstantLeafSampler sampler(x.data(), y.data(), n, p,
-                              weighted ? w.data() : nullptr, nullptr,
-                              ResponseFamily::gaussian, 1.0, 3.0,
-                              0.37804942330213542, options, &rng);
+  Sampler<ConstantGaussianLeaf, ResidT> sampler(
+    x.data(), y.data(), n, p, weighted ? w.data() : nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &rng);
   Results empty;
   sampler.run(numBurnIn, 0, empty);
 
   FusedSuffstatCheck fused =
     TestPeer::checkFusedSuffstatAgainstStock(sampler.chain(0));
-  const char* kind = weighted ? "weighted" : "unweighted";
-  char label[160];
+  char kind[40], label[160];
+  std::snprintf(kind, sizeof(kind), "%s %s",
+                std::is_same_v<ResidT, float> ? "fp32" : "fp64",
+                weighted ? "weighted" : "unweighted");
   std::snprintf(label, sizeof(label),
                 "%s n %% 4 == %lu: fused roll matches the stock roll bitwise",
                 kind, static_cast<unsigned long>(n % 4));
@@ -291,16 +293,16 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
   // unweighted sumWeights is the member count on both sides, so it is pinned
   // bitwise; weighted, it is a second banked sum and carries the same
   // association gap as the response sum
-  check(weighted ? fused.worstWeightRelativeError < 1e-9
+  check(weighted ? fused.worstWeightRelativeError < 1e-12
                  : fused.countsAgreeBitwise, label);
   std::snprintf(label, sizeof(label),
                 "%s n %% 4 == %lu: fused suffstat matches the stock gather",
                 kind, static_cast<unsigned long>(n % 4));
-  // 1e-9 sits between what a correct pass produces and what a broken one
-  // does, with six orders of margin either way: the worst gap observed here
-  // is 4.4e-15, and dropping the weight from a bank - the mutation this
-  // exists to catch - reports 0.53.
-  check(fused.worstRelativeError < 1e-9, label);
+  // 1e-12 sits between what a correct pass produces and what a broken one
+  // does: the worst gap observed here is 2e-15, a float row summed before
+  // its rounding is off by about 1e-8, and dropping the weight from a bank
+  // reports 0.53.
+  check(fused.worstRelativeError < 1e-12, label);
   std::snprintf(label, sizeof(label),
                 "%s n = %lu: every tree took the fused pass",
                 kind, static_cast<unsigned long>(n));
@@ -313,16 +315,21 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
 
 static void testFusedSuffstatMatchesStock(ext_rng* rng) {
   for (bool weighted : {false, true}) {
-    for (size_t n = 1000; n <= 1003; ++n)
-      checkFusedSuffstatShape(n, 20, rng, weighted);
+    for (size_t n = 1000; n <= 1003; ++n) {
+      checkFusedSuffstatShape<double>(n, 20, rng, weighted);
+      checkFusedSuffstatShape<float>(n, 20, rng, weighted);
+    }
     // n < 4: the prologue is the whole vector
-    for (size_t n = 1; n <= 3; ++n) checkFusedSuffstatShape(n, 2, rng, weighted);
+    for (size_t n = 1; n <= 3; ++n) {
+      checkFusedSuffstatShape<double>(n, 2, rng, weighted);
+      checkFusedSuffstatShape<float>(n, 2, rng, weighted);
+    }
   }
 }
 
 // Every eligibility clause is otherwise a silent decline, so each one is
 // pinned positively through the fused run counter. The clauses are
-// compile-time (leaf shape, ResidT) or O(1) (weights, leafOf freshness); the
+// compile-time (leaf shape) or O(1) (weights, leafOf freshness); the
 // stale-map clause is exercised where that state already gets set up, in
 // test_moves.cpp's testLeafOfConsistency.
 static void testFusedSuffstatDeclines(ext_rng* rng) {
@@ -366,7 +373,7 @@ static void testFusedSuffstatDeclines(ext_rng* rng) {
           "weights take the fused suffstat");
   }
 
-  // declined: the opt-in fp32 residual, whose roll is left rolled on purpose
+  // covered: the opt-in fp32 residual
   {
     SamplerOptions fp32Options = options;
     fp32Options.fp32Residual = true;
@@ -374,8 +381,8 @@ static void testFusedSuffstatDeclines(ext_rng* rng) {
       x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, 0.37804942330213542, fp32Options, &rng);
     sampler.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) == 0,
-          "the fp32 residual declines the fused suffstat");
+    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) == 2 * options.numTrees,
+          "the fp32 residual takes the fused suffstat");
   }
 
   // declined: the vector leaf keeps no node averages at all, and the function

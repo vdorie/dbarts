@@ -265,7 +265,7 @@ level step); the on/off comparison in the stan4bart test is the empirical check 
 **Statuses.** The operation answers DBARTS_INVALID_ARGUMENT, touching nothing and drawing nothing, on a
 precision that is negative or not finite or a location that is not finite, checked first; then
 DBARTS_UNSUPPORTED, touching nothing and drawing nothing, unless the sampler has one mean forest of constant
-or monotone constant leaves, no combiner, no variance forest, double residual storage, and a gaussian
+or monotone constant leaves, no combiner, no variance forest, and a gaussian
 response with normal errors, a probit response or a logistic response, binary or binomial (all fixed at
 creation, and the families the invariance here was checked for); then DBARTS_OK with S = 0 and nothing drawn when no tree is eligible; and
 DBARTS_INVALID_ARGUMENT, nothing drawn or touched, when Pi or the mean is not finite (a finite precision near
@@ -499,7 +499,7 @@ unhooked run.
 |---|---|---|
 | Linear or gp leaves | stan4bart's bart_args = list(leaf.prior = linear(columns = ...)) or gp(...); any dbarts sampler built with those leaves | UNSUPPORTED, nothing drawn; the caller holds z and treats it as "no move", not a failure |
 | A combiner (multinomial, BCF, sharers) or several mean forests | dbarts samplers | UNSUPPORTED |
-| A variance forest, fp32 residual storage, any family but gaussian with normal errors, probit or logistic | dbarts samplers | UNSUPPORTED |
+| A variance forest, any family but gaussian with normal errors, probit or logistic | dbarts samplers | UNSUPPORTED |
 | A logistic response, binary or binomial, with counts and the mask | dbarts samplers; stan4bart's binomial logit fits (0/1 weights, no counts) | accepted: "A logistic response" |
 | A logistic response with the collapsed rescaling move on | dbarts' logistic samplers with k drawn | covered: the move runs in the hook, the rescaling move after it reads no latent, the latent draw follows |
 | Ordinal, negative binomial, AFT and Student-t responses | dbarts samplers | UNSUPPORTED: each rebuilds its working response from latents of its own, not derived here |
@@ -537,8 +537,8 @@ unhooked run.
    monotone tree, empty ones included.
 7. Infinite precision is refused. Alternative: reproduce the zero-sum step.
 8. Accepted only where invariance was checked, gaussian with normal errors, probit and logistic, one mean
-   forest, double residual storage, no variance forest. Alternative: every family a hook reaches, each added to
-   (a)'s fixture.
+   forest, no variance forest, the residual held in either precision (single joined the fixture on 2026-12-20,
+   dec-B984). Alternative: every family a hook reaches, each added to (a)'s fixture.
 9. The monotone sds come through a per-tree seam that calls back once per leaf with its sd, so the operation
    keeps its sds in the factors it already holds. Alternative: an array of sds, a further buffer to size
    before the run.

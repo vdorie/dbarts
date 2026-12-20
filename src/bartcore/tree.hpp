@@ -754,13 +754,6 @@ public:
                         const double* weights) {
     Node& node(at(nodeIndex));
     const bool isRoot = node.parent == invalidNode;
-    if constexpr (std::is_same_v<ResidT, float>)
-      if (isRoot && weights == nullptr) {
-        misc_computeFloatSufficientStatisticsFast(y, node.numObservations(),
-                                                  &node.sumWeights,
-                                                  &node.sumWeightedResponse);
-        return;
-      }
     const RowSums sums = sumRows(y, isRoot ? nullptr : indices + node.begin,
                                  node.numObservations(), weights);
     node.sumWeights = sums.weight;

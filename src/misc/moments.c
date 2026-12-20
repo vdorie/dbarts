@@ -192,29 +192,6 @@ double misc_computeIndexedWeightedVarianceForKnownMeanFast(const double* restric
   return computeIndexedUnrolledWeightedVarianceForKnownMean(x, indices, length, w, mean);
 }
 
-// (n, sum x) of a float array, five values at a time added in single before the
-// sum is widened. The engine's one caller is the root of a tree under
-// single-precision storage; every other sum is rowpass.hpp's sumRows.
-void misc_computeFloatSufficientStatisticsFast(const float* x, size_t length, double* restrict sumW, double* restrict sumWX)
-{
-  *sumW = (double) length;
-
-  size_t i = 0;
-  size_t lengthMod5 = length % 5;
-
-  double swx = 0.0;
-  if (lengthMod5 != 0) {
-    for ( ; i < lengthMod5; ++i) { swx += x[i]; }
-    if (length < 5) { *sumWX = swx; return; }
-  }
-
-  for ( ; i < length; i += 5) {
-    swx += x[i] + x[i + 1] + x[i + 2] + x[i + 3] + x[i + 4];
-  }
-
-  *sumWX = swx;
-}
-
 // work-horse implementations; indexed versions follow regular b/c implementations are highly similar
 
 static double computeUnrolledMean_c(const double* x, size_t length)

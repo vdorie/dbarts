@@ -452,3 +452,19 @@ section 9 for the umbrella verdict.
   small-n users who do not benefit simply do not opt in.
 
 No open questions remain; the storage arc is complete.
+
+## 8. One set of loops (2026-12-20, dec-B984)
+
+Built under [float32-residual-fused-pass.md](../plans/float32-residual-fused-pass.md). What sections 3b and 6 say
+of the engine's passes describes the code as it landed in July and no longer holds:
+
+- The two precisions run the same passes, [rowpass.hpp](../../src/bartcore/rowpass.hpp). Double had since gained a
+  pass that updates the residual and sums it by leaf at once, and single had been left out of it, so it was running
+  the two separate passes section 6 measured while the double it is compared with no longer did. The separate gather,
+  which section 6 gives the whole of the gain to, now runs only where a leaf map is stale and inside the tree moves.
+- The float-input kernels are gone, and with them a defect: the one for an unweighted root added five values in
+  single before widening the sum. Every sum is in double, over residuals as they are stored.
+- The bitwise gates hold two single-precision fits, unweighted and weighted.
+
+The speeds of section 6 were measured against a double without the combined pass. They wait for a new timing on equal
+terms.

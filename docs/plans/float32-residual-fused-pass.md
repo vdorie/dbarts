@@ -94,7 +94,7 @@ For the maintainer:
   a row a chain, beside about 1,600 for the rows' places in 200 trees.
 - **D2. The shared level shift at single precision: allowed** (dec-B984). `dbarts.h` documents the refusal, so a
   caller in C sees the change. The reason is recorded in
-  [level-shift-capi.md](../design/level-shift-capi.md), call 8: "Accepted only where invariance was checked, gaussian
+  [level-shift-capi.md](../design/level-shift-capi.md), call 8, which read "Accepted only where invariance was checked, gaussian
   with normal errors, probit and logistic, one mean forest, double residual storage, no variance forest", with the
   alternative "every family a hook reaches, each added to (a)'s fixture". So it was an unchecked case and not an
   unsound one, and the float engine joins that fixture here. The move changes the leaf values, the total fit and the

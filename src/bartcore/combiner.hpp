@@ -159,6 +159,15 @@ struct ChainStateData {
   std::vector<std::vector<std::uint64_t>> savedVarianceTreeMasks;
 };
 
+/// How far a row's total fit may part from the sum of its trees' leaf values,
+/// relative to the response: what the running residual's rounding, carried
+/// from sweep to sweep through the total, has been seen to reach, and a margin.
+/// One value a type ResidT may take, for Chain's debug check alone.
+template <typename ResidT>
+inline constexpr double forestCacheTolerance = 1.0e-8;
+template <>
+inline constexpr double forestCacheTolerance<float> = 1.0e-5;
+
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and
 /// options. A Chain holds one-or-more (BCF combines a prognostic and a
