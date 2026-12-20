@@ -8569,28 +8569,26 @@ private:
       return DenseFit{forest.treeFits.data() + t * n};
   }
 
-  /// Forms the residual tree t owns, admitting tree t's old fits and (t > 0)
-  /// retiring tree t - 1's new fits, and hands it to the consumers, StoreRow
-  /// into treeY among them: tree t + 1 rolls on from it. The arithmetic is
-  /// double, rounded once, to ResidT.
+  /// Forms the residual tree t owns, admitting fit, tree t's old fits, and
+  /// (t > 0) retiring tree t - 1's new fits, and hands it to the consumers,
+  /// StoreRow into treeY among them: tree t + 1 rolls on from it. The
+  /// arithmetic is double, rounded once, to ResidT.
   ///
   /// Inlined into its callers: out of line clang cannot see that the consumers
   /// write the array the values are read from, pairs a batch's rows unevenly
   /// and runs the fused pass a tenth slower.
-  template <typename... Consume>
+  template <typename Fit, typename... Consume>
   BARTCORE_ALWAYS_INLINE void rollPass(const Forest<L, ResidT>& forest,
                                        size_t t, const double* forestY,
+                                       const Fit& fit,
                                        const Consume&... consume) const {
     const size_t n = data_.numObservations;
     if (t == 0)
-      forEachRow<ResidT>(n,
-                         ResponseLess{forestY, forest.totalFits.data(),
-                                      treeFitByRow(forest, 0)},
-                         consume...);
+      forEachRow<ResidT>(
+        n, ResponseLess{forestY, forest.totalFits.data(), fit}, consume...);
     else
       forEachRow<ResidT>(n,
-                         ResidualRolled{forest.treeY.data(),
-                                        treeFitByRow(forest, t),
+                         ResidualRolled{forest.treeY.data(), fit,
                                         treeFitByRow(forest, t - 1)},
                          consume...);
   }
@@ -8598,7 +8596,8 @@ private:
   /// treeY <- the residual tree t owns.
   void rollTreeResidual(Forest<L, ResidT>& forest, size_t t,
                         const double* forestY) {
-    rollPass(forest, t, forestY, StoreRow{forest.treeY.data()});
+    rollPass(forest, t, forestY, treeFitByRow(forest, t),
+             StoreRow{forest.treeY.data()});
   }
 
   /// The residual roll and the pre-move node-average suffstat in ONE pass: the
@@ -8637,12 +8636,13 @@ private:
 
       const bool weighted = forestWeights != nullptr;
       Tree& tree(forest.trees[t]);
-      // before the passes' pointers are read: a call between them and the loop
-      // has the compiler load the one row-to-leaf map twice a row
+      // The banks are reset before the map is read, and the map is read once
+      // for the fit and the sums: a call between two reads of its address, or
+      // two reads at all under gcc, loads each row's leaf twice.
       if (weighted) weightedBanks_.reset(tree.nodes.size());
       else responseBanks_.reset(tree.nodes.size());
-      const std::uint32_t* leafOf =
-        forest.leafOf.data() + t * data_.numObservations;
+      const GatheredFit fit = treeFitByRow(forest, t);
+      const std::uint32_t* leafOf = fit.leafOf;
 
 #ifndef NDEBUG
       // The map addresses the sums and then the bottoms; a map that is fresh
@@ -8659,11 +8659,11 @@ private:
       const WarmRows warm{tree.indices};
       const StoreRow store{forest.treeY.data()};
       if (weighted)
-        rollPass(forest, t, forestY, warm, store,
+        rollPass(forest, t, forestY, fit, warm, store,
                  AddToLeaf<LeafSum::weightAndResponse>{
                    leafOf, forestWeights, weightedBanks_});
       else
-        rollPass(forest, t, forestY, warm, store,
+        rollPass(forest, t, forestY, fit, warm, store,
                  AddToLeaf<LeafSum::response>{leafOf, nullptr,
                                               responseBanks_});
 
