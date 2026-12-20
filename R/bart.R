@@ -3845,6 +3845,12 @@ ingestHurdleData <- function(
     }
     zeroSpec[[argument]] <- reading$elements["zero"]
     positive <- reading$elements["positive"]
+    # a test element left out takes its part's default, as the argument left
+    # out does
+    if (argument == "offset.test" && !"positive" %in% reading$given) {
+      dataCall$offset.test <- NULL
+      next
+    }
     # an element handed over as values is the argument as a vector is, and is
     # recorded as one
     dataCall[argument] <- list(positive[[1L]])
@@ -3943,7 +3949,21 @@ ingestHurdleData <- function(
     }
   }
   handed$formula <- markFitDoor(handed$formula)
-  ingested <- eval(handOn(dataCall, handed), callingEnv)
+  ingested <- withCallingHandlers(
+    eval(handOn(dataCall, handed), callingEnv),
+    # an offset written as a list is refused in its part's words
+    dbartsOffsetRowsError = function(e) {
+      if (isTRUE(offsets$offset$list) && identical(e$rows, "test")) {
+        refuseOffsetElsewhere(
+          e$argument,
+          "test",
+          "give offset.test = list(zero = , positive = ) for them",
+          sameRows = sameTestRows,
+          subject = "the positive part's 'offset'"
+        )
+      }
+    }
+  )
   if (!hasZeroOffset && !hasZeroTest) {
     return(list(data = ingested, zero = NULL))
   }
@@ -4062,7 +4082,7 @@ readHurdleOffsets <- function(matchedCall, callingEnv) {
     }
     result <- list(zero = NULL, positive = NULL)
     result[labels] <- elements
-    list(list = TRUE, elements = result, values = values)
+    list(list = TRUE, elements = result, values = values, given = labels)
   }
   list(offset = read("offset"), offset.test = read("offset.test"))
 }
@@ -4139,6 +4159,10 @@ zeroTestOffset <- function(
     return(NULL)
   }
   stated <- zeroSpec[["offset.test"]]
+  # an element written as NULL is no test offset; one left out, the default
+  if ("zero" %in% offsets$offset.test$given && is.null(stated[[1L]])) {
+    return(NULL)
+  }
   if (!is.null(stated) && !is.null(stated[[1L]])) {
     value <- if (offsets$offset.test$values) {
       stated[[1L]]

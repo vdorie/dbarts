@@ -166,6 +166,18 @@ expect_error(
   "'offset' was given as a numeric vector, which has one value for each",
   fixed = TRUE
 )
+# a vector of the training rows' length is theirs however a column indexes it
+for (indexed in list(quote(v[seq_along(a)]), quote(v[order(a)] + 0 * a))) {
+  expect_error(
+    eval(bquote(testOffset(y ~ a, d, te, offset = .(indexed)))),
+    paste0(
+      "'offset' was given as '",
+      deparse1(indexed),
+      "', which has one value for each training row"
+    ),
+    fixed = TRUE
+  )
+}
 for (rows in list(1:40, 1:6, rep(1:40, 2L))) {
   expect_error(
     testOffset(y ~ a, d, te[rows, ], offset = v + a),
@@ -182,7 +194,12 @@ expect_identical(testOffset(x, d$y, xs[[2L]], offset = 0.5), rep(0.5, 6L))
 expect_identical(testOffset(y ~ a, d, te, offset = o), te$o)
 expect_identical(testOffset(y ~ a + offset(o), d, te), te$o)
 expect_equal(testOffset(y ~ a, d, te, offset = o - mean(v)), te$o - mean(v))
+# a vector of another length that a column indexes is a table, read there
 expect_identical(testOffset(y ~ a, d, te, offset = table[g]), table[te$g])
+expect_identical(
+  testOffset(y ~ a, d, te, offset = table[g] + a),
+  table[te$g] + te$a
+)
 expect_equal(
   testOffset(y ~ a, d, te, offset = mean(d$o)),
   rep(mean(d$o), n)
@@ -259,6 +276,75 @@ expect_identical(
 )
 expect_null(
   hurdleTest(offset = list(zero = v, positive = v), offset.test = NULL)$zero
+)
+# a part left out of an offset.test list takes its part's default, and one
+# written as NULL has none (the positive part, which also predicts the training
+# rows beside their offset, holds 0 at the test rows)
+expect_identical(
+  hurdleTest(
+    offset = list(zero = 0.5, positive = 2),
+    offset.test = list(zero = 1:n / n)
+  ),
+  list(zero = 1:n / n, positive = rep(2, n))
+)
+expect_identical(
+  hurdleTest(offset = 2, offset.test = list(zero = 1:n / n))$positive,
+  rep(2, n)
+)
+expect_identical(
+  hurdleTest(
+    offset = list(zero = 0.5, positive = 2),
+    offset.test = list(positive = 1:n / n)
+  ),
+  list(zero = rep(0.5, n), positive = 1:n / n)
+)
+expect_identical(
+  hurdleTest(
+    offset = list(zero = 0.5, positive = 2),
+    offset.test = list(zero = NULL, positive = NULL)
+  ),
+  list(zero = NULL, positive = rep(0, n))
+)
+# each part's vector asks in its part's words
+# (a list handed through a wrapper's dots arrives as values)
+forPart <- function(part) {
+  paste0(
+    "the ",
+    part,
+    " part's 'offset' was given as a numeric vector, which has one value for each training row and none for the rows of ",
+    "'test'; give offset.test = list(zero = , positive = ) for them, or ",
+    "offset.test = offset if they are the training rows"
+  )
+}
+expect_error(
+  hurdleTest(
+    offset = list(zero = 0.5, positive = v),
+    offset.test = list(zero = 1:n / n)
+  ),
+  forPart("positive"),
+  fixed = TRUE
+)
+expect_error(
+  hurdleTest(offset = list(zero = 0.5, positive = v)),
+  forPart("positive"),
+  fixed = TRUE
+)
+expect_error(
+  hurdleTest(offset = list(zero = v, positive = 0.5)),
+  forPart("zero"),
+  fixed = TRUE
+)
+# and a list written in the call names its element
+expect_error(
+  fitWith(
+    x,
+    d$amount,
+    x,
+    offset = list(zero = 0.5, positive = v),
+    family = "hurdle.lognormal"
+  ),
+  "the positive part's 'offset' was given as 'v', which has one value",
+  fixed = TRUE
 )
 
 # ---- a category offset: 'test' asks, by every route to a multinomial fit
@@ -560,6 +646,15 @@ linked <- list(
     offset = o,
     n.trees = 4L,
     control = control
+  )),
+  # a column read on other rows, which 0.9-x linked as well
+  other = quote(dbarts::dbarts(
+    y ~ a + b,
+    d,
+    te,
+    offset = o,
+    n.trees = 4L,
+    control = control
   ))
 )
 for (form in names(linked)) {
@@ -569,7 +664,7 @@ for (form in names(linked)) {
   said <- setOffset(sampler, v + 1)
   expect_equal(length(said), 1L, info = form)
   expect_identical(conditionMessage(said[[1L]]), stays, info = form)
-  expect_inherits(said[[1L]], "dbartsDeprecatedWarning", info = form)
+  expect_inherits(said[[1L]], "dbartsTestOffsetKeptWarning", info = form)
   expect_identical(sampler$data@offset.test, held, info = form)
   expect_equal(dbarts:::dataOffset(sampler$data), v + 1, info = form)
   # the engine's test fits keep it too: the recorded fits less the forest's

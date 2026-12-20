@@ -2049,7 +2049,7 @@ warnTestOffsetKept <- function() {
     "$setOffset changes the offset of the training rows only, and the test ",
     "rows keep theirs; in dbarts 0.9-x it changed both. Use $setTestOffset to ",
     "change the test rows' offset. Shown once per session.",
-    class = "dbartsDeprecatedWarning"
+    class = "dbartsTestOffsetKeptWarning"
   )
 }
 

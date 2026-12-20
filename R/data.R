@@ -1754,8 +1754,9 @@ offsetArgumentFormula <- function(expr, env, dataNames, numRows, numValues) {
 ## columns: a plain vector, `d$o`, or such a vector beside a column in `o + z`.
 ## Its values are then those rows' own, whatever the number of rows it meets.
 ## One number belongs to every row, as does what reads only columns, or a
-## constant that is not one value per training row; a vector that a column
-## indexes is a table.
+## constant that is not one value per training row; a vector of another length
+## that a column indexes is a table, and one of the training rows' length,
+## indexed by anything, is theirs.
 holdsTrainingRows <- function(expr, numRows) {
   if (numRows == 1L) {
     return(FALSE)
@@ -1768,16 +1769,19 @@ holdsTrainingRows <- function(expr, numRows) {
   on.exit(
     if (!identical(readGlobalSeed(), seed)) writeGlobalSeed(seed)
   )
+  ofTrainingLength <- function(e) {
+    value <- tryCatch(
+      suppressWarnings(eval(e, baseenv())),
+      error = function(e) NULL
+    )
+    NROW(value) == numRows
+  }
   holds <- function(e) {
     if (is.symbol(e)) {
       return(FALSE)
     }
     if (length(expressionDataNames(e)) == 0L) {
-      value <- tryCatch(
-        suppressWarnings(eval(e, baseenv())),
-        error = function(e) NULL
-      )
-      return(NROW(value) == numRows)
+      return(ofTrainingLength(e))
     }
     arguments <- as.list(e)[-1L]
     if (
@@ -1785,7 +1789,10 @@ holdsTrainingRows <- function(expr, numRows) {
         as.character(e[[1L]]) %in% c("[", "[[") &&
         length(expressionDataNames(arguments[[1L]])) == 0L
     ) {
-      arguments <- arguments[-1L]
+      return(
+        ofTrainingLength(arguments[[1L]]) ||
+          any(vapply(arguments[-1L], holds, NA))
+      )
     }
     any(vapply(arguments, holds, NA))
   }
@@ -1890,7 +1897,9 @@ evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
 ## Stops where a fit's offset has no value on the rows of the argument named
 ## 'rows' (evaluateOffsetArgument): what it is, why not, and in '...' what to
 ## give. 'sameRows' ends the message where the offset belongs to the training
-## rows, saying how those are asked for. 'subject' names the offset.
+## rows, saying how those are asked for. 'subject' names the offset. The error
+## carries 'argument' and 'rows', so a caller that knows more of the offset can
+## say it again in its own words.
 refuseOffsetElsewhere <- function(
   argument,
   rows,
@@ -1899,25 +1908,29 @@ refuseOffsetElsewhere <- function(
   subject = "'offset'"
 ) {
   ofTraining <- isTRUE(argument$training.rows)
-  stop(
-    subject,
-    " was given as ",
-    describeOffsetArgument(argument),
-    if (ofTraining) {
-      paste0(
-        ", which has one ",
-        if (isTRUE(argument$matrix)) "row" else "value",
-        " for each training row and none for the rows of '"
-      )
-    } else {
-      ", which cannot be evaluated on the rows of '"
-    },
-    rows,
-    "'; ",
-    ...,
-    if (ofTraining) sameRows,
-    call. = FALSE
-  )
+  stop(errorCondition(
+    paste0(
+      subject,
+      " was given as ",
+      describeOffsetArgument(argument),
+      if (ofTraining) {
+        paste0(
+          ", which has one ",
+          if (isTRUE(argument$matrix)) "row" else "value",
+          " for each training row and none for the rows of '"
+        )
+      } else {
+        ", which cannot be evaluated on the rows of '"
+      },
+      rows,
+      "'; ",
+      ...,
+      if (ofTraining) sameRows
+    ),
+    class = "dbartsOffsetRowsError",
+    argument = argument,
+    rows = rows
+  ))
 }
 
 ## What ends refuseOffsetElsewhere's message where a test set is given.
@@ -4768,14 +4781,8 @@ dbartsData <- function(
       if (!is.null(offset.test)) {
         offset.test <- rep_len(offset.test, nrow(x.test))
       }
-      testOffsetFromOffset <- !hasOffsetTerm &&
-        !is.null(argumentTest) &&
-        if (isTRUE(offsetGivenAsScalar)) {
-          length(argumentTest) == 1L &&
-            identical(argumentTest, as.double(offset[1L]))
-        } else {
-          identical(argumentTest, as.double(offset))
-        }
+      # 0.9-x moved such a default with $setOffset, which is told
+      testOffsetFromOffset <- !is.null(argumentTest)
     } else {
       # nolint next: object_usage_linter. getTestOffset reads it, through eval.
       testOffsetEnclos <- if (is.formula(formula)) {

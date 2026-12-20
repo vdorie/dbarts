@@ -145,7 +145,7 @@ dbarts(
   }
 
   \subsection{Test offset after creation}{
-    The default of \code{offset.test} gives the test offset its first value only, and so does \code{offset.test = offset}. From then on the two offsets are separate: the sampler's \code{setOffset} method changes the offset of the training rows, and \code{setTestOffset} or \code{setTestPredictorAndOffset} that of the test rows. In dbarts 0.9-x \code{setOffset} changed both where the test offset had been taken from \code{offset}; the first \code{setOffset} call of a session that would have done so warns that the test rows keep theirs.
+    The default of \code{offset.test} gives the test offset its first value only, and so does \code{offset.test = offset}. From then on the two offsets are separate: the sampler's \code{setOffset} method changes the offset of the training rows, and \code{setTestOffset} or \code{setTestPredictorAndOffset} that of the test rows. In dbarts 0.9-x \code{setOffset} changed both where the test offset had been taken from \code{offset}; the first \code{setOffset} call of a session that would have done so warns that the test rows keep theirs (class \code{dbartsTestOffsetKeptWarning}).
   }
 
   \subsection{Response scaling}{

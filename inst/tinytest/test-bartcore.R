@@ -378,7 +378,14 @@ sampler.offset <- dbarts(
 )
 expect_equal(sampler.offset$data@offset.test, rep(0.5, 10L))
 invisible(sampler.offset$run(20L, 1L))
-sampler.offset$setOffset(1.5)
+# $setOffset says, once a session, that a test offset taken from the training
+# one stays behind; the key is reset so each such call says it here
+expectTestOffsetKept <- function(expr) {
+  state <- dbarts:::onceWarnState
+  state[["testOffsetKept"]] <- NULL
+  expect_warning(expr, class = "dbartsTestOffsetKeptWarning")
+}
+expectTestOffsetKept(sampler.offset$setOffset(1.5))
 expect_equal(sampler.offset$data@offset.test, rep(0.5, 10L))
 offset.explicit <- seq_len(10L) / 10
 sampler.offset$setTestOffset(offset.explicit)

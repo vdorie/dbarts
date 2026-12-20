@@ -2,6 +2,14 @@ source(system.file("common", "probitData.R", package = "dbarts"), local = TRUE)
 testX <- testData$X
 colnames(testX) <- paste0("X.", seq_len(ncol(testX)))
 
+# $setOffset says, once a session, that a test offset taken from the training
+# one stays behind; the key is reset so each such call says it here
+expectTestOffsetKept <- function(expr) {
+  state <- dbarts:::onceWarnState
+  state[["testOffsetKept"]] <- NULL
+  expect_warning(expr, class = "dbartsTestOffsetKeptWarning")
+}
+
 # test that dbarts sampler correctly updates R test offsets only when applicable
 set.seed(0L)
 n <- nrow(testData$X)
@@ -41,7 +49,7 @@ sampler <- dbarts::dbarts(
   control = control
 )
 
-sampler$setOffset(0.1)
+expectTestOffsetKept(sampler$setOffset(0.1))
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.2, n))
 
@@ -64,11 +72,11 @@ sampler <- dbarts::dbarts(
 
 expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
-sampler$setOffset(0.1)
+expectTestOffsetKept(sampler$setOffset(0.1))
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
-sampler$setOffset(rep_len(-0.1, n))
+expectTestOffsetKept(sampler$setOffset(rep_len(-0.1, n)))
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
 expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
