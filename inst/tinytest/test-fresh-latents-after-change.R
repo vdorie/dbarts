@@ -202,6 +202,18 @@ for (size in c(50, 1000)) {
   }
 }
 
+# with two rows out since before the first run, letting every row in is no
+# change and the others step on; a mask that leaves a row out is one
+for (active in list(NULL, replace(rep(1, n), 3L, 0))) {
+  masked <- largeSampler()
+  masked$setActiveRows(mask)
+  invisible(masked$run(3L, 1L))
+  masked$setActiveRows(active)
+  expect_identical(blocksOf(masked), held(!is.null(active), c(3L, 17L)))
+  invisible(masked$run(0L, 1L))
+  expect_identical(all(sweepOf(masked)$steps > 0), is.null(active))
+}
+
 # a state stored without the blocks goes in with every row drawn fresh at the
 # first sweep, and a malformed block is refused by name
 invisible(stored$run(0L, 1L))
@@ -242,3 +254,4 @@ rm(n, x, y, w, latentControl, sampler, off, stepsOver, largeWeights)
 rm(largeSampler, continuations, sweepOf, mask, changes, fresh, change, how)
 rm(swept, original, other, label, sweep, a, b, blocksOf, held, stored, small)
 rm(withBlocks, older, state, changed, rows, counted, size, marked)
+rm(active, masked)

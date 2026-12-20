@@ -386,8 +386,8 @@ leaves $\Pi$ invariant under either contract, and with updates of both kinds und
 (b) and (d)); the sweeps before the first change are a start (Section~\ref{sec:starts}). With the setting off, a
 change draws fresh only the rows it marks: exact under contract I by (b), and, where the marked set and whether a
 change is made do not depend on $\omega$, under contract C by (a) and with both kinds in order by (d). Rows let
-in by a mask for the first time are not counted as a change, and need not be: each holds the mark it was
-created with and is drawn fresh when it first comes in. No setting replaces the ordering condition: the fresh draws
+in for the first time by clearing the mask are not counted as a change, and need not be: each holds the mark it was
+created with and is drawn fresh when it first comes in. A mask that leaves a row out marks it, and so is counted. No setting replaces the ordering condition: the fresh draws
 come at the next sweep, after a contract-C update out of order has read the old latents.
 
 \paragraph{Scope: a fixed set of rows.} Part (a) holds for a fixed set of rows; an activity update that reads

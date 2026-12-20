@@ -2185,3 +2185,13 @@ was a byte a row on every such fit, whether or not a row is marked, and the sent
 
 The R object puts the mask and the forest weights into a new engine ahead of the state, as a live sampler holds them
 ([`reapplyMirrors`](../../R/dbarts.R)): put in after it, the mask would count as a change to the copy.
+
+### The help on changing data between sweeps
+
+dec-B981. The section "Changing data between sweeps" of `?dbartsSampler` is the text
+the maintainer asked for, one idea a sentence, and the item `freshLatentsAfterChange` of
+`?dbartsControl` uses its words. Four sentences of it were corrected against the code: a setter
+draws no latents, though it can draw a side for missing values; rows out since before the first run come in without a
+change only by clearing the mask, a mask that leaves a row out marking it; only a logistic or binomial sampler draws
+every row fresh with its leaf scale, an nbinom one doing so when r moves; and setData keeps a logistic or nbinom row's
+latent where the number of rows is unchanged, which the page had contradicted elsewhere.
