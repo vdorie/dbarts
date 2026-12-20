@@ -501,3 +501,127 @@ setBoth(pair, "matrix", "offset", NULL, FALSE)
 invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
 expectSameData(pair, "chain offsets, none sampler-wide")
 CALL("capi_set_gibbs_hooks", ptr, 0L)
+
+# a sigma the sampler holds fixed is part of its model: one set through the
+# header is kept, as $setSigma's is, by a copy, by a state stored after it and
+# by the sampler's own model given back to it
+makeFixed <- function(..., n.chains = 1L, updateState = FALSE) {
+  make(
+    x,
+    d$y,
+    family = gaussian(sigma = fixed(1)),
+    ...,
+    n.chains = n.chains,
+    updateState = updateState
+  )
+}
+setFlatSigma <- function(sampler, sigma) {
+  CALL("capi_set_sigma", sampler$getPointer(), sigma)
+}
+fixedSigmaOf <- function(sampler) sqrt(sampler$model@resid.prior@value)
+setSigmas <- list(flat = setFlatSigma, r = function(s, sigma) s$setSigma(sigma))
+routes <- list(
+  copy = function(s) s$copy(),
+  shallow = function(s) s$copy(shallow = TRUE),
+  reload = function(s) {
+    s$storeState()
+    reloaded(s)
+  },
+  model = function(s) {
+    s$setModel(s$model)
+    s
+  },
+  # the last set wins, whichever side it came from
+  twice = function(s) {
+    setFlatSigma(s, 3)
+    setFlatSigma(s, 2.5)
+    s$copy()
+  },
+  later = function(s) {
+    s$setSigma(1.5)
+    s$storeState()
+    reloaded(s)
+  },
+  # nor does a setter that rewrites the model between lose it
+  leaf = function(s) {
+    s$setLeafPrior(normal(k = 3))
+    s$copy()
+  },
+  data = function(s) {
+    s$setResponse(rev(d$y), updateScale = FALSE)
+    s$data
+    s$copy()
+  }
+)
+for (route in names(routes)) {
+  pair <- lapply(setSigmas, function(set) {
+    sampler <- makeFixed()
+    invisible(sampler$run(2L, 1L))
+    sampler$storeState()
+    set(sampler, 2)
+    routes[[route]](sampler)
+  })
+  expected <- switch(route, twice = 2.5, later = 1.5, 2)
+  for (sampler in pair) {
+    expect_equal(fixedSigmaOf(sampler), expected, info = route)
+    expect_equal(sampler$getSigmas(), expected, info = route)
+  }
+  expect_identical(drawsOf(pair$flat), drawsOf(pair$r), info = route)
+}
+
+# a model read before the set states its own value, as it does after $setSigma
+sampler <- makeFixed()
+own <- sampler$model
+setFlatSigma(sampler, 2)
+sampler$setModel(own)
+expect_identical(sampler$getSigmas(), 1)
+expect_identical(sampler$copy()$getSigmas(), 1)
+
+# the set does nothing in R, and a save that stores no state after it holds
+# what was last stored
+sampler <- makeFixed()
+sampler$storeState()
+setFlatSigma(sampler, 2)
+expect_identical(fixedSigmaOf(sampler), 1)
+expect_identical(reloaded(sampler)$getSigmas(), 1)
+expect_identical(sampler$getSigmas(), 2)
+
+# the state a sampler captures at its first read goes with the sigma of then
+sampler <- makeFixed(updateState = TRUE)
+setFlatSigma(sampler, 2)
+invisible(sampler$state)
+expect_identical(reloaded(sampler)$getSigmas(), 2)
+
+# an error before the model is written leaves the value to the next store
+sampler <- makeFixed()
+setFlatSigma(sampler, 2)
+expect_error(stopAt("recordFixedSigma", sampler$storeState()), "stopped here")
+expect_identical(sampler$copy()$getSigmas(), 2)
+
+# a drawn sigma is the chains', which a state carries, and no part of the model
+sampler <- make(x, d$y)
+before <- sampler$model
+setFlatSigma(sampler, 2)
+expect_identical(sampler$copy()$getSigmas(), c(2, 2))
+sampler$storeState()
+expect_identical(sampler$model, before)
+expect_identical(reloaded(sampler)$getSigmas(), c(2, 2))
+
+# the sigmas a sweep hook gives its chains are theirs alone, after a set of the
+# sampler-wide one as before any: the model keeps the value the setter had
+for (set in c(FALSE, TRUE)) {
+  sampler <- makeFixed(n.chains = 2L)
+  if (set) {
+    setFlatSigma(sampler, 2)
+  }
+  ptr <- sampler$getPointer()
+  CALL("capi_gibbs_reset", ptr, TRUE, -1L, -1L, 1L)
+  CALL("capi_set_gibbs_hooks", ptr, 2L)
+  invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
+  held <- if (set) 2 else 1
+  expect_false(any(sampler$getSigmas() == held))
+  expect_equal(sampler$copy()$getSigmas(), c(held, held))
+  sampler$storeState()
+  expect_equal(reloaded(sampler)$getSigmas(), c(held, held))
+  CALL("capi_set_gibbs_hooks", ptr, 0L)
+}

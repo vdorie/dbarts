@@ -1247,6 +1247,12 @@ int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
 /// A CAPABILITY STATUS: 1 on a write, 0 touching nothing on either pinned
 /// case. A sigma that is not finite and positive is the other channel and
 /// raises.
+///
+/// Where the model holds sigma fixed, the value set here becomes the model's
+/// the next time the R object is copied, stores its state or is given a model:
+/// a copy, a save made after its $storeState() and $setModel(s$model) keep it.
+/// Until then the object's model field shows the value it had. A sweep hook's
+/// setSigma is its chain's alone and reaches none of them.
 int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
 /// Copies the augmentation variable (numObservations x numChains) into out.
 /// Returns 1, or 0 without touching out when the family augments nothing - a

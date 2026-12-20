@@ -420,6 +420,10 @@ struct dbarts_sampler_t {
   // The response and offset sets made through the flat C API that the R
   // object's data do not show yet.
   bartcore_bridge::FlatSets flatSets{};
+  // The sigma last handed to dbarts_sampler_setSigma that the R object's model
+  // has not been asked to take yet, 0 for none. The value itself, since a sweep
+  // hook may have moved a chain's own sigma off it by the time it is read.
+  double flatSigma = 0.0;
 
   /// The first flat entry without a status called on this sampler during the
   /// run in flight, null for none: written by the refused call, on whichever

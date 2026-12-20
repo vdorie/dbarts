@@ -4050,6 +4050,7 @@ dbartsSampler <- setRefClass(
             control@updateState &&
               .Call(C_dbarts_bartcore_isValidPointer, pointer)
           ) {
+            takeFlatSigma(.self, pointer)
             storedState(pointer, data)
           } else {
             NULL
@@ -4226,6 +4227,7 @@ dbartsSampler <- setRefClass(
       if (!live && is.null(state)) {
         stopWithoutStoredState()
       }
+      takeFlatSigma(.self, pointer)
       # a copy introduces no rows, so it does not raise the creation warning,
       # and it is not a creation, so it does not print the forests' block
       dupe <- withoutZeroTrialsWarning(withoutForestBlock(
@@ -4477,6 +4479,8 @@ dbartsSampler <- setRefClass(
     },
     setModel = function(newModel) {
       "Sets the model object for the sampler to a new one, changing the numbers inside the model and refusing, by name and before anything is stored, a model of another structure. It takes power and base, the split probabilities, the leaf scale as k or sd (and a k drawn or held), the residual prior and a held residual sd, under the ordinary tree prior or DART alike; a split probability of zero on a column some chain's trees split on is refused, naming the column. It refuses a model of another response family (a Student-t error against a Gaussian one included), another kind of leaf or leaf covariate columns, a gp leaf's max.leaf.size, other interaction limits or blocks, DART against the ordinary tree prior, other columns a forest may split on, other monotone directions, a residual prior other than its own on a family with no residual scale (probit, logistic, ordinal, negative binomial, hazard), a chisq() residual prior of df 2 or below on a sampler whose variance forest has two or more trees, and a raw leaf specification whose k or sd does not resolve to the leaf hyperprior and prior scale the model carries; $setLeafPrior restates a leaf prior. It takes the Student-t degrees of freedom, a negative-binomial shape, a gp leaf's lengthscale and DART's own settings; a df, shape or DART concentration handed from held to drawn starts at the value in force, and a new lengthscale is refused on a sampler holding kept draws. A model stating no family, df or lengthscale keeps the sampler's. On a sampler of several forests or a multinomial one it takes the fitting function's level: a changed power or base reaches the forests with no basis that state none of their own, and the one such forest, or a multinomial model's category forests, those forests whatever they state; the leaf prior goes where setLeafPrior sends it; and the residual prior. A number a forest's record in the model states, a mean forest's own sd, power or base or the variance forest's power or base, is recorded as that forest's statement whatever its value, as a sampler created from the model holds it, so a later change of the level leaves it, and installed through the code setForest or setVarianceForest runs on that forest, the later write winning. So is a mean forest's coefficient prior (fixed(), normal() or student(df)), installed where it differs from the one in force with an sd the record states beside it in setForest's one call, checked before anything is written. A number or coefficient prior the record does not state, as a variance forest's depth copied from the mean forest's at creation, is left as it is, as are the parts of a shared prior total, which are set when a sampler is created; where one so kept differs from what a sampler created from the model would run, a message, once per session and of class dbartsSetModelKeptMessage (suppressMessages silences it), names it and, where one does, the setForest call that changes it. Split probabilities other than equal are refused by name. The sampler's own model, as after setResponse or setOffset, is always accepted. A new negative-binomial shape keeps the latents in force. This draws nothing; the next sweep draws the augmentation variables against the change."
+      # before the argument is read, which may be the sampler's own model
+      takeFlatSigma(.self, pointer)
       if (!inherits(newModel, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
       }
@@ -5131,13 +5135,10 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
       # a sigma the sampler holds fixed is model: the write rewrites the
-      # fixed value, so a copy or a reload keeps it
-      if (is(model@resid.prior, "dbartsFixedPrior")) {
-        newModel <- model
-        newModel@resid.prior@value <- sigma * sigma
-        selfEnv <- parent.env(environment())
-        selfEnv$model <- newModel
-      }
+      # fixed value, so a copy or a reload keeps it, and replaces one set
+      # through the flat C API
+      takeFlatSigma(.self, ptr)
+      recordFixedSigma(.self, sigma)
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
       }
@@ -5781,6 +5782,7 @@ dbartsSampler <- setRefClass(
       "Updates the cached internal state used for saving/loading: the chains and the units they are stored in, no prior or fixed value, with the cut points and weights in force, against which a reload moves the stored splits onto the ones its data object records. Call it before saving after the cut points change, so that a reload has the chain as it stands."
       selfEnv <- parent.env(environment())
       takeFlatSets(.self, ptr)
+      takeFlatSigma(.self, ptr)
       selfEnv$state <- storedState(ptr, dataHeld)
       invisible(NULL)
     },

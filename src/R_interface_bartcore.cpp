@@ -8523,6 +8523,22 @@ SEXP bartcore_clearFlatSets(SEXP ptrExpr) {
   return R_NilValue;
 }
 
+// The sigma dbarts_sampler_setSigma was last handed, until
+// bartcore_clearFlatSigma, or NULL where the R object's model owes none; the
+// same samplers as in bartcore_flatSets have none to give.
+SEXP bartcore_flatSigma(SEXP ptrExpr) {
+  const BartcoreHolder* holder = TYPEOF(ptrExpr) != EXTPTRSXP ? NULL
+    : static_cast<const BartcoreHolder*>(R_ExternalPtrAddr(ptrExpr));
+  if (holder == NULL || holder->sampler == NULL || holder->flatSigma == 0.0)
+    return R_NilValue;
+  return Rf_ScalarReal(holder->flatSigma);
+}
+
+SEXP bartcore_clearFlatSigma(SEXP ptrExpr) {
+  holderFromExpression(ptrExpr).flatSigma = 0.0;
+  return R_NilValue;
+}
+
 SEXP bartcore_getSigmas(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   size_t numChains = holder.sampler->shape().numChains;

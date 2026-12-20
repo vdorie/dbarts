@@ -691,6 +691,31 @@ takeFlatSets <- function(sampler, pointer) {
   invisible(NULL)
 }
 
+## Writes a sigma the sampler holds fixed, which is part of the model, into its
+## model; a drawn sigma is the chains' and is left.
+recordFixedSigma <- function(sampler, sigma) {
+  model <- sampler$model
+  if (is(model@resid.prior, "dbartsFixedPrior")) {
+    model@resid.prior@value <- sigma * sigma
+    sampler$model <- model
+  }
+  invisible(NULL)
+}
+
+## Writes the sigma the flat C API was last handed into the model, as $setSigma
+## does with its own. Called before the model is copied, stored or replaced and
+## by no other read: a method that holds the model in a variable would write the
+## old value back. The mark is cleared last, as takeFlatSets clears its own.
+takeFlatSigma <- function(sampler, pointer) {
+  sigma <- .Call(C_dbarts_bartcore_flatSigma, pointer)
+  if (is.null(sigma)) {
+    return(invisible(NULL))
+  }
+  recordFixedSigma(sampler, sigma)
+  .Call(C_dbarts_bartcore_clearFlatSigma, pointer)
+  invisible(NULL)
+}
+
 ## The data the sampler holds with the pending values folded in, and kept so.
 currentData <- function(sampler) {
   held <- heldData(sampler)
