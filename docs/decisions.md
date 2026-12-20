@@ -4964,6 +4964,27 @@ Record: branch host-neutral-engine, docs/plans/host-neutral-engine.md, Calls mad
 8. The plan's recheck of approximate draws' S4 ran beside S3's last fix round, before the wind-down; its findings go to S4's brief. The alternative was to wait for S3.
 Record: dbarts pull requests 106 and 107; scratch/frame-live/hang/, scratch/far-start/, scratch/apx-s4-prep/. Marked: no calls (dec-B893), 2026-12-19. See also: [dec-A281], [dec-B494], [dec-B296]. [dec-A619]
 
+**Host-neutral engine, slice S2b (one build stage that checks a plain-C description of a sampler and creates it, for R now and for C callers at the header stage) built and reviewed: its calls**
+Board item host-neutral-engine, on branch host-neutral-engine (S2b's tip df6933131, not merged; the feature merges once, at S3, dec-B494). Process tier: engine, bit for bit; one engine review, READY AFTER FIXES, then a fix round of seven items and a check by the same reviewer, READY but for one phrase of a header comment, corrected in df6933131. No draw moves. The calls, under their numbers in the plan's Calls made:
+76. [Builder] The description holds its predictors by pointer. The alternative was to embed the struct and freeze its size at 1.0-0.
+77. [Builder] `namedSd` 0 means none, so every field reads zero as absent. The alternative was NaN.
+78. [Builder] Creation is two halves: one checks and draws nothing, one reads the seeds and builds. The alternative was one call after the seeds, under which a refusal moves R's random stream.
+79. [Builder] Sizes in refusals are printed with a cast, as elsewhere in the bridge. The alternative was a second macro for one compiler.
+80. [Builder, reviewer] The build refuses every value the engine could not run. Six reach it only from a slot set by hand, and main took each: a response or offset that is not finite, `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, a missing test value in a column that had none in training, and a `sparseDensityThreshold` above 1 (main ran it as 1). The alternative was to check them in the C entry alone, two lists to keep equal.
+81. [Builder] With two faults in hand-written objects, the one named can differ from main's. No alternative keeps the checks in one place.
+82. [Builder] A several-forest record's `sd` or `amplitude.df` of 0, only ever hand-written, is refused. The alternative was a flag beside each.
+83. [Builder] R's parse keeps three checks in R's words ahead of the build's. The alternative was the build's words for all.
+84. [Builder] A family without a residual scale is handed frequency weights whatever its slot says. The alternative was to pass the slot through.
+85. [Builder] Texts that name no entry today stay bare. The alternative was to label them all, which changes R's words.
+86. [Builder] "could not allocate rng" is an invalid-argument status until S3 adds one for memory.
+87. [Builder] xbart's folds size every buffer as a creation does. The alternative was an exception for them.
+88. [Builder] A fold and a multinomial creation go on ignoring the records main ignores. The alternative was to refuse them in the build.
+89. [Reviewer, orchestrator] `xbart(control = )` checks the control as `bart` does, in R's plain words, so a slot set by hand to a value out of range is refused; a hand-set `storage` other than "double" or "single", which ran as "double", is too. The alternatives were the bare class message, or a build that takes a threshold above 1.
+90. [Builder] Split probabilities that do not sum to 1 (tolerance 1.5e-8) are refused by the build, as R's parse refuses them already. A fold over some of the columns with split probabilities, which no public function makes, is refused too, where main read the first columns' probabilities. The alternative was to let the engine divide by their sum and say so in the header.
+91. [Builder] An unknown leaf model is refused, and a constant or monotone one that disagrees with the directions given. The alternative was to go on choosing by the directions alone.
+92. [Builder] The tests read the records through the built sampler's draws. The alternative was accessors only a test would call.
+Record: branch host-neutral-engine, docs/plans/host-neutral-engine.md, Calls made 76 to 92; scratch/hne-s2b/, scratch/hne-s2b-review/. Marked: blank. See also: [dec-B494], [dec-B902], [dec-B949], [dec-A618]. [dec-A620]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
