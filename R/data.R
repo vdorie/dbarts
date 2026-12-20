@@ -918,8 +918,6 @@ methods::setMethod(
       }
       .Object@offset.category <- modelMatrices$offset.category
       .Object@offset.category.test <- modelMatrices$offset.category.test
-
-      .Object@testUsesRegularOffset <- modelMatrices$testUsesRegularOffset
     }
 
     .Object@n.cuts <- rep_len(as.integer(n.cuts), ncol(dataPredictors(.Object)))
@@ -1719,10 +1717,12 @@ formulaTermOffset <- function(x.train, newdata, argument) {
 ## The 'offset' argument as written, kept in the data object's written slot:
 ## `formula`, a one-sided formula carrying the expression and the environment it
 ## is evaluated in, so that predict and the test-set default re-evaluate it on
-## new rows, as predict.lm re-evaluates lm's call$offset, and `text`, the
-## expression for messages, NULL for a plain vector. An argument forwarded
-## through a wrapper's dots is recovered as written.
-offsetArgumentFormula <- function(expr, env, dataNames, numRows) {
+## new rows, as predict.lm re-evaluates lm's call$offset, `text`, the
+## expression for messages, NULL for a plain vector, and `training.rows`,
+## whether it belongs to the training rows alone (holdsTrainingRows).
+## 'numValues' is the length it came to there. An argument forwarded through a
+## wrapper's dots is recovered as written.
+offsetArgumentFormula <- function(expr, env, dataNames, numRows, numValues) {
   if (isDotsReference(expr)) {
     written <- recoverForwardedArgument(expr, env)
     expr <- written$expr
@@ -1744,9 +1744,57 @@ offsetArgumentFormula <- function(expr, env, dataNames, numRows) {
   )
   list(
     formula = stats::as.formula(call("~", frozen), env = baseenv()),
-    text = if (is.language(expr)) deparse1(expr)
+    text = if (is.language(expr)) deparse1(expr),
+    training.rows = holdsTrainingRows(frozen, numValues)
   )
 }
+
+## Whether an offset expression, frozen (freezeExpression), holds one value for
+## each of the 'numRows' training rows that was not read from the data's
+## columns: a plain vector, `d$o`, or such a vector beside a column in `o + z`.
+## Its values are then those rows' own, whatever the number of rows it meets.
+## One number belongs to every row, as does what reads only columns, or a
+## constant that is not one value per training row; a vector that a column
+## indexes is a table.
+holdsTrainingRows <- function(expr, numRows) {
+  if (numRows == 1L) {
+    return(FALSE)
+  }
+  if (length(expressionDataNames(expr)) == 0L) {
+    return(TRUE)
+  }
+  # a part that draws random numbers leaves the stream as it was
+  seed <- readGlobalSeed()
+  on.exit(
+    if (!identical(readGlobalSeed(), seed)) writeGlobalSeed(seed)
+  )
+  holds <- function(e) {
+    if (is.symbol(e)) {
+      return(FALSE)
+    }
+    if (length(expressionDataNames(e)) == 0L) {
+      value <- tryCatch(
+        suppressWarnings(eval(e, baseenv())),
+        error = function(e) NULL
+      )
+      return(NROW(value) == numRows)
+    }
+    arguments <- as.list(e)[-1L]
+    if (
+      is.symbol(e[[1L]]) &&
+        as.character(e[[1L]]) %in% c("[", "[[") &&
+        length(expressionDataNames(arguments[[1L]])) == 0L
+    ) {
+      arguments <- arguments[-1L]
+    }
+    any(vapply(arguments, holds, NA))
+  }
+  holds(expr)
+}
+
+## A multinomial fit's offset matrix as an offset argument: one row for each
+## training row, and evaluated nowhere else.
+matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 
 ## The 'weights' argument of a formula fit as written when it names columns of
 ## the fit's data, kept in the data object's written slot: a one-sided formula
@@ -1791,6 +1839,9 @@ evaluateOffsetExpression <- function(expr, data, env) {
 ## How an offset argument reads in a message: its expression, or a plain
 ## vector by its kind.
 describeOffsetArgument <- function(argument) {
+  if (isTRUE(argument$matrix)) {
+    return("a matrix")
+  }
   text <- argument$text
   if (is.null(text)) {
     return("a numeric vector")
@@ -1803,12 +1854,19 @@ describeOffsetArgument <- function(argument) {
 }
 
 ## The fit's 'offset' argument evaluated on new rows: NULL when the fit had
-## none, FALSE when it cannot be (its names found neither in the new rows nor
-## in its environment, or a value of the wrong length - a plain vector given
-## for the training rows), and otherwise one value or one per row.
-evaluateOffsetArgument <- function(argument, newdata) {
+## none, FALSE when it has no value there (it belongs to the training rows, as
+## many as the new ones or not; its names are found neither in the new rows nor
+## in its environment; or its value is of the wrong length), and otherwise one
+## value or one per row. Every reader of an offset at rows other than the
+## training ones asks here whether it has one, and refuseOffsetElsewhere says
+## that it has none. 'training' says that the rows are the training rows, all
+## of them and in order.
+evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
   if (is.null(argument)) {
     return(NULL)
+  }
+  if (isTRUE(argument$training.rows) && !training) {
+    return(FALSE)
   }
   data <- if (
     is.data.frame(newdata) || (is.list(newdata) && !is.object(newdata))
@@ -1828,6 +1886,42 @@ evaluateOffsetArgument <- function(argument, newdata) {
   }
   value
 }
+
+## Stops where a fit's offset has no value on the rows of the argument named
+## 'rows' (evaluateOffsetArgument): what it is, why not, and in '...' what to
+## give. 'sameRows' ends the message where the offset belongs to the training
+## rows, saying how those are asked for. 'subject' names the offset.
+refuseOffsetElsewhere <- function(
+  argument,
+  rows,
+  ...,
+  sameRows = NULL,
+  subject = "'offset'"
+) {
+  ofTraining <- isTRUE(argument$training.rows)
+  stop(
+    subject,
+    " was given as ",
+    describeOffsetArgument(argument),
+    if (ofTraining) {
+      paste0(
+        ", which has one ",
+        if (isTRUE(argument$matrix)) "row" else "value",
+        " for each training row and none for the rows of '"
+      )
+    } else {
+      ", which cannot be evaluated on the rows of '"
+    },
+    rows,
+    "'; ",
+    ...,
+    if (ofTraining) sameRows,
+    call. = FALSE
+  )
+}
+
+## What ends refuseOffsetElsewhere's message where a test set is given.
+sameTestRows <- ", or offset.test = offset if they are the training rows"
 
 ## Two shares of an offset at new rows summed, each a single value or one per
 ## row; either alone when the other is absent.
@@ -2304,6 +2398,31 @@ findTermInFormulaData <- function(formula, data, term) {
   if (is.function(value)) NULL else value
 }
 
+## An 'offset.test' a fitting function reads before the data object does: its
+## value, 'offset' named in it standing for the training offset, as the data
+## object reads it. 'expr' is the argument as written in 'env', a wrapper's dots
+## included, 'offset' the training offset or NULL, and 'value' the argument
+## itself, forced only where no training offset stands for it.
+readTestOffset <- function(expr, env, offset, value) {
+  if (isDotsReference(expr)) {
+    written <- recoverForwardedArgument(expr, env)
+    expr <- written$expr
+    env <- written$env
+  }
+  if (is.null(offset) || !("offset" %in% expressionDataNames(expr))) {
+    refuseOffsetFunction(value)
+    return(value)
+  }
+  eval(subTermInLanguage(expr, quote(offset), offset), env)
+}
+
+## offset.test = offset beside no 'offset' finds stats::offset.
+refuseOffsetFunction <- function(offset.test) {
+  if (is.function(offset.test)) {
+    stop("cannot find test offset 'offset'", call. = FALSE)
+  }
+}
+
 ## The nearest binding of 'name' along env's chain that holds what an offset
 ## can be - a number, a list or NULL - as list(value =), and NULL when there is
 ## none. get0() cannot serve: it reports a name bound to NULL as one that is
@@ -2325,10 +2444,24 @@ findOffsetBinding <- function(name, env) {
 ## the caller's frame triggers an R CMD check warning.
 getTestOffset <- quote({
   if (is.numeric(matchedCall$offset.test)) {
-    return(list(offset.test = offset.test, testUsesRegularOffset = FALSE))
+    return(list(offset.test = offset.test, fromOffset = FALSE))
   }
   if (is.null(matchedCall$offset.test)) {
-    return(list(offset.test = NULL, testUsesRegularOffset = FALSE))
+    return(list(offset.test = NULL, fromOffset = FALSE))
+  }
+
+  # the training offset as given: one number, or one value - of a multinomial's
+  # matrix one row - per row kept
+  givenOffset <- if (!is.null(categoryOffset)) {
+    if (is.null(countsSubset)) {
+      categoryOffset
+    } else {
+      categoryOffset[countsSubset, , drop = FALSE]
+    }
+  } else if (isTRUE(offsetGivenAsScalar)) {
+    offset[1L]
+  } else {
+    offset
   }
 
   # 'offset' named in offset.test is the argument: beside a formula's offset()
@@ -2353,13 +2486,10 @@ getTestOffset <- quote({
     testOffsetName <- as.character(matchedCall$offset.test)
 
     if (identical(testOffsetName, "offset") && hasOffsetTerm) {
-      return(list(offset.test = argumentShare, testUsesRegularOffset = FALSE))
+      return(list(offset.test = argumentShare, fromOffset = FALSE))
     }
-    if (identical(testOffsetName, "offset") && !is.null(offset)) {
-      return(list(
-        offset.test = if (isTRUE(offsetGivenAsScalar)) offset[1] else offset,
-        testUsesRegularOffset = TRUE
-      ))
+    if (identical(testOffsetName, "offset") && !is.null(givenOffset)) {
+      return(list(offset.test = givenOffset, fromOffset = TRUE))
     }
 
     # a test-set column comes first: the test offset belongs to the test
@@ -2371,7 +2501,7 @@ getTestOffset <- quote({
     ) {
       return(list(
         offset.test = test[[testOffsetName]],
-        testUsesRegularOffset = FALSE
+        fromOffset = FALSE
       ))
     }
 
@@ -2382,7 +2512,7 @@ getTestOffset <- quote({
     ) {
       return(list(
         offset.test = data[[testOffsetName]],
-        testUsesRegularOffset = FALSE
+        fromOffset = FALSE
       ))
     }
     # then the enclosure model.frame reads it in, and failing that the
@@ -2394,7 +2524,7 @@ getTestOffset <- quote({
     for (env in unique(list(testOffsetEnclos, callerEnv))) {
       found <- findOffsetBinding(testOffsetName, env)
       if (!is.null(found)) {
-        return(list(offset.test = found$value, testUsesRegularOffset = FALSE))
+        return(list(offset.test = found$value, fromOffset = FALSE))
       }
     }
 
@@ -2403,16 +2533,16 @@ getTestOffset <- quote({
     ## offset.test could have been something like (offset + 0.5), or (offset + variable)
     baseOffset <- if (hasOffsetTerm) {
       argumentShare
-    } else if (is.null(offset)) {
+    } else if (is.null(givenOffset)) {
       NA_real_
     } else {
-      if (isTRUE(offsetGivenAsScalar)) offset[1] else offset
+      givenOffset
     }
 
     if (identical(matchedCall$offset.test, quote(offset))) {
       return(list(
         offset.test = baseOffset,
-        testUsesRegularOffset = !hasOffsetTerm
+        fromOffset = !hasOffsetTerm
       ))
     }
 
@@ -2444,23 +2574,23 @@ getTestOffset <- quote({
     ) {
       tryResult <- evaluateTestOffset(test)
       if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, testUsesRegularOffset = FALSE))
+        return(list(offset.test = tryResult, fromOffset = FALSE))
       }
     }
     if (is.formula(formula) && !dataIsMissing) {
       tryResult <- evaluateTestOffset(data)
       if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, testUsesRegularOffset = FALSE))
+        return(list(offset.test = tryResult, fromOffset = FALSE))
       }
     }
     tryResult <- evaluateTestOffset(NULL)
     if (!inherits(tryResult, "error")) {
-      return(list(offset.test = tryResult, testUsesRegularOffset = FALSE))
+      return(list(offset.test = tryResult, fromOffset = FALSE))
     }
     if (!identical(testOffsetEnclos, callerEnv)) {
       tryResult <- tryCatch(eval(testOffset, callerEnv), error = function(e) e)
       if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, testUsesRegularOffset = FALSE))
+        return(list(offset.test = tryResult, fromOffset = FALSE))
       }
     }
   }
@@ -3628,7 +3758,9 @@ dbartsData <- function(
   survivalRecord <- NULL
 
   offsetGivenAsScalar <- NA
-  testUsesRegularOffset <- NA
+  # whether the test offset was taken from the training one, by default or as
+  # offset.test = offset, and is the same there
+  testOffsetFromOffset <- FALSE
   # a formula's offset() terms, and the 'offset' argument's own share of the
   # training offset beside them (set in the formula branch)
   hasOffsetTerm <- FALSE
@@ -3844,7 +3976,8 @@ dbartsData <- function(
             nrow(data)
           } else {
             NA_integer_
-          }
+          },
+          length(offset)
         )
         offsetGivenAsScalar <- length(offset) == 1
         if (offsetGivenAsScalar) {
@@ -4383,7 +4516,8 @@ dbartsData <- function(
         matchedCall$offset,
         parent.frame(),
         as.character(colnames(formula)),
-        initialNumObservations
+        initialNumObservations,
+        length(offset)
       )
     }
     offsetResult <- validateXYOffset(
@@ -4509,7 +4643,8 @@ dbartsData <- function(
         matchedCall$offset,
         parent.frame(),
         as.character(colnames(formula)),
-        initialNumObservations
+        initialNumObservations,
+        length(offset)
       )
     }
     offsetResult <- validateXYOffset(
@@ -4608,44 +4743,39 @@ dbartsData <- function(
   }
 
   if (!is.null(x.test)) {
-    if (testOffsetIsMissing && (hasOffsetTerm || !is.null(offsetArgument))) {
+    if (testOffsetIsMissing) {
       ## the 'offset' argument re-evaluated on 'test', as predict re-evaluates
-      ## it on newdata, plus the offset() terms evaluated there; it stays
-      ## linked to the training offset only where it is that offset
+      ## it on newdata, plus the offset() terms evaluated there
+      if (!is.null(categoryOffset)) {
+        offsetArgument <- matrixOffsetArgument
+      }
       argumentTest <- evaluateOffsetArgument(offsetArgument, test)
       if (isFALSE(argumentTest)) {
-        stop(
-          "'offset' was given as ",
-          describeOffsetArgument(offsetArgument),
-          ", which cannot be evaluated on the rows of 'test'; give ",
-          "'offset.test' for them"
+        refuseOffsetElsewhere(
+          offsetArgument,
+          "test",
+          "give 'offset.test' for them",
+          sameRows = sameTestRows
         )
       }
-      offset.test <- rep_len(
-        addFormulaTermOffset(x, test, argumentTest, "offset", "test"),
-        nrow(x.test)
+      offset.test <- addFormulaTermOffset(
+        x,
+        test,
+        argumentTest,
+        "offset",
+        "test"
       )
-      testUsesRegularOffset <- !hasOffsetTerm &&
+      if (!is.null(offset.test)) {
+        offset.test <- rep_len(offset.test, nrow(x.test))
+      }
+      testOffsetFromOffset <- !hasOffsetTerm &&
+        !is.null(argumentTest) &&
         if (isTRUE(offsetGivenAsScalar)) {
           length(argumentTest) == 1L &&
             identical(argumentTest, as.double(offset[1L]))
         } else {
           identical(argumentTest, as.double(offset))
         }
-    } else if (testOffsetIsMissing) {
-      ## default is offset.test = offset
-      if (identical(offsetGivenAsScalar, TRUE)) {
-        offset.test <- rep_len(offset[1L], nrow(x.test))
-        testUsesRegularOffset <- TRUE
-      } else if (identical(offsetGivenAsScalar, FALSE)) {
-        if (nrow(x.test) != length(y)) {
-          stop(
-            "vectored 'offset' cannot be directly applied to test data of unequal length"
-          )
-        }
-        offset.test <- offset
-        testUsesRegularOffset <- TRUE
-      }
     } else {
       # nolint next: object_usage_linter. getTestOffset reads it, through eval.
       testOffsetEnclos <- if (is.formula(formula)) {
@@ -4656,7 +4786,7 @@ dbartsData <- function(
       testOffsetInfo <- eval(getTestOffset)
 
       offset.test <- testOffsetInfo$offset.test
-      testUsesRegularOffset <- testOffsetInfo$testUsesRegularOffset
+      testOffsetFromOffset <- testOffsetInfo$fromOffset
 
       if (
         !is.null(offset.test) &&
@@ -4680,7 +4810,7 @@ dbartsData <- function(
           "offset.test",
           "test"
         )
-        testUsesRegularOffset <- FALSE
+        testOffsetFromOffset <- FALSE
       }
     }
   } else {
@@ -4963,8 +5093,7 @@ dbartsData <- function(
       offset.test,
       counts,
       offset.category,
-      offset.category.test,
-      testUsesRegularOffset
+      offset.category.test
     ),
     n.cuts = NA_integer_,
     sigma = NA_real_
@@ -5000,6 +5129,9 @@ dbartsData <- function(
     }
   }
   dataWritten(result, "offset") <- offsetArgument
+  if (testOffsetFromOffset && !is.null(result@offset.test)) {
+    dataWritten(result, "offset.test") <- "offset"
+  }
   dataWritten(result, "weights") <- weightsArgument
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)

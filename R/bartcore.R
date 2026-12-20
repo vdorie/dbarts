@@ -2005,14 +2005,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # the data as held, read once: `$` on a sampler costs several microseconds a
   # read, which a Gibbs step taking an offset pays for each
   held <- heldData(sampler)
-  # a synced test offset follows the regular one;
-  # NA marks "leave the test offset alone"
-  offset.test <- NA
-  if (is.null(offset)) {
-    if (identical(held@testUsesRegularOffset, TRUE)) {
-      offset.test <- NULL
-    }
-  } else {
+  if (!is.null(offset)) {
     offset <- as.double(offset)
     if (anyNA(offset)) {
       stop("'offset' contains missing values")
@@ -2021,30 +2014,11 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
       stop("'offset' contains non-finite values")
     }
     if (length(offset) == 1L) {
-      if (identical(held@testUsesRegularOffset, TRUE)) {
-        offset.test <- if (!is.null(held@x.test)) {
-          rep_len(offset, nrow(held@x.test))
-        } else {
-          NULL
-        }
-      }
       offset <- rep_len(offset, length(dataResponse(held)))
-    } else {
-      if (length(offset) != length(dataResponse(held))) {
-        stop(
-          "length of replacement offset is not equal to number of observations"
-        )
-      }
-      if (identical(held@testUsesRegularOffset, TRUE)) {
-        offset.test <- if (
-          !is.null(held@x.test) &&
-            length(offset) == nrow(held@x.test)
-        ) {
-          offset
-        } else {
-          NULL
-        }
-      }
+    } else if (length(offset) != length(dataResponse(held))) {
+      stop(
+        "length of replacement offset is not equal to number of observations"
+      )
     }
   }
 
@@ -2056,23 +2030,27 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
   # read again: a sampler re-created above has folded what was pending
   held <- heldData(sampler)
+  # the test offset is its own from the start; a caller whose test offset was
+  # the training one is told once that it stays behind
+  leftBehind <- !is.null(dataWritten(held, "offset.test")) &&
+    !is.null(held@offset.test) &&
+    !identical(dataOffset(held), offset)
   dataOffset(held) <- offset
   putHeldData(sampler, held)
 
-  if (!identical(offset.test, NA)) {
-    oldOffset.test <- held@offset.test
-    sampler$dataHeld@offset.test <- offset.test
-    tryResult <- tryCatch(
-      .Call(C_dbarts_bartcore_setTestOffset, ptr, sampler$dataHeld@offset.test),
-      error = function(e) {
-        sampler$dataHeld@offset.test <- oldOffset.test
-        e
-      }
-    )
-    if (inherits(tryResult, "error")) stop(tryResult)
-  }
+  list(scaleKept = scaleKept, leftBehind = leftBehind)
+}
 
-  invisible(scaleKept)
+## Said of the first $setOffset of a session that leaves behind a test offset
+## taken from the training one, which 0.9-x moved with it.
+warnTestOffsetKept <- function() {
+  warnOnce(
+    "testOffsetKept",
+    "$setOffset changes the offset of the training rows only, and the test ",
+    "rows keep theirs; in dbarts 0.9-x it changed both. Use $setTestOffset to ",
+    "change the test rows' offset. Shown once per session.",
+    class = "dbartsDeprecatedWarning"
+  )
 }
 
 ## setData's choice for each value a sampler derives from its data, in the

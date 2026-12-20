@@ -627,7 +627,7 @@ fitOff <- bart(
 )
 for (combine in c(TRUE, FALSE)) {
   expect_equal(
-    predict(fitOff, x, combineChains = combine),
+    predict(fitOff, x, offset = offOrd, combineChains = combine),
     extract(fitOff, type = "ev", combineChains = combine),
     tolerance = 1e-12
   )
@@ -639,7 +639,7 @@ expect_equal(
 )
 expect_error(
   predict(fitOff, x[1:4, ]),
-  "which cannot be evaluated on the rows of 'newdata'; give predict an 'offset'",
+  "none for the rows of 'newdata'; give predict an 'offset' for them",
   fixed = TRUE
 )
 rm(offOrd, fitOff, combine)

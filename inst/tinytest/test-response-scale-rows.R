@@ -1570,8 +1570,8 @@ for (form in names(offsetForms)) {
     info = form
   )
   expect_identical(
-    masked$value$data@testUsesRegularOffset,
-    everyRow$value$data@testUsesRegularOffset,
+    dbarts:::dataWritten(masked$value$data, "offset.test"),
+    dbarts:::dataWritten(everyRow$value$data, "offset.test"),
     info = form
   )
   # the center is that of the fit on the rows in

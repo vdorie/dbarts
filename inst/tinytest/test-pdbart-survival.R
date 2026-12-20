@@ -430,7 +430,12 @@ expect_equal(
     times = times,
     pl = FALSE
   )$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(offsetHazard, times, xAt)),
+  subjectMean(dbarts::survivalProbabilities(
+    offsetHazard,
+    times,
+    xAt,
+    offset = offsetValues
+  )),
   check.attributes = FALSE
 )
 set.seed(8)

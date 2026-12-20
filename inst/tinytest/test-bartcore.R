@@ -366,8 +366,8 @@ expect_equal(model.frame(sampler.engine$data)[["(weights)"]], w.engine)
 expect_true(all(is.finite(sampler.engine$run(0L, 2L)$train)))
 expect_error(sampler.engine$setWeights(rep(-1, n)), pattern = "non-negative")
 
-# test offsets: created from a scalar offset the test offset stays synced
-# with the regular one; setTestOffset breaks the sync
+# test offsets: created from a scalar offset the test offset starts at it and
+# is its own from then on
 sampler.offset <- dbarts(
   x.engine + 0,
   y,
@@ -379,10 +379,9 @@ sampler.offset <- dbarts(
 expect_equal(sampler.offset$data@offset.test, rep(0.5, 10L))
 invisible(sampler.offset$run(20L, 1L))
 sampler.offset$setOffset(1.5)
-expect_equal(sampler.offset$data@offset.test, rep(1.5, 10L))
+expect_equal(sampler.offset$data@offset.test, rep(0.5, 10L))
 offset.explicit <- seq_len(10L) / 10
 sampler.offset$setTestOffset(offset.explicit)
-expect_identical(sampler.offset$data@testUsesRegularOffset, FALSE)
 expect_equal(sampler.offset$data@offset.test, offset.explicit)
 expect_error(
   sampler.offset$setTestOffset(rep(0, 3L)),

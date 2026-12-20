@@ -573,15 +573,15 @@ offsetFit <- bart(
   verbose = FALSE
 )
 armFrame <- factor(rep(1, nFrame), levels = 0:1)
-# (at newdata the fit's offset expression, 0.7 here, is evaluated and added to
-# the one given, so the same total there is 0.2 less 0.7)
+# (a vector offset is the training rows', so at newdata the one given is the
+# whole of it, as it is at the training rows)
 expect_equal(
   predict(offsetFit, bases = armFrame, offset = 0.2, type = "bart"),
   predict(
     offsetFit,
     frame,
     bases = armFrame,
-    offset = 0.2 - 0.7,
+    offset = 0.2,
     type = "bart"
   ),
   tolerance = 1e-12

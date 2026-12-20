@@ -747,8 +747,9 @@ partitioning entirely; a different library sharing only the tree structure).
    fits in storeSample (predictions instead take an offset argument, as
    classic predict's NA sentinel never falls back to the stored offset).
    The R5 surface gets the full classic offset plumbing:
-   testUsesRegularOffset sync in setOffset, setTestOffset breaking the
-   sync, and setTestPredictorAndOffset for row-count changes; a lone
+   setOffset for the training rows, setTestOffset for the test rows (the
+   two are never linked, dec-B975), and setTestPredictorAndOffset for
+   row-count changes; a lone
    setTestPredictor that would orphan the offset's length refuses (the
    classic engine silently keeps the stale pointer). Gated by exact
    component tests (offset shifts recorded fits by itself; setWeights

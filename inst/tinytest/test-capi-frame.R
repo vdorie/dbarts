@@ -236,16 +236,16 @@ for (shape in c("gaussian", "nbinom")) {
   }
 }
 
-# where the test offset was given with the training one, a set through the
-# header moves the training one alone today; whatever the test fits add, a
-# copy's test draws are the sampler's
-sampler <- make(x, d$y, x, offset = d$z / 10)
+# a set of the offset through the header moves the training rows' alone, as
+# $setOffset does, and a copy's test draws are the sampler's
+sampler <- make(x, d$y, x, offset = d$z / 10, offset.test = offset)
 CALL(
   "capi_set_offset",
   sampler$getPointer(),
   seq(-0.4, 0.4, length.out = n),
   FALSE
 )
+expect_identical(sampler$data@offset.test, d$z / 10)
 expect_identical(sampler$copy()$run(0L, 2L)$test, sampler$run(0L, 2L)$test)
 
 # a multinomial sampler has no response or offset this API sets

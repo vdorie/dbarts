@@ -496,7 +496,8 @@ fit.df <- fitOffsetTest(
 )
 expect_identical(fit.df$yhat.test, fit.only$yhat.test)
 
-# default reuse: a training offset beside a test set of the same row count
+# a training offset is the training rows': a test set asks for its own, of as
+# many rows or not, and offset.test = offset names the training rows
 x.same <- x[seq_len(n), , drop = FALSE]
 fit.reuse <- {
   set.seed(606)
@@ -506,6 +507,7 @@ fit.reuse <- {
     family = "multinomial",
     test = x.same,
     offset = offset,
+    offset.test = offset,
     n.trees = 25L,
     n.burn = 20L,
     n.samples = 8L,
@@ -520,10 +522,9 @@ expect_identical(
   predict(fit.reuse, x.same, offset = offset)
 )
 
-# unequal rows with no offset.test: refused by name
 expect_error(
   fitOffsetTest(offset = offset),
-  "offset.test"
+  "none for the rows of 'test'; give 'offset.test' for them"
 )
 # an offset.test without test rows
 expect_error(
@@ -581,7 +582,7 @@ expect_identical(
   fit.none$yhat.test
 )
 
-# --- na.action: the default reuse compares the KEPT rows, as gaussian does ---
+# --- na.action: offset.test = offset is the KEPT rows', as gaussian's is ---
 yNA <- labelsFactor
 yNA[3L] <- NA
 naFit <- function(test, ...) {
@@ -602,11 +603,15 @@ naFit <- function(test, ...) {
     ...
   )
 }
-expect_error(naFit(x, offset = offset), "offset.test")
-fit.na <- naFit(x[-3L, ], offset = offset)
+expect_error(naFit(x[-3L, ], offset = offset), "give 'offset.test' for them")
+expect_error(
+  naFit(x, offset = offset, offset.test = offset),
+  "requires a real matrix of"
+)
+fit.na <- naFit(x[-3L, ], offset = offset, offset.test = offset)
 expect_identical(fit.na$fit$data@offset.category.test, offset[-3L, ])
 
-# explicit NULL: no test offset, no reuse, no refusal
+# explicit NULL: no test offset, and nothing asked
 fit.null <- naFit(x.test, offset = offset, offset.test = NULL)
 expect_null(fit.null$fit$data@offset.category.test)
 
@@ -774,7 +779,6 @@ expect_error(
   dbartsData(
     x,
     counts = countsNamed,
-    test = x.test,
     offset = named(offset, c("a", "b", "c"))
   ),
   "remove them with unname()",

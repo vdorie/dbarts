@@ -833,10 +833,10 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   control@keepFits <- TRUE
   sampler$setControl(control)
 
-  # the loop sets each sweep's offset, intercepts included, and the test rows
-  # must not inherit it
-  oldTestUsesRegularOffset <- sampler$data@testUsesRegularOffset
-  sampler$dataHeld@testUsesRegularOffset <- FALSE
+  # the loop sets each sweep's offset, intercepts included, which is not the
+  # caller's doing, and $setOffset has nothing to say of the test rows' own
+  testOffsetWritten <- dataWritten(sampler$data, "offset.test")
+  dataWritten(sampler$dataHeld, "offset.test") <- NULL
 
   y <- dataResponse(sampler$data)
   rel.scale <- if (!control@binary) sd(y) else 0.5
@@ -978,8 +978,8 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   callback <- run_result$samples$callback
   varcount <- run_result$samples$varcount
 
-  sampler$dataHeld@testUsesRegularOffset <- oldTestUsesRegularOffset
   sampler$setOffset(if (!is.null(offset.orig)) offset.orig else NULL, FALSE)
+  dataWritten(sampler$dataHeld, "offset.test") <- testOffsetWritten
 
   control@updateState <- oldUpdateState
   sampler$setControl(control)

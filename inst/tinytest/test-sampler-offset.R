@@ -43,14 +43,15 @@ sampler <- dbarts::dbarts(
 
 sampler$setOffset(0.1)
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
-expect_equal(sampler$data@offset.test, rep_len(0.1, n))
-
-sampler$setTestOffset(0.2)
 expect_equal(sampler$data@offset.test, rep_len(0.2, n))
+
+sampler$setTestOffset(0.3)
+expect_equal(sampler$data@offset.test, rep_len(0.3, n))
+expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
 
 sampler$setOffset(-0.1)
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
-expect_equal(sampler$data@offset.test, rep_len(0.2, n))
+expect_equal(sampler$data@offset.test, rep_len(0.3, n))
 
 
 sampler <- dbarts::dbarts(
@@ -65,11 +66,11 @@ expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
 sampler$setOffset(0.1)
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(0.1, n))
-expect_equal(sampler$data@offset.test, rep_len(0.1, n - 1))
+expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
 sampler$setOffset(rep_len(-0.1, n))
 expect_equal(model.offset(model.frame(sampler$data)), rep_len(-0.1, n))
-expect_null(sampler$data@offset.test)
+expect_equal(sampler$data@offset.test, rep_len(0.2, n - 1))
 
 sampler <- dbarts::dbarts(
   Z ~ X,
@@ -120,14 +121,15 @@ expect_equal(samples$train, samples$test)
 rm(samples, sampler, control, testData)
 
 # NULL is the one way to say "no test offset"; an NA is refused on every
-# sampler path that takes one, and a refused setTestOffset leaves the link to
-# the regular offset as it was
+# sampler path that takes one, and a refused setTestOffset leaves the test
+# offset and where it came from as they were
 source(system.file("common", "probitData.R", package = "dbarts"), local = TRUE)
 naX <- testData$X
 naSampler <- dbarts::dbarts(
   naX,
   testData$Z,
   naX[1:3, , drop = FALSE],
+  offset = 0.25,
   control = dbarts::dbartsControl(
     n.chains = 1L,
     n.samples = 2L,
@@ -142,12 +144,12 @@ expect_error(
   naSampler$predict(naX[1L, , drop = FALSE], NA_real_),
   "use NULL for no offset"
 )
-linkBefore <- naSampler$data@testUsesRegularOffset
 expect_error(naSampler$setTestOffset(NA), "use NULL for no offset")
-expect_identical(naSampler$data@testUsesRegularOffset, linkBefore)
+expect_identical(naSampler$data@offset.test, rep(0.25, 3L))
+expect_identical(dbarts:::dataWritten(naSampler$data, "offset.test"), "offset")
 expect_error(
   naSampler$setTestPredictorAndOffset(naX[1:3, ], c(0, NA, 0)),
   "use NULL for no offset"
 )
 expect_silent(naSampler$setTestOffset(NULL))
-rm(naSampler, naX, linkBefore, testData)
+rm(naSampler, naX, testData)

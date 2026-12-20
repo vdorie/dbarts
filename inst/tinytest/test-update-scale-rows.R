@@ -262,7 +262,7 @@ expectIdentity(
 
 # --- the test offset --------------------------------------------------------
 # The new call leaves data@offset.test and the test fits where the bridge's
-# offset entry leaves them; the R method setOffset moves both.
+# offset entry and the R method setOffset leave them.
 testRows <- c(1L, 3L, 5L, 7L, 9L, 11L, 13L)
 mkT <- function() {
   dbarts(
@@ -294,9 +294,10 @@ viaMethod$setOffset(
 expect_equal(viaCall$data@offset.test, rep(0.7, length(testRows)))
 expect_identical(viaCall$data@offset.test, viaBridge$data@offset.test)
 expect_identical(readers(viaCall), readers(viaBridge))
-expect_identical(viaCall$run(0L, 5L)$test, viaBridge$run(0L, 5L)$test)
-expect_null(viaMethod$data@offset.test)
-expect_false(identical(viaMethod$run(0L, 5L)$test, viaCall$run(0L, 5L)$test))
+expect_identical(viaMethod$data@offset.test, viaCall$data@offset.test)
+testCall <- viaCall$run(0L, 5L)$test
+expect_identical(testCall, viaBridge$run(0L, 5L)$test)
+expect_identical(testCall, viaMethod$run(0L, 5L)$test)
 
 # --- literals ---------------------------------------------------------------
 inRange <- range((yA - off)[rows.in])

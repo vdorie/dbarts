@@ -152,7 +152,7 @@ makeScenarios <- function() {
   # weights swapped and a test offset installed mid-chain: exercises the
   # setWeights pointer swap (weighted node statistics and sigma draws) and
   # the test-offset addition to recorded test fits; created with a scalar
-  # offset so the auto-synced test offset path runs too
+  # offset so the default test offset runs too
   set.seed(5109L)
   x <- matrix(runif(500L * 10L), 500L)
   weights <- runif(500L, 0.5, 2)

@@ -808,7 +808,10 @@ offsetFit <- small(
 pdbOff <- dbarts::pdbart(offsetFit, xind = 1L, levs = levs[1L], pl = FALSE)
 atValue <- x
 atValue[, 1L] <- levs[[1L]][2L]
-expect_equal(pdbOff$fd[[1L]][, 2L], rowMeans(predict(offsetFit, atValue)))
+expect_equal(
+  pdbOff$fd[[1L]][, 2L],
+  rowMeans(predict(offsetFit, atValue, offset = x[, 3L]))
+)
 expect_equal(
   pdbOff$fd[[1L]][, 2L],
   as.vector(colMeans(offsetFit$fit$predict(atValue))) + mean(x[, 3L])
@@ -826,7 +829,7 @@ probitFit <- small(
 pdbProbit <- dbarts::pdbart(probitFit, xind = 1L, levs = levs[1L], pl = FALSE)
 expect_equal(
   pdbProbit$fd[[1L]][, 2L],
-  rowMeans(predict(probitFit, atValue, type = "bart"))
+  rowMeans(predict(probitFit, atValue, type = "bart", offset = 2))
 )
 expect_equal(
   pdbProbit$fd[[1L]][, 2L],
@@ -998,7 +1001,10 @@ pd2 <- pd2bart(
 atPoint <- xTwo
 atPoint[, 1L] <- 0.4
 atPoint[, 2L] <- 0.9
-expect_equal(pd2$fd[, 4L], rowMeans(predict(twoOffset, atPoint)))
+expect_equal(
+  pd2$fd[, 4L],
+  rowMeans(predict(twoOffset, atPoint, offset = xTwo[, 1L]))
+)
 rm(xTwo, yTwo, twoControl, keepTrees, twoSampler, pd2, twoFit, grid)
 rm(twoOffset, atPoint)
 

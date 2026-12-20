@@ -647,7 +647,7 @@ fOffset <- bart(
 )
 effectsO <- summary(fOffset)$effects
 evO <- function(data) {
-  predict(fOffset, newdata = data, type = "ev")
+  predict(fOffset, newdata = data, type = "ev", offset = o$off)
 }
 expect_equal(
   probabilityOf(effectsO, 2L),

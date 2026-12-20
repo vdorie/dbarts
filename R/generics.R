@@ -699,9 +699,9 @@ refuseNonNumericOffset <- function(offset) {
 
 # The offset predict applies at newdata, as predict.lm forms it: the fit's
 # 'offset' argument and offset() terms evaluated there, plus the caller's
-# 'offset'. An argument that cannot be evaluated there (a plain vector given
-# for the training rows) is refused unless the caller gives 'offset' for
-# these rows, which then stands in for it.
+# 'offset'. An argument with no value there (evaluateOffsetArgument), as a
+# plain vector, which is the training rows' own, is refused unless the caller
+# gives 'offset' for these rows, which then stands in for it.
 predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
@@ -709,12 +709,14 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {
-      stop(
-        "the fit's 'offset' was given as ",
-        describeOffsetArgument(dataWritten(data, "offset")),
-        ", which cannot be evaluated on the rows of 'newdata'; give ",
+      refuseOffsetElsewhere(
+        dataWritten(data, "offset"),
+        "newdata",
+        "give ",
         caller,
-        " an 'offset' for them"
+        " an 'offset' for them",
+        sameRows = ", or leave 'newdata' out if they are the training rows",
+        subject = "the fit's 'offset'"
       )
     }
     argument <- NULL

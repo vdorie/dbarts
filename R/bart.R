@@ -1731,13 +1731,29 @@ bart <- function(
     }
     # offset.test: the m x K category offset of the m fit-time test rows,
     # installed through $setCategoryTestOffset after creation and, like
-    # 'offset', never forwarded to the dbarts() call. When omitted it follows
-    # the other families' rule: the training offset is reused if the row
-    # counts match and refused by name otherwise
-    # (resolveMultinomialTestOffset). An explicit NULL means no test offset,
-    # and skips the reuse.
+    # 'offset', never forwarded to the dbarts() call. When omitted beside an
+    # 'offset' it is asked for, as the other families ask for the test rows'
+    # own where theirs is a vector (resolveMultinomialTestOffset). An explicit
+    # NULL, held as FALSE, means no test offset, and one naming 'offset' is
+    # read once the rows the na.action drops are known.
     multinomialOffsetTest <- NULL
+    testOffsetWritten <- matchedCall$offset.test
+    if (isDotsReference(testOffsetWritten)) {
+      testOffsetWritten <- recoverForwardedArgument(
+        testOffsetWritten,
+        callingEnv
+      )$expr
+    }
     if (
+      !is.null(multinomialOffset) &&
+        "offset" %in% expressionDataNames(testOffsetWritten)
+    ) {
+      testOffsetCall <- matchedCall$offset.test
+      multinomialOffsetTest <- function(offset) {
+        readTestOffset(testOffsetCall, callingEnv, offset)
+      }
+      matchedCall$offset.test <- NULL
+    } else if (
       !missing(offset.test) &&
         is.null(offset.test) &&
         !inherits(formula, "dbartsData")
@@ -1747,6 +1763,7 @@ bart <- function(
     } else if (!missing(offset.test) && is.null(offset.test)) {
       # beside a data object: left in the call for dbarts()'s warning
     } else if (!missing(offset.test)) {
+      refuseOffsetFunction(offset.test)
       if (!is.matrix(offset.test) && !is.data.frame(offset.test)) {
         refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
       }
@@ -2605,7 +2622,7 @@ alignCategoryColumns <- function(
   argument,
   synthesized = FALSE
 ) {
-  if (is.null(offset) || isFALSE(offset)) {
+  if (is.null(offset) || isFALSE(offset) || is.function(offset)) {
     return(offset)
   }
   if (is.data.frame(offset)) {
@@ -2634,12 +2651,11 @@ alignCategoryColumns <- function(
 }
 
 # The category offset of the fit-time test rows. An explicit 'offset.test' is
-# taken as given (its shape is validated by the sampler's entrance); omitted,
-# a training offset is reused when its row count is the test row count and
-# refused by name otherwise, as the other families refuse a per-row offset
-# beside a test set of another length. Called with the training offset after
-# its na.action rows are dropped, as the other families compare the kept
-# length; an explicit FALSE means offset.test = NULL.
+# taken as given (its shape is validated by the sampler's entrance), a function
+# being one that names 'offset', read here with the training offset less the
+# rows its na.action dropped, as the other families read it; an explicit FALSE
+# means offset.test = NULL. Omitted beside a training offset, whose rows are
+# the training rows, it is asked for.
 resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
   x.test <- sampler$data@x.test
   if (isFALSE(offset.test)) {
@@ -2649,19 +2665,17 @@ resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
     if (is.null(x.test)) {
       stop("'offset.test' must be null when 'test' is null")
     }
-    return(offset.test)
+    return(if (is.function(offset.test)) offset.test(offset) else offset.test)
   }
-  if (is.null(offset) || is.null(x.test)) {
-    return(NULL)
-  }
-  if (nrow(x.test) != nrow(offset)) {
-    stop(
-      "family = \"multinomial\" 'offset' cannot be directly applied to test ",
-      "data of unequal length; supply 'offset.test', an m x K matrix for the ",
-      "m test rows"
+  if (!is.null(offset) && !is.null(x.test)) {
+    refuseOffsetElsewhere(
+      matrixOffsetArgument,
+      "test",
+      "give 'offset.test' for them",
+      sameRows = sameTestRows
     )
   }
-  offset
+  NULL
 }
 
 # The multinomial (softmax) fit path, reached from bart2's family =
@@ -3835,6 +3849,14 @@ ingestHurdleData <- function(
     # recorded as one
     dataCall[argument] <- list(positive[[1L]])
   }
+  # offset.test = offset is each part's own, and none where the list has none
+  if (
+    isTRUE(offsets$offset$list) &&
+      is.null(offsets$offset$elements$positive) &&
+      identical(offsets$offset.test$expr, quote(offset))
+  ) {
+    dataCall["offset.test"] <- list(NULL)
+  }
   hasZeroOffset <- !is.null(zeroSpec[["offset"]]) &&
     !is.null(zeroSpec[["offset"]][[1L]])
   hasZeroTest <- !is.null(zeroSpec[["offset.test"]]) &&
@@ -3981,10 +4003,26 @@ ingestHurdleData <- function(
 # list written in the call has its elements as expressions, each recorded as its
 # own; one handed over in a variable has them as values.
 readHurdleOffsets <- function(matchedCall, callingEnv) {
+  # an argument given as NULL, or as a name bound to it
+  none <- list(list = FALSE, expr = NULL, values = FALSE, none = TRUE)
   read <- function(argument) {
     expr <- matchedCall[[argument]]
     if (is.null(expr)) {
-      return(NULL)
+      if (!argument %in% names(matchedCall)) {
+        return(NULL)
+      }
+      return(none)
+    }
+    # offset.test = offset is the argument, through a wrapper's dots too
+    if (
+      argument == "offset.test" &&
+        !is.null(matchedCall$offset) &&
+        identical(
+          recoverForwardedArgument(expr, callingEnv)$expr,
+          quote(offset)
+        )
+    ) {
+      return(list(list = FALSE, expr = quote(offset), values = FALSE))
     }
     values <- FALSE
     elements <- NULL
@@ -3994,7 +4032,10 @@ readHurdleOffsets <- function(matchedCall, callingEnv) {
       elements <- expr
       values <- TRUE
     } else if (is.symbol(expr)) {
-      value <- tryCatch(eval(expr, callingEnv), error = function(e) NULL)
+      value <- tryCatch(eval(expr, callingEnv), error = function(e) FALSE)
+      if (is.null(value)) {
+        return(none)
+      }
       if (is.list(value) && !is.data.frame(value)) {
         elements <- value
         values <- TRUE
@@ -4082,8 +4123,9 @@ mergeZeroOffsetRows <- function(ingested, zeroData) {
 
 # The zero part's offset at the test rows: the zero element of 'offset.test' if
 # one is written, else the zero element of 'offset' read at the test rows, as an
-# offset is for the part it enters (re-evaluated on the test frame, or reused
-# where the rows match, or refused asking for offset.test).
+# offset is for the part it enters (evaluated on the test rows, or refused
+# asking for offset.test). offset.test = offset is the zero element as it is,
+# and offset.test = NULL none.
 zeroTestOffset <- function(
   zero,
   zeroSpec,
@@ -4112,27 +4154,20 @@ zeroTestOffset <- function(
       }
       evaluated
     }
-  } else if (is.null(zero$offset)) {
+  } else if (is.null(zero$offset) || isTRUE(offsets$offset.test$none)) {
     return(NULL)
+  } else if (identical(offsets$offset.test$expr, quote(offset))) {
+    value <- zero$offset
   } else {
     value <- evaluateOffsetArgument(zero$record, test)
     if (isFALSE(value)) {
-      value <- NULL
-    }
-    if (is.null(value)) {
-      if (length(zero$offset) == 1L) {
-        value <- zero$offset
-      } else if (length(zero$offset) == testRows) {
-        value <- zero$offset
-      } else {
-        stop(
-          "the zero part's 'offset' was given as ",
-          describeOffsetArgument(zero$record),
-          ", which cannot be evaluated on the rows of 'test'; give ",
-          "'offset.test' for them",
-          call. = FALSE
-        )
-      }
+      refuseOffsetElsewhere(
+        zero$record,
+        "test",
+        "give offset.test = list(zero = , positive = ) for them",
+        sameRows = sameTestRows,
+        subject = "the zero part's 'offset'"
+      )
     }
   }
   if (!is.numeric(value) || !(length(value) %in% c(1L, testRows))) {
@@ -5340,6 +5375,18 @@ bartBT <- function(
   keepsampler <- checkFlag(keepsampler, "keepsampler")
   if (!is.numeric(binaryOffset)) {
     stop("'binaryOffset' must be numeric", call. = FALSE)
+  }
+  if (
+    !inherits(x.train, "dbartsData") &&
+      length(binaryOffset) > 1L &&
+      NROW(x.test) > 0L
+  ) {
+    stop(
+      "'binaryOffset' has one value for each training row and none for the ",
+      "rows of 'x.test', and bartBT has no argument for theirs; use bart(), ",
+      "which takes 'offset' and 'offset.test'",
+      call. = FALSE
+    )
   }
   matrixRoute <- !is.formula(x.train) && !inherits(x.train, "dbartsData")
   if (

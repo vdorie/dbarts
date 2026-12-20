@@ -265,6 +265,7 @@ fit <- fitRbart(
   test = named(x),
   group.by.test = g,
   offset = rep(0.5, n),
+  offset.test = rep(0.5, n),
   n.samples = 6L
 )
 expect_equal(

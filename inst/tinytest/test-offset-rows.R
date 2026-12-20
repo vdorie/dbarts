@@ -1,0 +1,658 @@
+# Whose rows an offset belongs to. A vector that is not a column of the data
+# holds one value for each training row, so a route that takes other rows -
+# 'test', or predict's 'newdata' - asks for theirs, whatever their number; one
+# number, an offset() term or an expression in the data's columns is evaluated
+# there. After creation the two offsets of a sampler are separate.
+
+set.seed(41)
+n <- 40L
+d <- data.frame(a = rnorm(n), b = rnorm(n), o = 5 + rnorm(n))
+d$y <- d$a + d$o + rnorm(n, 0, 0.3)
+d$z <- as.integer(d$a + rnorm(n) > 0)
+d$count <- rpois(n, exp(d$a / 2))
+d$level <- factor(
+  cut(d$a, c(-Inf, -0.5, 0.5, Inf), labels = c("l", "m", "h")),
+  ordered = TRUE
+)
+d$kind <- factor(rep(c("p", "q", "r"), length.out = n))
+d$amount <- ifelse(d$z == 1L, exp(d$a), 0)
+d$wins <- rbinom(n, 5L, 0.5)
+x <- as.matrix(d[c("a", "b")])
+# other people, as many as the training rows and fewer
+xs <- list(x[n:1, ], x[6:1, ])
+te <- data.frame(a = d$a[n:1], b = d$b[n:1], o = 20 + seq_len(n) / n)
+tes <- list(te, te[1:6, ])
+v <- d$o - 5
+
+fitWith <- function(...) {
+  call <- sys.call()
+  call[[1L]] <- quote(dbarts::bart)
+  settings <- list(
+    n.trees = 4L,
+    n.samples = 3L,
+    n.burn = 1L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 5L,
+    verbose = FALSE,
+    keepTrees = TRUE
+  )
+  call[names(settings)] <- settings
+  eval(call, parent.frame())
+}
+control <- dbarts::dbartsControl(
+  n.samples = 3L,
+  n.burn = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+
+forTest <- paste0(
+  "'offset' was given as 'v', which has one value for each training row and ",
+  "none for the rows of 'test'; give 'offset.test' for them, or ",
+  "offset.test = offset if they are the training rows"
+)
+forNewdata <- function(caller = "predict") {
+  paste0(
+    "the fit's 'offset' was given as 'v', which has one value for each ",
+    "training row and none for the rows of 'newdata'; give ",
+    caller,
+    " an 'offset' for them, or leave 'newdata' out if they are the training ",
+    "rows"
+  )
+}
+
+# ---- test rows, by route
+
+for (i in 1:2) {
+  xt <- xs[[i]]
+  tt <- tes[[i]]
+  refused <- list(
+    dbartsData = quote(dbarts::dbartsData(x, d$y, xt, offset = v)),
+    dbartsData.formula = quote(
+      dbarts::dbartsData(y ~ a + b, d, tt, offset = v)
+    ),
+    dbartsData.subset = quote(
+      dbarts::dbartsData(y ~ a + b, d, tt, subset = 1:20, offset = v)
+    ),
+    # beside an offset() term, which the test frame can answer for
+    dbartsData.term = quote(
+      dbarts::dbartsData(y ~ a + offset(o), d, tt, offset = v)
+    ),
+    dbarts = quote(dbarts::dbarts(x, d$y, xt, offset = v, control = control)),
+    dbartsSpec = quote(
+      dbarts::dbartsSpec(dbarts::dbartsData(x, d$y, xt, offset = v), control)
+    ),
+    bart = quote(fitWith(x, d$y, xt, offset = v)),
+    bart.formula = quote(fitWith(y ~ a + b, d, tt, offset = v)),
+    probit = quote(fitWith(x, d$z, xt, offset = v)),
+    logistic = quote(fitWith(x, d$z, xt, offset = v, family = "logistic")),
+    binomial = quote(fitWith(
+      x,
+      cbind(d$wins, 5L - d$wins),
+      xt,
+      offset = v,
+      family = "binomial"
+    )),
+    ordinal = quote(fitWith(x, d$level, xt, offset = v)),
+    nbinom = quote(fitWith(x, d$count, xt, offset = v, family = "nbinom")),
+    hurdle = quote(
+      fitWith(x, d$amount, xt, offset = v, family = "hurdle.lognormal")
+    ),
+    rbart_vi = quote(dbarts::rbart_vi(
+      y ~ a + b,
+      d,
+      tt,
+      offset = v,
+      group.by = rep(1:4, 10L),
+      group.by.test = rep(1:4, 10L)[seq_len(nrow(tt))],
+      n.trees = 4L,
+      n.samples = 3L,
+      n.burn = 1L,
+      n.thin = 1L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ))
+  )
+  for (route in names(refused)) {
+    expect_error(
+      suppressWarnings(eval(refused[[route]])),
+      forTest,
+      fixed = TRUE,
+      info = paste(route, nrow(xt))
+    )
+  }
+  # the zero part of a hurdle fit has an offset of its own
+  expect_error(
+    fitWith(
+      x,
+      d$amount,
+      xt,
+      offset = list(zero = v),
+      family = "hurdle.lognormal"
+    ),
+    paste0(
+      "the zero part's 'offset' was given as 'v', which has one value for ",
+      "each training row and none for the rows of 'test'; give offset.test = ",
+      "list(zero = , positive = ) for them, or offset.test = offset if they ",
+      "are the training rows"
+    ),
+    fixed = TRUE,
+    info = nrow(xt)
+  )
+  # bartBT has no argument for the test rows' offset
+  expect_error(
+    dbarts::bartBT(x, d$z, xt, binaryOffset = v, verbose = FALSE),
+    paste0(
+      "'binaryOffset' has one value for each training row and none for the ",
+      "rows of 'x.test', and bartBT has no argument for theirs; use bart(), ",
+      "which takes 'offset' and 'offset.test'"
+    ),
+    fixed = TRUE,
+    info = nrow(xt)
+  )
+}
+rm(refused, route, xt, tt, i)
+
+# d$v counts as the vector, as does one through a wrapper's dots, one handed
+# over by do.call, and one beside a column
+testOffset <- function(...) dbarts::dbartsData(...)@offset.test
+expect_error(testOffset(y ~ a, d, te, offset = d$o), "as 'd$o'", fixed = TRUE)
+expect_error(testOffset(x, d$y, xs[[1L]], offset = v), forTest, fixed = TRUE)
+expect_error(
+  do.call(dbarts::dbartsData, list(x, d$y, xs[[1L]], offset = v)),
+  "'offset' was given as a numeric vector, which has one value for each",
+  fixed = TRUE
+)
+for (rows in list(1:40, 1:6, rep(1:40, 2L))) {
+  expect_error(
+    testOffset(y ~ a, d, te[rows, ], offset = v + a),
+    "'offset' was given as 'v + a', which has one value for each training row",
+    fixed = TRUE
+  )
+}
+
+# what belongs to every row, or is read from the test rows, is taken there
+table <- c(-1, 0, 1)
+d$g <- rep(1:3, length.out = n)
+te$g <- rep(3:1, length.out = n)
+expect_identical(testOffset(x, d$y, xs[[2L]], offset = 0.5), rep(0.5, 6L))
+expect_identical(testOffset(y ~ a, d, te, offset = o), te$o)
+expect_identical(testOffset(y ~ a + offset(o), d, te), te$o)
+expect_equal(testOffset(y ~ a, d, te, offset = o - mean(v)), te$o - mean(v))
+expect_identical(testOffset(y ~ a, d, te, offset = table[g]), table[te$g])
+expect_equal(
+  testOffset(y ~ a, d, te, offset = mean(d$o)),
+  rep(mean(d$o), n)
+)
+# asking draws nothing from the caller's stream
+set.seed(3)
+before <- .Random.seed
+invisible(testOffset(y ~ a, d, te, offset = o * length(v)))
+expect_identical(.Random.seed, before)
+# a test frame without the offset's column is told so
+expect_error(
+  testOffset(y ~ a, d, te[c("a", "b")], offset = o),
+  paste0(
+    "'offset' was given as 'o', which cannot be evaluated on the rows of ",
+    "'test'; give 'offset.test' for them"
+  ),
+  fixed = TRUE
+)
+
+# offset.test = offset says the rows are the training rows, and an offset.test
+# or a NULL answers for them
+expect_identical(
+  testOffset(x, d$y, x, offset = v, offset.test = offset),
+  v
+)
+expect_identical(
+  testOffset(x, d$y, xs[[2L]], offset = v, offset.test = 1:6 / 6),
+  1:6 / 6
+)
+expect_null(testOffset(x, d$y, x, offset = v, offset.test = NULL))
+expect_error(
+  testOffset(x, d$y, xs[[2L]], offset = v, offset.test = offset),
+  "'offset.test' must have the same number of rows as 'test'",
+  fixed = TRUE
+)
+expect_identical(
+  fitWith(x, d$y, x, offset = v, offset.test = offset)$offset.test,
+  v
+)
+expect_equal(
+  dbarts::bartBT(
+    x,
+    d$z,
+    xs[[2L]],
+    binaryOffset = 0.5,
+    ntree = 4L,
+    ndpost = 2L,
+    nskip = 1L,
+    verbose = FALSE
+  )$offset.test,
+  rep(0.5, 6L)
+)
+
+# a hurdle fit's parts
+hurdleTest <- function(...) {
+  dots <- function(...) {
+    fitWith(x, d$amount, x, ..., family = "hurdle.lognormal")
+  }
+  fit <- dots(...)
+  # the positive part predicts the training rows ahead of the test rows
+  positive <- fit$positive$fit$data@offset.test
+  list(
+    zero = fit$zero$offset.test,
+    positive = if (length(positive) > n) positive[-seq_len(n)] else positive
+  )
+}
+expect_identical(
+  hurdleTest(offset = list(zero = v, positive = 2 * v), offset.test = offset),
+  list(zero = v, positive = 2 * v)
+)
+expect_identical(
+  hurdleTest(offset = list(zero = v), offset.test = offset)$zero,
+  v
+)
+expect_null(
+  hurdleTest(offset = list(zero = v, positive = v), offset.test = NULL)$zero
+)
+
+# ---- a category offset: 'test' asks, by every route to a multinomial fit
+
+M <- matrix(rnorm(3L * n), n, dimnames = list(NULL, levels(d$kind)))
+counts <- t(rmultinom(n, 3L, c(1, 1, 1)))
+colnames(counts) <- colnames(M)
+matrixForTest <- paste0(
+  "'offset' was given as a matrix, which has one row for each training row ",
+  "and none for the rows of 'test'; give 'offset.test' for them, or ",
+  "offset.test = offset if they are the training rows"
+)
+categoryTest <- function(fit) fit$fit$data@offset.category.test
+for (xt in xs) {
+  expect_error(fitWith(x, d$kind, xt, offset = M), matrixForTest, fixed = TRUE)
+  expect_error(
+    fitWith(x, counts, xt, offset = M, family = "multinomial"),
+    matrixForTest,
+    fixed = TRUE
+  )
+  expect_error(
+    dbarts::dbartsData(x, counts = counts, test = xt, offset = M),
+    matrixForTest,
+    fixed = TRUE
+  )
+  expect_error(
+    dbarts::dbarts(
+      x,
+      d$kind,
+      xt,
+      offset = M,
+      family = "multinomial",
+      control = control
+    ),
+    matrixForTest,
+    fixed = TRUE
+  )
+}
+expect_equivalent(
+  categoryTest(fitWith(x, d$kind, x, offset = M, offset.test = offset)),
+  M
+)
+expect_equivalent(
+  categoryTest(fitWith(
+    x,
+    counts,
+    x,
+    offset = M,
+    offset.test = offset + 1,
+    family = "multinomial"
+  )),
+  M + 1
+)
+expect_equivalent(
+  dbarts::dbartsData(
+    x,
+    counts = counts,
+    test = x,
+    offset = M,
+    offset.test = offset
+  )@offset.category.test,
+  M
+)
+expect_null(
+  categoryTest(fitWith(x, d$kind, x, offset = M, offset.test = NULL))
+)
+# the training rows as the na.action left them
+x.na <- x
+x.na[3L, 1L] <- NA
+expect_equivalent(
+  categoryTest(fitWith(
+    x.na,
+    d$kind,
+    x[-3L, ],
+    offset = M,
+    offset.test = offset,
+    na.action = na.omit
+  )),
+  M[-3L, ]
+)
+# with no 'offset' the name finds stats::offset
+offset <- stats::offset
+expect_error(
+  fitWith(x, d$kind, x, offset.test = offset),
+  "cannot find test offset 'offset'",
+  fixed = TRUE
+)
+
+# ---- predict on other rows, by class
+
+predicted <- list(
+  bart = fitWith(x, d$y, offset = v),
+  ordinal = fitWith(x, d$level, offset = v),
+  nbinom = fitWith(x, d$count, offset = v, family = "nbinom")
+)
+for (class in names(predicted)) {
+  fit <- predicted[[class]]
+  for (xt in xs) {
+    expect_error(
+      predict(fit, xt),
+      forNewdata(),
+      fixed = TRUE,
+      info = paste(class, nrow(xt))
+    )
+  }
+  # an offset given for the rows stands in for the fit's, added to no copy of
+  # it, so a row predicts the same whoever is beside it
+  expect_equal(
+    predict(fit, xs[[1L]], offset = 0.5, type = "bart")[, 35:40],
+    predict(fit, xs[[2L]], offset = 0.5, type = "bart"),
+    info = class
+  )
+  # the training rows keep their own
+  expect_equal(
+    unname(predict(fit, type = "bart")),
+    unname(predict(fit, x, offset = v, type = "bart")),
+    info = class
+  )
+}
+hurdle <- fitWith(x, d$amount, offset = v, family = "hurdle.lognormal")
+expect_error(predict(hurdle, xs[[1L]]), forNewdata(), fixed = TRUE)
+grouped <- suppressWarnings(dbarts::rbart_vi(
+  y ~ a + b,
+  d,
+  offset = v,
+  group.by = rep(1:4, 10L),
+  n.trees = 4L,
+  n.samples = 3L,
+  n.burn = 1L,
+  n.thin = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+))
+expect_error(
+  predict(grouped, te, group.by = rep(1:4, 10L)),
+  forNewdata(),
+  fixed = TRUE
+)
+for (type in c("ev", "bart")) {
+  expect_equal(
+    predict(grouped, te, rep(1:4, 10L), offset = 1, type = type)[, 1:4],
+    predict(grouped, te[1:4, ], 1:4, offset = 1, type = type)
+  )
+}
+
+# ---- partial dependence follows predict on 'newdata', and takes each row's
+# own offset on the fit's rows
+
+pd <- function(fit, ...) {
+  dbarts::pdbart(fit, xind = 1L, levs = list(c(-1, 1)), pl = FALSE, ...)$fd
+}
+writeColumn <- paste0(
+  "which has one value for each training row and none for the rows of ",
+  "'newdata'; write the offset as a column of the data"
+)
+expect_error(pd(predicted$bart, newdata = xs[[1L]]), writeColumn, fixed = TRUE)
+expect_error(pd(hurdle, newdata = xs[[1L]]), writeColumn, fixed = TRUE)
+atValue <- function(fit, value, offset, rows = seq_len(n)) {
+  at <- x[rows, ]
+  at[, 1L] <- value
+  rowMeans(predict(fit, at, offset = offset))
+}
+expect_equal(
+  pd(predicted$bart)[[1L]],
+  cbind(atValue(predicted$bart, -1, v), atValue(predicted$bart, 1, v))
+)
+weights <- rep(c(1, 0), n / 2L)
+kept <- which(weights > 0)
+expect_equal(
+  pd(predicted$bart, average.weights = weights)[[1L]][, 1L],
+  atValue(predicted$bart, -1, v[kept], kept)
+)
+# a vector beside a column is evaluated with the variable at its value
+mixed <- fitWith(y ~ a + b, d, offset = v + a)
+at <- transform(d, a = -1)
+expect_equal(
+  dbarts::pdbart(mixed, xind = "a", levs = list(c(-1, 1)), pl = FALSE)$fd[[
+    1L
+  ]][, 1L],
+  rowMeans(predict(mixed, at, offset = v - 1))
+)
+expect_equal(
+  pd(hurdle)[[1L]][, 1L],
+  atValue(hurdle, -1, v)
+)
+
+# ---- a survival fit's test rows and survivalProbabilities
+
+if (requireNamespace("survival", quietly = TRUE)) {
+  time <- exp(d$a)
+  period <- rep(1:3, length.out = n)
+  event <- rep(c(1, 1, 0, 1), n / 4L)
+  surv <- survival::Surv(time, rep(1, n))
+  discrete <- survival::Surv(period, event)
+  d$period <- period
+  d$event <- event
+  Surv <- survival::Surv
+  for (i in 1:2) {
+    expect_error(
+      fitWith(x, surv, xs[[i]], offset = v),
+      forTest,
+      fixed = TRUE
+    )
+    expect_error(
+      fitWith(x, discrete, xs[[i]], offset = v, family = "hazard"),
+      forTest,
+      fixed = TRUE
+    )
+    expect_error(
+      fitWith(
+        Surv(period, event) ~ a + b,
+        d,
+        tes[[i]],
+        offset = v,
+        family = "hazard"
+      ),
+      forTest,
+      fixed = TRUE
+    )
+  }
+  # each subject's offset at every period
+  hazardTest <- function(test, ...) {
+    fitWith(x, discrete, test, ..., family = "hazard")$offset.test
+  }
+  expect_equal(hazardTest(xs[[2L]], offset = 0.5), rep(0.5, 18L))
+  expect_equal(hazardTest(x, offset = v, offset.test = offset), rep(v, 3L))
+  expect_equal(
+    hazardTest(xs[[2L]], offset = v, offset.test = 1:6 / 6),
+    rep(1:6 / 6, 3L)
+  )
+  expect_null(hazardTest(x, offset = v, offset.test = NULL))
+  expect_error(
+    hazardTest(x, offset.test = offset),
+    "cannot find test offset 'offset'",
+    fixed = TRUE
+  )
+  aft <- fitWith(x, surv, offset = v)
+  hazard <- fitWith(x, discrete, offset = v, family = "hazard")
+  for (fit in list(aft, hazard)) {
+    for (xt in xs) {
+      expect_error(
+        dbarts::survivalProbabilities(fit, 1, newdata = xt),
+        forNewdata("survivalProbabilities"),
+        fixed = TRUE
+      )
+    }
+    expect_error(
+      pd(fit, newdata = xs[[1L]], times = 1, type = "survival"),
+      writeColumn,
+      fixed = TRUE
+    )
+    # each subject's own offset on the fit's rows
+    at <- x
+    at[, 1L] <- -1
+    expect_equal(
+      as.vector(pd(fit, times = 1, type = "survival")[[1L]])[1:3],
+      rowMeans(dbarts::survivalProbabilities(fit, 1, newdata = at, offset = v)),
+      check.attributes = FALSE
+    )
+  }
+  rm(time, period, event, surv, discrete, aft, hazard, hazardTest, fit, i, at)
+}
+
+# ---- after creation the two offsets are separate
+
+resetWarning <- function() {
+  state <- dbarts:::onceWarnState
+  state[["testOffsetKept"]] <- NULL
+}
+stays <- paste0(
+  "$setOffset changes the offset of the training rows only, and the test ",
+  "rows keep theirs; in dbarts 0.9-x it changed both. Use $setTestOffset to ",
+  "change the test rows' offset. Shown once per session."
+)
+warningsOf <- function(expr) {
+  result <- NULL
+  withCallingHandlers(expr, warning = function(w) {
+    result <<- c(result, list(w))
+    invokeRestart("muffleWarning")
+  })
+  result
+}
+make <- function(...) {
+  dbarts::dbarts(x, d$y, ..., n.trees = 4L, control = control)
+}
+setOffset <- function(sampler, offset) {
+  warningsOf(sampler$setOffset(offset, updateScale = FALSE))
+}
+
+linked <- list(
+  number = quote(make(xs[[2L]], offset = 0.5)),
+  named = quote(make(x, offset = v, offset.test = offset)),
+  column = quote(dbarts::dbarts(
+    y ~ a + b,
+    d,
+    d,
+    offset = o,
+    n.trees = 4L,
+    control = control
+  ))
+)
+for (form in names(linked)) {
+  resetWarning()
+  sampler <- eval(linked[[form]])
+  held <- sampler$data@offset.test
+  said <- setOffset(sampler, v + 1)
+  expect_equal(length(said), 1L, info = form)
+  expect_identical(conditionMessage(said[[1L]]), stays, info = form)
+  expect_inherits(said[[1L]], "dbartsDeprecatedWarning", info = form)
+  expect_identical(sampler$data@offset.test, held, info = form)
+  expect_equal(dbarts:::dataOffset(sampler$data), v + 1, info = form)
+  # the engine's test fits keep it too: the recorded fits less the forest's
+  set.seed(8)
+  draws <- sampler$run(0L, 1L)
+  expect_equal(
+    as.vector(draws$test),
+    as.vector(sampler$predict(sampler$data@x.test, held)),
+    info = form
+  )
+  # once per session, and nothing is left to say of a removed offset
+  expect_null(setOffset(sampler, NULL), info = form)
+  expect_identical(sampler$data@offset.test, held, info = form)
+}
+
+# no warning where nothing 0.9-x would have moved stays behind
+quiet <- list(
+  own = quote(make(xs[[2L]], offset = v, offset.test = 1:6 / 6)),
+  none = quote(make(xs[[2L]])),
+  no.test = quote(make(offset = v)),
+  null = quote(make(x, offset = v, offset.test = NULL))
+)
+for (form in names(quiet)) {
+  resetWarning()
+  sampler <- eval(quiet[[form]])
+  held <- sampler$data@offset.test
+  expect_null(setOffset(sampler, v + 1), info = form)
+  expect_identical(sampler$data@offset.test, held, info = form)
+}
+resetWarning()
+sampler <- make(xs[[2L]], offset = 0.5)
+# the offset it has already
+expect_null(setOffset(sampler, 0.5))
+# a copy carries what its original knows
+expect_equal(length(setOffset(sampler$copy(), 1)), 1L)
+resetWarning()
+# a setter of the test offset makes it the caller's own
+sampler$setTestOffset(1:6 / 6)
+expect_null(setOffset(sampler, 1))
+expect_equal(sampler$data@offset.test, 1:6 / 6)
+sampler <- make(xs[[2L]], offset = 0.5)
+sampler$setTestPredictorAndOffset(x, v)
+expect_null(setOffset(sampler, 1))
+expect_identical(sampler$data@offset.test, v)
+# new test rows leave the test offset alone, and predict takes its own
+sampler <- make(xs[[2L]], offset = 0.5)
+sampler$setTestPredictor(x[7:12, ])
+expect_identical(sampler$data@offset.test, rep(0.5, 6L))
+expect_error(
+  sampler$setTestPredictor(x),
+  "set the predictors and offset together"
+)
+sampler <- make(offset = v)
+sampler$setTestPredictor(x)
+expect_null(sampler$data@offset.test)
+invisible(sampler$run(0L, 1L))
+expect_equal(
+  sampler$predict(x, v),
+  sampler$predict(x) + v,
+  check.attributes = FALSE
+)
+resetWarning()
+
+# rbart_vi sets the training offset at every sweep and says nothing of it
+expect_equal(
+  length(Filter(
+    function(w) grepl("setOffset", conditionMessage(w)),
+    warningsOf(dbarts::rbart_vi(
+      y ~ a + b,
+      d,
+      d,
+      offset = 0.5,
+      group.by = rep(1:4, 10L),
+      group.by.test = rep(1:4, 10L),
+      n.trees = 4L,
+      n.samples = 3L,
+      n.burn = 1L,
+      n.thin = 1L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ))
+  )),
+  0L
+)
+resetWarning()

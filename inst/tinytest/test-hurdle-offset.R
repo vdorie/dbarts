@@ -282,8 +282,8 @@ stated <- fitHurdle(
 )
 expect_equal(stated$zero$offset.test, rep(0, 10))
 expect_equal(stated$positive$offset.test[91:100], rep(1, 10))
-# a matrix fit's vector offset is reused for a test set of n rows and refused for
-# another number
+# a matrix fit's vector offset belongs to its training rows, so a test set asks
+# for its own, and offset.test = offset names the training rows
 xm <- as.matrix(d[, c("a", "b")])
 expect_error(
   fitHurdle(xm, d$y, test = xm[1:5, ], offset = list(zero = d$u)),
@@ -293,9 +293,11 @@ reused <- fitHurdle(
   xm,
   d$y,
   test = xm,
-  offset = list(zero = d$u, positive = d$t)
+  offset = list(zero = d$u, positive = d$t),
+  offset.test = offset
 )
 expect_equal(reused$zero$offset.test, d$u)
+expect_equal(reused$positive$offset.test, c(d$t, d$t))
 
 # --- a missing offset follows na.action on both routes (dec-A89) ----------------------------------
 dNA <- d

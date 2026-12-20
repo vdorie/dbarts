@@ -239,6 +239,16 @@
             is refused when fitting and by \code{predict}; 0.9-34 coerced
             it, a factor to its level codes. An offset that is all
             \code{NA} is read as missing.
+      \item An \code{offset} vector with a test set. A vector that is not a
+            column of the data, \code{d$o} included, has one value for each
+            training row and none for the test rows, so the call stops and
+            asks for \code{offset.test}. 0.9-34 used the same values for a
+            test set of as many rows, whichever rows those were. Give
+            \code{offset.test} the test rows' values, or write
+            \code{offset.test = offset} where they are the training rows.
+            \code{bartBT} has no such argument, so a \code{binaryOffset}
+            vector with \code{x.test} stops; use \code{bart}. One number
+            still applies to every row.
       \item New data given to \code{predict}. Test column names that do not
             cover the training columns are an error (0.9-34 warned and
             matched by position). A factor level that training never saw is
@@ -638,12 +648,17 @@
             \code{newdata}, as \code{predict.lm} does: the expression it was
             given as, such as \code{offset = log(exposure)}, is evaluated on
             \code{newdata}, and an \code{offset} given to \code{predict}
-            adds to it. One given as a plain vector for the training rows
-            applies only to a \code{newdata} of as many rows, as in
-            \code{lm}, and is otherwise refused unless \code{predict} is
-            given an \code{offset} for the new rows.
+            adds to it. One given as a vector that is not a column of the
+            data has no values for other rows, so \code{predict} stops
+            unless given an \code{offset} for the new rows.
             0.9-34 predicted without the fit's offset. The default
             \code{offset.test} is formed the same way on \code{test}.
+      \item A sampler's \code{$setOffset} changes the offset of the training
+            rows only. In 0.9-34 it changed the test rows' too where that
+            offset had been taken from \code{offset}, by default or as
+            \code{offset.test = offset}. Change it with
+            \code{$setTestOffset}. The first call of a session that leaves
+            such a test offset behind warns.
       \item An \code{offset()} term in a formula is used, as in \code{lm}:
             it is added to any \code{offset} argument at fit time and
             evaluated on \code{test} and on \code{predict}'s

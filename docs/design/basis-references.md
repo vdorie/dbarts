@@ -162,7 +162,7 @@ Kept, beside the frame and the rows:
   It does not when a repeated row is one the na.action then drops, and only then are the names stored. Today
   the object holds a character vector of every kept row's name: 938 KB at 14,999 rows.
 - **From the caller's other arguments**, kept as built: `x.test`, `weights.test`, `offset.test`, `n.cuts`,
-  `sigma`, `offset.category` and its test twin, `useQuantiles`, `testUsesRegularOffset`, `missing`.
+  `sigma`, `offset.category` and its test twin, `useQuantiles`, `missing`.
 
 Not stored: the predictors, the response, the weights and the offsets. `o@x`, `o@y`, `o@weights` and
 `o@offset` each hold a small classed stand-in. Its `dim()`, `nrow()`, `colnames()`, `[` and `as.matrix()`

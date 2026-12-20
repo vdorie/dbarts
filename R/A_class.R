@@ -1055,15 +1055,17 @@ methods::setClass(
     useQuantiles = "logical",
     # the arguments as the caller wrote them, where the slot of the name holds
     # only what they came to: NULL, or a list of those there are. offset:
-    # list(formula = , text = ), evaluated again on new rows. weights: a
-    # formula, where they name columns of the data, which new rows supply.
+    # list(formula = , text = , training.rows = ), evaluated again on new rows
+    # or, where it belongs to the training rows, not (evaluateOffsetArgument).
+    # offset.test: "offset" where the test offset was taken from the training
+    # one, until a setter changes it; it links nothing, and $setOffset reads it
+    # for its warning alone. weights: a formula, where they name columns of the
+    # data, which new rows supply.
     # n.cuts: the count, which a sampler reads again over the columns it holds
     # and then drops. useQuantiles: NA on a sampler's data whose FALSE no
     # caller wrote. Read and set through dataWritten: the data of a fit saved by
     # 0.9-x have no such slot
     written = "listOrNULL",
-
-    testUsesRegularOffset = "logical",
     # the caller's data frame or list, whole, on an object that keeps its frame
     # (dbartsData(formula, data) with keep.data = TRUE); NULL on every other
     frame = "ANY",
@@ -1155,8 +1157,6 @@ methods::setClass(
     ordinal.codes = FALSE,
     useQuantiles = NA,
     written = NULL,
-
-    testUsesRegularOffset = NA,
     frame = NULL,
     active = NULL,
     model.frame = NULL,

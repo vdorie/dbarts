@@ -835,8 +835,7 @@ expect_true(mean(estSurv[, highRisk]) < mean(estSurv[, !highRisk]))
 
 # ---- an offset fit's curves carry its offset: the training subjects replay
 # the fit's own, S is the cumulative product of the stored hazards over each
-# subject's at-risk periods, and newdata takes the fit's offset re-evaluated
-# there or the one given for its subjects
+# subject's at-risk periods, and newdata takes the one given for its subjects
 set.seed(31L)
 n.off <- 40L
 x.off <- x[seq_len(n.off), ]
@@ -874,9 +873,8 @@ for (i in seq_len(n.off)) {
     tolerance = 1e-12
   )
 }
-# the per-subject training vector applies to a newdata of as many subjects
 expect_equal(
-  unname(survivalProbabilities(fit.off, newdata = x.off)),
+  unname(survivalProbabilities(fit.off, newdata = x.off, offset = o.off)),
   unname(sp.off),
   tolerance = 1e-12
 )
@@ -906,7 +904,7 @@ expect_equal(
   unname(survivalProbabilities(
     fit.off,
     newdata = x.off,
-    offset = rep(1, n.off) - o.off
+    offset = 1
   )),
   tolerance = 1e-12
 )

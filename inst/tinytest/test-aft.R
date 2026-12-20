@@ -605,8 +605,7 @@ for (family in c("aft", "hazard")) {
 rm(d.cbind, family)
 
 # ---- an offset fit's curves carry its offset: the training rows read the
-# stored channel, which carries it, and newdata the fit's offset re-evaluated
-# there or the one given for it
+# stored channel, which carries it, and newdata the one given for it
 set.seed(41L)
 o.aft <- rep(c(-1, 1), n / 2L)
 status.aft <- rbinom(n, 1L, 0.7)
@@ -625,7 +624,7 @@ fit.aftOff <- bart(
 )
 sp.aftOff <- survivalProbabilities(fit.aftOff, c(0.5, 1))
 expect_equal(
-  survivalProbabilities(fit.aftOff, c(0.5, 1), newdata = x),
+  survivalProbabilities(fit.aftOff, c(0.5, 1), newdata = x, offset = o.aft),
   sp.aftOff,
   tolerance = 1e-12
 )
@@ -706,13 +705,12 @@ expect_equal(
   c(2L, 20L, 3L, n.test.aft)
 )
 # a test set leaves the call with no newdata at the training subjects (at
-# newdata the fit's offset argument, a vector of the training rows, is
-# evaluated again and added to the one given)
+# newdata the one given stands in for the fit's, a vector of the training rows)
 sp.aftT.train <- survivalProbabilities(fit.aftT, times.aft)
 expect_equal(dim(sp.aftT.train), c(40L, 3L, n))
 expect_equal(
   sp.aftT.train,
-  survivalProbabilities(fit.aftT, times.aft, x),
+  survivalProbabilities(fit.aftT, times.aft, x, offset = o.train.aft),
   tolerance = 1e-12
 )
 expect_identical(
@@ -743,7 +741,7 @@ for (given in list(o.new.test, 0.7)) {
 for (given in list(o.new.train, -0.2)) {
   expect_equal(
     survivalProbabilities(fit.aftT, times.aft, offset = given),
-    survivalProbabilities(fit.aftT, times.aft, x, offset = given - o.train.aft),
+    survivalProbabilities(fit.aftT, times.aft, x, offset = given),
     tolerance = 1e-12
   )
 }
@@ -787,7 +785,6 @@ offsetsFor <- list(train = o.new.train, test = o.new.test)
 for (set in names(missingAt)) {
   given <- offsetsFor[[set]]
   given[missingAt[[set]]] <- NA
-  own <- if (set == "train") o.train.aft else 0
   here <- function(object = fit.aftT, ...) {
     survivalProbabilities(object, times.aft, offset = given, sample = set, ...)
   }
@@ -796,7 +793,7 @@ for (set in names(missingAt)) {
       fit.aftT,
       times.aft,
       if (set == "train") x else x.test.aft,
-      offset = given - own,
+      offset = given,
       ...
     )
   }

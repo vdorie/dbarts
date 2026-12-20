@@ -1524,7 +1524,8 @@ dbarts <- function(
         matchedCall$offset,
         evalEnv,
         as.character(colnames(formula)),
-        NROW(formula)
+        NROW(formula),
+        length(offset)
       )
       matchedCall$offset <- expansion$offset
     }
@@ -1556,13 +1557,30 @@ dbarts <- function(
           rep(seq_len(K), each = n.test)
         )
       }
-      if (!missing(offset.test)) {
-        offsetTestForExpansion <- offset.test
-        if (length(offsetTestForExpansion) == 1L) {
-          offsetTestForExpansion <- rep_len(offsetTestForExpansion, n.test)
-        }
-        matchedCall$offset.test <- rep(offsetTestForExpansion, times = K)
+      offsetTestForExpansion <- if (missing(offset.test)) {
+        evaluateOffsetArgument(hazardOffsetArgument, test)
+      } else {
+        readTestOffset(
+          matchedCall$offset.test,
+          evalEnv,
+          offsetForExpansion,
+          offset.test
+        )
       }
+      if (isFALSE(offsetTestForExpansion)) {
+        refuseOffsetElsewhere(
+          hazardOffsetArgument,
+          "test",
+          "give 'offset.test' for them",
+          sameRows = sameTestRows
+        )
+      }
+      if (length(offsetTestForExpansion) == 1L) {
+        offsetTestForExpansion <- rep_len(offsetTestForExpansion, n.test)
+      }
+      matchedCall["offset.test"] <- list(
+        rep(offsetTestForExpansion, times = K)
+      )
     } else {
       matchedCall$test <- NULL
       matchedCall$offset.test <- NULL
@@ -4797,14 +4815,17 @@ dbartsSampler <- setRefClass(
         "matrix $setCategoryOffset takes"
       )
       updateScale <- checkUpdateScale(updateScale)
-      scaleKept <- bartcoreSamplerSetOffset(.self, offset, updateScale)
+      set <- bartcoreSamplerSetOffset(.self, offset, updateScale)
       if (isTRUE(updateScale)) {
         recordResponseRange(.self, getPointer())
       }
       if (resolveUpdateState(updateState, control)) {
         storeState()
       }
-      warnScaleKept(scaleKept)
+      warnScaleKept(set$scaleKept)
+      if (set$leftBehind) {
+        warnTestOffsetKept()
+      }
       invisible(NULL)
     },
     setWeights = function(
@@ -5234,11 +5255,9 @@ dbartsSampler <- setRefClass(
       }
 
       selfEnv <- parent.env(environment())
-      oldTestUsesRegularOffset <- data@testUsesRegularOffset
       oldX.test <- data@x.test
       oldOffset.test <- data@offset.test
 
-      selfEnv$dataHeld@testUsesRegularOffset <- FALSE
       selfEnv$dataHeld@x.test <- x.test
       selfEnv$dataHeld@offset.test <- offset.test
       tryResult <- tryCatch(
@@ -5250,7 +5269,6 @@ dbartsSampler <- setRefClass(
         ),
         error = function(e) {
           restored <- restoreTestSet(getPointer(), oldX.test, oldOffset.test)
-          selfEnv$dataHeld@testUsesRegularOffset <- oldTestUsesRegularOffset
           selfEnv$dataHeld@x.test <- restored$x.test
           selfEnv$dataHeld@offset.test <- restored$offset.test
           if (is.null(restored$x.test)) {
@@ -5263,6 +5281,7 @@ dbartsSampler <- setRefClass(
         stop(tryResult)
       }
       selfEnv$dataHeld <- setDataRowNames(data, "test", testRowNames)
+      dataWritten(selfEnv$dataHeld, "offset.test") <- NULL
       invisible(NULL)
     },
     setTestOffset = function(offset.test) {
@@ -5270,13 +5289,8 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       selfEnv <- parent.env(environment())
 
-      # refused before the link to the regular offset is broken, so a refused
-      # call leaves the sampler as it was
       if (!is.null(offset.test)) {
         refuseMissingTestOffset(offset.test)
-      }
-      selfEnv$dataHeld@testUsesRegularOffset <- FALSE
-      if (!is.null(offset.test)) {
         if (is.null(data@x.test)) {
           stop("when test matrix is NULL, test offset must be as well")
         }
@@ -5302,6 +5316,7 @@ dbartsSampler <- setRefClass(
       if (inherits(tryResult, "error")) {
         stop(tryResult)
       }
+      dataWritten(selfEnv$dataHeld, "offset.test") <- NULL
 
       invisible(NULL)
     },

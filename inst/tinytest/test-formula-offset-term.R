@@ -339,14 +339,14 @@ expect_equal(predict(f.log, te, offset = 1), predict(f.log, te) + 1)
 # the test-set default reads the argument on test the same way
 f.log.test <- fitWith(formula = y ~ a, data = d, offset = log(e), test = te)
 expect_identical(f.log.test$fit$data@offset.test, log(te$e))
-expect_false(f.log.test$fit$data@testUsesRegularOffset)
+expect_null(dbarts:::dataWritten(f.log.test$fit$data, "offset.test"))
 expect_equal(unname(predict(f.log.test, te)), unname(f.log.test$yhat.test))
-# a plain vector for the training rows cannot be evaluated on others: predict
-# asks for an offset, which then stands in for it
+# a plain vector holds the training rows' values alone: predict asks for an
+# offset, which then stands in for it
 f.vector.arg <- fitWith(formula = y ~ a, data = d, offset = d$o)
 expect_error(
   predict(f.vector.arg, te),
-  pattern = "the fit's 'offset' was given as 'd\\$o', which cannot be evaluated"
+  pattern = "the fit's 'offset' was given as 'd\\$o', which has one value for each"
 )
 expect_equal(
   predict(f.vector.arg, te, offset = te$o),
@@ -354,7 +354,7 @@ expect_equal(
 )
 expect_error(
   fitWith(formula = y ~ a, data = d, offset = d$o, test = te),
-  pattern = "'offset' was given as 'd\\$o', which cannot be evaluated on the rows of 'test'"
+  pattern = "'offset' was given as 'd\\$o', which has one value for each training row"
 )
 
 # ---- ordinal predict and survivalProbabilities evaluate the offset on new
@@ -388,9 +388,9 @@ if (requireNamespace("survival", quietly = TRUE)) {
       newdata = transform(d[1:3, ], lo = lo + 0.5)
     )
   )
-  # the argument given as a training vector applies at as many rows only
+  # the argument given as a training vector is asked for at new rows
   expect_equal(
-    unname(survivalProbabilities(f.haz.arg, newdata = d)),
+    unname(survivalProbabilities(f.haz.arg, newdata = d, offset = d$lo)),
     unname(survivalProbabilities(f.haz.arg)),
     tolerance = 1e-12
   )
