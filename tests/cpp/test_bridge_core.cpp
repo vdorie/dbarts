@@ -843,6 +843,16 @@ void testExtensionCoverage(const Samplers& samplers) {
         "extension coverage: what only R states");
 }
 
+// A record of a forest that states its trees and their prior alone.
+bartcore_bridge::ForestRecord forestRecord(std::size_t numTrees, double base,
+                                           double power) {
+  bartcore_bridge::ForestRecord record = {};
+  record.numTrees = numTrees;
+  record.base = base;
+  record.power = power;
+  return record;
+}
+
 // Each field of a forest's record, and what a re-creation states of several
 // forests, reaches the sampler finish() makes: its draws are those of the one
 // the engine's factory makes of the same values.
@@ -858,21 +868,28 @@ void testForestRecords(const Samplers& samplers) {
   const std::int32_t blockOf[p] = { 1, 0 };
   // the last two share one prior total, as forests that multiply nothing and
   // state no size do
-  const ForestRecord records[5] = {
-    { .numTrees = 3, .base = 0.9, .power = 1.5, .sd = 0.4, .updateAmplitude = 1,
-      .amplitudeDf = 3.0, .columns = second, .numColumns = 1,
-      .moves = &ownMoves },
-    { .numTrees = 5, .base = 0.8, .power = 1.2, .updateAmplitude = 1,
-      .kind = bartcore_bridge::FOREST_KIND_NUMERIC, .basis = given.x.data(),
-      .numBasisColumns = 1, .interactions = { 1, nullptr, 0 } },
-    { .numTrees = 4, .base = 0.95, .power = 0.7, .sdMultiple = 0.7,
-      .updateAmplitude = 0, .kind = bartcore_bridge::FOREST_KIND_LEVELS,
-      .basis = levels.data(), .numBasisColumns = 2,
-      .interactions = { 0, pair, 1 } },
-    { .numTrees = 4, .base = 0.95, .power = 0.5,
-      .blocks = { 2, blockOf, trees } },
-    { .numTrees = 2, .base = 0.7, .power = 1.0 }
+  ForestRecord records[5] = {
+    forestRecord(3, 0.9, 1.5), forestRecord(5, 0.8, 1.2),
+    forestRecord(4, 0.95, 0.7), forestRecord(4, 0.95, 0.5),
+    forestRecord(2, 0.7, 1.0)
   };
+  records[0].sd = 0.4;
+  records[0].updateAmplitude = 1;
+  records[0].amplitudeDf = 3.0;
+  records[0].columns = second;
+  records[0].numColumns = 1;
+  records[0].moves = &ownMoves;
+  records[1].updateAmplitude = 1;
+  records[1].kind = bartcore_bridge::FOREST_KIND_NUMERIC;
+  records[1].basis = given.x.data();
+  records[1].numBasisColumns = 1;
+  records[1].interactions.maxOrder = 1;
+  records[2].sdMultiple = 0.7;
+  records[2].kind = bartcore_bridge::FOREST_KIND_LEVELS;
+  records[2].basis = levels.data();
+  records[2].numBasisColumns = 2;
+  records[2].interactions = { 0, pair, 1 };
+  records[3].blocks = { 2, blockOf, trees };
   const double basisScales[5] = { 0.0, 0.8, 0.0, 0.0, 0.0 };
   const double shares[5] = { 0.0, 0.0, 0.0, 0.2, 0.8 };
   given.extension.numForests = 5;
@@ -1369,11 +1386,11 @@ void testCreationRefusals(const Samplers& samplers) {
   });
   invalid("a forest basis value is not finite", [](Described& d) {
     static const std::vector<double> basis(n, inf);
-    static const bartcore_bridge::ForestRecord forest = {
-      .numTrees = 3, .base = 0.9, .power = 1.5,
-      .kind = bartcore_bridge::FOREST_KIND_NUMERIC, .basis = basis.data(),
-      .numBasisColumns = 1
-    };
+    static bartcore_bridge::ForestRecord forest;
+    forest = forestRecord(3, 0.9, 1.5);
+    forest.kind = bartcore_bridge::FOREST_KIND_NUMERIC;
+    forest.basis = basis.data();
+    forest.numBasisColumns = 1;
     d.extension.numForests = 1;
     d.extension.forests = &forest;
   });
