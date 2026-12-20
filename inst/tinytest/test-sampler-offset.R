@@ -7,7 +7,11 @@ colnames(testX) <- paste0("X.", seq_len(ncol(testX)))
 expectTestOffsetKept <- function(expr) {
   state <- dbarts:::onceWarnState
   state[["testOffsetKept"]] <- NULL
-  expect_warning(expr, class = "dbartsTestOffsetKeptWarning")
+  expect_warning(
+    expr,
+    "changes the offset of the training rows only",
+    class = "dbartsTestOffsetKeptWarning"
+  )
 }
 
 # test that dbarts sampler correctly updates R test offsets only when applicable

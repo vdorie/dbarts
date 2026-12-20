@@ -383,7 +383,11 @@ invisible(sampler.offset$run(20L, 1L))
 expectTestOffsetKept <- function(expr) {
   state <- dbarts:::onceWarnState
   state[["testOffsetKept"]] <- NULL
-  expect_warning(expr, class = "dbartsTestOffsetKeptWarning")
+  expect_warning(
+    expr,
+    "changes the offset of the training rows only",
+    class = "dbartsTestOffsetKeptWarning"
+  )
 }
 expectTestOffsetKept(sampler.offset$setOffset(1.5))
 expect_equal(sampler.offset$data@offset.test, rep(0.5, 10L))
