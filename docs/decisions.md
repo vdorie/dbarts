@@ -4985,6 +4985,19 @@ Board item host-neutral-engine, on branch host-neutral-engine (S2b's tip df69331
 92. [Builder] The tests read the records through the built sampler's draws. The alternative was accessors only a test would call.
 Record: branch host-neutral-engine, docs/plans/host-neutral-engine.md, Calls made 76 to 92; scratch/hne-s2b/, scratch/hne-s2b-review/. Marked: blank. See also: [dec-B494], [dec-B902], [dec-B949], [dec-A618]. [dec-A620]
 
+**The follow-ups of 2026-12-19: the orchestrator's calls, and where it differed from the consult**
+The project manager consult judged 37 open threads blind (scratch/close-out-2026-12-19/follow-ups/report.md; the orchestrator's opinions beside it). Each call with its alternative.
+1. [Consult, orchestrator] `terms()` and `model.frame()` on a fit, which fail on main and in 0.9-34, are added after 1.0-0 (board item fit-terms-and-model-frame). The alternative was before it; the orchestrator's first opinion was before, if cheap (about 60 lines).
+2. [Consult, orchestrator] The rounding error a huge offset leaves in the fit for the rest of a run is fixed before 1.0-0 but after both engine branches land, and the trees are summed again only once the response's scale has fallen far below its maximum, so ordinary draws do not move (total-fits-rounding-fault). The alternatives were to sum again every sweep, and to fix it now.
+3. [Orchestrator] NEWS and the help go on saying that `storage = "single"` is 10 to 30 percent faster at a million observations until it is timed again (float32-residual-fused-pass, before 1.0-0), though the bartz study found no gain on x86. The alternative was to take the claim out now.
+4. [Orchestrator] The loop audit the maintainer asked for runs first (Order 31), where the consult put it after the fix rounds, since he had been told it would. The alternative was the consult's.
+5. [Orchestrator] Two matters the consult would have settled became Decision items: merging approximate-draws' exact part on its own (dec-B494), and the timing of two engine clean-ups the maintainer ruled (dec-B763, dec-B767). The alternative was to settle them as the consult did.
+6. [Consult, orchestrator] stan4bart's far-start test is to judge the slope and sigma its gradient clip bears on, not the fixed slope that mixes slowly for another reason; the bound is not loosened. The alternative was to wait for a sampling move that cures the slope.
+7. [Consult] The sampling move for stan4bart's fixed slope is measured on more designs before the maintainer decides. The alternative was to bring it at once.
+8. [Orchestrator] Pull request 78, which the maintainer said to merge, landed by a merge commit that keeps its author's two commits, GitHub then showing it merged. The alternative was a rebase, which rewrites them.
+9. [Measurement runner] From its fourth part on, the bartz study also scores single chains and pairs of chains, after the clock stops. The alternative was to leave the low coverage of the two-chain runs unexplained.
+Record: board vdorie/1; scratch/close-out-2026-12-19/follow-ups/. Marked: blank. See also: [dec-B494], [dec-B763], [dec-B767], [dec-B968]. [dec-A621]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
