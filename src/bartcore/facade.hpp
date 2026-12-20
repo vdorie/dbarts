@@ -1092,8 +1092,9 @@ namespace detail {
 ///
 /// The opt-in fp32 running residual (options.fp32Residual) mints ONE extra
 /// instantiation - the gaussian constant leaf with ResidT = float - and only
-/// on that branch; every other family/leaf keeps the fp64 engine. The host (R bridge) validates the gaussian-constant-leaf gate before
-/// setting the flag; a non-gaussian request never reaches the float branch.
+/// on that branch; every other family/leaf keeps the fp64 engine. The R bridge
+/// validates the gaussian-constant-leaf gate before setting the flag; a
+/// non-gaussian request never reaches the float branch.
 inline std::unique_ptr<SamplerBase> createConstantLeafSampler(
   const double* x, const double* y, std::size_t numObservations,
   std::size_t numPredictors, const double* weights, const double* offset,

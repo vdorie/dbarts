@@ -11,7 +11,7 @@ rng: commit 1 NEUTRAL at both precisions. Commit 2 NEUTRAL at `storage = "double
 window: before engine-abstraction-audit (dec-B985), whose first piece this is; any order against the two
 branches under [Overlap](#overlap).
 budget: engine about 450 lines added, 620 removed; tests about 350 added, 60 removed; the header's comment and
-design notes about 20 changed. About 9 agent hours to build and gate, 2 to review, and the timing session below.
+design notes about 20 changed (as built: engine 518 added, 637 removed; tests 400 and 75). About 9 agent hours to build and gate, 2 to review, and the timing session below.
 
 ## Goal
 
@@ -88,7 +88,10 @@ runs at double's speed on arm64 (0.74 against 0.75).
 For the maintainer:
 
 - **D1. Does the option stay?** Recommended: yes. After this change it is about 1.3 to 1.4 times as fast with two
-  or more chains on a million rows (x86), and within a few percent of double elsewhere. If the Ryzen and the
+  or more chains on a million rows (x86, the prototype). With one chain, as built, it is 7 to 17 percent slower
+  than main's single at 5,000 rows on both machines, 5 to 8 percent at 20,000 but for weighted fits on arm64 (12
+  faster), and within 4 percent or faster at 200 and 100,000 rows; on two passes it would be main's speed
+  ([Two passes against the combined pass](#two-passes-against-the-combined-pass)). If the Ryzen and the
   arm64 four-chain cells both stay under 1.05, the choices are: keep it with a help text that says when it helps,
   or remove it with its instantiation, its refusals and the `xbart` argument. It saves almost no memory: 4 bytes
   a row a chain, beside about 1,600 for the rows' places in 200 trees.
@@ -127,6 +130,14 @@ Settled here, each with its alternative:
 - **C6. The width belongs to the consumer's type.** For an update it is a choice of speed; for a sum it decides which
   rows are added to which, and so is part of the draws. A consumer whose result depends on it fixes it, and a caller
   never names one. The alternative, a width argument at each call, lets a caller move a draw.
+- **C7. A node's sums of one kind share a slot.** `LeafBanks` takes the kind as its parameter, and a weighted bank
+  holds w z and w side by side. The alternative, one bank object a sum, made gcc find the slot twice a row: per-row
+  consumers then lost 5 percent to the prototype on the weighted double pass (gcc x86). Sharing the slot makes that
+  pass faster than today's on all three compilers, with the same bits.
+- **C8. No switch on the row count.** Below about 20,000 rows two passes beat the combined one, at both precisions
+  and on both machines (below). A switch would move double's default draws below it, and the crossing differs by
+  machine and precision; for single it reaches 100,000 rows on x86. The alternative is a threshold a precision, which
+  no measurement here fixes for both machines.
 
 ## Every place the two precisions part
 
@@ -155,7 +166,7 @@ that each type supplies.
   weight sums are double.
 - **The refactor**: every double fit with constant leaves, the monotone leaf, each forest of a several-forest or
   multinomial fit and the mean forest beside a variance forest included. Linear and gp leaves take the same
-  helper at width 1, reading the dense fits.
+  update, reading the dense fits.
 - **Not reached**: the moves' own row loops; `growForestFromRoot`'s two passes, for the reason in the table; and the
   pair of passes a stale leaf map falls back to, which now uses the same update. All three take `sumRows`.
 
@@ -172,15 +183,19 @@ A new header, `src/bartcore/rowpass.hpp`, holds one loop and the small pieces it
   `DenseFit`.
 - What is done with it, one row at a time: `StoreRow{out}`, `WarmRows{rows}` (a prefetch), and `AddToLeaf<kind>{...}`.
   `kind` is an enum, `response` or `weightAndResponse`, so that a form without the second weight sum can join.
-- `LeafBanks`, which owns the four banks a node's sum is kept in: it alone knows their layout, adds to them and
-  totals them.
+- `LeafBanks<kind>`, which owns the four banks a node's sums are kept in: it alone knows their layout, adds to them
+  and totals them. A bank holds a node's sums of the kind side by side in one slot, so a weighted row finds its slot
+  once (C7).
 - `sumRows(z, rows, n, weights)`, the sums of one leaf over the same loop in fives, for either type. It replaces the
   eight C kernels.
 
 In chain.hpp the two passes then differ by what they are handed:
 
-    rollPass(forest, t, y, store);                                             // update
-    rollPass(forest, t, y, warm, store, AddToLeaf<LeafSum::response>{...});    // update and sum
+    rollPass(forest, t, y, fit, store);                                        // update
+    rollPass(forest, t, y, fit, warm, store, AddToLeaf<LeafSum::response>{fit.leafOf, ...});  // update and sum
+
+The combined pass takes tree t's fit once and hands its leaf map to the sums. Read twice, the map's address left gcc
+loading every row's leaf twice.
 
 `finalizeTotalFits` is one call of `forEachRow`, and `computeLeafStats` one of `sumRows`.
 
@@ -197,10 +212,102 @@ compiler what it needs. clang still vectorizes the dense update, with the same b
 
 ### What each compiler makes of it
 
-Both forms are timed in a loop outside the package, and main against the branch inside whole fits, on clang arm64 and
-gcc x86. If per-row consumers lose more than 2 percent, the faster form goes inside the pass and the interface stays
-per row. If `sumRows` loses speed on gcc or moves a default bit, the C body stays. The measurements are added here once
-both commits are built.
+Measured on the code as built: Apple clang 21 on the M1 Max (arm64), and gcc 13.3 and clang 18 on the i3-14100
+(x86), each with R's flags and `-DNDEBUG`.
+
+**In a loop outside the package** (scratch/fp32-build/shape2/micro.cpp, its output in scratch/fp32-build/logs and
+scratch/fp32-build/box): 5,003 rows, 40 trees of 8 leaves, ns a row, the best of 60 runs. "Main" is today's loop;
+"prototype" the consumer that takes a whole batch; "a bank a sum" the per-row consumers with one bank object for each
+sum; "slot" the per-row consumers with the slot layout (C7). All four give the same bits.
+
+| pass | compiler | main | prototype | a bank a sum | slot |
+|---|---|---|---|---|---|
+| double | clang arm64 | 0.692 | 0.688 | 0.695 | 0.694 |
+| | gcc x86 | 0.584 | 0.582 | 0.588 | 0.584 |
+| | clang x86 | 0.550 | 0.556 | 0.556 | 0.560 |
+| double, weighted | clang arm64 | 1.010 | 1.009 | 1.017 | 0.867 |
+| | gcc x86 | 0.866 | 0.837 | 0.881 | 0.754 |
+| | clang x86 | 0.768 | 0.793 | 0.829 | 0.657 |
+| single | clang arm64 | | 0.706 | 0.720 | 0.720 |
+| | gcc x86 | | 0.763 | 0.762 | 0.762 |
+| | clang x86 | | 0.692 | 0.721 | 0.702 |
+| single, weighted | clang arm64 | | 0.987 | 1.012 | 0.885 |
+| | gcc x86 | | 0.955 | 0.975 | 1.002 |
+| | clang x86 | | 0.912 | 0.907 | 0.929 |
+
+- Per-row consumers with a bank object a sum lost 5 percent to the prototype on gcc's weighted double pass: gcc
+  found the slot twice, once for each object. The slot layout (C7) removes that and is the fastest form there on all
+  three compilers. The one cell it loses, single weighted on gcc, is 5 percent behind the prototype, cause not
+  found; whole fits (below) are the measure.
+- `sumRows` against the eight C kernels: the same bits for seven, at the same speed on all three compilers, within a
+  percent (gcc: in place 0.134 against 0.133 ns a row, indexed 0.335 against 0.334, weighted 0.225 against 0.224,
+  indexed weighted 0.906 against 0.906). The eighth is the float root, which now sums in double.
+- The update alone, the two-pass path, is level with today's or faster on all three compilers (clang x86, float:
+  0.385 against 0.485 ns a row). The dense update of linear and gp leaves is faster on
+  gcc (0.222 against 0.342) and slower on clang (arm64 0.256 against 0.220; x86 0.428 against 0.205), a small part of
+  those fits.
+- In the package, gcc's plain combined loop is 60 instructions a batch of four against main's 56: six register copies
+  of the batch's values, which whole fits do not show. Until the pass read the leaf map once for the fit and the
+  sums, gcc also loaded each row's leaf twice, which cost 2 to 4 percent on plain fits.
+
+**Whole fits**, 75 trees, one chain and thread, ms a sweep, three processes alternating the arms with the seed
+changing by process (four for nbinom on x86); percent against main, a minus faster. The draws of all twelve equal
+main's by hash on both machines (scratch/fp32-build/logs/draws-arm64-v5.txt, scratch/fp32-build/box/draws-x86-c5.txt).
+
+| family | gcc x86: 200 / 5,000 / 100,000 rows | arm 1 on gcc x86 | clang arm64 |
+|---|---|---|---|
+| gaussian | +0.1 / -0.7 / +0.3 | +0.1 / -1.0 / -0.9 | +0.1 / -0.4 / -0.3 |
+| weighted gaussian | -18.3 / -33.8 / -31.4 | -18.9 / -30.8 / -27.7 | -3.1 / -6.3 / -6.2 |
+| probit | +0.2 / -2.2 / -0.2 | -0.0 / -2.5 / -0.5 | +0.1 / -0.3 / -0.3 |
+| logistic | -13.3 / -18.1 / -14.4 | -12.4 / -16.2 / -14.2 | -1.6 / -3.0 / -1.8 |
+| nbinom | -6.9 / -8.3 / -7.4 | -6.5 / -7.8 / -6.6 | -0.6 / -1.3 / -0.9 |
+| multinomial | -12.4 / -17.3 / -15.2 | -11.8 / -15.6 / -13.7 | -1.2 / -2.1 / -2.8 |
+| student | -17.7 / -25.4 / -24.4 | -16.8 / -24.0 / -21.2 | -2.3 / -4.5 / -4.9 |
+| monotone | +0.9 / -0.4 / -0.1 | +0.2 / -0.6 / -1.3 | +0.1 / -0.3 / -0.2 |
+| linear | -1.4 / -1.6 / -1.4 | -1.0 / +0.2 / -0.1 | -0.2 / -0.1 / -0.1 |
+| gp | -0.4 / -5.3 / - | -1.7 / -0.4 / - | +0.0 / -0.1 / - |
+| several forests | -21.3 / -32.4 / -29.7 | -20.1 / -30.2 / -26.5 | -3.6 / -6.2 / -5.9 |
+| variance forest | -11.0 / -14.4 / -12.4 | -10.5 / -12.8 / -11.3 | -1.5 / -2.7 / -2.6 |
+
+- On gcc the branch buys as much as the hot-loop audit's arm 1, which removes the same call another way, and a
+  little more for student, logistic and multinomial fits: the weighted pass now also finds its slot once (C7).
+- clang on arm64 already inlined the weighted call on main, so its gains are smaller. Arm 1 buys nothing there
+  (student +3.4 / +4.5 / +2.1 percent, scratch/fp32-build/t/lap1.csv).
+- Linear leaves timed 2.5 to 7 percent slower on arm64 at commit 2 with an instruction-identical sum
+  (accumulateNodeStatistics), as do two of the loop audit's arms that do not touch it: code placement. At
+  6aed99568 they are level.
+
+### Two passes against the combined pass
+
+The same fits with the combined pass turned off, so that every tree updates and then sums by leaf, one chain:
+
+| fit | machine | 200 | 5,000 | 20,000 | 100,000 rows |
+|---|---|---|---|---|---|
+| double, the combined pass against main | gcc x86 | -0.5 | -2.5 | +0.1 | -0.8 |
+| double, two passes against main | gcc x86 | +1.3 | -4.2 | +6.3 | +15.8 |
+| weighted double, combined | gcc x86 | -19.8 | -33.9 | -34.1 | -32.0 |
+| weighted double, two passes | gcc x86 | -20.9 | -36.3 | -29.3 | -9.1 |
+| single, combined | gcc x86 | -0.0 | +10.5 | +5.4 | -0.3 |
+| single, two passes | gcc x86 | -0.3 | -0.2 | -0.6 | -0.6 |
+| weighted single, combined | gcc x86 | +3.6 | +16.9 | +7.1 | -5.3 |
+| weighted single, two passes | gcc x86 | -0.7 | -0.8 | -1.1 | +0.5 |
+| double, the combined pass against main | clang arm64 | +0.0 | -0.3 | -0.3 | +0.0 |
+| double, two passes against main | clang arm64 | -1.0 | -9.3 | +0.8 | +12.5 |
+| weighted double, combined | clang arm64 | -2.6 | -7.0 | -6.3 | -7.7 |
+| weighted double, two passes | clang arm64 | -2.6 | -10.8 | +14.4 | +16.9 |
+| single, combined | clang arm64 | +1.8 | +12.1 | +8.3 | -3.1 |
+| single, two passes | clang arm64 | +0.3 | -0.1 | +0.2 | +0.1 |
+| weighted single, combined | clang arm64 | +1.9 | +7.4 | -11.6 | -15.4 |
+| weighted single, two passes | clang arm64 | +1.3 | +0.4 | -0.2 | -0.2 |
+
+Main's single takes two passes, so a branch single on two passes is main's speed. At 5,000 rows the combined pass
+loses to two passes at both precisions on both machines, by 2 to 9 percent at double and 7 to 17 at single; from
+20,000 rows on it wins at double, by up to 25 percent, while single gains only weighted on arm64 and at 100,000
+rows. The likely cause: with the rows in cache, an add into a node's bank waits on the
+last add into the same bank, four rows earlier, whenever both rows fall in the same leaf, as most rows of a small
+tree do; two passes sum a leaf's rows in registers. In the loop outside the package, putting nine rows in ten in
+one leaf slows the combined pass by 18 percent (0.906 against 0.770 ns a row, arm64). C8 keeps one pass for both
+precisions and leaves the choice for single to the timing below, which has the two-pass arm.
 
 ## Overlap
 
@@ -227,8 +334,11 @@ both commits are built.
    [level-shift-capi.md](../design/level-shift-capi.md); correct the comment on
    [`fp32Residual`](../../src/bartcore/chain.hpp); the tests; two single-precision scenarios in
    [equivalence.R](../../benchmarks/R/equivalence.R) and a baseline that holds them.
+   As built, the scenarios and their baseline are a commit of their own, since the scenario count is checked
+   against the docs, and two commits follow that change no draw: the slot layout (C7), and the combined pass reading
+   the leaf map once.
 3. **Timing**, below.
-4. **Commit 3, the texts**, to what step 3 shows and D3 settles.
+4. **The texts**, a last commit, to what step 3 shows and D3 settles.
 
 ## Verification
 
@@ -264,23 +374,34 @@ Tests:
 
 Mutants, each of which must fail the test named:
 
-| mutant | killed by |
+| mutant | killed by (failed checks) |
 |---|---|
-| sum the value before rounding | test_rowpass, tied float rows |
-| skip the first `n % 4` rows | test_rowpass, the calls |
-| drop one bank from the combine | test_rowpass, the sums by node |
-| send lane k to bank k + 1 | test_rowpass, the sums by node |
-| drop the weight from one lane | test_rowpass, sum w z |
-| swap `fit` and `previousFit` in `ResidualRolled` | test_rowpass, a later tree's residual |
-| swap the two trees `rollPass` hands it | the debug check of the forest caches, in test_sampler |
-| add in single in `sumRows` | test_rowpass, float rows are added in double |
-| restore the float exclusion | `testFusedSuffstatDeclines` |
-| restore the shared shift's refusal | test_level_shift, the float orbit |
+| sum the value before rounding | test_rowpass, float sums by node (35) |
+| skip the first `n % 4` rows | test_rowpass, the residuals and the calls (371) |
+| drop bank 3 from the combine | test_rowpass, the sums by node (81) |
+| combine the banks right to left | test_rowpass, the sums by node (31) |
+| send lane k to bank k + 1, unweighted | test_rowpass, sum z by node (3) |
+| send lane k to bank k + 1, weighted | test_rowpass, the sums by node (24) |
+| swap a weighted slot's two sums | test_rowpass, the sums by node (66) |
+| drop the weight from lane 2 | test_rowpass, sum w z by node (26) |
+| swap `fit` and `previousFit` in `ResidualRolled` | test_rowpass, a later tree's residual (64) |
+| the first residual forgets the fit | test_rowpass, the residuals and the total (224) |
+| add in single in `sumRows` | test_rowpass, `sumRows` (58) |
+| `sumRows` in fours | test_rowpass, weighted `sumRows` (33) |
+| a pass ignores the batch a consumer fixes | does not compile: `passBatch`'s `static_assert`, through test_rowpass |
+| swap the two trees `rollPass` hands it | the debug check of the forest caches, in test_sampler (assert) |
+| give the sums the previous tree's map | the debug check of the map, in test_sampler (assert) |
+| restore the float exclusion | `testFusedSuffstatDeclines` (15) |
+| restore the shared shift's refusal | test_level_shift, the float orbit (8) |
+
+Not mutated: the fused product of a weighted `sumRows`'s first `n % 5` rows. test_rowpass draws its weighted terms
+so that every product is exact, which hides fusion by design; the equivalence baselines and the arm64 snapshots see
+it.
 
 ## The timing that decides the texts
 
-Arms: main double, branch double (the control) and branch single, in one session on each machine, their order
-rotated each round. A process runs one arm: 30 warm-up sweeps, then three blocks of 10 (of 20 at 100,000 rows),
+Arms: main double, branch double (the control), branch single, and branch single on two passes (the combined pass
+off, for C8 and D1), in one session on each machine, their order rotated each round. A process runs one arm: 30 warm-up sweeps, then three blocks of 10 (of 20 at 100,000 rows),
 and its median counts. The data's seed and the sampler's change by round and are the same across the arms. Fits have
 75 trees, `bart()`'s default; the cell of a million rows and four chains also runs at 200, to compare with July's
 figures. Script: scratch/fp32-pass/time.R, with those two changes.
