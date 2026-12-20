@@ -301,6 +301,33 @@ void testUnitSumEdges() {
   printf("ok: pgrows, the edges of the unit sum\n");
 }
 
+/// A row of shape 0 is the empty sum under every method, marked or not, at
+/// any log-odds: 0, no number drawn, nothing charged or counted.
+void testEmptySum() {
+  bool empty = true;
+  for (LatentMethod method : {LatentMethod::rule, LatentMethod::step,
+                              LatentMethod::rejection, LatentMethod::split})
+    for (double psi : {0.0, -3.0, pg::kNoRejectionAbsPsi, 40.0, -1e300})
+      for (bool marked : {false, true}) {
+        ext_rng* rng = seeded(16u);
+        ext_rng* untouched = seeded(16u);
+        PolyaGammaRows rows;
+        rows.setMethod(method);
+        TallyPoll poll;
+        double omega = 0.5;
+        empty = empty &&
+                drawOne(rows, rng, poll, 0.0, psi, marked, omega) ==
+                  RowDraw::drawn &&
+                sameBits(omega, 0.0) && sameStream(rng, untouched) &&
+                poll.charged == 0 &&
+                sameCounts(rows.counts(), LatentStepCounts{});
+        ext_rng_destroy(rng);
+        ext_rng_destroy(untouched);
+      }
+  check(empty, "pgrows: a row of shape 0 is the empty sum, 0, under every "
+               "method and at any log-odds");
+}
+
 /// The forced methods: the split at every finite row, bitwise the units
 /// even in region (I) and the mean draw's; the rejection draw outside the
 /// mean draw's region, refused past four mean tries with the row named; the
@@ -1683,10 +1710,7 @@ void testStoredHistory() {
     original->getState(state);
     auto copy = balancedLogistic(data, weights, newRng, 222u);
     copy->setFreshLatentsAfterChange(c.fresh);
-    // twice, as a sampler reloaded with a state and then given one: only a
-    // sweep of its own makes an install a change
-    check(copy->setState(state, nullptr) && copy->setState(state, nullptr),
-          "pgrows: the state in");
+    check(copy->setState(state, nullptr), "pgrows: the state in");
     bool agree = true;
     std::vector<std::uint64_t> steps, copySteps;
     for (int sweep = 0; sweep < 3; ++sweep) {
@@ -1707,23 +1731,30 @@ void testStoredHistory() {
     ext_rng_destroy(newRng);
   }
 
-  for (const std::size_t swept : {0, 2}) {
-    auto original = balancedLogistic(data, counts, rng, 223u);
-    if (swept > 0) original->run(swept, 0, results);
-    SamplerStateData state;
-    original->getState(state);
-    auto copy = balancedLogistic(data, counts, newRng, 224u);
-    check(copy->setState(state, nullptr), "pgrows: the state in");
-    copy->setWeights(moved.data());
-    const bool steps = stepsPerSweep(*copy, 2)[1] != 0;
-    check(steps == (swept == 0),
-          swept == 0 ? "pgrows: a change before the first sweep of either is "
-                       "no change"
-                     : "pgrows: a change before a new sampler's first sweep "
-                       "counts where the stored one had swept");
-    ext_rng_destroy(rng);
-    ext_rng_destroy(newRng);
-  }
+  // a setter, or the state put in again, as a live sampler's own setState is
+  for (const bool again : {false, true})
+    for (const std::size_t swept : {0, 2}) {
+      auto original = balancedLogistic(data, counts, rng, 223u);
+      if (swept > 0) original->run(swept, 0, results);
+      SamplerStateData state;
+      original->getState(state);
+      auto copy = balancedLogistic(data, counts, newRng, 224u);
+      check(copy->setState(state, nullptr), "pgrows: the state in");
+      if (again)
+        check(copy->setState(state, nullptr), "pgrows: the state in again");
+      else
+        copy->setWeights(moved.data());
+      const bool steps = stepsPerSweep(*copy, 2)[1] != 0;
+      const std::string what(again ? "a second install" : "a setter");
+      check(steps == (swept == 0),
+            ("pgrows: " + what +
+             (swept == 0 ? " before the first sweep of either is no change"
+                         : " before a new sampler's first sweep counts where "
+                           "the stored one had swept"))
+              .c_str());
+      ext_rng_destroy(rng);
+      ext_rng_destroy(newRng);
+    }
 
   // Predictors that no longer separate the rows leave stored leaves empty: every
   // value 0, so the cut points differ too, or 0 but at one row for each other
@@ -1804,6 +1835,7 @@ void runPgrowsTests() {
   printf("pgrows tests\n");
   testRuleCases();
   testUnitSumEdges();
+  testEmptySum();
   testForcedMethods();
   testCloseCallsAndStops();
   testDrawFresh();

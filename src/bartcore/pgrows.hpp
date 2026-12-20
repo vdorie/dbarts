@@ -119,8 +119,9 @@ struct LatentTestSettings {
 /// whole 32-bit words.
 class PolyaGammaRows {
 public:
-  /// Draws row \p row's latent PG(\p b, \p psi), b > 0, into \p omega, which
+  /// Draws row \p row's latent PG(\p b, \p psi), b >= 0, into \p omega, which
   /// holds the row's installed value on entry; \p marked is the row's mark.
+  /// At b = 0 the draw is the empty sum, 0, at any \p psi, no number drawn.
   /// \p poll charges the draws to the run's cancel: charge(n) counts n unit
   /// draws' worth of work and is true when the run asked to stop, after which
   /// this returns stopped with \p omega as it was and nothing counted; the
@@ -153,7 +154,7 @@ public:
     return RowDraw::drawn;
   }
 
-  /// Draws one PG(\p b, \p psi), b > 0, into \p omega for a caller that holds
+  /// Draws one PG(\p b, \p psi), b >= 0, into \p omega for a caller that holds
   /// no row and no earlier value: as draw() draws a marked row, and again
   /// after a close call, each one counted. False where \p poll stops it.
   template <class Poll>
@@ -204,12 +205,13 @@ private:
 
   /// Whether a row's draw is the unit sum whatever its mark: under the rule, at
   /// a whole shape the step never takes and a log-odds whose size is below the
-  /// rejection draw's region at any shape from 1. Every row of a fit without
+  /// rejection draw's region at any shape from 1; and at b = 0, the empty sum,
+  /// under any method and at any log-odds. Every row of a fit without
   /// large counts passes but those at extreme log-odds, so draw() settles it
   /// ahead of select(), whose answer there would be the split. The cast stands
   /// in for a floor, which baseline x86-64 has no instruction for.
   bool isUnitSum(double b, double psi) const {
-    return std::fabs(psi) < pgdensity::kNoRejectionAbsPsi &&
+    return (std::fabs(psi) < pgdensity::kNoRejectionAbsPsi || b == 0.0) &&
            b <= unitSumShape_ &&
            b == static_cast<double>(static_cast<std::int64_t>(b));
   }

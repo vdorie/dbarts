@@ -5749,6 +5749,9 @@ public:
   /// method and test setting; null for every other family.
   virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
   virtual const PolyaGammaRows* polyaGammaRows() const { return nullptr; }
+  /// Row \p i's Polya-Gamma shape, asked only of a family with
+  /// polyaGammaRows().
+  virtual double polyaGammaShape(std::size_t /*i*/) const { return 0.0; }
 
   /// Whether \p latents, \p numObservations stored values, is a block this
   /// family can hold in latents(). True by default: a latent response is any
@@ -5934,7 +5937,13 @@ public:
   }
   /// Whether a draw of the latents can read a mark: whether some row, in or out
   /// of the likelihood, has a shape the accept-or-keep step can take.
-  virtual bool latentsCanStep() const { return false; }
+  bool latentsCanStep() const {
+    const PolyaGammaRows* rows = polyaGammaRows();
+    if (rows == nullptr) return false;
+    for (std::size_t i = 0; i < rowMarks_.size(); ++i)
+      if (rows->canStep(polyaGammaShape(i))) return true;
+    return false;
+  }
   /// The marked rows in order, as a state records them.
   std::vector<std::size_t> markedRows() const {
     std::vector<std::size_t> rows;
@@ -7205,11 +7214,6 @@ public:
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
   }
-  bool latentsCanStep() const override {
-    for (std::size_t i = 0; i < numObservations_; ++i)
-      if (polyaGammaRows_.canStep(polyaGammaShape(i))) return true;
-    return false;
-  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -7289,7 +7293,7 @@ private:
 
   /// Row i's Polya-Gamma shape: its weight, times its trials on a binomial
   /// response.
-  double polyaGammaShape(std::size_t i) const {
+  double polyaGammaShape(std::size_t i) const override {
     if (trials_ == nullptr) return weights_ != nullptr ? weights_[i] : 1.0;
     double shape = trials_[i];
     if (weights_ != nullptr) shape *= weights_[i];
@@ -8565,11 +8569,6 @@ public:
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
   }
-  bool latentsCanStep() const override {
-    for (std::size_t i = 0; i < numObservations_; ++i)
-      if (polyaGammaRows_.canStep(polyaGammaShape(i))) return true;
-    return false;
-  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -8760,7 +8759,7 @@ private:
   }
 
   /// Row i's Polya-Gamma shape at the r in force: w_i (y_i + r).
-  double polyaGammaShape(std::size_t i) const {
+  double polyaGammaShape(std::size_t i) const override {
     double shape = y_[i] + r_;
     if (weights_ != nullptr) shape *= weights_[i];
     return shape;

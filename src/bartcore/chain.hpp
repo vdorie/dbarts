@@ -2739,7 +2739,6 @@ public:
         for (Forest<L, ResidT>& forest : forests_)
           forest.leaf.invalidateStatistics();
     response_->clearMarksSet();
-    hasDrawnLatents_ = true;
     if (latentHistory_ == LatentHistory::undrawn)
       latentHistory_ = LatentHistory::unchanged;
   }
@@ -7204,9 +7203,11 @@ public:
   /// stored, a number on the internal scale read against this chain's
   /// transform and standardization; neither the transform nor the
   /// standardization the state records is read, so a state from another one
-  /// is not converted: a linear leaf's slopes go in as stored. A chain that
-  /// has drawn no latents goes on from the state's (continueLatents); any
-  /// other marks every row, the install a change like a setter's.
+  /// is not converted: a linear leaf's slopes go in as stored. A chain whose
+  /// latents have no history, neither drawn nor installed with one, goes on
+  /// from the state's (continueLatents); any other marks every row, the
+  /// install a change like a setter's, as a second install into a new chain
+  /// is.
   ///
   /// altered, when non-null, is set if a live tree, mean or variance, was
   /// installed other than as stored (rebuildLiveForest,
@@ -7330,7 +7331,8 @@ public:
     if (!state.rngState.empty() &&
         state.rngState.size() == ext_rng_getSerializedStateLength(rng_))
       ext_rng_readSerializedState(rng_, state.rngState.data());
-    if (!hasDrawnLatents_) continueLatents(state, moved);
+    if (latentHistory_ == LatentHistory::undrawn)
+      continueLatents(state, moved);
     if (altered != nullptr && moved) *altered = true;
     sweepCount_ = 0;
     return true;
@@ -7391,8 +7393,8 @@ public:
 private:
   friend struct TestPeer;
 
-  /// Takes over the history of the latents \p state installed in a chain that
-  /// has drawn none, and with it the state's own marks in place of every
+  /// Takes over the history of the latents \p state installed in a chain whose
+  /// own are undrawn, and with it the state's own marks in place of every
   /// row's, so the chain goes on as the stored one does. Where the install
   /// \p moved a tree, the latents were drawn at other fits: every row stays
   /// marked, which the next sweep counts as a change. A state whose history
@@ -10612,10 +10614,6 @@ private:
   // moved on from undrawn by the first augmentation draw and to changed by a
   // row marked since the last one; state, installed by continueLatents
   LatentHistory latentHistory_ = LatentHistory::undrawn;
-  // whether this chain has itself finished an augmentation draw, whatever the
-  // history an installed state gave it: until then an install goes on from its
-  // state, however many there are. Not state
-  bool hasDrawnLatents_ = false;
   // the sampling sweeps this chain has finished since it was built or its
   // state set, which the sweep check's report counts by; diagnostic only, so
   // no state carries it

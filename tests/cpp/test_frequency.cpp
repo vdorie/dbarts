@@ -1465,7 +1465,11 @@ void testNBinomSetWeightsAndState() {
                                -1.0, &rngD);
   SamplerStateData state;
   changed->getState(state);
-  bool installed = restoresExactly(*copy, state, c.x.data());
+  // installed once: a second install into the same sampler is a change, which
+  // the state it then holds records
+  bool altered = false;
+  bool installed =
+    copy->setState(state, c.x.data(), nullptr, &altered) && !altered;
   checkStructuralRoundTrip(state, *copy, "frequency nbinom state round trip");
   CountDraws d1(n, numSamples), d2(n, numSamples);
   Results r1 = d1.results(), r2 = d2.results();

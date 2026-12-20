@@ -10214,14 +10214,13 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
 }
 
 // The count bound a sampler holds its logistic weights, nbinom counts and a
-// fixed shape to, stated for the helpers too, whose draws cost what a
-// sampler's do. It runs ahead of validateResponseSupport, whose reason for the
-// same bound on the counts is a histogram only a sampler builds.
+// fixed shape to, stated for the helpers too, each for \p reason: the
+// drawing one's draws cost what a sampler's do, and the other takes what it
+// draws. It runs ahead of validateResponseSupport, whose reason for the same
+// bound on the counts is a histogram only a sampler builds.
 static void refuseAugmentationCountsOverCap(
     AugmentationDistribution distribution, const AugmentationInputs& in,
-    const char* caller) {
-  static const char* const reason =
-    "the time a row's latent takes to draw grows with it";
+    const char* caller, const char* reason) {
   const double* counts =
     distribution == AugmentationDistribution::nbinom ? in.y : NULL;
   for (size_t i = 0; i < in.numObservations; ++i) {
@@ -10248,7 +10247,9 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
     augmentationInputs(fitExpr, yExpr, weightsExpr, offsetExpr,
                        ordinalThresholdsExpr, sigmaExpr, shapeExpr,
                        dfExpr);
-  refuseAugmentationCountsOverCap(distribution, in, "dbartsDrawLatents");
+  refuseAugmentationCountsOverCap(
+    distribution, in, "dbartsDrawLatents",
+    "the time a row's latent takes to draw grows with it");
   validateResponseSupport(supportFamily(distribution),
                           in.numOrdinalThresholds + 1, in.y,
                           in.numObservations, "dbartsDrawLatents");
@@ -10274,7 +10275,8 @@ SEXP bartcore_workingResponse(SEXP familyExpr, SEXP latentExpr, SEXP yExpr,
   AugmentationInputs in =
     augmentationInputs(latentExpr, yExpr, weightsExpr, offsetExpr, R_NilValue,
                        R_NilValue, shapeExpr, R_NilValue);
-  refuseAugmentationCountsOverCap(distribution, in, "dbartsWorkingResponse");
+  refuseAugmentationCountsOverCap(distribution, in, "dbartsWorkingResponse",
+                                  "it takes the counts dbartsDrawLatents takes");
   // the ordinal working response is the latent less the offset, so y never
   // enters it and there is no category count here to state its support against
   if (distribution != AugmentationDistribution::ordinal)
@@ -10429,14 +10431,11 @@ static bool drawAugmentationDistributions(ext_rng* rng,
       result[i] = !std::isnan(draw) ? draw : in.y[i];
       break;
     }
-    case AL::logistic: {
-      double weight = in.weights != NULL ? in.weights[i] : 1.0;
-      if (weight == 0.0) // PG(0, psi) is the constant 0
-        result[i] = 0.0;
-      else if (!rows.drawFresh(weight, psi, rng, poll, result[i]))
+    case AL::logistic: // at weight 0, PG(0, psi) is the empty sum, 0
+      if (!rows.drawFresh(in.weights != NULL ? in.weights[i] : 1.0, psi, rng,
+                          poll, result[i]))
         return false;
       break;
-    }
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
       if (!rows.drawFresh(in.y[i] + in.shape, psi - std::log(in.shape), rng,
                           poll, result[i]))

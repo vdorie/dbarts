@@ -145,12 +145,6 @@ continuations <- list(
     }
     expect_true(new$setState(sampler$state))
     new
-  },
-  # the reload holds a state already and has not run
-  reloadThenSetState = function(sampler) {
-    new <- continuations$reload(sampler)
-    expect_true(new$setState(sampler$state))
-    new
   }
 )
 sweepOf <- function(sampler) {
@@ -199,6 +193,33 @@ for (fresh in c(TRUE, FALSE)) {
         )
       }
     }
+  }
+}
+
+# setState of an earlier state is a change, on a live sampler as on its copy or
+# reload, which hold a state of their own: the same call on each, the same
+# sweeps after it
+for (fresh in c(TRUE, FALSE)) {
+  for (how in c("copy", "reload")) {
+    original <- largeSampler(fresh)
+    invisible(original$run(3L, 1L))
+    original$storeState()
+    earlier <- original$state
+    invisible(original$run(0L, 1L))
+    other <- continuations[[how]](original)
+    expect_true(original$setState(earlier))
+    expect_true(other$setState(earlier))
+    label <- paste(fresh, how, "setState")
+    steps <- NULL
+    for (sweep in 1:4) {
+      a <- sweepOf(original)
+      b <- sweepOf(other)
+      expect_equal(b$fits, a$fits, tolerance = 1e-10, info = label)
+      expect_identical(b$steps, a$steps, info = label)
+      steps <- c(steps, a$steps)
+    }
+    # with the setting on no row of the original steps after it
+    if (fresh) expect_identical(sum(steps), 0, info = label)
   }
 }
 

@@ -107,13 +107,14 @@ expect_equal(drawn$getShape(), 1e6)
 state[[1L]]$shape <- 1e6 + 1
 expect_error(drawn$setState(state), "not consistent with this sampler")
 
-# --- the augmentation helpers draw the same variates, so take the same cap,
-# for their own reason: they build no count histogram ---
+# --- the augmentation helpers take the same cap, each for its own reason:
+# they build no count histogram, and only one of them draws ---
+helperReasons <- c(
+  dbartsDrawLatents = "the time a row's latent takes to draw grows with it",
+  dbartsWorkingResponse = "it takes the counts dbartsDrawLatents takes"
+)
 helperRefusal <- function(caller, family, what) {
-  paste0(
-    refusal(caller, family, what),
-    "; the time a row's latent takes to draw grows with it"
-  )
+  paste0(refusal(caller, family, what), "; ", helperReasons[[caller]])
 }
 for (caller in c("dbartsDrawLatents", "dbartsWorkingResponse")) {
   helper <- get(caller)

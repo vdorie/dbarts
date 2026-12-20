@@ -550,11 +550,12 @@ for (longDraw in longDraws) {
   }
 }
 
-# a row of weight 0 has the latent 0, drawn without a random number: the other
-# rows' latents and R's stream are those of the call without it
+# a row of weight 0 has the latent 0, drawn without a random number, at any
+# log-odds: the other rows' latents and R's stream are those of the call
+# without it
 zeroWeights <- c(0, 2.5, 1, 0, 700, 3)
 isIn <- zeroWeights > 0
-zeroFit <- c(0.4, -1, 2, 0.1, 0.3, -2)
+zeroFit <- c(40, -1, 2, -60, 0.3, -2)
 zeroOffset <- c(0.2, 0, -0.5, 1, 0.25, 0)
 set.seed(84L)
 withZeros <- dbartsDrawLatents(

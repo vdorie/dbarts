@@ -961,8 +961,8 @@ inline constexpr int numAugmentationDistributions =
 /// For nbinom fit + offset is the log mean, so its distribution reads psi - log
 /// shape and its working response adds log shape back.
 /// weights are the logistic counts (null is unit, 0 a row with no weight),
-/// ordinalThresholds the ordinal's K - 1, and the three scalars are read only by the distribution
-/// that names them.
+/// ordinalThresholds the ordinal's K - 1, and the three scalars are read only
+/// by the distribution that names them.
 struct AugmentationInputs {
   std::size_t numObservations;
   const double* fit;
@@ -999,8 +999,9 @@ bool distributionDrawsPrecision(AugmentationDistribution distribution);
 bool distributionDrawsPolyaGamma(AugmentationDistribution distribution);
 
 /// One draw per observation into result, each the distribution its engine site
-/// draws, a logistic row of weight 0 taking 0 with no draw: main R thread only, and R's stream is read and written back here
-/// rather than by the caller. The generator of a Polya-Gamma draw
+/// draws, a logistic row of weight 0 taking 0 with no draw: main R thread
+/// only, and R's stream is read and written back here rather than by the
+/// caller. The generator of a Polya-Gamma draw
 /// (distributionDrawsPolyaGamma) must be a Mersenne Twister whatever R's kind,
 /// so one is made for the call and seeded by one number of R's stream; every
 /// other distribution draws R's stream itself. caller labels the error a
