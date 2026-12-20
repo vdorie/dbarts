@@ -754,7 +754,8 @@ instruction set the runtime dispatch selects. That holds by construction:
 every dispatched double-precision kernel is elementwise or a permutation
 (partition, vector add and subtract, AXPY, transpose), and the draw-path
 reductions - the per-node sufficient statistics of
-[`misc_computeSufficientStatisticsFast`](../src/misc/moments.c) and the
+[`sumRows`](../src/bartcore/rowpass.hpp) and
+[`LeafBanks`](../src/bartcore/rowpass.hpp), and the
 residual sum of squares behind the sigma draw - are scalar with a fixed
 order. The gate is
 ["C_dbarts_getMaxSIMDInstructionSet"](../inst/tinytest/test-simd.R),

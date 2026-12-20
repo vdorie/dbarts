@@ -12,13 +12,12 @@
 // (uint16), column-major with column j at codes + j*N; a leaf's members are obs
 // ids held in an index segment (Tree::Node::indices), so the scan gathers
 // col[idx[i]], z[idx[i]], w[idx[i]] - exactly the access pattern of
-// misc_partitionIndices and misc_computeIndexed*SufficientStatisticsFast.
+// misc_partitionIndices and sumRows (src/bartcore/rowpass.hpp).
 //
 // Baseline: the current single-cut move cost model - one gather partition on one
 // column (misc_partitionIndices) plus the two-child suffstat recompute
-// (misc_computeIndexedWeightedSufficientStatisticsFast, the exact kernel
-// Tree::birth calls). The multiplier scan/move is the number frontier item 4
-// needs.
+// (sumRows, which Tree::birth calls). The multiplier scan/move is the number
+// frontier item 4 needs.
 //
 // Links the in-tree misc.a (build the package first: R CMD INSTALL . leaves
 // src/misc.a), then `make grow_from_root && ./grow_from_root`.
@@ -38,7 +37,10 @@
 #include <misc/types.h>
 #include <misc/simd.h>
 #include <misc/partition.h>
-#include <misc/stats.h>
+
+#include <bartcore/rowpass.hpp>
+
+using bartcore::index_t;
 
 #define N_POP ((size_t) 1 << 20)   // 1048576 observations in the population
 #define P_MAX 50
@@ -72,9 +74,9 @@ static misc_xint_t* codes;             // N_POP * P_MAX, column-major
 static uint32_t numCuts[P_MAX];
 static double* z;                      // working response, N_POP
 static double* w;                      // weights, N_POP
-static size_t* idxSeq;                 // identity 0..N_POP-1 (root / contiguous)
-static size_t* idxGather;              // a shuffled permutation (scattered leaf)
-static size_t* idxScratch;             // partition working copy
+static index_t* idxSeq;                 // identity 0..N_POP-1 (root / contiguous)
+static index_t* idxGather;              // a shuffled permutation (scattered leaf)
+static index_t* idxScratch;             // partition working copy
 static double* streamBuf;              // bandwidth probe
 
 static void fillInputs(size_t cutCount) {
@@ -87,12 +89,12 @@ static void fillInputs(size_t cutCount) {
   for (size_t i = 0; i < N_POP; ++i) {
     z[i] = nextUniform() - 0.5;
     w[i] = nextUniform() + 0.5;
-    idxSeq[i] = i;
-    idxGather[i] = i;
+    idxSeq[i] = static_cast<index_t>(i);
+    idxGather[i] = static_cast<index_t>(i);
   }
   for (size_t i = N_POP - 1; i > 0; --i) {
     size_t k = nextRand() % (i + 1);
-    size_t t = idxGather[i]; idxGather[i] = idxGather[k]; idxGather[k] = t;
+    index_t t = idxGather[i]; idxGather[i] = idxGather[k]; idxGather[k] = t;
   }
 }
 
@@ -100,7 +102,7 @@ static void fillInputs(size_t cutCount) {
 // the best integrated-likelihood cut gain. Returns the summed best gain (sink,
 // so the accumulation is not dead code). withSq accumulates sum wz^2 too.
 static double scanColMajor(size_t p, const double* zz, const double* ww,
-                           const size_t* idx, size_t nLeaf, bool withSq,
+                           const index_t* idx, size_t nLeaf, bool withSq,
                            double* bins /* 4*MAX_BINS scratch */) {
   double bestSum = 0.0;
   for (size_t j = 0; j < p; ++j) {
@@ -141,12 +143,12 @@ static double scanColMajor(size_t p, const double* zz, const double* ww,
 // Threaded scan: split the p columns across T workers, each with private bins.
 typedef struct {
   size_t jStart, jEnd, nLeaf;
-  const double *zz, *ww; const size_t* idx; bool withSq;
+  const double *zz, *ww; const index_t* idx; bool withSq;
   double partial;
 } ScanJob;
 
 static void* scanWorker(void* arg) {
-  ScanJob* jb = (ScanJob*) arg;
+  ScanJob* jb = static_cast<ScanJob*>(arg);
   double bins[4 * MAX_BINS];
   double s = 0.0;
   for (size_t j = jb->jStart; j < jb->jEnd; ++j) {
@@ -171,14 +173,14 @@ static void* scanWorker(void* arg) {
   return NULL;
 }
 
-static double scanThreaded(size_t p, const size_t* idx, size_t nLeaf, bool withSq, int T) {
+static double scanThreaded(size_t p, const index_t* idx, size_t nLeaf, bool withSq, int T) {
   pthread_t th[8];
   ScanJob jobs[8];
   size_t per = (p + (size_t) T - 1) / (size_t) T;
   int nt = 0;
   for (int t = 0; t < T; ++t) {
     size_t a = (size_t) t * per, b = a + per; if (b > p) b = p; if (a >= b) break;
-    jobs[nt] = (ScanJob){ a, b, nLeaf, z, w, idx, withSq, 0.0 };
+    jobs[nt] = ScanJob{ a, b, nLeaf, z, w, idx, withSq, 0.0 };
     ++nt;
   }
   for (int t = 0; t < nt; ++t) pthread_create(&th[t], NULL, scanWorker, &jobs[t]);
@@ -194,10 +196,10 @@ static double scanThreaded(size_t p, const size_t* idx, size_t nLeaf, bool withS
 static void singleCutMove(size_t jcol, misc_xint_t cut, size_t nLeaf) {
   const misc_xint_t* col = codes + jcol * N_POP;
   size_t numLeft = misc_partitionIndices(col, cut, idxScratch, nLeaf);
-  double sw0, swz0, sw1, swz1;
-  misc_computeIndexedWeightedSufficientStatisticsFast(z, idxScratch, numLeft, w, &sw0, &swz0);
-  misc_computeIndexedWeightedSufficientStatisticsFast(z, idxScratch + numLeft, nLeaf - numLeft, w, &sw1, &swz1);
-  sink_d += sw0 + swz0 + sw1 + swz1;
+  const bartcore::RowSums left = bartcore::sumRows(z, idxScratch, numLeft, w);
+  const bartcore::RowSums right =
+    bartcore::sumRows(z, idxScratch + numLeft, nLeaf - numLeft, w);
+  sink_d += left.weight + left.response + right.weight + right.response;
 }
 
 static size_t repsFor(size_t work, size_t target, size_t floorReps) {
@@ -232,9 +234,8 @@ static void correctnessCheck(void) {
   numCuts[0] = 100;
   fillInputs(100);
   // direct suffstat over gather members of column 0
-  memcpy(idxScratch, idxGather, nLeaf * sizeof(size_t));
-  double swD, swzD;
-  misc_computeIndexedWeightedSufficientStatisticsFast(z, idxScratch, nLeaf, w, &swD, &swzD);
+  memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
+  const bartcore::RowSums direct = bartcore::sumRows(z, idxScratch, nLeaf, w);
   // histogram totals for column 0
   double tW = 0, tWZ = 0;
   for (size_t i = 0; i < nLeaf; ++i) {
@@ -242,8 +243,8 @@ static void correctnessCheck(void) {
     double wi = w[obs], zi = z[obs], wz = wi * zi;
     tW += wi; tWZ += wz;
   }
-  if (fabs(tW - swD) > 1e-6 * fabs(swD) + 1e-9 ||
-      fabs(tWZ - swzD) > 1e-6 * fabs(swzD) + 1e-9) {
+  if (fabs(tW - direct.weight) > 1e-6 * fabs(direct.weight) + 1e-9 ||
+      fabs(tWZ - direct.response) > 1e-6 * fabs(direct.response) + 1e-9) {
     fprintf(stderr, "FAIL: histogram totals diverge from direct suffstat\n");
     exit(1);
   }
@@ -255,13 +256,13 @@ int main(void) {
   misc_simd_init();
   misc_simd_setSIMDInstructionSet(misc_simd_getMaxSIMDInstructionSet());
 
-  codes = malloc(N_POP * P_MAX * sizeof(misc_xint_t));
-  z = malloc(N_POP * sizeof(double));
-  w = malloc(N_POP * sizeof(double));
-  idxSeq = malloc(N_POP * sizeof(size_t));
-  idxGather = malloc(N_POP * sizeof(size_t));
-  idxScratch = malloc(N_POP * sizeof(size_t));
-  streamBuf = malloc(((size_t) 1 << 23) * sizeof(double));
+  codes = static_cast<misc_xint_t*>(malloc(N_POP * P_MAX * sizeof(misc_xint_t)));
+  z = static_cast<double*>(malloc(N_POP * sizeof(double)));
+  w = static_cast<double*>(malloc(N_POP * sizeof(double)));
+  idxSeq = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
+  idxGather = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
+  idxScratch = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
+  streamBuf = static_cast<double*>(malloc(((size_t) 1 << 23) * sizeof(double)));
   if (!codes || !z || !w || !idxSeq || !idxGather || !idxScratch || !streamBuf) {
     fprintf(stderr, "alloc failed\n"); return 1;
   }
@@ -294,17 +295,17 @@ int main(void) {
 
         // ---- baseline single-cut move (gather members), memcpy subtracted ----
         misc_xint_t cut = (misc_xint_t) (cutCount / 2);
-        memcpy(idxScratch, idxGather, nLeaf * sizeof(size_t));
+        memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
         singleCutMove(0, cut, nLeaf);            // warmup
         uint64_t start = nsecNow();
         for (size_t r = 0; r < moveReps; ++r) {
-          memcpy(idxScratch, idxGather, nLeaf * sizeof(size_t));
+          memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
           singleCutMove(r % p, cut, nLeaf);
         }
         uint64_t movePlusCopy = nsecNow() - start;
         start = nsecNow();
         for (size_t r = 0; r < moveReps; ++r) {
-          memcpy(idxScratch, idxGather, nLeaf * sizeof(size_t));
+          memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
           sink_s += idxScratch[r % nLeaf];
         }
         uint64_t copyOnly = nsecNow() - start;
@@ -314,7 +315,7 @@ int main(void) {
         // ---- cut-scan, both access modes and both sq settings ----
         for (int sq = 0; sq <= 1; ++sq) {
           for (int mode = 0; mode < 2; ++mode) {
-            const size_t* idx = mode == 0 ? idxSeq : idxGather;
+            const index_t* idx = mode == 0 ? idxSeq : idxGather;
             const char* modeName = mode == 0 ? "seq" : "gather";
             sink_d += scanColMajor(p, z, w, idx, nLeaf, sq, bins);  // warmup
             start = nsecNow();

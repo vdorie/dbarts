@@ -30,6 +30,7 @@
 #include "grow.hpp"
 #include "model.hpp"
 #include "moves.hpp"
+#include "rowpass.hpp"
 #include "scan.hpp"
 #include "sweep_check.hpp"
 #include "tree.hpp"
@@ -928,16 +929,6 @@ struct VarianceForest {
   }
 };
 
-/// Prefetch hint, guarded the way misc/intrinsic.h guards its builtins: gcc
-/// and clang take the builtin, anything else gets nothing. Expanding to
-/// nothing is correct, not a fallback - a hint moves no value, so its absence
-/// costs locality and changes no result.
-#if defined(__GNUC__) || defined(__clang__)
-#  define BARTCORE_PREFETCH(_P_) __builtin_prefetch(_P_)
-#else
-#  define BARTCORE_PREFETCH(_P_) ((void) 0)
-#endif
-
 /// The probit rescaling step's slice interval: its initial width in log scale
 /// and the most widths stepping out may add. Both fix the draw sequence, so
 /// neither is a setting. At these values the limit never binds on the step's
@@ -998,25 +989,6 @@ double sliceFromZero(ext_rng* rng, const LogDensity& logDensity, double width,
   }
 }
 
-/// Bank count of the fused roll + node-average suffstat pass. K fixes the
-/// summation order and so is part of the draw rule: a knob here would mean the
-/// package has no single rule, with every baseline and every bug report
-/// conditional on it. Measured: K = 1 loses (the single-accumulator FP
-/// dependency chain), K = 4 is green on both architectures.
-constexpr std::size_t fusedSuffstatBanks = 4;
-
-/// Fixed-order combine of one node's banks: ((b0 + b1) + b2) + b3, strictly
-/// left to right, banks laid out bank-major with `stride` slots each. Any
-/// regrouping (pairwise, SIMD reduce) is a different sum and a different draw.
-inline double combineFusedSuffstatBanks(const double* acc, std::size_t slot,
-                                        std::size_t stride) {
-  double sum = acc[slot];
-  for (std::size_t b = 1; b < fusedSuffstatBanks; ++b)
-    sum += acc[b * stride + slot];
-  return sum;
-}
-
-/// What Chain::checkFusedSuffstatAgainstStock reports.
 /// Per-worker buffers for the out-of-sample replay entry points. Every vector
 /// a replay would otherwise construct is held here instead, so a call
 /// allocates once per worker rather than once per (chain, draw) slab. One
@@ -1038,6 +1010,7 @@ struct PredictScratch {
   std::vector<double> uStar;
 };
 
+/// What Chain::checkFusedSuffstatAgainstStock reports.
 struct FusedSuffstatCheck {
   /// Trees whose eligibility predicate accepted; the rest declined to stock.
   std::size_t numTreesFused = 0;
@@ -7462,9 +7435,9 @@ private:
   /// Test hook: for each of forest 0's trees, run the stock
   /// rollTreeResidual + setNodeAverages pair and the fused pass over the SAME
   /// entering residual, and report whether they agree. The two are specified
-  /// to differ in exactly one way - the suffstat's summation association - and
-  /// nothing else pins that; in particular the bitwise residual identity is
-  /// what keeps this landing out of the shifting class on treeY.
+  /// to differ in exactly one way, the suffstat's summation association, and
+  /// nothing else pins that. The residual agrees by construction, both running
+  /// rollPass; a gap in it means the two were handed different trees.
   ///
   /// Drives forest 0 against the response model's own working response and
   /// weights, so it is meaningful only for a single-forest chain with no
@@ -8585,256 +8558,76 @@ private:
     }
   }
 
-  /// treeY <- the residual tree t owns, admitting tree t's old fits and (t > 0)
-  /// retiring tree t-1's new fits in observation order. The constant leaf
-  /// gathers each tree's fit through mu[leafOf]; the dense slab reads it direct.
-  ///
-  /// The constant-leaf gathers are unrolled by 4 (n % 4 prologue first) for
-  /// ResidT = double and MUST STAY THAT WAY: at -O2 the rolled loop compiles
-  /// scalar on every ISA - no compiler emits a hardware gather at any flag
-  /// level - and the unroll is what lets gcc assemble a 128-bit (256-bit under
-  /// -mavx) software gather plus a packed add, and lets clang pair the index
-  /// loads. On x86 the t > 0 body vectorizes only its add; its subtractions
-  /// stay scalar. Unrolling reorders iterations, not the operations within an
-  /// iteration, so every element is bit-for-bit what the rolled form writes.
-  /// ResidT = float deliberately keeps the rolled loop: clang already
-  /// vectorizes it with NEON lane-insert gathers, and the unroll would only
-  /// bolt a scalar prologue onto that.
-  ///
-  /// leaf and leafPrev are two rows of one allocation; __restrict is sound on
-  /// them because both are read-only through the block, not because the rows
-  /// are disjoint.
-  void rollTreeResidual(Forest<L, ResidT>& forest, size_t t, const double* forestY) {
-    size_t n = data_.numObservations;
-    // the delta/total is formed in double from double inputs (mu, y, total);
-    // the fp32 rounding, when ResidT = float, happens ONLY on the store here -
-    // static_cast<double> is the identity default path (byte-identical)
-    ResidT* __restrict resid = forest.treeY.data();
-    if constexpr (leafIsConstant) {
-      const double* __restrict mu = forest.muByTree[t].data();
-      const std::uint32_t* __restrict leaf = forest.leafOf.data() + t * n;
-#ifndef NDEBUG
-      // mu and leafOf are two halves of one cached-fits evaluator; resizing
-      // one without the other reads past mu's .size() but inside its capacity,
-      // which returns stale values instead of faulting and which the local
-      // ASAN build cannot see (detect_container_overflow is off). Mirrors the
-      // fused pass's map assert. R's build defines NDEBUG, so this is live
-      // only in tests/cpp.
-      for (size_t j = 0; j < n; ++j)
-        assert(leaf[j] < forest.muByTree[t].size());
-#endif
-      if (t == 0) {
-        const double* __restrict y_ = forestY;
-        const double* __restrict total = forest.totalFits.data();
-        if constexpr (std::is_same_v<ResidT, double>) {
-          size_t i = 0, nMod4 = n % 4;
-          for ( ; i < nMod4; ++i)
-            resid[i] = static_cast<ResidT>(y_[i] - total[i] + mu[leaf[i]]);
-          for ( ; i < n; i += 4) {
-            resid[i] = static_cast<ResidT>(y_[i] - total[i] + mu[leaf[i]]);
-            resid[i + 1] =
-              static_cast<ResidT>(y_[i + 1] - total[i + 1] + mu[leaf[i + 1]]);
-            resid[i + 2] =
-              static_cast<ResidT>(y_[i + 2] - total[i + 2] + mu[leaf[i + 2]]);
-            resid[i + 3] =
-              static_cast<ResidT>(y_[i + 3] - total[i + 3] + mu[leaf[i + 3]]);
-          }
-        } else {
-          for (size_t i = 0; i < n; ++i)
-            resid[i] = static_cast<ResidT>(y_[i] - total[i] + mu[leaf[i]]);
-        }
-      } else {
-        const double* __restrict muPrev = forest.muByTree[t - 1].data();
-        const std::uint32_t* __restrict leafPrev =
-          forest.leafOf.data() + (t - 1) * n;
-#ifndef NDEBUG
-        for (size_t j = 0; j < n; ++j)
-          assert(leafPrev[j] < forest.muByTree[t - 1].size());
-#endif
-        if constexpr (std::is_same_v<ResidT, double>) {
-          size_t i = 0, nMod4 = n % 4;
-          for ( ; i < nMod4; ++i)
-            resid[i] = static_cast<ResidT>(static_cast<double>(resid[i]) +
-                                           (mu[leaf[i]] - muPrev[leafPrev[i]]));
-          for ( ; i < n; i += 4) {
-            resid[i] = static_cast<ResidT>(static_cast<double>(resid[i]) +
-                                           (mu[leaf[i]] - muPrev[leafPrev[i]]));
-            resid[i + 1] =
-              static_cast<ResidT>(static_cast<double>(resid[i + 1]) +
-                                  (mu[leaf[i + 1]] - muPrev[leafPrev[i + 1]]));
-            resid[i + 2] =
-              static_cast<ResidT>(static_cast<double>(resid[i + 2]) +
-                                  (mu[leaf[i + 2]] - muPrev[leafPrev[i + 2]]));
-            resid[i + 3] =
-              static_cast<ResidT>(static_cast<double>(resid[i + 3]) +
-                                  (mu[leaf[i + 3]] - muPrev[leafPrev[i + 3]]));
-          }
-        } else {
-          for (size_t i = 0; i < n; ++i)
-            resid[i] = static_cast<ResidT>(static_cast<double>(resid[i]) +
-                                           (mu[leaf[i]] - muPrev[leafPrev[i]]));
-        }
-      }
-    } else {
-      const double* __restrict treeFits = forest.treeFits.data() + t * n;
-      if (t == 0) {
-        const double* __restrict y_ = forestY;
-        const double* __restrict total = forest.totalFits.data();
-        for (size_t i = 0; i < n; ++i)
-          resid[i] = static_cast<ResidT>(y_[i] - total[i] + treeFits[i]);
-      } else {
-        const double* __restrict prevFits = treeFits - n;
-        for (size_t i = 0; i < n; ++i)
-          resid[i] = static_cast<ResidT>(static_cast<double>(resid[i]) +
-                                         (treeFits[i] - prevFits[i]));
-      }
-    }
+  /// Tree t's current fit by row: gathered from its leaf values for the
+  /// constant leaf, read from the dense slab otherwise.
+  auto treeFitByRow(const Forest<L, ResidT>& forest, size_t t) const {
+    const size_t n = data_.numObservations;
+    if constexpr (leafIsConstant)
+      return GatheredFit{forest.muByTree[t].data(),
+                         forest.leafOf.data() + t * n,
+                         forest.muByTree[t].size()};
+    else
+      return DenseFit{forest.treeFits.data() + t * n};
   }
 
-  /// The observation-order body of the fused pass, templated on whether a
-  /// weight vector is in play so the unweighted arithmetic below is literally
-  /// the same expressions it always was and the weighted branch costs it no
-  /// runtime test. `acc` holds the sum w r banks (bank-major, `numNodes`
-  /// slots each) and, when Weighted, `acc + numNodes * fusedSuffstatBanks`
-  /// holds the sum w banks at the SAME positional assignment, so both
-  /// statistics of a node associate identically.
+  /// Forms the residual tree t owns, admitting tree t's old fits and (t > 0)
+  /// retiring tree t - 1's new fits, and hands it to the consumers, StoreRow
+  /// into treeY among them: tree t + 1 rolls on from it. The arithmetic is
+  /// double, rounded once, to ResidT.
   ///
-  /// The product w[i] * r is named before it is added. An unnamed product
-  /// inside the accumulate would let a contracting compiler fuse it into an
-  /// FMA, which rounds once instead of twice and would make the statistic
-  /// depend on the ISA and the flag level - the one thing the exactness
-  /// contract forbids.
-  template <bool Weighted>
-  void fusedRollPass(Forest<L, ResidT>& forest, size_t t, const double* forestY,
-                     const double* forestWeights, double* __restrict acc,
-                     size_t numNodes) {
-    if constexpr (leafIsConstant && std::is_same_v<ResidT, double>) {
-      size_t n = data_.numObservations;
-      double* __restrict resid = forest.treeY.data();
-      const double* __restrict mu = forest.muByTree[t].data();
-      const std::uint32_t* __restrict leaf = forest.leafOf.data() + t * n;
-      const double* __restrict w = forestWeights;
-      // The stock node-average gather walked this tree's whole indices[]
-      // permutation, which the move phase then partitions; the fused pass
-      // does not, so the move phase pays cache misses the suffstat used to
-      // absorb. Warm it here instead. index_t is 32 bits, so 16 elements are
-      // one 64-byte line and the hint below is issued once per line as the
-      // pass sweeps: a WARM-UP in step with the pass, not a lookahead running
-      // in front of it - by the time the move phase reads, the whole array
-      // has been touched. Hints move no value and are outside the exactness
-      // contract.
-      const index_t* __restrict warm = forest.trees[t].indices;
-      double* __restrict accW = acc + numNodes * fusedSuffstatBanks;
-      size_t i = 0, nMod4 = n % 4;
-
-      // one element's scatter: bank is its positional bank, fixed by i alone
-      auto scatter = [&](size_t idx, size_t bank, double r) {
-        size_t slot = bank * numNodes + leaf[idx];
-        if constexpr (Weighted) {
-          double wi = w[idx];
-          double wr = wi * r;
-          acc[slot] += wr;
-          accW[slot] += wi;
-        } else {
-          acc[slot] += r;
-        }
-      };
-
-      if (t == 0) {
-        const double* __restrict y_ = forestY;
-        const double* __restrict total = forest.totalFits.data();
-        for ( ; i < nMod4; ++i) {
-          double r = y_[i] - total[i] + mu[leaf[i]];
-          resid[i] = r;
-          scatter(i, 0, r);
-        }
-        for ( ; i < n; i += 4) {
-          // i advances by 4 from nMod4, so this fires every fourth pass
-          if (((i - nMod4) & 15u) == 0) BARTCORE_PREFETCH(warm + i);
-          double r0 = y_[i] - total[i] + mu[leaf[i]];
-          double r1 = y_[i + 1] - total[i + 1] + mu[leaf[i + 1]];
-          double r2 = y_[i + 2] - total[i + 2] + mu[leaf[i + 2]];
-          double r3 = y_[i + 3] - total[i + 3] + mu[leaf[i + 3]];
-          resid[i] = r0;
-          resid[i + 1] = r1;
-          resid[i + 2] = r2;
-          resid[i + 3] = r3;
-          scatter(i, 0, r0);
-          scatter(i + 1, 1, r1);
-          scatter(i + 2, 2, r2);
-          scatter(i + 3, 3, r3);
-        }
-      } else {
-        const double* __restrict muPrev = forest.muByTree[t - 1].data();
-        const std::uint32_t* __restrict leafPrev =
-          forest.leafOf.data() + (t - 1) * n;
-        for ( ; i < nMod4; ++i) {
-          double r = resid[i] + (mu[leaf[i]] - muPrev[leafPrev[i]]);
-          resid[i] = r;
-          scatter(i, 0, r);
-        }
-        for ( ; i < n; i += 4) {
-          if (((i - nMod4) & 15u) == 0) BARTCORE_PREFETCH(warm + i);
-          double r0 = resid[i] + (mu[leaf[i]] - muPrev[leafPrev[i]]);
-          double r1 =
-            resid[i + 1] + (mu[leaf[i + 1]] - muPrev[leafPrev[i + 1]]);
-          double r2 =
-            resid[i + 2] + (mu[leaf[i + 2]] - muPrev[leafPrev[i + 2]]);
-          double r3 =
-            resid[i + 3] + (mu[leaf[i + 3]] - muPrev[leafPrev[i + 3]]);
-          resid[i] = r0;
-          resid[i + 1] = r1;
-          resid[i + 2] = r2;
-          resid[i + 3] = r3;
-          scatter(i, 0, r0);
-          scatter(i + 1, 1, r1);
-          scatter(i + 2, 2, r2);
-          scatter(i + 3, 3, r3);
-        }
-      }
-    } else {
-      (void) forest; (void) t; (void) forestY; (void) forestWeights;
-      (void) acc; (void) numNodes;
-    }
+  /// Inlined into its callers: out of line clang cannot see that the consumers
+  /// write the array the values are read from, pairs a batch's rows unevenly
+  /// and runs the fused pass a tenth slower.
+  template <typename... Consume>
+  BARTCORE_ALWAYS_INLINE void rollPass(const Forest<L, ResidT>& forest,
+                                       size_t t, const double* forestY,
+                                       const Consume&... consume) const {
+    const size_t n = data_.numObservations;
+    if (t == 0)
+      forEachRow<ResidT>(n,
+                         ResponseLess{forestY, forest.totalFits.data(),
+                                      treeFitByRow(forest, 0)},
+                         consume...);
+    else
+      forEachRow<ResidT>(n,
+                         ResidualRolled{forest.treeY.data(),
+                                        treeFitByRow(forest, t),
+                                        treeFitByRow(forest, t - 1)},
+                         consume...);
   }
 
-  /// The residual roll and the pre-move node-average suffstat in ONE
-  /// observation-order pass: roll resid[i] exactly as rollTreeResidual does,
-  /// then scatter-add it into acc[leafOf[i]], a node-indexed accumulator small
-  /// enough to stay L1-resident, so setNodeAverages' random gather over
-  /// indices[] never runs. That gather is the largest single pass in a
+  /// treeY <- the residual tree t owns.
+  void rollTreeResidual(Forest<L, ResidT>& forest, size_t t,
+                        const double* forestY) {
+    rollPass(forest, t, forestY, StoreRow{forest.treeY.data()});
+  }
+
+  /// The residual roll and the pre-move node-average suffstat in ONE pass: the
+  /// rows are rolled as rollTreeResidual rolls them, and each is added to its
+  /// node's sums, few enough to stay in L1, so setNodeAverages' gather over the
+  /// shuffled indices never runs. That gather is the largest single pass in a
   /// sweep, which is what the fusion removes.
   ///
-  /// Weighted families ride the same pass with a SECOND bank set: sum w
-  /// alongside sum w r, four-banked at the same positional assignment and
-  /// combined in the same order, so the pair is exactly what the stock
-  /// weighted kernel delivers, one association apart. Unweighted keeps
-  /// sumWeights as the member count and allocates no second set.
+  /// Weighted families sum w beside w r. Unweighted, sumWeights is the member
+  /// count and takes no second sum.
   ///
   /// Returns false, having written nothing, when the fusion is not eligible;
-  /// the caller then runs the stock rollTreeResidual + Tree::setNodeAverages
-  /// pair, which stays the only path for every other caller of either.
-  /// Eligible iff every clause holds, each compile-time or O(1):
-  ///   leafIsConstant     - the scatter is into acc[leafOf[i]], and only the
-  ///                        constant leaf keeps a leafOf map
-  ///   ResidT == double   - the fp32 roll is deliberately left rolled, for the
-  ///                        codegen reason rollTreeResidual documents
+  /// the caller then runs rollTreeResidual and Tree::setNodeAverages, which
+  /// stays the only path for every other caller of either. Eligible iff every
+  /// clause holds, each compile-time or O(1):
+  ///   leafIsConstant     - a row is summed at leafOf[i], and only the
+  ///                        constant leaf keeps that map
+  ///   ResidT == double   - the fp32 residual still takes the two passes
   ///   !leafOfStale[t]    - a stale map still describes the PREVIOUS
-  ///                        partition, so acc would be indexed by node ids the
-  ///                        current tree need not have
+  ///                        partition, so it names node ids the current tree
+  ///                        need not have
   ///
-  /// Exactness contract. resid[i] is formed with the SAME expressions in the
-  /// SAME order as rollTreeResidual, so treeY comes out bit-for-bit identical
-  /// and the suffstat association is the only draw change anywhere - do not
-  /// "simplify" the arithmetic below. The association itself is: bank
-  /// assignment positional (the n % 4 prologue accumulates into bank 0, and
-  /// thereafter element i goes to bank (i - n % 4) mod 4), the combine
-  /// ((b0 + b1) + b2) + b3 left to right always, and the pass scalar
-  /// throughout - no SIMD reduce, no reassociation, and no FMA contraction,
-  /// which the weighted branch keeps out by naming w * r before the add.
-  /// The order therefore depends only on n and the partition, not on ISA,
-  /// lane width, or worker count: within a host, draws stay bitwise identical
-  /// across every SIMD dispatch level and thread count.
+  /// The sums differ from the two passes' in association alone, which is part
+  /// of the draws (LeafBanks): it depends on n and the partition, not on lane
+  /// width or worker count, so within a host draws are the same to the bit at
+  /// every SIMD dispatch level and thread count. Across targets w r and its add
+  /// may fuse to one rounding where the target can and the compiler is gcc,
+  /// which fuses across statements; the reference build forbids it.
   bool rollAndSetNodeAveragesFused(Forest<L, ResidT>& forest, size_t t,
                                    const double* forestY,
                                    const double* forestWeights) {
@@ -8844,46 +8637,47 @@ private:
     } else {
       if (forest.leafOfStale[t] != 0) return false;
 
-      static_assert(fusedSuffstatBanks == 4,
-                    "the unrolled body below assigns four banks by hand");
-      bool weighted = forestWeights != nullptr;
+      const bool weighted = forestWeights != nullptr;
       Tree& tree(forest.trees[t]);
-      size_t numNodes = tree.nodes.size();
-      size_t bankSlots = numNodes * fusedSuffstatBanks;
-      fusedAcc_.assign(weighted ? 2 * bankSlots : bankSlots, 0.0);
-      double* __restrict acc = fusedAcc_.data();
+      // before the passes' pointers are read: a call between them and the loop
+      // has the compiler load the one row-to-leaf map twice a row
+      responseBanks_.reset(tree.nodes.size());
+      if (weighted) weightBanks_.reset(tree.nodes.size());
+      const std::uint32_t* leafOf =
+        forest.leafOf.data() + t * data_.numObservations;
 
 #ifndef NDEBUG
-      // The map addresses acc and then the bottoms; a map that is fresh but
-      // wrong scatters into arena slots no bottom reads back. R's build
-      // defines NDEBUG, so this is live only in tests/cpp.
-      {
-        size_t n = data_.numObservations;
-        const std::uint32_t* leafCheck = forest.leafOf.data() + t * n;
-        for (size_t j = 0; j < n; ++j)
-          assert(leafCheck[j] < numNodes &&
-                 tree.at(static_cast<int32_t>(leafCheck[j])).isBottom());
-      }
+      // The map addresses the sums and then the bottoms; a map that is fresh
+      // but wrong adds into nodes no bottom reads back. R's build defines
+      // NDEBUG, so this is live only in tests/cpp.
+      for (size_t i = 0; i < data_.numObservations; ++i)
+        assert(leafOf[i] < tree.nodes.size() &&
+               tree.at(static_cast<int32_t>(leafOf[i])).isBottom());
 #endif
 
+      // The gather this replaces walked the tree's whole index array, which
+      // the move phase then partitions; warm it here, or that phase pays the
+      // misses.
+      const WarmRows warm{tree.indices};
+      const StoreRow store{forest.treeY.data()};
       if (weighted)
-        fusedRollPass<true>(forest, t, forestY, forestWeights, acc, numNodes);
+        rollPass(forest, t, forestY, warm, store,
+                 AddToLeaf<LeafSum::weightAndResponse>{
+                   leafOf, forestWeights, responseBanks_, weightBanks_});
       else
-        fusedRollPass<false>(forest, t, forestY, forestWeights, acc, numNodes);
+        rollPass(forest, t, forestY, warm, store,
+                 AddToLeaf<LeafSum::response>{leafOf, forestWeights,
+                                              responseBanks_, weightBanks_});
 
-      // the bottoms take the accumulated sums in place of the gather;
-      // unweighted, sumWeights is the count the partition already knows -
-      // which is what misc_computeIndexedSufficientStatisticsFast reports too
       tree.bottomScratch.clear();
       tree.fillBottom(0, tree.bottomScratch);
       for (int32_t b : tree.bottomScratch) {
         Node& node(tree.at(b));
-        size_t slot = static_cast<size_t>(b);
-        node.sumWeights =
-          weighted ? combineFusedSuffstatBanks(acc + bankSlots, slot, numNodes)
-                   : static_cast<double>(node.numObservations());
-        node.sumWeightedResponse =
-          combineFusedSuffstatBanks(acc, slot, numNodes);
+        const size_t slot = static_cast<size_t>(b);
+        node.sumWeights = weighted
+                            ? weightBanks_.total(slot)
+                            : static_cast<double>(node.numObservations());
+        node.sumWeightedResponse = responseBanks_.total(slot);
       }
       ++fusedSuffstatRuns_;
       return true;
@@ -8892,41 +8686,12 @@ private:
 
   /// Rebuild totalFits after the sweep loop: the last tree's new fits retire
   /// here instead of in a pass of their own.
-  ///
-  /// The constant-leaf gather is unrolled by 4 (n % 4 prologue first) for
-  /// ResidT = double for the reason rollTreeResidual documents at length: the
-  /// rolled form never vectorizes at -O2 on any ISA, the unroll is what buys
-  /// the packed software gather, and it is elementwise so it stays
-  /// bit-for-bit identical to the rolled form. Do not roll it back up.
-  /// ResidT = float keeps the rolled loop so clang's own codegen there is
-  /// left exactly as it is.
   void finalizeTotalFits(Forest<L, ResidT>& forest, const double* forestY) {
     if (forest.numTrees == 0) return;
-    size_t n = data_.numObservations;
-    const size_t last = forest.numTrees - 1;
-    const double* __restrict y_ = forestY;
-    const ResidT* __restrict resid = forest.treeY.data();
-    double* __restrict total = forest.totalFits.data();
-    if constexpr (leafIsConstant) {
-      const double* __restrict mu = forest.muByTree[last].data();
-      const std::uint32_t* __restrict leaf = forest.leafOf.data() + last * n;
-      if constexpr (std::is_same_v<ResidT, double>) {
-        size_t i = 0, nMod4 = n % 4;
-        for ( ; i < nMod4; ++i) total[i] = y_[i] - resid[i] + mu[leaf[i]];
-        for ( ; i < n; i += 4) {
-          total[i] = y_[i] - resid[i] + mu[leaf[i]];
-          total[i + 1] = y_[i + 1] - resid[i + 1] + mu[leaf[i + 1]];
-          total[i + 2] = y_[i + 2] - resid[i + 2] + mu[leaf[i + 2]];
-          total[i + 3] = y_[i + 3] - resid[i + 3] + mu[leaf[i + 3]];
-        }
-      } else {
-        for (size_t i = 0; i < n; ++i) total[i] = y_[i] - resid[i] + mu[leaf[i]];
-      }
-    } else {
-      const double* __restrict lastFits = forest.treeFits.data() + last * n;
-      for (size_t i = 0; i < n; ++i)
-        total[i] = y_[i] - resid[i] + lastFits[i];
-    }
+    forEachRow<double>(data_.numObservations,
+                       ResponseLess{forestY, forest.treeY.data(),
+                                    treeFitByRow(forest, forest.numTrees - 1)},
+                       StoreRow{forest.totalFits.data()});
   }
 
 #ifndef NDEBUG
@@ -10704,14 +10469,11 @@ private:
   // forests borrow it through routeTestRows.
   misc_mt_manager_t testFitPool_ = nullptr;
 
-  // Node-indexed scatter-add accumulator for the fused roll, fusedSuffstatBanks
-  // copies laid out bank-major, doubled for a weighted pass, which banks sum w
-  // in the upper half. Sized per tree (a handful of nodes), so it
-  // stays L1-resident; it grows to the largest tree this chain has swept and
-  // then stops reallocating. Chain-owned mutable scratch: it is safe only
-  // because a chain's sweep is sequential, and any future in-chain parallelism
-  // has to privatize it.
-  std::vector<double> fusedAcc_;
+  // The fused roll's sums by node, the weights' used by a weighted pass alone.
+  // They grow to the largest tree this chain has swept and then stop
+  // allocating. Chain-owned mutable scratch: safe only because a chain's sweep
+  // is sequential, and any in-chain parallelism has to privatize them.
+  LeafBanks responseBanks_, weightBanks_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

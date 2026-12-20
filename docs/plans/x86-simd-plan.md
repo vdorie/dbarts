@@ -64,7 +64,7 @@ CXXFLAGS = -g -O2 with NO -mavx/-march (box log line 63 confirms: baseline
 x86-64 = SSE2). So bartcore inline loops are 2-wide; misc kernels are 4-wide AVX.
 
 ## PIVOT (coordinator correction): suffstat kernel is the PRIORITY target
-misc_compute*SufficientStatisticsFast ([`misc_computeSufficientStatisticsFast`](../../src/misc/moments.c), [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c), [`misc_computeWeightedSufficientStatisticsFast`](../../src/misc/moments.c), [`misc_computeIndexedWeightedSufficientStatisticsFast`](../../src/misc/moments.c); 4 variants
+misc_compute*SufficientStatisticsFast (retired: [`misc_computeSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeWeightedSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeIndexedWeightedSufficientStatisticsFast`](../../src/misc/moments.c); 4 variants
 contig/indexed x unweighted/weighted) accumulate (Sw, Swz, Swz2) per constant-
 leaf node EVERY sweep ([`computeLeafStats`](../../src/bartcore/tree.hpp)). SCALAR-ONLY, unroll-by-5, single
 accumulator, NOT in simd.c dispatch. This is the live hot reduction (NOT the
@@ -352,7 +352,7 @@ appear; the other five are dashes because they are never called (below).
 | n = 1e5, weighted | x86   |  9.81 | -    | 53.90 | 0.65 | 54.55 |
 
 Which of the eight run. Counted exactly, on a scratch copy of this tip
-whose [`misc_computeSufficientStatisticsFast`](../../src/misc/moments.c)
+whose retired: [`misc_computeSufficientStatisticsFast`](../../src/misc/moments.c)
 family carried call counters (scratch only, never in the tree), at the
 n = 1e4 cell:
 

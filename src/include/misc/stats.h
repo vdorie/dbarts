@@ -36,20 +36,8 @@ double misc_computeIndexedVarianceForKnownMeanFast(const double* restrict x, con
 double misc_computeWeightedVarianceForKnownMeanFast(const double* restrict x, misc_size_t length, const double* restrict w, double mean);
 double misc_computeIndexedWeightedVarianceForKnownMeanFast(const double* restrict x, const misc_index_t* restrict indices, misc_size_t length, const double* restrict w, double mean);
 
-// fused constant-leaf sufficient statistic in one order-insensitive pass:
-// sumW = w'1 (= length unweighted), sumWX = w'x
-void misc_computeSufficientStatisticsFast(const double* x, misc_size_t length, double* restrict sumW, double* restrict sumWX);
-void misc_computeIndexedSufficientStatisticsFast(const double* restrict x, const misc_index_t* restrict indices, misc_size_t length, double* restrict sumW, double* restrict sumWX);
-void misc_computeWeightedSufficientStatisticsFast(const double* restrict x, misc_size_t length, const double* restrict w, double* restrict sumW, double* restrict sumWX);
-void misc_computeIndexedWeightedSufficientStatisticsFast(const double* restrict x, const misc_index_t* restrict indices, misc_size_t length, const double* restrict w, double* restrict sumW, double* restrict sumWX);
-
-// fp32-residual (opt-in) variants: identical reduction, but the running
-// residual x is stored fp32 - each element is loaded as float and promoted to
-// double before accumulating, so the reduction stays fp64
+// (n, sum x) of a float array
 void misc_computeFloatSufficientStatisticsFast(const float* x, misc_size_t length, double* restrict sumW, double* restrict sumWX);
-void misc_computeIndexedFloatSufficientStatisticsFast(const float* restrict x, const misc_index_t* restrict indices, misc_size_t length, double* restrict sumW, double* restrict sumWX);
-void misc_computeWeightedFloatSufficientStatisticsFast(const float* restrict x, misc_size_t length, const double* restrict w, double* restrict sumW, double* restrict sumWX);
-void misc_computeIndexedWeightedFloatSufficientStatisticsFast(const float* restrict x, const misc_index_t* restrict indices, misc_size_t length, const double* restrict w, double* restrict sumW, double* restrict sumWX);
 
 /// log |Gamma(x)|, bit for bit the C library's lgamma(x), and safe to call
 /// from concurrent threads, which lgamma is not: it writes the process-wide

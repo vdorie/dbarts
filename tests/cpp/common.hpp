@@ -30,7 +30,7 @@
 
 using namespace bartcore;
 
-// A bare-Tree probe feeds its index_t buffer straight into the misc.a suffstat
+// A bare-Tree probe feeds its index_t buffer straight into the misc.a partition
 // kernels, which take misc_index_t*. If the two widths ever diverge, a probe
 // that declares its indices as the wider type silently mis-strides the array
 // and returns garbage (observed once with a size_t index buffer on small n).
@@ -596,6 +596,9 @@ void runSweepCheckTests();
 // the per-row marks and the inventory of the entries that write a sampler;
 // its own generators, draws nothing from rngState
 void runMarksTests();
+// The row passes against loops written out in the suite; restores the shared
+// runif01 stream.
+void runRowPassTests();
 void runFuzzTests(int numSeeds);
 // The certified Polya-Gamma evaluator against its reference tables; own rng.
 void runPgdensityTests();

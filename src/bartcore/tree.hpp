@@ -17,6 +17,7 @@
 #include <misc/partition.h>
 
 #include "data.hpp"
+#include "rowpass.hpp"
 
 namespace bartcore {
 
@@ -745,57 +746,25 @@ public:
     return availMaskScratch_.data();
   }
 
-  /// Leaf sufficient statistic (sum w, sum wz) in one pass. The root
-  /// intentionally uses the non-indexed kernels (identical values, cheaper
-  /// access). Templated on the residual element type: the default double path
-  /// selects the fp64 kernels (byte-identical to before), the opt-in fp32
-  /// residual (ResidT = float) selects the float-input kernels that load float
-  /// and accumulate double.
+  /// Leaf sufficient statistic (sum w, sum wz) in one pass, summed in double
+  /// whatever the residual is held in. The root reads its rows in place, every
+  /// other node through its span of indices.
   template <typename ResidT>
-  void computeLeafStats(int32_t nodeIndex, const ResidT* y, const double* weights) {
+  void computeLeafStats(int32_t nodeIndex, const ResidT* y,
+                        const double* weights) {
     Node& node(at(nodeIndex));
-    bool isRoot = node.parent == invalidNode;
-    if (weights == nullptr) {
-      if (isRoot) {
-        if constexpr (std::is_same_v<ResidT, float>)
-          misc_computeFloatSufficientStatisticsFast(
-            y, node.numObservations(), &node.sumWeights,
-            &node.sumWeightedResponse);
-        else
-          misc_computeSufficientStatisticsFast(
-            y, node.numObservations(), &node.sumWeights,
-            &node.sumWeightedResponse);
-      } else {
-        if constexpr (std::is_same_v<ResidT, float>)
-          misc_computeIndexedFloatSufficientStatisticsFast(
-            y, indices + node.begin, node.numObservations(), &node.sumWeights,
-            &node.sumWeightedResponse);
-        else
-          misc_computeIndexedSufficientStatisticsFast(
-            y, indices + node.begin, node.numObservations(), &node.sumWeights,
-            &node.sumWeightedResponse);
+    const bool isRoot = node.parent == invalidNode;
+    if constexpr (std::is_same_v<ResidT, float>)
+      if (isRoot && weights == nullptr) {
+        misc_computeFloatSufficientStatisticsFast(y, node.numObservations(),
+                                                  &node.sumWeights,
+                                                  &node.sumWeightedResponse);
+        return;
       }
-    } else {
-      if (isRoot) {
-        if constexpr (std::is_same_v<ResidT, float>)
-          misc_computeWeightedFloatSufficientStatisticsFast(
-            y, node.numObservations(), weights, &node.sumWeights,
-            &node.sumWeightedResponse);
-        else
-          misc_computeWeightedSufficientStatisticsFast(
-            y, node.numObservations(), weights, &node.sumWeights,
-            &node.sumWeightedResponse);
-      } else {
-        if constexpr (std::is_same_v<ResidT, float>)
-          misc_computeIndexedWeightedFloatSufficientStatisticsFast(
-            y, indices + node.begin, node.numObservations(), weights,
-            &node.sumWeights, &node.sumWeightedResponse);
-        else
-          misc_computeIndexedWeightedSufficientStatisticsFast(
-            y, indices + node.begin, node.numObservations(), weights,
-            &node.sumWeights, &node.sumWeightedResponse);
-      }
-    }
+    const RowSums sums = sumRows(y, isRoot ? nullptr : indices + node.begin,
+                                 node.numObservations(), weights);
+    node.sumWeights = sums.weight;
+    node.sumWeightedResponse = sums.response;
   }
 
   template <typename ResidT>

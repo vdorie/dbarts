@@ -32,7 +32,7 @@ from [`AmplitudeForestCombiner`](../../src/bartcore/combiner.hpp)'s `afterCombin
 `muByTree` by c, and separately multiplied the [`Forest`](../../src/bartcore/combiner.hpp)'s
 `totalFits` by c. Let `g_i = totalFits_i - sum_t mu_t[leafOf_t(i)]`. The sweep keeps `totalFits` by
 difference updates ([`Chain::rollTreeResidual`](../../src/bartcore/chain.hpp),
-[`Chain::fusedRollPass`](../../src/bartcore/chain.hpp),
+[`Chain::rollPass`](../../src/bartcore/chain.hpp),
 [`Chain::finalizeTotalFits`](../../src/bartcore/chain.hpp)), which carry g unchanged through every leaf
 redraw and add a rounding increment. The rescale mapped g to `c g`. `a_f` is redrawn from its
 conditional between rescales, so the c factors are not ratios of one quantity and do not cancel: g

@@ -71,15 +71,14 @@ measured where possible, and the ones that bind become settings.
   constant-leaf unweighted path takes the in-header fused roll plus
   node-average pass, [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp),
   whose association is already fixed at four positional banks
-  ([`fusedSuffstatBanks`](../../src/bartcore/chain.hpp),
-  [`combineFusedSuffstatBanks`](../../src/bartcore/chain.hpp)) that the
+  ([`LeafBanks`](../../src/bartcore/rowpass.hpp)) that the
   engine documents as part of the draw rule - independent of ISA, lane
   width and worker count, and explicitly refused a knob. What that pass
   declines (weighted families, fp32 residuals, a stale leaf map, linear
   and GP leaves) and every per-move child statistic
   ([`computeLeafStats`](../../src/bartcore/tree.hpp)) goes instead to the
   eight scalar single-accumulator entry points of
-  [`misc_computeSufficientStatisticsFast`](../../src/include/misc/stats.h)'s
+  retired: [`misc_computeSufficientStatisticsFast`](../../src/include/misc/stats.h)'s
   family - plain, indexed, weighted and indexed-weighted, each with a
   Float twin - which sit outside the
   [`misc_simd_init`](../../src/misc/simd.c) table and are S2's target.
@@ -137,7 +136,7 @@ choice; none remains open.
 2. The vector kernel's accumulator layout: decided by measurement (VD
    2026-09-08, "Shouldn't we do research and evaluation to decide?").
    S2 builds both layouts of each vectorized kernel, a fixed four-bank
-   split matching [`fusedSuffstatBanks`](../../src/bartcore/chain.hpp)
+   split matching [`LeafBanks`](../../src/bartcore/rowpass.hpp)
    and the natural per-ISA width, and times them in the real sampler
    loop on the arm64 Mac (and on the x86 bench box if VD grants it) at
    n in {1e4, 1e5, 1e6} and 75 and 200 trees. Rule: if the natural

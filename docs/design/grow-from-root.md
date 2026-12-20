@@ -4,7 +4,7 @@ Status: MIXED - LANDED 2026-07-10 (role a, constant leaf; section 7), standalone
 splits LANDED 2026-08-12 (0d3e483f..bde2b5de; records 59dd89a5). Decides
 whether dbarts adds XBART-style root-down stochastic tree construction, and
 in what role. Grounded in a measured cut-scan kernel
-(benchmarks/kernels/grow_from_root.c) and in the actual move dispatch
+(benchmarks/kernels/grow_from_root.cpp) and in the actual move dispatch
 (moves.hpp metropolisJumpForTree, model.hpp CGMTreePrior/DartPrior).
 The cut-scan histogram it needs is the same primitive the informed-proposal
 construction of parallel-bart-frontier.md 3.1 wants, so the cost table below

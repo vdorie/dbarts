@@ -38,7 +38,7 @@ turned the residual roll and the totalFits rebuild into STREAMING passes
 (resid[i] uses mu[leafOf[i]], an L1-resident table lookup;
 [`rollTreeResidual`](../../src/bartcore/chain.hpp), [`finalizeTotalFits`](../../src/bartcore/chain.hpp)). What survives as the latency-bound hotspot is now a SINGLE shape:
 the random suffstat GATHER treeY[indices[k]] over each tree's shuffled per-tree
-index buffer ([`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c);
+index buffer (retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c);
 [`computeLeafStats`](../../src/bartcore/tree.hpp); plus the two move-phase child-suffstat gathers). The docs' old
 32%-gather / 15%-scatter four-way split no longer describes reality - the
 gather now dominates. This made the cheapest decisive first action obvious:
@@ -177,12 +177,12 @@ so it seemed at panel time. Section 8 below is the story of how this
   distribution. (The uint16 variant was later evaluated as a Track-1 follow-on
   in reduced-precision-storage.md and DECLINED by measurement - section 6 of
   that doc.)
-- Software prefetch the surviving shuffled gathers ([`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c)):
+- Software prefetch the surviving shuffled gathers (retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c)):
   __builtin_prefetch(&x[indices[i+D]]) D ahead. Bit-identical, no re-record.
   But the kernel already runs 5-wide MLP, so it only buys the latency the 5
   in-flight loads miss (~1.15-1.4x if the LFBs are not already saturated).
   Falsifier: sweep D.
-- Wider gather MLP ([`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c)): 8-10-wide unroll + 2-4 accumulator banks to
+- Wider gather MLP (retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c)): 8-10-wide unroll + 2-4 accumulator banks to
   push outstanding misses toward the ~10-12 LFB limit; single-core MLP via ILP
   (dodges the cross-CCX collapse that no-go'd threading). One microbench
   falsifies both this and prefetch (if 10-wide ~ 5-wide, the LFBs are

@@ -176,17 +176,16 @@ static void testEndToEndGaussianFp32(ext_rng* rng) {
          "sse ratio %.3f)\n", sigmaPosteriorMean, sseFit / sseMean);
 }
 
-// The constant-leaf mu[leafOf] gathers in rollTreeResidual and
-// finalizeTotalFits are unrolled by 4 behind an n % 4 prologue, so only a shape
-// whose n is not a multiple of 4 runs both halves; every other fixture here uses
-// a round n. Two identities pin the loops elementwise, tail included:
+// The row passes of rollTreeResidual and finalizeTotalFits take rows in fours
+// behind an n % 4 prologue, so only a shape whose n is not a multiple of 4 runs
+// both halves; every other fixture here uses a round n. Two identities pin that
+// the sweep hands the passes the right trees' fits in the right order:
 //
 //   totalFits[i] == sum_t mu_t[leafOf_t[i]]        (finalizeTotalFits)
 //   treeY[i]     == y[i] - sum_{t < last} mu_t[leafOf_t[i]]   (the roll)
 //
-// The right-hand sides are gathered fresh through the dense export, which stays
-// rolled, so a prologue that skipped or double-counted an element shows up on
-// the left. The roll accumulates incrementally where the reference sums in one
+// The right-hand sides are gathered fresh through the dense export, a plain
+// loop. The roll accumulates incrementally where the reference sums in one
 // pass, so the comparison is to within accumulation error, not bitwise.
 template <typename SamplerT>
 static void checkGatherTailIdentities(SamplerT& sampler, size_t n,
@@ -234,9 +233,7 @@ static void testGatherTailShapes(ext_rng* rng) {
                             "n % 4 != 0: totalFits matches a fresh mu[leafOf] sum",
                             "n % 4 != 0: rolled residual matches a scalar sum");
 
-  // the fp32 instantiation keeps the rolled loops; it runs the same shape so a
-  // future edit that unrolls it too is caught by the same identities, at the
-  // looser tolerance a float residual store carries
+  // the fp32 instantiation, at the looser tolerance a float residual carries
   options.fp32Residual = true;
   Sampler<ConstantGaussianLeaf, float> single(
     x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian, 1.0,
@@ -248,37 +245,16 @@ static void testGatherTailShapes(ext_rng* rng) {
                             "fp32 n % 4 != 0: rolled residual matches a scalar sum");
 }
 
-// The fused suffstat's K banks combine strictly left to right,
-// ((b0 + b1) + b2) + b3, which is part of the draw rule rather than an
-// implementation detail. These banks discriminate: 1e-16 is below half an ulp
-// of 1.0 (2.22e-16), so left to right each small term rounds away and the sum
-// is exactly 1.0, while any pairwise regrouping sums the three small terms
-// first and returns 1.0000000000000002. Asserted bitwise, not near.
-static void testFusedSuffstatBankCombine() {
-  const double contiguous[fusedSuffstatBanks] = {1.0, 1e-16, 1e-16, 1e-16};
-  check(combineFusedSuffstatBanks(contiguous, 0, 1) == 1.0,
-        "fused bank combine associates left to right");
-  // the kernel lays the banks out bank-major: slot s of bank b is at
-  // b * stride + s, with stride the tree's node count
-  const double strided[2 * fusedSuffstatBanks] = {0.0, 1.0,   0.0, 1e-16,
-                                                  0.0, 1e-16, 0.0, 1e-16};
-  check(combineFusedSuffstatBanks(strided, 1, 2) == 1.0,
-        "fused bank combine reads the banks bank-major");
-  printf("ok: fused suffstat bank combine\n");
-}
-
-// The fused roll + suffstat pass reproduces rollTreeResidual's per-element
-// residual BITWISE - same expressions, same order - which is what makes the
-// suffstat's summation association the only draw change the fusion
-// introduces. The statistic itself legitimately differs in the last ulps,
-// since the fused banks and the stock unroll-by-5 gather associate
-// differently, so it is compared to a mixed absolute/relative bound.
+// Within a chain, the fused roll + suffstat pass stores the residual that
+// rollTreeResidual stores and gives every bottom the sums the gather over its
+// rows gives. The two run the same row pass, so this pins what the chain hands
+// it - the map, the weights, the nodes the sums go to - and test_rowpass.cpp
+// the pass itself. The sums legitimately differ in the last ulps, since the
+// fused banks and the gather's fives associate differently, so they are
+// compared to a mixed absolute/relative bound.
 //
-// n sweeps all four residues of the n % 4 prologue, which puts its elements in
-// bank 0 and shifts every later element's bank - the pass's one new failure
-// mode, the same reasoning testGatherTailShapes applies to the unrolled
-// gathers - plus the short shapes where n < 4 makes the whole vector prologue
-// and K collapses to 1.
+// n sweeps all four residues of the n % 4 prologue, plus the short shapes where
+// the prologue is the whole vector.
 static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                                     bool weighted) {
   const size_t p = 3;
@@ -339,8 +315,7 @@ static void testFusedSuffstatMatchesStock(ext_rng* rng) {
   for (bool weighted : {false, true}) {
     for (size_t n = 1000; n <= 1003; ++n)
       checkFusedSuffstatShape(n, 20, rng, weighted);
-    // n < 4: the prologue swallows the whole vector, so the pass is K = 1 and
-    // must agree with the stock root kernel, which sums in the same obs order
+    // n < 4: the prologue is the whole vector
     for (size_t n = 1; n <= 3; ++n) checkFusedSuffstatShape(n, 2, rng, weighted);
   }
 }
@@ -18233,7 +18208,6 @@ void runSamplerTests(ext_rng* rng) {
   testEndToEndGaussian(rng);
   testEndToEndGaussianFp32(rng);
   testGatherTailShapes(rng);
-  testFusedSuffstatBankCombine();
   testFusedSuffstatMatchesStock(rng);
   testFusedSuffstatDeclines(rng);
   testRunCancellation(rng);

@@ -176,9 +176,7 @@ void testHistogramTotals() {
   std::vector<index_t> members(n);
   for (size_t i = 0; i < n; ++i) members[i] = i;
 
-  double swK, swzK;
-  misc_computeIndexedWeightedSufficientStatisticsFast(
-    y.data(), members.data(), n, w.data(), &swK, &swzK);
+  const RowSums direct = sumRows(y.data(), members.data(), n, w.data());
 
   size_t numBins = store.numCuts[0] + 1;
   std::vector<ConstantLeafScanBin> bins(numBins);
@@ -187,9 +185,11 @@ void testHistogramTotals() {
   ConstantLeafScanBin total;
   for (size_t b = 0; b < numBins; ++b) total.addBin(bins[b]);
 
-  checkNear(total.sumWeights, swK, 1e-9 * (1.0 + std::fabs(swK)),
+  checkNear(total.sumWeights, direct.weight,
+            1e-9 * (1.0 + std::fabs(direct.weight)),
             "histogram total sum w == direct suffstat");
-  checkNear(total.sumWeightedResponse, swzK, 1e-9 * (1.0 + std::fabs(swzK)),
+  checkNear(total.sumWeightedResponse, direct.response,
+            1e-9 * (1.0 + std::fabs(direct.response)),
             "histogram total sum wz == direct suffstat");
   check(total.count == static_cast<double>(n), "histogram counts every member");
 
