@@ -4996,7 +4996,7 @@ The project manager consult judged 37 open threads blind (scratch/close-out-2026
 7. [Consult] The sampling move for stan4bart's fixed slope is measured on more designs before the maintainer decides. The alternative was to bring it at once.
 8. [Orchestrator] Pull request 78, which the maintainer said to merge, landed by a merge commit that keeps its author's two commits, GitHub then showing it merged. The alternative was a rebase, which rewrites them.
 9. [Measurement runner] From its fourth part on, the bartz study also scores single chains and pairs of chains, after the clock stops. The alternative was to leave the low coverage of the two-chain runs unexplained.
-Record: board vdorie/1; scratch/close-out-2026-12-19/follow-ups/. Marked: blank. See also: [dec-B494], [dec-B763], [dec-B767], [dec-B968]. [dec-A621]
+Record: board vdorie/1; scratch/close-out-2026-12-19/follow-ups/. Marked: call 1 rejected by the maintainer, 2026-12-19 ("(b)", dec-B982). See also: [dec-B494], [dec-B763], [dec-B767], [dec-B968]. [dec-A621]
 
 ## B. Decisions with maintainer evidence
 
@@ -9680,6 +9680,12 @@ dec-B973 fixed the help's text on turning fresh latent draws off; the orchestrat
 The rule: the section "Changing data between sweeps" of ?dbartsSampler is rewritten whole, one idea a sentence, under five short headings: how the latents are drawn, the order of the caller's updates, turning the fresh draws off, what they cost, rows that move in and out. The order becomes the first of three conditions for leaving the setting off while using the latents, in place of a sentence after two. It also takes in dec-B980 (a copy and a reloaded sampler remember a change). Every statement of dec-B973's text stays; the wording of the three conditions, the costs and the example's lead-in is the orchestrator's. Replaces dec-B973's fixed wording. The alternatives were (a) to (c). The cost is one rewrite of the section, checked against the proof and the code when it goes in. Goes on the approximate-draws branch with dec-B980's build. Not built.
 See also: [dec-B962], [dec-B970], [dec-B973], [dec-B980], [dec-A617].
 Record: scratch/apx-s3-help/section.Rd (the text); board item plain-latents-help; scratch/close-out-2026-12-19/rulings.md. Marked: ruled by the maintainer, 2026-12-19. [dec-B981]
+
+**terms(), model.frame() and formula() work on a fit before 1.0-0, rebuilt from its stored call**
+The follow-ups of 2026-12-19 filed `terms(fit)` and `model.frame(fit)` for after 1.0-0 (dec-A621 call 1). Run on 2026-12-19, on main: both fail on every fit of `bart()`, `bartBT()` and `rbart_vi()`'s formula form, `model.matrix()` with them; `formula()` answers on a `bart()` or `rbart_vi()` formula fit, returns the predictor matrix on a `bart()` matrix fit and stops on every `bartBT()` fit. 0.9-34 has the same gaps. `lm` answers all. A 12-line trial on `bart()` and `bartBT()` fits rebuilds the data object from the call with `dbartsData()`, or asks the kept sampler, whose data hold the frame. Shown: (a) after 1.0-0, as filed; (b) before it, rebuilt from the stored call, recommended; (c) before it, every fit keeping its frame as `lm` does. The maintainer, 2026-12-19: "(b)".
+The rule: (b). The three answer with the rows and variables the fit used, taken from the kept sampler or else from the stored call, as `update()` reads it: if the data changed since the fit they show the changed data, and if the data are gone, or the fit was made with `keepCall = FALSE`, they stop and say so. A fit keeps no frame of its own. The orchestrator's reading: `formula()` on a fit made from a matrix no longer returns the matrix, and the frame of such a fit is the one dec-B957 gives its data object. Rejects dec-A621 call 1. The alternatives were (a) and (c). The cost is about 60 lines with tests and help; no draw and no fit's size moves, and (c) can follow without breaking it. To be built before 1.0-0. Not built.
+See also: [dec-B185], [dec-B614], [dec-B670], [dec-B677], [dec-B957], [dec-A621].
+Record: board item fit-terms-and-model-frame; scratch/close-out-2026-12-19b/ (rulings.md, check/C8.md, check/probe/proto.R). Marked: ruled by the maintainer, 2026-12-19. [dec-B982]
 
 ## C. Agent-made decisions with no identified cost
 
