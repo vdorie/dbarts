@@ -107,22 +107,32 @@ expect_equal(drawn$getShape(), 1e6)
 state[[1L]]$shape <- 1e6 + 1
 expect_error(drawn$setState(state), "not consistent with this sampler")
 
-# --- the augmentation helpers draw the same variates, so take the same cap ---
-expect_error(
-  dbartsDrawLatents("logistic", 0, 1, weights = 1e6 + 1),
-  refusal("dbartsDrawLatents", "logistic", "'weights'"),
-  fixed = TRUE
-)
-expect_error(
-  dbartsDrawLatents("nbinom", 0, 2, shape = 1e6 + 1),
-  refusal("dbartsDrawLatents", "nbinom", "'shape'"),
-  fixed = TRUE
-)
-expect_error(
-  dbartsWorkingResponse("nbinom", 1, 2, shape = 1e6 + 1),
-  refusal("dbartsWorkingResponse", "nbinom", "'shape'"),
-  fixed = TRUE
-)
+# --- the augmentation helpers draw the same variates, so take the same cap,
+# for their own reason: they build no count histogram ---
+helperRefusal <- function(caller, family, what) {
+  paste0(
+    refusal(caller, family, what),
+    "; the time a row's latent takes to draw grows with it"
+  )
+}
+for (caller in c("dbartsDrawLatents", "dbartsWorkingResponse")) {
+  helper <- get(caller)
+  expect_error(
+    helper("logistic", 1, 1, weights = 1e6 + 1),
+    helperRefusal(caller, "logistic", "'weights'"),
+    fixed = TRUE
+  )
+  expect_error(
+    helper("nbinom", 1, 2, shape = 1e6 + 1),
+    helperRefusal(caller, "nbinom", "'shape'"),
+    fixed = TRUE
+  )
+  expect_error(
+    helper("nbinom", c(1, 1), c(2, 1e6 + 1), shape = 2),
+    helperRefusal(caller, "nbinom", "counts"),
+    fixed = TRUE
+  )
+}
 expect_true(dbartsDrawLatents("logistic", 0, 1, weights = 1e6) > 0)
 expect_true(dbartsDrawLatents("nbinom", 0, 2, shape = 1e6) > 0)
 

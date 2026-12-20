@@ -801,7 +801,7 @@ exact setting:
   A starting point is served by the step as a cold start is. A forced sum at fractional weights has no draw; what
   it does is an open call at S5, refusing naming the method (recommended) or quietly taking the route
   ([Calls left open](#calls-left-open)). dbartsDrawLatents takes fractional weights, each row a fresh draw by the
-  fit's own rule. The fresh draw at fractional shapes is dec-B954's, which S2 built; no bound on the proposal and
+  fit's own rule, and a weight of 0, whose latent is 0 with no draw (dec-B979). The fresh draw at fractional shapes is dec-B954's, which S2 built; no bound on the proposal and
   no transport of the distribution functions was needed.
 - At fractional shapes the step is the only exact draw, and costly: under the certificate as first specified, 40 to
   90 us a row step at |psi| <= 50 and about 320 at 150, against the sizing's 7. S1 measures it; its cells above

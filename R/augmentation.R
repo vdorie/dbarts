@@ -8,9 +8,9 @@
 augFamilies <- c("probit", "logistic", "ordinal", "aft", "nbinom", "student")
 
 # A finite numeric vector, optionally of a required length ('reference' names
-# the argument that length came from); counts = TRUE additionally requires
-# positive numbers, whole or not, each being the shape of its row's
-# Polya-Gamma draw.
+# the argument that length came from); counts = TRUE additionally refuses
+# negative numbers: each is the shape of its row's Polya-Gamma draw, whole or
+# not, and 0 a row with no weight.
 augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   if (!is.numeric(x) || length(x) == 0L || !all(is.finite(x))) {
     stop(sprintf("'%s' must be a finite, non-empty numeric vector", name))
@@ -18,8 +18,11 @@ augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   if (!is.null(n) && length(x) != n) {
     stop(sprintf("'%s' must have length %d, that of '%s'", name, n, reference))
   }
-  if (counts && any(x <= 0)) {
-    stop(sprintf("'%s' are observation counts: they must be positive", name))
+  if (counts && any(x < 0)) {
+    stop(sprintf(
+      "'%s' are observation counts: they must not be negative",
+      name
+    ))
   }
   as.double(x)
 }
@@ -171,16 +174,20 @@ dbartsWorkingResponse <- function(
   }
   augRestrict(!is.null(shape), "shape", family, "nbinom")
 
-  if (family %in% c("logistic", "nbinom") && any(latent <= 0)) {
+  if (!is.null(weights)) {
+    weights <- augVector(weights, "weights", n, "latent", counts = TRUE)
+  }
+  # a row of weight 0 has the latent 0, which nothing divides by
+  isWeighted <- if (is.null(weights)) TRUE else weights > 0
+  isDivisor <- family %in% c("logistic", "nbinom")
+  if (isDivisor && any(latent < 0 | (latent == 0 & isWeighted))) {
     stop(
       "'latent' is a precision the working response divides by for family ",
       "\"",
       family,
-      "\": it must be positive"
+      "\": it must be positive",
+      if (!is.null(weights)) ", or 0 where the weight is 0"
     )
-  }
-  if (!is.null(weights)) {
-    weights <- augVector(weights, "weights", n, "latent", counts = TRUE)
   }
   if (!is.null(offset)) {
     offset <- augVector(offset, "offset", n, "latent")

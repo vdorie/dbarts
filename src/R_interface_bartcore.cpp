@@ -10213,20 +10213,26 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
   return in;
 }
 
-// The count bound a sampler holds its logistic weights and a fixed shape to,
-// stated for the helpers too, whose draws cost what a sampler's do.
-static void refuseAugmentationCountsOverCap(const AugmentationInputs& in,
-                                            const char* caller) {
-  if (in.weights != NULL)
-    for (size_t i = 0; i < in.numObservations; ++i)
-      if (in.weights[i] > bartcore::maximumCount)
-        bartcore_bridge::refuseCountOverCap(caller, "logistic", "'weights'",
-                                            "each unit of a count is a "
-                                            "Polya-Gamma draw");
+// The count bound a sampler holds its logistic weights, nbinom counts and a
+// fixed shape to, stated for the helpers too, whose draws cost what a
+// sampler's do. It runs ahead of validateResponseSupport, whose reason for the
+// same bound on the counts is a histogram only a sampler builds.
+static void refuseAugmentationCountsOverCap(
+    AugmentationDistribution distribution, const AugmentationInputs& in,
+    const char* caller) {
+  static const char* const reason =
+    "the time a row's latent takes to draw grows with it";
+  const double* counts =
+    distribution == AugmentationDistribution::nbinom ? in.y : NULL;
+  for (size_t i = 0; i < in.numObservations; ++i) {
+    if (in.weights != NULL && in.weights[i] > bartcore::maximumCount)
+      bartcore_bridge::refuseCountOverCap(caller, "logistic", "'weights'",
+                                          reason);
+    if (counts != NULL && counts[i] > bartcore::maximumCount)
+      bartcore_bridge::refuseCountOverCap(caller, "nbinom", "counts", reason);
+  }
   if (in.shape > bartcore::maximumCount)
-    bartcore_bridge::refuseCountOverCap(caller, "nbinom", "'shape'",
-                                        "each unit of the shape is a "
-                                        "Polya-Gamma draw per row");
+    bartcore_bridge::refuseCountOverCap(caller, "nbinom", "'shape'", reason);
 }
 
 // R/augmentation.R has validated every length, every family's applicable
@@ -10242,10 +10248,10 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
     augmentationInputs(fitExpr, yExpr, weightsExpr, offsetExpr,
                        ordinalThresholdsExpr, sigmaExpr, shapeExpr,
                        dfExpr);
+  refuseAugmentationCountsOverCap(distribution, in, "dbartsDrawLatents");
   validateResponseSupport(supportFamily(distribution),
                           in.numOrdinalThresholds + 1, in.y,
                           in.numObservations, "dbartsDrawLatents");
-  refuseAugmentationCountsOverCap(in, "dbartsDrawLatents");
   // everything that can longjmp runs BEFORE the generator exists, the result
   // vector included, so the draw loop cannot strand it
   SEXP result =
@@ -10268,12 +10274,12 @@ SEXP bartcore_workingResponse(SEXP familyExpr, SEXP latentExpr, SEXP yExpr,
   AugmentationInputs in =
     augmentationInputs(latentExpr, yExpr, weightsExpr, offsetExpr, R_NilValue,
                        R_NilValue, shapeExpr, R_NilValue);
+  refuseAugmentationCountsOverCap(distribution, in, "dbartsWorkingResponse");
   // the ordinal working response is the latent less the offset, so y never
   // enters it and there is no category count here to state its support against
   if (distribution != AugmentationDistribution::ordinal)
     validateResponseSupport(supportFamily(distribution), 0, in.y,
                             in.numObservations, "dbartsWorkingResponse");
-  refuseAugmentationCountsOverCap(in, "dbartsWorkingResponse");
   SEXP result =
     PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(in.numObservations)));
   computeWorkingResponse(distribution, in, REAL(latentExpr), REAL(result));
@@ -10423,11 +10429,14 @@ static bool drawAugmentationDistributions(ext_rng* rng,
       result[i] = !std::isnan(draw) ? draw : in.y[i];
       break;
     }
-    case AL::logistic:
-      if (!rows.drawFresh(in.weights != NULL ? in.weights[i] : 1.0, psi, rng,
-                          poll, result[i]))
+    case AL::logistic: {
+      double weight = in.weights != NULL ? in.weights[i] : 1.0;
+      if (weight == 0.0) // PG(0, psi) is the constant 0
+        result[i] = 0.0;
+      else if (!rows.drawFresh(weight, psi, rng, poll, result[i]))
         return false;
       break;
+    }
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
       if (!rows.drawFresh(in.y[i] + in.shape, psi - std::log(in.shape), rng,
                           poll, result[i]))
@@ -10493,10 +10502,13 @@ void computeWorkingResponse(AugmentationDistribution distribution,
     // reading silently
     double value = latent[i];
     switch (distribution) {
-    case AL::logistic:
-      value = (in.weights != NULL ? in.weights[i] : 1.0) * (in.y[i] - 0.5) /
-        latent[i];
+    case AL::logistic: {
+      // at weight 0 the kappa is 0 and so is the latent as drawn: the value is
+      // the quotient's at any positive latent
+      double weight = in.weights != NULL ? in.weights[i] : 1.0;
+      value = weight == 0.0 ? 0.0 : weight * (in.y[i] - 0.5) / latent[i];
       break;
+    }
     case AL::nbinom: // back on the log-mean scale the fit is reported on
       value = 0.5 * (in.y[i] - in.shape) / latent[i] +
         std::log(in.shape);

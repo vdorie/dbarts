@@ -33,7 +33,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   }
   \item{latent}{
     A numeric vector of length \eqn{n}{n} of drawn latents, as \code{dbartsDrawLatents} returns;
-    positive for \code{"logistic"} and \code{"nbinom"}, whose latents are precisions.
+    positive for \code{"logistic"} and \code{"nbinom"}, whose latents are precisions, or 0 at a row of weight 0.
   }
   \item{y}{
     The response, of length \eqn{n}{n}, constrained exactly as the sampler constrains it: 0 or 1 for
@@ -43,9 +43,10 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
     \code{"student"} constrains nothing.
   }
   \item{weights}{
-    \code{"logistic"} only, refused by name elsewhere: observation counts, positive and no larger than \eqn{10^6}{1e6}.
+    \code{"logistic"} only, refused by name elsewhere: observation counts, not negative and no larger than \eqn{10^6}{1e6}.
     They may be fractional, as a logistic sampler's may: a row of weight \eqn{w}{w} draws its latent from
-    \eqn{PG(w, \psi)}{PG(w, psi)}.
+    \eqn{PG(w, \psi)}{PG(w, psi)}. A weight of 0 takes the row out. \code{dbartsDrawLatents} gives it a latent
+    of 0 and uses no random number for it. \code{dbartsWorkingResponse} gives it minus its offset, or 0 without one.
   }
   \item{offset}{
     A numeric vector of length \eqn{n}{n} added to \code{fit} to form the linear predictor, or
@@ -103,7 +104,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   \code{"precision"} (\code{"logistic"}, \code{"nbinom"}, \code{"student"}), matching what
   \code{\link[=dbartsSampler-class]{getLatents}} reports for that family. For \code{"logistic"} and
   \code{"nbinom"}, a row whose Polya-Gamma log-odds is not finite, as when \code{fit + offset}
-  overflows, gets a latent of \code{NaN}.
+  overflows, gets a latent of \code{NaN}, or 0 where its weight is 0.
 }
 \seealso{
   \code{\link[=dbartsSampler-class]{dbartsSampler}}, whose \code{getLatents},

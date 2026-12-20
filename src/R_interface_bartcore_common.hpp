@@ -960,8 +960,8 @@ inline constexpr int numAugmentationDistributions =
 /// offset is zero; a working response reads its latent through the same member.
 /// For nbinom fit + offset is the log mean, so its distribution reads psi - log
 /// shape and its working response adds log shape back.
-/// weights are the logistic counts (null is unit), ordinalThresholds the
-/// ordinal's K - 1, and the three scalars are read only by the distribution
+/// weights are the logistic counts (null is unit, 0 a row with no weight),
+/// ordinalThresholds the ordinal's K - 1, and the three scalars are read only by the distribution
 /// that names them.
 struct AugmentationInputs {
   std::size_t numObservations;
@@ -999,7 +999,7 @@ bool distributionDrawsPrecision(AugmentationDistribution distribution);
 bool distributionDrawsPolyaGamma(AugmentationDistribution distribution);
 
 /// One draw per observation into result, each the distribution its engine site
-/// draws: main R thread only, and R's stream is read and written back here
+/// draws, a logistic row of weight 0 taking 0 with no draw: main R thread only, and R's stream is read and written back here
 /// rather than by the caller. The generator of a Polya-Gamma draw
 /// (distributionDrawsPolyaGamma) must be a Mersenne Twister whatever R's kind,
 /// so one is made for the call and seeded by one number of R's stream; every
@@ -1016,8 +1016,9 @@ std::uint64_t drawAugmentation(AugmentationDistribution distribution,
 /// The quantity a host regresses on given the drawn latent, read off the same
 /// engine sites: a Polya-Gamma distribution divides its kappa by the drawn
 /// precision, Student-t regresses on y (its latent weights the row instead),
-/// and a location distribution on the latent - each less the offset. Draws
-/// nothing.
+/// and a location distribution on the latent - each less the offset. A logistic
+/// row of weight 0, whose kappa and latent are both 0, gives minus the offset.
+/// Draws nothing.
 void computeWorkingResponse(AugmentationDistribution distribution,
                             const AugmentationInputs& in, const double* latent,
                             double* result);

@@ -550,6 +550,80 @@ for (longDraw in longDraws) {
   }
 }
 
+# a row of weight 0 has the latent 0, drawn without a random number: the other
+# rows' latents and R's stream are those of the call without it
+zeroWeights <- c(0, 2.5, 1, 0, 700, 3)
+isIn <- zeroWeights > 0
+zeroFit <- c(0.4, -1, 2, 0.1, 0.3, -2)
+zeroOffset <- c(0.2, 0, -0.5, 1, 0.25, 0)
+set.seed(84L)
+withZeros <- dbartsDrawLatents(
+  "logistic",
+  zeroFit,
+  yRng,
+  weights = zeroWeights,
+  offset = zeroOffset
+)
+nextNumber <- runif(1L)
+set.seed(84L)
+withoutZeros <- dbartsDrawLatents(
+  "logistic",
+  zeroFit[isIn],
+  yRng[isIn],
+  weights = zeroWeights[isIn],
+  offset = zeroOffset[isIn]
+)
+expect_identical(runif(1L), nextNumber)
+expect_identical(withZeros[isIn], as.numeric(withoutZeros))
+expect_identical(withZeros[!isIn], c(0, 0))
+expect_identical(attributes(withZeros), attributes(withoutZeros))
+
+# its working response is minus the offset, or 0 with none, at the latent 0 and
+# at any other
+for (latent in list(as.numeric(withZeros), withZeros + !isIn)) {
+  working <- dbartsWorkingResponse(
+    "logistic",
+    latent,
+    yRng,
+    weights = zeroWeights,
+    offset = zeroOffset
+  )
+  expect_identical(working[!isIn], -zeroOffset[!isIn])
+  expect_identical(
+    working[isIn],
+    dbartsWorkingResponse(
+      "logistic",
+      latent[isIn],
+      yRng[isIn],
+      weights = zeroWeights[isIn],
+      offset = zeroOffset[isIn]
+    )
+  )
+  expect_identical(
+    dbartsWorkingResponse(
+      "logistic",
+      latent,
+      yRng,
+      weights = zeroWeights
+    )[!isIn],
+    c(0, 0)
+  )
+}
+
+# every row at 0
+allOut <- dbartsDrawLatents("logistic", zeroFit, yRng, weights = rep(0, 6L))
+expect_identical(as.numeric(allOut), rep(0, 6L))
+expect_identical(
+  dbartsWorkingResponse(
+    "logistic",
+    allOut,
+    yRng,
+    weights = rep(0, 6L),
+    offset = zeroOffset
+  ),
+  -zeroOffset
+)
+
 # the working response at fractional weights, w (y - 1/2) / omega - offset
 expect_equal(
   dbartsWorkingResponse(
@@ -633,16 +707,14 @@ expect_error(
   dbartsDrawLatents("probit", fitRng, yRng[-1L]),
   "'y' must have length 6, that of 'fit'"
 )
-for (bad in c(0, -1.5)) {
-  expect_error(
-    dbartsDrawLatents("logistic", fitRng, yRng, weights = c(bad, rep(1, 5L))),
-    "'weights' are observation counts: they must be positive"
-  )
-  expect_error(
-    dbartsWorkingResponse("logistic", c(1, 1), c(0, 1), weights = c(1, bad)),
-    "'weights' are observation counts: they must be positive"
-  )
-}
+expect_error(
+  dbartsDrawLatents("logistic", fitRng, yRng, weights = c(-1.5, rep(1, 5L))),
+  "'weights' are observation counts: they must not be negative"
+)
+expect_error(
+  dbartsWorkingResponse("logistic", c(1, 1), c(0, 1), weights = c(1, -1.5)),
+  "'weights' are observation counts: they must not be negative"
+)
 expect_error(
   dbartsDrawLatents("nbinom", fitRng, rep(2, 6L), shape = 1.5),
   "'shape' must be a whole number"
@@ -653,8 +725,15 @@ expect_error(
 )
 expect_error(
   dbartsWorkingResponse("logistic", rep(0, 6L), yRng),
-  "it must be positive"
+  "it must be positive$"
 )
+# 0 only at a row of weight 0, and never below
+for (bad in list(c(0, 0), c(-1, 1))) {
+  expect_error(
+    dbartsWorkingResponse("logistic", bad, c(0, 1), weights = c(0, 1)),
+    "it must be positive, or 0 where the weight is 0$"
+  )
+}
 expect_error(
   dbartsDrawLatents("probit", c(1, NA), c(1, 0)),
   "'fit' must be a finite"
