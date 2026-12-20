@@ -1677,11 +1677,15 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     `storage` other than the two as well, which ran as "double". Alternatives: the bare `validObject`, as `dbarts` calls
     it, whose message leads with the class; or the build taking a threshold above 1.
 90. (S2b, after review) The build holds `splitProbabilities` to a sum of 1 at the R parse's tolerance, in one constant, which
-    refuses all-zero and infinite ones too. Alternative: the header says the engine divides by the sum at each node, which
-    leaves all-zero and infinite ones to fail there.
+    refuses all-zero and infinite ones too. Two calls no public route makes now refuse where main ran: a fold over some of
+    the columns with split probabilities, for which main read the first columns' whatever columns were chosen, and a
+    hand-written NaN. Alternative: the header says the engine divides by the sum at each node, which leaves all-zero and
+    infinite ones to fail there.
 91. (S2b, after review) The build refuses a `LeafRecord.model` outside the list, MONOTONE without directions and CONSTANT with
     them. Directions beside LINEAR or GP stay the factory's refusal, whose text R shows, and all-zero ones there pass, as on
-    main. Alternative: refuse those in the build too, which changes R's words.
+    main. Alternative: refuse those in the build too, which changes R's words. Left for the append that ships the leaf
+    fields, the 1.0-0 spec having none: LINEAR or GP without covariates runs as CONSTANT, and covariates beside CONSTANT or
+    MONOTONE and lengthscales beside LINEAR are dropped, each silently. That append refuses all three.
 92. (S2b, after review) The fields of `ForestRecord` and `MultinomialRecord`, the shares, basis scales, anchor and unit are
     read off the built sampler, whose draws the tests compare with those of the engine's factory handed the same values.
     Alternative: accessors on `SamplerBuild` for the two engine specs, which only a test would call.

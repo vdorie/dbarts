@@ -758,9 +758,9 @@ typedef struct dbarts_sampler_spec_t {
 
   /* the leaf prior */
   double k;           ///< the prior's sd of the whole fit is nodeScale over k
-  double nodeScale;   ///< under GAUSSIAN, STUDENT and AFT on the response
-                      ///< scaled to run from -0.5 to 0.5, elsewhere on the
-                      ///< latent one
+  double nodeScale;   ///< under GAUSSIAN, STUDENT and AFT on the response,
+                      ///< less its offset, scaled to run from -0.5 to 0.5;
+                      ///< elsewhere on the latent one
   double namedSd;     ///< the prior's sd in the response's units in place of
                       ///< nodeScale over k, 0 for none
   int kIsDrawn;       ///< draw k under a chi prior, starting at k
@@ -813,8 +813,8 @@ typedef struct dbarts_sampler_spec_t {
   /// Rows times trees times draws at which a prediction is shared among the
   /// threads, 0 for the initializer's.
   size_t predictParallelCutoff;
-  /// The fraction of nonzero values, 0 to 1, at or below which a compressed
-  /// sparse column of x is kept sparse.
+  /// The fraction of rows a compressed sparse column of x stores a value for,
+  /// 0 to 1, at or below which the column is kept sparse.
   double sparseDensityThreshold;
   /* 1.0-0 field boundary: every future append goes below this line, never
      above, and bumps DBARTS_C_API_MINOR after 1.0-0. The struct ends on a
