@@ -1,16 +1,17 @@
 # float32-residual-fused-pass: one row pass for both residual precisions
 
-Status: PLANNED 2026-12-20 on main 37b085667, for dec-B984. Nothing is built. A throwaway prototype of both
-commits was built, timed and taken out again (scratch/fp32-pass/clean.patch).
+Status: BUILDING. PLANNED 2026-12-20 on main 37b085667, for dec-B984; amended the same day after its blind critique,
+whose eight findings are all taken, and for what the engine abstraction audit will build on this header. The figures
+under [What the prototype gives](#what-the-prototype-gives) come from the plan's throwaway prototype, not from the
+code as built.
 
-agent: one opus implementer; one opus reviewer who runs the mutants; a blind critique of this plan first.
+agent: one opus implementer; one opus reviewer who runs the mutants; the blind critique is done.
 rng: commit 1 NEUTRAL at both precisions. Commit 2 NEUTRAL at `storage = "double"`; SHIFTING (last digits) at
 `storage = "single"`, which has never been released.
 window: before engine-abstraction-audit (dec-B985), whose first piece this is; any order against the two
 branches under [Overlap](#overlap).
-budget: engine about 400 lines added, 500 removed (the prototype: 398 and 500); tests about 150 added, 30
-removed; help, NEWS and header about 20 changed. About 5 agent hours to build and gate, 2 to review, and the
-timing session below.
+budget: engine about 450 lines added, 620 removed; tests about 350 added, 60 removed; the header's comment and
+design notes about 20 changed. About 9 agent hours to build and gate, 2 to review, and the timing session below.
 
 ## Goal
 
@@ -24,7 +25,7 @@ the timing shows.
 
 Since [commit 34da658b9](https://github.com/vdorie/dbarts/commit/34da658b9badc16078c862fe2cfea13e90f63484), a
 double fit updates the residual and sums it by leaf in one pass over the rows
-([`fusedRollPass`](../../src/bartcore/chain.hpp)). A single fit still makes two: the update, then each leaf's
+(`fusedRollPass`, which this plan replaces). A single fit still makes two: the update, then each leaf's
 rows gathered in scattered order ([`Tree::setNodeAverages`](../../src/bartcore/tree.hpp)). The second pass costs
 more than the halved residual saves, except where several chains compete for memory.
 
@@ -91,11 +92,14 @@ For the maintainer:
   arm64 four-chain cells both stay under 1.05, the choices are: keep it with a help text that says when it helps,
   or remove it with its instantiation, its refusals and the `xbart` argument. It saves almost no memory: 4 bytes
   a row a chain, beside about 1,600 for the rows' places in 200 trees.
-- **D2. The shared level shift at single precision.** Recommended: allow it. `dbarts.h` documents the refusal, so
-  a caller in C sees the change. No reason for the refusal is recorded. The move changes the leaf values, the
-  total fit and the offset, all in double, and the next sweep forms the residual from the total. The chain's own
-  level shift ([`drawLevelShift`](../../src/bartcore/chain.hpp)) already runs at single precision. The
-  alternative is to keep the refusal and write its reason down.
+- **D2. The shared level shift at single precision: allowed** (dec-B984). `dbarts.h` documents the refusal, so a
+  caller in C sees the change. The reason is recorded in
+  [level-shift-capi.md](../design/level-shift-capi.md), call 8: "Accepted only where invariance was checked, gaussian
+  with normal errors, probit and logistic, one mean forest, double residual storage, no variance forest", with the
+  alternative "every family a hook reaches, each added to (a)'s fixture". So it was an unchecked case and not an
+  unsound one, and the float engine joins that fixture here. The move changes the leaf values, the total fit and the
+  offset, all in double, and the next sweep forms the residual from the total. The chain's own level shift
+  ([`drawLevelShift`](../../src/bartcore/chain.hpp)) already runs at single precision.
 - **D3. The texts**, after the timing: see [Texts](#texts).
 
 Settled here, each with its alternative:
@@ -111,28 +115,38 @@ Settled here, each with its alternative:
 - **C3. Forced inlining in the row pass** (`always_inline`). Without it, clang arm64 ran single at 72 ms a sweep
   instead of 38, and double's combined pass at 0.83 ns a row instead of 0.75. The alternative, trusting the
   compiler's estimate, is also what leaves the weighted call in gcc's code today.
-- **C4. The debug check of the forest caches covers float, with its own bound**, 1e-4 in place of 1e-8, as a
-  constant chosen by type. The alternative is today's exemption. The bound comes from the recorded drift, about
-  8e-8 times the square root of the sweeps
-  ([reduced-precision-storage.md](../design/reduced-precision-storage.md)); the builder measures it.
+- **C4. The debug check of the forest caches covers float, with its own bound.** The bound is one constant a type,
+  beside the contract of the type parameter, and is set from the worst row the tests reach, with a stated margin. The
+  alternatives are today's exemption and a bound from the recorded drift
+  ([reduced-precision-storage.md](../design/reduced-precision-storage.md)): that one is an average over rows, where
+  the check is on the worst row, and over a million sweeps, where the tests run a few hundred, so it would be too
+  loose to catch anything.
+- **C5. A consumer takes one row, and a pass takes several consumers.** The prototype's consumer took a batch, so
+  each one unrolled it again and one did three jobs. The alternative is kept measured, under
+  [What each compiler makes of it](#what-each-compiler-makes-of-it).
+- **C6. The width belongs to the consumer's type.** For an update it is a choice of speed; for a sum it decides which
+  rows are added to which, and so is part of the draws. A consumer whose result depends on it fixes it, and a caller
+  never names one. The alternative, a width argument at each call, lets a caller move a draw.
 
 ## Every place the two precisions part
 
 | place | today | plan |
 |---|---|---|
 | [`rollTreeResidual`](../../src/bartcore/chain.hpp), two tests | float rolled, double unrolled | unify: the stated reason fails |
-| [`fusedRollPass`](../../src/bartcore/chain.hpp), [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) | float refused | unify: same comment, never measured |
+| `fusedRollPass`, [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) | float refused | unify: same comment, never measured |
 | [`finalizeTotalFits`](../../src/bartcore/chain.hpp) | float rolled | unify: same comment |
-| [`computeLeafStats`](../../src/bartcore/tree.hpp), four tests | picks one of eight C kernels | unify: one overload set |
-| the four `Float` kernels in [moments.c](../../src/misc/moments.c) | copies of the double ones | unify: one body, included twice |
-| [`misc_computeFloatSufficientStatisticsFast`](../../src/misc/moments.c) | adds four values in single before widening | fix: a defect. Its comment and `?dbartsControl` both promise double sums |
+| [`computeLeafStats`](../../src/bartcore/tree.hpp), four tests | picks one of eight C kernels | unify: one template, `sumRows` |
+| the eight kernels in [moments.c](../../src/misc/moments.c) | four for double, four copies for float | gone: `sumRows` is all eight |
+| the unweighted float kernel for a root | adds five values in single before widening | fix: a defect. Its comment and `?dbartsControl` both promise double sums |
+| [`growForestFromRoot`](../../src/bartcore/chain.hpp) | updates, then sums the root in a second pass, at both precisions | keep two passes: between them the tree is reset to one leaf, so the rows are summed in place and not by leaf, in the fives `sumRows` fixes. It runs only with `n.grow.sweeps` above 0, and gets the float root fix |
 | [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp) | float exempt | unify, its own bound (C4) |
 | [`sharedLevelShiftApplies`](../../src/bartcore/chain.hpp) | float refused | unify, if D2 is yes |
 | the `static_assert` in [`Chain`](../../src/bartcore/chain.hpp) and [`Forest`](../../src/bartcore/combiner.hpp) | names the two types allowed | keep: it is the type parameter's contract |
 | [`createConstantLeafSampler`](../../src/bartcore/facade.hpp) | makes the float engine | keep: the choice has to be made once |
 | the refusals of `"single"` in [src/R_interface_bartcore.cpp](../../src/R_interface_bartcore.cpp) and [R/spec.R](../../R/spec.R) | other families, leaves, several forests, `xbart` | keep: there is no float engine for them (dec-B23). `xbart` is board item xbart-storage-single |
 
-After the change no `is_same_v<ResidT, ...>` is left outside the two `static_assert`s.
+After the change no test on the type is left outside the two `static_assert`s; the check's bound (C4) is a constant
+that each type supplies.
 
 ## What it reaches
 
@@ -142,53 +156,59 @@ After the change no `is_same_v<ResidT, ...>` is left outside the two `static_ass
 - **The refactor**: every double fit with constant leaves, the monotone leaf, each forest of a several-forest or
   multinomial fit and the mean forest beside a variance forest included. Linear and gp leaves take the same
   helper at width 1, reading the dense fits.
-- **Not reached**: the moves' own row loops, and the pair of passes a stale leaf map falls back to, which now
-  uses the same update.
+- **Not reached**: the moves' own row loops; `growForestFromRoot`'s two passes, for the reason in the table; and the
+  pair of passes a stale leaf map falls back to, which now uses the same update. All three take `sumRows`.
 
 ## The code
 
-A new header, `src/bartcore/rowpass.hpp`, about 175 lines, holds three kinds of small piece:
+A new header, `src/bartcore/rowpass.hpp`, holds one loop and the small pieces it is put together from:
 
-- The pass, `forEachRowBatch<Stored, Width>(n, value, consume)`: `n % Width` single rows, then batches of `Width`.
-  It forms a batch's values, rounds each to `Stored`, and hands them on. The only unroll is here.
+- The loop, `forEachBatch<Width>(n, body)`: `n % Width` single rows, then batches of `Width`. The only unroll is here.
+- The pass, `forEachRow<Stored>(n, value, consume...)`. It forms each row's value, rounds it to `Stored`, and hands it
+  to each consumer in turn. The type a value is computed in is the value's own; the type it is stored in is the
+  pass's parameter. A consumer never sees the unrounded value, which is what enforces C1.
 - The value of a row: `ResponseLess{y, held, fit}`, the first tree's residual and also the final total, and
   `ResidualRolled{resid, fit, previousFit}`, a later tree's. `fit` is `GatheredFit` (leaf value through the map) or
   `DenseFit`.
-- What is done with it: `StoreRows{out}`, or `StoreRowsAndSumByLeaf<Stored, Weighted>{...}`, which stores and then
-  adds the stored value to its leaf's bank.
+- What is done with it, one row at a time: `StoreRow{out}`, `WarmRows{rows}` (a prefetch), and `AddToLeaf<kind>{...}`.
+  `kind` is an enum, `response` or `weightAndResponse`, so that a form without the second weight sum can join.
+- `LeafBanks`, which owns the four banks a node's sum is kept in: it alone knows their layout, adds to them and
+  totals them.
+- `sumRows(z, rows, n, weights)`, the sums of one leaf over the same loop in fives, for either type. It replaces the
+  eight C kernels.
 
-In chain.hpp the two passes then differ by one argument:
+In chain.hpp the two passes then differ by what they are handed:
 
-    rollPass(forest, t, y, StoreRows{treeY});                            // update
-    rollPass(forest, t, y, StoreRowsAndSumByLeaf<ResidT, Weighted>{...}); // update and sum
+    rollPass(forest, t, y, store);                                             // update
+    rollPass(forest, t, y, warm, store, AddToLeaf<LeafSum::response>{...});    // update and sum
 
-`finalizeTotalFits` is one call of `forEachRowBatch`. In tree.hpp an overload set `sufficientStatistics` over the C
-kernels leaves `computeLeafStats` two calls. The C kernels become one file, `moments_suffstat_body.c`, included
-once for each type, as [partition_body.c](../../src/misc/partition_body.c) is.
+`finalizeTotalFits` is one call of `forEachRow`, and `computeLeafStats` one of `sumRows`.
 
-What keeps default draws bit for bit: the expressions and their order are today's; a row's bank is its place in
-the batch; the banks combine left to right; `w * value` is named before it is added, so no compiler fuses it.
+What keeps default draws bit for bit: the expressions and their order are today's; a row's bank is its lane; the
+banks combine left to right; and a product is fused with an add where it was and nowhere else. The last holds for the
+reference build, for clang, and for x86 without FMA, which is R's default there. gcc's own default fuses across
+statements, so on gcc with FMA (arm64, or `-march=native`) forced inlining may move a weighted draw in its last digit.
+clang fuses a product with an add of the same expression: in the C kernels that was the `n % 5` first rows of a
+weighted sum and no others, and `sumRows` keeps it.
 
-It costs nothing that shows. The prototype gave main's hashes for five double fits (plain, weighted, probit,
-logistic, linear leaf) on clang arm64 and gcc x86. In a loop outside the package, ns a row for double, today's
-hand-written form against the helper:
+The C kernels carried `restrict` and the new passes do not. An update reads and writes the residual through two
+pointers, so the promise would be false; the values of a batch are all formed before any is written, which gives the
+compiler what it needs. clang still vectorizes the dense update, with the same bits.
 
-| compiler, 100,000 rows | update | update and sum | final total |
-|---|---|---|---|
-| clang arm64 | 0.555 / 0.525 | 0.754 / 0.751 | 0.527 / 0.407 |
-| gcc x86 | 0.393 / 0.399 | 0.581 / 0.594 | 0.473 / 0.566 |
-| clang 18 x86 | 0.393 / 0.401 | 0.566 / 0.569 | 0.452 / 0.550 |
+### What each compiler makes of it
 
-The final total is slower on x86 but runs once a sweep: 0.01 ms of 28. Inside the package it reads 0.07 to 0.08
-ms for both.
+Both forms are timed in a loop outside the package, and main against the branch inside whole fits, on clang arm64 and
+gcc x86. If per-row consumers lose more than 2 percent, the faster form goes inside the pass and the interface stays
+per row. If `sumRows` loses speed on gcc or moves a default bit, the C body stays. The measurements are added here once
+both commits are built.
 
 ## Overlap
 
 - **approximate-draws-s3**: edits chain.hpp, none of it in these functions; a three-way merge had no conflict here.
 - **host-neutral-engine**: does not touch src/bartcore. It moves the refusals of `"single"` to a new file and
   shifts dbarts.h, so whichever lands second places D2's header sentence again.
-- **hot-loop-audit**: commit 1 does A1. A3 (skip the second weight sum) would be a third form of
-  `StoreRowsAndSumByLeaf`. A2 changes the moves, not this pass.
+- **hot-loop-audit**: commit 1 does A1. A3 (skip the second weight sum) would be a third kind of
+  `AddToLeaf`. A2 changes the moves, not this pass.
 
 ## Constraints
 
@@ -198,13 +218,15 @@ ms for both.
 
 ## Steps
 
-1. **Commit 1, the refactor.** rowpass.hpp, the four functions of chain.hpp and the overload set of tree.hpp. One
-   test on the type stays in `rollAndSetNodeAveragesFused`, so single keeps its two passes. The float kernels are
-   untouched. Draws equal main's at both precisions. Comments are rewritten with the code.
-2. **Commit 2, single joins.** Drop that test; share the kernels' body, which fixes the float root sum; add the
-   body file to the `moments.o` rule of [src/misc/Makefile](../../src/misc/Makefile), as `partition.o` lists its
-   own; C4; D2 with the sentence in [dbarts.h](../../inst/include/dbarts/dbarts.h) if ruled yes; correct the
-   comment on [`fp32Residual`](../../src/bartcore/chain.hpp); the tests.
+1. **Commit 1, the refactor.** rowpass.hpp, its test, the four functions of chain.hpp and the sums of tree.hpp; seven
+   of the eight C kernels go. Two tests on the type stay, in `rollAndSetNodeAveragesFused` and, for the float root,
+   in `computeLeafStats`, so single keeps its two passes and its sums. Draws equal main's at both precisions. Comments
+   are rewritten with the code.
+2. **Commit 2, single joins.** Drop both tests, which takes the last C kernel with them and fixes the float root sum;
+   C4; D2 with the sentence in [dbarts.h](../../inst/include/dbarts/dbarts.h) and the passages of
+   [level-shift-capi.md](../design/level-shift-capi.md); correct the comment on
+   [`fp32Residual`](../../src/bartcore/chain.hpp); the tests; two single-precision scenarios in
+   [equivalence.R](../../benchmarks/R/equivalence.R) and a baseline that holds them.
 3. **Timing**, below.
 4. **Commit 3, the texts**, to what step 3 shows and D3 settles.
 
@@ -213,49 +235,63 @@ ms for both.
 Engine tier ([Process by risk](README.md#process-by-risk)). For each of commits 1 and 2:
 
 - `cd tests/cpp && make && ./test_bartcore`, plain and under ASAN and UBSAN: exit 0.
-- The full tinytest suite, the arm64 snapshots, and the equivalence trio with `--bitwise`: identical. None of them
-  holds a single-precision fit, so commit 1 also compares hashes of single fits with main, unweighted and
-  weighted; they must be equal.
+- The full tinytest suite, the arm64 snapshots, and the equivalence trio with `--bitwise`: identical.
+- The shipped build's draws equal main's, by hash, on clang arm64 and gcc x86, for twelve double fits (gaussian,
+  weighted gaussian, probit, logistic, nbinom, multinomial, student, monotone, linear, gp, several forests, variance
+  forest) and, in commit 1, for single ones, unweighted and weighted.
 - For commit 2, single against double over 40 seeds (sigma, mean fit, test RMSE): no |z| above 4.
 - lintr, air, rc-codoc, win-drift, doc-freshness, and `verify-anchors`.
-- Speed: main's double against the branch's double, unweighted and weighted, on clang arm64 and gcc x86. Within 2
-  percent, or faster.
+- Commit 2 adds an unweighted and a weighted single fit to the equivalence scenarios, so that single's draws are
+  pinned from here on. The old scenarios stay identical.
+- Speed: those twelve fits, main against the branch, at 200, 5,000 and 100,000 rows and 75 trees, on clang arm64 and
+  gcc x86. Within 2 percent, or faster.
 
-Tests, in [test_sampler.cpp](../../tests/cpp/test_sampler.cpp) and
-[test_level_shift.cpp](../../tests/cpp/test_level_shift.cpp):
+Tests:
 
+- A new file, `tests/cpp/test_rowpass.cpp`, checks the header against loops written out in the test, with no sampler,
+  to the bit: what a consumer is called with and in what order, at batches of 1, 4 and 5; both values over both fits;
+  the sums by node; `sumRows` in place and through an index. Both types, weighted and not, n of 0 to 11 and 1000 to
+  1004. The sampler's own test compares the combined pass with the two passes, which now share this code and so cannot
+  catch a fault in it.
+- In the same file, the tied case: every value 1/3, held in single, so the sum is n times the stored value; a sum that
+  single precision would lose; and the order the banks combine in.
 - [`testFusedSuffstatMatchesStock`](../../tests/cpp/test_sampler.cpp) runs for both types, weighted and not, at n of
-  1 to 3 and 1000 to 1003. For float its bound tightens from 1e-9 to 1e-12, so that rounding is seen.
-- A new tied case: every response 1/3, float; the combined sums equal n times the stored value.
-- A new kernel case: the float root sum equals the sum of the widened values where a sum in single would not.
+  1 to 3 and 1000 to 1003.
 - [`testFusedSuffstatDeclines`](../../tests/cpp/test_sampler.cpp) now expects the float chain to take the combined
   pass for every tree.
-- The shared level shift at float: fit plus offset unchanged on every row; the refusal case goes (D2).
+- The shared level shift at float, in [test_level_shift.cpp](../../tests/cpp/test_level_shift.cpp): its orbit, as for
+  each family allowed so far, and fit plus offset unchanged; the refusal case goes (D2).
 
-Mutants, each of which must fail a test:
+Mutants, each of which must fail the test named:
 
 | mutant | killed by |
 |---|---|
-| sum the value before rounding | tied case |
-| restore the float exclusion | count of combined passes |
-| skip the first `n % 4` rows | n of 1001 to 1003 |
-| drop one bank from the combine | match against the two passes |
-| send lane k to bank k + 1 | double hashes against main |
-| drop the weight from one lane | weighted match |
-| swap `fit` and `previousFit` | residual compared bit for bit |
-| add in single in the float root kernel | kernel case |
-| restore the shared shift's refusal | level shift at float |
+| sum the value before rounding | test_rowpass, tied float rows |
+| skip the first `n % 4` rows | test_rowpass, the calls |
+| drop one bank from the combine | test_rowpass, the sums by node |
+| send lane k to bank k + 1 | test_rowpass, the sums by node |
+| drop the weight from one lane | test_rowpass, sum w z |
+| swap `fit` and `previousFit` in `ResidualRolled` | test_rowpass, a later tree's residual |
+| swap the two trees `rollPass` hands it | the debug check of the forest caches, in test_sampler |
+| add in single in `sumRows` | test_rowpass, float rows are added in double |
+| restore the float exclusion | `testFusedSuffstatDeclines` |
+| restore the shared shift's refusal | test_level_shift, the float orbit |
 
 ## The timing that decides the texts
 
 Arms: main double, branch double (the control) and branch single, in one session on each machine, their order
 rotated each round. A process runs one arm: 30 warm-up sweeps, then three blocks of 10 (of 20 at 100,000 rows),
-and its median counts. Script: scratch/fp32-pass/time.R.
+and its median counts. The data's seed and the sampler's change by round and are the same across the arms. Fits have
+75 trees, `bart()`'s default; the cell of a million rows and four chains also runs at 200, to compare with July's
+figures. Script: scratch/fp32-pass/time.R, with those two changes.
 
-The smallest difference that changes a text is 5 percent: below it the text says "about the same". The control
-must be within 2 percent, or the session is void.
+The smallest difference that changes a text is 5 percent: below it the text says "about the same". The control is
+read in each cell: where it is off by more than 2 percent, that cell takes as many rounds again, and is reported as
+unsettled if it still is.
 
-| cell | cost of a round, 3 arms (Ryzen / i3 / arm64) | spread between processes in step 1 (x86 / arm64) |
+The costs and spreads below were measured at 200 trees; at 75 a round costs less than half as much.
+
+| cell | cost of a round, 3 arms, 200 trees (Ryzen / i3 / arm64) | spread between processes in step 1 (x86 / arm64) |
 |---|---|---|
 | 100,000 rows, 1 chain | 0.4 / 0.2 / 0.3 min | 0.1 to 0.7 % / 1.4 to 2.4 % |
 | 100,000 rows, 2 chains | 0.5 / 0.2 / 0.4 | not run |
@@ -263,11 +299,13 @@ must be within 2 percent, or the session is void.
 | 1,000,000 rows, 1 chain | 2.8 / 1.6 / 1.7 | 0.1 to 0.9 % / 1.5 to 2.6 % |
 | 1,000,000 rows, 2 chains | 3.8 / 2.2 / 2.1 | one process each / not run |
 | 1,000,000 rows, 4 chains | 6.3 / 3.8 / 2.5 | 0.2 to 0.5 % / not run |
+| 1,000,000 rows, 4 chains, weighted | not run | not run |
 
 - **x86: 5 rounds.** At the largest spread, 1.8 percent, the ratio of two arms has a standard error of 1.1
-  percent, so 5 percent is over 4 of them. Where the control is off by more than 2 percent, that cell takes 5 more.
-- **arm64: 9 rounds**, at 2.6 percent: a standard error of 1.2 percent.
-- **Cost**: about 72 minutes on the Ryzen (dbarts-bench, the machine of the July figures; free from about 15:00
+  percent, so 5 percent is over 4 of them.
+- **arm64: 9 rounds**, at 2.6 percent: a standard error of 1.2 percent, so the control will pass 2 percent by chance
+  in about one cell of ten.
+- **Cost**, were every cell at 200 trees: about 72 minutes on the Ryzen (dbarts-bench, the machine of the July figures; free from about 15:00
   PST on 2026-12-20), 42 on the i3, 68 on the laptop. The Ryzen column is estimated from the i3's cells at about
   1.5 times; the arm64 costs for 2 and 4 chains are guesses.
 - The laptop's 4-chain cells need four cores and a machine nobody is using, so they need the maintainer's leave.
