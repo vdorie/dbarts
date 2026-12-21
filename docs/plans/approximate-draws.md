@@ -1,6 +1,6 @@
 # approximate-draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: S1 landed on main (merge commit 5360145, dec-A561); S2a built on branch approximate-draws-2 ([S2a as built](#s2a-as-built)), reviewed and fixed, awaiting landing; S2 to S5 and the defaults study open. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
+Status: S1 landed on main (merge commit 5360145, dec-A561); S2a, S2 and S3 built, reviewed and landed on main by the merge of branch approximate-draws-s3 (dec-B993, [Landing](#landing)); S4, S5 and the defaults study open, for a fresh branch from main. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
 study and its independent review, and for dec-B586 (augmentation variables drawn at the start of each sweep);
 amended 2026-11-06 for the proof dec-B591 asked for and for the rulings dec-B590 to dec-B593, dec-B606 and
 dec-B607; amended again 2026-11-06 from a blind critique of that amendment, and from a conformance check of the
@@ -2237,3 +2237,40 @@ sweep, and the spread follows the share of the off arm's sweeps at full cost, 0.
 17 times as much on as off at 3,000 trials and 100 to 112 times at 30,000. A first measurement kept the smallest block
 mean, which picks the blocks where the move fired least, and overstated the ratio; a logistic sampler given weights of
 3,000 on a 0-1 response fits log-odds in the tens to thousands, its rows near separation, and was dropped as a measure.
+
+## Landing
+
+Lands on main on 2026-12-21 by pull request from branch approximate-draws-s3 (dec-B993): S2a (the marks), S2 (each
+Polya-Gamma latent drawn exactly by one rule for its row, with F18's precision-form gp leaf) and S3 (fractional
+weights, the setters, the fresh latents after a change, and the fix rounds for dec-B979 to dec-B981 and the latent
+loop at small counts). S4, S5 and the defaults study continue on a fresh branch from main. The branch's 102 commits
+were rebased from f83ea7abc onto main at c5093e861; two commits follow them, a test fix (caf4bb066) and the renames
+(3089783de).
+
+Reviews: S2a, LAND after one fix round (scratch/apx-s2a-review/). S2, READY AFTER FIXES on its parts and CLOSED at its
+final review (scratch/apx-s2-final-review/). S3, READY after two small fixes (scratch/apx-s3-review/). The fix round
+for dec-B979 to dec-B981, LAND after fixes, one of them changing when an install counts as a change
+(scratch/apx-fix2-review/); a fresh reviewer then took its fix round, LAND after fixes, and the next, LAND with the
+trio bitwise on the reference build (scratch/apx-fix3-review/).
+
+The rebase: 11 commits conflicted (scratch/apx-land/conflicts.md). Each conflict but one kept both sides as written.
+The one: main keeps a sampler's mask and forest weights as columns of its data, with no `activeRows` or
+`forestWeights` field, and puts them back after a state is installed; the branch puts them into a new engine ahead of
+the state, so the mask is not counted as a change. The merge keeps the branch's order and main's storage
+([`reapplyMirrors`](../../R/dbarts.R)). Two branch tests read the removed field or the formula data's stand-in
+weights slot; they now read the data's accessors (caf4bb066). `git range-diff` leaves 86 of the 102 patches unchanged.
+
+The three baselines recorded on the branch and every cite of a branch commit (the MANIFEST, the workflows, the
+mutation battery, the feature matrix, this plan, the ledger, the bench README, the proof scripts) take the rebased
+hashes, each `meta.rev` with its file and the values untouched; the map from the branch's hashes is
+scratch/apx-land/hashmap.txt. The baselines are now `equivalence-1bef85f4.rds` (current, 57 scenarios),
+`equivalence-b46c63c1.rds` (historical) and `bcf-equivalence-b46c63c1.rds` (current, 19).
+
+Gates at the rebased tip, owed before the push and not yet run: tests/cpp plain and under ASan and UBSan, the full
+suite once in one process, the trio bitwise against the renamed baselines and the four snapshot files on the
+reference build, the exact gates of `exact-gates.yaml` in quick, and the lint chain. Run at 3089783de without a build:
+doc freshness, air and verify-anchors, each exit 0 (scratch/apx-land/logs-s3/).
+
+Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
+step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
+latent-loops-audit (dec-B989).

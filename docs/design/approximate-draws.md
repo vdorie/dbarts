@@ -1,7 +1,8 @@
 # Approximate draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: PLANNED 2026-11-07, on the approximate-draws branches, not landed; slices S1 (the certified density and one
-row's step) and S2 (the per-row rule in the sampler) built
+Status: PARTLY LANDED 2026-12-21: slices S1 (the certified density and one row's step), S2a (the marks), S2 (the
+per-row rule in the sampler) and S3 (fractional weights and the setters) on main (dec-A561, dec-B993); S4, S5 and the
+defaults study planned, on a fresh branch. Planned 2026-11-07
 ([approximate-draws: Polya-Gamma latents whose exact cost grows with their shape](../plans/approximate-draws.md#approximate-draws-polya-gamma-latents-whose-exact-cost-grows-with-their-shape)).
 The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof](approximate-draws-proof/README.md#the-accept-or-keep-polya-gamma-step-proof).
 
