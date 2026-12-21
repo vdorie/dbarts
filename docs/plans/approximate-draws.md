@@ -2244,14 +2244,18 @@ Lands on main on 2026-12-21 by pull request from branch approximate-draws-s3 (de
 Polya-Gamma latent drawn exactly by one rule for its row, with F18's precision-form gp leaf) and S3 (fractional
 weights, the setters, the fresh latents after a change, and the fix rounds for dec-B979 to dec-B981 and the latent
 loop at small counts). S4, S5 and the defaults study continue on a fresh branch from main. The branch's 102 commits
-were rebased from f83ea7abc onto main at c5093e861; two commits follow them, a test fix (caf4bb066) and the renames
-(3089783de).
+were rebased from f83ea7abc onto main at c5093e861. After them come a test fix (caf4bb066), the renames (3089783de),
+the records (96a378439), a help fix (bd93d3da7), the tests the rebase left behind main (e1881a49a, 8854a11f8,
+cfcd67805) and the gate results in these records.
 
 Reviews: S2a, LAND after one fix round (scratch/apx-s2a-review/). S2, READY AFTER FIXES on its parts and CLOSED at its
 final review (scratch/apx-s2-final-review/). S3, READY after two small fixes (scratch/apx-s3-review/). The fix round
 for dec-B979 to dec-B981, LAND after fixes, one of them changing when an install counts as a change
 (scratch/apx-fix2-review/); a fresh reviewer then took its fix round, LAND after fixes, and the next, LAND with the
-trio bitwise on the reference build (scratch/apx-fix3-review/).
+trio bitwise on the reference build (scratch/apx-fix3-review/). The rebase, LAND after fixes
+(scratch/apx-land-review/): a tinytest file read a formula sampler's weights slot, and two of its mutants survived.
+8854a11f8 and cfcd67805 fix the file and add a test for each mutant, which fails under it
+(scratch/apx-land-gates/logs/review-tests-mutant2.log).
 
 The rebase: 11 commits conflicted (scratch/apx-land/conflicts.md). Each conflict but one kept both sides as written.
 The one: main keeps a sampler's mask and forest weights as columns of its data, with no `activeRows` or
@@ -2259,6 +2263,11 @@ The one: main keeps a sampler's mask and forest weights as columns of its data, 
 the state, so the mask is not counted as a change. The merge keeps the branch's order and main's storage
 ([`reapplyMirrors`](../../R/dbarts.R)). Two branch tests read the removed field or the formula data's stand-in
 weights slot; they now read the data's accessors (caf4bb066). `git range-diff` leaves 86 of the 102 patches unchanged.
+Three more test files still used what main had changed, found by the gates and the rebase review: test_pgrows.cpp set
+the rescaling option main renamed `rescaleTrees`, the marks inventory gave no standing to main's four bridge entries
+for the C API's flat sets (e1881a49a), and test-logistic-weight-swap.R read a formula sampler's weights slot
+(8854a11f8). The help's cost of fresh draws now says the rescaling move that draws every row fresh is off under
+`rescaleTrees = FALSE` or a held leaf scale (bd93d3da7).
 
 The three baselines recorded on the branch and every cite of a branch commit (the MANIFEST, the workflows, the
 mutation battery, the feature matrix, this plan, the ledger, the bench README, the proof scripts) take the rebased
@@ -2266,10 +2275,15 @@ hashes, each `meta.rev` with its file and the values untouched; the map from the
 scratch/apx-land/hashmap.txt. The baselines are now `equivalence-1bef85f4.rds` (current, 57 scenarios),
 `equivalence-b46c63c1.rds` (historical) and `bcf-equivalence-b46c63c1.rds` (current, 19).
 
-Gates at the rebased tip, owed before the push and not yet run: tests/cpp plain and under ASan and UBSan, the full
-suite once in one process, the trio bitwise against the renamed baselines and the four snapshot files on the
-reference build, the exact gates of `exact-gates.yaml` in quick, and the lint chain. Run at 3089783de without a build:
-doc freshness, air and verify-anchors, each exit 0 (scratch/apx-land/logs-s3/).
+Gates at the rebased tip, cfcd67805, on the reference machine (arm64 macOS), all passing; logs in
+scratch/apx-land-gates/logs/. tests/cpp at e1881a49a, whose tests/cpp and src/ are cfcd67805's: plain, the marks suite
+after the inventory fix (the full run before it failed only that check), and under ASan and UBSan, 676 checks with no
+diagnostic. The full suite once in one process on the shipped build: 50,353 assertions, 0 failures. The exact gates
+of `exact-gates.yaml` in quick, the 60 runs its four jobs list, on the shipped build. On the reference build: the
+four snapshot files (27 assertions), the code-path pins (test-simd, test-linear-leaves, test-gp-leaves), and the
+trio bitwise against the renamed baselines, 57 of 57, 19 of 19 and 11 of 11 identical, none skipped. lintr, air,
+check-rc-codoc, check-win-drift, check-lint-rule, check-doc-freshness and verify-anchors. The records commit after
+cfcd67805 changes only docs/; doc freshness passes on it.
 
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
