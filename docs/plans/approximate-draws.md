@@ -2228,7 +2228,8 @@ treat `setState` as no change where the original counted one. The tests that enc
 once, or give `setState` to both the sampler and its continuation. `latentsCanStep` is one body on the response base,
 read through each family's `polyaGammaShape`. A row of shape 0 is the empty sum under every method and at any
 log-odds, so `dbartsDrawLatents` gives a weight of 0 no case of its own. `dbartsWorkingResponse` refuses a count over
-the cap because it takes the counts `dbartsDrawLatents` takes. The help's cost figure is now measured: a whole sweep,
-after one change, in a logistic sampler of 200 rows and 5 trees on arm64, 2.4 to 6 times as long with fresh draws on
-as off at a shape of 3,000 (four seeds) and 7 to 75 times at 30,000 (three); the spread is how often the leaf scale's
-move happened to draw every row fresh.
+the cap because it takes the counts `dbartsDrawLatents` takes. The help's cost figure is now measured: the mean sweep,
+after one change, in a binomial sampler of 200 rows and 5 trees on arm64, 4.5 to 5.7 times as long with fresh draws on
+as off at 3,000 trials a row and 7.5 to 100 times at 30,000 (three seeds each); the spread is how often the leaf
+scale's move happened to draw every row fresh. A logistic sampler given weights of 3,000 on a 0-1 response, as first
+measured, fits log-odds in the tens to thousands, its rows near separation, so its figures (2.4 to 75) were dropped.
