@@ -91,7 +91,8 @@ For the maintainer:
   or more chains on a million rows (x86, the prototype). With one chain, as built, it is 7 to 17 percent slower
   than main's single at 5,000 rows on both machines, 5 to 8 percent at 20,000 but for weighted fits on arm64 (12
   faster), and within 4 percent or faster at 200 and 100,000 rows; on two passes it would be main's speed
-  ([Two passes against the combined pass](#two-passes-against-the-combined-pass)). If the Ryzen and the
+  ([Two passes against the combined pass](#two-passes-against-the-combined-pass)). C9 takes 4.5 percent more off
+  the combined pass's unweighted single at 5,000 rows on arm64. If the Ryzen and the
   arm64 four-chain cells both stay under 1.05, the choices are: keep it with a help text that says when it helps,
   or remove it with its instantiation, its refusals and the `xbart` argument. It saves almost no memory: 4 bytes
   a row a chain, beside about 1,600 for the rows' places in 200 trees.
@@ -138,6 +139,15 @@ Settled here, each with its alternative:
   and on both machines (below). A switch would move double's default draws below it, and the crossing differs by
   machine and precision; for single it reaches 100,000 rows on x86. The alternative is a threshold a precision, which
   no measurement here fixes for both machines.
+- **C9. On arm64 the unweighted sums run in registers.** There an add into a node's bank waits on the last add into
+  it ([Two passes against the combined pass](#two-passes-against-the-combined-pass)). `LeafRuns` carries each lane's run of rows in one node in a
+  register and writes it to the node's slot as the lane leaves: the same adds in the same order, so the same bits.
+  Whole fits on arm64, one chain, 75 trees, against the banks, at 200, 5,000, 20,000 and 100,000 rows: unweighted
+  double -2.8, -7.8, -6.8 and -5.8 percent, unweighted single -1.8, -4.5, -4.3 and -2.9; weighted double +5.0 to
+  +8.2 and weighted single +12 to +14, so weighted sums keep the banks. `gathersInRuns` is the one place a platform
+  chooses, and test_rowpass checks both forms on every machine. Elsewhere the banks stay: on x86 the runs are four
+  times slower in the loop outside the package, and the x86 object code is unchanged. The alternative, one form
+  everywhere, gives up 2 to 8 percent of arm64's unweighted fits.
 
 ## Every place the two precisions part
 
@@ -190,6 +200,9 @@ A new header, `src/bartcore/rowpass.hpp`, holds one loop and the small pieces it
   eight C kernels.
 - `RowWeights<kind>`, the rows' weights for the weighted kind and nothing for the other, taken by both `AddToLeaf` and
   `sumRows`; `withRowWeights` is the one place a null weight pointer stands for unit weights.
+- `LeafRuns<kind>`, the same sums gathered with each lane's run in one node held apart and written to the banks as
+  the lane leaves the node (C9). `gathersInRuns<kind>` picks the form for a platform, `gatherInBanks` runs a pass
+  over it, and `AddToLeaf<kind, Sums>` adds to either.
 
 In chain.hpp the two passes then differ by what they are handed:
 
@@ -323,7 +336,7 @@ clang 18 on x86, Apple clang on arm64):
 
 No change inside the pass that keeps double's draws wins on both machines. Carrying a lane's run in one node in a
 register, with the same bits, gives arm64 double two passes' speed, but is slower weighted and four times slower on
-gcc x86 at a sweep's leaf counts. Widening the batch to double before the store, forming 32 or 128 rows into a buffer
+gcc x86 at a sweep's leaf counts; C9 takes it on arm64 for unweighted sums alone. Widening the batch to double before the store, forming 32 or 128 rows into a buffer
 before the sums, and gcc without its straight-line vectorizer each lose somewhere. C8 keeps one pass for both
 precisions and leaves the choice for single to the timing below, which has the two-pass arm.
 
@@ -378,7 +391,8 @@ Tests:
 
 - A new file, `tests/cpp/test_rowpass.cpp`, checks the header against loops written out in the test, with no sampler,
   to the bit: what a consumer is called with and in what order, at batches of 1, 4 and 5; both values over both fits;
-  the sums by node; `sumRows` in place and through an index, its terms with full mantissas over 24 binades and
+  the sums by node, gathered in the banks and in runs, over leaves drawn row by row and in runs that start in node
+  0; `sumRows` in place and through an index, its terms with full mantissas over 24 binades and
   weights no power of two; the root summed in row order whatever its index holds. Both types, weighted and not, n of 0
   to 11 and 1000 to 1004. The sampler's own test compares the combined pass with the two passes, which now share this code and so cannot
   catch a fault in it.
@@ -395,21 +409,27 @@ Mutants, each of which must fail the test named:
 
 | mutant | killed by (failed checks) |
 |---|---|
-| sum the value before rounding | test_rowpass, float sums by node (35) |
-| skip the first `n % 4` rows | test_rowpass, the residuals and the calls (1103) |
-| drop bank 3 from the combine | test_rowpass, the sums by node (81) |
-| combine the banks right to left | test_rowpass, the sums by node (24) |
-| send lane k to bank k + 1, unweighted | test_rowpass, sum z by node (5) |
-| send lane k to bank k + 1, weighted | test_rowpass, the sums by node (25) |
-| swap a weighted slot's two sums | test_rowpass, the sums by node (66) |
-| drop the weight from lane 2 | test_rowpass, sum w z by node (26) |
+| sum the value before rounding | test_rowpass, float sums by node (131) |
+| skip the first `n % 4` rows | test_rowpass, the residuals and the calls (1391) |
+| drop bank 3 from the combine | test_rowpass, the sums by node (315) |
+| combine the banks right to left | test_rowpass, the sums by node (123) |
+| send lane k to bank k + 1, unweighted | test_rowpass, sum z by node (12) |
+| send lane k to bank k + 1, weighted | test_rowpass, the sums by node (47) |
+| swap a weighted slot's two sums | test_rowpass, the sums by node (130) |
+| drop the weight from lane 2 | test_rowpass, sum w z by node (104) |
 | swap `fit` and `previousFit` in `ResidualRolled` | test_rowpass, a later tree's residual (64) |
-| the first residual forgets the fit | test_rowpass, the residuals and the total (224) |
-| add in single in `sumRows` | test_rowpass, `sumRows` (444) |
-| `sumRows` in fours | test_rowpass, `sumRows` (380) |
-| sum a five's weights right to left | test_rowpass, weighted `sumRows` (95) |
-| fuse a five's products with their adds | test_rowpass, weighted `sumRows` (130) |
+| the first residual forgets the fit | test_rowpass, the residuals and the total (512) |
+| add in single in `sumRows` | test_rowpass, `sumRows` (437) |
+| `sumRows` in fours | test_rowpass, `sumRows` (395) |
+| sum a five's weights right to left | test_rowpass, weighted `sumRows` (100) |
+| fuse a five's products with their adds | test_rowpass, weighted `sumRows` (138) |
 | sum a root through its indices | test_rowpass, the root sums in row order (4) |
+| runs: a lane that stays in its node takes the slot's value | test_rowpass, the sums by node in runs (50) |
+| runs: a lane that leaves its node keeps its run | test_rowpass, the sums by node in runs (41) |
+| runs: the open runs left unwritten | test_rowpass, the sums by node in runs (192) |
+| runs: a weighted lane keeps its run of w across nodes | test_rowpass, sum w by node in runs (41) |
+| runs: a run written to the node entered, not the one left | test_rowpass, the sums by node in runs (82) |
+| runs: the lanes share one run | test_rowpass, the sums by node in runs (50) |
 | a pass ignores the batch a consumer fixes | does not compile: `passBatch`'s `static_assert`, through test_rowpass |
 | swap the two trees `rollPass` hands it | the debug check of the forest caches, in test_sampler (assert) |
 | give the sums the previous tree's map | the debug check of the map, in test_sampler (assert) |
