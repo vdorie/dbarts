@@ -198,24 +198,76 @@ void testCalls(std::size_t n, const char* type) {
   check(calls == expected, what);
 }
 
-/// sumRows over rows in place and through an index, weighted and not. Every
-/// product is exact - 40 bits of response by 8 of weight - so that it does not
-/// matter here which products a compiler fuses with their add, and the
-/// responses span 24 binades, so that the order of the adds does.
+/// Responses with full mantissas over 24 binades and weights that are no power
+/// of two: a product rounds, so fusing it with its add changes the sum, and so
+/// does adding in another order.
 template <typename Held>
-void testSumRows(std::size_t n, const char* type) {
+void fillRows(std::vector<Held>& z, std::vector<double>& w) {
+  for (std::size_t i = 0; i < z.size(); ++i) {
+    const int scale = static_cast<int>(24.0 * runif01()) - 12;
+    z[i] = static_cast<Held>(std::ldexp(runif01() - 0.5, scale));
+    w[i] = 0.05 + 4.0 * runif01();
+  }
+}
+
+/// x to its leading 26 bits.
+double leading26(double x) {
+  int exponent;
+  const double fraction = std::frexp(x, &exponent);
+  return std::ldexp(std::trunc(std::ldexp(fraction, 26)), exponent - 26);
+}
+
+/// Makes exact the products of the head, rows rowAt(0) to rowAt(n % 5 - 1):
+/// whether a head row's product fuses with its add is the compiler's choice
+/// for each copy of the code, which may vectorize the head and form the
+/// products apart, and not something this code sets.
+template <typename Held, typename RowAt>
+void exactHead(std::vector<Held>& z, std::vector<double>& w, std::size_t n,
+               const RowAt& rowAt) {
+  for (std::size_t m = 0; m < n % 5; ++m) {
+    const std::size_t i = rowAt(m);
+    z[i] = static_cast<Held>(leading26(static_cast<double>(z[i])));
+    w[i] = leading26(w[i]);
+  }
+}
+
+/// sumRows' order written out over rows 0 to n - 1 as zAt and wAt give them:
+/// the n % 5 first rows one by one, then fives, each five summed first, its
+/// products formed apart from the adds.
+template <typename ZAt, typename WAt>
+RowSums sumsInOrder(std::size_t n, const ZAt& zAt, const WAt& wAt,
+                    double& sumZ) {
+  RowSums sums;
+  sumZ = 0.0;
+  std::size_t m = 0;
+  for ( ; m < n % 5; ++m) {
+    sumZ += zAt(m);
+    sums.weight += wAt(m);
+    sums.response += wAt(m) * zAt(m);
+  }
+  for ( ; m < n; m += 5) {
+    const double p0 = wAt(m) * zAt(m), p1 = wAt(m + 1) * zAt(m + 1),
+                 p2 = wAt(m + 2) * zAt(m + 2), p3 = wAt(m + 3) * zAt(m + 3),
+                 p4 = wAt(m + 4) * zAt(m + 4);
+    sumZ += zAt(m) + zAt(m + 1) + zAt(m + 2) + zAt(m + 3) + zAt(m + 4);
+    sums.weight += wAt(m) + wAt(m + 1) + wAt(m + 2) + wAt(m + 3) + wAt(m + 4);
+    sums.response += p0 + p1 + p2 + p3 + p4;
+  }
+  return sums;
+}
+
+/// sumRows over rows in place and through an index, weighted and not, once.
+template <typename Held>
+void testSumRowsOnce(std::size_t n, const char* type) {
   const std::size_t numRows = 2 * n + 1;
   std::vector<Held> z(numRows);
   std::vector<double> w(numRows);
-  for (std::size_t i = 0; i < numRows; ++i) {
-    const double units = std::floor(std::ldexp(runif01() - 0.5, 40));
-    const int scale = static_cast<int>(24.0 * runif01()) - 52;
-    z[i] = static_cast<Held>(std::ldexp(units, scale));
-    w[i] = std::floor(1.0 + 255.0 * runif01()) / 64.0;
-  }
+  fillRows(z, w);
   std::vector<index_t> scattered(n);
   for (std::size_t m = 0; m < n; ++m)
     scattered[m] = static_cast<index_t>((7 * m + 3) % numRows);
+  exactHead(z, w, n, [](std::size_t m) { return m; });
+  exactHead(z, w, n, [&](std::size_t m) { return scattered[m]; });
 
   for (const index_t* rows : {static_cast<const index_t*>(nullptr),
                               static_cast<const index_t*>(scattered.data())}) {
@@ -223,21 +275,8 @@ void testSumRows(std::size_t n, const char* type) {
       return static_cast<double>(z[rows == nullptr ? m : rows[m]]);
     };
     auto wAt = [&](std::size_t m) { return w[rows == nullptr ? m : rows[m]]; };
-    double sumZ = 0.0, sumW = 0.0, sumWZ = 0.0;
-    std::size_t m = 0;
-    for ( ; m < n % 5; ++m) {
-      sumZ += zAt(m);
-      sumW += wAt(m);
-      sumWZ += wAt(m) * zAt(m);
-    }
-    for ( ; m < n; m += 5) {
-      const double p0 = wAt(m) * zAt(m), p1 = wAt(m + 1) * zAt(m + 1),
-                   p2 = wAt(m + 2) * zAt(m + 2), p3 = wAt(m + 3) * zAt(m + 3),
-                   p4 = wAt(m + 4) * zAt(m + 4);
-      sumZ += zAt(m) + zAt(m + 1) + zAt(m + 2) + zAt(m + 3) + zAt(m + 4);
-      sumW += wAt(m) + wAt(m + 1) + wAt(m + 2) + wAt(m + 3) + wAt(m + 4);
-      sumWZ += p0 + p1 + p2 + p3 + p4;
-    }
+    double sumZ;
+    const RowSums expected = sumsInOrder(n, zAt, wAt, sumZ);
     const char* how = rows == nullptr ? "in place" : "indexed";
     char what[160];
     const RowSums plain =
@@ -249,8 +288,55 @@ void testSumRows(std::size_t n, const char* type) {
       z.data(), rows, n, RowWeights<LeafSum::weightAndResponse>{w.data()});
     std::snprintf(what, sizeof what, "%s, %s, n = %zu: weighted sumRows", type,
                   how, n);
-    check(weighted.weight == sumW && weighted.response == sumWZ, what);
+    check(weighted.weight == expected.weight &&
+            weighted.response == expected.response,
+          what);
   }
+}
+
+/// testSumRowsOnce() over eight draws.
+template <typename Held>
+void testSumRows(std::size_t n, const char* type) {
+  for (int draw = 0; draw < 8; ++draw) testSumRowsOnce<Held>(n, type);
+}
+
+/// A root sums its rows in place, in row order, whatever order its span of
+/// indices holds them in: summed through the span, they come out otherwise.
+template <typename Held>
+void testRootInRowOrder(const char* type) {
+  const std::size_t n = 1003;
+  std::vector<Held> z(n);
+  std::vector<double> w(n);
+  fillRows(z, w);
+  exactHead(z, w, n, [](std::size_t m) { return m; });
+  std::vector<index_t> indices(n);
+  Tree tree;
+  tree.initialize(indices.data(), n);
+  std::reverse(indices.begin(), indices.end());
+
+  auto zAt = [&](std::size_t m) { return static_cast<double>(z[m]); };
+  auto wAt = [&](std::size_t m) { return w[m]; };
+  auto zBack = [&](std::size_t m) { return static_cast<double>(z[n - 1 - m]); };
+  auto wBack = [&](std::size_t m) { return w[n - 1 - m]; };
+  double sumZ, sumZBack;
+  const RowSums expected = sumsInOrder(n, zAt, wAt, sumZ);
+  const RowSums back = sumsInOrder(n, zBack, wBack, sumZBack);
+  char what[160];
+  std::snprintf(what, sizeof what, "%s: rows summed backward differ", type);
+  check(sumZBack != sumZ || back.response != expected.response, what);
+
+  const Node& root = tree.at(0);
+  tree.computeLeafStats(0, z.data(), nullptr);
+  std::snprintf(what, sizeof what, "%s: the root sums z in row order", type);
+  check(root.sumWeights == static_cast<double>(n) &&
+          root.sumWeightedResponse == sumZ,
+        what);
+  tree.computeLeafStats(0, z.data(), w.data());
+  std::snprintf(what, sizeof what, "%s: the root sums w and w z in row order",
+                type);
+  check(root.sumWeights == expected.weight &&
+          root.sumWeightedResponse == expected.response,
+        what);
 }
 
 /// A float row is summed as it is stored, and in double. Every response is a
@@ -338,6 +424,8 @@ void runRowPassTests() {
     testCalls<4, float>(n, "float");
     testCalls<5, double>(n, "double");
   }
+  testRootInRowOrder<double>("double");
+  testRootInRowOrder<float>("float");
   testFloatRows();
   testBankOrder();
   static_assert(passBatch<StoreRow<double>>() == 4 &&

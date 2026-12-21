@@ -368,8 +368,10 @@ BARTCORE_ALWAYS_INLINE inline RowSums sumRowsAt(const Held* z, RowAt rowAt,
       n, [&]<std::size_t... lane>(std::size_t m, std::index_sequence<lane...>)
            BARTCORE_ALWAYS_INLINE {
         sums.weight += (... + weight(m + lane));
-        // clang fuses a product with an add of the same expression where the
-        // target can, so which of the two a row takes is part of the draws
+        // The compiler may fuse a product with an add of the same expression
+        // where the target can, so which of the two a row takes is part of the
+        // draws; clang's vectorizer, taking the loop, forms the products apart.
+        // Each copy of this code decides for itself.
         if constexpr (sizeof...(lane) == 1)
           sums.response += weight(m) * response(m);
         else
