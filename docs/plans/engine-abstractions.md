@@ -1,25 +1,28 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED 2026-12-20 on main f8b1d46c8, for dec-B987 (with dec-B984, dec-B985 and dec-B986); revised the
-same day on main 9ed9687a9 from its blind critique (ready after changes) and dec-B988. Built in the slices below,
-each with its own board item.
+same day on main 9ed9687a9 from its blind critique (ready after changes) and dec-B988; amended 2026-12-21 for
+dec-B990 (the test-row leaf map, now S4b), dec-B989 (the latent-draw audit) and the single-precision review's F5
+(in S4b). Built in the slices below, each with its own board item.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1a, S1b, S11).
 rng: neutral for every slice but S7. S7 is shifting: every fit's draws move in their last digits, the
 posterior does not. Single-precision draws move in S0, under its own plan.
 window: before 1.0-0 (dec-B987). Engine landings are serial; S7's draw changes land once, with one re-record.
-budget: about 128 to 197 agent hours to build and gate, 30 to 40 more for reviews (the larger of the plan's and
-the critique's estimates, slice by slice: [Totals](#totals)); engine and C code about 3,200 lines out and 1,100
-in (lens estimates), about 2,100 of the removal C under src/misc; tests about 1,300 lines in.
+budget: about 138 to 211 agent hours to build and gate, 31 to 42 more for reviews (the larger of the plan's and
+the critique's estimates, slice by slice: [Totals](#totals)); engine and C code about 3,250 lines out and 1,250
+in (lens estimates, and this plan's for S4b), about 2,100 of the removal C under src/misc; tests about 1,600 lines
+in. The latent-draw audit (dec-B989, under 10 agent hours) is reading, outside these totals.
 
 ## Goal
 
 Each question the engine's loops over rows ask has one answer in one place: which way a row goes at a split, what
 a row's value is and what is done with it, which rows reach which leaf of a tree, how a store is built and which
 leaf type a sampler takes. Every case then runs at the speed of the tuned one, the eight gaps of dec-B985 are
-closed, the variance forest uses the mean forest's leaf map and row pass, the package's own pnorm is the one pnorm
-(dec-B986), and checks fail when a new case takes a slow copy.
+closed, the variance forest uses the mean forest's leaf map and row pass, test rows keep their leaf in each tree as
+training rows do (dec-B990), the package's own pnorm is the one pnorm (dec-B986), and checks fail when a new case
+takes a slow copy.
 
 ## Context
 
@@ -41,7 +44,13 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   (scratch/abstraction-audit/design/findings.md, machine/findings.md).
 - **A row's value and its sums.** S0 replaces the hand-unrolled passes
   ([`rollTreeResidual`](../../src/bartcore/chain.hpp), [`fusedRollPass`](../../src/bartcore/chain.hpp),
-  [`finalizeTotalFits`](../../src/bartcore/chain.hpp)) and the eight C sum kernels with one header.
+  [`finalizeTotalFits`](../../src/bartcore/chain.hpp)) and the eight C sum kernels with one header. On its
+  branch the sweep asks one function, `treeFitByRow`, whether a tree's fit at a row is gathered through the leaf map
+  (constant leaves) or read from a dense slab (linear and gp leaves); off the sweep, four sites still make that
+  choice by hand: [`addTreeFitsToTotal`](../../src/bartcore/chain.hpp),
+  [`subtractTreeFitsFromTotal`](../../src/bartcore/chain.hpp), [`forestTreeFits`](../../src/bartcore/chain.hpp)
+  and the dense branch of [`rebuildTotalFitsFromTrees`](../../src/bartcore/chain.hpp) (single-precision review,
+  F5, read at S0's tip 739fcd686). They run at setters, restores, the prior draw and warm starts.
 - **Kept or live trees.** Eight replay loops in chain.hpp
   ([`predictFromSavedSample`](../../src/bartcore/chain.hpp), [`predictFromCurrentTrees`](../../src/bartcore/chain.hpp),
   their `Multi` twins, the per-forest pair and [`predictVariance`](../../src/bartcore/chain.hpp)) and three Sampler
@@ -115,7 +124,8 @@ cells join S0's timing session; if that session has run without them when S7 sta
   tree.hpp, scan.hpp, src/misc or src/external. Its draw changes are opt-in ("shifting where it is selected"), so
   it need not join S7. It conflicts textually with S6 (Sampler's constructors) and S7 (chain.hpp, model.hpp);
   whichever lands second rebases. Its diff was read for files and for pnorm and `pgSeriesCoefficient`, not hunk by
-  hunk against S7 and S9; the builder of whichever lands second does that.
+  hunk against S7 and S9; the builder of whichever lands second does that. The latent-draw audit (D3) follows its
+  merge.
 - **float32-residual-fused-pass** (S0): chain.hpp, tree.hpp, combiner.hpp, facade.hpp, moments.c, rowpass.hpp.
   Every slice here but S1a, S10 and S12 waits for it.
 
@@ -135,6 +145,22 @@ Ruled by the maintainer (each changes what a user sees):
   the combined test fit's memory (1,000 draws, 10,000 test rows and 2 forests: 160 MB beside 80 MB), and one
   argument more. The alternatives were the combined fit only, with each forest's from `predict`, and one argument
   naming what to keep (`keepFits = c("train", "test", "forests")`).
+- **D2. The stored test-row leaf map, before 1.0-0 (S4b), ruled (dec-B990).** The engine keeps, per chain, each
+  test row's leaf in each tree, rebuilt when a tree changes, when the test rows are replaced and when a state is
+  restored, and the test fits are formed from it. It is scratch, derived from the trees and the test rows, so it
+  moves no draw. Built in landing E beside S4's block routing. The cost: 4 bytes a test row a tree a chain (80 MB
+  a chain at 100,000 test rows and 200 trees), its tests, and S4b's hours. The alternative was after 1.0-0, as this
+  plan first had it (C6).
+- **D3. The latent-draw audit, before 1.0-0 ([The latent-draw audit](#the-latent-draw-audit)), ruled
+  (dec-B989).** Once approximate-draws-s3, the exact part of approximate-draws, is on main, two independent
+  readers, one for design and one for speed on the machine, audit the latent-draw loops with timed prototypes, and
+  their findings come to the maintainer. The alternatives were a short reading after the merge, as this plan first
+  had it, and the audit now, over code the merge replaces.
+
+A call for the maintainer, small, from D2: whether the map's memory is stated where a user reads. Recommended: no
+switch and no help text, as the training rows' map, the same size a row, has neither; the hazard fit's memory
+projection, which warns before a fit runs out of memory, counts it (S4b). The alternative: one sentence in
+`bart`'s help under `x.test`, or a switch to drop the map. The builder brings it with the branch if not ruled first.
 
 Settled by the coordinator for this plan (2026-12-20), from the critique's questions:
 
@@ -143,12 +169,12 @@ Settled by the coordinator for this plan (2026-12-20), from the critique's quest
 - **Monotone leaves on the fold path.** If an R door reaches a fold with a monotone constraint, S6 enables it with a
   test; if none does, S6 builds no arm for it and says so. None does (S6).
 - **bench-sampler** runs once a landing, not once a slice.
-- **The stored test-row leaf map** stays after 1.0-0.
+- (The stored test-row leaf map was settled here as after 1.0-0; dec-B990 overturns that: D2.)
 
 Settled here, each with its alternative. C1 to C14 are the synthesis's implementation calls
 (scratch/abstraction-audit/synthesis/decisions.md, I1 to I14); four are changed (C2, C5, C11, C13), with the
-evidence. C15 and C16 move two items of the synthesis's slice outline; C17 and C18 are S12's; C19 to C22 come from
-the critique.
+evidence; C6 is overturned by D2. C15 and C16 move two items of the synthesis's slice outline; C17 and C18 are
+S12's; C19 to C22 come from the critique; C23 to C27 are S4b's and the audit's (amendment of 2026-12-21).
 
 - **C1 (I1). Values stay pure; every write is a consumer's; `LeafBanks` owns the bank count, and scoring in place
   uses it.** Alternative: a value that writes a second array as it is formed (the design lens's `ProductRolled`).
@@ -178,10 +204,11 @@ the critique.
   baseline `std::popcount` is a library call in every sparse read (machine lens), and nothing about it needs the
   release. The two loops end differently in form, so S2's permutation test runs the C function as an oracle on
   the commit before it is deleted. Alternative: keep the C function until after 1.0-0.
-- **C6 (I6). Test rows are routed by blocks through the row test, with no stored test-row leaf map.** Alternative: a
-  map of 4 bytes a test row a tree (13.9 against 25.8 ms on x86 at 100,000 and 100,000 rows), with state to keep
-  current through setters and restore. The map stays after 1.0-0 (settled above); it moves no draw, so deferring it
-  costs no reproducibility.
+- **C6 (I6), overturned by D2. Test rows are routed by blocks through the row test (S4), and a stored test-row leaf
+  map is kept as well (S4b).** I6 routed them without the map and left the map for after 1.0-0; the maintainer
+  ruled it in (dec-B990). The machine lens's prototype, one round: at 100,000 training and 100,000 test rows a
+  sweep takes 83.1 ms on x86 today, 25.8 with block routing and 13.9 with the map (arm64 101.0, 25.8 and 15.9;
+  13.3 with no test rows).
 - **C7 (I7). The AVX add file stays;** a portable batch is 20 percent slower at 1,000 elements and gcc does not
   vectorize the plain loop at -O2. **The SSE2 add file goes** (S8): it is the plain C file's source, unrolled by 4,
   compiled with a flag that is the x86-64 baseline; its one difference is that the plain file returns early on a
@@ -245,6 +272,32 @@ the critique.
   a sweep) are decided at S7's start:** folding them into the total-fit pass as a consumer is timed there and
   joins S7c if both machines gain 2 percent, since it moves draws; otherwise they stay in C, a pass a sweep
   against the trees' passes a tree. Alternative: decide after 1.0-0, which would move released draws.
+- **C23. A tree's test map is rebuilt when it is read, not when the tree changes:** each tree carries a stale mark,
+  and a sweep that records test fits rebuilds the marked trees' maps through S4's routing, with a combiner that
+  writes each row's leaf (the prototype's form, which re-routed only trees whose step was taken). Test fits are
+  formed only on recorded sweeps, so burn-in and thinned sweeps rebuild nothing. Alternatives: rebuild after each
+  accepted move, which does the work on sweeps that never read it; or re-route only the moved node's test rows,
+  which needs each leaf's list of test rows, a second partition to keep current.
+- **C24. Which sites mark the map, conservatively:** a step taken on tree t (any leaf kind, as the prototype
+  marks), and every site that rewrites tree t outside the moves (for constant leaves, the sites that call
+  [`rebuildLeafOf`](../../src/bartcore/chain.hpp) or set [`leafOfStale`](../../src/bartcore/chain.hpp); for linear
+  and gp leaves, the same sites, which have no training map), mark tree t's test map; `setTestPredictor` (all
+  columns or one), `setTestPredictorAndOffset`, `setData`, `setCutPoints`, a `setPredictor` that moves cut points,
+  `setState`, warm starts and a resized test set mark every tree; `setTestOffset` marks none. Some marks rebuild a
+  map that did not change (a training row moved, the tree did not), at the cost S4 alone pays for every tree on
+  every recorded sweep. Alternative: mark only where a tree's structure, a rule or the test codes change, which
+  rebuilds less and turns one missed site into a wrong test fit. The debug check of S4b catches a missed mark in
+  tests/cpp either way.
+- **C25. The single-precision review's F5 lands in S4b:** the four off-sweep sites that choose gathered or dense by
+  hand take S0's `treeFitByRow` and a consumer, and the test map adds its test-row twin, so a tree's fit at a set of
+  rows through a map is chosen in one place for training and test rows. Alternatives: S9's small fixes, which share
+  no code with it; or a board note after 1.0-0, which leaves the copies.
+- **C26. S4b's hours follow the plan's rule as the thread cutoffs do:** with no critique figure, the plan's own is
+  used (9 to 12, and 1 to 2 for F5). Alternative: the critique's 1.6 to 1.9 times for first estimates, 16 to 27.
+- **C27. Nothing waits for the latent-draw audit (D3).** Its findings ruled in become slices: a neutral one is a
+  landing of its own after the audit; one that moves draws joins S7 if ruled before S7's timings start, so draws
+  still move once, and otherwise lands alone with its own re-record. Alternative: hold S7 for the audit's rulings,
+  which puts approximate-draws-s3's merge and the audit on the critical path.
 
 ## Constraints
 
@@ -254,8 +307,8 @@ the critique.
 - Engine code stays R-agnostic, Doxygen in the LLVM house style; no intrinsics in src/bartcore; no development-build
   state objects are owed (compatibility is owed to 0.9-34 only).
 - Out of scope, after 1.0-0: forest set-up shared across forest kinds and one forest type for both kinds (dec-B764,
-  dec-B987); dec-B763 and dec-B767; a stored test-row leaf map; the refusals R7, R8 and the others of inventory.md that
-  are not among the eight; a monotone constraint on xbart's folds (no R door builds one, S6).
+  dec-B987); dec-B763 and dec-B767; the refusals R7, R8 and the others of inventory.md that are not among the
+  eight; a monotone constraint on xbart's folds (no R door builds one, S6).
 - Every user-visible message follows dec-B920 (plain words, base R's messages as the model).
 
 ## Order
@@ -266,17 +319,20 @@ the critique.
 | B | S11a bench-cells.R | gate-only | none | nothing (before C; it may land before A) | 5-8 |
 | C | S2 row test; S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | A, B | 23-38 |
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | C (S9's sparse timing) | 14-24 |
-| E | S4 replay and routing, then the thread cutoffs | engine | none | C | 16-23 |
+| E | S4 replay and routing; S4b test-row leaf map and F5; then the thread cutoffs | engine | none | C | 26-37 |
 | F | S5 several forests' test rows | engine, R surface | none | E | 10-14 |
 | G | host-neutral-engine, its own plan | engine | none | when ready | its plan's |
 | H | S1b per-column n.cuts; S6 store build and leaf chooser | engine (S1b R surface) | none | G; S0's D1 for single | 18-29 |
 | I | S7 the draw-moving landing; S11c cost table | engine, shifting | every fit, once | C, D, E (S4 alone) | 39-56 |
 | - | S1a survival sparse, multinomial subset | R surface | none | nothing; outside the engine queue | 3-5 |
 | - | S10 R per-call costs | R surface | none | with Order 45 | Order 45's |
+| - | the latent-draw audit (D3) | reading, no landing | none | approximate-draws-s3 on main | under 10, outside the totals |
 
 - Landings are serial in the order shown, except that F, G (with H after it) and I go in whichever order is ready
   first (S7 needs S4, not S5, and not host-neutral-engine), and approximate-draws-s3 lands between any two when
-  ready. The critical path is B, C, D, E, I, about 97 to 149 hours.
+  ready. The critical path is B, C, D, E, I, about 107 to 163 hours. The latent-draw audit reads main once
+  approximate-draws-s3 is merged, beside whatever landing is in progress, and nothing waits for it (C27); its timed
+  prototypes take the machines as a landing's bench does, so they are not run while one runs.
 - Within a landing the slices are built on one branch in slice order and merged once. S11b is written against S2's
   types and reviewed at the gate-only tier.
 - S12 is independent of every row slice; it rides in D to save a serial review and CI cycle (README, "Process by
@@ -482,8 +538,9 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   one-thread-mechanism) moves this site to a persistent C++ pool gated on a timing at the routing cutoff; S4 adds no
   thread mechanism of its own. Whichever lands second rebases; if one-thread-mechanism lands after S4, its timing is
   taken with S4's cheaper rows.
-- **Last step, the thread cutoffs (settled above).** Block routing makes a row 3 to 4 times cheaper, so the measured
-  defaults go stale. After the replay is in, benchmarks/R/constant-testfit-parallel-cutoff.R and
+- **Last step, the thread cutoffs (settled above).** Block routing makes a row 3 to 4 times cheaper, and S4b's map
+  leaves a recorded sweep only a gather and the re-routing of changed trees, so the measured defaults go stale. After
+  the replay and S4b are in, benchmarks/R/constant-testfit-parallel-cutoff.R and
   constant-predict-parallel-cutoff.R re-measure `testFitParallelCutoff` (65,536 today) and `predictParallelCutoff`
   (50,000) on both machines, and the measured values become the defaults, in every place a default is written
   (`dbartsControl`, the class prototype in R/A_class.R, `SamplerOptions`, `Sampler::predictParallelCutoff`, the
@@ -524,11 +581,70 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
   touches one-thread-mechanism's site. **Hours:** 12 to 15, and 2 to 3 for the cutoffs (critique 14 to 20 for the
   replay: the flat tests, function leaves and threads).
 
+### S4b. The test-row leaf map (D2, dec-B990), and F5
+
+Built on S4's branch in landing E, after the replay and before the thread cutoffs.
+
+- **States once:** where each test row is in each tree, per chain, beside the training rows' map: `testLeafOf`,
+  4-byte leaf numbers laid out as `leafOf` is (tree t's block at `t * nTest`), with one stale mark a tree (C23,
+  C24). Every tree a chain holds has one: each forest's of several (S5 then forms each forest's test fits from it),
+  each multinomial category's, the variance forest's. And a tree's fit at a set of rows through a map, chosen once
+  for training and test rows: S0's `treeFitByRow` and a test-row twin, each giving a `GatheredFit` over the map for
+  constant leaves and, for linear and gp leaves, the leaf's own per-row fit at the mapped leaf
+  (`fitForTestObservationForNode`, no routing). A variance tree's test factor is gathered from the same leaf values
+  S4's replay reads, and from S7b's table once that lands (C19).
+- **Test fits from it.** A sweep that records test fits rebuilds the marked trees' maps and gathers every tree's fit
+  into the forest's test total in tree order, as today's per-tree add does, so each test row takes the same
+  additions (products, for the variance forest) in the same order and the fits are bitwise today's.
+- **Rebuilt through S4.** A marked tree's map is rebuilt by S4's `routeRows` with a combiner, `RecordLeaf{map}`,
+  that writes the leaf of each row it is handed; S4b writes no routing loop. Threaded as S4 routes (each worker's
+  range of test rows, then the gather by the same ranges), so maps and fits are byte-identical at any thread count.
+- **F5 (C25).** [`addTreeFitsToTotal`](../../src/bartcore/chain.hpp),
+  [`subtractTreeFitsFromTotal`](../../src/bartcore/chain.hpp) and [`forestTreeFits`](../../src/bartcore/chain.hpp)
+  take `treeFitByRow` and a consumer (an add, a subtract, a store);
+  [`rebuildForestTotalFits`](../../src/bartcore/chain.hpp)'s four trees a pass take four `treeFitByRow` values, so
+  it serves every leaf kind and [`rebuildTotalFitsFromTrees`](../../src/bartcore/chain.hpp) loses its dense branch.
+  Each row takes the same operations in the same order, so no value moves.
+- **The hazard projection.** [`hazardFitBytes`](../../R/dbarts.R) counts the map: a held-out row takes 4 bytes
+  more a tree a chain, and its comment says so. It is the package's one memory projection; the help's call is
+  D2's note.
+- **Removes:** routing every test row through every tree at every recorded sweep (only marked trees route); the
+  constant leaves' per-tree test buffer (`currTestFits`) and its add, the gather writing into the total; F5's four
+  hand-made choices. About 150 engine lines in and 60 out (this plan's estimate).
+- **Tier:** engine. **Draws:** none; the map is scratch, derived from the trees and the test rows, never saved, so
+  the state format does not change; test fits bitwise. **RNG class:** neutral. **Memory:** 4 bytes a test row a tree
+  a chain, every forest's trees counted (80 MB a chain at 100,000 test rows and 200 trees, beside 800 MB a chain of
+  kept test fits at 1,000 draws).
+- **Gates:** the neutral battery. Draws and test fits bitwise against main on the reference build, with recorded
+  sweeps after each of: `setTestPredictor` with every column, with one column, to fewer and to more rows, to none
+  and back; `setTestPredictorAndOffset`; `setTestOffset`; `setData` with new test rows; `setCutPoints`; an accepted
+  and a refused `setPredictor`; `setState` from a state stored mid-run (restore) and a warm start; with burn-in and
+  `n.thin = 5`; one forest, several (re-run in F once S5 lands), multinomial, a variance forest; constant, linear
+  and gp leaves; 1, 2 and 4 threads above `testFitParallelCutoff`; test-row counts not a multiple of the block. A
+  tests/cpp debug-build check, beside [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp), that at the
+  end of each recorded sweep every unmarked tree's map equals a fresh routing, run over the same setter sequences.
+  tests/cpp pins that F5's four sites give main's bytes for constant and linear leaves. test-hazard-memory.R
+  with the new term.
+- **Bench**, against S4's commit: `test =` at 1,000 and 100,000 training and test rows, numeric and factor (target
+  at 100,000: x86 0.54, arm64 0.62, the prototype's 13.9 and 15.9 against 25.8 ms, one round; at 1,000 none
+  stated); named cells, which must not lose: `test =` with `n.thin = 10`, the cells without test rows (a mark a
+  taken step), and a loop of `setPredictor` calls on a linear-leaf sampler (F5's dense sites leave the vector add,
+  which C7 found faster than a portable loop at 1,000 elements; a loss goes to the reviewer). Peak memory at
+  100,000 test rows, 200 trees and 4 chains read against the expected 320 MB more.
+- **Mutants:** no mark on a taken birth; no mark on a change move; `setState` marking nothing; `setTestPredictor`
+  for one column marking nothing; `setCutPoints` marking nothing; the map kept at the old size after
+  `setTestPredictor` with fewer rows; the rebuild skipping the last partial block; a worker's range one row short;
+  the gather reading the training map at test rows; a linear leaf's test fit taken as its leaf value; F5's subtract
+  written as an add.
+- **Stacks on:** S4 (its routing and combiners). **Board:** closes test-row-leaf-map. **Hours:** 9 to 12 (storage and
+  the rebuild 1.5 to 2; the marks at every site 2 to 3; fits for every leaf and forest kind 1.5 to 2; threads 1;
+  tests 2 to 3; bench and the hazard projection 1), and 1 to 2 for F5 (C26).
+
 ### S5. Several forests' test rows
 
 - **The change, engine:** the multipliers' basis is carried at the test rows (set with the test predictors, read
   from the test data as `predict(fit, newdata)` reads it); the combiner blends each forest's raw test fits, which
-  S4's replay gives, as it blends the training fits, and keeps each forest's test fits per kept draw beside the
+  each forest's test map gives (S4b), as it blends the training fits, and keeps each forest's test fits per kept draw beside the
   combined ones. [`testFitsAreDefined`](../../src/bartcore/chain.hpp) and the R refusal of `test =` go; the
   sampler's `$predict` returns the combined fits where it now refuses.
 - **The change, R surface (D1, dec-B988):**
@@ -560,7 +676,7 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
 - **Mutants:** the training basis used at the test rows; every forest blended with forest 0's fits; the forests'
   test channels stored in swapped order; `keepForestFits = FALSE` dropping the training channel only;
   `keepTrainingFits = FALSE` leaving `forestFits` in place.
-- **Stacks on:** S4. **Board:** closes several-forests-test-rows (43.8), reshaped onto S4 (C10). **Hours:** 10 to 13
+- **Stacks on:** S4, S4b. **Board:** closes several-forests-test-rows (43.8), reshaped onto S4 (C10). **Hours:** 10 to 13
   (critique 9 to 14, before the switch was ruled; the ruling adds the switch and its combinations).
 
 ### S1b. Per-column n.cuts with several forests
@@ -655,7 +771,8 @@ withRowTest(data, rule, [&](auto goesRight) {        // two nodes: 0 left, 1 rig
   - the commit (`rebuildVarianceFactors`) installs the copy and rebuilds the map;
   - `setData` copies the table before the store resizes (today's `recoverVarianceParameters` step), and
     `refreshVarianceForest` merges and collapses on the copy, installs it and rebuilds the map;
-  - `setState` and warm starts install the table from the flattened trees, and the saved-tree flatten reads it.
+  - `setState` and warm starts install the table from the flattened trees, and the saved-tree flatten reads it;
+  - the variance trees' test map (S4b) gathers its factors from the table.
   An unoccupied bottom reads 1.0 when flattened, as today. No public route reaches one: the empty-leaf veto keeps
   live bottoms occupied, validate requires occupied bottoms, and `setState`, warm starts and `setData` merge or
   collapse empty ones (chain.hpp, `recoverVarianceLeafValues` and the assert in `refreshVarianceForest`). So the
@@ -772,7 +889,7 @@ Gate-only slices, reviewed at the R-surface tier.
 - A compile flag, `BARTCORE_PATH_COUNTERS`, set only by tests/cpp's cell target, turns `BARTCORE_COUNT_PATH(p)` into
   an increment of a per-path counter; in every other build it is empty. Paths: block partition, plain partition,
   score in place, score by reordering, combined pass, two passes, block routing, row-at-a-time routing, block
-  replay, flat replay a row at a time.
+  replay, flat replay a row at a time, test map gathered, test map rebuilt.
 - tests/cpp/test_cells.cpp, 10 sweeps of 5 trees at 300 rows a cell. The base grid is every cell of (dense, sparse)
   x (cut, missing left, missing right, factor of at most 63 levels, pooled factor) x (weighted, not) x (double,
   single) x (mean forest, with a variance forest) x (no test rows, test rows), 160 cells. Each further axis is
@@ -783,7 +900,9 @@ Gate-only slices, reviewed at the R-surface tier.
   each listed with its reason as a plain constraint. Cells refused at creation are counted as refused and skipped;
   their words are pinned by composition-matrix.R, not here. The list at landing C: sparse takes the plain partition
   (blocks measured slower on x86 while the rank read calls a library popcount); variance trees score by reordering
-  (until S7); test rows and predict route a row at a time (until S4). S4 and S7 each shrink it in their own landing;
+  (until S7); test rows and predict route a row at a time (until S4). From landing E, a cell with test rows also asserts that
+  the test map was gathered and that it was rebuilt for fewer trees than the sweeps' trees in all (a rebuild of every
+  tree every sweep is the fallback). S4 and S7 each shrink the list in their own landing;
   S5 and S6 turn refused cells into running ones. Of dec-B985's eight gaps, the grid reaches 1 (rule), 3 (model kind
   with test rows), 4 (predict, live), 5 (model kind with sparse), 6 (factory with single) and 7 (uneven cuts); 2 and
   8 are R-side and are composition-matrix.R's cells.
@@ -816,15 +935,31 @@ Gate-only slices, reviewed at the R-surface tier.
 - **Hours:** S11a 4 to 6, S11b 5 to 7 (critique 12 to 20 for both, with the added axes), S11c 3 to 4 (critique 4 to
   6: callgrind toggles in a container job, bounds with reasons).
 
+## The latent-draw audit
+
+D3 (dec-B989). Neither lens of the abstraction audit read closely the step that draws the latent values of probit,
+logistic, multinomial, ordinal and negative binomial fits, which approximate-draws-s3 rewrites (three new engine
+files, pgdraw.hpp, pgrows.hpp and pgstep.hpp, about 1,170 lines).
+
+- **When:** once approximate-draws-s3 is on main, at any point in the landing order, before 1.0-0. It is reading
+  and prototypes, not a landing, so the engine queue does not stop for it; its timed prototypes are not run while a
+  landing's bench runs.
+- **What:** two independent readers, as the tree code had: one for design and abstraction, one for speed on the
+  machine, each with timed prototypes (x86 and arm64), over the latent-draw loops as main then has them. They take
+  as given what this plan already changes there (S12's pnorm, S7c's A9, S9's arm 6) and the design lens's one
+  latent finding (five loops that write the same membership by hand), and say whether the rewrite already gives
+  those five one shared write.
+- **Its outcome:** the findings go to the maintainer, not the board. This plan waits on nothing from it unless a
+  finding is ruled in; then C27 places it (a neutral finding a landing of its own, a draw-moving one into S7 if ruled
+  before S7's timings start).
+- **Cost:** under 10 agent hours (dec-B989's figure), outside [Totals](#totals).
+
 ## After 1.0-0
 
 - Forest settings shared across forest kinds (W2) as the first half of dec-B764's shared base; then one forest type
   for both kinds, retiring the variance forest's twinned functions in chain.hpp.
 - dec-B763, then dec-B767; S4 and S6 have cleared their way.
-- A stored test-row leaf map (C6), which stays after 1.0-0: it moves no draw, so deferring it costs no
-  reproducibility; taken up only if `test =` stays a hot path after S4.
 - A monotone constraint on xbart's folds, if wanted (S6: no R door builds one today).
-- A short reading of the latent loops after approximate-draws-s3 lands, which rewrites them (synthesis Q5).
 
 ## Verification
 
@@ -870,6 +1005,8 @@ the order and the budget.
 | S3 | engine | 4-5 | 4-6 | 4-6 |
 | S9 | engine | 4-6 | 6-10 | 6-10 |
 | S4 | engine | 12-15 | 14-20 | 14-20 |
+| S4b test-row leaf map | engine | 9-12 | - | 9-12 |
+| F5's four sites (in S4b) | engine | 1-2 | - | 1-2 |
 | thread cutoffs (end of S4) | engine | 2-3 | - | 2-3 |
 | S5 | engine, R surface | 10-13 (with dec-B988's switch) | 9-14 | 10-14 |
 | S1b | R surface | 2-3 | 6-9 for S1a and S1b | 3-4 |
@@ -877,9 +1014,10 @@ the order and the budget.
 | S7 (a to c; d about 6 more if it joins) | engine, shifting | 28-38 | 35-50 | 35-50 |
 | S11c | gate-only | 3-4 | 4-6 | 4-6 |
 | S1a | R surface | 2-3 | (with S1b) | 3-5 |
-| total | | 102-141 | 124-194 | 128-197 |
-| reviews | | about 25 | 30-40 | 30-40 |
+| total | | 112-155 | 124-194 | 138-211 |
+| reviews | | about 26 | 30-40 | 31-42 |
 
-Reviews: one engine review a landing (C, D, E, F, H, I) at 3 to 5 hours with its fix round, and sonnet reviews for
-B, S1a and S1b. S0's review and timing are its own plan's; S10 is counted under Order 45; waiting for the x86 box's
+Reviews: one engine review a landing (C, D, E, F, H, I) at 3 to 5 hours with its fix round, E's 1 to 2 more for
+S4b's state and setters, and sonnet reviews for B, S1a and S1b. The critique's column predates S4b and F5 (C26);
+the latent-draw audit is outside these totals. S0's review and timing are its own plan's; S10 is counted under Order 45; waiting for the x86 box's
 lock is not counted.
