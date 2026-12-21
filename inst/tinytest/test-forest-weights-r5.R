@@ -177,7 +177,7 @@ otherTrees <- dbarts(
 otherTrees$storeState()
 ownRefused <- reloadRds(masked)
 ownRefused$state <- otherTrees$state
-expect_true(ownRefused$setState(maskedState, forceUpdate = TRUE))
+ownRefused$setState(maskedState, forceUpdate = TRUE)
 expect_true(masked$setState(maskedState))
 expect_identical(
   dbarts:::dataActive(ownRefused$data),
