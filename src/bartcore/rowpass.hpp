@@ -233,6 +233,9 @@ withRowWeights(const double* weights, Body&& body) {
   return body(RowWeights<LeafSum::weightAndResponse>{weights});
 }
 
+template <LeafSum kind>
+class LeafRuns;
+
 /// The sums of each node of a tree that a kind takes, each kept in four banks
 /// by the lane a row falls in: with a single accumulator every add would wait
 /// for the last.
@@ -303,27 +306,118 @@ private:
 
   std::vector<Slot> slots_;
   std::size_t numNodes_ = 0;
+
+  friend class LeafRuns<kind>;
 };
 
-/// Adds a row's value to the sums of the node it falls in, in the bank of its
-/// lane.
+/// A pass's sums gathered into LeafBanks with each lane's run of rows in one
+/// node carried in a register: the lane writes the run to the node's slot as
+/// it leaves the node, so no add waits on a store of its own lane. The adds
+/// and their order are the banks', and so are the bits.
+///
+/// Made after the banks' reset; the banks hold the sums once finish() has
+/// written the runs still open.
 template <LeafSum kind>
+class LeafRuns {
+public:
+  static constexpr std::size_t count = LeafBanks<kind>::count;
+
+  explicit LeafRuns(LeafBanks<kind>& banks)
+    : slots_(banks.slots_.data()), numNodes_(banks.numNodes_) {}
+
+  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
+                                  double response)
+    requires(kind == LeafSum::response)
+  {
+    // The node's slot is read before the run is written: a lane that stays
+    // in its node does not wait on that store, whose value it does not use.
+    Slot* const slots = slots_ + bank * numNodes_;
+    const double held = slots[node].response;
+    slots[node_[bank]].response = run_[bank].response;
+    run_[bank].response =
+      (node == node_[bank] ? run_[bank].response : held) + response;
+    node_[bank] = node;
+  }
+
+  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
+                                  double weightedResponse, double weight)
+    requires(kind == LeafSum::weightAndResponse)
+  {
+    Slot* const slots = slots_ + bank * numNodes_;
+    const Slot held = slots[node];
+    slots[node_[bank]] = run_[bank];
+    const bool stays = node == node_[bank];
+    run_[bank].response =
+      (stays ? run_[bank].response : held.response) + weightedResponse;
+    run_[bank].weight = (stays ? run_[bank].weight : held.weight) + weight;
+    node_[bank] = node;
+  }
+
+  /// Writes each lane's open run to its node's slot.
+  void finish() {
+    for (std::size_t bank = 0; bank < count; ++bank)
+      slots_[bank * numNodes_ + node_[bank]] = run_[bank];
+  }
+
+private:
+  using Slot = typename LeafBanks<kind>::Slot;
+
+  Slot* slots_;
+  std::size_t numNodes_;
+  // Each lane starts in node 0 with an empty run: until the lane leaves it,
+  // writing the run to node 0's slot writes the zero already there.
+  std::array<std::size_t, count> node_{};
+  std::array<Slot, count> run_{};
+};
+
+/// Whether the combined pass gathers a kind of sum in LeafRuns rather than
+/// straight into its banks: the one place a platform chooses. On arm64 an add
+/// into a node's bank waits on the store of the last add into it, a batch
+/// earlier, wherever rows run in one node, as most rows of a small tree do;
+/// carried in a register, the unweighted sums do not wait. Weighted, the two
+/// runs a lane cost more than the wait, and on x86 the wait is not what limits
+/// the pass.
+template <LeafSum kind>
+inline constexpr bool gathersInRuns =
+#if defined(__aarch64__)
+  kind == LeafSum::response;
+#else
+  false;
+#endif
+
+/// Calls pass with where a kind of sum is gathered, LeafRuns over banks if
+/// inRuns or banks itself, and leaves every row's value in banks.
+template <LeafSum kind, bool inRuns = gathersInRuns<kind>, typename Pass>
+BARTCORE_ALWAYS_INLINE inline void gatherInBanks(LeafBanks<kind>& banks,
+                                                 const Pass& pass) {
+  if constexpr (inRuns) {
+    LeafRuns<kind> runs(banks);
+    pass(runs);
+    runs.finish();
+  } else {
+    pass(banks);
+  }
+}
+
+/// Adds a row's value to the sums of the node it falls in, in the bank of its
+/// lane: Sums is LeafBanks or LeafRuns.
+template <LeafSum kind, typename Sums = LeafBanks<kind>>
 struct AddToLeaf {
-  static constexpr std::size_t batch = LeafBanks<kind>::count;
+  static constexpr std::size_t batch = Sums::count;
 
   const std::uint32_t* leafOf;
   [[no_unique_address]] RowWeights<kind> weights;
-  LeafBanks<kind>& banks;
+  Sums& sums;
 
   BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
                                          double value) const {
     const std::size_t node = leafOf[i];
     if constexpr (kind == LeafSum::response) {
-      banks.add(lane, node, value);
+      sums.add(lane, node, value);
     } else {
       // read once: the compiler has to allow that the sums overwrite it
       const double w = weights[i];
-      banks.add(lane, node, w * value, w);
+      sums.add(lane, node, w * value, w);
     }
   }
 };

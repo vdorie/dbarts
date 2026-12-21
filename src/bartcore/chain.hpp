@@ -8668,9 +8668,12 @@ private:
     // The gather this replaces walked the tree's whole index array, which
     // the move phase then partitions; warm it here, or that phase pays the
     // misses.
-    rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
-             StoreRow{forest.treeY.data()},
-             AddToLeaf<kind>{leafOf, weights, banks});
+    gatherInBanks(banks, [&](auto& sums) BARTCORE_ALWAYS_INLINE {
+      rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
+               StoreRow{forest.treeY.data()},
+               AddToLeaf<kind, std::remove_reference_t<decltype(sums)>>{
+                 leafOf, weights, sums});
+    });
 
     tree.bottomScratch.clear();
     tree.fillBottom(0, tree.bottomScratch);

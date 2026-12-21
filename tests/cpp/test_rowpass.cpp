@@ -104,12 +104,28 @@ void testValues(std::size_t n, const char* type) {
   overFit("dense", DenseFit{fits.data()}, DenseFit{previousFits.data()});
 }
 
+/// Gives rows runs in one node, of 1 to 12 rows, over nodes 0, 1, 3 and 5:
+/// node 0 is where a lane's run starts.
+void runLeaves(std::vector<std::uint32_t>& leafOf) {
+  for (std::size_t i = 0; i < leafOf.size(); ) {
+    const std::uint32_t node =
+      runif01() < 0.25 ? 0u : 1u + 2u * static_cast<std::uint32_t>(3.0 * runif01());
+    const std::size_t end =
+      std::min(leafOf.size(), i + 1 + static_cast<std::size_t>(12.0 * runif01()));
+    for ( ; i < end; ++i) leafOf[i] = node;
+  }
+}
+
 /// The sums by node of the stored values, weighted and not, beside the store
-/// and the warm-up, as a sweep takes them.
-template <typename Stored>
-void testLeafSums(std::size_t n, const char* type) {
+/// and the warm-up, as a sweep takes them: gathered straight into the banks or
+/// in runs, over leaves drawn row by row or in runs.
+template <typename Stored, bool inRuns>
+void testLeafSums(std::size_t n, bool leavesInRuns, const char* type) {
   char what[160];
   Rows<Stored> rows(n);
+  if (leavesInRuns) runLeaves(rows.leafOf);
+  const char* form = inRuns ? "runs" : "banks";
+  const char* leaves = leavesInRuns ? "leaves in runs" : "leaves by row";
   std::vector<index_t> order(n);
   std::vector<double> values(n), products(n);
   for (std::size_t i = 0; i < n; ++i) {
@@ -127,25 +143,31 @@ void testLeafSums(std::size_t n, const char* type) {
     bool same = true;
     for (std::size_t j = 0; j < numNodes; ++j)
       same &= total(j) == sumByBank(terms, rows.leafOf, j);
-    std::snprintf(what, sizeof what, "%s, n = %zu: %s by node", type, n, of);
+    std::snprintf(what, sizeof what, "%s, %s, %s, n = %zu: %s by node", type,
+                  form, leaves, n, of);
     check(same, what);
   };
 
   std::vector<Stored> out(n);
   response.reset(numNodes);
-  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
-                     AddToLeaf<LeafSum::response>{rows.leafOf.data(), {},
-                                                  response});
+  gatherInBanks<LeafSum::response, inRuns>(response, [&](auto& sums) {
+    forEachRow<Stored>(
+      n, value, WarmRows{order.data()}, StoreRow{out.data()},
+      AddToLeaf<LeafSum::response, std::remove_reference_t<decltype(sums)>>{
+        rows.leafOf.data(), {}, sums});
+  });
   expectSums([&](std::size_t j) { return response.response(j); }, values,
              "sum z");
 
   weighted.reset(numNodes);
-  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
-                     AddToLeaf<LeafSum::weightAndResponse>{
-                       rows.leafOf.data(),
-                       RowWeights<LeafSum::weightAndResponse>{
-                         rows.weights.data()},
-                       weighted});
+  gatherInBanks<LeafSum::weightAndResponse, inRuns>(weighted, [&](auto& sums) {
+    forEachRow<Stored>(
+      n, value, WarmRows{order.data()}, StoreRow{out.data()},
+      AddToLeaf<LeafSum::weightAndResponse,
+                std::remove_reference_t<decltype(sums)>>{
+        rows.leafOf.data(),
+        RowWeights<LeafSum::weightAndResponse>{rows.weights.data()}, sums});
+  });
   expectSums([&](std::size_t j) { return weighted.response(j); }, products,
              "sum w z");
   expectSums([&](std::size_t j) { return weighted.weight(j); }, rows.weights,
@@ -154,8 +176,8 @@ void testLeafSums(std::size_t n, const char* type) {
   bool stored = true;
   for (std::size_t i = 0; i < n; ++i)
     stored &= static_cast<double>(out[i]) == values[i];
-  std::snprintf(what, sizeof what, "%s, n = %zu: the rows stored beside the "
-                "sums", type, n);
+  std::snprintf(what, sizeof what, "%s, %s, %s, n = %zu: the rows stored "
+                "beside the sums", type, form, leaves, n);
   check(stored, what);
 }
 
@@ -416,8 +438,12 @@ void runRowPassTests() {
                         1001u, 1002u, 1003u, 1004u}) {
     testValues<double>(n, "double");
     testValues<float>(n, "float");
-    testLeafSums<double>(n, "double");
-    testLeafSums<float>(n, "float");
+    for (bool leavesInRuns : {false, true}) {
+      testLeafSums<double, false>(n, leavesInRuns, "double");
+      testLeafSums<float, false>(n, leavesInRuns, "float");
+      testLeafSums<double, true>(n, leavesInRuns, "double");
+      testLeafSums<float, true>(n, leavesInRuns, "float");
+    }
     testSumRows<double>(n, "double");
     testSumRows<float>(n, "float");
     testCalls<1, double>(n, "double");
