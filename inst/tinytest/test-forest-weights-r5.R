@@ -2,8 +2,10 @@
 # test-forest-weights.R already pins end to end. Not re-pinned here: the
 # capability probe, the sigma degrees of freedom, and the substituted-response
 # invariance of excluded rows. Covered here instead: the 1-based boundary
-# conversion at resolveForestIndex, the mirror-and-reapply field at all THREE
-# re-creation sites (getPointer, setState, and copy), that the channel never
+# conversion at resolveForestIndex, the weights the data hold as a column and
+# put back at all THREE re-creation sites (getPointer, setState, and copy),
+# that they reach every forest of two, the mask put back by setState's second
+# rebuild when the sampler's own state does not install, that the channel never
 # moves the reported mean, and the two refusals reachable through the public
 # route (a multinomial engine is never reachable this way - see
 # test-active-rows-pins.R for its internal-route pin, which this does not
@@ -156,16 +158,38 @@ expect_false(identical(
   stateMirrorOff$run(0L, 1L)$train
 ))
 
-# site 3: $copy(), which builds the dupe through a plain $new + $setState
-# that on its own would reapply the dupe's still-empty column.
-# A copy's dupe is always a FRESH pointer (state round trips restore tree
-# structure, sigma, and the like, never a chain's rng stream position -
-# see inst/common/stateContinuation.R - so a copy's continuation is not
-# comparable to the live original's own continuation regardless of forest
-# weights). The comparable pair is instead two sources sharing the SAME
-# donor state and differing only in the weight's column, each then copied: both
-# dupes are equally fresh pointers, so the only remaining difference is
-# whichever weight $copy() reapplied
+# site 2, its second rebuild: setState on a sampler whose engine is gone and
+# whose own stored state does not install builds the engine again before the
+# state handed in goes in, and that engine takes the mask too. Its run is the
+# live sampler's after the same setState
+mask <- replace(rep(1, n), 1:10, 0)
+masked <- dbarts(x, y, control = seededControlForestWeightsR5(), n.trees = 30L)
+masked$setActiveRows(mask)
+invisible(masked$run(0L, 3L))
+masked$storeState()
+maskedState <- masked$state
+otherTrees <- dbarts(
+  x,
+  y,
+  control = seededControlForestWeightsR5(),
+  n.trees = 7L
+)
+otherTrees$storeState()
+ownRefused <- reloadRds(masked)
+ownRefused$state <- otherTrees$state
+expect_true(ownRefused$setState(maskedState, forceUpdate = TRUE))
+expect_true(masked$setState(maskedState))
+expect_identical(
+  dbarts:::dataActive(ownRefused$data),
+  dbarts:::dataActive(masked$data)
+)
+expect_equal(ownRefused$run(0L, 2L)$train, masked$run(0L, 2L)$train)
+
+# site 3: $copy(), which builds the dupe's engine on the original's data, takes
+# the original's columns and puts the weights into that engine ahead of the
+# state. The pair is two sources sharing the SAME donor state and differing
+# only in the weight's column, each then copied, so the only difference left
+# between the dupes is the weight $copy() put back
 donor <- buildWeighted()
 origOn <- build()
 origOn$setState(donor$state)
@@ -182,6 +206,22 @@ expect_false(identical(
   dupeOn$run(0L, 1L)$train,
   dupeOff$run(0L, 1L)$train
 ))
+
+# every forest's weights are put back, not only the last forest's: weights on
+# forest 1 of 2 carried by a copy and by a reload, each of which continues as
+# the original does
+for (how in c("copy", "reload")) {
+  original <- build()
+  original$setForestWeights(1L, wt)
+  invisible(original$run(0L, 3L))
+  original$storeState()
+  carried <- if (how == "copy") original$copy() else reloadRds(original)
+  expect_equal(
+    carried$run(0L, 2L)$train,
+    original$run(0L, 2L)$train,
+    info = paste("forest 1's weights through a", how)
+  )
+}
 
 # --- the channel is a leaf-conditional precision, never a multiplier on
 # the reported location - with s = 0 on every row of the treatment forest,

@@ -168,9 +168,9 @@ expect_true(all(masked$getLatents()[-(1:5)] != held[-(1:5)]))
 # --- what a count may be, on both conduits ---------------------------------
 pinned <- logisticSamplerWeightSwap(w2)
 pinned$setWeights(w2 + 0.5)
-expect_identical(pinned$data@weights, w2 + 0.5)
+expect_identical(dbarts:::dataWeights(pinned$data), w2 + 0.5)
 pinned$setData(dbartsData(x, y, weights = w2 + 0.25))
-expect_identical(pinned$data@weights, w2 + 0.25)
+expect_identical(dbarts:::dataWeights(pinned$data), w2 + 0.25)
 pinned$setWeights(w2)
 # a negative count is caught R-side first, on the rule every family shares
 expect_error(pinned$setWeights(replace(w2, 1L, -1)), "must all be non-negative")
