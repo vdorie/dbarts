@@ -2285,6 +2285,18 @@ trio bitwise against the renamed baselines, 57 of 57, 19 of 19 and 11 of 11 iden
 check-rc-codoc, check-win-drift, check-lint-rule, check-doc-freshness and verify-anchors. The records commit after
 cfcd67805 changes only docs/; doc freshness passes on it.
 
+The pull request's R-CMD-check failed on every x86 job: test-sweep-check.R stopped where a natural case it expects
+to stop ran to the end. The cause was the test, not the engine: its leaf-value cases at an offset of 1e154, and the
+logistic ones under k's default prior, stop only on some seeds, on main as on the branch (on x86, probit at 1e154 ran
+to the end on 33 of 360 seeds on each; the file's block of natural cases, run under seeds 1 to
+60, aborted on 6 seeds on x86 on main and on the branch, and on 5 on arm64). 03267df65 takes offsets of 1e155 and
+1e300 and gives the logistic fits a k prior of scale 1e-160; each new case stopped on 300 of 300 seeds on x86 and on
+arm64, and a case that does not stop now fails its expectation instead of aborting the file. No draw moves; src/ is
+unchanged. Gates at 03267df65: the full suite once on x86 under Ubuntu 24.04 (50,387 assertions) and under Ubuntu
+26.04 with CI's gcc 15.2 (50,379), and on arm64 on the reference build with the four snapshot files (50,381), each
+with 0 failures; tests/cpp on arm64, plain and under ASan and UBSan. CI on the pull request is the R CMD check
+gate.
+
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
 latent-loops-audit (dec-B989).
