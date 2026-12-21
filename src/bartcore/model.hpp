@@ -5746,11 +5746,13 @@ public:
   virtual const double* latents() const { return nullptr; }
 
   /// The per-row draw of a family whose latents are Polya-Gamma: its counts,
-  /// method and test setting; null for every other family.
+  /// method and test setting; null for every other family. A family that
+  /// overrides it overrides polyaGammaShape() too.
   virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
   virtual const PolyaGammaRows* polyaGammaRows() const { return nullptr; }
-  /// Row \p i's Polya-Gamma shape, asked only of a family with
-  /// polyaGammaRows().
+  /// Row \p i's Polya-Gamma shape, asked only of a family whose
+  /// polyaGammaRows() is not null: the default is never read. It is not pure,
+  /// so the families without Polya-Gamma latents need not state it.
   virtual double polyaGammaShape(std::size_t /*i*/) const { return 0.0; }
 
   /// Whether \p latents, \p numObservations stored values, is a block this
@@ -7214,6 +7216,14 @@ public:
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
   }
+  /// Row i's Polya-Gamma shape: its weight, times its trials on a binomial
+  /// response.
+  double polyaGammaShape(std::size_t i) const override {
+    if (trials_ == nullptr) return weights_ != nullptr ? weights_[i] : 1.0;
+    double shape = trials_[i];
+    if (weights_ != nullptr) shape *= weights_[i];
+    return shape;
+  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -7289,15 +7299,6 @@ private:
   /// throughout when none leaves a row out.
   bool isActive(std::size_t i) const {
     return rowsIn_.empty() || rowsIn_[i] != 0.0;
-  }
-
-  /// Row i's Polya-Gamma shape: its weight, times its trials on a binomial
-  /// response.
-  double polyaGammaShape(std::size_t i) const override {
-    if (trials_ == nullptr) return weights_ != nullptr ? weights_[i] : 1.0;
-    double shape = trials_[i];
-    if (weights_ != nullptr) shape *= weights_[i];
-    return shape;
   }
 
   /// w (y - n / 2), n = 1 on a binary response. A row of count 0, out of
@@ -8569,6 +8570,12 @@ public:
   const PolyaGammaRows* polyaGammaRows() const override {
     return &polyaGammaRows_;
   }
+  /// Row i's Polya-Gamma shape at the r in force: w_i (y_i + r).
+  double polyaGammaShape(std::size_t i) const override {
+    double shape = y_[i] + r_;
+    if (weights_ != nullptr) shape *= weights_[i];
+    return shape;
+  }
   bool canHoldLatents(const double* latents,
                       std::size_t numObservations) const override {
     return allPositiveAndFinite(latents, numObservations);
@@ -8756,13 +8763,6 @@ private:
     if (rowsIn_.empty()) return;
     for (std::size_t i = 0; i < numObservations_; ++i)
       composite_[i] = rowsIn_[i] * omega_[i];
-  }
-
-  /// Row i's Polya-Gamma shape at the r in force: w_i (y_i + r).
-  double polyaGammaShape(std::size_t i) const override {
-    double shape = y_[i] + r_;
-    if (weights_ != nullptr) shape *= weights_[i];
-    return shape;
   }
 
   /// kappa_i = w_i (y_i - r)/2, the copies' sum. A row of count 0, out of

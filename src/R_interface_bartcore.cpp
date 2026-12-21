@@ -4051,6 +4051,12 @@ void refuseCountOverCap(const char* caller, const char* family,
            family, what, bartcore::maximumCount, reason);
 }
 
+void refuseCountOverCapAs(const char* caller, const char* family,
+                          const char* what, const char* other) {
+  Rf_error("%s: family \"%s\" requires %s no larger than %.0f, as %s does",
+           caller, family, what, bartcore::maximumCount, other);
+}
+
 void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, size_t numObservations,
                                  double shape, bool drawsShape) {
@@ -10214,24 +10220,31 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
 }
 
 // The count bound a sampler holds its logistic weights, nbinom counts and a
-// fixed shape to, stated for the helpers too, each for \p reason: the
-// drawing one's draws cost what a sampler's do, and the other takes what it
-// draws. It runs ahead of validateResponseSupport, whose reason for the same
-// bound on the counts is a histogram only a sampler builds.
+// fixed shape to, stated for the helpers too: dbartsDrawLatents, whose draws
+// cost what a sampler's do, gives that reason, and dbartsWorkingResponse,
+// which takes what dbartsDrawLatents takes, is held to its bound. It runs
+// ahead of validateResponseSupport, whose reason for the same bound on the
+// counts is a histogram only a sampler builds.
 static void refuseAugmentationCountsOverCap(
     AugmentationDistribution distribution, const AugmentationInputs& in,
-    const char* caller, const char* reason) {
+    bool drawing) {
+  auto refuse = [drawing](const char* family, const char* what) {
+    if (drawing)
+      bartcore_bridge::refuseCountOverCap(
+        "dbartsDrawLatents", family, what,
+        "the time a row's latent takes to draw grows with it");
+    bartcore_bridge::refuseCountOverCapAs("dbartsWorkingResponse", family,
+                                          what, "dbartsDrawLatents");
+  };
   const double* counts =
     distribution == AugmentationDistribution::nbinom ? in.y : NULL;
   for (size_t i = 0; i < in.numObservations; ++i) {
     if (in.weights != NULL && in.weights[i] > bartcore::maximumCount)
-      bartcore_bridge::refuseCountOverCap(caller, "logistic", "'weights'",
-                                          reason);
+      refuse("logistic", "'weights'");
     if (counts != NULL && counts[i] > bartcore::maximumCount)
-      bartcore_bridge::refuseCountOverCap(caller, "nbinom", "counts", reason);
+      refuse("nbinom", "counts");
   }
-  if (in.shape > bartcore::maximumCount)
-    bartcore_bridge::refuseCountOverCap(caller, "nbinom", "'shape'", reason);
+  if (in.shape > bartcore::maximumCount) refuse("nbinom", "'shape'");
 }
 
 // R/augmentation.R has validated every length, every family's applicable
@@ -10247,9 +10260,7 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
     augmentationInputs(fitExpr, yExpr, weightsExpr, offsetExpr,
                        ordinalThresholdsExpr, sigmaExpr, shapeExpr,
                        dfExpr);
-  refuseAugmentationCountsOverCap(
-    distribution, in, "dbartsDrawLatents",
-    "the time a row's latent takes to draw grows with it");
+  refuseAugmentationCountsOverCap(distribution, in, true);
   validateResponseSupport(supportFamily(distribution),
                           in.numOrdinalThresholds + 1, in.y,
                           in.numObservations, "dbartsDrawLatents");
@@ -10275,8 +10286,7 @@ SEXP bartcore_workingResponse(SEXP familyExpr, SEXP latentExpr, SEXP yExpr,
   AugmentationInputs in =
     augmentationInputs(latentExpr, yExpr, weightsExpr, offsetExpr, R_NilValue,
                        R_NilValue, shapeExpr, R_NilValue);
-  refuseAugmentationCountsOverCap(distribution, in, "dbartsWorkingResponse",
-                                  "it takes the counts dbartsDrawLatents takes");
+  refuseAugmentationCountsOverCap(distribution, in, false);
   // the ordinal working response is the latent less the offset, so y never
   // enters it and there is no category count here to state its support against
   if (distribution != AugmentationDistribution::ordinal)

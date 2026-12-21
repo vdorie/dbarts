@@ -721,6 +721,10 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
 /// than 1000000; <reason>".
 [[noreturn]] void refuseCountOverCap(const char* caller, const char* family,
                                      const char* what, const char* reason);
+/// refuseCountOverCap for a caller held to the bound of \p other, which
+/// states the reason: "...no larger than 1000000, as <other> does".
+[[noreturn]] void refuseCountOverCapAs(const char* caller, const char* family,
+                                       const char* what, const char* other);
 
 /// Errors where a row of count w > 1 would draw more than
 /// bartcore::maximumCount Polya-Gamma units per sweep: w (y + r) on nbinom,

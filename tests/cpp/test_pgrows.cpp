@@ -1674,9 +1674,10 @@ void testFreshAfterChange() {
 
 /// A sampler built from a state goes on as the stored one: \p original,
 /// changed between sweeps or not, against a new sampler holding its state,
-/// over sweeps at counts of 1,000. Each sweep steps the same number of rows and
-/// the fits agree but for rounding, at either setting, a row marked when the
-/// state was read drawn fresh in both. A state whose trees the install has to
+/// over sweeps at counts of 1,000, and at mixed counts where only the last row,
+/// or every row but the first, is past the step's floor. Each sweep steps the
+/// same number of rows and the fits agree but for rounding, at either setting,
+/// a row marked when the state was read drawn fresh in both. A state whose trees the install has to
 /// move counts as a change, and so does a change to the new sampler before its
 /// first sweep, but not where the stored one had not swept.
 void testStoredHistory() {
@@ -1727,6 +1728,46 @@ void testStoredHistory() {
            "rows the stored one steps").c_str());
     check(agree, ("pgrows: " + name + ", its fits are the stored one's but "
                   "for rounding").c_str());
+    ext_rng_destroy(rng);
+    ext_rng_destroy(newRng);
+  }
+
+  // mixed shapes, only the last row past the step's floor or every row but the
+  // first, the setting off: the moved row is past the floor, the state lists
+  // it, and a new sampler holding the state steps what the stored one steps
+  for (const bool lastOnly : {true, false}) {
+    std::vector<double> mixed(samplerN, lastOnly ? 1.0 : 1000.0);
+    mixed[lastOnly ? samplerN - 1 : 0] = lastOnly ? 1000.0 : 1.0;
+    const std::size_t row = lastOnly ? samplerN - 1 : 5;
+    std::vector<double> mixedMoved = mixed;
+    mixedMoved[row] += 1.0;
+    auto original = balancedLogistic(data, mixed, rng, 226u);
+    original->setFreshLatentsAfterChange(false);
+    original->run(3, 0, results);
+    original->setWeights(mixedMoved.data());
+    SamplerStateData state;
+    original->getState(state);
+    auto copy = balancedLogistic(data, mixedMoved, newRng, 227u);
+    copy->setFreshLatentsAfterChange(false);
+    check(copy->setState(state, nullptr), "pgrows: the state in");
+    bool agree = true;
+    std::vector<std::uint64_t> steps, copySteps;
+    for (int sweep = 0; sweep < 3; ++sweep) {
+      steps.push_back(stepsPerSweep(*original, 1)[0]);
+      copySteps.push_back(stepsPerSweep(*copy, 1)[0]);
+      const auto& fits = TestPeer::totalFitsInForest(original->chain(0), 0);
+      const auto& copyFits = TestPeer::totalFitsInForest(copy->chain(0), 0);
+      for (std::size_t i = 0; i < samplerN; ++i)
+        agree = agree && std::fabs(fits[i] - copyFits[i]) < 1e-9;
+    }
+    const std::string name(lastOnly ? "only the last row" : "all but the first");
+    check(state.chains[0].markedRows == std::vector<std::size_t>{row},
+          ("pgrows: " + name + " past the floor, the state lists the moved row")
+            .c_str());
+    check(steps == copySteps && agree,
+          ("pgrows: " + name + " past the floor, a new sampler holding the "
+           "state steps and fits as the stored one")
+            .c_str());
     ext_rng_destroy(rng);
     ext_rng_destroy(newRng);
   }
