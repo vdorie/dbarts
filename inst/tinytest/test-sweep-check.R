@@ -60,7 +60,15 @@ natural <- list(
     verbose = FALSE
   ))
 )
-for (offset in c(1e154, 1e300)) {
+# leaf values that are finite but whose squares, summed for k's draw,
+# overflow: offsets just past the square root of the largest double and far
+# past it. Each case stops on every seed. A probit latent at a row whose
+# response is 0 lies below 0, so the first sweep's leaves take about the
+# offset. A logistic latent at such log-odds carries little weight: under k's
+# default prior its leaves grow only as k shrinks, so when the fit stops
+# depends on the seed; a very small scale in k's prior gives them that size by
+# the second sweep. At an offset of 1e154 either family's fit may run on.
+for (offset in c(1e155, 1e300)) {
   for (family in c("probit", "logistic")) {
     call <- bquote(bart(
       x,
@@ -73,6 +81,9 @@ for (offset in c(1e154, 1e300)) {
       n.chains = 1L,
       verbose = FALSE
     ))
+    if (family == "logistic") {
+      call$k <- quote(chi(1.5, 1e-160))
+    }
     natural[[paste("leaf values", family, offset)]] <- call
   }
 }
@@ -81,6 +92,9 @@ for (name in names(natural)) {
   caught <- caughtBy(call)
   quantity <- sub(" (probit|logistic).*$", "", name)
   expect_inherits(caught, "dbartsNonFiniteSweepError", info = name)
+  if (!inherits(caught, "dbartsNonFiniteSweepError")) {
+    next
+  }
   expect_identical(conditionCall(caught), call, info = name)
   expect_identical(caught$quantity, quantity, info = name)
   expect_identical(caught$chain, 1L, info = name)
