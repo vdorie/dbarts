@@ -137,11 +137,12 @@ continuations <- list(
     sampler$storeState()
     new <- largeSampler(
       sampler$control@freshLatentsAfterChange,
-      sampler$data@weights
+      dbarts:::dataWeights(sampler$data)
     )
     # no state carries the mask
-    if (!is.null(sampler$activeRows)) {
-      new$setActiveRows(sampler$activeRows)
+    mask <- dbarts:::dataActive(sampler$data)
+    if (!is.null(mask)) {
+      new$setActiveRows(mask)
     }
     expect_true(new$setState(sampler$state))
     new

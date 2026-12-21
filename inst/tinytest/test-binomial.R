@@ -281,7 +281,7 @@ expect_error(
 )
 sampler$setWeights(rep(2, n))
 sampler$setWeights(rep(1.5, n))
-expect_identical(sampler$data@weights, rep(1.5, n))
+expect_identical(dbarts:::dataWeights(sampler$data), rep(1.5, n))
 sampler$setWeights(rep(1, n))
 sampler$setOffset(rep(0.1, n))
 sampler$setOffset(NULL)
