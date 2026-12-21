@@ -383,7 +383,7 @@ bart(
    \strong{Engine.}
 
    \item{storage}{
-     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. A character string selecting the precision of the internal running residual; see \code{dbartsControl}'s \code{storage} for the full description. The default \code{"double"} reproduces existing draws bitwise; \code{"single"} changes the numbers a fit returns - the sampled values shift slightly - in exchange for a bandwidth-bound speedup, and is currently supported only for continuous (gaussian) responses with constant leaves.
+     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. A character string selecting the precision of the internal running residual; see \code{dbartsControl}'s \code{storage} for the full description. The default \code{"double"} stores it in double precision; \code{"single"} stores it in single precision, which changes the sampled values slightly. At a million observations with two or more chains, \code{"single"} can make a fit about 1.3 times as fast, depending on the machine; at 100,000 observations or fewer expect no gain. It is currently supported only for continuous (gaussian) responses with constant leaves.
    }
    \item{updateState}{
      Passed through to \code{\link{dbartsControl}}. A logical setting the default behavior for many \code{\link[=dbartsSampler-class]{sampler}} methods with regards to the immediate updating of the cached state of the object; see \code{dbartsControl}'s \code{updateState}.

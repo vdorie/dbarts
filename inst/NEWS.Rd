@@ -805,9 +805,11 @@
             1.6 times for a probit fit. The gap widens with the number of
             observations. \code{storage = "single"} (a
             \code{\link{dbartsControl}} and \code{bart} argument) keeps the running residual in single
-            precision for a further 10 to 30 percent at a million
-            observations; it is opt-in, for continuous responses with
-            constant leaves.
+            precision. At a million observations with two or more chains
+            this makes a fit up to about 1.3 times as fast, depending on
+            the machine; the gain is smaller with one chain, and there is
+            none at 100,000 observations or fewer. It is opt-in, for
+            continuous responses with constant leaves.
       \item Large fits use less memory: packaging a fit no longer holds an
             extra copy of the training and test draws, which lowers peak
             memory by 1.6 GB on a 100,000-observation, four-chain, 500-draw
