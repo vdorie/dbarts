@@ -1901,7 +1901,7 @@ What is built:
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
 - A copy is a new sampler with the original's state installed. As S2a built it an install marks every row, so a copy
-  held its original's marks and more; since dec-B980 a sampler that has run no sweep takes the state's own
+  held its original's marks and more; since dec-B980 a chain whose own history is undrawn takes the state's
   (below, A changed sampler in the state).
 - Left to S2: the plan's threaded behavioral test (after the chain view's setOffset on one chain, that chain's
   route-step count zero for the next sweep while another chain's rows step) needs the route; S2a checks the marks
@@ -2222,14 +2222,18 @@ counts the binomial sweep at fewer instructions than main's.
 
 ### The engine review's fixes
 
-An install counts as a change wherever the chain's history is past undrawn, as it did before the review round: an
-interim rule that let a sampler which had not swept continue from every state given to it made a copy or a reload
-treat `setState` as no change where the original counted one. The tests that encoded the interim rule now install
-once, or give `setState` to both the sampler and its continuation. `latentsCanStep` is one body on the response base,
-read through each family's `polyaGammaShape`. A row of shape 0 is the empty sum under every method and at any
-log-odds, so `dbartsDrawLatents` gives a weight of 0 no case of its own. `dbartsWorkingResponse` refuses a count over
-the cap because it takes the counts `dbartsDrawLatents` takes. The help's cost figure is now measured: the mean sweep,
-after one change, in a binomial sampler of 200 rows and 5 trees on arm64, 4.5 to 5.7 times as long with fresh draws on
-as off at 3,000 trials a row and 7.5 to 100 times at 30,000 (three seeds each); the spread is how often the leaf
-scale's move happened to draw every row fresh. A logistic sampler given weights of 3,000 on a 0-1 response, as first
-measured, fits log-odds in the tens to thousands, its rows near separation, so its figures (2.4 to 75) were dropped.
+An install takes the state's history only into a chain whose own is undrawn, and is a change in any other, as every
+install was before dec-B980. The rule first built for dec-B980 let a sampler that had not swept go on from every state
+given to it, so a copy or a reload treated `setState` as no change where the original counted one. The tests that
+encoded that rule now install once, or give `setState` to both the sampler and its continuation. `latentsCanStep` is one
+body on the response base, read through each family's `polyaGammaShape`, and a test with mixed shapes, only the last row
+or every row but the first past the step's floor, pins that it reads every row's own. A row of shape 0 is the empty sum
+under every method and at any log-odds, so `dbartsDrawLatents` gives a weight of 0 no case of its own.
+`dbartsWorkingResponse` refuses a count over the cap as `dbartsDrawLatents` does, and says so. The help's cost figure is
+the ratio of mean sweep times over whole runs, on against off, after one change, in a binomial sampler of 200 rows and 5
+trees on arm64: 3.2 to 3.8 at 3,000 trials a row (six seeds, 128 or 320 sweeps an arm) and 3.1 to 5.6 at 30,000 (five
+seeds, 64 or 160 sweeps an arm). The leaf scale's move draws every row fresh at either setting with probability 0.25 a
+sweep, and the spread follows the share of the off arm's sweeps at full cost, 0.17 to 0.32; the median sweep costs about
+17 times as much on as off at 3,000 trials and 100 to 112 times at 30,000. A first measurement kept the smallest block
+mean, which picks the blocks where the move fired least, and overstated the ratio; a logistic sampler given weights of
+3,000 on a 0-1 response fits log-odds in the tens to thousands, its rows near separation, and was dropped as a measure.
