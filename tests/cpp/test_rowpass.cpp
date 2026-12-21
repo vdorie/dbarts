@@ -134,7 +134,7 @@ void testLeafSums(std::size_t n, const char* type) {
   std::vector<Stored> out(n);
   response.reset(numNodes);
   forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
-                     AddToLeaf<LeafSum::response>{rows.leafOf.data(), nullptr,
+                     AddToLeaf<LeafSum::response>{rows.leafOf.data(), {},
                                                   response});
   expectSums([&](std::size_t j) { return response.response(j); }, values,
              "sum z");
@@ -142,7 +142,10 @@ void testLeafSums(std::size_t n, const char* type) {
   weighted.reset(numNodes);
   forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{out.data()},
                      AddToLeaf<LeafSum::weightAndResponse>{
-                       rows.leafOf.data(), rows.weights.data(), weighted});
+                       rows.leafOf.data(),
+                       RowWeights<LeafSum::weightAndResponse>{
+                         rows.weights.data()},
+                       weighted});
   expectSums([&](std::size_t j) { return weighted.response(j); }, products,
              "sum w z");
   expectSums([&](std::size_t j) { return weighted.weight(j); }, rows.weights,
@@ -161,26 +164,29 @@ template <std::size_t Batch, typename Stored>
 struct Recorder {
   static constexpr std::size_t batch = Batch;
   int id;
-  std::vector<std::tuple<int, std::size_t, std::size_t, Stored>>& calls;
+  std::vector<
+    std::tuple<int, std::size_t, std::size_t, std::size_t, Stored>>& calls;
 
-  void operator()(std::size_t i, std::size_t lane, Stored value) const {
-    calls.emplace_back(id, i, lane, value);
+  template <std::size_t index, std::size_t width>
+  void operator()(std::size_t i, Lane<index, width> lane, Stored value) const {
+    calls.emplace_back(id, i, lane, width, value);
   }
 };
 
 /// Two consumers of one pass: each is handed every row once, in order, with
-/// its lane and its converted value, and the first has finished a batch before
-/// the second starts it.
+/// its lane, the width of its batch and its converted value, and the first has
+/// finished a batch before the second starts it.
 template <std::size_t Batch, typename Stored>
 void testCalls(std::size_t n, const char* type) {
-  using Calls = std::vector<std::tuple<int, std::size_t, std::size_t, Stored>>;
+  using Calls = std::vector<
+    std::tuple<int, std::size_t, std::size_t, std::size_t, Stored>>;
   auto valueOf = [](std::size_t i) { return static_cast<double>(i) / 3.0; };
   Calls expected, calls;
   for (std::size_t first = 0; first < n;) {
     const std::size_t width = first < n % Batch ? 1 : Batch;
     for (int id = 0; id < 2; ++id)
       for (std::size_t lane = 0; lane < width; ++lane)
-        expected.emplace_back(id, first + lane, lane,
+        expected.emplace_back(id, first + lane, lane, width,
                               static_cast<Stored>(valueOf(first + lane)));
     first += width;
   }
@@ -234,11 +240,13 @@ void testSumRows(std::size_t n, const char* type) {
     }
     const char* how = rows == nullptr ? "in place" : "indexed";
     char what[160];
-    const RowSums plain = sumRows(z.data(), rows, n, nullptr);
+    const RowSums plain =
+      sumRows(z.data(), rows, n, RowWeights<LeafSum::response>{});
     std::snprintf(what, sizeof what, "%s, %s, n = %zu: sumRows", type, how, n);
     check(plain.weight == static_cast<double>(n) && plain.response == sumZ,
           what);
-    const RowSums weighted = sumRows(z.data(), rows, n, w.data());
+    const RowSums weighted = sumRows(
+      z.data(), rows, n, RowWeights<LeafSum::weightAndResponse>{w.data()});
     std::snprintf(what, sizeof what, "%s, %s, n = %zu: weighted sumRows", type,
                   how, n);
     check(weighted.weight == sumW && weighted.response == sumWZ, what);
@@ -260,22 +268,27 @@ void testFloatRows() {
   const double held = static_cast<double>(1.0f / 3.0f);
   const ResponseLess value{y.data(), zeros.data(), DenseFit{zeros.data()}};
   forEachRow<float>(n, value, StoreRow{out.data()},
-                    AddToLeaf<LeafSum::response>{leafOf.data(), nullptr,
+                    AddToLeaf<LeafSum::response>{leafOf.data(), {},
                                                  response});
   check(response.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum z is n times the stored value");
   forEachRow<float>(n, value, StoreRow{out.data()},
                     AddToLeaf<LeafSum::weightAndResponse>{
-                      leafOf.data(), ones.data(), weighted});
+                      leafOf.data(),
+                      RowWeights<LeafSum::weightAndResponse>{ones.data()},
+                      weighted});
   check(weighted.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum w z is n times the stored value");
-  check(sumRows(out.data(), nullptr, n, nullptr).response ==
+  check(sumRows(out.data(), nullptr, n, RowWeights<LeafSum::response>{})
+            .response ==
           response.response(0),
         "tied float rows: a later read of the rows gives the same sum");
 
   std::vector<float> large(10, 1.0f);
   large[0] = large[5] = 16777216.0f;
-  check(sumRows(large.data(), nullptr, large.size(), nullptr).response ==
+  check(sumRows(large.data(), nullptr, large.size(),
+                RowWeights<LeafSum::response>{})
+            .response ==
           2.0 * 16777216.0 + 8.0,
         "float rows are added in double");
 }

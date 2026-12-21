@@ -196,9 +196,11 @@ static double scanThreaded(size_t p, const index_t* idx, size_t nLeaf, bool with
 static void singleCutMove(size_t jcol, misc_xint_t cut, size_t nLeaf) {
   const misc_xint_t* col = codes + jcol * N_POP;
   size_t numLeft = misc_partitionIndices(col, cut, idxScratch, nLeaf);
-  const bartcore::RowSums left = bartcore::sumRows(z, idxScratch, numLeft, w);
+  const bartcore::RowWeights<bartcore::LeafSum::weightAndResponse> weights{w};
+  const bartcore::RowSums left =
+    bartcore::sumRows(z, idxScratch, numLeft, weights);
   const bartcore::RowSums right =
-    bartcore::sumRows(z, idxScratch + numLeft, nLeaf - numLeft, w);
+    bartcore::sumRows(z, idxScratch + numLeft, nLeaf - numLeft, weights);
   sink_d += left.weight + left.response + right.weight + right.response;
 }
 
@@ -235,7 +237,9 @@ static void correctnessCheck(void) {
   fillInputs(100);
   // direct suffstat over gather members of column 0
   memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
-  const bartcore::RowSums direct = bartcore::sumRows(z, idxScratch, nLeaf, w);
+  const bartcore::RowSums direct = bartcore::sumRows(
+    z, idxScratch, nLeaf,
+    bartcore::RowWeights<bartcore::LeafSum::weightAndResponse>{w});
   // histogram totals for column 0
   double tW = 0, tWZ = 0;
   for (size_t i = 0; i < nLeaf; ++i) {

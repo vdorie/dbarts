@@ -18,6 +18,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -8633,55 +8634,54 @@ private:
       return false;
     } else {
       if (forest.leafOfStale[t] != 0) return false;
-
-      const bool weighted = forestWeights != nullptr;
-      Tree& tree(forest.trees[t]);
-      // The banks are reset before the map is read, and the map is read once
-      // for the fit and the sums: a call between two reads of its address, or
-      // two reads at all under gcc, loads each row's leaf twice.
-      if (weighted) weightedBanks_.reset(tree.nodes.size());
-      else responseBanks_.reset(tree.nodes.size());
-      const GatheredFit fit = treeFitByRow(forest, t);
-      const std::uint32_t* leafOf = fit.leafOf;
-
-#ifndef NDEBUG
-      // The map addresses the sums and then the bottoms; a map that is fresh
-      // but wrong adds into nodes no bottom reads back. R's build defines
-      // NDEBUG, so this is live only in tests/cpp.
-      for (size_t i = 0; i < data_.numObservations; ++i)
-        assert(leafOf[i] < tree.nodes.size() &&
-               tree.at(static_cast<int32_t>(leafOf[i])).isBottom());
-#endif
-
-      // The gather this replaces walked the tree's whole index array, which
-      // the move phase then partitions; warm it here, or that phase pays the
-      // misses.
-      const WarmRows warm{tree.indices};
-      const StoreRow store{forest.treeY.data()};
-      if (weighted)
-        rollPass(forest, t, forestY, fit, warm, store,
-                 AddToLeaf<LeafSum::weightAndResponse>{
-                   leafOf, forestWeights, weightedBanks_});
-      else
-        rollPass(forest, t, forestY, fit, warm, store,
-                 AddToLeaf<LeafSum::response>{leafOf, nullptr,
-                                              responseBanks_});
-
-      tree.bottomScratch.clear();
-      tree.fillBottom(0, tree.bottomScratch);
-      for (int32_t b : tree.bottomScratch) {
-        Node& node(tree.at(b));
-        const size_t slot = static_cast<size_t>(b);
-        if (weighted) {
-          node.sumWeights = weightedBanks_.weight(slot);
-          node.sumWeightedResponse = weightedBanks_.response(slot);
-        } else {
-          node.sumWeights = static_cast<double>(node.numObservations());
-          node.sumWeightedResponse = responseBanks_.response(slot);
-        }
-      }
+      withRowWeights(forestWeights, [&](auto weights) BARTCORE_ALWAYS_INLINE {
+        rollAndSumLeaves(forest, t, forestY, weights);
+      });
       ++fusedSuffstatRuns_;
       return true;
+    }
+  }
+
+  /// rollAndSetNodeAveragesFused() once eligible, for one kind of sum.
+  template <LeafSum kind>
+  BARTCORE_ALWAYS_INLINE void rollAndSumLeaves(Forest<L, ResidT>& forest,
+                                               size_t t, const double* forestY,
+                                               RowWeights<kind> weights) {
+    Tree& tree(forest.trees[t]);
+    LeafBanks<kind>& banks = std::get<LeafBanks<kind>>(leafBanks_);
+    // The banks are reset before the map is read, and the map is read once
+    // for the fit and the sums: a call between two reads of its address, or
+    // two reads at all under gcc, loads each row's leaf twice.
+    banks.reset(tree.nodes.size());
+    const GatheredFit fit = treeFitByRow(forest, t);
+    const std::uint32_t* leafOf = fit.leafOf;
+
+#ifndef NDEBUG
+    // The map addresses the sums and then the bottoms; a map that is fresh
+    // but wrong adds into nodes no bottom reads back. R's build defines
+    // NDEBUG, so this is live only in tests/cpp.
+    for (size_t i = 0; i < data_.numObservations; ++i)
+      assert(leafOf[i] < tree.nodes.size() &&
+             tree.at(static_cast<int32_t>(leafOf[i])).isBottom());
+#endif
+
+    // The gather this replaces walked the tree's whole index array, which
+    // the move phase then partitions; warm it here, or that phase pays the
+    // misses.
+    rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
+             StoreRow{forest.treeY.data()},
+             AddToLeaf<kind>{leafOf, weights, banks});
+
+    tree.bottomScratch.clear();
+    tree.fillBottom(0, tree.bottomScratch);
+    for (int32_t b : tree.bottomScratch) {
+      Node& node(tree.at(b));
+      const size_t slot = static_cast<size_t>(b);
+      if constexpr (kind == LeafSum::response)
+        node.sumWeights = static_cast<double>(node.numObservations());
+      else
+        node.sumWeights = banks.weight(slot);
+      node.sumWeightedResponse = banks.response(slot);
     }
   }
 
@@ -10470,12 +10470,13 @@ private:
   // forests borrow it through routeTestRows.
   misc_mt_manager_t testFitPool_ = nullptr;
 
-  // The fused roll's sums by node, one set a kind of pass. They grow to the
+  // The fused roll's sums by node, one set a kind of sum. They grow to the
   // largest tree this chain has swept and then stop allocating. Chain-owned
   // mutable scratch: safe only because a chain's sweep is sequential, and any
   // in-chain parallelism has to privatize them.
-  LeafBanks<LeafSum::response> responseBanks_;
-  LeafBanks<LeafSum::weightAndResponse> weightedBanks_;
+  std::tuple<LeafBanks<LeafSum::response>,
+             LeafBanks<LeafSum::weightAndResponse>>
+    leafBanks_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

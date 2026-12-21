@@ -176,7 +176,9 @@ void testHistogramTotals() {
   std::vector<index_t> members(n);
   for (size_t i = 0; i < n; ++i) members[i] = i;
 
-  const RowSums direct = sumRows(y.data(), members.data(), n, w.data());
+  const RowSums direct =
+    sumRows(y.data(), members.data(), n,
+            RowWeights<LeafSum::weightAndResponse>{w.data()});
 
   size_t numBins = store.numCuts[0] + 1;
   std::vector<ConstantLeafScanBin> bins(numBins);

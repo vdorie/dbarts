@@ -754,8 +754,10 @@ public:
                         const double* weights) {
     Node& node(at(nodeIndex));
     const bool isRoot = node.parent == invalidNode;
-    const RowSums sums = sumRows(y, isRoot ? nullptr : indices + node.begin,
-                                 node.numObservations(), weights);
+    const index_t* rows = isRoot ? nullptr : indices + node.begin;
+    const RowSums sums = withRowWeights(weights, [&](auto rowWeights) {
+      return sumRows(y, rows, node.numObservations(), rowWeights);
+    });
     node.sumWeights = sums.weight;
     node.sumWeightedResponse = sums.response;
   }
