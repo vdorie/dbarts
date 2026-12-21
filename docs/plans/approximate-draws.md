@@ -2172,12 +2172,12 @@ dec-B980, with the choice it left open. Each Polya-Gamma chain holds one history
 ([`LatentHistory`](../../src/bartcore/combiner.hpp)): undrawn until its first sweep has drawn the latents, unchanged
 from then on, changed once a row is marked between two sweeps. The state records it as the chain block
 `latents.changed`, absent where undrawn and in a state stored before the block, and counts a change made since the last
-sweep. A chain whose history is undrawn, as a new sampler's is until its first sweep or its first install, takes the
-state's history ([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in any other an install is a change, as
-before, and marks every row. So `setState` is a change on a live sampler and the same on its copy or reload, which
-hold a state of their own, and every re-creation of an engine (a copy, a reload, a rebuild) still continues, since it
-installs into a new one. An install that has to move a tree is a change too, the latents having been drawn at other
-fits.
+sweep. A chain whose history is undrawn, as a new sampler's is until its first sweep or the install of a state that
+has one, takes the state's history ([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in any other an install
+is a change, as before, and marks every row. So `setState` is a change on a live sampler and the same on its copy or
+reload, which hold a state of their own, and every re-creation of an engine (a copy, a reload, a rebuild) still
+continues, since it installs into a new one. An install that has to move a tree is a change too, the latents having
+been drawn at other fits.
 
 The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
 before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
