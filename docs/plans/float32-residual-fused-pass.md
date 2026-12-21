@@ -188,6 +188,8 @@ A new header, `src/bartcore/rowpass.hpp`, holds one loop and the small pieces it
   once (C7).
 - `sumRows(z, rows, n, weights)`, the sums of one leaf over the same loop in fives, for either type. It replaces the
   eight C kernels.
+- `RowWeights<kind>`, the rows' weights for the weighted kind and nothing for the other, taken by both `AddToLeaf` and
+  `sumRows`; `withRowWeights` is the one place a null weight pointer stands for unit weights.
 
 In chain.hpp the two passes then differ by what they are handed:
 
@@ -204,7 +206,9 @@ banks combine left to right; and a product is fused with an add where it was and
 reference build, for clang, and for x86 without FMA, which is R's default there. gcc's own default fuses across
 statements, so on gcc with FMA (arm64, or `-march=native`) forced inlining may move a weighted draw in its last digit.
 clang fuses a product with an add of the same expression: in the C kernels that was the `n % 5` first rows of a
-weighted sum and no others, and `sumRows` keeps it.
+weighted sum and no others, and `sumRows` keeps it. Where clang's vectorizer takes that loop it forms the products
+apart, a choice made in each copy of the code; turning the vectorizer off there moves 13 of the 57 equivalence
+scenarios, so the code leaves the choice to the compiler, as the C kernels did.
 
 The C kernels carried `restrict` and the new passes do not. An update reads and writes the residual through two
 pointers, so the promise would be false; the values of a batch are all formed before any is written, which gives the
@@ -303,10 +307,24 @@ The same fits with the combined pass turned off, so that every tree updates and 
 Main's single takes two passes, so a branch single on two passes is main's speed. At 5,000 rows the combined pass
 loses to two passes at both precisions on both machines, by 2 to 9 percent at double and 7 to 17 at single; from
 20,000 rows on it wins at double, by up to 25 percent, while single gains only weighted on arm64 and at 100,000
-rows. The likely cause: with the rows in cache, an add into a node's bank waits on the
-last add into the same bank, four rows earlier, whenever both rows fall in the same leaf, as most rows of a small
-tree do; two passes sum a leaf's rows in registers. In the loop outside the package, putting nine rows in ten in
-one leaf slows the combined pass by 18 percent (0.906 against 0.770 ns a row, arm64). C8 keeps one pass for both
+rows. Why, measured on one tree's pass outside the package, the leaf counts a sweep sees, 5,000 rows (gcc 13.3 and
+clang 18 on x86, Apple clang on arm64):
+
+- x86, single: the combined loop runs out of the two vector ports that carry the adds, the conversions and the
+  shuffles. It forms four rows' values together, stores them as floats, then takes each value back out of the
+  register and widens it to double for its node's sum; two passes widen as they load, with no shuffle. llvm-mca
+  (Alder Lake) puts 14.5 operations a batch of four on each of those ports for the single loop and 9.6 for double
+  (gcc), and the loop's measured time is its throughput: 0.76 against 0.61 ns a row for two passes. Double has no
+  such step, and its combined pass is as fast as two passes or faster (0.58 against 0.61).
+- arm64: an add into a node's bank waits on the last add into it, one batch earlier. Summing each lane in a register
+  whatever its node, which no draw allows, takes the double pass from 0.83 to 0.54 ns a row, and moving each add off
+  the slot its lane last wrote, to 0.67, two passes' speed (0.66). On x86 moving the adds does not help (0.67
+  against 0.58), so there the wait is not what limits the loop.
+
+No change inside the pass that keeps double's draws wins on both machines. Carrying a lane's run in one node in a
+register, with the same bits, gives arm64 double two passes' speed, but is slower weighted and four times slower on
+gcc x86 at a sweep's leaf counts. Widening the batch to double before the store, forming 32 or 128 rows into a buffer
+before the sums, and gcc without its straight-line vectorizer each lose somewhere. C8 keeps one pass for both
 precisions and leaves the choice for single to the timing below, which has the two-pass arm.
 
 ## Overlap
@@ -360,8 +378,9 @@ Tests:
 
 - A new file, `tests/cpp/test_rowpass.cpp`, checks the header against loops written out in the test, with no sampler,
   to the bit: what a consumer is called with and in what order, at batches of 1, 4 and 5; both values over both fits;
-  the sums by node; `sumRows` in place and through an index. Both types, weighted and not, n of 0 to 11 and 1000 to
-  1004. The sampler's own test compares the combined pass with the two passes, which now share this code and so cannot
+  the sums by node; `sumRows` in place and through an index, its terms with full mantissas over 24 binades and
+  weights no power of two; the root summed in row order whatever its index holds. Both types, weighted and not, n of 0
+  to 11 and 1000 to 1004. The sampler's own test compares the combined pass with the two passes, which now share this code and so cannot
   catch a fault in it.
 - In the same file, the tied case: every value 1/3, held in single, so the sum is n times the stored value; a sum that
   single precision would lose; and the order the banks combine in.
@@ -377,26 +396,30 @@ Mutants, each of which must fail the test named:
 | mutant | killed by (failed checks) |
 |---|---|
 | sum the value before rounding | test_rowpass, float sums by node (35) |
-| skip the first `n % 4` rows | test_rowpass, the residuals and the calls (371) |
+| skip the first `n % 4` rows | test_rowpass, the residuals and the calls (1103) |
 | drop bank 3 from the combine | test_rowpass, the sums by node (81) |
-| combine the banks right to left | test_rowpass, the sums by node (31) |
-| send lane k to bank k + 1, unweighted | test_rowpass, sum z by node (3) |
-| send lane k to bank k + 1, weighted | test_rowpass, the sums by node (24) |
+| combine the banks right to left | test_rowpass, the sums by node (24) |
+| send lane k to bank k + 1, unweighted | test_rowpass, sum z by node (5) |
+| send lane k to bank k + 1, weighted | test_rowpass, the sums by node (25) |
 | swap a weighted slot's two sums | test_rowpass, the sums by node (66) |
 | drop the weight from lane 2 | test_rowpass, sum w z by node (26) |
 | swap `fit` and `previousFit` in `ResidualRolled` | test_rowpass, a later tree's residual (64) |
 | the first residual forgets the fit | test_rowpass, the residuals and the total (224) |
-| add in single in `sumRows` | test_rowpass, `sumRows` (58) |
-| `sumRows` in fours | test_rowpass, weighted `sumRows` (33) |
+| add in single in `sumRows` | test_rowpass, `sumRows` (444) |
+| `sumRows` in fours | test_rowpass, `sumRows` (380) |
+| sum a five's weights right to left | test_rowpass, weighted `sumRows` (95) |
+| fuse a five's products with their adds | test_rowpass, weighted `sumRows` (130) |
+| sum a root through its indices | test_rowpass, the root sums in row order (4) |
 | a pass ignores the batch a consumer fixes | does not compile: `passBatch`'s `static_assert`, through test_rowpass |
 | swap the two trees `rollPass` hands it | the debug check of the forest caches, in test_sampler (assert) |
 | give the sums the previous tree's map | the debug check of the map, in test_sampler (assert) |
 | restore the float exclusion | `testFusedSuffstatDeclines` (15) |
 | restore the shared shift's refusal | test_level_shift, the float orbit (8) |
 
-Not mutated: the fused product of a weighted `sumRows`'s first `n % 5` rows. test_rowpass draws its weighted terms
-so that every product is exact, which hides fusion by design; the equivalence baselines and the arm64 snapshots see
-it.
+Two mutants no test in tests/cpp kills. Forming the products of a weighted `sumRows`'s first `n % 5` rows apart from
+their adds moves 13 of the 57 equivalence scenarios on the reference build; test_rowpass makes those products exact,
+since whether they fuse is each copy's own choice and not the code's. Hinting at no line of row numbers changes speed
+and no value.
 
 ## The timing that decides the texts
 
