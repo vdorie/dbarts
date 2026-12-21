@@ -1130,7 +1130,7 @@ void testCollapsedMoveDrawsFresh() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.collapsedRescaleForest = true;
+  options.rescaleTrees =true;
   ext_rng* rng = seeded(91u);
   ConstantLeafSampler sampler(
     data.x.data(),
@@ -1195,7 +1195,7 @@ void testCollapsedMoveRefused() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.collapsedRescaleForest = true;
+  options.rescaleTrees =true;
   ext_rng* rng = seeded(121u);
   ConstantLeafSampler sampler(
     data.x.data(),
@@ -1254,7 +1254,7 @@ void testLevelMoveOnTwoThreads() {
   options.numTrees = 5;
   options.numChains = numChains;
   options.numThreads = 2;
-  options.collapsedRescaleForest = false;
+  options.rescaleTrees =false;
   std::vector<ext_rng*> rngs(numChains);
   for (std::size_t c = 0; c < numChains; ++c)
     rngs[c] = seeded(101u + static_cast<std::uint32_t>(c));
@@ -1846,7 +1846,7 @@ void testCanceledSweepIsNoChange() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.collapsedRescaleForest = true;
+  options.rescaleTrees =true;
   ext_rng* rng = seeded(211u);
   ConstantLeafSampler sampler(data.x.data(), data.y.data(), samplerN, 2,
                               counts.data(), nullptr, ResponseFamily::logistic,
