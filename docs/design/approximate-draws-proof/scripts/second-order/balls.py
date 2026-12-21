@@ -1,5 +1,5 @@
 """Binary64 ball arithmetic and double-double, ported line by line from
-src/bartcore/pgdensity.hpp and ddouble.hpp at 1121a40cf (Python floats are
+src/bartcore/pgdensity.hpp and ddouble.hpp at 5a9be46dd (Python floats are
 binary64 with round to nearest; math.fma is the fused multiply-add; the math
 library is the platform's, as the engine's). No contraction: Python never
 fuses, and every ball rule charges at least the unfused error."""

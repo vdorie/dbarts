@@ -107,7 +107,7 @@ times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2,
     cd benchmarks/kernels && make pg_region && ./pg_region 1.0 && ./pg_region 0.3 levels
 
 Read on the x86 box (Intel Core i3-14100, GCC 13.3, -O2), idle, pinned to one core with taskset, 1 second per
-measurement, at commit 1ef597420 (c97b49785 after the branch's rebase onto S2a's final tip, which changed no file
+measurement, at commit d0283a7f2 (timed before the branch's rebase onto S2a's final tip, which changed no file
 the step reads). No step in any cell was a close call, and every chain accepted at least 99.95 percent of its steps.
 log(c_R / c_S), as src/bartcore/pgstep.hpp carries it (blank where untimed):
 

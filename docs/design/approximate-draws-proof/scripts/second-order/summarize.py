@@ -8,7 +8,7 @@ from collections import defaultdict
 U = 2.0 ** -53
 UL = 2.0 ** -51
 # the engine's largest radius of log q over the pins at psi 0 and 8, per b
-# (test_pgdensity.cpp's floor table at 1121a40cf); past 1e6, 1e6's value
+# (test_pgdensity.cpp's floor table at 5a9be46dd); past 1e6, 1e6's value
 RQ = {0.2: 9.65e-15, 0.5: 9.07e-15, 1.0: 2.52e-14, 2.5: 1.8e-14, 8.0: 1.94e-14, 16.0: 1.75e-14,
       64.0: 1.89e-14, 1e3: 2.82e-14, 1e4: 2.21e-14, 1e5: 3.68e-14, 2e5: 3.69e-14, 5e5: 3.7e-14,
       1e6: 3.7e-14}

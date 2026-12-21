@@ -1,5 +1,5 @@
 # Binary64 model of the header's double-double operations and ball rules (pgdensity.hpp, ddouble.hpp at
-# 1121a40cf), written from the C++ source for this referee check. Python floats are IEEE binary64 with
+# 5a9be46dd), written from the C++ source for this referee check. Python floats are IEEE binary64 with
 # round to nearest and no contraction; math.fma is a correctly rounded fused multiply-add.
 import math
 from math import fma, sqrt, fabs, ldexp, frexp

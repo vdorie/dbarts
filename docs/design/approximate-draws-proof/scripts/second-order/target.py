@@ -1,4 +1,4 @@
-"""TargetDensity of pgdensity.hpp at 1121a40cf (prepare, nodeExponent), ported
+"""TargetDensity of pgdensity.hpp at 5a9be46dd (prepare, nodeExponent), ported
 to binary64 Python, plus the second-order forms of nonlean.tex:
 
   form 'old': the code as it stands;

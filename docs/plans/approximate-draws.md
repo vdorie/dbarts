@@ -1873,8 +1873,8 @@ Calls made in the second fix round, each with its alternative:
 ## S2a as built
 
 Built 2026-12-15 on branch approximate-draws-2, from main's f83ea7abc, to the plan's S2a row and its section on
-setters and marked rows as revised at c98e5874d: the per-row marks, family-neutral, that S2 reads. Nothing reads
-them here, so no draw moves (the trio bitwise, below).
+setters and marked rows as revised after its blind critique: the per-row marks, family-neutral, that S2 reads.
+Nothing reads them here, so no draw moves (the trio bitwise, below).
 
 What is built:
 
@@ -1932,7 +1932,7 @@ draw every row fresh in S2 for a host that toggles one row's weight each sweep).
 in the first build as the plan had them, mark every row after the review (an aft or Student-t row's latent reads
 sigma; alternative: narrow the marks' contract to the conditionals the Polya-Gamma families hold).
 
-Gates at a3e32edff: tests/cpp plain and under ASan+UBSan, every suite passing with no diagnostic; the full tinytest
+Gates at b98cf892a: tests/cpp plain and under ASan+UBSan, every suite passing with no diagnostic; the full tinytest
 suite, 47,699 assertions and none failed; on a --preclean reference install the trio bitwise, equivalence 55 of 55
 scenarios identical draws with --strict-coverage, bcf 19 of 19 and multinomial 11 of 11 identical in every channel;
 the six snapshot files passing; lintr, air, check-rc-codoc, check-win-drift, check-doc-freshness and
@@ -1942,7 +1942,7 @@ cancel that clears every mark; a row's mark cleared before its draw; the estimat
 skipping the marks. Size: about 960 lines of code and tests against 460 planned (2.1 times), the inventory's
 table and the setter cases most of the excess.
 
-The engine review's fix round (6c7783e4d) added the scale marks, Student t's in-likelihood clear, the asserts and
+The engine review's fix round (b53a0e12d) added the scale marks, Student t's in-likelihood clear, the asserts and
 the tests above. Its gates: tests/cpp plain and under ASan+UBSan passing with no diagnostic; on a --preclean
 reference install the trio bitwise, equivalence 55 of 55 identical with --strict-coverage, bcf 19 of 19 and
 multinomial 11 of 11; the six snapshot files; lintr, air, check-rc-codoc, check-win-drift, check-doc-freshness and
@@ -2052,7 +2052,7 @@ wired into LogisticResponse and NBResponse through one per-row draw,
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp), with the counts, the warning, the switch and the gates. Marked
 rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-12-16).
 
-F18 was built with it (8d6bb1717): a gp leaf holding a row whose noise variance sigma^2 / omega overflows, an omega
+F18 was built with it (e60703ef5): a gp leaf holding a row whose noise variance sigma^2 / omega overflows, an omega
 below about 5.6e-309, scores and draws that leaf in precision form, on the rows' square-root precisions, where the
 noise form gives NaN; every other leaf scores and draws as before. tests/cpp pins it
 ([`testGPLeafOverflowingNoise`](../../tests/cpp/test_model.cpp)), and the battery's m99 and m100 name its suite as
@@ -2155,7 +2155,7 @@ full mode against its 60-minute limit, now 90.
 
 At the tip, whose src/, R/ and inst/ are those of the cutoff's commit: tests/cpp in full, plain, passed on arm64 (11
 minutes) and under ASan and UBSan on the x86 box (40 minutes, no report; run from a copy of the cutoff's tree,
-42d944997, whose src/ and tests/cpp are the tip's, so its log names no later sha); the shipped install, the whole tinytest
+0ff336d7e, whose src/ and tests/cpp are the tip's, so its log names no later sha); the shipped install, the whole tinytest
 suite (47,722 results, none failed) and the lint chain passed; the reference install's three equivalence harnesses
 are bitwise on their recorded baselines and the six snapshot files pass, so no recorded draw moved; the mutation
 battery's anchors resolve. The battery's entries m93 to m98 and m101 were rerun on the box at the tip, every killer
