@@ -218,6 +218,91 @@ brought up to that standard in order of priority (dec-B637; board item
 study-firming). Before a report is written, published reports of its kind are
 read for what they contain (dec-B626).
 
+### Metrics and stopping rules
+
+Every study of a default, a prior or a sampler change uses this set unchanged
+(VD 2026-12-22). It may add a reading, marked as its own; it may not swap one.
+"Ours" marks a rule with no published source. The problems, and the code that
+scores them this way, are the evaluation suite's.
+
+Reported everywhere:
+
+- Intervals are 95 percent (90 percent ends are stored), equal-tailed from the
+  draws unless the table says otherwise. The estimate is the posterior mean.
+- Average over rows within a data set, then over data sets; never over kinds of
+  problem. All arms see the same data sets.
+- Between arms: the mean log ratio of errors to the current default (the ratio:
+  Linero and Yang 2018; the log: ours) and the difference in coverage, each with
+  a 95 percent interval.
+- Coverage above nominal is an error as coverage below it is (dec-B455): give
+  each arm's distance from nominal, signed.
+- Always beside: seconds, R-hat, effective draws, failed fits.
+
+| Problem | Leads | Beside | Source |
+|---|---|---|---|
+| Known mean function f | RMSE of the posterior mean of f; coverage of f; both at 1,000 new rows | interval width; bias | Chipman 2010, 5.2.3; Tan 2024, App. L.1; He and Hahn 2023, Table 4 |
+| Real outcomes, continuous | RMSE of y on test rows | CRPS over the training sd of y; coverage and width of predictive intervals | Chipman 2010, 5.1; Tan 2024, L.1; Zhao 2026, App. C |
+| Yes/no outcomes | known truth: RMSE and coverage of the probability; real: log loss on test rows | Brier score; AUC, only to compare with published tables | Gelman 2008, 5.2; Gneiting and Raftery 2007; Erickson 2025 (AUC). Known truth: the first row carried over, ours |
+| Treatment effects | average effect: RMSE in sd of y, and coverage; individual effects: RMSE within the sample, and coverage | bias; length; population average where rows are drawn from a known population | Hill 2011, 4.3; Dorie 2019, 6; Hahn 2020, Tables 2 and 3 |
+| Inside a larger model | average effect: RMSE and coverage; the same per group | length; error and coverage of the group sd (ours) | Dorie and others 2022, 7 |
+| Counts | log score on test rows | CRPS; predictive coverage | Gneiting and Raftery 2007; choice ours |
+
+- The average effect is the one the source design scores (whole sample or the
+  treated), and its truth is the quantity the interval is for. Its interval is
+  the one `summary()` prints, mean plus or minus 1.96 sd (Hill 2011);
+  equal-tailed beside.
+- Monte Carlo error (Morris 2019, Table 6). Quantities first averaged over rows:
+  sd over data sets / sqrt(count), on paired differences between arms. Coverage
+  of one effect a data set: sqrt(c(1 - c) / count). The RMSE of an average
+  effect is one number over data sets: the ratio's interval comes from
+  resampling them (ours).
+- Several splits of one data set share rows: the variance of their mean is the
+  variance over the J splits times (1/J + test rows / training rows) (Nadeau and
+  Bengio 2003).
+- Across real data sets, the data set is the unit (Boulesteix 2015): show every
+  set, then the mean log ratio with an interval from resampling data sets (Zhao
+  2026), and Wilcoxon's signed-rank test (Demsar 2006).
+- No pass marks. We found no published size of loss that is too much. Give the
+  estimate, its interval and the largest loss the interval still allows. Never
+  write "the same" or "no difference".
+
+How long a chain runs:
+
+- Default runs use the shipped chains and draws and are never extended or
+  dropped: they are what users get.
+- Long runs, on 10 data sets of each of four problems, for both main arms, show
+  whether a difference belongs to the model or to short chains. Settled means at
+  least four chains, rank-normalized R-hat below 1.01, and bulk and tail
+  effective draws above 400 (Vehtari 2021), for sigma, f at 25 fixed rows and
+  every effect scored (Dorie 2022: check the quantity of interest).
+- Not settled: double warm-up and kept draws, up to 16 times the shipped length.
+  Then stop, report "not settled" with the values, and do not credit the model
+  with the difference. Expect this: longer warm-up can raise BART's R-hat (Tan
+  2024, 9.1).
+- Ours: the 10 data sets, the 25 rows, the doubling, the cap, and what is
+  concluded.
+
+How many repetitions a study runs:
+
+- Fixed before the first run, from the Monte Carlo error wanted (Morris 2019,
+  5.3), and never fewer than published studies of the kind: 100 for a known f
+  (Chipman 2010; He and Hahn 2023), 200 for treatment effects (Hahn 2020).
+- One extension is allowed, if the plan names it: when the spread turns out
+  larger than planned, recompute the count from the spread alone, without
+  looking at which arm leads (Lakens 2022, internal pilot).
+- No stopping or adding because of the result: it biases the estimate (Pawel
+  2023). A study that must stop on the result fixes its looks and error rate
+  beforehand (Lakens 2022).
+- A limit on core-hours may set the size if stated first, with the precision it
+  buys (Lakens 2022). If the precision is missed: "not resolved", with the
+  interval.
+
+Before the first run the plan names one main comparison, the problems, the
+counts and what would be recommended for each outcome. The maintainer decides. A
+small study may stop an idea or call for a full one; it may not change a default
+or support a claim in NEWS. The full one uses new seeds and does not count the
+small one's runs.
+
 ## Landing
 
 The landing record is the plan's `## Landing` (or `## Landing note`)
