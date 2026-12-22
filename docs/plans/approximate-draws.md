@@ -2312,6 +2312,41 @@ with both cases made to run on finishes with 4 failed expectations, where the fi
 sentences are reworded. Gates at 0996a3f66 on the shipped build: test-sweep-check.R (219 assertions, 0 failures),
 lint_package, air, check-rc-codoc, check-win-drift, check-lint-rule, check-doc-freshness and checkRd on both pages.
 
+b7ff323f2 answers the pull request's one failing check, test-math-library.R on x86 Windows: cos(-0x1.47p+29) was off
+by 2^-40, where the bounds assume 2^-51. mingw-w64 11.0.1, which Rtools45 links, computes sin and cos by the x87
+instructions (its math/x86/sinl_internal.S and cosl_internal.S), whose 66-bit pi is 2^-67.7 below pi, so their error
+grows as 2^-69.4 |x| and passes 2^-51 at |x| about 2^18; the formula gives the failing row's error to four digits. Its
+tan, sinh, cosh and tanh are Microsoft's, and passed. The largest arguments, by use:
+
+- tan and cos in the closed forms at W < 0: at most pi/2 - 2^-11, by their guard; sin and cos in the small complex
+  expm1: at most 1/2, by its branch. Neither is near the limit.
+- cos and sin of Im w and 2 Im w, in the complex exponential and the cell bound: they grow with the largest y an
+  evaluation takes, at least x^(-1/2), as x falls. Measured at b > 1, below 2^16 from 4x/b about 2e-7 up, 1e6 at 1e-9.
+- the node's phase Im E: at most about 14 up to x = 25 b in the target and 2.5 b in the proposal, by measurement; past
+  the saddle's cap, x about 320 b, it grows with x, to 2e4 at x = 2,500 b.
+
+A row's x is its last latent, and nothing bounds it: `setState` takes any positive one, and a latent drawn at |psi| p
+is about b / (2p), so one drawn at |psi| above about 1e7 is small enough. So the arguments are not bounded where the
+library is accurate, and the evaluator no longer calls sin or cos past 2^16
+([`kTrigLimit`](../../src/bartcore/pgdensity.hpp)): the exponential's ball is then the disk about 0 that holds every
+value of that modulus, and a cell's bound leaves cos^2 out. The proof note's (A2s) is stated up to that limit. Where
+the limit is passed at a small x the exponential enters times 1 / (1 + e^(2 w_0)), 0 in a double there. No draw should
+move on any platform: over 1,634 enclosures at b from 1.001 to 1e9 and 4x/b from 1e-12 to 1e9, the old and new
+evaluators agree bitwise on arm64, 299 of them finite with the limit passed; below the limit the calls are the same.
+Over 16,400 more at 4x/b from 1e-3 to 200, all below the limit, 10 differ, by the last bit of the radius: clang fuses
+another multiply and add there, and none differ with -ffp-contract=off. Such a bit can change which level settles a
+draw, not the draw, as every level's decision is certified. (The message of b7ff323f2 says no enclosure changed, which
+is wrong by those.) The enclosures do widen at shapes below about 1e-6, which no fit evaluates: the step takes shapes
+above 64 and the rejection draw calls the evaluator above 1. The test's references for sin and cos end at the limit,
+18 more of them in the last octave, where the x87 error is at most 2^-52.2, and a failure now names every row that
+fails. The windows-latest job is the check that they pass there.
+
+Gates at b7ff323f2 on arm64: the full suite once on the shipped build (50,352 assertions, 0 failures); on the
+reference build the four snapshot files, the code-path pins and the trio bitwise (57, 19 and 11, none skipped);
+tests/cpp plain and under ASan and UBSan (676 ok lines, no failure, no diagnostic), each of five mutants failing one
+of its new checks; and the lint chain with verify-anchors. The evaluator's level 0 takes 10.5 us where it took 10.3.
+Logs in scratch/apx-win-trig/logs/.
+
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
 latent-loops-audit (dec-B989).
