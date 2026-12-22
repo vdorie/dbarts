@@ -189,7 +189,7 @@ $(OBJECTS) absent.o: build-flags
 ifndef BUILT
 build-flags: FORCE
 	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { exec 9< launcher.sh; \
-	  perl -e 'open(FILE, "<&=9") && flock(FILE, 2) or die "$$!\n"' && sleep 1 && \
+	  perl lock.pl <&9 && sleep 1 && \
 	  printf '%s\n' "$$BUILD_FLAGS" > $@ && TZ=UTC0 touch -t $(call ago,0) $@ && sleep 1; }
 endif
 

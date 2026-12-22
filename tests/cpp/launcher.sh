@@ -22,10 +22,12 @@ case $suite:$file in
 esac
 
 # one build here at a time, and no change of flags during one (the Makefile's
-# build-flags); the lock is the open file's, and goes with it
+# build-flags). The lock must last as long as the compile, so make inherits the
+# open file that holds it: a make left behind when this script is cut short
+# still has it.
 exec 9< "$here/launcher.sh" || exit 2
-perl -e 'open(FILE, "<&=9") && flock(FILE, 2) or die "$!\n"' || exit 2
-MAKEFLAGS=${MAKEFLAGS:--j2} make -C "$here" BUILT=1 $program >&2 9<&- || {
+perl "$here/lock.pl" <&9 || exit 2
+MAKEFLAGS=${MAKEFLAGS:--j2} make -C "$here" BUILT=1 $program >&2 || {
   echo "test_bartcore: $program did not compile; no test was run" >&2
   exit 2
 }

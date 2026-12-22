@@ -313,3 +313,5 @@ jobs:
           MAKEFLAGS="-j$(nproc)" ./test_bartcore sampler
           ./test_bartcore facade
           ./test_bartcore capi
+          # here too, for Linux and GNU make 4; it recompiles without the sanitizer
+          make launcher-check
