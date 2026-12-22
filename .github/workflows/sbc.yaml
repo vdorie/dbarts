@@ -62,21 +62,22 @@
 #
 # NOTE: GitHub binds only `schedule` to the repository DEFAULT branch, which
 # is main, so the weekly cadence runs there. `workflow_dispatch` fires from
-# any branch the file is on (`gh workflow run sbc.yaml`), as does a push to
-# main touching it; see revdep-smoke.yaml and benchmarks/README.md for what
-# to read in the result.
+# any branch the file is on (`gh workflow run sbc.yaml`). A push starts nothing
+# here, this file's own change included: a run is about 19 machine hours, so an
+# edit is tried by a dispatch on its branch. benchmarks/README.md says what to
+# read in the result.
 on:
   schedule:
     - cron: '0 3 * * 3'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/sbc.yaml'
 
 name: sbc
 
 permissions: read-all
+
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
 
 jobs:
   sbc:

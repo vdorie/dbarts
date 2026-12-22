@@ -7,7 +7,7 @@
 #
 # Sources come from each repo's git branch, not CRAN: the CRAN releases
 # predate the bartcore rework and cannot pair with the dev dbarts installed
-# from this checkout. The schedule and a push use the default branches:
+# from this checkout. The schedule uses the default branches:
 # stan4bart main, bartCause main, treatSens master. A manual dispatch may name
 # another branch of each, to run a consumer's patch against this checkout
 # before the patch reaches the consumer's main.
@@ -17,8 +17,8 @@
 #
 # NOTE: GitHub binds only `schedule` to the repository DEFAULT branch, which
 # is main, so the monthly cadence runs there. `workflow_dispatch` fires from
-# any branch this file is on. A push to main touching this file is the third
-# trigger.
+# any branch this file is on. No push starts it, this file's own change
+# included.
 on:
   schedule:
     - cron: '0 8 1 * *'
@@ -36,14 +36,14 @@ on:
         description: 'treatSens branch to check'
         required: false
         default: 'master'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/revdep-smoke.yaml'
 
 name: revdep-smoke
 
 permissions: read-all
+
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
 
 jobs:
   revdep-smoke:

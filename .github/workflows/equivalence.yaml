@@ -13,16 +13,12 @@
 # second cadence over the same evidence.
 #
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
-# is main; a run also comes from a push to main touching this file or from
+# is main; a run also comes from a pull request (below) or from
 # `gh workflow run equivalence`. See valgrind.yaml.
 on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/equivalence.yaml'
   # a landing's pull request starts it when the diff can change draws
   pull_request:
     branches: [main]
@@ -37,15 +33,19 @@ on:
       - 'benchmarks/baselines/equivalence-*.rds'
       - '.github/workflows/equivalence.yaml'
 
-# On main each commit is its own group; elsewhere a newer push supersedes
-# an older one.
+# A pull request's newer push supersedes its older run; every other run
+# keeps its own group, so a scheduled run is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: true
+  group: equivalence-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 name: equivalence
 
 permissions: read-all
+
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
 
 jobs:
   equivalence:

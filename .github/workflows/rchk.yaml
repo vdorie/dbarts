@@ -1,9 +1,8 @@
 # rchk (github.com/kalibera/rchk), the PROTECT-balance static analyzer CRAN
 # itself runs on submission, over the compiled .Call bridge (src/R_interface*).
 # Runs in 4 to 5 minutes. It starts on a pull request to main whose diff
-# touches the compiled code it analyzes or the build that compiles it, on a
-# schedule (weekly), on manual dispatch, and on a push to main touching this
-# file.
+# touches the compiled code it analyzes, the build that compiles it or this
+# file, on a schedule (weekly) and on manual dispatch.
 #
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
 # is main; a dispatch runs from any branch carrying the file
@@ -12,10 +11,6 @@ on:
   schedule:
     - cron: '0 7 * * 1'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/rchk.yaml'
   pull_request:
     branches: [main]
     paths:
@@ -27,7 +22,7 @@ on:
       - '.github/workflows/rchk.yaml'
 
 # A pull request's newer push supersedes its older run; every other run
-# keeps its own group, so a scheduled or pushed run is never cancelled.
+# keeps its own group, so a scheduled run is never cancelled.
 concurrency:
   group: rchk-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

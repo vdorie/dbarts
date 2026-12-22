@@ -1,15 +1,16 @@
 # The deterministic correctness gates of exact-gates.yaml in their FULL mode,
-# weekly. exact-gates.yaml runs every gate in quick mode on each push and
+# weekly. exact-gates.yaml runs every gate in quick mode on each pull request and
 # runs full only when dispatched by hand with mode=full; the monotone
 # enumeration gate's full mode (triple the draws, about three times its quick
-# run) passes that workflow's 40-minute job limit and so ran nowhere in CI.
-# This workflow runs it, and the other gates' full modes with it, on a longer
-# limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).
+# run) does not run there at all. This workflow runs it, and the other gates'
+# full modes with it, on a longer limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).
 #
 # Six jobs:
 #   gates-full  every gate and arm exact-gates.yaml's main job and its
-#               logistic-k-scale job run, in full mode, the gate list and every
-#               arm list read from that file so the two cannot drift.
+#               logistic rescaling arms run, in full mode, the gate list and
+#               every arm list read from that file so the two cannot drift.
+#               One gate at a time, unlike there: a gate's own limit is set
+#               for a machine to itself.
 #               On the hosted runner the list took 88 minutes on 2026-11-08
 #               and about 121 on 2026-11-09, a slower runner (each gate 1.2 to
 #               1.6 times its 11-08 time). The longest gates, 11-08 and 11-09:
@@ -63,19 +64,21 @@
 #
 # NOTE: GitHub binds only `schedule` to the repository DEFAULT branch, which
 # is main, so the weekly cadence runs there. `workflow_dispatch` fires from
-# any branch the file is on; a push to main touching it also runs it.
+# any branch the file is on. A push starts nothing, this file's own change
+# included: a run is over 5 machine hours, so an edit is tried by a dispatch on
+# its branch.
 on:
   schedule:
     - cron: '0 4 * * 1'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/exact-gates-weekly.yaml'
 
 name: exact-gates-weekly
 
 permissions: read-all
+
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
 
 jobs:
   gates-full:
@@ -129,7 +132,7 @@ jobs:
       - name: Run the gates in full mode
         run: |
           # the gate list exact-gates.yaml's main job loops over, and every arm
-          # list in that file (the main job's and the logistic-k-scale job's)
+          # list in that file (the main job's and the logistic-and-monotone job's)
           gates=$(sed -n '/^ *gates="$/,/^ *"$/p' .github/workflows/exact-gates.yaml | grep -v '^ *gates="$' | grep -v '^ *"$' || true)
           arms=$(sed -n '/^ *arms="$/,/^ *"$/p' .github/workflows/exact-gates.yaml | grep -v '^ *arms="$' | grep -v '^ *"$' || true)
           if [ -z "$gates" ] || [ -z "$arms" ]; then
