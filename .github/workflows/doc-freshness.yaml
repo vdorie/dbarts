@@ -3,7 +3,9 @@
 # that job's paths-ignore excluded docs/**, TODO and **.md, which are exactly
 # this check's own inputs, so it never ran on the commits it exists to check.
 # No paths-ignore here on purpose. No package install: the script only reads
-# tracked files and git metadata, it does not load dbarts.
+# tracked files and git metadata, it does not load dbarts. A second step reads
+# docs/design/feature-matrix.md against the pins of
+# benchmarks/R/composition-matrix.R, which loads nothing either.
 on:
   push:
     branches: [main]
@@ -64,3 +66,9 @@ jobs:
 
       - name: Check design/plan doc freshness
         run: Rscript tools/check-doc-freshness.R .
+
+      # exact-gates.yaml runs the matrix against the package, but not on a
+      # documents-only change, which is what edits the matrix
+      - name: Check the feature matrix against its harness's pins
+        if: ${{ !cancelled() }}
+        run: Rscript benchmarks/R/composition-matrix.R --parse

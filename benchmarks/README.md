@@ -241,6 +241,22 @@ either way, so `--bitwise` only closes the drawn channels' statistical escape
 hatch - the same effect equivalence.R's `--bitwise` has (c8ff7726). This is
 the mode cpp-tests.yaml uses for both siblings' per-push compares.
 
+## R/composition-matrix.R - what each response model takes and refuses
+
+Attempts every claim of docs/design/feature-matrix.md on the installed build
+and compares the outcome: a cell the matrix ships must run and its effect
+show, a refused or missing one must stop with the words pinned for it. The
+tables are parsed cell by cell and the prose rules are probes anchored to
+their sentences; pins on the cell and check counts stop a row leaving or
+joining unnoticed. About 5 seconds, 350 small fits, and a C compiler for the
+flat C consumer. It exits 1 on a disagreement, naming the cell. exact-gates.yaml
+runs it on every pull request and push to main that touches more than
+documents; doc-freshness.yaml runs `--parse`, the pins and anchors alone,
+without the package, on every one.
+
+    Rscript benchmarks/R/composition-matrix.R              # --verbose prints every check
+    Rscript benchmarks/R/composition-matrix.R --parse      # after editing the matrix
+
 ## R/forests-blocks-equivalence.R - forests that share one total against blocks()
 
 Two spellings of one model, live on one build: `y ~ forest(x1) + forest(x2) +

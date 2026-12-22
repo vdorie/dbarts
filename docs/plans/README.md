@@ -333,6 +333,9 @@ for a change that cannot reach the engine.
   not locally. When one is run by hand, build the tarball from a clean copy
   staged outside the tree; CRAN's core limit fires parallel's own error
   before the package's validation does.
+- A change that adds, lifts or rewords a refusal, or moves what a family
+  takes, changes docs/design/feature-matrix.md and
+  `Rscript benchmarks/R/composition-matrix.R` (5 seconds) in the same commit.
 - `tools/check-rc-codoc.R` (reference-class methods, which `codoc` cannot
   see) and `tools/check-doc-freshness.R`, each gated on its OWN exit
   status. A `Rscript ... | tail -1` chain masks a failure behind tail's
@@ -426,7 +429,10 @@ one list for both, through a YAML anchor, so the two cannot drift:
 - exact-gates: `docs/**`, `TODO`, `**.md`, the MANIFEST, `inst/NEWS.Rd`.
   It does not ignore the rest of benchmarks/. On main each commit is
   its own concurrency group, so a later push no longer cancels a slice's
-  run; on other branches a newer push still supersedes an older one. Its job timeout is 60 minutes. Its gate loop runs on the shipped build; the two cross-host
+  run; on other branches a newer push still supersedes an older one. Its first
+  check is the composition matrix (benchmarks/R/composition-matrix.R: every
+  claim of docs/design/feature-matrix.md attempted on the installed build,
+  seconds). Its gate loop runs on the shipped build; the two cross-host
   equivalence compares that follow get their own reference install, the
   tier-1 bound being tighter than the shipped draw path holds off-host.
 - lint: `docs/**`, `TODO`, `**.md`, `benchmarks/baselines/**`.
@@ -437,7 +443,10 @@ one list for both, through a YAML anchor, so the two cannot drift:
   cancels main's. It deploys only from main or a release.
 - The workflows' setup-r and setup-pandoc steps retry once after 30
   seconds when the download fails.
-- doc-freshness: nothing ignored, by design.
+- doc-freshness: nothing ignored, by design. It also runs
+  `composition-matrix.R --parse`, which reads feature-matrix.md against the
+  harness's pins without the package, so a docs-only edit of the matrix is
+  checked too.
 - check-api-hash (part of check-standard.yaml): a dedicated job, full
   checkout history, running
   [`tools/check-api-hash.sh`](../../tools/check-api-hash.sh). It reads
