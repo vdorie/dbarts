@@ -7,10 +7,11 @@
 # change package code or tests, and on demand.
 #
 # Two modes. "targeted" runs the files listed in .github/valgrind-targeted.txt
-# as one job (13 to 24 minutes): the test files that reach the bridge's
-# allocation and unwind paths, each model family once. "full" runs every
-# tinytest file as six shards (the suite took three hours as one job, then as
-# four shards one reached the timeout). Which runs when:
+# as one job: the test files that reach the bridge's allocation and unwind
+# paths, each model family once. "full" runs every tinytest file, about ten
+# hours of one core, as three jobs. A job runs its files in twelve valgrind
+# processes, as many at once as the machine has cores
+# (.github/run-parallel.sh, .github/valgrind-shard.sh). Which runs when:
 #   - pull request to main changing package code or tests: targeted. This is
 #     the landing check for memory handling: nothing dispatches valgrind by
 #     hand for a landing. A change that adds memory handling or an error path
@@ -24,7 +25,6 @@
 #     succeeded, and skips the valgrind jobs when not. The first Saturday of
 #     each month runs full regardless: R-devel moves under the checker.
 #   - workflow_dispatch: the 'run' input, default full; always runs
-#   - push to main touching this file or the list: targeted
 # A leak reached only by a file off the list waits for Saturday's full run.
 #
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
@@ -39,15 +39,10 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: 'targeted (the listed files, one job) or full (the whole suite, six shards)'
+        description: 'targeted (the listed files, one job) or full (the whole suite, three jobs)'
         type: choice
         options: [full, targeted]
         default: full
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/valgrind.yaml'
-      - '.github/valgrind-targeted.txt'
   pull_request:
     branches: [main]
     paths:
@@ -63,19 +58,26 @@ on:
       - '.github/valgrind-targeted.txt'
 
 # A pull request's newer push supersedes its older run; every other run
-# keeps its own group, so a scheduled or pushed run is never cancelled.
+# keeps its own group, so a scheduled run is never cancelled.
 concurrency:
   group: valgrind-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
 
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
+
 jobs:
+  # What a scheduled or dispatched run does. A pull request always takes the
+  # targeted run, so there this job is skipped rather than waited for.
   plan:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
-      shards: ${{ steps.plan.outputs.shards }}
+      jobs: ${{ steps.plan.outputs.jobs }}
       count: ${{ steps.plan.outputs.count }}
       skip: ${{ steps.plan.outputs.skip }}
     steps:
@@ -115,9 +117,9 @@ jobs:
             fi
           fi
           if [ "$mode" = full ]; then
-            echo 'shards=[1,2,3,4,5,6]' >> "$GITHUB_OUTPUT"; echo count=6 >> "$GITHUB_OUTPUT"
+            echo 'jobs=[1,2,3]' >> "$GITHUB_OUTPUT"; echo count=3 >> "$GITHUB_OUTPUT"
           else
-            echo 'shards=[1]' >> "$GITHUB_OUTPUT"; echo count=1 >> "$GITHUB_OUTPUT"
+            echo 'jobs=[1]' >> "$GITHUB_OUTPUT"; echo count=1 >> "$GITHUB_OUTPUT"
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
@@ -125,19 +127,23 @@ jobs:
 
   valgrind:
     needs: plan
-    if: needs.plan.outputs.skip != 'true'
+    # !cancelled(), or a skipped plan would skip this job too; a plan that
+    # failed still does
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request' ||
+          (needs.plan.result == 'success' && needs.plan.outputs.skip != 'true')) }}
     runs-on: ubuntu-latest
-    name: valgrind (${{ needs.plan.outputs.mode }}, shard ${{ matrix.shard }} of ${{ needs.plan.outputs.count }})
+    name: valgrind (${{ needs.plan.outputs.mode || 'targeted' }}, job ${{ matrix.job }} of ${{ needs.plan.outputs.count || 1 }})
     # memcheck's instruction-level emulation runs 20-50x slower than native;
     # a generous explicit timeout keeps a genuine hang from just riding out
-    # the default job timeout unexplained. A full shard takes every sixth
-    # test file in the order test_package runs them; the shards are whole
-    # files, so each file still runs start to end in one process
-    timeout-minutes: 180
+    # the default job timeout unexplained: a job of the full run is about three
+    # hours of one core, over an hour on four. A shard is whole files, so each
+    # file still runs start to end in one process
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        job: ${{ fromJSON(needs.plan.outputs.jobs || '[1]') }}
 
     container:
       image: ghcr.io/r-hub/containers/valgrind:latest
@@ -154,109 +160,19 @@ jobs:
       - name: Install dbarts
         run: R CMD INSTALL --preclean .
 
-      # -d valgrind wraps the R binary itself, not the package under test.
-      # VALGRIND_OPTS replaces the image's (--track-origins=yes
-      # --leak-check=full) to count only definite and indirect leaks as
-      # errors: valgrind's default also counts possible ones, which forked
-      # workers (parallel's mclapply) report from R's own and glibc's
-      # allocations - thread-local storage, gettext, setenv. Every leak record
-      # is still printed, and memory errors (invalid reads and writes,
-      # uninitialized use, mismatched frees) count as before. A possible leak
-      # this package allocated is caught by the guard below instead: a
-      # possibly-lost record fails when its allocation site is package code.
-      # The allocation site is the first frame below the allocator that is
-      # neither a further allocator (ld.so's calloc, say) nor libstdc++
-      # template code inlined into its caller, so a block allocated inside
-      # glibc or R passes even with a package frame further up the stack
-      # (gettext's cache under the interrupt poll, a thread's TLS under
-      # pthread_create). --fullpath-after prints this package's sources as
-      # src/..., which tells a frame of ours from R's own src/main.
+      # Twelve processes a job, each taking every so-many-th file: the shards of
+      # all the jobs together cover the files once. The number is fixed, so that
+      # a file runs after the same others on any machine. valgrind-shard.sh
+      # checks each process's log.
       - name: Unit tests under valgrind
         shell: bash
         env:
-          MODE: ${{ needs.plan.outputs.mode }}
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ needs.plan.outputs.count }}
-          LIST: .github/valgrind-targeted.txt
+          LIST: ${{ needs.plan.outputs.mode != 'full' && '.github/valgrind-targeted.txt' || '' }}
+          JOB: ${{ matrix.job }}
+          JOBS: ${{ needs.plan.outputs.count || 1 }}
         run: |
-          set -eo pipefail
-          export VALGRIND_OPTS="--track-origins=yes --leak-check=full \
-            --errors-for-leak-kinds=definite,indirect --fullpath-after=$PWD/"
-          # the script reaches R through a pipe: read from a file, by -e or
-          # -f alike, lines after a forked child's exit under valgrind ran
-          # again (a test of one mclapply printed its last line twice), and
-          # a pipe cannot be read twice
-          cat > valgrind-shard.R <<'EOF'
-          # full: this shard takes every SHARDS-th file of the listing
-          # run_test_dir makes, so the shards cover the suite once.
-          # targeted: the files of the list, which must all exist
-          shard <- as.integer(Sys.getenv("SHARD"))
-          shards <- as.integer(Sys.getenv("SHARDS"))
-          files <- dir(
-            system.file("tinytest", package = "dbarts"),
-            pattern = "^test.*[.][rR]$"
-          )
-          if (Sys.getenv("MODE") == "targeted") {
-            listed <- trimws(sub("#.*$", "", readLines(Sys.getenv("LIST"))))
-            listed <- listed[nzchar(listed)]
-            absent <- setdiff(listed, files)
-            if (length(absent) > 0L || length(listed) == 0L) {
-              cat("listed test files not installed:", absent, "\n")
-              quit(status = 1L, save = "no")
-            }
-            files <- listed
-          }
-          files <- files[(seq_along(files) - 1L) %% shards == shard - 1L]
-          if (length(files) == 0L) quit(status = 1L, save = "no")
-          cat(Sys.getenv("MODE"), "shard", shard, "of", shards, "runs", length(files), "files\n")
-          res <- tinytest::test_package(
-            "dbarts",
-            pattern = paste0("^(", paste(gsub(".", "[.]", files, fixed = TRUE), collapse = "|"), ")$")
-          )
-          print(res)
-          ok <- vapply(res, function(t) isTRUE(as.logical(t)[1]), logical(1))
-          if (length(ok) == 0L || !all(ok)) quit(status = 1L, save = "no")
-          EOF
-          cat valgrind-shard.R | R -d valgrind --vanilla 2>&1 | tee valgrind-tests.log
-          # a log valgrind never wrote to would pass every check below
-          if ! grep -q "ERROR SUMMARY:" valgrind-tests.log; then
-            echo "::error::the log holds no valgrind summary"; exit 1
-          fi
-          # a possibly-lost record allocated by package code (see above);
-          # records are per process, and a record ends at that process's
-          # blank line. awk exits 0 on a finding and 1 on none; any other
-          # status is a guard that did not run, and fails too
-          rc=0
-          awk '
-            function finish(p) {
-              if (pkg[p]) { print head[p]; found = 1 }
-              open[p] = 0
-            }
-            { if (!match($0, /==[0-9]+==/)) next
-              pid = substr($0, RSTART, RLENGTH) }
-            /are possibly lost in loss record/ {
-              open[pid] = 1; head[pid] = $0
-              pkg[pid] = 0; frames[pid] = 0; decided[pid] = 0
-              next
-            }
-            !open[pid] { next }
-            $0 ~ (pid " *$") { finish(pid); next }
-            !/ (at|by) 0x[0-9A-Fa-f]+: / || decided[pid] { next }
-            # the first frame is the allocator valgrind replaces
-            frames[pid]++ == 0 { next }
-            /: (malloc|calloc|realloc|memalign|posix_memalign|aligned_alloc) [(]/ { next }
-            /: operator new/ || /\/c[+][+]\// || /libstdc[+][+]/ { next }
-            { decided[pid] = 1; pkg[pid] = /dbarts[.]so/ || /[(]src\// }
-            END { for (p in open) if (open[p]) finish(p); exit !found }
-          ' valgrind-tests.log || rc=$?
-          if [ "$rc" -eq 0 ]; then
-            echo "::error::a possibly-lost block was allocated by dbarts"; exit 1
-          elif [ "$rc" -ne 1 ]; then
-            echo "::error::the possibly-lost guard did not run"; exit 1
-          fi
-          # --errors-for-leak-kinds folds definitely/indirectly-lost blocks
-          # into the error count, so a nonzero ERROR SUMMARY covers both
-          # memory-access errors and those leaks
-          if grep -Eq "ERROR SUMMARY: [1-9]" valgrind-tests.log; then
-            echo "::error::valgrind reported a finding"; exit 1
-          fi
+          shards=$((12 * JOBS))
+          for i in $(seq "$JOB" "$JOBS" "$shards"); do
+            printf 'valgrind shard %s of %s\tbash .github/valgrind-shard.sh %s %s\n' "$i" "$shards" "$i" "$shards"
+          done > shards.txt
+          bash .github/run-parallel.sh shards.txt
