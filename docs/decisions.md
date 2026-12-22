@@ -10109,7 +10109,7 @@ Record: scratch/close-out-2026-12-21b/ (calls.md, check/C8.md, rulings.md). Mark
 Such a term reaches the outcome's and the treatment's model alike (dec-A627 call 8). In one simulated data set of 300 rows the propensity scores' error went from 0.11 to 0.36; 1.0-10 ignored the term with BART scores and gave it to the treatment model alone with glm scores. Shown: (a) as built, both models; (b) the outcome's only, first recommended; (c) refuse it, naming the ways to give each model an offset.
 The maintainer, 2026-12-21: "If it is in confounders, isn't it ambiguous what the user means?" By its place it means both models, by what an offset is the outcome's; the recommendation changed to (c).
 The maintainer, 2026-12-21: "(c), but is there a good way to specify a response or treatment offset?"
-The rule: the term stops, naming `offset.rsp` and `offset.trt` (dec-B997). The alternative was (b). The cost is an error for a formula an `lm` user writes naturally. Not built. Revises call 8 of dec-A627. `parametric` was named in the recommendation he answered.
+The rule: the term stops, naming `offset.rsp` and `offset.trt` (dec-B997). The alternative was (b). The cost is an error for a formula an `lm` user writes naturally. Built, bartCause pull request 35. Revises call 8 of dec-A627. `parametric` was named in the recommendation he answered.
 See also: [dec-B154], [dec-B997], [dec-A627].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B996]
 
@@ -10117,7 +10117,7 @@ Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: r
 The outcome's offset went through `...` as `offset` and the treatment's through `args.trt` (dec-A627 call 1), neither in the usage line. Shown: (a) as built; (b) a formal `offset` for the outcome's, as in `lm`; (c) formals `offset.rsp` and `offset.trt`, in the pattern of `method.rsp`, `args.trt` and `weights.rsp`, recommended.
 The maintainer, 2026-12-21: "(c). I assume that weights and subset make more sense to apply to both models, right? Do they neee d separate arguments?"
 Answered: `subset` is one set of rows for both; `weights`, the population's, weight the averages and a glm treatment model, and `weights.rsp` the outcome fit (dec-B718); neither needs another argument.
-The rule: as (c), with no position moved. The alternative was (b). The cost is one error for a user of `lm`'s spelling; neither spelling was released for the outcome. `bcf`, with one model, keeps `offset`. Not built. Revises call 1 of dec-A627.
+The rule: as (c), with no position moved. The alternative was (b). The cost is one error for a user of `lm`'s spelling; neither spelling was released for the outcome. `bcf`, with one model, keeps `offset`. Built, bartCause pull request 35. Revises call 1 of dec-A627.
 See also: [dec-B718], [dec-B996], [dec-A627].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B997]
 
@@ -10125,7 +10125,7 @@ Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: r
 `bartc` refused the list that `dbarts::bart` takes for a hurdle fit (dec-A627 call 3), also inside `args.rsp`. Shown: (a) keep refusing with a clearer message, first recommended; (b) take the list.
 The maintainer, 2026-12-21: "Isn't this why we have a mechanism to pass arguments on to the fitting functions?" The reply proposed: `offset.rsp` takes one number or one per row, a hurdle's going to the positive part; `args.rsp = list(offset = )` takes the list, given to the rows of both treatments too; a list given to `offset.rsp` stops and names `args.rsp`; built before bartCause's next release.
 The maintainer, 2026-12-21: "OK, do that."
-The rule: as proposed. The alternative was (a). The cost is about 60 to 100 lines and tests: `bartc` fits from a data object, which holds no two-part offset. Not built. Revises call 3 of dec-A627.
+The rule: as proposed. The alternative was (a). The cost is about 60 to 100 lines and tests: `bartc` fits from a data object, which holds no two-part offset. Built, bartCause pull request 35. Revises call 3 of dec-A627.
 See also: [dec-B587], [dec-B997], [dec-A627].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B998]
 
@@ -10139,7 +10139,7 @@ Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: r
 **In a multinomial fit `subset = keep` gives the fit of the rows kept, passed alone: a factor brings its levels, text only its values**
 A factor keeps a category no kept row has on every interface; text dropped it on a formula and kept it on `bart(x, y, subset = )` (dec-A628 calls 1 and 2), and `family = "auto"` judged the text before the subset. 0.9-34 had no multinomial family. Shown: (a) as built; (b) the one rule, recommended; (c) drop empty categories everywhere with a warning, as nnet::multinom does.
 The maintainer, 2026-12-21: "(b)"
-The rule: as (b), "auto" included, with a help sentence that `droplevels(d[keep, ])` leaves the category out. The alternative was (c). The cost is about 20 lines of R, on the branch before it lands. Not built. Confirms call 1 and revises call 2 of dec-A628.
+The rule: as (b), "auto" included, with a help sentence that `droplevels(d[keep, ])` leaves the category out. The alternative was (c). The cost is about 20 lines of R, on the branch before it lands. Built, dbarts pull request 113. Confirms call 1 and revises call 2 of dec-A628.
 See also: [dec-B602], [dec-B710], [dec-B934], [dec-A628].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1000]
 
@@ -10147,14 +10147,14 @@ Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: r
 The move draws a rule by scoring every candidate, and is a silent no-op on linear and Gaussian-process leaves and on the variance forest (dec-A626 call 8); the draws are right and the share is lost. It is new since 0.9-34 and off by default (dec-B96). Shown: (a) stop only where no forest can use the share, recommended; (b) a help sentence; (c) stop wherever any forest cannot.
 The maintainer, 2026-12-21: "(a), but should the move work there? If so, we should extend it. We can error while it is built."
 Answered from the code and the algebra, nothing built or timed: linear leaves yes, their score coming from additive sums with a small solve for each candidate; the variance forest yes, its marginal being closed form in a count and a sum of squares; Gaussian-process leaves not in practice, two full fits for each candidate.
-The rule: as (a), at creation, `$setControl` and `$setForest`; a constant-leaf mean forest beside a variance forest still fits, the help saying that the variance trees do not use the share; the move is extended to linear leaves and the variance forest, the refusal lifted for each as it is built. The alternative was (b). The cost is about 20 lines of R now; the extension is not sized. Not built. Confirms call 8 of dec-A626.
+The rule: as (a), at creation, `$setControl` and `$setForest`; a constant-leaf mean forest beside a variance forest still fits, the help saying that the variance trees do not use the share; the move is extended to linear leaves and the variance forest, the refusal lifted for each as it is built. The alternative was (b). The cost is about 20 lines of R now; the extension is not sized. The refusal is built, dbarts pull request 120; the extension of the move is not. Confirms call 8 of dec-A626.
 See also: [dec-B96], [dec-B477], [dec-B697], [dec-A626].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1001]
 
 **stan4bart's `predict` takes an offset of one number or one per row, and no longer an array with a value for each draw**
 0.0-13 added an array of rows by samples by chains draw by draw, which its help did not mention; a matrix stopped with "non-conformable arrays". Shown: (a) as built, with a NEWS sentence on the array, recommended; (b) a rows by draws matrix, in dbarts too; (c) let the array through again.
 The maintainer, 2026-12-21: "(a). Frankly, that sounds like a bug."
-The rule: as (a). The alternative was (b). The cost is an error for an undocumented call. Built, but for the NEWS sentence. Confirms call 9 of dec-A627.
+The rule: as (a). The alternative was (b). The cost is an error for an undocumented call. Built, stan4bart main bf004a4. Confirms call 9 of dec-A627.
 See also: [dec-B976], [dec-A627].
 Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1002]
 
