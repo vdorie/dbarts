@@ -194,7 +194,7 @@
     already-built <code>(control, model, data)</code> triple (<code><a href="dbartsSpec.html">dbartsSpec</a></code> resolves one
     without constructing a sampler) builds the sampler instead with
     <code>methods::new("dbartsSampler", control, model, data)</code>, then calls <code>$getPointer()</code>
-    on the result. There is no creation entry point and
+    on the result. Rows to switch off from the start go to <code>dbartsSpec(active = )</code>. There is no creation entry point and
     no R type in the header; the handle is the whole boundary.</p>
 <p>The handle is valid until the R object is garbage collected or replaces its pointer, which it
     does whenever it re-creates its engine from a stored state - after a <code><a href="https://rdrr.io/r/base/load.html" class="external-link">load</a></code>, or

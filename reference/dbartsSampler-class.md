@@ -1659,22 +1659,21 @@ modified. In this way, MCMC samplers can be constructed with BART
 components filling arbitrary roles.
 
 Besides [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
-a sampler is created by
-`new("dbartsSampler", control, model, data, active = NULL)` from the
-list
+a sampler is created by `new("dbartsSampler", control, model, data)`
+from the list
 [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
 returns. The list's data object carries the fit's weights, a `"probit"`,
 `"ordinal"` or `"nbinom"` fit's 0/1 weights among them, so a sampler
 created from it is the sampler `dbarts` builds
 ([`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md),
-`data`, gives the by-hand route). `active` is a 0/1 mask installed once
-the sampler is built, as `setActiveRows(active)` installs it, composing
-with the weights; a sampler created with it reads over the rows in,
-those the weights and the mask both keep, the response's scale, the
-center of an `"nbinom"` count, a `linear` or `gp` leaf's covariate
-center and scale, and the default `sd` of a forest on a numeric column
-that states none, as it does for rows of weight 0. The starting sigma is
-the one in the data, which `dbartsSpec` took before this mask was given.
+`data`, gives the by-hand route). To start with rows switched off, give
+`dbartsSpec` the mask as `active`. The data carry it, and the sampler
+installs it as `setActiveRows` does, composing with the weights. The
+rows in are those the weights and the mask both keep. `dbartsSpec`
+estimates the starting sigma from them, and the sampler reads from them
+the response's scale, the center of an `"nbinom"` count, a `linear` or
+`gp` leaf's covariate center and scale, and the default `sd` of a forest
+on a numeric column that states none, as it does for rows of weight 0.
 Cut points are read over every row.
 
 A sampler made this way takes its tree count from the model and its

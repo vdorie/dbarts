@@ -206,8 +206,9 @@ own already-built `(control, model, data)` triple
 ([`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
 resolves one without constructing a sampler) builds the sampler instead
 with `methods::new("dbartsSampler", control, model, data)`, then calls
-`$getPointer()` on the result. There is no creation entry point and no R
-type in the header; the handle is the whole boundary.
+`$getPointer()` on the result. Rows to switch off from the start go to
+`dbartsSpec(active = )`. There is no creation entry point and no R type
+in the header; the handle is the whole boundary.
 
 The handle is valid until the R object is garbage collected or replaces
 its pointer, which it does whenever it re-creates its engine from a
