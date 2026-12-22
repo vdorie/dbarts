@@ -57,7 +57,8 @@ R_LDFLAGS := $(shell R CMD config --ldflags)
 # One translation unit per suite plus the shared assert/fixture helpers and
 # main()'s registration; -MMD -MP below tracks each one's engine-header
 # dependencies so only the affected objects rebuild on a header touch.
-SOURCES := main.cpp assert.cpp common.cpp test_data.cpp test_tree.cpp \
+# engine.cpp holds the samplers they all link to (engine.hpp).
+SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp \
            test_scan.cpp test_grow.cpp test_moves.cpp test_interaction.cpp \
            test_model.cpp test_sampler.cpp test_shape.cpp test_facade.cpp \
            test_state.cpp test_capi.cpp \
@@ -304,14 +305,14 @@ run: test_bartcore
 # Every path is spelled out: no deletion here reads a variable or a glob.
 clean:
 	rm -f test_bartcore build-flags
-	rm -f main.o assert.o common.o test_data.o test_tree.o test_scan.o test_grow.o
+	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o
-	rm -f main.d assert.d common.d test_data.d test_tree.d test_scan.d test_grow.d
+	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_facade.d test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d

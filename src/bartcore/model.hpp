@@ -157,6 +157,11 @@ template <typename L>
 concept IntegrableLeafModel =
   ScalarLeafModel<L> || VectorLeafModel<L> || FunctionLeafModel<L>;
 
+/// Leaf models that take covariates, standardized by constants the leaf holds
+/// and a data replacement may keep, derive again or supply.
+template <typename L>
+concept CovariateLeafModel = VectorLeafModel<L> || FunctionLeafModel<L>;
+
 /// A conjugate scale leaf: one positive variance factor per leaf, scored and
 /// drawn through the weighted sum of squared residuals over the node. It
 /// shares the marginal shape of a ScalarLeafModel (LeafModelCore, one

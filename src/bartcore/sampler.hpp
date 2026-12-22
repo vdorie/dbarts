@@ -370,6 +370,7 @@ public:
           double sigmaEstimate, double sigmaDf, double sigmaRawScale,
           const SamplerOptions& options, const AmplitudeSpec& spec,
           ext_rng* const* rngs)
+    requires ScalarLeafModel<L>
     : options_(options), family_(spec.family) {
     data_.sparseDensityCutoff = options.sparseDensityThreshold;
     if (!data_.build(denseCreationPredictorSource(options.predictors, x,
@@ -412,6 +413,7 @@ public:
   Sampler(const double* x, size_t numObservations, size_t numPredictors,
           const SamplerOptions& options, const MultinomialSpec& spec,
           ext_rng* const* rngs)
+    requires ScalarLeafModel<L>
     : options_(options), family_(ResponseFamily::logistic) {
     data_.sparseDensityCutoff = options.sparseDensityThreshold;
     if (!data_.build(denseCreationPredictorSource(options.predictors, x,
@@ -3885,7 +3887,9 @@ private:
     bool kept;
   };
   RederivedConstants rederivedConstants(const double* values, size_t j,
-                                        const LeafRows& rows) const {
+                                        const LeafRows& rows) const
+    requires CovariateLeafModel<L>
+  {
     const L& leaf = chains_[0]->leaf();
     size_t n = data_.numObservations;
     if (!rows.tooFewIn) {

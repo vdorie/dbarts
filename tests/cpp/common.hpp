@@ -26,7 +26,7 @@
 #include <misc/simd.h>
 #include <external/random.h>
 
-#include <bartcore/bartcore.hpp>
+#include "engine.hpp"
 
 using namespace bartcore;
 

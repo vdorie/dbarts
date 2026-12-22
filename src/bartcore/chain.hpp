@@ -1386,9 +1386,8 @@ public:
         const double* offset, double sigmaEstimate, double sigmaDf,
         double sigmaRawScale, const SamplerOptions& options,
         const AmplitudeSpec& spec, ext_rng* rng)
+    requires ScalarLeafModel<L>
     : options_(options), data_(data), weights_(weights), rng_(rng) {
-    static_assert(!L::hasVectorParams && !L::hasFunctionParams,
-                  "an amplitude coupling is a constant-leaf model");
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
     // The families the coupling is built for, EVERY enumerator listed and no
@@ -1538,9 +1537,8 @@ public:
   /// n_i = 1) rides the spec; there is no sigma (fixed, like the binary families).
   Chain(const ColumnStore& data, const SamplerOptions& options,
         const MultinomialSpec& spec, ext_rng* rng)
+    requires ScalarLeafModel<L>
     : options_(options), data_(data), weights_(spec.weights), rng_(rng) {
-    static_assert(!L::hasVectorParams && !L::hasFunctionParams,
-                  "multinomial is a constant-leaf model");
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
     // the constraints ride spec.forest; these borrowed copies are read by nothing
@@ -4442,8 +4440,9 @@ public:
   /// for vector leaves; not a function-leaf flow (their fits ARE the
   /// parameters and every caller handles them separately).
   void setTreeFits(Forest<L, ResidT>& forest, size_t t,
-                   const std::vector<double>& params) {
-    static_assert(!L::hasFunctionParams);
+                   const std::vector<double>& params)
+    requires(!FunctionLeafModel<L>)
+  {
     if constexpr (!L::hasVectorParams) {
       setTreeFitsFromParameters(forest, t, params);
     } else {
@@ -5007,7 +5006,9 @@ public:
   /// (heldStandardization); or the host's.
   static SuppliedStandardization replacementStandardization(
       const L& leaf, const DataReplacement& replacement,
-      std::vector<double>& held) {
+      std::vector<double>& held)
+    requires CovariateLeafModel<L>
+  {
     if (replacement.standardization == DerivedValueChoice::supply)
       return replacement.suppliedStandardization;
     if (replacement.standardization == DerivedValueChoice::derive) return {};
@@ -5020,7 +5021,9 @@ public:
   /// derive, at each covariate whose predictor column \p derive marks (a
   /// byte per predictor; null marks none).
   static SuppliedStandardization heldStandardization(
-      const L& leaf, std::vector<double>& held, const std::uint8_t* derive) {
+      const L& leaf, std::vector<double>& held, const std::uint8_t* derive)
+    requires CovariateLeafModel<L>
+  {
     std::size_t q = leaf.numCovariates();
     held.assign(leaf.covariateMeans().begin(), leaf.covariateMeans().end());
     held.insert(held.end(), leaf.covariateSds().begin(),
@@ -5046,7 +5049,9 @@ public:
   /// nothing.
   void convertLinearForest(Forest<L, ResidT>& forest, TreeParameters& blocks,
                            const LeafStandardization& previous,
-                           SavedDrawSlots kept, const LeafRows& rows) {
+                           SavedDrawSlots kept, const LeafRows& rows)
+    requires VectorLeafModel<L>
+  {
     LeafStandardization current = forest.leaf.standardization(rows);
     if (previous == current) return;
     size_t numParams = forest.leaf.numParams();
@@ -5088,9 +5093,9 @@ public:
   /// old basis. Every row is marked, the fits moving by rounding.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
-                               const LeafRows& rows) {
-    static_assert(L::hasVectorParams || L::hasFunctionParams,
-                  "only a leaf that takes covariates has constants to derive");
+                               const LeafRows& rows)
+    requires CovariateLeafModel<L>
+  {
     response_->markEveryRow();
     try {
       rederiveEveryStandardization(kept, replaced, rows);
@@ -5107,7 +5112,9 @@ public:
   /// covariates only.
   void rederiveEveryStandardization(SavedDrawSlots kept,
                                     const std::uint8_t* replaced,
-                                    const LeafRows& rows) {
+                                    const LeafRows& rows)
+    requires CovariateLeafModel<L>
+  {
     std::vector<double> held;
     for (Forest<L, ResidT>& forest : forests_) {
       SuppliedStandardization supplied =
@@ -7315,7 +7322,9 @@ public:
   const L& leaf() const { return forests_[0].leaf; }
   /// The first forest's leaf standardization, its mark read at the rows
   /// \p markRows reads.
-  LeafStandardization leafStandardization(const LeafRows& markRows) const {
+  LeafStandardization leafStandardization(const LeafRows& markRows) const
+    requires CovariateLeafModel<L>
+  {
     return forests_[0].leaf.standardization(markRows);
   }
   /// The case weights in force, the host's, which every chain shares.
@@ -8838,7 +8847,9 @@ private:
   /// observation's fit evaluates its leaf's block against the leaf model's
   /// current covariates.
   void setTreeFitsFromParameterBlocks(Forest<L, ResidT>& forest, size_t t,
-                                      const std::vector<double>& paramByNode) {
+                                      const std::vector<double>& paramByNode)
+    requires VectorLeafModel<L>
+  {
     Tree& tree(forest.trees[t]);
     double* treeFits = forest.treeFits.data() + t * data_.numObservations;
     size_t numParams = forest.leaf.numParams();
@@ -8866,7 +8877,9 @@ private:
   /// structure.
   void maintainMonotoneLeafStore(Forest<L, ResidT>& forest, size_t t, bool wasStale,
                                  bool stepTaken, StepType stepType,
-                                 int32_t changedNode) {
+                                 int32_t changedNode)
+    requires TreeDrawLeafModel<L>
+  {
     Tree& tree(forest.trees[t]);
     std::vector<double>& mu(forest.muByTree[t]);
     if (wasStale) {
