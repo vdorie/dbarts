@@ -2306,6 +2306,12 @@ seed), with no such sweep. The arms alternated on a loaded laptop (load average 
 shipped build: test-offset-rows.R and test-capi-frame.R, lint_package, air, check-rc-codoc, check-win-drift,
 check-lint-rule and check-doc-freshness.
 
+0996a3f66 answers the review of 03267df65 to 4e2175281. Two later checks in test-sweep-check.R, which read the message
+of a natural case, still aborted the file where that case ran to the end; they now fail instead, and a copy of the file
+with both cases made to run on finishes with 4 failed expectations, where the file before the fix aborts. Three help
+sentences are reworded. Gates at 0996a3f66 on the shipped build: test-sweep-check.R (219 assertions, 0 failures),
+lint_package, air, check-rc-codoc, check-win-drift, check-lint-rule, check-doc-freshness and checkRd on both pages.
+
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
 latent-loops-audit (dec-B989).
