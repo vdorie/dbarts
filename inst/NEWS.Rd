@@ -1304,6 +1304,17 @@
             name, an expression in \code{offset} or a column of
             \code{test}. 0.9-34 stopped with \dQuote{cannot find test
             offset '..1'}.
+      \item An argument written as an expression is evaluated once, so one
+            that draws random numbers has one value for the whole fit. In
+            0.9-34 \code{data = d[sample(nrow(d)), ]} was evaluated two or
+            three times, so an \code{offset}, or \code{rbart_vi}'s
+            \code{group.by}, that names a column was read from other rows
+            than the response was. With a \code{test}, the part of
+            \code{weights} or \code{offset} that reads a column of
+            \code{data} is also evaluated on \code{test}.
+      \item \code{subset}, \code{weights} and \code{offset} can be passed
+            through a wrapper's \code{...} to a formula fit; 0.9-34 stopped
+            with \dQuote{..1 used in an incorrect context}.
       \item \code{xbart}'s RMSE loss on a binary response compares the
             response with the predicted probability (the link applied to
             each posterior draw, then averaged); 0.9-34 compared it with the
