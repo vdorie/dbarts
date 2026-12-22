@@ -838,7 +838,7 @@ for (kind in c("lone", "factor", "sharer")) {
       # no forest would take the window: refused, naming the door that does
       expect_error(
         setPerturbCuts(stating, 7L),
-        "$setForest(forest, n.perturb.cuts = )",
+        "$setForest(n.perturb.cuts = )",
         fixed = TRUE
       )
     } else {
