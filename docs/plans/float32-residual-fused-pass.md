@@ -1,9 +1,10 @@
 # float32-residual-fused-pass: one row pass for both residual precisions
 
-Status: BUILDING. PLANNED 2026-12-20 on main 37b085667, for dec-B984; amended the same day after its blind critique,
-whose eight findings are all taken, and for what the engine abstraction audit will build on this header. The figures
-under [What the prototype gives](#what-the-prototype-gives) come from the plan's throwaway prototype, not from the
-code as built.
+Status: LANDED 2026-12-22 (dec-B984, dec-A629; [Landing](#landing)): built, reviewed in three rounds, timed, the texts
+written. PLANNED 2026-12-20 on main 37b085667; amended the same day after its blind critique, whose eight findings
+are all taken, and for what the engine abstraction audit will build on this header. The figures under
+[What the prototype gives](#what-the-prototype-gives) come from the plan's throwaway prototype, not from the code as
+built.
 
 agent: one opus implementer; one opus reviewer who runs the mutants; the blind critique is done.
 rng: commit 1 NEUTRAL at both precisions. Commit 2 NEUTRAL at `storage = "double"`; SHIFTING (last digits) at
@@ -144,7 +145,7 @@ Settled here, each with its alternative:
   register and writes it to the node's slot as the lane leaves: the same adds in the same order, so the same bits.
   Whole fits on arm64, one chain, 75 trees, against the banks, at 200, 5,000, 20,000 and 100,000 rows: unweighted
   double -2.8, -7.8, -6.8 and -5.8 percent, unweighted single -1.8, -4.5, -4.3 and -2.9; weighted double +5.0 to
-  +8.2 and weighted single +12 to +14, so weighted sums keep the banks. `gathersInRuns` is the one place a platform
+  +8.2 and weighted single +6.5 to +13.7, so weighted sums keep the banks. `gathersInRuns` is the one place a platform
   chooses, and test_rowpass checks both forms on every machine. Elsewhere the banks stay: on x86 the runs are four
   times slower in the loop outside the package, and the x86 object code is unchanged. The alternative, one form
   everywhere, gives up 2 to 8 percent of arm64's unweighted fits.
@@ -292,7 +293,7 @@ main's by hash on both machines (scratch/fp32-build/logs/draws-arm64-v5.txt, scr
   (student +3.4 / +4.5 / +2.1 percent, scratch/fp32-build/t/lap1.csv).
 - Linear leaves timed 2.5 to 7 percent slower on arm64 at commit 2 with an instruction-identical sum
   (accumulateNodeStatistics), as do two of the loop audit's arms that do not touch it: code placement. At
-  6aed99568 they are level.
+  9e95d5522 they are level.
 
 ### Two passes against the combined pass
 
@@ -477,7 +478,8 @@ The costs and spreads below were measured at 200 trees; at 75 a round costs less
 
 ## Texts
 
-None is changed until the timing is in. The places: the `storage` items of
+Changed at 1089ef02b and 1f2bbef3f, once the timing was in; what follows is the plan's proposal, and
+[Landing](#landing) names the calls made since. The places: the `storage` items of
 [dbartsControl.Rd](../../man/dbartsControl.Rd) and [bart.Rd](../../man/bart.Rd), and the `storage = "single"` sentence
 of [NEWS.Rd](../../inst/NEWS.Rd). If the Ryzen agrees with the i3, the help would say:
 
@@ -489,3 +491,64 @@ Today's claim of 10 to 30 percent at a million observations is too high for one 
 about right for several. Two more sentences are wrong now, whatever the timing shows. `"double"` does not give
 "bitwise-identical draws to previous versions": the same data and seed give different fits in 0.9-34's `bart2` and
 1.0-0's `bart`, the same function renamed. And the "dominant per-sweep gather" is the pass this plan removes.
+
+
+## Landing
+
+Lands on main on 2026-12-22 by pull request from branch float32-residual-fused-pass (dec-B984, dec-A629). The
+branch's first 14 commits, built on 37b085667, were rebased onto main at 0a738a550, after approximate-draws' exact
+part, and all of it then onto 04416febb, the tip of survival-multinomial-gaps:
+
+- a2ac5bc6b and 6b14a8e7a: this plan, and its critique's findings.
+- 92ae9407a: the refactor (commit 1). 265b5ee9f: single joins (commit 2).
+- 208e10203: the two single-precision scenarios and their baseline.
+- ec1917816, 9e95d5522: the slot layout (C7), and one read of the leaf map. 0f52144fa: the measurements above.
+- 946aa63ee, 62ddb18dc, d45c22706: the first review's fixes, and why two passes win in cache.
+- 3ffe8e7d8, fd4d26150: runs on arm64 (C9).
+- 1089ef02b: the texts, from the timing.
+- fe7ec305c: `$setControl` refuses a changed `storage`. 1f2bbef3f: the texts as their review left them.
+
+The records commit follows them, with the speeds of
+[reduced-precision-storage.md](../design/reduced-precision-storage.md) section 8.
+
+**Reviews.** The plan took a blind critique (scratch/fp32-critique/). The engine took one reviewer over three rounds,
+who ran 23 mutants of its own (scratch/fp32-review/): LAND after fixes (the tests did not pin the order of the leaf
+sums, the pass chose weighted or unweighted in three places, the prefetch assumed a batch of four), then LAND, then
+LAND on C9, with the x86 object code of gcc 13.3 unchanged by it. The texts, and the first rebase with its baseline,
+took a second reviewer (scratch/fp32-texts-review/): FIX, for three findings, all taken.
+
+- `$setControl` took a changed `storage` and ignored it, on main too: the control then named a precision the engine
+  did not have, and a probit sampler so changed no longer ran after a save and a reload. It is refused now.
+- The help gave a small fit's loss as 12 percent, which is against main's double; against this release's it is 15.
+- The help and NEWS left out that the chains must run at the same time.
+
+**The rebases.** In the first, two commits conflicted, in nine files, each where both sides had added to one place; no
+line of src/ did, and `git range-diff` leaves the other 12 commits unchanged (scratch/fp32-land/conflicts.md). The
+branch's baseline, recorded with the 55 scenarios of 5ae9275e, had to join main's two newer ones.
+`equivalence-265b5ee9.rds` holds the 57 results of main's 1bef85f4 as they are and the branch's `single` and
+`wtsingle` after them, 59 in all, their values untouched; it takes the hash of the commit that gives single the
+combined pass, and every pin names it. In the second nothing conflicted, src/ and inst/include came out unchanged, and
+the file took the commit's new hash.
+
+**Timing.** [reduced-precision-storage.md](../design/reduced-precision-storage.md), section 8, and
+scratch/fp32-timing/tables.md. At a million rows single is 1.27 to 1.37 times as fast as double with two or four
+chains on both x86 machines, 1.15 and 1.04 with one, and on the M1 Max 1.09 with four and at most 1.03 with fewer. At
+100,000 rows or fewer it gains nothing. So the option stays (D1), and single takes the combined pass everywhere (C8):
+two passes win only at sizes where single gains nothing.
+
+**The leaf sums of single precision are in double.** The kernel the plan found adding five values in single before
+widening them is gone. [`sumRows`](../../src/bartcore/rowpass.hpp) widens each stored value before it is added to
+anything, for a root as for a leaf, and the mutant "add in single in `sumRows`" fails test_rowpass.
+
+**Gates** at 1f2bbef3f, the tip before the records, on --preclean installs; logs in scratch/fp32-land/logs-r1/, each
+with the sha and the library:
+
+- Reference build: the equivalence harness bitwise against 265b5ee9 (59 scenarios), the bcf one against b46c63c1 (19)
+  and the multinomial one against 80b1c8d4 (11), none skipped; the four snapshot files.
+- Shipped build: the 42 test files that name `storage` or `setControl` (11,875 results, 0 failed).
+- tests/cpp, every target, uninstrumented.
+
+Run on the first rebase and not again (scratch/fp32-land/logs/), since src/ and inst/include are the same and the pull
+request's checks run the whole suite on the R code of both branches:
+the full tinytest suite in one process (50,352 results, 0 failed), the 60 runs of the exact gates with `quick`, all
+exit 0, and test_bartcore under ASan and UBSan (691 checks, no sanitizer report).

@@ -2,7 +2,10 @@
 
 Status: LANDED / COMPLETE (2026-07-20/21). Both tracks below shipped and were
 independently validated; the storage arc is closed and no further lever is
-queued. Motivation and the measured upside live in memory-wall-frontier.md
+queued. Since float32-residual-fused-pass (LANDED 2026-12-22) both precisions
+run one set of loops, and the speeds that hold are those of
+[8. One set of loops (2026-12-20, dec-B984)](#8-one-set-of-loops-2026-12-20-dec-b984),
+not section 6's. Motivation and the measured upside live in memory-wall-frontier.md
 section 8 (the fp32-precision lever writeup); this doc is the concrete build design plus its full implementation
 and measurement record. Directive (VD 2026-07-20): "Build it, keep it
 optional, think about other ways to optionally decrease storage sizes at the
@@ -13,11 +16,11 @@ default-on) landed at commit 2980229, saving ~400MB at n=5e5 with the
 equivalence trio staying bitwise-identical - the largest hot array in the
 engine, narrowed for free. Track 2 (opt-in fp32 residual storage, draw-
 changing) landed at commit d384211 after a falsification gate (drift + SBC)
-showed it safe to ship un-anchored; measured speedup is 1.10x-1.30x depending
-on thread/chain count, and grows with n and with multi-chain bandwidth
-pressure (the default multi-chain configuration on commodity hardware benefits
-most). A follow-on fp32 scratch-and-fits bundle and a leafOf uint16 narrowing were
-both designed and then declined by measurement - the residual gather carries
+showed it safe to ship un-anchored; the speedup measured in July was
+1.10x-1.30x depending on thread/chain count (section 8 has the present one), and
+grows with n and with multi-chain bandwidth pressure (the default multi-chain
+configuration on commodity hardware benefits most). A follow-on fp32
+scratch-and-fits bundle and a leafOf uint16 narrowing were both designed and then declined by measurement - the residual gather carries
 the entire win; streaming scratch does not. Bottom line: fp32 storage is the
 memory-wall answer for this engine (see memory-wall-frontier.md section 9,
 the landed-outcome umbrella verdict);
@@ -410,8 +413,8 @@ parallel BART shares memory bandwidth -
 
 So fp32 pays MOST in the DEFAULT multi-chain configuration on
 commodity/bandwidth-limited hardware (~30%), not the single-thread corner the
-first A/B measured. Documented in NEWS/Rd: "storage='single' is most valuable
-for multi-chain runs and large n."
+first A/B measured. NEWS and the help said so in July; section 8 has these
+ratios measured again and what the texts say now.
 
 WHY NO RULED-OUT LEVER REVIVES: the reductions FLATTENED the profile (fp32) or
 held it (index) rather than exposing a new fat target - no single pass to
@@ -466,5 +469,50 @@ of the engine's passes describes the code as it landed in July and no longer hol
   single before widening the sum. Every sum is in double, over residuals as they are stored.
 - The bitwise gates hold two single-precision fits, unweighted and weighted.
 
-The speeds of section 6 were measured against a double without the combined pass. They wait for a new timing on equal
-terms.
+The speeds of section 6 were measured against a double without the combined pass, and no longer hold. Timed again on
+equal terms, 2026-12-20 and 2026-12-21, on shipped builds at 75 trees: single's time a sweep over the same build's
+double, with a 95 percent interval over 5 to 18 paired rounds, and double's speed over single's in the last column.
+
+| machine | rows | chains | single / double | times as fast |
+|---|---|---|---|---|
+| Ryzen 7 3700X, gcc 13.3 | 100,000 | 1, 2 | 0.995 [0.983, 1.007], 0.995 [0.975, 1.015] | 1.01, 1.01 |
+| | 100,000 | 4 | 0.977 [0.955, 0.999] | 1.02 |
+| | 1,000,000 | 1 | 0.868 [0.863, 0.873] | 1.15 |
+| | 1,000,000 | 2 | 0.751 [0.735, 0.766] | 1.33 |
+| | 1,000,000 | 4 | 0.750 [0.744, 0.757] | 1.33 |
+| | 1,000,000, weighted | 4 | 0.786 [0.781, 0.791] | 1.27 |
+| i3-14100, gcc 13.3 | 5,000 | 1 | 1.120 [1.088, 1.153] | 0.89 |
+| | 20,000 | 1 | 1.143 [1.116, 1.171] | 0.87 |
+| | 20,000, weighted | 1 | 1.148 [1.113, 1.184] | 0.87 |
+| | 100,000 | 1, 2 | 1.082 [1.072, 1.092], 1.052 [1.019, 1.085] | 0.92, 0.95 |
+| | 100,000 | 4 | 0.989 [0.974, 1.003] | 1.01 |
+| | 1,000,000 | 1 | 0.960 [0.951, 0.968] | 1.04 |
+| | 1,000,000 | 2 | 0.790 [0.782, 0.798] | 1.27 |
+| | 1,000,000 | 4 | 0.731 [0.725, 0.738] | 1.37 |
+| | 1,000,000, weighted | 4 | 0.802 [0.764, 0.841] | 1.25 |
+| M1 Max, Apple clang 21 | 5,000 | 1 | 1.044 [1.042, 1.047] | 0.96 |
+| | 20,000 | 1 | 1.005 [1.001, 1.008] | 1.00 |
+| | 100,000 | 1, 2 | 1.012 [1.003, 1.021], 1.006 [1.004, 1.009] | 0.99, 0.99 |
+| | 100,000 | 4 | 1.000 [0.996, 1.003] | 1.00 |
+| | 1,000,000 | 1 | 0.994 [0.992, 0.996] | 1.01 |
+| | 1,000,000 | 2 | 0.969 [0.957, 0.982] | 1.03 |
+| | 1,000,000 | 4 | 0.917 [0.901, 0.933] | 1.09 |
+| | 1,000,000, weighted | 4 | 0.897 [0.889, 0.906] | 1.11 |
+
+Section 6 had 1.10 and 1.30 on the Ryzen with one and four threads, against 1.15 and 1.33 here, and 1.17 and 1.19 on
+the M1 Max, against 1.01 and 1.09. It used 200 trees; the i3's cell of a million rows and four chains at 200 trees
+gives 1.38, against 1.37 at 75.
+
+- What single saves is memory bandwidth. At a million rows it gains with several chains running at the same time, and
+  with one chain by more than 4 percent only on the Ryzen. Nothing between 100,000 and a million rows was timed.
+- At 100,000 rows or fewer it gains nothing, and on the i3 a fit takes up to 15 percent longer.
+
+The ratios are computed from the timing's raw rounds (scratch/fp32-land/bsbd.txt, which has the cells left out here:
+200 trees, and weighted fits at 5,000 and 20,000 rows). The figures against main's double, the control arm, and one
+pass against two are in scratch/fp32-timing/tables.md.
+
+NEWS and `?dbartsControl` say what this timing shows: at a million observations with two or more chains running at the
+same time, single can make a fit about 1.3 times as fast, depending on the machine; it gains less with one chain, and
+nothing at 100,000 observations or fewer. `?bart` points there. That replaces July's "a further 10 to 30 percent at a
+million observations" in NEWS, and the help's "largest where memory bandwidth binds - very large `n` and multi-chain
+runs". Every cell of several chains ran one thread a chain; chains that take turns on one thread were not timed.
