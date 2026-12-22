@@ -173,6 +173,59 @@ gates nothing.
     Rscript benchmarks/R/bench-sampler.R callback compare \
       benchmarks/baselines/bench-sampler-callback-1456e999.csv
 
+## R/bench-cells.R - two libraries, case by case
+
+Times any two installed libraries against each other over the cases the
+engine answers with code of their own. It keeps no baseline: both libraries
+run on the same machine, in the same session.
+
+    Rscript benchmarks/R/bench-cells.R compare /abs/libA /abs/libB
+    Rscript benchmarks/R/bench-cells.R compare /abs/libA /abs/libB \
+      cells=numeric,weighted rows=5000,100000 rounds=10 out=times.csv
+
+`trees=` (75) and `chains=` (1, one thread each) complete the settings; the
+defaults are every cell, 200, 5,000 and 100,000 rows, and 5 rounds. The
+library paths are absolute.
+
+A cell is one entry of the script's `cells` table: how its data are made, and
+what it adds to the calls to `dbarts()` and `dbartsControl()`. There are ten
+predictors in all of them. `numeric` is the plain case; `missing5`, `factor10`,
+`factor80` and `sparse5` change the predictors; `weighted`, `probit`,
+`logistic`, `ordinal`, `nbinom` and `multinomial` the response; `variance1`,
+`variance75` and `variance200` put that many mean trees beside 40 variance
+trees, whatever `trees=` says; `linear1` and `linear3` have linear leaves;
+`test` records the fits of as many test rows as training rows; `predict` times
+one kept draw's prediction, not a sweep; `single` is `storage = "single"`.
+
+Each round starts one process a library, on data and seeds the round alone
+sets, and the library that goes first alternates. A process warms up, then
+times three blocks of sweeps, each about half a second and the same number of
+sweeps in both libraries, and keeps the median.
+
+- `A.ms`, `B.ms`: ms a sweep, the fastest round on x86 and the median round
+  elsewhere, as an arm64 laptop's fastest moves with its clock. `B.over.A` is
+  their ratio, and `A.numeric`, `B.numeric` each library's ratio to its own
+  `numeric` cell.
+- `low`, `high`: a 95 percent t interval on the mean of the rounds'
+  log(B/A), as a ratio. Read this, not the point: "no slower" is `high` below
+  1.02, "faster" is `high` below 0.98. If the bar lies inside the interval,
+  run the cell again with twice the rounds. Two copies of one library miss 1
+  in about one line of twenty. Fewer than 3 rounds print no interval.
+- `digests`: whether both libraries' next draw after the timing is the same
+  to the last bit, in every round. A library timed against itself must agree;
+  `ROUNDS REPEAT` means that two rounds ran on the same data, a fault.
+- `load`: the 1-minute load average at the start and at the end. Time on an
+  idle machine.
+
+A cell that a library cannot create is listed as refused, with the library's
+message, and is not timed. Any other error stops the run. `out=` writes each
+process's time as it comes, so that a run cut short is not lost.
+
+    R_LIBS=/abs/lib Rscript benchmarks/R/bench-cells.R run numeric 5000 75 1 1
+
+is one such process alone: a cell, its rows, trees, chains and round, and, if
+wanted, the number of sweeps a block.
+
 ## R/equivalence.R - statistical equivalence
 
 Verifies two builds target the same posterior. Data are fixed per scenario;
