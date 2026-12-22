@@ -18,7 +18,7 @@
 #
 # Because the target is derived in-script (not a machine-specific recorded
 # draw), the gates are host-portable, so this runs on the cheaper
-# ubuntu-latest -- the arch-pinned macos-latest of cpp-tests.yaml is only
+# ubuntu-latest -- the arch-pinned macos-latest of mac.yaml is only
 # needed where bitwise baselines are compared.
 #
 # One further step, after the gates, does read recorded baselines: the BCF and
@@ -362,7 +362,7 @@ jobs:
       # x86 host (gcc 13, R 4.6.1) the pinned values land within 2e-13 of the
       # recorded ones, the same accept/reject path in every sweep. This catches
       # a draw shift confined to x86 code paths; a failure here alone is first
-      # checked on arm64 (cpp-tests), since a cross-host bitwise mismatch is
+      # checked on arm64 (cpp-tests, draws), since a cross-host bitwise mismatch is
       # not a regression and a toolchain change can move a single decision.
       - name: Run the seeded-drift snapshot tests on x86
         if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}

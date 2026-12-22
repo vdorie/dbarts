@@ -164,10 +164,13 @@ tiers takes the higher.
   unless the fixes change engine behavior, which takes a fresh review.
   Builder's local gates: the RNG class's battery above, the full tinytest
   suite, sanitizers on tests/cpp, and the arm64 reproducibility snapshots.
-  The builder runs no local `R CMD check` (CI runs it on six
-  configurations) and no local R-loaded ASan run (sanitizers.yaml runs the
-  whole suite instrumented). No x86 leg: the landing takes its pull
-  request's workflows (Landing, step 3).
+  The builder runs no local `R CMD check` (CI runs it on five
+  configurations, and on the Mac after the merge) and no local R-loaded
+  ASan run (sanitizers.yaml runs the whole suite instrumented). A change
+  that records a baseline again gets its bitwise compare on the builder's
+  Mac before the pull request: Linux cannot tell a wrong recording from a
+  right one. No x86 leg: the landing takes its pull request's workflows
+  (Landing, step 3).
 - Small R-only fix (no draw moves; nothing a fit object carries changes; no
   argument, return shape or message changes beyond the fix's own; about 50
   lines of package code or fewer): no review agent. The orchestrator reads
@@ -351,11 +354,10 @@ The procedure around those edits, as practiced:
    on both machines, say), not for landing gates (dec-B769). Land with
    `.claude/scripts/land-pr.mjs`: it fast-forwards main to the head and
    pushes main only when main is an ancestor of the head and every owed
-   check passed on that head; GitHub then marks the pull request merged. For
-   now (dec-B1012), R CMD check on the Mac and cpp-tests' Mac job may each be
-   replaced by a passing run on the maintainer's laptop of the same commands on
-   the same commit, until the study of the Mac checks gives something better;
-   every other owed check is GitHub's. If
+   check passed on that head; GitHub then marks the pull request merged. No
+   pull request waits for a Mac (dec-B1013): R CMD check on the Mac and the
+   compares with the recorded baselines run on main after the merge (CI,
+   below). If
    main moved meanwhile, rebase (re-gating what the rebase touches),
    rewrite the records commit for the new hashes and push the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
@@ -381,7 +383,9 @@ The procedure around those edits, as practiced:
    green: nothing is left to wait for in it, and the pull request's run is the
    evidence. Jobs that do run there mean that no such pass was found, and
    they count as on a pull request; a workflow whose pull request run needed a
-   rerun to pass runs again on main. pkgdown and doc-freshness always run. Then
+   rerun to pass runs again on main. pkgdown, doc-freshness and mac always run.
+   The Mac jobs are part of what is watched: a landing is not green until they
+   passed on its commit or on a later one that replaced it. Then
    delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
@@ -430,8 +434,8 @@ for a change that cannot reach the engine.
 - `inst/NEWS.Rd` must parse when touched: gate on a non-NULL result from
   `tools:::.build_news_db_from_package_NEWS_Rd("inst/NEWS.Rd")` and its
   entry count. `tools:::.build_news_db(".")` is a silent no-op.
-- `R CMD check --as-cran` runs in CI (check-standard, six configurations),
-  not locally. When one is run by hand, build the tarball from a clean copy
+- `R CMD check --as-cran` runs in CI (check-standard, five configurations; the
+  Mac's on main, in mac), not locally. When one is run by hand, build the tarball from a clean copy
   staged outside the tree; CRAN's core limit fires parallel's own error
   before the package's validation does.
 - A change that adds, lifts or rewords a refusal, or moves what a family
@@ -510,7 +514,8 @@ for a change that cannot reach the engine.
 Workflows on a push to main and on a pull request into main, and what they
 ignore (read the yaml for the current lists; this is the shape).
 check-standard, cpp-tests, exact-gates, lint, pkgdown and sanitizers take
-one list for both, through a YAML anchor, so the two cannot drift.
+one list for both, through a YAML anchor, so the two cannot drift. mac runs on
+main only.
 
 On a push to main, check-standard, cpp-tests, exact-gates, lint and sanitizers
 start with a job, passed-already, that asks GitHub whether the same workflow
@@ -521,7 +526,8 @@ when rerun, a commit pushed without a pull request, an error. On other events pa
 nothing waits for it. check-standard and lint also run every Sunday on main, in
 full: that meets a new R or a new version of a dependency, and it renews the
 dependency caches, which a pull request can read from main but not from another
-pull request. exact-gates-weekly renews the one with the BART package.
+pull request. exact-gates-weekly renews the one with the BART package. mac runs
+every Sunday too.
 
 Long steps run several processes at once, as many as the machine has cores,
 through .github/run-parallel.sh: the exact gates, one process a gate, and the
@@ -537,20 +543,27 @@ What each ignores:
 
 - check-standard, sanitizers: `docs/**`, `TODO`, `**.md`,
   `benchmarks/**`. sanitizers also ignores `inst/NEWS.Rd`.
-- cpp-tests: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`, `man/**`. It
-  does NOT ignore `benchmarks/**`: its cpp-leak job builds tests/cpp under
-  ASAN and UBSAN with the leak sanitizer on, on Linux (sanitizers.yaml keeps
-  detect_leaks=0 because R itself leaks); its second half installs the
-  reference build (`--enable-reference-build`, the scalar fixed-order
-  draw path) and runs the four seeded-drift snapshot files and the three
-  bitwise equivalence compares, which read benchmarks/R and
-  benchmarks/baselines. The snapshot files exit on any other build,
+- cpp-tests, all on Linux: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`,
+  `man/**`. It does NOT ignore `benchmarks/**`, which its draws job runs. Its
+  cpp-tests job runs tests/cpp on arm64 and its cpp-leak job builds them under
+  ASAN and UBSAN with the leak sanitizer on (sanitizers.yaml keeps
+  detect_leaks=0 because R itself leaks). Its draws job installs the reference
+  build (`--enable-reference-build`, the scalar fixed-order draw path) of the
+  base commit and of the change, runs each commit's three equivalence harnesses
+  on its own build (the first 2 of the 20 seeds, at full length) and compares
+  the two bit for bit, on one machine (`.github/compare-draws.sh`). A
+  difference fails, except in a scenario whose recorded values in
+  benchmarks/baselines the pull request changes: a change of draws is declared
+  by recording its baselines again. "No verdict" means the base commit did not
+  repeat its own draws there, so nothing is known of the change. The job also
+  runs the four seeded-drift snapshot files. They exit on any other build,
   so a plain install and `tinytest::test_package("dbarts")` never run
   them; to run them locally, `R CMD INSTALL --preclean
   --configure-args=--enable-reference-build .` and then
   `tinytest::run_test_file()` on each. They were recorded on arm64 macOS
-  and pass on x86-64 Linux within their tolerance; exact-gates runs them
-  there too, after its cross-host compares.
+  and pass on Linux, arm64 and x86-64, within their tolerance; exact-gates runs
+  them on x86-64, after its cross-host compares.
+- mac: `docs/**`, `TODO`, `**.md`. No pull request starts it (next).
 - exact-gates: `docs/**`, `TODO`, `**.md`, the MANIFEST, `inst/NEWS.Rd`.
   It does not ignore the rest of benchmarks/. On main each commit is
   its own concurrency group, so a later push no longer cancels a slice's
@@ -590,6 +603,30 @@ What each ignores:
   exists yet, so it prints "no release tag, skipped" and passes; this
   repo's pre-1.0-0 tags (`0.8-7`, `bartcore-pre-cran-rebase`) predate
   the major-1 line and do not match either pattern.
+
+The Mac (dec-B1013). mac.yaml holds the two jobs that need one, R CMD check and
+the C++ tests with the snapshot files and the three `--bitwise` compares with the
+recorded baselines, all 20 seeds. They run on main after each merge, always (they
+do not ask passed-already), and every Sunday. Only there are found: a check
+failure of the Mac's own, a difference that Apple's compiler or math library
+makes, and a baseline recorded wrongly or from another commit. Each job waits in
+a line of its own: a started one finishes, and of those waiting behind it only the
+newest is kept. GitHub counts a job that waits for a machine as started, so one
+older job may still run before the newest. A replaced job ends as "cancelled" with
+the note "a higher priority waiting request", and its commit is tested by the newer
+run. A job no machine picked up ends as "cancelled" too, with the note "not acquired
+by Runner"; it tested nothing and is not a pass. `land-pr.mjs --watch` tells the two
+apart.
+
+A red Mac run on main: the fault is in one of the commits since the last Mac run
+that passed, which may be several merges, and main has it. Read the step first; a
+failed setup step is the runner's. In R CMD check, compare with the Linux and
+Windows checks of the same commit. In the compares, see which scenarios are named:
+if a merge since the last pass recorded their baseline again, that file is the first
+suspect; if none did, the draws moved in a way the Linux compare cannot see. Bisect
+on an arm64 Mac with the reference build and `EQUIVALENCE_SCENARIOS`. Then fix or
+revert before the next engine change lands: until then nothing else on main has its
+bits checked.
 
 So a docs-only pull request or push (the TODO pointer file counts as docs)
 fires doc-freshness alone; run the freshness guard locally and that is the

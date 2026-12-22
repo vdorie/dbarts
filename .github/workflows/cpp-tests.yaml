@@ -1,28 +1,18 @@
 # Builds the package in place and runs the C++ component tests in tests/cpp,
 # which exercise the header-only bartcore engine directly (not through the R
-# bridge). Runs on macos-latest (arm64) to match the environment the bitwise
-# baselines are recorded on, so the tight-tolerance and determinism checks do
-# not drift on last-ulp reduction-order differences; x86 engine coverage is
-# already provided by the R-CMD-check and sanitizer jobs. The two Linux jobs
-# below are cpp-leak, the same tests under ASAN+UBSAN with the leak sanitizer
-# on, and cpp-tests-tsan, the threaded suites under ThreadSanitizer.
+# bridge), in three Linux jobs: cpp-tests, as the package is built; cpp-leak,
+# under ASAN+UBSAN with the leak sanitizer on; and cpp-tests-tsan, the threaded
+# suites under ThreadSanitizer. A fourth, draws, builds the base commit and the
+# change and compares what they draw.
 #
-# The same arm64 pin is why the REFERENCE build's bitwise gates run here too,
-# in a second half of this one job: --enable-reference-build compiles the
-# scalar, fixed-order draw path, and the three recorded equivalence baselines
-# and the four seeded-drift snapshot files are pinned to it (dec-B90). The
-# shipped build re-associates that path, so on it the snapshot files exit at
-# their own guard and the baselines are only comparable statistically -
-# equivalence.yaml carries that arm. Both installs are --preclean: R does not
-# track config.hpp as a header dependency, so a second install with different
-# configure arguments would otherwise link the first build's objects and
-# report the wrong mode.
+# The same tests on a Mac, and the compares with the baselines recorded there,
+# are mac.yaml's, on main.
 on:
   push:
     branches: [main]
     # documentation-only pushes cannot change what this builds and runs
-    # (src/ + tests/cpp); benchmarks/ is NOT ignored, since the reference arm
-    # below runs the equivalence harnesses and their baselines from there
+    # (src/ + tests/cpp); benchmarks/ is NOT ignored, since the draws job below
+    # runs the equivalence harnesses from there and reads their baselines
     paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
@@ -69,15 +59,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/passed-on-pull-request.sh
 
+  # The C++ component tests as the package is built, on arm64, whose kernels
+  # (NEON) the sanitizer jobs below do not run.
   cpp-tests:
     needs: passed-already
     if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
-    runs-on: macos-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
 
     env:
-      # the Mac has three cores and 7 GB
-      MAKEFLAGS: -j3
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -128,35 +118,88 @@ jobs:
         run: |
           cd tests/cpp
           make
-          MAKEFLAGS="-j$(sysctl -n hw.ncpu)" ./test_bartcore 3
+          export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          MAKEFLAGS="-j$(nproc)" ./test_bartcore 3
           ./test_bartcore pgdensity
           make launcher-check
 
-      # Second half: the reference build and the gates that are only valid on
-      # it. Installed after the C++ tests, which consume the shipped build's
-      # sublibraries; it runs even when those failed, so one run surfaces both
-      # arms' verdicts.
-      - name: Install the reference build
-        id: reference-install
-        if: ${{ !cancelled() }}
+  # Whether the change draws what its base commit draws. Both are built here with
+  # --enable-reference-build, the scalar, fixed-order draw path, and run on this
+  # one machine, so their draws must agree bit for bit. The recorded baselines do
+  # not enter as numbers: their bits are the Mac's, and mac.yaml compares them on
+  # main. They say what the change means to move: a scenario may differ only
+  # where the pull request changes its recorded values. The rules are in
+  # .github/compare-draws.R; to run it by hand, see .github/compare-draws.sh.
+  draws:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      # the base commit is built from the history
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 3
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        shell: bash
+        run: bash .github/wait-before-retry.sh
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      # A pull request's checkout is its merge into main, whose first parent is
+      # main; a push names the commit it replaced. A run by hand compares with
+      # where the branch left main, and on main with the commit before.
+      - name: Build the base commit and this one
+        id: builds
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          R CMD INSTALL --preclean --configure-args=--enable-reference-build .
-          Rscript -e '
-            info <- dbarts:::buildInfo()
-            str(info)
-            if (!identical(info$mode, "reference"))
-              stop("the reference install reports mode ", info$mode)
-            if (!identical(info$fp.contract, "on"))
-              stop("the reference install reports fp.contract ", info$fp.contract)
-          '
+          case $GITHUB_EVENT_NAME in
+            pull_request) base=$(git rev-parse HEAD^1) ;;
+            push) base=$BEFORE ;;
+            *)
+              base=$(git merge-base origin/main HEAD)
+              if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD^1); fi
+              ;;
+          esac
+          bash .github/compare-draws.sh build "$base" "$RUNNER_TEMP/draws"
+
+      - name: Compare their draws
+        run: |
+          EQUIVALENCE_CORES=$(nproc) \
+            bash .github/compare-draws.sh compare "$RUNNER_TEMP/draws"
 
       # A file that reports zero assertions has exited at its build-mode
       # guard, which on the reference build means the install did not define
       # DBARTS_REFERENCE_BUILD - a silent pass otherwise, so it fails here.
       - name: Run the seeded-drift snapshot tests
-        if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
         run: |
-          Rscript -e '
+          R_LIBS="$RUNNER_TEMP/draws/lib-head" Rscript -e '
             library(dbarts); library(tinytest)
             files <- c(
               "test-reproducibility-continuousResponse-singleThreaded.R",
@@ -173,51 +216,6 @@ jobs:
             }
             if (fail) quit(status = 1L)
           '
-
-      # The three baselines are bitwise on the reference build, and each
-      # harness exits nonzero here when a scenario is not. --bitwise fails any
-      # gaussian scenario whose draws are not identical, or that the run did
-      # not produce; without it equivalence.R passes a moved stream whose
-      # posterior agrees, which is equivalence.yaml's arm. --strict-coverage
-      # fails a scenario the baseline predates. bcf-equivalence.R and
-      # multinomial-equivalence.R take the same --bitwise flag now: it fails
-      # any statChannels (drawn) mismatch outright instead of letting it
-      # through on Welch-z agreement; a scenario they did not produce, or a
-      # mismatched point-in-time snapshot channel, already failed either way.
-      - name: Run the bitwise equivalence compares
-        if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
-        run: |
-          fail=0
-          echo "::group::equivalence"
-          if Rscript benchmarks/R/equivalence.R compare \
-            benchmarks/baselines/equivalence-265b5ee9.rds --bitwise \
-            --strict-coverage; then
-            echo "PASS equivalence"
-          else
-            echo "::error::bitwise gate equivalence FAILED"
-            fail=1
-          fi
-          echo "::endgroup::"
-          echo "::group::bcf-equivalence"
-          if Rscript benchmarks/R/bcf-equivalence.R compare \
-            benchmarks/baselines/bcf-equivalence-b46c63c1.rds --bitwise; then
-            echo "PASS bcf-equivalence"
-          else
-            echo "::error::bitwise gate bcf-equivalence FAILED"
-            fail=1
-          fi
-          echo "::endgroup::"
-          echo "::group::multinomial-equivalence"
-          if Rscript benchmarks/R/multinomial-equivalence.R compare \
-            benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds \
-            --bitwise; then
-            echo "PASS multinomial-equivalence"
-          else
-            echo "::error::bitwise gate multinomial-equivalence FAILED"
-            fail=1
-          fi
-          echo "::endgroup::"
-          exit $fail
 
   # The C++ component tests under ASAN+UBSAN with the leak sanitizer ON, on
   # Linux: macOS has no leak checker, and sanitizers.yaml must keep

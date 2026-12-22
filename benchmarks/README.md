@@ -302,10 +302,18 @@ role (current, historical, or historical-classic), recording commit,
 machine, and scenario list. The scheduled workflow
 (.github/workflows/equivalence.yaml) runs `compare` in the statistical
 mode against the current baseline. Bitwise exactness is not local-only:
-cpp-tests.yaml runs all three compares per push on the reference build,
-each with `--bitwise`, pinned to macos-latest arm64 because the baselines
-are recorded there, so off that architecture bitwise remains a same-machine
-check.
+mac.yaml runs all three compares on main after each merge, on the reference
+build, each with `--bitwise`, pinned to macos-latest arm64 because the
+baselines are recorded there. Off that architecture bitwise remains a
+same-machine check, and a pull request gets that one: the draws job of
+cpp-tests.yaml builds the base commit and the change on one Linux machine,
+records both (`record --seeds=2`) and compares the recordings, a difference
+failing except in a scenario whose recorded baseline the pull request changes.
+By hand, from a clean commit:
+
+    sh=.github/compare-draws.sh
+    bash $sh build <base commit> <new directory>
+    EQUIVALENCE_CORES=4 bash $sh compare <new directory>
 
 R/bcf-equivalence.R and R/multinomial-equivalence.R are sibling harnesses
 for the two multi-forest samplers, with their own current baselines named
@@ -337,7 +345,7 @@ snapshot channels already gate their mismatch directly with no fallback in
 either mode, and a baseline scenario the run did not produce already fails
 either way, so `--bitwise` only closes the drawn channels' statistical escape
 hatch - the same effect equivalence.R's `--bitwise` has (c8ff7726). This is
-the mode cpp-tests.yaml uses for both siblings' per-push compares.
+the mode mac.yaml uses for both siblings' compares.
 
 ## R/composition-matrix.R - what each response model takes and refuses
 

@@ -1,5 +1,6 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+# R CMD check on Linux and Windows; the Mac's is mac.yaml's, on main only.
 on:
   push:
     branches: [main]
@@ -68,7 +69,6 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
@@ -81,8 +81,6 @@ jobs:
       # CRAN's check refuses more than two cores; without this a test that
       # spawns more passes here and fails there
       _R_CHECK_LIMIT_CORES_: true
-      # the Mac has three cores and 7 GB
-      MAKEFLAGS: ${{ matrix.config.os == 'macos-latest' && '-j3' || '-j4' }}
 
     steps:
       - name: Configure git
@@ -94,8 +92,7 @@ jobs:
       # archive mirror on hosted runners (both inside setup-r below and
       # inside the system requirements install); bounded retries turn a
       # stall into a fast failure instead of one that burns the whole job
-      # timeout. Linux-only: the matrix also runs on macOS and Windows,
-      # which have no apt.
+      # timeout. Linux-only: the matrix also runs on Windows, which has no apt.
       - name: Bound apt network stalls
         if: runner.os == 'Linux'
         run: |

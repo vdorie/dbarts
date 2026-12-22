@@ -1,0 +1,278 @@
+# The two checks that need a Mac, on main after each merge and never on a pull
+# request: R CMD check there, and the arm that runs where the bitwise baselines
+# were recorded (arm64 macOS), so that their bits can match. A pull request
+# waits for neither: cpp-tests.yaml runs the C++ tests on Linux and compares the
+# draws of its base commit and its head there, and check-standard.yaml checks the
+# package on Linux and Windows.
+#
+# This workflow does not ask whether its commit passed on a pull request, as the
+# others do on main: no pull request runs it.
+on:
+  push:
+    branches: [main]
+    # no other file can change what either job builds and runs; benchmarks/ is
+    # NOT ignored, since the bitwise compares run from there
+    paths-ignore:
+      - 'docs/**'
+      - 'TODO'
+      - '**.md'
+  # Weekly on main: it meets a new R, compiler or version of a dependency
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+
+name: mac
+
+permissions: read-all
+
+# the Mac has three cores and 7 GB
+env:
+  MAKEFLAGS: -j3
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+# Each job waits in a line of its own, one line a branch: a started job
+# finishes, and of the jobs waiting behind it only the newest is kept. The one it
+# replaces ends as cancelled, with the note "Canceling since a higher priority
+# waiting request for <line> exists"; its commit is tested by the newer run. A job
+# that no machine picks up is cancelled too, with another note, and is not
+# tested by anything: neither is a pass.
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    concurrency:
+      group: mac-check-${{ github.ref }}
+      cancel-in-progress: false
+
+    name: R CMD check
+
+    env:
+      R_KEEP_PKG_SOURCE: yes
+      # CRAN's check refuses more than two cores; without this a test that
+      # spawns more passes here and fails there
+      _R_CHECK_LIMIT_CORES_: true
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: setup_pandoc_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-pandoc@v2
+        timeout-minutes: 3
+
+      - name: Wait before retrying setup-pandoc
+        if: steps.setup_pandoc_1.outcome != 'success'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-pandoc
+        if: steps.setup_pandoc_1.outcome != 'success'
+        uses: r-lib/actions/setup-pandoc@v2
+        timeout-minutes: 3
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 3
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        shell: bash
+        run: bash .github/wait-before-retry.sh
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 20
+        with:
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--no-build-vignettes")'
+          args: 'c("--no-manual","--ignore-vignettes")'
+
+      # R CMD check keeps the tests' output in a file when they pass, and shows
+      # only its last lines when they fail. tests/tinytest.R writes the table
+      # there once every test file has run. This step never fails the job.
+      - name: Seconds per test file
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          out=$(find check -name 'tinytest.Rout*' 2>/dev/null | head -n 1) || true
+          if [ -z "$out" ]; then
+            echo "no tinytest.Rout under check/: the tests did not run"
+            exit 0
+          fi
+          awk '
+            { sub(/\r$/, "") }
+            /^seconds per test file:$/ { table = 1; print; next }
+            table && !/^ *[0-9.]+  test/ { exit }
+            table { print }
+            END { if (!table) print "no table in " FILENAME ": the tests stopped early" }
+          ' "$out" || true
+
+  # The C++ component tests in tests/cpp on the shipped build; then the
+  # reference build (--enable-reference-build, the scalar, fixed-order draw path)
+  # and what is pinned to its bits: the seeded-drift snapshot files and the three
+  # recorded equivalence baselines, every seed of them. Both installs are
+  # --preclean: R does not track config.hpp as a header dependency, so a second
+  # install with different configure arguments would otherwise link the first
+  # build's objects and report the wrong mode.
+  cpp-tests:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    concurrency:
+      group: mac-cpp-tests-${{ github.ref }}
+      cancel-in-progress: false
+
+    name: C++ tests and bitwise baselines
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 3
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        shell: bash
+        run: bash .github/wait-before-retry.sh
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      # No default arms on the family switches, and src/Makevars cannot carry
+      # -Werror (CRAN); CXX_STD = CXX20 is why the flag rides CXX20FLAGS.
+      - name: Make an unclassified response family a hard error
+        run: |
+          mkdir -p ~/.R
+          printf 'CXX20FLAGS += -Werror=switch -Werror=return-type\n' >> ~/.R/Makevars
+
+      # leaves src/misc.a, src/external.a, src/rc.a for the test link
+      - name: Build the package in place
+        run: R CMD INSTALL --preclean .
+
+      # The trailing argument is the mutation-fuzzer seed count; 3 keeps CI
+      # quick, more run locally. The tests compile when test_bartcore starts,
+      # with the jobs MAKEFLAGS gives. pgdensity runs on its own too: in the
+      # program of every suite the linker may take its inline functions from
+      # objects without the contraction flag its own is compiled with.
+      - name: Build and run the C++ component tests
+        run: |
+          cd tests/cpp
+          make
+          MAKEFLAGS="-j$(sysctl -n hw.ncpu)" ./test_bartcore 3
+          ./test_bartcore pgdensity
+          make launcher-check
+
+      # Second half: the reference build and the gates that are only valid on
+      # it. Installed after the C++ tests, which consume the shipped build's
+      # sublibraries; it runs even when those failed, so one run surfaces both
+      # arms' verdicts.
+      - name: Install the reference build
+        id: reference-install
+        if: ${{ !cancelled() }}
+        run: |
+          R CMD INSTALL --preclean --configure-args=--enable-reference-build .
+          Rscript -e '
+            info <- dbarts:::buildInfo()
+            str(info)
+            if (!identical(info$mode, "reference"))
+              stop("the reference install reports mode ", info$mode)
+            if (!identical(info$fp.contract, "on"))
+              stop("the reference install reports fp.contract ", info$fp.contract)
+          '
+
+      # A file that reports zero assertions has exited at its build-mode
+      # guard, which on the reference build means the install did not define
+      # DBARTS_REFERENCE_BUILD - a silent pass otherwise, so it fails here.
+      - name: Run the seeded-drift snapshot tests
+        if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
+        run: |
+          Rscript -e '
+            library(dbarts); library(tinytest)
+            files <- c(
+              "test-reproducibility-continuousResponse-singleThreaded.R",
+              "test-reproducibility-continuousResponse-multithreaded.R",
+              "test-reproducibility-binaryResponse.R",
+              "test-reproducibility-xbart.R")
+            fail <- FALSE
+            for (f in files) {
+              r <- run_test_file(
+                system.file("tinytest", f, package = "dbarts"), verbose = 0)
+              bad <- sum(!vapply(r, isTRUE, logical(1)))
+              cat(f, ": ", length(r), " assertions, ", bad, " failed\n", sep = "")
+              if (length(r) == 0L || bad > 0L) fail <- TRUE
+            }
+            if (fail) quit(status = 1L)
+          '
+
+      # The three baselines are bitwise on the reference build, and each
+      # harness exits nonzero here when a scenario is not. --bitwise fails any
+      # gaussian scenario whose draws are not identical, or that the run did
+      # not produce; without it equivalence.R passes a moved stream whose
+      # posterior agrees, which is equivalence.yaml's arm. --strict-coverage
+      # fails a scenario the baseline predates. bcf-equivalence.R and
+      # multinomial-equivalence.R take the same --bitwise flag now: it fails
+      # any statChannels (drawn) mismatch outright instead of letting it
+      # through on Welch-z agreement; a scenario they did not produce, or a
+      # mismatched point-in-time snapshot channel, already failed either way.
+      - name: Run the bitwise equivalence compares
+        if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
+        run: |
+          fail=0
+          echo "::group::equivalence"
+          if Rscript benchmarks/R/equivalence.R compare \
+            benchmarks/baselines/equivalence-265b5ee9.rds --bitwise \
+            --strict-coverage; then
+            echo "PASS equivalence"
+          else
+            echo "::error::bitwise gate equivalence FAILED"
+            fail=1
+          fi
+          echo "::endgroup::"
+          echo "::group::bcf-equivalence"
+          if Rscript benchmarks/R/bcf-equivalence.R compare \
+            benchmarks/baselines/bcf-equivalence-b46c63c1.rds --bitwise; then
+            echo "PASS bcf-equivalence"
+          else
+            echo "::error::bitwise gate bcf-equivalence FAILED"
+            fail=1
+          fi
+          echo "::endgroup::"
+          echo "::group::multinomial-equivalence"
+          if Rscript benchmarks/R/multinomial-equivalence.R compare \
+            benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds \
+            --bitwise; then
+            echo "PASS multinomial-equivalence"
+          else
+            echo "::error::bitwise gate multinomial-equivalence FAILED"
+            fail=1
+          fi
+          echo "::endgroup::"
+          exit $fail

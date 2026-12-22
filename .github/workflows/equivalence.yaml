@@ -1,9 +1,9 @@
 # Statistical-equivalence gate (benchmarks/R/equivalence.R compare), z-mode
 # only, so no --bitwise: bitwise exactness is RNG- and machine-dependent and
-# stays a same-machine check, which cpp-tests.yaml runs per push on the
-# arm64 reference build (see benchmarks/README.md). Any runner OS works here,
-# so this runs on the cheaper ubuntu-latest rather than cpp-tests.yaml's
-# arch-pinned macos-latest. --strict-coverage turns a scenario the baseline
+# stays a same-machine check, which mac.yaml runs on main on the arm64
+# reference build (see benchmarks/README.md). Any runner OS works here, so
+# this runs on the cheaper ubuntu-latest rather than mac.yaml's arch-pinned
+# macos-latest. --strict-coverage turns a scenario the baseline
 # predates into a failure instead of a warning.
 #
 # This is the gaussian arm only. The BCF and multinomial cross-host compares
