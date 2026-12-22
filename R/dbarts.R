@@ -618,10 +618,10 @@ hazardDesignAttrs <- c(
   "terms"
 )
 
-# Row subset of a predictor set that keeps a container's columnar form and a
-# matrix's builder attributes, which a bare subset drops.
+# Row subset of a predictor set that keeps a container's columnar form, a sparse
+# matrix's storage and a matrix's builder attributes, which a bare subset drops.
 hazardRowSubset <- function(x, rows) {
-  if (is.data.frame(x) || inherits(x, "dbartsMixedMatrix")) {
+  if (is.data.frame(x) || inherits(x, c("dbartsMixedMatrix", "dgCMatrix"))) {
     return(x[rows, , drop = FALSE])
   }
   x <- as.matrix(x)
@@ -1399,7 +1399,6 @@ dbarts <- function(
   survivalStatus <- NULL
   directResponse <- !is.formula(formula) &&
     !inherits(formula, "dbartsData") &&
-    !inherits(formula, "dgCMatrix") &&
     !missing(data)
   # a data frame of numbers is its matrix on every family; the multinomial
   # and the survival families read their own shapes (resolveMultinomialCounts,
@@ -1559,7 +1558,7 @@ dbarts <- function(
         bigTest
       } else {
         appendHazardPeriodColumn(
-          as.matrix(test)[rep(seq_len(n.test), times = K), , drop = FALSE],
+          hazardRowSubset(test, rep(seq_len(n.test), times = K)),
           rep(seq_len(K), each = n.test)
         )
       }
