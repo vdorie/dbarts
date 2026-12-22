@@ -304,6 +304,8 @@ docsRel <- coveredDocs()
 # holds no whitespace or parenthesis, which every path and every blob URL
 # here satisfies.
 LINK_RE <- "\\[((?:[^\\[\\]\\\\]|\\\\.)*)\\]\\(([^() \t]*)\\)"
+# A marker in front of a link, as a whole word.
+MARKER_RE <- "^(?:.*[^A-Za-z0-9_-])?(retired|unresolved):$"
 BLOB_PREFIX <- "https://github.com/vdorie/dbarts/blob/"
 BLOB_RE <- paste0(
   "^https://github\\.com/vdorie/dbarts/blob/",
@@ -327,8 +329,14 @@ escapeRe <- function(x) gsub("([^A-Za-z0-9_])", "\\\\\\1", x, perl = TRUE)
 # The lines of a C, C++ or R source that are not comment lines, or the whole
 # content for any other file. A cite whose name occurs only on comment lines
 # of its target names nothing the file defines or calls.
-codeLinesOf <- function(path, content) {
-  if (grepl("\\.(c|cpp|h|hpp)$", path)) {
+codeLinesCache <- new.env(parent = emptyenv())
+codeLinesOf <- function(path) {
+  known <- codeLinesCache[[path]]
+  if (!is.null(known)) {
+    return(known)
+  }
+  content <- getContent(path)
+  codeLinesCache[[path]] <- if (grepl("\\.(c|cpp|h|hpp)$", path)) {
     content[!grepl("^\\s*(//|\\*|/\\*)", content)]
   } else if (grepl("\\.R$", path)) {
     content[!grepl("^\\s*#", content)]
@@ -337,13 +345,21 @@ codeLinesOf <- function(path, content) {
   }
 }
 
-tokenPresent <- function(name, content) {
+# The same names are cited many times over, so each answer is kept.
+tokenCache <- new.env(parent = emptyenv())
+tokenPresent <- function(name, path, codeOnly = FALSE) {
+  key <- paste(codeOnly, path, name, sep = "\n")
+  known <- tokenCache[[key]]
+  if (!is.null(known)) {
+    return(known)
+  }
+  content <- if (codeOnly) codeLinesOf(path) else getContent(path)
   pat <- if (grepl(".", name, fixed = TRUE)) {
     paste0("(?<![A-Za-z0-9_.])", escapeRe(name), "(?![A-Za-z0-9_.])")
   } else {
     paste0("\\b", escapeRe(name), "\\b")
   }
-  any(grepl(pat, content, perl = TRUE))
+  tokenCache[[key]] <- any(grepl(pat, content, perl = TRUE))
 }
 
 headingTexts <- function(content) {
@@ -426,21 +442,35 @@ maskCodeSpans <- function(lines) {
 
 maskedLinesOf <- function(lines, skip) {
   out <- lines
-  n <- length(lines)
-  i <- 1L
-  while (i <= n) {
-    if (skip[i] || !nzchar(trimws(lines[i]))) {
-      i <- i + 1L
-      next
-    }
-    j <- i
-    while (j < n && !skip[j + 1L] && nzchar(trimws(lines[j + 1L]))) {
-      j <- j + 1L
-    }
-    out[i:j] <- maskCodeSpans(lines[i:j])
-    i <- j + 1L
+  inPara <- !skip & nzchar(trimws(lines))
+  para <- cumsum(!inPara)
+  ticked <- unique(para[inPara & grepl("`", lines, fixed = TRUE)])
+  keep <- which(inPara & para %in% ticked)
+  for (idx in split(keep, para[keep])) {
+    out[idx] <- maskCodeSpans(lines[idx])
   }
   out
+}
+
+# The lines a ``` fence encloses, the fence lines themselves included.
+fenced <- function(lines) {
+  fence <- grepl("^\\s*```", lines)
+  fence | cumsum(fence) %% 2L == 1L
+}
+
+# The lines with every match of an earlier gregexpr() blanked out.
+blankMatches <- function(lines, m) {
+  for (ln in which(vapply(m, `[`, integer(1L), 1L) != -1L)) {
+    starts <- as.integer(m[[ln]])
+    lens <- attr(m[[ln]], "match.length")
+    for (k in seq_along(starts)) {
+      substr(lines[ln], starts[k], starts[k] + lens[k] - 1L) <- strrep(
+        " ",
+        lens[k]
+      )
+    }
+  }
+  lines
 }
 
 # What a link is, before any content is read. "external" and "file" are
@@ -561,6 +591,21 @@ payloadlessSpans <- function(line) {
   unique(m[keep])
 }
 
+# Whether residueHits() or payloadlessSpans() could report anything on each
+# line: every hit of either holds "[[" or matches one of these patterns.
+mayHoldResidue <- function(lines) {
+  out <- grepl("[[", lines, fixed = TRUE)
+  for (re in c(
+    RESIDUE_PATH_RE,
+    RESIDUE_ALIAS_RE,
+    RESIDUE_BARE_RE,
+    RESIDUE_PAREN_RE
+  )) {
+    out <- out | grepl(re, lines, perl = TRUE)
+  }
+  out
+}
+
 residueHits <- function(line) {
   out <- character(0L)
   # A double-bracket cite that outlived the conversion to links, and an
@@ -610,26 +655,20 @@ for (relDoc in docsRel) {
   }
   isMarkdown <- grepl("\\.(md|Rmd)$", relDoc)
   docDir <- dirname(relDoc)
-  skip <- logical(length(lines))
-  inFence <- FALSE
-  for (ln in seq_along(lines)) {
-    if (isMarkdown && grepl("^\\s*```", lines[ln])) {
-      skip[ln] <- TRUE
-      inFence <- !inFence
-      next
-    }
-    skip[ln] <- inFence
-  }
-  maskedLines <- maskedLinesOf(lines, skip)
+  skip <- if (isMarkdown) fenced(lines) else logical(length(lines))
+  # Whole-document matching first; the loop then visits only the lines that
+  # hold a link or possible residue.
+  links <- gregexpr(LINK_RE, maskedLinesOf(lines, skip), perl = TRUE)
+  hasLink <- vapply(links, `[`, integer(1L), 1L) != -1L
+  hasMarker <- grepl("retired:|unresolved:", lines)
+  linkless <- blankMatches(lines, links)
+  residue <- mayHoldResidue(linkless)
 
-  for (ln in seq_along(lines)) {
-    if (skip[ln]) {
-      next
-    }
+  for (ln in which(!skip & (hasLink | residue))) {
     line <- lines[ln]
-    m <- gregexpr(LINK_RE, maskedLines[ln], perl = TRUE)[[1L]]
-    masked <- line
-    if (m[1L] != -1L) {
+    masked <- linkless[ln]
+    if (hasLink[ln]) {
+      m <- links[[ln]]
       starts <- as.integer(m)
       lens <- attr(m, "match.length")
       capStart <- attr(m, "capture.start")
@@ -651,14 +690,14 @@ for (relDoc in docsRel) {
         # A marker binds only immediately before the link (one optional
         # backtick and any spaces between) and only as a whole word, so
         # a hyphenated "un-retired:" disarms nothing.
-        lead <- sub("[` ]*$", "", substr(line, 1L, starts[k] - 1L))
-        markerRe <- "(?:^|[^A-Za-z0-9_-])%s:$"
-        isRetired <- grepl(sprintf(markerRe, "retired"), lead, perl = TRUE)
-        isUnresolved <- grepl(
-          sprintf(markerRe, "unresolved"),
-          lead,
-          perl = TRUE
-        )
+        marker <- if (hasMarker[ln]) {
+          lead <- sub("[` ]*$", "", substr(line, 1L, starts[k] - 1L))
+          sub(MARKER_RE, "\\1:", lead, perl = TRUE)
+        } else {
+          ""
+        }
+        isRetired <- identical(marker, "retired:")
+        isUnresolved <- identical(marker, "unresolved:")
         cl <- classifyLink(relDoc, docDir, text, target)
 
         # Several symbols of one file are written as several links
@@ -817,7 +856,7 @@ for (relDoc in docsRel) {
               parts,
               tokenPresent,
               logical(1L),
-              content = content
+              path = cl$path
             )
           ]
           if (length(absent) > 0L) {
@@ -839,7 +878,7 @@ for (relDoc in docsRel) {
             length(absent) == 0L &&
               length(parts) == 1L &&
               !identical(parts, basename(cl$path)) &&
-              !tokenPresent(parts, codeLinesOf(cl$path, content))
+              !tokenPresent(parts, cl$path, codeOnly = TRUE)
           ) {
             report(
               relDoc,
@@ -855,12 +894,9 @@ for (relDoc in docsRel) {
           }
         }
       }
-      for (k in seq_along(starts)) {
-        substr(masked, starts[k], starts[k] + lens[k] - 1L) <- strrep(
-          " ",
-          lens[k]
-        )
-      }
+    }
+    if (!residue[ln]) {
+      next
     }
 
     for (hit in residueHits(masked)) {
@@ -1286,23 +1322,11 @@ if (restricted || !historyUsable) {
       lines,
       unname(grpBlob[as.character(para)])
     )
-    inFence <- FALSE
-    for (i in seq_along(lines)) {
+    withHash <- which(!fenced(lines) & grepl(hashRe, lines, perl = TRUE))
+    ours <- !grepl(FOREIGN_REPO_RE, scopeBlob[withHash], perl = TRUE)
+    for (i in withHash[ours]) {
       line <- lines[i]
-      if (grepl("^\\s*```", line)) {
-        inFence <- !inFence
-        next
-      }
-      if (inFence) {
-        next
-      }
-      if (grepl(FOREIGN_REPO_RE, scopeBlob[i], perl = TRUE)) {
-        next
-      }
       m <- gregexpr(hashRe, line, perl = TRUE)[[1L]]
-      if (m[1L] == -1L) {
-        next
-      }
       lens <- attr(m, "match.length")
       for (k in seq_along(m)) {
         tok <- substr(line, m[k], m[k] + lens[k] - 1L)
