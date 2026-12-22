@@ -6,6 +6,13 @@ docs/design/core-generalization.md). Nothing here ships with the package
 except the kernel benchmark, which links the in-tree static library; build
 first with `R CMD INSTALL .` from the package root.
 
+## R/evaluation/ - the evaluation suite
+
+Judges a default, a prior or a sampler change on one list of problems, by the
+metrics and stopping rules of docs/plans/README.md, Studies, in a quick and a
+full size. [Its README](R/evaluation/README.md) has what each size may decide,
+the commands and the costs.
+
 ## kernels/ - C kernel microbenchmarks
 
 Times the misc kernel vocabulary (docs/design/kernel-vocabulary.md) across
