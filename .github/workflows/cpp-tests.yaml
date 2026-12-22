@@ -191,12 +191,12 @@ jobs:
   # detect_leaks=0 because it runs R itself, whose own allocations leak. The
   # tests here link no R runtime state they exercise, so a leak or any
   # diagnostic is the engine's and fails the job. The build flags are the
-  # ones the tests/cpp sanitizer runs use everywhere. Half the job is the
+  # ones the tests/cpp sanitizer runs use everywhere. Most of the job is the
   # sanitizer build; the limit leaves room for the slower of the hosted runners,
   # which take about one and a half times as long as the faster ones.
   cpp-leak:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 80
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
