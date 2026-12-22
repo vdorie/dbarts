@@ -1,6 +1,16 @@
 # Requires an in-place package build first (R CMD INSTALL . leaves src/*.a).
 
 CXX ?= c++
+# Compile through ccache where it is installed (CCACHE= turns it off). A compiler
+# that names ccache already, or a CXX on make's command line, is used as given.
+# Objects are shared between directories, so with -g a reused one names the
+# directory it was first compiled in. /usr/bin/c++ on macOS is a launcher that an
+# upgrade need not touch, so the compiler's version is asked for, not its mtime.
+CCACHE ?= $(shell command -v ccache 2>/dev/null)
+cached = $(if $(findstring ccache,$(1)),$(1),$(strip $(CCACHE) $(1)))
+CXX := $(call cached,$(CXX))
+export CCACHE_NOHASHDIR := 1
+export CCACHE_COMPILERCHECK := %compiler% --version
 # No -g, which adds about 30% to the compile. A sanitizer, valgrind or
 # debugger build needs it for line numbers: OPT="-O2 -g -fsanitize=address"
 OPT ?= -O2
@@ -70,6 +80,7 @@ CC ?= cc
 # only those make the copy R's code bit for bit (contraction of a * b + c, for
 # one) and the kernels the R build's; a build without R sets RCC and RCFLAGS.
 RCC ?= $(or $(shell R CMD config CC 2>/dev/null),cc)
+RCC := $(call cached,$(RCC))
 RCFLAGS ?= $(shell R CMD config CFLAGS 2>/dev/null)
 AR ?= ar
 
@@ -100,6 +111,9 @@ header-compiles:
 # libR's on its grid; its prefix keeps the two apart.
 test_bartcore: $(OBJECTS) $(LIBS) $(NMATH_LIB)
 	$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(OBJECTS) $(LIBS) $(NMATH_LIB) $(R_LDFLAGS) -lpthread -lm
+	@# macOS's make compares whole seconds, and cached objects all appear within
+	@# one: without this an edit made straight after a build is not rebuilt
+	@sleep 1
 
 # The evaluator's suite is built with products contracted across statements
 # (GCC's default in GNU modes where the target has a fused multiply-add), so
