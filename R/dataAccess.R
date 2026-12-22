@@ -11,9 +11,9 @@
 ## predictors, '(weights)', '(offset)', '(status)', '(offset.category)',
 ## '(active)', and for a sampler of several forests '(basis.<label>)' and
 ## '(forest.weights.<label>)', its 'layout' slot says how the frame's columns
-## make the engine's, and its slots hold stand-ins, the one in x carrying the
-## coding record. Every accessor below answers in the engine's layout whichever
-## way the object holds them.
+## make the engine's and keeps what the predictors' builders recorded of them,
+## and its slots hold stand-ins. Every accessor below answers in the engine's
+## layout whichever way the object holds them.
 
 dataHoldsModelFrame <- function(data) {
   is.data.frame(attr(data, "model.frame", exact = TRUE))
@@ -391,20 +391,63 @@ dataNumObservations <- function(data) {
   }
 }
 
-## An attribute of the coding record the predictors carry: "term.labels",
-## "terms", "factor.levels" or "varTypes". The record of a design of indicators
-## has "drop" and "indicator.levels", its factor levels, besides.
+## The attributes the predictors' builders record of them on what they make.
+predictorAttrNames <- c(
+  "term.labels",
+  "drop",
+  "varTypes",
+  "factor.levels",
+  "indicator.levels",
+  "terms"
+)
+
+## The attributes the predictors' stand-in on a sampler's data carries, and the
+## only ones: code written for dbarts 0.9-34 reads them off s$data@x.
+standInAttrs <- c("term.labels", "drop")
+
+## What the predictors' builders recorded of them: "term.labels", "terms",
+## "factor.levels", and for a design of indicators "drop" and
+## "indicator.levels", its factor levels. The predictors carry it as attributes
+## on a block-holding object. A sampler's data keep standInAttrs on the
+## stand-in in x and the rest in the layout, for its model frame does not
+## answer for them: a sparse factor's column is not in it, nor is any
+## predictor's while a whole new matrix is pending, a factor's indicators are
+## numbers there, and the terms model.frame() gives have the response, a hazard
+## fit's period and the sparse columns put in and the offset() terms taken out.
+## The column types are not asked for here: they are the varTypes slot.
 predictorAttr <- function(data, which) {
-  if (dataHoldsModelFrame(data)) {
-    attr(data@x, which, exact = TRUE)
+  if (dataHoldsModelFrame(data) && which %not_in% standInAttrs) {
+    data@layout$coding[[which]]
   } else {
-    attr(data@x, which)
+    attr(data@x, which, exact = TRUE)
   }
 }
 
 `predictorAttr<-` <- function(data, which, value) {
+  if (dataHoldsModelFrame(data) && which %not_in% standInAttrs) {
+    layout <- data@layout
+    layout$coding[[which]] <- value
+    return(putSlot(data, "layout", layout))
+  }
   attr(data@x, which) <- value
   data
+}
+
+## The predictors `x`, made from a sampler's data, with what their builders
+## recorded of them, as the ones the data were made from have it.
+withPredictorAttrs <- function(x, data) {
+  standIn <- data@x
+  attr(x, "term.labels") <- attr(standIn, "term.labels", exact = TRUE)
+  attr(x, "drop") <- attr(standIn, "drop", exact = TRUE)
+  coding <- data@layout$coding
+  # the builder that leaves factors whole marks the types beside the levels
+  if (!is.null(coding$factor.levels)) {
+    attr(x, "varTypes") <- data@varTypes
+  }
+  for (name in names(coding)) {
+    attr(x, name) <- coding[[name]]
+  }
+  x
 }
 
 ## The stored values of a dgCMatrix or a sparse vector.
@@ -495,15 +538,10 @@ engineX <- function(data) {
   if (identical(layout$kind, "matrix")) {
     return(frame[[layout$column]])
   }
-  record <- attributes(data@x)
-  record <- record[names(record) != "class"]
   if (identical(layout$kind, "columns")) {
     x <- do.call(cbind, lapply(layout$names, function(name) frame[[name]]))
     dimnames(x) <- layout$dimnames
-    for (name in names(record)) {
-      attr(x, name) <- record[[name]]
-    }
-    return(x)
+    return(withPredictorAttrs(x, data))
   }
   map <- layout$rest$map
   dense <- if (any(map > 0L)) {
@@ -519,10 +557,7 @@ engineX <- function(data) {
   parts$numObservations <- .row_names_info(data@model.frame, 2L)
   x <- parts[layout$fields]
   class(x) <- "dbartsMixedMatrix"
-  for (name in names(record)) {
-    attr(x, name) <- record[[name]]
-  }
-  x
+  withPredictorAttrs(x, data)
 }
 
 ## The dense column the engine reads for the engine's column j.
@@ -571,7 +606,7 @@ absorbPredictors <- function(
       seq_along(layout$source)
     }
   }
-  levels <- attr(data@x, "factor.levels", exact = TRUE)
+  levels <- layout$coding$factor.levels
   container <- inherits(x, "dbartsMixedMatrix")
   map <- layout$rest$map
   held <- list()
@@ -814,12 +849,7 @@ pendingStandIn <- function(data) {
   ) {
     return(NULL)
   }
-  record <- attributes(data@x)
-  record <- record[setdiff(
-    names(record),
-    c("class", "dim", "dimnames")
-  )]
-  # set only where it differs: the matrix is the one recorded, and a write to
+  # set only where they differ: the matrix is the one recorded, and a write to
   # it copies it, which the recorded matrix, carrying the names and record the
   # setter gave it, does not need
   columnNames <- if (identical(layout$kind, "columns")) {
@@ -830,6 +860,7 @@ pendingStandIn <- function(data) {
   if (!identical(dimnames(whole), columnNames)) {
     dimnames(whole) <- columnNames
   }
+  record <- attributes(withPredictorAttrs(list(), data))
   for (name in names(record)) {
     if (!identical(attr(whole, name, exact = TRUE), record[[name]])) {
       attr(whole, name) <- record[[name]]
@@ -903,16 +934,18 @@ dropPending <- function(data, columns) {
 }
 
 ## A block-holding object made frame-holding: the model frame, the sparse
-## columns and the layout beside it, the coding record the x stand-in carries,
-## and a stand-in for each of the response, weights and offset the frame holds.
-## The slots the frame now holds are cleared.
+## columns and the layout beside it, what the predictors' builders recorded
+## (`record`) where predictorAttr() reads it, and a stand-in for each of the
+## predictors, response, weights and offset the frame holds. The slots the frame
+## now holds are cleared.
 holdModelFrame <- function(block, frame, sparse, record, layout) {
   out <- block
   out@model.frame <- frame
   out@x.sparse <- sparse
+  layout$coding <- record[names(record) %not_in% c(standInAttrs, "varTypes")]
   out@layout <- layout
   standIn <- frameStandIn("x")
-  for (name in names(record)) {
+  for (name in names(record)[names(record) %in% standInAttrs]) {
     attr(standIn, name) <- record[[name]]
   }
   out@x <- standIn

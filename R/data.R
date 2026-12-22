@@ -936,8 +936,9 @@ methods::setMethod(
       # writes, and tests use it to reach codings a factor cannot hold. It is
       # honored on a matrix a caller writes by hand but is not a documented
       # argument; a matrix with none is ordinal throughout.
-      .Object@varTypes <- if (!is.null(predictorAttr(.Object, "varTypes"))) {
-        as.integer(predictorAttr(.Object, "varTypes"))
+      marked <- attr(modelMatrices$x, "varTypes", exact = TRUE)
+      .Object@varTypes <- if (!is.null(marked)) {
+        as.integer(marked)
       } else {
         rep.int(ORDINAL_VARIABLE, ncol(dataPredictors(.Object)))
       }

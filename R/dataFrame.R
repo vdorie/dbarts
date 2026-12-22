@@ -1025,7 +1025,8 @@ hazardResponseName <- function(label) {
 
 ## The columns a model frame holds for the engine's predictors `x`, with the
 ## record that makes the engine's predictors from them again: the layout and
-## the attributes the predictors carry, and the sparse columns kept beside.
+## what the predictors' builders recorded of them (predictorAttrNames), and the
+## sparse columns kept beside.
 ## `templates` is the object's record of its matrix terms.
 predictorColumns <- function(x, numObservations, templates) {
   if (inherits(x, "dgCMatrix")) {
@@ -1036,9 +1037,9 @@ predictorColumns <- function(x, numObservations, templates) {
       record = list()
     ))
   }
+  record <- attributes(x)
+  record <- record[names(record) %in% predictorAttrNames]
   if (is.matrix(x)) {
-    record <- attributes(x)
-    record <- record[setdiff(names(record), c("dim", "dimnames"))]
     # the matrix interface's matrix, whatever hand-written attributes it
     # carries, is held whole; only a design the formula coded is a column each
     if (is.null(record$terms) && is.null(record$indicator.levels)) {
@@ -1046,7 +1047,7 @@ predictorColumns <- function(x, numObservations, templates) {
         columns = list(x = x),
         layout = list(kind = "matrix", column = "x"),
         sparse = NULL,
-        record = list()
+        record = record
       ))
     }
     # a coded design (the indicator columns of a factor) is one column each
@@ -1063,8 +1064,6 @@ predictorColumns <- function(x, numObservations, templates) {
       record = record
     ))
   }
-  record <- attributes(x)
-  record <- record[setdiff(names(record), c("names", "class"))]
   names <- x$columnNames
   map <- x$map
   numColumns <- length(map)

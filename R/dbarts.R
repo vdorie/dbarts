@@ -564,7 +564,7 @@ appendHazardPeriodColumn <- function(x, period) {
     x[["period"]] <- period
     return(x)
   }
-  kept <- attributes(x)[intersect(hazardDesignAttrs, names(attributes(x)))]
+  kept <- attributes(x)[intersect(predictorAttrNames, names(attributes(x)))]
   if (inherits(x, "dbartsMixedMatrix")) {
     x$dense <- c(x$dense, list(as.double(period)))
     x$map <- c(x$map, length(x$dense))
@@ -609,15 +609,6 @@ appendHazardPeriodColumn <- function(x, period) {
   out
 }
 
-hazardDesignAttrs <- c(
-  "term.labels",
-  "drop",
-  "varTypes",
-  "factor.levels",
-  "indicator.levels",
-  "terms"
-)
-
 # Row subset of a predictor set that keeps a container's columnar form, a sparse
 # matrix's storage and a matrix's builder attributes, which a bare subset drops.
 hazardRowSubset <- function(x, rows) {
@@ -625,7 +616,7 @@ hazardRowSubset <- function(x, rows) {
     return(x[rows, , drop = FALSE])
   }
   x <- as.matrix(x)
-  kept <- attributes(x)[intersect(hazardDesignAttrs, names(attributes(x)))]
+  kept <- attributes(x)[intersect(predictorAttrNames, names(attributes(x)))]
   out <- x[rows, , drop = FALSE]
   for (a in names(kept)) {
     attr(out, a) <- kept[[a]]

@@ -14,8 +14,8 @@ dec-B679 (two landings), dec-B680 (a basis vector has one entry per row handed o
 reads a declared basis as `dbartsSpec(o)` does), dec-B682 (beside an object with no caller frame, a name it
 holds is read from it; it revises dec-B674's words), dec-B683 (an environment's object holds what it read at
 the build), dec-B684 (a forests list states the forests in full), dec-B685 (`model.frame(s$data)` decodes
-where exact), dec-B686 (the `s$data@x` stand-in keeps the coding record's attributes), dec-B687 (stan4bart's
-bundle rebuilds from `fit$bartData`), dec-B688 (the row mask is an `(active)` column) and dec-B692
+where exact), dec-B686 (the `s$data@x` stand-in keeps the coding record's attributes; dec-B978 leaves it
+two of them), dec-B687 (stan4bart's bundle rebuilds from `fit$bartData`), dec-B688 (the row mask is an `(active)` column) and dec-B692
 (`extract()` on a sampler returns only draws).
 
 ## Two landings
@@ -48,8 +48,8 @@ One class, one set of slots, two kinds of data object:
   response as the sampler reads it, the weights, the summed offset, the active-row mask, and each forest's
   basis and weights. The caller's frame is dropped. The R setters write into it. `model.frame(s$data)`
   returns it decoded to the model's own shape, so that it matches `model.frame(o)` but for the differences of
-  call 39. `s$data@x` and its kin are stand-ins; `x`'s carries the coding record's attributes, and what
-  only dbarts reads is in slots of its own (2.9).
+  call 39. `s$data@x` and its kin are stand-ins; `x`'s carries `term.labels` and `drop` for code written for
+  0.9-34 (dec-B978), and what only dbarts reads is in slots of its own (2.9).
 
 The engine's input is unchanged: before each call that hands the bridge a data object, R makes today's
 layout from the frame, sharing its columns. A forest's basis given in a forests list beside a user's object
@@ -250,10 +250,14 @@ The test rows stay where they are, in `x.test`, `weights.test`, `offset.test` an
 
 **Slots that go on a sampler's data**: `bases`, `counts`, `status`, `offset.category`, `na.action` and the
 training part of `rowNames`. `x`, `y`, `weights` and `offset` hold stand-ins naming
-`model.frame(s$data)`. The stand-in in `x` carries the coding record's attributes (`term.labels`,
-`factor.levels`, `varTypes`, `terms`, `drop`) but no `dim`, so `nrow()` and `[` still stop and `attr()` reads
-answer rightly (call 36). `indicator.levels`, the factor levels of a `factors = "indicators"` design, is part of
-the same record and stays there too. Two sampler fields go as well, `forestWeights` and `activeRows`.
+`model.frame(s$data)`. The stand-in in `x` carries `term.labels` and, where the design has indicators, `drop`,
+which code written for 0.9-34 reads there, and no `dim`, so `nrow()` and `[` still stop (call 36). The rest of
+the coding record is read elsewhere (dec-B978): the column types from the `varTypes` slot; and `factor.levels`,
+`terms` and `indicator.levels`, the factor levels of a `factors = "indicators"` design, from the `coding` entry
+of the `layout` slot, since `model.frame(s$data)` does not give them in every case: a character column comes
+back as characters, a factor's indicators as numbers, and the terms with a hazard fit's period and the sparse
+columns put in and the `offset()` terms taken out. `predictorAttr()` reads all three.
+Two sampler fields go as well, `forestWeights` and `activeRows`.
 
 **What `model.frame(s$data)` returns.** The frame decoded on read to the model's own shape (call 39):
 
@@ -319,9 +323,7 @@ those.
 of `data@x`: 8 of `term.labels`, 5 of `terms` (one in `partialDependence.R` chooses its path by it) and 3 of
 `factor.levels` (in `data.R`, a missing one falls back to counting levels from the codes). All of them move
 to internal accessors that read the frame and the record. A custom lint rule, run with the others, refuses
-`@x`, `@y`, `@weights` and `@offset` outside the accessors' file, so no read is left behind (call 37). The
-stand-in's attributes (call 36) keep a read through a local variable, which the lint rule cannot see,
-answering rightly.
+`@x`, `@y`, `@weights` and `@offset` outside the accessors' file, so no read is left behind (call 37).
 
 **A factor column given to `$setPredictor`** takes a factor or a character vector of the column's labels,
 matched by label, as today. A level the column does not declare is refused by name, and so are numbers and
@@ -455,7 +457,7 @@ declaring list, and the refusal of a model of one forest with a basis.
   - `model.frame`: on a sampler's data and an environment's object.
   - `x.sparse`: a sparse-bearing sampler's sparse columns.
   - `frame.columns`: the frame's or the environment's names.
-  - the coding record.
+  - the coding record, in `layout` on a sampler's data.
   - what only dbarts reads (dec-B967): `layout`, how the model frame's columns make the engine's;
     `term.templates`, what each matrix term of the formula was; `sparse.from.indicators`; `survival` and
     `time`, a `Surv` response's values; `ordinal.codes`; and `written`, the arguments as the caller wrote
@@ -664,7 +666,8 @@ Made in building dec-B678, agent calls as above:
     them bartCause's term labels and the 16 internal ones, while `nrow()` and `[` still stop. dec-B676 rules a
     user's object's stand-in, not a sampler's data. Cost: about 5 lines. Alternatives: `NULL` in silence, as
     on a user's object; or the same attributes on a user's object too, one stand-in for both kinds, which
-    revises dec-B676 and is the maintainer's. Ruled (dec-B686).
+    revises dec-B676 and is the maintainer's. Ruled (dec-B686); revised by dec-B978, by which it carries
+    `term.labels` and `drop` alone.
 37. **A custom lint rule refuses `@x`, `@y`, `@weights` and `@offset` outside the accessors' file**, so every
     read is shown to have moved, now and after. Cost: about 25 lines. Alternative: a grep at review, which
     misses nothing written later only if someone runs it.

@@ -1088,7 +1088,9 @@ methods::setClass(
     # forests, '(basis.<label>)' and '(forest.weights.<label>)'; NULL on every
     # other kind of object
     model.frame = "ANY",
-    # how the columns of that frame make the engine's, a list; NULL where
+    # how the columns of that frame make the engine's, a list, with what the
+    # predictors' builders recorded of them (its coding: factor.levels,
+    # indicator.levels and terms), read through predictorAttr; NULL where
     # 'model.frame' is
     layout = "listOrNULL",
     # what each matrix term of the formula (poly(), scale(), a matrix variable)

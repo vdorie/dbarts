@@ -108,7 +108,8 @@ s <- make(y ~ x2 + f, d)
 expect_error(nrow(s$data@x), "model.frame", fixed = TRUE)
 expect_error(s$data@y[1L], "model.frame", fixed = TRUE)
 expect_identical(attr(s$data@x, "term.labels"), c("x2", "f"))
-expect_identical(attr(s$data@x, "factor.levels")[[2L]], c("a", "b", "c"))
+expect_null(attr(s$data@x, "factor.levels"))
+expect_identical(levels(model.frame(s$data)$f), c("a", "b", "c"))
 expect_true(is.null(s$data@weights))
 
 # the refusals worded from the sampler's data read as they did when the data

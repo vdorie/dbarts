@@ -1751,7 +1751,7 @@ bartcoreSamplerSetPredictor <- function(
       # factor's declared levels from them, and counting levels from the
       # codes instead comes up short when the new rows miss the top one,
       # leaving the sampler's own state unbuildable on its copy or reload.
-      for (name in hazardDesignAttrs) {
+      for (name in predictorAttrNames) {
         if (is.null(attr(x, name))) {
           attr(x, name) <- attr(currentX, name)
         }

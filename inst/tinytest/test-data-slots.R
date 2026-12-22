@@ -129,7 +129,8 @@ invisible(samplers$mask$setActiveRows(d$event))
 # --- no attribute outside this list --------------------------------------------
 # R's own, which any value may have
 structural <- c("names", "dim", "dimnames", "class", "levels", "row.names")
-# the coding record: what reads new rows as the training rows were read
+# the coding record: what reads new rows as the training rows were read, on a
+# matrix or container of predictors
 coding <- c(
   "term.labels",
   "terms",
@@ -138,6 +139,8 @@ coding <- c(
   "drop",
   "indicator.levels"
 )
+# and all that s$data@x, which stands for one, keeps of it
+standIn <- c("term.labels", "drop")
 # what poly(), ns() and scale() record on the column they make
 terms <- c(
   "coefs",
@@ -148,15 +151,16 @@ terms <- c(
   "scaled:center",
   "scaled:scale"
 )
-allowedAt <- function(path) {
+allowedAt <- function(path, xAllows) {
   c(
     structural,
-    if (grepl("^(x|x\\.test|build\\$coding\\$x)$", path)) coding,
+    if (identical(path, "x")) xAllows,
+    if (grepl("^(x\\.test|build\\$coding\\$x)$", path)) coding,
     if (grepl("^cutPoints\\$", path)) "mass",
     if (grepl("^model\\.frame\\$", path)) terms
   )
 }
-unlisted <- function(value, path) {
+unlisted <- function(value, path, xAllows) {
   # a formula's, a terms object's and a Matrix's attributes are their own
   if (
     is.null(value) ||
@@ -168,7 +172,7 @@ unlisted <- function(value, path) {
     return(character())
   }
   held <- attributes(value)
-  own <- setdiff(names(held), allowedAt(path))
+  own <- setdiff(names(held), allowedAt(path, xAllows))
   found <- if (length(own) > 0L) paste0(path, "@", own)
   if (is.list(value)) {
     value <- unclass(value)
@@ -177,16 +181,19 @@ unlisted <- function(value, path) {
       labels <- seq_along(value)
     }
     for (i in seq_along(value)) {
-      found <- c(found, unlisted(value[[i]], paste0(path, "$", labels[i])))
+      found <- c(
+        found,
+        unlisted(value[[i]], paste0(path, "$", labels[i]), xAllows)
+      )
     }
   }
   as.character(found)
 }
 slots <- methods::slotNames("dbartsData")
-strays <- function(data) {
+strays <- function(data, xAllows = coding) {
   loose <- setdiff(names(attributes(data)), c("class", slots))
   held <- lapply(slots, function(name) {
-    unlisted(methods::slot(data, name), name)
+    unlisted(methods::slot(data, name), name, xAllows)
   })
   c(loose, unlist(held))
 }
@@ -195,9 +202,9 @@ for (shape in names(objects)) {
 }
 for (shape in names(samplers)) {
   s <- samplers[[shape]]
-  expect_identical(strays(s$data), character(), info = shape)
-  expect_identical(strays(s$dataHeld), character(), info = shape)
-  expect_identical(strays(s$copy()$data), character(), info = shape)
+  expect_identical(strays(s$data, standIn), character(), info = shape)
+  expect_identical(strays(s$dataHeld, standIn), character(), info = shape)
+  expect_identical(strays(s$copy()$data, standIn), character(), info = shape)
 }
 # a fit's: the two parts of a hurdle fit, and a fit with varying intercepts
 fitted <- function(fitter, ...) {
@@ -231,7 +238,7 @@ fits <- list(zero = hurdle$zero, positive = hurdle$positive, varying = varying)
 for (part in names(fits)) {
   fit <- fits[[part]]$fit
   for (sampler in if (is.list(fit)) fit else list(fit)) {
-    expect_identical(strays(sampler$data), character(), info = part)
+    expect_identical(strays(sampler$data, standIn), character(), info = part)
   }
 }
 expect_identical(names(hurdle$zero$fit$data@term.templates), "poly(x2, 2)")
@@ -244,6 +251,101 @@ attr(stray, "loose") <- 1
 attr(stray@x, "layout") <- list()
 attr(stray@written$offset, "mark") <- TRUE
 expect_identical(strays(stray), c("loose", "x@layout", "written$offset@mark"))
+
+# --- s$data@x carries what code written for 0.9-34 reads, and no more ---------
+# 0.9-34's x was a matrix, so it had dim and dimnames; the stand-in has a class
+old <- data.frame(
+  u = d$x1,
+  f = factor(d$f, levels = c("a", "b", "c", "none")),
+  constant = 1,
+  flag = d$event == 1L
+)
+oldFits <- list(
+  "data frame" = old,
+  matrix = dbarts::makeModelMatrixFromDataFrame(old)
+)
+for (from in names(oldFits)) {
+  fit <- dbarts::bartBT(
+    oldFits[[from]],
+    d$y,
+    ntree = 4L,
+    ndpost = 4L,
+    nskip = 1L,
+    keeptrees = TRUE,
+    verbose = FALSE
+  )
+  expect_identical(
+    sort(names(attributes(fit$fit$data@x))),
+    c("class", "drop", "term.labels"),
+    info = from
+  )
+  # embarcadero's line, by which it finds the predictors the design kept
+  expect_identical(
+    names(which(unlist(attr(fit$fit$data@x, "drop")) == FALSE)),
+    c("u", "f4", "flag"),
+    info = from
+  )
+  expect_identical(
+    attr(fit$fit$data@x, "term.labels"),
+    c("u", "f", "constant", "flag"),
+    info = from
+  )
+}
+# a design that leaves factors whole drops no column and has no such record,
+# and a plain matrix has neither
+expect_identical(
+  sort(names(attributes(samplers$frame$data@x))),
+  c("class", "term.labels")
+)
+expect_identical(names(attributes(samplers$matrix$data@x)), "class")
+
+# the rest answers from where it moved, a new matrix of predictors pending or
+# not, and the predictors made for the engine carry all of it as the object's
+# own do
+recorded <- function(data, which) dbarts:::predictorAttr(data, which)
+for (shape in c("frame, not kept", "indicators", "sparse indicators")) {
+  object <- objects[[shape]]
+  held <- make(object)$data
+  expect_identical(
+    attributes(dbarts:::dataPredictors(held))[coding],
+    attributes(object@x)[coding],
+    info = shape
+  )
+  for (name in setdiff(coding, "varTypes")) {
+    expect_identical(
+      recorded(held, name),
+      attr(object@x, name, exact = TRUE),
+      info = paste(shape, name)
+    )
+  }
+}
+pending <- make(y ~ x1 + f + o, d)
+before <- recorded(pending$data, "factor.levels")
+expect_identical(before, list(NULL, levels(d$f), levels(d$o)))
+invisible(pending$setPredictor(d[60:1, c("x1", "f", "o")]))
+expect_false(is.null(pending$dataHeld@pending$whole))
+expect_identical(recorded(pending$dataHeld, "factor.levels"), before)
+expect_identical(model.frame(pending$data)$f, d$f[60:1])
+# a matrix of codes written by hand is held whole, and its levels are read
+# where any other design's are: a plot of its trees, partial dependence and the
+# joint row-by-row update take its labels, as $setPredictor() does
+codes <- cbind(x1 = d$x1, f = as.integer(d$f) - 1)
+attr(codes, "varTypes") <- 0:1
+attr(codes, "factor.levels") <- list(NULL, levels(d$f))
+byHand <- dbarts:::withCodedPredictors(make(codes, d$y))
+expect_identical(
+  recorded(byHand$data, "factor.levels"),
+  list(NULL, levels(d$f))
+)
+expect_error(
+  dbarts::updatePredictorPerObservationJointly(list(byHand), codes[, 2L], "f"),
+  "column 'f' is categorical",
+  fixed = TRUE
+)
+expect_identical(
+  length(dbarts::updatePredictorPerObservationJointly(list(byHand), d$f, "f")),
+  n
+)
 
 # --- the records are where they are said to be ---------------------------------
 block <- objects[["frame, not kept"]]
