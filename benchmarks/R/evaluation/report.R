@@ -350,7 +350,7 @@ publishedReport <- function(results) {
       next
     }
     x <- s[[p$metric]]
-    if (p$unit == "sd") {
+    if (p$unit == "sd" && !grepl("cover", p$metric, fixed = TRUE)) {
       x <- x / s$sdY
     }
     own <- switch(
