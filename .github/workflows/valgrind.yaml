@@ -56,6 +56,9 @@ on:
       - 'tools/m4/**'
       - '.github/workflows/valgrind.yaml'
       - '.github/valgrind-targeted.txt'
+      - '.github/valgrind-shard.sh'
+      - '.github/test-shard.R'
+      - '.github/run-parallel.sh'
 
 # A pull request's newer push supersedes its older run; every other run
 # keeps its own group, so a scheduled run is never cancelled.
@@ -112,7 +115,8 @@ jobs:
             if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null &&
                git diff --quiet "$last" HEAD -- R src inst DESCRIPTION NAMESPACE \
                  configure configure.ac tools/m4 .github/workflows/valgrind.yaml \
-                 .github/valgrind-targeted.txt; then
+                 .github/valgrind-targeted.txt .github/valgrind-shard.sh \
+                 .github/test-shard.R .github/run-parallel.sh; then
               skip=true
             fi
           fi
