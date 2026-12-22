@@ -1,6 +1,8 @@
 problem,arm,metric,how,unit,value,reps,source
 chipman,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4"
 chipman,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4"
+chipmanTraining,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4, read at the training rows"
+chipmanTraining,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4, read at the training rows"
 hahn250LinearConstant,hahn,ate.error,root,y,0.34,200,"Hahn 2020, Table 2"
 hahn250LinearConstant,hahn,ate.cover,one,y,0.73,200,"Hahn 2020, Table 2"
 hahn250LinearConstant,hahn,ate.length,mean,y,0.94,200,"Hahn 2020, Table 2"

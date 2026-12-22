@@ -324,4 +324,19 @@ r <- scoreEffects(own$icate, d$tau)$metrics
 near(r[["ate.error"]] + mean(d$tau), printed$estimate, 1e-8)
 near(r[["ate.length"]], printed$ci.upper - printed$ci.lower, 1e-8)
 
+# the published report puts lengths, never coverages, over the outcome's sd
+made <- data.frame(
+  problem = "acic",
+  arm = "contest",
+  status = "ok",
+  sdY = 5,
+  ate.cover = rep(c(1, 1, 1, 0), 5L),
+  ate.coverTails = rep(c(1, 1, 1, 0), 5L),
+  ate.length = 0.2,
+  ite.rmse = 1
+)
+lines <- utils::capture.output(publishedReport(made))
+holds(sum(grepl("0.75 (0.097)", lines, fixed = TRUE)) == 2L)
+holds(sum(grepl(" 0.04 (0)", lines, fixed = TRUE)) == 1L)
+
 cat(checks, "checks passed\n")

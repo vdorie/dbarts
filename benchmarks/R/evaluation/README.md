@@ -115,24 +115,47 @@ otherwise.
     Rscript run.R report size=published question=published
 
 `published.csv` names the problem and arm behind each number, and the report
-gives ours beside theirs with both errors. Two settings are not printed in the
-papers: Hahn and others' noise sd and chain lengths, and He and Hahn's number of
-trees. He and Hahn's coverage and width are quoted beside ours and are not
-expected to agree.
+gives ours beside theirs with both errors. As of 2026-12-22, over 10 to 100
+repetitions:
+
+| Published | Ours | Reading |
+|---|---|---|
+| He and Hahn 2023, Table 4: RMSE 1.27 and 2.08 | 1.24 and 2.04 | Agrees. Their coverage and width are lower and narrower, .74 against .92 |
+| 2016 contest: coverage .81 and .82 | .86 (.04) and .83 (.04) | Agrees. Intervals are a fifth shorter; the effect error (PEHE) does not match in either unit tried |
+| Chipman 2010, Table 4: RMSE .89, .94 | 1.73, 1.80 at new rows; .87, .92 at the training rows | The text says new rows. No method tried gives the table there: the `BART` package has 1.77 on 20 of these data sets and random forests 2.90, printed as 1.25. At the training rows forests have 1.26 |
+| Hahn 2020, Table 3, varying effects: average effect's RMSE .84 and .33 | .26 and .16 | Does not agree. The `BART` package has .29 where ours is .26, so it is not dbarts. The noise sd is not printed (1 is assumed); 2 does not match either |
+
+The other six of Hahn's eight designs have not been run at their repetitions.
+Two settings are not printed in the papers: Hahn and others' noise sd and chain
+lengths, and He and Hahn's number of trees.
 
 ## What it costs
 
-Processor seconds for one fit of the quick size, from the first run
-(`results/quick.csv.gz`; a laptop with other work running, 2 processes):
+Processor seconds for one fit, measured on a laptop with other work running. The
+quick size's are means of 25 fits; those marked + are of a single fit.
 
-| Problem | default | trees200 | 25 repetitions, both |
+| Problem | default | trees200 | Full size, both arms, hours |
 |---|---|---|---|
-| `friedman` | 1.8 | 4.4 | 155 |
-| `friedmanLow` | 1.8 | 4.2 | 150 |
-| `hahn500` | 6.1 | 14.4 | 512 |
-| `acicYesNo30` | 12.4 | 27.7 | 1,003 |
-| `ihdpGrouped` | 7.1 | 13.7 | 521 |
+| `friedman` | 1.8 | 4.4 | 0.2 |
+| `friedmanLow` | 1.8 | 4.2 | 0.2 |
+| `friedman100` + | 1.8 | 4.5 | 0.2 |
+| `index10k`, `trig10k` + | 6.4 | 16 | 1.3 |
+| `index100k`, `trig100k` + | 51 | 131 | 1.0 |
+| `hahn250` + | 3.3 | 8.2 | 0.6 |
+| `hahn500` | 6.1 | 14 | 1.1 |
+| `acic` + | 41 | 92 | 8.5 |
+| `acicYesNo30` | 12 | 28 | 2.2 |
+| `acicYesNo05` + | 12 | 28 | 2.2 |
+| `ihdpGrouped` | 7.1 | 14 | 1.2 |
 
-The default run twice took 20 minutes at 2 processes, and adding `trees200`
-another 16. The cost of the full size, of the published numbers and of memory
-per process is not measured yet.
+- Quick: the default twice and `trees200` are 0.85 processor hours, 32 minutes
+  at 2 processes.
+- Full, simulated problems: 19 processor hours for two arms.
+- Full, long runs: at most 6 hours, if no fit settles before 16 times the length.
+- Full, real data: about 8 hours for two arms. This is an estimate from one
+  split of a set that is not on the list (12,772 rows, 27 seconds); no listed set
+  has been timed.
+- Memory of one process: 2.5 GB for `acic`; at 16 times the length, 7 GB for
+  `acicYesNo30` and 5.5 GB for `hahn500`; 1.3 GB or less for the others measured
+  (not `ihdpGrouped`). Set `processes` for those by the memory of the machine,
+  not by its cores.

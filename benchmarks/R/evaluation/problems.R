@@ -84,10 +84,14 @@ fetchSources <- function(real = FALSE) {
 
 ## ----------------------------------------------------- known mean function
 
-makeFriedman <- function(n, p, sigma) {
-  force(c(n, p, sigma))
+# `training` scores f at the training rows instead of 1,000 new ones.
+makeFriedman <- function(n, p, sigma, training = FALSE) {
+  force(c(n, p, sigma, training))
   function(seed, rep) {
     d <- withSeed(seed, surfacesFriedman(n, 1000L, p, sigma))
+    if (training) {
+      return(list(x = d$x, y = d$y, xNew = d$x, fNew = d$f))
+    }
     list(x = d$x, y = d$y, xNew = d$xTest, fNew = d$fTest)
   }
 }
@@ -457,7 +461,14 @@ problems <- c(
 # The designs whose BART results are published, at the published sizes: run at
 # size "published" only.
 publishedProblems <- list(
-  chipman = problem("known", makeFriedman(100L, 10L, 1), 0L, 0L, 1)
+  chipman = problem("known", makeFriedman(100L, 10L, 1), 0L, 0L, 1),
+  chipmanTraining = problem(
+    "known",
+    makeFriedman(100L, 10L, 1, training = TRUE),
+    0L,
+    0L,
+    1
+  )
 )
 for (n in c(250L, 500L)) {
   for (nonlinear in c(FALSE, TRUE)) {
