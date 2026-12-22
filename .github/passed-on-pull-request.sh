@@ -7,9 +7,11 @@
 # the head's own tree, and the head's results are main's. A commit made any
 # other way (a squash, a merge) has an id no pull request ran on.
 #
-# It says true only for a run of this workflow file, on this commit, by the
-# pull_request event, that ended in success. Anything else, an error or an
-# answer it cannot read included, is false, and everything runs. Always exits 0.
+# It reads every run of this workflow file on this commit by the pull_request
+# event, and says true only when there is at least one and each ended in success
+# at its first attempt. A failed or unfinished run beside a good one, a pass that
+# took a rerun, more runs than one page holds, an error or an answer it cannot
+# read is false, and everything runs. Always exits 0.
 #
 # Reads GITHUB_WORKFLOW_REF, GITHUB_REPOSITORY and GITHUB_SHA, which GitHub
 # sets, and GH_TOKEN.
@@ -37,14 +39,18 @@ fi
 # the filters are in the address and checked again on what comes back
 found=$(gh api --method GET \
   "repos/$GITHUB_REPOSITORY/actions/workflows/$file/runs" \
-  -f head_sha="$GITHUB_SHA" -f event=pull_request -f status=success \
-  --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\"
-         and .event == \"pull_request\" and .status == \"completed\"
-         and .conclusion == \"success\"
-         and .path == \".github/workflows/$file\")][0].html_url // empty") ||
+  -f head_sha="$GITHUB_SHA" -f event=pull_request -f per_page=100 \
+  --jq "if (.workflow_runs | length) > 0
+          and .total_count == (.workflow_runs | length)
+          and all(.workflow_runs[]; .head_sha == \"$GITHUB_SHA\"
+            and .event == \"pull_request\"
+            and .path == \".github/workflows/$file\"
+            and .status == \"completed\" and .conclusion == \"success\"
+            and .run_attempt == 1)
+        then .workflow_runs[0].html_url else empty end") ||
   answer false "GitHub did not answer; everything runs"
 
 case $found in
   https://*) answer true "$file passed on this commit already: $found" ;;
-  *) answer false "$file has not passed on this commit in a pull request; everything runs" ;;
+  *) answer false "$file has no clean pass on this commit in a pull request; everything runs" ;;
 esac
