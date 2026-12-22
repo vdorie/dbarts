@@ -2068,9 +2068,9 @@ refuseNullArguments <- function(...) {
 ## Which of `names` the call `call` writes as NULL, tested on the value: a
 ## literal NULL, or any expression that evaluates to NULL, a wrapper's variable
 ## (a forwarded `..1`) or `opts$power` as well as `(NULL)`. Each expression is
-## evaluated here once, in the prior vocabulary, and the value of a call, or of a
-## forwarded reference, that is not NULL comes back in `values`, for the caller to put in place of the call
-## (`withEvaluated`) so that no reader evaluates it again. A call to a prior
+## evaluated here once, in the prior vocabulary, and the value of a call, or of
+## a forwarded reference, that is not NULL comes back in `values`, for the caller
+## to put in its place (`withEvaluated`) so that no reader evaluates it again. A call to a prior
 ## constructor holds a prior and is left as written, and an expression that
 ## fails is left to whatever reads it, which raises the error. A symbol is
 ## evaluated again by its reader, which a binding does not mind.

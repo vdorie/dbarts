@@ -1030,27 +1030,6 @@ pdbart.averageWeights <- function(weights, n, rows) {
   as.double(weights)
 }
 
-# The offset argument's share of a fit's offset at its rows: 'offset', the
-# whole of it, less the formula's offset() terms at 'rows'. The argument is
-# not evaluated again, so one that draws random numbers has the values the fit
-# was made with. A latent fit keeps none where every value is 0.
-pdbart.offsetShare <- function(sampler, offset, rows) {
-  termOffset <- if (pdbart.isFormulaFit(sampler)) {
-    formulaTermOffset(dataPredictors(sampler$data), rows, "rows")
-  }
-  if (is.null(offset)) {
-    offset <- 0
-  }
-  if (is.null(termOffset)) offset else offset - termOffset
-}
-
-# Whether an offset argument is one value for each training row that reads no
-# column, so that it is the stored offset's share whatever is set in the rows.
-pdbart.isRowVector <- function(argument) {
-  isTRUE(argument$training.rows) &&
-    length(expressionDataNames(argument$formula[[2L]])) == 0L
-}
-
 # The offset predict is to add to a subset of the fit's rows, or NULL when the
 # fit's own is evaluated on them (pdbart.offsetAt). An offset argument that
 # belongs to the training rows, as a plain vector does, has each of a
@@ -1065,19 +1044,19 @@ pdbart.storedOffset <- function(
   offset = dataOffset(sampler$data)
 ) {
   argument <- dataWritten(sampler$data, "offset")
-  if (is.null(argument)) {
+  whole <- length(index) == NROW(all)
+  if (
+    is.null(argument) ||
+      !isFALSE(evaluateOffsetArgument(argument, rows, training = whole))
+  ) {
     return(NULL)
   }
-  share <- FALSE
-  if (!pdbart.isRowVector(argument)) {
-    whole <- length(index) == NROW(all)
-    if (!isFALSE(evaluateOffsetArgument(argument, rows, training = whole))) {
-      return(NULL)
-    }
-    share <- evaluateOffsetArgument(argument, all, training = TRUE)
-  }
+  share <- evaluateOffsetArgument(argument, all, training = TRUE)
   if (isFALSE(share)) {
-    share <- pdbart.offsetShare(sampler, offset, all)
+    termOffset <- if (pdbart.isFormulaFit(sampler)) {
+      formulaTermOffset(dataPredictors(sampler$data), all, "rows")
+    }
+    share <- offset - if (is.null(termOffset)) 0 else termOffset
   }
   if (length(share) == 1L) share else share[index]
 }
@@ -1104,11 +1083,14 @@ pdbart.gridOffset <- function(sampler, rows) {
   if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(NULL)
   }
-  pdbart.offsetShare(
-    sampler,
-    dataOffset(sampler$data)[1L],
-    rows[1L, , drop = FALSE]
-  )
+  termOffset <- if (pdbart.isFormulaFit(sampler)) {
+    formulaTermOffset(
+      dataPredictors(sampler$data),
+      rows[1L, , drop = FALSE],
+      "rows"
+    )
+  }
+  dataOffset(sampler$data)[1L] - if (is.null(termOffset)) 0 else termOffset
 }
 
 # A hurdle fit's parts as (name, sampler, offset at the fit's n rows): each
@@ -1155,11 +1137,14 @@ pdbart.hurdleGridOffset <- function(fit, rows) {
     if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
       return(NULL)
     }
-    pdbart.offsetShare(
-      part$sampler,
-      part$offset[1L],
-      rows[1L, , drop = FALSE]
-    )
+    termOffset <- if (pdbart.isFormulaFit(part$sampler)) {
+      formulaTermOffset(
+        dataPredictors(part$sampler$data),
+        rows[1L, , drop = FALSE],
+        "rows"
+      )
+    }
+    part$offset[1L] - if (is.null(termOffset)) 0 else termOffset
   })
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
@@ -1362,13 +1347,13 @@ pdbart.hazardFrame <- function(
   share <- NULL
   argument <- dataWritten(sampler$data, "offset")
   if (!is.null(argument)) {
-    share <- if (pdbart.isRowVector(argument)) {
-      FALSE
-    } else {
-      evaluateOffsetArgument(argument, all, training = TRUE)
-    }
+    share <- evaluateOffsetArgument(argument, all, training = TRUE)
     if (isFALSE(share)) {
-      share <- pdbart.offsetShare(sampler, dataOffset(sampler$data)[first], all)
+      termOffset <- if (formulaFit) {
+        formulaTermOffset(dataPredictors(sampler$data), all, "rows")
+      }
+      share <- dataOffset(sampler$data)[first] -
+        if (is.null(termOffset)) 0 else termOffset
     }
     if (length(share) > 1L) {
       share <- share[index]
@@ -1411,11 +1396,7 @@ pdbart.hazardSubjects <- function(sampler, frame, rows, caller) {
     share <- if (
       !is.null(argument) && isFALSE(evaluateOffsetArgument(argument, rows))
     ) {
-      here <- if (pdbart.isRowVector(argument)) {
-        FALSE
-      } else {
-        evaluateOffsetArgument(argument, rows, training = frame$whole)
-      }
+      here <- evaluateOffsetArgument(argument, rows, training = frame$whole)
       if (isFALSE(here)) frame$share else here
     }
     predictTermOffset(sampler$data, rows, share, caller)

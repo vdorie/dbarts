@@ -208,50 +208,32 @@ rbart_vi <- function(
   if (is.null(matchedCall[["group.by"]])) {
     stop("'group.by' must be specified to use rbart_vi")
   }
-  # a forwarded reference (..N) is read as the expression it was written as
-  # to look for a data column of that name, as model.frame does for lm's
-  # weights and subset, direct or through any wrappers; anything else
-  # evaluates as the reference itself, which forces the caller's own promise
-  groupByExpr <- recoverForwardedArgument(
-    matchedCall[["group.by"]],
-    callingEnv
-  )$expr
-  groupByTestExpr <- recoverForwardedArgument(
-    matchedCall[["group.by.test"]],
-    callingEnv
-  )$expr
-
-  # code is evaluated where the formula finds its names, and otherwise in the
-  # calling frame
-  readsInFormula <- function(expr) {
-    is.formula(formula) &&
-      !isDotsReference(expr) &&
-      findsNames(expr, NULL, environment(formula))
+  # a name is a column of the rows' frame first; any expression is read in that
+  # frame and the formula's environment, and failing that where it was written,
+  # which comes before the formula's for one forwarded through a wrapper's dots
+  readGroups <- function(argument, rows) {
+    expr <- matchedCall[[argument]]
+    written <- recoverForwardedArgument(expr, callingEnv)
+    group <- if (is.symbol(written$expr)) rbartColumn(rows, written$expr)
+    if (!is.null(group)) {
+      return(group)
+    }
+    if (!is.formula(formula) || isDotsReference(written$expr)) {
+      places <- rowPlaces(NULL, written$env)
+    } else {
+      envs <- list(environment(formula), written$env)
+      places <- do.call(
+        rowPlaces,
+        c(
+          list(if (is.list(rows) || is.environment(rows)) rows),
+          if (isDotsReference(expr)) rev(envs) else envs
+        )
+      )
+    }
+    readInPlaces(written$expr, places, skipNull = TRUE)$value
   }
 
-  group.by.literal <- NULL
-  # look for group.by in data, if supplied, first
-  if (is.symbol(groupByExpr) && !missing(data)) {
-    group.by.literal <- rbartColumn(data, groupByExpr)
-  }
-
-  if (is.null(group.by.literal) && readsInFormula(matchedCall[["group.by"]])) {
-    try(
-      group.by.literal <- eval(matchedCall[["group.by"]], environment(formula)),
-      silent = TRUE
-    )
-  }
-
-  if (is.null(group.by.literal)) {
-    try(
-      group.by.literal <- eval(matchedCall[["group.by"]], callingEnv),
-      silent = TRUE
-    )
-  }
-
-  if (is.null(group.by.literal)) {
-    try(group.by.literal <- group.by, silent = TRUE)
-  }
+  group.by.literal <- readGroups("group.by", if (!missing(data)) data)
 
   if (is.null(group.by.literal)) {
     stop("'group.by' not found")
@@ -264,41 +246,13 @@ rbart_vi <- function(
   }
 
   if (!is.null(matchedCall[["group.by.test"]])) {
-    group.by.literal <- NULL
-    if (is.symbol(groupByTestExpr) && !missing(test)) {
-      group.by.literal <- rbartColumn(test, groupByTestExpr)
-    }
-
-    if (
-      is.null(group.by.literal) &&
-        readsInFormula(matchedCall[["group.by.test"]])
-    ) {
-      try(
-        group.by.literal <- eval(
-          matchedCall[["group.by.test"]],
-          environment(formula)
-        ),
-        silent = TRUE
-      )
-    }
-
-    if (is.null(group.by.literal)) {
-      try(
-        group.by.literal <- eval(matchedCall[["group.by.test"]], callingEnv),
-        silent = TRUE
-      )
-    }
-
-    if (is.null(group.by.literal)) {
-      try(group.by.literal <- group.by.test, silent = TRUE)
-    }
-
-    if (
-      is.null(group.by.literal) &&
-        is.symbol(groupByTestExpr) &&
-        !missing(data)
-    ) {
-      group.by.literal <- rbartColumn(data, groupByTestExpr)
+    group.by.literal <- readGroups("group.by.test", if (!missing(test)) test)
+    testExpr <- recoverForwardedArgument(
+      matchedCall[["group.by.test"]],
+      callingEnv
+    )$expr
+    if (is.null(group.by.literal) && is.symbol(testExpr) && !missing(data)) {
+      group.by.literal <- rbartColumn(data, testExpr)
     }
 
     if (is.null(group.by.literal)) {

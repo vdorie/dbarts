@@ -638,9 +638,10 @@ isHandedOn <- function(expr) {
 ## bindArguments: the calling function's arguments that are evaluated as any
 ## function's are, where its caller wrote them (`env`); `except` names more
 ## that are not. The function's own formals are made to read the same promise.
-## Only code is bound: a constant or a name evaluates to the same value each
-## time, and a name still tells missing() of a wrapper's own argument that was
-## left out.
+## Only code is bound. A name is left as it is, so that missing() still tells
+## of a wrapper's own argument that was left out; reading one again gives the
+## same value, unless it is an active binding, whose function each reader then
+## calls.
 bindArguments <- function(matched, env, except = character()) {
   frame <- parent.frame()
   names <- setdiff(
@@ -736,19 +737,32 @@ writtenCall <- function(call) {
   call
 }
 
-## A call that hands arguments on evaluated in 'env'. An error raised in one of
-## the arguments names the call that forced it, which is shown with what the
+## A call that hands arguments on evaluated in 'env'. A condition raised in one
+## of the arguments names the call that forced it, which is shown with what the
 ## caller wrote.
 evalHandedOn <- function(call, env) {
-  withCallingHandlers(eval(call, env), error = function(e) {
-    if (is.call(e$call)) {
-      written <- writtenCall(e$call)
-      if (!identical(written, e$call)) {
-        e$call <- written
-        stop(e)
+  asWritten <- function(condition) {
+    shown <- conditionCall(condition)
+    if (!is.call(shown)) {
+      return(NULL)
+    }
+    condition$call <- writtenCall(shown)
+    if (!identical(condition$call, shown)) condition
+  }
+  withCallingHandlers(
+    eval(call, env),
+    error = function(e) {
+      restated <- asWritten(e)
+      if (!is.null(restated)) stop(restated)
+    },
+    warning = function(w) {
+      restated <- asWritten(w)
+      if (!is.null(restated)) {
+        warning(restated)
+        invokeRestart("muffleWarning")
       }
     }
-  })
+  )
 }
 
 ## Re-targets a matched call at 'fn', keeping the arguments 'fn' takes, plus

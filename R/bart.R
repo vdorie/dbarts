@@ -1673,13 +1673,12 @@ bart <- function(
     call("NULL")
   }
   # Every argument that holds rows is evaluated once for a fit. The first
-  # argument and 'data' have been read above, in
-  # that order, by this function's own arguments, and every call built from
-  # the matched one below is handed those values (handOn): evaluated again,
-  # predictors or a response that draw their rows would be those of other
-  # rows. The stored call, taken above, keeps the expressions. The other
-  # arguments are not read here and go on as written, to be evaluated once
-  # where the rows are cut.
+  # argument and 'data' have been read above, in that order, by this
+  # function's own arguments, and every call built from the matched one below
+  # is handed those values (handOn): evaluated again, predictors or a response
+  # that draw their rows would be those of other rows. The stored call, taken
+  # above, keeps the expressions. The other arguments are not read here and go
+  # on as written, to be evaluated once where the rows are cut.
   matchedCall <- handOn(
     matchedCall,
     c(list(formula = formula), if (!missing(data)) list(data = data))
@@ -1905,8 +1904,7 @@ bart <- function(
         multinomialWeightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
           environment(formula),
-          formulaDataNames(data),
-          weightsParts(matchedCall)
+          formulaDataNames(data)
         )
         matchedCall$weights <- extracted$weights
       }
@@ -2442,7 +2440,7 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   }
   # a column of the data that the expression names has to be in the test
   # frame: a variable of that name elsewhere is not the column
-  weights <- weightsForTestRows(matchedCall, dataNames, test)
+  weights <- writtenCall(matchedCall)$weights
   if (length(absentTestWeightColumns(weights, dataNames, test))) {
     return(list(weights = NULL))
   }
@@ -4070,7 +4068,7 @@ ingestHurdleData <- function(
   offsets <- if (dataObject) {
     NULL
   } else {
-    readHurdleOffsets(matchedCall, callingEnv, if (dataGiven) data)
+    readHurdleOffsets(matchedCall, callingEnv)
   }
   zeroSpec <- NULL
   foldedZero <- NULL
@@ -4278,17 +4276,8 @@ handOnOffset <- function(call, expr, env) {
 # How an offset (or offset.test) argument is written: a plain expression or
 # vector, or list(zero = , positive = ) naming each part's, either left out. A
 # list written in the call has its elements as expressions, each recorded as its
-# own; one handed over in a variable, or through a wrapper's dots, has them as
-# values. 'data' is the formula's data, or the response.
-readHurdleOffsets <- function(matchedCall, callingEnv, data = NULL) {
-  # other code than a list, read over the data's columns: the data object
-  # evaluates it there
-  readsColumns <- function(expr) {
-    written <- recoverForwardedArgument(expr, callingEnv)$expr
-    is.call(written) &&
-      !identical(written[[1L]], as.name("list")) &&
-      any(expressionDataNames(written) %in% formulaDataNames(data))
-  }
+# own; one handed over in a variable has them as values.
+readHurdleOffsets <- function(matchedCall, callingEnv) {
   # an argument given as NULL, or as a name bound to it
   none <- list(list = FALSE, expr = NULL, values = FALSE, none = TRUE)
   read <- function(argument) {
@@ -4317,7 +4306,7 @@ readHurdleOffsets <- function(matchedCall, callingEnv, data = NULL) {
     } else if (is.list(expr) && !is.data.frame(expr)) {
       elements <- expr
       values <- TRUE
-    } else if (is.symbol(expr) && !readsColumns(expr)) {
+    } else if (is.symbol(expr)) {
       value <- tryCatch(eval(expr, callingEnv), error = function(e) FALSE)
       if (is.null(value)) {
         return(none)
@@ -4607,16 +4596,6 @@ hurdlePartData <- function(
   list(zero = zero, positive = positive)
 }
 
-# The hurdle.lognormal fit path, reached from the front door's family =
-# "hurdle.lognormal" branch. Composed R-side from two ordinary single-forest
-# fits - never a coupled engine model - so this simply calls the front door
-# twice, once per component, at two independently derived seeds (a shared seed
-# would correlate the two chains and bias the combined credible interval).
-# The positive fit's 'test' is forced to the FULL training x so its
-# in-sample fitted()/extract() carries E[y | y > 0, x] at the zero rows it
-# never trained on. family is always explicit. The predictors and response, a
-# formula or a data object are read once into one data object (ingestHurdleData),
-# from which the two parts' data are cut by rows.
 # The arguments of `names` that are code, evaluated in `vocabulary` over
 # `callingEnv` and handed on with what was written.
 handOnVocabularyArguments <- function(
@@ -4657,6 +4636,16 @@ withDonorExpression <- function(part, matchedCall, warm.start, partName) {
   part
 }
 
+# The hurdle.lognormal fit path, reached from the front door's family =
+# "hurdle.lognormal" branch. Composed R-side from two ordinary single-forest
+# fits - never a coupled engine model - so this simply calls the front door
+# twice, once per component, at two independently derived seeds (a shared seed
+# would correlate the two chains and bias the combined credible interval).
+# The positive fit's 'test' is forced to the FULL training x so its
+# in-sample fitted()/extract() carries E[y | y > 0, x] at the zero rows it
+# never trained on. family is always explicit. The predictors and response, a
+# formula or a data object are read once into one data object (ingestHurdleData),
+# from which the two parts' data are cut by rows.
 bart2Hurdle <- function(
   matchedCall,
   callingEnv,

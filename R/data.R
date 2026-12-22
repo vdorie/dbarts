@@ -1760,19 +1760,9 @@ formulaTermOffset <- function(x.train, newdata, argument) {
 ## new rows, as predict.lm re-evaluates lm's call$offset, `text`, the
 ## expression for messages, NULL for a plain vector, and `training.rows`,
 ## whether it belongs to the training rows alone (holdsTrainingRows).
-## 'value' is what it came to there, which stands for an expression that gives
-## every row one number without reading the data's columns, so that one that
-## draws random numbers is the fit's on new rows too, and 'read' what
-## readColumnsOnce returned, where it read the argument. An argument forwarded
-## through a wrapper's dots is recovered as written.
-offsetArgumentFormula <- function(
-  expr,
-  env,
-  dataNames,
-  numRows,
-  value,
-  read = NULL
-) {
+## 'numValues' is the length it came to there. An argument forwarded through a
+## wrapper's dots is recovered as written.
+offsetArgumentFormula <- function(expr, env, dataNames, numRows, numValues) {
   if (isDotsReference(expr)) {
     written <- recoverForwardedArgument(expr, env)
     expr <- written$expr
@@ -1792,18 +1782,10 @@ offsetArgumentFormula <- function(
       )
     }
   )
-  frozen <- withPartValues(frozen, read$parts)
-  if (
-    is.numeric(value) &&
-      length(value) == 1L &&
-      length(expressionDataNames(frozen)) == 0L
-  ) {
-    frozen <- as.double(value)
-  }
   list(
     formula = stats::as.formula(call("~", frozen), env = baseenv()),
     text = if (is.language(expr)) deparse1(expr),
-    training.rows = holdsTrainingRows(frozen, length(value))
+    training.rows = holdsTrainingRows(frozen, numValues)
   )
 }
 
@@ -1866,8 +1848,8 @@ matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 ## whose expression reads those columns from new rows alone (freezeExpression),
 ## so that predict finds them in newdata and never in the caller's frame. NULL
 ## where the weights name no column: a vector, a constant, or a fit with no data
-## to name columns. 'parts' are readColumnsOnce's.
-weightsArgumentFormula <- function(expr, env, dataNames, parts = NULL) {
+## to name columns.
+weightsArgumentFormula <- function(expr, env, dataNames) {
   # d$w reads a vector from an object, not a column of the data
   if (
     is.null(expr) ||
@@ -1884,7 +1866,6 @@ weightsArgumentFormula <- function(expr, env, dataNames, parts = NULL) {
   if (is.null(frozen) || length(all.vars(frozen)) == 0L) {
     return(NULL)
   }
-  frozen <- withPartValues(frozen, parts)
   stats::as.formula(call("~", frozen), env = baseenv())
 }
 
@@ -1902,91 +1883,35 @@ evaluateOffsetExpression <- function(expr, data, env) {
   )
 }
 
-## An expression over the columns of 'data' (NULL for none) evaluated once, as
-## a model frame evaluates it, with 'env' for every other name: 'value', or the
-## error; 'frozen', the expression made independent of 'env'
-## (freezeExpression), NULL where it cannot be; and 'parts', the value each
-## part that is a call and reads no column came to, taken as the evaluation
-## reached it. An expression read again on other rows takes those values
-## (withPartValues) and evaluates again only what reads a column.
-readColumnsOnce <- function(expr, data, env) {
-  parts <- list()
-  record <- function(i, value) {
-    parts[[i]]$value <<- value
-    value
+## The places an argument that holds rows is read in, for readInPlaces: each of
+## the environments in '...', in turn, with 'data' (NULL for none) before it.
+## An environment given as the data is the one place.
+rowPlaces <- function(data, ...) {
+  if (is.environment(data)) {
+    return(list(list(data = data)))
   }
-  # freezeExpression keeps an expression's shape, so the frozen one tells
-  # which parts read a column
-  mark <- function(e, frozen, path) {
-    if (!is.call(e) || isQuotingCall(e)) {
-      return(e)
-    }
-    head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
-    if (length(expressionDataNames(frozen)) == 0L) {
-      # a function has no value to keep, and an assignment is there for what
-      # it assigns
-      if (head == "function" || any(c("<-", "<<-", "=") %in% all.names(e))) {
-        return(e)
-      }
-      i <- length(parts) + 1L
-      parts[[i]] <<- list(path = path, names = expressionDataNames(e))
-      return(as.call(list(record, i, e)))
-    }
-    # a member's name and what is assigned to are not values
-    positions <- if (head %in% c("$", "@")) {
-      2L
-    } else if (head %in% c("<-", "<<-", "=")) {
-      3L
-    } else {
-      seq_along(e)[-1L]
-    }
-    for (i in positions) {
-      if (is.call(e[[i]])) {
-        e[[i]] <- mark(e[[i]], frozen[[i]], c(path, i))
-      }
-    }
-    e
-  }
-  frozen <- tryCatch(
-    freezeExpression(
-      expr,
-      if (!is.null(data)) formulaDataNames(data),
-      env,
-      if (is.data.frame(data)) nrow(data) else NA_integer_
-    ),
-    error = function(e) NULL
-  )
-  marked <- if (length(expressionDataNames(frozen)) > 0L) {
-    mark(expr, frozen, integer())
-  } else {
-    expr
-  }
-  value <- evaluateOffsetExpression(marked, data, env)
-  list(value = value, frozen = frozen, parts = parts)
+  envs <- Filter(is.environment, unique(list(...)))
+  lapply(envs, function(env) list(data = data, env = env))
 }
 
-## An expression readColumnsOnce read, or its frozen form, with the parts that
-## read no column, and none of the names 'except', replaced by their values.
-withPartValues <- function(expr, parts, except = character()) {
-  place <- function(e, path, value) {
-    e[[path[1L]]] <- if (length(path) == 1L) {
-      value
-    } else {
-      place(e[[path[1L]]], path[-1L], value)
-    }
-    e
-  }
-  for (part in parts) {
-    if (!is.null(part$value) && !any(part$names %in% except)) {
-      value <- part$value
-      expr <- place(
-        expr,
-        part$path,
-        if (is.language(value)) call("quote", value) else value
-      )
+## The one reader of the arguments that hold rows, 'subset', 'weights',
+## 'offset', 'offset.test' and rbart_vi's groups: an expression evaluated in the
+## first of 'places' (rowPlaces) that can evaluate it. Only evaluating it tells
+## which can: a name may be one the expression itself binds, or be read inside a
+## function it calls. Returns the 'value' and 'place', the position of the place
+## that gave it; or, where none did, the last one's 'error'. With 'skipNull' a
+## place that gives NULL is passed over.
+readInPlaces <- function(expr, places, skipNull = FALSE) {
+  result <- list()
+  for (i in seq_along(places)) {
+    value <- evaluateOffsetExpression(expr, places[[i]]$data, places[[i]]$env)
+    if (inherits(value, "error")) {
+      result <- list(error = value)
+    } else if (!(skipNull && is.null(value))) {
+      return(list(value = value, place = i))
     }
   }
-  expr
+  result
 }
 
 ## How an offset argument reads in a message: its expression, or a plain
@@ -2608,30 +2533,6 @@ getTestOffset <- quote({
   if (is.null(matchedCall$offset.test)) {
     return(list(offset.test = NULL, fromOffset = FALSE))
   }
-  # one forwarded through a wrapper's dots that reads neither the training
-  # offset nor a column is the wrapper's argument itself, which another reader
-  # may have evaluated already
-  if (
-    !is.null(readForwardedTestOffset) &&
-      !any(
-        expressionDataNames(matchedCall$offset.test) %in%
-          c(
-            "offset",
-            if (!testIsMissing) formulaDataNames(test),
-            if (is.formula(formula) && !dataIsMissing) formulaDataNames(data)
-          )
-      ) &&
-      (identical(testOffsetEnclos, callerEnv) ||
-        !findsNames(matchedCall$offset.test, NULL, testOffsetEnclos))
-  ) {
-    forwarded <- tryCatch(
-      list(readForwardedTestOffset()),
-      error = function(e) NULL
-    )
-    if (!is.null(forwarded)) {
-      return(list(offset.test = forwarded[[1L]], fromOffset = FALSE))
-    }
-  }
 
   # the training offset as given: one number, or one value - of a multinomial's
   # matrix one row - per row kept
@@ -2738,43 +2639,22 @@ getTestOffset <- quote({
     # in 'test', then 'data', each with the enclosure model.frame reads an
     # expression in for every name it does not carry; then that enclosure and
     # the caller's frame alone
-    evaluateTestOffset <- function(where) {
-      tryCatch(
-        if (is.null(where)) {
-          eval(testOffset, testOffsetEnclos)
-        } else if (is.environment(where)) {
-          eval(testOffset, where)
-        } else {
-          eval(testOffset, where, testOffsetEnclos)
-        },
-        error = function(e) e
-      )
-    }
-    if (
-      !testIsMissing &&
-        (is.data.frame(test) || (is.list(test) && !is.object(test))) &&
-        any(all.vars(testOffset) %in% names(test))
-    ) {
-      tryResult <- evaluateTestOffset(test)
-      if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, fromOffset = FALSE))
-      }
-    }
-    if (is.formula(formula) && !dataIsMissing) {
-      tryResult <- evaluateTestOffset(data)
-      if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, fromOffset = FALSE))
-      }
-    }
-    tryResult <- evaluateTestOffset(NULL)
-    if (!inherits(tryResult, "error")) {
-      return(list(offset.test = tryResult, fromOffset = FALSE))
-    }
-    if (!identical(testOffsetEnclos, callerEnv)) {
-      tryResult <- tryCatch(eval(testOffset, callerEnv), error = function(e) e)
-      if (!inherits(tryResult, "error")) {
-        return(list(offset.test = tryResult, fromOffset = FALSE))
-      }
+    places <- c(
+      if (
+        !testIsMissing &&
+          (is.data.frame(test) || (is.list(test) && !is.object(test))) &&
+          any(all.vars(testOffset) %in% names(test))
+      ) {
+        rowPlaces(test, testOffsetEnclos)
+      },
+      if (is.formula(formula) && !dataIsMissing) {
+        rowPlaces(data, testOffsetEnclos)
+      },
+      rowPlaces(NULL, testOffsetEnclos, callerEnv)
+    )
+    read <- readInPlaces(testOffset, places)
+    if (!is.null(read$place)) {
+      return(list(offset.test = read$value, fromOffset = FALSE))
     }
   }
 
@@ -3885,117 +3765,75 @@ stateDataCuts <- function(data, counts, x = dataPredictors(data)) {
 ## The helpers below read a formula's 'weights' and 'subset' for every
 ## model frame this package builds, so that each is read one way.
 
-## 'subset' forwarded through a wrapper's dots arrives as ..N, which a model
-## frame cannot read. The expression it was written as is read in its place,
-## once, when a reader first asks for it (handOnReading): in the data and the
-## formula's environment, as the model frame reads any written one, or in the
-## data and the place it was written, where a name in it is found there and
-## not by the formula, or the first reading fails. 'data' is NULL where there
-## is none, 'formulaEnv' the formula's environment and 'callerEnv' the frame
-## that called the function 'matchedCall' matched.
+## 'subset' and 'weights' are read in the data and the formula's environment, as
+## a model frame reads them. One forwarded through a wrapper's dots arrives as
+## ..N, which a model frame cannot read: the expression it was written as is
+## read in the same place, and failing that in the data and the place it was
+## written. In both functions 'data' is NULL where there is none, 'formulaEnv'
+## is the formula's environment and 'callerEnv' the frame that called the
+## function 'matchedCall' matched; each returns the call.
+##
+## A forwarded 'subset' is read when a reader first asks for it.
 recoverForwardedSubset <- function(matchedCall, data, formulaEnv, callerEnv) {
   if (!isDotsReference(matchedCall$subset)) {
     return(matchedCall)
   }
   written <- recoverForwardedArgument(matchedCall$subset, callerEnv)
-  expr <- written$expr
-  matchedCall["subset"] <- list(expr)
-  if (!is.language(expr) || isDotsReference(expr)) {
+  matchedCall["subset"] <- list(written$expr)
+  if (!is.language(written$expr)) {
     return(matchedCall)
   }
-  byFormula <- findsNames(expr, data, formulaEnv)
-  if (!byFormula && !findsNames(expr, data, written$env)) {
-    # the model frame refuses it in R's own words
-    return(matchedCall)
-  }
-  readIn <- function(env) eval(expr, data, env)
   handOnReading(matchedCall, "subset", function() {
-    if (!byFormula) {
-      return(readIn(written$env))
+    read <- readInPlaces(
+      written$expr,
+      forwardedRowPlaces(written, data, formulaEnv)
+    )
+    if (is.null(read$place)) {
+      stop(read$error)
     }
-    tryCatch(readIn(formulaEnv), error = function(original) {
-      tryCatch(readIn(written$env), error = function(e) stop(original))
-    })
+    read$value
   })
 }
 
-## Whether every name an expression reads is found, as a model frame looks for
-## it: in 'data' (NULL for none) and then from 'env', which an environment
-## given as the data takes the place of.
-findsNames <- function(expr, data, env) {
-  if (is.environment(data)) {
-    env <- data
-    data <- NULL
+## The places a recovered 'subset' or 'weights' is read in. A reference that
+## could not be recovered (..N) is one only its own frame can read.
+forwardedRowPlaces <- function(written, data, formulaEnv) {
+  if (isDotsReference(written$expr)) {
+    rowPlaces(NULL, written$env)
+  } else {
+    rowPlaces(data, formulaEnv, written$env)
   }
-  others <- setdiff(expressionDataNames(expr), names(data))
-  all(vapply(others, exists, NA, envir = env))
 }
 
-## The formula interface's 'weights' evaluated once, in 'data' (NULL for none)
-## and the formula's environment, and handed on; the arguments are
-## recoverForwardedSubset's, and weights forwarded through a wrapper's dots
-## are read in the same places. Weights that cannot be read here, a name that
-## reaches a function among them, are left for the model frame to refuse.
-## Returns the call.
+## 'weights' is read here and its value handed on. Weights that cannot be read,
+## a name that reaches a function among them, are left for the model frame to
+## refuse. The expression is kept beside the value (writtenCall), for the rows
+## of a test set, where the formula's environment is what read it.
 readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
+  if (isHandedOn(matchedCall$weights)) {
+    return(matchedCall)
+  }
+  if (isDotsReference(matchedCall$weights)) {
+    written <- recoverForwardedArgument(matchedCall$weights, callerEnv)
+    matchedCall["weights"] <- list(written$expr)
+    places <- forwardedRowPlaces(written, data, formulaEnv)
+  } else {
+    places <- rowPlaces(data, formulaEnv)
+  }
   expr <- matchedCall$weights
-  if (isHandedOn(expr)) {
-    return(matchedCall)
-  }
-  writtenEnv <- formulaEnv
-  if (isDotsReference(expr)) {
-    written <- recoverForwardedArgument(expr, callerEnv)
-    expr <- written$expr
-    writtenEnv <- written$env
-    matchedCall["weights"] <- list(expr)
-  }
   # a constant that is no number is the model frame's to judge
-  if (isDotsReference(expr) || !(is.language(expr) || is.numeric(expr))) {
+  if (!(is.language(expr) || is.numeric(expr))) {
     return(matchedCall)
   }
-  byFormula <- findsNames(expr, data, formulaEnv) ||
-    !findsNames(expr, data, writtenEnv)
-  read <- readColumnsOnce(expr, data, if (byFormula) formulaEnv else writtenEnv)
-  if (
-    inherits(read$value, "error") &&
-      byFormula &&
-      !identical(writtenEnv, formulaEnv)
-  ) {
-    byFormula <- FALSE
-    read <- readColumnsOnce(expr, data, writtenEnv)
-  }
-  if (inherits(read$value, "error") || is.function(read$value)) {
+  read <- readInPlaces(expr, places)
+  if (is.null(read$place) || is.function(read$value)) {
     return(matchedCall)
   }
-  # an expression the formula cannot read is not one to read again on other
-  # rows
-  matchedCall <- handOn(
+  handOn(
     matchedCall,
     list(weights = read$value),
-    if (byFormula) list(weights = expr)
+    if (read$place == 1L && !isDotsReference(expr)) list(weights = expr)
   )
-  assign("weights.parts", read$parts, envir = matchedCall$weights[[2L]])
-  matchedCall
-}
-
-## What readWeightsOnce saw of the parts of the weights it handed on.
-weightsParts <- function(matchedCall) {
-  if (isHandedOn(matchedCall$weights)) {
-    get0("weights.parts", envir = matchedCall$weights[[2L]], inherits = FALSE)
-  }
-}
-
-## The weights as the rows of 'test' read them: the expression as written,
-## evaluated on those rows, where it names a column of the data or of the test
-## frame, and otherwise what it came to for the training rows.
-weightsForTestRows <- function(matchedCall, dataNames, test) {
-  written <- writtenCall(matchedCall)$weights
-  testNames <- if (is.data.frame(test)) names(test) else colnames(test)
-  if (any(expressionDataNames(written) %in% c(dataNames, testNames))) {
-    withPartValues(written, weightsParts(matchedCall), testNames)
-  } else {
-    matchedCall$weights
-  }
 }
 
 ## 'subset' is evaluated once, here, as the model frame would evaluate it, in
@@ -4104,20 +3942,11 @@ dbartsData <- function(
   # frame, whose locals ('x', 'data', 'offset') would shadow the caller's names
   # nolint next: object_usage_linter. getTestOffset reads it, through eval.
   callerEnv <- parent.frame()
-  # nolint next: object_usage_linter. getTestOffset reads it, through eval.
-  readForwardedTestOffset <- NULL
   # an offset.test forwarded through a wrapper's dots arrives as ..N: the
   # expression it was written as stands in its place, and the names in it are
   # read where it was written, as the training offset's are
   if (isDotsReference(matchedCall$offset.test)) {
     written <- recoverForwardedArgument(matchedCall$offset.test, callerEnv)
-    if (is.call(written$expr)) {
-      testOffsetReference <- matchedCall$offset.test
-      testOffsetFrame <- callerEnv
-      readForwardedTestOffset <- function() {
-        eval(testOffsetReference, testOffsetFrame)
-      }
-    }
     matchedCall["offset.test"] <- list(written$expr)
     callerEnv <- written$env
   }
@@ -4299,43 +4128,22 @@ dbartsData <- function(
       }
       offsetEnv <- written$env
       offsetExpression <- written$expr
-      offsetData <- if (!dataIsMissing) data
-      if (
-        !findsNames(offsetExpression, offsetData, offsetEnv) &&
-          findsNames(offsetExpression, offsetData, parent.frame())
-      ) {
-        offsetEnv <- parent.frame()
-      }
-      # one forwarded through a wrapper's dots that reads no column is the
-      # wrapper's argument itself, which another reader may have evaluated
-      reference <- matchedCall$offset
-      isReference <- isDotsReference(reference) &&
-        !any(
-          expressionDataNames(offsetExpression) %in%
-            formulaDataNames(offsetData)
-        )
-      place <- parent.frame()
-      readOffset <- function(env) {
-        if (isReference) {
-          return(list(value = evaluateOffsetExpression(reference, NULL, place)))
-        }
-        readColumnsOnce(offsetExpression, offsetData, env)
-      }
-      offsetRead <- readOffset(offsetEnv)
-      if (
-        inherits(offsetRead$value, "error") &&
-          !identical(offsetEnv, parent.frame())
-      ) {
-        offsetEnv <- parent.frame()
-        offsetRead <- readOffset(offsetEnv)
-      }
-      offset <- offsetRead$value
-      if (inherits(offset, "error")) {
+      places <- rowPlaces(
+        if (!dataIsMissing) data,
+        offsetEnv,
+        parent.frame()
+      )
+      offsetRead <- readInPlaces(offsetExpression, places)
+      if (is.null(offsetRead$place)) {
         stop(
           "'offset' cannot be evaluated: ",
-          conditionMessage(offset),
+          conditionMessage(offsetRead$error),
           call. = FALSE
         )
+      }
+      offset <- offsetRead$value
+      if (offsetRead$place > 1L) {
+        offsetEnv <- parent.frame()
       }
 
       if (is.null(offset)) {
@@ -4368,8 +4176,7 @@ dbartsData <- function(
           } else {
             NA_integer_
           },
-          offset,
-          offsetRead
+          length(offset)
         )
         offsetGivenAsScalar <- length(offset) == 1
         if (offsetGivenAsScalar) {
@@ -4414,8 +4221,7 @@ dbartsData <- function(
         weightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
           environment(formula),
-          formulaDataNames(data),
-          weightsParts(matchedCall)
+          formulaDataNames(data)
         )
       }
     }
@@ -4869,7 +4675,7 @@ dbartsData <- function(
         parent.frame(),
         as.character(colnames(formula)),
         initialNumObservations,
-        offset
+        length(offset)
       )
     }
     offsetResult <- validateXYOffset(
@@ -4998,7 +4804,7 @@ dbartsData <- function(
         parent.frame(),
         as.character(colnames(formula)),
         initialNumObservations,
-        offset
+        length(offset)
       )
     }
     offsetResult <- validateXYOffset(
@@ -5193,11 +4999,7 @@ dbartsData <- function(
       (is.null(counts) || binomialResponse)
   ) {
     if (is.formula(formula)) {
-      testWeightsRead <- weightsForTestRows(
-        matchedCall,
-        if (!dataIsMissing) formulaDataNames(data),
-        test
-      )
+      weightsExpression <- writtenCall(matchedCall)$weights
       # the weights alone are read, in the test rows as model.frame reads
       # them: 'test' first, then the formula's environment. A frame built
       # from the predictors would need columns 'test' need not hold (the
@@ -5207,7 +5009,7 @@ dbartsData <- function(
         as.call(list(
           quote(stats::model.frame),
           stats::reformulate("1", env = environment(formula)),
-          weights = testWeightsRead,
+          weights = weightsExpression,
           na.action = stats::na.pass
         )),
         list(data = test)
@@ -5216,7 +5018,7 @@ dbartsData <- function(
       # frame: a variable of that name elsewhere is not the column, so the
       # test rows would read weights the fit never meant for them
       absentColumns <- absentTestWeightColumns(
-        testWeightsRead,
+        weightsExpression,
         if (!dataIsMissing) formulaDataNames(data),
         test
       )
