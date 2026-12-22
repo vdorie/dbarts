@@ -279,6 +279,10 @@ void testProposalRule() {
     "pgstep: a K whose D is not finite fails the rule"
   );
   // the cap only where the rule finds none
+  check(
+    pg::ruleK(5e10, 15.0) == 500,
+    "pgstep: the rule's K at shape 5e10, past the table's shapes, is 500"
+  );
   const int K4 = pg::ruleK(1.0, 1e4);
   pg::Proposal p4(1.0, 1e4);
   printf("pgstep: K at b 1, |psi| 1e4: %d\n", K4);
@@ -605,8 +609,8 @@ void testCache() {
 
 /// The evaluator's level 2 takes up to 2^22 nodes: at b 1e12, |psi| 150 and 20
 /// terms it decides log q at the mean with about 2.4 million nodes, past the
-/// 2^20 the other levels keep and past 2^21. (The rule's own K passes 2^20 too,
-/// with hundreds of terms a node.)
+/// 2^20 the other levels keep and past 2^21. (The rule's own K there is 12,221,
+/// that many terms a node.)
 void testLevelTwoLimit() {
   const double b = 1e12, psi = 150.0;
   pg::Proposal prop(b, psi, 20);

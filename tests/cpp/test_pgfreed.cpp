@@ -509,7 +509,8 @@ void testFarReach() {
   ext_rng_setSeed(rng, 20261219u);
   double mean, var;
   polyaGammaMoments(1.0, 1e18, mean, var);
-  const Chains square = runChains(pg::Proposal(1.0, 1e18), mean, 1, 50, rng);
+  const pg::Proposal prop(1.0, 1e18);
+  const Chains square = runChains(prop, mean, 1, 50, rng);
   std::printf(
     "pgfreed far: b 1 psi 1e18, %ld accepted, %ld close calls in %ld steps\n",
     square.accepted,
@@ -519,6 +520,15 @@ void testFarReach() {
   check(
     square.closeCalls == 0 && square.accepted > 0,
     "pgfreed: at b 1, |psi| 1e18 steps from the mean decide with no close call"
+  );
+  // the bound that decides those steps, 1.4e-13 wide at the mean
+  pg::StepBounds bounds;
+  bounds.build(prop);
+  const pg::Interval atMean = bounds.logTarget(mean);
+  check(
+    bounds.valid() && atMean.hi - atMean.lo <= 1e-12,
+    "pgfreed: at b 1, |psi| 1e18 the closed-form bound on log f at the mean is "
+    "within 1e-12"
   );
   ext_rng_destroy(rng);
 }
