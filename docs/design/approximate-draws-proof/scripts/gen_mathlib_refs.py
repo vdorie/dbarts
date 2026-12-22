@@ -10,8 +10,10 @@ value at 200 digits, rounded to a double-double, with the check the Polya-Gamma 
 - overflow: exp's result +inf only where the value is at least (1 - 2^-51) times the largest double.
 
 Each function takes 64 arguments drawn log-uniformly over its range, and the ends; sin and cos take 16 more in
-[2^15, 2^16], where a library that reduces its argument with a short pi errs most. Arguments are exact doubles,
-written as hex floats, which R reads exactly.
+[2^15, 2^16], and the doubles nearest their last four zeros below 2^16, of either sign. A library that reduces its
+argument with a short pi errs in proportion to the argument, and that error reaches the result whole where the slope
+is 1 or -1, at a zero; so these are its worst arguments. Arguments are exact doubles, written as hex floats, which R
+reads exactly.
 
 Usage, from this folder, in the environment of ../requirements.txt:
     python3 -B gen_mathlib_refs.py ../../../../inst/tinytest/fixtures/mathlib-refs.csv"""
@@ -25,6 +27,10 @@ rng = random.Random(20261215)
 top = random.Random(20261221)
 nearLimit = [v if top.random() < 0.5 else -v for v in (top.uniform(TRIG_LIMIT / 2, TRIG_LIMIT) for _ in range(N // 4))]
 nearLimit += [TRIG_LIMIT, -TRIG_LIMIT]
+lastSin = int(mp.floor(TRIG_LIMIT / mp.pi))  # sin's zeros are k pi, cos's (k + 1/2) pi
+lastCos = int(mp.floor(TRIG_LIMIT / mp.pi - mp.mpf(1) / 2))
+sinZeros = [sign * float(k * mp.pi) for k in range(lastSin - 3, lastSin + 1) for sign in (1, -1)]
+cosZeros = [sign * float((k + mp.mpf(1) / 2) * mp.pi) for k in range(lastCos - 3, lastCos + 1) for sign in (1, -1)]
 
 
 def logUniform(lo, hi):
@@ -74,8 +80,8 @@ ax = [signed(logUniform(1e-150, 1e150)) for _ in range(N)]
 ay = [signed(logUniform(1e-150, 1e150)) for _ in range(N)]
 add('atan2', mp.atan2, ax + [1.0, -1.0, 1e-300], 'rel', ay + [1.0, 1.0, 1.0])
 add('sin', mp.sin, [signed(logUniform(1e-300, 0.5)) for _ in range(N)], 'rel')
-add('sin', mp.sin, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit, 'abs')
-add('cos', mp.cos, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit, 'abs')
+add('sin', mp.sin, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit + sinZeros, 'abs')
+add('cos', mp.cos, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit + cosZeros, 'abs')
 edge = math.pi / 2 - 2.0 ** -15
 add('cos', mp.cos, [rng.uniform(0.0, edge) for _ in range(N)] + [0.0, edge], 'rel')
 add('tan', mp.tan, [rng.uniform(0.0, edge) for _ in range(N)] + [0.0, edge], 'rel')
