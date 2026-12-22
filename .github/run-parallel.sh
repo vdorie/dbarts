@@ -12,7 +12,8 @@
 # ::error:: line and exit 1; a bad call exits 2.
 #
 # The commands share the checkout, so none may write a file another reads. Each
-# gets a port of its own for parallel's worker processes.
+# gets a port of its own for parallel's worker processes, and an OpenBLAS that
+# keeps to one thread, since the commands already fill the machine.
 
 usage() {
   echo "usage: run-parallel.sh [-j <at once>] <list file>" >&2
@@ -93,7 +94,7 @@ start() {
   echo "started ${names[$i]}"
   (
     trap - INT TERM
-    R_PARALLEL_PORT=$((11000 + i)) bash -c "${commands[$i]}" \
+    OPENBLAS_NUM_THREADS=1 R_PARALLEL_PORT=$((11000 + i)) bash -c "${commands[$i]}" \
       < /dev/null > "$dir/$i.log" 2>&1
     # moved into place, so that a status is never read half written
     echo $? > "$dir/$i.new" && mv "$dir/$i.new" "$dir/$i.status"
