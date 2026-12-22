@@ -1545,6 +1545,30 @@ makeScenarios <- function() {
     )
   )
 
+  # storage = "single", the residual held in single precision, which serves a
+  # gaussian response with constant leaves alone: unweighted and weighted, the
+  # two sums its sweep takes by leaf. 503 rows, so that the rows left over from
+  # its batches of four and of five are summed too.
+  set.seed(5155L)
+  n.si <- 503L
+  x.si <- matrix(runif(n.si * 10L), n.si)
+  y.si <- friedman(x.si) + rnorm(n.si)
+  x.test.si <- matrix(runif(n.test * 10L), n.test)
+  singleScenario <- function(weights) {
+    list(
+      x = x.si,
+      y = y.si,
+      weights = weights,
+      x.test = x.test.si,
+      binary = FALSE,
+      samplerApi = TRUE,
+      nTrees = 50L,
+      storage = "single"
+    )
+  }
+  result$single <- singleScenario(NULL)
+  result$wtsingle <- singleScenario(0.25 + 3 * runif(n.si))
+
   result
 }
 
@@ -1573,7 +1597,8 @@ fitViaSamplerApi <- function(scenario) {
   control <- dbartsControl(
     n.chains = n.chains,
     n.threads = 1L,
-    updateState = FALSE
+    updateState = FALSE,
+    storage = if (!is.null(scenario$storage)) scenario$storage else "double"
   )
   dbartsArgs <- list(
     scenario$x,
