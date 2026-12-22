@@ -4,11 +4,13 @@ value at 200 digits, rounded to a double-double, with the check the Polya-Gamma 
 
 - rel: within 2^-51 relative of a normal result (exp, expm1, log, log1p, sinh, cosh, tanh, atan2; sin on
   |x| <= 1/2; cos and tan on [0, pi/2 - 2^-15]);
-- abs: within 2^-51 absolutely (sin and cos at |x| from 2^-30 to 2^30), and for exp within 2^-1074 at
-  subnormal results and results that underflow to 0;
+- abs: within 2^-51 absolutely (sin and cos at |x| from 2^-30 to 2^16, kTrigLimit in
+  src/bartcore/pgdensity.hpp, past which neither is called), and for exp within 2^-1074 at subnormal results and
+  results that underflow to 0;
 - overflow: exp's result +inf only where the value is at least (1 - 2^-51) times the largest double.
 
-Each function takes 64 arguments drawn log-uniformly over its range, and the ends. Arguments are exact doubles,
+Each function takes 64 arguments drawn log-uniformly over its range, and the ends; sin and cos take 16 more in
+[2^15, 2^16], where a library that reduces its argument with a short pi errs most. Arguments are exact doubles,
 written as hex floats, which R reads exactly.
 
 Usage, from this folder, in the environment of ../requirements.txt:
@@ -18,7 +20,11 @@ import mpmath as mp
 
 mp.mp.dps = 200
 N = 64
+TRIG_LIMIT = 2.0 ** 16
 rng = random.Random(20261215)
+top = random.Random(20261221)
+nearLimit = [v if top.random() < 0.5 else -v for v in (top.uniform(TRIG_LIMIT / 2, TRIG_LIMIT) for _ in range(N // 4))]
+nearLimit += [TRIG_LIMIT, -TRIG_LIMIT]
 
 
 def logUniform(lo, hi):
@@ -68,8 +74,8 @@ ax = [signed(logUniform(1e-150, 1e150)) for _ in range(N)]
 ay = [signed(logUniform(1e-150, 1e150)) for _ in range(N)]
 add('atan2', mp.atan2, ax + [1.0, -1.0, 1e-300], 'rel', ay + [1.0, 1.0, 1.0])
 add('sin', mp.sin, [signed(logUniform(1e-300, 0.5)) for _ in range(N)], 'rel')
-add('sin', mp.sin, [signed(logUniform(2.0 ** -30, 2.0 ** 30)) for _ in range(N)], 'abs')
-add('cos', mp.cos, [signed(logUniform(2.0 ** -30, 2.0 ** 30)) for _ in range(N)], 'abs')
+add('sin', mp.sin, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit, 'abs')
+add('cos', mp.cos, [signed(logUniform(2.0 ** -30, TRIG_LIMIT)) for _ in range(N)] + nearLimit, 'abs')
 edge = math.pi / 2 - 2.0 ** -15
 add('cos', mp.cos, [rng.uniform(0.0, edge) for _ in range(N)] + [0.0, edge], 'rel')
 add('tan', mp.tan, [rng.uniform(0.0, edge) for _ in range(N)] + [0.0, edge], 'rel')

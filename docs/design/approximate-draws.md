@@ -137,3 +137,8 @@ there, s1-evaluator.tex, states and proves what the engine's evaluator adds to t
 the lean node form for f at large shapes and the second-order form for q, a smaller J_0 in the aggregated
 majorant, the monotone tail's constants, log sinh past a double's range, the dyadic far tail for q, the edge lines'
 distance cap and the uniform as an interval, with the cheaper certificate's settings.
+
+The enclosures assume that the platform's math library is accurate to two ulps, which
+[test-math-library.R](../../inst/tinytest/test-math-library.R) checks on each platform. For sin and cos the assumption
+stops at arguments of 2^16 ([`kTrigLimit`](../../src/bartcore/pgdensity.hpp)), past which the evaluator calls neither
+and uses only that they lie in [-1, 1]: on x86 Windows their error grows with the argument.

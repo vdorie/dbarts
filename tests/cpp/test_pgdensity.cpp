@@ -668,6 +668,54 @@ void testFarRight() {
   check(undecided == 0, "pgdensity: log f decided past the saddle cap");
 }
 
+/// sin and cos are called only up to kTrigLimit, past which some libraries'
+/// errors grow with the argument: the exponential's ball is then the disk of
+/// radius e^(re + r) about 0, a cell's bound leaves cos^2 out, and log f is
+/// still decided at points small enough that its nodes pass the limit.
+void testTrigLimit() {
+  const double L = pg::kTrigLimit, past = std::nextafter(L, kInf);
+  // test-math-library.R checks the platform's cos and sin up to 2^16
+  check(L == 0x1p16, "pgdensity: the trig limit is where the math library's references end");
+  bool within = true, disk = true;
+  for (double sign : {-1.0, 1.0}) {
+    const pg::CBall at = pg::cexp(pg::CBall{0.5, sign * L, 1e-9});
+    within = within && at.r < 1e-8 &&
+             std::fabs(std::hypot(at.re, at.im) - std::exp(0.5)) < 1e-14;
+    for (double im : {past, 0x1p30, 0x1p300}) {
+      const pg::CBall o = pg::cexp(pg::CBall{0.5, sign * im, 0.25});
+      const double radius = std::exp(0.75);
+      disk = disk && o.re == 0.0 && o.im == 0.0 && o.r >= radius && o.r <= radius * (1.0 + 1e-12);
+    }
+  }
+  check(within, "pgdensity: the exponential calls cos and sin up to their limit");
+  check(disk, "pgdensity: past it the exponential is the disk about 0");
+
+  // cells about a multiple of pi, where cos^2 is near 1, on the contour line
+  // at W0 = 0: b (log cosh w0 - log |cosh w|) with and without cos^2
+  pg::TargetDensity f(1.0, 0.0);
+  f.prepare(0.25);
+  const double rho = f.rho();
+  auto cell = [&](double k) { return f.cellLogMajor(rho, k * pg::kPi - 0.05, k * pg::kPi + 0.05, pg::LineAgg{}); };
+  const double k = std::ceil(L / pg::kPi);
+  const double without = -std::log(std::sinh(rho)), with = -std::log(std::cosh(rho));
+  check(std::fabs(cell(k - 1.0) - with) < 1e-2 && std::fabs(cell(k + 1.0) - without) < 1e-2,
+        "pgdensity: a cell's bound uses cos^2 up to the limit, and not past it");
+
+  int undecided = 0;
+  double nodes = kInf;
+  for (double b : {1.5, 65.0, 1e3}) {
+    f.setParameters(b, 0.0);
+    f.prepare(1e-11);
+    for (int level = 0; level < pg::kNumLevels; ++level) {
+      pg::EvalCounts counts;
+      undecided += !pg::logDensity(f, level, &counts).finite();
+      nodes = std::min(nodes, static_cast<double>(counts.nodes) * counts.h);
+    }
+  }
+  printf("pgdensity trig limit: the last node at y %.3g or past, %d of 9 undecided\n", nodes, undecided);
+  check(undecided == 0 && nodes > L, "pgdensity: log f decided where its nodes pass the limit");
+}
+
 /// The input's radius carried through: images of points on the input disk's
 /// boundary lie in the output ball.
 void testBoundary() {
@@ -1100,6 +1148,7 @@ void runPgdensityTests() {
   testSmallOperands();
   testPointBalls();
   testFarRight();
+  testTrigLimit();
   testBoundary();
   testFarTail();
   testWordSource();

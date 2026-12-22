@@ -1,8 +1,9 @@
 # The C library's accuracy that the Polya-Gamma bounds assume, on this
 # platform: each function the bounds call against 200-digit references
 # (fixtures/mathlib-refs.csv, from the proof's gen_mathlib_refs.py), within
-# 2^-51 relative at normal results, sin and cos within 2^-51 absolutely, exp
-# within 2^-1074 below the normal range and +inf only next to overflow.
+# 2^-51 relative at normal results, sin and cos within 2^-51 absolutely up to
+# 2^16, the largest argument the bounds call them at, exp within 2^-1074 below
+# the normal range and +inf only next to overflow.
 
 refs <- utils::read.csv(
   "fixtures/mathlib-refs.csv",
@@ -37,18 +38,26 @@ tolerance <- ifelse(
   2^-51
 )
 
-# the worst row of a check, named in the failure's message
-worst <- function(excess, rows) {
-  i <- which(rows)[which.max(excess[rows])]
-  sprintf("%s(%a): error %a", refs$fn[i], refs$x[i], error[i])
+# every row of a check that fails it, for the failure's message
+failing <- function(passes, rows) {
+  i <- which(rows & !(passes %in% TRUE))
+  x <- ifelse(
+    refs$fn[i] == "atan2",
+    sprintf("%a, %a", refs$y[i], refs$x[i]),
+    sprintf("%a", refs$x[i])
+  )
+  paste0(
+    c(
+      sprintf("%d of %d rows fail", length(i), sum(rows)),
+      sprintf("%s(%s): value %a, error %a", refs$fn[i], x, values[i], error[i])
+    ),
+    collapse = "\n"
+  )
 }
 
-expect_true(all(is.finite(error[relative | absolute])))
-excess <- ifelse(error == 0, 0, abs(error) / (2^-51 * abs(refs$hi)))
-expect_true(all(excess[relative] <= 1), info = worst(excess, relative))
-excess <- ifelse(error == 0, 0, abs(error) / tolerance)
-expect_true(all(excess[absolute] <= 1), info = worst(excess, absolute))
-expect_true(all(
-  values[overflow] == Inf &
-    refs$hi[overflow] >= (1 - 2^-51) * largest
-))
+passes <- abs(error) <= 2^-51 * abs(refs$hi)
+expect_true(all(passes[relative]), info = failing(passes, relative))
+passes <- abs(error) <= tolerance
+expect_true(all(passes[absolute]), info = failing(passes, absolute))
+passes <- values == Inf & refs$hi >= (1 - 2^-51) * largest
+expect_true(all(passes[overflow]), info = failing(passes, overflow))

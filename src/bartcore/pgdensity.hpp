@@ -49,9 +49,15 @@ namespace dd = ddouble;
 inline constexpr double kU = 0x1p-53;
 /// u_L, two ulps, and the assumption (A2s) on the math library: exp,
 /// expm1, log, log1p, sinh, cosh, tanh and atan2 stay within u_L relative;
-/// sin and cos within u_L absolutely at every argument; sin on |x| <= 1/2 and
-/// cos and tan on [0, pi/2 - 2^-15] within u_L relative.
+/// sin and cos within u_L absolutely on |x| <= kTrigLimit; sin on |x| <= 1/2
+/// and cos and tan on [0, pi/2 - 2^-15] within u_L relative.
 inline constexpr double kLibRelErr = 0x1p-51;
+/// The largest |x| at which sin and cos are called. Past it the bounds use only
+/// |sin x|, |cos x| <= 1, because a library may reduce its argument with a pi of
+/// fixed precision, so that its error grows with |x|: the x87 instructions, which
+/// mingw-w64 calls on x86, keep 66 bits, an error of up to 2^-69.3 |x|, past u_L
+/// from |x| about 2^18.
+inline constexpr double kTrigLimit = 0x1p16;
 inline constexpr double kPi = 0x1.921fb54442d18p+1;
 inline constexpr double kPiSquared = 0x1.3bd3cc9be45dep+3;
 inline constexpr double kLog2 = 0x1.62e42fefa39efp-1;
@@ -263,15 +269,17 @@ inline CBall cdiv(CBall a, CBall b) {
 
 /// exp(z): |e^z - e^m| <= |e^m| expm1(r); the midpoint's error is at most
 /// ((1 + sqrt 2) u_L + u) |e^m|: exp relative, cos and sin each within u_L
-/// absolutely (which is all (A2s) gives at large arguments), then the
-/// products.
+/// absolutely (which is all (A2s) gives past 1/2), then the products. Past
+/// kTrigLimit the ball is the disk of radius e^(Re m + r) about 0.
 inline CBall cexp(CBall z) {
   double ex = std::exp(z.re);
+  double exu = ex * (1.0 + kLibRelErr);
+  if (std::fabs(z.im) > kTrigLimit)
+    return CBall{0.0, 0.0, up(exu * (std::exp(z.r) * (1.0 + kLibRelErr)))};
   double c = std::cos(z.im);
   double s = std::sin(z.im);
   double re = ex * c;
   double im = ex * s;
-  double exu = ex * (1.0 + kLibRelErr);
   double r = exu * (std::expm1(z.r) * (1.0 + kLibRelErr) + 2.5 * kLibRelErr + kU);
   return CBall{re, im, up(r)};
 }
@@ -1257,13 +1265,13 @@ inline double TargetDensity::cellLogMajorDirect(double u, double ya, double yb) 
   double plo = std::min(a.plo, c.plo);
   double qlo = a.qlo;
   double qhi = c.qhi;
-  double c2 = 0.0;
-  if (qhi - qlo < kPi) {
+  double c2 = 0.0;  // past kTrigLimit too, where cos is not called
+  if (qhi <= kTrigLimit && qhi - qlo < kPi) {
     // a zero of cos, (j + 1/2) pi, inside [qlo, qhi] puts the minimum at 0
     double j = std::ceil(qlo / kPi - 0.5 - 1e-12);
     bool hit = (j + 0.5) * kPi <= qhi * (1.0 + 1e-12) + 1e-12;
     if (!hit) {
-      // (|cos| - u_L)_+^2: (A2s) bounds cos only absolutely at large q
+      // (|cos| - u_L)_+^2: (A2s) bounds cos only absolutely past pi/2
       double ca = std::fabs(std::cos(qlo)) - kLibRelErr;
       double cb = std::fabs(std::cos(qhi)) - kLibRelErr;
       double cm = std::max(0.0, std::min(ca, cb));

@@ -42,15 +42,22 @@ $b$ and the remainder's $(\alpha,\beta)$), and on the contour $z=\rho+iy$, $\Del
 \item[(A1)] As the note's: IEEE 754 binary64, round to nearest; $+,-,\times,/$, $\sqrt{\cdot}$ and the fused
 multiply-add correctly rounded.
 \item[(A2$_{\mathrm s}$)] The math library returns $\exp,\emo,\log,\lop,\sinh,\cosh,\tanh$ and $\mathrm{atan2}$
-within relative error $u_L=2^{-51}$ (two ulps) at normal results; $\sin$ and $\cos$ within $u_L$ absolutely at every
-argument; and $\sin$ on $|x|\le\frac12$ and $\cos$ and $\tan$ on $[0,\frac\pi2-2^{-15}]$ within $u_L$ relative.
+within relative error $u_L=2^{-51}$ (two ulps) at normal results; $\sin$ and $\cos$ within $u_L$ absolutely on
+$|x|\le X=2^{16}$; and $\sin$ on $|x|\le\frac12$ and $\cos$ and $\tan$ on $[0,\frac\pi2-2^{-15}]$ within $u_L$ relative.
 This adds to the note's (A2), which assumes $\sin$ and $\cos$ only to an absolute bound, the relative accuracy on
 those two intervals: the engine's $\emo$ of a small complex ball needs it for $\sin$ and $\cos$, and the closed
 forms for $W<0$ (Section~\ref{sec:lines}) for $\cos$ and $\tan$, whose arguments stay below $\frac\pi2-2^{-11}$.
-The cell bound and the exponential use $\cos$ and $\sin$ only absolutely, at arguments that reach about $b|y|$
-(millions, deep in the left tail). glibc documents two ulps; Apple's library met it on every sample; an argument
-reduction with a 66-bit $\pi$ meets the relative part, as it is exact on those intervals. It is an assumption, not a
-theorem; Windows' library is not verified.
+The cell bound and the exponential use $\cos$ and $\sin$ only absolutely, and call neither past $X$: there they use
+only $|\sin|,|\cos|\le1$ (the exponential rule below, and Section~\ref{sec:lines}). Their arguments have no bound of
+their own: $\mathrm{Im}\,w$ and $2\,\mathrm{Im}\,w$ grow with the largest $y$ taken, which is at least $x^{-1/2}$,
+and $x$ may be any positive double; and the node's phase $\mathrm{Im}\,E$ grows with $x$ past the saddle's cap
+(Section~\ref{sec:lines}). Measured at $b>1$, the first two pass $X$ from about $4x/b=10^{-7}$ down.
+glibc documents two ulps; Apple's library met it on every sample. On x86 mingw-w64 calls the x87 instructions, which
+reduce the argument with a 66-bit $\pi$, $2^{-67.7}$ below $\pi$: the reduced argument, and so the result, is off by
+at most $2^{-69.3}|x|$, plus $2^{-53}$ for the roundings. At $X$ that is $2^{-52.2}$, inside $u_L$; it passes $u_L$ at
+about $2^{18}$. Its $\cos$ meets the relative part, as at $\frac\pi2-2^{-15}$ the reduction moves it by at most
+$2^{-53.7}$ relative; its $\tan$ is Microsoft's. (A2$_{\mathrm s}$) is an assumption, not a theorem; a test of the package compares the
+library with 200-digit references on each platform.
 \item[(A3)] Contraction. A compiler may fuse $a\times b+c$ into one rounding, within an expression or (GCC's
 default in GNU modes on targets with a fused multiply-add) across statements. Every ball rule below charges at
 least the error of the unfused sequence, and a fused operation's error, $u|ab+c|$, is at most that; so the ball
@@ -84,7 +91,8 @@ times $|m_a|/|m_b|$; propagation $(\|m_a\|r_b+\|m_b\|r_a)/(\|m_b\|^-(\|m_b\|^--r
 \item \emph{Exponential} $e^{m}$, $m=\mu+i\nu$: computed as $e^\mu\cos\nu+ie^\mu\sin\nu$: $e^\mu$ within $u_L$
 relative moves the midpoint by $u_Le^\mu$, $\cos\nu$ and $\sin\nu$ each within $u_L$ absolutely by at most
 $\sqrt2u_Le^\mu$, and the two products by $ue^\mu(1+O(u))$; so the midpoint is within $((1+\sqrt2)u_L+u)e^\mu
-(1+O(u))$; propagation $|e^{m+d}-e^m|\le e^\mu\,\emo(|d|)$. Charged $e^\mu(1+u_L)\,[\emo(r)(1+u_L)+2.5u_L+u]$.
+(1+O(u))$; propagation $|e^{m+d}-e^m|\le e^\mu\,\emo(|d|)$. Charged $e^\mu(1+u_L)\,[\emo(r)(1+u_L)+2.5u_L+u]$. For $|\nu|>X$
+the ball is $(0,e^\mu(1+u_L)\,e^r(1+u_L))$, which holds $e^{m+d}$ for $|d|\le r$, as $|e^{m+d}|\le e^{\mu+r}$.
 \item \emph{$\emo$} for $|\mathrm{Re}|+|\mathrm{Im}|<\frac12$: $\emo(m)=\emo(\mu)\cos\nu-2\sin^2(\nu/2)+i\,e^\mu
 \sin\nu$, cancellation-free for small $|m|$; $|\nu|<\frac12$, so $\sin\nu$, $\sin(\nu/2)$ and $\cos|\nu|$ are
 within $u_L$ relative under (A2$_{\mathrm s}$), and each of the three terms within $(2u_L+2u)$ of itself, so the
@@ -207,6 +215,10 @@ there it widens the radii: measured at $b$ from $10^{-3}$ to 1 and $x$ up to $10
 frame's where $\log f>-1000$, at most 4 times where $\log f>-5000$, and much wider or undecided only where $\log f<
 -49000$.
 \end{proof}
+The per-cell direct bound (the note's Lemma ``Line majorants''(a)) rests on $|\cosh w|^2=\sinh^2p+\cos^2q$, $w=p+iq$.
+Where the cell's $q$ passes $X$ of (A2$_{\mathrm s}$) the engine takes $\cos^2q\ge0$, as it does in a cell that holds
+a zero of the cosine.
+
 On the contour line ($u=\rho$) every $J_0$ term has $A_j\le2\rho^2$, so $|z^2+\tau_j'^2|^2=A_j^2-2Y(A_j-2\rho^2)+Y^2\ge
 A_j^2$ and the term is at most 0. The rounding-widened test for $J_0$ admits $A_j$ up to about $10^{-15}$
 relative above $2\rho^2$, so the note's corollary's $Y_0=\max_{J_0}(A_j-2\rho^2)_+$ is tiny but positive; the
