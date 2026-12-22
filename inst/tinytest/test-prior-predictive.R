@@ -1129,10 +1129,9 @@ expect_false(identical(dartEv, uniformEv))
 
 # where few joint draws are held (60 rows, 8 columns, 200 trees: about one in
 # two hundred), every sample is still the accepted joint draw, with no cap on
-# the attempts: 400 samples take about 80,000. Each engine call of attempts
-# draws k and the shape afresh, so on a negative-binomial sampler k follows
-# its chi(1.5, 2) prior and the shape its grid's weights, however many
-# attempts a call makes
+# the attempts: 400 samples take about 80,000. k and the shape are drawn once
+# the joint draw is held, so on a negative-binomial sampler k follows its
+# chi(1.5, 2) prior and the shape its grid's weights
 set.seed(seedBase + 14L)
 xWide <- matrix(runif(nPrior * 8L), nPrior, 8L)
 wide <- dbarts(
@@ -1177,6 +1176,51 @@ expect_true(
   ) >
     pAbove
 )
+
+# elapsed time sizes the engine calls the attempts are made in, and how they
+# are divided moves nothing: under one seed the draws are the same on a clock
+# that stands still, where a call's attempts double each time, and on one that
+# adds 0.3 seconds a reading, where every call makes one attempt. The clock is
+# a stand-in for proc.time in the environment of a copy of the function
+drawUnderClock <- function(secondsPerReading) {
+  clock <- new.env(parent = asNamespace("dbarts"))
+  now <- 0
+  clock$proc.time <- function() {
+    now <<- now + secondsPerReading
+    c(elapsed = now)
+  }
+  drawForests <- dbarts:::drawPriorForests
+  environment(drawForests) <- clock
+  set.seed(seedBase + 17L)
+  sampler <- dbarts(
+    xWide,
+    rnbinom(nPrior, mu = 3, size = 2),
+    family = nbinomFamily(),
+    n.trees = 200L,
+    control = control.plain,
+    split.probs = dart()
+  )
+  drawn <- drawForests(sampler, xWide[1:5, ], NULL, 10L, 1L, FALSE)
+  # the attempts of the call that held each draw follow the division
+  drawn$attempts <- vapply(
+    drawn$hyperparameters,
+    `[[`,
+    numeric(1L),
+    "attempts"
+  )
+  drawn$hyperparameters <- lapply(drawn$hyperparameters, function(h) {
+    h[names(h) != "attempts"]
+  })
+  drawn
+}
+oldOptions <- options(dbarts.priorPredictiveWarnSeconds = Inf)
+stoppedClock <- drawUnderClock(0)
+slowClock <- drawUnderClock(0.3)
+options(oldOptions)
+expect_true(all(slowClock$attempts == 1))
+expect_true(any(stoppedClock$attempts > 1))
+expect_identical(slowClock$fits, stoppedClock$fits)
+expect_identical(slowClock$hyperparameters, stoppedClock$hyperparameters)
 
 # a call projected to run long warns once, naming the acceptance so far and
 # the projected time; an internal option sets the threshold, here 0 seconds so
@@ -1365,6 +1409,9 @@ rm(
   wideCounts,
   kPrior,
   wideShapes,
+  drawUnderClock,
+  stoppedClock,
+  slowClock,
   warnings,
   countHooks,
   seeded,

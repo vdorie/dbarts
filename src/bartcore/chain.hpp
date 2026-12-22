@@ -3909,6 +3909,14 @@ public:
     }
   }
 
+  /// Sends tree t back to the bare root, which every chain holds, with zero
+  /// leaves, map and fits. Draws nothing and allocates nothing.
+  void resetTreeToBareRoot(Forest<L, ResidT>& forest, size_t t) {
+    size_t n = data_.numObservations;
+    forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+    resetPriorTreeParameters(forest, t);
+  }
+
   /// Zeroes forest's training and test totals, which its freshly drawn
   /// trees' zero leaves sum to.
   void resetPriorForestTotals(Forest<L, ResidT>& forest) {
@@ -3939,11 +3947,16 @@ public:
   ///   The prior the sampler runs is the stated one times the probability
   ///   that every tree passes, which a per-tree retry at fixed weights would
   ///   leave out. An accepted forest is left as sampleTreesFromPrior leaves
-  ///   its trees. After \p maxForestAttempts refused draws the trees are drawn
-  ///   by sampleTreesFromPrior's per-tree rejection under the last weights,
-  ///   so the chain is a valid state but not that prior's draw, and
-  ///   forestsDrawn is false. Zero attempts leaves the weights and the trees
-  ///   as they are.
+  ///   its trees. Zero attempts leaves the weights and the trees as they are.
+  ///
+  /// The joint draw comes first, and the rest is drawn only once it is
+  /// accepted: nothing else drawn here bears on the acceptance. After
+  /// \p maxForestAttempts refused draws forestsDrawn is false, every tree is a
+  /// bare root at 0 under the last weights, a state the sampler holds but not
+  /// that prior's draw, and k and the response's hyperparameters are as they
+  /// were. Such a call consumes its attempts' variates and no others, so a
+  /// caller that repeats the call until one accepts gets the same draw from
+  /// the same generator however it divides the attempts into calls.
   ///
   /// A forest with none of these draws nothing and consumes no variate; the
   /// sigma prior, the leaves, the variance forest and every other forest's
@@ -3965,6 +3978,39 @@ public:
     response_->markEveryRow();
 
     PriorHyperparameterDraw result;
+    const bool drawsForests =
+      maxForestAttempts > 0 &&
+      std::any_of(forests_.begin(), forests_.end(),
+                  [](const Forest<L, ResidT>& f) { return f.useDart; });
+    if (drawsForests) {
+      try {
+        result.forestsDrawn =
+          drawForestsWithSplitWeights(maxForestAttempts, result.forestAttempts);
+      } catch (...) {
+        settleAfterAllocationFailure();
+        throw;
+      }
+    }
+    if (!drawsForests || result.forestsDrawn)
+      drawScalarHyperparametersFromPrior();
+
+    for (const Forest<L, ResidT>& forest : forests_)
+      result.k.push_back(forest.k);
+    if (forests_[0].useDart)
+      result.splitProbabilities = forests_[0].dart.probabilities;
+    if (response_->carriesResidualDf())
+      result.residualDf = response_->residualDf();
+    if (response_->carriesShape()) result.shape = response_->shape();
+    if (response_->carriesOrdinalThresholds())
+      result.thresholds.assign(response_->ordinalThresholds(),
+                               response_->ordinalThresholds() +
+                                 response_->numOrdinalThresholds());
+    return result;
+  }
+
+  /// sampleHyperparametersFromPrior's draws beside DART's: each forest's k,
+  /// then the response's df, shape or cutpoints, each where it is drawn.
+  void drawScalarHyperparametersFromPrior() {
     for (Forest<L, ResidT>& forest : forests_)
       if (forest.updateK)
         forest.k = forest.kHyperprior.draw(rng_, 0.0, 0.0, forest.leaf.scale);
@@ -3991,32 +4037,6 @@ public:
                      OrdinalResponse::priorLogGapSd_));
       response_->restoreOrdinalThresholds(gamma.data());
     }
-
-    bool drawsWeights = false;
-    for (const Forest<L, ResidT>& forest : forests_)
-      drawsWeights = drawsWeights || forest.useDart;
-    if (drawsWeights && maxForestAttempts > 0) {
-      try {
-        result.forestsDrawn =
-          drawForestsWithSplitWeights(maxForestAttempts, result.forestAttempts);
-      } catch (...) {
-        settleAfterAllocationFailure();
-        throw;
-      }
-    }
-
-    for (const Forest<L, ResidT>& forest : forests_)
-      result.k.push_back(forest.k);
-    if (forests_[0].useDart)
-      result.splitProbabilities = forests_[0].dart.probabilities;
-    if (response_->carriesResidualDf())
-      result.residualDf = response_->residualDf();
-    if (response_->carriesShape()) result.shape = response_->shape();
-    if (response_->carriesOrdinalThresholds())
-      result.thresholds.assign(response_->ordinalThresholds(),
-                               response_->ordinalThresholds() +
-                                 response_->numOrdinalThresholds());
-    return result;
   }
 
   /// sampleHyperparametersFromPrior's joint draw of the DART weights and the
@@ -4024,6 +4044,8 @@ public:
   /// \p attempts the draws made. Each attempt stops at its first refused
   /// tree. Every tree accepted inside an attempt is made a chain state at
   /// once, so a throw finds the trees before the one in flight consistent.
+  /// With none accepted every tree goes back to the bare root, which draws
+  /// nothing.
   bool drawForestsWithSplitWeights(std::size_t maxAttempts,
                                    std::size_t& attempts) {
     const double* y = response_->workingResponse();
@@ -4040,13 +4062,12 @@ public:
           treeInFlightRegrown_ = true;
           bool held = drawTreeFromPriorOnce(forest, t, y, weights) ==
                       PriorTreeDraw::accepted;
-          // a refused tree goes back to the bare root, which every chain
-          // holds, so no tree outside the one in flight is ever refused
-          if (!held)
-            forest.trees[t].initialize(
-              forest.indexBuffer.data() + t * data_.numObservations,
-              data_.numObservations);
-          resetPriorTreeParameters(forest, t);
+          // a refused tree goes back to the bare root, so no tree outside
+          // the one in flight is ever refused
+          if (held)
+            resetPriorTreeParameters(forest, t);
+          else
+            resetTreeToBareRoot(forest, t);
           treeInFlight_ = noTreeInFlight;
           treeInFlightRegrown_ = false;
           if (!held) {
@@ -4062,7 +4083,11 @@ public:
       }
     }
     attempts = maxAttempts;
-    drawTreesFromPrior();
+    for (Forest<L, ResidT>& forest : forests_) {
+      for (size_t t = 0; t < forest.numTrees; ++t)
+        resetTreeToBareRoot(forest, t);
+      resetPriorForestTotals(forest);
+    }
     return false;
   }
 
