@@ -141,14 +141,15 @@ expect_equal(
   rep(2, 10L)
 )
 fit.local$fit$storeState()
-reloaded.fit <- reloadOf(fit.local)
-expect_equal(predict(reloaded.fit, nd), before)
+expect_equal(predict(reloadOf(fit.local), nd), before)
 # the stored terms hold no environment, so the reloaded fit predicts the same
 # with every local it was fit beside gone
 expect_identical(
   environment(dbarts:::predictorAttr(fit.local$fit$data, "terms")),
   baseenv()
 )
+# a reload not yet used rebuilds its engine at the predict, after they are gone
+reloaded.fit <- reloadOf(fit.local)
 rm(localFit, fit.local)
 expect_equal(predict(reloaded.fit, nd), before)
 

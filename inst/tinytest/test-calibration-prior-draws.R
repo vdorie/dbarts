@@ -161,6 +161,8 @@ gpSampler <- dbarts(
   leaf.prior = gp("x1", sd = priorSd),
   n.trees = 20L
 )
+# no leaf of 42 rows reaches the default cap, so it is read here
+expect_identical(gpSampler$model@leaf.prior@max.leaf.size, 256L)
 gpRows <- rbind(x[1L, ], x[2L, ], x[1L, ], x[1L, ], x[1L, ], x[1L, ])
 gpRows[3L, 1L] <- 1.25
 gpRows[4L, 1L] <- 1.5

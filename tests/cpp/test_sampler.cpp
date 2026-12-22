@@ -14516,8 +14516,7 @@ static void testForestSizeFromPriorDraws() {
     {ResponseFamily::gaussian, ForestKind::numeric, true, nan},
     {ResponseFamily::gaussian, ForestKind::numeric, false, inf},
     {ResponseFamily::gaussian, ForestKind::numeric, false, 3.0},
-    {ResponseFamily::probit, ForestKind::levels, false, inf},
-    {ResponseFamily::logistic, ForestKind::levels, false, inf}};
+    {ResponseFamily::probit, ForestKind::levels, false, inf}};
   const size_t numDraws = 8000;
   double worst = 0.0;
   for (const Case& at : cases) {

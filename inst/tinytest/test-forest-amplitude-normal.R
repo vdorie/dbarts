@@ -348,6 +348,7 @@ for (prior in list(normalPrior(), studentPrior(3), studentPrior(1))) {
 exampleLines <- local({
   db <- tools::Rd_db("dbarts")
   file <- tempfile(fileext = ".R")
+  on.exit(unlink(file))
   tools::Rd2ex(db[["forest.Rd"]], file, commentDontrun = TRUE)
   readLines(file)
 })
