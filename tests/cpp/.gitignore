@@ -1,4 +1,7 @@
 test_bartcore
+test_bartcore.new
+suite-*
+absent.cpp
 build-flags
 *.o
 *.d

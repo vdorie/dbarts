@@ -3,13 +3,10 @@
 //
 // Usage: test_bartcore [seed-count] [suite]
 //   seed-count  an integer: the mutation fuzzer's seed count (default 3)
-//   suite       a name prefix (nmath, data, tree, scan, grow, moves,
-//               interaction, model, sampler, shape, facade, state, ensemble,
-//               monotone, level, alloc, frequency, pgdensity, pgdraw, pgstep,
-//               pgfreed, pgrows, sweep, marks, fuzz)
-//               selecting only that suite, or a slow suite's full name
-//               (slow-pgsmall, slow-pgcapped, slow-pgband), which runs only
-//               when named; both arguments may appear in either order
+//   suite       a suite's name, that of its file test_<suite>.cpp, or the start
+//               of one, selecting only the suites it fits; or a slow suite's
+//               full name, which runs only when named. A name no suite has
+//               exits 2 and lists them. The arguments come in either order.
 
 #include "common.hpp"
 
@@ -23,15 +20,25 @@ bool isNumeric(const char* arg, long* value) {
   return end != arg && *end == '\0';
 }
 
+// The suites main() has asked about, and whether the filter took any.
+std::string suiteNames;
+bool anySelected = false;
+
+bool noteSuite(const char* suite, bool selected) {
+  suiteNames.append(" ").append(suite);
+  anySelected |= selected;
+  return selected;
+}
+
 bool suiteSelected(const char* filter, const char* suite) {
-  if (filter == nullptr) return true;
-  size_t len = std::strlen(filter);
-  return len > 0 && std::strncmp(filter, suite, len) == 0;
+  size_t len = filter == nullptr ? 0 : std::strlen(filter);
+  return noteSuite(suite, filter == nullptr ||
+                            (len > 0 && std::strncmp(filter, suite, len) == 0));
 }
 
 // A slow suite runs only when its full name is given.
 bool slowSuiteSelected(const char* filter, const char* suite) {
-  return filter != nullptr && std::strcmp(filter, suite) == 0;
+  return noteSuite(suite, filter != nullptr && std::strcmp(filter, suite) == 0);
 }
 
 }  // namespace
@@ -84,7 +91,7 @@ int main(int argc, char** argv) {
   // likewise: its own rng, and it restores rngState
   if (suiteSelected(filter, "monotone")) runMonotoneTests();
   // its own rngs, and draws nothing from rngState
-  if (suiteSelected(filter, "level")) runLevelShiftTests();
+  if (suiteSelected(filter, "level_shift")) runLevelShiftTests();
   // own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "alloc")) runAllocTests();
   // its own rngs, and it restores rngState
@@ -103,7 +110,7 @@ int main(int argc, char** argv) {
   if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
   if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();
   // its own rngs, and it restores rngState
-  if (suiteSelected(filter, "sweep")) runSweepCheckTests();
+  if (suiteSelected(filter, "sweep_check")) runSweepCheckTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "marks")) runMarksTests();
   // it restores rngState
@@ -113,6 +120,11 @@ int main(int argc, char** argv) {
 
   if (suiteSelected(filter, "fuzz")) runFuzzTests(numFuzzSeeds);
 
+  if (!anySelected) {
+    fprintf(stderr, "no such suite: '%s'\nthe suites are:%s\n", filter,
+            suiteNames.c_str());
+    return 2;
+  }
   if (failures > 0) {
     printf("%d failure(s)\n", failures);
     return 1;

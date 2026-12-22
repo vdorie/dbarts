@@ -821,6 +821,20 @@ references, plus end-to-end smoke runs:
 
     cd tests/cpp && make run
 
+`make && ./test_bartcore model` compiles and runs one suite, by the start of its
+name; a name no suite has exits 2 and lists them. The tests compile when
+test_bartcore starts, with the flags of the last make, so `make` alone does not
+show that they compile, and a `timeout` around test_bartcore covers the compile
+too. An edit made during the compile may be in some objects and not others; the
+next run recompiles those. A source that does not compile stops it with exit
+code 2. It compiles two files at a time, or as many as MAKEFLAGS says
+(`MAKEFLAGS=-j8 ./test_bartcore`). test_bartcore is a script; a debugger takes
+the program it built, `./suite-model` or, for every suite, `./suite-all`.
+
+The samplers are compiled once, in engine.cpp (engine.hpp lists them). A new
+suite is a file `test_<suite>.cpp` named in the Makefile, a declaration in
+common.hpp and a call in main.cpp under the same name.
+
 Three slow suites run only when named, for their cost: the freed rows' small
 shapes (about 1.5 core-hours), capped K (about 1.75) and the band below the
 mean draw (about 0.1), each on its own core:

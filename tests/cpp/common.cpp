@@ -235,20 +235,6 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
   return true;
 }
 
-// A burned-in sampler for mutation tests: strong signal in both columns so
-// trees certainly split.
-std::unique_ptr<ConstantLeafSampler> makeBurnedInSampler(
-  std::vector<double>& x, std::vector<double>& y, size_t n, ext_rng* rng) {
-  SamplerOptions options;
-  options.numTrees = 25;
-  auto sampler = std::make_unique<ConstantLeafSampler>(
-    x.data(), y.data(), n, size_t(2), nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
-    0.37804942330213542, options, &rng);
-  Results empty;
-  sampler->run(100, 0, empty);
-  return sampler;
-}
-
 void makeMutationData(std::vector<double>& x, std::vector<double>& y,
                        size_t n) {
   x.resize(n * 2);

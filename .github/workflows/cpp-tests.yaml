@@ -92,12 +92,17 @@ jobs:
         run: R CMD INSTALL --preclean .
 
       # The trailing argument is the mutation-fuzzer seed count; 3 keeps CI
-      # quick, more run locally.
+      # quick, more run locally. The tests compile when test_bartcore starts,
+      # with the jobs MAKEFLAGS gives. pgdensity runs on its own too: in the
+      # program of every suite the linker may take its inline functions from
+      # objects without the contraction flag its own is compiled with.
       - name: Build and run the C++ component tests
         run: |
           cd tests/cpp
           make
-          ./test_bartcore 3
+          MAKEFLAGS="-j$(sysctl -n hw.ncpu)" ./test_bartcore 3
+          ./test_bartcore pgdensity
+          make launcher-check
 
       # Second half: the reference build and the gates that are only valid on
       # it. Installed after the C++ tests, which consume the shipped build's
@@ -243,7 +248,7 @@ jobs:
           set -eo pipefail
           cd tests/cpp
           make -j"$(nproc)" OPT="-O2 -g -fsanitize=address,undefined"
-          LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./test_bartcore 3 2>&1 | tee cpp-leak.log
+          MAKEFLAGS="-j$(nproc)" LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./test_bartcore 3 2>&1 | tee cpp-leak.log
           # a UBSAN diagnostic does not always change the exit status
           if grep -Eq "runtime error:|AddressSanitizer|LeakSanitizer|SUMMARY: .*Sanitizer" cpp-leak.log; then
             echo "::error::sanitizer reported a finding"; exit 1
@@ -305,6 +310,6 @@ jobs:
           cd tests/cpp
           make -j"$(nproc)" OPT='-O1 -g -fsanitize=thread'
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          ./test_bartcore sampler
+          MAKEFLAGS="-j$(nproc)" ./test_bartcore sampler
           ./test_bartcore facade
           ./test_bartcore capi

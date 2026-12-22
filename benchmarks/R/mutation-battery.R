@@ -74,7 +74,7 @@ kEquiv <- function(scenario) {
 }
 kCpp <- function() {
   list(list(
-    argv = c("sh", "-c", "make -j4 && ./test_bartcore"),
+    argv = c("sh", "-c", "export MAKEFLAGS=-j4; make && ./test_bartcore"),
     cwd = "tests/cpp"
   ))
 }
@@ -84,7 +84,11 @@ kCppSuite <- function(suite) {
     argv = c(
       "sh",
       "-c",
-      paste0("make -j${MUTATION_BATTERY_JOBS:-4} && ./test_bartcore ", suite)
+      paste0(
+        "export MAKEFLAGS=-j${MUTATION_BATTERY_JOBS:-4}; ",
+        "make && ./test_bartcore ",
+        suite
+      )
     ),
     cwd = "tests/cpp"
   ))

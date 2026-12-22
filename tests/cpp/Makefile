@@ -41,10 +41,24 @@ CXXFLAGS += -std=gnu++20 -Wall -Wextra -Werror=switch \
 # linker may take from any object) round differently, and the suites that
 # compare code paths bitwise fail with the arithmetic intact.
 CXXFLAGS += -ffp-contract=on
-# What build-flags records. Exported, so the shell never parses a quote in it,
-# and := so a suite's own additions below stay out of it. The path is there for
-# a built tree that is copied: the copies are dated now, not when they were made.
-export BUILD_FLAGS := $(abspath ../..) $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS)
+# What build-flags records, as make reads it back when test_bartcore starts one
+# (BUILT). Exported, so the shell never parses a quote in it, and := so a
+# suite's own additions below stay out of it. The path is there for a built
+# tree that is copied: the copies are dated now, not when they were made.
+TREE := $(abspath ../..)
+hash := \#
+define newline
+
+
+endef
+recorded = $(1) := $(subst $(hash),\$(hash),$(subst $$,$$$$,$($(1))))$(newline)
+export BUILD_FLAGS := $(foreach v,TREE CXX OPT CXXFLAGS CPPFLAGS,$(call recorded,$(v)))
+ifdef BUILT
+  include build-flags
+  ifneq ($(TREE),$(abspath ../..))
+    $(error this tree was copied after its last make; run make)
+  endif
+endif
 # The second $(1) seconds ago, as touch -t takes it: BSD's date, then GNU's
 ago = $$(at=$$(($$(date +%s) - $(1))); f=+%Y%m%d%H%M.%S; \
         date -u -r $$at $$f 2>/dev/null || date -u -d @$$at $$f)
@@ -68,7 +82,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_pgfreed.cpp test_pgrows.cpp \
            test_sweep_check.cpp test_marks.cpp test_rowpass.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
-DEPS := $(SOURCES:.cpp=.d)
+DEPS := $(SOURCES:.cpp=.d) absent.d
 
 # The shipped header's prototype view must compile as plain C with NO R include
 # path (a consumer that includes it before any R header, and the plain-C
@@ -115,13 +129,38 @@ header-compiles:
 	$(CC) -std=c99 -pedantic -Wall -Wno-unused-function -x c -fsyntax-only $(HEADER)
 	$(CXX) -std=c++11 -Wno-unused-function -x c++ -fsyntax-only $(HEADER)
 
+# The tests compile when they are run, since only then is it known which suites
+# are wanted: launcher.sh has this Makefile, with the flags recorded here, build
+# suite-all or the program of one suite. Moved into place, so that a launcher
+# already running keeps the file it is reading.
+test_bartcore: launcher.sh build-flags $(NMATH_LIB)
+	cp launcher.sh $@.new && mv -f $@.new $@
+
 # The copy of R's math rides along so the nmath suite can compare it with
 # libR's on its grid; its prefix keeps the two apart.
-test_bartcore: $(OBJECTS) $(LIBS) $(NMATH_LIB)
-	$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(OBJECTS) $(LIBS) $(NMATH_LIB) $(R_LDFLAGS) -lpthread -lm
-	@# an object compiled next is dated a second back, and must still be newer
-	@# than this program
-	@sleep 2
+define link
+$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $^ $(R_LDFLAGS) -lpthread -lm
+@# an object compiled next is dated a second back, and must still be newer
+@# than this program
+@sleep 2
+endef
+suite-all: $(OBJECTS) $(LIBS) $(NMATH_LIB)
+	$(link)
+# engine.cpp is the dearest file to compile, so a suite whose file never says
+# Sampler does without it; were one to need it all the same, it would not link.
+.SECONDEXPANSION:
+suite-%: main.o assert.o common.o absent.o test_%.o \
+         $$(if $$(shell grep -l Sampler test_$$*.cpp),engine.o) $(LIBS) $(NMATH_LIB)
+	$(link)
+
+# main() calls every suite, so a program of one needs the others defined: here
+# each is a failure, taken from common.hpp's declarations, and weak, so that the
+# suite linked beside it is the one that runs.
+absent.cpp: common.hpp
+	@{ echo '#include "common.hpp"'; sed -n -E \
+	  's/^void (run[A-Za-z]*Tests)(\(.*\));$$/__attribute__((weak)) void \1\2 { check(false, "\1 is not in this program"); }/p' \
+	  $<; } > $@
+absent.o: CXXFLAGS += -Wno-unused-parameter
 
 # The evaluator's suite is built with products contracted across statements
 # (GCC's default in GNU modes where the target has a fused multiply-add), so
@@ -142,12 +181,17 @@ test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 
 # Every object depends on the compiler and flags it was built with, so a
 # sanitizer build after a plain one recompiles, and on the tree they were built
-# in. The file changes only when these do. The first pause makes it newer than
-# everything there already, the second no newer than the objects that follow.
-$(OBJECTS): build-flags
+# in. The file changes only when these do, and under launcher.sh's lock, since an
+# object still compiling with the old flags would come out newer than the new
+# ones. The first pause makes it newer than everything there already, the second
+# no newer than the objects that follow.
+$(OBJECTS) absent.o: build-flags
+ifndef BUILT
 build-flags: FORCE
-	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { sleep 1; \
-	  printf '%s\n' "$$BUILD_FLAGS" > $@; TZ=UTC0 touch -t $(call ago,0) $@; sleep 1; }
+	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { exec 9< launcher.sh; \
+	  perl -e 'open(FILE, "<&=9") && flock(FILE, 2) or die "$$!\n"' && sleep 1 && \
+	  printf '%s\n' "$$BUILD_FLAGS" > $@ && TZ=UTC0 touch -t $(call ago,0) $@ && sleep 1; }
+endif
 
 -include $(DEPS)
 
@@ -300,11 +344,24 @@ standalone-config:
 FORCE:
 
 run: test_bartcore
-	./test_bartcore
+	MAKEFLAGS= ./test_bartcore
+
+# A failed compile must stop test_bartcore, never leave it to run the program
+# built before. Here every file counts as edited (-B) and the compiler is one
+# that fails, at the first object, so nothing built changes.
+launcher-check: test_bartcore
+	MAKEFLAGS= ./test_bartcore nmath
+	MAKEFLAGS="-B CXX=false" ./test_bartcore nmath; test $$? -eq 2
 
 # Every path is spelled out: no deletion here reads a variable or a glob.
 clean:
-	rm -f test_bartcore build-flags
+	rm -f test_bartcore test_bartcore.new build-flags absent.cpp absent.o absent.d
+	rm -f suite-all suite-data suite-tree suite-scan suite-grow suite-moves
+	rm -f suite-interaction suite-model suite-sampler suite-shape suite-facade
+	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
+	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
+	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
+	rm -f suite-marks suite-rowpass
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
@@ -355,4 +412,4 @@ clean:
 	if [ -d build-standalone/external ]; then rmdir build-standalone/external; fi
 	if [ -d build-standalone ]; then rmdir build-standalone; fi
 
-.PHONY: all header-compiles run clean standalone-math r-math-symbols signgam-free standalone-config FORCE
+.PHONY: all header-compiles run launcher-check clean standalone-math r-math-symbols signgam-free standalone-config FORCE
