@@ -564,22 +564,28 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
   # sparse column, which the record does not hold, rides beside it
   described <- names(predictors)[vapply(predictors, isS4, NA)]
   for (term in labels) {
-    parts <- if (term %in% names(predictors)) {
-      frame[[term]] <- predictors[[term]]
-      term
+    if (term %in% names(predictors)) {
+      parts <- term
+      column <- predictors[[term]]
+      frame[[term]] <- if (identical(unname(classes[term]), "character")) {
+        as.character(column)
+      } else {
+        column
+      }
     } else {
-      joinedTermParts(predictors, term, placed, classes[term])
-    }
-    if (length(parts) > 0L && !term %in% names(predictors)) {
-      frame[[term]] <- joinedTermColumns(
-        x,
-        predictors,
-        parts,
-        term,
-        object@term.templates[[term]]
-      )
-    } else if (identical(unname(classes[term]), "character")) {
-      frame[[term]] <- as.character(frame[[term]])
+      # a term with no column of its own may have none at all: a constant one
+      # is dropped from the design, and the one indicator of a two-level
+      # factor follows under its own name with the columns no term names
+      parts <- joinedTermParts(predictors, term, placed, classes[term])
+      if (length(parts) > 0L) {
+        frame[[term]] <- joinedTermColumns(
+          x,
+          predictors,
+          parts,
+          term,
+          object@term.templates[[term]]
+        )
+      }
     }
     placed <- c(placed, parts)
     if (term %in% formulaLabels) {

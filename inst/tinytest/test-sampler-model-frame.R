@@ -268,6 +268,86 @@ expect_identical(
 )
 expect_identical(ncol(dbarts:::engineData(indicators$data)@x), 4L)
 
+# under indicators a character column reads as its factor does, whatever the
+# number of its values: none leaves no column, two leave one, named for the
+# second, and three a matrix; the block-holding object reads the same
+coded <- data.frame(
+  y = d$y,
+  w = d$w,
+  one = "u",
+  two = rep_len(c("u", "v"), n),
+  three = rep_len(c("u", "v", "z"), n),
+  flag = rep_len(c(TRUE, FALSE), n),
+  stringsAsFactors = FALSE
+)
+asFactors <- coded
+for (name in c("one", "two", "three")) {
+  asFactors[[name]] <- factor(coded[[name]])
+}
+asFactors$flag <- as.numeric(coded$flag)
+frameColumns <- list(
+  one = c("y", "w"),
+  two = c("y", "w", "two.v"),
+  three = c("y", "w", "three"),
+  flag = c("y", "w", "flag")
+)
+columnsOf <- function(object) lapply(model.frame(object), identity)
+for (name in names(frameColumns)) {
+  f <- reformulate(c("w", name), "y")
+  frames <- list()
+  for (kind in c("coded", "asFactors")) {
+    data <- list(coded = coded, asFactors = asFactors)[[kind]]
+    s <- dbarts::dbarts(
+      f,
+      data,
+      control = dbarts::dbartsControl(
+        n.threads = 1L,
+        n.chains = 1L,
+        keepTrees = TRUE,
+        n.samples = 3L
+      ),
+      n.trees = 5L,
+      factors = "indicators",
+      seed = 5L
+    )
+    info <- paste(name, kind)
+    first <- columnsOf(s$data)
+    expect_identical(names(first), frameColumns[[name]], info = info)
+    expect_identical(
+      columnsOf(dbartsData(f, data, factors = "indicators", keep.data = FALSE)),
+      first,
+      info = info
+    )
+    invisible(s$run(1L, 3L))
+    predicted <- s$predict(data[1:7, ])
+    s$setData(dbartsData(f, data[n:1, ], factors = "indicators"))
+    frames[[kind]] <- list(
+      first = first,
+      predicted = predicted,
+      reversed = columnsOf(s$data),
+      again = s$predict(data[1:7, ])
+    )
+    expect_identical(
+      lapply(frames[[kind]]$reversed, function(column) {
+        if (is.matrix(column)) column[n:1, ] else column[n:1]
+      }),
+      first,
+      info = info
+    )
+  }
+  expect_identical(frames$coded, frames$asFactors, info = name)
+}
+expect_identical(
+  model.frame(make(y ~ w + two, coded, factors = "indicators")$data)$two.v,
+  as.numeric(coded$two == "v")
+)
+expect_identical(
+  colnames(
+    model.frame(make(y ~ w + three, coded, factors = "indicators")$data)$three
+  ),
+  c("u", "v", "z")
+)
+
 # an aft frame holds the times as given, and a status-only change keeps them
 d$t <- rexp(n) + 0.1
 d$st <- rbinom(n, 1L, 0.7)

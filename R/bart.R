@@ -4536,7 +4536,9 @@ hurdlePartData <- function(
   # offset leave it out, so nothing re-evaluates it on the probit latent
   zeroTerms <- predictorAttr(zero, "terms")
   if (!is.null(zeroTerms)) {
-    predictorAttr(zero, "terms") <- dropOffsetTerms(zeroTerms)
+    zeroPredictors <- dataPredictors(zero)
+    attr(zeroPredictors, "terms") <- dropOffsetTerms(zeroTerms)
+    dataPredictors(zero) <- zeroPredictors
   }
   dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test

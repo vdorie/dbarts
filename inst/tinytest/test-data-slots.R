@@ -326,6 +326,8 @@ invisible(pending$setPredictor(d[60:1, c("x1", "f", "o")]))
 expect_false(is.null(pending$dataHeld@pending$whole))
 expect_identical(recorded(pending$dataHeld, "factor.levels"), before)
 expect_identical(model.frame(pending$data)$f, d$f[60:1])
+# and the frame holds the new codes as the factor again, not as numbers
+expect_identical(pending$data@model.frame$f, d$f[60:1])
 # a matrix of codes written by hand is held whole, and its levels are read
 # where any other design's are: a plot of its trees, partial dependence and the
 # joint row-by-row update take its labels, as $setPredictor() does

@@ -472,8 +472,9 @@
             \code{factors = "indicators"} (\code{bart}, \code{dbarts},
             \code{dbartsData}, \code{xbart}) for the previous expansion;
             \code{bartBT} expands as before.
-      \item A fit's or sampler's \code{data@x}, when it was made from a
-            formula or a data frame, is now a container that keeps each
+      \item A \code{dbartsData} object made from a formula with
+            \code{keep.data = FALSE}, or from a data frame of predictors,
+            now holds in its \code{x} slot a container that keeps each
             factor as one column, not a numeric matrix. \code{as.data.frame}
             gives the predictors as the model sees them, factors as factors
             over their declared levels, with the model matrix's column

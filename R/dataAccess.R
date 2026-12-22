@@ -423,16 +423,6 @@ predictorAttr <- function(data, which) {
   }
 }
 
-`predictorAttr<-` <- function(data, which, value) {
-  if (dataHoldsModelFrame(data) && which %not_in% standInAttrs) {
-    layout <- data@layout
-    layout$coding[[which]] <- value
-    return(putSlot(data, "layout", layout))
-  }
-  attr(data@x, which) <- value
-  data
-}
-
 ## The predictors `x`, made from a sampler's data, with what their builders
 ## recorded of them, as the ones the data were made from have it.
 withPredictorAttrs <- function(x, data) {

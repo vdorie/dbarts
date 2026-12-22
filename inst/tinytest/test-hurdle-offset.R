@@ -468,6 +468,38 @@ expect_true(is.list(pd2bart(
   pl = FALSE
 )))
 
+# --- a hurdle fit from a sampler's data ------------------------------------------------------
+# the offset() term is the positive part's alone, as from the formula
+sampler <- dbarts(
+  y ~ a + b + offset(log(t)),
+  d,
+  control = dbartsControl(n.threads = 1L, n.chains = 1L),
+  n.trees = 5L
+)
+fromSampler <- fitHurdle(sampler$data)
+expect_null(attr(
+  dbarts:::predictorAttr(fromSampler$zero$fit$data, "terms"),
+  "offset"
+))
+expect_false(is.null(attr(
+  dbarts:::predictorAttr(fromSampler$positive$fit$data, "terms"),
+  "offset"
+)))
+expect_equal(fromSampler$positive$offset, log(d$t)[d$y > 0])
+expect_equal(
+  predict(fromSampler, d, type = "prob"),
+  predict(withTerm, d, type = "prob")
+)
+expect_identical(
+  predict(fromSampler$zero, d[c("a", "b")], type = "ev"),
+  predict(fromSampler$zero, d, type = "ev")
+)
+# the sampler's own data keep the term
+expect_false(is.null(attr(
+  dbarts:::predictorAttr(sampler$data, "terms"),
+  "offset"
+)))
+
 # --- a zero-part offset on a data frame whose row names repeat ---------------------------------
 # the second reading of the offset must not match rows by name
 dDup <- d
