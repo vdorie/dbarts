@@ -246,7 +246,9 @@ void testResidual() {
 /// The step floor per (b, psi) of pins[0, n), grouped by consecutive equal
 /// (b, psi), from the largest radii and midpoints of log f over the group (as
 /// checkFPins stored them) and of log q at the same points; prints each and
-/// returns the largest.
+/// returns the largest. Past 128 terms log q takes level 2 alone, the level the
+/// step tries first at these shapes: levels 0 and 1 cost up to 140 times as
+/// much there, and testQPins holds them against references.
 double pinFloors(const FPin* pins, std::size_t n, const std::vector<double>& radF,
                  const std::vector<double>& midF, int& undecided) {
   double worst = 0.0;
@@ -257,12 +259,14 @@ double pinFloors(const FPin* pins, std::size_t n, const std::vector<double>& rad
     pg::Proposal prop(pins[i].b, pins[i].psi);
     pg::GammaSumDensity q;
     prop.density(q);
+    const bool lastAlone = prop.numTerms() > 128;
     for (; j < n && pins[j].b == pins[i].b && pins[j].psi == pins[i].psi; ++j) {
       rf = std::max(rf, radF[j]);
       mf = std::max(mf, midF[j]);
       arb = std::max(arb, pins[j].arbRad);
       q.prepare(pins[j].x);
-      pg::Enclosure e = pg::logDensityThrough(q, pg::kNumLevels - 1);
+      const pg::Enclosure e = lastAlone ? pg::logDensity(q, pg::kNumLevels - 1)
+                                        : pg::logDensityThrough(q, pg::kNumLevels - 1);
       if (!e.finite()) ++undecided;
       rq = std::max(rq, e.rad);
       mq = std::max(mq, std::fabs(e.mid));
@@ -375,7 +379,9 @@ void testDoubleDouble() {
 }
 
 /// Past the pins: log f and log q decided far into both tails, where the
-/// proposal's draws at small b reach (no reference; finite and decided).
+/// proposal's draws at small b reach (no reference; finite and decided). Every
+/// level runs, but at 1e-4 of the mean log f's level 2, which takes up to 15
+/// seconds a point there, runs at one (b, psi) only.
 void testReach() {
   int undecided = 0, n = 0;
   for (double b : {0.2, 1.0, 16.0, 1e3, 1e5}) {
@@ -389,10 +395,12 @@ void testReach() {
                                    : std::sqrt(b * (std::sinh(psi) - psi) /
                                                (4.0 * psi * psi * psi * std::cosh(psi / 2.0) *
                                                 std::cosh(psi / 2.0)));
-      for (double x : {mean * 1e-6, mean * 1e-4, mean * 1e-2, mean + 20.0 * sd, mean + 40.0 * sd}) {
+      const double slow = mean * 1e-4;
+      for (double x : {mean * 1e-6, slow, mean * 1e-2, mean + 20.0 * sd, mean + 40.0 * sd}) {
         f.prepare(x);
         q.prepare(x);
-        pg::Enclosure ef = pg::logDensityThrough(f, pg::kNumLevels - 1);
+        const bool lastLevel = x != slow || (b == 1.0 && psi == 8.0);
+        pg::Enclosure ef = pg::logDensityThrough(f, pg::kNumLevels - (lastLevel ? 1 : 2));
         pg::Enclosure eq = pg::logDensityThrough(q, pg::kNumLevels - 1);
         n += 2;
         if (!ef.finite() || !eq.finite()) {
@@ -670,8 +678,9 @@ void testFarRight() {
 
 /// sin and cos are called only up to kTrigLimit, past which some libraries'
 /// errors grow with the argument: the exponential's ball is then the disk of
-/// radius e^(re + r) about 0, a cell's bound leaves cos^2 out, and log f is
-/// still decided at points small enough that its nodes pass the limit.
+/// radius e^(re + r) about 0, a cell whose upper end is past the limit leaves
+/// cos^2 out, and log f is still decided at points small enough that its nodes
+/// pass the limit. A phase that is not a number stays one.
 void testTrigLimit() {
   const double L = pg::kTrigLimit, past = std::nextafter(L, kInf);
   // test-math-library.R checks the platform's cos and sin up to 2^16
@@ -683,23 +692,33 @@ void testTrigLimit() {
              std::fabs(std::hypot(at.re, at.im) - std::exp(0.5)) < 1e-14;
     for (double im : {past, 0x1p30, 0x1p300}) {
       const pg::CBall o = pg::cexp(pg::CBall{0.5, sign * im, 0.25});
-      const double radius = std::exp(0.75);
-      disk = disk && o.re == 0.0 && o.im == 0.0 && o.r >= radius && o.r <= radius * (1.0 + 1e-12);
+      // e^(re + r) as the product of two library exponentials, each up to u_L
+      // off, so a radius with no charge for them is too small
+      const double radius = std::exp(0.5) * std::exp(0.25);
+      disk = disk && o.re == 0.0 && o.im == 0.0 && o.r >= radius * (1.0 + 2.0 * pg::kLibRelErr) &&
+             o.r <= radius * (1.0 + 1e-12);
     }
   }
+  const pg::CBall unknown = pg::cexp(pg::CBall{0.5, std::nan(""), 0.25});
   check(within, "pgdensity: the exponential calls cos and sin up to their limit");
-  check(disk, "pgdensity: past it the exponential is the disk about 0");
+  check(disk, "pgdensity: past it the exponential is the disk about 0, its radius charged for the library's error");
+  check(!std::isfinite(unknown.re) || !std::isfinite(unknown.im) || !std::isfinite(unknown.r),
+        "pgdensity: the exponential of a phase that is not a number is not finite");
 
   // cells about a multiple of pi, where cos^2 is near 1, on the contour line
   // at W0 = 0: b (log cosh w0 - log |cosh w|) with and without cos^2
   pg::TargetDensity f(1.0, 0.0);
   f.prepare(0.25);
   const double rho = f.rho();
-  auto cell = [&](double k) { return f.cellLogMajor(rho, k * pg::kPi - 0.05, k * pg::kPi + 0.05, pg::LineAgg{}); };
+  auto cellAt = [&](double y, double half) { return f.cellLogMajor(rho, y - half, y + half, pg::LineAgg{}); };
+  auto cell = [&](double k) { return cellAt(k * pg::kPi, 0.05); };
   const double k = std::ceil(L / pg::kPi);
   const double without = -std::log(std::sinh(rho)), with = -std::log(std::cosh(rho));
   check(std::fabs(cell(k - 1.0) - with) < 1e-2 && std::fabs(cell(k + 1.0) - without) < 1e-2,
         "pgdensity: a cell's bound uses cos^2 up to the limit, and not past it");
+  // cos^2 is 0.52 at the limit, so using it here would show
+  check(std::fabs(cellAt(L, 0.01) - without) < 1e-2,
+        "pgdensity: a cell with the limit inside it leaves cos^2 out");
 
   int undecided = 0;
   double nodes = kInf;
