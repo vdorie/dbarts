@@ -1938,7 +1938,7 @@ refuseVarianceRuleGibbs <- function(probs) {
     stop(
       "varianceForest()'s 'proposal.probs' gives 'rule_gibbs' a positive ",
       "share, a move that does nothing on the variance forest's leaves; give ",
-      "it 0",
+      "it 0 and its share to another move",
       call. = FALSE
     )
   }
@@ -1971,7 +1971,7 @@ refuseUnusableRuleGibbs <- function(control, model) {
       stop(
         "'rule_gibbs' does nothing with ",
         leaves,
-        " leaves; give it 0",
+        " leaves; give it 0 and its share to another move",
         call. = FALSE
       )
     }
@@ -1983,7 +1983,8 @@ refuseUnusableRuleGibbs <- function(control, model) {
   ) {
     stop(
       "'rule_gibbs' does nothing on the variance forest, which alone would ",
-      "take the control's share; give it 0 on the control",
+      "take the control's share; give it 0 on the control and its share to ",
+      "another move",
       call. = FALSE
     )
   }

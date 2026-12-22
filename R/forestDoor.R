@@ -139,7 +139,9 @@ setControlMovesRefusal <- function(newControl, control, model) {
       return(paste0(
         "'",
         name,
-        "' on a control changes no forest: every forest states its own; ",
+        "' on a control changes no forest: ",
+        everyTakerStates(slotName, model),
+        "; ",
         "change one forest's with $setForest(",
         # a sampler of one mean forest, a multinomial one included, takes the
         # forest left out
@@ -162,6 +164,16 @@ setControlMovesRefusal <- function(newControl, control, model) {
 ## The dbartsControl() argument a move slot holds, for a message.
 controlMoveArgument <- function(slotName) {
   if (slotName == "levelGibbs") "treeShift" else slotName
+}
+
+## The forests that take a move setting, each stating its own, for a message:
+## beside a variance forest, which takes no 'treeShift', only the mean forests.
+everyTakerStates <- function(slotName, model) {
+  if (slotName == "levelGibbs" && !is.null(model@variance)) {
+    "every mean forest states its own"
+  } else {
+    "every forest states its own"
+  }
 }
 
 ## The tree-move slots, those of 'proposal.probs', 'n.perturb.cuts' and
@@ -209,8 +221,9 @@ refuseControlMovesReadByNoForest <- function(control, model) {
     stop(
       "'",
       controlMoveArgument(slotName[[1L]]),
-      "' is given to the control and every forest states its own, so no ",
-      "forest would read the control's; give it in one place",
+      "' is given to the control and ",
+      everyTakerStates(slotName[[1L]], model),
+      ", so no forest would read the control's; give it in one place",
       call. = FALSE
     )
   }

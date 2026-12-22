@@ -710,11 +710,17 @@ expect_true(any(grepl(
 # mean forest states its own mixture
 gibbs <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0.2)
 noGibbs <- c(birth_death = 0.5, change = 0.5)
-onLinear <- "'rule_gibbs' does nothing with linear leaves; give it 0"
-onGP <- "'rule_gibbs' does nothing with Gaussian-process leaves; give it 0"
+onLinear <- paste0(
+  "'rule_gibbs' does nothing with linear leaves; give it 0 and its share to ",
+  "another move"
+)
+onGP <- paste0(
+  "'rule_gibbs' does nothing with Gaussian-process leaves; give it 0 and its ",
+  "share to another move"
+)
 onVariance <- paste0(
   "'rule_gibbs' does nothing on the variance forest, which alone would take ",
-  "the control's share; give it 0 on the control"
+  "the control's share; give it 0 on the control and its share to another move"
 )
 # one fitting call per leaf, since dbarts() reads the leaf prior as written
 linearFit <- function(control = ctl(), ...) {
@@ -858,8 +864,8 @@ rm(linearFit, gpFit, constantFit, leafFit, following, apart)
 
 # ---- the remedy each refusal names, at each door that prints it ----
 
-# "give it 0": the share written as 0 in the call that was refused
-zeroed <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0)
+# "give it 0 and its share to another move": birth_death takes it
+zeroed <- c(birth_death = 0.7, change = 0.3, rule_gibbs = 0)
 for (leaf in c("linear", "gp")) {
   fit <- function(control = ctl(), ...) {
     args <- list(
@@ -902,6 +908,12 @@ expect_silent(invisible(dbarts::xbart(
 )))
 rm(fit, record, sampler)
 
+# the variance forest's own share, given the same way
+expect_silent(build("hetero", ctl(), variance = list(proposal.probs = zeroed)))
+own <- build("hetero", ctl())
+expect_silent(own$setVarianceForest(proposal.probs = zeroed))
+rm(own)
+
 # "give it 0 on the control", at creation, $setControl, new(), $setForest and
 # $setModel
 stating <- list(proposal.probs = noGibbs)
@@ -931,20 +943,24 @@ rm(apart, following, record, stating)
 
 # ---- a treeShift nothing reads ----
 
-unread <- paste0(
-  "'treeShift' on a control changes no forest: every forest states its own; ",
-  "change one forest's with $setForest("
-)
-given <- paste0(
-  "'treeShift' is given to the control and every forest states its own, so ",
-  "no forest would read the control's; give it in one place"
-)
 said <- function(expr) tryCatch(expr, error = conditionMessage)
 stating <- list(treeShift = "never")
 for (kind in c("one", "hetero", "two", "multi")) {
   # the variance forest takes no treeShift, so it neither reads the control's
   # nor is named; a sampler of one mean forest is named no forest
   at <- if (kind == "two") "forest, " else ""
+  every <- if (kind == "hetero") "every mean forest" else "every forest"
+  unread <- paste0(
+    "'treeShift' on a control changes no forest: ",
+    every,
+    " states its own; change one forest's with $setForest("
+  )
+  given <- paste0(
+    "'treeShift' is given to the control and ",
+    every,
+    " states its own, so no forest would read the control's; give it in one ",
+    "place"
+  )
   sampler <- build(kind, ctl(), mean = stating)
   expect_identical(
     said(sampler$setControl(ctl(treeShift = "always"))),
@@ -1030,4 +1046,4 @@ for (kind in c("one", "hetero", "two", "multi")) {
     expect_silent(build(kind, do.call(ctl, change)))
   }
 }
-rm(partly, sampler, said, stating, given, unread)
+rm(partly, sampler, said, stating, every, given, unread)
