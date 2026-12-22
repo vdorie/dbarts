@@ -30,8 +30,10 @@
 # row join it, unnoticed; change a pin deliberately when the matrix changes.
 # The prose rules (construction reach, the universal capabilities, zero
 # weights, variance forest, DART, warm start and grow-from-root, whole-data
-# setData) have no table, so each is a hand-written probe anchored to a phrase
-# that must still be in the matrix.
+# setData, and section 6: single precision, sparse predictors, subset,
+# per-column cut counts, test rows, forest options, latent draws) have no
+# table, so each is a hand-written probe anchored to a phrase that must still
+# be in the matrix.
 #
 # Needs: the installed dbarts (the flat C consumer is compiled from its
 # inst/tinytest/capi sources, so a C compiler and make), survival, and the
@@ -44,24 +46,27 @@
 # per-family flat C buffers beyond the dimensions and one plain run; any cell
 # the matrix marks "-" other than the two kinds above; the Gaps table.
 #
-# Lives in benchmarks/R/ rather than tools/: it is a local correctness gate
-# against a design document, the same role equivalence.R and bench-sampler.R
-# play against a baseline, not a build-freshness check. It runs in no
-# workflow; run it by hand at the release candidate.
+# exact-gates.yaml runs it on every pull request and push to main that touches
+# more than documents, and doc-freshness.yaml runs --parse on every one, so a
+# documents-only change that drifts from the pins is caught as well.
 #
 # Every fixture is tiny (n = 40, a handful of trees, 0 burn-in, 1 sample,
 # n.threads = 1L throughout) and reseeded per check, so a run is deterministic
 # and fast.
 #
 # Usage: Rscript benchmarks/R/composition-matrix.R [--verbose] [--flip=<text>]
+#          [--parse]
 # Exit status is nonzero iff at least one disagreement or harness failure was
 # recorded. --verbose prints every check. --flip=<text> inverts the
 # expectation of every check whose label contains <text>, to show that a
-# check can fail.
-
-suppressPackageStartupMessages(library(dbarts))
+# check can fail. --parse stops once the matrix has been read against every
+# pin and anchor, runs no check and needs no installed dbarts.
 
 cmdArgs <- commandArgs()
+parseOnly <- "--parse" %in% cmdArgs
+if (!parseOnly) {
+  suppressPackageStartupMessages(library(dbarts))
+}
 scriptDir <- dirname(sub(
   "--file=",
   "",
@@ -83,8 +88,8 @@ matrixPath <- file.path(
 
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
-pinNonDash <- c(table1 = 52L, table2 = 24L)
-pinChecks <- c(table1 = 62L, table2 = 27L, prose = 184L)
+pinNonDash <- c(table1 = 51L, table2 = 24L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 256L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -292,9 +297,19 @@ varForest <- function() dbartsForests$varianceForest(n.trees = 3L)
 # aft.var (aft under a variance forest), bcf.probit and bcf.logistic (bcf over
 # a latent family; plain "bcf" is the gaussian one) and hazard.logistic (the
 # third hazard spelling). hurdle has no sampler: dbarts() refuses it, and that
-# refusal is itself a checked claim.
-buildBase <- function(variant, seed, extra = list()) {
+# refusal is itself a checked claim. 'x' maps the predictors, test rows
+# included, to the matrix handed over; 'rows' keeps those rows of the data.
+buildBase <- function(
+  variant,
+  seed,
+  extra = list(),
+  x = NULL,
+  rows = seq_len(n)
+) {
   d <- mkXY(seed)
+  d <- lapply(d, function(v) {
+    if (is.matrix(v)) v[rows, , drop = FALSE] else v[rows]
+  })
   test <- d$x[1:5, , drop = FALSE]
   bcfForests <- function() {
     list(
@@ -305,7 +320,7 @@ buildBase <- function(variant, seed, extra = list()) {
   # no 'test =' for bcf: a treatment forest refuses test predictors outright
   # (docs/design/bcf.md), and none of the cells this fixture backs need one
   args <- switch(
-    sub("\\.bridge$", "", variant),
+    variant,
     gaussian = list(d$x, d$y, test = test, control = ctl(seed), n.trees = 4L),
     student = list(
       d$x,
@@ -428,6 +443,12 @@ buildBase <- function(variant, seed, extra = list()) {
   )
   if (length(extra) > 0L) {
     args[names(extra)] <- extra
+  }
+  if (!is.null(x)) {
+    args[[1L]] <- x(args[[1L]])
+    if (!is.null(args$test)) {
+      args$test <- x(args$test)
+    }
   }
   sampler <- do.call(dbarts, args)
   invisible(sampler$run(0L, 1L))
@@ -565,7 +586,7 @@ doBartBT <- function(family, seed) {
   do.call(bartBT, c(list(d$x, y), famArg, a))
 }
 
-doXbart <- function(family, seed, response = NULL) {
+doXbart <- function(family, seed, response = NULL, ...) {
   d <- mkXY(seed)
   df <- data.frame(x1 = d$x[, 1L], x2 = d$x[, 2L], y = d$y, yBin = d$yBin)
   a <- list(
@@ -576,7 +597,10 @@ doXbart <- function(family, seed, response = NULL) {
     n.threads = 1L,
     verbose = FALSE
   )
-  call <- function(f, ...) do.call(xbart, c(list(f, df), a, list(...)))
+  further <- list(...)
+  call <- function(f, ...) {
+    do.call(xbart, c(list(f, df), a, further, list(...)))
+  }
   if (!is.null(response)) {
     df$y <- switch(
       response,
@@ -610,17 +634,19 @@ doXbart <- function(family, seed, response = NULL) {
 # sampler's external pointer; the probe reads the sampler's dimensions
 # (observations, predictors, fitted values and variable-count forests per
 # observation) and runs it through the flat entry.
-capiConsumer <- local({
-  helper <- system.file("common", "capiConsumer.R", package = "dbarts")
-  if (!nzchar(helper)) {
-    return(NULL)
-  }
-  env <- new.env()
-  source(helper, local = env)
-  consumer <- env$compileCapiConsumer("capi", "the C API consumer")
-  if (!is.null(consumer$skip)) NULL else consumer
-})
-if (is.null(capiConsumer)) {
+capiConsumer <- if (!parseOnly) {
+  local({
+    helper <- system.file("common", "capiConsumer.R", package = "dbarts")
+    if (!nzchar(helper)) {
+      return(NULL)
+    }
+    env <- new.env()
+    source(helper, local = env)
+    consumer <- env$compileCapiConsumer("capi", "the C API consumer")
+    if (!is.null(consumer$skip)) NULL else consumer
+  })
+}
+if (is.null(capiConsumer) && !parseOnly) {
   stop(
     "composition-matrix: the flat C consumer could not be built (it needs ",
     "the installed dbarts with inst/tinytest/capi and a C toolchain); the ",
@@ -648,40 +674,28 @@ doFlatC <- function(sampler, variant) {
 
 ## ---- 6. Mutation channels (table 1) and universal capabilities ------------
 
+# case weights the variant's family reads: whole counts for logistic, nbinom
+# and multinomial, any positive number elsewhere
+caseWeights <- function(v, nr) {
+  if (grepl("logistic|nbinom|multinom", v)) {
+    as.double(sample(1:3, nr, replace = TRUE))
+  } else {
+    runif(nr, 0.5, 1.5)
+  }
+}
+
 # each takes the sampler and the variant it was built as
 mutate <- list(
   setWeights = function(s, v) {
     nr <- length(dbarts:::dataResponse(s$data))
-    if (endsWith(v, ".bridge")) {
-      # [f14]: the bridge takes counts that R's own setter refuses
-      .Call(
-        dbarts:::C_dbarts_bartcore_setWeights,
-        s$getPointer(),
-        as.double(sample(1:3, nr, replace = TRUE)),
-        FALSE,
-        FALSE,
-        NULL
-      )
-      draw <- unlist(s$run(0L, 1L))
-      return(effect(
-        is.numeric(draw) && all(is.finite(draw)),
-        "a draw on count weights"
-      ))
-    }
-    # logistic and multinomial weights are whole counts
-    w <- if (grepl("logistic", v, fixed = TRUE) || v == "multinom") {
-      sample(1:3, nr, replace = TRUE)
-    } else {
-      runif(nr, 0.5, 1.5)
-    }
-    if (length(w) != nr) {
-      harnessStop("weights of length ", length(w), " for ", nr, " rows")
-    }
+    w <- caseWeights(v, nr)
     s$setWeights(w)
     effect(
       isTRUE(all.equal(dbarts:::dataWeights(s$data), w)),
       "weights read back"
     )
+    draw <- unlist(s$run(0L, 1L)$train)
+    effect(all(is.finite(draw)), "a draw under the weights")
   },
   setSigma = function(s, v) {
     s$setSigma(1.7)
@@ -718,12 +732,7 @@ mutate <- list(
   },
   updateScaleWeights = function(s, v) {
     nr <- length(dbarts:::dataResponse(s$data))
-    # logistic and multinomial weights are whole counts
-    w <- if (grepl("logistic", v, fixed = TRUE) || v == "multinom") {
-      sample(1:3, nr, replace = TRUE)
-    } else {
-      runif(nr, 0.5, 1.5)
-    }
+    w <- caseWeights(v, nr)
     s$setWeights(w, updateScale = TRUE)
   },
   testSurface = function(s, v) {
@@ -733,7 +742,16 @@ mutate <- list(
   },
   setResponse = function(s, v) {
     y <- dbarts:::dataResponse(s$data)
-    if (v %in% c("gaussian", "student", "hetero", "bcf")) {
+    if (v == "multinom") {
+      # the counts with their categories moved round by one, unnamed so they
+      # are read by position
+      counts <- unname(dbarts:::dataCounts(s$data))[, c(2L, 3L, 1L)]
+      s$setResponse(counts)
+      effect(
+        isTRUE(all.equal(unname(dbarts:::dataCounts(s$data)), counts)),
+        "counts read back"
+      )
+    } else if (v %in% c("gaussian", "student", "hetero", "bcf")) {
       s$setResponse(y + 1)
       effect(
         isTRUE(all.equal(dbarts:::dataResponse(s$data), y + 1)),
@@ -742,6 +760,9 @@ mutate <- list(
     } else {
       s$setResponse(y)
     }
+  },
+  setResponseVector = function(s, v) {
+    s$setResponse(dbarts:::dataResponse(s$data))
   },
   setOffset = function(s, v) {
     s$setOffset(rep(0.25, length(dbarts:::dataResponse(s$data))))
@@ -768,9 +789,20 @@ mutate <- list(
   # fixed and under invchi() where its k is drawn; the engine states either
   # as k against the data's scale, so the probe is the named-sd writer
   leafSd = function(s, v) {
-    # the couplings carry no single leaf prior to read; the writer is the probe
-    if (v %in% c("bcf", "multinom")) {
+    if (v == "multinom") {
       return(s$setLeafPrior(dbarts:::normal(sd = 0.5)))
+    }
+    # the fitting function's prior reaches the forest with no basis alone
+    if (v == "bcf") {
+      sds <- function() {
+        vapply(s$getLeafPrior(), function(prior) unname(prior$sd), 0)
+      }
+      before <- sds()
+      s$setLeafPrior(dbarts:::normal(sd = 0.5))
+      return(effect(
+        isTRUE(all.equal(unname(sds()), c(0.5, before[[2L]]))),
+        "the sd on the forest with no basis, and there alone"
+      ))
     }
     before <- s$getLeafPrior()$leaf.prior@k
     if (is.numeric(before)) {
@@ -819,8 +851,6 @@ qualifierVariants <- list(
   "aft|updateScale|a variance forest re-anchored with it" = c("aft", "aft.var"),
   "hetero|setWeights|gaussian" = "hetero",
   "hetero|setWeights|aft" = "aft.var",
-  "nbinom|setWeights|but 0/1" = "nbinom",
-  "nbinom|setWeights|bridge" = "nbinom.bridge",
   "hetero|getLatents|gaussian" = "hetero",
   "hetero|getLatents|aft" = "aft.var",
   "hazard|flatc|as probit" = c("hazard", "hazard.logistic")
@@ -833,10 +863,10 @@ multinomText <- "is not available on a multinomial sampler"
 caseWeightsText <- "models do not support case weights other than 0 and 1"
 fixedSigmaText <- "fixes the residual standard deviation by definition"
 varOwnsText <- "variance forest owns the residual scale"
+noCombinedFitText <- "has no combined fit at rows other than its own"
 tableText <- c(
   "probit|setWeights" = caseWeightsText,
   "ordinal|setWeights" = caseWeightsText,
-  "nbinom|setWeights|but 0/1" = "must be non-negative whole numbers",
   "hazard|setWeights" = caseWeightsText,
   "aft|setWeights" = "aft \\(survival\\) models do not support case weights",
   "hetero|setWeights|aft" = "aft \\(survival\\) models do not support case weights",
@@ -851,7 +881,7 @@ tableText <- c(
   "multinom|getLatents" = "reports NULL on a multinomial sampler",
   "multinom|updateScale" = multinomText,
   "bcf|updateScale" = "does not support a sampler that carries forest amplitudes",
-  "bcf|testSurface" = "combined test fits are undefined",
+  "bcf|testSurface" = noCombinedFitText,
   "student|xbart" = "does not fit family",
   "ordinal|xbart" = "'family' should be one of",
   "nbinom|xbart" = "'family' should be one of",
@@ -1443,7 +1473,8 @@ addCheck(
 )
 
 # -- prose: setResponse / setOffset / setPredictor open wherever a sampler
-# exists, multinomial blocking the first two
+# exists, multinomial taking the first as its count matrix alone and blocking
+# the second
 openAnchor <- "are open wherever a sampler exists"
 samplerVariants <- c(
   "gaussian",
@@ -1460,7 +1491,7 @@ samplerVariants <- c(
 )
 for (v in samplerVariants) {
   for (probe in c("setResponse", "setOffset", "setPredictor")) {
-    blocked <- v == "multinom" && probe != "setPredictor"
+    blocked <- v == "multinom" && probe == "setOffset"
     addMutation(
       "prose",
       sprintf("%-8s %s", v, probe),
@@ -1472,6 +1503,16 @@ for (v in samplerVariants) {
     )
   }
 }
+
+addMutation(
+  "prose",
+  "multinom setResponse, a vector",
+  "R",
+  "multinom",
+  "setResponseVector",
+  anchor = "multinomial takes `setResponse` only as its count matrix",
+  msg = "a vector cannot say how each row's trials split"
+)
 
 # -- prose: updateScale = TRUE on setActiveRows (every variant) and setWeights
 # (where the case-weights cell is S) follows the unit-scale cell: run where it
@@ -1486,7 +1527,15 @@ for (v in samplerVariants) {
     if (
       probe == "updateScaleWeights" &&
         !v %in%
-          c("gaussian", "student", "logistic", "hetero", "bcf", "multinom")
+          c(
+            "gaussian",
+            "student",
+            "logistic",
+            "nbinom",
+            "hetero",
+            "bcf",
+            "multinom"
+          )
     ) {
       next
     }
@@ -1588,9 +1637,8 @@ addMutation(
   anchor = "or, under the third spelling, the logistic row"
 )
 
-# -- prose: zero weights follow the case-weights column except logistic;
-# probit, ordinal and nbinom take a 0/1 weight vector at creation
-zeroAnchor <- "A zero weight, which takes a row out of the likelihood"
+# -- prose: a zero weight is taken by every sampler but an aft one
+zeroAnchor <- "is taken by every sampler but an aft one"
 for (v in c(
   "gaussian",
   "student",
@@ -1601,24 +1649,26 @@ for (v in c(
   "logistic",
   "bcf.logistic",
   "aft",
-  "nbinom"
+  "nbinom",
+  "multinom"
 )) {
   local({
     v <- v
-    refused <- v %in% c("logistic", "bcf.logistic", "aft")
+    refused <- v == "aft"
     addCheck(
       "prose",
       sprintf("zero weight at creation %-8s", v),
       if (refused) "R" else "S",
       function(s, seed) {
-        buildBase(v, seed, list(weights = c(0, rep(1, n - 1L))))
+        w <- c(0, rep(1, n - 1L))
+        s <- buildBase(v, seed, list(weights = w))
+        effect(
+          identical(as.numeric(dbarts:::dataWeights(s$data)), w),
+          "weights read back"
+        )
       },
       anchor = zeroAnchor,
-      msg = if (grepl("logistic", v, fixed = TRUE)) {
-        "logistic weights are observation counts and must be positive integers"
-      } else {
-        "models do not support case weights"
-      }
+      msg = "models do not support case weights"
     )
   })
 }
@@ -1699,22 +1749,576 @@ for (v in c(
   "bcf",
   "multinom"
 )) {
-  coupled <- v %in% c("bcf", "multinom")
+  refused <- v == "multinom"
   addMutation(
     "prose",
     sprintf("named leaf sd %-8s", v),
-    if (coupled) "R" else "S",
+    if (refused) "R" else "S",
     v,
     "leafSd",
     anchor = "A named leaf-prior sd",
-    msg = if (v == "bcf") {
-      "takes forests = : the multi-forest calibration map"
-    } else if (coupled) {
-      "takes normal\\(k = \\) with a fixed k"
+    msg = if (refused) "takes normal\\(k = \\) with a fixed k"
+  )
+}
+
+# -- prose: section 6, what the engine's builders take beyond the family. Not
+# a full cross: one probe per builder, leaf, storage or refusal that a change
+# to the engine's stores, factories or replay could move
+runFits <- function(s) s$run(0L, 1L)$train
+# the predictors with their values below a half at 0, and the same values as
+# a sparse matrix
+withZeros <- function(x) {
+  x[x < 0.5] <- 0
+  x
+}
+asSparse <- function(x) {
+  methods::as(Matrix::Matrix(x, sparse = TRUE), "dgCMatrix")
+}
+leafPriors <- list(
+  linear = function() dbarts:::linear(columns = 1L),
+  gp = function() dbarts:::gp(columns = 1L)
+)
+
+singleAnchor <- "`storage = \"single\"` is taken by a gaussian or Student-t fit"
+singleFamilyText <- "currently supported only for gaussian models"
+singleForestText <- "does not support storage = \"single\""
+for (fixture in c(
+  "gaussian",
+  "student",
+  "gaussian weighted",
+  "gaussian sparse"
+)) {
+  local({
+    fixture <- fixture
+    v <- sub(" .*$", "", fixture)
+    x <- if (fixture == "gaussian sparse") asSparse
+    extra <- if (fixture == "gaussian weighted") {
+      list(weights = seq(0.5, 1.5, length.out = n))
+    }
+    addCheck(
+      "prose",
+      sprintf("single precision %s", fixture),
+      "S",
+      function(s, seed) {
+        single <- runFits(s)
+        double <- runFits(buildBase(v, seed, extra, x = x))
+        effect(!identical(single, double), "rounding of the residual")
+        effect(
+          isTRUE(all.equal(single, double, tolerance = 1e-4)),
+          "the double-precision draws but for rounding"
+        )
+      },
+      setup = function(seed) {
+        buildBase(
+          v,
+          seed,
+          c(extra, list(control = ctl(seed, storage = "single"))),
+          x = x
+        )
+      },
+      anchor = singleAnchor
+    )
+  })
+}
+# the variant, what more its construction takes, and the refusal
+singleRefusals <- list(
+  probit = list("probit", list, singleFamilyText),
+  logistic = list("logistic", list, singleFamilyText),
+  aft = list("aft", list, singleFamilyText),
+  monotone = list(
+    "gaussian",
+    function() list(monotone = c(1L, 0L)),
+    singleFamilyText
+  ),
+  linear = list(
+    "gaussian",
+    function() list(leaf.prior = leafPriors$linear()),
+    singleFamilyText
+  ),
+  gp = list(
+    "gaussian",
+    function() list(leaf.prior = leafPriors$gp()),
+    singleFamilyText
+  ),
+  hetero = list(
+    "hetero",
+    list,
+    "not supported with a heteroscedastic variance forest"
+  ),
+  bcf = list("bcf", list, singleForestText),
+  multinom = list("multinom", list, singleForestText)
+)
+for (fixture in names(singleRefusals)) {
+  local({
+    refusal <- singleRefusals[[fixture]]
+    addCheck(
+      "prose",
+      sprintf("single precision %s", fixture),
+      "M",
+      function(s, seed) {
+        buildBase(
+          refusal[[1L]],
+          seed,
+          c(refusal[[2L]](), list(control = ctl(seed, storage = "single")))
+        )
+      },
+      anchor = singleAnchor,
+      msg = refusal[[3L]]
+    )
+  })
+}
+addCheck(
+  "prose",
+  "single precision xbart",
+  "M",
+  function(s, seed) doXbart("gaussian", seed, storage = "single"),
+  anchor = "and always by `xbart()`",
+  msg = "storage = \"single\" is not supported for this sampler"
+)
+
+sparseAnchor <- "is taken at creation by every single-forest family"
+for (v in c("gaussian", "logistic", "aft", "hazard", "hetero")) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("sparse predictors %s", v),
+      "S",
+      function(s, seed) {
+        effect(
+          dbarts:::hasSparsePredictors(dbarts:::dataPredictors(s$data)),
+          "predictors held sparse"
+        )
+        dense <- buildBase(v, seed, x = withZeros)
+        effect(
+          isTRUE(all.equal(unname(runFits(s)), unname(runFits(dense)))),
+          "the draws of the same values held dense"
+        )
+      },
+      setup = function(seed) {
+        buildBase(v, seed, x = function(x) asSparse(withZeros(x)))
+      },
+      anchor = sparseAnchor
+    )
+  })
+}
+addCheck(
+  "prose",
+  "sparse predictors xbart",
+  "S",
+  function(s, seed) {
+    d <- mkXY(seed)
+    xbart(
+      asSparse(withZeros(d$x)),
+      d$y,
+      n.samples = 2L,
+      n.reps = 1L,
+      n.burn = c(1L, 1L),
+      n.trees = 3L,
+      n.threads = 1L,
+      verbose = FALSE
+    )
+  },
+  anchor = sparseAnchor
+)
+for (v in c("bcf", "multinom")) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("sparse predictors %s", v),
+      "M",
+      function(s, seed) buildBase(v, seed, x = asSparse),
+      anchor = sparseAnchor,
+      msg = if (v == "bcf") {
+        "a model of several forests requires dense predictors"
+      } else {
+        "does not take a sparse design matrix"
+      }
+    )
+  })
+}
+addCheck(
+  "prose",
+  "sparse predictors setData",
+  "R",
+  function(s, seed) s$setData(s$data),
+  setup = function(seed) buildBase("gaussian", seed, x = asSparse),
+  anchor = "refuses a data-handle view and a CSC-built design",
+  msg = "sparse predictors fix the design at creation"
+)
+
+for (v in c("gaussian", "multinom", "aft", "hazard")) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("subset %s", v),
+      "S",
+      function(s, seed) {
+        effect(
+          isTRUE(all.equal(
+            unname(runFits(s)),
+            unname(runFits(buildBase(v, seed, rows = 1:30)))
+          )),
+          "the draws of the kept rows alone"
+        )
+      },
+      setup = function(seed) buildBase(v, seed, list(subset = 1:30)),
+      anchor = "keeps the rows it names on every family"
+    )
+  })
+}
+
+cutsAnchor <- "are taken by every sampler but one of several forests"
+for (v in c("gaussian", "multinom")) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("per-column n.cuts %s", v),
+      "S",
+      function(s, seed) {
+        effect(
+          identical(unname(lengths(s$data@cutPoints)), c(3L, 20L)),
+          "each column's own number of cut points"
+        )
+      },
+      setup = function(seed) buildBase(v, seed, list(n.cuts = c(3L, 20L))),
+      anchor = cutsAnchor
+    )
+  })
+}
+addCheck(
+  "prose",
+  "per-column n.cuts bcf",
+  "M",
+  function(s, seed) buildBase("bcf", seed, list(n.cuts = c(3L, 20L))),
+  anchor = cutsAnchor,
+  msg = "does not support per-column 'n.cuts'"
+)
+
+testAnchor <- "several forests refuse them at `dbarts()` and `bart()` alike"
+addCheck(
+  "prose",
+  "test rows bcf dbarts",
+  "M",
+  function(s, seed) buildBase("bcf", seed, list(test = mkXY(seed)$x[1:5, ])),
+  anchor = testAnchor,
+  msg = "does not support test predictors"
+)
+addCheck(
+  "prose",
+  "test rows bcf bart",
+  "M",
+  function(s, seed) {
+    d <- mkXY(seed)
+    df <- data.frame(x1 = d$x[, 1L], x2 = d$x[, 2L], z = d$z)
+    doBart("bcf", seed, test = df[1:5, ])
+  },
+  anchor = testAnchor,
+  msg = "a forest\\(\\) formula term does not support 'test'"
+)
+addCheck(
+  "prose",
+  "test rows bcf extract forest",
+  "M",
+  function(s, seed) extract(s, type = "forest", sample = "test"),
+  setup = function(seed) doBart("bcf", seed),
+  anchor = testAnchor,
+  msg = "does not support sample = \"test\""
+)
+addCheck(
+  "prose",
+  "test rows bcf predict",
+  "M",
+  function(s, seed) s$predict(mkXY(seed)$x[1:5, ]),
+  setup = function(seed) buildBase("bcf", seed),
+  anchor = "`$setTestPredictor` and `$predict` are refused",
+  msg = noCombinedFitText
+)
+for (leaf in c("constant", "linear", "gp")) {
+  local({
+    leaf <- leaf
+    addCheck(
+      "prose",
+      sprintf("test rows %s leaf", leaf),
+      "S",
+      function(s, seed) {
+        effect(
+          isTRUE(all.equal(
+            as.numeric(s$run(0L, 1L)$test),
+            as.numeric(s$predict(mkXY(seed)$x[1:5, ]))
+          )),
+          "the run's test fits are the current trees' predictions"
+        )
+      },
+      setup = function(seed) {
+        extra <- if (leaf != "constant") {
+          list(leaf.prior = leafPriors[[leaf]]())
+        }
+        buildBase("gaussian", seed, extra)
+      },
+      anchor = "a run's last test fits are what `$predict` returns"
+    )
+  })
+}
+for (kept in c(TRUE, FALSE)) {
+  local({
+    kept <- kept
+    addCheck(
+      "prose",
+      sprintf(
+        "predict hetero variances, %s trees",
+        if (kept) "kept" else "current"
+      ),
+      if (kept) "S" else "M",
+      function(s, seed) {
+        prediction <- s$predict(mkXY(seed)$x[1:5, ])
+        if (!is.list(prediction)) {
+          stop("$predict returned the means alone", call. = FALSE)
+        }
+        effect(all(prediction$variance > 0), "positive variances")
+      },
+      setup = function(seed) {
+        buildBase("hetero", seed, list(control = ctl(seed, keepTrees = kept)))
+      },
+      anchor = "from the current trees it returns the means alone",
+      msg = if (!kept) "returned the means alone"
+    )
+  })
+}
+
+# a forest() option must reach the forest it is written on, so each is read
+# off the trees the prior draws there, never off the R-side record
+optionTrees <- 20L
+buildForestOption <- function(v, seed, options, trees = optionTrees) {
+  d <- mkXY(seed)
+  x <- cbind(d$x, runif(n))
+  colnames(x) <- c("x1", "x2", "x3")
+  options$n.trees <- trees
+  if (v == "bcf") {
+    options$basis <- ~ d$z
+  }
+  forest <- do.call(dbartsForests$forest, options)
+  y <- if (v == "multinom") factor(d$label) else d$y
+  s <- dbarts(
+    x,
+    y,
+    forests = if (v == "bcf") {
+      list(dbartsForests$forest(n.trees = optionTrees), forest)
     } else {
-      NULL
+      forest
+    },
+    family = if (v == "multinom") "multinomial" else "gaussian",
+    control = ctl(seed)
+  )
+  s$sampleTreesFromPrior()
+  s$sampleLeafParametersFromPrior()
+  s
+}
+# the trees of the forest the option is on (every category's on multinomial),
+# as a list of the predictors each splits on, NA at a leaf
+optionForests <- function(s, v) {
+  trees <- s$getTrees(current = TRUE)
+  forest <- if (is.null(trees$forest)) 1L else as.integer(trees$forest)
+  keep <- v != "bcf" | forest == 2L
+  splits <- ifelse(trees$var > 0, trees$var, NA)
+  split(
+    splits[keep],
+    paste(forest, trees$tree)[keep]
+  )
+}
+usedBy <- function(tree) unique(tree[!is.na(tree)])
+forestOptions <- list(
+  vars = list(
+    options = function() list(vars = "x2"),
+    holds = function(trees, v) identical(usedBy(unlist(trees)) + 0, 2)
+  ),
+  n.trees = list(
+    options = function() list(),
+    trees = 7L,
+    holds = function(trees, v) {
+      length(trees) == 7L * (if (v == "multinom") 3L else 1L)
+    }
+  ),
+  # the root splits and its children do not, where the default prior would
+  # split a child in about half of the trees
+  "power and base" = list(
+    options = function() list(power = 8, base = 0.99),
+    holds = function(trees, v) mean(lengths(trees) == 3L) > 0.85
+  ),
+  blocks = list(
+    options = function() {
+      list(
+        blocks = dbartsForests$blocks(list("x1", c("x2", "x3"))),
+        power = 0.5,
+        base = 0.99
+      )
+    },
+    holds = function(trees, v) {
+      used <- lapply(trees, usedBy)
+      any(lengths(used) == 2L) &&
+        !any(vapply(used, function(u) 1 %in% u && length(u) > 1L, NA))
+    }
+  ),
+  interactions = list(
+    options = function() {
+      list(
+        interactions = dbartsForests$interactions(1L),
+        power = 0.5,
+        base = 0.99
+      )
+    },
+    holds = function(trees, v) {
+      any(lengths(trees) > 3L) &&
+        all(vapply(trees, function(tree) length(usedBy(tree)) <= 1L, NA))
     }
   )
+)
+optionAnchor <- "shape the trees of the forest they are written on"
+for (v in c("gaussian", "bcf", "multinom")) {
+  for (option in names(forestOptions)) {
+    local({
+      v <- v
+      option <- option
+      recipe <- forestOptions[[option]]
+      addCheck(
+        "prose",
+        sprintf("forest option %s %s", v, option),
+        "S",
+        function(s, seed) {
+          effect(
+            recipe$holds(optionForests(s, v), v),
+            paste0("'", option, "' on the forest's trees")
+          )
+        },
+        setup = function(seed) {
+          trees <- if (is.null(recipe$trees)) optionTrees else recipe$trees
+          buildForestOption(v, seed, recipe$options(), trees)
+        },
+        anchor = optionAnchor
+      )
+    })
+  }
+}
+addCheck(
+  "prose",
+  "forest option bcf sd",
+  "S",
+  function(s, seed) {
+    leaves <- function(s) {
+      trees <- s$getTrees(current = TRUE)
+      trees$value[as.integer(trees$forest) == 2L & trees$var < 0]
+    }
+    twice <- buildForestOption("bcf", seed, list(sd = 0.6))
+    effect(
+      isTRUE(all.equal(leaves(twice), 2 * leaves(s))),
+      "twice the sd, twice the leaves"
+    )
+  },
+  setup = function(seed) buildForestOption("bcf", seed, list(sd = 0.3)),
+  anchor = "`sd` and `amplitude` do on several forests"
+)
+addCheck(
+  "prose",
+  "forest option bcf amplitude",
+  "S",
+  function(s, seed) {
+    last <- function(s) {
+      s$run(0L, 2L)
+      s$getForestAmplitudes()[2L, 1L]
+    }
+    drawn <- buildForestOption("bcf", seed, list())
+    effect(last(s) == 1 && last(drawn) != 1, "a held and a drawn coefficient")
+  },
+  setup = function(seed) {
+    buildForestOption("bcf", seed, list(amplitude = dbarts:::fixed(1)))
+  },
+  anchor = "`sd` and `amplitude` do on several forests"
+)
+
+fractionAnchor <- "Logistic weights may be fractional"
+fractions <- seq(0.5, 1.5, length.out = n)
+for (v in c("logistic", "bcf.logistic", "nbinom", "multinom")) {
+  local({
+    v <- v
+    logistic <- endsWith(v, "logistic")
+    addCheck(
+      "prose",
+      sprintf("fractional weights %s", v),
+      if (logistic) "S" else "R",
+      function(s, seed) {
+        s$setWeights(fractions)
+        effect(all(is.finite(runFits(s))), "a draw under the weights")
+      },
+      setup = function(seed) {
+        buildBase(v, seed, if (logistic) list(weights = rev(fractions)))
+      },
+      anchor = fractionAnchor,
+      msg = if (!logistic) "must be non-negative whole numbers"
+    )
+  })
+}
+stepAnchor <- "`$getLatentStepCounts` reports on logistic samplers"
+for (v in c(
+  "logistic",
+  "bcf.logistic",
+  "nbinom",
+  "gaussian",
+  "probit",
+  "multinom"
+)) {
+  local({
+    v <- v
+    reports <- grepl("logistic|nbinom", v)
+    addCheck(
+      "prose",
+      sprintf("latent step counts %s", v),
+      if (reports) "S" else "R",
+      function(s, seed) {
+        counts <- s$getLatentStepCounts()
+        if (is.null(counts)) {
+          stop("$getLatentStepCounts reports NULL", call. = FALSE)
+        }
+        effect(identical(dim(counts), c(1L, 4L)), "one row of four counts")
+      },
+      setup = function(seed) buildBase(v, seed),
+      anchor = stepAnchor,
+      msg = if (!reports) "reports NULL"
+    )
+  })
+}
+for (v in c("logistic", "bcf.logistic", "nbinom")) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("fresh latents after a change %s", v),
+      "S",
+      function(s, seed) {
+        # rows this heavy take the accept-or-keep step wherever they may
+        stepsAfterChange <- function(fresh) {
+          s <- buildBase(
+            v,
+            seed,
+            list(
+              weights = rep(1000, n),
+              control = ctl(seed, freshLatentsAfterChange = fresh)
+            )
+          )
+          s$run(0L, 2L)
+          s$setWeights(c(1001, rep(1000, n - 1L)))
+          before <- s$getLatentStepCounts()[1L, "steps"]
+          s$run(0L, 4L)
+          s$getLatentStepCounts()[1L, "steps"] - before
+        }
+        effect(stepsAfterChange(TRUE) == 0, "no step after a change")
+        effect(stepsAfterChange(FALSE) > 0, "steps with the setting off")
+      },
+      anchor = "lets their unchanged rows step again"
+    )
+  })
 }
 
 for (ck in checks) {
@@ -1752,12 +2356,25 @@ for (part in names(pinChecks)) {
 
 ## ---- 8. Run every check, diff against the matrix --------------------------
 
+if (parseOnly) {
+  cat(sprintf(
+    "composition-matrix: the matrix agrees with every pin and anchor (%d checks not run)\n",
+    length(checks)
+  ))
+  quit(status = 0L)
+}
+
 cat(sprintf(
   "composition-matrix: %d checks (%d table 1, %d table 2, %d prose)\n",
   length(checks),
   perPart[["table1"]],
   perPart[["table2"]],
   perPart[["prose"]]
+))
+cat(sprintf(
+  "dbarts from %s (%s build)\n",
+  find.package("dbarts"),
+  dbarts:::buildInfo()$mode
 ))
 
 confirmations <- 0L

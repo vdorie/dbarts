@@ -73,12 +73,12 @@ combined out-of-sample fit defined at all
 | probit | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`ProbitResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | logistic | S [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) [f8] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`LogisticResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | ordinal | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`OrdinalResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| nbinom | R, but 0/1 [`isMaskedWeightFamily`](../../R/spec.R) / S, bridge [`NBResponse::setWeights`](../../src/bartcore/model.hpp) [f14] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`NBResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| nbinom | S [`NBResponse::setWeights`](../../src/bartcore/model.hpp) [f14] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`NBResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | multinom | S [`MultinomialForestCombiner::setWeights`](../../src/bartcore/combiner.hpp) [f14] | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | R ["reports nothing, by a DECIDED decline"](multinomial.md) | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | aft | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | S, no variance forest [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) / R, variance forest [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`AFTResponse::latents`](../../src/bartcore/model.hpp) | S [`AFTResponse::setOffset`](../../src/bartcore/model.hpp), a variance forest re-anchored with it [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | hazard | as probit [f5] | as probit | as probit | as probit | as probit |
 | hurdle | - [f10] | - | - | - | - |
-| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | R [`refuseAmplitudeMutation`](../../R/bartcore.R) | R [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp) |
+| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | R [`refuseAmplitudeMutation`](../../R/bartcore.R) | M [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp) [f15] |
 | hetero | S, gaussian [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) / R, aft [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) [f13] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | -, gaussian [`bartcore_getLatents`](../../src/R_interface_bartcore.cpp) / S, aft [`AFTResponse::latents`](../../src/bartcore/model.hpp) [f13] | S [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 
 Mutation channels and row subsetting read off the table: `setWeights`/`setSigma`/`getLatents`
@@ -91,10 +91,10 @@ exists, except multinomial takes `setResponse` only as its count matrix and bloc
 none. Three exceptions
 follow from no column:
 
-- A zero weight, which takes a row out of the likelihood and keeps it in the design, follows
-  the case-weights column except logistic (and bcf's logistic
-  sub-case): its weights are positive-integer Polya-Gamma trial counts, so a zero is refused
-  although the channel is open ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
+- A zero weight, which takes a row out of the likelihood and keeps it in the design, is taken by
+  every sampler but an aft one: a precision of zero on gaussian, student and hetero, a count of
+  zero on logistic, nbinom and multinomial, and one of the two values, 0 and 1, probit and
+  ordinal take ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
 - Whole-data `setData` (n free) is narrower than `setPredictor`: it needs a sampler that owns
   its predictors ([`refusePredictorMutation`](../../src/R_interface_bartcore.cpp) refuses a data-handle view and a CSC-built
   design), and is refused above one forest ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) but on multinomial,
@@ -109,15 +109,16 @@ follow from no column:
 Two capabilities are universal, not columns: the mid-chain active-rows mask
 ([`Chain::setActiveRows`](../../src/bartcore/chain.hpp), every family except hurdle, multinomial's being GLOBAL,
 [The contract](active-rows-mask.md#the-contract)) - which is also where a probit, ordinal or nbinom 0/1 weight
-vector goes, at creation, on `setWeights` and on the whole-data conduit, rather than into the
-refusal those three rows' case-weights cell otherwise names
-([`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp)) - and `extract(type = "loglik")` (every row,
+vector goes, at creation, on `setWeights` and on the whole-data conduit, on the first two in place
+of the refusal their case-weights cell names
+([`isMaskedWeightFamily`](../../R/spec.R)) - and `extract(type = "loglik")` (every row,
 including hurdle's composed density and bcf's combined-fit score; multinomial's engine-side
 channel stays undefined, see Gaps). A named leaf-prior sd (`$getLeafPrior`/`$setLeafPrior`,
 [Naming the leaf prior: k or sd](prior-defaults.md#naming-the-leaf-prior-k-or-sd)) is open on
 every single-forest sampler, hetero included with its variance forest not counted
-([`buildVarianceForest`](../../src/bartcore/chain.hpp)), and refused on both couplings, whose leaf scale comes from a
-calibration map ([f11]).
+([`buildVarianceForest`](../../src/bartcore/chain.hpp)), and on several forests, where it is the
+fitting function's leaf prior and reaches the forests that take it ([f11]); multinomial refuses it,
+the softmax map setting its leaf scale ([`setLeafPriorOnForests`](../../R/fittingLevel.R)).
 
 ## 2. Reach
 
@@ -205,6 +206,45 @@ K-forest chain takes its response model from `AmplitudeSpec::family`
 ([`AmplitudeSpec::family`](../../src/bartcore/combiner.hpp)) at the `switch (spec.family)` arm of its constructor
 (["switch (spec.family)"](../../src/bartcore/chain.hpp)), which makes the bcf row family-dependent ([f11]).
 
+## 6. Storage, rows, forest options and latent draws
+
+What the engine's builders take beyond the family. Every sentence here is probed by
+[composition-matrix.R](../../benchmarks/R/composition-matrix.R); a refusal below is `M`, a thing not
+built, unless the sentence says otherwise.
+
+- **Single precision.** `storage = "single"` is taken by a gaussian or Student-t fit with constant
+  leaves, weighted or not, over dense or sparse predictors. It is refused for the latent families and
+  aft, for monotone, linear and GP leaves
+  (["currently supported only for gaussian models"](../../src/R_interface_bartcore.cpp)), under a
+  variance forest, for several forests
+  ([`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)) and multinomial
+  ([`refuseMultinomialStatement`](../../R/spec.R)), and always by `xbart()`, whose folds are built
+  over a shared store ([`bartcore_createFromHandle`](../../src/R_interface_bartcore.cpp)).
+- **Sparse predictors.** A `dgCMatrix` is taken at creation by every single-forest family, the
+  survival ones and hetero included, by its test rows and by `xbart()`; several forests
+  (["requires dense predictors"](../../src/R_interface_bartcore.cpp)) and multinomial
+  (["does not take a sparse design matrix"](../../R/spec.R)) refuse it.
+- **`subset`** keeps the rows it names on every family, multinomial included; on a hazard fit it
+  names subjects.
+- **Per-column `n.cuts`** are taken by every sampler but one of several forests, which refuses them
+  (["per-column 'n.cuts'"](../../R/spec.R)).
+- **Test rows** given at creation follow the test-fits column: several forests refuse them at
+  `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
+  Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
+  current trees, for constant, linear and GP leaves. A hetero sampler's `$predict` returns the
+  variances beside the means where it keeps its trees; from the current trees it returns the means
+  alone and says nothing ([`predictVarianceColumns`](../../src/bartcore/sampler.hpp)).
+- **Forest options.** `vars`, `n.trees`, `power` and `base`, `blocks` and `interactions` written in
+  `forest()` shape the trees of the forest they are written on, on a sampler of one forest, of
+  several, and on every category's forest of a multinomial one; `sd` and `amplitude` do on several
+  forests ([`buildSpecifiedForest`](../../src/bartcore/chain.hpp),
+  [`buildMultinomialForest`](../../src/bartcore/chain.hpp)).
+- **Latent draws.** Logistic weights may be fractional; nbinom's and multinomial's must be whole.
+  `$getLatentStepCounts` reports on logistic samplers, bcf's logistic sub-case included, and nbinom
+  ones, and is `NULL` on every other. `freshLatentsAfterChange = FALSE` lets their unchanged rows
+  step again after a change between sweeps, where the default draws every row afresh
+  ([`setFreshLatentsAfterChange`](../../src/bartcore/sampler.hpp)).
+
 ## Evidence
 
 The per-model equivalence baseline, SBC verdict and tinytest inventory are
@@ -226,6 +266,11 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
+| Test rows, combined and per forest | bcf | [f15], dec-B988 |
+| Sparse predictors | bcf, multinomial | section 6, dec-B985 |
+| Per-column `n.cuts` | bcf | section 6, dec-B985 |
+| `xbart(storage = "single")` | gaussian | section 6, dec-B985 |
+| Variances from `$predict` on the current trees | hetero | section 6, dec-B985 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 
 **Not gaps** - structurally impossible or settled by decision, not open work:
@@ -301,8 +346,9 @@ though its cell reads "-"; on `setWeights` and `setActiveRows` it is read from t
 leaves in.
 
 [f8] Logistic weights are the counts its Polya-Gamma latents are built from, so a swap is a
-model change: [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) redraws omega against the new counts, and
-the creation-time positive-integer policy holds on every conduit.
+model change: after [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) the next sweep draws omega against
+the new counts. Every conduit takes what creation does: any finite count from 0 up, fractional ones included, to
+the cap ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
 
 [f9] Multinomial carries a counts response: the shared counts guard, keyed on `samplerCarriesCounts`, blocks every
 mutation conduit that would touch the response ([`refuseCountsMutation`](../../R/bartcore.R); full
@@ -320,11 +366,11 @@ fits - zero-part probit and lognormal positive part - glued at report time
 [f11] Under a latent sub-family the amplitude combination is the index on the link's fixed
 scale, so sigma is pinned and the transform the identity
 ([The model](multiplier-combiner.md#the-model)), while [`Chain::latents`](../../src/bartcore/chain.hpp) bare-delegates
-to the sub-family's own model with no coupling gate. A named leaf-prior sd is refused at creation and
-mid-chain alike (retired: [`ForestSpec::amplitudePriorScale`](../../src/bartcore/combiner.hpp), a field that is gone, the engine
-resolving a forest's statement itself in [`forestMapEntry`](../../src/bartcore/combiner.hpp); [`Chain::setForestNamedSd`](../../src/bartcore/chain.hpp)
-returns false whenever a combiner is installed; R-side
-[`refuseAmplitudeMutation`](../../R/bartcore.R)).
+to the sub-family's own model with no coupling gate. A named leaf-prior sd is taken at creation and by
+`$setLeafPrior` alike: it is written on the one forest with no basis, or shared out as the total of those that have
+none (dec-B515, dec-B540; [`setLeafPriorOnForests`](../../R/fittingLevel.R)), the engine resolving each forest's
+statement in [`forestMapEntry`](../../src/bartcore/combiner.hpp). [`Chain::setForestNamedSd`](../../src/bartcore/chain.hpp),
+the one-forest writer, still returns false whenever a combiner is installed.
 
 [f12] A multi-forest DONOR warm start is refused at the forest count everywhere
 ([`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp)), the multinomial `bart` arc
@@ -340,7 +386,11 @@ refused under aft as always, since a whole-data replacement may change n
 (["fix the censoring structure at creation"](../../src/R_interface_bartcore.cpp) on that conduit); the status itself moves
 through `$setResponse(y, status = )`.
 
-[f14] The bridge and engine take nbinom and multinomial weights as counts, a row of count w drawn as its w copies and
-a count of 0 a row out ([frequency-weights.md](../plans/frequency-weights.md)); the R surface takes multinomial's, and
-refuses nbinom's but 0/1, until that plan's R slice.
+[f14] Nbinom and multinomial weights are counts, a row of count w drawn as its w copies and a count of 0 a row out
+([frequency-weights.md](../plans/frequency-weights.md)); any other value than a whole number is refused.
+
+[f15] A sampler of several forests has no combined fit at rows other than its own, its bases not being carried
+there: `test =`, `$setTestPredictor` and `$predict` are refused, and each forest is replayed with `$predictForests`
+([`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp), [`extractForest`](../../R/generics.R)). `predict` on
+a `bart()` fit gives the combined fit at new rows. The test rows are ruled in and not built (dec-B988).
 
