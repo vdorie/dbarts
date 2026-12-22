@@ -11,6 +11,8 @@ cached = $(if $(findstring ccache,$(1)),$(1),$(strip $(CCACHE) $(1)))
 CXX := $(call cached,$(CXX))
 export CCACHE_NOHASHDIR := 1
 export CCACHE_COMPILERCHECK := %compiler% --version
+# Direct mode misses a new header earlier on the include path: an old object.
+export CCACHE_NODIRECT := 1
 # No -g, which adds about 30% to the compile. A sanitizer, valgrind or
 # debugger build needs it for line numbers: OPT="-O2 -g -fsanitize=address"
 OPT ?= -O2
