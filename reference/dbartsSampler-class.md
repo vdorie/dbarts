@@ -252,8 +252,8 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   An object inheriting from
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
-  When passed to `setControl`, it cannot change `n.chains` or `seed`
-  from the values the sampler was created with, a `n.trees`,
+  When passed to `setControl`, it cannot change `n.chains`, `storage` or
+  `seed` from the values the sampler was created with, a `n.trees`,
   `useQuantiles` or `n.cuts` its caller wrote cannot differ from the
   sampler's, and it cannot set `keepTrees = TRUE` without also giving
   `n.samples`; each is an error. A control taken from another fit that

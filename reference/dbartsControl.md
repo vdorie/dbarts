@@ -191,16 +191,19 @@ dbartsControl(
 
 - storage:
 
-  A character string selecting the precision of the internal running
-  residual. The default `"double"` stores it in double precision and
-  produces bitwise-identical draws to previous versions. `"single"` opts
-  the running residual into single (32-bit) precision, halving the
-  memory traffic of the dominant per-sweep gather for a speedup that is
-  largest where memory bandwidth binds - very large `n` and multi-chain
-  runs (leaf draws and reductions remain in double precision). Currently
-  supported only for continuous (gaussian) responses with the default
-  constant leaves; other models signal an error. The reduced-precision
-  path changes the sampled values slightly and so is opt-in.
+  The precision in which a fit keeps its running residual: `"double"`
+  (the default) or `"single"`, which takes half the memory for the
+  residual. Leaf draws and sums stay in double precision. Use `"double"`
+  unless the data have about a million observations. There, with two or
+  more chains running at the same time (see `n.threads`), `"single"` can
+  make a fit about 1.3 times as fast; with one chain, up to about 1.15
+  times. The gain depends on the machine: on Apple silicon it was about
+  1.1 times with four chains and at most 3 percent with one or two. At
+  100,000 observations or fewer expect no gain, and on some machines a
+  fit is up to about 15 percent slower. `"single"` changes the sampled
+  values slightly. It is supported only for continuous responses with
+  the default constant leaves; other models signal an error. Fixed when
+  the sampler is created.
 
 - n.samples:
 
