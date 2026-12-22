@@ -4156,8 +4156,7 @@ dbartsSampler <- setRefClass(
           fromAllRows,
           periods,
           response = readsResponse,
-          byMask = identical(model@family, "logistic") &&
-            !is.null(active) &&
+          byMask = !is.null(active) &&
             (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
           subjects = units$subjects,
           counted = fallbackCountsRows(

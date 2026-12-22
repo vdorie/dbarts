@@ -2715,9 +2715,8 @@ takenFromAll <- function(n, unit = "observation") {
 
 ## The opening of a fallback text where fewer than two rows are in the
 ## likelihood and nothing is read from the response: 'rowsIn' of 'n', 0 or 1,
-## counted as rows of positive weight or, with 'byMask', as rows the
-## active-row mask keeps, for a family whose weights cannot leave a row out
-## (logistic and aft), where only a mask handed to new() does; with
+## counted as rows of positive weight or, with 'byMask', where no weight is 0
+## and only the active-row mask leaves a row out, as rows the mask keeps; with
 ## 'subjects', a hazard fit's subjects, as its periods' warning counts them.
 fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
   one <- rowsIn == 1L

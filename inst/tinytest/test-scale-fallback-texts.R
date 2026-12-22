@@ -184,3 +184,34 @@ expect_identical(
   )),
   text
 )
+
+# a creation names the mask under every family that reads no response, and the
+# weight where the weights are what leave the rows out
+d$o <- factor(rep_len(1:3, n), ordered = TRUE)
+d$b <- rep_len(0:1, n)
+lead <- "one observation is in the likelihood (1 of 30 "
+tail <- "), so the center and scale of \"x2\" are taken from all 30"
+formulas <- list(
+  probit = b ~ x1 + x2,
+  logistic = b ~ x1 + x2,
+  ordinal = o ~ x1 + x2
+)
+for (family in names(formulas)) {
+  s <- leafed(formulas[[family]], family = family)
+  data <- s$data
+  data@standardization <- NULL
+  dbarts:::dataWeights(data) <- one
+  expect_identical(
+    said(again(data, s)),
+    paste0(lead, "has a positive weight", tail),
+    info = family
+  )
+  s$setActiveRows(one)
+  data <- s$data
+  data@standardization <- NULL
+  expect_identical(
+    said(again(data, s)),
+    paste0(lead, "is kept by the active-row mask", tail),
+    info = family
+  )
+}
