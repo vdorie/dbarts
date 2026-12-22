@@ -311,6 +311,63 @@ for (change in list(
 }
 rm(fixedSampler, moved, change)
 
+## the residual's precision is fixed too, on a sampler, its copy and its reload
+reloaded <- function(sampler) {
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  sampler$storeState()
+  saveRDS(sampler, file)
+  readRDS(file)
+}
+storageSampler <- function(storage, response = y) {
+  dbarts::dbarts(
+    response ~ x,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 5L,
+      storage = storage
+    ),
+    n.trees = 5L
+  )
+}
+withStorage <- function(control, storage) {
+  control@storage <- storage
+  control
+}
+for (storage in c("double", "single")) {
+  original <- storageSampler(storage)
+  invisible(original$run(2L, 2L))
+  other <- setdiff(c("double", "single"), storage)
+  for (sampler in list(original, original$copy(), reloaded(original))) {
+    expect_error(
+      sampler$setControl(withStorage(sampler$control, other)),
+      "changing 'storage' is not available on an existing sampler"
+    )
+    expect_identical(sampler$control@storage, storage)
+
+    ## a control that keeps the precision is taken, its other edits with it
+    edited <- sampler$control
+    edited@n.thin <- 2L
+    sampler$setControl(edited)
+    expect_identical(sampler$control@n.thin, 2L)
+    expect_identical(sampler$control@storage, storage)
+    expect_true(all(is.finite(sampler$run(0L, 2L)$train)))
+  }
+}
+
+## refused, the control leaves a probit sampler able to run after a reload,
+## where single precision is not available
+probitSampler <- storageSampler("double", as.integer(y > median(y)))
+invisible(probitSampler$run(2L, 2L))
+expect_error(
+  probitSampler$setControl(withStorage(probitSampler$control, "single")),
+  "changing 'storage' is not available on an existing sampler"
+)
+expect_silent(invisible(reloaded(probitSampler)$run(0L, 2L)))
+rm(reloaded, storageSampler, withStorage, storage, original, other)
+rm(sampler, edited, probitSampler)
+
 rm(defaults, fitAt, growTrees, testFitWorkers, predictWorkers)
 
 

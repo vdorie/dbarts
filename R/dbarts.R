@@ -4439,16 +4439,19 @@ dbartsSampler <- setRefClass(
       }
 
       # settings fixed at creation: the generators, anything shaping the cut
-      # grid, and the four engine limits, which the sampler reads once when it
-      # is created and never again. Accepting one here would leave the stored
-      # control disagreeing with the engine, and a re-creation from that stored
-      # control would then move the draws under categoricalExhaustiveCap.
+      # grid, the residual's precision, and the four engine limits, which the
+      # sampler reads once when it is created and never again. Accepting one
+      # here would leave the stored control disagreeing with the engine, and a
+      # re-creation from that stored control would then move the draws under
+      # storage and categoricalExhaustiveCap, or be refused where the model
+      # takes no single precision.
       # The move settings are NOT among them: a sweep reads each forest's
       # mixture, window and tree-shift mode afresh, so a change is installed
       # (below) on every forest that states none of its own, and the engine
       # takes rescaleTrees with the run settings.
       for (slotName in c(
         "n.chains",
+        "storage",
         "categoricalExhaustiveCap",
         "testFitParallelCutoff",
         "predictParallelCutoff",
