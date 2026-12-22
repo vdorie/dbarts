@@ -2297,6 +2297,15 @@ unchanged. Gates at 03267df65: the full suite once on x86 under Ubuntu 24.04 (50
 with 0 failures; tests/cpp on arm64, plain and under ASan and UBSan. CI on the pull request is the R CMD check
 gate.
 
+c7fa2f7ac corrects the help and one message, with no change to src/ and no draw moved. The help says when a logistic or
+binomial sampler rescales its trees and what fresh latents cost a run where it does not. Its whole-run figure is
+now at the default 75 trees and replaces the one at 5: on against off, after one change, in a binomial sampler of 200
+rows and 3,000 trials a row, the ratio of mean sweep times over 320 sweeps an arm was 3.16, 3.23 and 3.99 at three
+seeds, the off arm's share of sweeps at full cost 0.28, 0.26 and 0.20. With `rescaleTrees = FALSE` it was 17.3 (one
+seed), with no such sweep. The arms alternated on a loaded laptop (load average 25 to 31). Gates at c7fa2f7ac on the
+shipped build: test-offset-rows.R and test-capi-frame.R, lint_package, air, check-rc-codoc, check-win-drift,
+check-lint-rule and check-doc-freshness.
+
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
 latent-loops-audit (dec-B989).
