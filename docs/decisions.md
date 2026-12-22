@@ -5157,7 +5157,7 @@ Under dec-B984, board item float32-residual-fused-pass, on dbarts branch float32
 28. [Texts reviewer, then the landing agent] `$setControl` refuses a changed `storage`, as it does the other settings fixed at creation; it had stored the change and the engine never saw it. A fresh `dbartsControl()` given to a single-precision sampler is therefore refused too, unless it says `storage = "single"`. The alternative was to rebuild the engine at the new precision.
 29. [Texts reviewer, then the landing agent] The help says that a fit of 100,000 observations or fewer can be about 15 percent slower, the loss against this release's own double, and that the gain needs chains running at the same time; `?bart` points to `?dbartsControl` for the figures. The alternatives were 12 percent, the loss against main's double, and the figures in both places.
 Gates: at 1f2bbef3f, and on the first rebase the full suite, the exact gates and the sanitizers, listed with their logs in the plan's Landing note. The texts took an R-surface review.
-Record: docs/plans/float32-residual-fused-pass.md, Landing; docs/design/reduced-precision-storage.md, section 8; scratch/fp32-critique/, scratch/fp32-build/, scratch/fp32-review/, scratch/fp32-texts-review/, scratch/fp32-timing/, scratch/fp32-land/ (conflicts.md, hashmap.txt, bsbd.txt). Marked: blank. See also: [dec-B984], [dec-A622], [dec-A624], [dec-A626]. [dec-A629]
+Record: docs/plans/float32-residual-fused-pass.md, Landing; docs/design/reduced-precision-storage.md, section 8; scratch/fp32-critique/, scratch/fp32-build/, scratch/fp32-review/, scratch/fp32-texts-review/, scratch/fp32-timing/, scratch/fp32-land/ (conflicts.md, hashmap.txt, bsbd.txt). Marked: calls 1, 28 and 29 kept, not flagged by either lens (dec-B871), 2026-12-22; call 14 flagged by one lens and kept on its check, not put to the maintainer, 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-B984], [dec-A622], [dec-A624], [dec-A626]. [dec-A629]
 
 **The engine abstraction plan, brought up to single precision: the calls it makes**
 Calls made without the maintainer in docs/plans/engine-abstractions.md (branch engine-abstractions-plan-r1, board item engine-abstractions), under dec-B987 to dec-B990 and dec-B994, each with its alternative. Nothing is built. C numbers are the plan's; I numbers are scratch/abstraction-audit/synthesis/decisions.md's.
@@ -5194,7 +5194,7 @@ From this revision:
 25. [Planner] C15, restated: eight sum banks are timed against single precision's sums as built, on both machines, since the arm64 sums now run in registers and may have taken the gain. The alternative was the four-chain x86 cell alone.
 26. [Planner] bench-cells.R has one cell for missing values, since a rule draws its own direction and a fit takes both; the two directions are covered apart by the permutation test. The alternative was a cell a direction, which no fit can give.
 27. [Planner] bench-cells.R goes first (landing B), before cpp-tests-engine-once and landing C; its control is single precision's own gain. The alternative was the pnorm slice (S12) first, which nothing blocks either, but which saves a landing by riding in D.
-Record: docs/plans/engine-abstractions.md; scratch/ea-plan-refresh/ (prompt.md, build-first.md); scratch/engine-abstractions-plan/, scratch/engine-plan-amend/; scratch/abstraction-audit/synthesis/; board vdorie/1. Marked: blank. See also: [dec-A622], [dec-A624], [dec-A626], [dec-B985], [dec-B987], [dec-B990], [dec-B991], [dec-B994]. [dec-A630]
+Record: docs/plans/engine-abstractions.md; scratch/ea-plan-refresh/ (prompt.md, build-first.md); scratch/engine-abstractions-plan/, scratch/engine-plan-amend/; scratch/abstraction-audit/synthesis/; board vdorie/1. Marked: calls 3, 4, 11, 15 and 20 kept, not flagged by either lens (dec-B871), 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-A622], [dec-A624], [dec-A626], [dec-B985], [dec-B987], [dec-B990], [dec-B991], [dec-B994]. [dec-A630]
 
 **Arguments evaluated once, and bartCause's offset arguments: the calls made building them**
 Both are on main: dbarts pull request 116; bartCause pull request 35, with a NEWS sentence in stan4bart pull request 31.
@@ -5222,7 +5222,7 @@ Calls that change what a user gets:
 21. [Builder] Direct `weights` that fail are still left to the model frame, so R's own error shows. The alternative was to raise it in the reader, which gains nothing.
 The rest are internal:
 22. [Builder] The test file that pins evaluation counts runs in the default suite, about 4 s. The alternative was to run its matrix only at home, which CI would skip.
-Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: call 1 rejected by the maintainer, 2026-12-22 ("OK, warn at the fit. Be consistent with our other warning patterns.", dec-B1007); call 6 rejected by the maintainer, 2026-12-22 ("(b)", dec-B1008). See also: [dec-A627], [dec-B996], [dec-B997], [dec-B1007], [dec-B1008]. [dec-A631]
+Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: call 1 rejected by the maintainer, 2026-12-22 ("OK, warn at the fit. Be consistent with our other warning patterns.", dec-B1007); call 6 rejected by the maintainer, 2026-12-22 ("(b)", dec-B1008); calls 2 to 5, 7 to 10, 12, 14, 15 and 17 to 20 kept, not flagged by either lens (dec-B871), 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-A627], [dec-B996], [dec-B997], [dec-B1007], [dec-B1008]. [dec-A631]
 
 **`dbartsSpec` takes the active-row mask, and `$setControl` refuses what nothing can use: the calls made building them**
 The mask is on main (pull request 118; stan4bart refuses `active` in `bart_args`, its pull request 32). The refusals are in open pull request 120.
@@ -5239,7 +5239,7 @@ Calls that change what a user gets:
 10. [Builder] The `rule_gibbs` check also runs at `new("dbartsSampler")`, `xbart` and `$setModel`, each able to install a share. The alternative was creation, `$setControl` and `$setForest` only.
 11. [Builder] `$setForest` is refused where it would leave the control's share to the variance forest alone, a state creation refuses. The alternative was to let a live sampler reach it.
 12. [Builder] A share that no forest reads at all is left to the existing refusals for unread control settings. The alternative was to have the new check refuse it too.
-Record: scratch/spec-mask/; scratch/setcontrol-refusals/. Marked: blank. See also: [dec-B1001], [dec-A626], [dec-A313], [dec-B302]. [dec-A632]
+Record: scratch/spec-mask/; scratch/setcontrol-refusals/. Marked: calls 1, 2, 3, 5, 6, 7, 10, 11 and 12 kept, not flagged by either lens (dec-B871), 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-B1001], [dec-A626], [dec-A313], [dec-B302]. [dec-A632]
 
 **The too-few-rows scale warnings, and the rows `setData` reads its scale from: the calls made building them**
 Neither is on main: the warnings are on unpushed branch fallback-warnings, and the engine fix on top of it on unpushed branch fallback-warnings-engine, paused with gates still to run and no engine review. The two go in one pull request.
@@ -5252,7 +5252,7 @@ Calls that change what a user gets:
 The rest are internal:
 6. [Builder] The mask is an argument of the response model's `setData`. The alternative was to compute the range in the chain, a second copy of the rule.
 7. [Builder] aft takes the mask too, although R refuses `setData` for it, so that the interface means one thing everywhere. The alternative was to leave aft out.
-Record: scratch/fallback-warnings/; scratch/setdata-scale-rows/. Marked: blank. See also: [dec-B302]. [dec-A633]
+Record: scratch/fallback-warnings/; scratch/setdata-scale-rows/. Marked: calls 1, 2 and 4 kept, not flagged by either lens (dec-B871), 2026-12-22; call 3 flagged by one lens and kept on its check, not put to the maintainer, 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-B302]. [dec-A633]
 
 **The predictors' stand-in on a sampler's data carries two attributes: the calls made building it**
 Not on main: dbarts on unpushed branch standin-attributes, stan4bart in open pull request 33, bartCause's test on an unpushed branch. Builds dec-B978.
@@ -5263,7 +5263,7 @@ Calls that change what a user gets:
 The rest are internal:
 3. [Builder] `hazardDesignAttrs` is renamed `predictorAttrNames`, code outside hazard fits using it. The alternative was the old name.
 4. [Builder] stan4bart uses `as.factor()` on a character column, whose levels are the ones dbarts coded. The alternative was `as.data.frame()` of the slot, which reads the slot.
-Record: scratch/standin-attributes/. Marked: blank. See also: [dec-B978]. [dec-A634]
+Record: scratch/standin-attributes/. Marked: calls 1, 2 and 5 kept, not flagged by either lens (dec-B871), 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-B978]. [dec-A634]
 
 **Tests, CI and tools: the composition matrix, the C++ limit tests, the shared test engine and launcher, the engine timing script, the setup-r retry and the R test grids: the calls made**
 On main: the composition matrix (pull request 115) and the limit tests (pull request 117). In open pull requests: the shared test engine (121), the setup-r retry (119) and the timing script (122). Unpushed: the launcher (branch engine-once-launcher). The grids' call is for work not started (dec-B1005).
@@ -5299,7 +5299,7 @@ No call here changes what a user of the package gets; all are internal:
 29. [Builder, setup-r] Any holder of the package locks is ended after two minutes, not only apt-get. The alternative was to match apt-get only.
 30. [Builder, setup-r] setup-r's step limits stay at 6 and 12 minutes. The alternative was 12 everywhere.
 31. [Orchestrator] The forest-door and move-settings test grids keep every setting on every kind of forest. The alternative was each on one, about 10 s less.
-Record: scratch/composition-matrix/; scratch/trig-limit-tests/; scratch/engine-once/; scratch/bench-cells/; scratch/agent-reports/ae603d4371fe97c2c.md; scratch/setup-r-lock/. Marked: blank. See also: [dec-A625], [dec-A630], [dec-A142], [dec-B1005]. [dec-A635]
+Record: scratch/composition-matrix/; scratch/trig-limit-tests/; scratch/engine-once/; scratch/bench-cells/; scratch/agent-reports/ae603d4371fe97c2c.md; scratch/setup-r-lock/. Marked: no calls (dec-B893), 2026-12-22. See also: [dec-A625], [dec-A630], [dec-A142], [dec-B1005]. [dec-A635]
 
 **Rows that `subset` drops in multinomial fits, their filing for other families, and the place of the latent draws' clean-up: the calls made**
 The multinomial work is on main (pull request 113). The other two are places in the queue, with nothing built.
@@ -5309,9 +5309,9 @@ Calls that change what a user gets:
 3. [Builder] The message refusing row names in `subset` on the matrix interface shows whether or not `x` has that name. The alternative was to check `x`'s row names first.
 4. [Builder] Under `"auto"`, with a text or matrix response, `bart()` reads `subset` once before judging and passes the value on, so it is drawn once. The alternative was to read it again in the fit.
 The rest are internal:
-5. [Orchestrator] That binomial, survival and `rbart_vi` fits still check the rows `subset` drops is filed apart (subset-dropped-rows-still-checked), not added to the multinomial work. The alternative was to fix it there.
-6. [Orchestrator] The latent audit's clean-up with no speed (its change 6, landing L7) goes after S7 and before 1.0-0, first to be dropped. The alternative was after the release.
-Record: scratch/s1a-survival-multinomial/; scratch/latent-loops-audit/synthesis/. Marked: blank. See also: [dec-A628], [dec-B1000], [dec-B1004]. [dec-A636]
+5. [Orchestrator] That binomial, survival and `rbart_vi` fits still check the rows `subset` drops is filed apart (subset-dropped-rows-still-checked), not added to the multinomial work. (Checked at the close-out: true of two-column counts and survival times given by `bart(x, y, subset = )` only; the formula interface ignores the dropped rows, and `rbart_vi` stops for another reason, a full-length `group.by`.) The alternative was to fix it there.
+6. [Orchestrator] The latent audit's clean-up with no speed (its change 6, landing L7) goes after S7 and before 1.0-0, first to be dropped (revised by dec-B1009). The alternative was after the release.
+Record: scratch/s1a-survival-multinomial/; scratch/latent-loops-audit/synthesis/. Marked: call 6 rejected by the maintainer, 2026-12-22 ("No one said time might run short. (b), but drop the notion that it might need to be cut.", dec-B1009); calls 1 and 4 kept, not flagged by either lens (dec-B871), 2026-12-22; call 5 flagged by one lens and kept on its check, not put to the maintainer, 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-A628], [dec-B1000], [dec-B1004]. [dec-A636]
 
 ## B. Decisions with maintainer evidence
 
@@ -10168,7 +10168,7 @@ Record: board items speed-peer-analysis, mixing-study; scratch/speed-peers/desig
 **All of the audit's speed changes to the latent draws go into 1.0-0, their distributions double-checked**
 Shown: scratch/latent-loops-audit/synthesis/proposal.md and, in chat, (a) all the speed changes, 2 to 3 agent hours and 18 to 22 more in the engine rework's last landing, recommended; (b) the first change, the simpler draws and the multinomial work; (c) the first change only. He asked what the simpler draws and the log change were, and was answered.
 The maintainer, 2026-12-22: "Ok, you can do all of the speed changes just so long as we double check that we have the right distributions."
-The rule: (a), on his condition: the proposal's changes 1 to 5 and 7. Change 3 replaces "where |log-odds| is large" of dec-B954 by "where it costs less" for the special draw's rows, and takes multinomial in. Revises dec-B954 in that. How the condition is met is the orchestrator's, not his: a written proof of the combined draw, checked by an independent referee before the build; a second agent, not the builder, compares every changed draw with a reference made another way (the exact distribution function and an independent sampler), over shapes and log-odds on both sides of every switch; the exact gates; the results go to him before that landing. Not ruled: change 6, the clean-up with no speed (the orchestrator's call, dec-A636: after that landing, before 1.0-0, first to be dropped). The alternative was (b). The cost is the hours of (a). Not built.
+The rule: (a), on his condition: the proposal's changes 1 to 5 and 7. Change 3 replaces "where |log-odds| is large" of dec-B954 by "where it costs less" for the special draw's rows, and takes multinomial in. Revises dec-B954 in that. How the condition is met is the orchestrator's, not his: a written proof of the combined draw, checked by an independent referee before the build; a second agent, not the builder, compares every changed draw with a reference made another way (the exact distribution function and an independent sampler), over shapes and log-odds on both sides of every switch; the exact gates; the results go to him before that landing. Not ruled: change 6, the clean-up with no speed (after that landing, before 1.0-0: dec-B1009). The alternative was (b). The cost is the hours of (a). Not built.
 See also: [dec-B989], [dec-B954], [dec-A581], [dec-A636].
 Record: board item latent-loops-audit; the engine plan's slice S7; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1004]
 
@@ -10199,6 +10199,13 @@ The maintainer, 2026-12-22: "(b)"
 The rule: (b). The orchestrator's reading, told in the message: `offset.test = NULL`, which stops too, is treated the same. Other names that begin with "offset" keep stopping. The alternative was (a). The cost is about 10 lines and a test, and a wrapper's author learns the new names only when an offset is given. Not built. Revises call 6 of dec-A631 and completes dec-B997.
 See also: [dec-A631], [dec-B132], [dec-B519], [dec-B997].
 Record: scratch/close-out-2026-12-22/ (calls.md, check/C15.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1008]
+
+**The latent draws' clean-up with no speed goes after the draws' speed changes and before 1.0-0, like the other planned work**
+The proposal's change 6 (landing L7), which dec-B1004 left unruled: `dbartsDrawLatents` writes out the engine's probit, ordinal, survival and Student-t draws a second time (about 2 agent hours to share), and the logistic and negative binomial fits hold one loop written twice (about 5). The orchestrator had placed it after S7 and before 1.0-0, first to be dropped (dec-A636 call 6). Shown: (a) as placed; (b) before 1.0-0 like the other planned work, a cut to be asked first, recommended; (c) after 1.0-0.
+The maintainer, 2026-12-22: "No one said time might run short. (b), but drop the notion that it might need to be cut."
+The rule: (b), with no provision for a cut. The alternatives were (a) and (c). The cost is about 7 agent hours by the audit's estimate, reviews apart. Not built. Revises call 6 of dec-A636.
+See also: [dec-A636], [dec-B1004], [dec-B1006].
+Record: board item latent-loops-audit; scratch/close-out-2026-12-22/ (calls.md, check/C46.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1009]
 
 ## C. Agent-made decisions with no identified cost
 
