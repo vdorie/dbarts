@@ -355,7 +355,7 @@ makeReal <- function(row) {
     )
     y <- d[[row$target]]
     if (row$outcome == "yesno") {
-      # the rarer class is the event, as in the published AUC
+      # the rarer class is the event; the scores do not depend on which is
       y <- as.character(y)
       y <- as.integer(y == names(which.min(table(y))))
     }

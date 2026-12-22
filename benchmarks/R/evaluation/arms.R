@@ -30,7 +30,7 @@ arms <- list(
   trees100 = arm(args = list(n.trees = 100L)),
   trees200 = arm(args = list(n.trees = 200L)),
   # the shipped count of 75 trees, given the time 200 take
-  default.time200 = arm(length = 200 / 75),
+  default.time200 = arm(length = 200 / 75, against = "trees200"),
   default.long = arm(long = TRUE),
   trees200.long = arm(args = list(n.trees = 200L), long = TRUE),
   BART = arm("fitBART", package = "BART", kinds = c("known", "real")),
