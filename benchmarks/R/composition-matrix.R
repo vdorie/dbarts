@@ -2228,7 +2228,9 @@ leafShape <- function(leaf, seed) {
     return("a split")
   }
   x <- mkXY(seed)$x[, 1L]
-  if (!sameDraws(s$predict(cbind(x, 0.1)), s$predict(cbind(x, 0.9)))) {
+  # no column names, as the training rows have none
+  at <- function(other) s$predict(cbind(x, other, deparse.level = 0L))
+  if (!sameDraws(at(0.1), at(0.9))) {
     return("neither")
   }
   if (diff(range(fit)) < 1e-8) {
