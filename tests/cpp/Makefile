@@ -42,8 +42,9 @@ CXXFLAGS += -std=gnu++20 -Wall -Wextra -Werror=switch \
 # compare code paths bitwise fail with the arithmetic intact.
 CXXFLAGS += -ffp-contract=on
 # What build-flags records. Exported, so the shell never parses a quote in it,
-# and := so a suite's own additions below stay out of it.
-export BUILD_FLAGS := $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS)
+# and := so a suite's own additions below stay out of it. The path is there for
+# a built tree that is copied: the copies are dated now, not when they were made.
+export BUILD_FLAGS := $(abspath ../..) $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS)
 # The second $(1) seconds ago, as touch -t takes it: BSD's date, then GNU's
 ago = $$(at=$$(($$(date +%s) - $(1))); f=+%Y%m%d%H%M.%S; \
         date -u -r $$at $$f 2>/dev/null || date -u -d @$$at $$f)
@@ -139,11 +140,12 @@ test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 	  TZ=UTC0 touch -t $$before $@
 
 # Every object depends on the compiler and flags it was built with, so a
-# sanitizer build after a plain one recompiles. The file changes only when they
-# do; the pause keeps it from being newer than the objects that follow.
+# sanitizer build after a plain one recompiles, and on the tree they were built
+# in. The file changes only when these do. The first pause makes it newer than
+# everything there already, the second no newer than the objects that follow.
 $(OBJECTS): build-flags
 build-flags: FORCE
-	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { \
+	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { sleep 1; \
 	  printf '%s\n' "$$BUILD_FLAGS" > $@; TZ=UTC0 touch -t $(call ago,0) $@; sleep 1; }
 
 -include $(DEPS)
