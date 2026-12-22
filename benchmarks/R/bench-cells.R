@@ -6,10 +6,12 @@
 #
 # Usage:
 #   Rscript bench-cells.R compare <libA> <libB> [cells=a,b]
-#     [rows=200,5000,100000] [trees=75] [chains=1] [rounds=5] [out=file.csv]
+#     [rows=200,5000,100000] [trees=75] [chains=1] [rounds=] [bar=1.02]
+#     [out=file.csv]
 #       times every cell at every row count, one process a library and round,
-#       and prints B/A with a 95 percent interval over the rounds; out= keeps
-#       each process's line as it finishes
+#       prints B/A with a 95 percent interval over the rounds, and judges the
+#       interval against the bar; exits 0 only when every line passes. out=
+#       keeps each process's line as it finishes
 #   Rscript bench-cells.R run <cell> <rows> <trees> <chains> <round> [sweeps]
 #       is one such process, on the library R_LIBS names; without sweeps it
 #       sizes its own blocks
@@ -24,9 +26,15 @@ n.warmup <- 30L
 block.seconds <- 0.5
 n.predictors <- 10L
 n.kept.draws <- 20L
+# x86 repeats its fastest time closely; arm64's fastest moves with the clock,
+# so there the median is read, over more rounds
+on.x86 <- R.version$arch == "x86_64"
+usual.rounds <- if (on.x86) 5L else 9L
+# seconds one process may take before the run stops
+time.limit <- 1800
 
-## Data. Each returns dbarts()'s arguments by name: 'formula' the predictors,
-## 'data' the response.
+## Data. Each returns dbarts()'s arguments by name, 'formula' the predictors
+## and 'data' the response, and whatever else the cell's calls or step name.
 
 friedman <- function(x) {
   10 *
@@ -36,10 +44,10 @@ friedman <- function(x) {
     5 * x[, 5L]
 }
 
-uniforms <- function(n) matrix(runif(n * n.predictors), n)
+uniforms <- function(n, p = n.predictors) matrix(runif(n * p), n)
 
-gaussianData <- function(n) {
-  x <- uniforms(n)
+gaussianData <- function(n, p = n.predictors) {
+  x <- uniforms(n, p)
   list(formula = x, data = friedman(x) + rnorm(n))
 }
 
@@ -106,23 +114,48 @@ drawClasses <- function(z) {
   factor(max.col(scores, "first"), levels = 1:3)
 }
 
-testData <- function(n) {
-  c(gaussianData(n), list(test = uniforms(n)))
+# as many rows again, of the same kind, under the name 'as'
+withMoreRows <- function(make, as) {
+  function(n) {
+    data <- make(2L * n)
+    more <- data$formula[-seq_len(n), , drop = FALSE]
+    data$formula <- data$formula[seq_len(n), , drop = FALSE]
+    data$data <- data$data[seq_len(n)]
+    data[[as]] <- more
+    data
+  }
 }
 
-## Steps. Each takes a sampler, a cell's data and a row count, and returns the
-## function the clock runs: 'count' sweeps, or 'count' predictions.
+# a second forest's amount moves with a treatment
+treatedData <- function(n) {
+  data <- gaussianData(n)
+  data$treated <- rbinom(n, 1L, 0.5)
+  data$data <- data$data + data$treated * (1 + 2 * data$formula[, 2L])
+  data
+}
 
-sweepStep <- function(sampler, n) function(count) sampler$run(count, 0L)
+## Steps. Each takes a sampler and its cell's data, and returns the function
+## the clock runs: 'count' sweeps, predictions or changes of a predictor.
 
-recordedStep <- function(sampler, n) function(count) sampler$run(0L, count)
+sweepStep <- function(sampler, data) function(count) sampler$run(count, 0L)
 
-predictStep <- function(sampler, n) {
+recordedStep <- function(sampler, data) function(count) sampler$run(0L, count)
+
+predictStep <- function(sampler, data) {
   sampler$run(100L, n.kept.draws)
-  x <- uniforms(n)
   function(count) {
     for (i in seq_len(count)) {
-      sampler$predict(x)
+      sampler$predict(data$new)
+    }
+  }
+}
+
+# the same values again: always accepted, and every tree's fits are rebuilt
+setPredictorStep <- function(sampler, data) {
+  column <- data$formula[, 1L]
+  function(count) {
+    for (i in seq_len(count)) {
+      sampler$setPredictor(column, column = 1L, forceUpdate = FALSE)
     }
   }
 }
@@ -130,7 +163,8 @@ predictStep <- function(sampler, n) {
 ## The cells. data builds the data; args and control join the calls to
 ## dbarts() and dbartsControl(); trees replaces trees=; step is the timed
 ## work, 'warmup' the steps of a warm-up at 5,000 rows or more, and draws how
-## many draws a step holds.
+## many sweeps or draws a step holds. A cell with default = FALSE is timed only
+## when cells= names it.
 
 cell <- function(
   data,
@@ -139,7 +173,8 @@ cell <- function(
   trees = NULL,
   step = sweepStep,
   warmup = n.warmup,
-  draws = 1L
+  draws = 1L,
+  default = TRUE
 ) {
   as.list(environment())
 }
@@ -147,6 +182,27 @@ cell <- function(
 varianceCell <- function(trees) {
   forest <- quote(varianceForest(n.trees = 40L))
   cell(varianceData, list(variance = forest), trees = trees)
+}
+
+testCell <- function(make, control = list(), ...) {
+  control$keepTrainingFits <- FALSE
+  cell(
+    withMoreRows(make, "test"),
+    control = control,
+    step = recordedStep,
+    ...
+  )
+}
+
+predictCell <- function(make, ...) {
+  cell(
+    withMoreRows(make, "new"),
+    control = list(keepTrees = TRUE, n.samples = n.kept.draws),
+    step = predictStep,
+    warmup = 1L,
+    draws = n.kept.draws,
+    ...
+  )
 }
 
 cells <- list(
@@ -172,19 +228,37 @@ cells <- list(
   variance200 = varianceCell(200L),
   linear1 = cell(gaussianData, list(leaf.prior = quote(linear(1L)))),
   linear3 = cell(gaussianData, list(leaf.prior = quote(linear(1:3)))),
-  test = cell(
-    testData,
-    control = list(keepTrainingFits = FALSE),
-    step = recordedStep
-  ),
-  predict = cell(
+  test = testCell(gaussianData),
+  predict = predictCell(gaussianData),
+  single = cell(gaussianData, control = list(storage = "single")),
+
+  testFactor10 = testCell(factorData(10L), default = FALSE),
+  testThin10 = testCell(
     gaussianData,
-    control = list(keepTrees = TRUE, n.samples = n.kept.draws),
-    step = predictStep,
-    warmup = 1L,
-    draws = n.kept.draws
+    control = list(n.thin = 10L),
+    warmup = 3L,
+    draws = 10L,
+    default = FALSE
   ),
-  single = cell(gaussianData, control = list(storage = "single"))
+  predictFactor10 = predictCell(factorData(10L), default = FALSE),
+  numeric100 = cell(function(n) gaussianData(n, 100L), default = FALSE),
+  setPredictorLinear1 = cell(
+    gaussianData,
+    list(leaf.prior = quote(linear(1L))),
+    step = setPredictorStep,
+    default = FALSE
+  ),
+  forests = cell(
+    treatedData,
+    list(forests = quote(list(forest(), forest(basis = treated)))),
+    default = FALSE
+  ),
+  gp1 = cell(
+    gaussianData,
+    list(leaf.prior = quote(gp(1L))),
+    warmup = 1L,
+    default = FALSE
+  )
 )
 
 ## One process: one cell, one library, one round.
@@ -213,7 +287,13 @@ createSampler <- function(cell, data, n.trees, n.chains, seed) {
     cell$control
   )))
   # the data go in by name, so that no message or stored call spells them out
-  arguments <- c(sapply(names(data), as.name), cell$args, own)
+  given <- intersect(names(data), c("formula", "data", "test", "weights"))
+  arguments <- c(
+    sapply(given, as.name),
+    list(control = quote(control)),
+    cell$args,
+    own
+  )
   set.seed(seed)
   eval(
     as.call(c(quote(dbarts::dbarts), arguments)),
@@ -237,9 +317,9 @@ timeSweeps <- function(step, count, blocks) {
 }
 
 # of one more draw's fitted values and sigma, or of the kept draws' predictions
-digestOf <- function(sampler, name, data) {
-  values <- if (identical(name, "predict")) {
-    sampler$predict(data$formula)
+digestOf <- function(sampler, data) {
+  values <- if (!is.null(data$new)) {
+    sampler$predict(data$new)
   } else {
     sampler$run(0L, 1L)[c("train", "test", "variance", "sigma")]
   }
@@ -274,7 +354,7 @@ runCell <- function(name, n, n.trees, n.chains, round, count = NULL) {
     createSampler(cell, data, trees, n.chains, 2000L + round),
     error = function(e) {
       text <- gsub("[[:space:]]+", " ", conditionMessage(e))
-      printLine(lib = library.path, refused = text)
+      printLine(lib = library.path, error = text)
       NULL
     }
   )
@@ -284,13 +364,13 @@ runCell <- function(name, n, n.trees, n.chains, round, count = NULL) {
 
   # the warm-up's length depends on the row count alone, never on the clock:
   # both libraries must reach the timed blocks after the same sweeps
-  step <- cell$step(sampler, n)
+  step <- cell$step(sampler, data)
   warmup <- ceiling(cell$warmup * max(1, 5000 / n))
   step(warmup)
   warm <- timeSweeps(step, warmup, 1L)
   # every round has run as many sweeps here, so two rounds with equal digests
   # ran on the same data; later their block lengths would tell them apart
-  warm.digest <- digestOf(sampler, name, data)
+  warm.digest <- digestOf(sampler, data)
   if (is.null(count)) {
     count <- max(1, ceiling(block.seconds * warmup / warm))
   }
@@ -302,7 +382,7 @@ runCell <- function(name, n, n.trees, n.chains, round, count = NULL) {
     ms = sprintf("%.6g", 1000 * median(elapsed) / (count * cell$draws)),
     shortest = sprintf("%.3f", min(elapsed)),
     warm.digest = warm.digest,
-    digest = digestOf(sampler, name, data),
+    digest = digestOf(sampler, data),
     load = paste0(start.load, "-", loadAverage())
   )
 }
@@ -329,9 +409,20 @@ rscript <- function(library.path, arguments) {
     shQuote(arguments),
     stdout = TRUE,
     stderr = errors,
-    env = paste0("R_LIBS=", shQuote(library.path))
+    env = paste0("R_LIBS=", shQuote(library.path)),
+    timeout = time.limit
   ))
   status <- attr(output, "status")
+  if (identical(as.integer(status), 124L)) {
+    stop(
+      paste(arguments[-1L], collapse = " "),
+      " took longer than ",
+      time.limit,
+      " seconds with the library ",
+      library.path,
+      call. = FALSE
+    )
+  }
   if (!is.null(status) && status != 0L) {
     stop(
       paste(arguments[-1L], collapse = " "),
@@ -360,9 +451,12 @@ runProcess <- function(script, library.path, arguments) {
   result
 }
 
-# one round of one cell: both libraries' times, or the words of a refusal
+# One round of one cell: both libraries' times, or, where a library did not
+# create the sampler, the words of that. A refusal is A's, in round 1; what A
+# creates and B does not, or what fails later, is an error in the library.
 timePair <- function(script, libraries, name, n, round, settings) {
   pair <- NULL
+  errors <- character()
   for (arm in names(libraries)) {
     # the block the first library sized is the second's too
     arguments <- c(
@@ -374,8 +468,9 @@ timePair <- function(script, libraries, name, n, round, settings) {
       pair$sweeps[1L]
     )
     result <- runProcess(script, libraries[[arm]], arguments)
-    if (!is.null(result$refused)) {
-      return(paste0("refused by ", arm, ": ", result$refused))
+    if (!is.null(result$error)) {
+      errors[[arm]] <- result$error
+      next
     }
     line <- data.frame(
       cell = name,
@@ -391,16 +486,38 @@ timePair <- function(script, libraries, name, n, round, settings) {
     )
     pair <- rbind(pair, line)
   }
-  pair
+  if (length(errors) == 0L) {
+    return(pair)
+  }
+  who <- paste(sort(names(errors)), collapse = " and ")
+  what <- if (round == 1L && "A" %in% names(errors)) {
+    paste("refused by", who)
+  } else {
+    paste0("ERROR creating the sampler in round ", round, " with ", who)
+  }
+  words <- unique(errors[order(names(errors))])
+  paste0(what, ": ", paste(words, collapse = "; "))
 }
 
 describeLibrary <- function(library.path) {
   code <- paste(
     "info <- tryCatch(dbarts:::buildInfo(), error = function(e) NULL);",
-    "cat(if (is.null(info)) 'mode=unknown' else",
+    "info <- vapply(info, paste, '', collapse = '+');",
+    "cat(if (length(info) == 0L) 'mode=unknown' else",
     "paste0(names(info), '=', info))"
   )
   rscript(library.path, c("-e", code))
+}
+
+# the installed package's compiled code, "none" where it has none
+digestOfCode <- function(library.path) {
+  files <- list.files(
+    file.path(library.path, "dbarts", "libs"),
+    "^dbarts[.](so|dll)$",
+    recursive = TRUE,
+    full.names = TRUE
+  )
+  if (length(files) == 0L) "none" else unname(tools::md5sum(files[1L]))
 }
 
 checkLibrary <- function(library.path) {
@@ -427,11 +544,12 @@ checkCells <- function(wanted) {
 
 readSettings <- function(arguments) {
   settings <- list(
-    cells = names(cells),
+    cells = names(Filter(function(cell) cell$default, cells)),
     rows = c(200L, 5000L, 100000L),
     trees = 75L,
     chains = 1L,
-    rounds = 5L,
+    rounds = usual.rounds,
+    bar = 1.02,
     out = NULL
   )
   for (argument in arguments) {
@@ -441,15 +559,29 @@ readSettings <- function(arguments) {
     }
     value <- sub("^[^=]*=", "", argument)
     if (name != "out") {
-      value <- strsplit(value, ",")[[1L]]
-      if (name != "cells") {
-        value <- suppressWarnings(as.integer(as.numeric(value)))
-        if (length(value) == 0L || anyNA(value) || any(value < 1L)) {
-          stop("'", name, "' must be a whole number above 0", call. = FALSE)
-        }
-        if (name != "rows" && length(value) != 1L) {
-          stop("'", name, "' takes one number", call. = FALSE)
-        }
+      value <- unique(strsplit(value, ",")[[1L]])
+      if (length(value) == 0L) {
+        stop("'", name, "' is empty", call. = FALSE)
+      }
+      if (!(name %in% c("cells", "rows")) && length(value) != 1L) {
+        stop("'", name, "' takes one number", call. = FALSE)
+      }
+    }
+    if (!(name %in% c("cells", "out"))) {
+      value <- suppressWarnings(as.numeric(value))
+      whole <- name != "bar"
+      if (anyNA(value) || any(value <= 0 | (whole & value %% 1 != 0))) {
+        stop(
+          "'",
+          name,
+          "' must be a ",
+          if (whole) "whole ",
+          "number above 0",
+          call. = FALSE
+        )
+      }
+      if (whole) {
+        value <- as.integer(value)
       }
     }
     settings[[name]] <- value
@@ -458,28 +590,61 @@ readSettings <- function(arguments) {
   settings
 }
 
-# x86 repeats its fastest time closely; arm64's fastest moves with the clock
-timeOf <- function(ms) {
-  if (R.version$arch == "x86_64") min(ms) else median(ms)
+timeOf <- function(ms) if (on.x86) min(ms) else median(ms)
+
+# An interval below the bar passes and one at or above it fails. One that
+# straddles is run once more, at twice the rounds, and that run decides: where
+# it straddles too, the line is left unsettled.
+judge <- function(interval, rounds, bar) {
+  if (!anyNA(interval) && interval[2L] < bar) {
+    "pass"
+  } else if (!anyNA(interval) && interval[1L] >= bar) {
+    "fail"
+  } else if (rounds >= 2L * usual.rounds) {
+    "unsettled"
+  } else {
+    "rerun"
+  }
 }
 
 # one line of the report, from one cell's processes at one row count
-summarizeCell <- function(times, base) {
+summarizeCell <- function(name, n, times, base, bar) {
+  if (length(times) == 0L || nrow(times) == 0L) {
+    return(data.frame(
+      cell = name,
+      rows = n,
+      verdict = "not timed",
+      A.ms = "-",
+      B.ms = "-",
+      A.numeric = "-",
+      B.numeric = "-",
+      B.over.A = "-",
+      low = "-",
+      high = "-",
+      rounds = 0L,
+      digests = "-",
+      load = "-",
+      by.round = "-"
+    ))
+  }
   a <- times[times$arm == "A", ]
   b <- times[times$arm == "B", ]
   a <- a[order(a$round), ]
   b <- b[order(b$round), ]
   interval <- ratioInterval(a$ms, b$ms)
   differ <- sum(a$digest != b$digest)
-  repeated <- anyDuplicated(a$warm.digest) || anyDuplicated(b$warm.digest)
+  repeated <- anyDuplicated(a$warm.digest) > 0L ||
+    anyDuplicated(b$warm.digest) > 0L
   toNumeric <- function(ms, arm) {
     own <- base$ms[base$arm == arm]
     if (length(own) == 0L) "-" else sprintf("%.2f", timeOf(ms) / timeOf(own))
   }
   loads <- unlist(strsplit(times$load, "-"))
   data.frame(
-    cell = a$cell[1L],
-    rows = a$rows[1L],
+    cell = name,
+    rows = n,
+    # rounds on the same data are no evidence, whatever the interval
+    verdict = if (repeated) "fail" else judge(interval, nrow(a), bar),
     A.ms = sprintf("%.4g", timeOf(a$ms)),
     B.ms = sprintf("%.4g", timeOf(b$ms)),
     A.numeric = toNumeric(a$ms, "A"),
@@ -487,6 +652,7 @@ summarizeCell <- function(times, base) {
     B.over.A = sprintf("%.3f", timeOf(b$ms) / timeOf(a$ms)),
     low = sprintf("%.3f", interval[1L]),
     high = sprintf("%.3f", interval[2L]),
+    rounds = nrow(a),
     digests = if (repeated) {
       "ROUNDS REPEAT"
     } else if (differ > 0L) {
@@ -499,32 +665,62 @@ summarizeCell <- function(times, base) {
   )
 }
 
-report <- function(times, refusals) {
-  at <- function(cell, n) times[times$cell == cell & times$rows == n, ]
-  cases <- unique(times[c("cell", "rows")])
-  cases <- cases[order(match(cases$cell, names(cells)), cases$rows), ]
+# prints the report and returns whether every line passes
+report <- function(times, untimed, settings) {
+  at <- function(name, n) times[times$cell == name & times$rows == n, ]
+  cases <- expand.grid(rows = sort(settings$rows), cell = settings$cells)
   lines <- lapply(seq_len(nrow(cases)), function(i) {
+    name <- as.character(cases$cell[i])
     n <- cases$rows[i]
-    summarizeCell(at(cases$cell[i], n), at("numeric", n))
+    summarizeCell(name, n, at(name, n), at("numeric", n), settings$bar)
   })
-  if (length(lines) > 0L) {
-    options(width = 1000L)
-    print(do.call(rbind, lines), row.names = FALSE, right = FALSE)
+  lines <- do.call(rbind, lines)
+  options(width = 1000L)
+  print(lines, row.names = FALSE, right = FALSE)
+  for (case in names(untimed)) {
+    cat(case, " ", untimed[[case]], "\n", sep = "")
   }
-  for (refusal in refusals) {
-    cat(refusal, "\n", sep = "")
+  counts <- table(lines$verdict)
+  cat("\n", paste(counts, names(counts), collapse = ", "), "\n", sep = "")
+  again <- lines[lines$verdict == "rerun", ]
+  for (n in unique(again$rows)) {
+    cat(
+      "run once more: cells=",
+      paste(again$cell[again$rows == n], collapse = ","),
+      " rows=",
+      n,
+      " rounds=",
+      2L * usual.rounds,
+      " bar=",
+      settings$bar,
+      "\n",
+      sep = ""
+    )
   }
+  all(lines$verdict == "pass")
+}
+
+# what each library is, and a warning where the pair cannot be the one meant
+describePair <- function(libraries) {
+  build <- vapply(libraries, describeLibrary, "")
+  code <- vapply(libraries, digestOfCode, "")
+  for (arm in names(libraries)) {
+    cat(arm, ": ", libraries[[arm]], "  ", build[[arm]], sep = "")
+    cat("  code=", code[[arm]], "\n", sep = "")
+  }
+  if (build[["A"]] != build[["B"]]) {
+    cat("WARNING: the two libraries were not built the same way\n")
+  }
+  if (normalizePath(libraries[["A"]]) == normalizePath(libraries[["B"]])) {
+    cat("WARNING: A and B are the same library\n")
+  } else if (code[["A"]] == code[["B"]] && code[["A"]] != "none") {
+    cat("WARNING: A and B hold the same compiled code\n")
+  }
+  code
 }
 
 compareLibraries <- function(script, libraries, settings) {
-  build <- vapply(libraries, describeLibrary, "")
-  for (arm in names(libraries)) {
-    cat(arm, ": ", libraries[[arm]], "  ", build[[arm]], "\n", sep = "")
-  }
-  modes <- sub(".*mode=([^ ]*).*", "\\1", build)
-  if (modes[[1L]] != modes[[2L]]) {
-    cat("WARNING: the two libraries were built in different modes\n")
-  }
+  code <- describePair(libraries)
   machine <- Sys.info()[c("nodename", "sysname", "release", "machine")]
   cat(R.version.string, " on ", paste(machine, collapse = " "), "\n", sep = "")
   for (name in setdiff(names(settings), "out")) {
@@ -533,7 +729,7 @@ compareLibraries <- function(script, libraries, settings) {
   cat("\n\n")
 
   times <- NULL
-  refusals <- character()
+  untimed <- character()
   start <- seconds()
   for (round in seq_len(settings$rounds)) {
     # the library that goes first changes each round
@@ -541,16 +737,20 @@ compareLibraries <- function(script, libraries, settings) {
     for (n in settings$rows) {
       for (name in settings$cells) {
         case <- paste(name, n)
-        if (case %in% names(refusals)) {
+        if (case %in% names(untimed)) {
           next
         }
         pair <- timePair(script, libraries[arms], name, n, round, settings)
         if (is.character(pair)) {
-          refusals[case] <- paste(case, pair)
-          next
+          # the rounds a case did time are no result once it fails
+          untimed[[case]] <- pair
+          times <- times[times$cell != name | times$rows != n, ]
+        } else {
+          pair$library <- libraries[pair$arm]
+          pair$code <- code[pair$arm]
+          times <- rbind(times, pair)
         }
-        times <- rbind(times, pair)
-        if (!is.null(settings$out)) {
+        if (!is.null(settings$out) && !is.null(times)) {
           write.csv(times, settings$out, row.names = FALSE)
         }
       }
@@ -564,7 +764,7 @@ compareLibraries <- function(script, libraries, settings) {
       )
     }
   }
-  report(times, refusals)
+  report(times, untimed, settings)
 }
 
 main <- function(arguments) {
@@ -574,7 +774,9 @@ main <- function(arguments) {
     lapply(libraries, checkLibrary)
     script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
     settings <- readSettings(arguments[-(1:3)])
-    compareLibraries(normalizePath(script), libraries, settings)
+    if (!compareLibraries(normalizePath(script), libraries, settings)) {
+      quit(status = 1L)
+    }
   } else if (mode == "run" && length(arguments) %in% 6:7) {
     checkCells(arguments[[2L]])
     counts <- as.integer(as.numeric(arguments[-(1:2)]))
@@ -582,7 +784,7 @@ main <- function(arguments) {
   } else {
     stop(
       "usage: bench-cells.R compare <libA> <libB> [cells=] [rows=] [trees=] ",
-      "[chains=] [rounds=] [out=], or bench-cells.R run <cell> <rows> ",
+      "[chains=] [rounds=] [bar=] [out=], or bench-cells.R run <cell> <rows> ",
       "<trees> <chains> <round> [sweeps]",
       call. = FALSE
     )

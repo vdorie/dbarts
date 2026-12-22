@@ -370,8 +370,8 @@ Batteries, used below by name (exact commands under [Verification](#verification
   minimum over 5 rounds, arm64 the median over 9 (its minima move with the clock). The audit measured up to 5
   percent between runs of one library on the laptop, so a cell is judged on the interval bench-cells.R prints for
   B/A (from the paired rounds), not the point: a named cell passes when the interval's upper end is below 1.02, a
-  target cell when it is below 0.98; when an interval straddles its bar the cell is run again with twice the rounds,
-  and one that still straddles goes to the reviewer. The lens figures are expectations, not bars; a target cell that
+  target cell when it is below 0.98 (`bar=0.98`); the script prints the verdict, and benchmarks/README.md states the
+  rule for a line that straddles its bar. The lens figures are expectations, not bars; a target cell that
   gives less than half its expected gain goes to the reviewer with a profile. For neutral slices the fitted-value
   hashes equal main's on arm64; x86 hashes are read, not gated (Constraints).
 - **bench-sampler**: once a landing that touches a sweep (C, D, E, H, I), not once a slice: bench-sampler.R compare
@@ -415,8 +415,8 @@ Batteries, used below by name (exact commands under [Verification](#verification
   caller gets. **RNG class:** neutral.
 - **Gates:** the neutral battery; `make r-math-symbols standalone-math` in tests/cpp; the grid bitwise on the
   reference host, run there by the builder and the reviewer (CI's tests/cpp runs it at relative 1e-13).
-- **Bench:** logistic, ordinal, nbinom and multinomial at 5,000 rows, 75 trees; target 0.91 to 0.96 (the loop audit's
-  4 to 9 percent). Rows of large shape take the accept-or-keep step, which evaluates no pnorm, so the binomial and
+- **Bench:** `logistic`, `ordinal`, `nbinom` and `multinomial` at 5,000 rows, 75 trees; target 0.91 to 0.96 (the
+  loop audit's 4 to 9 percent). Rows of large shape take the accept-or-keep step, which evaluates no pnorm, so the binomial and
   negative binomial cells use small counts.
 - **Mutants:** a scaling product changed (`0.0625` to `0.125` with `* 8.0`: the two splits give the same value in
   exact arithmetic, so only the bitwise grid on the reference host kills it, never the 1e-13 gate); `swap_tail`
@@ -465,7 +465,7 @@ else isRoot ? misc_partitionRange(...)           // missing sent left: one added
   slice log; the `test-engine-constants.R` pin on the root's two orders still holding; test-simd.R narrowed to the
   vector adds, with the count floors CI holds it to (check-standard.yaml, exact-gates.yaml, sanitizers.yaml) and
   their comments checked against what is left.
-- **Bench:** numeric, 5% missing, factors of 10 and 80 levels, sparse at 5% filled; 200, 5,000 and
+- **Bench:** `numeric`, `missing5`, `factor10`, `factor80` and `sparse5`; 200, 5,000 and
   100,000 rows; 75 trees. Targets: missing and factors (x86 / arm64 lens figures 0.57-0.69 / 0.61-0.76 and
   0.49-0.54 / 0.49-0.59). Numeric must not lose at 200 rows by more than 2 percent; block width is the one of 32 and
   64 that passes on both machines, 64 where both do. If neither passes on x86, C4's fallback applies.
@@ -515,7 +515,7 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
 - **Tier:** engine. **Draws:** none (the statements and their order are today's). **RNG class:** neutral.
 - **Gates:** the neutral battery; hashes equal main for 1 to 4 covariates and for 6 (the general body), on both
   machines; a tests/cpp test of the general body against the fixed ones on the same rows.
-- **Bench:** the prototype timing above, then linear leaves, 1 and 3 covariates, 200, 5,000 and 100,000 rows; gcc x86
+- **Bench:** the prototype timing above, then `linear1` and `linear3`, 200, 5,000 and 100,000 rows; gcc x86
   with and without the unroll. Targets: x86 0.40-0.70, arm64 0.24-0.47.
 - **Mutants:** the dispatch off by one (q + 1 sent to the body for q); the symmetric fill of the crossproduct dropped;
   the projection not zeroed on the cached path.
@@ -538,8 +538,8 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   timed on sparse cells and kept if x86 gains and arm64 does not lose.
 - **Tier:** engine. **Draws:** none (the table holds the same values the calls return). **RNG class:** neutral.
 - **Gates:** the neutral battery; multinomial-equivalence `--bitwise` covers arm 6.
-- **Bench:** 200 rows with 10 and 100 predictors (target: x86 0.81-0.84, arm64 0.85-0.90); multinomial at 200 and
-  5,000 rows; 100,000 rows at 75 and 200 trees for the hint; sparse at 5% filled, 5,000 and 100,000 rows.
+- **Bench:** `numeric` and `numeric100` at 200 rows (target: x86 0.81-0.84, arm64 0.85-0.90); `multinomial` at 200
+  and 5,000 rows; `numeric` at 100,000 rows, 75 and 200 trees, for the hint; `sparse5` at 5,000 and 100,000 rows.
 - **Mutants:** the availability flag not reset by `setPredictor` with a factor; the prior table not rebuilt on
   `setModel` with a new power; probabilities skipped on a kept sweep; probabilities skipped under a category offset
   that makes a fit non-finite (the stop must still fire).
@@ -601,8 +601,9 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
   each cutoff; the permutation test over the flat tests. A new tinytest: a sampler with a variance forest and no kept
   trees returns means and variances in the shape a sampler with kept trees returns (dec-B985). Test-row counts not a
   multiple of the block (1,001).
-- **Bench:** `test =` at 1,000 and 100,000 training and test rows, numeric and factor (target x86 0.31-0.37, arm64
-  0.26-0.33); `predict` at 100,000 rows, numeric and factor (target 0.34-0.54 / 0.28-0.45).
+- **Bench:** `test` and `testFactor10` at 1,000 and 100,000 rows (target x86 0.31-0.37, arm64 0.26-0.33); `predict`
+  and `predictFactor10` at 100,000 rows (target 0.34-0.54 / 0.28-0.45); `forests` at 5,000 rows and `gp1` at 200,
+  which must not lose.
 - **Mutants:** the variance combiner adding instead of multiplying; the live source reading saved slot 0; the last
   partial block skipped; the mean forest's scale and shift applied twice; a missing cell sent right where its node
   sends it left (flat double cells); a linear leaf given its leaf value instead of its per-row fit; a gp leaf's test
@@ -665,10 +666,10 @@ Built on S4's branch in landing E, after the replay and before the thread cutoff
   end of each recorded sweep every unmarked tree's map equals a fresh routing, run over the same setter sequences.
   tests/cpp pins that the off-sweep sites give main's bytes for constant, linear and gp leaves. test-hazard-memory.R
   with the new term. rc-codoc and an Rd check on the help; its figures against the measured peak below.
-- **Bench**, against S4's commit: `test =` at 1,000 and 100,000 training and test rows, numeric and factor (target
+- **Bench**, against S4's commit: `test` and `testFactor10` at 1,000 and 100,000 rows (target
   at 100,000: x86 0.54, arm64 0.62, the prototype's 13.9 and 15.9 against 25.8 ms, one round; at 1,000 none
-  stated); named cells, which must not lose: `test =` with `n.thin = 10`, the cells without test rows (a mark a
-  taken step), and a loop of `setPredictor` calls on a linear-leaf sampler (its dense sites leave the vector add,
+  stated); named cells, which must not lose: `testThin10`, the default cells without test rows (a mark a
+  taken step), and `setPredictorLinear1` (its dense sites leave the vector add,
   which C7 found faster than a portable loop at 1,000 elements; a loss goes to the reviewer). Peak memory at
   100,000 test rows, 200 trees and 4 chains read against the expected 320 MB more.
 - **Mutants:** no mark on a taken birth; no mark on a change move; `setState` marking nothing; `setTestPredictor`
@@ -887,11 +888,12 @@ a second loop (S3).
   matches a fresh one at the end of each sweep within a stated bound (beside
   [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp)).
 - **Bench**, against the tip S7 branches from (expectations from the machine lens, divided by its row-test-alone
-  figures): 75 + 40, 200 + 40 and 1 + 40 at 5,000 and 100,000 rows (200 + 40, all of S7: x86 0.49-0.60, arm64
-  0.62-0.71); numeric, 5% missing and factor10 at 5,000 and 100,000 rows for S7a (x86 0.72-0.91, arm64 0.79-0.96);
-  gaussian, weighted and probit at 200, 5,000 and 100,000 rows; weighted gaussian for arm 3 (about 0.93); logistic
-  and nbinom for A9 (0.96-0.98). C15's cells, first: `LeafBanks::count` 4 and 8 against S0 as built, gaussian and
-  weighted, 5,000 and 100,000 rows, one and four chains, both machines.
+  figures): `variance75`, `variance200` and `variance1` at 5,000 and 100,000 rows (`variance200`, all of S7: x86
+  0.49-0.60, arm64 0.62-0.71); `numeric`, `missing5` and `factor10` at 5,000 and 100,000 rows for S7a
+  (x86 0.72-0.91, arm64 0.79-0.96);
+  `numeric`, `weighted` and `probit` at 200, 5,000 and 100,000 rows; `weighted` for arm 3 (about 0.93); `logistic`
+  and `nbinom` for A9 (0.96-0.98). C15's cells, first: `LeafBanks::count` 4 and 8 against S0 as built, `numeric` and
+  `weighted`, 5,000 and 100,000 rows, one and four chains, both machines.
 - **Mutants:** S7a: the right child scored with the left's sums; a bank named by hand with `count` set to 8; the rows
   left reordered after a refusal; the missing direction ignored in the scoring test. S7b: the rolled product not
   restarted at the first tree; zero-weight rows counted; precision-weighted rows counted w times; the old leaf table
@@ -923,10 +925,11 @@ Gate-only slices, reviewed at the R-surface tier.
 - benchmarks/R/bench-cells.R: `Rscript bench-cells.R compare <libA> <libB> [cells=...] [rows=...] [trees=...]
   [rounds=...]`. Cells: numeric, missing5 (the direction is drawn with each rule, so a fit takes both), factor10,
   factor80, sparse5, weighted, probit, logistic, ordinal, nbinom, multinomial, variance (1 + 40, 75 + 40, 200 + 40),
-  linear1, linear3, test (n.test = n), predict, single. Each process runs one library and one cell (warm-up sweeps,
+  linear1, linear3, test (n.test = n), predict, single; and, timed only when named, testFactor10, predictFactor10,
+  testThin10, numeric100, setPredictorLinear1, forests and gp1. Each process runs one library and one cell (warm-up sweeps,
   then timed blocks, the median of the blocks); arms alternate by round; data seeds vary by round and match across
-  arms. It prints ms a sweep, each cell's ratio to the numeric cell of the same library, the B/A ratio of each round
-  and the interval over the paired rounds that the bench rule reads, and a hash of the fitted values. A cell a library
+  arms. It prints a verdict against `bar=`, ms a sweep, each cell's ratio to the numeric cell of the same library, the B/A
+  ratio of each round and the interval over the paired rounds that the bench rule reads, and a hash of the fitted values. A cell a library
   refuses is reported as refused, not timed. Its positive control is S0: main before it against main after, whose
   weighted gain at 5,000 rows is about a third on x86 and 7 percent on arm64 (S0's plan), and a library against
   itself, where 19 in 20 of the 95 percent intervals should cover 1.

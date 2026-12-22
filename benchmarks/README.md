@@ -176,53 +176,92 @@ gates nothing.
 ## R/bench-cells.R - two libraries, case by case
 
 Times any two installed libraries against each other over the cases the
-engine answers with code of their own. It keeps no baseline: both libraries
-run on the same machine, in the same session.
+engine answers with code of their own, and judges each case against a bar. It
+keeps no baseline: both libraries run on the same machine, in the same session.
+
+Build the pair on that machine with the same compiler and the same Makevars,
+which nothing in an installed package records, as shipped builds from a clean
+checkout of each commit:
+
+    R CMD INSTALL --preclean -l /abs/libA .    # at the base commit
+    R CMD INSTALL --preclean -l /abs/libB .    # at the change
 
     Rscript benchmarks/R/bench-cells.R compare /abs/libA /abs/libB
     Rscript benchmarks/R/bench-cells.R compare /abs/libA /abs/libB \
-      cells=numeric,weighted rows=5000,100000 rounds=10 out=times.csv
+      cells=missing5,factor10 rows=5000,100000 bar=0.98 out=times.csv
 
-`trees=` (75) and `chains=` (1, one thread each) complete the settings; the
-defaults are every cell, 200, 5,000 and 100,000 rows, and 5 rounds, which
-takes about half an hour on an idle desktop machine. The library paths are
-absolute.
+The defaults are 200, 5,000 and 100,000 rows, `trees=75`, `chains=1` (one
+thread each), `bar=1.02`, and `rounds=` 5 on x86 and 9 on arm64, whose clock
+moves more. The default grid takes about half an hour on an idle desktop
+machine at 5 rounds. The library paths are absolute.
 
 A cell is one entry of the script's `cells` table: how its data are made, and
 what it adds to the calls to `dbarts()` and `dbartsControl()`. There are ten
-predictors in all of them. `numeric` is the plain case; `missing5`, `factor10`,
-`factor80` and `sparse5` change the predictors; `weighted`, `probit`,
-`logistic`, `ordinal`, `nbinom` and `multinomial` the response; `variance1`,
-`variance75` and `variance200` put that many mean trees beside 40 variance
-trees, whatever `trees=` says; `linear1` and `linear3` have linear leaves;
-`test` records the fits of as many test rows as training rows; `predict` times
-one kept draw's prediction, not a sweep; `single` is `storage = "single"`.
+predictors unless the name says otherwise.
+
+- `numeric` is the plain case; `missing5`, `factor10`, `factor80` and
+  `sparse5` change the predictors.
+- `weighted`, `probit`, `logistic`, `ordinal`, `nbinom` and `multinomial`
+  change the response.
+- `variance1`, `variance75` and `variance200` put that many mean trees beside
+  40 variance trees, whatever `trees=` says.
+- `linear1` and `linear3` have linear leaves.
+- `test` records the fits of as many test rows as training rows; `predict`
+  times one kept draw's prediction, not a sweep.
+- `single` is `storage = "single"`.
+
+These are timed only when `cells=` names them, by the change that touches
+their code: `testFactor10` and `predictFactor10`, with factor predictors;
+`testThin10`, with `n.thin = 10`; `numeric100`, 100 predictors, meant for 200
+rows; `setPredictorLinear1`, one `setPredictor` call on a sampler with linear
+leaves; `forests`, two forests, one with a basis; and `gp1`, Gaussian-process
+leaves, which are fitted as constant where they hold more than 256 rows, so
+time it at 200.
 
 Each round starts one process a library, on data and seeds the round alone
 sets, and the library that goes first alternates. A process warms up, then
 times three blocks of sweeps and keeps the median. A block is about half a
 second of the round's first library, and as many sweeps of the other.
 
-- `A.ms`, `B.ms`: ms a sweep, the fastest round on x86 and the median round
-  elsewhere, as an arm64 laptop's fastest moves with its clock. `B.over.A` is
-  their ratio, and `A.numeric`, `B.numeric` each library's ratio to its own
-  `numeric` cell.
-- `low`, `high`: a 95 percent t interval on the mean of the rounds'
-  log(B/A), as a ratio. Read this, not the point: "no slower" is `high` below
-  1.02, "faster" is `high` below 0.98. If the bar lies inside the interval,
-  run the cell again with twice the rounds. Two copies of one library miss 1
-  in about one line of twenty. The point compares two single rounds and the
-  interval all of them, so the point can lie just outside it. Fewer than 3
-  rounds print no interval.
-- `digests`: whether both libraries' next draw after the timing is the same
-  to the last bit, in every round. A library timed against itself must agree;
-  `ROUNDS REPEAT` means that two rounds ran on the same data, a fault.
+**The rule.** `low` and `high` are a 95 percent t interval on the mean of the
+rounds' log(B/A), as a ratio, and `verdict` reads it against `bar=`: 1.02 for
+a case that must not lose, 0.98 for one the change is meant to speed up.
+
+- `pass`: `high` is below the bar. `fail`: `low` is at or above it.
+- `rerun`: the bar lies inside the interval, or there were fewer than 3
+  rounds. Run the line once more at `rounds=10` (18 on arm64); the script
+  prints the arguments. That run alone decides, by the same test: there is no
+  third run, and never the better of two.
+- `unsettled`: the second run straddles too. The line goes to the slice's
+  reviewer with both runs. About one line of the default grid is expected to
+  end here with an engine that did not change.
+- `not timed`: a library did not create the sampler; the words are under the
+  table. It is a refusal when A refuses, in round 1. Where only B fails, or
+  either fails later, it is printed as an error, and the rounds timed before
+  it are dropped.
+
+The exit status is 0 only when every line passes. Any other error, and a
+process that takes more than 30 minutes, stops the run with a message.
+
+The other columns:
+
+- `A.ms`, `B.ms`: ms a sweep, the fastest round on x86 and the median round on
+  arm64. `B.over.A` is their ratio, which can lie just outside the interval,
+  as it compares two single rounds. `A.numeric` and `B.numeric` are each
+  library's ratio to its own `numeric` cell.
+- `rounds`: the rounds behind the interval.
+- `digests`: whether both libraries' next draw after the timing is the same to
+  the last bit, in every round. For a change meant to leave the draws alone,
+  they should agree on arm64; on x86 they are read, not gated. A library timed
+  against itself must agree. `ROUNDS REPEAT` means that two rounds ran on the
+  same data, a fault of the script.
 - `load`: the 1-minute load average at the start and at the end. Time on an
   idle machine.
 
-A cell that a library cannot create is listed as refused, with the library's
-message, and is not timed. Any other error stops the run. `out=` writes each
-process's time as it comes, so that a run cut short is not lost.
+The header gives each library's path, how it was built and the md5 of its
+compiled code, and warns where the two are one library, hold the same compiled
+code or were not built the same way. `out=` writes each process's time as it
+comes, with its library and that md5, so that a run cut short is not lost.
 
     R_LIBS=/abs/lib Rscript benchmarks/R/bench-cells.R run numeric 5000 75 1 1
 
