@@ -5088,7 +5088,42 @@ Under dec-B993, dec-B979, dec-B980 and dec-B981, board item approximate-distribu
 35. [Builder] The limit is 2^16, not the 2^18 or so where the x87 instructions pass the bound: their error at 2^16 is at most 2^-52.2, 2.3 times inside it. The alternative was 2^17, 1.6 times inside.
 36. [Builder] The test's references for sin and cos end at 2^16 instead of 2^30, with 18 more of each in the last octave, where that error is largest, and tests/cpp pins the limit to the references' end. The alternative was to keep the references past the limit and leave them out on Windows.
 37. [Builder] test-math-library.R names every row that fails, with its value and error, where it named the worst. The alternative was a count beside the worst row.
-Gates at the rebased tip cfcd67805, on arm64 macOS, all passing: tests/cpp plain and under ASan and UBSan (676 checks, no diagnostic), the full suite once (50,353 assertions, 0 failures), the exact gates of exact-gates.yaml in quick (60 of 60 runs), the four snapshot files and the code-path pins on the reference build, the trio bitwise there (57, 19 and 11 of as many identical, none skipped), and the lint chain with verify-anchors; logs in scratch/apx-land-gates/logs/ (docs/plans/approximate-draws.md, Landing). Record: scratch/apx-fix2/ (its three reports, fix3/, fix4/), scratch/apx-fix2-review/, scratch/apx-fix3-review/, scratch/apx-land/ (conflicts.md, hashmap.txt), scratch/apx-land-review/, scratch/apx-land-gates/; docs/plans/approximate-draws.md, Landing. Marked: blank. See also: [dec-B993], [dec-B979], [dec-B980], [dec-B981], [dec-A617], [dec-A624]. [dec-A625]
+Gates at the rebased tip cfcd67805, on arm64 macOS, all passing: tests/cpp plain and under ASan and UBSan (676 checks, no diagnostic), the full suite once (50,353 assertions, 0 failures), the exact gates of exact-gates.yaml in quick (60 of 60 runs), the four snapshot files and the code-path pins on the reference build, the trio bitwise there (57, 19 and 11 of as many identical, none skipped), and the lint chain with verify-anchors; logs in scratch/apx-land-gates/logs/ (docs/plans/approximate-draws.md, Landing). Record: scratch/apx-fix2/ (its three reports, fix3/, fix4/), scratch/apx-fix2-review/, scratch/apx-fix3-review/, scratch/apx-land/ (conflicts.md, hashmap.txt), scratch/apx-land-review/, scratch/apx-land-gates/; docs/plans/approximate-draws.md, Landing. Marked: calls 2, 3, 5, 6, 7, 8, 12, 15, 23 and 28 kept, not flagged by either lens (dec-B871), 2026-12-21; call 24 rejected by the maintainer, 2026-12-21 ("(c) but simpler, more natural language.", dec-B995), reworked by call 29; calls 29 to 35 kept, not flagged by either lens (dec-B871), 2026-12-21; the rest not calls (dec-B893), 2026-12-21. See also: [dec-B993], [dec-B979], [dec-B980], [dec-B981], [dec-A617], [dec-A624]. [dec-A625]
+
+**The session of 2026-12-21, its wind-down and close: the orchestrator's calls on the timing, the two landings and pull request 110**
+Calls made without the maintainer after dec-A624, each with its alternative. The agents' own calls are recorded when their work lands: the approximate-draws landing's in dec-A625 on its branch (calls 1 to 28, the x86 test fix the last), the single-precision texts builder's (Apple silicon named in dbartsControl.Rd, "at a million", "smaller with one chain") with that landing's A entry, the engine plan amendment's C23 to C27 with the plan.
+1. [Orchestrator] The laptop's four-chain timing was stopped in its extra rounds (10 to 18) at 08:56 PST, and its table built from rounds 1 to 9: the rerun rule (a control off by more than 2 percent) could not settle, since the arm64 form's real speedup moved the control. The alternative was to let the rounds run to the rule's end.
+2. [Orchestrator] Approximate-draws' exact part lands first and single precision rebases over it. The alternative was single precision first.
+3. [Orchestrator] The test-row leaf map's memory (dec-B990) is left out of the help, as the training map's is. The alternative was to state it in the help.
+4. [Orchestrator] The rebase reviewer's nit (four `rescaleTrees =true` in tests/cpp/test_pgrows.cpp without a space) was left for /follow-ups rather than another push and CI round. The alternative was to fix it before the push.
+5. [Orchestrator] Pull request 110 failing test-sweep-check.R on every x86 job: the merge wait was stopped and the cause sought on dbarts-x86; once a seed survey showed main as fragile as the branch, the agent was told to make each case stop on every seed rather than reproduce CI's exact state. The alternative was to reproduce CI's trajectory first.
+6. [Orchestrator] The maintainer's wondering whether the move probabilities can be learned, or the change move shown unneeded, from the data went into the speed-peer-analysis board item as a candidate, not a ruling or an item of its own. The alternative was a board item of its own.
+7. [Orchestrator] At the close ("before you start any more work"), the x86 fix was left unpushed on approximate-draws-s3 (79f325e89), pull request 110 open at d2a7c6c55, and the single-precision landing not started; the maintainer was told and offered the push. The alternative was to push so CI ran during the upgrade.
+8. [Orchestrator, at /follow-ups] A fit whose rule_gibbs share would act only on linear or Gaussian-process leaves, or on the variance forest through the fit's own share, is to refuse it, as varianceForest()'s own share is refused (refuseVarianceRuleGibbs), in the next batched R-surface slice before 1.0-0 (board engine-gap-questions). The alternative was a help sentence saying the move does nothing there.
+Record: scratch/close-out-2026-12-21b/follow-ups/; scratch/fp32-timing/, scratch/apx-land-review/, scratch/apx-x86-fix/, scratch/engine-plan-amend/; board vdorie/1. Marked: call 3 rejected by the maintainer, 2026-12-21 ("(b) is fine", dec-B994): the map's slice updates the help's Memory section; the rest not calls (dec-B893), 2026-12-21; call 8 ratified by the maintainer, 2026-12-21 ("(a), but should the move work there? If so, we should extend it. We can error while it is built.", dec-B1001). [dec-A626]
+
+**bartCause's and stan4bart's offsets: the calls made building them**
+The work of dec-B976 and dec-B977 in the consumers, landed 2026-12-21 (stan4bart 1dad105, pull request 30; bartCause bb8c358, pull request 33).
+1. [Builder] `bartc` takes the outcome's offset as `offset` through `...`, documented under its own section. The alternative was a formal argument.
+2. [Builder] An offset that names the treatment (`2 * z`) is read at each treatment and adds to the effect, in `bartc` and `bcf`, as dec-B900 has it for stan4bart; it is refused where the treatment is a factor, an expression or not in a data frame. The alternative was to refuse it everywhere.
+3. [Builder] Refused before any fit: a missing or infinite offset, a wrong length, a matrix or list, and `offset.test`. The list refusal reaches the hurdle's `list(zero = , positive = )`. The alternative was to pass such forms on to dbarts.
+4. [Builder] `predict(type = "p.score", offset = )` warns that the offset is not used. The alternative was an error.
+5. [Orchestrator] `predict` on new rows refuses a glm or glmer propensity model's plain-vector offset, a column or an expression being read on the new rows. The alternative was base R's reuse of the training vector.
+6. [Orchestrator] `bcf`'s default `sd.control` is taken from the response less its offset, and `bcf` stops, naming `offset` and `sd.control`, where that does not vary. Only a continuous `bcf` fit with an offset and no `sd.control` moves; `bcf` was never released. The alternative was the response.
+7. [Builder] A wrapped call whose offset names the treatment is refused where the first build lost the offset's effect without a word, names being compared as written. The alternative was to resolve the wrapper's arguments (board bartcause-wrapped-offset-calls).
+8. [Builder] An `offset()` term inside `confounders` or `parametric` was left reaching both models. The alternative was the response model only.
+9. [Builder] stan4bart's `predict(offset = )` is one number or one per row; other lengths, which were recycled, and an array of rows by samples by chains, which 0.0-13 took without documenting it, are refused. The alternative was to check a matrix's row count only.
+Record: scratch/consumer-offsets/, scratch/consumer-offsets-review/, scratch/close-out-2026-12-21c/. Marked: call 1 rejected by the maintainer, 2026-12-21 (dec-B997); calls 2, 4, 6 and 7 kept, not flagged by either lens (dec-B871), 2026-12-21; call 3 ratified by the maintainer, 2026-12-21, but for the hurdle's list (dec-B998); call 5 ratified by the maintainer, 2026-12-21 (dec-B999); call 8 rejected by the maintainer, 2026-12-21 (dec-B996); call 9 ratified by the maintainer, 2026-12-21 (dec-B1002). [dec-A627]
+
+**Survival fits take a sparse matrix and multinomial fits take `subset`: the calls made building them**
+On branch survival-multinomial-gaps (e027e07aa, reviewed, not yet on main), under dec-B985.
+1. [Builder] A factor's category with no row left after `subset` stays a category of a multinomial fit, as in `dbarts()` and base R's factor subsetting. The alternative was to drop it with a warning, as nnet::multinom does.
+2. [Builder] A text response differs by interface: a formula drops the absent category, a matrix keeps it, `?bart` saying so. The alternative was one rule.
+3. [Builder] Two-column binomial counts beside a sparse matrix fit, from admitting `dgCMatrix`; equal to the sparse data frame. The alternative was to keep refusing.
+4. [Orchestrator] A sparse matrix with a multinomial response is refused with a message of its own, "give a dense matrix or a data frame with dense columns", under `family = "auto"` too. The alternative was the hurdle's wording.
+5. [Builder] `subset` beside a data object is ignored with the usual warning, as for other families. The alternative was a refusal.
+6. [Builder] Row names in `subset` on the matrix interface stay refused in every family. The alternative was to accept them, as a formula does.
+Record: scratch/s1a-survival-multinomial/, scratch/s1a-review/, scratch/close-out-2026-12-21c/. Marked: call 1 ratified and call 2 rejected by the maintainer, 2026-12-21 ("(b)", dec-B1000); calls 3 to 6 kept, not flagged by either lens (dec-B871), 2026-12-21. [dec-A628]
 
 ## B. Decisions with maintainer evidence
 
@@ -9839,6 +9874,96 @@ The branch approximate-draws-s3 (102 commits, tip 61c29579a; main has moved 138 
 The rule: (a). The exact part is rebased onto main, re-gated where the rebase touched, recorded and landed through a pull request; S4, S5 and the defaults study continue on a fresh branch from main, still before 1.0-0 (dec-B592). The alternative was (b). The cost is the rebase now and a second landing for the approximate sampler. Not built (the landing is in flight).
 See also: [dec-B494], [dec-B592], [dec-B989], [dec-A561].
 Record: board item 348630164; scratch/apx-land/; docs/plans/approximate-draws.md. Marked: ruled by the maintainer, 2026-12-21. [dec-B993]
+
+**When the stored test-row leaf map lands, its slice updates the help's Memory section with the map's cost**
+The orchestrator had called (the session of 2026-12-21's entry, call 3) that the stored test-row leaf map of dec-B990 is left out of the
+help, as the training rows' map was taken to be; the plan's S4b recommends the same. The premise was wrong: ?dbarts-package's Memory
+section prices the training map ("Two arrays of 4 bytes per observation per tree per chain dominate what the sampler itself holds") and a
+test set ("2 bytes per test cell, plus 16 bytes per test row per chain"), and calls everything else a rounding error. The map adds 4 bytes
+per test row per tree per chain, 800 bytes at 200 trees, about 50 times the stated figure; at 100,000 test rows, 200 trees and 4 chains,
+320 MB beside about 660 MB for the sampler. 0.9-34 had no map. No peer (ranger, randomForest, bartMachine, BART, lm, glm) states memory
+in bytes. Shown: (a) the help unchanged when the map lands; (b) the map's slice updates the Memory section, recommended; (c) as (b) with a
+pointer in bart's x.test item; (d) an argument that drops the map.
+The maintainer, 2026-12-21: "(b) is fine"
+The rule: when the map lands, its slice (S4b of docs/plans/engine-abstractions.md) updates ?dbarts-package's Memory section: the test-set
+sentence gives the map's rate (for example "A test set costs its own store, 2 bytes per test cell, plus 4 bytes per test row per tree per
+chain, since each chain keeps each test row's leaf in each tree."; the 16 bytes become 8 where S4b removes the per-tree test buffer), and
+the opening sentence counts the test rows' map beside the two training arrays. The alternative was (a). The cost is two sentences and one
+item on S4b's list. Not built. Revises call 3 of the session of 2026-12-21's entry.
+See also: [dec-B990].
+Record: scratch/close-out-2026-12-21b/ (calls.md, check/C10.md, rulings.md); board item test-row-leaf-map; branch
+engine-abstractions-plan. Marked: ruled by the maintainer, 2026-12-21. [dec-B994]
+
+**The help on fresh latent draws says when the rescaling move runs, in plain words, and ?dbartsControl's rescaleTrees item names every fit it does not reach**
+The help's paragraph on what fresh latent draws after a change cost (man/dbartsSampler-class.Rd on approximate-draws-s3) says a logistic or
+binomial sampler draws every row fresh on about one sweep in four, when it rescales its trees and leaf scale together, "by default, but not
+when rescaleTrees is FALSE in dbartsControl or the leaf scale is held fixed" (dec-A625 call 24). A premise check (one timing run, binomial,
+3,000 trials, 5 trees; probes on the reference build at 03267df65) found the move also skips a k prior of infinite scale, chi(1.25, Inf),
+0.9-34's binary default form and what the quoted-k refusal tells users to write, and linear, Gaussian-process and monotone leaves, which
+?dbartsControl's rescaleTrees item also leaves out, on main as on the branch; for those fits fresh draws cost about 17 times as long, not
+the help's 3.2 to 3.8. Who meets it: only code that changes a sampler between sweeps at more than about 200 trials a row. Shown: (a) as
+built; (b) one clause for the infinite-scale prior; (c) say when the move runs, that otherwise the cost is near the per-draw figure, and
+complete ?dbartsControl's item, recommended; (d) point to one complete list under rescaleTrees.
+The maintainer, 2026-12-21: "(c) but simpler, more natural language."
+The rule: the paragraph says plainly when the move runs (constant leaves, k drawn under a prior of finite scale, rescaleTrees on) and that
+otherwise the cost is near the per-draw figure, in simpler, more natural language than the recommended wording; ?dbartsControl's
+rescaleTrees item adds linear, Gaussian-process and monotone leaves to the fits the move does not reach. The alternative was (a). The cost
+is a few sentences in two pages. Built (c7fa2f7ac, dec-A625 call 29). Revises call 24 of dec-A625.
+See also: [dec-B962], [dec-B981], [dec-B920], [dec-A625].
+Record: scratch/close-out-2026-12-21b/ (calls.md, check/C8.md, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B995]
+
+**`bartc` refuses an `offset()` term in `confounders` or `parametric`**
+Such a term reaches the outcome's and the treatment's model alike (dec-A627 call 8). In one simulated data set of 300 rows the propensity scores' error went from 0.11 to 0.36; 1.0-10 ignored the term with BART scores and gave it to the treatment model alone with glm scores. Shown: (a) as built, both models; (b) the outcome's only, first recommended; (c) refuse it, naming the ways to give each model an offset.
+The maintainer, 2026-12-21: "If it is in confounders, isn't it ambiguous what the user means?" By its place it means both models, by what an offset is the outcome's; the recommendation changed to (c).
+The maintainer, 2026-12-21: "(c), but is there a good way to specify a response or treatment offset?"
+The rule: the term stops, naming `offset.rsp` and `offset.trt` (dec-B997). The alternative was (b). The cost is an error for a formula an `lm` user writes naturally. Not built. Revises call 8 of dec-A627. `parametric` was named in the recommendation he answered.
+See also: [dec-B154], [dec-B997], [dec-A627].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B996]
+
+**`bartc` takes each model's offset by a named argument, `offset.rsp` and `offset.trt`; plain `offset` stops and names both**
+The outcome's offset went through `...` as `offset` and the treatment's through `args.trt` (dec-A627 call 1), neither in the usage line. Shown: (a) as built; (b) a formal `offset` for the outcome's, as in `lm`; (c) formals `offset.rsp` and `offset.trt`, in the pattern of `method.rsp`, `args.trt` and `weights.rsp`, recommended.
+The maintainer, 2026-12-21: "(c). I assume that weights and subset make more sense to apply to both models, right? Do they neee d separate arguments?"
+Answered: `subset` is one set of rows for both; `weights`, the population's, weight the averages and a glm treatment model, and `weights.rsp` the outcome fit (dec-B718); neither needs another argument.
+The rule: as (c), with no position moved. The alternative was (b). The cost is one error for a user of `lm`'s spelling; neither spelling was released for the outcome. `bcf`, with one model, keeps `offset`. Not built. Revises call 1 of dec-A627.
+See also: [dec-B718], [dec-B996], [dec-A627].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B997]
+
+**`args.rsp = list(offset = )` takes what the outcome's fitting function takes, a hurdle's `list(zero = , positive = )` included**
+`bartc` refused the list that `dbarts::bart` takes for a hurdle fit (dec-A627 call 3), also inside `args.rsp`. Shown: (a) keep refusing with a clearer message, first recommended; (b) take the list.
+The maintainer, 2026-12-21: "Isn't this why we have a mechanism to pass arguments on to the fitting functions?" The reply proposed: `offset.rsp` takes one number or one per row, a hurdle's going to the positive part; `args.rsp = list(offset = )` takes the list, given to the rows of both treatments too; a list given to `offset.rsp` stops and names `args.rsp`; built before bartCause's next release.
+The maintainer, 2026-12-21: "OK, do that."
+The rule: as proposed. The alternative was (a). The cost is about 60 to 100 lines and tests: `bartc` fits from a data object, which holds no two-part offset. Not built. Revises call 3 of dec-A627.
+See also: [dec-B587], [dec-B997], [dec-A627].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B998]
+
+**`bartc`'s `predict` stops where a glm propensity model's offset was a plain vector and the rows are new**
+The offset is looked up by name in the new data; a vector that is not a column of it holds the training rows' values only. `predict.glm` and bartCause 1.0-10 reuse it: 60 scores for 20 new rows, without a warning, where a missing predictor or formula offset warns. Shown: (a) as built, stop, recommended; (b) base R's reuse; (c) reuse with a warning.
+The maintainer, 2026-12-21: "Why stop, does it make sense? Why not mimic base R?", and after the reply: "Ok, do (a)"
+The rule: as (a), glmer included. The alternative was (b). The cost is an error where the new rows are the training rows in order, which `fitted()` covers. Built. Confirms call 5 of dec-A627.
+See also: [dec-B976], [dec-A627].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B999]
+
+**In a multinomial fit `subset = keep` gives the fit of the rows kept, passed alone: a factor brings its levels, text only its values**
+A factor keeps a category no kept row has on every interface; text dropped it on a formula and kept it on `bart(x, y, subset = )` (dec-A628 calls 1 and 2), and `family = "auto"` judged the text before the subset. 0.9-34 had no multinomial family. Shown: (a) as built; (b) the one rule, recommended; (c) drop empty categories everywhere with a warning, as nnet::multinom does.
+The maintainer, 2026-12-21: "(b)"
+The rule: as (b), "auto" included, with a help sentence that `droplevels(d[keep, ])` leaves the category out. The alternative was (c). The cost is about 20 lines of R, on the branch before it lands. Not built. Confirms call 1 and revises call 2 of dec-A628.
+See also: [dec-B602], [dec-B710], [dec-B934], [dec-A628].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1000]
+
+**A `rule_gibbs` share that nothing in the fit can use is refused, until the move is extended to linear and variance leaves**
+The move draws a rule by scoring every candidate, and is a silent no-op on linear and Gaussian-process leaves and on the variance forest (dec-A626 call 8); the draws are right and the share is lost. It is new since 0.9-34 and off by default (dec-B96). Shown: (a) stop only where no forest can use the share, recommended; (b) a help sentence; (c) stop wherever any forest cannot.
+The maintainer, 2026-12-21: "(a), but should the move work there? If so, we should extend it. We can error while it is built."
+Answered from the code and the algebra, nothing built or timed: linear leaves yes, their score coming from additive sums with a small solve for each candidate; the variance forest yes, its marginal being closed form in a count and a sum of squares; Gaussian-process leaves not in practice, two full fits for each candidate.
+The rule: as (a), at creation, `$setControl` and `$setForest`; a constant-leaf mean forest beside a variance forest still fits, the help saying that the variance trees do not use the share; the move is extended to linear leaves and the variance forest, the refusal lifted for each as it is built. The alternative was (b). The cost is about 20 lines of R now; the extension is not sized. Not built. Confirms call 8 of dec-A626.
+See also: [dec-B96], [dec-B477], [dec-B697], [dec-A626].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1001]
+
+**stan4bart's `predict` takes an offset of one number or one per row, and no longer an array with a value for each draw**
+0.0-13 added an array of rows by samples by chains draw by draw, which its help did not mention; a matrix stopped with "non-conformable arrays". Shown: (a) as built, with a NEWS sentence on the array, recommended; (b) a rows by draws matrix, in dbarts too; (c) let the array through again.
+The maintainer, 2026-12-21: "(a). Frankly, that sounds like a bug."
+The rule: as (a). The alternative was (b). The cost is an error for an undocumented call. Built, but for the NEWS sentence. Confirms call 9 of dec-A627.
+See also: [dec-B976], [dec-A627].
+Record: scratch/close-out-2026-12-21c/ (calls.md, check/, rulings.md). Marked: ruled by the maintainer, 2026-12-21. [dec-B1002]
 
 ## C. Agent-made decisions with no identified cost
 
