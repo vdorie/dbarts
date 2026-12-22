@@ -129,6 +129,21 @@ for (rows in list(rep(0, n), replace(rep(0, n), 25L, 1))) {
   expect_identical(said(made(few$value))$said, character())
 }
 
+# a linear leaf or a numeric forest reads every row as well, and new() warns
+# once more for its numbers
+one <- replace(rep(0, n), 25L, 1)
+for (arguments in list(
+  list(leaf.prior = dbartsPriors$linear("x2")),
+  list(
+    forests = list(dbartsForests$forest(), dbartsForests$forest(basis = dose))
+  )
+)) {
+  data <- dbartsData(x, y)
+  few <- said(do.call(specOf, c(list(data, active = one), arguments)))
+  expect_identical(length(few$said), 1L)
+  expect_identical(length(said(made(few$value))$said), 1L)
+}
+
 # --- families with no residual scale, and aft -----------------------------------
 z <- as.numeric(x[, 2L] + rnorm(n) > 0.5)
 counts <- rpois(n, 2 + 3 * x[, 1L])

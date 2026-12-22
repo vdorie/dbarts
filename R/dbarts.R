@@ -4009,8 +4009,8 @@ dbartsSampler <- setRefClass(
       # only after the engine had been built
       if ("active" %in% dotNames(...)) {
         stop(
-          "new() does not take 'active'; give the switched-off rows to ",
-          "dbartsSpec(active = )",
+          "new() does not take 'active'. Pass the 0/1 mask to ",
+          "dbartsSpec(active = ) instead.",
           call. = FALSE
         )
       }
