@@ -2,7 +2,7 @@
 
 The per-observation data augmentation a non-gaussian
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-runs inside each sweep, callable from R against R's own random number
+runs inside each sweep, callable from R under R's own random number
 stream. `dbartsDrawLatents` draws the augmentation variable at a
 supplied fit - the quantity
 [`getLatents`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
@@ -45,7 +45,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 
   A numeric vector of length \\n\\ of drawn latents, as
   `dbartsDrawLatents` returns; positive for `"logistic"` and `"nbinom"`,
-  whose latents are precisions.
+  whose latents are precisions, or 0 at a row of weight 0.
 
 - y:
 
@@ -58,9 +58,12 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 
 - weights:
 
-  `"logistic"` only, refused by name elsewhere: observation counts,
-  positive whole numbers no larger than \\10^6\\, each entering as the
-  sum of that many independent \\PG(1, \psi)\\ draws.
+  `"logistic"` only, refused by name elsewhere: observation counts, not
+  negative and no larger than \\10^6\\. They may be fractional, as a
+  logistic sampler's may: a row of weight \\w\\ draws its latent from
+  \\PG(w, \psi)\\. A weight of 0 takes the row out. `dbartsDrawLatents`
+  gives it a latent of 0 and uses no random number for it.
+  `dbartsWorkingResponse` gives it minus its offset, or 0 without one.
 
 - offset:
 
@@ -116,9 +119,14 @@ the composition defect these functions exist to prevent.
 **Random numbers.** The draws come from R's own stream, through a
 generator created and destroyed within the call:
 [`set.seed`](https://rdrr.io/r/base/Random.html) reproduces them, they
-advance the stream, and they compose with any other R draw. They never
-touch a sampler's chain generator, which is seeded separately and never
-advances R's stream. That stream is *not* thread safe, so these
+advance the stream, and they compose with any other R draw. `"logistic"`
+and `"nbinom"` take one number from the stream, whatever its
+[`RNGkind`](https://rdrr.io/r/base/Random.html), as the seed of a
+generator of their own, and draw each latent as a sampler draws one
+afresh. In rare cases rounding error leaves such a draw undecided; it is
+then made again, and a warning gives the number of these. The draws
+never touch a sampler's chain generator, which is seeded separately and
+never advances R's stream. That stream is *not* thread safe, so these
 functions must not be called from a worker thread; call them on the main
 thread and hand the result to the workers.
 
@@ -131,7 +139,7 @@ matching what
 [`getLatents`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
 reports for that family. For `"logistic"` and `"nbinom"`, a row whose
 Polya-Gamma log-odds is not finite, as when `fit + offset` overflows,
-gets a latent of `NaN`.
+gets a latent of `NaN`, or 0 where its weight is 0.
 
 ## See also
 
@@ -159,5 +167,5 @@ head(dbartsWorkingResponse("probit", latent = z, y = y, offset = o))
 # latent shifted
 w <- dbartsDrawLatents("logistic", fit = f, y = y, offset = o)
 head(dbartsWorkingResponse("logistic", latent = w, y = y, offset = o))
-#> [1]  3.238115 -4.067323 -7.838172  2.316351  4.837544 -2.638638
+#> [1]   4.132509  -2.049065  -4.004220   5.259748   1.544154 -10.507352
 ```

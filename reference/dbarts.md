@@ -142,18 +142,19 @@ dbarts(
   gaussian or Student-t fit's response transform is taken over the rows
   of positive weight (an `"aft"` fit takes no weights, so every row is
   in when it is created). A `"logistic"`, `"nbinom"` or `"multinomial"`
-  model differs again: it treats them as observation counts and so
-  requires non-negative whole numbers, a count of 0 leaving the row out
-  of the likelihood as on every family (its Polya-Gamma latent for a
-  count \\w\\ is a sum of \\w\\ unit draws, so a sweep's time grows with
-  the total count, and a count times the row's trials, \\y + r\\ or row
-  total above \\10^6\\ is refused); an `"nbinom"` exposure belongs in
-  the offset, not in a weight. A weight of 0 takes an observation out of
-  the likelihood and out of the residual degrees of freedom but not out
-  of the design: the row still occupies a leaf, which the trees may
-  split around, and still receives a fitted value, so the fit is close
-  to the fit on the remaining rows without being that fit (see the
-  `weights` item of
+  model differs again: it treats them as observation counts, a count of
+  0 leaving the row out of the likelihood as on every family, and
+  requires whole numbers except under `"logistic"`, where a fractional
+  count raises the row's likelihood to that power (its Polya-Gamma
+  latent for a count \\w\\ takes about \\w\\ unit draws, so a sweep's
+  time grows with the total count, and a count times the row's trials,
+  \\y + r\\ or row total above \\10^6\\ is refused); an `"nbinom"`
+  exposure belongs in the offset, not in a weight. A weight of 0 takes
+  an observation out of the likelihood and out of the residual degrees
+  of freedom but not out of the design: the row still occupies a leaf,
+  which the trees may split around, and still receives a fitted value,
+  so the fit is close to the fit on the remaining rows without being
+  that fit (see the `weights` item of
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
   `subset` drops rows). A row of weight 0 takes no part in the
   response's scale, which the leaf prior is stated against, in the
@@ -971,7 +972,8 @@ dbarts(
   |----|----|----|----|
   | **family** | **NULL reads** | **`"precision"`** | **`"frequency"`** |
   | gaussian, `student`, a variance forest | precision | taken, real \\w \ge 0\\ | taken, real \\w \ge 0\\ |
-  | logistic, hazard.logistic, nbinom, multinomial | frequency, counts | refused | whole \\w \ge 0\\ |
+  | logistic, hazard.logistic | frequency, counts | refused | real \\w \ge 0\\ |
+  | nbinom, multinomial | frequency, counts | refused | whole \\w \ge 0\\ |
   | probit, hazard, hazard.probit, ordinal | frequency, membership | refused | 0 and 1 only |
   | aft | precision, no weights | no weights | refused |
 

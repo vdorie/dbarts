@@ -330,26 +330,27 @@ nobs(object, ...)
   absent; the same holds for `family = "ordinal"`. A
   `family = "logistic"`, `"nbinom"` or `"multinomial"` fit reads its
   weights as observation counts, a row of weight \\w\\ standing for
-  \\w\\ copies of itself, and requires non-negative whole numbers, a
-  count of 0 leaving the row out of the likelihood; as a sweep's time
-  grows with the total count, a weight times the row's trials
-  (logistic), times \\y + r\\ (nbinom) or times the row total
-  (multinomial) is refused above \\10^6\\. An nbinom fit's 0/1 weights
-  are membership as a probit fit's are, and its leaf prior's center, the
-  log of the total count over the total exposure, counts each row its
-  weight's number of times; an exposure belongs in the offset, not in a
-  weight. A training row's `"ppd"` draw is one observation like the row,
-  whatever its weight: under precision at sd \\\sigma / \sqrt{w}\\,
-  under frequency at sd \\\sigma\\, one 0/1 draw on a binary fit, one
-  count on an nbinom fit, one category on an ordinal fit or a
-  multinomial fit to categories, and a count vector at the row's trials
-  on a multinomial fit to count rows; `predict`'s weights draw more
-  (below). A row at weight 0 has `NA` `"ppd"` draws on every family and
-  in every route: a training row (`extract`, `fitted(type = "ppd")`), a
-  row of the test sample whose test weight is 0, and, on a gaussian,
-  Student-t or aft fit, a row given `weights` of 0 to `predict`; an
-  `aft` fit takes no case weights at fit time, so only
-  `predict(weights = )` reaches a weight of 0 on it, with the same
+  \\w\\ copies of itself, a count of 0 leaving the row out of the
+  likelihood; a logistic count may be fractional, which raises the row's
+  likelihood to that power, while nbinom and multinomial counts must be
+  whole numbers; as a sweep's time grows with the total count, a weight
+  times the row's trials (logistic), times \\y + r\\ (nbinom) or times
+  the row total (multinomial) is refused above \\10^6\\. An nbinom fit's
+  0/1 weights are membership as a probit fit's are, and its leaf prior's
+  center, the log of the total count over the total exposure, counts
+  each row its weight's number of times; an exposure belongs in the
+  offset, not in a weight. A training row's `"ppd"` draw is one
+  observation like the row, whatever its weight: under precision at sd
+  \\\sigma / \sqrt{w}\\, under frequency at sd \\\sigma\\, one 0/1 draw
+  on a binary fit, one count on an nbinom fit, one category on an
+  ordinal fit or a multinomial fit to categories, and a count vector at
+  the row's trials on a multinomial fit to count rows; `predict`'s
+  weights draw more (below). A row at weight 0 has `NA` `"ppd"` draws on
+  every family and in every route: a training row (`extract`,
+  `fitted(type = "ppd")`), a row of the test sample whose test weight is
+  0, and, on a gaussian, Student-t or aft fit, a row given `weights` of
+  0 to `predict`; an `aft` fit takes no case weights at fit time, so
+  only `predict(weights = )` reaches a weight of 0 on it, with the same
   result. A credible band (`ci.level`) over such a row is `NA` in all
   three columns. A weight of 0 holds a row out of the fit, and under
   precision gives it no noise scale, \\\sigma / \sqrt{w}\\, as
@@ -921,10 +922,10 @@ nobs(object, ...)
   [`dbartsFamilies`](https://vdorie.github.io/dbarts/reference/dbartsFamilies.md)).
   Offsets are on the link scale and replicate per subject; `weights`
   replicate and then follow the chosen binary family's policy (probit
-  takes 0 and 1 only, logistic requires whole-number counts); a subject
-  at weight 0 is expanded on that grid, its time in the interval it
-  falls in, and one past the last period is at risk in every period with
-  no event. A `Surv` response requires the family to be requested
+  takes 0 and 1 only, logistic takes counts, whole or not); a subject at
+  weight 0 is expanded on that grid, its time in the interval it falls
+  in, and one past the last period is at risk in every period with no
+  event. A `Surv` response requires the family to be requested
   explicitly (`family = "auto"` selects `"aft"`), on either interface -
   a `Surv` left-hand side on `formula` works too, and both interfaces
   honor `subset` (applied before the person-period expansion). A hazard
@@ -1058,7 +1059,8 @@ nobs(object, ...)
   |----|----|----|----|
   | **family** | **NULL reads** | **`"precision"`** | **`"frequency"`** |
   | gaussian, `student`, a variance forest | precision | taken, real \\w \ge 0\\ | taken, real \\w \ge 0\\ |
-  | logistic, hazard.logistic, nbinom, multinomial | frequency, counts | refused | whole \\w \ge 0\\ |
+  | logistic, hazard.logistic | frequency, counts | refused | real \\w \ge 0\\ |
+  | nbinom, multinomial | frequency, counts | refused | whole \\w \ge 0\\ |
   | probit, hazard, hazard.probit, ordinal | frequency, membership | refused | 0 and 1 only |
   | hurdle.lognormal | frequency, membership | refused | 0 and 1 only |
   | aft | precision, no weights | no weights | refused |
@@ -2704,14 +2706,14 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001544
+#> total seconds in loop: 0.001269
 #> 
 #> Tree sizes, last iteration:
-#> [1] 3 3 3 4 3 2 2 4 2 1 2 4 4 2 3 3 3 3 
-#> 2 4 
+#> [1] 2 2 3 3 2 2 2 2 2 2 2 3 3 1 1 2 3 3 
+#> 2 3 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 21) (2: 16) 
+#> (1: 13) (2: 12) 
 #> DONE BART
 #> 
 
@@ -2741,7 +2743,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000761
+#> total seconds in loop: 0.000629
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2776,7 +2778,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001122
+#> total seconds in loop: 0.000902
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2830,7 +2832,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001732
+#> total seconds in loop: 0.001303
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

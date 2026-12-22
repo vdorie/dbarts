@@ -30,7 +30,7 @@ dbartsControl(
         birth_death = 0.6, swap = 0, change = 0.4, perturb = 0,
         rule_gibbs = 0, birth = 0.5),
     n.perturb.cuts = 1L,
-    seed = NULL, updateState = TRUE, ...)
+    seed = NULL, updateState = TRUE, freshLatentsAfterChange = TRUE, ...)
 ```
 
 ## Arguments
@@ -165,7 +165,9 @@ dbartsControl(
   [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) takes
   no such argument. A fit the step does not reach ignores this setting
   without a message, as `treeShift` does: gaussian and other responses,
-  a held `k`, and a logistic fit whose `k` prior has an infinite scale.
+  a held `k`, a fit with linear, Gaussian-process or monotone leaves,
+  and a fit under the logistic link whose `k` prior has an infinite
+  scale.
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed value between runs, taking effect from the next
   iteration.
@@ -489,6 +491,24 @@ dbartsControl(
   undo a `setWeights` or other mutation (see
   [dbarts-embedding](https://vdorie.github.io/dbarts/reference/dbarts-embedding.md)).
 
+- freshLatentsAfterChange:
+
+  Logical, for a `logistic`, `binomial` or `nbinom`
+  [sampler](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+  that your own code changes between sweeps. With `TRUE`, once such a
+  change reaches any row, every later sweep draws all the latents fresh.
+  With `FALSE`, only the rows a change reached are drawn fresh. The
+  other rows are drawn by a step from their last latents, which is
+  faster at large shapes. If nothing your code draws depends on the
+  latents, you can safely turn this off. If something does, see
+  ‘Changing data between sweeps’ in
+  [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+  before you do. That section also gives what the fresh draws cost and
+  the order your updates must come in. A fit that nothing changes
+  between sweeps, such as one from
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md), draws the
+  same either way.
+
 ## Engine limits
 
 Nine fixed values decide what the engine will represent and where it
@@ -635,6 +655,9 @@ control
 #> Slot "updateState":
 #> [1] FALSE
 #> 
+#> Slot "freshLatentsAfterChange":
+#> [1] TRUE
+#> 
 #> Slot "call":
 #> `NA`()
 #> 
@@ -645,5 +668,5 @@ y <- x[, 1L] - x[, 2L] + rnorm(n, 0, 0.2)
 sampler <- dbarts(y ~ x, control = control, n.trees = 25L)
 samples <- sampler$run()
 str(samples$train)
-#>  num [1:50, 1] 0.0124 -0.6906 0.3492 0.2187 -0.6906 ...
+#>  num [1:50, 1] 0.813341 -0.12176 0.60572 -0.54332 0.000992 ...
 ```

@@ -93,12 +93,24 @@
     <code>$setActiveRows</code>, <code>$setForestBasis</code>, <code>$setData</code>, <code>$setModel</code> and
     <code>$setState</code> store what they are given, and the next sweep draws the latents against the
     change.</p>
-<p>Two kinds of outer step are both exact under this order. One conditions on the latent: it
-    runs the sampler, reads <code>$getLatents()</code>, and draws its own quantity given those values.
-    The other integrates the latent out, scoring a proposal with the probit likelihood
-    <code>pnorm(f)</code> of the response, say, and then installing what it accepted; the next sweep
-    draws the latents under the accepted values, so the trees never fit a latent drawn before the
-    change. The order is also what makes a setter call and a restore undo each other exactly:
+<p>Your code can update its own unknowns in two ways that are exact with this sweep:</p><ul><li><p>Condition on the latents. Run the sampler, read <code>$getLatents()</code>, and draw your
+      own quantity given those values.</p></li>
+<li><p>Integrate the latents out. Score a proposal with the likelihood of the response,
+      <code>pnorm(f)</code> for <code>probit</code>, say, and then install what you accepted.</p></li>
+</ul><p>You may use both, but their order matters. If your code makes both kinds of update between two
+    runs, the updates that read the latents come first. After an update of the other kind,
+    <code>$getLatents()</code> returns old values until the next run. This holds for every family that
+    draws latents, <code>probit</code> included. An update that reads the latents while targeting the
+    conditional without them is not exact in any order.</p>
+<p>A <code>logistic</code>, <code>binomial</code> or <code>nbinom</code> sampler draws its latents at large shapes
+    by a faster step from their last values. Once it has been changed between sweeps, every sweep
+    from then on draws the latent of every row afresh, at any weight, whole or fractional. So the
+    trees never fit a latent drawn before a change. The fresh draws take longer, and
+    <code><a href="dbartsControl.html">dbartsControl</a>(freshLatentsAfterChange = FALSE)</code> turns them off. For their cost,
+    when it is safe to turn them off, and what happens to a row that leaves the likelihood and
+    comes back, see ‘Changing data between sweeps’ in
+    <code><a href="dbartsSampler-class.html">dbartsSampler</a></code>.</p>
+<p>That a sweep draws its latents first is also what makes a setter call and a restore undo each other exactly:
     <code>$setWeights</code> with the old weights and <code>$setState</code> with the stored state, in either
     order, leave the sampler continuing bit for bit as one that installed the stored state under the old weights would.</p>
 </div>
@@ -121,7 +133,9 @@
 <p><code>$getLatents()</code> returns the values the last sweep's trees were drawn from, so after a run
     it and <code>$getFitsWithoutOffset()</code> are a joint draw, the latent being the value the fit was
     drawn from. Between a setter and the next run it returns the values from before the setter
-    (<code>$setData</code> starts them as creation does, an ordinal or negative-binomial sampler from the kept cutpoints or shape, and an <code>aft</code> <code>$setResponse</code>
+    (<code>$setData</code> keeps a <code>logistic</code> or <code>nbinom</code> row's where the number of rows is
+    unchanged and otherwise starts them as creation does, an ordinal or negative-binomial sampler
+    from the kept cutpoints or shape, and an <code>aft</code> <code>$setResponse</code>
     leaves a censored row at its new bound), not values drawn against the change; the next sweep
     draws them afresh.</p>
 </div>
@@ -222,6 +236,41 @@
   <code><a href="samplePriorPredictive.html">samplePriorPredictive</a></code> for inspecting a prior before fitting.</p></div>
     </div>
 
+    <div class="section level2">
+    <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co">## a logistic model with a random intercept per group, at fractional</span></span></span>
+<span class="r-in"><span><span class="co">## weights: each iteration runs one sweep, then draws every group's</span></span></span>
+<span class="r-in"><span><span class="co">## intercept u from its normal conditional given the Polya-Gamma latents</span></span></span>
+<span class="r-in"><span><span class="co">## and the trees' fit, and installs it as the offset</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">0</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">120L</span></span></span>
+<span class="r-in"><span><span class="va">groups</span> <span class="op">&lt;-</span> <span class="fl">6L</span></span></span>
+<span class="r-in"><span><span class="va">tau</span> <span class="op">&lt;-</span> <span class="fl">1</span></span></span>
+<span class="r-in"><span><span class="va">g</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">groups</span><span class="op">)</span>, length.out <span class="op">=</span> <span class="va">n</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">x</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">2L</span><span class="op">)</span>, <span class="va">n</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Binomial.html" class="external-link">rbinom</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">1L</span>, <span class="fu"><a href="https://rdrr.io/r/stats/Logistic.html" class="external-link">plogis</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">1L</span><span class="op">]</span> <span class="op">-</span> <span class="fl">1</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">groups</span>, <span class="fl">0</span>, <span class="va">tau</span><span class="op">)</span><span class="op">[</span><span class="va">g</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">w</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">0.2</span>, <span class="fl">0.8</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">kappa</span> <span class="op">&lt;-</span> <span class="va">w</span> <span class="op">*</span> <span class="op">(</span><span class="va">y</span> <span class="op">-</span> <span class="fl">0.5</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">u</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">0</span>, <span class="va">groups</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">sampler</span> <span class="op">&lt;-</span> <span class="fu"><a href="dbarts.html">dbarts</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  <span class="va">x</span>, <span class="va">y</span>, weights <span class="op">=</span> <span class="va">w</span>, offset <span class="op">=</span> <span class="va">u</span><span class="op">[</span><span class="va">g</span><span class="op">]</span>, family <span class="op">=</span> <span class="st">"logistic"</span>, n.trees <span class="op">=</span> <span class="fl">25L</span>,</span></span>
+<span class="r-in"><span>  control <span class="op">=</span> <span class="fu"><a href="dbartsControl.html">dbartsControl</a></span><span class="op">(</span>n.chains <span class="op">=</span> <span class="fl">1L</span>, n.threads <span class="op">=</span> <span class="fl">1L</span>, updateState <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">uDraws</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="cn">NA_real_</span>, <span class="fl">200L</span>, <span class="va">groups</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="kw">for</span> <span class="op">(</span><span class="va">i</span> <span class="kw">in</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">uDraws</span><span class="op">)</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span></span>
+<span class="r-in"><span>  <span class="va">sampler</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="fl">0L</span>, <span class="fl">1L</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">omega</span> <span class="op">&lt;-</span> <span class="va">sampler</span><span class="op">$</span><span class="fu">getLatents</span><span class="op">(</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">f</span> <span class="op">&lt;-</span> <span class="va">sampler</span><span class="op">$</span><span class="fu">getFitsWithoutOffset</span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fl">1L</span><span class="op">]</span></span></span>
+<span class="r-in"><span>  <span class="va">v</span> <span class="op">&lt;-</span> <span class="fl">1</span> <span class="op">/</span> <span class="op">(</span><span class="fl">1</span> <span class="op">/</span> <span class="va">tau</span><span class="op">^</span><span class="fl">2</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/tapply.html" class="external-link">tapply</a></span><span class="op">(</span><span class="va">omega</span>, <span class="va">g</span>, <span class="va">sum</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">u</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">groups</span>, <span class="va">v</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/tapply.html" class="external-link">tapply</a></span><span class="op">(</span><span class="va">kappa</span> <span class="op">-</span> <span class="va">omega</span> <span class="op">*</span> <span class="va">f</span>, <span class="va">g</span>, <span class="va">sum</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="va">v</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">sampler</span><span class="op">$</span><span class="fu">setOffset</span><span class="op">(</span><span class="va">u</span><span class="op">[</span><span class="va">g</span><span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">uDraws</span><span class="op">[</span><span class="va">i</span>, <span class="op">]</span> <span class="op">&lt;-</span> <span class="va">u</span></span></span>
+<span class="r-in"><span><span class="op">}</span></span></span>
+<span class="r-in"><span><span class="co">## posterior means of the intercepts, after 100 iterations of burn-in</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/colSums.html" class="external-link">colMeans</a></span><span class="op">(</span><span class="va">uDraws</span><span class="op">[</span><span class="op">-</span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">100</span><span class="op">)</span>, <span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1]  0.5155966 -0.1684096 -1.1104098 -0.5901740 -0.7219376  1.4293797</span>
+</code></pre></div>
+    </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>
 

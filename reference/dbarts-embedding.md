@@ -75,14 +75,36 @@ setter draws them: `$setResponse`, `$setOffset`, `$setPredictor`,
 `$setData`, `$setModel` and `$setState` store what they are given, and
 the next sweep draws the latents against the change.
 
-Two kinds of outer step are both exact under this order. One conditions
-on the latent: it runs the sampler, reads `$getLatents()`, and draws its
-own quantity given those values. The other integrates the latent out,
-scoring a proposal with the probit likelihood `pnorm(f)` of the
-response, say, and then installing what it accepted; the next sweep
-draws the latents under the accepted values, so the trees never fit a
-latent drawn before the change. The order is also what makes a setter
-call and a restore undo each other exactly: `$setWeights` with the old
+Your code can update its own unknowns in two ways that are exact with
+this sweep:
+
+- Condition on the latents. Run the sampler, read `$getLatents()`, and
+  draw your own quantity given those values.
+
+- Integrate the latents out. Score a proposal with the likelihood of the
+  response, `pnorm(f)` for `probit`, say, and then install what you
+  accepted.
+
+You may use both, but their order matters. If your code makes both kinds
+of update between two runs, the updates that read the latents come
+first. After an update of the other kind, `$getLatents()` returns old
+values until the next run. This holds for every family that draws
+latents, `probit` included. An update that reads the latents while
+targeting the conditional without them is not exact in any order.
+
+A `logistic`, `binomial` or `nbinom` sampler draws its latents at large
+shapes by a faster step from their last values. Once it has been changed
+between sweeps, every sweep from then on draws the latent of every row
+afresh, at any weight, whole or fractional. So the trees never fit a
+latent drawn before a change. The fresh draws take longer, and
+[`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)`(freshLatentsAfterChange = FALSE)`
+turns them off. For their cost, when it is safe to turn them off, and
+what happens to a row that leaves the likelihood and comes back, see
+‘Changing data between sweeps’ in
+[`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
+
+That a sweep draws its latents first is also what makes a setter call
+and a restore undo each other exactly: `$setWeights` with the old
 weights and `$setState` with the stored state, in either order, leave
 the sampler continuing bit for bit as one that installed the stored
 state under the old weights would.
@@ -111,10 +133,11 @@ gives the offset-free working response for any of them.
 from, so after a run it and `$getFitsWithoutOffset()` are a joint draw,
 the latent being the value the fit was drawn from. Between a setter and
 the next run it returns the values from before the setter (`$setData`
-starts them as creation does, an ordinal or negative-binomial sampler
-from the kept cutpoints or shape, and an `aft` `$setResponse` leaves a
-censored row at its new bound), not values drawn against the change; the
-next sweep draws them afresh.
+keeps a `logistic` or `nbinom` row's where the number of rows is
+unchanged and otherwise starts them as creation does, an ordinal or
+negative-binomial sampler from the kept cutpoints or shape, and an `aft`
+`$setResponse` leaves a censored row at its new bound), not values drawn
+against the change; the next sweep draws them afresh.
 
 ### Whose prior is in force
 
@@ -236,3 +259,39 @@ for the calibration check,
 for the shared-predictor sweep, and
 [`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
 for inspecting a prior before fitting.
+
+## Examples
+
+``` r
+## a logistic model with a random intercept per group, at fractional
+## weights: each iteration runs one sweep, then draws every group's
+## intercept u from its normal conditional given the Polya-Gamma latents
+## and the trees' fit, and installs it as the offset
+set.seed(0)
+n <- 120L
+groups <- 6L
+tau <- 1
+g <- rep(seq_len(groups), length.out = n)
+x <- matrix(runif(n * 2L), n)
+y <- rbinom(n, 1L, plogis(2 * x[, 1L] - 1 + rnorm(groups, 0, tau)[g]))
+w <- runif(n, 0.2, 0.8)
+kappa <- w * (y - 0.5)
+u <- rep(0, groups)
+sampler <- dbarts(
+  x, y, weights = w, offset = u[g], family = "logistic", n.trees = 25L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+uDraws <- matrix(NA_real_, 200L, groups)
+for (i in seq_len(nrow(uDraws))) {
+  sampler$run(0L, 1L)
+  omega <- sampler$getLatents()
+  f <- sampler$getFitsWithoutOffset()[, 1L]
+  v <- 1 / (1 / tau^2 + tapply(omega, g, sum))
+  u <- rnorm(groups, v * tapply(kappa - omega * f, g, sum), sqrt(v))
+  sampler$setOffset(u[g])
+  uDraws[i, ] <- u
+}
+## posterior means of the intercepts, after 100 iterations of burn-in
+colMeans(uDraws[-(1:100), ])
+#> [1]  0.5155966 -0.1684096 -1.1104098 -0.5901740 -0.7219376  1.4293797
+```
