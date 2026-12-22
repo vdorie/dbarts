@@ -380,7 +380,6 @@ runCell <- function(name, n, n.trees, n.chains, round, count = NULL) {
     lib = library.path,
     sweeps = count,
     ms = sprintf("%.6g", 1000 * median(elapsed) / (count * cell$draws)),
-    shortest = sprintf("%.3f", min(elapsed)),
     warm.digest = warm.digest,
     digest = digestOf(sampler, data),
     load = paste0(start.load, "-", loadAverage())
@@ -479,7 +478,6 @@ timePair <- function(script, libraries, name, n, round, settings) {
       arm = arm,
       sweeps = as.integer(result$sweeps),
       ms = as.numeric(result$ms),
-      shortest = as.numeric(result$shortest),
       warm.digest = result$warm.digest,
       digest = result$digest,
       load = result$load
@@ -665,8 +663,9 @@ summarizeCell <- function(name, n, times, base, bar) {
   )
 }
 
-# prints the report and returns whether every line passes
-report <- function(times, untimed, settings) {
+# prints the report and returns whether every line passes; 'given' is
+# compare's arguments as they were written
+report <- function(times, untimed, settings, given) {
   at <- function(name, n) times[times$cell == name & times$rows == n, ]
   cases <- expand.grid(rows = sort(settings$rows), cell = settings$cells)
   lines <- lapply(seq_len(nrow(cases)), function(i) {
@@ -682,6 +681,9 @@ report <- function(times, untimed, settings) {
   }
   counts <- table(lines$verdict)
   cat("\n", paste(counts, names(counts), collapse = ", "), "\n", sep = "")
+  # what is not replaced here is handed on as written, so that a new argument
+  # reaches the rerun too; out= is left out, as it would overwrite this run's
+  kept <- grep("^(cells|rows|rounds|out)=", given, value = TRUE, invert = TRUE)
   again <- lines[lines$verdict == "rerun", ]
   for (n in unique(again$rows)) {
     cat(
@@ -691,8 +693,7 @@ report <- function(times, untimed, settings) {
       n,
       " rounds=",
       2L * usual.rounds,
-      " bar=",
-      settings$bar,
+      paste0(" ", kept, recycle0 = TRUE),
       "\n",
       sep = ""
     )
@@ -711,15 +712,14 @@ describePair <- function(libraries) {
   if (build[["A"]] != build[["B"]]) {
     cat("WARNING: the two libraries were not built the same way\n")
   }
-  if (normalizePath(libraries[["A"]]) == normalizePath(libraries[["B"]])) {
-    cat("WARNING: A and B are the same library\n")
-  } else if (code[["A"]] == code[["B"]] && code[["A"]] != "none") {
+  if (code[["A"]] == code[["B"]] && code[["A"]] != "none") {
     cat("WARNING: A and B hold the same compiled code\n")
   }
   code
 }
 
-compareLibraries <- function(script, libraries, settings) {
+compareLibraries <- function(script, libraries, given) {
+  settings <- readSettings(given)
   code <- describePair(libraries)
   machine <- Sys.info()[c("nodename", "sysname", "release", "machine")]
   cat(R.version.string, " on ", paste(machine, collapse = " "), "\n", sep = "")
@@ -764,7 +764,7 @@ compareLibraries <- function(script, libraries, settings) {
       )
     }
   }
-  report(times, untimed, settings)
+  report(times, untimed, settings, given)
 }
 
 main <- function(arguments) {
@@ -773,8 +773,8 @@ main <- function(arguments) {
     libraries <- c(A = arguments[[2L]], B = arguments[[3L]])
     lapply(libraries, checkLibrary)
     script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
-    settings <- readSettings(arguments[-(1:3)])
-    if (!compareLibraries(normalizePath(script), libraries, settings)) {
+    given <- arguments[-(1:3)]
+    if (!compareLibraries(normalizePath(script), libraries, given)) {
       quit(status = 1L)
     }
   } else if (mode == "run" && length(arguments) %in% 6:7) {

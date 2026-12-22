@@ -227,14 +227,17 @@ second of the round's first library, and as many sweeps of the other.
 rounds' log(B/A), as a ratio, and `verdict` reads it against `bar=`: 1.02 for
 a case that must not lose, 0.98 for one the change is meant to speed up.
 
-- `pass`: `high` is below the bar. `fail`: `low` is at or above it.
+- `pass`: `high` is below the bar. `fail`: `low` is at or above it, or the
+  `digests` column says `ROUNDS REPEAT`.
 - `rerun`: the bar lies inside the interval, or there were fewer than 3
   rounds. Run the line once more at `rounds=10` (18 on arm64); the script
-  prints the arguments. That run alone decides, by the same test: there is no
+  prints the arguments, all but `out=`. That run alone decides, by the same test: there is no
   third run, and never the better of two.
 - `unsettled`: the second run straddles too. The line goes to the slice's
   reviewer with both runs. About one line of the default grid is expected to
-  end here with an engine that did not change.
+  end here with an engine that did not change. The script goes by the number
+  of rounds, so a first run at 10 or more (18 on arm64) that straddles is
+  `unsettled` at once.
 - `not timed`: a library did not create the sampler; the words are under the
   table. It is a refusal when A refuses, in round 1. Where only B fails, or
   either fails later, it is printed as an error, and the rounds timed before
@@ -259,8 +262,8 @@ The other columns:
   idle machine.
 
 The header gives each library's path, how it was built and the md5 of its
-compiled code, and warns where the two are one library, hold the same compiled
-code or were not built the same way. `out=` writes each process's time as it
+compiled code, and warns where the two hold the same compiled code or were not
+built the same way. `out=` writes each process's time as it
 comes, with its library and that md5, so that a run cut short is not lost.
 
     R_LIBS=/abs/lib Rscript benchmarks/R/bench-cells.R run numeric 5000 75 1 1
