@@ -2344,7 +2344,7 @@ extractMultinomialFormulaData <- function(
       matchedCall$subset,
       data,
       environment(formula)
-    )$call
+    )
     # the offset is cut by the source row of each frame row
     modelFrameCall <- addRowIndex(modelFrameCall, data, formula, rowCount)
   }
