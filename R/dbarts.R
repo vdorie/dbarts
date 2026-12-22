@@ -3413,7 +3413,6 @@ recordBasisScales <- function(
     return(invisible(NULL))
   }
   n <- length(dataResponse(data))
-  sigmaRead <- isTRUE(sigmaFromRows)
   counted <- fallbackCountsRows(
     sampler$model,
     dataWeights(data),
@@ -3432,66 +3431,22 @@ recordBasisScales <- function(
   }
   readsResponse <- !(sampler$model@family %in% c("probit", "logistic"))
   rowsIn <- sum(rowsInLikelihood(dataWeights(data), active, n))
-  if (!readsResponse || !rangeRead) {
-    warnClassed(
-      "dbartsScaleFallbackWarning",
+  warnClassed(
+    "dbartsScaleFallbackWarning",
+    readFromAllText(
       if (readsResponse) {
-        paste0(
-          "fewer than two distinct values of the response are in the ",
-          "likelihood (",
-          countInLikelihood(rowsIn, n, "observation"),
-          ")"
-        )
+        fewValuesLead(n, rowsIn)
       } else {
-        fewRowsInLead(
-          n,
-          rowsIn,
-          outBy = rowsOutBy(dataWeights(data), active, n)
-        )
+        fewRowsInLead(n, rowsIn, rowsOutBy(dataWeights(data), active, n))
       },
-      ", so ",
+      n,
       what,
-      if (length(named) == 1L) " is" else " are",
-      " taken from ",
-      if (!isFALSE(counted)) {
-        atTheirCounts(takenFromAll(n), counted)
-      } else {
-        takenFromAll(n)
-      }
+      range = readsResponse && rangeRead,
+      sigma = sigmaFromRows,
+      one = length(named) == 1L,
+      counted = counted
     )
-  } else {
-    warnClassed(
-      "dbartsScaleFallbackWarning",
-      "fewer than two distinct values of the response are in the ",
-      "likelihood (",
-      countInLikelihood(rowsIn, n, "observation"),
-      if (fallbackCountsRows(sampler$model, dataWeights(data))) {
-        paste0(
-          "), so the response's scale",
-          if (sigmaRead) {
-            ", the prior's center and the starting sigma"
-          } else {
-            " and the prior's center"
-          },
-          " are taken from ",
-          takenFromAll(n),
-          ", and ",
-          what,
-          " from ",
-          atTheirCounts(takenFromAll(n))
-        )
-      } else {
-        paste0(
-          "), so the response's scale, the prior's center",
-          if (sigmaRead) ", the starting sigma",
-          " and ",
-          what,
-          " are taken from ",
-          takenFromAll(n)
-        )
-      }
-    )
-  }
+  )
   invisible(NULL)
 }
 
@@ -4166,7 +4121,7 @@ dbartsSampler <- setRefClass(
             dataWeights(data),
             dataCounts(data)
           ),
-          countedRange = fallbackCountsRange(model, dataWeights(data)),
+          countedRange = fallbackCountsRange(model@family, dataWeights(data)),
           sigmaFromRows = sigmaFromRows
         )
       }
@@ -4740,7 +4695,7 @@ dbartsSampler <- setRefClass(
           dataWeights(data),
           dataCounts(data)
         ),
-        countedRange = fallbackCountsRange(model, dataWeights(data))
+        countedRange = fallbackCountsRange(model@family, dataWeights(data))
       )
       # the rows the new data bring in that hold no trial, as at creation
       warnZeroTrials(dataCounts(data), identical(model@family, "logistic"))

@@ -427,18 +427,12 @@ scaleRowsFallBack <- function(
     # 'sigma' rides the condition, for the text the sampler gives where it
     # reads more from every row
     warning(warningCondition(
-      paste0(
-        "fewer than two distinct values of the response are in the ",
-        "likelihood (",
-        countInLikelihood(sum(rowsIn), n, "observation"),
-        "), so the response's scale",
-        if (sigma) {
-          ", the prior's center and the starting sigma"
-        } else {
-          " and the prior's center"
-        },
-        " are taken from ",
-        takenFromAll(n)
+      readFromAllText(
+        fewValuesLead(n, sum(rowsIn)),
+        n,
+        range = TRUE,
+        sigma = sigma,
+        countedRange = fallbackCountsRange(family, dataWeights(data))
       ),
       class = c("dbartsScaleFallbackWarning", "dbartsWarning"),
       sigma = sigma

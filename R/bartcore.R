@@ -2004,13 +2004,12 @@ warnScaleKept <- function(
   } else if (scale) {
     warnClassed(
       "dbartsScaleFallbackWarning",
-      "fewer than two distinct values of the response are in the ",
-      "likelihood, so the response's scale",
-      if (is.null(covariates)) {
-        " and the prior's center"
-      } else {
-        paste0(", the prior's center and ", leafCentersAndScales(covariates))
-      },
+      fewValuesLead(),
+      ", so ",
+      scalesNamed(
+        if (!is.null(covariates)) leafCentersAndScales(covariates),
+        range = TRUE
+      ),
       " are kept as they were (said once per sampler)"
     )
   } else {
@@ -2680,14 +2679,19 @@ fallbackCountsRows <- function(model, weights, counts = NULL) {
   }
   identical(model@weights.type, "frequency") &&
     !(model@family %in% c("probit", "ordinal")) &&
-    !is.null(weights) &&
-    any(weights != 0 & weights != 1, na.rm = TRUE)
+    holdsCounts(weights)
+}
+
+## Whether weights read as counts hold one other than 0 and 1.
+holdsCounts <- function(weights) {
+  !is.null(weights) && any(weights != 0 & weights != 1, na.rm = TRUE)
 }
 
 ## Whether a fallback reads the response's center from every row at its
-## weight's count, as fallbackCountsRows reads a leaf's numbers: nbinom's.
-fallbackCountsRange <- function(model, weights) {
-  identical(model@family, "nbinom") && fallbackCountsRows(model, weights)
+## weight's count, as fallbackCountsRows reads a leaf's numbers: nbinom's,
+## whose weights are always counts.
+fallbackCountsRange <- function(family, weights) {
+  identical(family, "nbinom") && holdsCounts(weights)
 }
 
 ## Where a fallback text says numbers are taken from, at the rows' counts:
@@ -2762,19 +2766,79 @@ fewRowsInLead <- function(n, rowsIn, outBy = "weights", subjects = FALSE) {
   )
 }
 
+## The opening of a text where the rows in the likelihood hold fewer than two
+## distinct values of the response: 'rowsIn' of 'n' observations, or with no
+## count where 'n' is NULL.
+fewValuesLead <- function(n = NULL, rowsIn = NULL) {
+  paste0(
+    "fewer than two distinct values of the response are in the likelihood",
+    if (!is.null(n)) {
+      paste0(" (", countInLikelihood(rowsIn, n, "observation"), ")")
+    }
+  )
+}
+
+## The numbers such a text names, as a sentence lists them: with 'range' the
+## response's scale and the prior's center, and the starting sigma where
+## 'sigma'; then 'what', the words for a leaf's or a basis's, NULL for none.
+scalesNamed <- function(what, range, sigma = FALSE) {
+  joinNames(c(
+    if (range) {
+      c(
+        "the response's scale",
+        "the prior's center",
+        if (sigma) "the starting sigma"
+      )
+    },
+    what
+  ))
+}
+
+## The text that numbers were read from every row, or hazard subject, of a
+## fit's 'n' because of 'lead' (fewValuesLead, fewRowsInLead). 'what',
+## 'range' and 'sigma' name them (scalesNamed); 'one' says that 'what' is a
+## single number. 'counted' says those of 'what' were read from each row at its
+## count (fallbackCountsRows), and 'countedRange' the same of the others
+## (fallbackCountsRange), which has those of 'what' read so too; where only
+## 'what' was, it is given apart.
+readFromAllText <- function(
+  lead,
+  n,
+  what = NULL,
+  range = FALSE,
+  sigma = FALSE,
+  one = FALSE,
+  counted = FALSE,
+  countedRange = FALSE,
+  unit = "observation"
+) {
+  from <- function(counted) {
+    all <- takenFromAll(n, unit)
+    if (isFALSE(counted)) all else atTheirCounts(all, counted)
+  }
+  apart <- range && !is.null(what) && !isFALSE(counted) && !countedRange
+  paste0(
+    lead,
+    ", so ",
+    scalesNamed(if (!apart) what, range, sigma),
+    if (one && !range) " is" else " are",
+    " taken from ",
+    from(if (range) countedRange else counted),
+    if (apart) paste0(", and ", what, " from ", from(counted))
+  )
+}
+
 ## The warning that the rows in the likelihood left too little to read a
 ## scale from, so numbers were taken from all n rows, raised once for a
 ## creation or a setData: 'range' where the response's scale and the prior's
 ## center were, of 'rowsIn' rows in, and 'leaf' the labels of the leaf
 ## covariates whose center and scale were, which happens only where fewer
 ## than two rows are in or fewer than two distinct response values are. One
-## text names both; the leaf's alone counts its 0 or 1 rows in, by the mask
-## as 'outBy' says (rowsOutBy), or a hazard fit's subjects where 'subjects', 'n' and
+## text names both; the leaf's alone counts its 0 or 1 rows in as 'outBy'
+## says (rowsOutBy), or a hazard fit's subjects where 'subjects', 'n' and
 ## 'rowsIn' then counting subjects (fewRowsInLead). 'periods', a hazard fit's
 ## warning that its periods were taken from every subject, folds the leaf's
-## into its own. 'counted' says the leaf's numbers were read from every row at
-## its weight's count (fallbackCountsRows), the range from every row alike
-## unless 'countedRange' (fallbackCountsRange) says it was read so too.
+## into its own. 'counted' and 'countedRange' are readFromAllText's.
 ## 'response' says the family reads the response: where the data record its
 ## scale, the leaf's numbers still follow its distinct values, and the text
 ## names them alone. 'sigmaFromRows' says the starting sigma was estimated
@@ -2807,62 +2871,22 @@ warnRowsFallBack <- function(
   if (!range && length(leaf) == 0L) {
     return(invisible(NULL))
   }
-  what <- if (length(leaf) > 0L) leafCentersAndScales(leaf)
-  sigmaRead <- range && isTRUE(sigmaFromRows)
-  from <- takenFromAll(n, if (subjects) "subject" else "observation")
-  countedWord <- counted
-  counted <- !isFALSE(counted)
-  if (counted && (countedRange || !range)) {
-    # every number named is its rows' at their counts
-    from <- atTheirCounts(from, countedWord)
-  } else if (counted && !is.null(what)) {
-    # the leaf's numbers are its rows' at their counts, the range every row's
-    warnClassed(
-      "dbartsScaleFallbackWarning",
-      "fewer than two distinct values of the response are in the likelihood (",
-      countInLikelihood(rowsIn, n, "observation"),
-      "), so the response's scale",
-      if (sigmaRead) {
-        ", the prior's center and the starting sigma"
-      } else {
-        " and the prior's center"
-      },
-      " are taken from ",
-      from,
-      ", and ",
-      what,
-      " from ",
-      atTheirCounts(from, countedWord)
-    )
-    return(invisible(NULL))
-  }
-  lead <- if (!response) {
-    paste0(fewRowsInLead(n, rowsIn, outBy, subjects), ", so ")
-  } else {
-    paste0(
-      "fewer than two distinct values of the response are in the likelihood (",
-      countInLikelihood(rowsIn, n, "observation"),
-      "), so ",
-      if (range) "the response's scale",
-      if (range && is.null(what)) {
-        if (sigmaRead) {
-          ", the prior's center and the starting sigma"
-        } else {
-          " and the prior's center"
-        }
-      } else if (sigmaRead) {
-        ", the prior's center, the starting sigma and "
-      } else if (range) {
-        ", the prior's center and "
-      }
-    )
-  }
   warnClassed(
     "dbartsScaleFallbackWarning",
-    lead,
-    what,
-    " are taken from ",
-    from
+    readFromAllText(
+      if (response) {
+        fewValuesLead(n, rowsIn)
+      } else {
+        fewRowsInLead(n, rowsIn, outBy, subjects)
+      },
+      n,
+      if (length(leaf) > 0L) leafCentersAndScales(leaf),
+      range = range,
+      sigma = sigmaFromRows,
+      counted = counted,
+      countedRange = countedRange,
+      unit = if (subjects) "subject" else "observation"
+    )
   )
   invisible(NULL)
 }

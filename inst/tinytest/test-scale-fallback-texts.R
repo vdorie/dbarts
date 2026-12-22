@@ -185,6 +185,39 @@ expect_identical(
   text
 )
 
+# its weights are counts, and it reads every row at its count, however it came
+# by them: a creation says so as setData does, whatever the leaf
+counted <- 3 * one
+atCounts <- paste0(
+  "fewer than two distinct values of the response are in the likelihood ",
+  "(1 of 30 observations is in it), so the response's scale and the prior's ",
+  "center are taken from all 30 at their weights' counts, a weight of 0 read ",
+  "as 1"
+)
+creation <- said(
+  s <- mk(count ~ x1 + x2, family = "nbinom", weights = counted)
+)
+# the other warning says that a row of weight 0 stays in the fit
+expect_identical(
+  creation[!grepl("^rows with 'weights' of 0", creation)],
+  atCounts
+)
+data <- s$data
+data@response.range <- NULL
+expect_identical(
+  said(mk(count ~ x1 + x2, family = "nbinom")$setData(
+    data,
+    updateScale = TRUE
+  )),
+  atCounts
+)
+atOnes <- replace(counted, counted == 0, 1)
+expect_equal(
+  dbarts:::dataResponseRange(s$data)[[1L]],
+  log(sum(atOnes * d$count) / sum(atOnes)),
+  tolerance = 1e-14
+)
+
 # ten rows of positive weight, one of them kept by the mask: every row is read,
 # as the text says and as a creation from the same data reads
 ten <- replace(numeric(n), 1:10, 1)
