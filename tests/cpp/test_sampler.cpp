@@ -14478,6 +14478,118 @@ static void testForestAmplitudeNormal() {
   printf("ok: the trees carry a forest's sd, and a normal coefficient\n");
 }
 
+/// A forest's size, measured: at a stated sd v, the prior median of the
+/// absolute multiplier times the prior sd of its trees' fit is v, in the
+/// response's units. The multiplier is the coefficient, on a factor the
+/// difference of its two levels' coefficients. Each draw takes the trees and
+/// leaves from their prior and the coefficients from a sweep with every row
+/// out of the likelihood.
+static void testForestSizeFromPriorDraws() {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const size_t n = 40, p = 2;
+  std::vector<double> x(n * p), y(n), yBinary(n), levels(2 * n), numbers(n);
+  std::uint64_t state = 20261222u;
+  auto unif = [&]() {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    return static_cast<double>(state >> 11) * 0x1.0p-53;
+  };
+  for (double& value : x) value = unif();
+  for (size_t i = 0; i < n; ++i) {
+    levels[2 * i] = i % 2 == 0 ? 1.0 : 0.0;
+    levels[2 * i + 1] = 1.0 - levels[2 * i];
+    numbers[i] = 4.0 * unif() - 1.0;
+    y[i] = 30.0 + 20.0 * x[i] + 5.0 * unif();
+    yBinary[i] = y[i] > 42.0 ? 1.0 : 0.0;
+  }
+
+  struct Case {
+    ResponseFamily family;
+    ForestKind second;  // beside a first forest with no basis
+    bool held;
+    double df;
+  };
+  const Case cases[] = {
+    {ResponseFamily::gaussian, ForestKind::levels, true, nan},
+    {ResponseFamily::gaussian, ForestKind::levels, false, inf},
+    {ResponseFamily::gaussian, ForestKind::levels, false, 3.0},
+    {ResponseFamily::gaussian, ForestKind::numeric, true, nan},
+    {ResponseFamily::gaussian, ForestKind::numeric, false, inf},
+    {ResponseFamily::gaussian, ForestKind::numeric, false, 3.0},
+    {ResponseFamily::probit, ForestKind::levels, false, inf},
+    {ResponseFamily::logistic, ForestKind::levels, false, inf}};
+  const size_t numDraws = 8000;
+  double worst = 0.0;
+  for (const Case& at : cases) {
+    // in the response's units: tens under gaussian
+    const double unit = at.family == ResponseFamily::gaussian ? 10.0 : 1.0;
+    const double stated[2] = {0.9 * unit, 0.35 * unit};
+    AmplitudeSpec spec;
+    spec.family = at.family;
+    spec.forests.resize(2);
+    for (size_t f = 0; f < 2; ++f) {
+      ForestSpec& forest = spec.forests[f];
+      forest.forest.numTrees = 10;
+      forest.sd = stated[f];
+      forest.updateAmplitude = !at.held;
+      forest.amplitudeDf = at.df;
+    }
+    spec.forests[1].kind = at.second;
+    spec.forests[1].basis =
+      at.second == ForestKind::levels ? levels.data() : numbers.data();
+    spec.forests[1].numBasisColumns = at.second == ForestKind::levels ? 2 : 1;
+    SamplerOptions options;
+    std::vector<ext_rng*> rngs = makeDrawRngs(1, 7701);
+    {
+      ConstantLeafSampler sampler(
+        x.data(),
+        at.family == ResponseFamily::gaussian ? y.data() : yBinary.data(), n, p,
+        nullptr, nullptr, 1.0, 3.0, 0.37804942330213542, options, spec,
+        rngs.data());
+      std::vector<double> none(n, 0.0);
+      check(sampler.setActiveRows(none.data()), "size: every row goes out");
+
+      std::vector<double> sums(2 * n, 0.0), sumSquares(2 * n, 0.0), fits(n),
+        coefficients(sampler.totalAmplitudes()), multipliers[2];
+      Results nothing;
+      for (size_t draw = 0; draw < numDraws; ++draw) {
+        sampler.run(0, 1, nothing);
+        sampler.amplitudes(0, coefficients.data());
+        multipliers[0].push_back(std::fabs(coefficients[0]));
+        multipliers[1].push_back(std::fabs(
+          at.second == ForestKind::levels ? coefficients[2] - coefficients[1]
+                                          : coefficients[1]));
+        sampler.sampleTreesFromPrior();
+        sampler.sampleNodeParametersFromPrior();
+        for (size_t f = 0; f < 2; ++f) {
+          sampler.forestTotalFits(0, f, fits.data());
+          for (size_t i = 0; i < n; ++i) {
+            sums[f * n + i] += fits[i];
+            sumSquares[f * n + i] += fits[i] * fits[i];
+          }
+        }
+      }
+      for (size_t f = 0; f < 2; ++f) {
+        double sd = 0.0;
+        for (size_t i = 0; i < n; ++i) {
+          double mean = sums[f * n + i] / numDraws;
+          sd += std::sqrt(sumSquares[f * n + i] / numDraws - mean * mean) / n;
+        }
+        std::nth_element(multipliers[f].begin(),
+                         multipliers[f].begin() + numDraws / 2,
+                         multipliers[f].end());
+        double size = multipliers[f][numDraws / 2] * sd *
+                      sampler.forestCalibration(0, f).responseScale;
+        worst = std::max(worst, std::fabs(size / stated[f] - 1.0));
+      }
+    }
+    destroyDrawRngs(rngs);
+  }
+  // a drawn forest's estimate has a relative standard error near 0.015
+  check(worst < 0.06, "size: a forest's prior draws have the sd it states");
+  printf("ok: a forest's size from prior draws (worst error %.3f)\n", worst);
+}
+
 // The frozen mixture: all five structural probabilities exactly zero, so no
 // move is proposed and the trees stand at whatever structure they were left
 // with while the leaf values and sigma keep being drawn.
@@ -18286,6 +18398,7 @@ void runSamplerTests(ext_rng* rng) {
   testBCFCalibrationMap();
   testForestAmplitudeStudent();
   testForestAmplitudeNormal();
+  testForestSizeFromPriorDraws();
   testMoveSettingsInstall();
   testMoveSettingsMatchCreation();
   testLevelGibbsPerForest();

@@ -7578,6 +7578,107 @@ static void testGPLeafDraw(ext_rng* rng) {
   printf("ok: gp leaf draw\n");
 }
 
+// The spread of the gp leaf's prior draws by distance, against the kernel, over
+// two covariates. Two members' values covary as (scale / k)^2 exp(-d^2 / 2), d
+// their distance in lengthscales. At a test row the leaf's function is
+// interpolated from its members' values, so its variance is
+// (scale / k)^2 c' C^-1 c: the whole prior variance at a member, less the
+// farther the row lies from them all, and nothing far away.
+static void testGPLeafPriorSpread() {
+  GPLeafFixture f;
+  const size_t n = GPLeafFixture::n;
+  GPGaussianLeaf leaf;
+  leaf.scale = f.scale;
+  size_t columns[] = {1, 2};
+  leaf.initialize(f.store, columns, 2, f.theta, 256);
+
+  // a member's own covariates, then the same row moved off along both
+  const double offsets[] = {0.0, 1.5, 2.5, 3.5, 20.0};
+  const size_t numTest = 5;
+  std::vector<double> xTest(3 * numTest);
+  for (size_t i = 0; i < numTest; ++i) {
+    xTest[i] = f.x[3];
+    xTest[i + numTest] = f.x[3 + n] + offsets[i];
+    xTest[i + 2 * numTest] = f.x[3 + 2 * n] + offsets[i];
+  }
+  built(f.store.buildTest(xTest.data(), numTest));
+  leaf.rebuildTestCovariates(f.store);
+
+  auto correlation = [&](const std::vector<double>& a, size_t i, size_t numA,
+                         size_t j) {
+    double distanceSq = 0.0;
+    for (size_t q = 0; q < 2; ++q) {
+      double d = (a[i + (q + 1) * numA] - f.x[j + (q + 1) * n]) /
+                 leaf.covariateSds()[q] / f.theta[q];
+      distanceSq += d * d;
+    }
+    return std::exp(-0.5 * distanceSq);
+  };
+  std::vector<double> kernel(n * n);
+  double nearest = 0.0, farthest = 1.0;
+  for (size_t i = 0; i < n; ++i)
+    for (size_t j = 0; j < n; ++j) {
+      double value = correlation(f.x, i, n, j);
+      kernel[i * n + j] = value + (i == j ? GPGaussianLeaf::nugget : 0.0);
+      if (i == j) continue;
+      nearest = std::max(nearest, value);
+      farthest = std::min(farthest, value);
+    }
+  check(nearest > 0.5 && farthest < 0.01,
+        "gp prior spread: the members lie near and far");
+  std::vector<double> expected(numTest);
+  for (size_t i = 0; i < numTest; ++i) {
+    std::vector<double> c(n);
+    for (size_t j = 0; j < n; ++j) c[j] = correlation(xTest, i, numTest, j);
+    std::vector<double> solved = c;
+    eliminate(kernel, n, solved);
+    for (size_t j = 0; j < n; ++j) expected[i] += c[j] * solved[j];
+  }
+  check(std::fabs(expected[0] - 1.0) < 1e-4 && expected[1] < 0.8 &&
+          expected[2] < 0.5 * expected[1] && expected[3] < 0.5 * expected[2] &&
+          expected[4] < 1e-12,
+        "gp prior spread: the test rows run from a member to far away");
+
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 1u);
+  const int numDraws = 40000;
+  const double s = f.scale / f.k;
+  std::vector<double> fits(n), products(n * n, 0.0), squares(numTest, 0.0);
+  for (int r = 0; r < numDraws; ++r) {
+    leaf.beginTreeDraw(f.tree);
+    leaf.drawFromPriorForNode(rng, f.tree, f.k, 0, fits.data());
+    for (size_t i = 0; i < n; ++i)
+      for (size_t j = 0; j <= i; ++j)
+        products[i * n + j] += fits[i] * fits[j] / (s * s);
+    for (size_t i = 0; i < numTest; ++i) {
+      double fit = leaf.fitForTestObservationForNode(f.tree, 0, i) / s;
+      squares[i] += fit * fit;
+    }
+  }
+  // each a mean of numDraws products of normals, in standard errors
+  double worst = 0.0;
+  for (size_t i = 0; i < n; ++i)
+    for (size_t j = 0; j <= i; ++j) {
+      double value = kernel[i * n + j];
+      worst = std::max(worst,
+                       std::fabs(products[i * n + j] / numDraws - value) /
+                         std::sqrt((1.0 + value * value) / numDraws));
+    }
+  check(worst < 4.5, "gp prior draws of two members covary as the kernel at "
+                     "their distance");
+  double worstTest = 0.0;
+  for (size_t i = 0; i + 1 < numTest; ++i)
+    worstTest = std::max(worstTest,
+                         std::fabs(squares[i] / numDraws / expected[i] - 1.0) /
+                           std::sqrt(2.0 / numDraws));
+  check(worstTest < 4.5 && squares[numTest - 1] / numDraws < 1e-12,
+        "gp prior draws spread at a test row as its distance from the members "
+        "has them");
+  ext_rng_destroy(rng);
+  printf("ok: gp leaf prior spread (worst z %.2f, %.2f at test rows)\n", worst,
+         worstTest);
+}
+
 // The gp-versus-constant comparison at the bottom is a claim about two
 // posterior means, and it used to be decided by less than their own
 // variability: at sigma = 0.2 the constant leaf's steps fit a sine about as
@@ -13278,6 +13379,7 @@ void runModelTests(ext_rng* rng) {
   testMixedStateRoundTrip();
   testGPLeafMarginal();
   testGPLeafDraw(rng);
+  testGPLeafPriorSpread();
   testGPLeafEndToEnd(rng);
   testGPLeafFormats(rng);
   testGPLeafKernelCache(rng);
