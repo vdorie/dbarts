@@ -21,7 +21,7 @@
 # ubuntu-latest -- the arch-pinned macos-latest of cpp-tests.yaml is only
 # needed where bitwise baselines are compared.
 #
-# One further step, after the loop, does read recorded baselines: the BCF and
+# One further step, after the gates, does read recorded baselines: the BCF and
 # multinomial equivalence harnesses in --cross-host mode. Those baselines are
 # recorded on arm64/macOS, so bitwise is unavailable here by construction and
 # the flag is what makes the comparison meaningful off-host -- it exempts the
@@ -40,33 +40,30 @@
 # plus the compile of its flat C consumer. It draws nothing worth comparing
 # and takes no mode, so it stands outside the gate list.
 #
-# The monotone enumeration gate (monotone-exact-enumeration.R: the corrected
-# birth/death move against the exact one-tree posterior, under both monotone
-# priors) runs as a job of its own, since it takes about 20 minutes in quick
-# mode on its own; the main job keeps its list and timeout. The same job runs
-# the monotone successive-conditional check (monotone-successive-conditional.R:
-# the kernel from a prior draw against the prior-predictive joint, on trees too
-# deep to enumerate) first, about a minute per prior in quick mode, the
-# unconstrained twin with the "leaf" prior.
+# A second job, logistic-and-monotone, runs three gates of 7 to 12 minutes
+# each in quick mode, side by side:
+#   - the rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
+#     collapsed move on one frozen tree and on the forests that share one prior
+#     total);
+#   - the monotone enumeration gate (monotone-exact-enumeration.R: the
+#     corrected birth/death move against the exact one-tree posterior), a
+#     process for each of the two monotone priors.
+# Beside them it runs the monotone successive-conditional check
+# (monotone-successive-conditional.R: the kernel from a prior draw against the
+# prior-predictive joint, on trees too deep to enumerate), about a minute per
+# prior, the unconstrained twin with the "leaf" prior.
 #
-# The rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
-# collapsed move on one frozen tree and on the forests that share one prior
-# total) run as a job of their own too, about 5 minutes in quick mode on an
-# arm64 core, which the main job's limit, its slowest recent run 55 of its
-# 60 minutes, has no room for.
-#
-# Full mode of every gate here (the main job's lists, the logistic job's arm
-# and the monotone job) runs weekly, on a longer limit, in
+# Full mode of every gate here (the main job's lists and the
+# logistic-and-monotone job's) runs weekly, on a longer limit, in
 # exact-gates-weekly.yaml, which reads the gate list and every arm list from
 # this file.
 #
-# One job installs the package once, then runs every gate in `quick` mode
-# (reduced draws/seeds) so the whole suite shares a single ~4-minute C++20
-# compile instead of recompiling per gate. bcf-latent-exact.R is the long
-# pole by an order of magnitude -- its glue quadrature and its nine sampler
-# configurations are most of the suite's quick-mode runtime -- so it is the
-# first place to look if this job starts approaching its timeout, and it is
-# the one gate mode=full does not lengthen: its full grid is ~40 minutes on
+# Each job installs the package once, then .github/run-parallel.sh runs its
+# gates in `quick` mode (reduced draws/seeds), one process a gate and as many
+# at once as the machine has cores, in the order of the lists: the longest
+# first, so that none is left to run alone at the end. No gate reads the clock
+# for its verdict or writes a file another reads. bcf-latent-exact.R is the one
+# gate mode=full does not lengthen: its full grid is ~40 minutes on
 # its own and would blow the job timeout, so it stays a local run. Every gate runs even if an earlier
 # one fails (so all failures surface in one run); a failing gate is emitted as
 # an ::error:: annotation and the job exits nonzero. Dispatch with mode=full
@@ -105,10 +102,38 @@ name: exact-gates
 
 permissions: read-all
 
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
+
 jobs:
-  exact-gates:
+  # Runs only on a push to main, and skips the other jobs when this workflow
+  # passed on this commit in its pull request. Elsewhere it is skipped itself,
+  # at no cost; a job whose `needs` was skipped is then skipped too unless its
+  # own `if` calls a status function, hence !cancelled() on the others. It also
+  # lets them run when this one fails.
+  passed-already:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.ask.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/passed-on-pull-request.sh
+
+  exact-gates:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    runs-on: ubuntu-latest
+    # both setup-r attempts and the dependencies at their limits, 33 minutes
+    # with the wait between, and about 27 for some 20 of work
+    timeout-minutes: 60
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -177,23 +202,10 @@ jobs:
         env:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
-          gates="
-            bd-balance.R change-balance.R swap-balance.R perturb-balance.R
-            rule-gibbs-balance.R
-            aft-exact.R aft-hetero-pit.R backfit-exact.R bcf-exact.R bcf-exact-weak.R bcf-exact-restricted.R
-            bcf-latent-exact.R blocks-exact.R forest-prior-exact.R
-            forests-blocks-equivalence.R
-            categorical-exact.R frequency-exact.R heteroscedastic-exact.R linear-exact.R
-            hazard-exact.R hurdle-exact.R mask-redraw-exact.R
-            multinomial-exact.R negbin-exact.R negbin-mixing.R ordinal-exact.R
-            outer-step-exact.R split-probs-exact.R t-exact.R level-shift-exact.R
-            k-draw-exact.R
-            logistic-reference.R monotone-reference.R
-            hazard-reduction.R hurdle-reduction.R
-          "
-          # Further arms of gates in the list, one per line: the script, then
-          # the arguments after the mode. exact-gates-weekly.yaml reads both
-          # lists from here.
+          # Arms of gates, one per line: the script, then the arguments after
+          # the mode; and below them the gates. The minutes are a hosted
+          # machine's, one gate at a time; the rest take under half a minute.
+          # exact-gates-weekly.yaml reads both lists from here.
           #   split-probs-exact vars: the zero column left out by a column
           #     list instead, held to the same enumeration
           #   bd-balance zeroweight: a fixed zero-weight vector against the
@@ -208,18 +220,24 @@ jobs:
           #   bd-balance weighted: cuts chosen in proportion to their gaps'
           #     widths, under each move mixture
           #   probit-k-scale-exact probit: the gate's probit arms; its
-          #     logistic arms run in the logistic-k-scale job below
+          #     logistic arms run in the logistic-and-monotone job below
           #   level-shift-exact logistic, logistic-latent: the level move on
           #     a binomial logistic sampler, the larger sampler on the
           #     likelihood or on the latents, against importance sampling
           #   outer-step-exact logistic-integrated-fractional,
           #     logistic-conditional-fractional: the two logistic outer steps
           #     at fractional weights, about a minute each on one x86 core
+          #   minutes: probit-k-scale-exact probit 5.9, outer-step-exact's
+          #     fractional arms 2.4
           arms="
+            probit-k-scale-exact.R probit
+            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
+            level-shift-exact.R logistic
+            level-shift-exact.R logistic-latent
+            perturb-balance.R width=3
             split-probs-exact.R vars
             bd-balance.R zeroweight
             bd-balance.R zerocreate
-            perturb-balance.R width=3
             bd-balance.R narrow
             bd-balance.R constmissing
             bd-balance.R weighted mix=bd
@@ -227,38 +245,36 @@ jobs:
             bd-balance.R weighted mix=swap
             bd-balance.R weighted mix=perturb
             bd-balance.R weighted mix=gibbs
-            probit-k-scale-exact.R probit
-            level-shift-exact.R logistic
-            level-shift-exact.R logistic-latent
-            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
           "
-          fail=0
-          for g in $gates; do
-            # the one exception to mode=full, for the reason in the header
-            arg=${GATE_ARG}
-            if [ "$g" = "bcf-latent-exact.R" ]; then arg=quick; fi
-            echo "::group::$g"
-            if Rscript "benchmarks/R/$g" ${arg}; then
-              echo "PASS $g"
-            else
-              echo "::error::gate $g FAILED"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done
-          while read -r g a; do
-            if [ -z "$g" ]; then continue; fi
-            echo "::group::$g $a"
-            # $a unquoted: an arm's arguments are separate words
-            if Rscript "benchmarks/R/$g" ${GATE_ARG} $a; then
-              echo "PASS $g $a"
-            else
-              echo "::error::gate $g $a FAILED"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done <<< "$arms"
-          exit $fail
+          # minutes: forest-prior-exact 5.6 (on two cores, as
+          # forests-blocks-equivalence), bcf-latent-exact 5.1, outer-step-exact
+          # 4.1, change-balance 2.5, mask-redraw-exact 2.0
+          gates="
+            forest-prior-exact.R bcf-latent-exact.R outer-step-exact.R
+            change-balance.R mask-redraw-exact.R
+            forests-blocks-equivalence.R multinomial-exact.R
+            rule-gibbs-balance.R logistic-reference.R k-draw-exact.R
+            bcf-exact.R negbin-mixing.R negbin-exact.R perturb-balance.R
+            hurdle-exact.R blocks-exact.R
+            bd-balance.R swap-balance.R
+            aft-exact.R aft-hetero-pit.R backfit-exact.R bcf-exact-weak.R bcf-exact-restricted.R
+            categorical-exact.R frequency-exact.R heteroscedastic-exact.R linear-exact.R
+            hazard-exact.R ordinal-exact.R split-probs-exact.R t-exact.R level-shift-exact.R
+            monotone-reference.R hazard-reduction.R hurdle-reduction.R
+          "
+          {
+            while read -r g a; do
+              if [ -z "$g" ]; then continue; fi
+              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+            done <<< "$arms"
+            for g in $gates; do
+              # the one exception to mode=full, for the reason in the header
+              arg=$GATE_ARG
+              if [ "$g" = "bcf-latent-exact.R" ]; then arg=quick; fi
+              printf '%s\t%s\n' "$g" "Rscript benchmarks/R/$g $arg"
+            done
+          } > gates.txt
+          bash .github/run-parallel.sh gates.txt
 
       # --preclean is not optional here: R tracks no dependency from the
       # sources to the generated config.hpp, so a second install with
@@ -304,7 +320,7 @@ jobs:
             if (fail) quit(status = 1L)
           '
 
-      # Outside the loop above on purpose: that loop passes `quick` to every
+      # Outside the list above on purpose: that list passes `quick` to every
       # gate, and these baselines are recorded at FULL settings, which each
       # harness settings guard refuses to compare against a quick run. Runs
       # even after a failing gate so one run surfaces every failure, but not
@@ -369,9 +385,14 @@ jobs:
             if (fail) quit(status = 1L)
           '
 
-  logistic-k-scale:
+  # Three long gates that do not fit in the main job, each about as long as the
+  # others on a core of its own, and the short check beside them.
+  logistic-and-monotone:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # as in the main job
+    timeout-minutes: 60
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -414,46 +435,51 @@ jobs:
       - name: Install the package
         run: R CMD INSTALL .
 
-      # an arm list in the main job's form, which exact-gates-weekly.yaml
-      # reads and runs in full mode
-      - name: Run the rescaling gate's logistic arms
+      # arms is a list in the main job's form, which exact-gates-weekly.yaml
+      # reads and runs in full mode. The monotone gates are quick even under
+      # mode=full: full mode triples their draws, so it runs weekly, in a job
+      # of that file. The enumeration gate runs every design under its prior.
+      - name: Run the logistic rescaling and monotone gates
         env:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
           arms="
             probit-k-scale-exact.R logistic
           "
-          fail=0
-          while read -r g a; do
-            if [ -z "$g" ]; then continue; fi
-            echo "::group::$g $a"
-            # $a unquoted: an arm's arguments are separate words
-            if Rscript "benchmarks/R/$g" ${GATE_ARG} $a; then
-              echo "PASS $g $a"
-            else
-              echo "::error::gate $g $a FAILED"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done <<< "$arms"
-          exit $fail
+          {
+            while read -r g a; do
+              if [ -z "$g" ]; then continue; fi
+              printf '%s\t%s\n' "logistic-k-scale: $g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+            done <<< "$arms"
+            for prior in leaf joint; do
+              printf '%s\t%s\n' "monotone-exact-enumeration ($prior)" \
+                "Rscript benchmarks/R/monotone-exact-enumeration.R quick engine $prior"
+            done
+            printf '%s\t%s\n' "monotone-successive-conditional (leaf, twin)" \
+              "Rscript benchmarks/R/monotone-successive-conditional.R quick leaf twin"
+            printf '%s\t%s\n' "monotone-successive-conditional (joint)" \
+              "Rscript benchmarks/R/monotone-successive-conditional.R quick joint"
+          } > gates.txt
+          bash .github/run-parallel.sh gates.txt
 
   # The Polya-Gamma rule's exact gates: logistic-reference.R's single-tree
   # arms of the rule and the rescaling gate's logistic arms with the step
   # forced. A job of their own, as the step costs many unit draws a row and the
   # main job has no room; exact-gates-weekly.yaml runs the list in full mode,
-  # one arm a line so each has its own limit. On one x86 core the arms took
-  # 2.7 minutes (logistic-reference), 8.5 (mixed), 7.5 (counts) and 3.0
-  # (counts-rule), 22 together; fresh-latents-exact.R, the gate of
-  # control@freshLatentsAfterChange in both states, adds about 20 seconds on an
-  # arm64 core. The route's pure arm, 53 minutes, runs only
+  # one arm a line so each has its own limit. On one x86 core the arms take
+  # 8.9 minutes (mixed), 7.9 (counts), 3.2 (counts-rule) and 3.0
+  # (logistic-reference); fresh-latents-exact.R, the gate of
+  # control@freshLatentsAfterChange in both states, half a minute. The route's pure arm, 53 minutes, runs only
   # weekly: no entry of the mutation battery falls to it alone, its one entry
   # (m101) also failing the pgrows suite of tests/cpp, which runs on each push.
   # geweke-mc.R's joint checks of the latent families are statistical, read at
   # a 5% false-alarm level, and run on sbc.yaml's schedule.
   polya-gamma-latents:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # as in the main job, but setup-r's two attempts have 6 minutes more each
+    timeout-minutes: 70
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -503,90 +529,16 @@ jobs:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
           latentArms="
-            logistic-reference.R latent
             probit-k-scale-exact.R logistic route mixed
             probit-k-scale-exact.R logistic route counts
             probit-k-scale-exact.R logistic counts-rule
+            logistic-reference.R latent
             fresh-latents-exact.R
           "
-          fail=0
-          while read -r g a; do
-            if [ -z "$g" ]; then continue; fi
-            echo "::group::$g $a"
-            # $a unquoted: an arm's arguments are separate words
-            if Rscript "benchmarks/R/$g" ${GATE_ARG} $a; then
-              echo "PASS $g $a"
-            else
-              echo "::error::gate $g $a FAILED"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done <<< "$latentArms"
-          exit $fail
-
-  # one job per prior: both in one job ran 34 minutes (23 of them the gate)
-  # against the 60-minute timeout
-  monotone-exact-enumeration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        prior: [leaf, joint]
-
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Bound apt network stalls
-        run: |
-          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
-          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
-          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
-
-      - id: setup_r_1
-        continue-on-error: true
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        shell: bash
-        run: bash .github/wait-before-retry.sh
-
-      - name: Retry setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        timeout-minutes: 15
-        with:
-          needs: check
-
-      - name: Install the package
-        id: install
-        run: R CMD INSTALL .
-
-      # quick even under mode=full, as the enumeration gate below
-      - name: Run the monotone successive-conditional check
-        run: >-
-          Rscript benchmarks/R/monotone-successive-conditional.R quick
-          ${{ matrix.prior }} ${{ matrix.prior == 'leaf' && 'twin' || '' }}
-
-      # every design under the job's prior, quick even under mode=full: full
-      # mode triples the draws and would pass the timeout, so it runs weekly
-      # in exact-gates-weekly.yaml instead. Runs even when the check above fails, so one run surfaces both
-      - name: Run the monotone enumeration gate
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: >-
-          Rscript benchmarks/R/monotone-exact-enumeration.R quick engine
-          ${{ matrix.prior }}
+          {
+            while read -r g a; do
+              if [ -z "$g" ]; then continue; fi
+              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+            done <<< "$latentArms"
+          } > gates.txt
+          bash .github/run-parallel.sh gates.txt
