@@ -19,8 +19,8 @@
 
 n.blocks <- 3L
 n.warmup <- 30L
-# what a block is sized to; past 0.3 s, so that a library faster than the one
-# that sized the block still runs that long
+# what the first library's block is sized to; the second runs as many sweeps,
+# so a library 40 percent faster times blocks of about 0.3 s
 block.seconds <- 0.5
 n.predictors <- 10L
 n.kept.draws <- 20L

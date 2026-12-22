@@ -184,8 +184,9 @@ run on the same machine, in the same session.
       cells=numeric,weighted rows=5000,100000 rounds=10 out=times.csv
 
 `trees=` (75) and `chains=` (1, one thread each) complete the settings; the
-defaults are every cell, 200, 5,000 and 100,000 rows, and 5 rounds. The
-library paths are absolute.
+defaults are every cell, 200, 5,000 and 100,000 rows, and 5 rounds, which
+takes about half an hour on an idle desktop machine. The library paths are
+absolute.
 
 A cell is one entry of the script's `cells` table: how its data are made, and
 what it adds to the calls to `dbarts()` and `dbartsControl()`. There are ten
@@ -199,8 +200,8 @@ one kept draw's prediction, not a sweep; `single` is `storage = "single"`.
 
 Each round starts one process a library, on data and seeds the round alone
 sets, and the library that goes first alternates. A process warms up, then
-times three blocks of sweeps, each about half a second and the same number of
-sweeps in both libraries, and keeps the median.
+times three blocks of sweeps and keeps the median. A block is about half a
+second of the round's first library, and as many sweeps of the other.
 
 - `A.ms`, `B.ms`: ms a sweep, the fastest round on x86 and the median round
   elsewhere, as an arm64 laptop's fastest moves with its clock. `B.over.A` is
@@ -210,7 +211,9 @@ sweeps in both libraries, and keeps the median.
   log(B/A), as a ratio. Read this, not the point: "no slower" is `high` below
   1.02, "faster" is `high` below 0.98. If the bar lies inside the interval,
   run the cell again with twice the rounds. Two copies of one library miss 1
-  in about one line of twenty. Fewer than 3 rounds print no interval.
+  in about one line of twenty. The point compares two single rounds and the
+  interval all of them, so the point can lie just outside it. Fewer than 3
+  rounds print no interval.
 - `digests`: whether both libraries' next draw after the timing is the same
   to the last bit, in every round. A library timed against itself must agree;
   `ROUNDS REPEAT` means that two rounds ran on the same data, a fault.
