@@ -12,112 +12,144 @@ d$z <- rep(0:1, 10L)
 d$semi <- ifelse(d$z == 1, exp(d$y), 0)
 d$g <- rep(1:4, 5L)
 d$w <- rep(c(1, 2), 10L)
-d$o <- rep(c(0, 0.25), 10L)
+d$o <- rep(c(0.25, 0.5), 10L)
 x <- as.matrix(d[c("x1", "x2")])
 dTest <- d[1:4, ]
 xTest <- x[1:4, ]
 
-# The counter is code of base functions alone: an offset's expression is stored
-# with the fit, which refuses a function from no package.
+# Each argument has a counter of its own, so that one call counts many. It is
+# code of base functions alone: an offset's expression is stored with the fit,
+# which refuses a function from no package.
 counter <- new.env()
-counted <- function(value) {
+counted <- function(argument, value) {
   bquote({
-    assign("n", get("n", .(counter)) + 1L, envir = .(counter))
+    assign(
+      .(argument),
+      get0(.(argument), .(counter), ifnotfound = 0L) + 1L,
+      envir = .(counter)
+    )
     .(value)
   })
 }
 
-# How many times `fun`, called with `base` and `argument` = `value`, evaluates
-# that value, by each way in; a call that fails is NA.
+# How many times `name`, called with `base` and `values`, evaluates each of
+# the values, by each way in: a matrix of an argument a row, NA where the call
+# fails. 'formalValues' replaces the values a wrapper's own argument is given;
+# a formula beside other arguments is written in the wrapper, whose arguments
+# it could not find otherwise, and is not counted there.
+isFormula <- function(expr) {
+  is.call(expr) && identical(expr[[1L]], as.name("~"))
+}
 doors <- c("direct", "dots", "dots twice", "formal")
-countEvaluations <- function(fun, base, argument, value, formalValue = value) {
-  base[[argument]] <- NULL
-  given <- function(value) {
-    c(base, structure(list(value), names = argument))
+countEvaluations <- function(name, base, values, formalValues = list()) {
+  arguments <- names(values)
+  base <- base[setdiff(names(base), arguments)]
+  given <- function(values) {
+    structure(Map(counted, arguments, values), names = arguments)
   }
-  one <- eval(call("function", as.pairlist(alist(... = )), fun(quote(...))))
-  environment(one) <- here
+  makeFunction <- function(formals, arguments) {
+    result <- eval(call(
+      "function",
+      as.pairlist(formals),
+      as.call(c(as.name(name), arguments))
+    ))
+    environment(result) <- here
+    result
+  }
+  one <- makeFunction(alist(... = ), quote(...))
   two <- function(...) one(...)
-  formal <- eval(call(
-    "function",
-    as.pairlist(alist(ARG = )),
-    fun(given(quote(ARG)))
-  ))
-  environment(formal) <- here
-  calls <- list(
-    fun(given(counted(value))),
-    as.call(c(one, given(counted(value)))),
-    as.call(c(two, given(counted(value)))),
-    as.call(list(formal, counted(formalValue)))
+  inWrapper <- if (length(values) > 1L && isFormula(values$formula)) "formula"
+  passed <- setdiff(arguments, inWrapper)
+  own <- paste0("own.", passed)
+  formal <- makeFunction(
+    structure(rep(alist(own = ), length(own)), names = own),
+    c(
+      base,
+      values[inWrapper],
+      structure(lapply(own, as.name), names = passed)
+    )
   )
-  vapply(
+  replaced <- intersect(names(formalValues), passed)
+  formalGiven <- given(replace(values, replaced, formalValues[replaced]))
+  calls <- list(
+    as.call(c(as.name(name), base, given(values))),
+    as.call(c(one, base, given(values))),
+    as.call(c(two, base, given(values))),
+    as.call(c(formal, structure(formalGiven[passed], names = own)))
+  )
+  messages <- character()
+  result <- vapply(
     calls,
     function(call) {
-      counter$n <- 0L
-      done <- tryCatch(
+      for (argument in arguments) {
+        assign(argument, 0L, envir = counter)
+      }
+      failed <- tryCatch(
         {
           utils::capture.output(
             suppressMessages(suppressWarnings(eval(call, here)))
           )
-          TRUE
+          NULL
         },
-        error = function(e) FALSE
+        error = conditionMessage
       )
-      if (done) counter$n else NA_integer_
+      if (!is.null(failed)) {
+        messages <<- c(messages, failed)
+        return(rep(NA_integer_, length(arguments)))
+      }
+      vapply(arguments, get, 0L, envir = counter)
     },
-    0L
+    integer(length(arguments))
+  )
+  structure(
+    matrix(result, ncol = 4L, dimnames = list(arguments, doors)),
+    failed = messages
   )
 }
 
-calling <- function(name) {
-  function(arguments) as.call(c(as.name(name), arguments))
-}
-
-# Checks a function's table: `values`, what each argument is given, and
-# `counts`, the arguments whose count is not one by every way in, as the four
-# counts of `doors`.
+# Checks a function's table, given as the calls that count its arguments.
+# `counts` holds the arguments whose count is not one by every way in, and
+# `listed` the ones of `...` that the calls also name.
 checkTable <- function(
   name,
   base,
-  values,
+  calls,
   counts = list(),
-  beside = list(),
   formalValues = list(),
-  retired = character()
+  listed = character()
 ) {
   expect_equal(
-    sort(setdiff(names(values), retired)),
-    sort(setdiff(names(formals(get(name, asNamespace("dbarts")))), "...")),
+    sort(unique(setdiff(unlist(lapply(calls, names)), listed))),
+    sort(argumentsOf(name)),
     info = paste0("the arguments listed for ", name)
   )
-  observed <- lapply(names(values), function(argument) {
-    formalValue <- formalValues[[argument]]
-    countEvaluations(
-      calling(name),
-      c(
-        base[setdiff(names(base), names(beside[[argument]]))],
-        beside[[argument]]
-      ),
-      argument,
-      values[[argument]],
-      if (is.null(formalValue)) values[[argument]] else formalValue
+  for (values in calls) {
+    observed <- countEvaluations(name, base, values, formalValues)
+    expected <- array(1L, dim(observed), dimnames(observed))
+    for (argument in intersect(names(counts), names(values))) {
+      expected[argument, ] <- counts[[argument]]
+    }
+    if (length(values) > 1L && isFormula(values$formula)) {
+      expected["formula", "formal"] <- 0L
+    }
+    differs <- rowSums(is.na(observed) | observed != expected) > 0L
+    expect_equal(
+      observed[differs, , drop = FALSE],
+      expected[differs, , drop = FALSE],
+      info = paste(c(name, attr(observed, "failed")), collapse = "; ")
     )
-  })
-  names(observed) <- names(values)
-  expected <- lapply(names(values), function(argument) {
-    if (is.null(counts[[argument]])) rep(1L, 4L) else counts[[argument]]
-  })
-  names(expected) <- names(values)
-  differs <- !mapply(identical, observed, expected)
-  expect_equal(
-    observed[differs],
-    expected[differs],
-    info = paste0(name, "; the counts are ", toString(doors))
-  )
+  }
 }
 
 # as.list(quote(f(...))) keeps the values as code
 code <- function(...) as.list(substitute(list(...)))[-1L]
+argumentsOf <- function(name) {
+  setdiff(names(formals(get(name, asNamespace("dbarts")))), "...")
+}
+# the values of the arguments `name` has, less those of `without`
+valuesFor <- function(name, values, without = list()) {
+  values[setdiff(intersect(names(values), argumentsOf(name)), names(without))]
+}
 
 small <- code(
   n.trees = 2L,
@@ -127,21 +159,28 @@ small <- code(
   n.threads = 1L,
   verbose = FALSE
 )
-formulaCall <- code(formula = y ~ x1 + x2, data = d)
-matrixCall <- code(formula = x, data = d$y)
-rowsByFormula <- code(
-  test = dTest,
-  subset = x1 > 0.1,
-  weights = w * 2,
-  offset = o + 0.5
+rowsFor <- list(
+  formula = code(
+    formula = y ~ x1 + x2,
+    data = d,
+    test = dTest,
+    subset = x1 > 0.1,
+    weights = w * 2,
+    offset = o + 0.5,
+    offset.test = rep(0, 4)
+  ),
+  matrix = code(
+    formula = x,
+    data = d$y,
+    test = xTest,
+    subset = d$x1 > 0.1,
+    weights = d$w * 2,
+    offset = d$o + 0.5,
+    offset.test = rep(0, 4)
+  )
 )
-rowsByMatrix <- code(
-  test = xTest,
-  subset = d$x1 > 0.1,
-  weights = d$w * 2,
-  offset = d$o + 0.5
-)
-# outside a call to the package, a prior is written with its list
+# outside a call to the package, a prior is written with its list and a column
+# with its frame
 qualified <- code(
   leaf.prior = dbartsPriors$normal(2),
   node.prior = dbartsPriors$normal(2),
@@ -154,12 +193,18 @@ qualified <- code(
   weights = d$w * 2,
   offset = d$o + 0.5
 )
-withTest <- function(iface) {
-  if (iface == "formula") code(test = dTest) else code(test = xTest)
-}
-callbackValue <- quote(.Call(dbarts:::C_dbarts_testFitCallback, "mean"))
 
-shared <- code(
+# What is not one. The weights' expression is read again on the test rows. An
+# offset beside a column has the parts that read none evaluated a second time,
+# for their length alone: a part as long as the training rows has no value for
+# other rows. 'na.action' is not called on where every row of a matrix is
+# complete.
+rowCounts <- list(
+  formula = list(weights = c(2L, 2L, 2L, 1L), offset = c(2L, 2L, 2L, 1L)),
+  matrix = list(na.action = 0L)
+)
+
+general <- code(
   sigest = 1,
   k = 2,
   power = 2,
@@ -180,326 +225,273 @@ shared <- code(
   verbose = FALSE,
   keepTrees = TRUE,
   keepCall = TRUE,
-  samplerOnly = FALSE,
   seed = 12L,
-  monotone = c(x1 = 1),
   interactions = interactions(max.order = 1L),
   blocks = blocks(list("x1", "x2")),
-  variance = varianceForest(n.trees = 2L),
   keepSampler = TRUE,
-  warm.start = NULL,
-  n.grow.sweeps = 1L,
   factors = "indicators",
   family = "gaussian",
   weights.type = "precision",
   na.action = stats::na.omit,
-  leaf.prior = normal(2),
   storage = "double",
   updateState = TRUE,
-  keepFits = TRUE,
-  n.callback.values = 1L,
-  callback.channels = "train",
+  keepFits = TRUE
+)
+# the arguments that exclude one of the above, or each other
+constrained <- code(monotone = c(x1 = 1), warm.start = NULL)
+varying <- code(variance = varianceForest(n.trees = 2L))
+priors <- code(leaf.prior = normal(2), samplerOnly = FALSE)
+control <- code(
   control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
 )
-shared$callback <- callbackValue
-callbackBeside <- list(
-  callback = code(n.callback.values = 1L),
-  n.callback.values = list(callback = callbackValue),
-  callback.channels = list(callback = callbackValue, n.callback.values = 1L)
-)
-
-argumentsOf <- function(name) {
-  setdiff(names(formals(get(name, asNamespace("dbarts")))), "...")
-}
-valuesFor <- function(name, ...) {
-  all <- c(...)
-  listed <- all[!duplicated(names(all))]
-  listed[names(listed) %in% argumentsOf(name)]
-}
-# 'na.action' is not called on for the matrix interface's complete rows
-unusedNaAction <- list(na.action = rep(0L, 4L))
 
 # bart ------------------------------------------------------------------------
 
-retiredValues <- code(sigdf = 3, sigquant = 0.9, rngSeed = 12L)
-for (iface in c("formula", "matrix")) {
-  first <- if (iface == "formula") formulaCall else matrixCall
-  rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
+callback <- c(
+  list(callback = quote(.Call(dbarts:::C_dbarts_testFitCallback, "mean"))),
+  code(n.callback.values = 1L, callback.channels = "train")
+)
+retired <- code(sigdf = 3, sigquant = 0.9, rngSeed = 12L)
+for (iface in names(rowsFor)) {
+  rows <- rowsFor[[iface]]
   checkTable(
     "bart",
-    c(first, small),
-    c(
-      valuesFor("bart", first, rows, code(offset.test = rep(0, 4)), shared),
-      retiredValues
+    c(rows[c("formula", "data")], small),
+    list(
+      c(rows, valuesFor("bart", general)),
+      c(priors, code(n.grow.sweeps = 1L), callback),
+      c(constrained, control),
+      c(varying, retired),
+      rows["formula"]
     ),
-    counts = if (iface == "matrix") unusedNaAction,
-    beside = c(callbackBeside, list(offset.test = withTest(iface))),
+    counts = rowCounts[[iface]],
     formalValues = qualified,
-    retired = names(retiredValues)
+    listed = names(retired)
   )
 }
 
-# dbarts ----------------------------------------------------------------------
+# dbarts and dbartsData -------------------------------------------------------
 
-oneChain <- code(
-  control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L),
-  n.trees = 2L
+proposals <- code(
+  proposal.probs = c(birth_death = 0.6, swap = 0, change = 0.4, birth = 0.5)
 )
-for (iface in c("formula", "matrix")) {
-  first <- if (iface == "formula") formulaCall else matrixCall
-  rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
+for (iface in names(rowsFor)) {
+  rows <- rowsFor[[iface]]
   checkTable(
     "dbarts",
-    c(first, oneChain),
-    valuesFor(
-      "dbarts",
-      first,
-      rows,
-      code(
-        offset.test = rep(0, 4),
-        proposal.probs = NULL,
-        forests = list(forest(vars = "x1")),
-        sigma = 1,
-        node.prior = normal(2),
-        tree.prior = cgm(2, 0.9)
+    c(rows[c("formula", "data")], code(n.trees = 2L)),
+    list(
+      c(rows, valuesFor("dbarts", c(general, control), code(k = 2))),
+      code(node.prior = normal(2), tree.prior = cgm(2, 0.9), sigma = 1),
+      c(
+        valuesFor("dbarts", c(priors, proposals)),
+        code(forests = list(forest(vars = "x1")))
       ),
-      shared
+      valuesFor("dbarts", constrained),
+      varying,
+      rows["formula"]
     ),
-    counts = if (iface == "matrix") unusedNaAction,
-    beside = list(offset.test = withTest(iface)),
+    counts = rowCounts[[iface]],
     formalValues = qualified
   )
-}
-
-# dbartsData ------------------------------------------------------------------
-
-for (iface in c("formula", "matrix")) {
-  first <- if (iface == "formula") formulaCall else matrixCall
-  rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
   checkTable(
     "dbartsData",
-    first,
-    valuesFor(
-      "dbartsData",
-      first,
-      rows,
-      code(offset.test = rep(0, 4), counts = NULL, keep.data = TRUE),
-      shared
+    rows[c("formula", "data")],
+    list(
+      c(
+        rows,
+        valuesFor("dbartsData", general),
+        code(counts = NULL, keep.data = TRUE)
+      ),
+      rows["formula"]
     ),
-    counts = if (iface == "matrix") unusedNaAction,
-    beside = list(offset.test = withTest(iface)),
+    counts = rowCounts[[iface]],
     formalValues = qualified
   )
 }
 
 # dbartsControl ---------------------------------------------------------------
 
-controlValues <- code(
-  treeShift = "auto",
-  rescaleTrees = TRUE,
-  categoricalExhaustiveCap = 10L,
-  testFitParallelCutoff = 65536L,
-  predictParallelCutoff = 50000L,
-  sparseDensityThreshold = 0.2,
-  proposal.probs = c(birth_death = 0.6, swap = 0, change = 0.4, birth = 0.5),
-  n.perturb.cuts = 1L,
-  freshLatentsAfterChange = TRUE,
-  rngKind = "default",
-  rngNormalKind = "default",
-  rngSeed = 12L
-)
 checkTable(
   "dbartsControl",
   list(),
-  valuesFor("dbartsControl", controlValues, shared)
+  list(c(
+    valuesFor("dbartsControl", general),
+    proposals,
+    code(
+      treeShift = "auto",
+      rescaleTrees = TRUE,
+      categoricalExhaustiveCap = 10L,
+      testFitParallelCutoff = 65536L,
+      predictParallelCutoff = 50000L,
+      sparseDensityThreshold = 0.2,
+      n.perturb.cuts = 1L,
+      freshLatentsAfterChange = TRUE
+    )
+  ))
 )
 
 # xbart -----------------------------------------------------------------------
 
-xbartBase <- code(
-  n.trees = 2L,
-  n.samples = 2L,
+folds <- code(
   n.burn = c(1L, 1L),
   n.reps = 1L,
   method = "random subsample",
   n.test = 0.2,
-  k = 2,
-  n.threads = 1L
+  loss = "rmse",
+  drop = TRUE,
+  parallel = "auto",
+  cl = NULL
 )
-for (iface in c("formula", "matrix")) {
-  first <- if (iface == "formula") formulaCall else matrixCall
-  rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
+for (iface in names(rowsFor)) {
+  rows <- valuesFor("xbart", rowsFor[[iface]])
   checkTable(
     "xbart",
-    c(first, xbartBase),
-    valuesFor(
-      "xbart",
-      first,
-      rows,
-      xbartBase,
-      code(
-        loss = "rmse",
-        sd = 0.5,
-        drop = TRUE,
-        parallel = "auto",
-        cl = NULL,
-        sigma = 1
-      ),
-      shared
+    c(
+      rows[c("formula", "data")],
+      folds[1:4],
+      code(n.trees = 2L, n.samples = 2L, n.threads = 1L)
     ),
-    counts = if (iface == "matrix") unusedNaAction,
-    beside = list(sd = code(k = NULL)),
+    list(
+      c(rows, valuesFor("xbart", general, folds), folds),
+      valuesFor("xbart", c(priors, code(sigma = 1))),
+      code(sd = 0.5),
+      control,
+      rows["formula"]
+    ),
+    # it takes no test rows
+    counts = rowCounts[[iface]][c("offset", "na.action")],
     formalValues = qualified
   )
 }
 
 # rbart_vi --------------------------------------------------------------------
 
-rbartBase <- small
-rbartBase$n.samples <- 5L
-rbartBase$n.burn <- 5L
-for (iface in c("formula", "matrix")) {
-  first <- if (iface == "formula") formulaCall else matrixCall
-  rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
+groups <- code(
+  group.by = d$g,
+  group.by.test = d$g[1:4],
+  subset = rep(TRUE, 20),
+  n.samples = 5L,
+  n.burn = 5L
+)
+for (iface in names(rowsFor)) {
+  rows <- rowsFor[[iface]]
   checkTable(
     "rbart_vi",
-    c(first, code(group.by = d$g), rbartBase),
-    valuesFor(
-      "rbart_vi",
-      first,
-      replace(rows, "subset", code(rep(TRUE, 20))),
+    list(),
+    list(c(
+      rows[setdiff(names(rows), names(groups))],
+      groups,
+      valuesFor("rbart_vi", general, groups),
       code(
-        group.by = d$g,
-        group.by.test = d$g[1:4],
-        offset.test = rep(0, 4),
         prior = "cauchy",
         sigdf = 3,
         sigquant = 0.9,
         keepTestFits = TRUE,
-        callback = NULL,
-        n.samples = 5L,
-        n.burn = 5L
-      ),
-      shared
-    ),
-    beside = list(
-      offset.test = withTest(iface),
-      group.by.test = withTest(iface)
-    ),
-    formalValues = c(
-      code(subset = rep(TRUE, 20)),
-      qualified[c("weights", "offset")]
-    )
+        callback = NULL
+      )
+    )),
+    counts = rowCounts$formula[iface == "formula"],
+    formalValues = qualified[c("weights", "offset")]
   )
 }
 
 # bartBT ----------------------------------------------------------------------
 
-bayesTreeCall <- code(
-  x.train = x,
-  y.train = d$y,
-  ntree = 2L,
-  ndpost = 2L,
-  nskip = 1L,
-  verbose = FALSE
-)
 checkTable(
   "bartBT",
-  bayesTreeCall,
-  valuesFor(
-    "bartBT",
-    bayesTreeCall,
-    code(
-      x.test = xTest,
-      sigest = 1,
-      sigdf = 3,
-      sigquant = 0.9,
-      k = 2,
-      power = 2,
-      base = 0.9,
-      splitprobs = c(0.5, 0.5),
-      binaryOffset = 0,
-      weights = d$w,
-      printevery = 100L,
-      keepevery = 1L,
-      keeptrainfits = TRUE,
-      usequants = FALSE,
-      numcut = 5L,
-      printcutoffs = 0L,
-      nchain = 1L,
-      nthread = 1L,
-      combinechains = TRUE,
-      keeptrees = TRUE,
-      keepcall = TRUE,
-      sampleronly = FALSE,
-      seed = 12L,
-      proposalprobs = c(birth_death = 0.6, swap = 0, change = 0.4, birth = 0.5),
-      keepsampler = TRUE
-    )
-  )
+  list(),
+  list(code(
+    x.train = x,
+    y.train = d$y,
+    ntree = 2L,
+    ndpost = 2L,
+    nskip = 1L,
+    verbose = FALSE,
+    x.test = xTest,
+    sigest = 1,
+    sigdf = 3,
+    sigquant = 0.9,
+    k = 2,
+    power = 2,
+    base = 0.9,
+    splitprobs = c(0.5, 0.5),
+    binaryOffset = 0,
+    weights = d$w,
+    printevery = 100L,
+    keepevery = 1L,
+    keeptrainfits = TRUE,
+    usequants = FALSE,
+    numcut = 5L,
+    printcutoffs = 0L,
+    nchain = 1L,
+    nthread = 1L,
+    combinechains = TRUE,
+    keeptrees = TRUE,
+    keepcall = TRUE,
+    sampleronly = FALSE,
+    seed = 12L,
+    proposalprobs = c(birth_death = 0.6, swap = 0, change = 0.4, birth = 0.5),
+    keepsampler = TRUE
+  ))
 )
 
 # pdbart and pd2bart ----------------------------------------------------------
 
 # the arguments passed on to bart that these two functions read as well
-passedOn <- code(
-  seed = 12L,
-  family = "gaussian",
-  power = 2,
-  keepTrees = TRUE,
-  keepSampler = TRUE,
-  k = 2,
-  leaf.prior = normal(2),
-  variance = varianceForest(n.trees = 2L)
+passedOn <- c(
+  code(offset = rep(c(0, 0.25), 10)),
+  general[c("seed", "family", "power", "keepTrees", "keepSampler", "k")]
 )
 for (name in c("pdbart", "pd2bart")) {
-  for (iface in c("formula", "matrix")) {
-    first <- if (iface == "formula") formulaCall else matrixCall
-    rows <- if (iface == "formula") rowsByFormula else rowsByMatrix
-    # one that names no column: a column is read on each grid setting's rows
-    rows$offset <- quote(rep(c(0, 0.25), 10))
-    grid <- if (name == "pdbart") {
-      code(xind = "x1", levs = list(c(0, 1)))
-    } else {
-      code(xind = c("x1", "x2"), levs = list(c(0, 1), c(0, 1)))
-    }
+  grid <- if (name == "pdbart") {
+    code(xind = "x1", levs = list(c(0, 1)))
+  } else {
+    code(xind = c("x1", "x2"), levs = list(c(0, 1), c(0, 1)))
+  }
+  for (iface in names(rowsFor)) {
+    rows <- rowsFor[[iface]]
+    passedRows <- rows[c("subset", "weights")]
     checkTable(
       name,
-      c(first, small, grid["xind"], code(pl = FALSE)),
-      c(
-        valuesFor(
-          name,
-          first,
+      c(rows[c("formula", "data")], grid, small, code(pl = FALSE)),
+      list(
+        c(
+          rows[c("formula", "data")],
           grid,
-          code(
-            levquants = c(0.1, 0.9),
-            pl = FALSE,
-            plquants = c(0.05, 0.95),
-            type = "ev",
-            n.average.rows = 10L,
-            average.weights = rep(1, 20),
-            times = NULL
-          ),
-          if (iface == "formula") code(newdata = d) else code(newdata = x)
+          passedRows,
+          passedOn,
+          code(pl = FALSE, plquants = c(0.05, 0.95), type = "ev", times = NULL)
         ),
-        passedOn,
-        rows[c("subset", "weights", "offset")]
+        c(
+          code(
+            levs = NULL,
+            levquants = c(0.1, 0.9),
+            n.average.rows = 10L,
+            average.weights = rep(1, 20)
+          )
+        ),
+        c(
+          if (iface == "formula") code(newdata = d) else code(newdata = x),
+          code(leaf.prior = normal(2))
+        )
       ),
-      counts = list(plquants = rep(0L, 4L)),
+      # the quantiles are the plot's; an offset is read again on the rows of
+      # the grid's settings, as predict reads it
+      counts = list(plquants = 0L, offset = c(3L, 3L, 3L, 1L)),
       formalValues = qualified[setdiff(names(qualified), "offset")],
-      retired = c(names(passedOn), "subset", "weights", "offset")
+      listed = c(names(passedOn), names(passedRows), "leaf.prior")
     )
   }
 }
 
 # A hurdle fit is two calls to bart, which share each argument ----------------
 
-hurdleNames <- c(
+hurdleArguments <- c(
   "power",
   "base",
   "split.probs",
   "k",
-  "leaf.prior",
   "n.trees",
   "n.samples",
   "n.burn",
@@ -510,13 +502,10 @@ hurdleNames <- c(
   "keepCall",
   "combineChains",
   "seed",
-  "monotone",
   "interactions",
-  "blocks",
-  "n.grow.sweeps",
-  "control"
+  "blocks"
 )
-for (iface in c("formula", "matrix")) {
+for (iface in names(rowsFor)) {
   first <- if (iface == "formula") {
     code(formula = semi ~ x1 + x2, data = d)
   } else {
@@ -527,72 +516,26 @@ for (iface in c("formula", "matrix")) {
   } else {
     code(subset = d$x1 > 0.1, weights = d$z^0, offset = d$o + 0.5)
   }
-  for (naAction in list(NULL, code(na.action = stats::na.omit))) {
-    values <- c(first, rows, if (is.null(naAction)) shared[hurdleNames])
-    observed <- lapply(names(values), function(argument) {
-      countEvaluations(
-        calling("bart"),
-        c(first, small, naAction, code(family = "hurdle.lognormal")),
-        argument,
-        values[[argument]]
-      )[1:3]
-    })
-    names(observed) <- names(values)
-    differs <- !vapply(observed, identical, NA, rep(1L, 3L))
-    expect_equal(observed[differs], observed[character()], info = "hurdle")
+  base <- c(first, small, code(family = "hurdle.lognormal"))
+  calls <- list(
+    c(first, rows, general[hurdleArguments]),
+    code(leaf.prior = normal(2), n.grow.sweeps = 1L),
+    c(code(monotone = c(x1 = 1)), control),
+    c(rows, code(na.action = stats::na.omit))
+  )
+  for (values in calls) {
+    expected <- matrix(1L, length(values), 3L)
+    if (iface == "formula" && "offset" %in% names(values)) {
+      # one forwarded is also read for a list of the two parts' offsets
+      expected[names(values) == "offset", ] <- c(2L, 3L, 3L)
+    }
+    expect_equal(
+      unname(countEvaluations("bart", base, values)[, 1:3, drop = FALSE]),
+      expected,
+      info = paste("hurdle:", toString(names(values)))
+    )
   }
 }
-
-# Rows given with a test set --------------------------------------------------
-
-# An expression that names a column of the data is read on the test rows too,
-# which are other rows, and only the parts that read a column are.
-testCounts <- function(argument, value, beside = list()) {
-  countEvaluations(
-    calling("dbartsData"),
-    c(formulaCall, code(test = dTest), beside),
-    argument,
-    value
-  )[1:3]
-}
-expect_equal(testCounts("weights", quote(w * 2)), rep(1L, 3L))
-expect_equal(testCounts("offset", quote(o + 0.5)), rep(1L, 3L))
-expect_equal(testCounts("weights", quote(rep(1, 20))), rep(1L, 3L))
-expect_equal(testCounts("offset", quote(0.5)), rep(1L, 3L))
-expect_equal(
-  testCounts("offset", quote(rep(1, 20)), code(offset.test = NULL)),
-  rep(1L, 3L)
-)
-rowsRead <- function(argument, column) {
-  read <- new.env()
-  value <- bquote({
-    assign(paste("rows", length(.(column))), TRUE, envir = .(read))
-    .(column)
-  })
-  arguments <- c(formulaCall, code(test = dTest))
-  arguments[[argument]] <- value
-  eval(as.call(c(quote(dbarts::dbartsData), arguments)), here)
-  sort(ls(read))
-}
-expect_equal(rowsRead("weights", quote(w)), c("rows 20", "rows 4"))
-expect_equal(rowsRead("offset", quote(o)), c("rows 20", "rows 4"))
-# so a number drawn beside a column is one number for both sets of rows
-set.seed(5L)
-drawnBeside <- dbarts::dbartsData(
-  y ~ x1 + x2,
-  d,
-  test = dTest,
-  weights = w * stats::runif(1L),
-  offset = o + stats::rnorm(1L)
-)
-expect_equal(
-  unname(drawnBeside@weights.test / dTest$w),
-  unname(drawnBeside@weights[1:4] / d$w[1:4])
-)
-expect_equal(
-  unname(drawnBeside@offset.test - dTest$o),
-  unname(drawnBeside@offset[1:4] - d$o[1:4])
-)
 
 # An argument that draws random numbers ---------------------------------------
 
@@ -646,39 +589,173 @@ expect_identical(
   ))$yhat.train,
   fit(y ~ x1 + x2, d, seed = drawnSeed)$yhat.train
 )
-# the offset the curve is averaged with is the fit's
-drawnOffset <- seedFor(stats::rnorm(20L))
-curve <- function(offset) {
-  suppressMessages(dbarts::pdbart(
-    x,
-    d$y,
-    xind = 1L,
-    pl = FALSE,
-    offset = offset,
-    seed = 7L,
+
+# The rows an expression is read on -------------------------------------------
+
+# An offset or weights expression has the value it has in the data for the
+# fit, and is evaluated again on other rows, however it comes by a column: by
+# name, inside a function it calls, or through get().
+newRows <- d[c(20:11, 1:5), ]
+newRows$o <- newRows$o + 3
+rownames(newRows) <- NULL
+columnName <- "o"
+multiplier <- 2
+readings <- list(
+  quote(o * multiplier),
+  quote(x1 + get("o")),
+  quote(x1 + get(columnName)),
+  quote(x1 + (function() o)()),
+  quote(o + sapply(1, function(z) mean(o))),
+  quote(x1 + Reduce(`+`, lapply(1:2, function(j) o * j))),
+  quote(x1 + sapply(seq_along(x1), function(i) o[i])),
+  quote({
+    ownName <- o
+    ownName * 2 + 1
+  }),
+  quote(
+    x1 +
+      local({
+        ownName <- 1
+        ownName * 2
+      })
+  )
+)
+dataThroughDots <- function(...) dbarts::dbartsData(..., keep.data = FALSE)
+fitReading <- function(...) {
+  fit(y ~ x1 + x2, ..., keepTrees = TRUE, seed = 3L)
+}
+checkReadings <- function(readings) {
+  for (reading in readings) {
+    atTraining <- as.double(eval(reading, d, here))
+    atNew <- as.double(eval(reading, newRows, here))
+    info <- deparse1(reading)
+    for (door in list(quote(dbarts::dbartsData), dataThroughDots)) {
+      kept <- if (is.function(door)) list() else list(keep.data = FALSE)
+      for (argument in c("offset", "weights")) {
+        built <- eval(
+          as.call(c(
+            door,
+            code(formula = y ~ x1 + x2, data = d, test = newRows),
+            structure(list(reading), names = argument),
+            kept
+          )),
+          here
+        )
+        test <- paste0(argument, ".test")
+        expect_equal(
+          as.double(methods::slot(built, argument)),
+          atTraining,
+          info = info
+        )
+        expect_equal(as.double(methods::slot(built, test)), atNew, info = info)
+      }
+    }
+    # predict reads it as the fit with the values in a column
+    held <- cbind(d, v = atTraining)
+    expect_equal(
+      predict(
+        eval(
+          as.call(c(
+            quote(fitReading),
+            code(data = d),
+            list(offset = reading)
+          )),
+          here
+        ),
+        newRows
+      ),
+      predict(fitReading(data = held, offset = v), cbind(newRows, v = atNew)),
+      info = info
+    )
+  }
+}
+checkReadings(readings)
+# a variable of the column's name is not the column
+o <- rep(100, 15L)
+checkReadings(readings[2:7])
+expect_equal(
+  dataThroughDots(
+    y ~ x1 + x2,
+    d,
+    test = newRows,
+    offset = o,
+    offset.test = sapply(1:15, function(i) o[i])
+  )@offset.test,
+  newRows$o
+)
+rm(o)
+
+# A wrapper that writes the formula itself: the expression is its caller's, and
+# may bind names of its own
+ownFormula <- function(...) {
+  dbarts::dbartsData(y ~ x1 + x2, d, ..., keep.data = FALSE)
+}
+forwardedRows <- function() {
+  rowsKept <- function(...) {
+    formula <- y ~ x1 + x2
+    ncol(fit(formula, d, ...)$yhat.train)
+  }
+  other <- data.frame(v = 1:20)
+  from <- 5
+  last <- 11:20
+  expect_equal(rowsKept(subset = x1 > 0.5), 10L)
+  expect_equal(rowsKept(subset = last), 10L)
+  expect_equal(rowsKept(subset = other$v > from), 15L)
+  expect_equal(
+    rowsKept(
+      subset = local({
+        a <- other$v
+        a > 5
+      })
+    ),
+    15L
+  )
+  expect_equal(
+    rowsKept(subset = {
+      k <- 5
+      other$v > k
+    }),
+    15L
+  )
+  expect_equal(ownFormula(weights = x1 + from)@weights, d$x1 + 5)
+  expect_equal(ownFormula(weights = with(other, v + 0))@weights, 1:20)
+  expect_equal(ownFormula(offset = other$v + o)@offset, 1:20 + d$o)
+}
+forwardedRows()
+
+# rbart_vi's groups are read in the data, then the formula's environment
+groupsOf <- function(...) {
+  fit <- suppressWarnings(dbarts::rbart_vi(
+    ...,
     n.trees = 2L,
-    n.samples = 3L,
-    n.burn = 1L,
+    n.samples = 5L,
+    n.burn = 5L,
     n.chains = 1L,
     n.threads = 1L,
     verbose = FALSE
-  ))$fd
+  ))
+  as.integer(as.character(fit$group.by))
 }
-written <- seedFor(suppressMessages(dbarts::pdbart(
-  x,
-  d$y,
-  xind = 1L,
-  pl = FALSE,
-  offset = stats::rnorm(20L),
-  seed = 7L,
+elsewhere <- (function() {
+  held <- data.frame(h = rep(1:2, each = 10L))
+  y ~ x1 + x2
+})()
+grouped <- suppressWarnings(dbarts::rbart_vi(
+  elsewhere,
+  d,
+  group.by = with(held, h),
   n.trees = 2L,
-  n.samples = 3L,
-  n.burn = 1L,
+  n.samples = 5L,
+  n.burn = 5L,
   n.chains = 1L,
   n.threads = 1L,
   verbose = FALSE
-)))$fd
-expect_equal(written, curve(drawnOffset))
+))
+expect_equal(as.integer(as.character(grouped$group.by)), rep(1:2, each = 10L))
+g <- rep(4:1, 5L)
+expect_equal(groupsOf(y ~ x1 + x2, d, group.by = g), d$g)
+expect_equal(groupsOf(y ~ x1 + x2, d, group.by = g + 1L), d$g + 1L)
+rm(g)
 
 # The stored call, errors and unused arguments --------------------------------
 
@@ -729,18 +806,46 @@ shown <- tryCatch(
   error = conditionCall
 )
 expect_identical(shown$n.samples, quote(stop("mine")))
+warned <- function(expr) {
+  conditions <- list()
+  tryCatch(
+    withCallingHandlers(expr, warning = function(w) {
+      conditions <<- c(conditions, list(w))
+      invokeRestart("muffleWarning")
+    }),
+    error = function(e) NULL
+  )
+  conditions
+}
+warnings <- warned(dbarts::bart(
+  x,
+  d$y,
+  n.samples = as.integer(c("2", "mine"))[1L],
+  n.trees = 2L,
+  n.burn = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+expect_equal(length(warnings), 1L)
+expect_identical(
+  conditionCall(warnings[[1L]])$n.samples,
+  quote(as.integer(c("2", "mine"))[1L])
+)
+# one that fails is not started again
+expect_equal(length(warned(fit(y ~ x1, d, offset = noSuchObject + 2))), 0L)
 # a check that needs less comes first, and an unused argument is not evaluated
 expect_error(
   dbarts::bart(x, d$y, n.trees = NULL, seed = stop("evaluated")),
   "'n.trees'"
 )
-counter$n <- 0L
+counter$unused <- 0L
 invisible(eval(
   bquote(dbarts::dbartsData(
     x,
     d$y,
-    na.action = .(counted(quote(stats::na.omit)))
+    na.action = .(counted("unused", quote(stats::na.omit)))
   )),
   here
 ))
-expect_equal(counter$n, 0L)
+expect_equal(counter$unused, 0L)

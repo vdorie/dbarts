@@ -1304,17 +1304,22 @@
             name, an expression in \code{offset} or a column of
             \code{test}. 0.9-34 stopped with \dQuote{cannot find test
             offset '..1'}.
-      \item An argument written as an expression is evaluated once, so one
-            that draws random numbers has one value for the whole fit. In
-            0.9-34 \code{data = d[sample(nrow(d)), ]} was evaluated two or
-            three times, so an \code{offset}, or \code{rbart_vi}'s
+      \item An argument written as an expression has one value for the rows of
+            a fit, also where it draws random numbers. In 0.9-34
+            \code{data = d[sample(nrow(d)), ]} was evaluated two or three
+            times, so an \code{offset}, or \code{rbart_vi}'s
             \code{group.by}, that names a column was read from other rows
-            than the response was. With a \code{test}, the part of
-            \code{weights} or \code{offset} that reads a column of
-            \code{data} is also evaluated on \code{test}.
-      \item \code{subset}, \code{weights} and \code{offset} can be passed
-            through a wrapper's \code{...} to a formula fit; 0.9-34 stopped
-            with \dQuote{..1 used in an incorrect context}.
+            than the response was. The rows of \code{test} are others: there
+            a \code{weights} or \code{offset} expression is evaluated again.
+      \item \code{subset}, \code{weights} and \code{offset} can name columns
+            of \code{data} when a wrapper passes them through its \code{...}
+            to a formula fit. 0.9-34 stopped, saying \dQuote{..1 used in an
+            incorrect context}, or that the column was not found where the
+            wrapper wrote the formula.
+      \item An expression given as \code{rbart_vi}'s \code{group.by} or
+            \code{group.by.test}, such as \code{g + 1}, is read in
+            \code{data} or \code{test} first, as a name is. 0.9-34 looked for
+            its variables only outside them.
       \item \code{xbart}'s RMSE loss on a binary response compares the
             response with the predicted probability (the link applied to
             each posterior draw, then averaged); 0.9-34 compared it with the
