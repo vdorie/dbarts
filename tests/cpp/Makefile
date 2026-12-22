@@ -1,7 +1,9 @@
 # Requires an in-place package build first (R CMD INSTALL . leaves src/*.a).
 
 CXX ?= c++
-OPT ?= -O2 -g
+# No -g, which adds about 30% to the compile. A sanitizer, valgrind or
+# debugger build needs it for line numbers: OPT="-O2 -g -fsanitize=address"
+OPT ?= -O2
 # external/io.h (ext_printf) pulls in R's print headers
 R_CPPFLAGS := $(shell R CMD config --cppflags)
 # -I../../inst/include: the shipped header, which the bridge's shared
