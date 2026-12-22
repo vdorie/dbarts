@@ -1793,11 +1793,6 @@ bart <- function(
         matchedCall$offset.test <- NULL
       }
     }
-    if (!missing(subset)) {
-      stop(
-        "family = \"multinomial\" does not support 'subset'"
-      )
-    }
     # buildMultinomialForest fixes its own CGM tree prior and copies only
     # power/base/proposal-probability fields from the temporary sampler it
     # builds, so none of the following reach the K-forest engine: the
@@ -1818,9 +1813,7 @@ bart <- function(
     if (any(unsupported)) {
       stop(
         "family = \"multinomial\" does not support ",
-        paste0(names(unsupported)[unsupported], collapse = ", "),
-        ": the K-forest engine copies only power/base/proposal-probability ",
-        "fields from the temporary sampler it builds"
+        paste0(names(unsupported)[unsupported], collapse = ", ")
       )
     }
     checkFamilyUnsupportedArgs(
@@ -1838,6 +1831,10 @@ bart <- function(
     # from the object itself by dbarts(), which refuses what it carries that a
     # softmax cannot use (a flat offset)
     dataObject <- inherits(formula, "dbartsData")
+    # the rows 'subset' keeps, as positions among the rows handed over; NULL
+    # without one, and beside a data object, which ignores it
+    subsetRows <- NULL
+    rowsTotal <- NULL
     if (dataObject) {
       y <- multinomialObjectResponse(formula)
     } else if (is.formula(formula)) {
@@ -1853,6 +1850,10 @@ bart <- function(
         data
       )
       y <- extracted$y
+      # the model frame has read 'subset', so the rows are already cut
+      subsetRows <- extracted$rows
+      rowsTotal <- extracted$rows.total
+      matchedCall$subset <- NULL
       # the weights are read from the data with the response, the sampler
       # being built from the predictors alone, and a test frame's from the
       # test rows, as the formula route of every other family reads them
@@ -1892,6 +1893,24 @@ bart <- function(
     # a data frame of counts is its numeric matrix and a one-column character
     # matrix its labels, as dbarts() reads them
     y <- readMultinomialShape(y)
+    # on the matrix interface 'subset' is an index, read once: the sampler
+    # takes the positions, and the response and the offset are cut by them
+    responseRows <- NULL
+    if (!dataObject && !is.formula(formula) && !missing(subset)) {
+      index <- subset
+      if (!is.null(index)) {
+        rowsTotal <- NROW(y)
+        refuseOutOfRangeSubset(index, rowsTotal)
+        subsetRows <- responseRows <- seq_len(rowsTotal)[index]
+        matchedCall <- handOn(matchedCall, list(subset = subsetRows))
+      }
+    }
+    if (!is.null(subsetRows) && !is.null(multinomialOffset)) {
+      if (nrow(multinomialOffset) != rowsTotal) {
+        stop("'offset' must have the same number of rows as 'y' has elements")
+      }
+      multinomialOffset <- multinomialOffset[subsetRows, , drop = FALSE]
+    }
     # the count-matrix response form: an n x K matrix of nonnegative
     # integer trial counts, beside the factor path
     # below. Any numeric matrix is treated as an attempted count response, so
@@ -1946,7 +1965,8 @@ bart <- function(
           warm.start = warm.start,
           n.grow.sweeps = n.grow.sweeps,
           callback = fitCallback,
-          dataObject = dataObject
+          dataObject = dataObject,
+          rows = responseRows
         ),
         suppliedCall
       )
@@ -1996,7 +2016,8 @@ bart <- function(
             warm.start = warm.start,
             n.grow.sweeps = n.grow.sweeps,
             callback = fitCallback,
-            dataObject = dataObject
+            dataObject = dataObject,
+            rows = responseRows
           ),
           suppliedCall
         ),
@@ -2273,6 +2294,9 @@ withFamilySpec <- function(familySpec, family, result) {
 # 'factors' - so it carries the same term.labels/factor.levels/drop
 # attributes onto the sampler's predictors that let predict.bartMultinomial's
 # validateXTest code a data.frame newdata.
+# 'subset' is read by the model frame, as on every formula fit; 'rows' are
+# the positions it keeps among the 'rows.total' handed over, both NULL without
+# one.
 extractMultinomialFormulaData <- function(
   matchedCall,
   callingEnv,
@@ -2296,15 +2320,71 @@ extractMultinomialFormulaData <- function(
   modelFrameCall <- matchedCall
   modelFrameCall <- modelFrameCall[c(
     1L,
-    match(c("formula", "data", "weights"), names(modelFrameCall), nomatch = 0L)
+    match(
+      c("formula", "data", "weights", "subset"),
+      names(modelFrameCall),
+      nomatch = 0L
+    )
   )]
   modelFrameCall$drop.unused.levels <- FALSE
   modelFrameCall$na.action <- stats::na.pass
   modelFrameCall[[1L]] <- quote(stats::model.frame)
 
+  rowCount <- new.env(parent = emptyenv())
+  rowCount$total <- NA_integer_
+  if (!is.null(modelFrameCall[["subset"]])) {
+    modelFrameCall <- handOn(modelFrameCall, list(data = data))
+    # a 'subset' forwarded through a wrapper's dots is read as it was written
+    written <- list(expr = modelFrameCall[["subset"]], env = callingEnv)
+    if (isDotsReference(written$expr)) {
+      written <- recoverForwardedArgument(written$expr, callingEnv)
+      modelFrameCall["subset"] <- list(written$expr)
+    }
+    # read once, so that one which draws its rows gives one draw; one that
+    # cannot be read here is left for the model frame to refuse
+    value <- tryCatch(
+      list(eval(written$expr, data, environment(formula))),
+      error = function(e) {
+        tryCatch(
+          list(eval(written$expr, data, written$env)),
+          error = function(e) NULL
+        )
+      }
+    )
+    if (!is.null(value)) {
+      if (is.data.frame(data)) {
+        refuseOutOfRangeSubset(value[[1L]], nrow(data), rownames(data))
+      }
+      modelFrameCall <- handOn(modelFrameCall, list(subset = value[[1L]]))
+    }
+    # the source row of each frame row, which the offset is cut by
+    if (is.data.frame(data)) {
+      rowCount$total <- nrow(data)
+      modelFrameCall <- handOn(
+        modelFrameCall,
+        list(dbartsRowIndex = seq_len(nrow(data)))
+      )
+    } else {
+      modelFrameCall$dbartsRowIndex <- rowIndexColumn(formula, rowCount)
+    }
+  }
+
   modelFrame <- eval(modelFrameCall, callingEnv)
   if (NROW(modelFrame) == 0) {
+    if (!is.null(modelFrameCall[["subset"]])) {
+      stop("empty 'subset' specified")
+    }
     stop("cannot construct model matrices from formula")
+  }
+  rows <- modelFrame[["(dbartsRowIndex)"]]
+  modelFrame[["(dbartsRowIndex)"]] <- NULL
+  if (!is.null(rows)) {
+    frameTerms <- attr(modelFrame, "terms")
+    classes <- attr(frameTerms, "dataClasses")
+    attr(frameTerms, "dataClasses") <- classes[
+      names(classes) != "(dbartsRowIndex)"
+    ]
+    attr(modelFrame, "terms") <- frameTerms
   }
 
   y <- model.response(modelFrame)
@@ -2337,7 +2417,13 @@ extractMultinomialFormulaData <- function(
     if (is.data.frame(data)) nrow(data) else NA_integer_
   )
   weights <- model.weights(modelFrame)
-  list(y = y, x = x, weights = if (!is.null(weights)) as.double(weights))
+  list(
+    y = y,
+    x = x,
+    weights = if (!is.null(weights)) as.double(weights),
+    rows = rows,
+    rows.total = if (!is.null(rows)) rowCount$total
+  )
 }
 
 # The weights of a multinomial fit's test rows on the formula route, read
@@ -2720,7 +2806,8 @@ bart2Multinomial <- function(
   warm.start = NULL,
   n.grow.sweeps = 0L,
   callback = NULL,
-  dataObject = FALSE
+  dataObject = FALSE,
+  rows = NULL
 ) {
   K <- nlevels(y)
   if (!is.null(warm.start)) {
@@ -2774,10 +2861,12 @@ bart2Multinomial <- function(
     callback
   )
 
-  # 'subset' is refused for family = "multinomial" (above), so the sampler's
-  # own na.action indices index straight into this un-subsetted y; reduce it
-  # the same way before it is stored, so object$y and the fitted channels
-  # agree on length under na.omit/na.exclude
+  # the sampler took 'rows' of y and dropped its na.action's rows from those;
+  # cut y the same way before it is stored, so object$y and the fitted
+  # channels agree
+  if (!is.null(rows)) {
+    y <- y[rows]
+  }
   if (!dataObject && !is.null(sampler$data@na.action)) {
     y <- y[-unclass(sampler$data@na.action)]
   }
@@ -2832,7 +2921,8 @@ bart2MultinomialCounts <- function(
   warm.start = NULL,
   n.grow.sweeps = 0L,
   callback = NULL,
-  dataObject = FALSE
+  dataObject = FALSE,
+  rows = NULL
 ) {
   K <- ncol(y)
   if (!is.null(warm.start)) {
@@ -2888,10 +2978,10 @@ bart2MultinomialCounts <- function(
     callback
   )
 
-  # 'subset' is refused for family = "multinomial" (above), so the sampler's
-  # own na.action indices index straight into this un-subsetted y; reduce it
-  # the same way before it is stored, so object$y and the fitted channels
-  # agree on length under na.omit/na.exclude
+  # cut y as the sampler cut it, as for a factor response
+  if (!is.null(rows)) {
+    y <- y[rows, , drop = FALSE]
+  }
   if (!dataObject && !is.null(sampler$data@na.action)) {
     y <- y[-unclass(sampler$data@na.action), , drop = FALSE]
   }

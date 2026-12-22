@@ -706,7 +706,7 @@ expect_error(
   fixed = TRUE
 )
 # an argument written beside the object is ignored with the word every family
-# gives, and a subset, refused for this family, is refused
+# gives, a subset included
 expect_warning(
   fitBart(dbartsData(x, labels), test = x.test, family = "multinomial"),
   "remaining arguments are ignored: 'test'"
@@ -715,9 +715,9 @@ expect_warning(
   fitBart(dbartsData(x, labels), offset = offsetCat, family = "multinomial"),
   "remaining arguments are ignored: 'offset'"
 )
-expect_error(
+expect_warning(
   fitBart(dbartsData(x, labels), subset = 1:20, family = "multinomial"),
-  "does not support 'subset'"
+  "remaining arguments are ignored: 'subset'"
 )
 
 # a sampler's own data, which holds a factor as single-trial counts, is read

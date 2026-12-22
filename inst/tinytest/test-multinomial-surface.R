@@ -831,11 +831,30 @@ expect_inherits(
 # monotone is half-applied upstream (its proposal.probs rewrite reaches the
 # engine, the directions do not), so it is refused rather than silently fit
 # as an unintended birth/death-only model
-multinomialRefuses(x2, y2, "monotone", monotone = c(1, 0))
+multinomialRefuses(
+  x2,
+  y2,
+  "family = \"multinomial\" does not support 'monotone'",
+  monotone = c(1, 0)
+)
 # K = 3 (not x2/y2): the host sampler's own auto-resolved family for a
 # 2-level response is probit, which already refuses a variance forest for
 # an unrelated reason; K = 3 isolates the multinomial-specific refusal
-multinomialRefuses(x3, y3, "variance", variance = TRUE)
+multinomialRefuses(
+  x3,
+  y3,
+  "family = \"multinomial\" does not support 'variance'",
+  variance = TRUE
+)
+# the refusal says what is refused and nothing about how the fit is built
+monotoneMessage <- tryCatch(
+  bart(x3, y3, family = "multinomial", monotone = c(1, 0)),
+  error = conditionMessage
+)
+expect_identical(
+  monotoneMessage,
+  "family = \"multinomial\" does not support 'monotone'"
+)
 # a variance that states no predictor is no variance forest, as left out
 multinomialFit <- function(...) {
   bart(
