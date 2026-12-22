@@ -5259,6 +5259,7 @@ Not on main: dbarts on unpushed branch standin-attributes, stan4bart in open pul
 Calls that change what a user gets:
 1. [Builder] A matrix made by `makeModelMatrixFromDataFrame()` gives the stand-in both attributes again, as 0.9-34 did. The alternative was to leave it `NULL`, as main does.
 2. [Builder] A hand-written matrix of codes now has its levels read in every place, so the joint row-by-row update takes labels and refuses numbers and `pdbart` shows labels. The alternative was to record nothing for such a matrix.
+5. [Builder] Under indicators, a formula's character column with two values reads in `model.frame()` as its factor does, one numeric column such as `f.b`. The alternative was a one-column matrix, which would change factors too.
 The rest are internal:
 3. [Builder] `hazardDesignAttrs` is renamed `predictorAttrNames`, code outside hazard fits using it. The alternative was the old name.
 4. [Builder] stan4bart uses `as.factor()` on a character column, whose levels are the ones dbarts coded. The alternative was `as.data.frame()` of the slot, which reads the slot.
