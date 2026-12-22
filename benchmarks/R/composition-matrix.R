@@ -2316,7 +2316,7 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
         effect(stepsAfterChange(TRUE) == 0, "no step after a change")
         effect(stepsAfterChange(FALSE) > 0, "steps with the setting off")
       },
-      anchor = "lets their unchanged rows step again"
+      anchor = "lets their unchanged rows of large count step again"
     )
   })
 }

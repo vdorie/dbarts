@@ -334,8 +334,9 @@ for a change that cannot reach the engine.
   staged outside the tree; CRAN's core limit fires parallel's own error
   before the package's validation does.
 - A change that adds, lifts or rewords a refusal, or moves what a family
-  takes, changes docs/design/feature-matrix.md and
-  `Rscript benchmarks/R/composition-matrix.R` (5 seconds) in the same commit.
+  takes, brings docs/design/feature-matrix.md and the pins of
+  benchmarks/R/composition-matrix.R up to date in the same commit, and runs
+  that script (about 5 seconds).
 - `tools/check-rc-codoc.R` (reference-class methods, which `codoc` cannot
   see) and `tools/check-doc-freshness.R`, each gated on its OWN exit
   status. A `Rscript ... | tail -1` chain masks a failure behind tail's

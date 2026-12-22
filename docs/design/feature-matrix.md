@@ -208,9 +208,9 @@ K-forest chain takes its response model from `AmplitudeSpec::family`
 
 ## 6. Storage, rows, forest options and latent draws
 
-What the engine's builders take beyond the family. Every sentence here is probed by
-[composition-matrix.R](../../benchmarks/R/composition-matrix.R); a refusal below is `M`, a thing not
-built, unless the sentence says otherwise.
+What the engine's builders take beyond the family. Each rule has its probes in
+[composition-matrix.R](../../benchmarks/R/composition-matrix.R), on some of the families it names and
+not on all; a refusal below is `M`, a thing not built, but the last rule's, which is `R`.
 
 - **Single precision.** `storage = "single"` is taken by a gaussian or Student-t fit with constant
   leaves, weighted or not, over dense or sparse predictors. It is refused for the latent families and
@@ -242,7 +242,7 @@ built, unless the sentence says otherwise.
 - **Latent draws.** Logistic weights may be fractional; nbinom's and multinomial's must be whole.
   `$getLatentStepCounts` reports on logistic samplers, bcf's logistic sub-case included, and nbinom
   ones, and is `NULL` on every other. `freshLatentsAfterChange = FALSE` lets their unchanged rows
-  step again after a change between sweeps, where the default draws every row afresh
+  of large count step again after a change between sweeps, where the default draws every row afresh
   ([`setFreshLatentsAfterChange`](../../src/bartcore/sampler.hpp)).
 
 ## Evidence
