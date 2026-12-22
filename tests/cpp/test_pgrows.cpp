@@ -1350,7 +1350,8 @@ void testSetDataKeepsLatents() {
     logistic.latents(),
     logistic.latents() + loopN
   );
-  logistic.setData(y.data(), nullptr, moved.data(), nullptr, loopN, nullptr);
+  logistic.setData(y.data(), nullptr, moved.data(), nullptr, nullptr, loopN,
+                   nullptr);
   bool rebuilt = true;
   for (std::size_t i = 0; i < loopN; ++i)
     rebuilt = rebuilt && sameBits(
@@ -1366,7 +1367,8 @@ void testSetDataKeepsLatents() {
                     );
   const std::size_t fewer = loopN - 2;
   logistic.refreshLatents(rng, fits.data(), 1.0);
-  logistic.setData(y.data(), nullptr, moved.data(), nullptr, fewer, nullptr);
+  logistic.setData(y.data(), nullptr, moved.data(), nullptr, nullptr, fewer,
+                   nullptr);
   bool cold = logistic.rowMarks().size() == fewer;
   for (std::size_t i = 0; i < fewer; ++i)
     cold = cold && sameBits(logistic.latents()[i], 0.25 * moved[i]);
@@ -1404,10 +1406,12 @@ void testSetDataKeepsLatents() {
     nbFits[i] = fits[i] - TestPeer::anchor(nb, i);
   nb.refreshLatents(rng, nbFits.data(), 1.0);
   const std::vector<double> nbDrawn(nb.latents(), nb.latents() + loopN);
-  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, loopN, nullptr);
+  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, nullptr, loopN,
+             nullptr);
   const bool nbKept = sameBits(nb.latents(), nbDrawn.data(), loopN) &&
                       stated(nbDrawn.data(), loopN);
-  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, fewer, nullptr);
+  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, nullptr, fewer,
+             nullptr);
   std::vector<double> nbCold(fewer);
   for (std::size_t i = 0; i < fewer; ++i)
     nbCold[i] =

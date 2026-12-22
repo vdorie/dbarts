@@ -4892,7 +4892,8 @@ public:
     if (replacement.trials != nullptr)
       composeTrialCounts(replacement.trials, weights, n, trialCounts_);
     if (replacement.range == DerivedValueChoice::derive) {
-      response_->setData(y, offset, weights, replacement.trials, n, &sigma_);
+      response_->setData(y, offset, weights, replacement.trials,
+                         replacement.activeRows, n, &sigma_);
     } else {
       double min = replacement.rangeMin, max = replacement.rangeMax;
       if (replacement.range == DerivedValueChoice::keep)

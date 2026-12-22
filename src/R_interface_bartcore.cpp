@@ -7817,7 +7817,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     }
 
     // the mask the caller installs once the replacement is in, read for the
-    // rows a derived leaf standardization is taken over
+    // rows a derived range and a derived leaf standardization are taken over
     if (!Rf_isNull(activeExpr)) {
       if (!Rf_isReal(activeExpr) ||
           static_cast<size_t>(Rf_xlength(activeExpr)) != data.numObservations)

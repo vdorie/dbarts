@@ -2802,8 +2802,12 @@ public:
   /// the constants in force, and a kept transform installs the response
   /// under the one in force, so neither moves a coefficient or a saved draw.
   ///
-  /// A derived leaf standardization is read over the new rows in the
-  /// likelihood, of positive weight and kept by replacement.activeRows
+  /// A derived transform is a creation's: read over the new rows in the
+  /// likelihood, of positive weight and kept by replacement.activeRows, or
+  /// over every row where those hold fewer than two distinct values
+  /// (ResponseModel::setData).
+  ///
+  /// A derived leaf standardization is read over the same rows in
   /// (leafRowsFrom), or over every row where the host says too few of its
   /// units are in (replacement.tooFewUnitsIn), and is refused where they hold
   /// too little of a covariate before anything moves; derived, kept or

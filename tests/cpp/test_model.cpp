@@ -10151,7 +10151,7 @@ static void testScaleRowsRange() {
                                 sigmaDf, rawScale);
       double sigma = 0.4;
       replaced.setData(flat.data(), flatOffset.data(), cases[c]->data(),
-                       nullptr, n, &sigma);
+                       nullptr, nullptr, n, &sigma);
       check(transformIs(replaced, flat, flatOffset.data(), flatEveryRow),
             "setData to such rows reads every row");
       check(created.lacksDistinctRowsIn(IncomingVector::response,
@@ -10255,8 +10255,8 @@ static void testScaleRowsRange() {
           "keep");
 
     // setData drops the mask and takes the new weights
-    masked.setData(y2.data(), offset2.data(), weights2.data(), nullptr, n,
-                   &sigma);
+    masked.setData(y2.data(), offset2.data(), weights2.data(), nullptr,
+                   nullptr, n, &sigma);
     check(transformIs(masked, y2, offset2.data(),
                       rangeOver(y2, offset2.data(), &in2)),
           "setData reads the rows in under the weights it is handed");
@@ -10284,8 +10284,8 @@ static void testScaleRowsRange() {
     check(transformIs(student, y2, offset2.data(),
                       rangeOver(y2, offset2.data(), &both)),
           "a Student-t setResponse re-derives over the rows in");
-    student.setData(y.data(), offset.data(), weights.data(), nullptr, n,
-                    &sigma);
+    student.setData(y.data(), offset.data(), weights.data(), nullptr, nullptr,
+                    n, &sigma);
     check(transformIs(student, y, offset.data(), rowsIn),
           "a Student-t setData reads the rows in under the new weights");
     ext_rng_destroy(rng);
@@ -10347,6 +10347,106 @@ static void testScaleRowsRange() {
     check(transformIs(lone, y, offset.data(), everyRow) &&
             lone.scaleRows() == nullptr,
           "a mask keeping one row at creation reads every row");
+  }
+
+  // setData handed the new rows' mask derives the transform a model created
+  // under it does, whatever the weights alone would give, names the same rows,
+  // and leaves no mask in force; under a held transform it reads no row
+  {
+    // the weights keep rows 1 to 10, the mask some of them or row 20
+    std::vector<double> ten(n, 0.0), counts(n), some(n, 0.0), one(n, 0.0),
+      outside(n, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+      if (i >= 1 && i <= 10) ten[i] = i % 2 == 0 ? 2.0 : 1.0;
+      counts[i] = static_cast<double>((7 * i) % 5);
+    }
+    some[2] = some[3] = some[7] = some[20] = 1.0;
+    one[3] = 1.0;
+    outside[20] = 1.0;
+    std::vector<double> few(n / 2), fewOffset(n / 2);
+    for (std::size_t i = 0; i < n / 2; ++i) few[i] = fewOffset[i] = 0.5 * i;
+    auto agree = [&](ResponseModel& created, ResponseModel& replaced,
+                     ResponseModel& bare, const double* response,
+                     const double* mask, const char* what) {
+      double sigma = 0.4;
+      replaced.setData(response, offset.data(), ten.data(), nullptr, mask, n,
+                       &sigma);
+      bare.setData(response, offset.data(), ten.data(), nullptr, nullptr, n,
+                   &sigma);
+      double lo[2], hi[2];
+      created.getScale(lo[0], hi[0]);
+      replaced.getScale(lo[1], hi[1]);
+      bool same = lo[0] == lo[1] && hi[0] == hi[1] &&
+                  created.fitScale() == replaced.fitScale() &&
+                  created.fitShift() == replaced.fitShift() &&
+                  (created.scaleRows() == nullptr) ==
+                    (replaced.scaleRows() == nullptr);
+      for (std::size_t i = 0; i < n; ++i) {
+        if (created.scaleRows() != nullptr && replaced.scaleRows() != nullptr &&
+            created.scaleRows()[i] != replaced.scaleRows()[i])
+          same = false;
+        // no mask is left: the rows served are those the weights keep
+        if (replaced.workingWeights()[i] != bare.workingWeights()[i] ||
+            (replaced.latents() != nullptr &&
+             replaced.latents()[i] != bare.latents()[i]))
+          same = false;
+      }
+      // and a range read again reads them
+      replaced.setResponse(response, true, &sigma);
+      bare.setResponse(response, true, &sigma);
+      replaced.getScale(lo[0], hi[0]);
+      bare.getScale(lo[1], hi[1]);
+      check(same && lo[0] == lo[1] && hi[0] == hi[1], what);
+      // the mask is as long as the new rows, not the old
+      std::vector<double> keep(n / 2, 1.0);
+      keep[0] = 0.0;
+      replaced.setData(few.data(), fewOffset.data(), nullptr, nullptr,
+                       keep.data(), n / 2, &sigma);
+      check(replaced.caseWeight(0) == 1.0, what);
+    };
+    for (const std::vector<double>* mask : {&some, &one, &outside}) {
+      const double* a = mask->data();
+      for (WeightsReading reading :
+           {WeightsReading::precision, WeightsReading::frequency}) {
+        GaussianResponse created(y.data(), offset.data(), ten.data(), n, 1.0,
+                                 sigmaDf, rawScale, reading, a);
+        GaussianResponse replaced(y.data(), nullptr, nullptr, n, 1.0, sigmaDf,
+                                  rawScale, reading);
+        GaussianResponse bare(y.data(), nullptr, nullptr, n, 1.0, sigmaDf,
+                              rawScale, reading);
+        agree(created, replaced, bare, y.data(), a,
+              "a gaussian setData under a mask is a creation's");
+        TResponse studentCreated(y.data(), offset.data(), ten.data(), n, 1.0,
+                                 sigmaDf, rawScale, 5.0, reading, a);
+        TResponse studentReplaced(y.data(), nullptr, nullptr, n, 1.0, sigmaDf,
+                                  rawScale, 5.0, reading);
+        TResponse studentBare(y.data(), nullptr, nullptr, n, 1.0, sigmaDf,
+                              rawScale, 5.0, reading);
+        agree(studentCreated, studentReplaced, studentBare, y.data(), a,
+              "a Student-t setData under a mask is a creation's");
+      }
+      NBResponse countCreated(counts.data(), offset.data(), n, 3.0, ten.data(),
+                              a);
+      NBResponse countReplaced(counts.data(), nullptr, n, 3.0);
+      NBResponse countBare(counts.data(), nullptr, n, 3.0);
+      agree(countCreated, countReplaced, countBare, counts.data(), a,
+            "a count setData under a mask is a creation's");
+      // aft takes no weights
+      std::vector<double> status(n, 1.0);
+      status[3] = 0.0;
+      double sigma = 0.4, lo[2], hi[2];
+      AFTResponse aftCreated(y.data(), status.data(), offset.data(), n, 1.0,
+                             sigmaDf, rawScale, a);
+      AFTResponse aftReplaced(y.data(), status.data(), nullptr, n, 1.0,
+                              sigmaDf, rawScale);
+      aftReplaced.setData(y.data(), offset.data(), nullptr, nullptr, a, n,
+                          &sigma);
+      aftCreated.getScale(lo[0], hi[0]);
+      aftReplaced.getScale(lo[1], hi[1]);
+      check(lo[0] == lo[1] && hi[0] == hi[1] &&
+              aftReplaced.workingWeights() == nullptr,
+            "an aft setData under a mask is a creation's");
+    }
   }
 
   // aft carries no weights: a mask, then setOffset. The range is that of
@@ -10475,6 +10575,92 @@ static void testScaleRowsHeld() {
     ext_rng_destroy(rngsTouched[c - 1]);
   }
   printf("ok: response range held across weights and masks\n");
+}
+
+// A sampler handed new data with their mask holds the transform one created on
+// them under it holds, and draws what it draws: with the weights keeping ten
+// rows, a mask that keeps enough of them, one of them, or none. The responses
+// make every range a power of two, so sigma's rescaling is exact.
+static void testScaleRowsReplaced() {
+  const std::size_t n = 40, p = 2, numSamples = 10;
+  std::uint64_t state = 20261222u;
+  auto unif = [&]() {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    return static_cast<double>(state >> 11) * 0x1.0p-53;
+  };
+  std::vector<double> x(n * p), y(n), counts(n), ten(n, 0.0);
+  for (double& v : x) v = unif();
+  // rows 0 to 4 span 2, rows 0 to 9 span 4, all of them 8
+  for (std::size_t i = 0; i < n; ++i) {
+    double half = i < 5 ? 1.0 : i < 10 ? 2.0 : 4.0;
+    y[i] = std::floor(64.0 * half * (2.0 * unif() - 1.0)) / 64.0;
+    counts[i] = std::floor(5.0 * unif());
+    if (i < 10) ten[i] = 1.0;
+  }
+  y[0] = -1.0; y[1] = 1.0; y[5] = -2.0; y[6] = 2.0; y[10] = -4.0; y[11] = 4.0;
+  counts[0] = 0.0; counts[1] = 3.0;
+  std::vector<double> five(n, 0.0), one(n, 0.0), outside(n, 0.0);
+  for (std::size_t i = 0; i < 5; ++i) five[i] = 1.0;
+  one[2] = outside[20] = 1.0;
+
+  struct Family {
+    const char* name;
+    ResponseFamily family;
+    double residualDf;
+  };
+  const double absent = std::numeric_limits<double>::quiet_NaN();
+  const Family families[] = {
+    {"gaussian", ResponseFamily::gaussian, absent},
+    {"student-t", ResponseFamily::gaussian, 5.0},
+    {"nbinom", ResponseFamily::nbinom, absent},
+  };
+  for (const Family& f : families) {
+    const std::vector<double>& response =
+      f.family == ResponseFamily::nbinom ? counts : y;
+    for (const std::vector<double>* mask : {&five, &one, &outside}) {
+      SamplerOptions options;
+      options.numTrees = 5;
+      options.residualDf = f.residualDf;
+      options.shape = 3.0;
+      ext_rng* rngs[2];
+      for (ext_rng*& rng : rngs) {
+        rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+        ext_rng_setSeed(rng, 20261222u);
+      }
+      SamplerOptions masked = options;
+      masked.activeRows = mask->data();
+      ConstantLeafSampler created(x.data(), response.data(), n, p, ten.data(),
+                                  nullptr, f.family, 1.0, 3.0, 0.375, masked,
+                                  &rngs[0]);
+      ConstantLeafSampler replaced(x.data(), response.data(), n, p, nullptr,
+                                   nullptr, f.family, 1.0, 3.0, 0.375, options,
+                                   &rngs[1]);
+      DataReplacement replacement;
+      replacement.activeRows = mask->data();
+      check(replaced.setData(x.data(), response.data(), n, ten.data(), nullptr,
+                             nullptr, 0, nullptr, replacement),
+            "the replacement installs");
+      double lo[2], hi[2];
+      created.getAnchor(lo[0], hi[0]);
+      replaced.getAnchor(lo[1], hi[1]);
+      check(lo[0] == lo[1] && hi[0] == hi[1], f.name);
+      created.setActiveRows(mask->data());
+      replaced.setActiveRows(mask->data());
+      std::vector<double> sigma[2], fits[2];
+      ConstantLeafSampler* samplers[] = {&created, &replaced};
+      for (std::size_t s = 0; s < 2; ++s) {
+        sigma[s].resize(numSamples);
+        fits[s].resize(n * numSamples);
+        Results results;
+        results.sigma = sigma[s].data();
+        results.trainingFits = fits[s].data();
+        samplers[s]->run(0, numSamples, results);
+      }
+      check(sigma[0] == sigma[1] && fits[0] == fits[1], f.name);
+      for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+    }
+  }
+  printf("ok: a replacement reads its scale's rows as a creation does\n");
 }
 
 // Student-t: the mask annihilates lambda's contribution through the composite
@@ -12947,7 +13133,8 @@ static void testSettersKeepLatents() {
     double unused = 1.0;
     ordinal.setResponse(category.data(), false, &unused);
     ordinal.setActiveRows(first.data());
-    ordinal.setData(category2.data(), nullptr, nullptr, nullptr, n, &unused);
+    ordinal.setData(category2.data(), nullptr, nullptr, nullptr, nullptr, n,
+                    &unused);
     check(std::equal(drawn.begin(), drawn.end(), ordinal.ordinalThresholds()),
           "ordinal: setResponse, setActiveRows and setData keep the drawn "
           "cutpoints");
@@ -12967,7 +13154,8 @@ static void testSettersKeepLatents() {
     double unused = 1.0;
     nbinom.setResponse(count.data(), true, &unused);
     nbinom.setActiveRows(first.data());
-    nbinom.setData(count2.data(), nullptr, nullptr, nullptr, n, &unused);
+    nbinom.setData(count2.data(), nullptr, nullptr, nullptr, nullptr, n,
+                   &unused);
     check(nbinom.shape() == r,
           "nbinom: setResponse, setActiveRows and setData keep the drawn "
           "shape");
@@ -13014,7 +13202,7 @@ static void testSettersKeepLatents() {
     student.setResponse(time.data(), true, &sigmaInOut);
     check(student.residualDf() == nu && copy(student) == held,
           "student-t: setResponse keeps nu and every scale");
-    student.setData(time2.data(), nullptr, weights.data(), nullptr, n,
+    student.setData(time2.data(), nullptr, weights.data(), nullptr, nullptr, n,
                     &sigmaInOut);
     check(student.residualDf() == nu &&
             copy(student) == std::vector<double>(n, 1.0),
@@ -13352,6 +13540,7 @@ void runModelTests(ext_rng* rng) {
   testActiveRowsGaussianDf(rng);
   testScaleRowsRange();
   testScaleRowsHeld();
+  testScaleRowsReplaced();
   testActiveRowsStudentComposite(rng);
   testActiveRowsLogisticKernel(rng);
   testActiveRowsNBKernels(rng);

@@ -5665,19 +5665,24 @@ public:
   /// per new row, are a binomial response's new trials, the successes in
   /// \p y: the caller passes them exactly where the response holds trials
   /// (trials() is not null) and null everywhere else, and every other
-  /// response ignores them.
+  /// response ignores them. \p active, null for none, is the new rows' 0/1
+  /// mask as a constructor takes it: the transform is derived over the rows
+  /// it and the weights keep. It is read for that alone and does not stay in
+  /// force: the replacement leaves no mask, and the owner installs the new
+  /// rows' (setActiveRows).
   virtual void setData(const double* y, const double* offset,
                        const double* weights, const double* trials,
-                       std::size_t numObservations, double* sigmaInOut) = 0;
+                       const double* active, std::size_t numObservations,
+                       double* sigmaInOut) = 0;
   /// setData under the transform (min, max), in getScale's form, in place of
-  /// one derived from the new data; sigmaInOut and the variance prior move
-  /// only where the transform does. A family that carries no units has none
-  /// to hold and takes setData.
+  /// one derived from the new data, so that no mask is read; sigmaInOut and
+  /// the variance prior move only where the transform does. A family that
+  /// carries no units has none to hold and takes setData.
   virtual void setDataInScale(const double* y, const double* offset,
                               const double* weights, const double* trials,
                               std::size_t numObservations, double* sigmaInOut,
                               double /*min*/, double /*max*/) {
-    setData(y, offset, weights, trials, numObservations, sigmaInOut);
+    setData(y, offset, weights, trials, nullptr, numObservations, sigmaInOut);
   }
 
   /// Replace the case weights (borrowed). For a family whose weights are a
@@ -6061,16 +6066,18 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               const double*, std::size_t numObservations,
-               double* sigmaInOut) override {
-    replaceData(y, offset, weights, numObservations, sigmaInOut, nullptr);
+               const double*, const double* active,
+               std::size_t numObservations, double* sigmaInOut) override {
+    replaceData(y, offset, weights, active, numObservations, sigmaInOut,
+                nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
                       const double* weights, const double*,
                       std::size_t numObservations, double* sigmaInOut,
                       double min, double max) override {
     double held[2] = {min, max};
-    replaceData(y, offset, weights, numObservations, sigmaInOut, held);
+    replaceData(y, offset, weights, nullptr, numObservations, sigmaInOut,
+                held);
   }
 
   /// The two setters are absolute and independent: this replaces the borrowed
@@ -6395,12 +6402,14 @@ private:
     return in;
   }
 
-  /// setData's body: the transform derived where \p held is null, and
-  /// otherwise the recorded pair held[0], held[1], which names no rows of
+  /// setData's body: the transform derived where \p held is null, over the
+  /// rows \p weights and \p active keep, by the read the constructor makes;
+  /// and otherwise the recorded pair held[0], held[1], which names no rows of
   /// these data as the ones it was read from.
   void replaceData(const double* y, const double* offset,
-                   const double* weights, std::size_t numObservations,
-                   double* sigmaInOut, const double* held) {
+                   const double* weights, const double* active,
+                   std::size_t numObservations, double* sigmaInOut,
+                   const double* held) {
     // sigma and the variance prior stay fixed on the original scale
     double previousRange = range_;
     double sigmaUnscaled = *sigmaInOut * range_;
@@ -6409,16 +6418,16 @@ private:
     y_ = y;
     offset_ = offset;
     numObservations_ = numObservations;
-    // the mask is length-n and n may have changed; a data swap drops it
-    activeRows_.clear();
-    composite_.clear();
     userWeights_ = weights;
     if (reading_ == WeightsReading::frequency && !countsOwned_)
       counts_ = weights;
-    installWeights(weights);
+    // the mask in force is length-n and n may have changed; the new rows' is
+    // held for the read of the range and dropped
+    installMask(active);
     yRescaled_.resize(numObservations);
     if (held == nullptr) {
       rescale();
+      if (active != nullptr) installMask(nullptr);
     } else {
       scaleRows_.clear();
       min_ = held[0];
@@ -6642,7 +6651,8 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               const double*, std::size_t numObservations, double*) override {
+               const double*, const double*, std::size_t numObservations,
+               double*) override {
     y_ = y;
     offset_ = offset;
     numObservations_ = numObservations;
@@ -6806,7 +6816,8 @@ public:
   /// categories the new data hold, and start z at a deterministic point in
   /// each category interval under them, as creation does.
   void setData(const double* y, const double* offset, const double* weights,
-               const double*, std::size_t numObservations, double*) override {
+               const double*, const double*, std::size_t numObservations,
+               double*) override {
     y_ = y;
     offset_ = offset;
     numObservations_ = numObservations;
@@ -7196,8 +7207,8 @@ public:
   /// the start the next sweep's draw replaces; at another count every row
   /// cold-starts.
   void setData(const double* y, const double* offset, const double* weights,
-               const double* trials, std::size_t numObservations,
-               double*) override {
+               const double* trials, const double*,
+               std::size_t numObservations, double*) override {
     const bool keepLatents = numObservations == numObservations_;
     if (trials_ != nullptr) trials_ = trials;
     y_ = y;
@@ -7462,7 +7473,7 @@ public:
   void setResponse(const double*, bool, double*) override {}
   void setOffset(const double*, bool, double*) override {}
   void setData(const double*, const double*, const double*, const double*,
-               std::size_t numObservations, double*) override {
+               const double*, std::size_t numObservations, double*) override {
     numObservations_ = numObservations;
     working_.assign(numObservations, 0.0);
     resetRowMarks(numObservations);
@@ -7662,21 +7673,21 @@ public:
   /// setData on AFT). Only a length-preserving replacement is coherent; a
   /// shrink drops censored indices that fell off the end.
   void setData(const double* logTime, const double* offset, const double*,
-               const double*, std::size_t numObservations,
-               double* sigmaInOut) override {
-    replaceData(logTime, offset, numObservations, sigmaInOut, nullptr);
+               const double*, const double* active,
+               std::size_t numObservations, double* sigmaInOut) override {
+    replaceData(logTime, offset, active, numObservations, sigmaInOut, nullptr);
   }
   void setDataInScale(const double* logTime, const double* offset,
                       const double*, const double*,
                       std::size_t numObservations, double* sigmaInOut,
                       double min, double max) override {
     double held[2] = {min, max};
-    replaceData(logTime, offset, numObservations, sigmaInOut, held);
+    replaceData(logTime, offset, nullptr, numObservations, sigmaInOut, held);
   }
   /// setData's body, the transform held at \p held where it is not null.
   void replaceData(const double* logTime, const double* offset,
-                   std::size_t numObservations, double* sigmaInOut,
-                   const double* held) {
+                   const double* active, std::size_t numObservations,
+                   double* sigmaInOut, const double* held) {
     logT_.assign(logTime, logTime + numObservations);
     numObservations_ = numObservations;
     resetRowMarks(numObservations);
@@ -7689,7 +7700,7 @@ public:
     for (std::size_t k = 0; k < censoredIndices_.size(); ++k)
       censorBound_[k] = logT_[censoredIndices_[k]];
     if (held == nullptr)
-      gaussian_->setData(logT_.data(), offset, nullptr, nullptr,
+      gaussian_->setData(logT_.data(), offset, nullptr, nullptr, active,
                          numObservations, sigmaInOut);
     else
       gaussian_->setDataInScale(logT_.data(), offset, nullptr, nullptr,
@@ -7924,8 +7935,7 @@ public:
       reading_(reading), estimateNu_(!(residualDf > 0.0)),
       nu_(estimateNu_ ? ResidualDfPrior::grid[ResidualDfPrior::medianIndex]
                       : residualDf) {
-    if (active != nullptr)
-      activeRows_.assign(active, active + numObservations);
+    takeMask(active);
     markInformative();
     startLatents();
     resetRowMarks(numObservations);
@@ -8019,39 +8029,48 @@ public:
   }
 
   void setData(const double* y, const double* offset, const double* weights,
-               const double*, std::size_t numObservations,
-               double* sigmaInOut) override {
-    replaceData(y, offset, weights, numObservations, sigmaInOut, nullptr);
+               const double*, const double* active,
+               std::size_t numObservations, double* sigmaInOut) override {
+    replaceData(y, offset, weights, active, numObservations, sigmaInOut,
+                nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
                       const double* weights, const double*,
                       std::size_t numObservations, double* sigmaInOut,
                       double min, double max) override {
     double held[2] = {min, max};
-    replaceData(y, offset, weights, numObservations, sigmaInOut, held);
+    replaceData(y, offset, weights, nullptr, numObservations, sigmaInOut,
+                held);
   }
   /// setData's body, the transform held at \p held where it is not null.
   /// lambda starts at 1 as at creation, rows possibly differing in number;
   /// nu is kept.
   void replaceData(const double* y, const double* offset,
-                   const double* weights, std::size_t numObservations,
-                   double* sigmaInOut, const double* held) {
+                   const double* weights, const double* active,
+                   std::size_t numObservations, double* sigmaInOut,
+                   const double* held) {
     y_ = y;
     userWeights_ = weights;
     numObservations_ = numObservations;
-    activeRows_.clear();  // length-n and n may have changed
+    // the mask in force is length-n and n may have changed; the new rows' is
+    // held in the marks, which the Gaussian reads its range by, and dropped
+    takeMask(active);
     markInformative();
-    startLatents();
-    resetRowMarks(numObservations);
     composite_.assign(numObservations, 0.0);
     gaussian_->setMembership(informative_.data());  // the marks may have moved
     gaussian_->setCounts(weights);
     if (held == nullptr)
-      gaussian_->setData(y, offset, weights, nullptr, numObservations,
+      gaussian_->setData(y, offset, weights, nullptr, nullptr, numObservations,
                          sigmaInOut);
     else
       gaussian_->setDataInScale(y, offset, weights, nullptr, numObservations,
                                 sigmaInOut, held[0], held[1]);
+    if (active != nullptr) {
+      takeMask(nullptr);
+      markInformative();
+    }
+    startLatents();
+    resetRowMarks(numObservations);
     recompose();
   }
 
@@ -8071,8 +8090,7 @@ public:
   /// node statistics, sigma df and all. The lambda draw itself continues at
   /// every row; refreshLatents states why.
   bool setActiveRows(const double* active) override {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
+    takeMask(active);
     markInformative();
     recompose();
     return true;
@@ -8164,6 +8182,13 @@ public:
   }
 
 private:
+  /// Holds \p active, copied, or no mask where it is null; the marks and the
+  /// composite stand until they are rebuilt.
+  void takeMask(const double* active) {
+    if (active == nullptr) activeRows_.clear();
+    else activeRows_.assign(active, active + numObservations_);
+  }
+
   /// Whether row i is in the likelihood under the weights and mask in force:
   /// a positive composed weight w_i a_i.
   bool isInformative(std::size_t i) const {
@@ -8420,8 +8445,7 @@ public:
       logR_(std::log(r_)), shift_(0.0) {
     omega_.resize(numObservations);
     working_.resize(numObservations);
-    if (active != nullptr)
-      activeRows_.assign(active, active + numObservations);
+    takeMask(active);
     resetRowMarks(numObservations);
     composeRowsIn();
     shift_ = deriveShift();
@@ -8495,8 +8519,7 @@ public:
   /// the count kernel is REBUILT over the active rows here, which is the
   /// channel's one per-install cost. The shift c is held where it was.
   bool setActiveRows(const double* active) override {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
+    takeMask(active);
     composeRowsIn();
     rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
     return true;
@@ -8540,31 +8563,37 @@ public:
   /// as at creation, at its PG(w (y + r), 0) mean; the next sweep's draw
   /// replaces it.
   void setData(const double* y, const double* offset, const double* weights,
-               const double*, std::size_t numObservations, double*) override {
-    replaceData(y, offset, weights, numObservations, nullptr);
+               const double*, const double* active,
+               std::size_t numObservations, double*) override {
+    replaceData(y, offset, weights, active, numObservations, nullptr);
   }
   void setDataInScale(const double* y, const double* offset,
                       const double* weights, const double*,
                       std::size_t numObservations, double*, double min,
                       double) override {
-    replaceData(y, offset, weights, numObservations, &min);
+    replaceData(y, offset, weights, nullptr, numObservations, &min);
   }
   /// setData's body, the center held at *\p held where it is not null.
   void replaceData(const double* y, const double* offset,
-                   const double* weights, std::size_t numObservations,
-                   const double* held) {
+                   const double* weights, const double* active,
+                   std::size_t numObservations, const double* held) {
     const bool keepLatents = numObservations == numObservations_;
     y_ = y;
     offset_ = offset;
     weights_ = weights;
     numObservations_ = numObservations;
-    activeRows_.clear();  // length-n and n may have changed
-    composite_.clear();
     omega_.resize(numObservations);
     working_.resize(numObservations);
     resetRowMarks(numObservations);
+    // the mask in force is length-n and n may have changed; the new rows' is
+    // held for the read of c and dropped
+    takeMask(active);
     composeRowsIn();
     shift_ = held != nullptr ? *held : deriveShift();
+    if (active != nullptr) {
+      takeMask(nullptr);
+      composeRowsIn();
+    }
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
     if (keepLatents) rebuildWorking();
     else coldStart();
@@ -8703,6 +8732,13 @@ private:
   }
   const double* rowsInPointer() const {
     return rowsIn_.empty() ? nullptr : rowsIn_.data();
+  }
+
+  /// Holds \p active, copied, or no mask where it is null; rowsIn_ and the
+  /// composite stand until they are rebuilt (composeRowsIn).
+  void takeMask(const double* active) {
+    if (active == nullptr) activeRows_.clear();
+    else activeRows_.assign(active, active + numObservations_);
   }
 
   /// rowsIn_ from the mask and the counts: the mask, with 0 at every row of

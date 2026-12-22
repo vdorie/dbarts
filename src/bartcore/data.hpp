@@ -190,9 +190,10 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// supply; rangeMin and rangeMax under supply, in the form a chain's getScale
 /// reports, and ignored by a family that carries no units. activeRows is the
 /// 0/1 mask the host installs once the replacement is in, one value per new
-/// row, null for none: read only for the rows a derived leaf standardization
-/// is read from, the replacement dropping every mask in force. Borrowed for
-/// the call; the host checks the values. maxNumCuts, one per column, and
+/// row, null for none: read only for the rows a derived transform and a
+/// derived leaf standardization are read from, as a creation reads them, the
+/// replacement dropping every mask in force. Borrowed for the call; the host
+/// checks the values. maxNumCuts, one per column, and
 /// useQuantiles are what a grid is derived at by this call and by any refresh
 /// after it; a null maxNumCuts keeps both of those in force. Each family
 /// reads its own trials: trials are a binomial response's new per-row
