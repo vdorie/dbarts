@@ -111,7 +111,7 @@ expect_identical(binomial(sparse), binomial(frame))
 # only the matrix interface it was given
 refused <- paste0(
   "family = \"multinomial\" does not take a sparse design matrix; give a ",
-  "dense matrix or a data frame"
+  "dense matrix or a data frame with dense columns"
 )
 labels <- factor(sample(c("a", "b", "c"), n, TRUE))
 for (entry in list(bart, dbarts)) {

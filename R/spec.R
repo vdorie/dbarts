@@ -894,7 +894,7 @@ resolveSamplerSpec <- function(
     ) {
       stop(
         "family = \"multinomial\" does not take a sparse design matrix; ",
-        "give a dense matrix or a data frame",
+        "give a dense matrix or a data frame with dense columns",
         call. = FALSE
       )
     }
