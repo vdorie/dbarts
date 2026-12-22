@@ -3741,7 +3741,7 @@ recoverForwardedColumns <- function(matchedCall, data, formulaEnv, callerEnv) {
 ## then one draw for all of them. One that cannot be evaluated here is left
 ## for the model frame to refuse in R's own words. An out-of-range one would
 ## otherwise reach the na.action as a set of all-NA rows and be dropped in
-## silence. Returns the model frame's call and the value.
+## silence. Returns the model frame's call.
 readSubsetOnce <- function(
   modelFrameCall,
   subset,
@@ -3769,7 +3769,7 @@ readSubsetOnce <- function(
   if (!is.null(subsetValue) && !dataIsMissing && is.data.frame(data)) {
     refuseOutOfRangeSubset(subsetValue, nrow(data), rownames(data))
   }
-  list(call = modelFrameCall, value = subsetValue)
+  modelFrameCall
 }
 
 ## The source row of each frame row, as a column of the model frame, which
@@ -4256,15 +4256,14 @@ dbartsData <- function(
     }
 
     drawsAtBuild <- !identical(readGlobalSeed(), seedBefore)
-    subsetRead <- readSubsetOnce(
+    modelFrameCall <- readSubsetOnce(
       modelFrameCall,
       matchedCall$subset,
       data,
       environment(formula),
       dataIsMissing
     )
-    modelFrameCall <- subsetRead$call
-    subsetValue <- subsetRead$value
+
     # terms.formula() before R 4.3 refuses a plain list holding a bare
     # classed matrix
     if (!dataIsMissing && is.list(data) && !is.data.frame(data)) {
