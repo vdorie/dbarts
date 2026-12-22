@@ -620,8 +620,8 @@ full about 25.
 
     Rscript benchmarks/R/probit-k-scale-exact.R quick
 
-bd-balance takes a second arm, `zeroweight`, which the workflow runs after its
-loop: the same enumeration under a weight vector that zeroes two adjacent
+bd-balance takes a second arm, `zeroweight`, which the workflow runs beside
+the first: the same enumeration under a weight vector that zeroes two adjacent
 cells, installed on whatever tree the chain has grown, against the exact
 posterior in which a leaf of only zero-weight rows is legal and scores nothing.
 A third, `zerocreate`, is the same gate with the weights given at creation and
@@ -655,14 +655,15 @@ its expanded rows by Welch z on the fits, sigma and nu. Quick mode takes about
     Rscript benchmarks/R/frequency-exact.R quick sigma nu
 
 .github/workflows/exact-gates.yaml runs all of them in `quick` mode on push /
-pull_request (one install, looped, one ::error:: per failing gate); dispatch it
+pull_request (one install a job, as many gates at once as the machine has
+cores, one ::error:: per failing gate); dispatch it
 with mode=full for the long grid. exact-gates-weekly.yaml runs the full mode of
 every gate here weekly on a longer limit, reading the gate list and every arm
 list from exact-gates.yaml and running the monotone enumeration gate in full
-beside it (bcf-latent-exact stays quick). Two gates run as jobs of their own in
-exact-gates.yaml, the monotone enumeration gate and probit-k-scale-exact's
-logistic arms, each too long for the main job's limit. exact-gates.yaml also carries the two `--cross-host`
-compares, outside that loop: the baselines are recorded at full settings and
+beside it (bcf-latent-exact stays quick). The monotone enumeration gate and
+probit-k-scale-exact's logistic arms, the longest, share a job of their own in
+exact-gates.yaml, side by side. exact-gates.yaml also carries the two `--cross-host`
+compares, outside that list: the baselines are recorded at full settings and
 the settings guard refuses to compare them against a `quick` run. Contrast the
 STATISTICAL gates (sbc.R, equivalence.R z-mode), which can false-alarm at the
 nominal level and stay schedule / workflow_dispatch only.

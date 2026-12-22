@@ -257,6 +257,10 @@ The procedure around those edits, as practiced:
    tests (dec-B939); the full run stays weekly. A change that adds memory
    handling or an error path in the R-to-C++ layer adds a test file reaching
    it to that list in the same pull request.
+   A stack: when two reviewed features wait on each other, open one pull
+   request, for the top of the stack, once its checks are owed, and land
+   that. Main fast-forwards through both; the lower one is not landed on its
+   own first, so its checks run once, as part of the top's.
    There is no x86 leg: the x86 bench box is for timings, new SIMD kernels,
    and statistical readings that must be taken on x86 (a mixing bound read
    on both machines, say), not for landing gates (dec-B769). Land with
@@ -281,7 +285,13 @@ The procedure around those edits, as practiced:
    own command on a literal path; never read a merge's or push's status
    through a pipe: `git merge --ff-only X | tail -1` reports tail's exit
    status, not the merge's.
-5. Watch CI on main to green (below), then delete the merged branch, and
+5. Watch CI on main to green (below). In the runs of check-standard,
+   cpp-tests, exact-gates, lint and sanitizers the jobs read "skipped" when
+   the pull request passed that workflow on the same commit, and the run is
+   green: nothing is left to wait for in it, and the pull request's run is the
+   evidence. Jobs that do run there mean that no such pass was found, and
+   they count as on a pull request. pkgdown and doc-freshness always run. Then
+   delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
    main's sha. The next engine feature branches off a main whose engine CI
@@ -409,7 +419,28 @@ for a change that cannot reach the engine.
 Workflows on a push to main and on a pull request into main, and what they
 ignore (read the yaml for the current lists; this is the shape).
 check-standard, cpp-tests, exact-gates, lint, pkgdown and sanitizers take
-one list for both, through a YAML anchor, so the two cannot drift:
+one list for both, through a YAML anchor, so the two cannot drift.
+
+On a push to main, check-standard, cpp-tests, exact-gates, lint and sanitizers
+start with a job, passed-already, that asks GitHub whether the same workflow
+passed on the same commit in a pull request (.github/passed-on-pull-request.sh),
+and skip their other jobs when it did. Anything short of a clear yes runs
+everything: a pull request that failed or is still running, a commit pushed
+without one, an error. On other events passed-already is itself skipped and
+nothing waits for it. check-standard and lint also run every Sunday on main, in
+full: that meets a new R or a new version of a dependency, and it renews the
+dependency caches, which a pull request can read from main but not from another
+pull request. exact-gates-weekly renews the one with the BART package.
+
+Long steps run several processes at once, as many as the machine has cores,
+through .github/run-parallel.sh: the exact gates, one process a gate, and the
+test files under the sanitizers and valgrind, in a fixed number of shards of
+whole files (.github/test-shard.R). Each command's output is printed whole when
+it ends and a table of minutes closes the step; a failure, a crash or a command
+that never ran fails it. To repeat a shard, `SHARD=3 SHARDS=16 Rscript
+.github/test-shard.R` against an installed package.
+
+What each ignores:
 
 - check-standard, sanitizers: `docs/**`, `TODO`, `**.md`,
   `benchmarks/**`. sanitizers also ignores `inst/NEWS.Rd`.
@@ -473,15 +504,17 @@ touches `src/**`, `R/**`, `inst/include/**`,
 the others). valgrind also runs its short list on a pull request to main
 whose diff touches `R/**`, `src/**`, `inst/**`, `DESCRIPTION`, `NAMESPACE`,
 `configure`, `configure.ac`, `tools/m4/**`, its file or its list (a
-concurrency group per pull request); its scheduled runs skip when none of
+concurrency group per pull request); there it takes the short list without
+first running the job that chooses a mode. Its scheduled runs skip when none of
 those changed on main since the last scheduled run of the same mode that
 succeeded, except the first Saturday of a month. rchk also runs on a pull
 request to main whose diff touches `src/**`, `inst/include/**`, `configure`,
 `configure.ac`, `tools/m4/**` or its file (a concurrency group per pull
 request). revdep-smoke, sbc and exact-gates-weekly are schedule and dispatch
-only (equivalence also, apart from that pull request), and each also runs on
-a push to main touching its own file (rchk too; valgrind: its file or its list of
-targeted test files). exact-gates-weekly also runs the test files with an
+only, and equivalence, valgrind and rchk have besides those only their pull
+request: no push to main starts any of the six. A change to one of the first
+three is tried by a dispatch on its branch before it lands.
+exact-gates-weekly also runs the test files with an
 at_home() block with it on, which no other workflow does. GitHub
 binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
