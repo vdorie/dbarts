@@ -351,7 +351,11 @@ The procedure around those edits, as practiced:
    on both machines, say), not for landing gates (dec-B769). Land with
    `.claude/scripts/land-pr.mjs`: it fast-forwards main to the head and
    pushes main only when main is an ancestor of the head and every owed
-   check passed on that head; GitHub then marks the pull request merged. If
+   check passed on that head; GitHub then marks the pull request merged. For
+   now (dec-B1012), R CMD check on the Mac and cpp-tests' Mac job may each be
+   replaced by a passing run on the maintainer's laptop of the same commands on
+   the same commit, until the study of the Mac checks gives something better;
+   every other owed check is GitHub's. If
    main moved meanwhile, rebase (re-gating what the rebase touches),
    rewrite the records commit for the new hashes and push the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
