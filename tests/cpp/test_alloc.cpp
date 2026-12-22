@@ -611,7 +611,7 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                             [](Sampler<L>& s) { s.sampleTreesFromPrior(); }),
          "allocation failure in a prior tree draw, " + leaf + " leaf");
   // DART's joint prior draw of the weights and every tree, at budgets of 1000
-  // and of one (where a refused draw falls to the per-tree draw)
+  // and of one (where a refused draw leaves every tree a bare root)
   SamplerOptions dartOptions = options;
   dartOptions.useDart = true;
   auto makeDart = [&]() {

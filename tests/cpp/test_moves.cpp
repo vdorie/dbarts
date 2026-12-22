@@ -257,7 +257,8 @@ static void testDartDrawFromPrior() {
 // (k = scale chi_df), nothing drawn where nothing carries a prior, the
 // improper and amplitude refusals before any draw, and under DART the joint
 // draw of the weights and trees, accepted or exhausted, leaving the chain a
-// state the sampler holds.
+// state the sampler holds, and the same draws however the attempts are divided
+// into calls.
 static void testHyperparametersFromPrior() {
   std::uint64_t savedRngState = rngState;
   const size_t n = 60;
@@ -267,12 +268,14 @@ static void testHyperparametersFromPrior() {
   ext_rng_setSeed(rng, 24680u);
   Results empty;
 
-  auto make = [&](SamplerOptions options, const std::vector<double>& xs,
-                  size_t p) {
+  auto makeOn = [&](ext_rng*& stream, SamplerOptions options,
+                    const std::vector<double>& xs, size_t p) {
     return std::make_unique<ConstantLeafSampler>(
       xs.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      1.0, 3.0, 0.37804942330213542, options, &rng);
+      1.0, 3.0, 0.37804942330213542, options, &stream);
   };
+  auto make = [&](SamplerOptions options, const std::vector<double>& xs,
+                  size_t p) { return makeOn(rng, options, xs, p); };
 
   {
     SamplerOptions options;
@@ -420,18 +423,73 @@ static void testHyperparametersFromPrior() {
     SamplerOptions options;
     options.numTrees = 200;
     options.useDart = true;
+    options.updateK = true;
+    options.kHyperprior.degreesOfFreedom = 1.5;
+    options.kHyperprior.scale = 2.0;
     std::unique_ptr<ConstantLeafSampler> sampler = make(options, xWide, 8);
+    sampler->run(5, 0, empty);
+    double k = 0.0;
     bool exhausted = false;
     std::size_t attempts = 0;
     for (int call = 0; call < 20 && !exhausted; ++call) {
+      k = TestPeer::forestK(sampler->chain(0));
       PriorHyperparameterDraw draw = sampler->sampleHyperparametersFromPrior(1);
       exhausted = !draw.forestsDrawn;
       attempts = draw.forestAttempts;
     }
-    check(exhausted && attempts == 1 && heldAsPrior(*sampler) &&
-            runsOn(*sampler),
-          "prior hyperparameters: a DART joint draw exhausted leaves a state "
-          "the sampler holds");
+    bool bareRoots = true;
+    for (size_t t = 0; t < sampler->chain(0).numTrees(); ++t)
+      bareRoots = bareRoots && sampler->chain(0).tree(t).nodes.size() == 1;
+    check(exhausted && attempts == 1 && bareRoots &&
+            TestPeer::forestK(sampler->chain(0)) == k &&
+            heldAsPrior(*sampler) && runsOn(*sampler),
+          "prior hyperparameters: a DART joint draw exhausted leaves bare "
+          "roots and k as it was, a state the sampler holds");
+
+    // three draws, each repeated in calls of one budget until held, from one
+    // generator state: the same draws, trees and generator at every budget
+    struct Drawn {
+      std::vector<double> values;
+      std::vector<std::uint64_t> trees;
+      std::size_t calls = 0;
+    };
+    auto drawInCallsOf = [&](std::size_t budget, ext_rng* stream) {
+      std::unique_ptr<ConstantLeafSampler> divided =
+        makeOn(stream, options, xWide, 8);
+      Drawn drawn;
+      for (int i = 0; i < 3; ++i) {
+        PriorHyperparameterDraw draw;
+        do {
+          draw = divided->sampleHyperparametersFromPrior(budget);
+          ++drawn.calls;
+        } while (!draw.forestsDrawn);
+        drawn.values.push_back(draw.k[0]);
+        drawn.values.insert(drawn.values.end(),
+                            draw.splitProbabilities.begin(),
+                            draw.splitProbabilities.end());
+        for (size_t t = 0; t < divided->chain(0).numTrees(); ++t)
+          drawn.trees.push_back(
+            treeStructureSignature(divided->chain(0).tree(t)));
+      }
+      return drawn;
+    };
+    ext_rng* whole = cloneRng(rng);
+    Drawn reference = drawInCallsOf(std::size_t(1) << 20, whole);
+    check(reference.calls == 3,
+          "prior hyperparameters: a large budget holds each draw in one call");
+    for (std::size_t budget : {std::size_t(1), std::size_t(7)}) {
+      ext_rng* stream = cloneRng(rng);
+      ext_rng* expected = cloneRng(whole);
+      Drawn divided = drawInCallsOf(budget, stream);
+      check(divided.calls > 3 && divided.values == reference.values &&
+              divided.trees == reference.trees &&
+              rngStreamsAgree(expected, stream),
+            "prior hyperparameters: how DART's joint draws are divided into "
+            "calls moves neither the draws nor the generator");
+      ext_rng_destroy(expected);
+      ext_rng_destroy(stream);
+    }
+    ext_rng_destroy(whole);
   }
 
   ext_rng_destroy(rng);

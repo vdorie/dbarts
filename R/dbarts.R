@@ -2847,12 +2847,12 @@ formatPriorPredictiveSeconds <- function(seconds) {
 # the private sampler 'draw' runs under, each evaluated at xt. Each sample
 # draws the hyperparameters first, then the trees, then the leaves. Under
 # dart() the split weights and the trees are one draw, redrawn whole, with no
-# cap, while any tree is one the sampler refuses. The engine makes the
-# attempts in calls of a bounded count, sized to about a tenth of a second,
-# and polls for an interrupt after each, so every call leaves the sampler in
-# a state it holds; a call that accepts nothing has drawn k and the family's
-# hyperparameters too, which the next redraws, as they do not bear on
-# acceptance. Once a second (scaled with the threshold) has gone into the
+# cap, while any tree is one the sampler refuses, and k and the family's
+# hyperparameters are drawn once it is held. The engine makes the attempts in
+# calls of a bounded count, sized to about a tenth of a second, and polls for
+# an interrupt after each, so every call leaves the sampler in a state it
+# holds. A call that accepts nothing draws nothing but its attempts, so the
+# sizes, which follow the clock, do not move the draws. Once a second (scaled with the threshold) has gone into the
 # attempts, each call projects the whole: the time so far times n.samples
 # over the samples accepted, or with none accepted yet, the time so far times
 # n.samples as a lower bound. The first projection over
