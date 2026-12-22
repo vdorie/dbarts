@@ -5313,6 +5313,72 @@ The rest are internal:
 6. [Orchestrator] The latent audit's clean-up with no speed (its change 6, landing L7) goes after S7 and before 1.0-0, first to be dropped (revised by dec-B1009). The alternative was after the release.
 Record: scratch/s1a-survival-multinomial/; scratch/latent-loops-audit/synthesis/. Marked: call 6 rejected by the maintainer, 2026-12-22 ("No one said time might run short. (b), but drop the notion that it might need to be cut.", dec-B1009); calls 1 and 4 kept, not flagged by either lens (dec-B871), 2026-12-22; call 5 flagged by one lens and kept on its check, not put to the maintainer, 2026-12-22; the rest not calls (dec-B893), 2026-12-22. See also: [dec-A628], [dec-B1000], [dec-B1004]. [dec-A636]
 
+**The too-few-rows scale warnings and `setData`'s scale rows, landed: the call dec-A633 does not hold**
+Both are on main (pull request 128), and with them the calls of dec-A633.
+Calls that change what a user gets:
+1. [Builders] Neither change has a NEWS entry, so a reader of NEWS is not told of them: 0.9-34 has no active-row mask and draws the same from creation and `setData` under zero weights, and the warnings' builder took them to be unreleased without checking. The alternative was an entry.
+Record: scratch/fallback-warnings/; scratch/fallback-warnings-review/; scratch/setdata-scale-rows/; scratch/setdata-scale-rows-review/. Marked: blank. See also: [dec-A633], [dec-B302]. [dec-A637]
+
+**bartCause warns where an offset is one number for the treated and another for the untreated, and stops less often: the calls made building it**
+On bartCause's main (its pull request 37). Builds dec-B1007 and dec-B1008.
+Calls that change what a user gets:
+1. [Builder] The warning has a class, `bartCauseHeldOffsetWarning`, bartCause's first, so a caller can mute it alone; it is raised once per fit. The alternative was a plain warning, as its others are.
+2. [Builder] `bartc` warns before the fits, so the user need not wait to see it, though "arguments not used" comes after them. The alternative was after the fits.
+3. [Builder, after review] `bcf` evaluates an offset once, so through a wrapper it stops on an offset such as `100 * z` that `bartc` accepts. The alternative was a second evaluation, which repeated side effects and failed on an offset read from a connection.
+4. [Builder] `treatment = z == 1` with `data` and an offset of `100 * d$z` now warns where it stopped. No alternative was reported.
+5. [Builder] A call such as `g(fitted(lm(o ~ x1, data.frame(o, x1, z))))`, one function deep, still stops though it could fit. The alternative was to let it through, which would also silence `predict(m, data.frame(x1, z))`, where a stop can be right.
+6. [Builder, under a rule of the orchestrator's] An unevaluated `[` counts as making a data frame only written `x[rows, ]`, so `x[rows, , drop = FALSE]` and `x[rows, names(x)]` stop where the value is unknown. The alternative was to count any `[`, which let a single column such as `data.frame(a = h)[, 1]` pass without a message.
+Record: scratch/bc-offset-fixes/ (report.md and its earlier rounds, rev/); scratch/agent-reports/ad6a8608b6241473e.md. Marked: blank. See also: [dec-B1007], [dec-B1008], [dec-A631]. [dec-A638]
+
+**Faster CI and the landing script's early report: the calls made**
+The workflows are on main (pull request 124); the script, .claude/scripts/land-pr.mjs, is installed. The minutes are the builder's estimates.
+No call here changes what a user of the package gets; all are internal:
+1. [Orchestrator] Main skips check-standard, cpp-tests, exact-gates, lint and sanitizers on a commit that passed them on its pull request, saving about 308 of about 370 machine minutes; main no longer gives a second, independent run. The alternative was to run them again.
+2. [Builder, after review] Main skips only where every pull request run passed at its first attempt, so a landing that needed a rerun runs the workflow again. The alternative was to ignore attempts that no runner picked up, which takes a read of the jobs.
+3. [Orchestrator] No push to main starts sbc, exact-gates-weekly, revdep-smoke, equivalence, valgrind or rchk, so an edit to one of the first three is tried only by a dispatch. The alternative was to keep the triggers.
+4. [Orchestrator] Sanitizer and valgrind test files run as shards side by side, so a fault that needs state left by one earlier file could be missed there; check-standard still runs the suite in one process. The alternative was one process.
+5. [Orchestrator] Two reviewed features that wait on each other go in one pull request for the top of the stack, the lower not landed on its own first. The alternative was one pull request each.
+6. [Builder] lint also runs every Sunday, to keep its dependency cache. The alternative was to let the cache expire.
+7. [Builder] The Saturday full valgrind is three jobs, each longer, not six. The alternative was six shorter ones.
+8. [Builder] The weekly full exact gates stay one at a time, their time limits assuming a whole machine. The alternative was to run them side by side.
+9. [Builder] An edit to the shard scripts starts valgrind on a pull request. The alternative was not to, leaving their checks untried.
+10. [Builder] The script's wait retries a failed read of GitHub and gives up only after 10 in a row, failed polls not counting against `--max-wait`, so a wait can run past it. The alternative was to stop at the deadline.
+11. [Builder, after review] `--watch` waits for every run to finish, printing each failed job as it finds it. The alternative was to end once nothing else is running, missing later failures in the same run.
+Record: scratch/ci-faster/ (report.md and its earlier rounds, review/, landpr/, landpr-review/). Marked: blank. See also: [dec-B929], [dec-A635]. [dec-A639]
+
+**A stalled Ubuntu mirror on CI, and the compiler cache shelved: the calls made**
+The mirror change is on main (pull request 127); the compiler cache is shelved on branch ci-ccache-shelved. Runner faults it met: run 51076953007 (pull request 123, setup-r stalled twice on ubuntu devel) and run 51118883197 (rchk on pull request 126, setup-r on a stalled mirror, both attempts), each passed on its rerun.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder] Before setup-r's retry on Linux, the Azure mirror is moved to the end of the image's mirror list. The alternative was to remove it.
+2. [Builder] A first attempt is cut after 3 minutes, not 6 (12 and 40 in two jobs), the retry limits unchanged; the reviewer counted 24 of 815 successful Ubuntu first attempts as longer than that, which now go to the retry. No alternative to 3 minutes was reported.
+3. [Builder] The wait for the package lock before the retry is 1 minute, not 2. No alternative was reported.
+4. [Builder, after review] tests/cpp uses ccache without direct mode, so a header added earlier on the include path cannot leave a stale object; a warm build takes about 9 s, not 6. The alternative was to keep direct mode.
+5. [Orchestrator] The compiler cache for CI, built and reviewed, is not landed: on the last 44 merged pull requests it was estimated to save about 630 machine minutes and to cost main up to 775, and no first push would have ended sooner. The alternative was to fix the review's three faults and land it; a later push and a pull request without C++ changes go on compiling.
+Record: scratch/ci-setup-r/; scratch/ci-ccache/; scratch/ci-faster/review/. Marked: blank. See also: [dec-A635]. [dec-A640]
+
+**Cheaper R tests: the calls made building them**
+On main (pull request 125). Builds dec-B1005.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder] The shrunk test files check less: gp prior draws on 42 rows, not 200; no copy or reload one sweep after a change, and weights of 1,000, not 3,000; the negative binomial's close-call count over one chain and three sweeps; 30 sweeps, not 150, for the forbidden split column; and `xbart`'s default-length runs for a binomial pair are gone. The alternative was to keep the sizes, at more test time.
+2. [Builder] The new lint rule refuses `save()` as well as `saveRDS()`. The alternative was `saveRDS()` alone.
+3. [Reviewer] The rule's ways round (`do.call`, `serialize`, a helper in inst/common) are left open, it being aimed at the ordinary way of writing a save. The alternative was to close them.
+4. [Builder] The new gp prior test's seed is fixed at 1, the first seed having passed close to the limit; eight other seeds showed no bias. The alternative was to keep the first.
+5. [Builder] The C interface test's five compiles stay. The alternative, one shared library, would save time, most likely on Windows, and was not filed.
+Record: scratch/r-tests-cheaper/ (report.md and its earlier rounds, review/). Marked: blank. See also: [dec-B1005], [dec-A635]. [dec-A641]
+
+**The stand-in's review: the call dec-A634 does not hold**
+The dbarts change is on main (pull request 126), and bartCause's test on its main (pull request 36).
+No call here changes what a user of the package gets; it is internal:
+1. [Builder, after review] bartCause's code change is dropped: it goes on reading `term.labels` from a sampler's `data@x`, as before, and only its test lands, so the consumers can still land before dbarts. The alternative was to keep the change, which reads `model.frame()`, and land it after the dbarts fix.
+Record: scratch/standin-attributes/; scratch/standin-attributes-review/; scratch/standin-attributes-review2/. Marked: blank. See also: [dec-A634], [dec-B978]. [dec-A642]
+
+**The evaluation suite's design: the sealed held-out list and small against large data**
+Two calls of the orchestrator's beside dec-B1011, with nothing built.
+Calls:
+1. [Orchestrator] The k-move study's held-out datasets stay sealed (dec-B635): a script counts their overlap with the public list and prints only the count, so no one learns which sets overlap. No alternative was recorded.
+2. [Orchestrator] Small against large data goes into the design of the number-of-trees study, not a question of its own. No alternative was recorded.
+Record: scratch/evaluation-playground/. Marked: blank. See also: [dec-B635], [dec-B1011]. [dec-A643]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -10206,6 +10272,37 @@ The maintainer, 2026-12-22: "No one said time might run short. (b), but drop the
 The rule: (b), with no provision for a cut. The alternatives were (a) and (c). The cost is about 7 agent hours by the audit's estimate, reviews apart. Not built. Revises call 6 of dec-A636.
 See also: [dec-A636], [dec-B1004], [dec-B1006].
 Record: board item latent-loops-audit; scratch/close-out-2026-12-22/ (calls.md, check/C46.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1009]
+
+**The work goes engine and interface for 1.0-0, then mixing, then perhaps BART against the wider class of statistical approaches**
+Said, not put as a choice, after a talk about tabular foundation models.
+The maintainer, 2026-12-22: "Well, let's "schedule" something to that effect. For 1.0, I want to do all of the engine and interface stuff. After that, I want to figure out what we can do about BART's poor mixing (that might include a bit of widening the function class, as it might rely on stan4bart and simple smooth functions with BART as residuals). Perhaps after we figure out mixing, we can think about performance in the wider class of statistical approaches."
+The rule: the order in his words. The larger mixing study (board mixing-study) moves after 1.0-0, which settles what dec-B1003 left open on its timing. Not ruled: k-mixing-pg-families (dec-B404, dec-B420) and binary-hyperprior-revisit (dec-B390), which earlier rulings put before 1.0-0 and he did not name; they were left in place, he was told, and was asked whether to move them. The maintainer, 2026-12-22: "Well, I think `k` might be part of 1.0. I don't think `k` itself can solve the mixing problem." Both stay before 1.0-0, as the earlier rulings have it; "might" is his word. Nor is any idea in bart-against-other-methods ruled. No alternative was shown. The cost is that the larger mixing study waits for the release. Not built.
+See also: [dec-B1003], [dec-B940], [dec-B404], [dec-B420], [dec-B390].
+Record: board items mixing-study, bart-against-other-methods; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1010]
+
+**The number of trees is probably revisited before 1.0-0, on an evaluation suite in two sizes with one set of metrics and stopping rules**
+Said, not put as a choice, after the takeaways of the bartz study (200 trees against 75).
+The maintainer, 2026-12-22: "Well, I think we'll probably want to revisit the number of trees before 1.0. Presumably our evaluation playground is robost enough to do that. If we also have anything we want to add to it, we should do so. And if we haven't formalized it as a proper evaluation playground, we should probably do so. I don't know what structure it needs - that could be a design/research task."
+This was taken as a design and research task for the playground's structure and what it should gain, then the number of trees studied on it, before 1.0-0; "probably" is his word for both. Checked that day, and told to him: his "presumably" did not hold yet. The battery of docs/design/benchmark-surfaces.md names 12 problems, 5 are built (benchmarks/R/surfaces), most chosen for how the sampler mixes, and the default studies each carried their own data, truth and scoring code.
+On the shape, shown: (a) tidy what exists; (b) a small new core, its real data from the public suite, recommended; (c) the public suite CTR23.
+The maintainer, 2026-12-22: "Uh, what about all three? We've put a lot of work into finding datasets and tests, but we should also be looking to be able to compare with others. Perhaps we need tiers? Something smaller and quick for answering simple questions and something bigger, for more impactful questions like default priors? I'd like whatever we do to stand up to professional scrutiny. Perhaps we should convene a panel to look into it? I'm not sure."
+It was read as a direction (all three, perhaps in tiers, to a professional standard) and as leave to convene the panel, no shape ruled yet.
+The maintainer, 2026-12-22, later: "One thing I would want resolved is to have a consistent set of metrics. In the past, they've been very ad-hoc. We have also had inconsistent stopping rules. We shouldn't be just making this stuff up."
+It was taken up as question 9 of the panel's brief: one set of metrics and stopping rules, each with a published source or marked as the project's own.
+Shown after the panel (four independent reports, scratch/evaluation-playground/panel/; the design, design-2.md, sent to him): (a) adopt the suite in two sizes, its metrics and its stopping rules for every later study, 2 to 4 agent hours and upkeep, recommended; (b) the metrics and rules only, with one script for the number of trees. Said beside it: no pass marks; the rules without a published source, listed in the design, come with either; two later choices named and not asked (the old study scripts; which kind of problem leads for the number of trees).
+The maintainer, 2026-12-22: "(a)"
+The rule: (a). Every study of a default, a prior or a sampler change uses the standard of scratch/evaluation-playground/standard.md, entered in docs/plans/README.md, Studies, its rules unchanged; a study may add a reading, marked as its own. Not ruled: any change of the number of trees, that study's plan, or deleting the old scripts. The alternative was (b). The cost told was 2 to 4 agent hours and upkeep. The standard is entered; the suite's code is not built.
+See also: [dec-B559], [dec-B637], [dec-B1003], [dec-B1010].
+Record: board items evaluation-playground, n-trees-default; docs/plans/README.md, Studies; benchmarks/; scratch/evaluation-playground/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1011]
+
+**For now a passing run on the maintainer's laptop may stand in for a pull request's Mac checks**
+A Mac job on GitHub waited over an hour that day, and one was given up unserved.
+The maintainer, 2026-12-22: "Should we just self-run the mac tests for a while?"
+He was answered yes, recommended: the same commands on a clean copy of the exact commit, two cores, low priority, the log kept; once for a stack, on its top; GitHub's Macs still run both jobs on main after each merge; the laptop not registered as a GitHub runner, since the repository is public. He was then asked: "may I merge on a passing run here instead of waiting for GitHub's Macs, until the Mac study gives us something better?"
+The maintainer, 2026-12-22: "Yes, you can do the merge."
+The rule: R CMD check on the Mac and cpp-tests' Mac job may each be replaced by a passing local run of the same commands on the same commit, until the study (scratch/ci-mac) gives something better. Every other check a pull request owes is still GitHub's. The alternative was waiting for GitHub's Macs. The cost is that such a landing rests on one laptop's run. In use: on 2026-12-22 the run was used for dbarts pull request 127 (with 124 to 126 beneath it) and for bartCause's 37, after the maintainer asked "Should bartCause's 37 run here too?" and was told yes; 128 landed on GitHub's own Macs.
+See also: [dec-B929].
+Record: .claude/scripts/land-pr.mjs; docs/plans/README.md, CI and Landing; scratch/mac-local/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1012]
 
 ## C. Agent-made decisions with no identified cost
 
