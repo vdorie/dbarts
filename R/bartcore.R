@@ -2375,18 +2375,23 @@ bartcoreSamplerSetData <- function(
     sampler$model,
     sampler$data
   )
-  # the swap cleared whatever mask was in force; the data's own, which a
-  # sampler's data carry, goes in after it, the scale read over its rows
+  # a derived range with too little in the likelihood, the mask counted, was
+  # read from every row, and the caller says so
   rangeDerived <- choices$range == "derive"
+  rangeFellBack <- rangeDerived &&
+    scaleRowsFallBack(newData, sampler$model@family, mask, warn = FALSE)
+  # the swap cleared whatever mask was in force; the data's own, which a
+  # sampler's data carry, goes in after it, the scale read over its rows. The
+  # engine keeps a scale those rows are too few for, and asking it to would use
+  # up the sampler's one warning of a keep with nothing said
   if (!is.null(mask)) {
-    bartcoreSamplerSetActiveRows(sampler, mask, rangeDerived)
+    bartcoreSamplerSetActiveRows(sampler, mask, rangeDerived && !rangeFellBack)
   }
   # a derived range and a derived standardization are read as creation reads
   # them. Whether either had too little to read is the caller's to say, last:
   # the record and the stored state are still the replaced data's here
   invisible(list(
-    range = rangeDerived &&
-      scaleRowsFallBack(newData, sampler$model@family, warn = FALSE),
+    range = rangeFellBack,
     leaf = leafFromAllRows(sampler, records)
   ))
 }

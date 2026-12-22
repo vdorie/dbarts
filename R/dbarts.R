@@ -3375,15 +3375,17 @@ warnBasisScaleKept <- function(answer, name, n, rowsIn) {
 ## forest's column, where the object has no entry for that forest: a first
 ## creation's, which every later creation from the object is handed. Raises
 ## the one warning where the engine read a scale from every row: under
-## gaussian with the response's, whose scale was read from every row too;
-## under probit and logistic counting the rows of positive weight the
-## creation mask 'active' keeps, fewer than two. 'sigmaFromRows' says the
+## gaussian with the response's, whose scale was read from every row too,
+## unless the data recorded it ('rangeRead' FALSE), where the basis's scale is
+## named alone; under probit and logistic counting the rows of positive weight
+## the creation mask 'active' keeps, fewer than two. 'sigmaFromRows' says the
 ## starting sigma was estimated from every row too, which the text then names.
 recordBasisScales <- function(
   sampler,
   ptr,
   active = NULL,
-  sigmaFromRows = FALSE
+  sigmaFromRows = FALSE,
+  rangeRead = TRUE
 ) {
   data <- sampler$data
   numForests <- length(dataBases(data))
@@ -3428,15 +3430,26 @@ recordBasisScales <- function(
       " bases"
     )
   }
-  if (sampler$model@family %in% c("probit", "logistic")) {
+  readsResponse <- !(sampler$model@family %in% c("probit", "logistic"))
+  rowsIn <- sum(rowsInLikelihood(dataWeights(data), active, n))
+  if (!readsResponse || !rangeRead) {
     warnClassed(
       "dbartsScaleFallbackWarning",
-      fewRowsInLead(
-        n,
-        sum(rowsInLikelihood(dataWeights(data), active, n)),
-        byMask = !is.null(active) &&
-          (is.null(dataWeights(data)) || all(dataWeights(data) > 0))
-      ),
+      if (readsResponse) {
+        paste0(
+          "fewer than two distinct values of the response are in the ",
+          "likelihood (",
+          countInLikelihood(rowsIn, n, "observation"),
+          ")"
+        )
+      } else {
+        fewRowsInLead(
+          n,
+          rowsIn,
+          byMask = !is.null(active) &&
+            (is.null(dataWeights(data)) || all(dataWeights(data) > 0))
+        )
+      },
       ", so ",
       what,
       if (length(named) == 1L) " is" else " are",
@@ -3452,11 +3465,7 @@ recordBasisScales <- function(
       "dbartsScaleFallbackWarning",
       "fewer than two distinct values of the response are in the ",
       "likelihood (",
-      countInLikelihood(
-        sum(rowsInLikelihood(dataWeights(data), active, n)),
-        n,
-        "observation"
-      ),
+      countInLikelihood(rowsIn, n, "observation"),
       if (fallbackCountsRows(sampler$model, dataWeights(data))) {
         paste0(
           "), so the response's scale",
@@ -4090,7 +4099,13 @@ dbartsSampler <- setRefClass(
       # sampler's own data object and never on the caller's
       recordDerived(.self, .self$pointer, created$records)
       if (length(model@forests) >= 2L) {
-        recordBasisScales(.self, .self$pointer, active, sigmaFromRows)
+        recordBasisScales(
+          .self,
+          .self$pointer,
+          active,
+          sigmaFromRows,
+          rangeRead = is.null(dataResponseRange(data))
+        )
       }
       # after the call, so a refused creation never spends the warning's key;
       # re-creation from state (getPointer, setState) does not come through
@@ -4713,6 +4728,8 @@ dbartsSampler <- setRefClass(
         units$numIn,
         fellBack$range,
         fellBack$leaf,
+        byMask = !is.null(dataActive(data)) &&
+          (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
         subjects = units$subjects,
         counted = fallbackCountsRows(
           model,
