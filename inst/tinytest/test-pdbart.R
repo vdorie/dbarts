@@ -1293,3 +1293,105 @@ rm(
   xindPd,
   recordXind
 )
+
+# family = "auto" judges the response on the rows 'subset' keeps, as the fit
+# does: text cut to two values or to one is no multinomial response
+set.seed(19)
+subsetFrame <- data.frame(a = runif(60L), b = runif(60L))
+subsetX <- as.matrix(subsetFrame)
+subsetText <- sample(c("u", "v", "w"), 60L, TRUE)
+subsetFrame$text <- subsetText
+twoKept <- which(subsetText != "w")
+oneKept <- which(subsetText == "u")
+pd <- function(...) {
+  dbarts::pdbart(
+    ...,
+    pl = FALSE,
+    n.trees = 3L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 3L,
+    verbose = FALSE
+  )
+}
+twoValues <- "a character response does not say which value is the success"
+expect_error(pd(subsetX, subsetText, subset = twoKept), twoValues)
+expect_error(
+  pd(text ~ a + b, subsetFrame, subset = text != "w"),
+  twoValues
+)
+expect_error(
+  dbarts::pd2bart(
+    subsetX,
+    subsetText,
+    subset = twoKept,
+    pl = FALSE,
+    n.trees = 3L,
+    verbose = FALSE
+  ),
+  twoValues
+)
+# one value left: the fit of those rows taken by hand
+suppressWarnings({
+  byHand <- pd(subsetX[oneKept, ], subsetText[oneKept])
+  expect_identical(pd(subsetX, subsetText, subset = oneKept)$fd, byHand$fd)
+  expect_identical(
+    pd(text ~ a + b, subsetFrame, subset = text == "u")$fd,
+    pd(text ~ a + b, subsetFrame[oneKept, ])$fd
+  )
+  # a subset that draws its rows is judged and fitted on one draw, the calls
+  # written out rather than passed on through dots
+  draws <- 0L
+  pick <- function() {
+    draws <<- draws + 1L
+    sample(oneKept, 12L)
+  }
+  set.seed(4)
+  drawn <- sample(oneKept, 12L)
+  byHand <- pd(subsetX[drawn, ], subsetText[drawn])
+  set.seed(4)
+  a <- dbarts::pdbart(
+    subsetX,
+    subsetText,
+    subset = pick(),
+    pl = FALSE,
+    n.trees = 3L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 3L,
+    verbose = FALSE
+  )
+  expect_identical(draws, 1L)
+  expect_identical(a$fd, byHand$fd)
+  byHand <- pd(text ~ a + b, subsetFrame[drawn, ])
+  set.seed(4)
+  a <- dbarts::pdbart(
+    text ~ a + b,
+    subsetFrame,
+    subset = pick(),
+    pl = FALSE,
+    n.trees = 3L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 3L,
+    verbose = FALSE
+  )
+  expect_identical(draws, 2L)
+  expect_identical(a$fd, byHand$fd)
+})
+# a subset that cannot be read is refused in the fit's words
+expect_error(
+  pd(subsetX, subsetText, subset = absentRows),
+  "object 'absentRows' not found"
+)
+expect_error(
+  pd(text ~ a + b, subsetFrame, subset = absentRows),
+  "object 'absentRows' not found"
+)
+rm(subsetFrame, subsetX, subsetText, twoKept, oneKept, pd, twoValues)
