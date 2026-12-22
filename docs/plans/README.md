@@ -226,7 +226,8 @@ read for what they contain (dec-B626).
 Every study of a default, a prior or a sampler change uses this set unchanged
 (VD 2026-12-22). It may add a reading, marked as its own; it may not swap one.
 "Ours" marks a rule with no published source. The problems, and the code that
-scores them this way, are the evaluation suite's.
+scores them this way, are the evaluation suite's
+([README.md](../../benchmarks/R/evaluation/README.md)).
 
 Reported everywhere:
 
