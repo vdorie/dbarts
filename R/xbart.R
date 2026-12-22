@@ -662,6 +662,7 @@ xbart <- function(
   # each cell's tree count goes on its model's record (cellModel); the
   # quantile rule is the data object's, which the shared handle takes
   model@forests <- list(plainForestRecord(n.trees[1L]))
+  refuseUnusableRuleGibbs(control, model)
 
   numObservations <- length(dataResponse(data))
   if (method == "k-fold") {

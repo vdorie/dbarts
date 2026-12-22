@@ -45,7 +45,7 @@ expect_error(
     n.trees = 10L,
     updateState = FALSE
   ))),
-  pattern = "changing 'n.chains'"
+  pattern = "'n.chains' is fixed when the sampler is created"
 )
 expect_error(
   suppressWarnings(sampler$setControl(dbartsControl(

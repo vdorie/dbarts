@@ -4069,6 +4069,7 @@ dbartsSampler <- setRefClass(
       }
       handedControl <- control
       control <- mirrorControl(control, model, data)
+      refuseUnusableRuleGibbs(control, model)
       .self$control <- control
       .self$model <- model
       .self$dataHeld <- data
@@ -4456,17 +4457,10 @@ dbartsSampler <- setRefClass(
         "sparseDensityThreshold",
         "seed"
       )) {
-        if (
-          !identical(
-            methods::slot(newControl, slotName),
-            methods::slot(control, slotName)
-          )
-        ) {
-          stop(
-            "changing '",
-            slotName,
-            "' is not available on an existing sampler"
-          )
+        own <- methods::slot(control, slotName)
+        given <- methods::slot(newControl, slotName)
+        if (!identical(given, own)) {
+          stop(fixedSettingRefusal(slotName, own, given), call. = FALSE)
         }
       }
       if (newControl@keepTrees && is.na(newControl@n.samples)) {
@@ -4493,6 +4487,7 @@ dbartsSampler <- setRefClass(
       if (!is.null(refusal)) {
         stop(refusal, call. = FALSE)
       }
+      refuseUnusableRuleGibbs(newControl, model)
 
       # the perturb window rides the mixture's install
       mixtureMoved <- !identical(
@@ -4633,6 +4628,8 @@ dbartsSampler <- setRefClass(
       newModel@weights.type <- model@weights.type
       # what the sampler holds for its life stays the sampler's
       newModel <- keepModelRecords(newModel, model)
+      # the given model's records state the move settings the install takes
+      refuseUnusableRuleGibbs(control, newModel)
       # a negative-binomial shape the model's family states is a parameter,
       # recorded on the model, which a copy reads
       familySpec <- attr(newModel, "family.spec", exact = TRUE)

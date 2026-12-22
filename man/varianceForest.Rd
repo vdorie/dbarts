@@ -58,7 +58,11 @@ varianceForest(
     \code{proposal.probs} is a whole mixture, filled against the package
     defaults as \code{dbartsControl()}'s is, and a positive
     \code{"rule_gibbs"} share is refused: that move does nothing on the
-    variance forest's leaves. \code{n =} and \code{p =} each abbreviate more
+    variance forest's leaves. A \code{"rule_gibbs"} share taken from the
+    control moves only the mean forest's trees, and is refused where the mean
+    forest states its own mixture, no other forest being left to use it; give
+    the variance forest a mixture of its own with
+    \code{varianceForest(proposal.probs = )}. \code{n =} and \code{p =} each abbreviate more
     than one argument, so write \code{n.trees} and \code{power} in full.
   }
 }

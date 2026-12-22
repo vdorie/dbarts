@@ -1876,6 +1876,7 @@ resolveSamplerSpec <- function(
   }
   model@forests <- records
   refuseControlMovesReadByNoForest(control, model)
+  refuseUnusableRuleGibbs(control, model)
   control <- mirrorControl(control, model, data)
   warnNotUsed(
     carried$values,

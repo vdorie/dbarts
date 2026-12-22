@@ -330,28 +330,19 @@ for (change in names(changes)) {
     )
   }
   # one entry states every category forest's, which setControl then leaves:
-  # a mixture or window that no forest would take is refused, naming
-  # $setForest, and the mode, which is not refused, is left
-  if (change != "treeShift") {
-    multi <- build("multi", do.call(ctl, Y), mean = X)
-    expect_error(
-      restate(multi, Z),
-      paste0("$setForest(forest, ", names(X), " = )"),
-      fixed = TRUE,
-      info = change
-    )
-    expect_identical(
-      draws(multi),
-      draws(build("multi", do.call(ctl, Y), mean = X)),
-      info = change
-    )
-  } else {
-    expect_identical(
-      draws(restated(build("multi", do.call(ctl, Y), mean = X), Z)),
-      draws(build("multi", do.call(ctl, Y), mean = X)),
-      info = change
-    )
-  }
+  # a setting that no forest would take is refused, naming $setForest
+  multi <- build("multi", do.call(ctl, Y), mean = X)
+  expect_error(
+    restate(multi, Z),
+    paste0("$setForest(forest, ", names(X), " = )"),
+    fixed = TRUE,
+    info = change
+  )
+  expect_identical(
+    draws(multi),
+    draws(build("multi", do.call(ctl, Y), mean = X)),
+    info = change
+  )
 }
 # a control equal to the one in force, or one stating no mixture, passes where
 # every forest states its own; so does a mixture one forest would take
@@ -707,3 +698,211 @@ expect_true(any(grepl(
   "^\\s*forest 2: proposal probabilities: .*; perturb window 4$",
   printed
 )))
+
+# ---- a rule_gibbs share nothing can use ----
+
+# a share is refused where no forest taking it can use it: linear and gp leaves,
+# and the variance forest, which is all that reads the control's share where the
+# mean forest states its own mixture
+gibbs <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0.2)
+noGibbs <- c(birth_death = 0.5, change = 0.5)
+onLinear <- "'rule_gibbs' does nothing with linear leaves; give it 0"
+onGP <- "'rule_gibbs' does nothing with Gaussian-process leaves; give it 0"
+onVariance <- paste0(
+  "'rule_gibbs' does nothing on the variance forest's leaves, and no other ",
+  "forest uses the control's share; give it 0 on the control, or give the ",
+  "variance forest its own 'proposal.probs'"
+)
+# one fitting call per leaf, since dbarts() reads the leaf prior as written
+linearFit <- function(control = ctl(), ...) {
+  dbarts::dbarts(
+    y ~ a + b + c,
+    dat,
+    leaf.prior = linear("a"),
+    control = control,
+    n.trees = 3L,
+    ...
+  )
+}
+gpFit <- function(control = ctl(), ...) {
+  dbarts::dbarts(
+    y ~ a + b + c,
+    dat,
+    leaf.prior = gp("a"),
+    control = control,
+    n.trees = 3L,
+    ...
+  )
+}
+constantFit <- function(control) {
+  dbarts::dbarts(y ~ a + b + c, dat, control = control, n.trees = 3L)
+}
+for (case in list(list(linearFit, onLinear), list(gpFit, onGP))) {
+  leafFit <- case[[1L]]
+  message <- case[[2L]]
+  info <- message
+  expect_error(leafFit(ctl(proposal.probs = gibbs)), message, fixed = TRUE)
+  expect_error(
+    leafFit(forests = list(forest(proposal.probs = gibbs))),
+    message,
+    fixed = TRUE
+  )
+  sampler <- leafFit()
+  before <- sampler$control
+  expect_error(
+    sampler$setControl(ctl(proposal.probs = gibbs)),
+    message,
+    fixed = TRUE,
+    info = info
+  )
+  expect_identical(sampler$control, before, info = info)
+  expect_error(
+    sampler$setForest(1L, proposal.probs = gibbs),
+    message,
+    fixed = TRUE,
+    info = info
+  )
+  expect_identical(sampler$getForest(1L)$proposal.probs, before@proposal.probs)
+  expect_error(
+    new(
+      "dbartsSampler",
+      ctl(proposal.probs = gibbs),
+      sampler$model,
+      sampler$data
+    ),
+    message,
+    fixed = TRUE,
+    info = info
+  )
+  record <- sampler$model
+  record@forests[[1L]]@moves <- list(
+    proposal.probs = dbarts::dbartsControl(
+      proposal.probs = gibbs
+    )@proposal.probs
+  )
+  expect_error(sampler$setModel(record), message, fixed = TRUE, info = info)
+}
+expect_error(
+  dbarts::xbart(
+    y ~ a + b + c,
+    dat,
+    leaf.prior = linear("a"),
+    control = ctl(proposal.probs = gibbs),
+    n.reps = 2L,
+    n.trees = 3L,
+    n.threads = 1L
+  ),
+  onLinear,
+  fixed = TRUE
+)
+
+# the variance forest inherits the control's share: refused only where no mean
+# forest does
+expect_error(
+  build(
+    "hetero",
+    ctl(proposal.probs = gibbs),
+    mean = list(proposal.probs = noGibbs)
+  ),
+  onVariance,
+  fixed = TRUE
+)
+expect_error(
+  build(
+    "hetero",
+    ctl(proposal.probs = gibbs),
+    mean = list(proposal.probs = gibbs)
+  ),
+  onVariance,
+  fixed = TRUE
+)
+expect_silent(build("hetero", ctl(proposal.probs = gibbs)))
+# a variance forest with its own mixture leaves the share to the mean forest
+expect_silent(build(
+  "hetero",
+  ctl(proposal.probs = gibbs),
+  variance = list(proposal.probs = noGibbs)
+))
+expect_silent(build("hetero", ctl(), mean = list(proposal.probs = gibbs)))
+# constant leaves and an all-factor design keep the share
+expect_silent(constantFit(ctl(proposal.probs = gibbs)))
+expect_silent(dbarts::dbarts(
+  y ~ z,
+  dat,
+  control = ctl(proposal.probs = gibbs),
+  n.trees = 3L
+))
+# at the live doors: setForest may not leave the share to the variance forest
+# alone, and setControl may not write one there
+following <- build("hetero", ctl(proposal.probs = gibbs))
+expect_error(
+  following$setForest(1L, proposal.probs = noGibbs),
+  onVariance,
+  fixed = TRUE
+)
+expect_identical(
+  following$getForest(1L)$proposal.probs,
+  following$control@proposal.probs
+)
+apart <- build("hetero", ctl(), mean = list(proposal.probs = noGibbs))
+expect_error(
+  apart$setControl(ctl(proposal.probs = gibbs)),
+  onVariance,
+  fixed = TRUE
+)
+expect_identical(apart$control@proposal.probs, ctl()@proposal.probs)
+# with the variance forest's own mixture stated, nothing reads the share and
+# the refusal of an unread control setting answers
+apart$setVarianceForest(proposal.probs = noGibbs)
+expect_error(
+  apart$setControl(ctl(proposal.probs = gibbs)),
+  "'proposal.probs' on a control changes no forest",
+  fixed = TRUE
+)
+rm(linearFit, gpFit, constantFit, leafFit, following, apart)
+
+# ---- a treeShift nothing reads ----
+
+unread <- paste0(
+  "'treeShift' on a control changes no forest: every forest states its own; ",
+  "change one forest's with $setForest(forest, treeShift = )"
+)
+for (kind in c("one", "hetero", "two")) {
+  sampler <- build(kind, ctl(), mean = list(treeShift = "never"))
+  # the variance forest takes no treeShift, so it neither reads the control's
+  # nor is named
+  said <- tryCatch(
+    sampler$setControl(ctl(treeShift = "always")),
+    error = conditionMessage
+  )
+  expect_identical(said, unread, info = kind)
+  expect_identical(sampler$control@levelGibbs, NA, info = kind)
+  sampler$setControl(sampler$control)
+}
+partly <- build(
+  "two",
+  ctl(),
+  mean = list(treeShift = "never"),
+  second = list()
+)
+partly$setControl(ctl(treeShift = "always"))
+expect_true(partly$control@levelGibbs)
+# a mixture's refusal names the variance forest's setter only where there is one
+for (kind in c("one", "hetero")) {
+  sampler <- build(
+    kind,
+    ctl(),
+    mean = list(proposal.probs = moving),
+    variance = list(proposal.probs = varianceMoving)
+  )
+  said <- tryCatch(
+    sampler$setControl(ctl(proposal.probs = frozen)),
+    error = conditionMessage
+  )
+  expect_identical(
+    grepl("$setVarianceForest", said, fixed = TRUE),
+    kind == "hetero",
+    info = kind
+  )
+}
+rm(partly, sampler)

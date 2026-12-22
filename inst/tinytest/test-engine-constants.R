@@ -306,7 +306,8 @@ for (change in list(
   }
   expect_error(
     fixedSampler$setControl(moved),
-    paste0("changing '", change[1L], "' is not available")
+    paste0("'", change[1L], "' is fixed when the sampler is created"),
+    fixed = TRUE
   )
 }
 rm(fixedSampler, moved, change)
@@ -342,7 +343,7 @@ for (storage in c("double", "single")) {
   for (sampler in list(original, original$copy(), reloaded(original))) {
     expect_error(
       sampler$setControl(withStorage(sampler$control, other)),
-      "changing 'storage' is not available on an existing sampler"
+      "'storage' is fixed when the sampler is created"
     )
     expect_identical(sampler$control@storage, storage)
 
@@ -362,7 +363,12 @@ probitSampler <- storageSampler("double", as.integer(y > median(y)))
 invisible(probitSampler$run(2L, 2L))
 expect_error(
   probitSampler$setControl(withStorage(probitSampler$control, "single")),
-  "changing 'storage' is not available on an existing sampler"
+  paste0(
+    "'storage' is fixed when the sampler is created: this sampler has ",
+    "\"double\" and the new control has \"single\". Change a copy of the ",
+    "sampler's own control instead: control <- sampler$control"
+  ),
+  fixed = TRUE
 )
 expect_silent(invisible(reloaded(probitSampler)$run(0L, 2L)))
 rm(reloaded, storageSampler, withStorage, storage, original, other)
@@ -576,3 +582,49 @@ rm(
   gpFrame,
   gpY
 )
+
+## each setting fixed at creation is refused with both values in words
+fixedSampler <- dbarts(
+  y ~ x,
+  data.frame(x = seq(0, 1, length.out = 20L), y = rep(c(0, 1), 10L)),
+  control = dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 2L,
+    n.samples = 2L
+  )
+)
+refusedSetting <- function(slot, value) {
+  changed <- fixedSampler$control
+  methods::slot(changed, slot, check = FALSE) <- value
+  tryCatch(fixedSampler$setControl(changed), error = conditionMessage)
+}
+remedy <- paste0(
+  ". Change a copy of the sampler's own control instead: ",
+  "control <- sampler$control"
+)
+fixedSays <- function(name, has, new) {
+  paste0(
+    "'",
+    name,
+    "' is fixed when the sampler is created: this sampler has ",
+    has,
+    " and the new control has ",
+    new,
+    remedy
+  )
+}
+expect_identical(refusedSetting("seed", 7L), fixedSays("seed", "no seed", "7"))
+expect_identical(
+  refusedSetting("n.chains", 3L),
+  fixedSays("n.chains", "1", "3")
+)
+expect_identical(
+  refusedSetting("sparseDensityThreshold", 0.3),
+  fixedSays("sparseDensityThreshold", "0.2", "0.3")
+)
+expect_identical(
+  refusedSetting("testFitParallelCutoff", 100000L),
+  fixedSays("testFitParallelCutoff", "65536", "100000")
+)
+rm(fixedSampler, refusedSetting, remedy, fixedSays)

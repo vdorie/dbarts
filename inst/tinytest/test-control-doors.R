@@ -1217,7 +1217,7 @@ for (bad in badRows) {
   # at $setControl it is a change, which is refused first
   expectRefused(
     counted(gauss()$setControl(bad[[1L]])),
-    "is not available on an existing",
+    "is not available on an existing|is fixed when the sampler is created",
     info = bad[[2L]]
   )
 }

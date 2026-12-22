@@ -122,67 +122,95 @@ movesInForce <- function(moves, control, mode = TRUE) {
 }
 
 ## The refusal of a control a caller wrote a tree-move setting on that differs
-## from the one in force when no forest would take it: every forest, the
-## variance forest included, states its own, so $setControl would store a
-## value nothing reads. NULL where some forest follows the control, or the
-## setting is not the caller's (not named when the control was built, equal to
-## a fresh control's) or equals the one in force.
+## from the one in force when no forest would take it: every forest that takes
+## the setting states its own, so $setControl would store a value nothing
+## reads. NULL where some forest follows the control, or the setting is not the
+## caller's (not named when the control was built, equal to a fresh control's)
+## or equals the one in force. The variance forest takes no 'treeShift'.
 setControlMovesRefusal <- function(newControl, control, model) {
-  for (name in controlMovesReadByNoForest(newControl, model)) {
+  for (slotName in controlMovesReadByNoForest(newControl, model)) {
     if (
-      !identical(methods::slot(newControl, name), methods::slot(control, name))
+      !identical(
+        methods::slot(newControl, slotName),
+        methods::slot(control, slotName)
+      )
     ) {
+      name <- controlMoveArgument(slotName)
       return(paste0(
         "'",
         name,
         "' on a control changes no forest: every forest states its own; ",
         "change one forest's with $setForest(forest, ",
         name,
-        " = ) or the variance forest's with $setVarianceForest(",
-        name,
-        " = )"
+        " = )",
+        if (!is.null(model@variance) && slotName != "levelGibbs") {
+          paste0(
+            " or the variance forest's with $setVarianceForest(",
+            name,
+            " = )"
+          )
+        }
       ))
     }
   }
   NULL
 }
 
-## The tree-move settings, 'proposal.probs' and 'n.perturb.cuts', a control's
-## caller wrote (named when the control was built, or different from a fresh
-## control's) that no forest would read, every forest, the variance forest
-## included, stating its own. Empty where some forest follows the control.
-controlMovesReadByNoForest <- function(control, model) {
+## The dbartsControl() argument a move slot holds, for a message.
+controlMoveArgument <- function(slotName) {
+  if (slotName == "levelGibbs") "treeShift" else slotName
+}
+
+## Of the tree-move `slots`, those of 'proposal.probs', 'n.perturb.cuts' and
+## 'treeShift', the ones a control's caller wrote (named when the control was built, or
+## different from a fresh control's) that no forest would read, every forest
+## that takes the setting stating its own: the variance forest takes the first
+## two. Empty where some forest follows the control.
+controlMovesReadByNoForest <- function(
+  control,
+  model,
+  slots = c("proposal.probs", "n.perturb.cuts", "levelGibbs")
+) {
   records <- model@forests
-  if (!is.null(model@variance)) {
-    records <- c(records, list(model@variance))
-  }
-  if (length(records) == 0L) {
+  if (length(records) == 0L && is.null(model@variance)) {
     return(character(0L))
   }
   fresh <- dbarts::dbartsControl()
   Filter(
-    function(name) {
-      value <- methods::slot(control, name)
-      written <- name %in%
+    function(slotName) {
+      takers <- records
+      if (!is.null(model@variance) && slotName != "levelGibbs") {
+        takers <- c(takers, list(model@variance))
+      }
+      written <- controlMoveArgument(slotName) %in%
         controlSuppliedSlots(control) ||
-        !identical(value, methods::slot(fresh, name))
+        !identical(
+          methods::slot(control, slotName),
+          methods::slot(fresh, slotName)
+        )
       written &&
+        length(takers) > 0L &&
         all(vapply(
-          records,
-          function(record) !is.null(record@moves[[name]]),
+          takers,
+          function(record) !is.null(record@moves[[slotName]]),
           NA
         ))
     },
-    c("proposal.probs", "n.perturb.cuts")
+    slots
   )
 }
 
 ## The creation's refusal of a control whose tree-move setting its caller wrote,
 ## the default's value included, where every forest states its own: the control's
 ## would be read by no forest, as with 'n.trees' and 'power'. $setControl, the
-## live door, passes one equal to the one in force.
+## live door, passes one equal to the one in force. 'treeShift' is not refused
+## here.
 refuseControlMovesReadByNoForest <- function(control, model) {
-  name <- controlMovesReadByNoForest(control, model)
+  name <- controlMovesReadByNoForest(
+    control,
+    model,
+    c("proposal.probs", "n.perturb.cuts")
+  )
   if (length(name) > 0L) {
     stop(
       "'",
@@ -193,6 +221,32 @@ refuseControlMovesReadByNoForest <- function(control, model) {
     )
   }
   invisible(NULL)
+}
+
+## The refusal of a $setControl that would change a setting a sampler reads only
+## when it is created, naming the sampler's value and the new control's.
+fixedSettingRefusal <- function(name, own, given) {
+  inWords <- function(value) {
+    if (length(value) != 1L) {
+      paste(length(value), "values")
+    } else if (is.na(value)) {
+      if (name == "seed") "no seed" else "NA"
+    } else if (is.character(value)) {
+      paste0("\"", value, "\"")
+    } else {
+      format(value, digits = 15L, scientific = FALSE)
+    }
+  }
+  paste0(
+    "'",
+    name,
+    "' is fixed when the sampler is created: this sampler has ",
+    inWords(own),
+    " and the new control has ",
+    inWords(given),
+    ". Change a copy of the sampler's own control instead: ",
+    "control <- sampler$control"
+  )
 }
 
 ## The sd in force on a forest of a model that has one, NULL where there is no
@@ -625,6 +679,7 @@ writeForestDoor <- function(sampler, forest, given, supplied, updateState) {
   movesChanged <- any(forestMoveNames %in% names(changed))
   if (movesChanged) {
     written <- modelWithMoves(written, index, changed)
+    refuseUnusableRuleGibbs(sampler$control, written)
   }
   coefficientChanged <- !is.null(changed$amplitude)
   if (coefficientChanged) {
