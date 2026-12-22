@@ -203,7 +203,7 @@ jobs:
       - name: Wait before retrying setup-r
         if: steps.setup_r_1.outcome != 'success'
         shell: bash
-        run: sleep 30
+        run: bash .github/wait-before-retry.sh
 
       - name: Retry setup-r
         if: steps.setup_r_1.outcome != 'success'
@@ -257,18 +257,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
-        run: sleep 30
+        run: bash .github/wait-before-retry.sh
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -328,18 +330,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
-        run: sleep 30
+        run: bash .github/wait-before-retry.sh
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -396,18 +400,20 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true
 
       - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         shell: bash
-        run: sleep 30
+        run: bash .github/wait-before-retry.sh
 
       - name: Retry setup-r
-        if: steps.setup_r_1.outcome == 'failure'
+        if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
         with:
           r-version: 'release'
           use-public-rspm: true

@@ -58,7 +58,7 @@ jobs:
       - name: Wait before retrying setup-r
         if: steps.setup_r_1.outcome != 'success'
         shell: bash
-        run: sleep 30
+        run: bash .github/wait-before-retry.sh
 
       - name: Retry setup-r
         if: steps.setup_r_1.outcome != 'success'
