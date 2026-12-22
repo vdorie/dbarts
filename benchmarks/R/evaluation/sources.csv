@@ -17,7 +17,6 @@
 "acic2016","R/transformation.R","https://raw.githubusercontent.com/vdorie/aciccomp/4ec804cd0f0ddc138ef3cad7543ec0d6cd3b5cc8/2016/R/transformation.R","7f3258d17c53016c4f9dc5e76844aa83f2ffc0aa527f5fa9432436e282b392b8","GPL (>= 2)"
 "acic2016","R/transformInput.R","https://raw.githubusercontent.com/vdorie/aciccomp/4ec804cd0f0ddc138ef3cad7543ec0d6cd3b5cc8/2016/R/transformInput.R","c7f9fcff40ea7cff2b657c17cbe281b5288bd698b95d0930208f516d119aa5b8","GPL (>= 2)"
 "acic2016","R/util.R","https://raw.githubusercontent.com/vdorie/aciccomp/4ec804cd0f0ddc138ef3cad7543ec0d6cd3b5cc8/2016/R/util.R","8953a72e0cb42ce5516964a4a64c8de56ae1641f46f2e41b239be05ec8c9ec95","GPL (>= 2)"
-"contest","bart.rds","https://raw.githubusercontent.com/vdorie/aciccomp/4ec804cd0f0ddc138ef3cad7543ec0d6cd3b5cc8/bakeoff/results_orig/bart.rds","a315beeb3e4ea0968b94005de17ec2d85c0f72d04f9adf6271468a7a1c0d0650","none stated"
 "ihdp","sim.data.gz","https://raw.githubusercontent.com/vdorie/stan4bart/d3da6781d7982b01e94ef6ba5831e3a879901459/ihdp/sim.data.gz","d8e001876cd0eafd580ea0c154d755b2e083adc042ee9b73ffd3ec9aa7f51afa","none stated"
 "openml-46913","data.arff","https://openml.org/data/v1/download/22125224/blood-transfusion-service-center.arff","80945cb11b502743c86236bb60dce8ca5b6ec53732a2d3be59838eb3d3561488","CC BY 4.0"
 "openml-46913","splits.arff","https://openml.org/api_splits/get/363621/Task_363621_splits.arff","ecef9dc7052aadb1152f5955d2750754f81bebd7b34085769d4efd71232ba876","CC BY 4.0"

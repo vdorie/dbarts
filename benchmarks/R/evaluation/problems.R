@@ -87,7 +87,7 @@ fetchSources <- function(real = FALSE) {
 # `training` scores f at the training rows instead of 1,000 new ones.
 makeFriedman <- function(n, p, sigma, training = FALSE) {
   force(c(n, p, sigma, training))
-  function(seed, rep) {
+  function(seed, rep, size) {
     d <- withSeed(seed, surfacesFriedman(n, 1000L, p, sigma))
     if (training) {
       return(list(x = d$x, y = d$y, xNew = d$x, fNew = d$f))
@@ -101,7 +101,7 @@ makeFriedman <- function(n, p, sigma, training = FALSE) {
 makeHeHahn <- function(n, which) {
   force(n)
   force(which)
-  function(seed, rep) {
+  function(seed, rep, size) {
     d <- withSeed(
       seed,
       surfacesHeHahn(n, 1000L, 30L, which, 1, design = "independent")
@@ -115,11 +115,13 @@ makeHeHahn <- function(n, which) {
 # Hahn, Murray and Carvalho (2020), section 6.1. The text gives x4 two levels
 # and x5 three, but g three values and the effect 1 + 2 x2 x5: the labels of
 # the two are exchanged there, so g reads the three-level predictor and the
-# effect the two-level one. The noise sd is not printed; it is 1 here, as in
-# the paper's section 4.
+# effect the two-level one. The noise sd is not printed. It is a third of the
+# sd of E[y], which is from the authors' later code and not from the paper
+# (stochtree, tools/simulations/bcf-sim-study.R at 19097820); so are the two
+# levels 0 and 1 at 1/2 and the three equal ones, which the paper leaves open.
 makeHahn <- function(n, nonlinear = TRUE, varying = TRUE) {
   force(c(n, nonlinear, varying))
-  function(seed, rep) {
+  function(seed, rep, size) {
     withSeed(seed, {
       x <- data.frame(
         x1 = rnorm(n),
@@ -137,10 +139,11 @@ makeHahn <- function(n, nonlinear = TRUE, varying = TRUE) {
       tau <- if (varying) 1 + 2 * x$x2 * x$x4 else rep(3, n)
       p <- 0.8 * pnorm(3 * mu / sd(mu) - 0.5 * x$x1) + 0.05 + runif(n) / 10
       z <- rbinom(n, 1L, p)
+      expected <- mu + tau * z
       list(
         x = x,
         z = z,
-        y = mu + tau * z + rnorm(n),
+        y = expected + rnorm(n, 0, sd(expected) / 3),
         tau = tau,
         scored = rep(TRUE, n),
         population = if (varying) 1 else 3
@@ -161,16 +164,20 @@ acicSurfaces <- function(setting, iteration) {
   withSeed(1L, acic("dgp_2016")(acic("input_2016"), parameters, iteration))
 }
 
-makeAcic <- function(seed, rep) {
+makeAcic <- function(seed, rep, size) {
   d <- acicSurfaces((rep - 1L) %% 77L + 1L, (rep - 1L) %/% 77L + 1L)
-  list(
-    x = acicPackage()("input_2016"),
-    z = d$z,
-    y = d$y,
-    tau = d$mu.1 - d$mu.0,
-    scored = d$z == 1L,
-    population = NA_real_,
-    estimand = "att"
+  c(
+    # the published error of the individual effects is against these
+    if (size == "published") list(outcomes = d$y.1 - d$y.0),
+    list(
+      x = acicPackage()("input_2016"),
+      z = d$z,
+      y = d$y,
+      tau = d$mu.1 - d$mu.0,
+      scored = d$z == 1L,
+      population = NA_real_,
+      estimand = "att"
+    )
   )
 }
 
@@ -178,11 +185,13 @@ makeAcic <- function(seed, rep) {
 # fitted and 1,000 others are the new rows. The surfaces are those of setting
 # 31, mapped to probabilities as the fixed-truth study of k mapped them
 # (kfix-study-data.R): standardized on the controls, slope 1 on the logit, the
-# controls' mean probability at `rate`.
+# controls' mean probability at `rate`. The full size's surfaces are 10,001 on,
+# so that it has none the quick size has used.
 makeAcicYesNo <- function(rate) {
   force(rate)
-  function(seed, rep) {
-    d <- acicSurfaces(31L, 100L + rep)
+  function(seed, rep, size) {
+    first <- if (size == "full") 10000L else 100L
+    d <- acicSurfaces(31L, first + rep)
     p <- mapSurfaces(list(d$mu.0, d$mu.1), d$z == 0L, 1, rate, "logistic")
     pz <- ifelse(d$z == 1L, p[[2L]], p[[1L]])
     withSeed(seed, {
@@ -252,7 +261,7 @@ ihdpGrouped <- local({
   }
 })
 
-makeGrouped <- function(seed, rep) {
+makeGrouped <- function(seed, rep, size) {
   d <- ihdpGrouped()
   n <- length(d$z)
   sdGroup <- sqrt(c(1, 0.5))
@@ -343,7 +352,7 @@ readArff <- function(path) {
 makeReal <- function(row) {
   force(row)
   set <- paste0("openml-", row$data_id)
-  function(seed, rep) {
+  function(seed, rep, size) {
     d <- readArff(sourceFile(set, "data.arff"))
     splits <- readArff(sourceFile(set, "splits.arff"))
     splits <- splits[
@@ -491,7 +500,7 @@ allProblems <- function(size) {
 # an arm may ask for a second stream, `noise` for predictive draws.
 problemData <- function(name, size, rep) {
   p <- allProblems(size)[[name]]
-  d <- p$make(seedOf(name, size, rep, "data"), as.integer(rep))
+  d <- p$make(seedOf(name, size, rep, "data"), as.integer(rep), size)
   d$kind <- p$kind
   d$yesno <- p$yesno
   d$x <- as.data.frame(d$x)

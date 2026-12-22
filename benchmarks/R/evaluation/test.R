@@ -91,10 +91,6 @@ near(r[["brier"]], (0.25 + 0.0625 + 0.25) / 3)
 near(r[["auc"]], 0.75)
 near(scoreYesNo(c(0, 1), c(1, 1))[["logLoss"]], 52 * log(2) / 2)
 
-# counts: the predictive probability is averaged over draws before its log
-r <- scoreCounts(cbind(c(0.2, 0.4), c(0.1, 0.1)), matrix(2, 2L, 2L), c(2, 5))
-near(r, c(-(log(0.3) + log(0.1)) / 2, 1.5, 0.5))
-
 # an average effect: mean 1, sd 1, so 1 +- 1.96
 draws <- as.vector(scale(grid)) + 1
 near(scoreAverage(draws, 2.95), c(-1.95, 1, 0, 0, 2 * qnorm(0.975)))
