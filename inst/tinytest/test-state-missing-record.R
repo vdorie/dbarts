@@ -6,6 +6,11 @@
 # its coins, their order and the generator they come from - is held in
 # tests/cpp (testStateMissingRecord).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261010L)
 n <- 150L
 complete <- data.frame(
@@ -111,10 +116,7 @@ for (path in names(paths)) {
     info = path
   )
 }
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler$state, path)
-expect_identical(recorded(readRDS(path)), c(TRUE, FALSE, FALSE))
-unlink(path)
+expect_identical(recorded(reloadOf(sampler$state)), c(TRUE, FALSE, FALSE))
 # a record of another length is another sampler's; of another type, or
 # holding NA, it is malformed: an error with and without force
 malformed <- "malformed missing-value columns in bartcore state"
@@ -202,10 +204,7 @@ expect_identical(recorded(source$state), c(TRUE, FALSE, FALSE))
 source$state <- earlier
 expect_identical(seen(source), c(TRUE, FALSE, FALSE))
 duplicate <- source$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(source, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(source)
 held <- rules(source)
 draws <- source$run(0L, 5L)
 for (route in list(duplicate, reloaded)) {

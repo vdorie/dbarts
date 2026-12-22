@@ -4,6 +4,11 @@
 # bitwise: a forest stating X under a control holding Y draws what the
 # control holding X draws.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(17L)
 n <- 60L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("a", "b", "c")))
@@ -118,10 +123,7 @@ draws <- function(sampler, setup = NULL) {
   }
   sampler$storeState()
   duplicate <- sampler$copy()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(sampler, file)
-  reloaded <- readRDS(file)
-  unlink(file)
+  reloaded <- reloadOf(sampler)
   continued <- lapply(list(sampler, duplicate, reloaded), function(s) {
     set.seed(31L)
     s$run(0L, 3L)

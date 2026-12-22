@@ -10,6 +10,11 @@
 # splits moved onto the recorded grid by value. xbart's folds derive their
 # own. The object a caller handed in is never written.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(23L, sample.kind = "Rejection")
 n <- 120L
 x <- cbind(a = runif(n), b = runif(n))
@@ -57,13 +62,6 @@ cutPointsOf <- function(sampler) attr(stateOf(sampler), "cutPoints")
 treeFields <- c("tree.vars", "tree.values", "tree.sizes", "tree.flags")
 liveOf <- function(state) {
   lapply(state, function(chain) lapply(chain$forests, `[`, treeFields))
-}
-reloadOf <- function(sampler) {
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  reloaded <- readRDS(path)
-  unlink(path)
-  reloaded
 }
 expectRecordIsReader <- function(sampler, info) {
   expect_identical(recordOf(sampler), readerOf(sampler), info = info)

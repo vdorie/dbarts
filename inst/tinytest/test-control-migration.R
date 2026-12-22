@@ -6,6 +6,11 @@
 # copy() and after a save and reload. The control's n.trees, useQuantiles and
 # binary are copies the sampler writes from the model and data.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 varianceForest <- dbartsForests$varianceForest
 
@@ -40,10 +45,7 @@ twins <- function(sampler, run = TRUE) {
     sampler$run()
   }
   sampler$storeState()
-  file <- tempfile(fileext = ".rds")
-  on.exit(unlink(file))
-  saveRDS(sampler, file)
-  list(live = sampler, copy = sampler$copy(), reload = readRDS(file))
+  list(live = sampler, copy = sampler$copy(), reload = reloadOf(sampler))
 }
 forestCounts <- function(sampler) {
   ptr <- sampler$getPointer()

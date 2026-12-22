@@ -8,6 +8,11 @@
 # standard deviation over those rows is refused where a default would need
 # one, and created with an sd stated (dec-B307).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 fixed <- dbartsPriors$fixed
 
@@ -427,10 +432,7 @@ original$setForestBasis(2L, dose / 10)
 expect_identical(readingOf(original), created)
 expect_identical(original$getForestAmplitudes(), amplitudes)
 original$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(original, file)
-reloaded <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(original)
 invisible(reloaded$run(0L, 1L))
 again <- new("dbartsSampler", original$control, original$model, original$data)
 for (path in list(original$copy(), reloaded, again)) {
@@ -509,10 +511,7 @@ expect_true(inherits(
 written <- twoDose()
 written$setForest(2, sd = 0.5)
 written$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(written, file)
-writtenReloaded <- readRDS(file)
-unlink(file)
+writtenReloaded <- reloadOf(written)
 for (path in list(written, written$copy(), writtenReloaded)) {
   prior <- path$getLeafPrior(2L)
   expect_identical(unname(prior$sd), 0.5)
@@ -916,10 +915,7 @@ live <- dbarts(
 live$setForestBasis(2L, rep(1, n))
 expect_true(inherits(live$copy(), "dbartsSampler"))
 live$storeState()
-liveFile <- tempfile(fileext = ".rds")
-saveRDS(live, liveFile)
-liveReloaded <- readRDS(liveFile)
-unlink(liveFile)
+liveReloaded <- reloadOf(live)
 expect_true(inherits(liveReloaded, "dbartsSampler"))
 expect_silent(liveReloaded$run(0L, 1L))
 expect_true(inherits(

@@ -9,6 +9,11 @@
 # column is NOT inert on this engine (it shifts the tree prior), so it can
 # never stand in for "a column that does not split".
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(303)
 n <- 120L
 p <- 4L
@@ -534,9 +539,7 @@ roundTrip$storeState()
 savedState <- roundTrip$state
 savedPredictions <- roundTrip$predict(x.test, matrix(0.0, nTest, K))
 
-serialized <- tempfile(fileext = ".rds")
-saveRDS(roundTrip, serialized)
-restored <- readRDS(serialized)
+restored <- reloadOf(roundTrip)
 # the three slots are DATA and ride the object, so re-creation reads them where
 # creation did - there is no reapply step to forget
 expect_identical(
@@ -563,7 +566,6 @@ statesAgree(restored$state, savedState)
 # a resident category offset makes an unnamed predict a refusal rather than a
 # silent report of the offset-free surface
 expect_error(restored$predict(x.test), "cannot be inferred")
-unlink(serialized)
 
 # --- copy() carries the response ---------------------------------------------
 duplicate <- roundTrip$copy()

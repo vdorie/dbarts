@@ -10,6 +10,10 @@ source(
   system.file("common", "captureWarnings.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(9021L, sample.kind = "Rejection")
 n <- 81L
@@ -128,10 +132,7 @@ headline$storeState()
 preSwap <- headline$getLatents()
 headline$setWeights(wB)
 expect_identical(headline$getLatents(), preSwap)
-headlineFile <- tempfile()
-saveRDS(headline, file = headlineFile)
-revived <- readRDS(headlineFile)
-unlink(headlineFile)
+revived <- reloadOf(headline)
 expect_identical(revived$getLatents(), preSwap)
 ahead <- headline$run(0L, 3L)$train
 expect_true(max(abs(revived$run(0L, 3L)$train - ahead)) <= 1e-13)
@@ -230,7 +231,6 @@ rm(
   stateArm,
   headline,
   preSwap,
-  headlineFile,
   revived,
   reference,
   weightsFirst,

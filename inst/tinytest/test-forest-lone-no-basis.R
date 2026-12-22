@@ -2,6 +2,11 @@
 # prior, its leaf prior the fitting function's as one forest's is, whatever
 # stands beside it.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 normal <- dbartsPriors$normal
 fixed <- dbartsPriors$fixed
@@ -302,10 +307,7 @@ for (family in families) {
     invisible(kept$run())
     kept$storeState()
     copied <- kept$copy()
-    path <- tempfile(fileext = ".rds")
-    saveRDS(kept, path)
-    reloaded <- readRDS(path)
-    unlink(path)
+    reloaded <- reloadOf(kept)
     liveNext <- kept$run(0L, 3L)
     copyNext <- copied$run(0L, 3L)
     expect_identical(reloaded$run(0L, 3L), copyNext, info = info)

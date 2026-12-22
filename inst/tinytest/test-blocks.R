@@ -4,6 +4,11 @@
 # confinement + warm-start refusal gates live in tests/cpp/test_state.cpp
 # (testBlockAdditiveConfinement).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(22L)
 
 # group a getTrees data.frame into one tree per (chain, sample, tree)
@@ -447,10 +452,7 @@ ueSampler <- dbarts(
 invisible(ueSampler$run(40L, 0L))
 ueSampler$storeState()
 ueCopy <- ueSampler$copy()
-ueFile <- tempfile(fileext = ".rds")
-saveRDS(ueSampler, ueFile)
-ueReloaded <- readRDS(ueFile)
-unlink(ueFile)
+ueReloaded <- reloadOf(ueSampler)
 ueLive <- ueSampler$run(0L, 10L)
 ueCopied <- ueCopy$run(0L, 10L)
 expect_identical(ueReloaded$run(0L, 10L), ueCopied)

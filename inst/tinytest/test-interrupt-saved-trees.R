@@ -4,6 +4,11 @@
 # them, oldest first, and a sampler stored and reloaded after the stop serves
 # the same.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261106L)
 n <- 50L
 numDraws <- 20L
@@ -54,10 +59,7 @@ expect_identical(sampler$predict(x.test), before[, 10L:numDraws])
 
 # after the stop, a stored state and a reload serve the live sampler's draws
 sampler$storeState()
-stateFile <- tempfile(fileext = ".rds")
-saveRDS(sampler, stateFile)
-reloaded <- readRDS(stateFile)
-unlink(stateFile)
+reloaded <- reloadOf(sampler)
 expect_identical(reloaded$predict(x.test), sampler$predict(x.test))
 
 # a full run afterwards writes from where the stopped run found the cursor

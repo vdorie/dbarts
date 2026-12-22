@@ -7,6 +7,11 @@
 # `sd.stated`, and the forest's own scale, which is where a unit applied twice
 # or not at all shows.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 fixed <- dbartsPriors$fixed
 
@@ -329,11 +334,8 @@ copied <- created$copy()
 expectStated(copied, 1L, 2, "copy")
 expectStated(copied, 2L, 0.5, "copy")
 
-savedFile <- tempfile(fileext = ".rds")
 created$storeState()
-saveRDS(created, savedFile)
-reloaded <- readRDS(savedFile)
-unlink(savedFile)
+reloaded <- reloadOf(created)
 invisible(reloaded$run(0L, 1L))
 expectStated(reloaded, 1L, 2, "reload")
 expectStated(reloaded, 2L, 0.5, "reload")
@@ -709,10 +711,7 @@ expect_identical(
   0.7
 )
 onConstant$storeState()
-flatFile <- tempfile(fileext = ".rds")
-saveRDS(onConstant, flatFile)
-reloaded <- readRDS(flatFile)
-unlink(flatFile)
+reloaded <- reloadOf(onConstant)
 again <- list(
   copy = onConstant$copy(),
   reload = reloaded,

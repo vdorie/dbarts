@@ -5,6 +5,11 @@
 # than the generic multi-forest one, and $setControl carries bartcore.*
 # control attributes forward so a save/load round trip re-creates cleanly.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(5)
 n <- 200L
 p <- 4L
@@ -193,10 +198,7 @@ expect_equal(
 )
 
 mirror$storeState()
-mirrorFile <- tempfile(fileext = ".rds")
-saveRDS(mirror, mirrorFile)
-reloadedMirror <- readRDS(mirrorFile)
-unlink(mirrorFile)
+reloadedMirror <- reloadOf(mirror)
 
 # forces getPointer()'s transparent re-creation (the external pointer does
 # not survive serialization); the slot rides the object, so this needs no
@@ -247,10 +249,7 @@ controlled$run(0L, 5L)
 controlled$storeState()
 controlled$setControl(seededControlBcfR5Surface(printEvery = 50L))
 
-controlledFile <- tempfile(fileext = ".rds")
-saveRDS(controlled, controlledFile)
-reloadedControlled <- readRDS(controlledFile)
-unlink(controlledFile)
+reloadedControlled <- reloadOf(controlled)
 
 reloadedControlled$getPointer()
 expect_equal(
@@ -277,10 +276,7 @@ varSampler$run(0L, 5L)
 varSampler$storeState()
 varSampler$setControl(seededControlBcfR5Surface(printEvery = 50L))
 
-varFile <- tempfile(fileext = ".rds")
-saveRDS(varSampler, varFile)
-reloadedVar <- readRDS(varFile)
-unlink(varFile)
+reloadedVar <- reloadOf(varSampler)
 
 reloadedVar$getPointer()
 reloadedVarResult <- reloadedVar$run(0L, 1L)

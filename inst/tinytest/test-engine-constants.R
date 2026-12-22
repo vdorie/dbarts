@@ -3,6 +3,11 @@
 # engine as observable behavior rather than as a stored value, and that every
 # default leaves today's draws alone.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(0)
 n <- 100L
 x <- matrix(rnorm(2L * n), n)
@@ -314,11 +319,8 @@ rm(fixedSampler, moved, change)
 
 ## the residual's precision is fixed too, on a sampler, its copy and its reload
 reloaded <- function(sampler) {
-  file <- tempfile(fileext = ".rds")
-  on.exit(unlink(file))
   sampler$storeState()
-  saveRDS(sampler, file)
-  readRDS(file)
+  reloadOf(sampler)
 }
 storageSampler <- function(storage, response = y) {
   dbarts::dbarts(

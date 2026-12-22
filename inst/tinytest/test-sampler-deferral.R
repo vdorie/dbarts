@@ -4,6 +4,11 @@
 # them in when they are read, copied, saved or rebuilt. Every other setter
 # writes its column at once.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(61)
 n <- 60L
 d <- data.frame(y = rnorm(n), w = rnorm(n), z = rnorm(n), q = rnorm(n))
@@ -239,12 +244,8 @@ for (name in names(twinCases)) {
   eager <- use(TRUE)
   lazy$storeState()
   eager$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(lazy, file)
-  reloadedLazy <- readRDS(file)
-  saveRDS(eager, file)
-  reloadedEager <- readRDS(file)
-  unlink(file)
+  reloadedLazy <- reloadOf(lazy)
+  reloadedEager <- reloadOf(eager)
   expect_false(is.null(pendingOf(reloadedLazy)), info = name)
   expect_identical(
     dbarts:::dataPredictors(reloadedLazy$data),
@@ -304,12 +305,8 @@ for (name in c("matrix", "poly", "whole")) {
   eager$data
   lazy$storeState()
   eager$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(lazy, file)
-  reloadedLazy <- readRDS(file)
-  saveRDS(eager, file)
-  reloadedEager <- readRDS(file)
-  unlink(file)
+  reloadedLazy <- reloadOf(lazy)
+  reloadedEager <- reloadOf(eager)
   expect_identical(
     draws(reloadedLazy),
     draws(reloadedEager),

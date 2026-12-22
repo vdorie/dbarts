@@ -4,6 +4,11 @@
 # and linear leaves, and CSC-backed columns tier exactly as an all-sparse
 # design does
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
 }
@@ -338,10 +343,7 @@ sampler.mirror <- dbarts(
 invisible(sampler.mirror$run(numBurnIn = 20L, numSamples = 5L))
 expect_silent(sampler.mirror$setPredictor(x.whole, forceUpdate = TRUE))
 sampler.mirror$storeState()
-mirrorFile <- tempfile(fileext = ".rds")
-saveRDS(sampler.mirror, mirrorFile)
-sampler.recreated <- readRDS(mirrorFile)
-file.remove(mirrorFile)
+sampler.recreated <- reloadOf(sampler.mirror)
 set.seed(313)
 run.mutated <- sampler.mirror$run(numBurnIn = 0L, numSamples = 10L)
 set.seed(313)
@@ -432,10 +434,7 @@ sampler.state <- dbarts(
 set.seed(99)
 run.before <- sampler.state$run(numBurnIn = 20L, numSamples = 10L)
 sampler.state$storeState()
-tempFile <- tempfile(fileext = ".rds")
-saveRDS(sampler.state, tempFile)
-sampler.loaded <- readRDS(tempFile)
-file.remove(tempFile)
+sampler.loaded <- reloadOf(sampler.state)
 set.seed(101)
 run.original <- sampler.state$run(numBurnIn = 0L, numSamples = 10L)
 set.seed(101)

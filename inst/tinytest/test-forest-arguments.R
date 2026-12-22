@@ -4,6 +4,11 @@
 # judged one way at creation, through $setForest and in the
 # front door's normal(sd = ).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 
 set.seed(23)
@@ -634,13 +639,10 @@ expect_equal(swapped$run(0L, 3L)$train |> dim() |> length(), 2L)
 copied <- swapped$copy()
 copied$run(0L, 3L)
 expect_equal(copied$getForestAmplitudes()[, 1L], c(1, 0, 1))
-savedFile <- tempfile(fileext = ".rds")
 swapped$storeState()
-saveRDS(swapped, savedFile)
-reloaded <- readRDS(savedFile)
+reloaded <- reloadOf(swapped)
 reloaded$run(0L, 3L)
 expect_equal(reloaded$getForestAmplitudes()[, 1L], c(1, 0, 1))
-unlink(savedFile)
 
 # --- one verdict on a stated sd at the three places ---
 sdValues <- list(

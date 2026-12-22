@@ -11,6 +11,11 @@
 # test-active-rows-pins.R for its internal-route pin, which this does not
 # duplicate).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(97)
 n <- 220L
 p <- 4L
@@ -120,22 +125,13 @@ buildWeighted <- function() {
   s$storeState()
   s
 }
-reloadRds <- function(s) {
-  file <- tempfile(fileext = ".rds")
-  saveRDS(s, file)
-  reloaded <- readRDS(file)
-  unlink(file)
-  reloaded
-}
 
 # site 1: getPointer()'s own create + setState re-creation branch, forced by
-# the dead pointer a save/load round trip leaves behind. Both copies come
-# from the SAME serialized file, so they start from bit-identical state
-weightedFile <- tempfile(fileext = ".rds")
-saveRDS(buildWeighted(), weightedFile)
-mirrorOn <- readRDS(weightedFile)
-mirrorOff <- readRDS(weightedFile)
-unlink(weightedFile)
+# the dead pointer a save/load round trip leaves behind. Both copies are
+# reloads of the SAME sampler, so they start from bit-identical state
+weighted <- buildWeighted()
+mirrorOn <- reloadOf(weighted)
+mirrorOff <- reloadOf(weighted)
 # before either copy's first engine access
 dbarts:::dataForestWeights(mirrorOff$dataHeld, treatmentLabel) <- NULL
 expect_false(identical(
@@ -148,9 +144,9 @@ expect_false(identical(
 donorState <- buildWeighted()$state
 bare <- build()
 bare$storeState()
-stateMirrorOn <- reloadRds(bare)
+stateMirrorOn <- reloadOf(bare)
 dbarts:::dataForestWeights(stateMirrorOn$dataHeld, treatmentLabel) <- wt
-stateMirrorOff <- reloadRds(bare)
+stateMirrorOff <- reloadOf(bare)
 stateMirrorOn$setState(donorState)
 stateMirrorOff$setState(donorState)
 expect_false(identical(
@@ -175,7 +171,7 @@ otherTrees <- dbarts(
   n.trees = 7L
 )
 otherTrees$storeState()
-ownRefused <- reloadRds(masked)
+ownRefused <- reloadOf(masked)
 ownRefused$state <- otherTrees$state
 ownRefused$setState(maskedState, forceUpdate = TRUE)
 expect_true(masked$setState(maskedState))
@@ -215,7 +211,7 @@ for (how in c("copy", "reload")) {
   original$setForestWeights(1L, wt)
   invisible(original$run(0L, 3L))
   original$storeState()
-  carried <- if (how == "copy") original$copy() else reloadRds(original)
+  carried <- if (how == "copy") original$copy() else reloadOf(original)
   expect_equal(
     carried$run(0L, 2L)$train,
     original$run(0L, 2L)$train,

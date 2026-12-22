@@ -1,3 +1,7 @@
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 source(system.file("common", "probitData.R", package = "dbarts"), local = TRUE)
 
 # test that basic probit example with flat hyperprior superior to default
@@ -162,7 +166,7 @@ for (family in c("probit", "logistic")) {
   )
 }
 
-# an infinite k survives storeState and setState, saveRDS and readRDS, and a
+# an infinite k survives storeState and setState, a save and reload, and a
 # warm start
 bartFit.runaway$fit$storeState()
 state.runaway <- bartFit.runaway$fit$state
@@ -179,10 +183,7 @@ samples.restored <- restored$value
 expect_true(all(is.infinite(samples.restored$k)))
 expect_true(all(abs(samples.restored$train - testData$offset) < 1e-12))
 
-serialized <- tempfile(fileext = ".rds")
-saveRDS(bartFit.runaway, serialized)
-bartFit.loaded <- readRDS(serialized)
-unlink(serialized)
+bartFit.loaded <- reloadOf(bartFit.runaway)
 expect_equal(
   predict(bartFit.loaded, x.runaway, offset = offset.runaway, type = "link"),
   predict(bartFit.runaway, x.runaway, offset = offset.runaway, type = "link")
@@ -208,7 +209,6 @@ rm(
   warm,
   bartFit.warm,
   bartFit.loaded,
-  serialized,
   samples.restored,
   bartFit.restored,
   state.runaway,

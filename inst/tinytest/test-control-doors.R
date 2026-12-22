@@ -5,6 +5,11 @@
 # what the call takes the not-used warning says so on every call. Each row is
 # read back from the engine or the objects, with the warnings counted.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 
 set.seed(31)
@@ -1073,11 +1078,8 @@ expect_true(points(row) > 3L)
 # a sampler's data object reads its rule plain, whoever stated it, and what it
 # reads may be stated
 reloadedFit <- {
-  saved <- tempfile(fileext = ".rds")
-  saveRDS(fit75, saved)
-  readRDS(saved)
+  reloadOf(fit75)
 }
-unlink(saved)
 for (held in list(fit75, fit75$copy(), reloadedFit)) {
   expect_identical(held$data@useQuantiles, FALSE)
   expect_false(dbarts:::dataStatesRule(held$data))
@@ -1128,11 +1130,8 @@ expect_identical(dim(fit200$run()$train), dim(before))
 written20 <- counted(direct(wrote(n.trees = 20L), fit75))$value
 for (made in list(fit75, fit200, fitRule, written20)) {
   made$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(made, file)
   trees <- forestCounts(made)
-  expectRow(counted(readRDS(file)), trees)
-  unlink(file)
+  expectRow(counted(reloadOf(made)), trees)
   expectRow(counted(made$copy()), trees)
   expectRow(counted(direct(made$control, made)), trees)
 }
@@ -1170,10 +1169,7 @@ for (handModel in list(
     expect_identical(handSampler$control@n.thin, 2L)
     expectRow(counted(handSampler$copy()), 20L)
     handSampler$storeState()
-    file <- tempfile(fileext = ".rds")
-    saveRDS(handSampler, file)
-    expectRow(counted(readRDS(file)), 20L)
-    unlink(file)
+    expectRow(counted(reloadOf(handSampler)), 20L)
   }
 }
 

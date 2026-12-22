@@ -3,6 +3,11 @@
 # s(x); a homoscedastic truth does not manufacture spurious heteroscedasticity;
 # the surface is gaussian + constant-leaf only, and predict returns s(x).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(9, sample.kind = "Rejection")
 
 # ---- a step-heteroscedastic truth: the fit recovers f(x) and s(x) ----
@@ -58,14 +63,11 @@ expect_true(sNew[2L] > 2 * sNew[1L]) # x = 0.75 noisier than x = 0.25
 fit$fit$storeState()
 expect_false(is.null(fit$fit$state[[1L]][["variance.saved.vars"]]))
 
-stateFile <- tempfile()
-saveRDS(fit, stateFile)
-fitLoaded <- readRDS(stateFile)
+fitLoaded <- reloadOf(fit)
 predLoaded <- predict(fitLoaded, xNew)
 expect_identical(predLoaded, pred)
 expect_identical(attr(predLoaded, "s"), s)
 expect_true(all(attr(predLoaded, "s") > 0))
-unlink(stateFile)
 
 fitCopy <- fit
 fitCopy$fit <- fit$fit$copy()
@@ -162,13 +164,10 @@ wideNew <- wideData[1:5, c("g", "z")]
 predWide <- predict(fitWide, wideNew)
 expect_true(all(attr(predWide, "s") > 0))
 fitWide$fit$storeState()
-wideFile <- tempfile()
-saveRDS(fitWide, wideFile)
-fitWideLoaded <- readRDS(wideFile)
+fitWideLoaded <- reloadOf(fitWide)
 predWideLoaded <- predict(fitWideLoaded, wideNew)
 expect_identical(predWideLoaded, predWide)
 expect_identical(attr(predWideLoaded, "s"), attr(predWide, "s"))
-unlink(wideFile)
 
 # ---- a homoscedastic truth does not manufacture heteroscedasticity ----
 set.seed(11, sample.kind = "Rejection")

@@ -4,6 +4,11 @@
 # forest(amplitude = normal()) on a forest with no basis, taken where student(df)
 # is and refused where it is (dec-B539).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 fixed <- dbartsPriors$fixed
 studentPrior <- dbartsPriors$student
@@ -190,11 +195,8 @@ for (name in names(cases)) {
   writeSd(sampler, index, 2.1)
   sampler$storeState()
   copied <- sampler$copy()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(sampler, file)
-  reloaded <- readRDS(file)
-  reloadedAgain <- readRDS(file)
-  unlink(file)
+  reloaded <- reloadOf(sampler)
+  reloadedAgain <- reloadOf(sampler)
   expect_identical(
     coefficients(copied, index),
     coefficients(sampler, index),
@@ -346,7 +348,6 @@ for (prior in list(normalPrior(), studentPrior(3), studentPrior(1))) {
 exampleLines <- local({
   db <- tools::Rd_db("dbarts")
   file <- tempfile(fileext = ".R")
-  on.exit(unlink(file))
   tools::Rd2ex(db[["forest.Rd"]], file, commentDontrun = TRUE)
   readLines(file)
 })

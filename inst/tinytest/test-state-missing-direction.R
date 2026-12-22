@@ -12,6 +12,10 @@ source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(83)
 n <- 200L
@@ -78,10 +82,7 @@ fill(sampler)
 
 # copy() and a reload re-create over the filled predictors from the stale state
 duplicate <- sampler$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler)
 
 sampler$storeState()
 forced <- sampler$state

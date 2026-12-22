@@ -8,6 +8,11 @@
 
 # --- (1) analytic oracle: hand-set pi / f / sigma, closed-form combine --------
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 S <- 6L # posterior draws
 m <- 4L # observations
 set.seed(1L)
@@ -354,17 +359,14 @@ rm(llFit2c, restoredMfrow)
 
 # store each component sampler's C++ state so its pointer survives the round
 # trip (the general dbarts serialization requirement, ?`dbartsSampler-class`)
-serialized <- tempfile(fileext = ".rds")
 invisible(fit$zero$fit$state)
 invisible(fit$positive$fit$state)
-saveRDS(fit, serialized)
-fitLoaded <- readRDS(serialized)
+fitLoaded <- reloadOf(fit)
 expect_equal(fitted(fitLoaded, type = "ev"), fitted(fit, type = "ev"))
 expect_equal(
   predict(fitLoaded, x.new, type = "ev"),
   predict(fit, x.new, type = "ev")
 )
-unlink(serialized)
 
 # --- (4) recovery smoke: pi(x), E[y | y > 0, x], and E[y | x] track truth -----
 

@@ -6,6 +6,11 @@
 # the plain setter does). The fixtures put the rows out far from the rows in,
 # have no missing predictor value and no test set but where one is named.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261013L)
 n <- 120L
 x <- matrix(runif(n * 2L), n, 2L, dimnames = list(NULL, c("x1", "x2")))
@@ -585,10 +590,7 @@ expect_equal(
   0L
 )
 fresh$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(fresh, file)
-reloaded <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(fresh)
 expect_equal(
   length(
     caught(reloaded$setActiveRows(keepRows$one, updateScale = TRUE))$scale
@@ -1175,10 +1177,7 @@ expect_equal(
   tolerance = 1e-10
 )
 recorded$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(recorded, file)
-expect_identical(readers(readRDS(file)), now)
-unlink(file)
+expect_identical(readers(reloadOf(recorded)), now)
 # a state stored before the re-derivation does not undo it
 restored <- mkG()
 beforeState <- engineState(restored)

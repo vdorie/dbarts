@@ -12,6 +12,10 @@ source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 # the tests below say TRUE and FALSE where the control now says words
 treeShiftWord <- function(x) if (x) "always" else "never"
@@ -85,14 +89,11 @@ expect_null(offSampler$setControl(offSampler$control))
 invisible(onSampler$run(20L, 5L))
 onSampler$storeState()
 savedState <- onSampler$state
-serialized <- tempfile(fileext = ".rds")
-saveRDS(onSampler, serialized)
-reloaded <- readRDS(serialized)
+reloaded <- reloadOf(onSampler)
 expect_true(reloaded$control@levelGibbs)
 reloaded$storeState()
 statesAgree(reloaded$state, savedState)
 expect_silent(invisible(reloaded$run(0L, 1L)))
-unlink(serialized)
 rm(onSampler, offSampler, reloaded, savedState, changed, turnedOn, onControl)
 
 # ---- a fit with the flag on runs, and its trees still sum to its fits ----

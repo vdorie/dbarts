@@ -12,6 +12,10 @@ source(
   system.file("common", "forestParams.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(71)
 n <- 150L
@@ -711,10 +715,7 @@ treeLine <- function(fit) {
   printed[startsWith(printed, "  trees:")]
 }
 expect_identical(treeLine(basisFit), "  trees: 75, 50; 125 in all")
-savedFit <- tempfile(fileext = ".rds")
-saveRDS(basisFit, savedFit)
-expect_identical(treeLine(readRDS(savedFit)), "  trees: 75, 50; 125 in all")
-unlink(savedFit)
+expect_identical(treeLine(reloadOf(basisFit)), "  trees: 75, 50; 125 in all")
 oneForestFit <- bart(
   y ~ x1 + x2 + x3,
   frame,

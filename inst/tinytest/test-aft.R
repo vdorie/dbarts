@@ -2,6 +2,11 @@
 # through a two-column (time, status) response. The exact-posterior gate lives
 # in benchmarks/R/aft-exact.R.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(21L)
 n <- 200L
 p <- 3L
@@ -571,10 +576,7 @@ expect_inherits(s.hs$state, "bartcoreState")
 # the mutators store nothing without an explicit TRUE, so the saved state is
 # the one the OLD censoring structure shaped
 s.hs$setResponse(dbarts:::dataResponse(s.hs$data), status = status.hs2)
-hs.file <- tempfile(fileext = ".rds")
-saveRDS(s.hs, hs.file)
-s.reloaded <- readRDS(hs.file)
-unlink(hs.file)
+s.reloaded <- reloadOf(s.hs)
 # getPointer re-creates the engine from the CURRENT status and installs the
 # stored state into it
 lat.hs <- s.reloaded$getLatents()

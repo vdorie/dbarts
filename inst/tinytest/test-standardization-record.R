@@ -9,6 +9,11 @@
 # another center, scale or lengthscale are refused, a kept gp draw replaying
 # only under its own. xbart's folds derive their own.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(57L, sample.kind = "Rejection")
 n <- 120L
 x <- cbind(a = runif(n), b = runif(n))
@@ -93,13 +98,6 @@ liveOf <- function(state) {
   lapply(state, function(chain) {
     chain$forests[[1L]][c("tree.vars", "tree.values", "tree.params")]
   })
-}
-reloadOf <- function(sampler) {
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  reloaded <- readRDS(path)
-  unlink(path)
-  reloaded
 }
 noSplitsOnA <- function(...) {
   make(..., split.probs = c(0, 1))

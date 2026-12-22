@@ -5,6 +5,11 @@
 # taken from as `basis.scale`. Every number is computed here from the fixture
 # and held against the number the engine draws under.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 fixed <- dbartsPriors$fixed
 
@@ -150,10 +155,7 @@ for (build in list(default = fourForests, held = heldTwin)) {
   expectEngine(sampler, "swap")
   expectEngine(sampler$copy(), "copy")
   sampler$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(sampler, file)
-  reloaded <- readRDS(file)
-  unlink(file)
+  reloaded <- reloadOf(sampler)
   invisible(reloaded$run(0L, 1L))
   expectEngine(reloaded, "reload")
 }

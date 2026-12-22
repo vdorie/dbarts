@@ -4,6 +4,11 @@
 # that bins bitwise-identically to a dense factor of the same values; the
 # formula path and indicator expansion still refuse it.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(41)
 
 # dense construction: non-reference entries become the stored ones,
@@ -1069,10 +1074,7 @@ invisible(
   sampler.state$setPredictor(new.zero.labels, column = 2L, forceUpdate = TRUE)
 )
 sampler.state$storeState()
-stateFile <- tempfile(fileext = ".rds")
-saveRDS(sampler.state, stateFile)
-sampler.restored <- readRDS(stateFile)
-invisible(file.remove(stateFile))
+sampler.restored <- reloadOf(sampler.state)
 set.seed(313L)
 run.mutated <- sampler.state$run(0L, 5L)
 set.seed(313L)

@@ -8,6 +8,11 @@
 # then says what such a row still is: a row of the design, which occupies its
 # leaf, so the fit is not the fit without it.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 zeroTrialsKey <- "multinomialZeroTrials"
 resetZeroTrialsKey <- function() {
   env <- dbarts:::onceWarnState
@@ -464,14 +469,10 @@ expect_identical(
   maskedCopyRun$train[dataRows, , ]
 )
 
-emptyFile <- tempfile(fileext = ".rds")
-maskedFile <- tempfile(fileext = ".rds")
-saveRDS(empty, emptyFile)
-saveRDS(masked, maskedFile)
 resetZeroTrialsKey()
 restored <- countZeroTrialsWarnings({
-  emptyRestored <- readRDS(emptyFile)
-  maskedRestored <- readRDS(maskedFile)
+  emptyRestored <- reloadOf(empty)
+  maskedRestored <- reloadOf(masked)
   set.seed(20L)
   emptyRestoredRun <- emptyRestored$run(0L, 10L)
   set.seed(20L)
@@ -484,4 +485,3 @@ expect_identical(
   emptyRestoredRun$train[dataRows, , ],
   maskedRestoredRun$train[dataRows, , ]
 )
-unlink(c(emptyFile, maskedFile))

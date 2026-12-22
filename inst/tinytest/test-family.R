@@ -1,6 +1,11 @@
 # the family argument: auto dispatch, forced gaussian on 0/1 responses, and
 # the public logistic family
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(11)
 n <- 300L
 x <- matrix(runif(n * 3L), n)
@@ -374,15 +379,12 @@ source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
 )
-serialized <- tempfile(fileext = ".rds")
 state.logit <- sampler.logit$state
-saveRDS(sampler.logit, serialized)
-sampler.loaded <- readRDS(serialized)
+sampler.loaded <- reloadOf(sampler.logit)
 expect_equal(sampler.loaded$model@family, "logistic")
 expect_true(all(sampler.loaded$getLatents() > 0)) # omega, not probit z
 sampler.loaded$storeState()
 statesAgree(sampler.loaded$state, state.logit)
-unlink(serialized)
 
 # setControl does not touch the family
 newControl <- sampler.logit$control

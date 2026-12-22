@@ -6,6 +6,11 @@
 # from dbartsSampler should be caught here) and the capabilities that
 # replaced them.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 # --- the census: every own method of dbartsSampler. Read the SOURCE rather
 # than probe each mutator by call, since most need contrived arguments this
 # file has no stake in constructing.
@@ -301,10 +306,7 @@ expect_false(inherits(fitAuto, "bartMultinomial"))
 checkSaveReloadPredicts <- function(fit, xtest) {
   before <- predict(fit, xtest)
   fit$fit$storeState()
-  tempFile <- tempfile()
-  saveRDS(fit, tempFile)
-  reloaded <- readRDS(tempFile)
-  unlink(tempFile)
+  reloaded <- reloadOf(fit)
   # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
   expect_equal(predict(reloaded, xtest), before)
 }

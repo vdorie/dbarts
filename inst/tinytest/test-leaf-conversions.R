@@ -7,6 +7,11 @@
 # training rows, live fits, a freshly stored state - on samplers of several
 # trees and two chains.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261007L)
 n <- 120L
 x <- cbind(x1 = runif(n), x2 = rnorm(n))
@@ -145,10 +150,7 @@ expect_true(flat.twin$setState(flat$state))
 expect_identical(flat.twin$predict(x.flat.new), flat.kept)
 expect_identical(standardization(flat.twin), standardization(flat))
 
-path <- tempfile(fileext = ".rds")
-saveRDS(flat, path)
-flat.reloaded <- readRDS(path)
-unlink(path)
+flat.reloaded <- reloadOf(flat)
 flat.copied <- flat$copy()
 for (route in list(flat.copied, flat.reloaded)) {
   expect_identical(route$predict(x.flat.new), flat.kept)

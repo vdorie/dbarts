@@ -3,6 +3,11 @@
 # response's scale and sigma's starting estimate, unless the caller states
 # sigest. A new fit is a new model; copy() is the same model again.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261111L)
 n <- 80L
 d <- data.frame(x = rnorm(n), z = rnorm(n))
@@ -537,10 +542,7 @@ for (label in names(holders)) {
   expect_identical(numbersOf(s$copy()), held, info = paste(label, "copy"))
   s$storeState()
   stored <- s$state
-  file <- tempfile(fileext = ".rds")
-  saveRDS(s, file)
-  reloaded <- readRDS(file)
-  unlink(file)
+  reloaded <- reloadOf(s)
   invisible(reloaded$getPointer())
   expect_identical(numbersOf(reloaded), held, info = paste(label, "reload"))
   s$setState(stored)

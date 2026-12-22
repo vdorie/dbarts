@@ -5,6 +5,11 @@
 # does, so the grids a sampler reports go back into it whole. The grid in
 # force is read from the stored state.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 cutPointsOf <- function(sampler) {
   sampler$storeState()
   attr(sampler$state, "cutPoints")
@@ -69,15 +74,12 @@ for (useQuantiles in c(FALSE, TRUE)) {
   sampler$setCutPoints(original[[1L]], 1L)
   expect_true(sampler$setState(stored), info = rule)
   expect_true(twin$setState(twin$state), info = rule)
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
   doors <- list(
     sampler = sampler,
     twin = twin,
     copy = sampler$copy(),
-    reload = readRDS(path)
+    reload = reloadOf(sampler)
   )
-  unlink(path)
   for (door in names(doors)) {
     doors[[door]]$setData(newData)
   }

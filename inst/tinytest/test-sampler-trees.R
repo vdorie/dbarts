@@ -6,6 +6,10 @@ source(
   system.file("common", "captureWarnings.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 df <- with(testData, data.frame(x, y))
 
@@ -685,10 +689,7 @@ invisible(specSampler$run())
 expect_equal(colnames(specSampler$getTrees()), treeCols)
 
 # and after save/load and copy()
-declaredFile <- tempfile(fileext = ".rds")
-saveRDS(declared, declaredFile)
-reloaded <- readRDS(declaredFile)
-unlink(declaredFile)
+reloaded <- reloadOf(declared)
 expect_equal(colnames(reloaded$getTrees()), treeCols)
 expect_equal(colnames(declared$copy()$getTrees()), treeCols)
 

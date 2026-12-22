@@ -5,6 +5,11 @@
 # predict what they predicted. What the softmax cannot take is refused before
 # anything moves.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(2026)
 K <- 3L
 p <- 3L
@@ -133,10 +138,7 @@ s <- fromFactor()
 invisible(s$run(0L, 2L))
 s$setData(data2)
 s$storeState()
-serialized <- tempfile(fileext = ".rds")
-saveRDS(s, serialized)
-restored <- readRDS(serialized)
-unlink(serialized)
+restored <- reloadOf(s)
 expect_identical(dbarts:::dataCounts(restored$data), d2$counts)
 expect_identical(dbarts:::dataCategoryOffset(restored$data), d2$offset)
 expect_identical(restored$data@offset.category.test, offset.test)

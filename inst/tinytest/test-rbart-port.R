@@ -1,6 +1,11 @@
 ## rbart_vi as a deprecated one-release feature: the warning, each fix to the
 ## 0.9-x loop, the refusals, recovery, and the call shapes bartCause makes.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 # The fits take their predictor names from the formula's matrix, so a matrix
 # handed to predict or test is named the same way.
 named <- function(x) {
@@ -221,12 +226,9 @@ expect_equal(names(treesOne), c("sample", "tree", "n", "var", "value"))
 # a serial fit that is saved and read back predicts what it did before
 fit <- fitRbart(y ~ x, group.by = g, n.chains = 2L, n.samples = 6L)
 before <- predict(fit, named(x), g)
-path <- tempfile(fileext = ".rds")
-saveRDS(fit, path)
-after <- predict(readRDS(path), named(x), g)
-unlink(path)
+after <- predict(reloadOf(fit), named(x), g)
 expect_equal(after, before)
-rm(sim, x, y, g, fit, trees, before, after, path)
+rm(sim, x, y, g, fit, trees, before, after)
 
 # --- D5: the intercepts follow the weights as precisions ---
 # Rescaling every weight rescales sigma with it, so the posterior of tau and

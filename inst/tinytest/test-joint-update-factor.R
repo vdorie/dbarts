@@ -2,6 +2,11 @@
 # levels by name, as setPredictor by column matches them; numbers are refused, in
 # setPredictor's words.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 lv <- c(f = list(letters[1:4]), o = list(c("lo", "mid", "hi")))
 
 makeData <- function(n, seed) {
@@ -198,12 +203,8 @@ for (name in c("f", "o")) {
   )
   live$storeState()
   twin$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(live, file)
-  reloadLive <- readRDS(file)
-  saveRDS(twin, file)
-  reloadTwin <- readRDS(file)
-  unlink(file)
+  reloadLive <- reloadOf(live)
+  reloadTwin <- reloadOf(twin)
   expect_identical(
     dbarts:::dataPredictors(reloadLive$data)[, name],
     dbarts:::dataPredictors(twin$data)[, name],

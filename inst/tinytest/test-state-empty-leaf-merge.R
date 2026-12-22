@@ -7,6 +7,10 @@ source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(71)
 n <- 120L
@@ -46,10 +50,7 @@ checkStaleRestore <- function(make, info) {
   # a reload re-creates over the new predictors from the stale state, and a
   # copy of the live sampler takes its chain, which the forced update merged
   duplicate <- sampler$copy()
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  reloaded <- readRDS(path)
-  unlink(path)
+  reloaded <- reloadOf(sampler)
 
   sampler$storeState()
   forced <- sampler$state
@@ -187,10 +188,7 @@ for (name in c("logistic", "nbinom", "student")) {
     stale <- moved$state
     moved$setPredictor(xNew, forceUpdate = TRUE)
     invisible(moved$run(0L, 5L))
-    path <- tempfile(fileext = ".rds")
-    saveRDS(moved, path)
-    cold <- readRDS(path)
-    unlink(path)
+    cold <- reloadOf(moved)
     # declined only where the stale trees leave a leaf with no rows
     numDeclined <- numDeclined + !moved$setState(stale)
     expect_null(moved$setState(stale, forceUpdate = TRUE), info = info)

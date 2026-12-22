@@ -4,6 +4,11 @@
 # entries, read under the STORE's implicit rule, so every accepted shape must
 # land BITWISE what its dense equivalent lands: fits, cut grid, predictions
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
 }
@@ -374,10 +379,7 @@ ssr.after <- sampler.after$getSumsOfSquaredResiduals()
 sampler.after$storeState()
 stored.state <- sampler.after$state
 sampler.after$setCutPoints(list(c(0.1, 0.5, 0.9)), 1L)
-path.after <- tempfile(fileext = ".rds")
-saveRDS(sampler.after, path.after)
-reloaded.after <- readRDS(path.after)
-unlink(path.after)
+reloaded.after <- reloadOf(sampler.after)
 # forced onto the three points, the state's splits are moved and the points
 # stay, the sparse column requantized on the stored points and back
 expect_null(sampler.after$setState(stored.state, forceUpdate = TRUE))
@@ -417,10 +419,7 @@ sampler.mirror <- dbarts(
 invisible(sampler.mirror$run(20L, 5L))
 sampler.mirror$setPredictor(b.container, forceUpdate = TRUE)
 sampler.mirror$storeState()
-mirrorFile <- tempfile(fileext = ".rds")
-saveRDS(sampler.mirror, mirrorFile)
-sampler.recreated <- readRDS(mirrorFile)
-file.remove(mirrorFile)
+sampler.recreated <- reloadOf(sampler.mirror)
 set.seed(313)
 run.mutated <- sampler.mirror$run(0L, 10L)
 set.seed(313)

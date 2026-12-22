@@ -4,6 +4,11 @@
 # translation. A setting given to the fitting function and to the forest with
 # no basis is refused by name; split probabilities are judged by their value.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(11L)
 n <- 60L
 x <- matrix(runif(3L * n), n, dimnames = list(NULL, c("x1", "x2", "x3")))
@@ -724,10 +729,7 @@ continued$storeState()
 copied <- continued$copy()
 expect_identical(copied$state, continued$state)
 expect_identical(recordOf(copied), recordOf(continued))
-serialized <- tempfile(fileext = ".rds")
-saveRDS(continued, serialized)
-loaded <- readRDS(serialized)
-unlink(serialized)
+loaded <- reloadOf(continued)
 loaded$storeState()
 expect_identical(loaded$state, continued$state)
 expect_identical(recordOf(loaded), recordOf(continued))

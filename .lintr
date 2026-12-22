@@ -62,9 +62,39 @@ linters: local({
         )
       })
     }
+    # A test reloads an object through reloadOf() (inst/common/reload.R), a
+    # buffer in memory: compressing a file for each reload costs more than most
+    # of the fits under test. saveRDS() and save() under inst/tinytest are
+    # flagged outside the files named here, each with its reason.
+    reload_linter <- function() {
+      realFiles <- c(
+        "test-sampler-saveLoad.R" = "holds the buffer to the bytes of a file"
+      )
+      xpath <- "//*[
+        (self::SYMBOL_FUNCTION_CALL and (text() = 'saveRDS' or text() = 'save'))
+        or (self::SYMBOL and text() = 'saveRDS')
+      ]"
+      lintr::Linter(linter_level = "file", function(source_expression) {
+        path <- normalizePath(source_expression$filename, mustWork = FALSE)
+        inTests <- identical(basename(dirname(path)), "tinytest")
+        if (!inTests || basename(path) %in% names(realFiles)) {
+          return(list())
+        }
+        lintr::xml_nodes_to_lints(
+          xml2::xml_find_all(source_expression$full_xml_parsed_content, xpath),
+          source_expression,
+          lint_message = paste(
+            "reload through reloadOf() (inst/common/reload.R); a test that",
+            "needs a real file is named, with its reason, in .lintr"
+          ),
+          type = "warning"
+        )
+      })
+    }
     linters_with_defaults(
       bare_expect_pattern_linter = bare_expect_pattern_linter(),
       slot_access_linter = slot_access_linter(),
+      reload_linter = reload_linter(),
       # Layout is owned by the air formatter (air.toml, line-width = 80). These
       # linters are disabled where they contradict air's output rather than
       # fighting the formatter: line width (air breaks what it can; the remaining

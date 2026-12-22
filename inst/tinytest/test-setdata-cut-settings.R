@@ -2,6 +2,11 @@
 # carrying a grid bringing what made it, and the sampler's record follows, so a
 # later refresh derives by them. An object stating neither keeps the sampler's.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(61)
 n <- 150L
 makeFrame <- function(rate) {
@@ -131,14 +136,11 @@ sampler <- fit(n.cuts = 25L)
 sampler$setData(tenQuantile$data)
 expect_silent(copied <- sampler$copy())
 expectRecord(copied, c(10L, 10L), TRUE)
-saved <- tempfile(fileext = ".rds")
 sampler$storeState()
-saveRDS(sampler, saved)
 expect_silent({
-  reloaded <- readRDS(saved)
+  reloaded <- reloadOf(sampler)
   reloaded$getPointer()
 })
-unlink(saved)
 expectRecord(reloaded, c(10L, 10L), TRUE)
 expectRecord(refresh(reloaded), c(10L, 10L), TRUE)
 

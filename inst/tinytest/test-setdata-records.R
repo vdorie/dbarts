@@ -11,6 +11,11 @@
 # coefficients rewritten into it. A gp sampler holding kept draws is refused
 # only a call that would change its standardization or its range.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(71L, sample.kind = "Rejection")
 n <- 120L
 x <- cbind(a = runif(n), b = runif(n))
@@ -131,10 +136,7 @@ own <- sampler$data@response.range
 sampler$setData(dbarts::dbartsData(x.other, y.other))
 sampler$storeState()
 copied <- sampler$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler)
 expect_identical(readerOf(copied)$response.range, own)
 expect_identical(readerOf(reloaded)$response.range, own)
 expect_identical(stateOf(copied), stateOf(sampler))

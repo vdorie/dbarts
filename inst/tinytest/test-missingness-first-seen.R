@@ -7,6 +7,11 @@
 # their order, and its undoing on a refusal - is held to the generator in
 # tests/cpp (testMissingFirstSeen, testMonotoneMissingArrives).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261010L)
 n <- 150L
 complete <- data.frame(
@@ -217,10 +222,7 @@ expect_error(never$predict(askedX2), "missing values in 'x2'", fixed = TRUE)
 
 sampler$storeState()
 duplicate <- sampler$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler)
 for (route in list(duplicate, reloaded)) {
   expect_identical(seen(route), c(TRUE, FALSE, FALSE))
   expect_identical(answered(route), answered(sampler))

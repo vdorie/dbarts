@@ -8,6 +8,11 @@
 # gates; its posterior is the probit-k-scale-exact gate; which fits take it is
 # the equivalence baseline's record.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(101)
 n <- 120L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("x1", "x2", "x3")))
@@ -88,17 +93,14 @@ for (shared in c(FALSE, TRUE)) {
   stored <- moveSampler(shared)
   invisible(stored$run(10L, 1L))
   stored$storeState()
-  serialized <- tempfile(fileext = ".rds")
-  saveRDS(stored, serialized)
   restored <- moveSampler(shared)
   restored$setState(stored$state)
-  reloaded <- readRDS(serialized)
-  unlink(serialized)
+  reloaded <- reloadOf(stored)
   copied <- stored$copy()
   continued <- restored$run(0L, 40L)
   expect_identical(continued, reloaded$run(0L, 40L), info = shared)
   expect_identical(continued, copied$run(0L, 40L), info = shared)
-  rm(stored, restored, reloaded, copied, continued, serialized)
+  rm(stored, restored, reloaded, copied, continued)
 }
 
 # ---- ahead of every recorded channel ----

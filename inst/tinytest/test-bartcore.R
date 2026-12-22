@@ -2,6 +2,11 @@
 # src/bartcore/); the statistical-equivalence gates live outside the package
 # in benchmarks/.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(99)
 n <- 200L
 p <- 5L
@@ -884,16 +889,13 @@ sampler.us <- dbarts(x, y, control = control.us, n.trees = 10L)
 invisible(sampler.us$run(20L, 2L))
 expect_inherits(sampler.us$state, "bartcoreState")
 state.us <- sampler.us$state
-serialized <- tempfile(fileext = ".rds")
-saveRDS(sampler.us, serialized)
-sampler.loaded <- readRDS(serialized)
+sampler.loaded <- reloadOf(sampler.us)
 # getPointer lazily re-creates the C++ sampler from the stored state;
 # storeState forces it and must reproduce the saved model, and a run confirms
 # the re-created sampler is live
 sampler.loaded$storeState()
 statesAgree(sampler.loaded$state, state.us)
 expect_silent(invisible(sampler.loaded$run(0L, 1L)))
-unlink(serialized)
 
 # malformed and inconsistent states are refused
 expect_error(sampler.us$setState(list()), pattern = "bartcoreState")

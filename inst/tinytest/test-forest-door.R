@@ -4,6 +4,11 @@
 # sampler created with the statement it leaves. Every case is named, an error in
 # one is a failed expectation carrying that name, and the file runs to its end.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 varianceForest <- dbartsForests$varianceForest
 fixed <- dbartsPriors$fixed
@@ -231,11 +236,7 @@ roundTrip <- function(sampler, target) {
 }
 reloaded <- function(sampler) {
   sampler$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(sampler, file)
-  loaded <- readRDS(file)
-  unlink(file)
-  loaded
+  reloadOf(sampler)
 }
 refusal <- function(expr) {
   tryCatch(

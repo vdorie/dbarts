@@ -8,6 +8,10 @@ source(
   system.file("common", "friedmanData.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(99L)
 bartFit <- dbarts::bartBT(
@@ -191,13 +195,9 @@ sampler.tx <- dbarts::dbarts(
 invisible(sampler.tx$run(10L, 3L))
 sampler.tx$storeState()
 
-tempFile <- tempfile()
-saveRDS(sampler.tx, file = tempFile)
-rm(sampler.tx)
-
 # a version stamp below the floor stands in for any refusal the install can
 # raise; it is the one refusal reachable through pure attribute surgery
-revived <- readRDS(tempFile)
+revived <- reloadOf(sampler.tx)
 stale <- revived$state
 attr(stale, "formatVersion") <- 0L
 revived$state <- stale
@@ -213,21 +213,20 @@ expect_identical(revived$state, stale)
 # $setState's own dead-pointer branch is transactional the same way: after a
 # refused install the next revival resumes from the state that is still
 # stored, so the run after a refusal is bitwise the run without one
-refused.tx <- readRDS(tempFile)
+refused.tx <- reloadOf(sampler.tx)
 expect_error(refused.tx$setState(stale), pattern = "encoding version 0")
-expect_identical(refused.tx$state, readRDS(tempFile)$state)
+expect_identical(refused.tx$state, reloadOf(sampler.tx)$state)
 set.seed(11L)
 draws.refused <- refused.tx$run(0L, 2L)
 
-clean.tx <- readRDS(tempFile)
+clean.tx <- reloadOf(sampler.tx)
 set.seed(11L)
 draws.clean <- clean.tx$run(0L, 2L)
 expect_identical(draws.refused$train, draws.clean$train)
 
-unlink(tempFile)
 rm(
   control.tx,
-  tempFile,
+  sampler.tx,
   revived,
   stale,
   refused.tx,

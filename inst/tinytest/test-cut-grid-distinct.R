@@ -10,6 +10,11 @@
 # splits. A state whose grid repeats a point is refused by name, and a stored
 # tree that stacks two splits on one value installs with the lower one merged.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 cutPointsOf <- function(sampler) {
   sampler$storeState()
   attr(sampler$state, "cutPoints")
@@ -204,10 +209,7 @@ for (useQuantiles in c(FALSE, TRUE)) {
   expect_true(sampler$setState(sampler$state), info = rule)
   expect_identical(cutPointsOf(sampler), created, info = rule)
   expect_identical(cutPointsOf(sampler$copy()), created, info = rule)
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  expect_identical(cutPointsOf(readRDS(path)), created, info = rule)
-  unlink(path)
+  expect_identical(cutPointsOf(reloadOf(sampler)), created, info = rule)
   # and the grids a sampler reports go back into it
   expect_silent(sampler$setCutPoints(created))
   expect_identical(cutPointsOf(sampler), created, info = rule)
@@ -455,10 +457,7 @@ for (case in names(restoreCases)) {
 
     copied <- sampler$copy()
     expect_identical(printedTrees(copied), printed, info = info)
-    path <- tempfile(fileext = ".rds")
-    saveRDS(sampler, path)
-    reloaded <- readRDS(path)
-    unlink(path)
+    reloaded <- reloadOf(sampler)
     expect_identical(printedTrees(reloaded), printed, info = info)
     expect_identical(
       copied$run(0L, 3L)$train,
@@ -507,10 +506,7 @@ expect_error(sampler$setState(doubled), pattern = stateRefusal, fixed = TRUE)
 # the live sampler takes its engine's chain, not the field
 sampler$state <- doubled
 expect_identical(sampler$copy()$state, good)
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler)
 expect_error(reloaded$run(0L, 1L), pattern = stateRefusal, fixed = TRUE)
 # a warm start from it is refused in the donor's own words
 recipient <- dbarts(
@@ -1043,10 +1039,7 @@ expect_identical(onBinary(3L), onBinary(100L))
 # a state, a copy and a reload carry the weights and continue the chain
 stored <- sampler$state
 copied <- sampler$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler)
 expect_identical(massOf(copied), mass)
 expect_identical(massOf(reloaded), mass)
 expect_identical(copied$run(0L, 3L)$train, reloaded$run(0L, 3L)$train)
@@ -1061,10 +1054,7 @@ expect_true(sampler$setState(bare))
 expect_identical(massOf(sampler), mass)
 unweighted <- sampler$copy()
 unweighted$state <- bare
-path <- tempfile(fileext = ".rds")
-saveRDS(unweighted, path)
-expect_identical(massOf(readRDS(path)), mass)
-unlink(path)
+expect_identical(massOf(reloadOf(unweighted)), mass)
 expect_true(sampler$setState(stored))
 expect_identical(massOf(sampler), mass)
 malformed <- stored

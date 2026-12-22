@@ -4,6 +4,11 @@
 # the contract here is that the same quantity comes back at NEW rows, raw and
 # per forest, with the recombination left to the caller.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(709)
 n <- 60L
 p <- 3L
@@ -193,10 +198,7 @@ sampler$run(2L, n.samples)
 before <- sampler$predictForests(xNew)
 expect_equal(dim(before), c(nNew, 2L, n.samples))
 sampler$storeState()
-samplerFile <- tempfile(fileext = ".rds")
-saveRDS(sampler, samplerFile)
-reloaded <- readRDS(samplerFile)
-unlink(samplerFile)
+reloaded <- reloadOf(sampler)
 expect_true(max(abs(reloaded$predictForests(xNew) - before)) < 1e-12)
 
 # --- forestFits' own storage shape can be 4-d: n.chains > 1 with

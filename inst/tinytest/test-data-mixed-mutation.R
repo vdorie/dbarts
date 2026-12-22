@@ -4,6 +4,11 @@
 # covariate regather all read the mutated values rather than the ones the
 # container was built from
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
 }
@@ -119,10 +124,7 @@ sampler.state$storeState()
 stored <- sampler.state$state
 
 sampler.state$setCutPoints(list(c(-1, 0, 1)), 1L)
-path <- tempfile(fileext = ".rds")
-saveRDS(sampler.state, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(sampler.state)
 # forced onto the three points, the state's splits are moved and the points
 # stay: the mutated column is requantized on the stored points and back
 expect_null(sampler.state$setState(stored, forceUpdate = TRUE))

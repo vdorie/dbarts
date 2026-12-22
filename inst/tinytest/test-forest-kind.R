@@ -6,6 +6,11 @@
 # forest has one size, one numeric column or two levels, and every larger
 # object is refused by its size at every door (test-forest-basis-one-size.R).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 fixed <- dbartsPriors$fixed
 
@@ -1379,11 +1384,8 @@ expect_identical(byName, predicted(threeFit, newRows, list(NULL, zc2, half2)))
 # a copy, a reload and a sampler made from the sampler's own three have its
 # kind and levels: each matches by name, and refuses what the original does
 again <- function(sampler) {
-  file <- tempfile(fileext = ".rds")
   sampler$storeState()
-  saveRDS(sampler, file)
-  reloaded <- readRDS(file)
-  unlink(file)
+  reloaded <- reloadOf(sampler)
   list(
     copy = valueOf(sampler$copy()),
     reload = valueOf({
@@ -1558,11 +1560,8 @@ expect_true(valueOf(fromCopy$setState(copied$state)))
 expect_identical(fromCopy$getForestAmplitudes(), donorAmplitudes)
 # a reload, and a copy of it, install the stored state, the donor's, by name
 # onto the recipient's levels
-file <- tempfile(fileext = ".rds")
-saveRDS(recipient, file)
-reloaded <- readRDS(file)
-reloadedAgain <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(recipient)
+reloadedAgain <- reloadOf(recipient)
 expect_identical(reloaded$getForestAmplitudes(), swapped)
 reloadCopy <- reloadedAgain$copy()
 expect_identical(reloadCopy$getForestAmplitudes(), swapped)
@@ -1604,10 +1603,7 @@ expect_error(
 # a numeric forest's state records nothing and goes by position, where the
 # widths differ
 expect_error(donor$setState(numericForest$state), "not consistent")
-file <- tempfile(fileext = ".rds")
-saveRDS(relabeled, file)
-gone <- readRDS(file)
-unlink(file)
+gone <- reloadOf(relabeled)
 expect_error(
   gone$setState(donor$state),
   levelsRefusal(donorLevels, "a factor with the levels 'a', 'b'"),

@@ -3,6 +3,11 @@
 # frame. The mask goes where the data go: $setData(s$data) keeps it, and a
 # creation door handed the data takes it as the creation mask.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(82)
 n <- 60L
 d <- data.frame(
@@ -63,12 +68,9 @@ s <- make(y ~ w + z)
 s$setActiveRows(mask)
 copied <- s$copy()
 expect_identical(active(copied), mask)
-file <- tempfile(fileext = ".rds")
 s$storeState()
-saveRDS(s, file)
-reloaded <- readRDS(file)
-unmasked <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(s)
+unmasked <- reloadOf(s)
 expect_identical(active(reloaded), mask)
 dbarts:::dataActive(unmasked$dataHeld) <- NULL
 expect_false(identical(
@@ -267,12 +269,8 @@ expect_false(identical(
 ))
 numeric$storeState()
 bare$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(numeric, file)
-reloaded <- readRDS(file)
-saveRDS(bare, file)
-reloadedBare <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(numeric)
+reloadedBare <- reloadOf(bare)
 expect_identical(
   dbarts:::dataForestWeights(reloaded$data, labels[[2L]]),
   weights

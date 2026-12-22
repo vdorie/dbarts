@@ -8,6 +8,11 @@ source(
   system.file("common", "capiConsumer.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 consumer <- compileCapiConsumer("capi", "the C API consumer")
 if (!is.null(consumer$skip)) {
   exit_file(consumer$skip)
@@ -1850,13 +1855,10 @@ CALL("capi_set_tree_storage", specFlatStore$getPointer(), TRUE, 4L)
 invisible(specFlatStore$run(3L, 4L))
 specFlatStore$storeState()
 livePredict <- specFlatStore$predict(x)
-storeFile <- tempfile(fileext = ".rds")
-saveRDS(specFlatStore, storeFile)
-reloaded <- readRDS(storeFile)
-unlink(storeFile)
+reloaded <- reloadOf(specFlatStore)
 expect_identical(reloaded$predict(x), livePredict)
 expect_silent(invisible(reloaded$run(0L, 1L)))
-rm(specFlatStore, reloaded, storageControl, livePredict, storeFile)
+rm(specFlatStore, reloaded, storageControl, livePredict)
 invisible(gc(FALSE))
 
 # ---- THE FITTED-VALUE AND SPLIT-COUNT WIDTHS. Every buffer below is sized by

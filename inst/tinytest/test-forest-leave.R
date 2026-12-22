@@ -7,6 +7,11 @@
 # creation itself where every forest has left. Three sharers at unequal tree
 # counts beside a factor forest, on two chains.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 normal <- dbartsPriors$normal
 chi <- dbartsPriors$chi
@@ -78,11 +83,7 @@ sizes <- function(sampler) {
 }
 reloaded <- function(sampler) {
   sampler$storeState()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(sampler, file)
-  loaded <- readRDS(file)
-  unlink(file)
-  loaded
+  reloadOf(sampler)
 }
 refusal <- function(expr) {
   tryCatch(

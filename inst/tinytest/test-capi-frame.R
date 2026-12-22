@@ -8,6 +8,11 @@ source(
   system.file("common", "capiConsumer.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 consumer <- compileCapiConsumer("capiFrame", "the C API consumer")
 if (!is.null(consumer$skip)) {
   exit_file(consumer$skip)
@@ -109,12 +114,6 @@ pairOf <- function(shape) {
   pair
 }
 drawsOf <- function(sampler) sampler$run(0L, 2L)[c("train", "sigma")]
-reloaded <- function(sampler) {
-  file <- tempfile(fileext = ".rds")
-  on.exit(unlink(file))
-  saveRDS(sampler, file)
-  readRDS(file)
-}
 frameOf <- function(sampler) {
   tryCatch(model.frame(sampler$data), error = conditionMessage)
 }
@@ -155,7 +154,7 @@ checkShape <- function(shape) {
   for (sampler in pair) {
     sampler$storeState()
   }
-  loaded <- lapply(pair, reloaded)
+  loaded <- lapply(pair, reloadOf)
   expectSameData(loaded, info("reload"))
   expect_identical(
     drawsOf(loaded$flat),
@@ -293,7 +292,7 @@ for (door in names(between)) {
   for (sampler in pair) {
     sampler$storeState()
   }
-  loaded <- lapply(pair, reloaded)
+  loaded <- lapply(pair, reloadOf)
   for (samplers in list(loaded, pair)) {
     frames <- lapply(samplers, function(s) {
       lapply(model.frame(s$data), identity)
@@ -417,13 +416,13 @@ for (shape in c("matrix", "gaussian")) {
 sampler <- make(x, d$y, updateState = TRUE)
 CALL("capi_set_response", sampler$getPointer(), value, TRUE)
 invisible(sampler$state)
-expect_identical(dbarts:::dataResponse(reloaded(sampler)$data), value)
+expect_identical(dbarts:::dataResponse(reloadOf(sampler)$data), value)
 
 # a save that stores no state after the set keeps the data the state goes with
 sampler <- makers$matrix()
 sampler$storeState()
 CALL("capi_set_response", sampler$getPointer(), value, FALSE)
-stale <- reloaded(sampler)
+stale <- reloadOf(sampler)
 expect_identical(dbarts:::dataResponse(stale$data), d$y)
 expect_identical(dbarts:::dataResponse(sampler$data), value)
 
@@ -436,7 +435,7 @@ for (sampler in pair) {
 CALL("capi_set_response", pair$flat$getPointer(), value, TRUE)
 CALL("capi_destroy", pair$flat$pointer)
 expectSameData(pair, "destroyed")
-expect_identical(drawsOf(pair$flat), drawsOf(reloaded(pair$r)))
+expect_identical(drawsOf(pair$flat), drawsOf(reloadOf(pair$r)))
 
 # read from inside a run, where no set is taken: the values the run is on, and
 # the read moves no draw; a closure run takes one chain
@@ -526,7 +525,7 @@ routes <- list(
   shallow = function(s) s$copy(shallow = TRUE),
   reload = function(s) {
     s$storeState()
-    reloaded(s)
+    reloadOf(s)
   },
   model = function(s) {
     s$setModel(s$model)
@@ -551,7 +550,7 @@ routes <- list(
   later = function(s) {
     s$setSigma(1.5)
     s$storeState()
-    reloaded(s)
+    reloadOf(s)
   },
   # nor does a setter that rewrites the model between lose it
   leaf = function(s) {
@@ -593,9 +592,9 @@ expect_identical(sampler$copy()$getSigmas(), 1)
 sampler <- makeFixed()
 sampler$storeState()
 setFlatSigma(sampler, 2)
-expect_identical(reloaded(sampler)$getSigmas(), 1)
+expect_identical(reloadOf(sampler)$getSigmas(), 1)
 expect_identical(fixedSigmaOf(sampler), 2)
-expect_identical(reloaded(sampler)$getSigmas(), 2)
+expect_identical(reloadOf(sampler)$getSigmas(), 2)
 expect_identical(sampler$getSigmas(), 2)
 # a model written to the field replaces the set, as it replaces $setSigma's
 sampler <- makeFixed()
@@ -609,7 +608,7 @@ expect_identical(fixedSigmaOf(sampler$copy()), 1)
 sampler <- makeFixed(updateState = TRUE)
 setFlatSigma(sampler, 2)
 invisible(sampler$state)
-expect_identical(reloaded(sampler)$getSigmas(), 2)
+expect_identical(reloadOf(sampler)$getSigmas(), 2)
 
 # an error before the model is written leaves the value to the next store
 sampler <- makeFixed()
@@ -624,7 +623,7 @@ setFlatSigma(sampler, 2)
 expect_identical(sampler$copy()$getSigmas(), c(2, 2))
 sampler$storeState()
 expect_identical(sampler$model, before)
-expect_identical(reloaded(sampler)$getSigmas(), c(2, 2))
+expect_identical(reloadOf(sampler)$getSigmas(), c(2, 2))
 
 # the sigmas a sweep hook gives its chains are theirs alone, after a set of the
 # sampler-wide one as before any: the model keeps the value the setter had
@@ -641,6 +640,6 @@ for (set in c(FALSE, TRUE)) {
   expect_false(any(sampler$getSigmas() == held))
   expect_equal(sampler$copy()$getSigmas(), c(held, held))
   sampler$storeState()
-  expect_equal(reloaded(sampler)$getSigmas(), c(held, held))
+  expect_equal(reloadOf(sampler)$getSigmas(), c(held, held))
   CALL("capi_set_gibbs_hooks", ptr, 0L)
 }

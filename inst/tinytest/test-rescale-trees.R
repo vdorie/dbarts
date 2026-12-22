@@ -7,6 +7,11 @@
 # which fits it reaches, that $setControl changes it on a live sampler, and
 # that a copy and a reload keep it.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(101)
 n <- 120L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("x1", "x2", "x3")))
@@ -289,12 +294,6 @@ withRescale <- function(control, rescale) {
   control@rescaleTrees <- rescale
   control
 }
-roundTrip <- function(sampler) {
-  serialized <- tempfile(fileext = ".rds")
-  on.exit(unlink(serialized))
-  saveRDS(sampler, serialized)
-  readRDS(serialized)
-}
 # Two copies of one two-chain sampler, one switched by $setControl: the
 # switched one draws what a copy and a reload of it draw, and not what its
 # unswitched twin draws. Every chain takes the new value, and the stored
@@ -310,7 +309,7 @@ for (family in c("logistic", "probit")) {
     expect_identical(switched$control@rescaleTrees, !from)
     switched$storeState()
     copied <- switched$copy()
-    reloaded <- roundTrip(switched)
+    reloaded <- reloadOf(switched)
     expect_identical(copied$control@rescaleTrees, !from)
     expect_identical(reloaded$control@rescaleTrees, !from)
     info <- paste(family, "from", from)
@@ -324,7 +323,7 @@ for (family in c("logistic", "probit")) {
   }
 }
 rm(family, from, original, twin, switched, copied, reloaded, info)
-rm(nextSwitched, makeSampler, withRescale, roundTrip)
+rm(nextSwitched, makeSampler, withRescale)
 
 # a fresh control is taken as any other: leaving the setting out, it turns
 # the step back on

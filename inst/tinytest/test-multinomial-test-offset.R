@@ -12,6 +12,11 @@
 # channels are bitwise those of a sampler with no test offset at all, since the
 # test fits enter no likelihood.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(9021)
 n <- 90L
 p <- 3L
@@ -568,13 +573,10 @@ expect_error(
 fit.keep <- fitOffsetTest(offset.test = testOffset, keepSampler = TRUE)
 expect_identical(fit.keep$fit$data@offset.category.test, testOffset)
 fit.ot$fit$storeState()
-tmp <- tempfile(fileext = ".rds")
-saveRDS(fit.ot, tmp)
 expect_identical(
-  predict(readRDS(tmp), x.test, offset = testOffset),
+  predict(reloadOf(fit.ot), x.test, offset = testOffset),
   fit.ot$yhat.test
 )
-unlink(tmp)
 
 # no test offset: no RNG change (the fit is the pre-existing path)
 expect_identical(

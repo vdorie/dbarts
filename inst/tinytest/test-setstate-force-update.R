@@ -10,6 +10,10 @@ source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(4127L, sample.kind = "Rejection")
 n <- 150L
@@ -321,10 +325,7 @@ expect_identical(
 # field holds, not from the state handed in, and draw what it draws
 copied <- forced$copy()
 expect_identical(copied$state, forced$state)
-path <- tempfile(fileext = ".rds")
-saveRDS(forced, path)
-restored <- readRDS(path)
-unlink(path)
+restored <- reloadOf(forced)
 expect_identical(restored$state, forced$state)
 expect_true(restored$setState(restored$state))
 expect_identical(liveTrees(copied), liveTrees(forced))
@@ -360,12 +361,10 @@ expect_identical(
 # declined leaves that engine and the field. With no saved state of its own
 # the engine is created bare and is bound only once the state has gone in, so
 # a state declined leaves the pointer dead
-path <- tempfile(fileext = ".rds")
-saveRDS(afterCollapse()(), path)
-reloaded <- readRDS(path)
-revived <- readRDS(path)
-stateless <- readRDS(path)
-unlink(path)
+stored <- afterCollapse()()
+reloaded <- reloadOf(stored)
+revived <- reloadOf(stored)
+stateless <- reloadOf(stored)
 expect_false(isLive(reloaded))
 expect_identical(reloaded$state, own$state)
 expect_identical(reloaded$setState(own$state), FALSE)
@@ -587,11 +586,8 @@ for (case in cases) {
     .Call(dbarts:::C_dbarts_bartcore_storeState, holder$pointer),
     info = case$info
   )
-  path <- tempfile(fileext = ".rds")
-  saveRDS(holder, path)
-  reloaded <- readRDS(path)
-  expect_silent(deadCopy <- readRDS(path)$copy())
-  unlink(path)
+  reloaded <- reloadOf(holder)
+  expect_silent(deadCopy <- reloadOf(holder)$copy())
   for (route in list(deadCopy, reloaded)) {
     expect_silent(route$storeState())
     expectTree(treeIn(route$state, case$forest), case$expected, case$info)

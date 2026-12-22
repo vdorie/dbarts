@@ -8,6 +8,11 @@
 # forest that states its sd, or is multiplied by a factor, has no default taken
 # from a column and is refused.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 
 set.seed(20261029)
@@ -170,10 +175,7 @@ updated <- threeForests(dose)
 invisible(updated$run(0L, 3L))
 updated$setForestBasis(3L, 2 * dose + 1, updateBasisScale = TRUE)
 updated$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(updated, file)
-reloaded <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(updated)
 for (path in list(copy = updated$copy(), reload = reloaded)) {
   expect_identical(path$getLeafPrior(), updated$getLeafPrior())
   expect_identical(recordOf(path), recordOf(updated))
@@ -184,10 +186,7 @@ fresh <- threeForests(dose)
 fresh$setForestBasis(3L, 2 * dose + 1, updateBasisScale = TRUE)
 freshCopy <- fresh$copy()
 fresh$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(fresh, file)
-freshReloaded <- readRDS(file)
-unlink(file)
+freshReloaded <- reloadOf(fresh)
 live <- fresh$run(0L, 5L)
 expect_identical(freshCopy$run(0L, 5L), live, info = "copy")
 expect_identical(freshReloaded$run(0L, 5L), live, info = "reload")

@@ -3,6 +3,11 @@
 # the engine, denser ones densify their codes, and the raw-x mutation
 # surface is fixed at creation
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
 }
@@ -196,10 +201,7 @@ sampler.state <- dbarts(
 set.seed(99)
 run.before <- sampler.state$run(numBurnIn = 20L, numSamples = 10L)
 sampler.state$storeState()
-tempFile <- tempfile(fileext = ".rds")
-saveRDS(sampler.state, tempFile)
-sampler.loaded <- readRDS(tempFile)
-file.remove(tempFile)
+sampler.loaded <- reloadOf(sampler.state)
 set.seed(101)
 run.original <- sampler.state$run(numBurnIn = 0L, numSamples = 10L)
 set.seed(101)

@@ -4,6 +4,11 @@
 # alone. The engine's own gates live in tests/cpp/test_state.cpp
 # (testSingleForestColumnRestriction).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbarts::dbartsForests$forest
 blocks <- dbarts::dbartsForests$blocks
 interactions <- dbarts::dbartsForests$interactions
@@ -552,10 +557,7 @@ donor$storeState()
 # a copy and a reload rebuild the restriction from the model, and agree
 duplicate <- live$copy()
 expect_identical(attr(duplicate$model, "forest.columns"), 1:2)
-stored <- tempfile(fileext = ".rds")
-saveRDS(live, stored)
-reloaded <- readRDS(stored)
-unlink(stored)
+reloaded <- reloadOf(live)
 copyDraws <- duplicate$run(0L, 100L)
 reloadDraws <- reloaded$run(0L, 100L)
 expect_identical(copyDraws$train, reloadDraws$train)

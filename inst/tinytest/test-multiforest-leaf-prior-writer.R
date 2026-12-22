@@ -9,6 +9,10 @@ source(
   system.file("common", "forestParams.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 forest <- dbartsForests$forest
 
@@ -226,10 +230,7 @@ anchorOf <- function(sampler) {
 }
 factorOf <- function(sampler) sampler$getLeafPrior(2L)$sd
 copied <- live$copy()
-file <- tempfile(fileext = ".rds")
-saveRDS(live, file)
-loaded <- readRDS(file)
-unlink(file)
+loaded <- reloadOf(live)
 rebased <- live$copy()
 rebased$setForestBasis(2L, factor(z))
 for (other in list(copied, loaded, rebased)) {

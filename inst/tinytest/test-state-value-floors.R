@@ -8,6 +8,11 @@
 # refused by its own message. The gamma memo the generator block carries is
 # a cache and is recomputed on the way in.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261106L)
 n <- 80L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("x1", "x2", "x3")))
@@ -120,10 +125,7 @@ expect_true(all(is.finite(run.a$sigma)))
 # a reload of an edited state is refused when the engine is re-created
 reloaded <- sampler$copy()
 reloaded$state <- edits[["sigma 0"]](own)
-stateFile <- tempfile(fileext = ".rds")
-saveRDS(reloaded, stateFile)
-reloaded <- readRDS(stateFile)
-unlink(stateFile)
+reloaded <- reloadOf(reloaded)
 expect_error(reloaded$run(0L, 1L), refused)
 
 # a warm-start donor holding such a value is refused by name, in both forms
@@ -209,10 +211,7 @@ zero <- tiny$state
 expect_identical(zero[[1L]]$forests[[1L]]$k, 0)
 expect_true(tiny$setState(zero))
 expect_true(all(is.finite(tiny$copy()$run(0L, 2L)$train)))
-stateFile <- tempfile(fileext = ".rds")
-saveRDS(tiny, stateFile)
-reloaded <- readRDS(stateFile)
-unlink(stateFile)
+reloaded <- reloadOf(tiny)
 expect_true(all(is.finite(reloaded$run(0L, 2L)$train)))
 expect_true(make(leaf.prior = normal(chi(1.5, 1e-160)))$installTrees(zero))
 

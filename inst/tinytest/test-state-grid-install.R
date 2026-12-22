@@ -12,6 +12,11 @@
 # cut points too the caller sets them first: setCutPoints(attr(st,
 # "cutPoints")) and then setState(st).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 visibly <- function(value) list(value = value, visible = TRUE)
 forcedValue <- list(value = NULL, visible = FALSE)
 # the state the engine holds now, the sampler's state field left alone
@@ -24,13 +29,6 @@ treeFields <- c("tree.vars", "tree.values", "tree.sizes", "tree.flags")
 # the live mean trees of every chain, as stored
 liveOf <- function(state) {
   lapply(state, function(chain) lapply(chain$forests, `[`, treeFields))
-}
-reloadOf <- function(sampler) {
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  reloaded <- readRDS(path)
-  unlink(path)
-  reloaded
 }
 # A state with tree 1 of a chain's forest replaced by a hand-built one in
 # pre-order: vars holds a column, counted from one, for a split and -1 for a

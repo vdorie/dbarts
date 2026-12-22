@@ -6,6 +6,11 @@
 # probit-k-scale-exact gate; which fits take it is the equivalence baseline's
 # record.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(99)
 n <- 120L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("x1", "x2", "x3")))
@@ -86,11 +91,8 @@ rm(masked, maskedRun)
 stored <- dbarts::dbarts(x, yBinary, control = stepControl(), n.trees = 10L)
 invisible(stored$run(10L, 1L))
 stored$storeState()
-serialized <- tempfile(fileext = ".rds")
-saveRDS(stored, serialized)
 restored <- dbarts::dbarts(x, yBinary, control = stepControl(), n.trees = 10L)
 restored$setState(stored$state)
-reloaded <- readRDS(serialized)
-unlink(serialized)
+reloaded <- reloadOf(stored)
 expect_identical(restored$run(0L, 10L), reloaded$run(0L, 10L))
-rm(stored, restored, reloaded, serialized)
+rm(stored, restored, reloaded)

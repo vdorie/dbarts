@@ -9,6 +9,11 @@
 # in, a derivation reads every row instead, under the creation warning. Every
 # literal is taken in R over the rows named.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261023L, sample.kind = "Rejection")
 n <- 200L
 inRows <- seq_len(100L)
@@ -2273,13 +2278,6 @@ expectRecord(s, literal(x1, inRows), "probit, its own data object")
 
 # ---- the record through copies and reloads ---------------------------------
 
-reloadOf <- function(s) {
-  path <- tempfile(fileext = ".rds")
-  saveRDS(s, path)
-  reloaded <- readRDS(path)
-  unlink(path)
-  reloaded
-}
 for (prior in list(dbartsPriors$linear("x1"), dbartsPriors$gp("x1"))) {
   source <- make("probit", w, prior, keepTrees = TRUE, updateState = TRUE)
   invisible(source$run(5L, 5L))

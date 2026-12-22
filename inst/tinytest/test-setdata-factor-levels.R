@@ -6,6 +6,11 @@
 # never had is refused by name, and so is a factor column of bare numbers.
 # Every sampler is seeded before creation: its chain seeds are drawn then.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 n.fl <- 200L
 set.seed(1L)
 a.fl <- runif(n.fl)
@@ -53,13 +58,6 @@ byLabel <- function(frame, levels = letters[1:6]) {
     ordered = is.ordered(frame$f)
   )
   frame
-}
-reloadOf <- function(sampler) {
-  path <- tempfile(fileext = ".rds")
-  saveRDS(sampler, path)
-  reloaded <- readRDS(path)
-  unlink(path)
-  reloaded
 }
 fitsOf <- function(sampler) {
   set.seed(77L)

@@ -2,6 +2,10 @@ source(
   system.file("common", "leafPriorChecks.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 library(dbarts, quietly = TRUE)
 
@@ -391,7 +395,6 @@ contCases <- list(
   probit = list(y = as.numeric(yCont > 0.8), weights = NULL, family = "probit")
 )
 contWarnings <- "rows with 'weights' of 0 are left out of the likelihood"
-contFile <- tempfile(fileext = ".rds")
 for (contName in names(contCases)) {
   contCase <- contCases[[contName]]
   numCreated <- 0L
@@ -435,8 +438,7 @@ for (contName in names(contCases)) {
       target <- makeCont(seed = 11L)
       target$setState(source$state)
       gaps["setState"] <- gap(target$run(1L, 10L))
-      saveRDS(source, contFile)
-      gaps["reload"] <- gap(readRDS(contFile)$run(1L, 10L))
+      gaps["reload"] <- gap(reloadOf(source)$run(1L, 10L))
     },
     warning = function(w) {
       seen <<- c(seen, conditionMessage(w))
@@ -455,7 +457,6 @@ for (contName in names(contCases)) {
     info = contName
   )
 }
-unlink(contFile)
 
 # At k = 0, which a chain writes once k^2 underflows and a state may hold, the
 # gp leaf takes its limit, the flat-prior posterior, so every fit stays finite:

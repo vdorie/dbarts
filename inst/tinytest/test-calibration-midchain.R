@@ -6,6 +6,11 @@
 # read must return what was written - plus the refusal matrix and every
 # mutation channel the reported value must not surprise on.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(41)
 n <- 120L
 p <- 3L
@@ -763,17 +768,11 @@ expect_true(max(abs(priorSdOf(warmRecipient) / 0.75 - 1)) < 1e-14)
 # --- the save/load gate: the write is recorded on the model, so the prior
 # survives the serialize/re-create round trip whether or not the state was
 # stored after it. ---
-roundTripCalibrationMidchain <- function(object) {
-  tempFile <- tempfile()
-  on.exit(unlink(tempFile))
-  saveRDS(object, file = tempFile)
-  readRDS(tempFile)
-}
 saved <- namedSampler()
 invisible(saved$run(10L, 5L))
 saved$storeState()
 saved$setLeafPrior(normal(sd = 0.3), updateState = TRUE)
-restored <- roundTripCalibrationMidchain(saved)
+restored <- reloadOf(saved)
 expect_true(max(abs(priorSdOf(restored) / 0.3 - 1)) < 1e-14)
 expect_identical(priorSdOf(restored), priorSdOf(saved))
 uncaptured <- namedSampler()
@@ -781,8 +780,7 @@ invisible(uncaptured$run(10L, 5L))
 uncaptured$storeState()
 uncaptured$setLeafPrior(normal(sd = 0.3))
 expect_true(
-  max(abs(priorSdOf(roundTripCalibrationMidchain(uncaptured)) / 0.3 - 1)) <
-    1e-14
+  max(abs(priorSdOf(reloadOf(uncaptured)) / 0.3 - 1)) < 1e-14
 )
 
 # --- a write into a drawn prior keeps each chain's spread in force at the

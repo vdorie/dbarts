@@ -3,10 +3,14 @@
 # replaced (setPredictor forceUpdate), runs again, and stores its state; a cold
 # sampler built over the ORIGINAL data then takes the same mutation and the
 # stored state and must reproduce the same model. Covered for linear and gp
-# leaves, plus the default constant leaf, and for the copy() and readRDS routes
+# leaves, plus the default constant leaf, and for the copy() and reload routes
 # that re-create over the mutated data.
 source(
   system.file("common", "stateContinuation.R", package = "dbarts"),
+  local = TRUE
+)
+source(
+  system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
 
@@ -101,17 +105,14 @@ cold.const$setState(warm.const$state)
 cold.const$storeState()
 statesAgree(cold.const$state, warm.const$state)
 
-# re-creation over the MUTATED data: copy() and saveRDS/readRDS rebuild from
+# re-creation over the MUTATED data: copy() and a reload rebuild from
 # data@x, which already holds the replaced column, and must still read the
 # saved slopes and kernels through the creation-time standardization the live
 # sampler kept, which the state carries
 x.new <- data.frame(x1 = runif(20L), x2 = runif(20L, -1, 1), x3 = runif(20L))
 recreated <- function(sampler) {
   sampler$storeState()
-  path <- tempfile(fileext = ".rds")
-  on.exit(unlink(path))
-  saveRDS(sampler, path)
-  list(copy = sampler$copy(), reloaded = readRDS(path))
+  list(copy = sampler$copy(), reloaded = reloadOf(sampler))
 }
 keep.control <- dbartsControl(
   n.chains = 2L,

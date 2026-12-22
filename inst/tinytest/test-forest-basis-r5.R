@@ -12,6 +12,11 @@
 # predicate and the z divergence), the creation surface (test-bcf-creation.R),
 # and the flat C route (inst/tinytest/capi/consumer.c).
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(41)
 n <- 180L
 p <- 4L
@@ -114,10 +119,7 @@ persisted$setForestBasis(2L, factor(1L - z))
 restoredAmplitudes <- persisted$getForestAmplitudes()
 persisted$storeState()
 
-persistedFile <- tempfile(fileext = ".rds")
-saveRDS(persisted, persistedFile)
-reloaded <- readRDS(persistedFile)
-unlink(persistedFile)
+reloaded <- reloadOf(persisted)
 # forces getPointer()'s transparent re-creation
 reloaded$getPointer()
 expect_identical(unname(dbarts:::dataBases(reloaded$data)[[1L]][, 1L]), other)

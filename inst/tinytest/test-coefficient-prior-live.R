@@ -12,6 +12,11 @@
 # reader-to-creation twin for the last forest left of a group; and later writes
 # on both. Every case is named, and an error in one is a failed expectation.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 varianceForest <- dbartsForests$varianceForest
 fixed <- dbartsPriors$fixed
@@ -507,10 +512,7 @@ case("after a run, the change in force, a copy and a reload", {
   invisible(live$run(0L, 2L))
   live$storeState()
   copied <- live$copy()
-  file <- tempfile(fileext = ".rds")
-  saveRDS(live, file)
-  loaded <- readRDS(file)
-  unlink(file)
+  loaded <- reloadOf(live)
   # each restarts from the stored state, as a creation of the statement in
   # force does with that state installed
   twin <- make(factorModel(", amplitude = student(3)"))

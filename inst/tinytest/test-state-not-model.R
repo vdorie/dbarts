@@ -10,6 +10,11 @@
 # one without it; and a state from another mapping reads back as stored, its
 # fits the donor's once each is taken back through its own mapping.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 # the vocabularies, for argument lists built ahead of the call
 for (name in c("normal", "chi", "invchi", "linear", "gp", "dart", "fixed")) {
   assign(name, dbartsPriors[[name]])
@@ -415,10 +420,7 @@ invisible(pinnedConstant$run(5L, 0L))
 expect_identical(units(pinnedConstant), c(2, 2))
 expect_identical(pinnedConstant$getLeafPrior()$response.shift, 2)
 pinnedFits <- pinnedConstant$getFitsWithoutOffset()
-pinnedFile <- tempfile(fileext = ".rds")
-saveRDS(pinnedConstant, pinnedFile)
-pinnedReloaded <- readRDS(pinnedFile)
-unlink(pinnedFile)
+pinnedReloaded <- reloadOf(pinnedConstant)
 expect_identical(units(pinnedReloaded), c(2, 2))
 expect_identical(pinnedReloaded$getLeafPrior()$response.shift, 2)
 expect_equal(

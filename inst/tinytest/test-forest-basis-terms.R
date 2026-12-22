@@ -12,6 +12,11 @@
 # is read here off the builder, which is what a fit reads before it refuses
 # the size.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 
 set.seed(23)
@@ -1199,10 +1204,7 @@ expect_equal(
 )
 # a fit saved with its sampler state and read back predicts the same
 scaleFit$fit$storeState()
-path <- tempfile(fileext = ".rds")
-saveRDS(scaleFit, path)
-expect_equal(predict(readRDS(path), newRows), together)
-unlink(path)
+expect_equal(predict(reloadOf(scaleFit), newRows), together)
 # the partial dependence grids rebuild the basis at their rows, a basis
 # variable that is also a predictor among them
 x1Fit <- bartFit("scale(x1)")

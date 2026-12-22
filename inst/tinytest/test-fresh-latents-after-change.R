@@ -6,6 +6,11 @@
 # (test-flags-take-numbers.R refuses a value not TRUE or FALSE). Below, what a
 # copy, a reload and a stored state carry of it.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 n <- 40L
 x <- cbind((seq_len(n) - 1L) %% 4L / 4, (seq_len(n) - 1L) %% 5L / 5)
 y <- as.double((seq_len(n) - 1L) %/% 20L)
@@ -128,10 +133,7 @@ continuations <- list(
   copy = function(sampler) sampler$copy(),
   reload = function(sampler) {
     sampler$storeState()
-    file <- tempfile(fileext = ".rds")
-    on.exit(unlink(file))
-    saveRDS(sampler, file)
-    readRDS(file)
+    reloadOf(sampler)
   },
   setState = function(sampler) {
     sampler$storeState()

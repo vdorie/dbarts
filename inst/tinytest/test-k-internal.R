@@ -10,6 +10,11 @@
 # and converts nothing. One block per operation; the reads are the sampler's
 # own readers and, beneath them, the engine's calibration.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 for (name in c("normal", "chi", "invchi", "gp")) {
   assign(name, dbartsPriors[[name]])
 }
@@ -252,12 +257,6 @@ expectReading(recipient, 3, kScale, "state into a fixed k")
 # --- installs within one mapping: a sampler's own restore, a copy and a
 # reload are one chain, bit for bit, with a held and a drawn named sd, before
 # a re-anchor and after one whose state was stored after it ---
-reloadOf <- function(sampler) {
-  file <- tempfile(fileext = ".rds")
-  on.exit(unlink(file))
-  saveRDS(sampler, file)
-  readRDS(file)
-}
 for (leafPrior in list(normal(sd = 0.5), normal(sd = invchi(3, 0.5)))) {
   for (reanchor in c(FALSE, TRUE)) {
     info <- paste(format(leafPrior@prior.sd), reanchor)

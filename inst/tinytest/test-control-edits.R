@@ -4,6 +4,11 @@
 # takes flat that its caller left out; an assignment replaces the mark, and a
 # sampler's own control carries none.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(31)
 n <- 40L
 x <- cbind(a = runif(n), b = runif(n))
@@ -146,10 +151,7 @@ expect_true(callbackSampler(withFits)$control@keepFits)
 
 # ---- a saved control keeps its marks and its edits ----
 
-path <- tempfile(fileext = ".rds")
-saveRDS(quiet, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(quiet)
 expect_identical(marked(reloaded), marked(quiet))
 expect_identical(lines(fit(reloaded)), 0L)
 expect_identical(fit(reloaded)$fit$control@n.burn, 500L)

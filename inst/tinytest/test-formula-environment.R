@@ -4,6 +4,11 @@
 # environment, and predicts from newdata alone, before and after a reload. A
 # formula calling a function from no package is refused.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 fitArgs <- list(
   n.trees = 10L,
   n.samples = 10L,
@@ -135,10 +140,9 @@ expect_equal(
   unname(apply(predict(fit.local, nd[c(2L, 2L), ] + c(0, 0, 0, 1)), 1L, diff)),
   rep(2, 10L)
 )
-file.fit <- tempfile(fileext = ".rds")
 fit.local$fit$storeState()
-saveRDS(fit.local, file.fit)
-expect_equal(predict(readRDS(file.fit), nd), before)
+reloaded.fit <- reloadOf(fit.local)
+expect_equal(predict(reloaded.fit, nd), before)
 # the stored terms hold no environment, so the reloaded fit predicts the same
 # with every local it was fit beside gone
 expect_identical(
@@ -146,8 +150,7 @@ expect_identical(
   baseenv()
 )
 rm(localFit, fit.local)
-expect_equal(predict(readRDS(file.fit), nd), before)
-invisible(file.remove(file.fit))
+expect_equal(predict(reloaded.fit, nd), before)
 
 # ---- package bases keep working, unqualified or qualified
 
@@ -246,7 +249,7 @@ rm(
   argumentInside,
   fit.argument,
   before,
-  file.fit,
+  reloaded.fit,
   bs,
   ns,
   rhs,

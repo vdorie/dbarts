@@ -2,19 +2,16 @@ source(
   system.file("common", "friedmanData.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 # A bart() fit that keeps its trees stores the sampler's state at the end of the
 # fit, so a fit saved and read back predicts as the original did; a sampler
 # run further is stored again with storeState() before saving. A fit that keeps
 # no trees has no sampler to store. Every family and bartBT, which share the
 # packaging, store it with no manual step.
-
-roundTripStoreState <- function(object) {
-  tempFile <- tempfile()
-  saveRDS(object, file = tempFile)
-  on.exit(unlink(tempFile))
-  readRDS(tempFile)
-}
 
 x <- testData$x
 y <- testData$y
@@ -32,7 +29,7 @@ bartFit <- dbarts::bartBT(
 )
 preds.old <- predict(bartFit, x)
 bartFit$fit$storeState()
-preds.new <- predict(roundTripStoreState(bartFit), x)
+preds.new <- predict(reloadOf(bartFit), x)
 expect_equal(preds.old, preds.new)
 
 # --- bart ----------------------------------------------------------------
@@ -51,10 +48,10 @@ preds.old <- predict(bart2Fit, x)
 
 # no manual step: the fit stored its state at the end of the fit
 # (reading the state field would itself store it, so it is read after)
-expect_equal(predict(roundTripStoreState(bart2Fit), x), preds.old)
+expect_equal(predict(reloadOf(bart2Fit), x), preds.old)
 expect_true(!is.null(bart2Fit$fit$state))
 bart2Fit$fit$storeState()
-expect_equal(predict(roundTripStoreState(bart2Fit), x), preds.old)
+expect_equal(predict(reloadOf(bart2Fit), x), preds.old)
 
 # a default hazard fit keeps its trees, so it reloads whole too
 set.seed(3L)
@@ -77,7 +74,7 @@ hazardFit <- bart(
 )
 expect_equal(
   survivalProbabilities(
-    roundTripStoreState(hazardFit),
+    reloadOf(hazardFit),
     1:3,
     newdata = h[1:5, ]
   ),
@@ -109,7 +106,7 @@ for (family in names(responses)) {
   )
   expect_false(is.null(familyFit$fit), info = family)
   expect_equal(
-    predict(roundTripStoreState(familyFit), xf),
+    predict(reloadOf(familyFit), xf),
     predict(familyFit, xf),
     info = family
   )
@@ -124,7 +121,7 @@ countsFit <- do.call(
 )
 expect_false(is.null(countsFit$fit))
 expect_equal(
-  predict(roundTripStoreState(countsFit), xf),
+  predict(reloadOf(countsFit), xf),
   predict(countsFit, xf)
 )
 
@@ -139,7 +136,7 @@ bartBTFit <- dbarts::bartBT(
   keeptrees = TRUE,
   verbose = FALSE
 )
-expect_equal(predict(roundTripStoreState(bartBTFit), x), predict(bartBTFit, x))
+expect_equal(predict(reloadOf(bartBTFit), x), predict(bartBTFit, x))
 
 # a fit that keeps no trees keeps no sampler and is unchanged
 noTrees <- dbarts::bart(
@@ -153,4 +150,4 @@ noTrees <- dbarts::bart(
   verbose = FALSE
 )
 expect_null(noTrees$fit)
-expect_equal(roundTripStoreState(noTrees)$yhat.train, noTrees$yhat.train)
+expect_equal(reloadOf(noTrees)$yhat.train, noTrees$yhat.train)

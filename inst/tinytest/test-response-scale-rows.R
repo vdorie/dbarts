@@ -5,6 +5,11 @@
 # far from the rows in, and hold no missing predictor value, so an install
 # draws no direction and states compare bit for bit.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261011L)
 n <- 120L
 x <- matrix(runif(n * 2L), n, 2L, dimnames = list(NULL, c("x1", "x2")))
@@ -395,10 +400,7 @@ expect_equal(
   tolerance = 1e-10
 )
 held$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(held, file)
-expect_identical(readers(readRDS(file)), before)
-unlink(file)
+expect_identical(readers(reloadOf(held)), before)
 rm(held, copied)
 
 # --- updateScale = TRUE reads the rows in -----------------------------------
@@ -570,10 +572,7 @@ expect_equal(
   0L
 )
 fresh$storeState()
-file <- tempfile(fileext = ".rds")
-saveRDS(fresh, file)
-reloaded <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(fresh)
 expect_equal(
   length(caught(reloaded$setResponse(yk, updateScale = TRUE))$scale),
   1L

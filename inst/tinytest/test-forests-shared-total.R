@@ -5,6 +5,11 @@
 # function's tree count as blocks() splits a forest's; a stated sd or count is
 # the forest's own, outside the share.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 normal <- dbartsPriors$normal
 fixed <- dbartsPriors$fixed
@@ -461,10 +466,7 @@ kept <- dbarts(
 invisible(kept$run())
 kept$storeState()
 copied <- kept$copy()
-path <- tempfile(fileext = ".rds")
-saveRDS(kept, path)
-reloaded <- readRDS(path)
-unlink(path)
+reloaded <- reloadOf(kept)
 liveNext <- kept$run(0L, 5L)
 copyNext <- copied$run(0L, 5L)
 expect_identical(reloaded$run(0L, 5L), copyNext)

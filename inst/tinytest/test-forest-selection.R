@@ -4,6 +4,11 @@
 # never a position. Block A: the reader alone. Block B: the sampler's nine
 # methods. Block C: a fit. Block D: lists given forest by forest.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 select <- dbarts:::selectForest
 
@@ -403,15 +408,12 @@ copied <- sampler$copy()
 expect_identical(copied$getLeafPrior("scale(age)"), sampler$getLeafPrior(3L))
 
 # and through a save and a read
-path <- tempfile(fileext = ".rds")
 sampler$storeState()
-saveRDS(sampler, path)
-restored <- readRDS(path)
+restored <- reloadOf(sampler)
 expect_identical(
   restored$getLeafPrior("scale(age)"),
   sampler$getLeafPrior(3L)
 )
-unlink(path)
 
 # a sampler of one forest has no labels, and forest1 is taken
 single <- dbarts(y ~ x1 + x2 + x3, frame, control = selectionControl())

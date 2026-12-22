@@ -2,6 +2,10 @@ source(
   system.file("common", "friedmanData.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 # The Student-t residual surface: the family = student() object, its
 # validation, and that the resolved degrees of freedom ride the model's
@@ -117,15 +121,8 @@ expect_true(all(is.finite(fitEstimate$sigma)))
 
 # --- serialize + restore round-trip (the storeState ritual) ----------------
 
-roundTripRobustErrors <- function(object) {
-  tempFile <- tempfile()
-  saveRDS(object, file = tempFile)
-  on.exit(unlink(tempFile))
-  readRDS(tempFile)
-}
-
 fitFixed$fit$storeState()
-restored <- roundTripRobustErrors(fitFixed)
+restored <- reloadOf(fitFixed)
 # the resolved df survives serialization on the model object
 expect_equal(attr(restored$fit$model, "resid.df"), 4)
 # and the restored fit reproduces its pre-serialization predictions

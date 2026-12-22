@@ -7,6 +7,11 @@
 # student resolves as the prior only at a forest's 'amplitude': here it is
 # left unbound, so every door below reads it through its own vocabulary.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 forest <- dbartsForests$forest
 studentPrior <- dbartsPriors$student
 
@@ -340,10 +345,7 @@ set.seed(29L)
 stateful$run(30L, 3L)
 stateful$storeState()
 duplicate <- stateful$copy()
-file <- tempfile(fileext = ".rds")
-saveRDS(stateful, file)
-reloaded <- readRDS(file)
-unlink(file)
+reloaded <- reloadOf(stateful)
 continued <- lapply(list(stateful, duplicate, reloaded), function(s) {
   set.seed(31L)
   s$run(0L, 3L)

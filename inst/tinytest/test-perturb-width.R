@@ -3,6 +3,11 @@
 # number up to the cut cap is taken, Inf is the window over the node's whole
 # range, and a finite value above the cap is refused, naming both.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(31L)
 n <- 80L
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("a", "b", "c")))
@@ -208,11 +213,8 @@ invisible(keptSampler$run(20L, 10L))
 keptSampler$storeState()
 duplicate <- keptSampler$copy()
 expect_identical(duplicate$control@n.perturb.cuts, 3)
-reloadFile <- tempfile(fileext = ".rds")
-saveRDS(keptSampler, reloadFile)
-reloaded <- readRDS(reloadFile)
-reloadedNarrow <- readRDS(reloadFile)
-unlink(reloadFile)
+reloaded <- reloadOf(keptSampler)
+reloadedNarrow <- reloadOf(keptSampler)
 expect_identical(reloaded$control@n.perturb.cuts, 3)
 reloadedNarrow$control@n.perturb.cuts <- 1
 set.seed(5L)
