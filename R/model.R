@@ -1982,9 +1982,8 @@ refuseUnusableRuleGibbs <- function(control, model) {
       !any(vapply(own, is.null, NA))
   ) {
     stop(
-      "'rule_gibbs' does nothing on the variance forest's leaves, and no ",
-      "other forest uses the control's share; give it 0 on the control, or ",
-      "give the variance forest its own 'proposal.probs'",
+      "'rule_gibbs' does nothing on the variance forest, which alone would ",
+      "take the control's share; give it 0 on the control",
       call. = FALSE
     )
   }

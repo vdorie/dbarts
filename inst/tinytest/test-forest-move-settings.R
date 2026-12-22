@@ -175,18 +175,16 @@ for (kind in c("one", "hetero", "two", "multi")) {
   for (case in names(cases)) {
     X <- cases[[case]]$x
     Y <- cases[[case]]$y
-    # a control's written setting that every forest states its own of is
-    # refused at creation, so the control holds the default there (shipped
-    # is the default mixture, 1 the default window); the variance forest
-    # reads the control where it states none
-    held <- if (kind == "hetero") {
-      Y
-    } else {
-      Y[setdiff(
-        names(Y),
-        intersect(c("proposal.probs", "n.perturb.cuts"), names(X))
-      )]
+    # a control's written setting that every forest taking it states its own
+    # of is refused at creation, so the control holds the default there
+    # (shipped is the default mixture, 1 the default window); the variance
+    # forest reads the control's mixture and window where it states none, and
+    # takes no treeShift
+    unread <- names(X)
+    if (kind == "hetero") {
+      unread <- intersect(unread, "treeShift")
     }
+    held <- Y[setdiff(names(Y), unread)]
     stated <- draws(build(kind, do.call(ctl, held), mean = X))
     info <- paste(kind, case)
     # the twin's variance forest states what the control held
@@ -217,20 +215,26 @@ for (case in c("mixture", "window3", "windowInf")) {
 }
 
 # a stated "auto" is not an unstated one: on a forest frozen by its own
-# mixture it takes the step under a control's "never"
+# mixture it takes the step under a control's "never", which the second forest
+# reads
 autoFrozen <- list(proposal.probs = frozen, treeShift = "auto")
+besideShipped <- function(control, mean) {
+  draws(build(
+    "two",
+    control,
+    mean = mean,
+    second = list(proposal.probs = shipped)
+  ))
+}
 expect_identical(
-  draws(build("one", ctl(treeShift = "never"), mean = autoFrozen)),
-  draws(build("one", ctl(proposal.probs = frozen)))
+  besideShipped(ctl(treeShift = "never"), autoFrozen),
+  besideShipped(ctl(), autoFrozen)
 )
 expect_false(identical(
-  draws(build("one", ctl(treeShift = "never"), mean = autoFrozen)),
-  draws(build(
-    "one",
-    ctl(treeShift = "never"),
-    mean = autoFrozen["proposal.probs"]
-  ))
+  besideShipped(ctl(treeShift = "never"), autoFrozen),
+  besideShipped(ctl(treeShift = "never"), autoFrozen["proposal.probs"])
 ))
+rm(besideShipped)
 
 # ---- forests apart ----
 
@@ -334,7 +338,7 @@ for (change in names(changes)) {
   multi <- build("multi", do.call(ctl, Y), mean = X)
   expect_error(
     restate(multi, Z),
-    paste0("$setForest(forest, ", names(X), " = )"),
+    paste0("$setForest(", names(X), " = )"),
     fixed = TRUE,
     info = change
   )
@@ -709,9 +713,8 @@ noGibbs <- c(birth_death = 0.5, change = 0.5)
 onLinear <- "'rule_gibbs' does nothing with linear leaves; give it 0"
 onGP <- "'rule_gibbs' does nothing with Gaussian-process leaves; give it 0"
 onVariance <- paste0(
-  "'rule_gibbs' does nothing on the variance forest's leaves, and no other ",
-  "forest uses the control's share; give it 0 on the control, or give the ",
-  "variance forest its own 'proposal.probs'"
+  "'rule_gibbs' does nothing on the variance forest, which alone would take ",
+  "the control's share; give it 0 on the control"
 )
 # one fitting call per leaf, since dbarts() reads the leaf prior as written
 linearFit <- function(control = ctl(), ...) {
@@ -851,58 +854,180 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(apart$control@proposal.probs, ctl()@proposal.probs)
-# with the variance forest's own mixture stated, nothing reads the share and
-# the refusal of an unread control setting answers
-apart$setVarianceForest(proposal.probs = noGibbs)
-expect_error(
-  apart$setControl(ctl(proposal.probs = gibbs)),
-  "'proposal.probs' on a control changes no forest",
-  fixed = TRUE
-)
 rm(linearFit, gpFit, constantFit, leafFit, following, apart)
+
+# ---- the remedy each refusal names, at each door that prints it ----
+
+# "give it 0": the share written as 0 in the call that was refused
+zeroed <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0)
+for (leaf in c("linear", "gp")) {
+  fit <- function(control = ctl(), ...) {
+    args <- list(
+      y ~ a + b + c,
+      dat,
+      leaf.prior = if (leaf == "linear") quote(linear("a")) else quote(gp("a")),
+      control = control,
+      n.trees = 3L,
+      ...
+    )
+    do.call(dbarts::dbarts, args)
+  }
+  expect_silent(fit(ctl(proposal.probs = zeroed)))
+  expect_silent(fit(forests = list(forest(proposal.probs = zeroed))))
+  sampler <- fit()
+  expect_silent(sampler$setControl(ctl(proposal.probs = zeroed)))
+  expect_silent(sampler$setForest(1L, proposal.probs = zeroed))
+  expect_silent(new(
+    "dbartsSampler",
+    ctl(proposal.probs = zeroed),
+    fit()$model,
+    sampler$data
+  ))
+  record <- sampler$model
+  record@forests[[1L]]@moves <- list(
+    proposal.probs = dbarts::dbartsControl(
+      proposal.probs = zeroed
+    )@proposal.probs
+  )
+  expect_silent(sampler$setModel(record))
+}
+expect_silent(invisible(dbarts::xbart(
+  y ~ a + b + c,
+  dat,
+  leaf.prior = linear("a"),
+  control = ctl(proposal.probs = zeroed),
+  n.reps = 2L,
+  n.trees = 3L,
+  n.threads = 1L
+)))
+rm(fit, record, sampler)
+
+# "give it 0 on the control", at creation, $setControl, new(), $setForest and
+# $setModel
+stating <- list(proposal.probs = noGibbs)
+expect_silent(build("hetero", ctl(proposal.probs = zeroed), mean = stating))
+apart <- build("hetero", ctl(), mean = stating)
+expect_silent(apart$setControl(ctl(proposal.probs = zeroed)))
+expect_silent(new(
+  "dbartsSampler",
+  ctl(proposal.probs = zeroed),
+  apart$model,
+  apart$data
+))
+following <- build("hetero", ctl(proposal.probs = gibbs))
+following$setControl(ctl(proposal.probs = zeroed))
+expect_silent(following$setForest(1L, proposal.probs = noGibbs))
+following <- build("hetero", ctl(proposal.probs = gibbs))
+record <- following$model
+record@forests[[1L]]@moves <- list(
+  proposal.probs = dbarts::dbartsControl(
+    proposal.probs = noGibbs
+  )@proposal.probs
+)
+expect_error(following$setModel(record), onVariance, fixed = TRUE)
+following$setControl(ctl(proposal.probs = zeroed))
+expect_silent(following$setModel(record))
+rm(apart, following, record, stating)
 
 # ---- a treeShift nothing reads ----
 
 unread <- paste0(
   "'treeShift' on a control changes no forest: every forest states its own; ",
-  "change one forest's with $setForest(forest, treeShift = )"
+  "change one forest's with $setForest("
 )
-for (kind in c("one", "hetero", "two")) {
-  sampler <- build(kind, ctl(), mean = list(treeShift = "never"))
+given <- paste0(
+  "'treeShift' is given to the control and every forest states its own, so ",
+  "no forest would read the control's; give it in one place"
+)
+said <- function(expr) tryCatch(expr, error = conditionMessage)
+stating <- list(treeShift = "never")
+for (kind in c("one", "hetero", "two", "multi")) {
   # the variance forest takes no treeShift, so it neither reads the control's
-  # nor is named
-  said <- tryCatch(
-    sampler$setControl(ctl(treeShift = "always")),
-    error = conditionMessage
+  # nor is named; a sampler of one mean forest is named no forest
+  at <- if (kind == "two") "forest, " else ""
+  sampler <- build(kind, ctl(), mean = stating)
+  expect_identical(
+    said(sampler$setControl(ctl(treeShift = "always"))),
+    paste0(unread, at, "treeShift = )"),
+    info = kind
   )
-  expect_identical(said, unread, info = kind)
   expect_identical(sampler$control@levelGibbs, NA, info = kind)
   sampler$setControl(sampler$control)
+  # the remedy, for each forest the call takes
+  if (kind == "two") {
+    expect_silent(sampler$setForest(1L, treeShift = "always"))
+    expect_silent(sampler$setForest(2L, treeShift = "always"))
+  } else {
+    expect_silent(sampler$setForest(treeShift = "always"))
+  }
+  # creation refuses it too, a written default included; given in either
+  # place alone it passes
+  for (value in c("always", "auto")) {
+    expect_identical(
+      said(build(kind, ctl(treeShift = value), mean = stating)),
+      given,
+      info = kind
+    )
+  }
+  expect_silent(build(kind, ctl(), mean = stating))
+  expect_silent(build(kind, ctl(treeShift = "never")))
 }
 partly <- build(
   "two",
-  ctl(),
-  mean = list(treeShift = "never"),
+  ctl(treeShift = "never"),
+  mean = stating,
   second = list()
 )
 partly$setControl(ctl(treeShift = "always"))
 expect_true(partly$control@levelGibbs)
-# a mixture's refusal names the variance forest's setter only where there is one
-for (kind in c("one", "hetero")) {
-  sampler <- build(
-    kind,
-    ctl(),
-    mean = list(proposal.probs = moving),
-    variance = list(proposal.probs = varianceMoving)
-  )
-  said <- tryCatch(
-    sampler$setControl(ctl(proposal.probs = frozen)),
-    error = conditionMessage
-  )
-  expect_identical(
-    grepl("$setVarianceForest", said, fixed = TRUE),
-    kind == "hetero",
-    info = kind
-  )
+
+# a mixture's or a window's: the variance forest's setter is named only where
+# there is one, and each named call passes
+for (kind in c("one", "hetero", "two", "multi")) {
+  for (name in c("proposal.probs", "n.perturb.cuts")) {
+    info <- paste(kind, name)
+    own <- list(
+      proposal.probs = if (name == "proposal.probs") noGibbs,
+      n.perturb.cuts = if (name == "n.perturb.cuts") 2L
+    )
+    value <- if (name == "proposal.probs") frozen else 3L
+    sampler <- build(kind, ctl(), mean = own, variance = own)
+    message <- said(sampler$setControl(do.call(
+      ctl,
+      stats::setNames(list(value), name)
+    )))
+    at <- if (kind == "two") "forest, " else ""
+    expect_identical(
+      message,
+      paste0(
+        "'",
+        name,
+        "' on a control changes no forest: every forest states its own; ",
+        "change one forest's with $setForest(",
+        at,
+        name,
+        " = )",
+        if (kind == "hetero") {
+          paste0(
+            " or the variance forest's with $setVarianceForest(",
+            name,
+            " = )"
+          )
+        }
+      ),
+      info = info
+    )
+    change <- stats::setNames(list(value), name)
+    forests <- if (kind == "two") list(1L, 2L) else list(NULL)
+    for (index in forests) {
+      expect_silent(do.call(sampler$setForest, c(index, change)))
+    }
+    if (kind == "hetero") {
+      expect_silent(do.call(sampler$setVarianceForest, change))
+    }
+    # "give it in one place"
+    expect_silent(build(kind, ctl(), mean = own, variance = own))
+    expect_silent(build(kind, do.call(ctl, change)))
+  }
 }
-rm(partly, sampler)
+rm(partly, sampler, said, stating, given, unread)

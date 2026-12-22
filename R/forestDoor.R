@@ -140,7 +140,10 @@ setControlMovesRefusal <- function(newControl, control, model) {
         "'",
         name,
         "' on a control changes no forest: every forest states its own; ",
-        "change one forest's with $setForest(forest, ",
+        "change one forest's with $setForest(",
+        # a sampler of one mean forest, a multinomial one included, takes the
+        # forest left out
+        if (length(model@forests) > 1L) "forest, ",
         name,
         " = )",
         if (!is.null(model@variance) && slotName != "levelGibbs") {
@@ -161,16 +164,12 @@ controlMoveArgument <- function(slotName) {
   if (slotName == "levelGibbs") "treeShift" else slotName
 }
 
-## Of the tree-move `slots`, those of 'proposal.probs', 'n.perturb.cuts' and
-## 'treeShift', the ones a control's caller wrote (named when the control was built, or
+## The tree-move slots, those of 'proposal.probs', 'n.perturb.cuts' and
+## 'treeShift', a control's caller wrote (named when the control was built, or
 ## different from a fresh control's) that no forest would read, every forest
 ## that takes the setting stating its own: the variance forest takes the first
 ## two. Empty where some forest follows the control.
-controlMovesReadByNoForest <- function(
-  control,
-  model,
-  slots = c("proposal.probs", "n.perturb.cuts", "levelGibbs")
-) {
+controlMovesReadByNoForest <- function(control, model) {
   records <- model@forests
   if (length(records) == 0L && is.null(model@variance)) {
     return(character(0L))
@@ -196,25 +195,20 @@ controlMovesReadByNoForest <- function(
           NA
         ))
     },
-    slots
+    c("proposal.probs", "n.perturb.cuts", "levelGibbs")
   )
 }
 
 ## The creation's refusal of a control whose tree-move setting its caller wrote,
 ## the default's value included, where every forest states its own: the control's
 ## would be read by no forest, as with 'n.trees' and 'power'. $setControl, the
-## live door, passes one equal to the one in force. 'treeShift' is not refused
-## here.
+## live door, passes one equal to the one in force.
 refuseControlMovesReadByNoForest <- function(control, model) {
-  name <- controlMovesReadByNoForest(
-    control,
-    model,
-    c("proposal.probs", "n.perturb.cuts")
-  )
-  if (length(name) > 0L) {
+  slotName <- controlMovesReadByNoForest(control, model)
+  if (length(slotName) > 0L) {
     stop(
       "'",
-      name[[1L]],
+      controlMoveArgument(slotName[[1L]]),
       "' is given to the control and every forest states its own, so no ",
       "forest would read the control's; give it in one place",
       call. = FALSE

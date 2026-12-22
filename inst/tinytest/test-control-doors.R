@@ -1189,12 +1189,17 @@ badTwoRules <- run()
 badTwoRules@useQuantiles <- c(TRUE, FALSE)
 badCuts <- run()
 attr(badCuts, "n.cuts") <- -1L
+# each row: the control, the constructor's text and $setControl's
 badRows <- list(
-  list(badCount, "'n.trees' must be a positive integer"),
-  list(badTwoCounts, "'n.trees' must be of length 1"),
-  list(badRule, "'useQuantiles' must be TRUE, FALSE or NULL"),
-  list(badTwoRules, "'useQuantiles' must be of length 1"),
-  list(badCuts, "'n.cuts' must contain only positive integers")
+  list(badCount, "'n.trees' must be a positive integer", "'n.trees'"),
+  list(badTwoCounts, "'n.trees' must be of length 1", "'n.trees'"),
+  list(
+    badRule,
+    "'useQuantiles' must be TRUE, FALSE or NULL",
+    "'useQuantiles'"
+  ),
+  list(badTwoRules, "'useQuantiles' must be of length 1", "'useQuantiles'"),
+  list(badCuts, "'n.cuts' must contain only positive integers", "'n.cuts'")
 )
 for (bad in badRows) {
   expectRefused(counted(gauss(bad[[1L]])), bad[[2L]], info = bad[[2L]])
@@ -1217,7 +1222,7 @@ for (bad in badRows) {
   # at $setControl it is a change, which is refused first
   expectRefused(
     counted(gauss()$setControl(bad[[1L]])),
-    "is not available on an existing|is fixed when the sampler is created",
+    paste("changing", bad[[3L]], "is not available on an existing sampler"),
     info = bad[[2L]]
   )
 }

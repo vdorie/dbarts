@@ -590,9 +590,9 @@ fixedSampler <- dbarts(
   control = dbartsControl(
     n.chains = 1L,
     n.threads = 1L,
-    n.trees = 2L,
     n.samples = 2L
-  )
+  ),
+  n.trees = 2L
 )
 refusedSetting <- function(slot, value) {
   changed <- fixedSampler$control
@@ -627,4 +627,9 @@ expect_identical(
   refusedSetting("testFitParallelCutoff", 100000L),
   fixedSays("testFitParallelCutoff", "65536", "100000")
 )
-rm(fixedSampler, refusedSetting, remedy, fixedSays)
+# the remedy: a copy of the sampler's own control, changed, is taken
+control <- fixedSampler$control
+control@n.thin <- 2L
+expect_silent(fixedSampler$setControl(control))
+expect_identical(fixedSampler$control@n.thin, 2L)
+rm(fixedSampler, refusedSetting, remedy, fixedSays, control)
