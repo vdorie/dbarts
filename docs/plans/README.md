@@ -443,7 +443,9 @@ one list for both, through a YAML anchor, so the two cannot drift:
   or a release; any other run has its own group, so a branch run never
   cancels main's. It deploys only from main or a release.
 - The workflows' setup-r and setup-pandoc steps retry once after 30
-  seconds when the download fails.
+  seconds when the download fails or times out. Before setup-r's,
+  .github/wait-before-retry.sh ends a first attempt that still holds the
+  package locks.
 - doc-freshness: nothing ignored, by design. It also runs
   `composition-matrix.R --parse`, which reads feature-matrix.md against the
   harness's pins without the package, so a docs-only edit of the matrix is
