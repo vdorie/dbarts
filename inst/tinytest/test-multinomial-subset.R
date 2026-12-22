@@ -29,7 +29,8 @@ fit <- function(...) {
     verbose = FALSE,
     keepTrees = TRUE
   )
-  for (name in names(settings)) {
+  # a setting the call writes itself stands
+  for (name in setdiff(names(settings), names(call))) {
     call[[name]] <- settings[[name]]
   }
   eval(call, parent.frame())
@@ -233,6 +234,103 @@ expect_identical(levels(a$y), c("a", "b", "c"))
 same(a, fit(x[noC, ], labels[noC]))
 a <- fit(y ~ x1 + x2, frame, subset = y != "c")
 expect_identical(a$levels, c("a", "b", "c"))
+# text declares no categories, so it has those of the rows kept, and at every
+# door the fit is that of those rows taken by hand
+text <- as.character(labels)
+textFrame <- data.frame(y = text, x)
+kept <- which(text != "c")
+for (rows in list(kept, text != "c", -which(text == "c"), rev(kept))) {
+  taken <- seq_len(n)[rows]
+  a <- fit(x, text, subset = rows, test = x.test)
+  expect_identical(a$levels, c("a", "b"))
+  same(a, fit(x[taken, ], text[taken], test = x.test))
+}
+# a one-column character matrix, and a factor made of the text by hand
+same(fit(x, matrix(text), subset = kept), fit(x[kept, ], text[kept]))
+same(
+  fit(y ~ x1 + x2, textFrame, subset = y != "c"),
+  fit(y ~ x1 + x2, textFrame[kept, ])
+)
+# family = "auto" judges the response after 'subset'
+four <- rep_len(c("a", "b", "c", "d"), n)
+a <- fit(x, four, subset = four != "d", family = "auto")
+expect_identical(a$levels, c("a", "b", "c"))
+same(a, fit(x[four != "d", ], four[four != "d"], family = "auto"))
+same(
+  fit(y ~ x1 + x2, data.frame(y = four, x), subset = y != "d", family = "auto"),
+  a <- fit(y ~ x1 + x2, data.frame(y = four, x)[four != "d", ])
+)
+# two values of text are then refused as the rows taken by hand are
+twoValues <- "a character response does not say which value is the success"
+expect_error(fit(x, text, subset = kept, family = "auto"), twoValues)
+expect_error(fit(x[kept, ], text[kept], family = "auto"), twoValues)
+expect_error(
+  fit(y ~ x1 + x2, textFrame, subset = y != "c", family = "auto"),
+  twoValues
+)
+# a matrix that holds counts on the rows kept is read as counts, the rows left
+# out not being read; a formula's cbind() alike
+fractions <- counts + 0
+fractions[41:n, 1L] <- 0.5
+a <- fit(x, fractions, subset = 1:40, family = "auto")
+same(a, fit(x[1:40, ], fractions[1:40, ], family = "auto"))
+same(fit(x, fractions, subset = 1:40), a)
+same(
+  fit(
+    cbind(a, b, c) ~ x1 + x2,
+    data.frame(fractions, x),
+    subset = 1:40,
+    family = "auto"
+  ),
+  fit(cbind(a, b, c) ~ x1 + x2, data.frame(fractions, x)[1:40, ])
+)
+# under "auto" too a subset that draws its rows is one draw
+set.seed(3)
+drawn <- sample(n, 40L)
+set.seed(3)
+a <- fit(x, four, subset = sample(n, 40L), family = "auto")
+expect_identical(as.character(a$y), four[drawn])
+set.seed(3)
+a <- fit(
+  y ~ x1 + x2,
+  data.frame(y = four, x),
+  subset = sample(n, 40L),
+  family = "auto"
+)
+expect_identical(as.character(a$y), four[drawn])
+
+# dbarts() and dbartsData() alike
+control <- dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.trees = 5L,
+  updateState = FALSE,
+  verbose = FALSE
+)
+draws <- function(...) {
+  set.seed(5)
+  dbarts(..., control = control)$run(2L, 3L)$train
+}
+expect_identical(
+  draws(x, text, subset = kept, family = "multinomial"),
+  draws(x[kept, ], text[kept], family = "multinomial")
+)
+expect_identical(
+  dim(draws(x, text, subset = kept, family = "multinomial"))[2L],
+  2L
+)
+expect_identical(
+  draws(x, fractions, subset = 1:40),
+  draws(x[1:40, ], fractions[1:40, ])
+)
+expect_error(draws(x, text, subset = kept), twoValues)
+for (design in list(x, Matrix::Matrix(x, sparse = TRUE))) {
+  data <- dbartsData(design, text, subset = kept)
+  expect_identical(data@response.levels, c("a", "b"))
+  expect_identical(data@response.n.levels, 2L)
+  expect_identical(data@y, dbartsData(x[kept, ], text[kept])@y)
+}
+
 # the sampler takes the same rows
 a <- fit(x, labels, subset = 1:40, samplerOnly = TRUE)
 expect_identical(a$data@rows, 1:40)
@@ -240,7 +338,22 @@ expect_identical(a$data@rows, 1:40)
 # refused as the other families refuse it
 refused <- "'subset' selects rows outside the data, which has 60 rows"
 expect_error(fit(x, labels, subset = 1:70), refused, fixed = TRUE)
-expect_error(fit(x, labels, subset = "1"), refused, fixed = TRUE)
+# row names select rows through a formula only, and the message says so
+rowNamed <- x
+rownames(rowNamed) <- paste0("r", seq_len(n))
+byName <- paste0(
+  "'subset' cannot use row names here; row names work only with a formula. ",
+  "Give row numbers or a logical vector"
+)
+expect_error(fit(x, labels, subset = "1"), byName, fixed = TRUE)
+expect_error(fit(rowNamed, labels, subset = "r1"), byName, fixed = TRUE)
+expect_error(draws(rowNamed, labels, subset = "r1"), byName, fixed = TRUE)
+expect_error(draws(rowNamed, x[, 1L], subset = "r1"), byName, fixed = TRUE)
+expect_error(
+  dbartsData(rowNamed, x[, 1L], subset = "r1"),
+  byName,
+  fixed = TRUE
+)
 expect_error(fit(y ~ x1 + x2, frame, subset = 1:70), refused, fixed = TRUE)
 expect_error(
   fit(y ~ x1 + x2, frame, subset = x1 > 100),

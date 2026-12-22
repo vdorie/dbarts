@@ -229,6 +229,13 @@ refuseOutOfRangeSubset <- function(index, n, rowNames = NULL) {
   } else {
     FALSE
   }
+  # only a formula's data can be selected by row name
+  if (is.character(index) && is.null(rowNames)) {
+    stop(
+      "'subset' cannot use row names here; row names work only with a ",
+      "formula. Give row numbers or a logical vector"
+    )
+  }
   if (outOfRange) {
     stop(
       "'subset' selects rows outside the data, which has ",
@@ -246,6 +253,38 @@ subsetPositions <- function(index, n, rowNames = NULL) {
     return(match(index, rowNames))
   }
   seq_len(n)[index]
+}
+
+## The positions among 'count' rows that 'subset' keeps, for a reader that
+## judges a response before it is cut. NULL, which reads every row, where
+## there is no subset or it is one the cut itself refuses.
+keptRows <- function(subset, count, rowNames = NULL) {
+  if (is.null(subset)) {
+    return(NULL)
+  }
+  rows <- tryCatch(
+    subsetPositions(subset, count, rowNames),
+    error = function(e) NULL
+  )
+  if (length(rows) == 0L || (anyNA(rows) && !anyNA(subset))) {
+    return(NULL)
+  }
+  rows[!is.na(rows)]
+}
+
+## Text declares no categories, as a factor does, so its categories are the
+## values among the rows 'subset' keeps: the text of every other row is made
+## missing before anything reads the categories. The length is kept, the cut
+## being made later. Anything but a vector of text is returned as it is.
+textOfKeptRows <- function(y, subset) {
+  if (!is.character(y) || is.matrix(y)) {
+    return(y)
+  }
+  rows <- keptRows(subset, length(y))
+  if (!is.null(rows)) {
+    y[!seq_along(y) %in% rows] <- NA
+  }
+  y
 }
 
 ## Pads a training-side quantity back to the caller's own row count. A
@@ -2872,6 +2911,11 @@ codeResponse <- function(y) {
   list(y = coded, type = info$type, n.levels = info$n.levels, levels = levels)
 }
 
+hasSparsePredictors <- function(x) {
+  inherits(x, "dgCMatrix") ||
+    (inherits(x, "dbartsMixedMatrix") && !is.null(x$sparse))
+}
+
 # Resolve family for a categorical (factor/logical/character) response ahead
 # of a single-forest fit: a 2-level response is a binary classification
 # (family = "auto" fits probit); 3+ levels is multinomial, which none of
@@ -2946,6 +2990,10 @@ resolveClassificationFamily <- function(
     } else {
       "bart(x, y, family = \"multinomial\")"
     }
+    # a multinomial fit refuses the sparse predictors this one was given
+    denseNote <- if (!isOrdered && hasSparsePredictors(dataPredictors(data))) {
+      "; that fit needs a dense matrix or a data frame with dense columns"
+    }
     if (!splitMultinomialMessage) {
       stop(
         caller,
@@ -2956,7 +3004,8 @@ resolveClassificationFamily <- function(
         " response; ",
         model,
         " classification requires ",
-        suggestion
+        suggestion,
+        denseNote
       )
     }
     if (family == "auto") {
@@ -2975,12 +3024,13 @@ resolveClassificationFamily <- function(
           paste0(
             " or dbarts(x, y, family = \"multinomial\") - ",
             door,
-            " fits only binary and continuous responses"
+            " fits only binary and continuous responses",
+            denseNote
           )
         }
       )
     }
-    stop(familyCannotFitMessage(shownFamily, responseType, K))
+    stop(familyCannotFitMessage(shownFamily, responseType, K), denseNote)
   }
   if (family == "auto") {
     family <- "probit"
@@ -3536,11 +3586,13 @@ validateMultinomialCounts <- function(
   if (ncol(counts) < 2L) {
     stop("'counts' must have at least two categories")
   }
-  missingRow <- rowSums(is.na(counts)) > 0L
+  # the rows 'subset' leaves out are not read
+  kept <- counts[subset, , drop = FALSE]
+  missingRow <- rowSums(is.na(kept)) > 0L
   if (!allowMissing && any(missingRow)) {
     stop("'counts' cannot be NA")
   }
-  observed <- counts[!missingRow, , drop = FALSE]
+  observed <- kept[!missingRow, , drop = FALSE]
   if (any(observed < 0)) {
     stop("'counts' must all be non-negative")
   }
@@ -4535,7 +4587,9 @@ dbartsData <- function(
 
     data <- readResponseFrame(data)
     refuseMultiColumnResponse(data)
-    coded <- codeResponse(data)
+    coded <- codeResponse(
+      textOfKeptRows(data, if (!missing(subset)) subset)
+    )
     y <- coded$y
     responseInfo <- coded[c("type", "n.levels", "levels")]
     if (nrow(formula) != NROW(y)) {
@@ -4645,7 +4699,9 @@ dbartsData <- function(
 
     data <- readResponseFrame(data)
     refuseMultiColumnResponse(data)
-    coded <- codeResponse(data)
+    coded <- codeResponse(
+      textOfKeptRows(data, if (!missing(subset)) subset)
+    )
     y <- coded$y
     responseInfo <- coded[c("type", "n.levels", "levels")]
     if (NROW(formula) != NROW(y)) {

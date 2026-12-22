@@ -1667,7 +1667,21 @@ dbarts <- function(
   multinomialCounts <- NULL
   # family = "auto" reads a count matrix (3+ columns of non-negative whole
   # numbers) as multinomial; announced with the other resolutions, below
-  if (family == "auto" && directResponse && isAutoCountMatrix(data)) {
+  autoCountRows <- NULL
+  if (family == "auto" && directResponse && is.matrix(data)) {
+    autoCountRows <- keptRows(if (!missing(subset)) subset, nrow(data))
+  }
+  if (
+    family == "auto" &&
+      directResponse &&
+      isAutoCountMatrix(
+        if (is.null(autoCountRows)) {
+          data
+        } else {
+          data[autoCountRows, , drop = FALSE]
+        }
+      )
+  ) {
     family <- "multinomial"
   }
   if (identical(family, "multinomial") && !inherits(formula, "dbartsData")) {
@@ -1678,7 +1692,10 @@ dbarts <- function(
         "or an n x K count-matrix response"
       )
     }
-    multinomialCounts <- resolveMultinomialCounts(data)
+    multinomialCounts <- resolveMultinomialCounts(textOfKeptRows(
+      readMultinomialShape(data),
+      if (!missing(subset)) subset
+    ))
     multinomialAsFactor <- !is.data.frame(data) &&
       (!is.matrix(data) || (is.character(data) && ncol(data) == 1L))
     matchedCall$data <- NULL

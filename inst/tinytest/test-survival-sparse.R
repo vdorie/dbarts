@@ -124,6 +124,28 @@ for (entry in list(bart, dbarts)) {
   }
 }
 
+# dbarts(), which sends three labels to a multinomial fit, says with it that
+# the sparse predictors it was given will not do there
+dense.note <- "that fit needs a dense matrix or a data frame with dense columns"
+for (predictors in list(sparse, frame)) {
+  for (family in c("auto", "gaussian")) {
+    message <- tryCatch(
+      dbarts(predictors, labels, family = family),
+      error = conditionMessage
+    )
+    expect_true(grepl(dense.note, message, fixed = TRUE))
+    expect_true(grepl("multinomial", message, fixed = TRUE))
+  }
+}
+message <- tryCatch(dbarts(sparse, labels), error = conditionMessage)
+expect_true(grepl(
+  "response is multinomial; fit it with",
+  message,
+  fixed = TRUE
+))
+message <- tryCatch(dbarts(dense, labels), error = conditionMessage)
+expect_false(grepl(dense.note, message, fixed = TRUE))
+
 # family = "auto" reads the response beside a sparse matrix as beside a dense
 # one: an ordered factor is an ordinal fit, three unordered levels multinomial
 ordinal <- function(x, ...) {
