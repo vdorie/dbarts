@@ -146,9 +146,9 @@ for (i in 1:2) {
   expect_error(
     dbarts::bartBT(x, d$z, xt, binaryOffset = v, verbose = FALSE),
     paste0(
-      "'binaryOffset' has one value for each training row and none for the ",
-      "rows of 'x.test', and bartBT has no argument for theirs; use bart(), ",
-      "which takes 'offset' and 'offset.test'"
+      "'binaryOffset' has no values for the rows of 'x.test', and bartBT has ",
+      "no argument for them; use bart(), with 'offset' for the training rows ",
+      "and 'offset.test' for the test rows"
     ),
     fixed = TRUE,
     info = nrow(xt)

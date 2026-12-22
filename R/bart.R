@@ -5427,9 +5427,9 @@ bartBT <- function(
       NROW(x.test) > 0L
   ) {
     stop(
-      "'binaryOffset' has one value for each training row and none for the ",
-      "rows of 'x.test', and bartBT has no argument for theirs; use bart(), ",
-      "which takes 'offset' and 'offset.test'",
+      "'binaryOffset' has no values for the rows of 'x.test', and bartBT has ",
+      "no argument for them; use bart(), with 'offset' for the training rows ",
+      "and 'offset.test' for the test rows",
       call. = FALSE
     )
   }
