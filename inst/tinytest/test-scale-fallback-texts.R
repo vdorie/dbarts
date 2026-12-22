@@ -215,3 +215,86 @@ for (family in names(formulas)) {
     info = family
   )
 }
+
+# weights and the mask each leaving rows out: the text names what did it. The
+# weights keep ten rows; the mask keeps one of them, or none of them
+ten <- replace(numeric(n), 1:10, 1)
+eleventh <- replace(numeric(n), 11L, 1)
+only <- function(outBy, count = "one observation is", rowsIn = "1") {
+  paste0(count, " in the likelihood (", rowsIn, " of 30 ", outBy, "), so ")
+}
+both <- only("has a positive weight and is kept by the active-row mask")
+none <- only(
+  "have a positive weight and are kept by the active-row mask",
+  "no observation is",
+  "0"
+)
+cases <- list(
+  # a mask that drops only rows of weight 0 leaves them to the weights
+  list(one, one, only("has a positive weight")),
+  list(one, five, only("has a positive weight")),
+  list(ten, one, both),
+  list(ten, eleventh, none)
+)
+covariate <- "the center and scale of \"x2\" are taken from all 30"
+weighted <- function(sampler, weights, active) {
+  data <- sampler$data
+  dbarts:::dataWeights(data) <- weights
+  s <- again(data, sampler)
+  s$setActiveRows(active)
+  data <- s$data
+  data@standardization <- NULL
+  data
+}
+for (family in c(names(formulas), "gaussian")) {
+  form <- if (family == "gaussian") y ~ x1 + x2 else formulas[[family]]
+  base <- leafed(form, family = family)
+  for (case in cases) {
+    data <- weighted(base, case[[1L]], case[[2L]])
+    info <- paste(family, sum(case[[1L]]), sum(case[[2L]]), case[[3L]])
+    # setData keeps a gaussian sampler's range, so its text counts the rows
+    s <- leafed(form, family = family)
+    expect_identical(
+      said(s$setData(data, updateScale = FALSE, updateStandardization = TRUE)),
+      paste0(case[[3L]], covariate),
+      info = info
+    )
+    # a creation from data with a gaussian range recorded names the response
+    if (family != "gaussian") {
+      expect_identical(
+        said(again(data, base)),
+        paste0(case[[3L]], covariate),
+        info = info
+      )
+    }
+  }
+}
+
+# a numeric basis's scale, under a family that reads no response
+d$dose <- d$t
+for (family in c("probit", "logistic")) {
+  s <- mk(
+    b ~ x1 + x2,
+    family = family,
+    forests = list(forest(), forest(basis = d$dose))
+  )
+  scale <- "the scale of forest \"d$dose\"'s basis is taken from all 30"
+  for (case in c(
+    list(list(NULL, one, only("is kept by the active-row mask"))),
+    cases
+  )) {
+    data <- s$data
+    if (!is.null(case[[1L]])) {
+      dbarts:::dataWeights(data) <- case[[1L]]
+    }
+    made <- again(data, s)
+    made$setActiveRows(case[[2L]])
+    data <- made$data
+    data@basis.scale <- NULL
+    expect_identical(
+      said(again(data, s)),
+      paste0(case[[3L]], scale),
+      info = paste(family, case[[3L]])
+    )
+  }
+}

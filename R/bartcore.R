@@ -2713,12 +2713,25 @@ takenFromAll <- function(n, unit = "observation") {
   if (n == 1L) paste0("the fit's one ", unit) else paste0("all ", n)
 }
 
+## What leaves rows out of the likelihood, for a fallback text to name:
+## "weights" where the mask 'active' (NULL for none) puts out no row of
+## positive weight, "mask" where no weight is 0, and "both".
+rowsOutBy <- function(weights, active, n) {
+  weighted <- rowsInLikelihood(weights, NULL, n)
+  if (sum(rowsInLikelihood(weights, active, n)) == sum(weighted)) {
+    "weights"
+  } else if (all(weighted)) {
+    "mask"
+  } else {
+    "both"
+  }
+}
+
 ## The opening of a fallback text where fewer than two rows are in the
 ## likelihood and nothing is read from the response: 'rowsIn' of 'n', 0 or 1,
-## counted as rows of positive weight or, with 'byMask', where no weight is 0
-## and only the active-row mask leaves a row out, as rows the mask keeps; with
+## counted as 'outBy' names what leaves the others out (rowsOutBy); with
 ## 'subjects', a hazard fit's subjects, as its periods' warning counts them.
-fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
+fewRowsInLead <- function(n, rowsIn, outBy = "weights", subjects = FALSE) {
   one <- rowsIn == 1L
   if (subjects) {
     return(paste0(
@@ -2728,25 +2741,27 @@ fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
       ")"
     ))
   }
+  singular <- one || n == 1L
+  has <- if (singular) "has" else "have"
+  is <- if (singular) "is" else "are"
   paste0(
     if (one) "one observation is" else "no observation is",
     " in the likelihood (",
     rowsIn,
     " of ",
     n,
-    if (byMask) {
-      if (one || n == 1L) {
-        " is kept by the active-row mask"
-      } else {
-        " are kept by the active-row mask"
-      }
-    } else {
-      if (one || n == 1L) {
-        " has a positive weight"
-      } else {
-        " have a positive weight"
-      }
-    },
+    " ",
+    switch(
+      outBy,
+      weights = paste(has, "a positive weight"),
+      mask = paste(is, "kept by the active-row mask"),
+      both = paste(
+        has,
+        "a positive weight and",
+        is,
+        "kept by the active-row mask"
+      )
+    ),
     ")"
   )
 }
@@ -2758,7 +2773,7 @@ fewRowsInLead <- function(n, rowsIn, byMask = FALSE, subjects = FALSE) {
 ## covariates whose center and scale were, which happens only where fewer
 ## than two rows are in or fewer than two distinct response values are. One
 ## text names both; the leaf's alone counts its 0 or 1 rows in, by the mask
-## where 'byMask', or a hazard fit's subjects where 'subjects', 'n' and
+## as 'outBy' says (rowsOutBy), or a hazard fit's subjects where 'subjects', 'n' and
 ## 'rowsIn' then counting subjects (fewRowsInLead). 'periods', a hazard fit's
 ## warning that its periods were taken from every subject, folds the leaf's
 ## into its own. 'counted' says the leaf's numbers were read from every row at
@@ -2775,7 +2790,7 @@ warnRowsFallBack <- function(
   leaf,
   periods = NULL,
   response = range,
-  byMask = FALSE,
+  outBy = "weights",
   subjects = FALSE,
   counted = FALSE,
   countedRange = FALSE,
@@ -2826,7 +2841,7 @@ warnRowsFallBack <- function(
     return(invisible(NULL))
   }
   lead <- if (!response) {
-    paste0(fewRowsInLead(n, rowsIn, byMask, subjects), ", so ")
+    paste0(fewRowsInLead(n, rowsIn, outBy, subjects), ", so ")
   } else {
     paste0(
       "fewer than two distinct values of the response are in the likelihood (",

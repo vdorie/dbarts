@@ -3446,8 +3446,7 @@ recordBasisScales <- function(
         fewRowsInLead(
           n,
           rowsIn,
-          byMask = !is.null(active) &&
-            (is.null(dataWeights(data)) || all(dataWeights(data) > 0))
+          outBy = rowsOutBy(dataWeights(data), active, n)
         )
       },
       ", so ",
@@ -4156,8 +4155,11 @@ dbartsSampler <- setRefClass(
           fromAllRows,
           periods,
           response = readsResponse,
-          byMask = !is.null(active) &&
-            (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
+          outBy = rowsOutBy(
+            dataWeights(data),
+            active,
+            length(dataResponse(data))
+          ),
           subjects = units$subjects,
           counted = fallbackCountsRows(
             model,
@@ -4727,8 +4729,11 @@ dbartsSampler <- setRefClass(
         units$numIn,
         fellBack$range,
         fellBack$leaf,
-        byMask = !is.null(dataActive(data)) &&
-          (is.null(dataWeights(data)) || all(dataWeights(data) > 0)),
+        outBy = rowsOutBy(
+          dataWeights(data),
+          dataActive(data),
+          length(dataResponse(data))
+        ),
         subjects = units$subjects,
         counted = fallbackCountsRows(
           model,
