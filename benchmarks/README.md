@@ -260,7 +260,8 @@ without the package, on every one.
     Rscript benchmarks/R/composition-matrix.R --shift=1    # every check at another seed
 
 After a change that moves draws, run a failing check at a few shifts: one that
-passes at most of them met an unlucky draw, one that fails at all is broken.
+passes at most of them met an unlucky draw, one that fails at every one is
+broken.
 
 ## R/forests-blocks-equivalence.R - forests that share one total against blocks()
 

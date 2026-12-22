@@ -2375,9 +2375,12 @@ buildForestOption <- function(v, seed, options, trees = optionTrees) {
     family = if (v == "multinom") "multinomial" else "gaussian",
     control = ctl(seed)
   )
+  drawFromPrior(s)
+  s
+}
+drawFromPrior <- function(s) {
   s$sampleTreesFromPrior()
   s$sampleLeafParametersFromPrior()
-  s
 }
 # the trees of the forest the option is on (every category's on multinomial),
 # as a list of the predictors each splits on, NA at a leaf
@@ -2452,7 +2455,9 @@ for (v in c("gaussian", "bcf", "multinom")) {
         sprintf("forest option %s %s", v, option),
         "S",
         function(s, seed) {
-          shapes <- function(change, times) {
+          # enough forests that some of the trees are sure to be deep ones
+          times <- 20L
+          shapes <- function(change) {
             trees <- lapply(seq_len(times), function(i) {
               change()
               optionForests(s, v)
@@ -2460,15 +2465,15 @@ for (v in c("gaussian", "bcf", "multinom")) {
             recipe$holds(do.call(c, trees), v, times)
           }
           effect(
-            shapes(function() NULL, 1L),
+            shapes(function() drawFromPrior(s)),
             paste0("'", option, "' on the trees the prior draws")
           )
           effect(
-            shapes(function() s$run(0L, 5L), 20L),
+            shapes(function() s$run(0L, 5L)),
             paste0("'", option, "' on the trees the sweeps leave")
           )
           effect(
-            shapes(function() s$growFromRoot(1L), 5L),
+            shapes(function() s$growFromRoot(1L)),
             paste0("'", option, "' on the trees grown from the root")
           )
         },
