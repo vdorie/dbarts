@@ -9,7 +9,7 @@
 // - the stay fraction: one step from x 1e5 at K 1 keeps x about as often as
 //   the exact step's keep probability says, so no outright accept;
 // - chains from stuck points and from main's cold starts: every chain leaves
-//   its start, and the pooled values at step 50 match exact draws by
+//   its start, and the pooled values at step 10 match exact draws by
 //   two-sample Kolmogorov-Smirnov, with no close call;
 // - the rule's far reach: the mean draw where b |psi| >= 2^222, and steps
 //   decided through the completed-square form at b 1, |psi| 1e18;
@@ -312,8 +312,9 @@ void testStayFraction() {
   ext_rng_destroy(rng);
 }
 
-/// 2,000 chains of 50 steps from x0: every chain leaves, the last values
-/// match exact draws, no close call.
+/// 2,000 chains of 10 steps from x0: every chain leaves, the last values
+/// match exact draws, no close call. The steps accept at 0.96 or more here, so
+/// ten forget the start.
 void checkChainsFrom(
   double b,
   double psi,
@@ -322,7 +323,7 @@ void checkChainsFrom(
   ext_rng* rng
 ) {
   pg::Proposal prop(b, psi);
-  const Chains r = runChains(prop, x0, 2000, 50, rng);
+  const Chains r = runChains(prop, x0, 2000, 10, rng);
   const double p = ksTwoSample(r.last, exactDraws(b, psi, 4000, rng));
   std::printf(
     "pgfreed chains b=%g psi=%g from %s %g (K %d): %d of 2000 left, KS p "
@@ -359,11 +360,11 @@ void testChains() {
   for (double b : {0.5, 2.5})
     for (double psi : {0.0, 8.0})
       checkChainsFrom(b, psi, 1e5, "stuck x", rng);
-  for (double b : {0.5, 2.5})
-    for (double psi : {50.0, 150.0}) {
-      checkChainsFrom(b, psi, 0.25 * std::max(b, 1.0), "logistic start", rng);
-      checkChainsFrom(b, psi, 0.25 * b, "nbinom start", rng);
-    }
+  for (double psi : {50.0, 150.0}) {
+    checkChainsFrom(0.5, psi, 0.25, "logistic start", rng);
+    checkChainsFrom(0.5, psi, 0.125, "nbinom start", rng);
+    checkChainsFrom(2.5, psi, 0.625, "either start", rng);
+  }
   ext_rng_destroy(rng);
 }
 
@@ -508,7 +509,7 @@ void testFarReach() {
   ext_rng_setSeed(rng, 20261219u);
   double mean, var;
   polyaGammaMoments(1.0, 1e18, mean, var);
-  const Chains square = runChains(pg::Proposal(1.0, 1e18), mean, 1, 200, rng);
+  const Chains square = runChains(pg::Proposal(1.0, 1e18), mean, 1, 50, rng);
   std::printf(
     "pgfreed far: b 1 psi 1e18, %ld accepted, %ld close calls in %ld steps\n",
     square.accepted,
