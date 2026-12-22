@@ -12,9 +12,12 @@
 # refactors of the current engine.
 #
 # Usage:
-#   Rscript equivalence.R record [out.rds]
+#   Rscript equivalence.R record [out.rds] [--seeds=N]
 #   Rscript equivalence.R compare baseline.rds [--bitwise] [--strict-coverage]
 # Append 'quick' for a fast smoke test (not comparable to full runs).
+# --seeds=N makes record take the first N of the 20 seeds, to hold two builds
+# against each other on one machine (.github/compare-draws.sh). The file is no
+# baseline: compare refuses it, as recorded with different settings.
 # --bitwise makes compare the same-machine bitwise gate: any compared scenario
 # whose draws are not identical fails, however small its |z|, and so does a
 # baseline scenario this run did not produce (below). Without it compare is the
@@ -40,12 +43,23 @@ strictCoverage <- "--strict-coverage" %in% args
 args <- setdiff(args, "--strict-coverage")
 bitwise <- "--bitwise" %in% args
 args <- setdiff(args, "--bitwise")
+seedsArg <- grep("^--seeds=", args, value = TRUE)
+args <- setdiff(args, seedsArg)
 mode <- if (length(args) >= 1L) args[[1L]] else "record"
 if (bitwise && mode != "compare") {
   stop("--bitwise applies to compare only")
 }
+if (length(seedsArg) > 0L && mode != "record") {
+  stop("--seeds applies to record only")
+}
 
-n.seeds <- if (quick) 3L else 20L
+n.seeds <- if (length(seedsArg) > 0L) {
+  as.integer(sub("--seeds=", "", seedsArg, fixed = TRUE))
+} else if (quick) {
+  3L
+} else {
+  20L
+}
 ndpost <- if (quick) 250L else 1000L
 nskip <- if (quick) 100L else 500L
 ntree <- if (quick) 50L else 200L
