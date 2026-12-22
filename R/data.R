@@ -175,15 +175,16 @@ applyNaActionToXY <- function(na.action, y, x, weights = NULL, offset = NULL) {
 ## in there routes it through applyNaActionToXY exactly as a single-column
 ## response's own NA would: a count-matrix row is missing when any of its
 ## cells is NA (resolveMultinomialCounts marks a missing label the same way).
-multinomialResponseNA <- function(counts, y) {
+## 'counts' holds the 'n' rows as handed over and 'y' those 'rows' selects, the
+## positions 'subset' gave.
+multinomialResponseNA <- function(counts, y, rows, n) {
   # a vector is not a count matrix: left for validateMultinomialCounts to
   # refuse by name, as a row-count mismatch is
-  if (
-    is.null(counts) || length(dim(counts)) != 2L || NROW(counts) != length(y)
-  ) {
+  if (is.null(counts) || length(dim(counts)) != 2L || NROW(counts) != n) {
     return(y)
   }
-  ifelse(rowSums(is.na(counts)) > 0L, NA_real_, y)
+  missingRow <- rowSums(is.na(counts)) > 0L
+  ifelse(missingRow[rows], NA_real_, y)
 }
 
 ## applyNaActionToXY's record names its rows by position in a synthetic
@@ -4547,7 +4548,7 @@ dbartsData <- function(
     # rowsWithMissingPredictors looks
     naResult <- applyNaActionToXY(
       na.action,
-      multinomialResponseNA(counts, y),
+      multinomialResponseNA(counts, y, countsSubset, countsRows),
       x,
       weights,
       offset
@@ -4675,7 +4676,7 @@ dbartsData <- function(
     # branch's attribute-preserving one
     naResult <- applyNaActionToXY(
       na.action,
-      multinomialResponseNA(counts, y),
+      multinomialResponseNA(counts, y, countsSubset, countsRows),
       x,
       weights,
       offset
