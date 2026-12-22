@@ -1431,17 +1431,74 @@ bart <- function(
   if (family == "auto") {
     dataMissing <- missing(data)
     autoData <- if (dataMissing) NULL else data
+    # the response is judged on the rows 'subset' keeps. Where that takes the
+    # subset's value it is read here, once, and handed on to every later
+    # reader, so that one which draws its rows is one draw
+    autoSubset <- NULL
+    writtenSubset <- matchedCall$subset
+    if (
+      !is.null(writtenSubset) &&
+        !inherits(formula, "dbartsData") &&
+        responseJudgedByRows(
+          autoRawResponse(formula, autoData, dataMissing, callingEnv)
+        )
+    ) {
+      if (is.formula(formula)) {
+        matchedCall <- recoverForwardedColumns(
+          matchedCall,
+          autoData,
+          environment(formula),
+          callingEnv
+        )
+        unread <- matchedCall$subset
+        read <- readSubsetOnce(
+          matchedCall,
+          unread,
+          autoData,
+          environment(formula)
+        )
+        # one that cannot be read is left for the model frame to refuse
+        if (!identical(read$subset, unread)) {
+          autoSubset <- eval(read$subset)
+          matchedCall <- handOn(
+            read,
+            list(subset = autoSubset),
+            list(subset = writtenSubset)
+          )
+        }
+      } else {
+        autoSubset <- subset
+        matchedCall <- handOn(
+          matchedCall,
+          list(subset = autoSubset),
+          list(subset = writtenSubset)
+        )
+      }
+    }
     autoCounts <- detectAutoCounts(
       formula,
       autoData,
       dataMissing,
-      callingEnv
+      callingEnv,
+      autoSubset
     )
     autoMultinomial <- if (is.null(autoCounts)) {
-      detectAutoMultinomial(formula, autoData, dataMissing, callingEnv)
+      detectAutoMultinomial(
+        formula,
+        autoData,
+        dataMissing,
+        callingEnv,
+        autoSubset
+      )
     }
     autoOrdinal <- if (is.null(autoCounts) && is.null(autoMultinomial)) {
-      detectAutoOrdinal(formula, autoData, dataMissing, callingEnv)
+      detectAutoOrdinal(
+        formula,
+        autoData,
+        dataMissing,
+        callingEnv,
+        autoSubset
+      )
     }
     if (!is.null(autoCounts)) {
       family <- "multinomial"
@@ -1932,7 +1989,8 @@ bart <- function(
       # a row with any missing cell is a missing response, routed through
       # na.action downstream (as an ordinary response is) rather than
       # refused here; only the complete rows are checked for content
-      observed <- y[rowSums(is.na(y)) == 0L, , drop = FALSE]
+      kept <- if (is.null(responseRows)) y else y[responseRows, , drop = FALSE]
+      observed <- kept[rowSums(is.na(kept)) == 0L, , drop = FALSE]
       if (any(observed < 0)) {
         stop("family = \"multinomial\" count response must be non-negative")
       }
@@ -1990,7 +2048,7 @@ bart <- function(
       ))
     }
     if (is.character(y)) {
-      y <- factor(y)
+      y <- factor(textOfKeptRows(y, responseRows))
     }
     if (!is.factor(y)) {
       stop(multinomialResponseMessage)
@@ -2584,7 +2642,16 @@ refuseResponseFreeFormula <- function(formula, caller) {
   invisible(NULL)
 }
 
-autoRawResponse <- function(formula, data, dataIsMissing, callingEnv) {
+# With 'subset', the value the fit's rows are cut by, a response whose kind
+# the rows left out could change (text, or a matrix that may hold counts) is
+# cut before it is judged.
+autoRawResponse <- function(
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset = NULL
+) {
   response <- if (is.formula(formula)) {
     if (length(formula) != 3L || dataIsMissing || is.null(data)) {
       return(NULL)
@@ -2603,11 +2670,45 @@ autoRawResponse <- function(formula, data, dataIsMissing, callingEnv) {
   } else {
     readResponseFrame(data)
   }
-  response
+  if (is.null(subset) || !responseJudgedByRows(response)) {
+    return(response)
+  }
+  rows <- keptRows(
+    subset,
+    NROW(response),
+    if (is.formula(formula) && is.data.frame(data)) rownames(data)
+  )
+  if (is.null(rows)) {
+    response
+  } else if (is.matrix(response)) {
+    response[rows, , drop = FALSE]
+  } else {
+    response[rows]
+  }
 }
 
-detectAutoResponse <- function(formula, data, dataIsMissing, callingEnv) {
-  response <- autoRawResponse(formula, data, dataIsMissing, callingEnv)
+# Whether family = "auto" could judge the rows 'subset' keeps differently from
+# all of them: text declares no categories, and a matrix is read by its values.
+# A factor keeps its levels, and a Surv is a survival response on any rows.
+responseJudgedByRows <- function(response) {
+  (is.character(response) || is.matrix(response)) &&
+    !inherits(response, "Surv")
+}
+
+detectAutoResponse <- function(
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset = NULL
+) {
+  response <- autoRawResponse(
+    formula,
+    data,
+    dataIsMissing,
+    callingEnv,
+    subset
+  )
   if (is.null(response)) {
     return(NULL)
   }
@@ -2620,12 +2721,24 @@ detectAutoResponse <- function(formula, data, dataIsMissing, callingEnv) {
 # so only the complete rows are checked. A pre-built dbartsData holds no raw
 # response to read; it recorded the counts when it was built, checked then.
 # Returns list(K) or NULL.
-detectAutoCounts <- function(formula, data, dataIsMissing, callingEnv) {
+detectAutoCounts <- function(
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset = NULL
+) {
   if (inherits(formula, "dbartsData")) {
     counts <- dataCounts(formula)
     return(if (!is.null(counts) && ncol(counts) >= 3L) list(K = ncol(counts)))
   }
-  response <- autoRawResponse(formula, data, dataIsMissing, callingEnv)
+  response <- autoRawResponse(
+    formula,
+    data,
+    dataIsMissing,
+    callingEnv,
+    subset
+  )
   if (isAutoCountMatrix(response)) list(K = ncol(response)) else NULL
 }
 
@@ -2633,7 +2746,13 @@ detectAutoCounts <- function(formula, data, dataIsMissing, callingEnv) {
 # pre-built dbartsData recorded the response's type and level count when it
 # was built, as it does for detectAutoOrdinal below; one that carries counts
 # holds no labels and is detectAutoCounts'.
-detectAutoMultinomial <- function(formula, data, dataIsMissing, callingEnv) {
+detectAutoMultinomial <- function(
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset = NULL
+) {
   info <- if (inherits(formula, "dbartsData")) {
     if (is.null(dataCounts(formula))) {
       list(
@@ -2642,7 +2761,7 @@ detectAutoMultinomial <- function(formula, data, dataIsMissing, callingEnv) {
       )
     }
   } else {
-    detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+    detectAutoResponse(formula, data, dataIsMissing, callingEnv, subset)
   }
   if (
     !is.null(info) &&
@@ -2660,7 +2779,13 @@ detectAutoMultinomial <- function(formula, data, dataIsMissing, callingEnv) {
 # response selects family = "ordinal". Only is.ordered() responses match,
 # so ordinal and unordered multinomial never
 # overlap; everything else stays on the standard path.
-detectAutoOrdinal <- function(formula, data, dataIsMissing, callingEnv) {
+detectAutoOrdinal <- function(
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset = NULL
+) {
   # a pre-built dbartsData holds no raw response to classify; it recorded the
   # response's type and level count when it was built
   info <- if (inherits(formula, "dbartsData")) {
@@ -2669,7 +2794,7 @@ detectAutoOrdinal <- function(formula, data, dataIsMissing, callingEnv) {
       n.levels = formula@response.n.levels
     )
   } else {
-    detectAutoResponse(formula, data, dataIsMissing, callingEnv)
+    detectAutoResponse(formula, data, dataIsMissing, callingEnv, subset)
   }
   if (
     !is.null(info) &&

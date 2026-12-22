@@ -887,11 +887,7 @@ resolveSamplerSpec <- function(
     # the response is already the trials. Two columns took a flat offset, which
     # might have been a binomial's
     predictors <- dataPredictors(data)
-    if (
-      inherits(predictors, "dgCMatrix") ||
-        (inherits(predictors, "dbartsMixedMatrix") &&
-          !is.null(predictors$sparse))
-    ) {
+    if (hasSparsePredictors(predictors)) {
       stop(
         "family = \"multinomial\" does not take a sparse design matrix; ",
         "give a dense matrix or a data frame with dense columns",
