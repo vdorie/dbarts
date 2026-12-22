@@ -2321,14 +2321,14 @@ tan, sinh, cosh and tanh are Microsoft's, and passed. The largest arguments, by 
 - tan and cos in the closed forms at W < 0: at most pi/2 - 2^-11, by their guard; sin and cos in the small complex
   expm1: at most 1/2, by its branch. Neither is near the limit.
 - cos and sin of Im w and 2 Im w, in the complex exponential and the cell bound: they grow with the largest y an
-  evaluation takes, at least x^(-1/2), as x falls. Measured at |psi| 0, they pass 2^16 below an x/b that falls with
-  the shape: 5.6e-8 at b = 1, 3.4e-9 at 193, 9e-10 at 1e6.
+  evaluation takes, at least x^(-1/2), as x falls. Measured at |psi| 0, they first pass 2^16 at 6e-8 of the shape at
+  shape 1, falling to about 3.7e-9 from shape 64 up (the same at 193 and 1e6).
 - the node's phase Im E: at most about 14 up to x = 25 b in the target and 2.5 b in the proposal, by measurement; past
   the saddle's cap, x about 320 b, it grows with x, to 2e4 at x = 2,500 b.
 
 A row's x is its last latent, and nothing bounds it: `setState` takes any positive one, and a latent drawn at |psi| p is
-about b / (2p), so one drawn at |psi| above about 1e7 at shapes near 1, and 1.5e8 at 193, is small enough. So the
-arguments are not bounded where the library is accurate, and the evaluator no longer calls sin or cos past 2^16
+about b / (2p), so one drawn at |psi| above about 1e7 at shapes near 1, and 1.4e8 from shape 64 up, is small enough. So
+the arguments are not bounded where the library is accurate, and the evaluator no longer calls sin or cos past 2^16
 ([`kTrigLimit`](../../src/bartcore/pgdensity.hpp)): the exponential's ball is then the disk about 0 that holds every
 value of that modulus, and a cell's bound leaves cos^2 out. The proof note's (A2s) is stated up to that limit. Where the
 limit is passed at a small x the exponential enters times 1 / (1 + e^(2 w_0)), 0 in a double there. No draw should move
@@ -2352,11 +2352,13 @@ Logs in scratch/apx-win-trig/logs/.
 
 The review of that commit led to a batch of tests, with no change to the evaluator. The references for sin and cos take
 the doubles nearest their last four zeros below 2^16, where the x87 error reaches the result whole. testTrigLimit gains
-a cell with the limit inside it, a phase that is not a number and the charge on the disk's radius. tests/cpp takes 156
-CPU seconds on arm64, not about 680, with every mutant the cut tests existed for still failing: past 128 terms the step
-floor takes log q's level 2 alone, log f's level 2 in the far left tail runs at one point, and the step's chains run 10
-steps. Of the 156, 47 are the q pins, the proof's own references, which are not cut. exact-gates-weekly.yaml runs the
-tests that run only at home.
+a cell with the limit inside it, a phase that is not a number and the charge on the disk's radius. tests/cpp takes 158
+CPU seconds on arm64, not about 680, and every mutant of the earlier reviews that the cut tests caught still fails: past
+128 terms the step floor takes log q's level 2 alone, log f's level 2 at 1e-4 of the mean runs at two shapes and tilts,
+not twenty, and the step's chains run 10 steps. Of the 158, 48 are the q pins, the proof's own references, which are not
+cut. Two faults the longer tests caught now pass, neither able to change a fit: a cache entry dropped after 2,000 moves,
+which costs time, and a cap on nodes times terms that only a shape past any fit's meets. exact-gates-weekly.yaml runs
+the tests that run only at home.
 
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
