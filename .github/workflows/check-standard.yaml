@@ -152,6 +152,26 @@ jobs:
           build_args: 'c("--no-manual","--no-build-vignettes")'
           args: 'c("--no-manual","--ignore-vignettes")'
 
+      # R CMD check keeps the tests' output in a file when they pass, and shows
+      # only its last lines when they fail. tests/tinytest.R writes the table
+      # there once every test file has run. This step never fails the job.
+      - name: Seconds per test file
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          out=$(find check -name 'tinytest.Rout*' 2>/dev/null | head -n 1) || true
+          if [ -z "$out" ]; then
+            echo "no tinytest.Rout under check/: the tests did not run"
+            exit 0
+          fi
+          awk '
+            { sub(/\r$/, "") }
+            /^seconds per test file:$/ { table = 1; print; next }
+            table && !/^ *[0-9.]+  test/ { exit }
+            table { print }
+            END { if (!table) print "no table in " FILENAME ": the tests stopped early" }
+          ' "$out" || true
+
   # Native arm64 validation of the NEON config: compile the
   # _neon kernels under Rtools-aarch64 and prove scalar-vs-NEON bitwise
   # agreement. Scoped to install + the SIMD test rather than a full check:
