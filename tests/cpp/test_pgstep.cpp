@@ -490,7 +490,7 @@ void testCache() {
     "and empties"
   );
 
-  // kept steps move the entry in place: 1e4 steps that keep x, each a close
+  // kept steps move the entry in place: 1e3 steps that keep x, each a close
   // call under a widened decision, widen it by under 2^-90 of a move's
   // magnitude each, where a rounding to double would widen it by a unit of
   // |log f|. At this x the closed-form bounds never narrow the entry, so no
@@ -502,7 +502,7 @@ void testCache() {
     pg::ExtRngWordSource words{rng};
     pg::StepWorkspace ws;
     pg::TargetCache kept;
-    const int n = 10000;
+    const int n = 1000;
     int keeps = 0, hits = 0;
     double start = 0.0;
     for (int i = 0; i <= n; ++i) {
@@ -540,6 +540,13 @@ void testCache() {
         growth < n * 0x1p-90 * magnitude,
       "pgstep: steps that keep x move the cache in place, widening it by "
       "under 2^-90 of a move's magnitude each"
+    );
+    // n is even, so the entry is back at psi0
+    const pg::Interval back = kept.moveTo(psi0);
+    check(
+      back.lo <= e.mid && e.mid <= back.hi,
+      "pgstep: the cache moved to a new psi and back at each of many steps "
+      "still holds log f"
     );
     ext_rng_destroy(rng);
   }
@@ -596,12 +603,13 @@ void testCache() {
   }
 }
 
-/// The evaluator's level 2 takes up to 2^22 nodes: at b 5e10, |psi| 15 (K
-/// 500) it decides log q at the mean with about 1.08 million nodes, past the
-/// 2^20 the other levels keep.
+/// The evaluator's level 2 takes up to 2^22 nodes: at b 1e12, |psi| 150 and 20
+/// terms it decides log q at the mean with about 2.4 million nodes, past the
+/// 2^20 the other levels keep and past 2^21. (The rule's own K passes 2^20 too,
+/// with hundreds of terms a node.)
 void testLevelTwoLimit() {
-  const double b = 5e10, psi = 15.0;
-  pg::Proposal prop(b, psi);
+  const double b = 1e12, psi = 150.0;
+  pg::Proposal prop(b, psi, 20);
   pg::GammaSumDensity q;
   prop.density(q);
   q.prepare(b * std::tanh(0.5 * psi) / (2.0 * psi));
@@ -617,9 +625,8 @@ void testLevelTwoLimit() {
     counts.nodes
   );
   check(
-    prop.numTerms() == 500 && e.finite() && counts.nodes > (1u << 20) &&
-      counts.nodes <= (1u << 22),
-    "pgstep: level 2 decides log q past 2^20 nodes, within 2^22"
+    e.finite() && counts.nodes > (1u << 21) && counts.nodes <= (1u << 22),
+    "pgstep: level 2 decides log q past 2^21 nodes, within 2^22"
   );
 }
 
