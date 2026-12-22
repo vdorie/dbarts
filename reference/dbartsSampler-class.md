@@ -1616,11 +1616,18 @@ Route changes through the `set*` methods instead.
   rows it keeps, `(basis.<label>)`, a forest's basis and
   `(forest.weights.<label>)`, a forest's weight, each forest under its
   label (`model.response`, `model.weights` and `model.offset` read it).
-  `attr(sampler$data@x, "term.labels")` and `"factor.levels"` name the
-  predictors and a factor's levels. Replace with `setData`, or a piece
-  at a time with the other `set*` methods; writing the field
-  (`sampler$data <- newData`) stops and names `setData`, as such a write
-  would change the R-side copy and not the sampler.
+  `attr(sampler$data@x, "term.labels")` names the predictors. In the
+  model frame a factor keeps its levels. A character column stays
+  character when the predictors come from a formula, and is a factor
+  when they come from a data frame given as `x`. With
+  `factors = "indicators"` both become numbers. A column with three or
+  more values present is a matrix with one column named for each. A
+  column with two is a single numeric column named for the second (`f.b`
+  for a column `f` holding `a` and `b`). A column with one value is left
+  out. Replace with `setData`, or a piece at a time with the other
+  `set*` methods; writing the field (`sampler$data <- newData`) stops
+  and names `setData`, as such a write would change the R-side copy and
+  not the sampler.
 
 - `state`:
 
