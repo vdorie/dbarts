@@ -5379,6 +5379,17 @@ Calls:
 2. [Orchestrator] Small against large data goes into the design of the number-of-trees study, not a question of its own. No alternative was recorded.
 Record: scratch/evaluation-playground/. Marked: blank. See also: [dec-B635], [dec-B1011]. [dec-A643]
 
+**The same prior predictive draw under dart() on a slow machine and a fast one: the calls made**
+On main as of this landing. `samplePriorPredictive()` sized its engine calls by elapsed time, and a call that kept nothing still drew other numbers, so one seed could give different draws.
+Calls that change what a user gets:
+1. [Builder] Under `dart()` the split weights and the trees are drawn first, and k and the family's hyperparameters once they are kept, so a seeded draw differs from an earlier development build's; the distribution is the same. The alternatives were to draw the hyperparameters first, which needs state held between calls, and calls of a fixed size, which lose the bound on the wait for an interrupt.
+2. [Builder] There is no NEWS entry, no release having the fault, and the help page is unchanged, its promise about `set.seed()` now holding. No alternative was recorded.
+Internal:
+3. [Builder] A call that keeps nothing leaves every tree a single leaf. The alternative was the old one, a forest drawn tree by tree and thrown away.
+4. [Orchestrator] The review passed the change with low findings only, and none of the full gates was run again after they were fixed. The alternative was another round.
+5. [Reviewer] The landed plan gets a one-line note at its end. The alternative was to rewrite its account of the old way.
+Record: scratch/prior-predictive-clock/; scratch/prior-predictive-clock-review/. Marked: blank. See also: [dec-B608], [dec-B631], [dec-A269]. [dec-A644]
+
 **No Mac job on a pull request: the calls made building it and in its review**
 Pull request 130. Builds dec-B1013, which rules on none of these. The script's change, .claude/scripts/land-pr.mjs, is not installed yet.
 No call here changes what a user of the package gets; all are internal:

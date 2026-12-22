@@ -438,3 +438,5 @@ not this slice's. The calls not put to the maintainer are dec-A269.
   paragraph, the value's shapes.
 - man/dbartsSampler-class.Rd: the see-also line names the hyperparameter draws; the "MEAN-forest entries
   by contract" passage still holds, the new entry being separate and bridge-only.
+
+Later change (2026-12-22, dec-A644): an engine call that holds nothing no longer draws a fallback forest on exhaustion, nor "has also drawn k" and the family's hyperparameters; it leaves bare roots, and the call that holds a joint draw then draws the rest.

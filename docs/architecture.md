@@ -331,9 +331,9 @@ calls - draws k, the family's hyperparameters and, under DART, the split
 weights with every tree, the whole redrawn, weights included, while any tree
 is refused. That joint draw is made first, in calls of a bounded number of
 attempts, and a call that accepts none draws nothing else, so the draws do not
-depend on how the attempts are divided into calls. The weights' prior the sampler runs is the stated Dirichlet times
-the probability that every tree is held, which a redraw of one tree at fixed
-weights would leave out.
+depend on how the attempts are divided into calls. The weights' prior the
+sampler runs is the stated Dirichlet times the probability that every tree is
+held, which a redraw of one tree at fixed weights would leave out.
 
 Rules themselves are typed by column: ordinal rules compare a code against a
 threshold, categorical rules test a bit of a direction mask. Masks up to 63

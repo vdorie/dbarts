@@ -7428,9 +7428,9 @@ static SEXP drawHyperparametersFromPrior(BartcoreHolder& holder,
 // negative-binomial shape and the ordinal cutpoints in force, each NULL where
 // the sampler has none. A call whose joint draws are all refused draws nothing
 // else, so repeating it until one is held gives the same draw at every
-// maxForestAttemptsExpr above 0. A call that made a joint draw polls for an interrupt
-// once the draw is done, the sampler then holding every tree it carries and
-// no C++ object left in this frame, and raises it there.
+// maxForestAttemptsExpr above 0. A call that made a joint draw polls for an
+// interrupt once the draw is done, the sampler then holding every tree it
+// carries and no C++ object left in this frame, and raises it there.
 SEXP bartcore_sampleHyperparametersFromPrior(SEXP ptrExpr,
                                              SEXP maxForestAttemptsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));

@@ -3950,7 +3950,11 @@ public:
   ///   its trees. Zero attempts leaves the weights and the trees as they are.
   ///
   /// The joint draw comes first, and the rest is drawn only once it is
-  /// accepted: nothing else drawn here bears on the acceptance. After
+  /// accepted, so nothing else drawn here may bear on the acceptance. Only
+  /// the monotone "joint" cone test reads any of it, the forest's k, which
+  /// scales every leaf it compares by the same factor and so cannot change
+  /// their order; and a model of that prior with a drawn k is refused where
+  /// it is built. After
   /// \p maxForestAttempts refused draws forestsDrawn is false, every tree is a
   /// bare root at 0 under the last weights, a state the sampler holds but not
   /// that prior's draw, and k and the response's hyperparameters are as they

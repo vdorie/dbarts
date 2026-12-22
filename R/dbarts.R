@@ -2852,13 +2852,13 @@ formatPriorPredictiveSeconds <- function(seconds) {
 # calls of a bounded count, sized to about a tenth of a second, and polls for
 # an interrupt after each, so every call leaves the sampler in a state it
 # holds. A call that accepts nothing draws nothing but its attempts, so the
-# sizes, which follow the clock, do not move the draws. Once a second (scaled with the threshold) has gone into the
-# attempts, each call projects the whole: the time so far times n.samples
-# over the samples accepted, or with none accepted yet, the time so far times
-# n.samples as a lower bound. The first projection over
-# priorPredictiveWarnSeconds() warns, once, printed when raised so that it
-# arrives while the draw runs. Returns list(fits, variances, hyperparameters),
-# one entry a sample.
+# sizes, which follow the clock, do not move the draws. Once a second (scaled
+# with the threshold) has gone into the attempts, each call projects the whole:
+# the time so far times n.samples over the samples accepted, or with none
+# accepted yet, the time so far times n.samples as a lower bound. The first
+# projection over priorPredictiveWarnSeconds() warns, once, printed when raised
+# so that it arrives while the draw runs. Returns list(fits, variances,
+# hyperparameters), one entry a sample.
 drawPriorForests <- function(
   draw,
   xt,

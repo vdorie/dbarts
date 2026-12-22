@@ -561,8 +561,9 @@ struct MovedData {
 template <typename L>
 std::unique_ptr<Sampler<L>> makeHarnessSampler(
   const HarnessData& data, SamplerOptions options, ext_rng** rng,
-  ResponseFamily family = ResponseFamily::gaussian) {
-  options.numTrees = 4;
+  ResponseFamily family = ResponseFamily::gaussian,
+  std::size_t numTrees = 4) {
+  options.numTrees = numTrees;
   const double* y =
     family == ResponseFamily::gaussian ? data.y.data() : data.yBinary.data();
   return std::make_unique<Sampler<L>>(
@@ -633,6 +634,31 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                               }),
            "allocation failure in a DART joint prior draw, " + leaf +
              " leaf, budget " + std::to_string(budget));
+  // over enough trees that the first joint draw is refused part way through
+  // the forest, so a failure early in the second finds the refused tree out
+  // of flight, where only the refusal's own reset has made it a chain state
+  auto makeManyTrees = [&]() {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, seed);
+    rngs.push_back(rng);
+    return makeHarnessSampler<L>(data, dartOptions, &rngs.back(),
+                                 ResponseFamily::gaussian, 100);
+  };
+  SamplerStateData manyGrown;
+  {
+    auto many = makeManyTrees();
+    many->run(5, 0, none);
+    many->getState(manyGrown);
+    check(!many->sampleHyperparametersFromPrior(1).forestsDrawn,
+          ("DART joint prior draw, " + leaf +
+           " leaf: many trees refuse the first draw").c_str());
+  }
+  report(failEachAllocation(makeManyTrees, manyGrown,
+                            [](Sampler<L>& s) {
+                              (void) s.sampleHyperparametersFromPrior(2);
+                            }),
+         "allocation failure in a DART joint prior draw after a refused one, " +
+           leaf + " leaf");
   report(failEachAllocation(make, stumps,
                             [&](Sampler<L>& s) { s.setState(grown, nullptr); }),
          "allocation failure in a state install, " + leaf + " leaf");
