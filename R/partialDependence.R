@@ -69,7 +69,9 @@ pdbart.samplerFamily <- function(sampler) {
 }
 
 # The family a data call would fit, read before fitting: the caller's own,
-# or under "auto" the one bart resolves from the response.
+# or under "auto" the one bart resolves from the response, judged on the rows
+# 'subset' keeps. Returns it with the call, which carries a 'subset' read for
+# the judgment to the fit.
 pdbart.dataFamily <- function(call, object, getData, callingEnv, caller) {
   token <- resolveFamily(
     call$family,
@@ -78,26 +80,38 @@ pdbart.dataFamily <- function(call, object, getData, callingEnv, caller) {
     callingEnv
   )@token
   if (token != "auto") {
-    return(token)
+    return(list(family = token, call = call))
   }
   data <- getData()
   dataMissing <- is.null(data)
   data <- if (dataMissing) NULL else data[[1L]]
   response <- autoRawResponse(object, data, dataMissing, callingEnv)
   if (inherits(response, "Surv")) {
-    "aft"
-  } else if (
-    !is.null(detectAutoCounts(object, data, dataMissing, callingEnv)) ||
-      !is.null(detectAutoMultinomial(object, data, dataMissing, callingEnv))
-  ) {
+    return(list(family = "aft", call = call))
+  }
+  read <- readAutoSubset(
+    call,
+    object,
+    data,
+    dataMissing,
+    callingEnv,
+    eval(call$subset, callingEnv)
+  )
+  # the fit refuses a subset that cannot be read, and in its own words
+  if (read$unread) {
+    return(list(family = token, call = call))
+  }
+  judged <- function(detect) {
+    !is.null(detect(object, data, dataMissing, callingEnv, read$subset))
+  }
+  family <- if (judged(detectAutoCounts) || judged(detectAutoMultinomial)) {
     "multinomial"
-  } else if (
-    !is.null(detectAutoOrdinal(object, data, dataMissing, callingEnv))
-  ) {
+  } else if (judged(detectAutoOrdinal)) {
     "ordinal"
   } else {
     token
   }
+  list(family = family, call = read$call)
 }
 
 pdbart.flag <- function(value, name) {
@@ -156,7 +170,15 @@ pdbart.fitData <- function(
     TRUE
   }
   data <- getData()
-  family <- pdbart.dataFamily(call, object, function() data, callingEnv, caller)
+  judged <- pdbart.dataFamily(
+    call,
+    object,
+    function() data,
+    callingEnv,
+    caller
+  )
+  family <- judged$family
+  call <- judged$call
   pdbart.refuseFamily(family, caller)
   type <- pdbart.checkFamilyType(type, family, caller)
   if (

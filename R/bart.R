@@ -1431,50 +1431,18 @@ bart <- function(
   if (family == "auto") {
     dataMissing <- missing(data)
     autoData <- if (dataMissing) NULL else data
-    # the response is judged on the rows 'subset' keeps. Where that takes the
-    # subset's value it is read here, once, and handed on to every later
-    # reader, so that one which draws its rows is one draw
-    autoSubset <- NULL
-    writtenSubset <- matchedCall$subset
-    if (
-      !is.null(writtenSubset) &&
-        !inherits(formula, "dbartsData") &&
-        responseJudgedByRows(
-          autoRawResponse(formula, autoData, dataMissing, callingEnv)
-        )
-    ) {
-      if (is.formula(formula)) {
-        matchedCall <- recoverForwardedColumns(
-          matchedCall,
-          autoData,
-          environment(formula),
-          callingEnv
-        )
-        unread <- matchedCall$subset
-        read <- readSubsetOnce(
-          matchedCall,
-          unread,
-          autoData,
-          environment(formula)
-        )
-        # one that cannot be read is left for the model frame to refuse
-        if (!identical(read$subset, unread)) {
-          autoSubset <- eval(read$subset)
-          matchedCall <- handOn(
-            read,
-            list(subset = autoSubset),
-            list(subset = writtenSubset)
-          )
-        }
-      } else {
-        autoSubset <- subset
-        matchedCall <- handOn(
-          matchedCall,
-          list(subset = autoSubset),
-          list(subset = writtenSubset)
-        )
-      }
-    }
+    # the response is judged on the rows 'subset' keeps; a subset read for that
+    # is handed on to every later reader
+    read <- readAutoSubset(
+      matchedCall,
+      formula,
+      autoData,
+      dataMissing,
+      callingEnv,
+      subset
+    )
+    matchedCall <- read$call
+    autoSubset <- read$subset
     autoCounts <- detectAutoCounts(
       formula,
       autoData,
@@ -2685,6 +2653,59 @@ autoRawResponse <- function(
   } else {
     response[rows]
   }
+}
+
+# 'subset' for a family = "auto" judgment that takes its value: read here,
+# once, and handed on in the returned call, so that one which draws its rows
+# is judged and fitted on one draw. 'subset' is the value as the matrix
+# interface reads it, forced only there. The returned 'subset' is NULL where
+# the judgment needs none; 'unread' is TRUE for a formula's subset that cannot
+# be read, which the fit is left to refuse.
+readAutoSubset <- function(
+  matchedCall,
+  formula,
+  data,
+  dataIsMissing,
+  callingEnv,
+  subset
+) {
+  result <- list(call = matchedCall, subset = NULL, unread = FALSE)
+  # what the caller wrote, which a call already handed on records
+  written <- writtenCall(matchedCall)$subset
+  if (
+    is.null(written) ||
+      inherits(formula, "dbartsData") ||
+      !responseJudgedByRows(
+        autoRawResponse(formula, data, dataIsMissing, callingEnv)
+      )
+  ) {
+    return(result)
+  }
+  if (is.formula(formula)) {
+    matchedCall <- recoverForwardedColumns(
+      matchedCall,
+      data,
+      environment(formula),
+      callingEnv
+    )
+    asWritten <- matchedCall$subset
+    read <- readSubsetOnce(matchedCall, asWritten, data, environment(formula))
+    if (identical(read$subset, asWritten)) {
+      result$unread <- TRUE
+      return(result)
+    }
+    value <- eval(read$subset)
+    matchedCall <- read
+  } else {
+    value <- subset
+  }
+  result$call <- handOn(
+    matchedCall,
+    list(subset = value),
+    list(subset = written)
+  )
+  result$subset <- value
+  result
 }
 
 # Whether family = "auto" could judge the rows 'subset' keeps differently from
