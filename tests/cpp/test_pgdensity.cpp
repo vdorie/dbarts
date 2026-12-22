@@ -17,6 +17,7 @@
 // - the K rule's K at every cell of the K table, and r_1 below d_1;
 // - the double-double gate: each of the five functions within its stated
 //   relative error bound (all at most 2^-100) over its range;
+// - level 0's node count at an ordinary point, ahead of the pins it would slow;
 // - the reach: log f and log q decided far into both tails past the pins;
 // - the uniform's thresholds under the worst library, the non-finite rules,
 //   and the pieces' bounds where the pins cannot reach (small operands, point
@@ -175,6 +176,23 @@ void testFPins(std::vector<double>& radF, std::vector<double>& midF) {
   checkFPins(kFPins, countOf(kFPins), "f pins", radF, midF);
 }
 
+/// The nodes level 0 takes for log q at an ordinary point: 16. A range or step
+/// gone wrong takes thousands, and would take testQPins and testFloor hours.
+/// Returns whether the count is ordinary.
+bool testQNodes() {
+  const double b = 64.0, psi = 150.0;
+  pg::Proposal prop(b, psi);
+  pg::GammaSumDensity q;
+  prop.density(q);
+  q.prepare(b * std::tanh(0.5 * psi) / (2.0 * psi));  // the mean
+  pg::EvalCounts counts;
+  const pg::Enclosure e = pg::logDensity(q, 0, &counts);
+  printf("pgdensity q nodes: %zu at b %g psi %g level 0\n", counts.nodes, b, psi);
+  const bool ordinary = e.finite() && counts.nodes <= 64;
+  check(ordinary, "pgdensity: level 0 decides log q at an ordinary point in at most 64 nodes");
+  return ordinary;
+}
+
 void testQPins() {
   int failed = 0, undecided = 0, rates = 0;
   double worstRatio = 0.0, worstVsArb = 0.0, maxRad = 0.0, worstAB = 0.0;
@@ -246,9 +264,9 @@ void testResidual() {
 /// The step floor per (b, psi) of pins[0, n), grouped by consecutive equal
 /// (b, psi), from the largest radii and midpoints of log f over the group (as
 /// checkFPins stored them) and of log q at the same points; prints each and
-/// returns the largest. Past 128 terms log q takes level 2 alone, the level the
-/// step tries first at these shapes: levels 0 and 1 cost up to 140 times as
-/// much there, and testQPins holds them against references.
+/// returns the largest. Past 128 terms log q takes level 2 alone, whose radius is
+/// no smaller than the three levels' together: levels 0 and 1 cost up to 140
+/// times as much there, and testQPins holds them against references.
 double pinFloors(const FPin* pins, std::size_t n, const std::vector<double>& radF,
                  const std::vector<double>& midF, int& undecided) {
   double worst = 0.0;
@@ -381,7 +399,8 @@ void testDoubleDouble() {
 /// Past the pins: log f and log q decided far into both tails, where the
 /// proposal's draws at small b reach (no reference; finite and decided). Every
 /// level runs, but at 1e-4 of the mean log f's level 2, which takes up to 15
-/// seconds a point there, runs at one (b, psi) only.
+/// seconds a point there, runs at two (b, psi) only: one with the older forms
+/// and one with the second-order ones.
 void testReach() {
   int undecided = 0, n = 0;
   for (double b : {0.2, 1.0, 16.0, 1e3, 1e5}) {
@@ -399,7 +418,7 @@ void testReach() {
       for (double x : {mean * 1e-6, slow, mean * 1e-2, mean + 20.0 * sd, mean + 40.0 * sd}) {
         f.prepare(x);
         q.prepare(x);
-        const bool lastLevel = x != slow || (b == 1.0 && psi == 8.0);
+        const bool lastLevel = x != slow || (b == 1.0 && psi == 8.0) || (b == 1e5 && psi == 0.0);
         pg::Enclosure ef = pg::logDensityThrough(f, pg::kNumLevels - (lastLevel ? 1 : 2));
         pg::Enclosure eq = pg::logDensityThrough(q, pg::kNumLevels - 1);
         n += 2;
@@ -1151,6 +1170,7 @@ void runPgdensityTests() {
   testKTable();
   testFirstRate();
   testFPins(radF, midF);
+  if (!testQNodes()) return;  // the rest would take hours
   testQPins();
   testResidual();
   testFloor(radF, midF);
