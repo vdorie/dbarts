@@ -131,8 +131,8 @@ jobs:
     needs: passed-already
     if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    # both setup-r attempts and the dependencies at their limits, 33 minutes
-    # with the wait between, and about 27 for some 20 of work
+    # both setup-r attempts and the dependencies at their limits, 29 minutes
+    # with the wait between, and about 31 for some 20 of work
     timeout-minutes: 60
 
     env:
@@ -154,7 +154,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -409,7 +409,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -478,7 +478,7 @@ jobs:
     needs: passed-already
     if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    # as in the main job, but setup-r's two attempts have 6 minutes more each
+    # as in the main job, but setup-r's retry has 6 minutes more
     timeout-minutes: 70
 
     env:
@@ -496,7 +496,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true

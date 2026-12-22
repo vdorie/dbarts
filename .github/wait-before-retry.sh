@@ -2,17 +2,34 @@
 # Run between a setup-r step that did not succeed and its retry, on a CI
 # runner only: it ends processes and configures packages as root.
 #
-# A step that hits its time limit leaves its apt-get running, since that one
-# runs as root; it keeps the package locks and the retry then stops at once.
-# On Linux, give it two minutes to finish, end it if it has not, and repair
-# what it left half installed. Always exits 0: a failure here would skip the
-# retry.
+# The usual failure on Linux is the image's first apt mirror sending so slowly
+# that the step hits its time limit. apt leaves a slow mirror only when a
+# request fails, which a slow one does not, so the mirror is demoted here.
+#
+# The stopped step also leaves its apt-get running, since that one runs as
+# root; it keeps the package locks and the retry then stops at once. Give it a
+# minute to finish, end it if it has not, and repair what it left half
+# installed. Files it had downloaded stay and are not fetched again. Always
+# exits 0: a failure here would skip the retry.
 
 echo "waiting 30 seconds before the retry"
 sleep 30
 
 if [ "${RUNNER_OS:-}" != "Linux" ]; then
   exit 0
+fi
+
+# The image's apt sources name this list; the retry and the later system
+# requirements install both read it. The Azure mirror stays in it, last.
+mirrors=/etc/apt/apt-mirrors.txt
+azure='^https?://azure\.archive\.ubuntu\.com/[^[:space:]]*[[:space:]]+priority:'
+if grep -Eq "$azure" "$mirrors" 2> /dev/null &&
+  grep -Eq '^https?://archive\.ubuntu\.com/' "$mirrors" &&
+  sudo sed -i -E "s#(${azure})[0-9]+#\19#" "$mirrors"; then
+  echo "moved azure.archive.ubuntu.com to the end of $mirrors:"
+  cat "$mirrors"
+else
+  echo "could not change the apt mirror; retrying with the same one"
 fi
 
 locks=(
@@ -40,7 +57,7 @@ show() {
 
 waited=0
 pids=$(holders)
-while [ -n "$pids" ] && [ "$waited" -lt 120 ]; do
+while [ -n "$pids" ] && [ "$waited" -lt 60 ]; do
   echo "package lock still held after ${waited} seconds by:"
   show "$pids"
   sleep 10

@@ -478,9 +478,13 @@ What each ignores:
   or a release; any other run has its own group, so a branch run never
   cancels main's. It deploys only from main or a release.
 - The workflows' setup-r and setup-pandoc steps retry once after 30
-  seconds when the download fails or times out. Before setup-r's,
-  .github/wait-before-retry.sh ends a first attempt that still holds the
-  package locks.
+  seconds when the download fails or times out. setup-r's first attempt has 3
+  minutes (12 on windows-11-arm). Before its retry,
+  .github/wait-before-retry.sh moves the Azure apt mirror to the end of the
+  image's mirror list on Linux, since apt stays on a mirror that sends slowly,
+  and ends a first attempt that still holds the package locks. The setup steps
+  stay in each workflow: a composite action's steps cannot carry
+  timeout-minutes.
 - doc-freshness: nothing ignored, by design. It also runs
   `composition-matrix.R --parse`, which reads feature-matrix.md against the
   harness's pins without the package, so a docs-only edit of the matrix is

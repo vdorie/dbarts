@@ -196,7 +196,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 40
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -258,7 +258,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -331,7 +331,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
@@ -401,7 +401,7 @@ jobs:
       - id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
+        timeout-minutes: 3
         with:
           r-version: 'release'
           use-public-rspm: true
