@@ -5159,6 +5159,43 @@ Under dec-B984, board item float32-residual-fused-pass, on dbarts branch float32
 Gates: at 1f2bbef3f, and on the first rebase the full suite, the exact gates and the sanitizers, listed with their logs in the plan's Landing note. The texts took an R-surface review.
 Record: docs/plans/float32-residual-fused-pass.md, Landing; docs/design/reduced-precision-storage.md, section 8; scratch/fp32-critique/, scratch/fp32-build/, scratch/fp32-review/, scratch/fp32-texts-review/, scratch/fp32-timing/, scratch/fp32-land/ (conflicts.md, hashmap.txt, bsbd.txt). Marked: blank. See also: [dec-B984], [dec-A622], [dec-A624], [dec-A626]. [dec-A629]
 
+**The engine abstraction plan, brought up to single precision: the calls it makes**
+Calls made without the maintainer in docs/plans/engine-abstractions.md (branch engine-abstractions-plan-r1, board item engine-abstractions), under dec-B987 to dec-B990 and dec-B994, each with its alternative. Nothing is built. C numbers are the plan's; I numbers are scratch/abstraction-audit/synthesis/decisions.md's.
+
+The synthesis's fourteen, as the plan now has them:
+1. [Synthesis] I1, C1: a pass's values are pure, every write is a consumer's, and one type owns the number of sum banks, which scoring in place uses too. The alternative was a value that updates a second array as it is formed.
+2. [Synthesis, changed by the planner] I2, C2: the variance roll keeps one array, r = (w / c) e^2 / s^2 of the other trees, multiplied in place and summed against its own count vector c, so the node pair is today's. The alternatives were the synthesis's r = w e^2 / s^2 summed with the weights, which counts the wrong thing under precision weights and squares w under frequency weights, and a precision array beside the squared residuals.
+3. [Synthesis, changed by the planner] I3, C3: one combined pass at every row count, S0's timing having answered it: two passes gain 1 to 4 percent at 5,000 rows and lose from 20,000 on. The synthesis would have adopted a cutoff if both machines gained; the alternative is that cutoff, timed with S7.
+4. [Synthesis] I4, C4: one portable block-mask partition loop, the NEON and AVX2 kernels gone. The alternative was a mask chosen by instruction set, which stays the fallback if x86 loses more than 2 percent at 200 rows.
+5. [Synthesis, changed by the planner] I5, C5: sparse columns keep the plain two-pointer loop, written once in C++, with a portable bit count timed in S9. The alternatives were to keep the C function and leave the bit count for after 1.0-0, and a dispatched popcnt.
+6. [Synthesis, overturned] I6, C6: test rows routed by blocks with no stored map. Overturned by dec-B990: the map is built as well (S4b).
+7. [Synthesis] I7, C7: the AVX add file stays; the SSE2 file goes, and the NEON file stays only if its timing pays. The alternative was to drop all dispatch.
+8. [Synthesis] I8, C8: the covariate count is a template parameter for 1 to 4 with one general body, under a forced-unroll macro. The alternative was locals under a run-time count, which gain nothing.
+9. [Synthesis] I9, C9: the store build lands after host-neutral-engine, a one-call fix going alone only if that slips. The alternative was the one-call fix first in every case.
+10. [Synthesis] I10, C10: several forests' test rows are built on the shared routing. The alternative was about 150 lines of their own.
+11. [Synthesis, changed by the planner] I11, C11: the loop audit's arms are placed slice by slice, the two that move draws (the weight total read from the node, the power in the Polya-Gamma series) in S7. The alternatives were the synthesis's, the first of them in a neutral slice, and landing the audit's whole patch.
+12. [Synthesis] I12, C12: the new partition moves no fit with missing values, so S2 is neutral. The alternative was to treat it as moving draws, as dec-B985's record expected.
+13. [Synthesis, changed by the planner] I13, C13: a cell test, a weekly instruction-cost table, source checks and three review questions catch the next slow copy; a refused cell gives its reason in feature-matrix.md. The alternatives were the synthesis's check that each refusal string in the code names a ruling, and instruction counts alone or time ratios alone.
+14. [Synthesis] I14, C14: no intrinsics and no template on the family in src/bartcore. The alternative was either one.
+
+The test-row map and what follows a ruling:
+15. [Planner] C23: a tree's test map is rebuilt when a recorded sweep reads it. The alternatives were a rebuild after each accepted move, and re-routing only the moved node's rows.
+16. [Planner] C24: every site that rewrites a tree, its cut points or the test rows marks the map, some without need. The alternative was to mark only where the map changes, where one missed site is a wrong test fit.
+17. [Planner] C25: the sites off the sweep that choose by hand how a tree's fit is read, the prior draw's two included, are folded in the map's slice. The alternatives were the small-fixes slice, and after 1.0-0.
+18. [Planner] C26: the map's hours are one estimate, 10 to 13, and 1 to 2 for the sites of call 17. The alternative was to scale it as the second estimates ran over the first, 18 to 28.
+19. [Planner] C27: nothing waits for the latent-draw proposal; what is ruled in and moves draws joins S7 if ruled before S7's timings start. The alternative was to hold S7 for the ruling.
+
+From this revision:
+20. [Planner] C28: S7 fixes in the code how the first few products of a weighted leaf sum are added, which single precision left to each compiler (its call 10). It moves weighted fits in their last digits, with S7's one re-record. The alternative was to leave it, and a new compiler could move a released draw.
+21. [Planner] C29: a Gaussian-process leaf's test fits are formed in its own tree's step, since the next tree overwrites what they are read from; every other leaf's are gathered once, after the last tree. The alternative was every kind in the tree's step, one path and slower.
+22. [Planner] C30: the path counters are a second test program, all of it built with the flag. The alternative was one program tested with an engine no one ships.
+23. [Planner] C31: composition-matrix.R's disagreements on main (board composition-matrix-disagreements) are resolved before landing C leans on it. The alternative was to resolve them in that landing.
+24. [Planner] C32: S7 waits for speed-peer-analysis, as that board item asks, and landings B to H do not. The alternative was not to wait, and a candidate ruled in later would move every draw twice.
+25. [Planner] C15, restated: eight sum banks are timed against single precision's sums as built, on both machines, since the arm64 sums now run in registers and may have taken the gain. The alternative was the four-chain x86 cell alone.
+26. [Planner] bench-cells.R has one cell for missing values, since a rule draws its own direction and a fit takes both; the two directions are covered apart by the permutation test. The alternative was a cell a direction, which no fit can give.
+27. [Planner] bench-cells.R goes first (landing B), before cpp-tests-engine-once and landing C; its control is single precision's own gain. The alternative was the pnorm slice (S12) first, which nothing blocks either, but which saves a landing by riding in D.
+Record: docs/plans/engine-abstractions.md; scratch/ea-plan-refresh/ (prompt.md, build-first.md); scratch/engine-abstractions-plan/, scratch/engine-plan-amend/; scratch/abstraction-audit/synthesis/; board vdorie/1. Marked: blank. See also: [dec-A622], [dec-A624], [dec-A626], [dec-B985], [dec-B987], [dec-B990], [dec-B991], [dec-B994]. [dec-A630]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**

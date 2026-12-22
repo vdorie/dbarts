@@ -1,7 +1,7 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item, once single precision (S0, float32-residual-fused-pass) is on main.
+each with its own board item. Single precision (S0, float32-residual-fused-pass) is on main; the calls this plan makes are dec-A630.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
