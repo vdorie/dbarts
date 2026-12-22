@@ -51,13 +51,16 @@ The cell bound and the exponential use $\cos$ and $\sin$ only absolutely, and ca
 only $|\sin|,|\cos|\le1$ (the exponential rule below, and Section~\ref{sec:lines}). Their arguments have no bound of
 their own: $\mathrm{Im}\,w$ and $2\,\mathrm{Im}\,w$ grow with the largest $y$ taken, which is at least $x^{-1/2}$,
 and $x$ may be any positive double; and the node's phase $\mathrm{Im}\,E$ grows with $x$ past the saddle's cap
-(Section~\ref{sec:lines}). Measured at $b>1$, the first two pass $X$ from about $4x/b=10^{-7}$ down.
-glibc documents two ulps; Apple's library met it on every sample. On x86 mingw-w64 calls the x87 instructions, which
-reduce the argument with a 66-bit $\pi$, $2^{-67.7}$ below $\pi$: the reduced argument, and so the result, is off by
-at most $2^{-69.3}|x|$, plus $2^{-53}$ for the roundings. At $X$ that is $2^{-52.2}$, inside $u_L$; it passes $u_L$ at
-about $2^{18}$. Its $\cos$ meets the relative part, as at $\frac\pi2-2^{-15}$ the reduction moves it by at most
-$2^{-53.7}$ relative; its $\tan$ is Microsoft's. (A2$_{\mathrm s}$) is an assumption, not a theorem; a test of the package compares the
-library with 200-digit references on each platform.
+(Section~\ref{sec:lines}). Measured at $\psi=0$, the first two pass $X$ below $x/b=5.6\cdot10^{-8}$ at $b=1$ and
+$3.4\cdot10^{-9}$ at $b=193$.
+glibc documents two ulps; Apple's library met it on every sample. On x86 mingw-w64 calls the x87 instructions,
+which reduce the argument with a 66-bit $\pi$, $2^{-67.7}$ below $\pi$: the reduced argument, and so the result, is
+off by at most $2^{-69.3}|x|$, plus $2^{-53}$ for the roundings. At $X$ that is $2^{-52.2}$, inside $u_L$; it
+passes $u_L$ at about $2^{18}$. GCC may merge a $\sin$ and a $\cos$ of one argument into one call of
+\texttt{sincos}, which in mingw-w64 is the x87 \texttt{fsincos}, with the same reduction, so the same bound holds.
+Its $\cos$ meets the relative part, as at $\frac\pi2-2^{-15}$ the reduction moves it by at most $2^{-53.7}$
+relative; its $\tan$ is Microsoft's. (A2$_{\mathrm s}$) is an assumption, not a theorem; a test of the package
+compares the library with 200-digit references on each platform.
 \item[(A3)] Contraction. A compiler may fuse $a\times b+c$ into one rounding, within an expression or (GCC's
 default in GNU modes on targets with a fused multiply-add) across statements. Every ball rule below charges at
 least the error of the unfused sequence, and a fused operation's error, $u|ab+c|$, is at most that; so the ball
