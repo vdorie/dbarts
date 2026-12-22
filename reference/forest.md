@@ -779,12 +779,12 @@ forest(
   left out takes the control's: `$setControl` changes a forest's setting
   only where the forest states none, and one stated here is changed by
   `$setForest(forest, proposal.probs = )` and its siblings, not by
-  `$setControl`, which refuses a mixture or window no forest would take.
-  Creation refuses it too: a `dbartsControl` that states a mixture or
-  window where every forest states its own is refused, whatever its
-  value, the default's included, as nothing would read it. A stated
-  `proposal.probs` is a whole mixture, filled against the package
-  defaults as
+  `$setControl`, which refuses a mixture, window or `treeShift` no
+  forest would take. Creation refuses it too: a `dbartsControl` that
+  states one where every forest that takes it states its own is refused,
+  whatever its value, the default's included, as nothing would read it.
+  A stated `proposal.probs` is a whole mixture, filled against the
+  package defaults as
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
   is and not edits to the control's, so an omitted `birth` is 0.5. A
   forest frozen by its own mixture is still grown by `n.grow.sweeps` and
@@ -1001,7 +1001,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000639
+#> total seconds in loop: 0.000606
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 2 5 2 3 2 

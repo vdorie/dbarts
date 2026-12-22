@@ -119,7 +119,10 @@ The constructor is not exported: it resolves by bare name inside the
     <code>proposal.probs</code> is a whole mixture, filled against the package
     defaults as <code><a href="dbartsControl.html">dbartsControl()</a></code>'s is, and a positive
     <code>"rule_gibbs"</code> share is refused: that move does nothing on the
-    variance forest's leaves. <code>n =</code> and <code>p =</code> each abbreviate more
+    variance forest's leaves. A <code>"rule_gibbs"</code> share taken from the
+    control moves only the mean forest's trees, and is refused where the mean
+    forest states its own mixture, no other forest being left to use it; a
+    mean forest's share goes in <code>forest(proposal.probs = )</code>. <code>n =</code> and <code>p =</code> each abbreviate more
     than one argument, so write <code>n.trees</code> and <code>power</code> in full.</p></dd>
 
 </dl></div>

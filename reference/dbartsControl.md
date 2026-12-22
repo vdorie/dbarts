@@ -432,8 +432,10 @@ dbartsControl(
   a draw from that rule's own full conditional over the available
   ordinal variables and their admissible cuts, so its acceptance is one;
   it defaults to zero, it acts only where the node's own rule is
-  ordinal, and it is inert on an all-categorical design. Unlike the four
-  engine settings above, this one is not fixed at creation:
+  ordinal, and it is inert on an all-categorical design. A positive
+  share that no forest taking it can use is refused: with `linear()` or
+  `gp()` leaves, and where only a variance forest would take it. Unlike
+  the four engine settings above, this one is not fixed at creation:
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed mixture between runs, installing it on every forest
   that states none of its own, on every sampler, DART fits, models of

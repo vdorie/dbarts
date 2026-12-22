@@ -66,9 +66,12 @@ varianceForest(
   is a whole mixture, filled against the package defaults as
   [`dbartsControl()`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
   is, and a positive `"rule_gibbs"` share is refused: that move does
-  nothing on the variance forest's leaves. `n =` and `p =` each
-  abbreviate more than one argument, so write `n.trees` and `power` in
-  full.
+  nothing on the variance forest's leaves. A `"rule_gibbs"` share taken
+  from the control moves only the mean forest's trees, and is refused
+  where the mean forest states its own mixture, no other forest being
+  left to use it; a mean forest's share goes in
+  `forest(proposal.probs = )`. `n =` and `p =` each abbreviate more than
+  one argument, so write `n.trees` and `power` in full.
 
 ## Details
 
