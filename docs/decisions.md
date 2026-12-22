@@ -10304,6 +10304,17 @@ The rule: R CMD check on the Mac and cpp-tests' Mac job may each be replaced by 
 See also: [dec-B929].
 Record: .claude/scripts/land-pr.mjs; docs/plans/README.md, CI and Landing; scratch/mac-local/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1012]
 
+**A pull request needs no Mac job: Linux compares old and new code, and both Mac jobs run on main after each merge**
+A pull request's two Mac jobs took about 41 minutes and waited 5 to 95 minutes for a machine (18 recent jobs). Since mid-June no R CMD check had failed on the Mac alone; the bitwise compare there had caught one real change in draws, and the logs of two C++ test failures had expired.
+Shown: (a) no Mac job on a pull request, a Linux compare of its base against its head (about 8 minutes), both Mac jobs on main after every merge, recommended; (b) one Mac job of about 5 minutes on a pull request, the compare, the package check on main only; (c) both kept, cut to about 27 minutes. Said with it: a fault only a Mac shows would reach main, and whoever installs from GitHub, until its Mac job ran and it was fixed; 2 of 13 planted faults had been tried the Linux way, the other 11 to be run before the switch.
+He asked: "Is a mac runner standard here?" He was answered from 15 comparable projects' workflows: the package check is standard (8 of 15 run it on pull requests, 2 by hand, 5 have none on GitHub), the compare is this package's own; it counts against (a) and does not overturn it.
+The maintainer, 2026-12-22: "(a) is fine. Should we make platform tests nightly or something?"
+He was answered no: Windows and the other Linux versions stay on pull requests, the Mac runs after each merge, the Sunday run stays; and a Mac job waiting on main is replaced by the newest one, while one that has started finishes, so that a red run may have a few merges to look through.
+The maintainer, 2026-12-22: "OK, go ahead."
+The rule: (a), no nightly run, and the replacing of waiting Mac jobs. The alternatives were (b) and (c). The cost is the one said. It ends dec-B1012's stand-in.
+See also: [dec-B1012], [dec-B929], [dec-B769].
+Record: .github/workflows/mac.yaml; docs/plans/README.md, CI and Landing; scratch/ci-mac/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1013]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
