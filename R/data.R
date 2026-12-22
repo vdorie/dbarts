@@ -3700,6 +3700,114 @@ stateDataCuts <- function(data, counts, x = dataPredictors(data)) {
   data
 }
 
+## The four helpers below read a formula's 'weights' and 'subset' for every
+## model frame this package builds, so that each is read one way.
+
+## 'weights' or 'subset' forwarded through a wrapper's dots arrives as ..N,
+## which a model frame cannot read; the expression it was written as stands in
+## its place, read as any written one is. 'data' is NULL where there is none,
+## 'formulaEnv' the formula's environment and 'callerEnv' the frame that
+## called the function 'matchedCall' matched.
+recoverForwardedColumns <- function(matchedCall, data, formulaEnv, callerEnv) {
+  for (forwarded in c("weights", "subset")) {
+    if (!isDotsReference(matchedCall[[forwarded]])) {
+      next
+    }
+    written <- recoverForwardedArgument(matchedCall[[forwarded]], callerEnv)
+    matchedCall[forwarded] <- list(written$expr)
+    # the model frame reads the expression in the formula's environment;
+    # where that cannot and the place it was written can, the value is
+    # handed on
+    readHere <- function(env) {
+      tryCatch(eval(written$expr, data, env), error = function(e) e)
+    }
+    if (inherits(readHere(formulaEnv), "error")) {
+      forwardedValue <- readHere(written$env)
+      if (!inherits(forwardedValue, "error")) {
+        matchedCall <- handOn(
+          matchedCall,
+          structure(list(forwardedValue), names = forwarded)
+        )
+      }
+    }
+  }
+  matchedCall
+}
+
+## 'subset' is evaluated once, here, as the model frame would evaluate it, in
+## the one value of 'data' and then the formula's environment, and every
+## reader is given that value: the model frame, the range check and the rows
+## a basis is cut to. A subset that draws its rows, or has a side effect, is
+## then one draw for all of them. One that cannot be evaluated here is left
+## for the model frame to refuse in R's own words. An out-of-range one would
+## otherwise reach the na.action as a set of all-NA rows and be dropped in
+## silence. Returns the model frame's call and the value.
+readSubsetOnce <- function(
+  modelFrameCall,
+  subset,
+  data,
+  formulaEnv,
+  dataIsMissing = FALSE
+) {
+  subsetValue <- NULL
+  if (!is.null(subset)) {
+    taken <- tryCatch(
+      list(
+        subset = if (dataIsMissing) {
+          eval(subset, formulaEnv)
+        } else {
+          eval(subset, data, formulaEnv)
+        }
+      ),
+      error = function(e) NULL
+    )
+    if (!is.null(taken)) {
+      subsetValue <- taken[[1L]]
+      modelFrameCall <- handOn(modelFrameCall, taken["subset"])
+    }
+  }
+  if (!is.null(subsetValue) && !dataIsMissing && is.data.frame(data)) {
+    refuseOutOfRangeSubset(subsetValue, nrow(data), rownames(data))
+  }
+  list(call = modelFrameCall, value = subsetValue)
+}
+
+## The source row of each frame row, as a column of the model frame, which
+## 'subset' and the na.action shape as they shape the frame, so that the rows
+## kept are the frame's whatever the na.action records: the frame's row names
+## cannot serve, since a repeated row is renamed ("1.1"). Data that are not a
+## data frame are counted where the frame reads them, after its variables
+## (rowIndexColumn). 'rowCount$total' receives the number of rows.
+addRowIndex <- function(
+  modelFrameCall,
+  data,
+  formula,
+  rowCount,
+  dataIsMissing = FALSE
+) {
+  rowCount$total <- NA_integer_
+  if (!dataIsMissing && is.data.frame(data)) {
+    rowCount$total <- nrow(data)
+    handOn(modelFrameCall, list(dbartsRowIndex = seq_len(nrow(data))))
+  } else {
+    modelFrameCall$dbartsRowIndex <- rowIndexColumn(formula, rowCount)
+    modelFrameCall
+  }
+}
+
+## Takes addRowIndex's column back off a model frame and its terms. Returns
+## the frame and the rows, NULL where the frame had no such column.
+dropRowIndex <- function(modelFrame) {
+  rows <- modelFrame[["(dbartsRowIndex)"]]
+  modelFrame[["(dbartsRowIndex)"]] <- NULL
+  frameTerms <- attr(modelFrame, "terms")
+  attr(frameTerms, "dataClasses") <- attr(frameTerms, "dataClasses")[
+    names(attr(frameTerms, "dataClasses")) != "(dbartsRowIndex)"
+  ]
+  attr(modelFrame, "terms") <- frameTerms
+  list(frame = modelFrame, rows = rows)
+}
+
 dbartsData <- function(
   formula,
   data,
@@ -3887,37 +3995,12 @@ dbartsData <- function(
         names(data)
       }
     }
-    # 'weights' or 'subset' forwarded through a wrapper's dots arrives as ..N,
-    # which the model frame cannot read; the expression it was written as
-    # stands in its place, read as any written one is
-    for (forwarded in c("weights", "subset")) {
-      if (!isDotsReference(matchedCall[[forwarded]])) {
-        next
-      }
-      written <- recoverForwardedArgument(
-        matchedCall[[forwarded]],
-        parent.frame()
-      )
-      matchedCall[forwarded] <- list(written$expr)
-      # the model frame reads the expression in the formula's environment;
-      # where that cannot and the place it was written can, the value is
-      # handed on
-      readHere <- function(env) {
-        tryCatch(
-          eval(written$expr, if (!dataIsMissing) data, env),
-          error = function(e) e
-        )
-      }
-      if (inherits(readHere(environment(formula)), "error")) {
-        forwardedValue <- readHere(written$env)
-        if (!inherits(forwardedValue, "error")) {
-          matchedCall <- handOn(
-            matchedCall,
-            structure(list(forwardedValue), names = forwarded)
-          )
-        }
-      }
-    }
+    matchedCall <- recoverForwardedColumns(
+      matchedCall,
+      if (!dataIsMissing) data,
+      environment(formula),
+      parent.frame()
+    )
     # 'weights' as the length check below read it, where it did
     weightsValue <- NULL
     modelFrameArgs <- c("formula", "data", "subset", "weights", "offset")
@@ -4172,36 +4255,16 @@ dbartsData <- function(
       refuseSparseFormulaColumns(formula, data)
     }
 
-    # 'subset' is evaluated once, here, as the model frame would evaluate it,
-    # in the one value of 'data' and then the formula's environment, and every
-    # reader below is given that value: the model frame, the range check and
-    # the rows a basis is cut to. A subset that draws its rows, or has a side
-    # effect, is then one draw for all of them. One that cannot be evaluated
-    # here is left for the model frame to refuse in R's own words.
-    subsetValue <- NULL
     drawsAtBuild <- !identical(readGlobalSeed(), seedBefore)
-    if (!is.null(matchedCall$subset)) {
-      taken <- tryCatch(
-        list(
-          subset = if (dataIsMissing) {
-            eval(matchedCall$subset, environment(formula))
-          } else {
-            eval(matchedCall$subset, data, environment(formula))
-          }
-        ),
-        error = function(e) NULL
-      )
-      if (!is.null(taken)) {
-        subsetValue <- taken[[1L]]
-        modelFrameCall <- handOn(modelFrameCall, taken["subset"])
-      }
-    }
-    # an out-of-range 'subset' would otherwise reach the na.action as a set
-    # of all-NA rows and be dropped in silence
-    if (!is.null(subsetValue) && !dataIsMissing && is.data.frame(data)) {
-      refuseOutOfRangeSubset(subsetValue, nrow(data), rownames(data))
-    }
-
+    subsetRead <- readSubsetOnce(
+      modelFrameCall,
+      matchedCall$subset,
+      data,
+      environment(formula),
+      dataIsMissing
+    )
+    modelFrameCall <- subsetRead$call
+    subsetValue <- subsetRead$value
     # terms.formula() before R 4.3 refuses a plain list holding a bare
     # classed matrix
     if (!dataIsMissing && is.list(data) && !is.data.frame(data)) {
@@ -4225,22 +4288,14 @@ dbartsData <- function(
         )
       }
     }
-    # the source row of each frame row, which 'subset' and the na.action shape
-    # as they shape the frame, so that the rows kept are the frame's whatever
-    # the na.action records: the frame's row names cannot serve, since a
-    # repeated row is renamed ("1.1"). Data that are not a data frame are
-    # counted where the frame reads them, after its variables (rowIndexColumn)
     rowCount <- new.env(parent = emptyenv())
-    rowCount$total <- NA_integer_
-    if (!dataIsMissing && is.data.frame(data)) {
-      rowCount$total <- nrow(data)
-      modelFrameCall <- handOn(
-        modelFrameCall,
-        list(dbartsRowIndex = seq_len(nrow(data)))
-      )
-    } else {
-      modelFrameCall$dbartsRowIndex <- rowIndexColumn(formula, rowCount)
-    }
+    modelFrameCall <- addRowIndex(
+      modelFrameCall,
+      data,
+      formula,
+      rowCount,
+      dataIsMissing
+    )
     if (!dataIsMissing) {
       formulaVars <- all.vars(formula)
       refusePOSIXltColumns(
@@ -4257,13 +4312,10 @@ dbartsData <- function(
     modelFrameCall$dbartsRowIndex <- NULL
     naOmitted <- attr(modelFrame, "na.action")
     rowsTotal <- rowCount$total
-    framePositions <- modelFrame[["(dbartsRowIndex)"]]
-    modelFrame[["(dbartsRowIndex)"]] <- NULL
+    dropped <- dropRowIndex(modelFrame)
+    modelFrame <- dropped$frame
+    framePositions <- dropped$rows
     frameTerms <- attr(modelFrame, "terms")
-    attr(frameTerms, "dataClasses") <- attr(frameTerms, "dataClasses")[
-      names(attr(frameTerms, "dataClasses")) != "(dbartsRowIndex)"
-    ]
-    attr(modelFrame, "terms") <- frameTerms
     rowsKept <- if (
       !is.null(framePositions) &&
         !identical(framePositions, seq_len(rowsTotal))

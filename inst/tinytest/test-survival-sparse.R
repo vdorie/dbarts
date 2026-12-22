@@ -109,11 +109,42 @@ expect_identical(binomial(sparse), binomial(frame))
 
 # a multinomial fit says that it takes no sparse predictor, not that it takes
 # only the matrix interface it was given
+refused <- paste0(
+  "family = \"multinomial\" does not take a sparse design matrix; give a ",
+  "dense matrix or a data frame"
+)
 labels <- factor(sample(c("a", "b", "c"), n, TRUE))
 for (entry in list(bart, dbarts)) {
-  expect_error(
-    entry(sparse, labels, family = "multinomial"),
-    "multinomial requires dense predictors",
-    fixed = TRUE
+  for (predictors in list(sparse, frame)) {
+    expect_error(
+      entry(predictors, labels, family = "multinomial"),
+      refused,
+      fixed = TRUE
+    )
+  }
+}
+
+# family = "auto" reads the response beside a sparse matrix as beside a dense
+# one: an ordered factor is an ordinal fit, three unordered levels multinomial
+ordinal <- function(x, ...) {
+  bart(
+    x,
+    ordered(labels),
+    ...,
+    n.trees = 5L,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 7L,
+    verbose = FALSE
   )
+}
+a <- ordinal(sparse)
+expect_inherits(a, "bartOrdinal")
+b <- ordinal(sparse, family = "ordinal")
+expect_identical(a$yhat.train, b$yhat.train)
+expect_equal(a$yhat.train, ordinal(dense)$yhat.train)
+for (response in list(labels, as.character(labels))) {
+  expect_error(bart(sparse, response, verbose = FALSE), refused, fixed = TRUE)
 }

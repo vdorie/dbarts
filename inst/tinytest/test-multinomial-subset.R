@@ -179,11 +179,10 @@ expect_identical(unname(a$y), labels[drawn])
 set.seed(3)
 a <- fit(x, labels, subset = sample(n, 40L))
 expect_identical(unname(a$y), labels[drawn])
-# one forwarded through a wrapper's dots is read as the gaussian fit reads it
+# 'weights' and 'subset' forwarded through a wrapper's dots are read where
+# they were written, as the gaussian fit reads them
 forwarding <- function(...) {
   bart(
-    y ~ x1 + x2,
-    frame,
     ...,
     family = "multinomial",
     n.trees = 5L,
@@ -191,12 +190,39 @@ forwarding <- function(...) {
     n.burn = 3L,
     n.chains = 1L,
     n.threads = 1L,
-    verbose = FALSE
+    seed = 5L,
+    verbose = FALSE,
+    keepTrees = TRUE
   )
 }
+byHand <- fit(y ~ x1 + x2, frame[1:30, ], weights = w)
 local({
   writtenHere <- 1:30
-  expect_identical(length(forwarding(subset = writtenHere)$y), 30L)
+  heldHere <- frame$w
+  same(forwarding(y ~ x1 + x2, frame, weights = w, subset = 1:30), byHand)
+  same(
+    forwarding(y ~ x1 + x2, frame, weights = heldHere, subset = writtenHere),
+    byHand
+  )
+  same(forwarding(y ~ x1 + x2, frame[1:30, ], weights = w), byHand)
+  expect_identical(
+    length(forwarding(y ~ x1 + x2, frame, subset = writtenHere)$y),
+    30L
+  )
+  same(
+    forwarding(x, labels, weights = heldHere, subset = writtenHere),
+    fit(x[1:30, ], labels[1:30], weights = frame$w[1:30])
+  )
+})
+# a name only the calling frame holds is not found for a formula written
+# elsewhere, as on a gaussian fit and lm()
+writtenOutside <- y ~ x1 + x2
+local({
+  onlyHere <- 1:30
+  expect_error(
+    fit(writtenOutside, frame, subset = onlyHere),
+    "object 'onlyHere' not found"
+  )
 })
 
 # a category no kept row holds stays a category, as dbarts() keeps it
