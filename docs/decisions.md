@@ -5222,7 +5222,7 @@ Calls that change what a user gets:
 21. [Builder] Direct `weights` that fail are still left to the model frame, so R's own error shows. The alternative was to raise it in the reader, which gains nothing.
 The rest are internal:
 22. [Builder] The test file that pins evaluation counts runs in the default suite, about 4 s. The alternative was to run its matrix only at home, which CI would skip.
-Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: blank. See also: [dec-A627], [dec-B996], [dec-B997]. [dec-A631]
+Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: call 1 rejected by the maintainer, 2026-12-22 ("OK, warn at the fit. Be consistent with our other warning patterns.", dec-B1007). See also: [dec-A627], [dec-B996], [dec-B997], [dec-B1007]. [dec-A631]
 
 **`dbartsSpec` takes the active-row mask, and `$setControl` refuses what nothing can use: the calls made building them**
 The mask is on main (pull request 118; stan4bart refuses `active` in `bart_args`, its pull request 32). The refusals are in open pull request 120.
@@ -10185,6 +10185,13 @@ The maintainer, 2026-12-22: "(b)"
 The rule: (b). Confirms dec-B763 and dec-B767, and dec-B767's place before the creation entry and the facts struct. Rejects, for these two, the "Out of scope, after 1.0-0" of docs/plans/engine-abstractions.md. Their order against the rework's slices was not put to him: the plan settles it. dec-B764 (the chain split) is not touched by this. The alternative was (a). The cost is about 42 agent hours ahead of the header work. Not built.
 See also: [dec-B763], [dec-B764], [dec-B767].
 Record: board items sampler-core-and-capabilities, family-fact-records, host-neutral-engine; docs/plans/sampler-core-and-family-records.md; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1006]
+
+**`bartc` warns at the fit when the outcome's offset has one value for the treated and another for the untreated, and is held the same at both treatments**
+An outcome offset written with the treatment is worked out at each treatment; a variable, a list or a column of `data` holding the same numbers is the same at both, and nothing said so (dec-A631 call 1). Run on bartCause main ea116e0, 200 rows, true effect 101 of which 100 is the offset's: `offset.rsp = 100 * z` gives 101.1, `off <- 100 * z` and `offset.rsp = off` give 1.1, no message; `glm`'s predictions at the flipped treatment do the same. The numbers cannot tell a known effect of treatment from a follow-up time fixed by arm, where the same value at both is right. Shown: (a) silent, as built, first recommended; (b) a warning at the fit. The maintainer asked "Why silent? Are we doing something the user wouldn't expect?"; the orchestrator then proposed a line in `summary()`, and he answered "Not everyone prints the fits summary. It's also not always the best place to put an alert that someone needs to pay attention to."; (b) was then recommended, with a text, for `bartc` and `bcf`. He asked "Would it be reasonable to try and make the two offsets consistent, or would it be excessive and ungainly?", and was told that it would be: guessing from the numbers is wrong where follow-up time is fixed by arm, plain numbers everywhere lose the offset's part of the effect and undo dec-B900's rule for stan4bart, and refusing stored numbers burdens ordinary offsets.
+The maintainer, 2026-12-22: "OK, warn at the fit. Be consistent with our other warning patterns."
+The rule: (b), in the form of the packages' other warnings (class, wording, how often), which the builder looks up. The orchestrator's reading: `bcf`, whose help has the same rule, warns too, as the message proposed; the help also says that the effect then leaves out what the offset adds, and that a mixed offset such as `2 * z + 0.1 * x1` is not caught. The alternative was (a). The cost is a false alarm where an exposure is fixed by arm. Not built. Revises call 1 of dec-A631.
+See also: [dec-A631], [dec-B900], [dec-B997].
+Record: scratch/close-out-2026-12-22/ (calls.md, check/C10.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1007]
 
 ## C. Agent-made decisions with no identified cost
 
