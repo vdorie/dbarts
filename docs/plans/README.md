@@ -551,7 +551,12 @@ What each ignores:
   build (`--enable-reference-build`, the scalar fixed-order draw path) of the
   base commit and of the change, runs each commit's three equivalence harnesses
   on its own build (the first 2 of the 20 seeds, at full length) and compares
-  the two bit for bit, on one machine (`.github/compare-draws.sh`). A
+  the two bit for bit, on one machine (`.github/compare-draws.sh`). Two seeds,
+  where the Mac's compare on main runs 20, is the harness's choice (dec-A645),
+  not part of the ruling: of 13 planted changes the job's compare caught 12, and
+  the 13th, a tiny shift in a gamma draw's cutoff, got past 20 seeds on the Mac
+  too, in the 56 scenarios run (the three slowest left out). A scenario without a
+  result, or with fewer seeds than were asked for, fails, on either side. A
   difference fails, except in a scenario whose recorded values in
   benchmarks/baselines the pull request changes: a change of draws is declared
   by recording its baselines again. "No verdict" means the base commit did not
@@ -605,18 +610,20 @@ What each ignores:
   the major-1 line and do not match either pattern.
 
 The Mac (dec-B1013). mac.yaml holds the two jobs that need one, R CMD check and
-the C++ tests with the snapshot files and the three `--bitwise` compares with the
-recorded baselines, all 20 seeds. They run on main after each merge, always (they
-do not ask passed-already), and every Sunday. Only there are found: a check
-failure of the Mac's own, a difference that Apple's compiler or math library
-makes, and a baseline recorded wrongly or from another commit. Each job waits in
-a line of its own: a started one finishes, and of those waiting behind it only the
-newest is kept. GitHub counts a job that waits for a machine as started, so one
-older job may still run before the newest. A replaced job ends as "cancelled" with
-the note "a higher priority waiting request", and its commit is tested by the newer
-run. A job no machine picked up ends as "cancelled" too, with the note "not acquired
-by Runner"; it tested nothing and is not a pass. `land-pr.mjs --watch` tells the two
-apart.
+the C++ tests with the snapshot files and the three `--bitwise` compares with
+the baselines benchmarks/baselines/MANIFEST calls current, all 20 seeds. They
+run on main after each merge, always (they do not ask passed-already), and
+every Sunday. Only there are found: a check failure of the Mac's own, a
+difference that Apple's compiler or math library makes, and a baseline recorded
+wrongly or from another commit. Each job waits in a line of its own: a started
+one finishes, and of those waiting behind it only the newest is kept. GitHub
+counts a job that waits for a machine as started, so one older job may still
+run before the newest. A replaced job ends as "cancelled" with the note "a
+higher priority waiting request", and its commit is tested by the newer run. A
+job no machine picked up ends as "cancelled" too, with the note "not acquired
+by Runner"; it tested nothing and is not a pass. `land-pr.mjs --watch` tells
+the two apart, and for a replaced job exits 3 and names the run to watch
+instead.
 
 A red Mac run on main: the fault is in one of the commits since the last Mac run
 that passed, which may be several merges, and main has it. Read the step first; a

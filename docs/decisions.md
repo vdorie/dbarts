@@ -5379,6 +5379,22 @@ Calls:
 2. [Orchestrator] Small against large data goes into the design of the number-of-trees study, not a question of its own. No alternative was recorded.
 Record: scratch/evaluation-playground/. Marked: blank. See also: [dec-B635], [dec-B1011]. [dec-A643]
 
+**No Mac job on a pull request: the calls made building it and in its review**
+Pull request 130. Builds dec-B1013, which rules on none of these. The script's change, .claude/scripts/land-pr.mjs, is not installed yet.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder] The Linux compare runs 2 seeds a scenario at full length, where the Mac's compare on main keeps all 20. Of 13 planted changes the Linux compare caught 12; the 13th, a tiny shift in a gamma draw's cutoff, also got past 20 seeds on the Mac, in the 56 scenarios run (the three slowest left out). The alternative was 20 seeds, about ten times the fitting.
+2. [Builder] Each commit is run with its own harness, and the base is GitHub's own merge parent, main's tip. The alternatives were the change's harness on both, which breaks where it uses what the base lacks, and the fork point.
+3. [Builder] The compare and the C++ tests run on GitHub's arm64 Linux machines (Ubuntu 26.04), whose compiler fuses multiply-adds as the Mac's does. The alternative was x86-64.
+4. [Builder] The scenarios allowed to differ are read from the values in the baselines the two commits' MANIFESTs call current; a renamed file allows nothing. Linux cannot tell a wrong recording from a right one, so that shows on main, or in the builder's own compare on a Mac.
+5. [Builder] The base is run a second time only after a difference, to tell a machine that does not repeat itself from a change of draws. The alternative was to run it twice always.
+6. [Builder] Waiting Mac jobs use GitHub's own concurrency groups, one a job, so one older job that waits for a machine may still run before the newest. The alternative was a step that cancels it, which needs a token that can write.
+7. [Builder] Both Mac jobs run on Sundays, not the package check alone, and every push that is not documentation only starts both. The alternative was a filter for each.
+8. [Builder] The repeated setup-r steps stay in each workflow: a composite action's steps cannot carry time limits. The alternative was to lose the limits.
+9. [Reviewer] A run that lacks a scenario, or a row for a seed it was asked for, fails on either side: a worker process that dies leaves its row out without an error, and the first version compared only the rows both had. No alternative was recorded.
+10. [Reviewer] mac.yaml takes the baselines from the MANIFEST, as the Linux compare does. The alternative was names written in the workflow, which a re-recording can forget; equivalence.yaml, exact-gates.yaml and the mutation battery still have them.
+11. [Reviewer] `land-pr.mjs --watch` exits 3 when a job was replaced and nothing failed, and its last line names the run to watch. The alternative, the builder's first, was to exit 0.
+Record: scratch/ci-mac/ (report.md, build-notes.md, data/linux13.txt); scratch/ci-mac-build/ (progress.md, land-pr.patch, proof/); scratch/ci-mac-build-review/. Marked: blank. See also: [dec-B1013], [dec-B1012], [dec-A639], [dec-A640]. [dec-A645]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -10312,7 +10328,8 @@ The maintainer, 2026-12-22: "(a) is fine. Should we make platform tests nightly 
 He was answered no: Windows and the other Linux versions stay on pull requests, the Mac runs after each merge, the Sunday run stays; and a Mac job waiting on main is replaced by the newest one, while one that has started finishes, so that a red run may have a few merges to look through.
 The maintainer, 2026-12-22: "OK, go ahead."
 The rule: (a), no nightly run, and the replacing of waiting Mac jobs. The alternatives were (b) and (c). The cost is the one said. It ends dec-B1012's stand-in.
-See also: [dec-B1012], [dec-B929], [dec-B769].
+Not part of the ruling: the Linux compare runs 2 seeds a scenario, where the Mac's runs 20. That is the harness's choice, with its evidence in dec-A645.
+See also: [dec-B1012], [dec-B929], [dec-B769], [dec-A645].
 Record: .github/workflows/mac.yaml; docs/plans/README.md, CI and Landing; scratch/ci-mac/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1013]
 
 ## C. Agent-made decisions with no identified cost

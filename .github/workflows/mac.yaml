@@ -242,14 +242,16 @@ jobs:
       # any statChannels (drawn) mismatch outright instead of letting it
       # through on Welch-z agreement; a scenario they did not produce, or a
       # mismatched point-in-time snapshot channel, already failed either way.
+      # The files are the ones benchmarks/baselines/MANIFEST calls current.
       - name: Run the bitwise equivalence compares
         if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
         run: |
           fail=0
+          baseline() { bash .github/compare-draws.sh baseline "$1"; }
           echo "::group::equivalence"
-          if Rscript benchmarks/R/equivalence.R compare \
-            benchmarks/baselines/equivalence-265b5ee9.rds --bitwise \
-            --strict-coverage; then
+          if file=$(baseline equivalence) &&
+            Rscript benchmarks/R/equivalence.R compare "$file" --bitwise \
+              --strict-coverage; then
             echo "PASS equivalence"
           else
             echo "::error::bitwise gate equivalence FAILED"
@@ -257,8 +259,8 @@ jobs:
           fi
           echo "::endgroup::"
           echo "::group::bcf-equivalence"
-          if Rscript benchmarks/R/bcf-equivalence.R compare \
-            benchmarks/baselines/bcf-equivalence-b46c63c1.rds --bitwise; then
+          if file=$(baseline bcf-equivalence) &&
+            Rscript benchmarks/R/bcf-equivalence.R compare "$file" --bitwise; then
             echo "PASS bcf-equivalence"
           else
             echo "::error::bitwise gate bcf-equivalence FAILED"
@@ -266,9 +268,9 @@ jobs:
           fi
           echo "::endgroup::"
           echo "::group::multinomial-equivalence"
-          if Rscript benchmarks/R/multinomial-equivalence.R compare \
-            benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds \
-            --bitwise; then
+          if file=$(baseline multinomial-equivalence) &&
+            Rscript benchmarks/R/multinomial-equivalence.R compare "$file" \
+              --bitwise; then
             echo "PASS multinomial-equivalence"
           else
             echo "::error::bitwise gate multinomial-equivalence FAILED"
