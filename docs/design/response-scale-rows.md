@@ -180,6 +180,8 @@ as 1. Three places read the mask.
   installs the mask after. One that keeps the range reads no row and is handed no mask. The response model
   rescales sigma to the derived range once, so a call can differ from one that derives a second time at the mask's
   install, `setActiveRows(mask, updateScale = TRUE)`, in sigma's last digits and what is drawn after it, by rounding.
+  For the same reason a `setData` can differ by rounding from a creation on the same data, with a mask or without: a
+  creation divides sigma by its own range, where `setData` rescales the sigma in force from the old range to the new.
 - The refusal of a basis constant over the rows in ([`refuseConstantBasis`](../../R/forestBasis.R)).
 
 `$setActiveRows(mask, updateScale = TRUE)` on a sampler made with every row in gives the same numbers, sigma's start and

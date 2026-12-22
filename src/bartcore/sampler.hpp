@@ -2807,8 +2807,8 @@ public:
   /// over every row where those hold fewer than two distinct values
   /// (ResponseModel::setData).
   ///
-  /// A derived leaf standardization is read over the same rows in
-  /// (leafRowsFrom), or over every row where the host says too few of its
+  /// A derived leaf standardization is read over the same rows
+  /// (leafRowsFrom), and over every row too where the host says too few of its
   /// units are in (replacement.tooFewUnitsIn), and is refused where they hold
   /// too little of a covariate before anything moves; derived, kept or
   /// supplied, the constants are refused there too where the new values do

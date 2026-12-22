@@ -10431,6 +10431,28 @@ static void testScaleRowsRange() {
       NBResponse countBare(counts.data(), nullptr, n, 3.0);
       agree(countCreated, countReplaced, countBare, counts.data(), a,
             "a count setData under a mask is a creation's");
+      // the center alone reads the mask: the shape's kernel is that of the
+      // rows the weights keep, which one built under the mask is not
+      NBResponse shapeCreated(counts.data(), offset.data(), n, -1.0,
+                              ten.data(), a);
+      NBResponse shapeReplaced(counts.data(), nullptr, n, -1.0);
+      NBResponse shapeBare(counts.data(), nullptr, n, -1.0);
+      double shapeSigma = 1.0;
+      shapeReplaced.setData(counts.data(), offset.data(), ten.data(), nullptr,
+                            a, n, &shapeSigma);
+      shapeBare.setData(counts.data(), offset.data(), ten.data(), nullptr,
+                        nullptr, n, &shapeSigma);
+      bool kernelIsBare = true, kernelReadsMask = false;
+      for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
+        double bareAt = TestPeer::shapeKernel(shapeBare, k);
+        if (TestPeer::shapeKernel(shapeReplaced, k) != bareAt)
+          kernelIsBare = false;
+        if (TestPeer::shapeKernel(shapeCreated, k) != bareAt)
+          kernelReadsMask = true;
+      }
+      check(kernelReadsMask, "a mask in force moves the shape's kernel");
+      check(kernelIsBare,
+            "a count setData builds the shape's kernel with the mask dropped");
       // aft takes no weights
       std::vector<double> status(n, 1.0);
       status[3] = 0.0;
@@ -10439,8 +10461,18 @@ static void testScaleRowsRange() {
                              sigmaDf, rawScale, a);
       AFTResponse aftReplaced(y.data(), status.data(), nullptr, n, 1.0,
                               sigmaDf, rawScale);
+      // a mask in force, every row out, goes with the rows it named
+      std::vector<double> out(n, 0.0);
+      aftReplaced.setActiveRows(out.data());
+      bool everyRowOut = true, everyRowIn = true;
+      for (std::size_t i = 0; i < n; ++i)
+        if (aftReplaced.caseWeight(i) != 0.0) everyRowOut = false;
       aftReplaced.setData(y.data(), offset.data(), nullptr, nullptr, a, n,
                           &sigma);
+      for (std::size_t i = 0; i < n; ++i)
+        if (aftReplaced.caseWeight(i) != 1.0) everyRowIn = false;
+      check(everyRowOut && everyRowIn,
+            "an aft setData leaves no mask in force");
       aftCreated.getScale(lo[0], hi[0]);
       aftReplaced.getScale(lo[1], hi[1]);
       check(lo[0] == lo[1] && hi[0] == hi[1] &&
