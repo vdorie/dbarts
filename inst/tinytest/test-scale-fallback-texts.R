@@ -185,6 +185,48 @@ expect_identical(
   text
 )
 
+# ten rows of positive weight, one of them kept by the mask: every row is read,
+# as the text says and as a creation from the same data reads
+ten <- replace(numeric(n), 1:10, 1)
+for (family in c("gaussian", "nbinom")) {
+  form <- if (family == "gaussian") y ~ x1 + x2 else count ~ x1 + x2
+  both <- mk(form, family = family, weights = ten)
+  both$setActiveRows(one)
+  data <- both$data
+  data@response.range <- NULL
+  s <- mk(form, family = family)
+  expect_identical(
+    said(s$setData(data, updateScale = TRUE)),
+    text,
+    info = family
+  )
+  read <- dbarts:::dataResponseRange(s$data)
+  everyRow <- if (family == "gaussian") {
+    range(d$y)
+  } else {
+    log(mean(d$count)) + 0:1
+  }
+  expect_equal(read, everyRow, tolerance = 1e-14, info = family)
+  creation <- said(
+    created <- dbarts(
+      data,
+      control = ctl,
+      n.trees = 5L,
+      seed = 3L,
+      family = family
+    )
+  )
+  expect_true(
+    grepl("the response's scale.* are taken from all 30$", creation),
+    info = family
+  )
+  expect_identical(
+    read,
+    dbarts:::dataResponseRange(created$data),
+    info = family
+  )
+}
+
 # a creation names the mask under every family that reads no response, and the
 # weight where the weights are what leave the rows out
 d$o <- factor(rep_len(1:3, n), ordered = TRUE)
@@ -218,7 +260,6 @@ for (family in names(formulas)) {
 
 # weights and the mask each leaving rows out: the text names what did it. The
 # weights keep ten rows; the mask keeps one of them, or none of them
-ten <- replace(numeric(n), 1:10, 1)
 eleventh <- replace(numeric(n), 11L, 1)
 only <- function(outBy, count = "one observation is", rowsIn = "1") {
   paste0(count, " in the likelihood (", rowsIn, " of 30 ", outBy, "), so ")
