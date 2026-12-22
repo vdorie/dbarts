@@ -350,6 +350,26 @@ resolveWeightsType <- function(stated, family, shown = family, weights = NULL) {
   "frequency"
 }
 
+## An active-row mask as the engine takes it, a 0 or 1 per row of 'n', checked
+## in one place for dbartsSpec() and $setActiveRows. NULL is no mask. A mask
+## keeping no row is allowed, the scale then being read from every row.
+checkActiveMask <- function(active, n) {
+  if (is.null(active)) {
+    return(NULL)
+  }
+  active <- as.double(active)
+  if (length(active) != n) {
+    stop("'active' must have the same length as 'y'", call. = FALSE)
+  }
+  if (anyNA(active)) {
+    stop("'active' cannot be NA", call. = FALSE)
+  }
+  if (any(active != 0 & active != 1)) {
+    stop("'active' must be all 0 or 1", call. = FALSE)
+  }
+  active
+}
+
 ## The rows in the likelihood: weight positive and no mask switching them off.
 ## NA counts as out, as in sigest's regression.
 rowsInLikelihood <- function(
@@ -1930,6 +1950,7 @@ dbartsSpec <- function(
   ),
   weights.type = NULL,
   survival = NULL,
+  active = NULL,
   tree.prior = NULL,
   parentEnv = parent.frame(),
   ...
@@ -1973,6 +1994,12 @@ dbartsSpec <- function(
   # as handed over, which a forest's basis is read against
   handedData <- data
   data <- resolveDataObject(data)
+  # ahead of the estimate, which reads the rows in. The argument replaces a
+  # mask the data carry, one of all ones leaving none
+  active <- checkActiveMask(active, length(dataResponse(data)))
+  if (!is.null(active)) {
+    dataActive(data) <- if (all(active == 1)) NULL else active
+  }
   if (!inherits(control, "dbartsControl")) {
     stop("'control' must be a dbartsControl object; see ?dbartsControl")
   }

@@ -4002,10 +4002,18 @@ dbartsSampler <- setRefClass(
       model,
       data,
       ...,
-      active = NULL,
       periods = NULL,
       sigmaFromRows = FALSE
     ) {
+      # ahead of everything: the dots would reach the field assignment below
+      # only after the engine had been built
+      if ("active" %in% dotNames(...)) {
+        stop(
+          "new() does not take 'active'; give the switched-off rows to ",
+          "dbartsSpec(active = )",
+          call. = FALSE
+        )
+      }
       if (!inherits(control, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
@@ -4018,12 +4026,9 @@ dbartsSampler <- setRefClass(
         stop("'data' must inherit from dbartsData")
       }
       data <- resolveDataObject(data)
-      # the mask the data carry is the creation mask where none is handed in,
-      # as a sampler's data carry it to every door that takes them
-      maskIsHanded <- !is.null(active)
-      if (!maskIsHanded) {
-        active <- dataActive(data)
-      }
+      # the creation mask, which the data carry: dbartsSpec() puts it there, as
+      # a sampler's data carry it to every door that takes them
+      active <- dataActive(data)
       # what holds of a sampler's data for its whole life, a copy coming
       # through here; never the class's validity, which refuses an object
       # saved before a slot existed
@@ -4068,8 +4073,8 @@ dbartsSampler <- setRefClass(
       .self$model <- model
       .self$dataHeld <- data
 
-      # "auto" (a hand-built model) keeps the bridge's own dispatch; the mask
-      # handed in, installed below and composed with the data's weights,
+      # "auto" (a hand-built model) keeps the bridge's own dispatch; the data's
+      # mask, installed below and composed with their weights,
       # gives the rows every number the data do not record is read from, the
       # cut points apart, and a hazard fit's subjects in, which the engine
       # cannot count, whether too few are in
@@ -4156,15 +4161,6 @@ dbartsSampler <- setRefClass(
           countedRange = fallbackCountsRange(model, dataWeights(data)),
           sigmaFromRows = sigmaFromRows
         )
-      } else if (
-        maskIsHanded &&
-          is.null(dataResponseRange(data)) &&
-          length(basisScaleFallbacks(.self)) == 0L &&
-          !scaleRowsFallBack(data, model@family, dataActive(data), warn = FALSE)
-      ) {
-        # dbartsSpec() has asked of the weights and of the data's own mask; of
-        # one handed in here nothing has, and no text above named the response
-        scaleRowsFallBack(data, model@family, active)
       }
 
       callSuper(...)
@@ -4996,18 +4992,7 @@ dbartsSampler <- setRefClass(
           "fixed at creation; use updateScale = FALSE instead"
         )
       }
-      if (!is.null(active)) {
-        active <- as.double(active)
-        if (length(active) != length(dataResponse(dataHeld))) {
-          stop("'active' must have the same length as 'y'")
-        }
-        if (anyNA(active)) {
-          stop("'active' cannot be NA")
-        }
-        if (any(active != 0 & active != 1)) {
-          stop("'active' must be all 0 or 1")
-        }
-      }
+      active <- checkActiveMask(active, length(dataResponse(dataHeld)))
 
       units <- rowSetterUnits(
         .self,

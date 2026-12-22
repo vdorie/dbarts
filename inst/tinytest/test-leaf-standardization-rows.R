@@ -104,6 +104,10 @@ expectRecord <- function(s, expected, info) {
   expect_equal(recordOf(s), expected, tolerance = 1e-12, info = info)
   expect_identical(recordOf(s), readerOf(s), info = info)
 }
+# the data as a sampler's own hold them once rows are switched off
+withMask <- function(data, mask) {
+  dbarts:::`dataActive<-`(data, value = mask)
+}
 # a call's value and the creation and keep warnings it raised, by text
 fallbacks <- function(expr) {
   caught <- character()
@@ -434,13 +438,7 @@ for (label in names(cases)) {
       n.trees = 10L
     ))
     expect_error(
-      new(
-        "dbartsSampler",
-        spec$control,
-        spec$model,
-        spec$data,
-        active = spec$active
-      ),
+      new("dbartsSampler", spec$control, spec$model, spec$data),
       message,
       fixed = TRUE,
       info = label
@@ -683,13 +681,7 @@ byHand <- fallbacks({
     family = "probit",
     n.trees = 10L
   )
-  new(
-    "dbartsSampler",
-    spec$control,
-    spec$model,
-    spec$data,
-    active = spec$active
-  )
+  new("dbartsSampler", spec$control, spec$model, spec$data)
 })
 expect_identical(byHand$warnings, oneRowLeaf)
 expectRecord(byHand$value, literal(x1), "one row in by hand, probit")
@@ -698,14 +690,14 @@ spec <- dbartsSpec(
   control = controlWith(),
   leaf.prior = dbartsPriors$gp("x1"),
   family = "logistic",
-  n.trees = 10L
+  n.trees = 10L,
+  active = oneIn
 )
 made <- fallbacks(new(
   "dbartsSampler",
   spec$control,
   spec$model,
-  spec$data,
-  active = oneIn
+  spec$data
 ))
 # logistic weights cannot leave a row out, so the mask is named
 oneRowMask <- sub(
@@ -724,8 +716,7 @@ made <- fallbacks(new(
   "dbartsSampler",
   aftFit$control,
   aftFit$model,
-  aftData,
-  active = oneIn
+  withMask(aftData, oneIn)
 ))
 # an aft response has a scale, read from every row with the leaf's numbers
 expect_identical(length(made$warnings), 1L)
@@ -993,8 +984,7 @@ made <- fallbacks(new(
   "dbartsSampler",
   s$control,
   s$model,
-  hazardData,
-  active = rep(0, 180L)
+  withMask(hazardData, rep(0, 180L))
 ))
 expect_identical(
   made$warnings,
@@ -1096,7 +1086,7 @@ movedData <- dbartsData(
   dbarts:::dataResponse(s$data)[moved]
 )
 expect_error(
-  new("dbartsSampler", s$control, s$model, movedData, active = rowsIn),
+  new("dbartsSampler", s$control, s$model, withMask(movedData, rowsIn)),
   layout(paste0("row ", first5, " is at period 2 after a row at period 4")),
   fixed = TRUE
 )
@@ -1498,8 +1488,7 @@ for (rows in list(twoOfFive, rep(1, 5L))) {
     "dbartsSampler",
     s$control,
     s$model,
-    hazardOne,
-    active = rows
+    withMask(hazardOne, rows)
   ))
   expect_identical(
     made$warnings,

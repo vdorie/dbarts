@@ -316,8 +316,7 @@ made <- fallbackTexts(new(
   "dbartsSampler",
   logisticFit$control,
   logisticFit$model,
-  unrecorded,
-  active = oneIn
+  dbarts:::`dataActive<-`(unrecorded, value = oneIn)
 ))
 expect_identical(
   made$warnings,

@@ -159,11 +159,12 @@ in every reader and draw. A sampler built by hand from [`dbartsSpec`](../../R/sp
 `new("dbartsSampler", spec$control, spec$model, spec$data)` is `dbarts()`'s, and warns once, at `dbartsSpec`, where
 the rows in keep fewer than two distinct counts.
 
-The data of a sampler whose rows were switched off carry the mask to a new fit, and `new("dbartsSampler", ...,
-active = )` takes one. A fit created under a mask is the fit created with those rows at weight 0, in every number read
-from the data and in every draw. Two exceptions: a mask handed to `new()` leaves sigest as `dbartsSpec` took it, and
-where every row is read in place of too few, a number that reads weights as counts (a leaf's, a basis's, a count
-center) takes a masked row at its own weight and a row of weight 0 as 1. Three places read the mask.
+The data of a sampler whose rows were switched off carry the mask to a new fit, and `dbartsSpec(active = )` puts one on
+the data it hands out; `new("dbartsSampler", ...)` reads it from there and takes no mask of its own. A fit created under a
+mask is the fit created with those rows at weight 0, in every number read from the data, sigest included, and in every
+draw (to rounding under multinomial counts). One exception: where every row is read in place of too few, a number that
+reads weights as counts (a leaf's, a basis's, a count center) takes a masked row at its own weight and a row of weight 0
+as 1. Three places read the mask.
 
 - Sigest: `resolveSamplerSpec` asks rule 4's question with the mask, an aft fit included, and hands the regression the
   data with the mask folded into the weights ([`withMaskAsWeights`](../../R/dataAccess.R), which `xbart` uses for its

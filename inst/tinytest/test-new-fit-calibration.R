@@ -433,8 +433,12 @@ expectSameFit(
 
 # a survival fit takes no weights: with every time an event it is the
 # gaussian fit of the log times, and a censored row kept counts at its time
-handFit <- function(spec, ...) {
-  new("dbartsSampler", spec$control, spec$model, spec$data, ...)
+handFit <- function(spec) {
+  new("dbartsSampler", spec$control, spec$model, spec$data)
+}
+# the data as a sampler's own hold them once rows are switched off
+withMask <- function(data, mask) {
+  dbarts:::`dataActive<-`(data, value = mask)
 }
 survivalFit <- function(
   status,
@@ -633,7 +637,7 @@ expect_equal(
   c(mean(m$x), sd(m$x)),
   tolerance = 1e-12
 )
-# a mask handed to new() is counted there, once, whatever else it reads
+# a mask given to dbartsSpec() is counted there, once, whatever else it reads
 for (arguments in list(
   list(),
   list(leaf.prior = dbartsPriors$linear("x")),
@@ -641,21 +645,30 @@ for (arguments in list(
     forests = list(dbartsForests$forest(), dbartsForests$forest(basis = m$t))
   )
 )) {
-  spec <- do.call(specOf, c(list(dbartsData(y ~ x + z, m)), arguments))
-  made <- heard(handFit(spec, active = single))
-  expect_identical(made$fallback, TRUE)
-  expect_true(grepl("the response's scale", made$said))
+  data <- dbartsData(y ~ x + z, m)
+  spec <- heard(do.call(specOf, c(list(data, active = single), arguments)))
+  expect_identical(spec$fallback, TRUE)
+  expect_true(grepl("the response's scale", spec$said))
+  made <- heard(handFit(spec$value))
   expect_identical(dbarts:::dataResponseRange(made$value$data), range(m$y))
 }
-# and not again where the weights had left too few, which dbartsSpec() said
-few <- heard(specOf(dbartsData(y ~ x + z, m, weights = single)))
+# and once where the weights had left too few as well
+few <- heard(specOf(
+  dbartsData(y ~ x + z, m, weights = single),
+  active = single
+))
 expect_identical(few$fallback, TRUE)
-expect_identical(heard(handFit(few$value, active = single))$said, character())
+expect_identical(length(few$said), 1L)
+expect_identical(heard(handFit(few$value))$said, character())
 
-# --- a mask handed to new() -----------------------------------------------------
+# --- a mask given to dbartsSpec() -------------------------------------------------
 # it is the sampler's own from then on, so a later call reads the rows it keeps
-spec <- specOf(dbartsData(y ~ x + z, m), leaf.prior = dbartsPriors$linear("x"))
-handed <- handFit(spec, active = m$mask)
+spec <- specOf(
+  dbartsData(y ~ x + z, m),
+  leaf.prior = dbartsPriors$linear("x"),
+  active = m$mask
+)
+handed <- handFit(spec)
 moved <- m$x^2
 handed$setPredictor(moved, "x", updateStandardization = TRUE)
 expect_equal(
@@ -663,14 +676,13 @@ expect_equal(
   c(mean(moved[rowsIn]), sd(moved[rowsIn])),
   tolerance = 1e-12
 )
-# sigest is the one the spec took before the mask
 expect_identical(handed$data@sigma, spec$data@sigma)
 
 # in each family the sampler holds the mask. A scale the data record is used and
 # not read again, whether the mask is theirs or handed, and nothing is said of
 # it; numbers they do not record are read, and the text names those alone
-fromRecord <- function(s, data = s$data, ...) {
-  heard(new("dbartsSampler", s$control, s$model, data, ...))
+fromRecord <- function(s, data = s$data) {
+  heard(new("dbartsSampler", s$control, s$model, data))
 }
 recorded <- list(
   gaussian = newFit(y ~ x + z, m, leaf.prior = linear("x")),
@@ -690,7 +702,7 @@ unread <- c(
 for (label in names(recorded)) {
   s <- recorded[[label]]
   held <- dbarts:::dataResponseRange(s$data)
-  made <- fromRecord(s, active = single)
+  made <- fromRecord(s, withMask(s$data, single))
   expect_identical(made$said, character(), info = label)
   expect_identical(dbarts:::dataActive(made$value$data), single, info = label)
   s$setActiveRows(m$mask)
@@ -703,7 +715,7 @@ for (label in names(recorded)) {
   if (label %in% names(unread)) {
     data <- s$data
     data@standardization <- NULL
-    made <- fromRecord(s, data, active = single)
+    made <- fromRecord(s, withMask(data, single))
     expect_identical(
       made$said,
       paste0(

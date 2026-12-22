@@ -130,13 +130,19 @@ for (family in c("gaussian", "nbinom", "probit")) {
     dbarts::dbarts(s$data, control = ctl(), n.trees = 5L, family = family)
   )
   expect_identical(active(made), mask, info = family)
-  # as the mask handed to the sampler's creation is
+  # as the mask given to dbartsSpec() is
+  given <- suppressWarnings(dbarts::dbartsSpec(
+    dbarts:::withoutMask(s$data),
+    control = ctl(),
+    n.trees = 5L,
+    family = family,
+    active = mask
+  ))
   handed <- suppressWarnings(new(
     "dbartsSampler",
-    spec$control,
-    spec$model,
-    dbarts:::withoutMask(spec$data),
-    active = mask
+    given$control,
+    given$model,
+    given$data
   ))
   expect_identical(draws(made), draws(handed), info = family)
   # and another sampler handed the data, by $setData
