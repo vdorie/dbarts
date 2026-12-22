@@ -674,8 +674,8 @@ sbc.R draws theta0 from the sampler's own prior, simulates data, refits and
 ranks theta0 among the posterior draws; ranks are uniform for a calibrated
 sampler. .github/workflows/sbc.yaml runs a matrix of arms, M = 84 functionals,
 each band at alpha = 0.05 / 84, so a correct matrix is green about 95% of the
-time. It is a statistical test: it runs on a schedule, by hand, and on a push
-that changes its own file, not on other pushes.
+time. It is a statistical test: it runs on a schedule and by hand, never on a
+push.
 
 The probit-k arm draws k under chi(1.5, 2) and ranks it beside the other
 functionals. k is flagged when its ecdf difference leaves the band or its
@@ -694,8 +694,8 @@ Before the step a correct sampler flagged this arm about one run in three
 (docs/design/probit-k-calibration.md).
 
 By hand: `schedule` fires from main, the default branch, and a dispatch
-runs from any branch the file is on. A push to main that changes sbc.yaml
-already starts the matrix; otherwise run
+runs from any branch the file is on. No push starts the matrix, one that changes
+sbc.yaml included; run
 
     gh workflow run sbc.yaml
 

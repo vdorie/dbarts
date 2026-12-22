@@ -105,7 +105,9 @@ jobs:
       # The suite as sixteen shards, each a process of its own: whole test files,
       # every sixteenth. The number is fixed, so that a file runs after the same
       # others on any machine. Not tinytest's own workers, on which
-      # test-monotone.R's interrupt test deadlocks.
+      # test-monotone.R's interrupt test deadlocks. The shards share the machine,
+      # so test-prior-predictive.R's limit of 1.5 s of wall-clock time on one call
+      # is tighter here than in a run by itself.
       - name: Unit tests under ASAN+UBSAN
         shell: bash
         run: |

@@ -258,7 +258,7 @@ The procedure around those edits, as practiced:
    handling or an error path in the R-to-C++ layer adds a test file reaching
    it to that list in the same pull request.
    A stack: when two reviewed features wait on each other, open one pull
-   request, for the top of the stack, once its checks are owed, and land
+   request, for the top of the stack, when both are ready to land, and land
    that. Main fast-forwards through both; the lower one is not landed on its
    own first, so its checks run once, as part of the top's.
    There is no x86 leg: the x86 bench box is for timings, new SIMD kernels,
@@ -287,10 +287,12 @@ The procedure around those edits, as practiced:
    status, not the merge's.
 5. Watch CI on main to green (below). In the runs of check-standard,
    cpp-tests, exact-gates, lint and sanitizers the jobs read "skipped" when
-   the pull request passed that workflow on the same commit, and the run is
+   the pull request passed that workflow on the same commit, first time and
+   with no other run of it there, failed or unfinished, and the run is
    green: nothing is left to wait for in it, and the pull request's run is the
    evidence. Jobs that do run there mean that no such pass was found, and
-   they count as on a pull request. pkgdown and doc-freshness always run. Then
+   they count as on a pull request; a workflow whose pull request run needed a
+   rerun to pass runs again on main. pkgdown and doc-freshness always run. Then
    delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
@@ -425,8 +427,8 @@ On a push to main, check-standard, cpp-tests, exact-gates, lint and sanitizers
 start with a job, passed-already, that asks GitHub whether the same workflow
 passed on the same commit in a pull request (.github/passed-on-pull-request.sh),
 and skip their other jobs when it did. Anything short of a clear yes runs
-everything: a pull request that failed or is still running, a commit pushed
-without one, an error. On other events passed-already is itself skipped and
+everything: a run on that commit that failed, is still going or passed only
+when rerun, a commit pushed without a pull request, an error. On other events passed-already is itself skipped and
 nothing waits for it. check-standard and lint also run every Sunday on main, in
 full: that meets a new R or a new version of a dependency, and it renews the
 dependency caches, which a pull request can read from main but not from another
@@ -437,7 +439,9 @@ through .github/run-parallel.sh: the exact gates, one process a gate, and the
 test files under the sanitizers and valgrind, in a fixed number of shards of
 whole files (.github/test-shard.R). Each command's output is printed whole when
 it ends and a table of minutes closes the step; a failure, a crash or a command
-that never ran fails it. To repeat a shard, `SHARD=3 SHARDS=16 Rscript
+that never ran fails it. The files share the machine, so a limit on wall-clock
+time in a test is tighter there: test-prior-predictive.R allows 1.5 s for a
+call. To repeat a shard, `SHARD=3 SHARDS=16 Rscript
 .github/test-shard.R` against an installed package.
 
 What each ignores:

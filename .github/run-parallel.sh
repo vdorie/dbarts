@@ -13,7 +13,9 @@
 #
 # The commands share the checkout, so none may write a file another reads. Each
 # gets a port of its own for parallel's worker processes, and an OpenBLAS that
-# keeps to one thread, since the commands already fill the machine.
+# keeps to one thread, since the commands already fill the machine. A command
+# runs in the background, where the shell has it ignore SIGINT, so a test that
+# needs a real interrupt signal must not run under this script.
 
 usage() {
   echo "usage: run-parallel.sh [-j <at once>] <list file>" >&2
