@@ -2350,6 +2350,14 @@ tests/cpp plain and under ASan and UBSan (676 ok lines, no failure, no diagnosti
 of its new checks; and the lint chain with verify-anchors. The evaluator's level 0 takes 10.5 us where it took 10.3.
 Logs in scratch/apx-win-trig/logs/.
 
+The review of that commit led to a batch of tests, with no change to the evaluator. The references for sin and cos take
+the doubles nearest their last four zeros below 2^16, where the x87 error reaches the result whole. testTrigLimit gains
+a cell with the limit inside it, a phase that is not a number and the charge on the disk's radius. tests/cpp takes 156
+CPU seconds on arm64, not about 680, with every mutant the cut tests existed for still failing: past 128 terms the step
+floor takes log q's level 2 alone, log f's level 2 in the far left tail runs at one point, and the step's chains run 10
+steps. Of the 156, 47 are the q pins, the proof's own references, which are not cut. exact-gates-weekly.yaml runs the
+tests that run only at home.
+
 Calls: dec-A625, besides dec-A580, dec-A581, dec-A607, dec-A617 and dec-A624. Left open: the mutant that moves the
 step's floor by one (shapes in (192, 193]) survives; board items logistic-heavy-weights-k-collapse and
 latent-loops-audit (dec-B989).
