@@ -130,8 +130,8 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   binned predictors, the move mix): C32.
 - **total-fits-rounding-fault** (Order 56) edits [`finalizeTotalFits`](../../src/bartcore/chain.hpp), as S7c does if
   the sums of squares fold into it (C22); whichever is second rebases.
-- **composition-matrix-disagreements** (Order 41.5): benchmarks/R/composition-matrix.R fails on main today, so it is
-  repaired before S11b leans on it (C31).
+- **composition-matrix-disagreements** (Order 41.5): resolved. benchmarks/R/composition-matrix.R passes, and
+  exact-gates runs it on every change to the package, so S11b can lean on it (C31).
 
 ## Decision
 
@@ -307,8 +307,8 @@ alternative.
 - **C30. The path counters are a separate tests/cpp program** (S11b). `BARTCORE_PATH_COUNTERS` changes inline engine
   functions, so objects built with it and without it may not be linked together. Alternative: compile all of tests/cpp
   with it, which tests an engine no one ships.
-- **C31. composition-matrix-disagreements is resolved before landing C.** composition-matrix.R fails today
-  on five cells, so it could not tell a lifted refusal from a broken one. Alternative: S11b resolves it, in the
+- **C31. composition-matrix-disagreements is resolved before landing C.** Done: composition-matrix.R
+  passes. It failed on five cells, so it could not tell a lifted refusal from a broken one. Alternative: S11b resolves it, in the
   landing that adds a rule to the same script.
 - **C32. S7 waits for speed-peer-analysis; landings B to H do not.** That analysis weighs a complete single-precision
   mode, binned predictors and the mix of the moves, each of which changes what S7 builds or times, and S7 re-records
@@ -967,8 +967,8 @@ Gate-only slices, reviewed at the R-surface tier.
   counter, is seen only by the source check's rules and the review questions below; nothing catches it mechanically
   in general.
 - Refusal reasons: each refused cell of docs/design/feature-matrix.md carries its reason (a ruling may be cited
-  there), and benchmarks/R/composition-matrix.R fails on a refused cell with no reason (C13), once its disagreements
-  on main are resolved (C31). It runs at landing C and at each landing that lifts or adds a refusal (F, H).
+  there), and benchmarks/R/composition-matrix.R fails on a refused cell with no reason (C13), its disagreements
+  resolved (C31). It runs at landing C and at each landing that lifts or adds a refusal (F, H).
 
 **S11c, landing I: the cost table and the review questions.**
 

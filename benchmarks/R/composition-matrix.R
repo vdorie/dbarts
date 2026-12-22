@@ -59,11 +59,15 @@
 # and fast.
 #
 # Usage: Rscript benchmarks/R/composition-matrix.R [--verbose] [--flip=<text>]
-#          [--parse]
+#          [--shift=<k>] [--parse]
 # Exit status is nonzero iff at least one disagreement or harness failure was
 # recorded. --verbose prints every check. --flip=<text> inverts the
 # expectation of every check whose label contains <text>, to show that a
-# check can fail. --parse stops once the matrix has been read against every
+# check can fail. --shift=<k> moves every check's seed by k, and with it the
+# check's data and draws. After a change that moves draws, a check that fails
+# at shift 0 and passes at others met an unlucky draw and wants a condition
+# that holds at any seed; one that fails at every shift is broken. Write a
+# check to hold at any shift. --parse stops once the matrix has been read against every
 # pin and anchor, runs no check and needs no installed dbarts.
 
 cmdArgs <- commandArgs()
@@ -78,6 +82,20 @@ scriptDir <- dirname(sub(
 ))
 flipText <- sub("^--flip=", "", grep("^--flip=", cmdArgs, value = TRUE))
 flipText <- if (length(flipText) == 1L) flipText else ""
+seedShift <- sub("^--shift=", "", grep("^--shift=", cmdArgs, value = TRUE))
+seedShift <- if (length(seedShift) == 0L) 0L else as.integer(seedShift)
+if (length(seedShift) != 1L || is.na(seedShift) || seedShift < 0L) {
+  stop("composition-matrix: --shift takes one whole number from 0 up")
+}
+unknownArgs <- grep(
+  "^--(verbose|parse|flip=.*|shift=.*)$",
+  commandArgs(trailingOnly = TRUE),
+  value = TRUE,
+  invert = TRUE
+)
+if (length(unknownArgs) > 0L) {
+  stop("composition-matrix: unknown argument '", unknownArgs[1L], "'")
+}
 verbose <- "--verbose" %in% cmdArgs
 matrixPath <- file.path(
   scriptDir,
@@ -708,6 +726,27 @@ reachesDraws <- function(s, v, seed, what) {
   )
 }
 
+# the sampler's response with another value at 'rows', every one by default,
+# that its family takes: counts with their categories moved round by one, the
+# next category up, the other of two outcomes, or a larger value
+otherResponse <- function(s, v, rows = TRUE) {
+  if (v == "multinom") {
+    # unnamed, so the columns are read by position
+    y <- unname(dbarts:::dataCounts(s$data))
+    y[rows, ] <- y[rows, c(2L, 3L, 1L)]
+    return(y)
+  }
+  y <- dbarts:::dataResponse(s$data)
+  y[rows] <- if (grepl("probit|logistic|hazard", v)) {
+    1 - y[rows]
+  } else if (v == "ordinal") {
+    y[rows] %% 3 + 1
+  } else {
+    y[rows] + 1
+  }
+  y
+}
+
 # each takes the sampler, the variant it was built as and its seed
 mutate <- list(
   setWeights = function(s, v, seed) {
@@ -746,7 +785,7 @@ mutate <- list(
   updateScale = function(s, v, seed) {
     # multinomial has no flat offset, so the flag is written on the response
     if (v == "multinom") {
-      counts <- unname(dbarts:::dataCounts(s$data))[, c(2L, 3L, 1L)]
+      counts <- otherResponse(s, v)
       s$setResponse(counts, updateScale = TRUE)
       without <- buildBase(v, seed)
       without$setResponse(counts)
@@ -775,27 +814,15 @@ mutate <- list(
     effect(nrow(s$data@x.test) == min(5L, nrow(x)), "test predictors read back")
   },
   setResponse = function(s, v, seed) {
-    y <- dbarts:::dataResponse(s$data)
-    if (v == "multinom") {
-      # the counts with their categories moved round by one, unnamed so they
-      # are read by position
-      counts <- unname(dbarts:::dataCounts(s$data))[, c(2L, 3L, 1L)]
-      s$setResponse(counts)
-      effect(
-        isTRUE(all.equal(unname(dbarts:::dataCounts(s$data)), counts)),
-        "counts read back"
-      )
-      reachesDraws(s, v, seed, "the counts")
-    } else if (v %in% c("gaussian", "student", "hetero", "bcf")) {
-      s$setResponse(y + 1)
-      effect(
-        isTRUE(all.equal(dbarts:::dataResponse(s$data), y + 1)),
-        "response read back"
-      )
-      reachesDraws(s, v, seed, "the response")
+    y <- otherResponse(s, v)
+    s$setResponse(y)
+    held <- if (v == "multinom") {
+      unname(dbarts:::dataCounts(s$data))
     } else {
-      s$setResponse(y)
+      dbarts:::dataResponse(s$data)
     }
+    effect(isTRUE(all.equal(held, y)), "response read back")
+    reachesDraws(s, v, seed, "the response")
   },
   setResponseVector = function(s, v, seed) {
     s$setResponse(dbarts:::dataResponse(s$data))
@@ -1732,23 +1759,8 @@ addMutation(
 )
 
 # -- prose: a zero weight is taken by every sampler but an aft one, and takes
-# its row out: another response there leaves every other row's draws alone
-otherFirstResponse <- function(s, v) {
-  if (v == "multinom") {
-    y <- unname(dbarts:::dataCounts(s$data))
-    y[1L, ] <- y[1L, c(2L, 3L, 1L)]
-    return(y)
-  }
-  y <- dbarts:::dataResponse(s$data)
-  y[1L] <- if (grepl("probit|logistic", v)) {
-    1 - y[1L]
-  } else if (v == "ordinal") {
-    (y[1L] + 1) %% 3
-  } else {
-    y[1L] + 3
-  }
-  y
-}
+# its row out: another response there leaves every other row's draws alone,
+# where another in a row of weight one does not
 zeroAnchor <- "is taken by every sampler but an aft one"
 for (v in c(
   "gaussian",
@@ -1777,14 +1789,21 @@ for (v in c(
           identical(as.numeric(dbarts:::dataWeights(s$data)), w),
           "weights read back"
         )
-        others <- function(s) {
+        # the draws at every row but the first, the response changed at 'row'
+        others <- function(row = NULL) {
+          s <- buildBase(v, seed, list(weights = w))
+          if (!is.null(row)) {
+            s$setResponse(otherResponse(s, v, row))
+          }
           matrix(s$run(0L, 3L)$train, nrow = n)[-1L, ]
         }
-        changed <- buildBase(v, seed, list(weights = w))
-        changed$setResponse(otherFirstResponse(changed, v))
         effect(
-          isTRUE(all.equal(others(s), others(changed))),
+          isTRUE(all.equal(others(), others(1L))),
           "the row out of the likelihood"
+        )
+        effect(
+          !isTRUE(all.equal(others(), others(2L))),
+          "a row of weight one in it"
         )
       },
       anchor = zeroAnchor,
@@ -2221,7 +2240,7 @@ leafShape <- function(leaf, seed) {
   s <- buildBase(
     "gaussian",
     seed,
-    c(leafExtra(leaf), list(n.trees = 1L, power = 2, base = 1e-6))
+    c(leafExtra(leaf), list(n.trees = 1L, power = 2, base = 1e-100))
   )
   fit <- as.numeric(s$run(0L, 5L)$train[, 5L])
   if (nrow(s$getTrees(current = TRUE)) != 1L) {
@@ -2588,14 +2607,29 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
       sprintf("fresh latents after a change %s", v),
       "S",
       function(s, seed) {
-        # rows this heavy take the accept-or-keep step wherever they may
+        # rows this heavy take the accept-or-keep step wherever the log-odds
+        # is under 4.5 in size, and leaves this small keep it there
+        small <- 1e-3
+        leaves <- if (v == "bcf.logistic") {
+          list(
+            forests = list(
+              dbartsForests$forest(sd = small),
+              dbartsForests$forest(basis = ~ factor(mkXY(seed)$z), sd = small)
+            )
+          )
+        } else {
+          list(leaf.prior = dbarts:::normal(sd = small))
+        }
         stepsAfterChange <- function(fresh) {
           s <- buildBase(
             v,
             seed,
-            list(
-              weights = rep(1000, n),
-              control = ctl(seed, freshLatentsAfterChange = fresh)
+            c(
+              leaves,
+              list(
+                weights = rep(1000, n),
+                control = ctl(seed, freshLatentsAfterChange = fresh)
+              )
             )
           )
           s$run(0L, 2L)
@@ -2611,7 +2645,10 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
           s$getLatentStepCounts()[1L, "steps"] - before
         }
         effect(stepsAfterChange(TRUE) == 0, "no step after a change")
-        effect(stepsAfterChange(FALSE) > 0, "steps with the setting off")
+        effect(
+          stepsAfterChange(FALSE) == 4L * n - 1L,
+          "a step at every row but the changed one, and at it from the next sweep"
+        )
       },
       anchor = "lets their unchanged rows of large count step again"
     )
@@ -2674,11 +2711,12 @@ if (parseOnly) {
 }
 
 cat(sprintf(
-  "composition-matrix: %d checks (%d table 1, %d table 2, %d prose)\n",
+  "composition-matrix: %d checks (%d table 1, %d table 2, %d prose), seeds shifted by %d\n",
   length(checks),
   perPart[["table1"]],
   perPart[["table2"]],
-  perPart[["prose"]]
+  perPart[["prose"]],
+  seedShift
 ))
 cat(sprintf(
   "dbarts from %s (%s build)\n",
@@ -2692,7 +2730,7 @@ disagreements <- character()
 harnessFailures <- character()
 
 for (ck in checks) {
-  seed <- sum(utf8ToInt(ck$label)) %% 100000L + 1L
+  seed <- (sum(utf8ToInt(ck$label)) + seedShift) %% 100000L + 1L
   setupResult <- NULL
   if (!is.null(ck$setup)) {
     setupResult <- tryCatch(ck$setup(seed), error = function(e) e)
