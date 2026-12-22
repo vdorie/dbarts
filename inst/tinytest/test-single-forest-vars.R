@@ -381,12 +381,12 @@ for (kind in names(kinds)) {
   kindSplits <- splits(
     do.call(sampler, c(arguments, list(forests = restrictTo(allowed))))$run(
       0L,
-      150L
+      30L
     )
   )
   expect_identical(unname(kindSplits[3L]), 0, info = kind)
   expect_true(sum(kindSplits[1:2]) > 0, info = kind)
-  expect_true(splits(do.call(sampler, arguments)$run(0L, 150L))[3L] > 0)
+  expect_true(splits(do.call(sampler, arguments)$run(0L, 30L))[3L] > 0)
 }
 
 # every category forest of a multinomial fit

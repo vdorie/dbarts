@@ -1174,15 +1174,29 @@ for (entry in list(dbarts::bart, dbarts::dbarts)) {
     NA_character_
   )
 }
-# xbart reads the frame as it reads the matrix, and refuses both alike
-expect_identical(
-  refusal(dbarts::xbart(
-    X,
-    data.frame(k = bnm$k, f = bnm$f),
-    family = binomial
-  )),
-  refusal(dbarts::xbart(X, cbind(k = bnm$k, f = bnm$f), family = binomial))
-)
+# xbart takes both too, and one seed gives them the same losses
+lossesOf <- function(response) {
+  tryCatch(
+    quietly(dbarts::xbart(
+      X,
+      response,
+      family = binomial,
+      n.reps = 2L,
+      n.samples = 5L,
+      n.burn = c(5L, 5L),
+      n.trees = 5L,
+      n.threads = 1L,
+      seed = 5L
+    )),
+    error = conditionMessage
+  )
+}
+pair <- cbind(k = bnm$k, f = bnm$f)
+matrixLosses <- lossesOf(pair)
+expect_true(is.numeric(matrixLosses) && all(is.finite(matrixLosses)))
+expect_identical(length(unique(matrixLosses)), 2L)
+expect_identical(lossesOf(as.data.frame(pair)), matrixLosses)
+rm(lossesOf, pair, matrixLosses)
 framed <- quietly(dbarts::dbarts(
   X,
   data.frame(k = bnm$k, f = bnm$f),

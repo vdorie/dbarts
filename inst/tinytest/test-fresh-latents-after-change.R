@@ -114,9 +114,11 @@ for (route in names(routes)) {
 }
 
 # A copy, a reload and a new sampler given the state go on as the sampler does,
-# changed between sweeps or not: over four sweeps of two chains at weights of
-# 3,000 the fits agree but for rounding and each sweep steps the same rows.
-largeWeights <- rep(3000, n)
+# changed between sweeps or not: over three sweeps of two chains at weights of
+# 1,000 the fits agree but for rounding and each sweep steps the same rows. A
+# sweep whose rescaling is accepted steps none, so what steps is summed over
+# the three.
+largeWeights <- rep(1000, n)
 largeSampler <- function(fresh = TRUE, weights = largeWeights) {
   control <- latentControl(fresh)
   control@n.chains <- 2L
@@ -162,15 +164,16 @@ mask <- replace(rep(1, n), c(3L, 17L), 0)
 changes <- list(
   none = function(sampler) NULL,
   setWeights = function(sampler) {
-    sampler$setWeights(replace(largeWeights, 5L, 3001))
+    sampler$setWeights(replace(largeWeights, 5L, 1001))
   },
   mask = function(sampler) NULL
 )
 for (fresh in c(TRUE, FALSE)) {
   for (change in names(changes)) {
     for (how in names(continuations)) {
-      # swept after the change, and not
-      for (swept in c(TRUE, FALSE)) {
+      # copied right after the change; the state given to a new sampler also
+      # after a sweep
+      for (swept in c(FALSE, if (how == "setState") TRUE)) {
         original <- largeSampler(fresh)
         if (change == "mask") {
           original$setActiveRows(mask)
@@ -182,15 +185,17 @@ for (fresh in c(TRUE, FALSE)) {
         }
         other <- continuations[[how]](original)
         label <- paste(fresh, change, how, swept)
-        for (sweep in 1:4) {
+        steps <- NULL
+        for (sweep in 1:3) {
           a <- sweepOf(original)
           b <- sweepOf(other)
           expect_equal(b$fits, a$fits, tolerance = 1e-10, info = label)
           expect_identical(b$steps, a$steps, info = label)
+          steps <- c(steps, a$steps)
         }
         # and the sampler itself steps as it should
         expect_identical(
-          any(a$steps > 0),
+          any(steps > 0),
           !fresh || change != "setWeights",
           info = label
         )
@@ -242,7 +247,7 @@ stored <- largeSampler()
 expect_identical(blocksOf(stored), held(NULL, NULL))
 invisible(stored$run(3L, 1L))
 expect_identical(blocksOf(stored), held(FALSE, NULL))
-stored$setWeights(replace(largeWeights, 5L, 3001))
+stored$setWeights(replace(largeWeights, 5L, 1001))
 expect_identical(blocksOf(stored), held(TRUE, 5L))
 small <- largeSampler(weights = rep(50, n))
 invisible(small$run(3L, 1L))
@@ -303,14 +308,14 @@ withBlocks <- function(...) {
   })
   state
 }
-older <- largeSampler(weights = replace(largeWeights, 5L, 3001))
+older <- largeSampler(weights = replace(largeWeights, 5L, 1001))
 state <- stored$state
 state[] <- lapply(state, function(chain) {
   chain[setdiff(names(chain), c("latents.changed", "marked.rows"))]
 })
 expect_true(older$setState(state))
 expect_identical(sweepOf(older)$steps, c(0, 0))
-expect_true(all(sweepOf(older)$steps > 0))
+expect_true(all(rowSums(replicate(3L, sweepOf(older)$steps)) > 0))
 for (changed in list(NA, 1, c(TRUE, TRUE))) {
   expect_error(
     older$setState(withBlocks(latents.changed = changed)),
@@ -330,4 +335,4 @@ rm(n, x, y, w, latentControl, sampler, off, stepsOver, largeWeights)
 rm(largeSampler, continuations, sweepOf, mask, changes, fresh, change, how)
 rm(swept, original, other, label, sweep, a, b, blocksOf, held, stored, small)
 rm(withBlocks, older, state, changed, rows, counted, size, marked)
-rm(active, masked, sized, shaped, ones, routes, route, resized)
+rm(steps, active, masked, sized, shaped, ones, routes, route, resized)

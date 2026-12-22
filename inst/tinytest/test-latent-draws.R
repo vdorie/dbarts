@@ -193,11 +193,15 @@ expect_identical(length(logisticFit$warnings), 1L)
 expect_true(logisticFit$value$close.calls > 0)
 expect_equal(logisticFit$warnings[[1L]]$count, logisticFit$value$close.calls)
 # a shape of 1000 has the rows step once a sweep has drawn them fresh; the
-# shapes are whole, and a whole shape's sum decides nothing
+# shapes are whole, and a whole shape's sum decides nothing. A fresh draw's cost
+# grows with the shape, so one chain and three sweeps, one of them burn-in
 yCount <- rpois(n, 3 + 2 * x[, 1L])
 nbinomFit <- widenedFit(do.call(
   dbarts::bart,
-  c(fitArgs, list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 1000)))
+  c(
+    modifyList(fitArgs, list(n.burn = 1L, n.samples = 2L, n.chains = 1L)),
+    list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 1000))
+  )
 ))
 expect_identical(length(nbinomFit$warnings), 1L)
 expect_true(nbinomFit$value$close.calls > 0)

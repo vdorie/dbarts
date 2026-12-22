@@ -150,10 +150,13 @@ expect_true(max(abs(colMeans(linearDraws) - priorMean)) < 0.5 * priorSd)
 
 # --- gp leaf: prior.sd is an UPPER bound over x, attained at rows reproducing
 # a leaf member, decaying to 0 as x leaves the leaf's data cloud, where every
-# prior draw equals prior.mean exactly. ---
+# prior draw equals prior.mean exactly. A draw costs the cube of a leaf's
+# rows, so 42 rows stand in for the 200, the two with the extreme responses
+# among them: they set the range, and with it prior.mean. ---
+gpKeep <- unique(c(which.min(y), which.max(y), seq_len(40L)))
 gpSampler <- dbarts(
-  x,
-  y,
+  x[gpKeep, ],
+  y[gpKeep],
   control = priorControl(),
   leaf.prior = gp("x1", sd = priorSd),
   n.trees = 20L
