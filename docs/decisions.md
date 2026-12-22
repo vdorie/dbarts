@@ -5222,7 +5222,7 @@ Calls that change what a user gets:
 21. [Builder] Direct `weights` that fail are still left to the model frame, so R's own error shows. The alternative was to raise it in the reader, which gains nothing.
 The rest are internal:
 22. [Builder] The test file that pins evaluation counts runs in the default suite, about 4 s. The alternative was to run its matrix only at home, which CI would skip.
-Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: call 1 rejected by the maintainer, 2026-12-22 ("OK, warn at the fit. Be consistent with our other warning patterns.", dec-B1007). See also: [dec-A627], [dec-B996], [dec-B997], [dec-B1007]. [dec-A631]
+Record: scratch/bc-offset-args/ (report.md and its earlier rounds); scratch/arguments-once/ (report.md and its earlier rounds). Marked: call 1 rejected by the maintainer, 2026-12-22 ("OK, warn at the fit. Be consistent with our other warning patterns.", dec-B1007); call 6 rejected by the maintainer, 2026-12-22 ("(b)", dec-B1008). See also: [dec-A627], [dec-B996], [dec-B997], [dec-B1007], [dec-B1008]. [dec-A631]
 
 **`dbartsSpec` takes the active-row mask, and `$setControl` refuses what nothing can use: the calls made building them**
 The mask is on main (pull request 118; stan4bart refuses `active` in `bart_args`, its pull request 32). The refusals are in open pull request 120.
@@ -10192,6 +10192,13 @@ The maintainer, 2026-12-22: "OK, warn at the fit. Be consistent with our other w
 The rule: (b), in the form of the packages' other warnings (class, wording, how often), which the builder looks up. The orchestrator's reading: `bcf`, whose help has the same rule, warns too, as the message proposed; the help also says that the effect then leaves out what the offset adds, and that a mixed offset such as `2 * z + 0.1 * x1` is not caught. The alternative was (a). The cost is a false alarm where an exposure is fixed by arm. Not built. Revises call 1 of dec-A631.
 See also: [dec-A631], [dec-B900], [dec-B997].
 Record: scratch/close-out-2026-12-22/ (calls.md, check/C10.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1007]
+
+**`bartc(offset = NULL)` is no offset for either model; any other value of `offset` stops as before**
+Plain `offset` stops and names `offset.rsp` and `offset.trt` (dec-B997), and as built it stopped by its name alone, NULL included (dec-A631 call 6). A wrapper that passes its own NULL `offset` fit in bartCause 1.0-10, with a warning about ignored arguments, and stopped on main. Shown: (a) stop, as built; (b) NULL reads as no offset, any other value stops, recommended. He asked "What is consistent with base R fitting functions?"; run on R 4.6.2: `lm`, `glm` and `aov` take `offset = NULL` as none, `loess` and `nls`, which have no such argument, fit silently with NULL and with a vector, and `glm(nonsense = NULL)` and `t.test`'s formula method with `paired = NULL` stop by the name.
+The maintainer, 2026-12-22: "(b)"
+The rule: (b). The orchestrator's reading, told in the message: `offset.test = NULL`, which stops too, is treated the same. Other names that begin with "offset" keep stopping. The alternative was (a). The cost is about 10 lines and a test, and a wrapper's author learns the new names only when an offset is given. Not built. Revises call 6 of dec-A631 and completes dec-B997.
+See also: [dec-A631], [dec-B132], [dec-B519], [dec-B997].
+Record: scratch/close-out-2026-12-22/ (calls.md, check/C15.md, rulings.md). Marked: ruled by the maintainer, 2026-12-22. [dec-B1008]
 
 ## C. Agent-made decisions with no identified cost
 
