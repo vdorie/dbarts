@@ -22,6 +22,10 @@ name: pkgdown.yaml
 
 permissions: read-all
 
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
+
 jobs:
   pkgdown:
     runs-on: ubuntu-latest

@@ -44,12 +44,40 @@ name: cpp-tests
 
 permissions: read-all
 
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
+
 jobs:
+  # Runs only on a push to main, and skips the other jobs when this workflow
+  # passed on this commit in its pull request. Elsewhere it is skipped itself,
+  # at no cost; a job whose `needs` was skipped is then skipped too unless its
+  # own `if` calls a status function, hence !cancelled() on the others. It also
+  # lets them run when this one fails.
+  passed-already:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.ask.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/passed-on-pull-request.sh
+
   cpp-tests:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 60
 
     env:
+      # the Mac has three cores and 7 GB
+      MAKEFLAGS: -j3
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -200,8 +228,10 @@ jobs:
   # sanitizer build; the limit leaves room for the slower of the hosted runners,
   # which take about one and a half times as long as the faster ones.
   cpp-leak:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 60
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -261,6 +291,8 @@ jobs:
   # run. Linux, where gcc and clang both carry it; R's own libraries stay
   # uninstrumented, which the suites never call into at runtime.
   cpp-tests-tsan:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
 

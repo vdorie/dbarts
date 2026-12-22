@@ -13,20 +13,52 @@ on:
   pull_request:
     branches: [main]
     paths-ignore: *ignored
+  # Weekly on main, where nothing is skipped: it meets a new R or a new version
+  # of a dependency, and it saves the dependency caches that pull requests read,
+  # which can read main's and their own but not each other's.
+  schedule:
+    - cron: '0 5 * * 0'
   workflow_dispatch:
 
 # On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# previous commit's run, and a scheduled run is its own too; elsewhere a newer
+# push supersedes an older one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && github.run_id || github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 name: R-CMD-check
 
 permissions: read-all
 
+# -j4: the hosted Linux and Windows machines have four cores
+env:
+  MAKEFLAGS: -j4
+
 jobs:
+  # Runs only on a push to main, and skips the other jobs when this workflow
+  # passed on this commit in its pull request. Elsewhere it is skipped itself,
+  # at no cost; a job whose `needs` was skipped is then skipped too unless its
+  # own `if` calls a status function, hence !cancelled() on the others. It also
+  # lets them run when this one fails.
+  passed-already:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.ask.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/passed-on-pull-request.sh
+
   R-CMD-check:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 45
 
@@ -49,6 +81,8 @@ jobs:
       # CRAN's check refuses more than two cores; without this a test that
       # spawns more passes here and fails there
       _R_CHECK_LIMIT_CORES_: true
+      # the Mac has three cores and 7 GB
+      MAKEFLAGS: ${{ matrix.config.os == 'macos-latest' && '-j3' || '-j4' }}
 
     steps:
       - name: Configure git
@@ -124,6 +158,8 @@ jobs:
   # the win-aarch64 toolchain is experimental and Suggests must build from
   # source, so a full check would let unrelated flakiness mask the signal.
   windows-arm64-neon:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: windows-11-arm
     timeout-minutes: 40
 
@@ -191,6 +227,8 @@ jobs:
   # reason to pay a full-history checkout five times over that matrix for
   # a check that reads one file.
   check-api-hash:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
