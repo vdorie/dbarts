@@ -349,7 +349,7 @@ None. The one this plan raised, a multinomial sampler given the argument, is set
    follows the unit-scale column names the four setters, and footnote f7 says a count fit's center, a
    shift, is re-derived though its cell reads "-". No cell changes and the rule needs no exception:
    the multinomial and bcf cells are R and both refuse. The runner, beside
-   ["updateScale = function(s, v)"](../../benchmarks/R/composition-matrix.R): a prose probe anchored to
+   ["updateScale = function(s, v, seed)"](../../benchmarks/R/composition-matrix.R): a prose probe anchored to
    that sentence runs `setActiveRows(mask, updateScale = TRUE)` on every variant and
    `setWeights(w, updateScale = TRUE)` where the case-weights cell is S, expecting what the unit-scale
    cell says: on multinomial the refusal text its `multinom|updateScale` pin already holds, reached now
