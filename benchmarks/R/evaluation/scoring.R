@@ -96,17 +96,6 @@ scoreYesNo <- function(p, y) {
   )
 }
 
-# Counts: `density` holds the predictive probability of each observed count at
-# each draw, `predictive` draws of the counts.
-scoreCounts <- function(density, predictive, y) {
-  s <- summarizeColumns(predictive)
-  c(
-    logScore = -mean(log(colMeans(density))),
-    crps = mean(crpsRows(predictive, y)),
-    cover = mean(covers(y, s$lo, s$hi))
-  )
-}
-
 # An average effect: the normal interval, which summary() of a bartc fit
 # prints, and the equal-tailed one beside it. `sdY` puts the error and length
 # in sds of the outcome in the report; both are kept in its own units.

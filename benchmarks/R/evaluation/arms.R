@@ -39,7 +39,8 @@ arms <- list(
     package = "stochtree",
     kinds = c("known", "real")
   ),
-  # the settings of the published studies (published.csv)
+  # the settings of the published studies (published.csv); the contest's BART
+  # saw its factors as indicators
   chipman = arm(
     args = list(
       n.trees = 200L,
@@ -64,6 +65,7 @@ arms <- list(
       n.chains = 1L,
       n.burn = 100L,
       n.samples = 1000L,
+      factors = "indicators",
       method.trt = "none"
     )
   )

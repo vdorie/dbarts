@@ -65,6 +65,12 @@ scoreFit <- function(d, fit, seed) {
     rows$effects <- scored$rows
     metrics <- c(metrics, scored$metrics)
     read <- c(read, list(average(fit$icate), first(fit$icate)))
+    if (!is.null(d$outcomes)) {
+      against <- d$outcomes[d$scored]
+      metrics[["ite.rmseOutcomes"]] <- sqrt(mean(
+        (rows$effects$mean - against)^2
+      ))
+    }
     if (!is.null(fit$population)) {
       p <- fit$population
       metrics <- c(
@@ -115,6 +121,15 @@ buildOf <- function(package) {
   paste(substr(tools::md5sum(files), 1L, 8L), collapse = "-")
 }
 
+# The same of the package a fit of effects or groups goes through.
+callerOf <- function(kind, package) {
+  through <- c(effects = "bartCause", groups = "stan4bart")
+  if (package != "dbarts" || !kind %in% names(through)) {
+    return(NA_character_)
+  }
+  buildOf(through[[kind]])
+}
+
 runFit <- function(size, name, armName, rep) {
   a <- arms[[armName]]
   d <- problemData(name, size, rep)
@@ -156,6 +171,7 @@ runFit <- function(size, name, armName, rep) {
     package = a$package,
     version = as.character(utils::packageVersion(a$package)),
     build = buildOf(a$package),
+    caller = callerOf(d$kind, a$package),
     commit = Sys.getenv("DBARTS_EVALUATION_COMMIT"),
     platform = R.version$platform,
     warnings = warned,
