@@ -479,7 +479,8 @@ request to main whose diff touches `src/**`, `inst/include/**`, `configure`,
 request). revdep-smoke, sbc and exact-gates-weekly are schedule and dispatch
 only (equivalence also, apart from that pull request), and each also runs on
 a push to main touching its own file (rchk too; valgrind: its file or its list of
-targeted test files). GitHub
+targeted test files). exact-gates-weekly also runs the test files with an
+at_home() block with it on, which no other workflow does. GitHub
 binds only `schedule` to the default branch, which is
 main; a dispatch runs from any branch the file is on
 (`gh workflow run sbc.yaml --ref <branch>`).

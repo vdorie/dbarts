@@ -6,7 +6,7 @@
 # This workflow runs it, and the other gates' full modes with it, on a longer
 # limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).
 #
-# Four jobs:
+# Six jobs:
 #   gates-full  every gate and arm exact-gates.yaml's main job and its
 #               logistic-k-scale job run, in full mode, the gate list and every
 #               arm list read from that file so the two cannot drift.
@@ -51,6 +51,11 @@
 #               gate is about 14 minutes per prior on the laptop (quick: 4.5),
 #               so up to 30 on the runner; its step limit is 60 minutes and the
 #               check's, 25 seconds on the laptop, 10.
+#   tinytest-at-home
+#               the test files with an at_home() block, run with at_home on:
+#               every other workflow, and CRAN, runs the suite with it off.
+#               Each file has its own R process and 10 minutes; together they
+#               took about a minute and a half on the laptop.
 #
 # A failing gate fails the job; every gate still runs, so one run shows every
 # failure. The cross-host compares and the seeded-drift snapshot files of
@@ -392,3 +397,82 @@ jobs:
         run: >-
           Rscript benchmarks/R/monotone-exact-enumeration.R engine
           ${{ matrix.prior }}
+
+  tinytest-at-home:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bound apt network stalls
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 15
+        with:
+          needs: check
+
+      - name: Install the package
+        run: R CMD INSTALL .
+
+      # The list is read from the sources, so a new at_home() block joins it.
+      # A file fails when a test does, when it stops, and when it reports no
+      # more assertions than it does with at_home off, its block not having run.
+      - name: Run the tests that run only at home
+        run: |
+          files=$(grep -l 'at_home()' inst/tinytest/*.R || true)
+          if [ -z "$files" ]; then
+            echo "::error::no test file with an at_home() block found"
+            exit 1
+          fi
+          fail=0
+          for f in $files; do
+            name=$(basename "$f")
+            echo "::group::$name"
+            if timeout 10m Rscript -e '
+              library(dbarts); library(tinytest)
+              file <- system.file("tinytest", commandArgs(TRUE), package = "dbarts")
+              home <- run_test_file(file, at_home = TRUE, verbose = 0)
+              away <- run_test_file(file, at_home = FALSE, verbose = 0)
+              bad <- !vapply(home, isTRUE, logical(1))
+              print(home[bad])
+              cat(length(home), "assertions at home,", length(away), "away,",
+                sum(bad), "failed\n")
+              if (any(bad) || length(home) <= length(away)) quit(status = 1L)
+            ' "$name"; then
+              echo "PASS $name"
+            else
+              echo "::error::$name FAILED at home (status $?; 124 is the 10m limit)"
+              fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail
