@@ -909,9 +909,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `model.frame(sampler$data)` under the forest's label, that
   `getPointer`, `setState`, and `copy` all reinstall on every
   re-creation; a caller never reinstalls it by hand. `setData` needs no
-  clearing rule here the way it does for `active`: it is refused
-  outright on any multi-forest sampler (“a multi-forest sampler fixes
-  its data at creation”), so the two channels never interact.
+  clearing rule here the way it does for `active`: it is refused on a
+  sampler of several forests (“every forest is calibrated against the
+  data at creation”), so the two channels never interact.
 
 - active:
 
