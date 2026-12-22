@@ -720,6 +720,50 @@ forwardedRows <- function() {
   expect_equal(ownFormula(weights = x1 + from)@weights, d$x1 + 5)
   expect_equal(ownFormula(weights = with(other, v + 0))@weights, 1:20)
   expect_equal(ownFormula(offset = other$v + o)@offset, 1:20 + d$o)
+
+  # a place that fails after drawing leaves no trace on the random numbers:
+  # 'kept' is this function's, so a formula made elsewhere fails to read it
+  kept <- 12L
+  apart <- y ~ x1 + x2
+  environment(apart) <- globalenv()
+  drawnOnce <- function(argument, reading, call = quote(ownFormula())) {
+    call[[argument]] <- reading
+    set.seed(5)
+    value <- eval(reading)
+    after <- runif(1L)
+    set.seed(5)
+    built <- eval(call)
+    expect_identical(runif(1L), after, info = argument)
+    if (argument == "subset") {
+      expect_identical(built@y, d$y[value], info = argument)
+    } else {
+      expect_equal(methods::slot(built, argument), value, info = argument)
+    }
+  }
+  rows <- quote(sample(20L)[seq_len(kept)])
+  values <- quote(abs(rnorm(20L)) * kept + 1)
+  drawnOnce("subset", rows)
+  drawnOnce("weights", values)
+  drawnOnce("offset", values)
+  drawnOnce("offset", values, quote(dbarts::dbartsData(apart, d)))
+
+  # where every place fails, the error is that of the caller's own place
+  bad <- function(z) stop("the user's own error")
+  need <- "text"
+  for (argument in c("subset", "weights", "offset")) {
+    for (case in list(
+      list(quote(bad(1)), "the user's own error"),
+      list(quote(log(need)), "non-numeric argument")
+    )) {
+      for (call in list(
+        quote(ownFormula()),
+        quote(dbarts::dbartsData(y ~ x1 + x2, d))
+      )) {
+        call[[argument]] <- case[[1L]]
+        expect_error(eval(call), case[[2L]], info = argument)
+      }
+    }
+  }
 }
 forwardedRows()
 

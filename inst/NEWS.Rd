@@ -1319,7 +1319,9 @@
       \item An expression given as \code{rbart_vi}'s \code{group.by} or
             \code{group.by.test}, such as \code{g + 1}, is read in
             \code{data} or \code{test} first, as a name is. 0.9-34 looked for
-            its variables only outside them.
+            its variables only outside them. Where a variable outside has the
+            name of a column, the column is now used, so the groups and the
+            fit change.
       \item \code{xbart}'s RMSE loss on a binary response compares the
             response with the predicted probability (the link applied to
             each posterior draw, then averaged); 0.9-34 compared it with the

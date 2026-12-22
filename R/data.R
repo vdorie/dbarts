@@ -1898,20 +1898,31 @@ rowPlaces <- function(data, ...) {
 ## 'offset', 'offset.test' and rbart_vi's groups: an expression evaluated in the
 ## first of 'places' (rowPlaces) that can evaluate it. Only evaluating it tells
 ## which can: a name may be one the expression itself binds, or be read inside a
-## function it calls. Returns the 'value' and 'place', the position of the place
-## that gave it; or, where none did, the last one's 'error'. With 'skipNull' a
-## place that gives NULL is passed over.
-readInPlaces <- function(expr, places, skipNull = FALSE) {
-  result <- list()
+## function it calls. The random number stream is put back before each later
+## place, so that the reading that counts draws what a single one would; any
+## other side effect of a reading that failed happens again. Returns the
+## 'value' and 'place', the position of the place that gave it; or, where none
+## did, the 'error' of the place in 'written', the environment the caller wrote
+## the expression in, the last place's where that is none of them. With
+## 'skipNull' a place that gives NULL is passed over.
+readInPlaces <- function(expr, places, written = NULL, skipNull = FALSE) {
+  restoreSeed <- protectRandomSeed()
+  failed <- list()
   for (i in seq_along(places)) {
-    value <- evaluateOffsetExpression(expr, places[[i]]$data, places[[i]]$env)
+    if (i > 1L) {
+      restoreSeed()
+    }
+    env <- places[[i]]$env
+    value <- evaluateOffsetExpression(expr, places[[i]]$data, env)
     if (inherits(value, "error")) {
-      result <- list(error = value)
+      if (!isTRUE(failed$written)) {
+        failed <- list(error = value, written = identical(env, written))
+      }
     } else if (!(skipNull && is.null(value))) {
       return(list(value = value, place = i))
     }
   }
-  result
+  failed["error"]
 }
 
 ## How an offset argument reads in a message: its expression, or a plain
@@ -3786,7 +3797,8 @@ recoverForwardedSubset <- function(matchedCall, data, formulaEnv, callerEnv) {
   handOnReading(matchedCall, "subset", function() {
     read <- readInPlaces(
       written$expr,
-      forwardedRowPlaces(written, data, formulaEnv)
+      forwardedRowPlaces(written, data, formulaEnv),
+      written$env
     )
     if (is.null(read$place)) {
       stop(read$error)
@@ -3805,10 +3817,11 @@ forwardedRowPlaces <- function(written, data, formulaEnv) {
   }
 }
 
-## 'weights' is read here and its value handed on. Weights that cannot be read,
-## a name that reaches a function among them, are left for the model frame to
-## refuse. The expression is kept beside the value (writtenCall), for the rows
-## of a test set, where the formula's environment is what read it.
+## 'weights' is read here and its value handed on. Forwarded weights that cannot
+## be read fail here, as a forwarded 'subset' does. Any others, and a name that
+## reaches a function, are left for the model frame to refuse. The expression is
+## kept beside the value (writtenCall), for the rows of a test set, where the
+## formula's environment is what read it.
 readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
   if (isHandedOn(matchedCall$weights)) {
     return(matchedCall)
@@ -3818,6 +3831,7 @@ readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
     matchedCall["weights"] <- list(written$expr)
     places <- forwardedRowPlaces(written, data, formulaEnv)
   } else {
+    written <- NULL
     places <- rowPlaces(data, formulaEnv)
   }
   expr <- matchedCall$weights
@@ -3825,7 +3839,10 @@ readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
   if (!(is.language(expr) || is.numeric(expr))) {
     return(matchedCall)
   }
-  read <- readInPlaces(expr, places)
+  read <- readInPlaces(expr, places, written$env)
+  if (is.null(read$place) && !is.null(written)) {
+    stop(read$error)
+  }
   if (is.null(read$place) || is.function(read$value)) {
     return(matchedCall)
   }
@@ -4133,7 +4150,11 @@ dbartsData <- function(
         offsetEnv,
         parent.frame()
       )
-      offsetRead <- readInPlaces(offsetExpression, places)
+      offsetRead <- readInPlaces(
+        offsetExpression,
+        places,
+        if (isDotsReference(matchedCall$offset)) offsetEnv
+      )
       if (is.null(offsetRead$place)) {
         stop(
           "'offset' cannot be evaluated: ",
