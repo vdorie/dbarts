@@ -1,4 +1,5 @@
 test_bartcore
+build-flags
 *.o
 *.d
 *.dSYM/

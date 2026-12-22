@@ -41,6 +41,12 @@ CXXFLAGS += -std=gnu++20 -Wall -Wextra -Werror=switch \
 # linker may take from any object) round differently, and the suites that
 # compare code paths bitwise fail with the arithmetic intact.
 CXXFLAGS += -ffp-contract=on
+# What build-flags records. Exported, so the shell never parses a quote in it,
+# and := so a suite's own additions below stay out of it.
+export BUILD_FLAGS := $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS)
+# The second $(1) seconds ago, as touch -t takes it: BSD's date, then GNU's
+ago = $$(at=$$(($$(date +%s) - $(1))); f=+%Y%m%d%H%M.%S; \
+        date -u -r $$at $$f 2>/dev/null || date -u -d @$$at $$f)
 
 LIBS := ../../src/misc.a ../../src/external.a ../../src/rc.a
 # external.a's rng object references the R API even for non-native
@@ -111,9 +117,9 @@ header-compiles:
 # libR's on its grid; its prefix keeps the two apart.
 test_bartcore: $(OBJECTS) $(LIBS) $(NMATH_LIB)
 	$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(OBJECTS) $(LIBS) $(NMATH_LIB) $(R_LDFLAGS) -lpthread -lm
-	@# macOS's make compares whole seconds, and cached objects all appear within
-	@# one: without this an edit made straight after a build is not rebuilt
-	@sleep 1
+	@# an object compiled next is dated a second back, and must still be newer
+	@# than this program
+	@sleep 2
 
 # The evaluator's suite is built with products contracted across statements
 # (GCC's default in GNU modes where the target has a fused multiply-add), so
@@ -125,8 +131,20 @@ test_pgdensity.o: CXXFLAGS += -ffp-contract=fast
 # tree.
 test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 
+# An object is dated the second before its compile starts, so an edit made any
+# time after that is newer than it, even after a parallel build that failed and
+# even to macOS's make, which compares whole seconds.
 %.o: %.cpp
-	$(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $<
+	before=$(call ago,1); $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $< && \
+	  TZ=UTC0 touch -t $$before $@
+
+# Every object depends on the compiler and flags it was built with, so a
+# sanitizer build after a plain one recompiles. The file changes only when they
+# do; the pause keeps it from being newer than the objects that follow.
+$(OBJECTS): build-flags
+build-flags: FORCE
+	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { \
+	  printf '%s\n' "$$BUILD_FLAGS" > $@; TZ=UTC0 touch -t $(call ago,0) $@; sleep 1; }
 
 -include $(DEPS)
 
@@ -195,6 +213,9 @@ $(SA_BUILD)/standalone_math: $(SA_BUILD)/standalone_math.o $(SA_EXTERNAL_LIB) $(
                              $(NMATH_LIB)
 	$(RCC) $(RCFLAGS) -o $@ $(SA_BUILD)/standalone_math.o $(SA_EXTERNAL_LIB) $(SA_MISC_LIB) \
 	  $(NMATH_LIB) -lpthread -lm
+	@# macOS's make compares whole seconds: without this an edit made straight
+	@# after a build is not rebuilt
+	@sleep 1
 
 # Builds, runs, and checks the binary references nothing of R.
 standalone-math: $(SA_BUILD)/standalone_math
@@ -280,7 +301,7 @@ run: test_bartcore
 
 # Every path is spelled out: no deletion here reads a variable or a glob.
 clean:
-	rm -f test_bartcore
+	rm -f test_bartcore build-flags
 	rm -f main.o assert.o common.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
