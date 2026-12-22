@@ -255,6 +255,15 @@ struct DenseColumnValues {
   }
 };
 
+/// Makes \p held a copy of the \p numRows values at \p values, or empty where
+/// \p values is null: how the owner of a per-row vector that may be absent, a
+/// mask or weights, holds it. Storage in hand is reused.
+inline void copyOrClear(std::vector<double>& held, const double* values,
+                        std::size_t numRows) {
+  if (values == nullptr) held.clear();
+  else held.assign(values, values + numRows);
+}
+
 /// The rows a leaf covariate's center, scale and default lengthscale are
 /// derived over (Sampler::leafRowsFrom): \p rows a nonzero byte per training
 /// row in the likelihood, null for every row; \p tooFewIn true where fewer

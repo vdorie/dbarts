@@ -6295,12 +6295,8 @@ private:
   /// Takes \p active, copied, or no mask where it is null, and serves the
   /// precisions under it.
   void installMask(const double* active) {
-    if (active == nullptr) {
-      activeRows_.clear();
-    } else {
-      activeRows_.assign(active, active + numObservations_);
-      composite_.resize(numObservations_);
-    }
+    copyOrClear(activeRows_, active, numObservations_);
+    if (active != nullptr) composite_.resize(numObservations_);
     recomposeActiveRows();
   }
 
@@ -6531,8 +6527,7 @@ public:
     compose();
   }
   void setMask(const double* active) {
-    if (active == nullptr) mask_.clear();
-    else mask_.assign(active, active + numObservations_);
+    copyOrClear(mask_, active, numObservations_);
     compose();
   }
   /// New rows: the weights in force and the mask cleared, the number of rows
@@ -7146,8 +7141,7 @@ public:
   /// and its count is positive, so a row of count 0, like a binomial row of
   /// zero trials, stays out whatever the mask and consumes no variate.
   bool setActiveRows(const double* active) override {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
+    copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
     return true;
   }
@@ -7524,8 +7518,7 @@ public:
         censoredIndices_.push_back(i);
         censorBound_.push_back(logTime[i]);
       }
-    if (active != nullptr)
-      activeRows_.assign(active, active + numObservations);
+    copyOrClear(activeRows_, active, numObservations);
     gaussian_ = std::make_unique<GaussianResponse>(
       logT_.data(), offset, nullptr, numObservations, sigmaEstimate, sigmaDf,
       sigmaRawScale, WeightsReading::precision, active);
@@ -7590,8 +7583,7 @@ public:
   /// where it was, as it is under a change of weights, and a later
   /// re-derivation reads the rows the mask keeps.
   bool setActiveRows(const double* active) override {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
+    copyOrClear(activeRows_, active, numObservations_);
     return gaussian_->setActiveRows(active);
   }
 
@@ -7935,7 +7927,7 @@ public:
       reading_(reading), estimateNu_(!(residualDf > 0.0)),
       nu_(estimateNu_ ? ResidualDfPrior::grid[ResidualDfPrior::medianIndex]
                       : residualDf) {
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     markInformative();
     startLatents();
     resetRowMarks(numObservations);
@@ -8054,7 +8046,7 @@ public:
     numObservations_ = numObservations;
     // the mask in force is length-n and n may have changed; the new rows' is
     // held in the marks, which the Gaussian reads its range by, and dropped
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     markInformative();
     composite_.assign(numObservations, 0.0);
     gaussian_->setMembership(informative_.data());  // the marks may have moved
@@ -8066,7 +8058,7 @@ public:
       gaussian_->setDataInScale(y, offset, weights, nullptr, numObservations,
                                 sigmaInOut, held[0], held[1]);
     if (active != nullptr) {
-      takeMask(nullptr);
+      activeRows_.clear();
       markInformative();
     }
     startLatents();
@@ -8090,7 +8082,7 @@ public:
   /// node statistics, sigma df and all. The lambda draw itself continues at
   /// every row; refreshLatents states why.
   bool setActiveRows(const double* active) override {
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     markInformative();
     recompose();
     return true;
@@ -8182,13 +8174,6 @@ public:
   }
 
 private:
-  /// Holds \p active, copied, or no mask where it is null; the marks and the
-  /// composite stand until they are rebuilt.
-  void takeMask(const double* active) {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
-  }
-
   /// Whether row i is in the likelihood under the weights and mask in force:
   /// a positive composed weight w_i a_i.
   bool isInformative(std::size_t i) const {
@@ -8445,7 +8430,7 @@ public:
       logR_(std::log(r_)), shift_(0.0) {
     omega_.resize(numObservations);
     working_.resize(numObservations);
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     resetRowMarks(numObservations);
     composeRowsIn();
     shift_ = deriveShift();
@@ -8519,7 +8504,7 @@ public:
   /// the count kernel is REBUILT over the active rows here, which is the
   /// channel's one per-install cost. The shift c is held where it was.
   bool setActiveRows(const double* active) override {
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
     rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
     return true;
@@ -8587,11 +8572,11 @@ public:
     resetRowMarks(numObservations);
     // the mask in force is length-n and n may have changed; the new rows' is
     // held for the read of c and dropped
-    takeMask(active);
+    copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
     shift_ = held != nullptr ? *held : deriveShift();
     if (active != nullptr) {
-      takeMask(nullptr);
+      activeRows_.clear();
       composeRowsIn();
     }
     rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
@@ -8732,13 +8717,6 @@ private:
   }
   const double* rowsInPointer() const {
     return rowsIn_.empty() ? nullptr : rowsIn_.data();
-  }
-
-  /// Holds \p active, copied, or no mask where it is null; rowsIn_ and the
-  /// composite stand until they are rebuilt (composeRowsIn).
-  void takeMask(const double* active) {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + numObservations_);
   }
 
   /// rowsIn_ from the mask and the counts: the mask, with 0 at every row of

@@ -2103,8 +2103,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// drawForestGlue immediately before that forest reads it, so no tree update
   /// ever sees a latent drawn while the row was out.
   void setActiveRows(const double* active) override {
-    if (active == nullptr) activeRows_.clear();
-    else activeRows_.assign(active, active + data_.numObservations);
+    copyOrClear(activeRows_, active, data_.numObservations);
     composeEffectiveRows();
   }
 

@@ -3939,8 +3939,7 @@ private:
 
   /// The sampler's copy of the weights every chain holds, empty for none.
   void keepWeights(const double* weights) {
-    if (weights == nullptr) weights_.clear();
-    else weights_.assign(weights, weights + data_.numObservations);
+    copyOrClear(weights_, weights, data_.numObservations);
   }
 
   /// The sampler's copy of the mask every chain holds, taken once all have
