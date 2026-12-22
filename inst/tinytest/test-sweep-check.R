@@ -22,6 +22,8 @@ caughtBy <- function(call) {
     error = identity
   )
 }
+# "" for a fit that runs to the end, so its expectation fails and not the file
+messageOf <- function(call) c(caughtBy(call)$message, "")[1L]
 
 set.seed(20261213L)
 n <- 60L
@@ -109,12 +111,12 @@ expect_true(grepl(
     "sigma is no longer finite (k = 2, fixed). A very large response or ",
     "offset can cause this. So can a very small k."
   ),
-  conditionMessage(caughtBy(natural[["sigma"]])),
+  messageOf(natural[["sigma"]]),
   fixed = TRUE
 ))
 expect_true(grepl(
   "k cannot be drawn, because the leaf values are too large or are not ",
-  conditionMessage(caughtBy(natural[["leaf values probit 1e+300"]])),
+  messageOf(natural[["leaf values probit 1e+300"]]),
   fixed = TRUE
 ))
 
