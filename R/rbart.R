@@ -76,8 +76,9 @@ rbart_vi <- function(
   callback = NULL,
   ...
 ) {
-  matchedCall <- match.call()
   callingEnv <- parent.frame()
+  matchedCall <- match.call()
+  matchedCall <- bindArguments(matchedCall, callingEnv)
   if (!missing(formula) && inherits(formula, "dbartsData")) {
     formula <- resolveDataObject(formula)
   }
@@ -160,11 +161,11 @@ rbart_vi <- function(
   if ("n.threads" %in% missingDefaults) {
     controlCall[["n.threads"]] <- n.threads
   }
-  control <- eval(controlCall, envir = callingEnv)
+  control <- evalHandedOn(controlCall, callingEnv)
   attr(control, plainStatedAttr) <- plainForestStated(NULL, argNames)
   control@keepFits <- TRUE
 
-  control@call <- if (keepCall) matchedCall else call("NULL")
+  control@call <- if (keepCall) writtenCall(matchedCall) else call("NULL")
   control@n.burn <- control@n.burn %/% control@n.thin
   control@n.samples <- control@n.samples %/% control@n.thin
   control@printEvery <- control@printEvery %/% control@n.thin
@@ -220,15 +221,21 @@ rbart_vi <- function(
     callingEnv
   )$expr
 
+  # code is evaluated where the formula finds its names, and otherwise in the
+  # calling frame
+  readsInFormula <- function(expr) {
+    is.formula(formula) &&
+      !isDotsReference(expr) &&
+      findsNames(expr, NULL, environment(formula))
+  }
+
   group.by.literal <- NULL
   # look for group.by in data, if supplied, first
   if (is.symbol(groupByExpr) && !missing(data)) {
     group.by.literal <- rbartColumn(data, groupByExpr)
   }
 
-  if (
-    is.null(group.by.literal) && !isDotsReference(matchedCall[["group.by"]])
-  ) {
+  if (is.null(group.by.literal) && readsInFormula(matchedCall[["group.by"]])) {
     try(
       group.by.literal <- eval(matchedCall[["group.by"]], environment(formula)),
       silent = TRUE
@@ -264,7 +271,7 @@ rbart_vi <- function(
 
     if (
       is.null(group.by.literal) &&
-        !isDotsReference(matchedCall[["group.by.test"]])
+        readsInFormula(matchedCall[["group.by.test"]])
     ) {
       try(
         group.by.literal <- eval(

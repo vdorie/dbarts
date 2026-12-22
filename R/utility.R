@@ -612,21 +612,120 @@ handOn <- function(matched, values, written = NULL) {
   held <- list2env(values, parent = emptyenv())
   attr(held, "dbarts.written") <- written[names(written) %in% names(values)]
   for (name in names(values)) {
-    matched[[name]] <- call("$", held, as.name(name))
+    matched[[name]] <- handedReference(held, name)
   }
   matched
 }
+
+handedReference <- function(held, name) call("$", held, as.name(name))
+
+## Whether an argument of a call is one handed on (handOn, bindArguments,
+## handOnReading), which reads a value and evaluates nothing the caller wrote.
+isHandedOn <- function(expr) {
+  is.call(expr) &&
+    identical(expr[[1L]], as.name("$")) &&
+    is.environment(expr[[2L]])
+}
+
+## A fitting function reads an argument by its own formal and by the calls it
+## builds from its matched one, and R evaluates what the caller wrote for the
+## first and again for each of the others. The two functions below hand an
+## argument on before anything has read it: it is held as a promise, forced by
+## the first reader, wherever that is, and every other reader is given that
+## value. An argument nothing reads is never evaluated, and one that fails
+## does so where it is first read.
+##
+## bindArguments: the calling function's arguments that are evaluated as any
+## function's are, where its caller wrote them (`env`); `except` names more
+## that are not. The function's own formals are made to read the same promise.
+## Only code is bound: a constant or a name evaluates to the same value each
+## time, and a name still tells missing() of a wrapper's own argument that was
+## left out.
+bindArguments <- function(matched, env, except = character()) {
+  frame <- parent.frame()
+  names <- setdiff(
+    names(formals(sys.function(sys.parent()))),
+    c(ARGUMENTS_READ_BY_RULE, except)
+  )
+  held <- new.env(parent = emptyenv())
+  written <- list()
+  for (name in intersect(names, names(matched))) {
+    expr <- matched[[name]]
+    if (!is.call(expr) || isHandedOn(expr)) {
+      next
+    }
+    reference <- handedReference(held, name)
+    do.call(delayedAssign, list(name, expr, env, held))
+    do.call(delayedAssign, list(name, reference, baseenv(), frame))
+    written[[name]] <- expr
+    matched[[name]] <- reference
+  }
+  attr(held, "dbarts.written") <- written
+  matched
+}
+
+## handOnReading: an argument read by a rule of its own, `read()`, which is
+## called at the first reading; a reading that fails gives every reader the one
+## error. `written` is what the caller wrote, NULL to keep no record of it.
+handOnReading <- function(matched, name, read, written = matched[[name]]) {
+  held <- new.env(parent = emptyenv())
+  outcome <- NULL
+  makeActiveBinding(
+    name,
+    function() {
+      if (is.null(outcome)) {
+        outcome <<- tryCatch(list(value = read()), error = function(e) e)
+      }
+      if (inherits(outcome, "error")) {
+        stop(outcome)
+      }
+      outcome$value
+    },
+    held
+  )
+  if (!is.null(written)) {
+    attr(held, "dbarts.written") <- structure(list(written), names = name)
+  }
+  matched[[name]] <- handedReference(held, name)
+  matched
+}
+
+## The arguments of a fitting function that bindArguments leaves alone: those
+## written in one of this package's vocabularies or over the columns of the
+## data, which are not evaluated as other functions' arguments are and which
+## their own readers read once.
+ARGUMENTS_READ_BY_RULE <- c(
+  "formula",
+  "data",
+  "test",
+  "subset",
+  "weights",
+  "offset",
+  "offset.test",
+  "group.by",
+  "group.by.test",
+  "prior",
+  "family",
+  "k",
+  "sd",
+  "split.probs",
+  "leaf.prior",
+  "node.prior",
+  "tree.prior",
+  "monotone",
+  "interactions",
+  "blocks",
+  "variance",
+  "forests",
+  "..."
+)
 
 ## A call with every argument that was handed on with a record of what its
 ## caller wrote (handOn) put back as written, for storing on a fit.
 writtenCall <- function(call) {
   for (i in seq_along(call)[-1L]) {
     argument <- call[[i]]
-    if (
-      is.call(argument) &&
-        identical(argument[[1L]], as.name("$")) &&
-        is.environment(argument[[2L]])
-    ) {
+    if (isHandedOn(argument)) {
       written <- attr(argument[[2L]], "dbarts.written", exact = TRUE)
       name <- as.character(argument[[3L]])
       if (name %in% names(written)) {
@@ -635,6 +734,21 @@ writtenCall <- function(call) {
     }
   }
   call
+}
+
+## A call that hands arguments on evaluated in 'env'. An error raised in one of
+## the arguments names the call that forced it, which is shown with what the
+## caller wrote.
+evalHandedOn <- function(call, env) {
+  withCallingHandlers(eval(call, env), error = function(e) {
+    if (is.call(e$call)) {
+      written <- writtenCall(e$call)
+      if (!identical(written, e$call)) {
+        e$call <- written
+        stop(e)
+      }
+    }
+  })
 }
 
 ## Re-targets a matched call at 'fn', keeping the arguments 'fn' takes, plus

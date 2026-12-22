@@ -1240,6 +1240,7 @@ bart <- function(
     return(forwarded$value)
   }
   refuseLegacyPositionalCall(suppliedCall, callingEnv)
+  matchedCall <- bindArguments(matchedCall, callingEnv)
   # the dots are inspected by NAME, never forced as a list: a retired
   # argument may be written in a vocabulary only this package holds
   # (resid.prior = chisq(3, 0.9)), which would not resolve in the caller's
@@ -1372,7 +1373,7 @@ bart <- function(
   # the caller's own 'family' expression, kept for the stored call: the
   # resolved object below is a forwarding detail, and a fit whose call was
   # never written with a family should not print one
-  suppliedFamily <- matchedCall$family
+  suppliedFamily <- writtenCall(matchedCall)$family
 
   # The residual scale's prior has one home, the family object it rides
   # (gaussian(sigma = )), so it is resolved here rather than built from
@@ -1599,7 +1600,7 @@ bart <- function(
       suppliedControl
     )
   }
-  control <- eval(controlCall, envir = callingEnv)
+  control <- evalHandedOn(controlCall, callingEnv)
   # The control built here always names a tree count, so what this
   # function's own caller stated of the arguments that are the forest with no
   # basis's is recorded on the control, for the sampler specification to read
@@ -1672,7 +1673,7 @@ bart <- function(
     call("NULL")
   }
   # Every argument that holds rows is evaluated once for a fit. The first
-  # argument, where it is no formula, and 'data' have been read above, in
+  # argument and 'data' have been read above, in
   # that order, by this function's own arguments, and every call built from
   # the matched one below is handed those values (handOn): evaluated again,
   # predictors or a response that draw their rows would be those of other
@@ -1681,10 +1682,7 @@ bart <- function(
   # where the rows are cut.
   matchedCall <- handOn(
     matchedCall,
-    c(
-      if (!is.formula(formula)) list(formula = formula),
-      if (!missing(data)) list(data = data)
-    )
+    c(list(formula = formula), if (!missing(data)) list(data = data))
   )
   matchedCall[nullByDefault] <- NULL
   matchedCall <- withEvaluated(matchedCall, nullRead)
@@ -1868,12 +1866,20 @@ bart <- function(
           "family = \"multinomial\" requires 'data' when 'formula' is a formula"
         )
       }
-      matchedCall <- recoverForwardedColumns(
+      matchedCall <- recoverForwardedSubset(
         matchedCall,
         data,
         environment(formula),
         callingEnv
       )
+      if (!is.null(matchedCall$weights)) {
+        matchedCall <- readWeightsOnce(
+          matchedCall,
+          data,
+          environment(formula),
+          callingEnv
+        )
+      }
       extracted <- extractMultinomialFormulaData(
         matchedCall,
         callingEnv,
@@ -1897,9 +1903,10 @@ bart <- function(
         )
         multinomialTestWeights <- testRead$weights
         multinomialWeightsArgument <- weightsArgumentFormula(
-          matchedCall$weights,
+          writtenCall(matchedCall)$weights,
           environment(formula),
-          formulaDataNames(data)
+          formulaDataNames(data),
+          weightsParts(matchedCall)
         )
         matchedCall$weights <- extracted$weights
       }
@@ -2435,14 +2442,15 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   }
   # a column of the data that the expression names has to be in the test
   # frame: a variable of that name elsewhere is not the column
-  if (length(absentTestWeightColumns(matchedCall$weights, dataNames, test))) {
+  weights <- weightsForTestRows(matchedCall, dataNames, test)
+  if (length(absentTestWeightColumns(weights, dataNames, test))) {
     return(list(weights = NULL))
   }
   frameCall <- as.call(list(
     quote(stats::model.frame),
     stats::reformulate("1", env = environment(formula)),
     data = test,
-    weights = matchedCall$weights,
+    weights = weights,
     na.action = stats::na.pass
   ))
   frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) NULL)
@@ -2682,7 +2690,7 @@ readAutoSubset <- function(
     return(result)
   }
   if (is.formula(formula)) {
-    matchedCall <- recoverForwardedColumns(
+    matchedCall <- recoverForwardedSubset(
       matchedCall,
       data,
       environment(formula),
@@ -4062,7 +4070,7 @@ ingestHurdleData <- function(
   offsets <- if (dataObject) {
     NULL
   } else {
-    readHurdleOffsets(matchedCall, callingEnv)
+    readHurdleOffsets(matchedCall, callingEnv, if (dataGiven) data)
   }
   zeroSpec <- NULL
   foldedZero <- NULL
@@ -4122,21 +4130,32 @@ ingestHurdleData <- function(
         if (reading$list) {
           positive <- reading$elements["positive"][[1L]]
           if (!is.null(positive)) {
+            if (!reading$values) {
+              dataCall <- handOnOffset(dataCall, positive, callingEnv)
+            }
             channels$offset <- evaluateHurdleOffset(
-              positive,
+              dataCall$offset,
               reading$values,
               callingEnv
             )
           }
         } else {
+          dataCall <- handOnOffset(dataCall, reading$expr, callingEnv)
           channels$offset <- evaluateHurdleOffset(
-            reading$expr,
+            dataCall$offset,
             FALSE,
             callingEnv
           )
         }
       }
       if (hasZeroOffset) {
+        if (!offsets$offset$values) {
+          zeroSpec$offset[[1L]] <- handOnOffset(
+            call("list"),
+            zeroSpec$offset[[1L]],
+            callingEnv
+          )$offset
+        }
         channels$zero <- evaluateHurdleOffset(
           zeroSpec$offset[[1L]],
           offsets$offset$values,
@@ -4246,11 +4265,30 @@ ingestHurdleData <- function(
   list(data = ingested, zero = zero)
 }
 
+# `call` with the offset `expr` handed on: evaluated in `env` at the first
+# reading.
+handOnOffset <- function(call, expr, env) {
+  call["offset"] <- list(expr)
+  if (is.call(expr) && !isHandedOn(expr)) {
+    call <- handOnReading(call, "offset", function() eval(expr, env))
+  }
+  call
+}
+
 # How an offset (or offset.test) argument is written: a plain expression or
 # vector, or list(zero = , positive = ) naming each part's, either left out. A
 # list written in the call has its elements as expressions, each recorded as its
-# own; one handed over in a variable has them as values.
-readHurdleOffsets <- function(matchedCall, callingEnv) {
+# own; one handed over in a variable, or through a wrapper's dots, has them as
+# values. 'data' is the formula's data, or the response.
+readHurdleOffsets <- function(matchedCall, callingEnv, data = NULL) {
+  # other code than a list, read over the data's columns: the data object
+  # evaluates it there
+  readsColumns <- function(expr) {
+    written <- recoverForwardedArgument(expr, callingEnv)$expr
+    is.call(written) &&
+      !identical(written[[1L]], as.name("list")) &&
+      any(expressionDataNames(written) %in% formulaDataNames(data))
+  }
   # an argument given as NULL, or as a name bound to it
   none <- list(list = FALSE, expr = NULL, values = FALSE, none = TRUE)
   read <- function(argument) {
@@ -4279,7 +4317,7 @@ readHurdleOffsets <- function(matchedCall, callingEnv) {
     } else if (is.list(expr) && !is.data.frame(expr)) {
       elements <- expr
       values <- TRUE
-    } else if (is.symbol(expr)) {
+    } else if (is.symbol(expr) && !readsColumns(expr)) {
       value <- tryCatch(eval(expr, callingEnv), error = function(e) FALSE)
       if (is.null(value)) {
         return(none)
@@ -4579,12 +4617,32 @@ hurdlePartData <- function(
 # never trained on. family is always explicit. The predictors and response, a
 # formula or a data object are read once into one data object (ingestHurdleData),
 # from which the two parts' data are cut by rows.
+# The arguments of `names` that are code, evaluated in `vocabulary` over
+# `callingEnv` and handed on with what was written.
+handOnVocabularyArguments <- function(
+  matchedCall,
+  names,
+  vocabulary,
+  callingEnv
+) {
+  isCode <- function(name) {
+    expr <- matchedCall[[name]]
+    is.call(expr) || isDotsReference(expr)
+  }
+  names <- Filter(isCode, names)
+  values <- lapply(names, function(name) {
+    evalInVocabulary(matchedCall[[name]], vocabulary, callingEnv)
+  })
+  names(values) <- names
+  handOn(matchedCall, values, as.list(writtenCall(matchedCall)))
+}
+
 # A hurdle part's stored call with 'warm.start' the user's own expression,
 # from the hurdle's matched call: a bartHurdle donor's part named by `$`, any
 # other donor as written. A part that keeps no call, or a fit without a
 # donor, is returned as built.
 withDonorExpression <- function(part, matchedCall, warm.start, partName) {
-  expression <- matchedCall[["warm.start"]]
+  expression <- writtenCall(matchedCall)[["warm.start"]]
   if (is.null(warm.start) || !is.call(part[["call"]]) || is.null(expression)) {
     return(part)
   }
@@ -4628,6 +4686,14 @@ bart2Hurdle <- function(
     )
   }
 
+  # the prior arguments are read once, and both halves are handed what each
+  # came to
+  matchedCall <- handOnVocabularyArguments(
+    matchedCall,
+    c("k", "leaf.prior"),
+    dbartsPriors,
+    callingEnv
+  )
   # one leaf prior reaches both halves, whose scales differ (the probit latent
   # and log y), so a named sd states neither; it would also fix the zero
   # part's drawn default k. Checked before either half is built.
@@ -4691,6 +4757,22 @@ bart2Hurdle <- function(
     split,
     ingestion$value$zero,
     control@keepTrainingFits
+  )
+
+  matchedCall <- handOnVocabularyArguments(
+    matchedCall,
+    "split.probs",
+    splitProbsVocabulary(ncol(dataPredictors(ingested))),
+    callingEnv
+  )
+  forestNames <- intersect(
+    setdiff(names(FOREST_ARGUMENT_VOCABULARIES), "forests"),
+    names(matchedCall)
+  )
+  matchedCall <- handOn(
+    matchedCall,
+    resolveForestArguments(matchedCall, callingEnv, forestNames),
+    as.list(writtenCall(matchedCall))
   )
 
   # independent per-component seeds derived deterministically from the

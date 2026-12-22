@@ -37,6 +37,8 @@ xbart <- function(
   ...
 ) {
   matchedCall <- match.call()
+  evalEnv <- parent.frame(1L)
+  matchedCall <- bindArguments(matchedCall, evalEnv)
   if (!missing(formula) && inherits(formula, "dbartsData")) {
     formula <- resolveDataObject(formula)
   }
@@ -84,21 +86,20 @@ xbart <- function(
   # its successor; R refuses an unknown name before any body runs
   supplied <- dotNames(...)
   if ("tree.prior" %in% supplied) {
-    refuseRetiredTreePrior(matchedCall[["tree.prior"]], parent.frame(), "xbart")
+    refuseRetiredTreePrior(matchedCall[["tree.prior"]], evalEnv, "xbart")
   }
   refuseForeignFrontDoorArgs(supplied, "xbart", names(formals(dbarts::xbart)))
   consolidated <- resolveConsolidatedArgs(
     matchedCall,
     supplied,
     "xbart",
-    parent.frame(1L)
+    evalEnv
   )
   if (length(consolidated) > 0L) {
     matchedCall[names(consolidated)] <- NULL
   }
 
   currEnv <- sys.frame(sys.nframe())
-  evalEnv <- parent.frame(1L)
 
   # the four flat knobs: shape-checked at the surface, mirroring
   # dbartsControl's own validity messages, then folded into the control
@@ -194,7 +195,7 @@ xbart <- function(
   }
 
   if (control@call != call("NA")[[1L]]) {
-    control@call <- expandForwardedCall(matchedCall, evalEnv)
+    control@call <- expandForwardedCall(writtenCall(matchedCall), evalEnv)
   }
 
   # named ahead of the data build, matching bart()/dbarts(), so
@@ -270,6 +271,10 @@ xbart <- function(
       ncol(data) == 2L
   ) {
     stop(probitBinomialMessage)
+  }
+  # the response likewise, and a formula's data
+  if (!missing(data) && "data" %in% names(dataCall)) {
+    handed["data"] <- list(data)
   }
   dataCall <- handOn(dataCall, handed)
   data <- withMatrixResponseRestated(

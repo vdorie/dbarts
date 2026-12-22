@@ -1150,6 +1150,8 @@ dbarts <- function(
   writtenArgs <- names(matchedCall)
 
   evalEnv <- parent.frame(1L)
+  # power and base are read below without forcing the formals
+  matchedCall <- bindArguments(matchedCall, evalEnv, c("power", "base"))
 
   # '...' carries the names dec-B98's consolidation moved onto the family and
   # prior objects, for one release; anything else is a caller mistake and is
@@ -1530,7 +1532,7 @@ dbarts <- function(
         evalEnv,
         as.character(colnames(formula)),
         NROW(formula),
-        length(offset)
+        offset
       )
       matchedCall$offset <- expansion$offset
     }
@@ -1733,7 +1735,7 @@ dbarts <- function(
     if (!is.null(writtenFormula)) {
       recordedCall$formula <- writtenFormula
     }
-    control@call <- expandForwardedCall(recordedCall, evalEnv)
+    control@call <- expandForwardedCall(writtenCall(recordedCall), evalEnv)
   }
   control@verbose <- verbose
   # a convenience mirror of dbartsControl(seed = ), as the wrappers expose;
