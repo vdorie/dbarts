@@ -1843,6 +1843,12 @@ bart <- function(
           "family = \"multinomial\" requires 'data' when 'formula' is a formula"
         )
       }
+      matchedCall <- recoverForwardedColumns(
+        matchedCall,
+        data,
+        environment(formula),
+        callingEnv
+      )
       extracted <- extractMultinomialFormulaData(
         matchedCall,
         callingEnv,
@@ -2331,42 +2337,16 @@ extractMultinomialFormulaData <- function(
   modelFrameCall[[1L]] <- quote(stats::model.frame)
 
   rowCount <- new.env(parent = emptyenv())
-  rowCount$total <- NA_integer_
   if (!is.null(modelFrameCall[["subset"]])) {
     modelFrameCall <- handOn(modelFrameCall, list(data = data))
-    # a 'subset' forwarded through a wrapper's dots is read as it was written
-    written <- list(expr = modelFrameCall[["subset"]], env = callingEnv)
-    if (isDotsReference(written$expr)) {
-      written <- recoverForwardedArgument(written$expr, callingEnv)
-      modelFrameCall["subset"] <- list(written$expr)
-    }
-    # read once, so that one which draws its rows gives one draw; one that
-    # cannot be read here is left for the model frame to refuse
-    value <- tryCatch(
-      list(eval(written$expr, data, environment(formula))),
-      error = function(e) {
-        tryCatch(
-          list(eval(written$expr, data, written$env)),
-          error = function(e) NULL
-        )
-      }
-    )
-    if (!is.null(value)) {
-      if (is.data.frame(data)) {
-        refuseOutOfRangeSubset(value[[1L]], nrow(data), rownames(data))
-      }
-      modelFrameCall <- handOn(modelFrameCall, list(subset = value[[1L]]))
-    }
-    # the source row of each frame row, which the offset is cut by
-    if (is.data.frame(data)) {
-      rowCount$total <- nrow(data)
-      modelFrameCall <- handOn(
-        modelFrameCall,
-        list(dbartsRowIndex = seq_len(nrow(data)))
-      )
-    } else {
-      modelFrameCall$dbartsRowIndex <- rowIndexColumn(formula, rowCount)
-    }
+    modelFrameCall <- readSubsetOnce(
+      modelFrameCall,
+      matchedCall$subset,
+      data,
+      environment(formula)
+    )$call
+    # the offset is cut by the source row of each frame row
+    modelFrameCall <- addRowIndex(modelFrameCall, data, formula, rowCount)
   }
 
   modelFrame <- eval(modelFrameCall, callingEnv)
@@ -2376,16 +2356,9 @@ extractMultinomialFormulaData <- function(
     }
     stop("cannot construct model matrices from formula")
   }
-  rows <- modelFrame[["(dbartsRowIndex)"]]
-  modelFrame[["(dbartsRowIndex)"]] <- NULL
-  if (!is.null(rows)) {
-    frameTerms <- attr(modelFrame, "terms")
-    classes <- attr(frameTerms, "dataClasses")
-    attr(frameTerms, "dataClasses") <- classes[
-      names(classes) != "(dbartsRowIndex)"
-    ]
-    attr(modelFrame, "terms") <- frameTerms
-  }
+  dropped <- dropRowIndex(modelFrame)
+  modelFrame <- dropped$frame
+  rows <- dropped$rows
 
   y <- model.response(modelFrame)
   if (is.null(y)) {
@@ -2620,9 +2593,7 @@ autoRawResponse <- function(formula, data, dataIsMissing, callingEnv) {
       eval(formula[[2L]], envir = data, enclos = callingEnv),
       error = function(e) NULL
     )
-  } else if (
-    inherits(formula, "dbartsData") || inherits(formula, "dgCMatrix")
-  ) {
+  } else if (inherits(formula, "dbartsData")) {
     return(NULL)
   } else if (dataIsMissing) {
     return(NULL)
