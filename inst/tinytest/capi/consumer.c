@@ -762,6 +762,22 @@ SEXP capi_check_sigma(SEXP ptrExpr, SEXP sigmaExpr) {
   return R_NilValue;
 }
 
+/* each chain's sd, or NULL where the sampler has none to report, having checked
+ * that the buffer was then left alone */
+SEXP capi_get_sigmas(SEXP ptrExpr) {
+  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
+  size_t numChains = dbarts_sampler_numChains(sampler);
+  SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) numChains));
+  for (size_t c = 0; c < numChains; ++c) REAL(result)[c] = -1.0;
+  if (settled(dbarts_sampler_getSigmas(sampler, REAL(result))) != DBARTS_OK) {
+    for (size_t c = 0; c < numChains; ++c)
+      if (REAL(result)[c] != -1.0) Rf_error("a refused read wrote a value");
+    result = R_NilValue;
+  }
+  UNPROTECT(1);
+  return result;
+}
+
 SEXP capi_get_latents(SEXP ptrExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t length =
@@ -1685,7 +1701,8 @@ static const char* const capi_inRunNames[] = {
   "dbarts_sampler_destroy", "dbarts_sampler_run",
   "dbarts_sampler_sampleTreesFromPrior", "dbarts_sampler_setDrawCallback",
   "dbarts_sampler_setTreeStorage", "dbarts_sampler_printTrees",
-  "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose", NULL
+  "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose",
+  "dbarts_sampler_getSigmas", NULL
 };
 
 typedef struct {
@@ -1718,6 +1735,7 @@ static dbarts_status capi_callEntry(dbarts_sampler* s, int entry) {
     return dbarts_sampler_printTrees(s, 99, NULL, 0, NULL, 0, NULL, 0, 1);
   case 12: return dbarts_sampler_setNumThreads(s, 7);
   case 13: return dbarts_sampler_setVerbose(s, 1, 0);
+  case 14: return dbarts_sampler_getSigmas(s, NULL);
   default: return DBARTS_OK;
   }
 }

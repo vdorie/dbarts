@@ -123,7 +123,7 @@ expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
 expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x9c658a5c4601fecc")
+expect_identical(hashes$text, "0x06d080a9d8fc4ef0")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -3242,6 +3242,39 @@ sampler <- dbarts(
 )
 ptr <- sampler$getPointer()
 expect_equal(CALL("capi_set_sigma", ptr, 0.5), -1L)
+expect_null(sampler$getSigmas())
+expect_null(CALL("capi_get_sigmas", ptr))
+expect_identical(
+  CALL("capi_last_message"),
+  paste(
+    "dbarts_sampler_getSigmas: this sampler's variance forest gives each row a",
+    "residual standard deviation of its own"
+  )
+)
+
+# elsewhere what the reader gives is what the R object's gives: each chain's own
+# after a run, the one set by either, and the 1 a probit sampler holds
+sampler <- dbarts(
+  xH,
+  yH,
+  control = dbartsControl(n.chains = 2L, updateState = FALSE, seed = 7L),
+  n.trees = 10L
+)
+ptr <- sampler$getPointer()
+ran <- CALL("capi_run", ptr, 0L, 2L, FALSE, FALSE)
+expect_identical(CALL("capi_get_sigmas", ptr), matrix(ran$sigma, 2L)[2L, ])
+expect_identical(CALL("capi_get_sigmas", ptr), sampler$getSigmas())
+expect_true(diff(CALL("capi_get_sigmas", ptr)) != 0)
+CALL("capi_set_sigma", ptr, 0.5)
+expect_equal(CALL("capi_get_sigmas", ptr), c(0.5, 0.5))
+expect_identical(CALL("capi_get_sigmas", ptr), sampler$getSigmas())
+sampler <- dbarts(
+  xH,
+  as.numeric(yH > 1.5),
+  control = dbartsControl(n.chains = 2L, updateState = FALSE, seed = 7L),
+  n.trees = 10L
+)
+expect_identical(CALL("capi_get_sigmas", sampler$getPointer()), c(1, 1))
 
 # a sampler made from C draws what the R object's does, of the same data, seed
 # and settings: each family with its own channel of the description, a factor

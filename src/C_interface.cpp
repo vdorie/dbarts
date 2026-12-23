@@ -435,7 +435,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   return dbarts_foldLayout(hash);
 }
 } // namespace
-static_assert(dbarts_apiSignatureToken == 0xb33b6cd912384424ULL,
+static_assert(dbarts_apiSignatureToken == 0x999d771b548cd5f8ULL,
               "dbarts.h C API signatures moved (the entry-point list, not the "
               "layout fold); re-bake this literal here and DBARTS_C_API_HASH "
               "with it");
@@ -805,6 +805,18 @@ dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
   return DBARTS_OK;
 }
 
+dbarts_status dbarts_sampler_getSigmas(const dbarts_sampler* sampler,
+                                       double* out) {
+  const bartcore::SamplerBase& engine(samplerOf(sampler));
+  if (engine.capabilities().varianceForest != nullptr)
+    refuse(DBARTS_UNSUPPORTED,
+           "dbarts_sampler_getSigmas: this sampler's variance forest gives each "
+           "row a residual standard deviation of its own");
+  const size_t numChains = engine.shape().numChains;
+  for (size_t c = 0; c < numChains; ++c) out[c] = engine.sigma(c);
+  return DBARTS_OK;
+}
+
 dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
                                         double* out) {
   const bartcore::SamplerBase& engine(samplerOf(sampler));
@@ -1038,6 +1050,7 @@ DBARTS_ENTRY_KIND(dbarts_sampler_setSweepHook, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setResponse, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setOffset, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setSigma, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_getSigmas, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_getLatents, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_predict, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setTreeStorage, sampler)

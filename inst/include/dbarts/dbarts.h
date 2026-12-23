@@ -193,7 +193,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x9c658a5c4601feccULL
+#  define DBARTS_C_API_HASH 0x06d080a9d8fc4ef0ULL
 #endif
 
 #ifdef __cplusplus
@@ -1003,6 +1003,8 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
     (sampler, offset, updateScale)) \
   X(dbarts_status, dbarts_sampler_setSigma, \
     (dbarts_sampler* sampler, double sigma), (sampler, sigma)) \
+  X(dbarts_status, dbarts_sampler_getSigmas, \
+    (const dbarts_sampler* sampler, double* out), (sampler, out)) \
   X(dbarts_status, dbarts_sampler_getLatents, \
     (const dbarts_sampler* sampler, double* out), (sampler, out)) \
   X(dbarts_status, dbarts_sampler_predict, \
@@ -1428,6 +1430,14 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 /// save made after $storeState() or after a read of that field keep it. A
 /// sweep hook's setSigma is its chain's alone and reaches none of them.
 dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
+/// Writes numChains values to out: each chain's residual standard deviation as
+/// it stands, on the original response scale, whether last drawn, set or held
+/// fixed. It is 1 on the families that fix it (probit, logistic, ordinal,
+/// nbinom and multinomial). Under Student-t errors it is the t distribution's
+/// scale, as in a run's sigma. DBARTS_UNSUPPORTED, out untouched, on a sampler
+/// with a variance forest, whose rows each have their own.
+dbarts_status dbarts_sampler_getSigmas(const dbarts_sampler* sampler,
+                                       double* out);
 /// Copies the augmentation variable (numObservations x numChains) into out.
 /// DBARTS_UNSUPPORTED, out untouched, when the family augments nothing - a
 /// plain gaussian response, and a multinomial one.
