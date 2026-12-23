@@ -15,9 +15,8 @@ m4_include([tools/m4/ax_pthread.m4])
 m4_include([tools/m4/ax_compiler_vendor.m4])
 m4_include([tools/m4/ax_compiler_ext.m4])
 
-# the integer type misc's partition kernels use for cut indices; consumed
-# through src/include/misc/types.h by the bartcore engine, which pins it to
-# uint16_t (src/bartcore/data.hpp) and asserts the match (src/bartcore/tree.hpp)
+# the type of a predictor code in src/include/misc/types.h, which no code of the
+# package reads any more: the engine has its own, xint_t (src/bartcore/data.hpp)
 AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, [Define to the integer type used to represent feature map.])
 
 # The reference build keeps the draw-path kernels scalar and fixed-order, so
