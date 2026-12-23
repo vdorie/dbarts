@@ -320,6 +320,29 @@ int familyCodeOf(bartcore::ResponseKind kind) {
   return DBARTS_FAMILY_GAUSSIAN; // unreached: the switch above is total
 }
 
+void SamplerFacts::read(const bartcore::SamplerBase& sampler) {
+  const bartcore::SamplerShape shape = sampler.shape();
+  info.numObservations = shape.numObservations;
+  info.numPredictors = shape.numPredictors;
+  info.numTestObservations = shape.numTestObservations;
+  info.numChains = shape.numChains;
+  info.numForests = shape.numForests;
+  info.numSavedSamples = shape.numSavedDraws;
+  info.numFittedValuesPerObservation = shape.numReportedLocations;
+  info.numVariableCountForests = shape.numVariableCountForests;
+  // a Student-t sampler's family is reported gaussian, its errors in a field of
+  // their own
+  info.family = familyCodeOf(shape.responseKind);
+  if (info.family == DBARTS_FAMILY_STUDENT) info.family = DBARTS_FAMILY_GAUSSIAN;
+  info.kIsSampled = shape.kIsSampled;
+  info.usesDart = shape.usesDart;
+  info.usesVarianceForest = sampler.capabilities().varianceForest != nullptr;
+  info.usesStudentResidual = shape.facts().carriesResidualDf;
+  forests.resize(shape.numForests);
+  for (size_t f = 0; f < shape.numForests; ++f)
+    forests[f].numTrees = sampler.numTreesInForest(f);
+}
+
 void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                                const double* weights,
                                size_t numObservations, const char* caller) {

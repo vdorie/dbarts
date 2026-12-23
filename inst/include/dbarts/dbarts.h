@@ -38,7 +38,8 @@
 /// dbarts_results grows in place by appending fields - its leading structSize
 /// keeps callers compiled against an older layout safe, and the caller-filled
 /// structs below (dbarts_predictor_source and dbarts_sampler_spec) carry the
-/// same leading member for the same reason, in the other direction.
+/// same leading member for the same reason, in the other direction. So does
+/// dbarts_sampler_info, whose facts the library writes.
 ///
 /// Contracts common to all entry points:
 /// - Validation is deliberately partial: consumers are compiled packages, so
@@ -70,14 +71,17 @@
 ///   disagrees, a malformed struct.
 /// - DURING A RUN. An entry called on a sampler during that sampler's own run,
 ///   as from its sweep hook or draw callback, returns DBARTS_INVALID_ARGUMENT
-///   and changes nothing, on any thread. A hook changes its own chain through
-///   its chain view. A stub's first call finds its entry through R, so a
-///   package that uses the stubs makes that first call on the main R thread
-///   before the run.
+///   and changes nothing, on any thread, but for dbarts_sampler_getInfo, which
+///   answers there with the facts as the run found them (numSavedSamples in
+///   dbarts_sampler_info says what that means for the draws). A hook changes
+///   its own chain through its chain view. A stub's first call finds its entry
+///   through R, so a package that uses the stubs makes that first call on the
+///   main R thread before the run.
 /// - Where an entry names a forest, forest is the argument after the sampler:
 ///   a 0-based index over the sampler's own forests, qualifying every argument
 ///   after it - a tree index list is read against THAT forest's tree count.
-///   0 is the only index a single-forest sampler has.
+///   0 is the only index a single-forest sampler has, and
+///   dbarts_sampler_getInfo reports the counts of both.
 /// - RANDOM NUMBERS. The functions that draw (dbarts_sampler_run,
 ///   dbarts_sampler_sampleTreesFromPrior) draw from the sampler's own
 ///   per-chain generators, never from R's stream, so they need no
@@ -159,13 +163,14 @@
 /// DBARTS_DRAW_ALL, the stringized signatures of the three callback types and
 /// of the chain view's operations, and the LAYOUT of every struct that crosses
 /// the ABI - dbarts_results, dbarts_predictor_source, dbarts_sampler_spec,
-/// dbarts_draw, dbarts_chain_view, dbarts_draw_result - as the compiler reports
-/// it: each struct's size, and each field's name paired with its offset, both
-/// in pointer units so the token is one number on every supported platform.
-/// dbarts_draw and dbarts_sampler_spec are the exceptions that rule needs: they
-/// carry doubles and ints by value, whose offsets in pointer units are not the
-/// same number everywhere, so each folds its FIELD COUNT in place of its size
-/// and folds its fields by name, declaration position and width instead of by
+/// dbarts_sampler_info, dbarts_forest_info, dbarts_draw, dbarts_chain_view,
+/// dbarts_draw_result - as the compiler reports it: each struct's size, and
+/// each field's name paired with its offset, both in pointer units so the token
+/// is one number on every supported platform. dbarts_draw, dbarts_sampler_spec
+/// and dbarts_sampler_info are the exceptions that rule needs: they carry
+/// doubles and ints by value, whose offsets in pointer units are not the same
+/// number everywhere, so each folds its FIELD COUNT in place of its size and
+/// folds its fields by name, declaration position and width instead of by
 /// offset where that offset is not one number. So a field appended, removed,
 /// reordered or retyped to a different width, a renamed field, and a renumbered
 /// or added enumerator all move it. What it still does not see is an in-place
@@ -193,7 +198,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x06d080a9d8fc4ef0ULL
+#  define DBARTS_C_API_HASH 0xf404e061e14933f0ULL
 #endif
 
 #ifdef __cplusplus
@@ -267,12 +272,11 @@ typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
 /// filled only when both present-by-size and non-null: a null member skips
 /// that quantity, and a zero or unset structSize makes dbarts_sampler_run fail
 /// rather than silently produce no output. k requires a k
-/// hyperprior (dbarts_sampler_kIsSampled), varprobs a DART tree prior
-/// (dbarts_sampler_usesDart), shape a count (nbinom) response, and
-/// residualDf a Student-t residual distribution; each is
-/// left untouched otherwise. k follows the model as it now stands, so a
-/// caller that changes the leaf prior from R re-reads
-/// dbarts_sampler_kIsSampled before sizing it. logLikelihood
+/// hyperprior (dbarts_sampler_info's kIsSampled), varprobs a DART tree prior (its
+/// usesDart), shape a count (nbinom) response, and residualDf Student-t errors
+/// (its usesStudentResidual); each is left untouched otherwise. k follows the
+/// model as it now stands, so a caller that changes the leaf prior from R reads
+/// kIsSampled again before sizing it. logLikelihood
 /// carries the per-draw training-data log-likelihood on every family; aft
 /// reports the log density for events and the
 /// log survival tail for right-censored observations. It is
@@ -282,8 +286,8 @@ typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
 /// it (null or absent-by-size) elides its computation, except on a run with a
 /// draw callback registered for DBARTS_DRAW_LOG_LIKELIHOOD, which receives it
 /// for every saved draw.
-/// With F = dbarts_sampler_numFittedValuesPerObservation and V =
-/// dbarts_sampler_numVariableCountForests, observation (or predictor) varies
+/// With F and V dbarts_sampler_info's numFittedValuesPerObservation and
+/// numVariableCountForests, observation (or predictor) varies
 /// fastest, then the F (or V) axis, then draw, then chain - R's own array
 /// order, so as.vector of the R run's channel equals the flat buffer. train
 /// and test carry F fitted values per observation: on multinomial each draw's
@@ -294,7 +298,7 @@ typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
 /// multinomial, the mean-forest count on an amplitude-coupled model (BCF's
 /// prognostic forest is slab 0). sigma is the pinned 1 on probit, logistic,
 /// ordinal, nbinom and multinomial, and NaN on a sampler with a variance
-/// forest, which has no single residual scale; k, varprobs, shape and
+/// forest (usesVarianceForest), which has no single residual scale; k, varprobs, shape and
 /// residualDf are untouched on multinomial, since no multinomial sampler
 /// carries them.
 /// Value-initialize with DBARTS_RESULTS_INIT (sets structSize, zeroes the rest):
@@ -363,19 +367,17 @@ typedef struct dbarts_results_t {
 /// scale row by row. So a callback tests the channel, never the family.
 ///
 /// LAYOUT, observation fastest throughout: train is numObservations x
-/// numFittedValuesPerObservation (F, as
-/// dbarts_sampler_numFittedValuesPerObservation reports: K on multinomial, 1
-/// on every other model), test the same over numTestObservations,
-/// varianceFits and logLikelihood numObservations, varianceTestFits
-/// numTestObservations, forestFits numObservations x numForests forest-major,
-/// glue the ragged per-forest amplitude vector numAmplitudes long and
-/// forest-major, splitProbabilities numPredictors, ordinalThresholds
-/// numOrdinalThresholds, latents numObservations, and varcount numPredictors x
-/// numVariableCountForests
-/// forest-major within the draw (V slabs, as
-/// dbarts_sampler_numVariableCountForests reports, on either route). Both
-/// indices are 0-based, and drawIndex
-/// counts the saved draws of THIS run call rather than the sampler's life.
+/// numFittedValuesPerObservation (F, as dbarts_sampler_info has it: K on
+/// multinomial, 1 on every other model), test the same over
+/// numTestObservations, varianceFits and logLikelihood numObservations,
+/// varianceTestFits numTestObservations, forestFits numObservations x
+/// numForests forest-major, glue the ragged per-forest amplitude vector
+/// numAmplitudes long and forest-major, splitProbabilities numPredictors,
+/// ordinalThresholds numOrdinalThresholds, latents numObservations, and
+/// varcount numPredictors x numVariableCountForests forest-major within the
+/// draw (V slabs, as dbarts_sampler_info has it, on either route). Both indices
+/// are 0-based, and drawIndex counts the saved draws of THIS run call rather
+/// than the sampler's life.
 ///
 /// VALIDITY IS THE CALL AND NO LONGER. A stored channel's pointer is into the
 /// caller's own result buffer and outlives the call, but a channel the caller
@@ -426,19 +428,21 @@ typedef struct dbarts_draw_t {
 /// that draw, with the context registered beside it. A sweep discarded as
 /// burn-in never reaches it. It observes: nothing in the draw may be written
 /// through, and no sampler state may be mutated from inside it. Every
-/// dbarts_sampler_* entry on this sampler, the setters and the run included, is
-/// refused there, as from a sweep hook (DURING A RUN, above).
+/// dbarts_sampler_* entry on this sampler but dbarts_sampler_getInfo, the
+/// setters and the run included, is refused there, as from a sweep hook (DURING
+/// A RUN, above).
 ///
 /// RETURN. 0 continues. A POSITIVE value stops the run on purpose: every chain
 /// stops at its next sweep boundary and dbarts_sampler_run returns
 /// DBARTS_STOPPED. The results of that call are discarded, and the saved trees
 /// it wrote are dropped: the store serves the earlier runs' draws the stopped
-/// one did not overwrite, oldest first, and dbarts_sampler_numSavedSamples
-/// counts them. A NEGATIVE value reports the callback's own failure: the run
-/// stops the same way and returns DBARTS_CALLBACK_FAILED, its message naming
-/// the chain and the value. When chains return differently, a failure outranks
-/// a stop and the lowest failing chain is the one named. A callback that merely
-/// disagrees with a draw records so in its context and returns 0.
+/// one did not overwrite, oldest first, and dbarts_sampler_info's
+/// numSavedSamples counts them. A NEGATIVE value reports the callback's own
+/// failure: the run stops the same way and returns DBARTS_CALLBACK_FAILED, its
+/// message naming the chain and the value. When chains return differently, a
+/// failure outranks a stop and the lowest failing chain is the one named. A
+/// callback that merely disagrees with a draw records so in its context and
+/// returns 0.
 ///
 /// CONCURRENCY. Calls for different chains may run CONCURRENTLY, on whichever
 /// worker thread owns each chain, and the engine takes NO lock around the
@@ -632,11 +636,11 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
 /// dispatch on the response shape. 1-6 mirror the engine's own family order;
 /// 7 and 8 name two cases that order alone cannot carry: STUDENT is a
 /// Student-t residual distribution riding a gaussian family
-/// (dbarts_sampler_family never reports it - a Student-t sampler's family IS
-/// gaussian), and MULTINOMIAL is the K-forest softmax. AUTO likewise never
-/// comes back: it is what an R-side specification may ask for, and creation
-/// resolves it. So dbarts_sampler_family reports 1-6 or 8, and
-/// dbarts_sampler_spec's family takes 1-7.
+/// (dbarts_sampler_info never reports it - a Student-t sampler's family is
+/// GAUSSIAN, with usesStudentResidual 1), and MULTINOMIAL is the K-forest
+/// softmax. AUTO likewise never comes back: it is what an R-side specification
+/// may ask for, and creation resolves it. So dbarts_sampler_info's family is
+/// 1-6 or 8, and dbarts_sampler_spec's takes 1-7.
 ///
 /// Families may be added in a later minor version, each under a new value.
 /// Treat a family you do not know as one you do not support.
@@ -827,6 +831,90 @@ typedef struct dbarts_sampler_spec_t {
     /* singlePrecisionResidual, hasSeed, seed, chainSeeds */ 0, 0, 0, NULL, \
     /* the engine's limits */ 10, 65536, 50000, 0.2 }
 
+/// One forest's facts, an element of the array a dbarts_sampler_info names.
+/// The element has no size of its own: the info's forestStride states it. Zero
+/// an element before the call and a field this library does not know reads 0,
+/// which every appended field defines as the absence of what it names.
+typedef struct dbarts_forest_info_t {
+  size_t numTrees;
+  /* 1.0-0 field boundary: appends go below, never above. */
+} dbarts_forest_info;
+
+/// Value-initializer for one element.
+#define DBARTS_FOREST_INFO_INIT { 0 }
+
+/// What a sampler is and holds, read by dbarts_sampler_getInfo. The caller sets
+/// the first four fields, by DBARTS_SAMPLER_INFO_INIT or
+/// dbarts_sampler_info_init and, to read forests, by pointing forests at an
+/// array; the library writes the others and never those four:
+///   dbarts_forest_info forest = DBARTS_FOREST_INFO_INIT;
+///   dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+///   info.forests = &forest; info.forestsLength = 1;
+///   status = dbarts_sampler_getInfo(sampler, &info);
+///
+/// A field is written where its end lies within structSize, and an element's
+/// where its end lies within forestStride, so a caller built against an older
+/// header is never written past. One built against a newer header reads 0, from
+/// its own initializer, in a field this library does not know: every appended
+/// field defines 0 as what a library without it does.
+///
+/// Forest f is written at byte f * forestStride of forests, for f below both
+/// forestsLength and numForests. An array shorter than numForests is not an
+/// error: read numForests and call again with a longer one. With forests NULL
+/// or forestsLength 0 no element is written and forestStride is not read.
+///
+/// Most facts are fixed when the sampler is made. numSavedSamples changes with
+/// a run and dbarts_sampler_setTreeStorage. From R, new data change
+/// numObservations and numTestObservations, and a new leaf prior kIsSampled.
+typedef struct dbarts_sampler_info_t {
+  size_t structSize;    ///< caller sets to sizeof(dbarts_sampler_info)
+  size_t forestsLength; ///< caller sets: the elements forests has room for
+  size_t forestStride;  ///< caller sets to sizeof(dbarts_forest_info)
+  dbarts_forest_info* forests; ///< caller sets: an array, or NULL for none
+  size_t numObservations;
+  size_t numPredictors;
+  size_t numTestObservations; ///< 0 without a test set
+  size_t numChains;
+  /// 1 on most samplers, one for each category on a multinomial one, and 2 or
+  /// more on one whose fit combines several: 2 for BCF, the treatment effect's
+  /// forest second. A variance forest is not counted.
+  size_t numForests;
+  /// The draws of trees each chain has stored, which dbarts_sampler_predict
+  /// answers for and dbarts_sampler_printTrees' sample indices are bounded by; 0
+  /// without tree storage, and until a run stores some. At most the size
+  /// dbarts_sampler_setTreeStorage set, past which a run writes over the oldest;
+  /// a run that stopped early leaves the earlier runs' draws it did not reach.
+  /// During a run, numSavedSamples counts the draws stored before the run; the
+  /// run's draws are counted once it returns.
+  size_t numSavedSamples;
+  /// The fitted values of one observation in a draw: the number of categories
+  /// on a multinomial sampler, 1 on every other.
+  size_t numFittedValuesPerObservation;
+  /// The sets of split counts in a draw, one for each of the numForests.
+  size_t numVariableCountForests;
+  /// A dbarts_family, never AUTO and never STUDENT: a sampler with Student-t
+  /// errors is a GAUSSIAN one with usesStudentResidual 1.
+  int family;
+  /// 1 where a run draws k, and so writes dbarts_results' k, under the leaf
+  /// prior as it stands; 0 where k is fixed.
+  int kIsSampled;
+  int usesDart; ///< 1 where a run draws the split probabilities (varprobs)
+  /// 1 where a forest models the residual variance row by row: a draw's sigma
+  /// is NaN, and dbarts_sampler_setSigma and dbarts_sampler_getSigmas answer
+  /// DBARTS_UNSUPPORTED.
+  int usesVarianceForest;
+  /// 1 under Student-t errors, where a run writes residualDf.
+  int usesStudentResidual;
+  /* 1.0-0 field boundary: appends go below, never above. */
+} dbarts_sampler_info;
+
+/// Value-initializer: sets structSize and forestStride to the sizes this header
+/// gives them, and everything else to 0.
+///   dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+#define DBARTS_SAMPLER_INFO_INIT \
+  { sizeof(dbarts_sampler_info), 0, sizeof(dbarts_forest_info), NULL, 0, 0, 0, \
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+
 /// The channels a draw callback reads, one flag per pointer channel of
 /// dbarts_draw, combined with | as dbarts_sampler_setDrawCallback's channels.
 /// VARIANCE names the pair varianceFits and varianceTestFits. The scalars
@@ -949,8 +1037,8 @@ struct dbarts_chain_view_t {
 /// NO R CALL OF ANY KIND, on any path, an inline run's included: no allocation,
 /// printing, error, random number or interrupt check, so one rule holds at
 /// every thread count. The hook touches only its own chain, through the view;
-/// every dbarts_sampler_* entry on this sampler refuses there (DURING A RUN,
-/// above).
+/// every dbarts_sampler_* entry on this sampler but dbarts_sampler_getInfo
+/// refuses there (DURING A RUN, above).
 #define DBARTS_SWEEP_HOOK_TYPE(X) \
   X(int, dbarts_sweep_hook, \
     (void* context, dbarts_chain_view* chain, size_t sweepIndex, \
@@ -1026,26 +1114,11 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
   X(dbarts_status, dbarts_sampler_setVerbose, \
     (dbarts_sampler* sampler, int verbose, size_t printEvery), \
     (sampler, verbose, printEvery)) \
-  X(size_t, dbarts_sampler_numObservations, (const dbarts_sampler* sampler), \
-    (sampler)) \
-  X(size_t, dbarts_sampler_numPredictors, (const dbarts_sampler* sampler), \
-    (sampler)) \
-  X(size_t, dbarts_sampler_numTestObservations, \
-    (const dbarts_sampler* sampler), (sampler)) \
-  X(size_t, dbarts_sampler_numChains, (const dbarts_sampler* sampler), \
-    (sampler)) \
-  X(size_t, dbarts_sampler_numTrees, \
-    (const dbarts_sampler* sampler, size_t forest), (sampler, forest)) \
-  X(size_t, dbarts_sampler_numSavedSamples, (const dbarts_sampler* sampler), \
-    (sampler)) \
-  X(int, dbarts_sampler_kIsSampled, (const dbarts_sampler* sampler), \
-    (sampler)) \
-  X(int, dbarts_sampler_usesDart, (const dbarts_sampler* sampler), (sampler)) \
-  X(int, dbarts_sampler_family, (const dbarts_sampler* sampler), (sampler)) \
-  X(size_t, dbarts_sampler_numFittedValuesPerObservation, \
-    (const dbarts_sampler* sampler), (sampler)) \
-  X(size_t, dbarts_sampler_numVariableCountForests, \
-    (const dbarts_sampler* sampler), (sampler))
+  X(dbarts_status, dbarts_sampler_info_init, \
+    (dbarts_sampler_info* info, size_t structSize), (info, structSize)) \
+  X(dbarts_status, dbarts_sampler_getInfo, \
+    (const dbarts_sampler* sampler, dbarts_sampler_info* info), \
+    (sampler, info))
 
 /// The entries only the R package has, resolved by the stubs alone and absent
 /// from the prototypes below. Raises a negative status as R's error, or for
@@ -1421,9 +1494,10 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 /// sampler that HAS a residual sd to set takes it: gaussian (Student-t
 /// included) and aft. The fixed-unit-scale families (probit, logistic, ordinal,
 /// nbinom) pin it at 1 by their own definition, and a heteroscedastic sampler's
-/// variance forest owns it row by row, so both answer DBARTS_UNSUPPORTED rather
-/// than accept a value nothing would read. A sigma that is not finite and
-/// positive is DBARTS_INVALID_ARGUMENT.
+/// variance forest (dbarts_sampler_info's usesVarianceForest) owns it row by
+/// row, so both answer DBARTS_UNSUPPORTED rather than accept a value nothing
+/// would read. A sigma that is not finite and positive is
+/// DBARTS_INVALID_ARGUMENT.
 ///
 /// Where the model holds sigma fixed, the value set here is the model's, as one
 /// $setSigma sets is: the R object's model field shows it, and a copy and a
@@ -1435,7 +1509,7 @@ dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
 /// fixed. It is 1 on the families that fix it (probit, logistic, ordinal,
 /// nbinom and multinomial). Under Student-t errors it is the t distribution's
 /// scale, as in a run's sigma. DBARTS_UNSUPPORTED, out untouched, on a sampler
-/// with a variance forest, whose rows each have their own.
+/// with a variance forest (usesVarianceForest), whose rows each have their own.
 dbarts_status dbarts_sampler_getSigmas(const dbarts_sampler* sampler,
                                        double* out);
 /// Copies the augmentation variable (numObservations x numChains) into out.
@@ -1454,12 +1528,15 @@ dbarts_status dbarts_sampler_getSigmas(const dbarts_sampler* sampler,
 /// WHAT the variable is depends on the family and is not uniform. A LOCATION,
 /// on the sampler's own latent scale, for probit (the truncated normal z),
 /// ordinal (the same z under the ordinal thresholds) and aft (the imputed log
-/// survival time): the code driving the sampler regresses on these directly. A PRECISION, one per
-/// observation, for logistic and nbinom (the Polya-Gamma omega) and for a
-/// Student-t residual distribution (the scale-mixing lambda): these WEIGHT a
-/// working response and are not on the response scale at all. Note the last
-/// case - a sampler whose family is gaussian but whose residual distribution
-/// is Student-t DOES report latents, and they are precisions.
+/// survival time): the code driving the sampler regresses on these directly. A
+/// PRECISION, one per observation, for logistic and nbinom (the Polya-Gamma
+/// omega) and for a Student-t residual distribution (the scale-mixing lambda):
+/// these WEIGHT a working response and are not on the response scale at all.
+/// Note the last case - a sampler whose family is gaussian but whose residual
+/// distribution is Student-t (usesStudentResidual) DOES report latents, and
+/// they are precisions. A row whose weight is a frequency reports the sum of
+/// the precisions of the identical observations it stands for, so that its
+/// value carries its weight already.
 ///
 /// out is written, never read; nothing is retained.
 dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
@@ -1470,7 +1547,7 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 /// numPredictors columns over the rows to predict. With tree storage out is
 /// xTest->numRows x F x numSavedSamples x numChains from the saved trees;
 /// without, xTest->numRows x F x numChains from the live trees, F being
-/// dbarts_sampler_numFittedValuesPerObservation (category probabilities on
+/// dbarts_sampler_info's numFittedValuesPerObservation (category probabilities on
 /// multinomial). The saved draws come out OLDEST FIRST - the
 /// numSavedSamples most recent recorded draws, however many runs recorded
 /// them - so the draw axis is chronological and pairs with the run channels
@@ -1517,7 +1594,7 @@ dbarts_status dbarts_sampler_setTreeStorage(dbarts_sampler* sampler,
 /// scale. The indices this function takes are 0-based. Saved trees are read
 /// unless useLiveTrees, which ignores sampleIndices; sampleIndices otherwise
 /// address RECORDED DRAWS on dbarts_sampler_predict's oldest-first axis, in [0,
-/// dbarts_sampler_numSavedSamples), not store slots. A forest, chain, sample or
+/// numSavedSamples), not store slots. A forest, chain, sample or
 /// tree number out of range is DBARTS_INVALID_ARGUMENT, with nothing printed.
 dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
                                         const size_t* chainIndices,
@@ -1537,45 +1614,22 @@ dbarts_status dbarts_sampler_setNumThreads(dbarts_sampler* sampler,
 dbarts_status dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
                                         size_t printEvery);
 
-size_t dbarts_sampler_numObservations(const dbarts_sampler* sampler);
-size_t dbarts_sampler_numPredictors(const dbarts_sampler* sampler);
-size_t dbarts_sampler_numTestObservations(const dbarts_sampler* sampler);
-size_t dbarts_sampler_numChains(const dbarts_sampler* sampler);
-/// Forest number forest's tree count, 0 for an index past the sampler's last
-/// forest.
-size_t dbarts_sampler_numTrees(const dbarts_sampler* sampler, size_t forest);
-/// The recorded draws the saved-tree store holds - 0 without tree storage, and
-/// 0 until a run records into it. The sample count predict produces and the
-/// bound on printTrees' sample indices. It stops at the buffer size: the store
-/// is circular, so a longer run keeps the most recent draws. A run that stops
-/// early drops the draws it wrote, and this counts the earlier runs' draws it
-/// did not overwrite.
-size_t dbarts_sampler_numSavedSamples(const dbarts_sampler* sampler);
-/// 1 when a run writes results.k: the reported forest, or a group of forests
-/// sharing a prior total, draws k under the model as it now stands. An R-side
-/// setLeafPrior, setModel or setForest can change it between runs; a caller
-/// that changes the leaf prior from R re-reads it before sizing results.k. A
-/// VALUE.
-int dbarts_sampler_kIsSampled(const dbarts_sampler* sampler);
-int dbarts_sampler_usesDart(const dbarts_sampler* sampler);
-/// The dbarts_family this sampler was built with, or the one creation
-/// resolved DBARTS_FAMILY_AUTO to: never AUTO (creation always resolves it)
-/// and never STUDENT (a Student-t residual sampler's family IS gaussian).
-/// Total over every sampler any construction path can build:
-/// DBARTS_FAMILY_MULTINOMIAL on a K-forest softmax coupling, the matching
-/// enumerator otherwise.
-int dbarts_sampler_family(const dbarts_sampler* sampler);
-/// The fitted values a draw carries per observation: K, the category count,
-/// on a multinomial sampler, and 1 on every other. A VALUE, never 0.
-/// dbarts_sampler_run's train and test, and dbarts_sampler_predict's out, are
-/// observations x this x draws x chains.
-size_t dbarts_sampler_numFittedValuesPerObservation(
-  const dbarts_sampler* sampler);
-/// The sets of split counts a run writes per draw, one per forest that keeps
-/// them: K on multinomial, the mean-forest count on an amplitude-coupled
-/// model (2 on BCF), 1 elsewhere (a variance forest keeps none). A VALUE,
-/// never 0. dbarts_results' varcount is numPredictors x this x draws x chains.
-size_t dbarts_sampler_numVariableCountForests(const dbarts_sampler* sampler);
+/// Writes DBARTS_SAMPLER_INFO_INIT's values into the structSize bytes at info,
+/// for code that cannot expand the macro, as dbarts_sampler_spec_init does for
+/// a spec. forestStride is among the zeros, since only the caller knows the
+/// size it compiled dbarts_forest_info at: set it before handing an array.
+dbarts_status dbarts_sampler_info_init(dbarts_sampler_info* info,
+                                       size_t structSize);
+
+/// Writes a sampler's facts to info, and to the array it names if any, as they
+/// stand at the call: info's comments say which can change, so read again after
+/// a call that changes one. A struct or an element size too small to be read is
+/// DBARTS_INVALID_ARGUMENT with nothing written.
+///
+/// The one entry that answers during the sampler's own run, on any thread: it
+/// then writes what it would have just before the run.
+dbarts_status dbarts_sampler_getInfo(const dbarts_sampler* sampler,
+                                     dbarts_sampler_info* info);
 
 #endif // DBARTS_USE_STUBS
 

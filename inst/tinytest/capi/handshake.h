@@ -27,5 +27,7 @@ SEXP HANDSHAKE_NAME(versions)(void) {
 SEXP HANDSHAKE_NAME(rows)(SEXP ptrExpr) {
   dbarts_sampler* sampler = (dbarts_sampler*) R_ExternalPtrAddr(ptrExpr);
   if (sampler == NULL) Rf_error("consumer called on NULL sampler");
-  return Rf_ScalarInteger((int) dbarts_sampler_numObservations(sampler));
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  DBARTS_R_CHECK(dbarts_sampler_getInfo(sampler, &info));
+  return Rf_ScalarInteger((int) info.numObservations);
 }

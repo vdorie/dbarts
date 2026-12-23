@@ -7,6 +7,7 @@
 
 #include <dbarts/dbarts.h>
 
+#include <algorithm> // min
 #include <cmath> // isfinite
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
@@ -139,10 +140,11 @@ static_assert(sizeof(dbarts_predictor_source) ==
                 5 * sizeof(size_t) + 10 * sizeof(double*),
               "dbarts_predictor_source layout changed; update these offsets");
 
-// The description a creation reads, whose ints and doubles make its offsets no
-// round number: that it is the listed fields in the listed order, with nothing
-// between them, is asserted beside its fold below. It ends on a double, so no
-// tail padding can hide an appended field from a size test.
+// The description a creation reads and the facts a sampler reports, whose ints
+// and doubles make their offsets no round number: that each is the listed
+// fields in the listed order, with nothing between them, is asserted beside its
+// fold below. The description ends on a double, so no tail padding can hide an
+// appended field from a size test.
 
 // The same lock for the struct the library fills PER DRAW and the callback
 // only reads. Only the boundaries are pinned here, since the token fold below
@@ -270,6 +272,15 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
   W(printEvery) V(singlePrecisionResidual) V(hasSeed) V(seed) W(chainSeeds) \
   W(categoricalExhaustiveCap) W(testFitParallelCutoff) \
   W(predictParallelCutoff) V(sparseDensityThreshold)
+// dbarts_sampler_info: C the caller's fields and W the library's, each of a
+// pointer's width, V its ints. The library writes exactly the W and V ones.
+#define DBARTS_SAMPLER_INFO_FIELDS(C, W, V) \
+  C(structSize) C(forestsLength) C(forestStride) C(forests) \
+  W(numObservations) W(numPredictors) W(numTestObservations) W(numChains) \
+  W(numForests) W(numSavedSamples) W(numFittedValuesPerObservation) \
+  W(numVariableCountForests) V(family) V(kIsSampled) V(usesDart) \
+  V(usesVarianceForest) V(usesStudentResidual)
+#define DBARTS_FOREST_INFO_FIELDS(X) X(numTrees)
 // the chain view's members: its counts and pointer, then one per operation
 #define DBARTS_CHAIN_VIEW_OP_FIELD(ret, name, params) X(name)
 #define DBARTS_CHAIN_VIEW_FIELDS(X) \
@@ -328,17 +339,20 @@ struct FieldPlace {
 
 /// Whether \p fields are, in order, all there is of a struct of \p structSize
 /// bytes: each at the first place its alignment allows past the one before, and
-/// the last ending the struct.
+/// the last ending the struct, but for the padding that aligns the next one of
+/// an array.
 template <size_t N>
 constexpr bool isPacked(const FieldPlace (&fields)[N], size_t structSize) {
-  size_t end = 0;
+  auto aligned = [](size_t end, size_t alignment) {
+    return (end + alignment - 1) / alignment * alignment;
+  };
+  size_t end = 0, widest = 1;
   for (const FieldPlace& field : fields) {
-    const size_t padded =
-      (end + field.alignment - 1) / field.alignment * field.alignment;
-    if (field.offset != padded) return false;
+    if (field.offset != aligned(end, field.alignment)) return false;
     end = field.offset + field.size;
+    if (field.alignment > widest) widest = field.alignment;
   }
-  return end == structSize;
+  return aligned(end, widest) == structSize;
 }
 
 #define X(field) DBARTS_FIELD_PLACE(dbarts_sampler_spec, field)
@@ -348,11 +362,30 @@ static_assert(isPacked(dbarts_specPlaces, sizeof(dbarts_sampler_spec)),
               "dbarts_sampler_spec layout changed; update "
               "DBARTS_SAMPLER_SPEC_FIELDS, and bump DBARTS_C_API_MINOR if a "
               "field was appended after 1.0-0");
-#define X(field) \
-  static_assert(sizeof(dbarts_sampler_spec::field) == sizeof(void*), \
+#define X(field) DBARTS_FIELD_PLACE(dbarts_sampler_info, field)
+constexpr FieldPlace dbarts_infoPlaces[] = {
+  DBARTS_SAMPLER_INFO_FIELDS(X, X, X) };
+#undef X
+static_assert(isPacked(dbarts_infoPlaces, sizeof(dbarts_sampler_info)),
+              "dbarts_sampler_info layout changed; update "
+              "DBARTS_SAMPLER_INFO_FIELDS, and bump DBARTS_C_API_MINOR if a "
+              "field was appended after 1.0-0");
+#define X(field) DBARTS_FIELD_PLACE(dbarts_forest_info, field)
+constexpr FieldPlace dbarts_forestInfoPlaces[] = { DBARTS_FOREST_INFO_FIELDS(X) };
+#undef X
+static_assert(isPacked(dbarts_forestInfoPlaces, sizeof(dbarts_forest_info)),
+              "dbarts_forest_info layout changed; update "
+              "DBARTS_FOREST_INFO_FIELDS, and bump DBARTS_C_API_MINOR if a "
+              "field was appended after 1.0-0");
+#define DBARTS_WIDTH_ASSERT(type, field) \
+  static_assert(sizeof(type::field) == sizeof(void*), \
                 #field " is listed as of a pointer's width and is not");
+#define X(field) DBARTS_WIDTH_ASSERT(dbarts_sampler_spec, field)
 #define Y(field)
 DBARTS_SAMPLER_SPEC_FIELDS(X, Y)
+#undef X
+#define X(field) DBARTS_WIDTH_ASSERT(dbarts_sampler_info, field)
+DBARTS_SAMPLER_INFO_FIELDS(X, X, Y)
 #undef X
 #undef Y
 
@@ -375,8 +408,20 @@ constexpr std::uint64_t dbarts_foldLayout(std::uint64_t hash) {
 #define Y(field) \
   hash = DBARTS_FOLD_SCALAR(hash, dbarts_sampler_spec, field, position++);
   DBARTS_SAMPLER_SPEC_FIELDS(X, Y)
-#undef X
 #undef Y
+  // a sampler's facts and a forest's, on the same terms
+  hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "dbarts_sampler_info"),
+                           std::size(dbarts_infoPlaces));
+  position = 0;
+#define Y(field) \
+  hash = DBARTS_FOLD_SCALAR(hash, dbarts_sampler_info, field, position++);
+  DBARTS_SAMPLER_INFO_FIELDS(X, X, Y)
+#undef Y
+  hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "dbarts_forest_info"),
+                           std::size(dbarts_forestInfoPlaces));
+  position = 0;
+  DBARTS_FOREST_INFO_FIELDS(X)
+#undef X
   // the per-draw struct: its name and FIELD COUNT rather than its sizeof, for
   // the same reason its scalars fold by position - the size is not one number
   // of pointer units across platforms once a by-value double is in it
@@ -435,7 +480,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   return dbarts_foldLayout(hash);
 }
 } // namespace
-static_assert(dbarts_apiSignatureToken == 0x999d771b548cd5f8ULL,
+static_assert(dbarts_apiSignatureToken == 0xc246e24aa701adc3ULL,
               "dbarts.h C API signatures moved (the entry-point list, not the "
               "layout fold); re-bake this literal here and DBARTS_C_API_HASH "
               "with it");
@@ -457,7 +502,8 @@ enum class EntryKind {
   value,   ///< returns its value and cannot fail
   setup,   ///< returns a status and takes no sampler
   sampler, ///< takes a sampler, and refuses during that sampler's own run
-  run      ///< as sampler, and the warnings a finished run left due follow it
+  run,     ///< as sampler, and the warnings a finished run left due follow it
+  facts    ///< takes a sampler, and answers during that sampler's own run too
 };
 
 /// An entry's kind and name, by its body. The primary has no definition, so an
@@ -514,7 +560,8 @@ struct Guarded<Body, Result (*)(Args...)> {
       try {
         const bool completed =
           bartcore_bridge::captureExceptions(lastFailure(), [&]() {
-            if (sampler != nullptr && sampler->isRunning())
+            if (kind != EntryKind::facts && sampler != nullptr &&
+                sampler->isRunning())
               refuse(DBARTS_INVALID_ARGUMENT,
                      "%s: called during this sampler's run; a sweep hook "
                      "changes its chain through the chain view", name);
@@ -562,6 +609,13 @@ void refuseFixedConduit(const dbarts_sampler* sampler, const char* caller,
            "%s: this sampler's %s cannot be changed after it is created",
            caller, what);
 }
+
+/// The sizes of the facts' structs at their first release.
+constexpr size_t firstInfoSize =
+  offsetof(dbarts_sampler_info, usesStudentResidual) +
+  sizeof(dbarts_sampler_info::usesStudentResidual);
+constexpr size_t firstForestInfoSize =
+  offsetof(dbarts_forest_info, numTrees) + sizeof(dbarts_forest_info::numTrees);
 
 } // namespace
 
@@ -641,10 +695,10 @@ dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
   bartcore::SamplerBase& engine(samplerOf(sampler));
   const bartcore::SamplerShape shape = engine.shape();
   bartcore::Results engineResults;
-  // the two widths the header states through its accessors: F fitted values per
-  // observation (K on multinomial, 1 elsewhere) for train and test, and V
-  // split-count sets per draw for varcount, exactly as the R run sets them, so
-  // a caller sizing by the accessors gets R's layout
+  // the two widths dbarts_sampler_info states: F fitted values per observation
+  // (K on multinomial, 1 elsewhere) for train and test, and V split-count sets
+  // per draw for varcount, exactly as the R run sets them, so a caller sizing
+  // by them gets R's layout
   engineResults.numReportedLocations = shape.numReportedLocations;
   engineResults.numVariableCountForests = shape.numVariableCountForests;
 
@@ -679,8 +733,8 @@ dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
     sampler->drawHook.prepareRun(shape.numChains, true);
   bartcore::CallbackStop stop;
   const bool canceled =
-    engine.run(numBurnIn, numSamples, engineResults,
-               bartcore_host::userInterrupted, onSweep, onDraw, &stop);
+    sampler->run(numBurnIn, numSamples, engineResults,
+                 bartcore_host::userInterrupted, onSweep, onDraw, &stop);
   switch (stop.kind) {
   case bartcore::CallbackStop::Kind::failure:
     bartcore_bridge::refuseCallbackFailure(*sampler, stop);
@@ -974,55 +1028,64 @@ dbarts_status dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
   return DBARTS_OK;
 }
 
-size_t dbarts_sampler_numObservations(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numObservations;
+dbarts_status dbarts_sampler_info_init(dbarts_sampler_info* info,
+                                       size_t structSize) {
+  // all zeros, the stride included: the size this library compiled the element
+  // at is not the caller's
+  const dbarts_sampler_info initial{};
+  bartcore_bridge::initializeSizedStruct(
+    info, structSize, &initial, sizeof initial, firstInfoSize, "info",
+    "dbarts_sampler_info", "dbarts_sampler_info_init");
+  return DBARTS_OK;
 }
 
-size_t dbarts_sampler_numPredictors(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numPredictors;
-}
+dbarts_status dbarts_sampler_getInfo(const dbarts_sampler* sampler,
+                                     dbarts_sampler_info* info) {
+  bartcore_bridge::readStructSize(
+    info, firstInfoSize, "info", "dbarts_sampler_info",
+    "DBARTS_SAMPLER_INFO_INIT", "dbarts_sampler_getInfo");
+  const bool writesForests = info->forests != nullptr && info->forestsLength > 0;
+  if (writesForests && info->forestStride == 0)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_getInfo: info.forestStride is 0 - set it to "
+           "sizeof(dbarts_forest_info)");
+  if (writesForests && info->forestStride < firstForestInfoSize)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_getInfo: info.forestStride %zu is smaller than any "
+           "dbarts_forest_info", info->forestStride);
 
-size_t dbarts_sampler_numTestObservations(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numTestObservations;
-}
+  bartcore_bridge::SamplerFacts live;
+  const bool isRunning = sampler->isRunning();
+  if (!isRunning) live.read(samplerOf(sampler));
+  const bartcore_bridge::SamplerFacts& facts =
+    isRunning ? sampler->runFacts : live;
+#define DBARTS_LEAVE_FIELD(field)
+#define DBARTS_WRITE_FIELD(field) \
+  if (DBARTS_HAS_FIELD(dbarts_sampler_info, info, field)) \
+    info->field = facts.info.field;
+  DBARTS_SAMPLER_INFO_FIELDS(DBARTS_LEAVE_FIELD, DBARTS_WRITE_FIELD,
+                             DBARTS_WRITE_FIELD)
+#undef DBARTS_WRITE_FIELD
+#undef DBARTS_LEAVE_FIELD
+  if (!writesForests) return DBARTS_OK;
 
-size_t dbarts_sampler_numChains(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numChains;
-}
-
-size_t dbarts_sampler_numTrees(const dbarts_sampler* sampler, size_t forest) {
-  const bartcore::SamplerBase& engine(samplerOf(sampler));
-  return forest < engine.shape().numForests ? engine.numTreesInForest(forest)
-                                            : 0;
-}
-
-size_t dbarts_sampler_numSavedSamples(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numSavedDraws;
-}
-
-int dbarts_sampler_kIsSampled(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().kIsSampled ? 1 : 0;
-}
-
-int dbarts_sampler_usesDart(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().usesDart ? 1 : 0;
-}
-
-int dbarts_sampler_family(const dbarts_sampler* sampler) {
-  // AUTO and STUDENT are never reported: creation resolves AUTO, and a
-  // Student-t sampler's family IS gaussian
-  const int family =
-    bartcore_bridge::familyCodeOf(samplerOf(sampler).shape().responseKind);
-  return family == DBARTS_FAMILY_STUDENT ? DBARTS_FAMILY_GAUSSIAN : family;
-}
-
-size_t dbarts_sampler_numFittedValuesPerObservation(
-  const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numReportedLocations;
-}
-
-size_t dbarts_sampler_numVariableCountForests(const dbarts_sampler* sampler) {
-  return samplerOf(sampler).shape().numVariableCountForests;
+  // by bytes: a stride need not align an element, and what lies past the fields
+  // this library knows is the caller's
+  unsigned char* const elements =
+    reinterpret_cast<unsigned char*>(info->forests);
+  const size_t numElements = std::min(info->forestsLength, facts.forests.size());
+  for (size_t f = 0; f < numElements; ++f) {
+    const dbarts_forest_info& forest = facts.forests[f];
+    unsigned char* const element = elements + f * info->forestStride;
+#define DBARTS_WRITE_FIELD(field) \
+    if (offsetof(dbarts_forest_info, field) + sizeof forest.field <= \
+        info->forestStride) \
+      std::memcpy(element + offsetof(dbarts_forest_info, field), \
+                  &forest.field, sizeof forest.field);
+    DBARTS_FOREST_INFO_FIELDS(DBARTS_WRITE_FIELD)
+#undef DBARTS_WRITE_FIELD
+  }
+  return DBARTS_OK;
 }
 
 } // namespace entries
@@ -1057,17 +1120,8 @@ DBARTS_ENTRY_KIND(dbarts_sampler_setTreeStorage, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_printTrees, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setNumThreads, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setVerbose, sampler)
-DBARTS_ENTRY_KIND(dbarts_sampler_numObservations, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numPredictors, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numTestObservations, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numChains, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numTrees, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numSavedSamples, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_kIsSampled, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_usesDart, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_family, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numFittedValuesPerObservation, value)
-DBARTS_ENTRY_KIND(dbarts_sampler_numVariableCountForests, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_info_init, setup)
+DBARTS_ENTRY_KIND(dbarts_sampler_getInfo, facts)
 #undef DBARTS_ENTRY_KIND
 
 } // namespace

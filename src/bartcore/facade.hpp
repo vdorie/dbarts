@@ -203,8 +203,7 @@ struct SamplerShape {
   std::size_t savedTreeCapacity;
   /// Recorded draws the store retains, capped at savedTreeCapacity and 0
   /// before the first recorded run. The extent of every saved-tree read, and
-  /// the range its draw indices are checked against; internal, though
-  /// dbarts_sampler_numSavedSamples reports it.
+  /// the range its draw indices are checked against.
   std::size_t numSavedDraws;
   /// Which kind of response; facts() holds what is fixed for it.
   ResponseKind responseKind;

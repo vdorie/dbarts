@@ -72,7 +72,9 @@ extern "C" SEXP throwing_register(SEXP ptrExpr, SEXP whichExpr) {
   dbarts_sampler* sampler =
     static_cast<dbarts_sampler*>(R_ExternalPtrAddr(ptrExpr));
   int which = Rf_asInteger(whichExpr);
-  numChains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  DBARTS_R_CHECK(dbarts_sampler_getInfo(sampler, &info));
+  numChains = info.numChains;
   DBARTS_R_CHECK(
     dbarts_sampler_setSweepHook(sampler, which == 1 ? &throwingSweep : nullptr,
                                 &numChains));

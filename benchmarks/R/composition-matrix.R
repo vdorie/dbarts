@@ -678,15 +678,21 @@ if (is.null(capiConsumer) && !parseOnly) {
 
 doFlatC <- function(sampler, variant) {
   ptr <- sampler$getPointer()
-  dims <- capiConsumer$CALL("capi_dims", ptr)
+  facts <- capiConsumer$CALL("capi_info", ptr)
   effect(
-    dims[1L] == NROW(dbarts:::dataResponse(sampler$data)),
+    facts$numObservations == NROW(dbarts:::dataResponse(sampler$data)),
     "flat dimensions report the sampler's observations"
   )
   if (variant == "multinom") {
     # footnote f4: K fitted values per observation, one count set per forest
-    effect(dims[9L] == 3L, "flat multinomial: K values per observation")
-    effect(dims[10L] == 3L, "flat multinomial: K variable-count forests")
+    effect(
+      facts$numFittedValuesPerObservation == 3L,
+      "flat multinomial: K values per observation"
+    )
+    effect(
+      facts$numVariableCountForests == 3L,
+      "flat multinomial: K variable-count forests"
+    )
   }
   effect(
     identical(capiConsumer$CALL("capi_run_plain", ptr, 0L, 1L), 0L),
