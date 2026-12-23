@@ -68,6 +68,14 @@ multinomialDraws <- function(name) {
   data$y <- gl(3L, 1L, n)
   draws(fit(asFormula(quote(y), two(name)), data), data)
 }
+# a sparse column a formula writes, under an odd name as well
+namedSparseDraws <- function(name) {
+  data <- renamed(name)
+  sparse <- paste(name, "s")
+  data[[sparse]] <- Matrix::sparseVector(x = c(1, 2), i = c(3L, 9L), length = n)
+  formula <- asFormula(quote(y), call("+", two(name), as.name(sparse)))
+  draws(fit(formula, data), data)
+}
 sparseDraws <- function(name) {
   data <- renamed(name)
   data$s <- Matrix::sparseVector(x = c(1, 2), i = c(3L, 9L), length = n)
@@ -84,6 +92,7 @@ for (read in list(
   monotoneDraws,
   forestDraws,
   multinomialDraws,
+  namedSparseDraws,
   sparseDraws,
   frameDraws
 )) {
@@ -157,3 +166,95 @@ expect_identical(
   attr(attr(frame, "terms"), "variables")[[2L]],
   as.name("the s")
 )
+
+# ---- pdbart: a predictor whose name is a function's, and a variable of the
+# caller's that holds names still read for what it holds ----
+for (name in c("t", "c", "if", "@")) {
+  data <- renamed(name)
+  model <- fit(asFormula(quote(y), two(name)), data)
+  written <- eval(call("pdbart", quote(model), xind = as.name(name)))
+  expect_identical(
+    written$fd,
+    pdbart(model, xind = name)$fd,
+    info = name
+  )
+}
+# fit()'s call names its data 'data', which pdbart reads again
+data <- d
+model <- fit(y ~ v + w, data)
+held <- "w"
+expect_identical(pdbart(model, xind = held)$fd, pdbart(model, xind = "w")$fd)
+# the default is each variable the formula reads, not each term
+model <- fit(y ~ log(v) + w, data)
+expect_identical(pdbart(model)$xlbs, c("v", "w"))
+
+# ---- a formula hazard fit's new rows carry the period beside its columns ----
+data <- renamed("the x")
+data$t <- rep_len(1:3, n)
+data$s <- rep_len(c(1, 0), n)
+written <- asFormula(
+  call("Surv", quote(t), quote(s)),
+  call("+", as.name("the x"), quote(w))
+)
+written[[2L]][[1L]] <- quote(survival::Surv)
+hazard <- fit(written, data, family = "hazard")
+newRows <- cbind(data[1:4, ], period = c(1, 2, 3, 1))
+framed <- fit(
+  data[c("the x", "w")],
+  survival::Surv(data$t, data$s),
+  family = "hazard"
+)
+expect_identical(predict(hazard, newRows), predict(framed, newRows))
+
+# ---- a column of a data frame 'x' that holds dates is refused by its name,
+# a factor of several columns too ----
+x <- data.frame(v = d$v, f = gl(3L, 1L, n))
+model <- bartBT(
+  x,
+  d$y,
+  ntree = 3L,
+  ndpost = 2L,
+  nskip = 1L,
+  keeptrees = TRUE,
+  verbose = FALSE
+)
+x$f <- as.POSIXlt(as.POSIXct("2026-01-01") + seq_len(n))
+expect_error(predict(model, x), "column 'f' is a POSIXlt", fixed = TRUE)
+
+# ---- what a frame cannot hold is refused at the fit ----
+data <- d
+data[["log(v)"]] <- data$w
+expect_error(
+  fit(y ~ log(v) + `log(v)`, data),
+  "two variables of 'formula' are both named 'log(v)'",
+  fixed = TRUE
+)
+expect_error(
+  fit(log(v) ~ ., data),
+  "both named 'log(v)'",
+  fixed = TRUE
+)
+for (name in c("", NA)) {
+  x <- d[c("v", "w")]
+  names(x)[1L] <- name
+  expect_error(fit(x, d$y), "has no name", info = name)
+}
+data <- d
+names(data)[3L] <- "(weights)"
+expect_error(
+  fit(`(weights)` ~ v + w, data, weights = d$w),
+  "the response cannot be named '(weights)'",
+  fixed = TRUE
+)
+
+# ---- a response named as model.frame() would not name it keeps its name ----
+for (name in c("(v)", "(Intercept)")) {
+  data <- d
+  names(data)[3L] <- name
+  frame <- model.frame(dbartsData(
+    asFormula(as.name(name), quote(v + w)),
+    data,
+    keep.data = FALSE
+  ))
+  expect_identical(names(frame)[1L], name, info = name)
+}

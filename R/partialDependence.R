@@ -693,6 +693,15 @@ pdbart.resolveXind <- function(
   }
   numColumns <- ncol(dataPredictors(sampler$data))
   tryResult <- tryCatch(xind, error = I)
+  # t, c or `if` name a function where no variable of the caller's holds them
+  written <- matchedCall[["xind"]]
+  if (
+    is.name(written) &&
+      (is.function(tryResult) || inherits(tryResult, "error")) &&
+      as.character(written) %in% available
+  ) {
+    xind <- tryResult <- as.character(written)
+  }
 
   if (inherits(tryResult, "error")) {
     formula <- ~a

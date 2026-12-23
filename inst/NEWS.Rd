@@ -1468,9 +1468,18 @@
             backtick or a backslash stopped it whatever else it held.
       \item \code{predict} and \code{test} read such a column by its name. On
             a fit made from a data frame, 0.9-34 read the name as R code and
-            stopped, or asked for other variables. \code{pdbart} and
-            \code{pd2bart} now find it given unquoted in backticks, and
-            \code{model.frame} works on a fit whose response has such a name.
+            stopped, or asked for other variables. So a column named
+            \code{log(v)} is read as that column: give \code{newdata} the
+            column under that name; its source is no longer used.
+            \code{pdbart} and \code{pd2bart} now find a predictor given
+            unquoted, also one whose name is a function's, such as \code{t} or
+            \code{c}, and \code{model.frame} works on a fit whose response has
+            such a name.
+      \item Two variables of a formula with one name, such as \code{log(x)}
+            beside a column \code{`log(x)`}, a data frame column of \code{x}
+            with no name, and a response named \code{(weights)} or
+            \code{(offset)} are refused at the fit, with a message that says
+            why; 0.9-34 stopped on them with one that did not.
       \item \code{predict} on an \code{rbart_vi} fit warns that \code{ci.level}
             and any other argument it does not take are disregarded, as
             \code{fitted} does. 0.9-34 dropped them without a word.

@@ -2409,7 +2409,7 @@ extractMultinomialFormulaData <- function(
 
   # the predictor terms, with their predvars, ride to the coded design so
   # predict rebuilds a data-dependent basis from the training values
-  x <- modelFrame[termNames(modelTerms)]
+  x <- formulaPredictorFrame(modelFrame, modelTerms)
   attr(x, "dbartsTerms") <- predictorTerms(
     modelTerms,
     formulaDataNames(data),

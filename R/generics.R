@@ -1443,6 +1443,15 @@ predict.bart <- function(
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
+  type <- validateType(type, eval(formals(predict.bart)$type))
+  # before anything that asks for a refit, which this request would not survive
+  if (type == "forest" && !is.null(ci.level)) {
+    stop(
+      "type = \"forest\" does not support 'ci.level': that arm reports ",
+      "each forest's own total before any basis"
+    )
+  }
+
   trainingRows <- predictsTrainingRows(newdata)
   if (!trainingRows && is.null(object[["fit"]])) {
     refuseWithoutTrees("predict", bartKeepTreesArgument(object))
@@ -1462,7 +1471,6 @@ predict.bart <- function(
   )
   warnUnusedDots(list(...), "predict", "bart")
   refuseNonNumericOffset(offset)
-  type <- validateType(type, eval(formals(predict.bart)$type))
   # above the type = "forest" and amplitude-blend returns below, so every arm's
   # value is checked rather than only the one that reaches the sampler here
   if (!trainingRows) {
@@ -1490,14 +1498,6 @@ predict.bart <- function(
         "variance forest's scale s(x), which a case weight does not change"
       )
     }
-  }
-
-  # before anything that asks for a refit, which this request would not survive
-  if (type == "forest" && !is.null(ci.level)) {
-    stop(
-      "type = \"forest\" does not support 'ci.level': that arm reports ",
-      "each forest's own total before any basis"
-    )
   }
 
   # an interval is taken over a row's draws, and without the tree store a row

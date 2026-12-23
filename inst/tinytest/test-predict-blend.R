@@ -417,6 +417,27 @@ expect_error(
   pattern = "does not support 'ci.level'"
 )
 
+# and on a fit of bart()'s defaults, which keeps no sampler at all
+unkept <- bart(
+  y ~ x,
+  data.frame(x = x[, 1L], y = x[, 2L]),
+  n.trees = 3L,
+  n.samples = 2L,
+  n.burn = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+expect_error(
+  predict(
+    unkept,
+    data.frame(x = x[1:3, 1L]),
+    type = "forest",
+    ci.level = 0.9
+  ),
+  pattern = "does not support 'ci.level'"
+)
+
 # --- a single-forest fit's own arms are untouched: no gate, no blend. Without
 # the store it still reports the current trees as ONE draw, which is the shape
 # the amplitude arms refuse rather than pair against an n.samples glue.

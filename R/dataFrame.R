@@ -605,10 +605,8 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
       !is.null(label) &&
       all(setdiff(names(predictors), extra) %in% described)
   ) {
-    sparse <- setdiff(
-      names(frame)[vapply(frame, isS4, NA)],
-      c(label, formulaLabels)
-    )
+    # none is in the record: a formula is rewritten without those it names
+    sparse <- names(frame)[vapply(frame, isS4, NA)]
     # a hazard fit's response is its events column, not the Surv() call
     kept <- termsWithResponse(
       terms,
@@ -814,18 +812,11 @@ termsWithResponse <- function(terms, response) {
   result
 }
 
-## The response's name as model.frame() gave it at the build, read from the
-## held terms record, whose variables no longer hold it but whose data classes
-## still name it first; NULL where no formula wrote one.
+## The response's name as model.frame() gave it at the build, from the response
+## the held terms record keeps; NULL where no formula wrote one.
 dataResponseLabel <- function(object) {
-  terms <- predictorAttr(object, "terms")
-  classes <- attr(terms, "dataClasses")
-  if (length(classes) == 0L) {
-    return(NULL)
-  }
-  first <- names(classes)[1L]
-  variables <- modelFrameNames(terms)
-  if (first %in% variables || startsWith(first, "(")) NULL else first
+  response <- attr(predictorAttr(object, "terms"), "response.variable")
+  if (!is.null(response)) modelFrameName(response)
 }
 
 ## The data a sampler holds, made from a block-holding object: one model frame

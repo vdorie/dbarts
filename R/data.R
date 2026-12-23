@@ -1646,8 +1646,8 @@ predictorTerms <- function(modelTerms, dataNames, numRows) {
     attr(terms, "response.variable") <-
       attr(modelTerms, "variables")[[attr(modelTerms, "response") + 1L]]
   }
-  # the data classes keep the response's entry first, its name the label
-  # model.frame gave the response; R from 4.7.0 drops it in delete.response()
+  # the data classes keep the response's entry first, as lm's record has it;
+  # R from 4.7.0 drops it in delete.response()
   attr(terms, "dataClasses") <- attr(modelTerms, "dataClasses")
   env <- environment(modelTerms)
   predvars <- attr(terms, "predvars")
@@ -1664,24 +1664,22 @@ predictorTerms <- function(modelTerms, dataNames, numRows) {
   terms
 }
 
-## The name model.frame() gives the column of each of a terms record's
-## variables: a name stands bare, and a call is deparsed with the names in it
-## in backticks.
-modelFrameNames <- function(terms) {
-  vapply(
-    as.list(attr(terms, "variables"))[-1L],
-    function(variable) {
-      paste(
-        deparse(
-          variable,
-          width.cutoff = 500L,
-          backtick = !is.symbol(variable) && is.language(variable)
-        ),
-        collapse = " "
-      )
-    },
-    ""
+## The name model.frame() gives the column of a variable: a name stands bare,
+## and a call is deparsed with the names in it in backticks.
+modelFrameName <- function(variable) {
+  paste(
+    deparse(
+      variable,
+      width.cutoff = 500L,
+      backtick = !is.symbol(variable) && is.language(variable)
+    ),
+    collapse = " "
   )
+}
+
+## The same of each of a terms record's variables.
+modelFrameNames <- function(terms) {
+  vapply(as.list(attr(terms, "variables"))[-1L], modelFrameName, "")
 }
 
 ## The column name of each term. A term's label is code, `the x` in its
@@ -1697,6 +1695,23 @@ termNames <- function(terms) {
     labels[single] <- modelFrameNames(terms)[variables]
   }
   labels
+}
+
+## The predictor columns of a formula's model frame, one for each term. The
+## frame is read by name, so two variables of one name, log(x) beside a column
+## `log(x)`, are refused.
+formulaPredictorFrame <- function(modelFrame, terms) {
+  named <- termNames(terms)
+  shared <- named[named %in% names(modelFrame)[duplicated(names(modelFrame))]]
+  if (length(shared) > 0L) {
+    stop(
+      "two variables of 'formula' are both named '",
+      shared[1L],
+      "'; rename the column",
+      call. = FALSE
+    )
+  }
+  modelFrame[named]
 }
 
 ## The columns the predictors of `data` are read from: the variables of the
@@ -4495,6 +4510,19 @@ dbartsData <- function(
       stop("cannot construct model matrices from formula")
     }
 
+    # model.frame puts the weights and offset in columns of these names
+    if (
+      attr(frameTerms, "response") > 0L &&
+        names(modelFrame)[1L] %in% c("(weights)", "(offset)")
+    ) {
+      stop(
+        "the response cannot be named '",
+        names(modelFrame)[1L],
+        "'; rename the column",
+        call. = FALSE
+      )
+    }
+
     ## pull out y - NO type coercion, so a factor response keeps its levels
     ## (model.response(., "numeric") would leave it a factor and warn, then
     ## trip "range not meaningful for factors" downstream); codeResponse then
@@ -4618,7 +4646,7 @@ dbartsData <- function(
     }
 
     refuseInteractionTerms(modelTerms)
-    predictorFrame <- modelFrame[termNames(modelTerms)]
+    predictorFrame <- formulaPredictorFrame(modelFrame, modelTerms)
     if (length(sparseColumns) > 0L) {
       # a sparse column is indexed by the source rows the frame carries,
       # which 'subset' and na.action have already shaped
@@ -4783,6 +4811,16 @@ dbartsData <- function(
   } else if (
     is.numeric(formula) || is.data.frame(formula) || is.factor(formula)
   ) {
+    # a column of a frame is found by its name at predict
+    if (
+      is.data.frame(formula) &&
+        (anyNA(names(formula)) || !all(nzchar(names(formula))))
+    ) {
+      stop(
+        "a column of 'x' has no name; give every column a name",
+        call. = FALSE
+      )
+    }
     ## backwards compatibility of bart(x.train, y.train, x.test)
     if (dataIsMissing || is.null(data)) {
       data <- rep(0, NROW(formula))
