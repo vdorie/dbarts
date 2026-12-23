@@ -33,9 +33,10 @@ each fit is a forked process.
 | May | stop an idea, or call for the full size | recommend; the maintainer decides |
 | May not | change a default, or show that two settings are equal | speak for sizes or outcomes it did not run; be rerun until it agrees |
 
-A question moves from quick to full on a written protocol: the main comparison,
-the problems, the repetitions, the precision wanted, and what each outcome
-would lead to. `protocols.R` holds what the program needs of it, and the full
+A question moves from quick to full on a written protocol
+([the number of trees](../../../docs/plans/n-trees-study.md) is the first): the
+main comparison, the problems, the repetitions, the precision wanted, and what
+each outcome would lead to. `protocols.R` holds what the program needs of it, and the full
 size runs nothing else. The full size has its own seeds and does not count quick
 runs.
 
