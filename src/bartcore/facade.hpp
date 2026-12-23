@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "capabilities.hpp"
 #include "chain.hpp"
 
 namespace bartcore {
@@ -25,24 +26,6 @@ enum class PredictorUpdateResult { accepted, rolledBack, invalidCutPoints };
 /// from, so the transform in force was kept and the swap made as with
 /// updateScale false. Nothing is raised: the caller decides what to say.
 enum class ResponseUpdateResult { accepted, scaleKept };
-
-/// Outcome of a basis install that takes a numeric forest's default scale
-/// again from the column it installs (Sampler::setForestBasisRescaled).
-/// refused: nothing was installed and no prior moved. rescaled: the column
-/// was installed and the forest's default restated from its scale.
-/// keptTooFewRows, keptConstant and keptTotalAtMostOne: the column was
-/// installed and the scale in force kept, fewer than two rows being in the
-/// likelihood, the column having no scale over the rows in
-/// (basisColumnScale), or, under frequency weights, the counts over the rows
-/// in totaling at most 1 (BasisScaleError::totalAtMostOne). Nothing is raised:
-/// the caller decides what to say.
-enum class BasisRescaleResult : std::uint8_t {
-  refused,
-  rescaled,
-  keptTooFewRows,
-  keptConstant,
-  keptTotalAtMostOne
-};
 
 /// A whole sampler's serializable state: per-chain states, the cut grid they
 /// were read on, the saved-tree write position, and the draw count that
@@ -235,9 +218,6 @@ struct SamplerShape {
   /// and 0 on every other leaf model.
   const std::int8_t* monotoneDirections;
   std::uint8_t monotonePrior;
-  /// Whether a heteroscedastic variance forest is present; the s^2(x)
-  /// channels of run and predictVariance gate on it.
-  bool hasVarianceForest;
   /// True for function-valued (GP) leaf models, whose state and reporting
   /// layouts differ from the vector-parameter ones.
   bool usesFunctionLeaves;
@@ -249,33 +229,12 @@ struct SamplerShape {
   /// response family it was built with. The bridge gates its multi-forest
   /// refusals on it.
   bool supportsResponseMutation;
-  /// Whether the forest coupling admits a caller-supplied per-forest,
-  /// per-observation weight (BCF alone today). Derived from the same predicate
-  /// Chain::setForestWeights refuses on, so the bridge's capability probe and
-  /// the engine's refusal cannot disagree. Internal, invisible to dbarts.h.
-  bool supportsForestWeights;
-  /// Whether the forest coupling owns a count-matrix response that setCounts
-  /// can replace (the multinomial softmax alone today). The category count K
-  /// rides numReportedLocations, which already is K for that coupling and 1 for
-  /// every additive model, so the bridge reads the pair rather than a second
-  /// name for the same number.
-  bool supportsCountsMutation;
-  /// Whether the response is a binomial one, successes out of per-row trials
-  /// (logistic built with SamplerOptions::trials), which setBinomialCounts
-  /// replaces. Internal, invisible to dbarts.h.
-  bool holdsTrials;
   /// Whether the recorded test-fit channel carries a defined value: false only
   /// for BCF (no test treatment vector to blend off-sample). The bridge's
   /// test-surface refusal gates on it, so multinomial and single-forest
   /// samplers are allowed while BCF stays refused. Internal, invisible to
   /// dbarts.h.
   bool testFitsAreDefined;
-  /// Whether the recorded per-forest fits and glue channels carry defined
-  /// values: true only for a coupling that composes its forests through scalar
-  /// glue (BCF today), so a run over any other model allocates neither. The run
-  /// bridge reads it to decide whether the two channels exist; internal,
-  /// invisible to dbarts.h.
-  bool forestReportingIsDefined;
 };
 
 // Bridge entry points longjmp out of Rf_error past every destructor, so no
@@ -294,9 +253,14 @@ class SamplerBase {
 public:
   virtual ~SamplerBase() = default;
 
-  /// The sampler's counts and capabilities, assembled on every call. Fetch it
-  /// once at the top of an entry point rather than per use.
+  /// The sampler's counts, kinds and settings, assembled on every call. Fetch
+  /// it once at the top of an entry point rather than per use.
   virtual SamplerShape shape() const = 0;
+
+  /// The facets this sampler has, assembled on every call. Which are present
+  /// never changes.
+  virtual SamplerCapabilities capabilities() = 0;
+  virtual ConstSamplerCapabilities capabilities() const = 0;
 
   virtual bool run(std::size_t numBurnIn, std::size_t numSamples,
                    Results& results,
@@ -331,15 +295,6 @@ public:
   virtual void setWeights(const double* weights) = 0;
   /// The case weights in force, borrowed, null for none.
   virtual const double* weights() const = 0;
-  /// Install a new per-observation right-censoring status (1 an event, 0 a
-  /// right-censored observation), length numObservations, on a family that
-  /// carries one; every other family drops it, the host having refused it by
-  /// family first. Nothing is drawn and no fit moves: call it BEFORE
-  /// setResponse, whose rebuild then serves the pair once, and whose memcpy
-  /// supersedes the rebuilt bounds when the response moves too. The values are
-  /// read, not retained.
-  virtual void setSurvivalStatus(const double* status) = 0;
-  virtual void setSigma(double sigmaOriginalScale) = 0;
   /// Build the typed test store from a borrowed predictor view against the
   /// training cut grid, owning its raw. Returns false without touching the
   /// test store when a designated leaf covariate column would be CSC-backed.
@@ -530,20 +485,6 @@ public:
                        std::size_t numTestObservations,
                        const double* categoryOffset, std::size_t numThreads,
                        double* out) = 0;
-  /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
-  /// own internal-scale total into out + f * numTestObservations, with no
-  /// amplitude glue, no response transform and no offset folded in - all three
-  /// belong to the combination, which off the training rows is the caller's.
-  /// out is numTestObservations x numForests x savedTreeCapacity x numChains.
-  /// SamplerShape::forestReportingIsDefined gates it.
-  virtual void predictPerForest(const PredictorSource& source,
-                                std::size_t numTestObservations,
-                                std::size_t numThreads, double* out) = 0;
-  /// Heteroscedastic variance surface s^2(x) on new rows (original scale);
-  /// SamplerShape::hasVarianceForest gates it.
-  virtual void predictVariance(const PredictorSource& source,
-                               std::size_t numTestObservations,
-                               std::size_t numThreads, double* out) = 0;
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
   /// block of new rows, as setTestPredictors takes. It takes numThreads too:
   /// without it every dbarts.h-shaped call would silently stay serial.
@@ -657,14 +598,6 @@ public:
   virtual void setResidualPrior(const ModelParameters& model) = 0;
   /// Sampler::setFittingLeafPrior.
   virtual bool setFittingLeafPrior(const FittingLeafPrior& prior) = 0;
-  /// Sampler::setResidualDf.
-  virtual bool setResidualDf(double residualDf) = 0;
-  /// Sampler::setNegativeBinomialShape.
-  virtual bool setNegativeBinomialShape(double shape) = 0;
-  /// Sampler::setLeafLengthscales.
-  virtual bool setLeafLengthscales(const double* lengthscales,
-                                   std::size_t count,
-                                   bool* heldBySavedDraws) = 0;
   /// Sampler::setDart.
   virtual bool setDart(const DartPrior& stated) = 0;
   /// Sampler::setMoveSettings.
@@ -687,32 +620,6 @@ public:
   virtual const ColumnStore& data() const = 0;
   virtual const double* latents(std::size_t chainNum) const = 0;
   virtual double sigma(std::size_t chainNum) const = 0;
-  /// Chain chainNum's shape r in force - the same scalar the recorded
-  /// shape channel stores once per kept draw, read mid-sweep and without
-  /// serializing state. 0 off a family carrying one, so a caller gates on
-  /// ResponseFacts::carriesShape rather than on the value.
-  virtual double shapeParameter(std::size_t chainNum) const = 0;
-  /// The per-forest amplitude basis: installs forest
-  /// forestIndex's n x numColumns ROW-major basis, COPIED, in every chain;
-  /// false, installing nothing, off a coupling that carries amplitudes, on an
-  /// index naming no forest, or on a basis it refuses (a zero width, a
-  /// non-finite value). The SOLE basis-mutation route.
-  virtual bool setForestBasis(std::size_t forestIndex, const double* values,
-                              std::size_t numColumns) = 0;
-  /// Installs forest forestIndex's one-column numeric basis as setForestBasis
-  /// does and takes the forest's default scale again from it, over the rows
-  /// then in the likelihood; the outcome says whether it was refused, restated
-  /// or installed with the scale in force kept.
-  /// Sampler::setForestBasisRescaled states the semantics.
-  virtual BasisRescaleResult setForestBasisRescaled(
-      std::size_t forestIndex, const double* values,
-      std::size_t numColumns) = 0;
-  /// Installs (or clears, at a null vector) a borrowed per-observation weight
-  /// on forest forestIndex in every chain; false, installing nothing, when the
-  /// coupling admits none or the index names no forest. Chain::setForestWeights
-  /// states the semantics.
-  virtual bool setForestWeights(std::size_t forestIndex,
-                                const double* weights) = 0;
   /// Forest forestIndex's leaf-prior calibration on chain chainNum, response
   /// units; the authoritative reader of what is in force.
   /// Chain::forestCalibration states the semantics.
@@ -730,17 +637,6 @@ public:
   /// draws its k, or a calibration map pins it. Chain::setForestFixedK states
   /// the semantics.
   virtual bool setForestFixedK(std::size_t forestIndex, double k) = 0;
-  /// Restates a calibration-map forest's spread on every chain: the trees'
-  /// leaf scale, which no coefficient's prior reads; false, writing nothing,
-  /// off a map forest. Chain::setForestMapSd states
-  /// the semantics.
-  virtual bool setForestMapSd(std::size_t forestIndex, double sd) = 0;
-  /// States a calibration-map forest's coefficient on every chain: held, or
-  /// drawn from df (NaN none, +inf the normal), with a finite sd stated first;
-  /// false, writing nothing, where any chain refuses it.
-  /// Chain::setForestCoefficientPrior states the semantics.
-  virtual bool setForestCoefficientPrior(std::size_t forestIndex, bool held,
-                                         double df, double sd) = 0;
   /// Installs (or clears, at a null pointer) a per-observation 0/1 active-row
   /// mask in every chain; false, installing nothing, when an element is not
   /// exactly 0 or 1. The values are
@@ -753,55 +649,11 @@ public:
   /// where those rows have too little to read. Sampler::rederiveScale states
   /// the semantics.
   virtual ResponseUpdateResult rederiveScale() = 0;
-  /// Installs a borrowed replacement count matrix (n x K, category-major) and
-  /// its per-observation trials in every chain; false, installing nothing, off
-  /// a counts-owning coupling. n and K are fixed at creation, so the host
-  /// validates the shape. Chain::setCounts states the semantics.
-  virtual bool setCounts(const int* counts, const int* trials) = 0;
-  /// Installs a binomial response's borrowed successes and trials, one per
-  /// row, in every chain, drawing nothing; false, installing nothing, where
-  /// the response holds no trials. Chain::setBinomialCounts states the
-  /// semantics.
-  virtual bool setBinomialCounts(const double* successes,
-                                 const double* trials) = 0;
-  /// Installs a borrowed n x K category offset (category-major) on the forest
-  /// coupling's linear predictor in every chain, clearing it at a null pointer;
-  /// false, installing nothing, off a counts-owning coupling. Distinct from
-  /// setOffset, which the response model adds after the forests are combined.
-  /// Chain::setCategoryOffset states the semantics.
-  virtual bool setCategoryOffset(const double* offset) = 0;
-  /// Installs a borrowed nTest x K test offset (category-major) on the reported
-  /// test blend in every chain, clearing it at a null pointer; false,
-  /// installing nothing, off a counts-owning coupling. Sized to the current
-  /// test store. Chain::setCategoryTestOffset states the semantics.
-  virtual bool setCategoryTestOffset(const double* offset) = 0;
-  /// The amplitude channel. totalAmplitudes is the capability probe as well as
-  /// the length (0 off a coupling that carries none); numForestAmplitudes is
-  /// forest forestIndex's ragged width; amplitudes writes totalAmplitudes()
-  /// values forest-major on chain chainNum, false writing nothing off glue.
-  virtual std::size_t totalAmplitudes() const = 0;
+  /// The width of forest forestIndex's amplitude block, 0 off a coupling whose
+  /// forests carry amplitudes; the widths sum to SamplerShape::numAmplitudes.
   virtual std::size_t numForestAmplitudes(std::size_t forestIndex) const = 0;
-  virtual bool amplitudes(std::size_t chainNum, double* out) const = 0;
   virtual void forestTotalFits(std::size_t chainNum, std::size_t forestIndex,
                                double* out) const = 0;
-  /// Chain chainNum's combined per-observation location on the RESPONSE scale
-  /// and WITHOUT the offset (numObservations doubles) - the quantity the
-  /// recorded training channel carries with the offset folded in. False,
-  /// writing nothing, on a coupling reporting more than one location
-  /// (multinomial softmax), which defines no single additive location; that
-  /// is the only refusal, and it lives in the engine. Non-const because the
-  /// read refills the combiner's scratch buffer.
-  virtual bool fitsWithoutOffset(std::size_t chainNum, double* out) = 0;
-  /// Chain chainNum's CURRENT variance surface s^2(x) on the ORIGINAL response
-  /// scale over the training rows (test false, numObservations doubles) or the
-  /// test rows (test true, numTestObservations doubles) - the quantity a
-  /// recorded sweep's variance channel carries, read without a run. False,
-  /// writing nothing, off a variance forest and at a test read with no test
-  /// rows, which are the two states in which those channels report nothing;
-  /// both refusals live in the engine. Non-const because the test read
-  /// rebuilds a surface only a recorded sweep maintains.
-  virtual bool currentVarianceFits(std::size_t chainNum, bool test,
-                                   double* out) = 0;
   /// Forest forestIndex's per-predictor split usage into out (numPredictors
   /// entries); the per-forest analog of the recorded variable-count channel.
   virtual void forestVariableCounts(std::size_t chainNum,

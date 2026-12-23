@@ -3133,6 +3133,19 @@ for (threads in 1:2) {
     expect_true(CALL("capi_run_plain", ptr, 0L, 2L), info = info)
   }
 }
+
+# a variance forest owns the residual scale, so its sampler has no sigma to
+# set, as a probit sampler has none
+sampler <- dbarts(
+  xH,
+  yH,
+  variance = varianceForest(n.trees = 4L),
+  control = dbartsControl(n.chains = 1L, updateState = FALSE, seed = 7L),
+  n.trees = 10L
+)
+ptr <- sampler$getPointer()
+expect_equal(CALL("capi_set_sigma", ptr, 0.5), 0L)
+
 # the adapters' finalizers live in the library, so they run before it goes
 rm(sampler, ptr, countingCallback, recordingCallback)
 invisible(gc(FALSE))

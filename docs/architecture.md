@@ -26,7 +26,8 @@ it are in docs/design/, anchored by core-generalization.md.
     src/sampler_build.{hpp,cpp}    checks a description and makes the sampler
                                |
                                v  bartcore::createSampler(...) [one call, at creation]
-    src/bartcore/facade.hpp    SamplerBase, the type-erased boundary
+    src/bartcore/facade.hpp    SamplerBase, the type-erased boundary, and
+    src/bartcore/capabilities.hpp  what only some samplers offer
     src/bartcore/factory.hpp   the factories, which choose Sampler<L>
                                |
                                v  one vtable hop per call thereafter
@@ -153,6 +154,18 @@ type the rest of the package holds a pointer to, so no caller of the engine
 has to be templated on `L` itself. No virtual has a default argument, since a
 default binds from the static type of the object; the shorter spellings are
 non-virtual overloads on the base, which `Sampler` re-exposes.
+
+`SamplerBase` holds what every sampler answers. What only some samplers can do
+is on ten small interfaces, facets, in
+[`SamplerCapabilities`](../src/bartcore/capabilities.hpp): one for a free
+residual scale (`setSigma`), one for a variance forest's reads, one for the
+amplitude coupling's bases and weights, and so on, each present by a fact fixed
+at creation. A caller asks `capabilities()` and gets a pointer to each facet
+the sampler has and null for the rest, so the test for a function and the
+function are one thing. A count or a setting comes from `shape()`, a fixed fact
+of the kind of response from its row (`responseFacts`, model.hpp). `Sampler`
+inherits the facets privately, so `capabilities()` is the one way to them from
+outside, and a const sampler hands out the reads alone.
 
 `ResidT` is a second compile-time parameter, carrying the opt-in fp32
 residual storage (`storage = "single"`;

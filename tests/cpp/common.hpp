@@ -582,6 +582,9 @@ void runStateTests(ext_rng* rng);
 void runEnsembleTests();
 // The monotone leaf-order counter; own rng, restores the runif01 stream.
 void runMonotoneTests();
+// Which optional functions each kind of sampler offers; own rngs, draws nothing
+// from the runif01 stream.
+void runCapabilitiesTests();
 // The chain view's shared level move against closed forms; own rngs, draws
 // nothing from the runif01 stream.
 void runLevelShiftTests();

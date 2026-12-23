@@ -2606,8 +2606,9 @@ static void testLinearLeafSetDataConversion() {
   double anchorMin, anchorMax;
   sampler->getAnchor(anchorMin, anchorMax);
   std::vector<double> liveBefore(n * numChains), liveAfter(n2 * numChains);
+  AdditiveLocation& location = *sampler->capabilities().additiveLocation;
   for (size_t c = 0; c < numChains; ++c)
-    check(sampler->fitsWithoutOffset(c, liveBefore.data() + c * n),
+    check(location.fitsWithoutOffset(c, liveBefore.data() + c * n),
           "setData conversion: live fits read");
   std::vector<double> keptBefore(numTest * capacity * numChains),
     keptAfter(keptBefore.size()), rowsBefore(n * capacity * numChains),
@@ -2640,7 +2641,7 @@ static void testLinearLeafSetDataConversion() {
 
   double worstLive = 0.0;
   for (size_t c = 0; c < numChains; ++c) {
-    check(sampler->fitsWithoutOffset(c, liveAfter.data() + c * n2),
+    check(location.fitsWithoutOffset(c, liveAfter.data() + c * n2),
           "setData conversion: live fits read");
     for (size_t i = 0; i < n; ++i)
       worstLive = std::max(worstLive, std::fabs(liveAfter[i + c * n2] -

@@ -106,6 +106,8 @@ int main(int argc, char** argv) {
   // likewise: its own rng, and it restores rngState
   if (suiteSelected(filter, "monotone")) runMonotoneTests();
   // its own rngs, and draws nothing from rngState
+  if (suiteSelected(filter, "capabilities")) runCapabilitiesTests();
+  // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "level_shift")) runLevelShiftTests();
   // own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "alloc")) runAllocTests();

@@ -46,7 +46,7 @@ void refuseInvalidCategoryCodes(bartcore::DenseColumnValues values,
 // prior installation touches forests_[0] alone, so on a multi-forest sampler
 // the other forests would keep a leaf scale against an uncalibrated prior.
 // A whole-data mutation (setData) replaces every forest, and a coupling that
-// owns its counts (supportsCountsMutation, the multinomial softmax) takes it
+// owns its counts (CountsCoupling, the multinomial softmax) takes it
 // with the new rows' counts; it is refused on any other coupling of several
 // forests (BCF) because each forest's amplitude basis is COPIED at the width
 // and observation count it was installed at, and combinedFits, the
@@ -110,16 +110,16 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
                                        ResponseConduit conduit,
                                        int updateScale) {
   bartcore::SamplerShape shape = sampler.shape();
+  const bool ownsCounts = sampler.capabilities().countsCoupling != nullptr;
   bool scaleHalfOnly = conduit == ResponseConduit::activeRows ||
-                       (conduit == ResponseConduit::weights &&
-                        shape.supportsCountsMutation);
+                       (conduit == ResponseConduit::weights && ownsCounts);
   if (!scaleHalfOnly && responseConduitIsFixed(shape)) {
     // A coupling that owns its response as a count matrix does not fix it at
     // creation - it swaps through its own entry - so naming the channel is the
     // whole repair. The offset conduit names the other half: a flat offset
     // really is inert under a softmax, but an n x K one is not, and it has its
     // own entry too.
-    if (shape.supportsCountsMutation) {
+    if (ownsCounts) {
       if (conduit == ResponseConduit::offset)
         refuse(DBARTS_UNSUPPORTED,
                "%s: this sampler's offset is its n x K category matrix, "
@@ -139,7 +139,7 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
   }
   // the K-forest softmax has no response scale to move, so its mask and its
   // case weights take the request and derive nothing
-  bool rowsOnCounts = scaleHalfOnly && shape.supportsCountsMutation;
+  bool rowsOnCounts = scaleHalfOnly && ownsCounts;
   if (shape.numForests >= 2 && updateScale != 0 && !rowsOnCounts) {
     const char* what = "a response swap";
     if (conduit == ResponseConduit::offset) what = "an offset swap";
@@ -235,9 +235,9 @@ void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
                          "sweep");
 }
 
-void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
+void refuseBinomialResponseSwap(const bartcore::SamplerBase& sampler,
                                 const char* caller) {
-  if (!shape.holdsTrials) return;
+  if (sampler.capabilities().binomialCounts == nullptr) return;
   refuse(DBARTS_UNSUPPORTED,
          "%s: its response is the n x 2 count pair of successes and "
          "failures, which this entry, taking one vector, does not read; "
@@ -414,10 +414,10 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
   refuseNonFinite(y, shape.numObservations, caller, "response");
   validateResponseSupport(shape.responseKind, shape.numOrdinalThresholds + 1,
                           y, shape.numObservations, caller);
-  if (shape.facts().carriesShape)
+  if (const bartcore::ShapeControl* control = sampler.capabilities().shape)
     refuseWeightedCountsOverCap(caller, sampler.weights(), y,
                                 shape.numObservations,
-                                sampler.shapeParameter(0), shape.drawsShape);
+                                control->shapeParameter(0), shape.drawsShape);
 }
 
 bool testFitsAreUndefined(const bartcore::SamplerBase& sampler) {
@@ -444,27 +444,21 @@ void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
            "sampler with keepTrees on before reading from it", caller);
 }
 
-// Chain::setSigma installs the value unconditionally and the constant-leaf
-// draws divide by sigma_ * sigma_, but sigmaIsFixed_ gates off the redraw that
-// would correct it, so a value set here would stand for the sampler's life.
-// A variance forest leaves the kind of response as it was, so the kind alone
-// would miss a heteroscedastic sampler. Keyed on the kind, NOT on
-// sigmaIsFixed_: a gaussian sampler with family = gaussian(sigma =
-// fixed(value)) pins sigma too, and driving it per sweep is the supported
-// outer-Gibbs conditioning idiom.
+// A sampler with no ResidualScaleControl, NOT one whose sigma is held: a
+// gaussian sampler with family = gaussian(sigma = fixed(value)) pins sigma too,
+// and driving it per sweep is the supported outer-Gibbs conditioning idiom.
 bool sigmaIsPinned(const bartcore::SamplerBase& sampler) {
-  bartcore::SamplerShape shape = sampler.shape();
-  return shape.hasVarianceForest || !shape.facts().hasResidualScale;
+  return sampler.capabilities().residualScale == nullptr;
 }
 
 void refusePinnedSigmaChange(const bartcore::SamplerBase& sampler,
                              const char* caller) {
   if (!sigmaIsPinned(sampler)) return;
-  if (sampler.shape().hasVarianceForest)
+  if (sampler.capabilities().varianceForest != nullptr)
     refuse(DBARTS_UNSUPPORTED,
            "%s: this sampler's variance forest owns the residual scale; "
            "there is no single sigma to set", caller);
-  // the only other disjunct, so no second test
+  // the only other way to have no scale to set, so no second test
   refuse(DBARTS_UNSUPPORTED,
          "%s: this response family fixes the residual standard deviation "
          "by definition; only gaussian and aft samplers carry a sigma to "

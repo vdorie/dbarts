@@ -13742,8 +13742,8 @@ static void testForestAmplitudeStudent() {
     results.sigma = sigma.data();
     results.trainingFits = fits.data();
     sampler.run(0, sweeps, results);
-    std::vector<double> amplitudes(sampler.totalAmplitudes());
-    sampler.amplitudes(0, amplitudes.data());
+    std::vector<double> amplitudes(sampler.shape().numAmplitudes);
+    sampler.capabilities().amplitudeCoupling->amplitudes(0, amplitudes.data());
     fits.insert(fits.end(), sigma.begin(), sigma.end());
     fits.insert(fits.end(), amplitudes.begin(), amplitudes.end());
     return fits;
@@ -13757,8 +13757,9 @@ static void testForestAmplitudeStudent() {
             draw(*unstated, 30) != draw(*stated, 30),
           "student: df 1 on a forest with no basis draws where the unstated "
           "fixture holds");
-    std::vector<double> amplitudes(unstated->totalAmplitudes());
-    unstated->amplitudes(0, amplitudes.data());
+    std::vector<double> amplitudes(unstated->shape().numAmplitudes);
+    unstated->capabilities().amplitudeCoupling->amplitudes(0,
+                                                           amplitudes.data());
     check(amplitudes[0] == 1.0 && unstated->forestCalibration(0, 0).amplitudeHeld,
           "student: the forest stating no df held its 1 through the sweeps");
     check(std::isnan(unstated->forestCalibration(0, 0).amplitudeDf) &&

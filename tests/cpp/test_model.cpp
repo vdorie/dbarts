@@ -1350,11 +1350,12 @@ static void testReanchorKeepsSavedDraws() {
       liveBefore(n * numChains), liveAfter(liveBefore.size());
     sampler->predict(xTest.data(), numTest, 1, kept.data());
     if (c.variance)
-      sampler->predictVariance(
+      sampler->capabilities().varianceForest->predictVariance(
         densePredictorSource(xTest.data(), numTest, p), numTest, 1,
         keptVariance.data());
+    AdditiveLocation& location = *sampler->capabilities().additiveLocation;
     for (size_t k = 0; k < numChains; ++k)
-      sampler->fitsWithoutOffset(k, liveBefore.data() + k * n);
+      location.fitsWithoutOffset(k, liveBefore.data() + k * n);
     SamplerStateData stateBefore;
     sampler->getState(stateBefore);
     double spread = 0.0;
@@ -1365,7 +1366,7 @@ static void testReanchorKeepsSavedDraws() {
       sampler->predict(xTest.data(), numTest, 1, now.data());
       double worst = worstGap(kept, now);
       if (c.variance) {
-        sampler->predictVariance(
+        sampler->capabilities().varianceForest->predictVariance(
           densePredictorSource(xTest.data(), numTest, p), numTest, 1,
           nowVariance.data());
         check(worstGap(keptVariance, nowVariance) < 1e-12,
@@ -1391,7 +1392,7 @@ static void testReanchorKeepsSavedDraws() {
     if (!isCount) {
       double worstLive = 0.0;
       for (size_t k = 0; k < numChains; ++k) {
-        sampler->fitsWithoutOffset(k, liveAfter.data() + k * n);
+        location.fitsWithoutOffset(k, liveAfter.data() + k * n);
         for (size_t i = 0; i < n; ++i)
           worstLive = std::max(worstLive,
                                std::fabs(liveAfter[i + k * n] -

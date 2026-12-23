@@ -597,7 +597,7 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
                             updateScale);
   refuseChainOffsetRederivation(samplerOf(sampler),
                                 "dbarts_sampler_setResponse", updateScale);
-  bartcore_bridge::refuseBinomialResponseSwap(samplerOf(sampler).shape(),
+  bartcore_bridge::refuseBinomialResponseSwap(samplerOf(sampler),
                                               "dbarts_sampler_setResponse");
   const bartcore::SamplerShape shape = samplerOf(sampler).shape();
   const double* owned;
@@ -655,21 +655,23 @@ int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
   // reachable here: a handle can name any sampler R builds, the pinned
   // families (probit, logistic, ordinal, nbinom, multinomial) and the
   // heteroscedastic gaussian dbartsSpec(variance = ) builds included
-  if (sigmaIsPinned(samplerOf(sampler))) return 0;
+  bartcore::ResidualScaleControl* control =
+    samplerOf(sampler).capabilities().residualScale;
+  if (control == nullptr) return 0;
   // a non-finite or non-positive sd poisons every later draw, as a
   // non-finite response does
   if (!R_finite(sigma) || sigma <= 0.0)
     Rf_error("dbarts_sampler_setSigma: sigma must be finite and positive");
-  samplerOf(sampler).setSigma(sigma);
+  control->setSigma(sigma);
   sampler->flatSets.sigma = sigma;
   return 1;
 }
 
 int dbarts_sampler_getLatents(const dbarts_sampler* sampler, double* out) {
   const bartcore::SamplerBase& engine(samplerOf(sampler));
-  if (engine.latents(0) == NULL) return 0;
-
   bartcore::SamplerShape shape = engine.shape();
+  if (shape.facts().latent == bartcore::Augmentation::none) return 0;
+
   size_t numObservations = shape.numObservations;
   for (size_t c = 0; c < shape.numChains; ++c)
     std::memcpy(out + c * numObservations, engine.latents(c),

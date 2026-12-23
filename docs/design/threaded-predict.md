@@ -120,7 +120,7 @@ landing's value. This section also called for
 `DBARTS_C_API_MINOR` ([`DBARTS_C_API_MINOR`](../../inst/include/dbarts/dbarts.h)) to
 bump from 0 to 1; it did not, on the header's own pre-release rule - see
 section 11.
-[`predict`](../../src/bartcore/facade.hpp), [`predictPerForest`](../../src/bartcore/facade.hpp), [`predictVariance`](../../src/bartcore/facade.hpp) took
+[`predict`](../../src/bartcore/facade.hpp), [`predictPerForest`](../../src/bartcore/capabilities.hpp), [`predictVariance`](../../src/bartcore/capabilities.hpp) took
 the parameter on all three predict virtuals - with no default argument (a
 default on a virtual binds from the static type, and every real call goes
 through `SamplerBase&`); the overrides and the dense convenience spellings

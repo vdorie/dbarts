@@ -17,7 +17,7 @@
 # A public dbartsSampler created through the forests = spec branch carries
 # its forests' amplitude bases on the data's bases, mirroring the weights; this
 # is the R-level capability probe, cheaper than
-# a round trip through the bridge's own (totalAmplitudes-based) one. It is a
+# a round trip through the bridge's own. It is a
 # CAPABILITY test - "carries amplitudes" - and deliberately not a forest count:
 # a K-forest multinomial carries several forests and no amplitudes at all, so a
 # numForests probe would misfire on it, as the bridge and the flat C entry each

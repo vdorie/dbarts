@@ -45,16 +45,11 @@ void checkShapeMatchesAccessors(const Sampler<L, ResidT>& sampler,
   CHECK_SHAPE_FIELD(leafModel);
   CHECK_SHAPE_FIELD(monotoneDirections);
   CHECK_SHAPE_FIELD(monotonePrior);
-  CHECK_SHAPE_FIELD(hasVarianceForest);
   CHECK_SHAPE_FIELD(usesFunctionLeaves);
   CHECK_SHAPE_FIELD(kIsSampled);
   CHECK_SHAPE_FIELD(usesDart);
   CHECK_SHAPE_FIELD(supportsResponseMutation);
-  CHECK_SHAPE_FIELD(supportsForestWeights);
-  CHECK_SHAPE_FIELD(supportsCountsMutation);
-  CHECK_SHAPE_FIELD(holdsTrials);
   CHECK_SHAPE_FIELD(testFitsAreDefined);
-  CHECK_SHAPE_FIELD(forestReportingIsDefined);
 }
 
 #undef CHECK_SHAPE_FIELD
@@ -131,11 +126,6 @@ void testConstantGaussian(ShapeFixture& fixture) {
         "shape: constant gaussian reports one location");
   check(shape.testFitsAreDefined,
         "shape: constant gaussian test fits are defined");
-  check(!shape.supportsForestWeights,
-        "shape: a single-forest sampler admits no per-forest weight");
-  check(!shape.supportsCountsMutation,
-        "shape: a single-forest sampler owns no count response");
-  check(!shape.holdsTrials, "shape: a gaussian response holds no trials");
   check(shape.usesDart && shape.kIsSampled, "shape: dart and sampled k");
   check(!shape.usesFunctionLeaves, "shape: constant leaf is not function-valued");
   check(shape.leafModel == LeafModelKind::constant,
@@ -203,7 +193,8 @@ void testLeafCovariateSamplers(ShapeFixture& fixture) {
 }
 
 // The response families that move a shape field of their own: ordinal carries
-// K - 1 cutpoints, and a variance forest flips hasVarianceForest.
+// K - 1 cutpoints, and an nbinom shape may be drawn. A variance forest moves
+// none, its trees counted apart from the mean forest's.
 void testResponseSurfaces(ShapeFixture& fixture) {
   {
     const size_t K = 4;
@@ -237,8 +228,9 @@ void testResponseSurfaces(ShapeFixture& fixture) {
       fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
       nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
       0.37804942330213542, options, &rng);
-    check(sampler.shape().hasVarianceForest,
-          "shape: heteroscedastic variance forest");
+    check(sampler.shape().numTrees == options.numTrees &&
+            sampler.shape().numForests == 1,
+          "shape: a variance forest is not counted among the forests");
     checkShapeMatchesAccessors(sampler, "heteroscedastic");
     ext_rng_destroy(rng);
   }
@@ -319,12 +311,6 @@ void testBCF(ShapeFixture& fixture) {
   // location count stays one - the two axes are keyed separately
   check(shape.numVariableCountForests == shape.numForests,
         "shape: bcf counts variables over every forest");
-  check(shape.supportsForestWeights,
-        "shape: bcf admits a per-forest weight");
-  // the counts probe is a capability, not a forest count: bcf carries two
-  // forests and a gaussian response, so it must NOT answer the counts channel
-  check(!shape.supportsCountsMutation,
-        "shape: bcf owns no count response despite two forests");
   checkShapeMatchesAccessors(sampler, "bcf, before run");
 
   runBriefly(sampler, 0);
@@ -448,18 +434,12 @@ void testMultinomial(ShapeFixture& fixture) {
   // test alone would refuse this sampler's whole test surface.
   check(!(shape.numForests >= 2 && !shape.testFitsAreDefined),
         "shape: multinomial escapes the test-surface refusal condition");
-  check(!shape.supportsForestWeights,
-        "shape: multinomial admits no per-forest weight despite K forests");
   check(shape.responseKind == ResponseKind::multinomial,
         "shape: multinomial is a kind of its own");
-  // the counts channel's capability probe, and the pair the bridge reads with
-  // it: K comes off numReportedLocations rather than a field of its own
-  check(shape.supportsCountsMutation,
-        "shape: multinomial owns a replaceable count response");
   check(!shape.supportsResponseMutation,
         "shape: multinomial's counts channel is not the response conduit");
   check(shape.numReportedLocations == K,
-        "shape: the counts channel reads K off numReportedLocations");
+        "shape: the counts coupling's K is numReportedLocations");
   checkShapeMatchesAccessors(sampler, "multinomial, before run");
 
   runBriefly(sampler, 0);

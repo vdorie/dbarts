@@ -515,7 +515,7 @@ bool responseConduitIsFixed(const bartcore::SamplerShape& shape);
 /// mutation family that is opt-in rather than refused; both the R bridge and
 /// the flat C API guard with this, so the two surfaces cannot state different
 /// rules. A coupling whose response is its own
-/// count matrix (SamplerShape::supportsCountsMutation) is still refused here -
+/// count matrix (bartcore::CountsCoupling) is still refused here -
 /// no conduit of this shape can express that response - but the refusal names
 /// the channel that can. caller labels the error.
 void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
@@ -634,7 +634,7 @@ void validateResponseSupport(bartcore::ResponseKind kind,
 /// Errors on a binomial response's swap through a flat response vector, which
 /// cannot state its successes and failures. A no-op off a binomial sampler.
 /// caller labels the error.
-void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
+void refuseBinomialResponseSwap(const bartcore::SamplerBase& sampler,
                                 const char* caller);
 
 /// Errors with "<caller>: <what> contains non-finite values" when any of the

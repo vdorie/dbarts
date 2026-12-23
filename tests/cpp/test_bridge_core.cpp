@@ -238,11 +238,16 @@ void testSamplerRefusals(Samplers& samplers) {
     bartcore_bridge::refuseBinaryWeightChange(*multinomial);
   }, "bridge: a softmax takes new weights, counts of its rows");
 
-  bartcore::SamplerShape shape = gaussian->shape();
-  checkAccepted([&] { bartcore_bridge::refuseBinomialResponseSwap(shape, "e"); },
-                "bridge: a response with no trials swaps");
-  shape.holdsTrials = true;
-  checkRefused([&] { bartcore_bridge::refuseBinomialResponseSwap(shape, "e"); },
+  checkAccepted([&] {
+    bartcore_bridge::refuseBinomialResponseSwap(*gaussian, "e");
+  }, "bridge: a response with no trials swaps");
+  const std::vector<double> ones(n, 1.0);
+  SamplerOptions onTrials;
+  onTrials.trials = ones.data();
+  auto binomial = samplers.single(ResponseFamily::logistic, onTrials);
+  checkRefused([&] {
+    bartcore_bridge::refuseBinomialResponseSwap(*binomial, "e");
+  },
                DBARTS_UNSUPPORTED,
                "e: its response is the n x 2 count pair of successes and "
                "failures, which this entry, taking one vector, does not read; "
@@ -1033,7 +1038,8 @@ void testMultinomialRecord(const Samplers& samplers) {
   test.numColumns = p;
   test.denseValues = given.testX.data();
   direct->setTestData(test);
-  direct->setCategoryTestOffset(testOffset.data());
+  direct->capabilities().countsCoupling->setCategoryTestOffset(
+    testOffset.data());
   check(drawsOf(*built->sampler, Described::numTest) ==
           drawsOf(*direct, Described::numTest),
         "extension coverage: a multinomial response's record");

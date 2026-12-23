@@ -146,7 +146,17 @@ void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
 /// and hold all per-chain state; the sampler owns the data and orchestrates
 /// transactions, which are all-or-none across every tree of every chain.
 template <IntegrableLeafModel L, typename ResidT = double>
-class Sampler final : public SamplerBase {
+class Sampler final : public SamplerBase,
+                      private ResidualScaleControl,
+                      private CensoringControl,
+                      private ResidualDfControl,
+                      private ShapeControl,
+                      private BinomialCountsControl,
+                      private VarianceForestSurface,
+                      private AmplitudeCoupling,
+                      private CountsCoupling,
+                      private AdditiveLocation,
+                      private LengthscaleControl {
 public:
   // an override hides the base's shorter and dense spellings of its name
   using SamplerBase::flattenTree;
@@ -3062,17 +3072,17 @@ public:
     s.leafModel = leafModel();
     s.monotoneDirections = monotoneDirections();
     s.monotonePrior = monotonePrior();
-    s.hasVarianceForest = hasVarianceForest();
     s.usesFunctionLeaves = usesFunctionLeaves();
     s.kIsSampled = kIsSampled();
     s.usesDart = usesDart();
     s.supportsResponseMutation = supportsResponseMutation();
-    s.supportsForestWeights = supportsForestWeights();
-    s.supportsCountsMutation = supportsCountsMutation();
-    s.holdsTrials = holdsTrials();
     s.testFitsAreDefined = testFitsAreDefined();
-    s.forestReportingIsDefined = forestReportingIsDefined();
     return s;
+  }
+
+  SamplerCapabilities capabilities() override { return capabilitiesOf(*this); }
+  ConstSamplerCapabilities capabilities() const override {
+    return capabilitiesOf(*this);
   }
 
   /// True for function-valued (GP) leaf models, whose state and reporting
@@ -3322,7 +3332,7 @@ public:
   }
   /// The amplitude channel; chain 0 answers the two shape questions for all,
   /// as every chain carries the same combiner and the same bases.
-  size_t totalAmplitudes() const override {
+  size_t totalAmplitudes() const {
     return chains_[0]->totalAmplitudes();
   }
   size_t numForestAmplitudes(size_t forestIndex) const override {
@@ -3355,6 +3365,25 @@ public:
   size_t numTestObservations() const { return data_.numTestObservations; }
 
 private:
+  /// The facets \p self has, each from the fact that decides it; every chain
+  /// agrees, so chain 0 answers.
+  template <typename Self>
+  static BasicSamplerCapabilities<std::is_const_v<Self>> capabilitiesOf(
+    Self& self) {
+    BasicSamplerCapabilities<std::is_const_v<Self>> has;
+    if (self.hasVarianceForest()) has.varianceForest = &self;
+    else if (self.facts_->hasResidualScale) has.residualScale = &self;
+    if (self.facts_->carriesCensoring) has.censoring = &self;
+    if (self.facts_->carriesResidualDf) has.residualDf = &self;
+    if (self.facts_->carriesShape) has.shape = &self;
+    if (self.holdsTrials()) has.binomialCounts = &self;
+    if (self.totalAmplitudes() > 0) has.amplitudeCoupling = &self;
+    if (self.supportsCountsMutation()) has.countsCoupling = &self;
+    if (self.numReportedLocations() == 1) has.additiveLocation = &self;
+    if constexpr (L::hasFunctionParams) has.lengthscales = &self;
+    return has;
+  }
+
   friend struct TestPeer;
 
   /// Moves the k prior revision where the k priors in force differ from the

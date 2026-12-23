@@ -336,7 +336,8 @@ both supported (below).
   which storeSample adds AFTER the K-blend and would push reported
   probabilities off the simplex (the mistake docs/plans/
   multiforest-mutation-gaps.md hole H1 measured). Both channels are gated
-  by a dedicated SamplerShape::supportsCountsMutation probe (K read off
+  by the presence of the counts coupling's own interface
+  ([`CountsCoupling`](../../src/bartcore/capabilities.hpp); K read off
   numReportedLocations), never by supportsResponseMutation, whose
   re-derive-everything-from-y-and-w contract the borrowed count response
   cannot satisfy. Out-of-sample prediction takes its own nNew x K offset

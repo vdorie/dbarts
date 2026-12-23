@@ -973,7 +973,8 @@ void SamplerBuild::installMoves() {
   if (anyStated)
     sampler.setMoveSettings(
       forestMoves_,
-      sampler.shape().hasVarianceForest ? &varianceMoves_ : nullptr);
+      sampler.capabilities().varianceForest != nullptr ? &varianceMoves_
+                                                       : nullptr);
 }
 
 void SamplerBuild::installTestSet() {
@@ -989,7 +990,8 @@ void SamplerBuild::installTestSet() {
   if (!isMultinomial())
     sampler.setTestOffset(spec_.testOffset);
   else if (extension_.multinomial.categoryTestOffset != nullptr)
-    sampler.setCategoryTestOffset(extension_.multinomial.categoryTestOffset);
+    sampler.capabilities().countsCoupling->setCategoryTestOffset(
+      extension_.multinomial.categoryTestOffset);
 }
 
 std::unique_ptr<dbarts_sampler_t> SamplerBuild::finish() {

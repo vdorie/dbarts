@@ -100,7 +100,7 @@ constant-leaf models only" (retired: ["bartcore.variance"](../../inst/include/db
 `LinkingTo` consumer, `applyVarianceAttributes` parsing the attribute with no family test, so the
 header comment is load-bearing.
 
-Refusals that stay: `sigmaIsPinned` is `hasVarianceForest || (family != gaussian && family != aft)`,
+Refusals that stay: sigma is pinned ([`sigmaIsPinned`](../../src/bridge_core.cpp)) under a variance forest and under a kind of response with no residual scale,
 so a heteroscedastic aft loses `setSigma` as a heteroscedastic gaussian does,
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) naming the variance forest before the family;
 `setResponse`/`setOffset` are taken at either `updateScale`, the re-anchoring flavor restating the scale leaf and its

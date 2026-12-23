@@ -3461,9 +3461,10 @@ static void testWarmStartStandardization() {
     sampler.setCutPoints(pointers, counts, columns, p, x.data());
   };
   auto liveFits = [&](SamplerBase& sampler) {
+    AdditiveLocation& location = *sampler.capabilities().additiveLocation;
     std::vector<double> fits(n * numChains);
     for (size_t c = 0; c < numChains; ++c)
-      sampler.fitsWithoutOffset(c, fits.data() + c * n);
+      location.fitsWithoutOffset(c, fits.data() + c * n);
     return fits;
   };
   auto worstGap = [](const std::vector<double>& a,
@@ -3799,10 +3800,11 @@ static void testNoSpreadLiveConversion() {
   };
   Results none;
   auto liveFits = [&](SamplerBase& sampler) {
+    AdditiveLocation& location = *sampler.capabilities().additiveLocation;
     size_t rows = sampler.data().numObservations;
     std::vector<double> fits(rows * numChains);
     for (size_t c = 0; c < numChains; ++c)
-      sampler.fitsWithoutOffset(c, fits.data() + c * rows);
+      location.fitsWithoutOffset(c, fits.data() + c * rows);
     return fits;
   };
   auto keptDraws = [&](SamplerBase& sampler, const std::vector<double>& x) {
@@ -9955,8 +9957,10 @@ static void testDataReplacement() {
     LeafCovariateMoments movedMoments =
       standardizationMomentsForColumn(moved.data(), n);
     std::vector<double> liveSampler(n), liveTwin(n);
-    sampler->fitsWithoutOffset(0, liveSampler.data());
-    twin->fitsWithoutOffset(0, liveTwin.data());
+    sampler->capabilities().additiveLocation->fitsWithoutOffset(
+      0, liveSampler.data());
+    twin->capabilities().additiveLocation->fitsWithoutOffset(0,
+                                                             liveTwin.data());
     check(derived.leafCenters == std::vector<double>{movedMoments.center} &&
             derived.leafScales == std::vector<double>{movedMoments.scale} &&
             held.leafCenters != derived.leafCenters,

@@ -17,6 +17,7 @@
 #include "grow.hpp"
 #include "moves.hpp"
 #include "chain.hpp"
+#include "capabilities.hpp"
 #include "facade.hpp"
 #include "sampler.hpp"
 #include "factory.hpp"

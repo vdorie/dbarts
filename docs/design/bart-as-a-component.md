@@ -127,7 +127,7 @@ the cell).
 
 | mutation | single forest | multi-forest | guard |
 |---|---|---|---|
-| `setData` | allowed | allowed for a coupling that owns its counts (multinomial), the data carrying the n x K count matrix and n free; refused otherwise (BCF: its bases are held at the rows they were installed at) | `refuseMultiForestMutation` ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) where `!supportsCountsMutation` |
+| `setData` | allowed | allowed for a coupling that owns its counts (multinomial), the data carrying the n x K count matrix and n free; refused otherwise (BCF: its bases are held at the rows they were installed at) | `refuseMultiForestMutation` ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) where there is no `CountsCoupling` |
 | `installTrees` (donor warm start) | allowed | refused | `refuseMultiForestWarmStart` ([`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp)) |
 | `growFromRoot` | allowed | allowed, the combiner composing inside the grow sweep | none, by decision - see the paragraph above |
 | `setModel` | allowed | refused | `refuseMultiForestMutation` ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) |

@@ -686,8 +686,8 @@ public:
   /// offset at all.
   virtual void setOffsetHoldingScale(const double* offset) = 0;
   /// Holds the residual standard deviation at \p sigmaOriginalScale until the
-  /// chain's next sigma draw. Unguarded: the caller refuses a family that pins
-  /// sigma, and a variance forest drops the write.
+  /// chain's next sigma draw. A sampler with no ResidualScaleControl drops the
+  /// write without saying so, so the caller refuses first.
   virtual void setSigma(double sigmaOriginalScale) = 0;
   /// Draws, from the chain's generator, the level the forest shares with a
   /// Gaussian level the caller holds, and moves the forest by it. \p precision
@@ -1818,10 +1818,8 @@ public:
   bool supportsResponseMutation() const {
     return combiner_ && combiner_->supportsResponseMutation();
   }
-  /// Whether this chain admits a caller-supplied per-forest weight. The
-  /// setter's refusal and SamplerShape::supportsForestWeights both read this
-  /// one predicate, so the advertised capability and the refusal cannot
-  /// disagree.
+  /// Whether this chain admits a caller-supplied per-forest weight, which the
+  /// setter's refusal reads.
   bool supportsForestWeights() const {
     return combiner_ != nullptr && combiner_->supportsForestWeights();
   }
@@ -3389,16 +3387,13 @@ public:
     if (updateScale) translateNamedSds();
     restateSavedDraws(previousScale, previousShift, kept);
   }
-  /// Unguarded for the structurally pinned binary families: the user-facing
-  /// change is refused at the bridge (refusePinnedSigmaChange), and no
-  /// install comes through here (installDrawnScalars). Under a variance
-  /// forest sigma is
-  /// not a parameter at all - buildVarianceForest pins it at 1 on the working
-  /// scale and the variance surface carries the residual scale from there - so
-  /// every write is dropped, which is what closes the internal callers that
-  /// have no error channel. A write taken marks every row.
+  /// Dropped where sigma is not a parameter: a kind of response with no
+  /// residual scale holds it at its definition, and under a variance forest
+  /// buildVarianceForest pins it at 1 on the working scale, the variance
+  /// surface carrying the residual scale from there. A write taken marks every
+  /// row.
   void setSigma(double sigmaOriginalScale) override {
-    if (varianceForest_) return;
+    if (!facts_->hasResidualScale || varianceForest_) return;
     response_->markEveryRow();
     sigma_ = sigmaOriginalScale / response_->sigmaScale();
   }
