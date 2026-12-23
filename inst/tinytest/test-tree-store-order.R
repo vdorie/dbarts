@@ -59,6 +59,13 @@ expect_true(agrees(sampler.wrap, samples.wrap1$train[, 4:7]))
 samples.wrap2 <- sampler.wrap$run(0L, 4L)
 expect_true(agrees(sampler.wrap, samples.wrap2$train))
 
+# kept trees with no draws asked for: the store holds one, the last recorded
+sampler.none <- keepSampler(0L)
+samples.none <- sampler.none$run(0L, 3L)
+kept.none <- sampler.none$predict(x)
+expect_equal(dim(as.matrix(kept.none)), c(n, 1L))
+expect_true(max(abs(as.vector(kept.none) - samples.none$train[, 3L])) < 1e-12)
+
 # runs that do not divide the capacity: the store holds the tail of one run
 # and the head of the next, chronologically
 sampler.mix <- keepSampler(6L)

@@ -1297,9 +1297,11 @@ DBARTS_C_API_R_LIST(DBARTS_API_STUB)
 /// as an R error: the message of the call, or the status's words where it left
 /// none. An interrupted run raises R's interrupt (or, where a time limit
 /// stopped it, that error), and a run that was not finite an error of class
-/// dbartsNonFiniteSweepError. A positive status passes. The raise jumps through
-/// the caller's frames, so use it where Rf_error itself would be safe, on the
-/// main R thread.
+/// dbartsNonFiniteSweepError. A positive status passes, DBARTS_STOPPED among
+/// them: only a positive value from a hook or draw callback of the caller's own
+/// ends a run so, and a caller with one that returns it reads the run's status
+/// itself. The raise jumps through the caller's frames, so use it where Rf_error
+/// itself would be safe, on the main R thread.
 ///   DBARTS_R_CHECK(dbarts_sampler_setOffset(sampler, offset, 0));
 #define DBARTS_R_CHECK(call) \
   do { \
