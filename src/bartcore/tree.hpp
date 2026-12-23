@@ -774,9 +774,9 @@ public:
   /// storage. The test reads the store and this tree's masks, so it is good only
   /// while both stand.
   ///
-  /// The rule's own direction says where a missing row goes, whatever the
-  /// training rows hold: a test row can be missing in a column where no training
-  /// row is.
+  /// A column no training row has been missing in takes the shorter test over
+  /// the training rows. A test row can be missing there all the same, so the
+  /// test rows always take the one that sends it where the rule says.
   template <typename Use>
   decltype(auto) withRowTest(const ColumnStore& data, const CodeBlock& block,
                              const Rule& rule, Use&& use) const {
@@ -790,7 +790,9 @@ public:
         return withListedTest(
           InCategories<Codes>{codes, rule.categoryDirections()}, use);
       const xint_t cut = static_cast<xint_t>(rule.splitIndex());
-      if (!rule.missingGoesRight())
+      const bool mayBeMissing =
+        &block != &data.train || data.hasMissing[variable] != 0;
+      if (mayBeMissing && !rule.missingGoesRight())
         return withListedTest(AboveCutMissingLeft<Codes>{codes, cut}, use);
       return withListedTest(AboveCut<Codes>{codes, cut}, use);
     });

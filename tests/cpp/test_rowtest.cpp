@@ -347,11 +347,18 @@ struct CodedColumn {
   }
 };
 
+/// Whether a row test is a cut's that looks for a missing row to send left.
+template <typename Test>
+constexpr bool looksForMissing = false;
+template <typename Codes>
+constexpr bool looksForMissing<AboveCutMissingLeft<Codes>> = true;
+
 /// Every rule a tree can hold gets the row test that agrees with the tree's
 /// own descent, live over a store's codes and flattened over the raw cells
-/// however those are held; the rules here reach every row test; and a split starts from the
-/// rows in order at the root, for a dense numeric column that has never held a
-/// missing value, and nowhere else.
+/// however those are held; the rules here reach every row test; the training
+/// rows of a column that has never held a missing value are not asked for one;
+/// and a split starts from the rows in order at the root, for a dense numeric
+/// column of that kind, and nowhere else.
 void testRulesInATree() {
   std::array<bool, std::tuple_size_v<RowTests>> reached{};
   bool sides = true, flatSides = true, order = true;
@@ -388,6 +395,11 @@ void testRulesInATree() {
           tree.withRowTest(data, *block, rule, [&](auto test) {
             reached[indexIn<decltype(test)>(std::type_identity<RowTests>{})] =
               true;
+            const bool mayBeMissing = j > 0 || block == &data.test;
+            check(looksForMissing<decltype(test)> ==
+                    (mayBeMissing && !data.splitsBySubset(j) &&
+                     !missingGoesRight),
+                  "a missing row is looked for where there can be one");
             for (std::size_t i = 0; i < numRows; ++i) {
               const xint_t code = block->codeAt(j, i);
               sides &= test(i) == tree.ruleSendsRight(data, rule, code);
