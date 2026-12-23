@@ -408,6 +408,25 @@ for (yesno in c(FALSE, TRUE)) {
   }
 }
 
+# no setting of an arm is dropped with a warning on its way to the fit, and the
+# contest's factors reach it as indicators
+d <- problemData("acic", "published", 1L)
+short <- function(name) {
+  args <- arms[[name]]$args
+  args[c("n.trees", "n.burn", "n.samples")] <- list(5L, 5L, 10L)
+  options(warn = 2L)
+  on.exit(options(warn = 0L))
+  fitEffects(d, args, 1L, 1)$icate
+}
+for (name in c("contest", "hahn", "hahnScore", "trees200")) {
+  holds(all(is.finite(short(name))))
+}
+coded <- arms$contest$args
+arms$contest$args$factors <- NULL
+plain <- short("contest")
+arms$contest$args <- coded
+holds(!identical(short("contest"), plain))
+
 # the average effect's interval is the one summary() prints
 d <- problemData("hahn250", "full", 1L)
 fit <- bartCause::bartc(
@@ -507,6 +526,7 @@ madeRows <- function(arm, reps, error, failed = integer(), problem = "made") {
     data = paste("data", reps),
     package = "dbarts",
     build = "one",
+    warnings = 2,
     cpu = 3,
     sdY = 2,
     rhat = 1.234,
@@ -528,7 +548,7 @@ none <- list(NA_real_, NA_real_)
 text <- printed(problemReport(both, "effects", none))
 # every fit counts, failed ones are named, and 19 pairs are left, of the same
 # repetitions: the error a tenth larger is a log ratio of +0.0953
-holds(grepl("tiny +24 +5 +3.0 +1.23 +321 +654", text))
+holds(grepl("tiny +24 +5 +24 +3.0 +1.23 +321 +654", text))
 paired <- " *\\n +tiny [^\n]+ 19 +[+]0.0953 \\[[+]0.0953, [+]0.0953\\] +[+]10.0%"
 for (reading in c("ate.error", "ite.rmse")) {
   holds(grepl(paste0(reading, " [*] +default [^\n]+", paired), text))
@@ -576,8 +596,8 @@ real <- do.call(
 )
 text <- printed(suiteReport(real, "full", 0.02, 0.04))
 short <- sub("real.", "", sets, fixed = TRUE)
-holds(grepl(paste(short[2L], "+tiny +9 +1 +3.0 +1.23 +321 +654"), text))
-holds(grepl(paste(short[1L], "+tiny +9 +0 +3.0 +1.23 +321 +654"), text))
+holds(grepl(paste(short[2L], "+tiny +9 +1 +9 +3.0 +1.23 +321 +654"), text))
+holds(grepl(paste(short[1L], "+tiny +9 +0 +9 +3.0 +1.23 +321 +654"), text))
 holds(grepl("over 3 sets [+]0.0953", text) && grepl("ratio 0.02", text))
 real$build[real$arm == "tiny"] <- "two"
 holds(grepl(warned, printed(suiteReport(real, "full", 0.02, 0.04))))
