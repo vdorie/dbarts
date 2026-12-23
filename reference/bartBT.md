@@ -269,9 +269,10 @@ family(object, ...)
 
 - ntree:
 
-  The number of trees in the sum-of-trees formulation. A data object
-  holding the bases of a sampler of several forests fits one forest
-  here, as
+  The number of trees in the sum-of-trees formulation; see ‘Number of
+  Trees’ in [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)
+  on choosing it. A data object holding the bases of a sampler of
+  several forests fits one forest here, as
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) does
   given no `forests`. Like every count on this page (`nskip`, `ndpost`,
   `numcut`, `keepevery`, `printevery`, `nthread`, `nchain`,
@@ -1506,7 +1507,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.216821
+#> total seconds in loop: 0.209924
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

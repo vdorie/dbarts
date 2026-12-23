@@ -557,7 +557,10 @@ dbarts(
   The number of trees of the forest with no `basis`; `NULL`, the
   default, leaves it to the forest's own `n.trees` and otherwise takes
   75 trees. Given beside a forest with no `basis` that states its own,
-  or where every forest has a `basis`, it is refused by name.
+  or where every forest has a `basis`, it is refused by name. See
+  ‘Number of Trees’ in
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) on
+  choosing it.
 
 - n.cuts, useQuantiles:
 

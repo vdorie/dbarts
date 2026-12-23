@@ -247,9 +247,10 @@ xbart(
 - n.trees:
 
   A vector of positive integers setting the BART hyperparameter for the
-  number of trees in the sum-of-trees formulation. See
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A written
-  `NULL` is refused, saying to leave the argument out for its default.
+  number of trees in the sum-of-trees formulation. See ‘Number of Trees’
+  in [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A
+  written `NULL` is refused, saying to leave the argument out for its
+  default.
 
 - k:
 

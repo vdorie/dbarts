@@ -1328,11 +1328,13 @@ nobs(object, ...)
 
 - n.trees:
 
-  The number of trees in the sum-of-trees formulation. In a model of
-  several forests it is the count of the forest with no `basis`, split
-  among several such forests that state none; see ‘Formula Terms’. A
-  written `NULL` is refused, saying to leave the argument out for its
-  default.
+  The number of trees in the sum-of-trees formulation, 75 by default.
+  ‘Number of Trees’ says how to choose it.
+
+  In a model of several forests it is the count of the forest with no
+  `basis`, split among several such forests that state none; see
+  ‘Formula Terms’. A written `NULL` is refused, saying to leave the
+  argument out for its default.
 
 - n.samples:
 
@@ -1887,6 +1889,57 @@ normal prior. Add a predictor that varies, or drop the term.
 such a sampler, for code that gives a column its values later with
 `$setPredictor`, and so does `bart(samplerOnly = TRUE)`. A fit with a
 basis forest is not refused.
+
+## Number of Trees
+
+The number of trees is a tuning parameter. The prior standard deviation
+of the leaf values is proportional to \\1 / \sqrt{m}\\, where \\m\\ is
+`n.trees`, so that the prior variance of the sum is approximately the
+same for any number of trees. What changes is how the fit is divided:
+among a few trees that each explain a substantial part of the response,
+or among many trees that each explain a small part. Computation time is
+approximately proportional to the number of trees.
+
+The exact choice is not usually critical, provided that there are enough
+trees to represent the regression function. In a comparison on 31 public
+data sets, the average error with 50, 100, and 200 trees was within
+about 1% of the error with the default of 75, although differences on
+individual data sets were as large as 6%. Very small numbers of trees
+are much less accurate: on simulated data, the error with 10 trees was
+27 to 85% larger than with 75. Using many trees can also reduce accuracy
+when there are only a few hundred observations, or when most of the
+predictors are unrelated to the response. In simulations of such data
+the error with 200 trees was often larger than with 75, by as much as
+18%, and 100 trees or fewer are recommended. Large data sets with a
+strong signal and a complicated regression function are the most likely
+to benefit from 200 trees or more.
+
+When predictive accuracy is important, the number of trees can be
+selected by cross-validation using
+[`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md):
+
+    res <- xbart(y ~ ., data, n.trees = c(25, 50, 100, 200, 400))
+    loss <- colMeans(res)
+    loss - min(loss)
+    apply(res - res[, which.min(loss)], 2, sd)
+
+Here `loss` is the average loss for each number of trees, with smaller
+values being better. The last two lines give the difference between each
+average loss and the smallest, and the standard deviation of that
+difference across replications. A reasonable choice is the smallest
+number of trees for which the difference does not exceed its standard
+deviation. If that number is at either end of the range, the range
+should be extended in that direction. Fewer trees are preferred because
+`xbart` runs a single short chain for each fit, which tends to favor
+larger numbers of trees than the chains run by `bart`, and because they
+are less expensive to fit.
+
+Additional computation time can instead be used to run more chains, by
+increasing `n.chains`. In the same comparison, using 10 chains instead
+of 4 reduced the average error by about as much as using 200 trees
+instead of 75, and took a similar amount of time, but required
+approximately twice as much memory. Details are available at
+<https://github.com/vdorie/dbarts/tree/main/docs/design/n-trees-report>.
 
 ## Formula Terms
 
@@ -2707,7 +2760,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001655
+#> total seconds in loop: 0.001382
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 3 3 2 2 2 2 2 2 2 3 3 1 1 2 3 3 
@@ -2744,7 +2797,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000968
+#> total seconds in loop: 0.000907
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2779,7 +2832,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001372
+#> total seconds in loop: 0.001373
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2833,7 +2886,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001937
+#> total seconds in loop: 0.001879
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 
