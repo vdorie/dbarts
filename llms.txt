@@ -1,6 +1,6 @@
 # dbarts
 
-[![R-CMD-check](https://github.com/vdorie/dbarts/actions/workflows/check-standard.yaml/badge.svg)](https://github.com/vdorie/dbarts/actions/workflows/check-standard.yaml)
+[![nightly](https://github.com/vdorie/dbarts/actions/workflows/nightly.yaml/badge.svg)](https://github.com/vdorie/dbarts/actions/workflows/nightly.yaml)
 
 Discrete Bayesian Additive Regression Trees Sampler
 
