@@ -5627,6 +5627,25 @@ Builds slice S12 of docs/plans/engine-abstractions.md, ruled in by dec-B986. No 
 7. [Builder, after review] The reference build compiles pnorm.c without its -ffp-contract=on, as R compiles its own. With the flag GCC rounded two short loops another way than R's library does, and the ordinal and monotone fits moved in the last digits on arm64 Linux. The standalone build already takes R's flags, tests/cpp links the package's object, and a shipped build never had the flag. The alternative was to record that the reference build's draws moved there.
 Record: src/external/pnorm.c, src/include/external/nmath.h, src/R_interface.cpp; tests/cpp/Makefile, tests/cpp/test_nmath.cpp, inst/tinytest/test-pnorm.R; src/Makevars.in; scratch/own-pnorm/; scratch/own-pnorm-review/report.md. Marked: call 1 kept, not flagged by either lens (dec-B871), call 2 flagged, checked and its credits completed (scratch/close-out-2026-12-23/check/C17.md), calls 3 to 6 not calls (dec-B893), 2026-12-23; call 7 agent's call, not yet read by the maintainer. See also: [dec-B986]. [dec-A662]
 
+**A status from every entry of the C header, samplers made from C, and one struct of facts: the calls made building them**
+Builds S3 of docs/plans/host-neutral-engine.md. No draw moves. A package that uses dbarts.h must be changed and rebuilt: stan4bart and treatSens, whose ports are S4.
+Calls that a package author sees:
+1. [Builder] The message of every invalid or unsupported call begins with the name of the function called; a message shared with R gets the name as it leaves. The alternative was to leave the shared ones without a name.
+2. [Builder] When memory runs out the message is empty, so R shows the status's own words, "out of memory". The alternative was C++'s "std::bad_alloc".
+3. [Builder] An ordinal response given from C counts its levels from 0, as dec-B931 has C count; R's own calls still count from 1. The alternative was from 1 everywhere.
+4. [Builder] A creation that fails writes NULL to the caller's handle. The alternative was to leave it as it was.
+5. [Builder] `dbarts_sampler_getInfo` refuses a struct of size 0 in words that name both ways to set it, and one too small to be read, and writes nothing then. The alternative for the small one was to write no field and answer 0.
+6. [Builder] A run that failed gives no warnings (a slow count, a k that diverged, a close call); the next run that succeeds gives them. The alternative was to warn before the failure is reported.
+Calls that are internal:
+7. [Builder] The catch of a C++ exception from a callback is written once, in the part of the bridge with no R in it; the R build adds only what catches R's own jump. The plan had one catch for each build.
+8. [Builder] The engine records which callback stopped a run, on which chain and with what value. The text of an exception stays in the bridge, for each chain. The plan had the engine carry the text. The engine's run still returns true or false, with the record as an argument, so the C++ tests' calls stand. The alternative was to return the record.
+9. [Builder] The facts read during a run are noted by the sampler's holder, through which every run now starts. The alternative was to note them in each of the four routes that start one.
+10. [Builder] The hash folds the fields of the description and of the facts by name, place and width, and holds the lists to the structs by their layout. The plan had byte offsets for the pointer-sized fields, which differ between 32 and 64 bits once an int comes before one.
+11. [Builder] The test that rehearses a later release's longer structs makes its header and two sources from the shipped ones with a script, so that dbarts.h and src hold no trace of it. The plan had a test-only block in the shipped header.
+12. [Builder] A build without R chooses the support library's vector routines before `main`, in standalone/host_standalone.cpp. They were null there, which stopped the first run of a C program with no R. The alternative was an entry the caller must call first.
+13. [Builder] What the C programs draw is compared with R's draws by a target of its own, `standalone-draws`, which needs the installed package and skips where its compiler fuses products across statements. The alternative was numbers written in the test.
+Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, sampler_build.cpp, host.hpp, host_r.cpp; src/bartcore/sampler.hpp; inst/tinytest/test-capi.R; tests/cpp/test_capi.cpp, Makefile. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B902], [dec-B615], [dec-B639], [dec-B578], [dec-A564]. [dec-A661]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**

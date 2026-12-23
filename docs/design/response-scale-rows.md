@@ -130,10 +130,9 @@ the bridge calls for `setWeights` and `setActiveRows` after their install, with 
   a warning turned into an error leaves the object agreeing with the engine. The flag lives with the engine
   handle: a copy or a reload is a new sampler and warns again, `setData` is not.
 - Flat C entries: [`dbarts_sampler_setResponse`](../../inst/include/dbarts/dbarts.h) and `dbarts_sampler_setOffset`
-  return `DBARTS_SWAP_SCALE_KEPT` (2) on a keep, `DBARTS_SWAP_DONE` (1) on any other swap and `DBARTS_SWAP_NONE`
-  (0) where the coupling admits none. The value is named by a fourth enumerator list, `dbarts_swap_status`,
-  folded into the ABI token, so the hash moves and the version pair stays 1/0 before the first release. A caller
-  tests for nonzero, not for 1; a keep warns nothing.
+  return `DBARTS_SCALE_KEPT` (1) on a keep, `DBARTS_OK` (0) on any other swap and `DBARTS_UNSUPPORTED` (-1) where
+  the coupling admits none, as every entry that takes a sampler returns a `dbarts_status`. A caller tests the sign;
+  a keep warns nothing.
 
 A leaf re-derivation decides its keep the same way, once, from chain 0's leaf, per covariate, over the rows the
 weights and the sampler's copy of the mask in force leave in ([`Sampler::rederiveStandardization`](../../src/bartcore/sampler.hpp)),

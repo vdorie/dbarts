@@ -503,8 +503,8 @@ by-value doubles: its scalars fold by name, position and width rather
 than pointer-unit offset, so the token is one number on ILP32 too -
 the header now says so.
 
-One adapter, [`fillShippedDraw`](../../src/R_interface_bartcore_common.hpp)
-and [`ShippedDrawHook`](../../src/R_interface_bartcore_common.hpp),
+One adapter, [`fillShippedDraw`](../../src/bridge_core.hpp)
+and [`ShippedDrawHook`](../../src/bridge_core.hpp),
 used by both routes: R's
 [`bartcore_run`](../../src/R_interface_bartcore.cpp) (now casts
 through `dbarts_draw_callback`) and the flat

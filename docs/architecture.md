@@ -20,7 +20,8 @@ it are in docs/design/, anchored by core-generalization.md.
     src/R_interface_bartcore_common.hpp   PROTECT bookkeeping, error
                                conversion
     src/bridge_core.{hpp,cpp}  its half with no R in it, shared with the flat
-    src/refusal.{hpp,cpp}      C API: the sampler's holder, the refusals
+    src/refusal.{hpp,cpp}      C API (src/C_interface.cpp): the sampler's
+                               holder, the refusals
                                |
                                v  dbarts_sampler_spec + SpecExtension
     src/sampler_build.{hpp,cpp}    checks a description and makes the sampler
@@ -112,11 +113,16 @@ which, pnorm aside, are R's own routines in the R package, so every draw is
 what R computes, and print through [`ext_printf`](../src/include/external/io.h),
 R's console there. A build that defines `DBARTS_HOST_STANDALONE` gets a copy
 of R's routines (standalone/nmath, outside the package tarball, renamed so it
-never clashes with R's) and standard output instead; tests/cpp's
-standalone-math target is that build's recipe, and its nmath suite holds the
-copy to R's values. pnorm is the package's own in either build
-([`dbarts_pnorm5`](../src/external/pnorm.c)): R's, with its scalings by powers
-of two written as products, which gives R's values, compiled as R is, in
+never clashes with R's) and standard output instead. What the bridge's shared
+half asks of the program around it - catch a jump out of a callback, poll for
+an interrupt, print a warning - is declared in src/host.hpp and answered by
+src/host_r.cpp in the package and standalone/host_standalone.cpp in such a
+build. tests/cpp's standalone-math and standalone-consumer targets are that
+build's recipe, the second a C program that makes and runs samplers through
+dbarts.h alone; standalone-draws holds what it draws to the package's, and the
+nmath suite holds the copy to R's values. pnorm is the package's own in either
+build ([`dbarts_pnorm5`](../src/external/pnorm.c)): R's, with its scalings by
+powers of two written as products, which gives R's values, compiled as R is, in
 less time. The log-gamma is the C library's in either build, taken
 through [`misc_logGamma`](../src/misc/logGamma.c), its reentrant form, since
 `lgamma` itself writes a process-wide global that chains on worker threads
@@ -662,8 +668,8 @@ rescaling move where that applies and then the augmentation variables, read
 the state the hook leaves, so every change made there reaches them, and
 `getLatents` called there returns the previous sweep's values; which changes
 are legal there is docs/design/bart-as-a-component.md's subject. A nonzero
-return stops the run as a per-draw callback's does, and an exception it throws
-leaves the run as a chain's does. The one bridge entry
+return stops the run as a per-draw callback's does, and an exception that
+leaves it ends the run as a chain's does. The one bridge entry
 that installs an R closure, `bartcore_runWithCallback`, adapts it through the
 hook's context, evaluates it under `R_ToplevelExec`, refuses more than one
 chain, so the closure runs on the calling thread and reaches the sampler
@@ -683,8 +689,7 @@ fires on runs through `dbarts_sampler_run` only. The bridge's
 registration, and hands the compiled function a `dbarts_chain_view` filled
 on the chain's own thread, whose operations, function pointers rather than
 entries of the API list, copy into that chain's buffer, set its sigma or draw
-the shared level shift into that buffer, and return a status, since nothing on
-a worker may raise. Once a hook is registered the run entry sizes every
+the shared level shift into that buffer, and return a `dbarts_status`. Once a hook is registered the run entry sizes every
 chain's level-shift scratch before the run, so the draw allocates nothing. The engine tracks the
 sampler-wide offset each install hands every chain
 (`Sampler::chainsHoldOwnOffsets`, `Sampler::restoreSharedOffset`): a
@@ -718,35 +723,42 @@ of scratch per chain, and a channel neither stored nor named is null and not
 computed, the log-likelihood included. `dbarts_draw` carries the
 chain's latents, null where the family augments none, and its sigma is NaN
 on a sampler with a variance forest, which reports the variance channels
-instead. A nonzero return stops the run. On the C route a positive one stops
-it deliberately and a negative one as the callback's failure
-(docs/design/per-draw-callbacks.md); on the R route either is a failure, which
-the run raises as one R error naming the chain and the draw.
+instead. A nonzero return stops the run: on the C route a positive one
+deliberately (`DBARTS_STOPPED`) and a negative one as the callback's failure
+(`DBARTS_CALLBACK_FAILED`; docs/design/per-draw-callbacks.md); on the R route
+either is a failure, which the run raises as one R error naming the chain and
+the draw. Which callback stopped the run, on which chain and with what value is
+the engine's record of it (`CallbackStop`), of the lowest chain where several
+did.
 
 **Errors.** The engine reports every error as a C++ exception. Every `.Call`
 entry is registered through one guard (`GuardedEntry`) that catches it,
 leaves the handler, and only then raises the R error, so no R longjmp
 crosses an engine frame and no exception reaches R's own frames. Every flat
-C API entry is registered the same way, through `GuardedApiEntry`, whose
-error names the entry, so no exception reaches a consumer's frames.
-The guard also refuses an entry called on a sampler during its own run, in
-every build and on any thread, reading `Sampler::isRunning` (one relaxed load):
-an entry with a capability status returns `DBARTS_INVALID_ARGUMENT`, and any
-other does nothing and is recorded in the sampler's holder, which the run
-raises as an R error once every chain has joined (`runHolder`).
+C API entry is a body under a guard of its own (`Guarded`, src/C_interface.cpp),
+which turns what the body throws into a `dbarts_status` and keeps its message for
+the thread (`dbarts_lastErrorMessage`), so neither an R error nor an exception
+reaches a consumer's frames. What each entry is - one that answers a value, makes
+a sampler, takes one, runs it or reads its facts - is stated once beside the
+bodies (`EntryKind`). The guard refuses an entry called on a sampler during its
+own run, in every build and on any thread, reading `Sampler::isRunning` (one
+relaxed load), with `DBARTS_INVALID_ARGUMENT` and nothing done. The one that
+answers then is `dbarts_sampler_getInfo`, from the facts the holder noted as the
+run began, since chain 0 writes what the live ones are read from; so every run of
+a held sampler starts through the holder (`dbarts_sampler_t::run`).
 `unwindProtect` runs its closure under the same conversion, since
 `R_UnwindProtect` is a C frame of its own. An entry that must act between
 the failure and the raise (hand back R's stream, release a sampler left
-part-way, word the message) catches for itself first. A draw callback on
-the C route may itself raise an R error only when its run is inline on the
-thread that entered it: there the call is made under `R_UnwindProtect`, which turns the
-jump into a C++ unwind through the engine's frames, and the entry resumes
-the jump once they are gone. A callback lets no C++ exception escape: it
-catches its own, returns a negative value and re-raises after the run. One
-that escapes all the same is caught at the call on every thread, a safety
-net rather than a contract across separately built C++ runtimes, and on the
-inline path held until `R_UnwindProtect`'s own frame has returned and then
-rethrown along the same path. On a worker thread the callback must not raise; it returns
+part-way, word the message) catches for itself first. A draw callback or a
+sweep hook of the C API is called inside `CallbackGuard`. A C++ exception that
+leaves it is caught at the call, on every thread, and kept for its chain, and the
+run ends with `DBARTS_CALLBACK_FAILED` and the exception's words. An R error it
+raises can be caught only where the run is inline on the thread that entered it:
+there the call is made under `R_UnwindProtect` (src/host_r.cpp), which turns the
+jump into a C++ unwind through the engine's frames (`PendingJump`), and the guard
+resumes the jump once they are gone, so R's own error arrives. A run's warnings
+are issued after the guard's last handler too, since a warning can be an error.
+On a worker thread the callback must not raise; it returns
 nonzero instead. The R route's fit callback may raise no R error on any
 thread: its wrapper is `noexcept`, catches what the callback throws, and
 records the first failure per chain for the run to raise after the join. A run that stops early - an error, an interrupt, a nonzero

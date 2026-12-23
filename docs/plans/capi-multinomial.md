@@ -47,7 +47,7 @@ The defect.
   ([Landing note, S2 (2026-09-08)](pure-c-header.md#landing-note-s2-2026-09-08) removed flat creation),
   and `dbarts()` builds multinomial samplers.
 - The header treats them as in contract:
-  [`dbarts_sampler_family`](../../inst/include/dbarts/dbarts.h) reports `DBARTS_FAMILY_MULTINOMIAL`,
+  `dbarts_sampler_family` (retired: [`dbarts_sampler_family`](../../inst/include/dbarts/dbarts.h)) reports `DBARTS_FAMILY_MULTINOMIAL`,
   [`dbarts_sampler_getLatents`](../../inst/include/dbarts/dbarts.h) documents its multinomial answer,
   and the [`dbarts_results`](../../inst/include/dbarts/dbarts.h) comment describes multinomial
   log-likelihood. But its buffer sizes assume one fitted value per
@@ -67,7 +67,7 @@ The defect.
   the engine writes one slab: BCF's prognostic forest, or a multinomial's
   first category.
 - No current entry reports K before a run.
-  [`dbarts_sampler_numTrees`](../../inst/include/dbarts/dbarts.h) raises past the last forest, and
+  `dbarts_sampler_numTrees` (retired: [`dbarts_sampler_numTrees`](../../inst/include/dbarts/dbarts.h)) raises past the last forest, and
   the callback field arrives only inside a run.
 
 What R returns (probed against the installed build: n = 30, K = 3, nTest =
@@ -165,7 +165,7 @@ size_t dbarts_sampler_numVariableCountForests(const dbarts_sampler* sampler);
   change; only shipped names do (dec-B163, dec-B165).
 - The [`dbarts_draw`](../../inst/include/dbarts/dbarts.h) field `numReportedLocations` becomes
   `numFittedValuesPerObservation` in the same position.
-  [`fillShippedDraw`](../../src/R_interface_bartcore_common.hpp) assigns the new name. The compiled
+  [`fillShippedDraw`](../../src/bridge_core.hpp) assigns the new name. The compiled
   readers move with it: the test consumer, `tests/cpp/test_capi.cpp` and the
   callback recipe in
   [vignettes/dbarts-as-a-component.Rmd](../../vignettes/dbarts-as-a-component.Rmd).
@@ -226,7 +226,7 @@ Header edits beyond the fields:
 In [C_interface.cpp](../../src/C_interface.cpp):
 - The stale stride comment in [`dbarts_sampler_run`](../../src/C_interface.cpp) ("1 for every
   dbarts.h-created sampler") is replaced.
-- The [`dbarts_sampler_family`](../../src/C_interface.cpp) comment ("no entry here builds one
+- The `dbarts_sampler_family` (retired: [`dbarts_sampler_family`](../../src/C_interface.cpp)) comment ("no entry here builds one
   yet") is restated for R-built handles.
 - Predict's offset checks read only the shape, the holder's two owned
   category offsets and the caller's buffer. They run at the top of the
@@ -433,7 +433,7 @@ predict would need a signature change that forces consumer source edits.
      - `engineResults.numVariableCountForests` set to V.
      - Predict's pre-capture offset checks and the F > 1 offset pass-through.
      - The two comments.
-   - [`fillShippedDraw`](../../src/R_interface_bartcore_common.hpp) and the shared offset sentences.
+   - [`fillShippedDraw`](../../src/bridge_core.hpp) and the shared offset sentences.
    - The re-bake of both literals.
    - [consumer.c](../../inst/tinytest/capi/consumer.c):
      - `capi_run_canaried(ptr, burn, samples, F, V, tailFactor)` sizes every
@@ -450,7 +450,7 @@ predict would need a signature change that forces consumer source edits.
        AddressSanitizer case.
      - `capi_predict_canaried(ptr, x, offset, F, tailFactor)` does the same
        for predict and also returns the status.
-     - [`capi_dims`](../../inst/tinytest/capi/consumer.c) gains both accessors.
+     - `capi_dims` (retired: [`capi_dims`](../../inst/tinytest/capi/consumer.c)) gains both accessors.
      - [`capi_draw_report`](../../inst/tinytest/capi/consumer.c) renames its field and gains
        `numVariableCountForests`.
      - The mean callback reads the new field name.

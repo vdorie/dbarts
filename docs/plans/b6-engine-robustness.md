@@ -50,7 +50,7 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   first, ["monotone constraints require the constant leaf"](../../R/model.R)). No R door reaches these: monotone-doors.R shows R refusing a direction on a
   factor ([`resolveMonotone`](../../R/model.R)), and a multinomial fit with one, and the bridge refuses one on
   several forests. The flat C API has no creation entry
-  (["There is no creation entry here"](../../inst/include/dbarts/dbarts.h)), so the item's "flat C entry
+  (retired: ["There is no creation entry here"](../../inst/include/dbarts/dbarts.h)), so the item's "flat C entry
   points" have nothing to refuse; the defect is in the engine's factories, which tests/cpp and any other
   caller drive directly. The bridge's texts for a null from the factories are stale: its comment says only
   the flat C API reaches the null, and its two texts, "invalid sampler specification: ..." at creation and

@@ -197,16 +197,16 @@ treatSens build against the new header and pass their suites.
   fold engines over it.
 - The flat entries: [`translateSource`](../../src/C_interface.cpp) validates a caller's predictor source (on R's transient
   stack); every refusal is an `Rf_error`; since dec-B787 every flat entry is registered through
-  [`GuardedApiEntry`](../../src/R_interface_exceptions.hpp), which refuses a call made during its sampler's own run
+  `GuardedApiEntry` (retired: [`GuardedApiEntry`](../../src/R_interface_exceptions.hpp)), which refuses a call made during its sampler's own run
   (`refuseDuringRun`, an INVALID_ARGUMENT for the six entries `returnsStatus` marks, a recorded misuse the run raises after
   the join for the rest, dec-A508) and runs the body under `callRaisingExceptions` labeled with the entry's name, "written
   so that it returns a status once the neutral engine lands"; a run's callback raise travels as an
-  [`UnwindJump`](../../src/R_interface_exceptions.hpp) the entry resumes; the poll
+  `UnwindJump` (retired: [`UnwindJump`](../../src/R_interface_exceptions.hpp)) the entry resumes; the poll
   [`userInterrupted`](../../src/R_interface_bartcore.cpp) consumes either an interrupt or an R error raised while polling (a
   `setTimeLimit` expiry, pinned in test-monotone.R), and [`raiseInterrupt`](../../src/R_interface_bartcore.cpp) re-raises the
   one it consumed, at five sites on main: the flat run, the R run, its burn-in route, the sweep-closure entry and S-C's
   [`bartcore_sampleHyperparametersFromPrior`](../../src/R_interface_bartcore.cpp), which polls once after a call that made
-  joint draws; a slow monotone count warns through [`raiseSlowCountWarning`](../../src/C_interface.cpp). The handle is the
+  joint draws; a slow monotone count warns through `raiseSlowCountWarning` (retired: [`raiseSlowCountWarning`](../../src/C_interface.cpp)). The handle is the
   bridge's holder, [`dbarts_sampler_t`](../../src/bridge_core.hpp), which carries no R type.
 - R frames and C++ exceptions: since dec-A426 (2026-11-10) every .Call entry is registered as
   [`GuardedEntry`](../../src/R_interface_exceptions.hpp) and [`unwindProtect`](../../src/R_interface_bartcore.cpp) runs its
@@ -253,7 +253,7 @@ treatSens build against the new header and pass their suites.
     pointers and their five installers are gone.
   - R's own generators, `.Random.seed` and `set.seed` in src/external/randomBase.c compile in the R package only.
   - in the bridge's own core, still: `R_alloc`, `R_finite`, `R_UnwindProtect` (the callback leaf,
-    [`ShippedDrawHook`](../../src/R_interface_bartcore_common.hpp)), `R_CheckUserInterrupt` (the poll).
+    [`ShippedDrawHook`](../../src/bridge_core.hpp)), `R_CheckUserInterrupt` (the poll).
   - The residual prior's chi-squared quantile is already the bridge's (`sigmaRawScale`), as dec-B85 has it.
 - Build: src/Makevars.in sets no `OBJECTS`, so every .c and .cpp at the top of src/ is compiled into dbarts.so. configure (which
   reads `R CMD config`) generates src/config.hpp, src/misc/config.h, src/external/config.h and src/include/misc/types.h from
@@ -268,7 +268,7 @@ treatSens build against the new header and pass their suites.
 - The shipped header: [`DBARTS_C_API_LIST`](../../inst/include/dbarts/dbarts.h), [`DBARTS_C_API_HASH`](../../inst/include/dbarts/dbarts.h)
   checked against [`dbarts_apiToken`](../../src/C_interface.cpp), [`dbarts_predictor_source`](../../inst/include/dbarts/dbarts.h)
   (today a dense column's index is read in the block its STORE kind selects, the rule dec-B124 replaces),
-  [`DBARTS_SWAP_STATUS_LIST`](../../inst/include/dbarts/dbarts.h). The shipped test consumer
+  `DBARTS_SWAP_STATUS_LIST` (retired: [`DBARTS_SWAP_STATUS_LIST`](../../inst/include/dbarts/dbarts.h)). The shipped test consumer
   [`capi_hash`](../../inst/tinytest/capi/consumer.c) and its handshake arms.
 - Consumers, read-only, at stan4bart main 6cdbe50 and treatSens master cc2b99a (2026-12-13), all in src/init.cpp for
   stan4bart: run (2 sites), sampleTreesFromPrior, setOffset, setSigma, setTreeStorage (2), setVerbose, setDrawCallback (with
@@ -1830,7 +1830,7 @@ creation refusals) with the R parse's refusal that reaches the same input first 
 unreachable from R runs before `createChainRngs`, its words pinned through R. Gate: that list in the report; for any
 refusal reached from R, `set.seed(1)`, the refused call, then `runif(1)` against the base build.
 
-As built (2026-12-19): [`SpecExtension`](../../src/spec_internal.h), [`SamplerBuild`](../../src/sampler_build.hpp) with
+As built (2026-12-19): [`SpecExtension`](../../src/spec_extension.hpp), [`SamplerBuild`](../../src/sampler_build.hpp) with
 [`buildSampler`](../../src/sampler_build.hpp), and the parse's
 [`fillSpecification`](../../src/R_interface_bartcore.cpp), which the four creation routes share; the data handle builds its
 store through [`buildStore`](../../src/sampler_build.hpp). Calls made, 76 to 88.
@@ -1987,6 +1987,15 @@ of the fifth amendment, and dec-B639's element, ~150 lines and 1.5 hours (header
 test-capi.R ~60, the spec-append arm ~40), above the ruling's "about 70 lines" by its test arms; with S-B landed, the flat
 run's scratch and kIsSampled are read, not estimated, and consumer.c's six more accessor calls are counted.
 
+As built (2026-12-23; the calls are dec-A661). The guard is [`Guarded`](../../src/C_interface.cpp) over each body, its kind
+from [`EntryKind`](../../src/C_interface.cpp); what it asks of the program around it is [host.hpp](../../src/host.hpp). Where the
+build left the text above: a callback's exception is caught once, in [`CallbackGuard`](../../src/bridge_core.hpp), and kept there
+for its chain, the engine's [`CallbackStop`](../../src/bartcore/facade.hpp) naming the callback, chain and value; the snapshot is
+the holder's, taken by its `run`; `spec-append` makes its longer header and sources with
+[append_spec.awk](../../tests/cpp/append_spec.awk), so the shipped header has no test-only block; the standalone build now
+chooses the vector routines itself, null there until then; and `standalone-draws` compares the C programs' draws with R's.
+No close-call field: none was ruled.
+
 ### S4: the consumer ports (stan4bart, treatSens)
 
 Each in its own checkout, on a branch, against a private library of the S3 tip, its CI's dbarts reference set to the branch
@@ -2043,8 +2052,7 @@ install (the facade's virtuals do not change, but every creation route does):
 R CMD INSTALL --preclean -l <lib> .                       # and --configure-args=--enable-reference-build for the snapshots
 cd tests/cpp && make && ./test_bartcore                   # S1's all: header-compiles, the libR suite and nmath grid,
                                                           # r-math-symbols, standalone-config, standalone-math
-make standalone-consumer && ./build-standalone/standalone_consumer   # S3
-nm build-standalone/standalone_consumer | grep -E ' U _?(Rf_|R_|Rprintf|unif_rand)'   # expect nothing
+make standalone-draws                                     # S3: the C programs, no symbol of R's in them, against R's draws
 R_LIBS=<lib> Rscript -e 'tinytest::test_package("dbarts", lib.loc = "<lib>")'
 R_LIBS=<lib> Rscript benchmarks/R/equivalence.R compare --bitwise --strict-coverage benchmarks/baselines/<current>.rds
 R_LIBS=<lib> Rscript benchmarks/R/bcf-equivalence.R compare --bitwise benchmarks/baselines/<current>.rds

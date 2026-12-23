@@ -286,7 +286,12 @@ the same sites:
   function naming itself
   (["dbarts_sampler_run: results.structSize is 0"](../../src/C_interface.cpp):
   `"dbarts_sampler_run: results.structSize is 0..."`). Always follow the name
-  with `:`.
+  with `:`. The message is what `dbarts_lastErrorMessage` returns. A refusal
+  shared with R that carries no name is given it by the entry's guard, so each
+  `DBARTS_INVALID_ARGUMENT` and `DBARTS_UNSUPPORTED` message begins with one.
+  Not so what ended a run that had begun, a callback's stop, a value that is not
+  finite or a user's interrupt: it names the chain and the draw or sweep, both
+  from 1, and no entry, since the call was right.
 - **Shared bridge helpers reached from multiple `.Call` entry points -
   dynamic `"%s: ..."`.** `caller` can't be hardcoded since it varies per call
   site (`refuseMultiForestMutation`, called from
