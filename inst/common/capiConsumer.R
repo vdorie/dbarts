@@ -48,7 +48,8 @@ capiToolchainMissing <- function() {
 }
 
 # Builds sourceName in dir with R CMD SHLIB and returns the library's path,
-# stopping with the compiler's output when it does not build.
+# stopping with the compiler's output when it does not build. Several sources
+# build one library, named after the first.
 compileCapiSource <- function(dir, sourceName, label) {
   owd <- setwd(dir)
   on.exit(setwd(owd))
@@ -63,7 +64,7 @@ compileCapiSource <- function(dir, sourceName, label) {
   )
   lib <- file.path(
     dir,
-    paste0(tools::file_path_sans_ext(sourceName), .Platform$dynlib.ext)
+    paste0(tools::file_path_sans_ext(sourceName[1L]), .Platform$dynlib.ext)
   )
   if (!file.exists(lib)) {
     stop("could not compile ", label, ":\n", paste(output, collapse = "\n"))

@@ -1478,97 +1478,67 @@ invisible(gc(FALSE))
 # The handshake, D3: every stub enforces major-equality plus a minor floor by
 # default on its first resolution, and checks the exact-ABI hash too only when
 # the consumer opts in with DBARTS_REQUIRE_EXACT_ABI before including the
-# header. Five arms, each its own temp dir and object name (the loader caches
-# by path) and the same compile pattern as the consumer above, so each skips
-# wherever that one skips: (a) a wrong hash ALONE now passes silently - the
-# half proving the default gate does not look at it; (b) the same wrong hash
-# plus the opt-in macro raises the ABI mismatch; (c) and (d) a wrong major or
-# minor raise the version mismatch regardless of the opt-in; (e) the opt-in
-# macro alone, hash untouched, loads and calls clean - the configuration both
-# consumers ship. Arm (a) probes through capi_versions rather than
-# capi_dims: the version accessors are allocation-free stubs, so the
-# handshake still runs on their first resolution without touching a sampler.
-# The other arms drive capi_dims on the handle spec already holds - this
-# consumer owns no sampler, so nothing an arm resolves outlives its
-# dyn.unload.
-compileHandshakeConsumer <- function(label, extraFlags) {
-  dir <- tempfile(paste0("capi-", label))
-  dir.create(dir)
-  file.copy(consumerSource, file.path(dir, paste0(label, ".c")))
+# header. Five arms: (a) a wrong hash ALONE now passes silently - the half
+# proving the default gate does not look at it; (b) the same wrong hash plus
+# the opt-in macro raises the ABI mismatch; (c) and (d) a wrong major or minor
+# raise the version mismatch regardless of the opt-in; (e) the opt-in macro
+# alone, hash untouched, loads and calls clean - the configuration both
+# consumers ship. Each arm is its own translation unit of capi/handshake.h,
+# with its own macros, symbol names and static handshake state; one library
+# holds all five, so they compile once. Arm (a) probes through its version
+# accessors: they are allocation-free stubs, so the handshake still runs on
+# their first resolution without touching a sampler. The other arms read the
+# handle spec already holds - no arm owns a sampler, so nothing an arm
+# resolves outlives the dyn.unload.
+handshakeArms <- list(
+  hash_alone = "#define DBARTS_C_API_HASH 0x0123456789abcdefULL",
+  hash_exact = c(
+    "#define DBARTS_C_API_HASH 0x0123456789abcdefULL",
+    "#define DBARTS_REQUIRE_EXACT_ABI"
+  ),
+  major = "#define DBARTS_C_API_MAJOR 99",
+  minor = "#define DBARTS_C_API_MINOR 99",
+  exact = "#define DBARTS_REQUIRE_EXACT_ABI"
+)
+handshakeDir <- tempfile("capi-handshake")
+dir.create(handshakeDir)
+file.copy(
+  system.file("tinytest", "capi", "handshake.h", package = "dbarts"),
+  file.path(handshakeDir, "handshake.h")
+)
+handshakeSources <- paste0("handshake_", names(handshakeArms), ".c")
+for (i in seq_along(handshakeArms)) {
   writeLines(
-    sprintf('PKG_CPPFLAGS = -I"%s" %s', includeDir, extraFlags),
-    file.path(dir, "Makevars")
+    c(
+      handshakeArms[[i]],
+      paste("#define HANDSHAKE_ARM", names(handshakeArms)[i]),
+      '#include "handshake.h"'
+    ),
+    file.path(handshakeDir, handshakeSources[i])
   )
-  compileCapiSource(
-    dir,
-    paste0(label, ".c"),
-    paste0("the ", label, " C API consumer")
-  )
+}
+writeLines(
+  sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
+  file.path(handshakeDir, "Makevars")
+)
+handshakeLib <- compileCapiSource(
+  handshakeDir,
+  handshakeSources,
+  "the handshake C API consumers"
+)
+handshakeDll <- dyn.load(handshakeLib)
+ARM <- function(name, ...) {
+  .Call(getNativeSymbolInfo(name, handshakeDll), ...)
 }
 
-libWrongHashAlone <- compileHandshakeConsumer(
-  "stale-hash-alone",
-  "-DDBARTS_C_API_HASH=0x0123456789abcdefULL"
-)
-if (!is.null(libWrongHashAlone)) {
-  dllWrongHashAlone <- dyn.load(libWrongHashAlone)
-  versionsWrongHashAlone <- .Call(
-    getNativeSymbolInfo("capi_versions", dllWrongHashAlone)
-  )
-  expect_equal(versionsWrongHashAlone, c(1L, 0L))
-  dyn.unload(libWrongHashAlone)
-}
+expect_equal(ARM("versions_hash_alone"), c(1L, 0L))
+expect_error(ARM("rows_hash_exact", ptr1), "dbarts C ABI mismatch")
+expect_error(ARM("rows_major", ptr1), "dbarts C API version mismatch")
+expect_error(ARM("rows_minor", ptr1), "dbarts C API version mismatch")
+expect_equal(ARM("rows_exact", ptr1), n)
 
-libWrongHashExact <- compileHandshakeConsumer(
-  "stale-hash-exact",
-  "-DDBARTS_C_API_HASH=0x0123456789abcdefULL -DDBARTS_REQUIRE_EXACT_ABI"
-)
-if (!is.null(libWrongHashExact)) {
-  dllWrongHashExact <- dyn.load(libWrongHashExact)
-  expect_error(
-    .Call(getNativeSymbolInfo("capi_dims", dllWrongHashExact), ptr1),
-    "dbarts C ABI mismatch"
-  )
-  dyn.unload(libWrongHashExact)
-}
-
-libWrongMajor <- compileHandshakeConsumer(
-  "stale-major",
-  "-DDBARTS_C_API_MAJOR=99"
-)
-if (!is.null(libWrongMajor)) {
-  dllWrongMajor <- dyn.load(libWrongMajor)
-  expect_error(
-    .Call(getNativeSymbolInfo("capi_dims", dllWrongMajor), ptr1),
-    "dbarts C API version mismatch"
-  )
-  dyn.unload(libWrongMajor)
-}
-
-libWrongMinor <- compileHandshakeConsumer(
-  "stale-minor",
-  "-DDBARTS_C_API_MINOR=99"
-)
-if (!is.null(libWrongMinor)) {
-  dllWrongMinor <- dyn.load(libWrongMinor)
-  expect_error(
-    .Call(getNativeSymbolInfo("capi_dims", dllWrongMinor), ptr1),
-    "dbarts C API version mismatch"
-  )
-  dyn.unload(libWrongMinor)
-}
-
-libCorrectExact <- compileHandshakeConsumer(
-  "correct-exact",
-  "-DDBARTS_REQUIRE_EXACT_ABI"
-)
-if (!is.null(libCorrectExact)) {
-  dllCorrectExact <- dyn.load(libCorrectExact)
-  dimsCorrectExact <-
-    .Call(getNativeSymbolInfo("capi_dims", dllCorrectExact), ptr1)
-  expect_equal(dimsCorrectExact[1L], n)
-  dyn.unload(libCorrectExact)
-}
+dyn.unload(handshakeLib)
+rm(handshakeDll)
 
 # the flat conduits refuse a non-finite value, as creation does, and the
 # sampler runs on unharmed
