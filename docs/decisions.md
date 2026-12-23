@@ -5564,6 +5564,20 @@ Calls that change what a user gets:
 10. [Coordinator, on the review] The rows of a one-column data frame of an offset without the treatment, chosen by the treatment, stop where main fit them right: `unlist(data.frame(a = o)[z >= 0, ])`, `subset(data.frame(a = o), z < 2)[rows, ]`, `transform(...)[rows, ]`. They are plain vectors, as `o[z >= 0]` is, which stops on main.
 Record: bartCause R/offset.R, R/bcf.R and their help, inst/tinytest; board bartc-offset-rule-design for the forms still silent. Marked: agent's call, not yet read by the maintainer. [dec-A656]
 
+**One sampler class behind the interface, and ten small interfaces for what only some samplers do: the calls made building it**
+Builds dec-B763 as docs/plans/sampler-core-and-family-records.md has it (SC2 and SC3).
+No call here changes what a user of the package gets; all are internal, and no draw moves:
+1. [Builder] The functions that create samplers have a header of their own (factory.hpp), since they build what sampler.hpp defines. The alternative was to move the interface instead and leave them in facade.hpp, which every other file names for the interface.
+2. [Builder] The ten interfaces are in a header of their own (capabilities.hpp), and the sampler class inherits them privately, so that only `capabilities()` gives one out. The alternative was public inheritance, by which a cast reaches an interface the sampler does not have.
+3. [Builder] `capabilities()` is two functions, one of them for a sampler that may only be read, whose answer holds only the reads; one template makes both answers. The alternatives were two structs written out, or one function that drops the const.
+4. [Builder] An amplitude coupling is present where there are amplitudes. The coupling's two other flags, for weights per forest and for reports per forest, are true in the same places, which a test holds. The alternative was to keep either flag beside the interface.
+5. [Builder] A chain drops a sigma written to a response with no residual scale, as it did under a variance forest only. Every caller refuses such a write first. The alternative was to leave the write in the engine unguarded and to test that one interface by another rule than the other nine.
+6. [Builder] The C API's function that reads the latents answers 0 by the response's record, where it asked for the pointer. The alternative was the pointer; the two agree, which a test holds.
+7. [Builder] Three spellings that only the C++ tests called are gone: the dense one of `predictVariance` and the short ones of `savedTreeSlopes` and `savedTreeMasks`. The alternative was to keep them, tested.
+8. [Builder] The rows of the deleted test_facade.cpp that checked the engine, and not the forwarding, moved to test_sampler.cpp; the plan's landing note lists each row and where it is checked now. The alternative was to rewrite the table for the ten interfaces.
+9. [Builder] test-capi.R sets sigma on a sampler with a variance forest, which nothing in it did. The alternative was the R method's refusal alone, which the C function does not share.
+Record: src/bartcore/capabilities.hpp, factory.hpp, facade.hpp, sampler.hpp, chain.hpp; src/bridge_core.cpp, sampler_build.cpp, R_interface_bartcore.cpp, C_interface.cpp; tests/cpp/test_capabilities.cpp, test_sampler.cpp; scratch/sampler-core/. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B763], [dec-B1006], [dec-A654]. [dec-A659]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**

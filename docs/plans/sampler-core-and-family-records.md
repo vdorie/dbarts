@@ -1,9 +1,9 @@
 # sampler-core-and-family-records: one constant record per kind of response, and a sampler interface of a core plus a queried capability object
 
 Status: PLANNED 2026-11-10; refreshed 2026-12-22 on main b9b4c0b54 for dec-B1006, which puts both parts before the
-C header's creation stage and before 1.0-0. SC1 is built and not merged
-([Landing note: SC1](#landing-note-sc1)); SC2 is built on its branch
-([Landing note: SC2](#landing-note-sc2)); SC3 is not built. Board items family-fact-records (dec-B767) and
+C header's creation stage and before 1.0-0. SC1 is on main ([Landing note: SC1](#landing-note-sc1)); SC2 and SC3 are
+built on one branch, not merged ([Landing note: SC2](#landing-note-sc2), [Landing note: SC3](#landing-note-sc3)). Board
+items family-fact-records (dec-B767) and
 sampler-core-and-capabilities (dec-B763). The first version's SC0, a fix of aft's leaf rows, is gone: main has it
 ([SC0 is on main](#sc0-is-on-main)). Where each slice stands among the engine rework's and the header's:
 [Order](engine-abstractions.md#order) in engine-abstractions.md.
@@ -759,6 +759,32 @@ now ("moved" marks a test written into test_sampler.cpp from the row):
 | a response's global blocks, censoring, the mask | setResidualDf, setNegativeBinomialShape, shapeParameter, setSurvivalStatus, setActiveRows, setLeafLengthscales, currentVarianceFits | test_sampler.cpp, test_state.cpp, test_marks.cpp, test_model.cpp |
 | the tallies | gpFallbackTally, slowCountTally, kDivergence | test-engine-constants.R, test_monotone.cpp, test_sweep_check.cpp |
 | a call refused off its shape | setSigma and the setters above | each setter's own test; every one of the ten facets in SC3's test_capabilities.cpp |
+
+## Landing note: SC3
+
+Built 2026-12-23 on SC2's branch; the calls made are dec-A659. No draw, message or default moves and dbarts.h is
+untouched. The ten facets and [`SamplerCapabilities`](../../src/bartcore/capabilities.hpp) are in a header of their own.
+[`SamplerBase`](../../src/bartcore/facade.hpp) holds 74 functions, as counted ahead, and 75 virtuals, `capabilities()`
+being two: a sampler's own, and a const one's, whose pointers are to const.
+
+- `Sampler` inherits the facets privately, so nothing outside turns a sampler into a facet but `capabilities()`.
+- `supportsForestWeights` and `forestReportingIsDefined` are true exactly where there are amplitudes, on every fixture,
+  so the coupling's facet answers both.
+- [`setSigma`](../../src/bartcore/chain.hpp) of a chain drops the write where the kind has no residual scale, as it did
+  under a variance forest only. Every caller refuses first, so nothing reached it; the rule that a facet is present
+  exactly where the engine's own function takes the call would not have held without it.
+- `dbarts_sampler_getLatents` answers 0 from the row's `latent`, which test_response_facts.cpp holds to the response.
+- [`testFamilies`](../../tests/cpp/test_capabilities.cpp) and its two neighbors write out each fixture's facets, and
+  compare every facet with the engine's own function, by its answer and by what is then drawn.
+- test-capi.R had no `setSigma` on a sampler with a variance forest (mutant 18) and has one now.
+
+The header stage's facts read this object as built: `usesVarianceForest` is `varianceForest` present, and setSigma's and
+getSigmas' statuses are `residualScale` and `varianceForest`; `usesStudentResidual` is the row's.
+
+Run by the builder, each reverted after: mutant 13 (the linter names the line, and tests/cpp does not compile, a short
+call being ambiguous); mutant 14 (the five "short spellings" checks); 17 to 20, the amplitude facet keyed on the number
+of forests, and the chain's `setSigma` without its new condition (test_capabilities.cpp fails on each); a logistic response
+whose `setData` drops the weights (both new binomial checks of test-logistic-weight-swap.R).
 
 ## Appendix: the name tests
 
