@@ -12,7 +12,7 @@ where the engine calls into this vocabulary, see docs/architecture.md.
 
 - SIMD variants live in separate translation units compiled with per-ISA
   flags (src/misc/Makefile); the dispatched entry points are function
-  pointers (e.g. `misc_partitionRange`) installed by `misc_simd_init()` at
+  pointers (e.g. `misc_addVectorsInPlace`) installed by `misc_simd_init()` at
   library load (src/misc/simd.c, called from `R_init_dbarts`).
 - `misc_simd_setSIMDInstructionSet(i)` reinstalls pointers for a given level
   (not thread safe; benchmarking/testing use only).
@@ -24,9 +24,7 @@ where the engine calls into this vocabulary, see docs/architecture.md.
 
 - `misc_xint_t` (misc/types.h): predictor code type, fixed to `uint16_t` by
   `configure.ac`'s `AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, ...)` - there is
-  no configure switch to change it. The generalized data model moves this to
-  a per-column property (u8/u16); kernels gain width-suffixed variants
-  selected through the same tables.
+  no configure switch to change it. No kernel takes it.
 - `misc_size_t` (misc/stddef.h): `size_t`; lengths and counts.
 - `misc_index_t` (misc/stddef.h): `uint32_t`; the per-observation gather
   index every indexed kernel takes, narrowed from `size_t` to halve the hot
@@ -34,45 +32,25 @@ where the engine calls into this vocabulary, see docs/architecture.md.
 
 ## Current vocabulary
 
-### Partition (misc/partition.h, src/misc/partition_body.c)
+### Partition (engine-side, src/bartcore/rowtest.hpp)
 
-    size_t misc_partitionRange  (const misc_xint_t* x, misc_xint_t cut,
-                                 misc_index_t* indices, size_t length);
-    size_t misc_partitionIndices(const misc_xint_t* x, misc_xint_t cut,
-                                 misc_index_t* indices, size_t length);
+Not a misc.a kernel. A row test is an object that says which side of a split a
+row goes to, one a kind of rule over either storage of a column's codes
+([`RowTests`](../../src/bartcore/rowtest.hpp) lists them), and one loop,
+compiled for each, moves the rows
+([`partitionRows`](../../src/bartcore/rowtest.hpp)).
+[`Tree::withRowTest`](../../src/bartcore/tree.hpp) picks the test of a rule.
 
-Contract:
-
-- Left = `code <= cut`, right = `code > cut` (matches `Rule::goesRight`).
-- Returns the number of observations on the left; on exit
-  `indices[0 .. left)` are left observations, the rest right.
-- `Range`: `x` points at a contiguous segment of `length` codes; `indices`
-  is output only, filled with a permutation of `0 .. length-1` (root-node
-  case, or any contiguously stored node).
-- `Indices`: `indices` is an existing arbitrary index set into the full
-  column `x`; permuted in place.
-- **Unstable**: two-pointer swap; relative order is not preserved. The one
-  candidate consumer of a stable variant (sparse columns) was prototyped
-  and rejected in favor of a rank-bitmap layout that keeps this contract
-  (docs/design/sparse-columns.md).
-- Codes may carry the reserved NA sentinel, which this compare orders
-  right; a rule sending missing LEFT takes the engine-side arm instead.
-- ISA variants: C, SSE2, SSE4.1, AVX2, NEON.
-
-Sparse sibling (landed 2026-07-04, docs/design/sparse-columns.md):
-
-    size_t misc_partitionIndicesSparse(const uint64_t* bits,
-                                       const uint32_t* wordRanks,
-                                       const misc_xint_t* nzCodes,
-                                       misc_xint_t zeroCode, misc_xint_t cut,
-                                       misc_index_t* indices, size_t length);
-
-Same contract as misc_partitionIndices over the rank-bitmap column layout:
-code(i) is zeroCode when bit i is clear, else nzCodes[rank(i)] with rank(i)
-= wordRanks[i / 64] + popcount of the word's lower bits. Scalar only and a
-plain function (no dispatch pointer until a SIMD variant justifies one);
-missing-value columns use an engine-side MIA sibling instead, matching the
-dense split.
+- Returns the number of rows on the left; on exit `rows[0 .. left)` are left
+  rows, the rest right. The rows are any index set, permuted in place.
+- **Unstable**: the k-th misplaced row from the left changes places with the
+  k-th from the right. The one candidate consumer of a stable variant (sparse
+  columns) was prototyped and rejected in favor of a rank-bitmap layout that
+  keeps this contract (docs/design/sparse-columns.md). The pairing is part of
+  the draws, since a leaf is summed in the order its rows lie in.
+- A dense column is read a block at a time, its misplaced rows noted without a
+  branch; a rank-stored one takes the plain two-pointer loop. Portable C++, with
+  no instruction-set variant.
 
 Flat-descent sibling (engine-side, src/bartcore/tree.hpp): the saved-tree
 replay partitions rows over a flattened node rather than a store column, so
@@ -144,26 +122,17 @@ R's `dt`, which reaches `lgamma`.
 Each lands with a scalar reference implementation first (same table slot),
 SIMD specializations only when profiling justifies them.
 
-1. **Width variants**: partition and (where profitable) scan kernels for u8
-   codes alongside u16; table index becomes (rule kind, width).
-2. **Categorical membership partition**: LANDED, but not as a misc.a kernel -
-   categorical membership landed engine-side as
-   Tree::partitionIndicesScalar in src/bartcore/tree.hpp, one template over
-   a storage tag (a dense `const xint_t*` column or SparseColumnData::at)
-   and a rule tag (an inline mask for <= 63 levels, a pooled mask above
-   that, or the missing-aware ordinal compare), the rule payload being its
-   third parameter. The sparse arms are the sibling
-   docs/plans/archive/data-ownership-5-sparse.md asked for.
-   partitionChildren instantiates the arm for the column's storage tier and
-   the rule's kind, scalar throughout - no table-lookup/shuffle SIMD variant
-   was built.
-3. **NA-aware variants**: LANDED 2026-07-04, but not as a misc.a kernel -
-   the reserved code sorts right under the plain compare; a rule sending
-   missing left takes Tree::partitionIndicesScalar's missingAware arm
-   (src/bartcore/tree.hpp). See docs/design/mia-missingness.md.
-4. **Sparse partition**: LANDED 2026-07-04 as misc_partitionIndicesSparse
-   (see the partition section above); a streaming range variant for
-   root-sized segments remains headroom.
+1. **Width variants**: scan kernels for u8 codes alongside u16, where
+   profitable; a u8 partition is another codes object under the row tests.
+2. **Categorical membership partition**: LANDED engine-side, as the row tests
+   [`InCategories`](../../src/bartcore/rowtest.hpp) and
+   [`InPooledCategories`](../../src/bartcore/rowtest.hpp).
+3. **NA-aware variants**: LANDED engine-side: a missing row goes right under
+   the plain test and left under
+   [`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp). See
+   docs/design/mia-missingness.md.
+4. **Sparse partition**: LANDED engine-side: each row test over
+   [`RankedCodes`](../../src/bartcore/rowtest.hpp).
 5. **Cut-scan histogram**: LANDED 2026-07-10, but not as a misc.a kernel -
    the cut-scan is header-only in bartcore (src/bartcore/scan.hpp
    `scanOrdinalCuts` + src/bartcore/grow.hpp `growTreeFromRoot`), leaf-model
@@ -178,7 +147,7 @@ SIMD specializations only when profiling justifies them.
 - Index arrays are `misc_index_t`; kernels never reorder anything but their
   own `indices` argument.
 - Reduction order may differ between thread counts. The only dispatched
-  kernels are permutations and elementwise passes, and no draw-path
+  kernels are elementwise passes, and no draw-path
   reduction is dispatched, so a fit is BITWISE identical across the
   instruction sets one host dispatches over (inst/tinytest/test-simd.R
   gates it) wherever multiply-adds fuse within one expression or not at

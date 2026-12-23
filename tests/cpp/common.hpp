@@ -22,24 +22,12 @@
 #include <string>
 #include <vector>
 
-#include <misc/partition.h>
 #include <misc/simd.h>
 #include <external/random.h>
 
 #include "engine.hpp"
 
 using namespace bartcore;
-
-// A bare-Tree probe feeds its index_t buffer straight into the misc.a partition
-// kernels, which take misc_index_t*. If the two widths ever diverge, a probe
-// that declares its indices as the wider type silently mis-strides the array
-// and returns garbage (observed once with a size_t index buffer on small n).
-// Guard the invariant here. Related gotcha for any new bare-kernel probe: call
-// misc_simd_init() first (main.cpp does at startup) - misc_partition* are null
-// function pointers until then.
-static_assert(sizeof(index_t) == sizeof(misc_index_t),
-              "tests/cpp index buffers feed the misc.a kernels; index_t and "
-              "misc_index_t must be the same width");
 
 // A storage-aware snapshot of a store's training codes: codeAt over every
 // cell, laid out column-major over ALL numPredictors columns, which is what

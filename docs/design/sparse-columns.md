@@ -18,7 +18,7 @@ so sparsity's win is memory first and speed only incidentally.
 
 ## Candidates
 
-- **dense** (baseline): n u16 codes, misc_partitionIndices, NEON.
+- **dense** (baseline): n u16 codes, and at the time a NEON kernel.
 - **rank**: bitmap of nonzero rows (1 bit/row), cumulative popcount per
   64-row word (0.5 bit/row), packed nonzero codes (2 bytes/nonzero).
   code(i) = bit clear ? zero code : nzCodes[rank(i)], rank in O(1) from
@@ -81,8 +81,8 @@ real); CSC 6f bytes.
   kind; the partition dispatch in Tree::partitionChildren and the code
   accessors (findBottomNodeForRow/ForObservation, quantize paths) branch
   per column exactly as ordinal/categorical/pooled already do. Kernel
-  vocabulary gains misc_partitionIndicesSparse over the rank layout with
-  a scalar reference first (kernel-vocabulary.md conventions).
+  vocabulary gains a partition over the rank layout, a scalar reference
+  first (kernel-vocabulary.md conventions).
 - Cuts are computed over the full value distribution, zeros included;
   the zero code is codeFor(0.0) at build. Missing values compose as
   explicit stored entries carrying the reserved NA code, so MIA needs
@@ -139,18 +139,13 @@ and set hasMissing: MIA composes with no new machinery.
 
 ### Kernels and engine dispatch
 
-misc_partitionIndicesSparse joins the vocabulary as a dispatched pointer
-with the scalar reference installed at every ISA level (kernel-
-vocabulary.md planned addition 4): the two-pointer partition over
-(bits, wordRanks, nzCodes, zeroCode), O(1) rank access per element. The
-engine uses it for every sparse ordinal partition including the root -
-misc_partitionRange assumes identity index content, which holds only on
-the dense path - so a streaming range variant remains headroom. Columns
-with missing values take the missing-aware arm of the engine-side
-Tree::partitionIndicesScalar, over the rank accessor rather than a dense
-column. Tree descent (findBottomNodeForObservation) and state-restore
-partition checks (setPartitionsFromOrderedIndices) go through a
-storage-aware codeAt(j, i). Test codes stayed dense and x.test a dense
+A rank-stored column's codes are read by [`RankedCodes`](../../src/bartcore/rowtest.hpp),
+O(1) rank access per element, under the same row tests a dense column takes,
+missing values included, and [`partitionRows`](../../src/bartcore/rowtest.hpp) moves its
+rows by the plain two-pointer loop. The root is split in place, over the order
+the last partition left; only a dense column starts from the identity. Tree
+descent (findBottomNodeForObservation) and state-restore partition checks
+(setPartitionsFromOrderedIndices) go through a storage-aware codeAt(j, i). Test codes stayed dense and x.test a dense
 matrix in v1: quantization only reads cut points.
 
 Views densify (the sketch's recommendation): buildFromParent gathers
@@ -199,7 +194,7 @@ is the response sd, signaled as `dbartsSigmaFallback` and never warned.
 
 ### Stages and gates
 
-1. Kernel: misc_partitionIndicesSparse + simd.c registration +
+1. Kernel: the partition over the rank layout +
    kernel-vocabulary.md; correctness vs the dense kernel in tests/cpp.
 2. Engine: ColumnStore storage dispatch, buildFromCsc, cut/quantize
    variants, tree.hpp dispatch, view densification; component tests
@@ -217,10 +212,9 @@ baseline on every metric.
 
 Landed per the plan; deltas and specifics:
 
-- misc_partitionIndicesSparse lives in src/misc/partition.c as a plain
-  exported function (no dispatch pointer until a SIMD variant exists),
-  mirroring the scalar two-pointer body exactly. MIA columns take the
-  engine-side missing-aware arm of Tree::partitionIndicesScalar (tree.hpp).
+- The partition landed as a plain C function in src/misc, mirroring the scalar
+  two-pointer body exactly; it has since become the row tests over
+  RankedCodes (rowtest.hpp).
 - ColumnStore: codeOffsets indexes the single packed codes vector
   (j * n for dense builds, packed among densified columns for CSC
   builds); rank columns live in SparseColumnData slots keyed by
@@ -256,8 +250,8 @@ Landed per the plan; deltas and specifics:
   Rf_getAttrib without touching the Matrix namespace.
 - xbart/data-handle: bartcore_createDataHandle builds the parent store
   from CSC and fold views densify through codeAt - no other change.
-- Component tests: testSparseKernel (dense-reference partition at
-  boundary cuts), testSparseColumnStore (bitwise cuts/codes vs the
+- Component tests: the partition against a dense reference (now
+  tests/cpp/test_rowtest.cpp's), testSparseColumnStore (bitwise cuts/codes vs the
   dense builder, tier split, view densification), testSparseEndToEnd
   (densified-tier bitwise match; rank-tier signal recovery with MIA,
   sigma 0.295 vs truth 0.3), testSparseStateRoundTrip (bitwise

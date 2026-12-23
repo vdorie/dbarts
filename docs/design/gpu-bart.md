@@ -25,7 +25,7 @@ loop). Three properties make this look wrong for a GPU:
   conditional dependence is the whole point of the Gibbs construction. At
   defaults that is ~200 strictly ordered steps per sweep.
 - Per-tree work is O(n) but shallow-parallel. Each tree's cost is a partition
-  of the node's rows (misc_partitionIndices, a two-pointer swap) and a per-leaf
+  of the node's rows (partitionRows, a two-pointer swap) and a per-leaf
   reduction for the sufficient statistic (misc/moments.c: sum w, sum wz,
   sum wz^2). The reductions are over leaf-sized index sets that shrink fast as
   the tree descends, so the exploitable width collapses near the leaves.

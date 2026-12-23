@@ -11,14 +11,8 @@ OR,false,false = false
 have.sse2.test, = false
 have.sse2 = $(BOOL,$(have.sse2.test,$(SSE2_FLAG)))
 
-have.sse4.1.test, = false
-have.sse4.1 = $(BOOL,$(have.sse4.1.test,$(SSE4_1_FLAG)))
-
 have.avx.test, = false
 have.avx = $(BOOL,$(have.avx.test,$(AVX_FLAG)))
-
-have.avx2.test, = false
-have.avx2 = $(BOOL,$(have.avx2.test,$(AVX2_FLAG)))
 
 have.neon.test, = false
 have.neon = $(BOOL,$(have.neon.test,$(NEON_FLAG)))
@@ -27,31 +21,23 @@ INCLUDE_DIR=../include
 
 PKG_CPPFLAGS=-I$(INCLUDE_DIR) $(PTHREAD_CPPFLAGS)
 
-simd.source.sse2.true = linearAlgebra_sse2.c moments_sse2.c partition_sse2.c
+simd.source.sse2.true = linearAlgebra_sse2.c moments_sse2.c
 simd.source.sse2.false =
 simd.source.sse2 = $(simd.source.sse2.$(have.sse2))
 
-simd.source.sse4.1.true = partition_sse4_1.c
-simd.source.sse4.1.false =
-simd.source.sse4.1 = $(simd.source.sse2) $(simd.source.sse4.1.$(have.sse4.1))
-
 simd.source.avx.true = linearAlgebra_avx.c
 simd.source.avx.false =
-simd.source.avx = $(simd.source.sse4.1) $(simd.source.avx.$(have.avx))
+simd.source.avx = $(simd.source.sse2) $(simd.source.avx.$(have.avx))
 
-simd.source.avx2.true = partition_avx2.c
-simd.source.avx2.false = 
-simd.source.avx2 = $(simd.source.avx) $(simd.source.avx2.$(have.avx2))
-
-simd.source.neon.true = linearAlgebra_neon.c partition_neon.c
+simd.source.neon.true = linearAlgebra_neon.c
 simd.source.neon.false = 
 simd.source.neon = $(simd.source.neon.$(have.neon))
 
-simd.sources = $(simd.source.avx2) $(simd.source.neon)
+simd.sources = $(simd.source.avx) $(simd.source.neon)
 simd.objects = $(simd.sources:.c=.o)
 
-LOCAL_SOURCES=linearAlgebra.c logGamma.c moments.c partition.c simd.c thread.c $(simd.sources)
-LOCAL_OBJECTS=linearAlgebra.o logGamma.o moments.o partition.o simd.o thread.o $(simd.objects)
+LOCAL_SOURCES=linearAlgebra.c logGamma.c moments.c simd.c thread.c $(simd.sources)
+LOCAL_OBJECTS=linearAlgebra.o logGamma.o moments.o simd.o thread.o $(simd.objects)
 
 all : library
 
@@ -73,7 +59,6 @@ rebuild : clean all
 $(INCLUDE_DIR)/misc/alloca.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/intrinsic.h :
 $(INCLUDE_DIR)/misc/linearAlgebra.h : $(INCLUDE_DIR)/misc/stddef.h
-$(INCLUDE_DIR)/misc/partition.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/simd.h :
 $(INCLUDE_DIR)/misc/stats.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/stddef.h :
@@ -116,42 +101,8 @@ compile.moments_sse2 = $(moments_sse2.$(have.sse2))
 moments_sse2.o : moments_sse2.c $(INCLUDE_DIR)/misc/stats.h
 	$(compile.moments_sse2)
 
-partition.o : partition.c $(INCLUDE_DIR)/misc/partition.h partition_body.c
-	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-
-partition_sse2.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(SSE2_FLAG) -c $< -o $@
-partition_sse2.false = touch $@
-compile.partition_sse2 = $(partition_sse2.$(have.sse2))
-
-partition_sse2.o : partition_sse2.c $(INCLUDE_DIR)/misc/partition.h partition_body.c
-	$(compile.partition_sse2)
-
-partition_sse4.1.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(SSE4_1_FLAG) -c $< -o $@
-partition_sse4.1.false = touch $@
-compile.partition_sse4.1 = $(partition_sse4.1.$(have.sse4.1))
-
-partition_sse4_1.o : partition_sse4_1.c $(INCLUDE_DIR)/misc/partition.h partition_body.c
-	$(compile.partition_sse4.1)
-
-partition_avx2.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(AVX2_FLAG) -c $< -o $@
-partition_avx2.false = touch $@
-compile.partition_avx2 = $(partition_avx2.$(have.avx2))
-
-partition_avx2.o : partition_avx2.c $(INCLUDE_DIR)/misc/partition.h partition_body.c
-	$(compile.partition_avx2)
-
-partition_neon.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-partition_neon.false = touch $@
-compile.partition_neon = $(partition_neon.$(have.neon))
-
-partition_neon.o : partition_neon.c $(INCLUDE_DIR)/misc/partition.h partition_body.c
-	$(compile.partition_neon)
-
 simd.o : simd.c $(INCLUDE_DIR)/misc/simd.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
 
 thread.o : thread.c $(INCLUDE_DIR)/misc/thread.h pthread.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-
-partition_body.c : 
-

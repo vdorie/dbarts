@@ -9,14 +9,14 @@ MISC_LIB := ../../src/misc.a
 
 all: bench
 
-bench: bench.c partition_u8.c partition_u8.h $(MISC_LIB)
-	$(CC) $(OPT) $(CPPFLAGS) -o $@ bench.c partition_u8.c $(MISC_LIB) -lpthread -lm
+bench: bench.c $(MISC_LIB)
+	$(CC) $(OPT) $(CPPFLAGS) -o $@ bench.c $(MISC_LIB) -lpthread -lm
 
-grow_from_root: grow_from_root.cpp ../../src/bartcore/rowpass.hpp $(MISC_LIB)
-	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ grow_from_root.cpp $(MISC_LIB) -lpthread -lm
+grow_from_root: grow_from_root.cpp $(wildcard ../../src/bartcore/*.hpp)
+	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ grow_from_root.cpp -lpthread -lm
 
-sparse: sparse.c $(MISC_LIB)
-	$(CC) $(OPT) $(CPPFLAGS) -o $@ sparse.c $(MISC_LIB) -lpthread -lm
+sparse: sparse.c
+	$(CC) $(OPT) $(CPPFLAGS) -o $@ sparse.c
 
 monotone_count: monotone_count.cpp
 	$(CXX) $(OPT) -std=c++17 -o $@ monotone_count.cpp
