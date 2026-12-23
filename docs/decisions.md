@@ -5598,6 +5598,18 @@ Builds slice L1 of docs/plans/engine-abstractions.md, ruled in by dec-B1004. A l
 5. [Planner] The charge a one-row step makes to the poll stays at 512 unit draws, though a unit now takes 0.05 to 0.13 us in place of 0.17, so 512 of them are now nearer 40 us than 90, against the step's 40 to 120. The alternative was a new charge, which slice L3 can set when it times the step's table again.
 Record: src/external/random.c, src/external/polyaGammaTail.h; tests/cpp/test_pgunit.cpp; scratch/latent-loops-audit/synthesis/build-1.md; scratch/latent-loops-audit/referee/report.md; scratch/latent-l1/. Marked: agent's call, not yet read by the maintainer. See also: [dec-B1004]. [dec-A660]
 
+**One replay of the trees: the calls made building it**
+Builds S4 of the engine plan under its calls C20, C29 and C33 (dec-A630). No draw, fit or prediction moves. What a user sees is dec-B985's: `$predict` on a sampler with a variance forest and no kept trees returns the means and the variances, where it returned the means alone.
+1. [Agent] That value is a list with `mean` and `variance`, as with kept trees, so code that read the bare means from such a sampler reads `$mean` now. No released version has variance forests. The alternative, the variances as an attribute of the means, would give one method two shapes.
+2. [Agent] Rows go down a tree 4,096 at a time, whose row numbers fit a processor's first cache. The alternative was all the rows at once, which takes 4 bytes of scratch a row for each thread. Neither is timed yet; the x86 and arm64 timings are owed.
+3. [Agent] The buffer of one tree's test fits goes now, since every tree adds its fits straight into the forest's; the help's memory figure falls from 16 to 8 bytes a test row a chain with it. The alternative was to leave both to the next slice.
+4. [Agent] Flattened trees have two tests of a set of categories, one for a set of one word and one for a wider one, where the plan has one test for both. The narrow one keeps its single shift, and each keeps today's answer for a code beyond the set. The alternative was the plan's one, which tests the width of the set at every row.
+5. [Agent] A sparse column of numbers is a third kind of cell beside doubles and codes, looked up once a node. The alternative was to ask at every row whether the column is dense.
+6. [Agent] The two interfaces for the fits of each forest and for the variances stay as they were, and forward to the one function that predicts. The alternative was one entry that takes what is wanted as an argument, which a caller could ask of a sampler that has none.
+7. [Agent] Counting new rows in the nodes of kept trees, for `$getTrees`, uses the same routing, which changes one function of the bridge that does not predict. The alternative was to keep the old loop for it alone.
+8. [Agent] The prior predictive of a variance forest reads means and variances from one prediction, and no longer sets test rows on its private copy. The alternative was to go on reading them from the test rows.
+Record: docs/plans/engine-abstractions.md; src/bartcore/rowtest.hpp, tree.hpp, chain.hpp, sampler.hpp; tests/cpp/test_rowtest.cpp, test_tree.cpp; inst/tinytest/test-predict-variance-current.R; scratch/one-replay/. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B985], [dec-A630], [dec-A658], [dec-A659]. [dec-A663]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
