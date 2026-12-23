@@ -6,7 +6,7 @@
 #            new run on the same data. No seed depends on an arm's name.
 #   long     run at 1, 2, 4, 8 and 16 times the length, each a fit and a row of
 #            its own, on the first 10 repetitions of longProblems
-#   against  the arm it is read against
+#   against  the arm it is read against, or the arms
 #   kinds    the kinds of problem it is for
 arm <- function(
   fit = "fitDbarts",
@@ -34,12 +34,12 @@ arms <- list(
   # the shipped chains: 4 in bart(), 10 in bartc()
   chains10 = arm(
     args = list(n.chains = 10L),
-    against = "trees200",
+    against = c("trees200", "default"),
     kinds = c("known", "real")
   ),
   chains25 = arm(
     args = list(n.chains = 25L),
-    against = "trees200",
+    against = c("trees200", "default"),
     kinds = "effects"
   ),
   default.long = arm(long = TRUE),
