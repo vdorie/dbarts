@@ -17,6 +17,7 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 
+#include <rc/bounds.h>
 #include <rc/util.h>
 
 #include <misc/simd.h>
@@ -239,6 +240,35 @@ static SEXP normalCdf(SEXP xExpr, SEXP lowerTailExpr, SEXP logPExpr) {
   return result;
 }
 
+/// Checks x, an integer or double vector, against a bound of rc/bounds.h, for
+/// the test of each: the bound's name there without its prefix, and its limit,
+/// on the values or, where ofLength, on their number. An error where x fails
+/// it, and NULL otherwise.
+static SEXP assertBound(SEXP xExpr, SEXP boundExpr, SEXP limitExpr,
+                        SEXP ofLengthExpr) {
+  static const struct {
+    const char* name;
+    int bound;
+  } bounds[] = {{"GT", RC_GT},   {"LT", RC_LT}, {"GEQ", RC_GEQ},
+                {"LEQ", RC_LEQ}, {"EQ", RC_EQ}, {"NE", RC_NE}};
+  const char* name = CHAR(STRING_ELT(boundExpr, 0));
+  const bool isInteger = Rf_isInteger(xExpr);
+  auto check = isInteger ? rc_assertIntConstraints : rc_assertDoubleConstraints;
+  for (const auto& entry : bounds) {
+    if (std::strcmp(name, entry.name) != 0) continue;
+    if (Rf_asLogical(ofLengthExpr) == TRUE)
+      check(xExpr, "x", RC_LENGTH | entry.bound,
+            rc_asRLength(Rf_asInteger(limitExpr)), RC_NA | RC_YES, RC_END);
+    else if (isInteger)
+      check(xExpr, "x", RC_VALUE | entry.bound, Rf_asInteger(limitExpr),
+            RC_END);
+    else
+      check(xExpr, "x", RC_VALUE | entry.bound, Rf_asReal(limitExpr), RC_END);
+    return R_NilValue;
+  }
+  Rf_error("assertBound: unknown bound '%s'", name);
+}
+
 static SEXP getMaxSIMDInstructionSet() {
   misc_simd_instructionSet result = misc_simd_getMaxSIMDInstructionSet();
 
@@ -457,6 +487,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_buildInfo", buildInfo, 0),
   DEF_FUNC("dbarts_mathLibrary", mathLibrary, 3),
   DEF_FUNC("dbarts_normalCdf", normalCdf, 3),
+  DEF_FUNC("dbarts_assertBound", assertBound, 4),
 
   {NULL, NULL, 0}
 };
