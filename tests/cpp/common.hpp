@@ -602,6 +602,9 @@ void runMarksTests();
 // The row passes against loops written out in the suite; restores the shared
 // runif01 stream.
 void runRowPassTests();
+// The row tests and the loop that moves rows; restores the shared runif01
+// stream.
+void runRowTestTests();
 // Each kind of response's row of facts against its class and the factories;
 // own rngs, draws nothing from the runif01 stream.
 void runResponseFactsTests();
