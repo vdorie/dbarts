@@ -86,7 +86,8 @@ Then, last, the real data, for the default and the one arm named beforehand:
 - Arms run by different builds of dbarts, bartCause or stan4bart are compared
   under a warning. Rows of an old build are reused like any other: to run the
   default anew, drop its rows from `results/` and use an empty directory. The
-  same after a change to a problem.
+  same after a change to a problem. The same command is then taken for the first
+  one resumed and adds no line to `log.csv`: add one by hand, with the commit.
 - Commit `log.csv` and `results/` after each run, quick ones included.
 - Seconds are of processor time on one thread. Compare them within one run on
   one machine only.
