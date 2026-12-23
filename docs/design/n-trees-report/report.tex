@@ -1,0 +1,464 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{float}
+
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{3pt}
+\setlength{\bibsep}{2pt}
+\renewcommand{\arraystretch}{1.05}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+
+% Every number of the study comes from numbers.R or extra.R; an unknown name is an error.
+\makeatletter
+\newcommand{\setn}[2]{\expandafter\gdef\csname num@#1\endcsname{#2}}
+\newcommand{\n}[1]{\ifcsname num@#1\endcsname\csname num@#1\endcsname\else
+  \PackageError{report}{No number named #1}{}\fi}
+\makeatother
+\input{numbers.tex}
+\input{extra.tex}
+
+\title{How many trees should \texttt{bart()} use by default?\\ 75 against 200}
+\author{Report for the dbarts maintainer}
+\date{December 2026}
+
+\begin{document}
+\vspace{-3.5em}
+\maketitle
+\vspace{-1.5em}
+
+\begin{abstract}
+\noindent
+We compared 75 trees, planned as the default of \texttt{bart()} in the next version of dbarts, with the 200 of Chipman, George and
+McCulloch, which \texttt{bart()} has today, on \n{sets.real} public data sets and \n{sets.sim} simulated problems, by a protocol made
+public before the first fit. \textbf{Continuous outcomes:} 200 trees lowered the test error of the public sets by
+\n{cont.rmse.trees200.abs}\% on average (95\% interval \n{cont.rmse.trees200.absci}), and that of individual treatment effects in a causal inference contest by \n{acic1k.ite.abs} and
+\n{acic.ite.abs}\%, with 200 trees in both models that such an analysis fits. But of the \n{tally.sim} simulated
+problems with such an outcome 200 did better on \n{tally.sim.better} (by up to \n{band.large.gain}\%, with 100,000 rows) and worse on \n{tally.sim.worse} (by up to \n{band.small.loss}\%, mostly with few rows).
+\textbf{Yes/no outcomes:} the interval for prediction includes zero (\n{yesno.loss.trees200}\%, \n{yesno.loss.trees200.ci}), and individual effects
+were worse in the one setting we built. 200 trees take about 2.5 times the processor time. The same time spent on more chains of 75
+gave a similar estimated gain on the public sets, for twice the memory. The rule we had fixed beforehand gives 200 for continuous outcomes and leaves 75 for
+yes/no. The first rests on a judgment, that users' data resemble the public sets more than the made-up functions, and 200 trees were not shown to be a better use of the time
+than more chains. For the second, the evidence is thin either way.
+\end{abstract}
+
+\section{The question}
+
+BART fits an outcome by a sum of $m$ small regression trees. The prior keeps the mean and variance of the sum as they are when $m$ changes, by
+giving each tree's leaf values a standard deviation proportional to $1/(k\sqrt m)$ \citep{chipman2010}. What $m$ changes is how the fit is shared out, among a few trees that each say much or many that each say
+little, and the time, which grows in proportion.
+
+\textbf{What users have today.} In the version on CRAN, 0.9-34, \texttt{bart()} has 200 trees and one chain, as in \citet{chipman2010}, and the newer \texttt{bart2()} has 75 and four
+chains. In the coming 1.0-0 the name \texttt{bart()} passes to what \texttt{bart2()} was, and the old function is kept as \texttt{bartBT()}, with its
+200. The packages bartCause and stan4bart use 75 through dbarts. So 75 in 1.0-0 is no change for some and a change from 200 for whoever calls \texttt{bart(x, y)}. No study stands
+behind the 75.
+
+\section{What others do and have found}
+
+\textbf{Defaults.} \citet{chipman2010} found it ``fast and expedient'' to begin with 200 and then to check one or
+two other choices; for yes/no outcomes they call first 50 and later 200 the default. The BART
+package has 200 for continuous outcomes and 50 for others \citep{sparapani2021}. bartMachine has 50, from its authors' experience that performance ``is often
+similar'' \citep{kapelner2016}. PyMC-BART has 50; its authors advise about 50 while a model is built and about 200 for the final result, since their
+cross-validation scores improved or levelled off up to 200 \citep{quiroga2022}. bartz has 200 \citep{petrillo2024}. For treatment
+effects, \citet{hahn2020} give 200 trees to the outcome's level and 50, with a stronger prior on tree size, to the effect.
+
+\textbf{Error.} The common account is that of \citet{chipman2010}: error falls fast with more trees, levels off, and then ``very slowly''
+rises. \citet{linero2018} have found 50 or 200 enough on most data sets, and \citet{tan2024} that the best number depends on
+the data. \citet{bhandari2026} fit dbarts itself with 50 and 200 trees: of 18 simulated settings with
+1,500 or 5,000 rows, 50 did better in 12, by up to 25\%, but on Friedman's function had up to 19\% more error; on house values (20,640 rows) 200 did better, .235 for .239. They learn the number from the data instead.
+With many predictors of which few matter, 50 trees generally did better than 200 in \citet{linero2018dart}, and were
+most often chosen, together with a prior for little noise, in \citet{chipman2010}. \citet{petrillo2024} argues that the best number grows with
+rows, predictors and the ratio of signal to noise; with 1 to 11 million rows, 2,000 trees did better than 200 on five of six sets and no worse on the sixth.
+
+\textbf{Intervals and chains.} \citet{tan2024} call the effect of $m$ on coverage ``highly ambiguous'', but
+find that chains agree better with more trees. BART's chains can stick, and then give intervals that are far too
+short \citep{pratola2016}. In the contest we also use, more chains raised the average effect's coverage
+\citep{carnegie2019}. We found no comparison of these defaults that covers treatment effects as well as prediction.
+
+\section{The study}
+
+\textbf{Data.} (1) \n{sets.cont} public sets with a continuous and \n{sets.yesno} with a yes/no outcome, \n{rows.min} to \n{rows.max} training rows.
+\citet{erickson2025} chose 51 from 1,053 by stated criteria, one of them at least 500 rows; we left out 8 with three or more classes, 4 with over 100 columns and, to save time, 7 yes/no sets
+above 15,000 rows. Eleven of the 12 continuous sets have at most 15 predictors. (2) Real predictors with simulated outcomes: all 77 settings of the
+2016 causal inference contest \citep{dorie2019}, at 4,802 and 1,000 rows; one of its settings turned into a yes/no
+outcome by us, with 30\% or 5\% yes; and the infant health study of \citet{dorie2022}, with groups. (3) Made-up
+predictors: one of the designs for effects of \citet{hahn2020}, and four functions at 500 to 100,000 rows. Appendix~\ref{app:problems} defines them all. There are 200 to 231 data sets for each effect problem, 100 for each function, and 10 at 100,000 rows.
+
+\textbf{Settings.} 75 and 200 trees on everything; 50, 100, and 75 with 2.5 times the chains, which costs about the time of 200 trees, on the public sets and 14 simulated problems; 10, 20
+and 500 on three. The rest is as shipped: 4 chains, each of 500 warm-up and 500 kept draws; $k = 2$ for continuous outcomes and $k$ learned for
+yes/no. Effects were fitted with bartCause (10 chains, and first a BART model for who is
+treated; the number of trees changed in \emph{both} models) or, in the infant study, stan4bart.
+
+\textbf{Measures.} Root mean squared error (RMSE) on the public sets' test rows, or log loss for yes/no; and, where the truth is known, error and
+coverage of 95\% intervals. The average effect is over the treated in the contest and the infant study, and over everyone in Hahn's design and the yes/no problems, where it is a difference in probability.
+Coverage above 95\% is an error, as coverage below it is. Changes in error are percent changes of the geometric mean over data sets (for the average effect, of
+the RMSE), on the same data sets. A difference is \emph{resolved} when its 95\% interval excludes zero. The public sets count equally, and intervals within one allow for overlapping splits
+\citep{nadeau2003}. What goes beyond the protocol is marked \emph{exploratory}. Averaging over a corpus is a published way to choose a default
+\citep{gelman2008,probst2018}; the second also checks the choice on held-out sets, which we did not.
+
+\textbf{Who did it, and what had been seen.} The maintainer of dbarts also maintains bartCause and stan4bart and is an author of the contest and the infant study; this is not a neutral comparison
+\citep{boulesteix2013}. Small runs (25 data sets each) had already shown, with 200 trees, 8\% more error on Friedman's function and 2\% less at low noise, 10\% more for individual effects on
+Hahn's design, and 3\% more on our yes/no problem, whose coverage fell from 59 to 53\%. The two smooth functions were chosen after 200 had won on them, and the one with small local features to balance
+them. An earlier draft of the protocol favored 75.
+
+\section{Results}
+
+\subsection{Prediction on the public data}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-real.pdf}
+\caption{Change in test error on each public data set with 200 trees against 75, with 95\% intervals; left of zero, 200 trees did better.
+Training rows in parentheses. Below, the mean over sets, each counted once, for 200 trees and for 75 trees with 10
+chains for 4. *Not in the mean: 3 of its 9 splits failed under every setting.}\label{fig:real}
+\end{figure}
+
+\textbf{Continuous.} 200 trees lowered RMSE by \n{cont.rmse.trees200.abs}\% on average (\n{cont.rmse.trees200.absci}; $p = \n{cont.rmse.p}$, not adjusted for there being two primary outcomes). The error was lower
+on \n{tally.continuous.lower} of \n{sets.cont} sets, resolved on \n{tally.continuous.better}, and higher with a resolved difference on
+\n{tally.continuous.worse}; the changes run from $-$\n{extreme.continuous.gain} to +\n{extreme.continuous.loss}\% (Figure~\ref{fig:real}). Without any one set the mean stays between
+\n{without.far} and \n{without.near}\% and its interval below zero (exploratory). For scale, 50 trees for 75 cost \n{cont.rmse.trees50.abs}\%. CRPS, which scores the whole predictive distribution, fell by \n{cont.crps.trees200.abs}\%
+(\n{cont.crps.trees200.absci}). Prediction intervals covered \n{cont.covered.trees200}\% for \n{cont.covered.default}\% (\n{cont.cover.trees200.cell} points). Sets lie on both sides of 95: their distance
+from it went from \n{distance.default} to \n{distance.trees200} points on average (\n{distance.trees200.change.ci}; exploratory).
+
+\textbf{Yes/no.} Log loss changed by \n{yesno.loss.trees200}\% (\n{yesno.loss.trees200.ci}): the data allow a gain of 1.4\% or a loss of 0.4\%. One set, hazelnut contaminants
+($-$\n{hazelnut}\%), supplies most of the mean; without it the change is \n{nohazelnut}\% (\n{nohazelnut.ci}; exploratory). The largest loss was on churn (+\n{churn}\%).
+
+\subsection{Treatment effects}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-effects.pdf}
+\caption{Treatment effects. Left: change in error with 200 trees against 75, with 95\% intervals; left of zero, 200 trees did better. Right:
+coverage of 95\% intervals. The contest and the infant study have real predictors.}\label{fig:effects}
+\end{figure}
+
+\textbf{The contest, continuous.} The error of individual effects fell by \n{acic1k.ite.abs}\%
+(\n{acic1k.ite.absci}) at 1,000 rows and \n{acic.ite.abs}\% (\n{acic.ite.absci}) at 4,802, with intervals \n{acic1k.width.abs} and \n{acic.width.abs}\% shorter and no resolved
+change in coverage (Figure~\ref{fig:effects}). For the average effect no change in error or coverage was resolved (Table~\ref{tab:main}).
+
+\textbf{Other continuous designs.} On Hahn's small design 200 trees did worse for individual effects, by \n{hahn250.ite.abs}\% at 250 rows and
+\n{hahn500.ite.abs}\% at 500, and for the average effect, by \n{hahn250.ate.abs} and \n{hahn500.ate.abs}\%; its coverage at 500 rows was \n{hahn500.atec.trees200} for \n{hahn500.atec.default}\%, but only \n{hahn500.atec.differ} of \n{hahn500.atec.sets} data sets differ (exact $p = \n{hahn500.atec.exact}$; exploratory). In the infant study
+the error of individual effects did not move (\n{ihdpGrouped.ite.cell}\%), their coverage fell from \n{ihdpGrouped.itec.default} to \n{ihdpGrouped.itec.trees200}\%
+(\n{ihdpGrouped.itec.cell} points), and the effects of groups were estimated better, by \n{groups.rmse.abs}\%.
+
+\textbf{Yes/no: one constructed problem.} With 30\% yes, 200 trees had \n{acicYesNo30.ite.abs}\% more error for individual effects and \n{acicYesNo30.ate.abs}\% more for the average effect, and individual coverage, already poor at
+\n{acicYesNo30.itec.default}\%, fell to \n{acicYesNo30.itec.trees200}\%. With 5\% yes the losses were \n{acicYesNo05.ite.abs}\% and \n{acicYesNo05.itec.abs} points for individual effects, and none was resolved for the average effect.
+No change in the average effect's coverage was resolved. The two versions share one contest setting and its predictors, and their errors correlate at \n{yesno.correlation}; they are nearer to one piece of evidence than to
+two, and confirm a direction already seen. Kind of outcome cannot be told apart here from setting, estimand or the prior on $k$, which was studied on this problem at 75 trees.
+
+\subsection{The size and shape of the problem}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-size.pdf}
+\caption{Change in error with 200 trees against 75, by the number of training rows; below zero, 200 trees did better. The trigonometric panel has its
+own scale. At 100,000 rows there are 10 data sets.}\label{fig:size}
+\end{figure}
+
+\begin{table}[b]
+\centering\footnotesize
+\caption{Continuous outcomes, 200 trees against 75: on how many problems a difference in error was resolved, and the largest changes. Error is of the function, of individual effects, or on test rows. The
+count over simulated problems is exploratory.}\label{tab:balance}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & Problems & 200 better & 200 worse & Neither & Largest gain, \% & Largest loss, \%\\
+\midrule
+Public sets, \n{cont.rows} rows & \n{sets.cont} & \n{tally.continuous.better} & \n{tally.continuous.worse} & \n{tally.continuous.open} & \n{extreme.continuous.gain} & \n{extreme.continuous.loss}\\
+Simulated, 250 to 1,000 rows & \n{band.small.n} & \n{band.small.better} & \n{band.small.worse} & \n{band.small.open} & \n{band.small.gain} & \n{band.small.loss}\\
+Simulated, 4,802 rows (contest) & 1 & 1 & 0 & 0 & \n{band.contest.gain} & --\\
+Simulated, 10,000 rows & \n{band.mid.n} & \n{band.mid.better} & \n{band.mid.worse} & \n{band.mid.open} & \n{band.mid.gain} & \n{band.mid.loss}\\
+Simulated, 100,000 rows & \n{band.large.n} & \n{band.large.better} & \n{band.large.worse} & \n{band.large.open} & \n{band.large.gain} & \n{band.large.loss}\\
+\midrule
+All simulated & \n{tally.sim} & \n{tally.sim.better} & \n{tally.sim.worse} & \n{tally.sim.open} & \n{band.large.gain} & \n{band.small.loss}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The simulated problems are divided (Table~\ref{tab:balance}). At 1,000 rows or fewer 75 trees mostly did better; the exceptions are the contest and Friedman's function at low noise
+($-$\n{friedmanLow.rmse.abs}\%). With more rows four of the five problems of Figure~\ref{fig:size} shift toward 200, by resolved amounts. The single index shifts the other way, by \n{size.index.abs}\%, and 200
+trees lost \n{index100k.rmse.abs}\% there at 100,000 rows; Hahn's design does too, by \n{size.hahn.abs}\% from 250 to 500 rows (\n{size.hahn.ci}; exploratory). On the public sets no trend was resolved: \n{slope.continuous}\% per doubling of the rows
+(\n{slope.continuous.ci}) and, for yes/no, \n{slope.yesno}\% (\n{slope.yesno.ci}). For continuous outcomes that still allows \n{slope.allows}\% either way over their range.
+
+With 100 predictors of which five matter, 200 trees had \n{friedman100.rmse.abs}\% more error than 75, and 50 trees about as much as 75 (\n{friedman100.trees50.ci}). Among the numbers in use, then, too many
+trees can be the larger mistake (Figure~\ref{fig:counts}). That agrees with \citet{linero2018dart} and not with \citet{petrillo2024}, whose view of rows and of low noise fits
+most of these results.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-counts.pdf}
+\caption{Error against 75 trees over the numbers of trees that were run, with 95\% intervals. Last panel: processor time and peak memory of a fit, as
+a multiple of those at 75.}\label{fig:counts}
+\end{figure}
+
+\subsection{The same time spent on more chains}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-time.pdf}
+\caption{Two ways to spend 2.5 times the processor time: 200 trees, or 75 trees with 2.5 times the chains. Left: change in error against 75 trees with the shipped chains (for effects, error of
+individual effects). Right: coverage of 95\% intervals, for new outcomes on the public sets, for individual effects, or for the function.}\label{fig:time}
+\end{figure}
+
+On the public sets 75 trees with 10 chains for 4 lowered RMSE by \n{cont.rmse.chains10.abs}\% and log
+loss by \n{yesno.loss.chains10.abs}\%, both resolved (Table~\ref{tab:main}, Figure~\ref{fig:time}). That is \n{share.rmse} of the gain of 200 trees, but the data allow \n{share.rmse.ci} times that gain (exploratory), so the two are not shown to be
+equal. In the contest at 1,000 rows more chains gained \n{acic1k.ite.chains25.abs}\% for the \n{acic1k.ite.abs}\% of 200 trees, a difference whose interval just includes zero; at 4,802 rows, where 200 trees gained most, they were not run. Over all \n{chains.problems}
+simulated problems with both, more chains had lower error than 200 trees on \n{equal.chains}, and higher on \n{equal.trees}, the trigonometric function at 100,000 rows (exploratory). On none did they raise error against 75 trees by a resolved amount.
+
+More chains made intervals wider on all \n{chains.problems}. Where they had been too short that helped: individual coverage in the contest rose from
+\n{acic1k.itec.default} to \n{acic1k.itec.chains}\%, and coverage on the single index at 100,000 rows from \n{index100k.cover.default} to
+\n{index100k.cover.chains10}\%. But on \n{chains.further} of the \n{chains.problems} mean coverage moved further from 95\%, on \n{chains.further.resolved} by a resolved amount, as at low noise, from
+\n{further.friedmanLow.before} to \n{further.friedmanLow.after}\% (exploratory). No change in the average effect's coverage was resolved.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Change in percent of error, or in points of coverage, with 95\% intervals. Below zero is better for errors. First column: coverage in percent at 75 trees. More chains: 10 for 4, or for effects 25 for 10. A dash: not run.}\label{tab:main}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrlll@{}}
+\toprule
+ & 75 trees, & 200 trees & 75, more chains & 75, more chains\\
+ & coverage \% & against 75 & against 75 & against 200 trees\\
+\midrule
+\emph{Continuous outcomes}\\
+\quad Public sets, RMSE & & \n{cont.rmse.trees200.cell} & \n{cont.rmse.chains10.cell} & \n{cont.rmse.equal.cell}\\
+\quad \quad coverage & \n{cont.covered.default} & \n{cont.cover.trees200.cell} & \n{cont.cover.chains10.cell} & \n{cont.cover.equal.cell}\\
+\quad Contest, 1,000 rows, individual effects & & \n{acic1k.ite.cell} & \n{acic1k.ite.chains25.cell} & \n{acic1k.ite.equal.cell}\\
+\quad \quad coverage & \n{acic1k.itec.default} & \n{acic1k.itec.cell} & \n{acic1k.itec.chains25.cell} & \n{acic1k.itec.equal.cell}\\
+\quad \quad average effect & & \n{acic1k.ate.cell} & \n{acic1k.ate.chains25.cell} & \n{acic1k.ate.equal.cell}\\
+\quad Contest, 4,802 rows, individual effects & & \n{acic.ite.cell} & -- & --\\
+\quad \quad coverage & \n{acic.itec.default} & \n{acic.itec.cell} & -- & --\\
+\quad \quad average effect & & \n{acic.ate.cell} & -- & --\\
+\quad Hahn, 500 rows, individual effects & & \n{hahn500.ite.cell} & \n{hahn500.ite.chains25.cell} & \n{hahn500.ite.equal.cell}\\
+\quad \quad average effect & & \n{hahn500.ate.cell} & \n{hahn500.ate.chains25.cell} & \n{hahn500.ate.equal.cell}\\
+\quad Infant study, individual effects & & \n{ihdpGrouped.ite.cell} & -- & --\\
+\quad \quad coverage & \n{ihdpGrouped.itec.default} & \n{ihdpGrouped.itec.cell} & -- & --\\
+\emph{Yes/no outcomes}\\
+\quad Public sets, log loss & & \n{yesno.loss.trees200.cell} & \n{yesno.loss.chains10.cell} & \n{yesno.loss.equal.cell}\\
+\quad Contest, 30\% yes, individual effects & & \n{acicYesNo30.ite.cell} & \n{acicYesNo30.ite.chains25.cell} & \n{acicYesNo30.ite.equal.cell}\\
+\quad \quad coverage & \n{acicYesNo30.itec.default} & \n{acicYesNo30.itec.cell} & \n{acicYesNo30.itec.chains25.cell} & \n{acicYesNo30.itec.equal.cell}\\
+\quad \quad average effect & & \n{acicYesNo30.ate.cell} & \n{acicYesNo30.ate.chains25.cell} & \n{acicYesNo30.ate.equal.cell}\\
+\quad Contest, 5\% yes, individual effects & & \n{acicYesNo05.ite.cell} & -- & --\\
+\quad \quad coverage & \n{acicYesNo05.itec.default} & \n{acicYesNo05.itec.cell} & -- & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Whether the chains agree}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-long.pdf}
+\caption{Runs of 1 to 16 times the default length, 10 data sets each. Top: change in error with 200 trees against 75 at the same length (individual effects in
+the last two). Bottom: disagreement between chains (median over data sets of the worst $\hat R$); the dashed line is 1.01.}\label{fig:long}
+\end{figure}
+
+They almost never do. We asked of each fit that $\hat R$ be under 1.01 and the draws be worth 400 independent ones, for the noise, the average effect and 25 rows' predictions and effects.
+Of \n{settled.fits} fits with each, \n{settled.default} passed with 75 trees and \n{settled.trees200} with 200. Chains agreed better with 200, as \citet{tan2024} found (median $\hat R$ \n{rhat.median.trees200} for \n{rhat.median.default}), but in the contest at
+4,802 rows $\hat R$ was \n{acic.rhat.default} and \n{acic.rhat.trees200}, with draws worth \n{acic.ess.default} from ten chains.
+
+At 16 times the length the difference was still there on all four problems tried (Figure~\ref{fig:long}), but it had moved toward 200 trees by
+\n{friedman.longshift.abs}\% on Friedman's function (\n{friedman.longshift.ci}) and \n{friedmanLow.longshift.abs}\% at low noise (\n{friedmanLow.longshift.ci}; both exploratory). Of 10 fits each with 75 and 200 trees, \n{friedman.long.passed.default} and \n{friedman.long.passed.trees200} then passed on
+Friedman's function, \n{friedmanLow.long.passed.default} and \n{friedmanLow.long.passed.trees200} at low noise, \n{hahn500.long.passed.default} and \n{hahn500.long.passed.trees200} on Hahn's design, \n{acicYesNo30.long.passed.default} and \n{acicYesNo30.long.passed.trees200} for yes/no. No such run was made on the public sets, the continuous contest or large data.
+
+So these are results about the program as shipped, not about two posterior distributions. Which is the better \emph{model} is open: part of the gain of 200 may come from averaging over more of the places where chains stick, but longer runs halved its loss on Friedman's function. A change to the sampler or its default length would call for a new look.
+
+\subsection{Cost}
+
+On Friedman's function with 10 predictors, 200 trees took \n{time.200} times the processor time of 75 at 500 to 100,000 rows, and \n{memory.200} times the peak memory. In the effect fits the ratio of times was \n{effects.time.200}, on shared machines. More chains took \n{time.chains} times the time and \n{memory.chains} times the memory:
+\n{gb.100000.chains10}~GB at 100,000 rows, where 200 trees took \n{gb.100000.trees200}. Chains can run side by side.
+
+\section{What the study cannot say}
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{What data users have.} Twelve continuous sets are few. None has under 600 rows and all but one have few predictors, and it is with few rows or many predictors that the simulated problems show the largest losses. Their outcomes were used as served, where \citet{chipman2010}
+took logs of about half of theirs; RMSE on a raw price is ruled by the largest prices.
+\item \textbf{The split default inside bartCause.} With 200 trees for continuous and 75 for yes/no outcomes, the model for who is treated would have 75 and the outcome's 200, which was not run.
+\item \textbf{Other settings.} $k = 2$ was proposed together with 200 trees, though bartMachine also pairs it with 50. \texttt{bart()} as released, with 200 trees, one chain and $k = 2$ for every outcome, was not run, so the study does not say what its users gain or lose by the new version. Other numbers of trees or chains, and other kinds of outcome, need their own data.
+\end{itemize}
+
+\section{What each choice gives and costs}
+
+\textbf{Continuous outcomes.} Shown: about 1\% less error with 200 trees, on average, on public data with 600 to 36,000 rows and few predictors, and 3 to 7\% less for individual effects in one contest. Also shown:
+on the \n{tally.sim} simulated problems \n{tally.sim.better} gains, up to \n{band.large.gain}\% with 100,000 rows, and \n{tally.sim.worse} losses, 6 to 18\% on five with 500 rows or fewer; and lower individual coverage in the infant study, whose predictors are real, though its group effects were estimated better. No gain was shown for an average effect. To set the losses aside is a judgment, that the public sets and the
+contest stand for users' data better than made-up functions do. It can be defended, since the five public sets with up to \n{small.rows} rows show no such loss (\n{small}\%, \n{small.ci}; exploratory), but five sets are few.
+More chains are the other way to spend the time; the public sets and the contest do not separate the two.
+
+\textbf{Yes/no outcomes.} No change in prediction was resolved (the estimate leans to 200), and individual effects were worse with 200 in one setting. That is thin evidence either way, and 75 is itself a change for users of today's \texttt{bart()}.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{The choices for the default of \texttt{bart()} in 1.0-0, and whose number of trees each changes against the version on CRAN. Whoever calls \texttt{bart()} there also goes from one chain to four, whatever the choice, a step that was not studied; calls with old argument names go to \texttt{bartBT()}, which keeps
+200 trees and one chain.}\label{tab:choices}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.12\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.31\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}@{}}
+\toprule
+Default & Gives & Costs & Whose fits change\\
+\midrule
+75 for all & Shortest fits. Better on most simulated problems with 1,000 rows or fewer, and for yes/no effects in the one setting & Continuous outcomes:
+about \n{cont.rmse.trees200.abs}\% of error on public data, \n{acic1k.ite.abs} to \n{acic.ite.abs}\% for the contest's individual effects; up to \n{band.large.gain}\% on functions with 100,000 rows & \texttt{bart()}: from 200 to 75. \texttt{bart2()}, bartCause, stan4bart: none\\
+\addlinespace
+200 for continuous, 75 for yes/no & That gain in prediction. The contest's gain only as far as it comes from the outcome's model, which is not known. & \n{time.200} times the time; up to
+\n{band.small.loss}\% more error on small problems and with many useless predictors; two numbers to explain, and mixed ones inside bartCause & \texttt{bart()}: yes/no only, to 75. The others: continuous only, to 200\\
+\addlinespace
+200 for all & Both gains, the contest's as it was tested. One number, that of the original proposal & As above, for every outcome; more error and lower coverage for individual effects in the yes/no setting & \texttt{bart()}: none. The others: all, to 200\\
+\addlinespace
+75 for all, more chains & A similar estimated gain in prediction, for both kinds of outcome; no resolved loss of accuracy on anything run & \n{time.chains} times the time, \n{memory.chains} times the memory; intervals already too wide get wider; not run on the
+contest's 4,802 rows & All, in the number of chains; \texttt{bart()} also from 200 to 75\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Which choice for whom} (Table~\ref{tab:choices}). The rule we had fixed (Appendix~\ref{app:rule}) gives 200 for continuous outcomes and 75 for yes/no. It looks only at the public sets and the contest, and so could not see the other losses. This split favors those who predict continuous outcomes from ordinary tables of data and accept the time, and does worst by those with a few hundred rows or many useless predictors, who would have to know to ask for fewer trees. 75 for all favors these
+and those short of time. Only 200 for all gives bartCause what the contest tested. More chains raised no error by a resolved amount, and need the memory.
+
+\textbf{For users, whatever the default} (exploratory):
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{10,000 rows or more, continuous:} try 200 trees, but do not count on them. They won on \n{middle.better} of four functions at 10,000 rows and \n{large.better} at 100,000, and lost \n{local10k.rmse.abs} to \n{index100k.rmse.abs}\% on the rest.
+\item \textbf{Many predictors of which few matter:} use 75, also if the default is 200.
+\item \textbf{Individual effects on a yes/no outcome:} do not rely on their intervals. With 30\% yes they never covered more than \n{acicYesNo30.itec.best1}\%.
+\item \textbf{Intervals that matter:} more chains lengthen those that are too short, though hardly for yes/no effects.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\begin{thebibliography}{99}\small
+\bibitem[Bhandari et~al.(2026)]{bhandari2026} Bhandari, S., Chiu, B. C.-H. and Ji, Y. (2026). SizeBART for adaptive ensemble size in Bayesian additive regression trees. arXiv 2612.32372.
+\bibitem[Boulesteix et~al.(2013)]{boulesteix2013} Boulesteix, A.-L., Lauer, S. and Eugster, M. J. A. (2013). A plea for neutral comparison studies in computational
+sciences. \textit{PLoS ONE} 8(4), e61562.
+\bibitem[Carnegie(2019)]{carnegie2019} Carnegie, N. B. (2019). Comment: Contributions of model features to BART causal inference performance using ACIC 2016 competition data.
+\textit{Statistical Science} 34, 90--93.
+\bibitem[Chipman et~al.(2010)]{chipman2010} Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. \textit{Annals of Applied
+Statistics} 4, 266--298.
+\bibitem[Dorie et~al.(2019)]{dorie2019} Dorie, V., Hill, J., Shalit, U., Scott, M. and Cervone, D. (2019). Automated versus do-it-yourself methods for causal inference: lessons
+learned from a data analysis competition. \textit{Statistical Science} 34, 43--68.
+\bibitem[Dorie et~al.(2022)]{dorie2022} Dorie, V., Perrett, G., Hill, J. L. and Goodrich, B. (2022). Stan and BART for causal inference: estimating heterogeneous treatment effects
+using the power of Stan and the flexibility of machine learning. \textit{Entropy} 24, 1782.
+\bibitem[Erickson et~al.(2025)]{erickson2025} Erickson, N., Purucker, L., Tschalzev, A., Holzm\"uller, D., Mutalik Desai, P., Salinas, D. and Hutter, F. (2025). TabArena: a living benchmark for
+machine learning on tabular data. arXiv 2506.16791.
+\bibitem[Gelman et~al.(2008)]{gelman2008} Gelman, A., Jakulin, A., Pittau, M. G. and Su, Y.-S. (2008). A weakly informative default prior distribution for logistic and other
+regression models. \textit{Annals of Applied Statistics} 2, 1360--1383.
+\bibitem[Hahn et~al.(2020)]{hahn2020} Hahn, P. R., Murray, J. S. and Carvalho, C. M. (2020). Bayesian regression tree models for causal inference: regularization, confounding, and
+heterogeneous effects. \textit{Bayesian Analysis} 15, 965--1056.
+\bibitem[He and Hahn(2023)]{he2023} He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. \textit{Journal of the American Statistical
+Association} 118, 551--570.
+\bibitem[Kapelner and Bleich(2016)]{kapelner2016} Kapelner, A. and Bleich, J. (2016). bartMachine: machine learning with Bayesian additive regression trees. \textit{Journal of
+Statistical Software} 70(4).
+\bibitem[Linero(2018)]{linero2018dart} Linero, A. R. (2018). Bayesian regression trees for high-dimensional prediction and variable selection. \textit{Journal of the American
+Statistical Association} 113, 626--636.
+\bibitem[Linero and Yang(2018)]{linero2018} Linero, A. R. and Yang, Y. (2018). Bayesian regression tree ensembles that adapt to smoothness and sparsity. \textit{Journal of the
+Royal Statistical Society, Series B} 80, 1087--1110.
+\bibitem[Nadeau and Bengio(2003)]{nadeau2003} Nadeau, C. and Bengio, Y. (2003). Inference for the generalization error. \textit{Machine Learning} 52, 239--281.
+\bibitem[Petrillo(2024)]{petrillo2024} Petrillo, G. (2024). Very fast Bayesian additive regression trees on GPU. arXiv 2410.23244.
+\bibitem[Pratola(2016)]{pratola2016} Pratola, M. T. (2016). Efficient Metropolis-Hastings proposal mechanisms for Bayesian regression tree models. \textit{Bayesian Analysis} 11,
+885--911.
+\bibitem[Probst et~al.(2018)]{probst2018} Probst, P., Boulesteix, A.-L. and Bischl, B. (2018). Tunability: importance of hyperparameters of machine learning algorithms. arXiv 1802.09596.
+\bibitem[Quiroga et~al.(2022)]{quiroga2022} Quiroga, M., Garay, P. G., Alonso, J. M., Loyola, J. M. and Martin, O. A. (2022). Bayesian additive regression trees for probabilistic
+programming. arXiv 2206.03619.
+\bibitem[Sparapani et~al.(2021)]{sparapani2021} Sparapani, R., Spanbauer, C. and McCulloch, R. (2021). Nonparametric machine learning and efficient computation with Bayesian additive
+regression trees: the BART R package. \textit{Journal of Statistical Software} 97(1).
+\bibitem[Tan et~al.(2024)]{tan2024} Tan, Y. S., Ronen, O., Saarinen, T. and Yu, B. (2024). On the computational efficiency of Bayesian additive regression trees: an asymptotic
+analysis. arXiv 2406.19958 (version 2, 2026).
+\end{thebibliography}
+
+\clearpage
+\appendix
+
+\section{The simulated problems}\label{app:problems}
+
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.13\textwidth}>{\raggedright\arraybackslash}p{0.64\textwidth}@{}}
+\caption{What each problem is. Data sets differ in their random draws; the settings of the study are compared on the same ones.}\label{tab:problems}\\
+\toprule
+Problem & Training rows & Definition\\
+\midrule\endfirsthead
+\toprule
+Problem & Training rows & Definition\\
+\midrule\endhead
+\bottomrule\endfoot
+Contest & 4,802; 1,000 & The 77 published settings of \citet{dorie2019}: the real predictors of a study of births, with simulated treatment and outcome. Three data sets a setting. The 1,000 rows are drawn from the full ones. Average effect on the treated.\\
+\addlinespace
+Contest, yes/no (ours) & 1,000 & Setting 31 of the contest. Its two mean functions are standardized and passed through the logistic function, with the constant that gives the untreated a mean probability of 30\% or 5\%; the outcome is drawn from that. 1,000 of the 4,802 rows are fitted. Effects are
+differences in probability, over all rows.\\
+\addlinespace
+Infant study, groups & 747 & The third outcome design of \citet{dorie2022}: real predictors and treatment, a mean with squares and products of predictors, and an intercept and an effect that vary by mother's age. Average effect on the treated.\\
+\addlinespace
+Hahn & 250; 500 & One of the eight designs of \citet{hahn2020}, section 6.1: five predictors, a nonlinear mean, effects that vary, and treatment more likely where the mean is high. The paper prints no noise level. We used a third of the standard deviation of the mean, from the authors' later code. With a propensity score, as bartCause fits it, the error of the average effect at 250 rows was .44 against the paper's .56, so this is their design in our version. Average effect over everyone.\\
+\addlinespace
+Single index & 500 to 100,000 & \citet{he2023}: $f = 10\sqrt a + \sin 5a$, with $a$ the squared distance of ten predictors from a fixed point. 30 independent normal predictors; noise as large as the spread of $f$.\\
+\addlinespace
+Trigonometric & 500 to 100,000 & \citet{he2023}: $f = 5\sin 3x_1 + 2x_2^2 + 3x_3x_4$; predictors and noise as for the single index.\\
+\addlinespace
+Friedman & 500; 10,000; 100,000 & $f = 10\sin(\pi x_1x_2) + 20(x_3 - .5)^2 + 10x_4 + 5x_5$, 10 uniform predictors, noise of standard deviation 1. At 500 rows also with noise .25 (low noise) and with 100 predictors.\\
+\addlinespace
+Local features (ours) & 10,000; 100,000 & $f = 2(x_4 + x_5)$ plus the levels of those of 200 small boxes in $x_1, x_2, x_3$ that hold the row; sides .04 to .12, levels normal with standard deviation 4. 10 uniform predictors; noise variance half that of $f$. The boxes were drawn once, so the results
+hold for this one function.\\
+\end{longtable}}
+
+\section{The rule fixed beforehand, and the key measures}\label{app:rule}
+
+The protocol fixed how the results would be turned into a recommendation, for each kind of outcome apart. The rule is ours and not a method of the field. If 200 trees predict the public sets better and are not worse on any key measure of
+the contest, it recommends 200. If prediction is not resolved and 200 is worse on a key measure, 75 stays. ``Better'' and ``worse'' mean an interval that excludes zero; for the key measures,
+a $p$ value under 0.05 after Holm's adjustment within each kind of outcome. Hahn's design, the infant study and the functions do not enter, so that the rule could not see most of the losses with 200 trees.
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{Continuous outcomes: 200.} Prediction was better (\n{cont.rmse.trees200.cell} percent). Of the eight key measures \n{keys.cont.better} were better and none was worse, also without the
+adjustment.
+\item \textbf{Yes/no outcomes: 75 stays.} Prediction was not resolved (\n{yesno.loss.trees200.cell} percent; \n{yesno.loss.all.trees200.cell} with the set that had failed fits). Of the ten key measures
+\n{keys.yesno.worse} were worse and none better, all from one contest setting.
+\end{itemize}
+\noindent
+So 1 of the 2 primary measures and \n{keys.resolved} of the \n{keys.n} key measures showed a difference. The protocol keeps 75 where nothing is resolved because a change alters users' results. That reason fits users of \texttt{bart2()} and bartCause and not those of the released
+\texttt{bart()}, who have 200.
+
+The error of the average effect in the contest can hang on a few settings. With any one of the 77 left out, its change with 200 trees stays within \n{acic1k.ate.without}\% at 1,000 rows and \n{acic.ate.without}\% at 4,802, and the sign at 1,000 rows is open.
+
+\input{tab-keys.tex}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig-settings.pdf}
+\caption{The contest's 77 settings: change in the error and coverage of individual effects with 200 trees against 75, three data sets a setting, in order of size. We found no sign that the change in error differs between settings ($F = \n{acic1k.F}$ and \n{acic.F}; exploratory), so the
+spread seen here is mostly noise. At setting 31, the one that was made yes/no, the change in error is \n{acic1k.setting31}\% (\n{acic1k.setting31.ci}) and \n{acic.setting31}\% (\n{acic.setting31.ci}): too little to say whether the kind of outcome or the setting turned the sign.}\label{fig:settings}
+\end{figure}
+
+\section{Departures from the protocol, and disclosures}
+
+\begin{enumerate}\setlength{\itemsep}{2pt}
+\item \textbf{One data set left out of the mean.} On the Polish bankruptcy set 3 of 9 splits failed under all five settings (\n{failed} fits, the only failures among \n{fits}). In those splits one predictor
+has missing values in the test rows and none in the training rows, and dbarts stops there. The protocol leaves out any set with over 5\% of its
+splits failed. With it the mean is \n{yesno.loss.all.trees200.cell} percent for 200 trees, and the reading does not change.
+\item \textbf{Overlap with data held out before.} Up to 8 of the \n{sets.real} public sets may also have served in an earlier study of the sampler of dbarts. The match was made by name by a program that
+printed the count only, so we do not know which they are, and did not compare results with and without them. In looking for that list, one line naming two of its data sets was
+shown by mistake and not used.
+\item \textbf{What ran where.} The public sets and some long runs moved from one machine to the other to finish in time. Each public set ran whole on one machine, and no statement about time comes from these fits. The clean timings on the 8-core
+machine were made at a load of \n{load.eight} on its eight cores; the five runs of each agree closely.
+\item \textbf{Records restored.} A script of ours overwrote the records of 2,670 finished fits with a false error. A copy of each had been kept as it finished; all were put back and checked, and no fit was run again.
+\item \textbf{Added after the results were seen:} everything marked exploratory. The report was revised twice after two independent referees had read it; no fit was added.
+\end{enumerate}
+\noindent
+As planned: the spread of the simulated results was read once, without a sign or a name, and called for no more data sets. No result was looked at before every fit was in. The study used 58.2 of the 70
+core-hours allowed. The longest runs for yes/no outcomes took more memory than expected, 9 and 13.8~GB, and none was lost.
+
+\newgeometry{margin=0.6in,top=0.8in,bottom=0.9in}
+\section{Full tables}
+
+The complete printout of the analysis, with every measure of every setting and length of run, is kept with this report.
+
+\input{tab-over.tex}
+\input{tab-real.tex}
+\input{tab-change.tex}
+\input{tab-sim.tex}
+\input{tab-other.tex}
+\input{tab-time.tex}
+
+\end{document}

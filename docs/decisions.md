@@ -10627,6 +10627,13 @@ The cost is somewhat more than the 40 lines guessed for (b), and tests. Not buil
 See also: [dec-B861], [dec-B760], [dec-B889].
 Record: bartCause; board bartc-na-omit; scratch/close-out-2026-12-23/check/C6.md; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-23. [dec-B1021]
 
+**bart() keeps 75 trees by default for every kind of outcome in 1.0-0**
+In 0.9-34 `bart()` fits 200 trees in one chain and `bart2()` 75 in each of four; in 1.0-0 `bart()` is what `bart2()` was, and `bartBT()` keeps the old function with its 200. The study of dec-B1015 compared 75 with 200 trees. On 12 public data sets with a continuous outcome 200 trees predicted 1.1% better on average (95% interval 0.2 to 1.9), and individual effects in a causal contest were 3.1% and 7.3% better; on 20 simulated continuous problems 200 did better on 8, by up to 19.8%, and worse on 10, by up to 17.8%, mostly with few rows. For yes/no outcomes the evidence is thin either way. 200 trees take about 2.5 times the time, and the same time spent on more chains gave a similar estimated gain. Two referees, independent of each other, accept the report.
+He was shown: (a) 75 for every outcome, recommended; (b) 200 for continuous outcomes and 75 for yes/no; (c) 200 for every outcome; (d) 75 for every outcome, with 10 chains instead of 4. He was told that (a) goes against the rule fixed before the study, which gives (b), and why: that rule reads only the public data sets and the contest, so it could not see the losses on small problems.
+The maintainer, 2026-12-23: "I guess (a) is fine."
+The rule: (a). The alternatives were (b), (c) and (d). The cost is about 1% of error on ordinary continuous data, more on some very large sets, and that whoever calls `bart()` today goes from 200 trees to 75. No code changes. The help page advises on choosing any number of trees, not only 75 or 200. He was first told that it would suggest trying 200 with 10,000 rows or more, and said: "200 and 75 aren't the only choices you know. We should do better in our help."
+Record: docs/design/n-trees-report/; docs/plans/n-trees-study.md; man/bart.Rd; board n-trees-default; scratch/rulings-2026-12-22.md. See also: [dec-B1011], [dec-B1015], [dec-A649]. Marked: ruled by the maintainer, 2026-12-23. [dec-B1022]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**

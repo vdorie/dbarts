@@ -1,0 +1,14 @@
+# what the scripts and pdflatex write
+comparisons.csv
+values.csv
+keys.csv
+sizes.csv
+settings.csv
+numbers.tex
+extra.tex
+tab-*.tex
+fig-*.pdf
+*.aux
+*.log
+*.out
+rebuilt.*

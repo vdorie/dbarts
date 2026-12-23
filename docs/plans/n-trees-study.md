@@ -1,6 +1,6 @@
 # The default number of trees: a study protocol
 
-Status: planned, version 4, 2026-12-22; no fit of the study has been run. The dated push of this file and of its companion, [n-trees-study-appendix.md](n-trees-study-appendix.md), to the public repository registers it. Later changes are added at the end, each with its date and reason.
+Status: run 2026-12-22 to 2026-12-23, by version 4 of 2026-12-22; report revised twice on 2026-12-23 after two referees. The dated push of this file and of its companion, [n-trees-study-appendix.md](n-trees-study-appendix.md), to the public repository registers it. Later changes are added at the end, each with its date and reason.
 
 *It follows the ADEMP outline for simulation studies (Morris and others 2019) and its template (Siepe and others 2024). "Ours" marks a choice with no published source; the appendix gives the ground for every choice.*
 
@@ -114,4 +114,18 @@ About 64 core-hours on two machines, about two nights, with a limit of 70. The r
 
 ## Changes since registration
 
-None.
+No change to the questions, problems, settings, measures or the rule. Departures in carrying it out, all in the night of 2026-12-22 to 2026-12-23, Pacific time:
+
+1. **The real sets ran on the other machine** than the one named, to finish in time. Each set ran whole on one machine. Its power setting changed meanwhile, so their seconds are not used.
+2. **The long runs on Friedman's function, both noise levels,** ran on the machine where their other fits had run, and not where the list of commands has them.
+3. **The long runs and the real sets were started by scripts beside the listed commands,** which call the study's own functions with its seeds, so that no fit began that could not end in time. The listed commands were then run over the finished fits.
+4. **The clean timings on the 8-core machine came after its long runs** and not before. The machine's load was 2.0 to 4.7 while they ran.
+5. **Memory:** the longest yes/no runs took 9 GB with 75 trees and 13.8 with 200, where 7.1 and 12 were expected. No fit was lost.
+6. **One set is out of the mean by the rule on failures:** Polish bankruptcy, 3 of 9 splits failed under all five settings (15 fits). In those splits a predictor has missing values in the test rows and none in the training rows. The yes/no mean is over 19 sets.
+7. **False records restored:** a script wrote a false error over 2,670 finished fits. All were put back from copies made as each finished, and checked. None was run again.
+8. **Extension:** the hours were committed first, the spread was then read once, without sign or name, and called for no more data sets.
+9. **Overlap:** up to 8 of the 32 real sets may have served in earlier work on dbarts (matched by name, count only).
+
+58.2 of 70 core-hours were used. No outcome was read before every fit was in. What the report adds to this protocol was decided after the results were seen, and is marked exploratory there.
+
+Correction to section 8: it keeps 75 when nothing is resolved "because a change alters every user's results". That holds for `bart2()`, bartCause and stan4bart. In the version on CRAN, 0.9-34, `bart()` has 200 trees, so for its users 75 is the change.

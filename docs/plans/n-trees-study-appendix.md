@@ -1,6 +1,6 @@
 # The default number of trees: appendix to the protocol
 
-Status: planned, version 4, 2026-12-22. Companion to [n-trees-study.md](n-trees-study.md): the exact design, the statistics, the ground for every choice, the commands and the costs. Where the two differ, this file holds.
+Status: run 2026-12-22 to 2026-12-23, by version 4 of 2026-12-22. Companion to [n-trees-study.md](n-trees-study.md): the exact design, the statistics, the ground for every choice, the commands and the costs. Where the two differ, this file holds.
 
 rng: NEUTRAL. No package code changes; a changed default would change draws.
 budget: 70 core-hours, a hard stop.

@@ -1,0 +1,1905 @@
+Full: may recommend; the maintainer decides. It does not speak for sizes or outcomes it did not run. 
+* leads. Errors: mean log ratio. Coverage: distance from 0.95 
+Seconds, R-hat, effective draws: medians, of the worst quantity.
+Precision stated: ratio 0.03, coverage 0.05
+
+friedman (known)
+  arm                fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default            100   0       0       0        2.0      1.81   6     14
+  default.long x1    10    0       0       0        1.9      1.79   6     15
+  default.long x2    10    0       0       0        3.8      1.71   6     16
+  default.long x4    10    0       0       0        7.6      1.54   7     17
+  default.long x8    10    0       0       0        14.9     1.50   8     15
+  default.long x16   10    0       0       0        29.5     1.35   10    20
+  chains10           100   0       0       0        4.9      1.75   15    22
+  trees10            100   0       0       0        0.5      2.47   5     12
+  trees100           100   0       0       0        2.6      1.70   6     15
+  trees20            100   0       0       0        0.7      2.36   5     12
+  trees200           100   0       0       0        5.0      1.56   7     18
+  trees200.long x1   10    0       0       0        4.9      1.57   7     21
+  trees200.long x2   10    0       0       0        9.8      1.46   8     19
+  trees200.long x4   10    0       0       0        19.5     1.27   11    43
+  trees200.long x8   10    0       0       0        38.6     1.22   13    49
+  trees200.long x16  10    0       0       0        77.1     1.18   18    72
+  trees50            100   0       0       0        1.4      1.95   6     14
+  trees500           100   0       0       0        12.5     1.30   11    28
+  default.long x16 not settled: 10 of 10; a difference is not credited to the model
+  trees200.long x16 not settled: 10 of 10; a difference is not credited to the model
+           arm                value (error)            against           pairs  difference                  loss
+  rmse *   default              0.7207 (0.0043)
+           default.long x1      0.7242 (0.012)
+           default.long x2      0.7308 (0.013)
+           default.long x4      0.7439 (0.014)
+           default.long x8       0.746 (0.015)
+           default.long x16     0.7485 (0.012)
+           chains10             0.6793 (0.0045)        trees200          100    -0.1432 [-0.1524, -0.1340]  -12.5%
+                                                       default           100    -0.0595 [-0.0649, -0.0540]  -5.3%
+           trees10              0.9149 (0.0063)        default           100    +0.2381 [+0.2228, +0.2534]  +28.8%
+           trees100             0.7362 (0.0047)        default           100    +0.0211 [+0.0125, +0.0297]  +3.0%
+           trees20              0.7733 (0.0044)        default           100    +0.0707 [+0.0594, +0.0821]  +8.6%
+           trees200             0.7834 (0.0044)        default           100    +0.0837 [+0.0750, +0.0924]  +9.7%
+           trees200.long x1     0.7965 (0.014)         default.long x1   10     +0.0950 [+0.0676, +0.1225]  +13.0%
+           trees200.long x2      0.792 (0.018)         default.long x2   10     +0.0794 [+0.0497, +0.1092]  +11.5%
+           trees200.long x4     0.7886 (0.019)         default.long x4   10     +0.0575 [+0.0286, +0.0863]  +9.0%
+           trees200.long x8     0.7847 (0.017)         default.long x8   10     +0.0503 [+0.0337, +0.0669]  +6.9%
+           trees200.long x16    0.7831 (0.017)         default.long x16  10     +0.0444 [+0.0223, +0.0666]  +6.9%
+           trees50               0.721 (0.0042)        default           100    +0.0006 [-0.0087, +0.0099]  +1.0%
+           trees500             0.8468 (0.0051)        default           100    +0.1613 [+0.1522, +0.1703]  +18.6%
+  cover *  default             0.978 (0.00096) +0.028
+           default.long x1     0.981 (0.0025) +0.031
+           default.long x2     0.982 (0.0022) +0.032
+           default.long x4     0.981 (0.0029) +0.031
+           default.long x8     0.980 (0.0023) +0.030
+           default.long x16    0.983 (0.0023) +0.033
+           chains10            0.989 (0.0006) +0.039   trees200          100    +0.0034 [+0.0023, +0.0045]  +0.5 points
+                                                       default           100    +0.0115 [+0.0104, +0.0127]  +1.3 points
+           trees10             0.945 (0.0015) -0.005   default           100    -0.0330 [-0.0358, -0.0302]  -1.9 points
+           trees100            0.981 (0.00078) +0.031  default           100    +0.0034 [+0.0018, +0.0049]  +0.5 points
+           trees20             0.958 (0.0014) +0.008   default           100    -0.0200 [-0.0226, -0.0175]  -1.8 points
+           trees200            0.986 (0.00065) +0.036  default           100    +0.0081 [+0.0066, +0.0096]  +1.0 points
+           trees200.long x1    0.986 (0.0021) +0.036   default.long x1   10     +0.0054 [+0.0018, +0.0090]  +0.9 points
+           trees200.long x2    0.987 (0.0019) +0.037   default.long x2   10     +0.0046 [+0.0011, +0.0081]  +0.8 points
+           trees200.long x4    0.990 (0.002) +0.040    default.long x4   10     +0.0088 [+0.0044, +0.0132]  +1.3 points
+           trees200.long x8    0.991 (0.0017) +0.041   default.long x8   10     +0.0108 [+0.0050, +0.0166]  +1.7 points
+           trees200.long x16   0.991 (0.0014) +0.041   default.long x16  10     +0.0075 [+0.0034, +0.0116]  +1.2 points
+           trees50             0.970 (0.0011) +0.020   default           100    -0.0078 [-0.0096, -0.0060]  -0.6 points
+           trees500            0.988 (0.00055) +0.038  default           100    +0.0106 [+0.0090, +0.0122]  +1.2 points
+  width    default                 3.5 (0.011)
+           default.long x1       3.577 (0.033)
+           default.long x2        3.57 (0.032)
+           default.long x4       3.587 (0.041)
+           default.long x8       3.624 (0.04)
+           default.long x16      3.661 (0.05)
+           chains10              3.704 (0.011)         trees200          100    -0.3347 [-0.3499, -0.3196]
+                                                       default           100    +0.2040 [+0.1947, +0.2134]
+           trees10               3.879 (0.016)         default           100    +0.3792 [+0.3498, +0.4086]
+           trees100              3.643 (0.013)         default           100    +0.1433 [+0.1260, +0.1605]
+           trees20               3.458 (0.013)         default           100    -0.0426 [-0.0666, -0.0185]
+           trees200              4.039 (0.013)         default           100    +0.5388 [+0.5231, +0.5545]
+           trees200.long x1      4.115 (0.034)         default.long x1   10     +0.5382 [+0.4861, +0.5903]
+           trees200.long x2      4.147 (0.041)         default.long x2   10     +0.5767 [+0.5306, +0.6228]
+           trees200.long x4      4.184 (0.047)         default.long x4   10     +0.5970 [+0.5315, +0.6625]
+           trees200.long x8      4.207 (0.035)         default.long x8   10     +0.5826 [+0.5269, +0.6384]
+           trees200.long x16     4.215 (0.036)         default.long x16  10     +0.5539 [+0.4969, +0.6109]
+           trees50               3.363 (0.013)         default           100    -0.1371 [-0.1555, -0.1187]
+           trees500              4.506 (0.014)         default           100    +1.0060 [+0.9834, +1.0286]
+  bias     default            0.008917 (0.0058)
+           default.long x1    -0.01962 (0.016)
+           default.long x2    -0.01594 (0.017)
+           default.long x4    -0.02381 (0.019)
+           default.long x8    -0.02015 (0.019)
+           default.long x16   -0.01633 (0.02)
+           chains10           0.009342 (0.0057)        trees200          100    +0.0037 [-0.0010, +0.0084]
+                                                       default           100    +0.0004 [-0.0024, +0.0033]
+           trees10            0.008469 (0.0063)        default           100    -0.0004 [-0.0094, +0.0085]
+           trees100            0.01161 (0.0057)        default           100    +0.0027 [-0.0014, +0.0068]
+           trees20            0.009904 (0.0056)        default           100    +0.0010 [-0.0057, +0.0077]
+           trees200           0.005664 (0.0059)        default           100    -0.0033 [-0.0086, +0.0021]
+           trees200.long x1   -0.01898 (0.021)         default.long x1   10     +0.0006 [-0.0267, +0.0280]
+           trees200.long x2   -0.01707 (0.02)          default.long x2   10     -0.0011 [-0.0246, +0.0223]
+           trees200.long x4   -0.01667 (0.02)          default.long x4   10     +0.0071 [-0.0139, +0.0282]
+           trees200.long x8   -0.01763 (0.018)         default.long x8   10     +0.0025 [-0.0127, +0.0178]
+           trees200.long x16   -0.0157 (0.019)         default.long x16  10     +0.0006 [-0.0173, +0.0186]
+           trees50            0.008788 (0.0058)        default           100    -0.0001 [-0.0047, +0.0045]
+           trees500            0.00624 (0.0061)        default           100    -0.0027 [-0.0086, +0.0033]
+
+friedmanLow (known)
+  arm                fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default            100   0       0       0        2.0      2.39   5     12
+  default.long x1    10    0       0       0        1.9      2.27   5     12
+  default.long x2    10    0       0       0        3.9      2.33   5     12
+  default.long x4    10    0       0       0        7.6      2.22   5     12
+  default.long x8    10    0       0       0        14.9     2.11   5     12
+  default.long x16   10    0       0       0        29.7     2.03   5     13
+  chains10           100   0       0       0        4.9      2.48   12    16
+  trees10            100   0       0       0        0.5      2.61   5     11
+  trees100           100   0       0       0        2.5      2.30   5     12
+  trees20            100   0       0       0        0.8      2.60   5     12
+  trees200           100   0       0       0        4.8      2.15   5     12
+  trees200.long x1   10    0       0       0        4.7      2.17   5     12
+  trees200.long x2   10    0       0       0        9.3      2.02   5     13
+  trees200.long x4   10    0       0       0        18.4     1.83   6     14
+  trees200.long x8   10    0       0       0        36.3     1.67   6     15
+  trees200.long x16  10    0       0       0        72.3     1.59   7     16
+  trees50            100   0       0       0        1.4      2.48   5     12
+  trees500           100   0       0       0        12.0     1.73   6     14
+  default.long x16 not settled: 10 of 10; a difference is not credited to the model
+  trees200.long x16 not settled: 10 of 10; a difference is not credited to the model
+           arm                value (error)            against           pairs  difference                  loss
+  rmse *   default              0.4043 (0.0026)
+           default.long x1      0.4088 (0.011)
+           default.long x2      0.4027 (0.012)
+           default.long x4      0.3971 (0.011)
+           default.long x8      0.3941 (0.01)
+           default.long x16     0.3945 (0.011)
+           chains10             0.3441 (0.0025)        trees200          100    -0.1385 [-0.1494, -0.1276]  -12.0%
+                                                       default           100    -0.1616 [-0.1686, -0.1545]  -14.3%
+           trees10               0.748 (0.0071)        default           100    +0.6132 [+0.5967, +0.6297]  +87.7%
+           trees100             0.3935 (0.0026)        default           100    -0.0271 [-0.0385, -0.0158]  -1.6%
+           trees20              0.5583 (0.0033)        default           100    +0.3230 [+0.3095, +0.3364]  +40.0%
+           trees200             0.3952 (0.0028)        default           100    -0.0231 [-0.0342, -0.0119]  -1.2%
+           trees200.long x1     0.4005 (0.0097)        default.long x1   10     -0.0201 [-0.0569, +0.0167]  +1.7%        not resolved
+           trees200.long x2     0.3889 (0.0092)        default.long x2   10     -0.0335 [-0.0713, +0.0042]  +0.4%        not resolved
+           trees200.long x4     0.3822 (0.01)          default.long x4   10     -0.0377 [-0.0817, +0.0063]  +0.6%        not resolved
+           trees200.long x8     0.3795 (0.0095)        default.long x8   10     -0.0376 [-0.0813, +0.0061]  +0.6%        not resolved
+           trees200.long x16    0.3692 (0.0099)        default.long x16  10     -0.0661 [-0.1092, -0.0231]  -2.3%        not resolved
+           trees50              0.4353 (0.0027)        default           100    +0.0740 [+0.0612, +0.0868]  +9.1%
+           trees500             0.4453 (0.0034)        default           100    +0.0960 [+0.0846, +0.1074]  +11.3%
+  cover *  default             0.980 (0.00078) +0.030
+           default.long x1     0.974 (0.0051) +0.024
+           default.long x2     0.974 (0.005) +0.024
+           default.long x4     0.974 (0.0042) +0.024
+           default.long x8     0.974 (0.0037) +0.024
+           default.long x16    0.973 (0.0033) +0.023
+           chains10            0.996 (0.00035) +0.046  trees200          100    +0.0074 [+0.0064, +0.0083]  +0.8 points
+                                                       default           100    +0.0160 [+0.0148, +0.0172]  +1.7 points
+           trees10             0.954 (0.0014) +0.004   default           100    -0.0261 [-0.0290, -0.0233]  -2.3 points
+           trees100            0.982 (0.00077) +0.032  default           100    +0.0021 [+0.0004, +0.0037]  +0.4 points
+           trees20             0.967 (0.00094) +0.017  default           100    -0.0123 [-0.0145, -0.0101]  -1.0 points
+           trees200            0.988 (0.00053) +0.038  default           100    +0.0086 [+0.0071, +0.0101]  +1.0 points
+           trees200.long x1    0.988 (0.002) +0.038    default.long x1   10     +0.0137 [+0.0037, +0.0237]  +2.4 points
+           trees200.long x2    0.989 (0.0021) +0.039   default.long x2   10     +0.0150 [+0.0069, +0.0231]  +2.3 points
+           trees200.long x4    0.988 (0.0023) +0.038   default.long x4   10     +0.0144 [+0.0081, +0.0207]  +2.1 points
+           trees200.long x8    0.989 (0.0023) +0.039   default.long x8   10     +0.0152 [+0.0099, +0.0205]  +2.1 points
+           trees200.long x16   0.993 (0.0019) +0.043   default.long x16  10     +0.0205 [+0.0143, +0.0267]  +2.7 points
+           trees50             0.975 (0.00083) +0.025  default           100    -0.0045 [-0.0064, -0.0026]  -0.3 points
+           trees500            0.994 (0.00038) +0.044  default           100    +0.0144 [+0.0130, +0.0158]  +1.6 points
+  width    default               2.108 (0.0065)
+           default.long x1       2.091 (0.036)
+           default.long x2       2.044 (0.029)
+           default.long x4       1.986 (0.02)
+           default.long x8       1.937 (0.015)
+           default.long x16      1.928 (0.016)
+           chains10               2.37 (0.0052)        trees200          100    +0.1415 [+0.1287, +0.1543]
+                                                       default           100    +0.2620 [+0.2540, +0.2700]
+           trees10               3.347 (0.014)         default           100    +1.2399 [+1.2115, +1.2683]
+           trees100              2.087 (0.0055)        default           100    -0.0201 [-0.0339, -0.0063]
+           trees20               2.709 (0.011)         default           100    +0.6016 [+0.5776, +0.6255]
+           trees200              2.228 (0.0063)        default           100    +0.1205 [+0.1063, +0.1348]
+           trees200.long x1      2.207 (0.018)         default.long x1   10     +0.1160 [+0.0470, +0.1850]
+           trees200.long x2      2.146 (0.019)         default.long x2   10     +0.1016 [+0.0406, +0.1626]
+           trees200.long x4      2.134 (0.016)         default.long x4   10     +0.1479 [+0.1163, +0.1795]
+           trees200.long x8      2.122 (0.017)         default.long x8   10     +0.1855 [+0.1450, +0.2259]
+           trees200.long x16     2.151 (0.015)         default.long x16  10     +0.2232 [+0.1840, +0.2624]
+           trees50               2.208 (0.0057)        default           100    +0.1000 [+0.0864, +0.1135]
+           trees500              2.905 (0.0075)        default           100    +0.7979 [+0.7820, +0.8138]
+  bias     default            -0.001482 (0.0025)
+           default.long x1    -0.009924 (0.0059)
+           default.long x2    -0.005576 (0.0065)
+           default.long x4    -0.009288 (0.0066)
+           default.long x8    -0.003149 (0.0067)
+           default.long x16   -0.001889 (0.0063)
+           chains10           -0.002208 (0.0022)       trees200          100    +0.0041 [+0.0007, +0.0074]
+                                                       default           100    -0.0007 [-0.0029, +0.0014]
+           trees10            -0.001885 (0.0043)       default           100    -0.0004 [-0.0069, +0.0061]
+           trees100           -0.003228 (0.0025)       default           100    -0.0017 [-0.0057, +0.0022]
+           trees20            -0.002772 (0.0035)       default           100    -0.0013 [-0.0074, +0.0048]
+           trees200           -0.006281 (0.0026)       default           100    -0.0048 [-0.0085, -0.0011]
+           trees200.long x1   -0.003353 (0.0057)       default.long x1   10     +0.0066 [-0.0020, +0.0151]
+           trees200.long x2   -0.001008 (0.0073)       default.long x2   10     +0.0046 [-0.0066, +0.0157]
+           trees200.long x4   0.001201 (0.0084)        default.long x4   10     +0.0105 [-0.0015, +0.0225]
+           trees200.long x8    0.00311 (0.0072)        default.long x8   10     +0.0063 [-0.0033, +0.0158]
+           trees200.long x16  -0.004386 (0.0075)       default.long x16  10     -0.0025 [-0.0118, +0.0068]
+           trees50            -0.001388 (0.0024)       default           100    +0.0001 [-0.0045, +0.0047]
+           trees500           -0.003263 (0.0027)       default           100    -0.0018 [-0.0058, +0.0023]
+
+friedman100 (known)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        2.0      1.89   6     14
+  chains10  100   0       0       0        4.9      1.87   14    22
+  trees10   100   0       0       0        0.5      2.55   5     11
+  trees100  100   0       0       0        2.6      1.83   6     15
+  trees20   100   0       0       0        0.8      2.36   5     12
+  trees200  100   0       0       0        5.1      1.70   6     15
+  trees50   100   0       0       0        1.4      1.99   6     13
+  trees500  100   0       0       0        13.0     1.40   9     21
+           arm       value (error)            against   pairs  difference                  loss
+  rmse *   default      1.159 (0.01)
+           chains10     1.092 (0.0083)        trees200  100    -0.2226 [-0.2380, -0.2072]  -18.7%
+                                              default   100    -0.0586 [-0.0676, -0.0496]  -4.8%
+           trees10       1.49 (0.0077)        default   100    +0.2539 [+0.2362, +0.2716]  +31.2%
+           trees100     1.179 (0.01)          default   100    +0.0179 [+0.0003, +0.0355]  +3.6%
+           trees20      1.284 (0.0098)        default   100    +0.1037 [+0.0828, +0.1246]  +13.3%
+           trees200     1.364 (0.011)         default   100    +0.1640 [+0.1458, +0.1822]  +20.0%
+           trees50      1.155 (0.0095)        default   100    -0.0028 [-0.0209, +0.0153]  +1.5%
+           trees500     1.622 (0.0091)        default   100    +0.3386 [+0.3213, +0.3559]  +42.8%
+  cover *  default    0.967 (0.0012) +0.017
+           chains10   0.983 (0.00073) +0.033  trees200  100    +0.0092 [+0.0075, +0.0108]  +1.1 points
+                                              default   100    +0.0158 [+0.0142, +0.0173]  +1.7 points
+           trees10    0.868 (0.0027) -0.082   default   100    -0.0991 [-0.1043, -0.0938]  +7.0 points
+           trees100   0.972 (0.001) +0.022    default   100    +0.0046 [+0.0024, +0.0067]  +0.7 points
+           trees20    0.908 (0.0026) -0.042   default   100    -0.0586 [-0.0636, -0.0537]  +2.9 points
+           trees200   0.974 (0.001) +0.024    default   100    +0.0066 [+0.0043, +0.0089]  +0.9 points
+           trees50    0.954 (0.0016) +0.004   default   100    -0.0132 [-0.0160, -0.0103]  -1.0 points
+           trees500   0.978 (0.00058) +0.028  default   100    +0.0113 [+0.0090, +0.0136]  +1.4 points
+  width    default      5.157 (0.017)
+           chains10     5.473 (0.016)         trees200  100    -0.9068 [-0.9410, -0.8725]
+                                              default   100    +0.3167 [+0.2994, +0.3341]
+           trees10      4.778 (0.024)         default   100    -0.3783 [-0.4331, -0.3235]
+           trees100     5.413 (0.018)         default   100    +0.2562 [+0.2215, +0.2909]
+           trees20      4.482 (0.02)          default   100    -0.6741 [-0.7156, -0.6326]
+           trees200      6.38 (0.021)         default   100    +1.2235 [+1.1855, +1.2615]
+           trees50      4.779 (0.021)         default   100    -0.3774 [-0.4094, -0.3454]
+           trees500     7.839 (0.026)         default   100    +2.6829 [+2.6327, +2.7332]
+  bias     default   -0.0005252 (0.0076)
+           chains10  0.0009752 (0.0073)       trees200  100    -0.0101 [-0.0181, -0.0021]
+                                              default   100    +0.0015 [-0.0032, +0.0062]
+           trees10   -0.002271 (0.009)        default   100    -0.0017 [-0.0158, +0.0123]
+           trees100  0.003623 (0.0076)        default   100    +0.0041 [-0.0045, +0.0128]
+           trees20   -7.208e-05 (0.0076)      default   100    +0.0005 [-0.0087, +0.0096]
+           trees200   0.01107 (0.008)         default   100    +0.0116 [+0.0022, +0.0210]
+           trees50   -0.001019 (0.0074)       default   100    -0.0005 [-0.0076, +0.0067]
+           trees500   0.00199 (0.01)          default   100    +0.0025 [-0.0103, +0.0154]
+
+index10k (known)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        8.4      1.94   6     14
+  chains10  100   0       0       0        18.7     1.91   14    21
+  trees100  100   0       0       0        10.0     1.77   6     14
+  trees200  100   0       0       0        22.1     1.45   8     22
+  trees50   100   0       0       0        5.2      2.23   5     12
+           arm       value (error)           against   pairs  difference                  loss
+  rmse *   default      1.973 (0.0074)
+           chains10     1.906 (0.0074)       trees200  100    -0.0234 [-0.0276, -0.0192]  -1.9%
+                                             default   100    -0.0344 [-0.0371, -0.0318]  -3.1%
+           trees100     1.969 (0.0069)       default   100    -0.0018 [-0.0060, +0.0024]  +0.2%
+           trees200     1.951 (0.0075)       default   100    -0.0110 [-0.0157, -0.0063]  -0.6%
+           trees50      1.972 (0.0078)       default   100    -0.0008 [-0.0057, +0.0042]  +0.4%
+  cover *  default    0.894 (0.0016) -0.056
+           chains10   0.926 (0.0012) -0.024  trees200  100    -0.0052 [-0.0069, -0.0036]  +0.7 points
+                                             default   100    +0.0316 [+0.0296, +0.0336]  -3.0 points
+           trees100   0.901 (0.0014) -0.049  default   100    +0.0069 [+0.0044, +0.0093]  -0.4 points
+           trees200   0.931 (0.0012) -0.019  default   100    +0.0369 [+0.0343, +0.0394]  -3.4 points
+           trees50    0.890 (0.0015) -0.060  default   100    -0.0046 [-0.0074, -0.0018]  +0.7 points
+  width    default       6.61 (0.016)
+           chains10     7.051 (0.015)        trees200  100    -0.1803 [-0.2003, -0.1604]
+                                             default   100    +0.4414 [+0.4262, +0.4566]
+           trees100     6.687 (0.016)        default   100    +0.0773 [+0.0543, +0.1004]
+           trees200     7.231 (0.016)        default   100    +0.6217 [+0.5993, +0.6442]
+           trees50      6.628 (0.017)        default   100    +0.0183 [-0.0077, +0.0442]
+  bias     default   0.001404 (0.011)
+           chains10  0.001634 (0.011)        trees200  100    +0.0009 [-0.0043, +0.0062]
+                                             default   100    +0.0002 [-0.0031, +0.0036]
+           trees100  0.000159 (0.011)        default   100    -0.0012 [-0.0069, +0.0044]
+           trees200  0.0006882 (0.011)       default   100    -0.0007 [-0.0072, +0.0057]
+           trees50   0.001257 (0.01)         default   100    -0.0001 [-0.0070, +0.0067]
+
+trig10k (known)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        8.4      2.26   5     12
+  chains10  100   0       0       0        18.5     2.35   12    15
+  trees100  100   0       0       0        10.0     2.16   5     12
+  trees200  100   0       0       0        22.2     1.85   6     16
+  trees50   100   0       0       0        5.1      2.42   5     11
+           arm       value (error)            against   pairs  difference                  loss
+  rmse *   default      1.179 (0.011)
+           chains10     1.095 (0.0096)        trees200  100    -0.0257 [-0.0364, -0.0150]  -1.5%
+                                              default   100    -0.0738 [-0.0844, -0.0633]  -6.1%
+           trees100     1.129 (0.0093)        default   100    -0.0427 [-0.0571, -0.0282]  -2.8%
+           trees200     1.122 (0.0081)        default   100    -0.0481 [-0.0614, -0.0348]  -3.4%
+           trees50      1.327 (0.018)         default   100    +0.1138 [+0.0852, +0.1424]  +15.3%
+  cover *  default    0.961 (0.0011) +0.011
+           chains10   0.986 (0.00048) +0.036  trees200  100    +0.0132 [+0.0120, +0.0144]  +1.4 points
+                                              default   100    +0.0249 [+0.0233, +0.0265]  +2.7 points
+           trees100   0.964 (0.00091) +0.014  default   100    +0.0029 [+0.0006, +0.0051]  +0.5 points
+           trees200   0.973 (0.00073) +0.023  default   100    +0.0117 [+0.0097, +0.0136]  +1.4 points
+           trees50    0.954 (0.0014) +0.004   default   100    -0.0066 [-0.0098, -0.0035]  -0.3 points
+  width    default      4.726 (0.027)
+           chains10     5.203 (0.023)         trees200  100    +0.4367 [+0.3938, +0.4796]
+                                              default   100    +0.4768 [+0.4354, +0.5182]
+           trees100     4.589 (0.022)         default   100    -0.1373 [-0.1930, -0.0815]
+           trees200     4.767 (0.012)         default   100    +0.0401 [-0.0106, +0.0908]
+           trees50      4.984 (0.032)         default   100    +0.2580 [+0.1833, +0.3327]
+  bias     default   -0.008233 (0.0069)
+           chains10  -0.007507 (0.0068)       trees200  100    -0.0033 [-0.0087, +0.0021]
+                                              default   100    +0.0007 [-0.0020, +0.0035]
+           trees100  -0.008365 (0.007)        default   100    -0.0001 [-0.0052, +0.0049]
+           trees200  -0.004212 (0.007)        default   100    +0.0040 [-0.0019, +0.0100]
+           trees50    -0.0109 (0.0069)        default   100    -0.0027 [-0.0086, +0.0033]
+
+index100k (known)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   10    0       0       0        48.1     2.68   5     12
+  chains10  10    0       0       0        119.2    2.77   12    15
+  trees100  10    0       0       0        62.8     2.42   5     12
+  trees200  10    0       0       0        120.3    2.07   5     14
+  trees50   10    0       0       0        33.2     2.76   5     11
+           arm       value (error)           against   pairs  difference                  loss
+  rmse *   default      1.212 (0.008)
+           chains10      1.15 (0.0086)       trees200  10     -0.0840 [-0.0946, -0.0735]  -7.1%
+                                             default   10     -0.0524 [-0.0617, -0.0432]  -4.2%
+           trees100     1.224 (0.0098)       default   10     +0.0099 [+0.0011, +0.0187]  +1.9%
+           trees200     1.251 (0.0099)       default   10     +0.0316 [+0.0166, +0.0466]  +4.8%
+           trees50      1.221 (0.0087)       default   10     +0.0079 [-0.0098, +0.0256]  +2.6%
+  cover *  default    0.833 (0.0038) -0.117
+           chains10   0.907 (0.0034) -0.043  trees200  10     +0.1021 [+0.0914, +0.1128]  -9.1 points
+                                             default   10     +0.0736 [+0.0674, +0.0798]  -6.7 points
+           trees100   0.818 (0.0052) -0.132  default   10     -0.0150 [-0.0241, -0.0059]  +2.4 points
+           trees200   0.804 (0.0052) -0.146  default   10     -0.0285 [-0.0411, -0.0159]  +4.1 points
+           trees50    0.846 (0.0035) -0.104  default   10     +0.0131 [+0.0080, +0.0182]  -0.8 points
+  width    default       3.57 (0.018)
+           chains10     4.114 (0.012)        trees200  10     +0.7500 [+0.7111, +0.7888]
+                                             default   10     +0.5442 [+0.5163, +0.5720]
+           trees100     3.453 (0.018)        default   10     -0.1172 [-0.1535, -0.0808]
+           trees200     3.364 (0.022)        default   10     -0.2058 [-0.2522, -0.1594]
+           trees50      3.807 (0.025)        default   10     +0.2375 [+0.1856, +0.2893]
+  bias     default   0.009013 (0.015)
+           chains10  0.003763 (0.016)        trees200  10     -0.0018 [-0.0080, +0.0045]
+                                             default   10     -0.0053 [-0.0108, +0.0003]
+           trees100  0.001553 (0.014)        default   10     -0.0075 [-0.0198, +0.0048]
+           trees200   0.00553 (0.016)        default   10     -0.0035 [-0.0124, +0.0054]
+           trees50   0.001441 (0.015)        default   10     -0.0076 [-0.0283, +0.0131]
+
+trig100k (known)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   10    0       0       0        45.8     2.80   5     11
+  chains10  10    0       0       0        114.1    2.97   12    12
+  trees100  10    0       0       0        60.3     2.75   5     11
+  trees200  10    0       0       0        118.5    2.33   5     12
+  trees50   10    0       0       0        31.5     2.83   5     11
+           arm       value (error)            against   pairs  difference                  loss
+  rmse *   default     0.6996 (0.032)
+           chains10    0.6071 (0.023)         trees200  10     +0.0815 [+0.0265, +0.1366]  +14.6%       not resolved
+                                              default   10     -0.1394 [-0.2000, -0.0788]  -7.6%        not resolved
+           trees100    0.6368 (0.019)         default   10     -0.0896 [-0.1794, +0.0001]  +0.0%        not resolved
+           trees200    0.5578 (0.014)         default   10     -0.2209 [-0.3145, -0.1273]  -12.0%       not resolved
+           trees50     0.9296 (0.041)         default   10     +0.2841 [+0.1465, +0.4217]  +52.4%       not resolved
+  cover *  default    0.962 (0.0033) +0.012
+           chains10   0.995 (0.00081) +0.045  trees200  10     +0.0656 [+0.0597, +0.0715]  +3.0 points
+                                              default   10     +0.0332 [+0.0263, +0.0401]  +3.8 points
+           trees100   0.952 (0.0031) +0.002   default   10     -0.0099 [-0.0185, -0.0013]  -0.1 points
+           trees200   0.929 (0.0031) -0.020   default   10     -0.0324 [-0.0372, -0.0276]  +1.3 points
+           trees50    0.960 (0.0043) +0.010   default   10     -0.0020 [-0.0129, +0.0089]  +0.9 points
+  width    default      3.212 (0.15)
+           chains10     3.625 (0.085)         trees200  10     +1.5042 [+1.3070, +1.7013]
+                                              default   10     +0.4131 [+0.1763, +0.6499]
+           trees100     2.772 (0.098)         default   10     -0.4400 [-0.8582, -0.0219]
+           trees200     2.121 (0.02)          default   10     -1.0911 [-1.4349, -0.7473]
+           trees50       3.89 (0.14)          default   10     +0.6776 [+0.2266, +1.1285]
+  bias     default   -0.003334 (0.011)
+           chains10  -0.0006656 (0.012)       trees200  10     -0.0033 [-0.0145, +0.0078]
+                                              default   10     +0.0027 [-0.0048, +0.0102]
+           trees100  0.0002747 (0.012)        default   10     +0.0036 [-0.0073, +0.0145]
+           trees200  0.002682 (0.0095)        default   10     +0.0060 [-0.0059, +0.0180]
+           trees50   0.007991 (0.01)          default   10     +0.0113 [-0.0003, +0.0229]
+
+hahn250 (effects)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   200   0       0       0        4.3      1.16   43    110
+  trees200  200   0       0       0        10.4     1.03   281   884
+                  arm       value (error)               against  pairs  difference                  loss
+  ate.error *     default    0.07111 (0.0035)
+                  trees200   0.07326 (0.0035)           default  200    +0.0298 [+0.0021, +0.0582]  +6.0%
+  ate.cover *     default    0.940 [0.90, 0.97] -0.010
+                  trees200   0.950 [0.91, 0.97] +0.000  default  200    +0.0100 [-0.0142, +0.0342]  +1.4 points
+  ite.rmse *      default      1.143 (0.014)
+                  trees200     1.214 (0.013)            default  200    +0.0636 [+0.0546, +0.0726]  +7.5%
+  ite.cover *     default    0.940 (0.0031) -0.010
+                  trees200   0.936 (0.0027) -0.014      default  200    -0.0043 [-0.0069, -0.0017]  +0.7 points
+  ate.bias        default    -0.0104 (0.005)
+                  trees200  -0.01825 (0.005)            default  200    -0.0078 [-0.0095, -0.0062]
+  ate.length      default     0.2744 (0.0021)
+                  trees200    0.2806 (0.0022)           default  200    +0.0062 [+0.0049, +0.0075]
+  ate.coverTails  default    0.945 [0.90, 0.97] -0.005
+                  trees200   0.955 [0.92, 0.98] +0.005  default  200    +0.0100 [-0.0097, +0.0297]  +2.0 points
+  ite.width       default      4.301 (0.028)
+                  trees200     4.495 (0.025)            default  200    +0.1937 [+0.1707, +0.2166]
+  ite.bias        default   -0.06351 (0.03)
+                  trees200   -0.1113 (0.031)            default  200    -0.0478 [-0.0580, -0.0376]
+  pate.error      default    0.07121 (0.0034)
+                  trees200   0.07337 (0.0034)           default  200    +0.0298 [+0.0032, +0.0575]  +5.9%
+  pate.cover      default    0.955 [0.92, 0.98] +0.005
+                  trees200   0.955 [0.92, 0.98] +0.005  default  200    +0.0000 [-0.0198, +0.0198]  +2.0 points
+  pate.length     default     0.2934 (0.0021)
+                  trees200    0.2986 (0.0021)           default  200    +0.0052 [+0.0040, +0.0065]
+
+hahn500 (effects)
+  arm                fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default            200   0       0       0        7.2      1.39   22    51
+  default.long x1    10    0       0       0        5.4      1.45   20    48
+  default.long x2    10    0       0       0        10.8     1.33   24    55
+  default.long x4    10    0       0       0        21.2     1.20   34    94
+  default.long x8    10    0       0       0        41.9     1.15   44    102
+  default.long x16   10    0       0       0        83.4     1.09   72    167
+  chains25           200   0       0       0        18.0     1.38   55    116
+  trees100           200   0       0       0        9.2      1.29   26    65
+  trees200           200   0       0       0        17.3     1.13   52    179
+  trees200.long x1   10    0       0       0        13.2     1.10   67    154
+  trees200.long x2   10    0       0       0        26.4     1.10   67    174
+  trees200.long x4   10    0       0       0        52.4     1.07   109   383
+  trees200.long x8   10    0       0       0        104.6    1.03   263   622
+  trees200.long x16  10    0       0       1        209.1    1.02   539   2408
+  trees50            200   0       0       0        5.2      1.49   19    37
+  default.long x16 not settled: 10 of 10; a difference is not credited to the model
+  trees200.long x16 not settled: 9 of 10; a difference is not credited to the model
+                  arm                value (error)               against           pairs  difference                  loss
+  ate.error *     default             0.04931 (0.0027)
+                  default.long x1     0.03338 (0.0051)
+                  default.long x2     0.03443 (0.0053)
+                  default.long x4     0.03398 (0.0046)
+                  default.long x8     0.03498 (0.0051)
+                  default.long x16     0.0348 (0.0049)
+                  chains25            0.04941 (0.0027)           trees200          200    -0.0520 [-0.0871, -0.0187]  -1.9%        not resolved
+                                                                 default           200    +0.0021 [-0.0112, +0.0153]  +1.5%
+                  trees100            0.05059 (0.0028)           default           200    +0.0256 [+0.0026, +0.0493]  +5.1%
+                  trees200            0.05205 (0.0028)           default           200    +0.0541 [+0.0200, +0.0900]  +9.4%        not resolved
+                  trees200.long x1    0.03173 (0.0074)           default.long x1   10     -0.0508 [-Inf, +0.2046]     +22.7%       not resolved: no bound
+                  trees200.long x2     0.0302 (0.0067)           default.long x2   10     -0.1309 [-Inf, +0.0283]     +2.9%        not resolved: no bound
+                  trees200.long x4    0.03113 (0.0071)           default.long x4   10     -0.0876 [-Inf, +0.1689]     +18.4%       not resolved: no bound
+                  trees200.long x8    0.03248 (0.0075)           default.long x8   10     -0.0742 [-Inf, +0.1432]     +15.4%       not resolved: no bound
+                  trees200.long x16   0.03226 (0.0074)           default.long x16  10     -0.0759 [-Inf, +0.1260]     +13.4%       not resolved: no bound
+                  trees50             0.04778 (0.0027)           default           200    -0.0315 [-0.0605, -0.0037]  -0.4%
+  ate.cover *     default             0.940 [0.90, 0.97] -0.010
+                  default.long x1     1.000 [0.72, 1.00] +0.050
+                  default.long x2     1.000 [0.72, 1.00] +0.050
+                  default.long x4     1.000 [0.72, 1.00] +0.050
+                  default.long x8     1.000 [0.72, 1.00] +0.050
+                  default.long x16    1.000 [0.72, 1.00] +0.050
+                  chains25            0.940 [0.90, 0.97] -0.010  trees200          200    +0.0200 [+0.0004, +0.0396]  -0.0 points
+                                                                 default           200    +0.0000 [-0.0140, +0.0140]  +1.4 points
+                  trees100            0.940 [0.90, 0.97] -0.010  default           200    +0.0000 [-0.0140, +0.0140]  +1.4 points
+                  trees200            0.920 [0.87, 0.95] -0.030  default           200    -0.0200 [-0.0396, -0.0004]  +4.0 points
+                  trees200.long x1    1.000 [0.72, 1.00] +0.050  default.long x1   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x2    1.000 [0.72, 1.00] +0.050  default.long x2   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x4    1.000 [0.72, 1.00] +0.050  default.long x4   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x8    1.000 [0.72, 1.00] +0.050  default.long x8   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x16   1.000 [0.72, 1.00] +0.050  default.long x16  10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees50             0.935 [0.89, 0.96] -0.015  default           200    -0.0050 [-0.0271, +0.0171]  +2.7 points
+  ite.rmse *      default              0.8418 (0.012)
+                  default.long x1      0.8024 (0.052)
+                  default.long x2      0.8009 (0.055)
+                  default.long x4      0.8005 (0.051)
+                  default.long x8      0.8098 (0.054)
+                  default.long x16     0.8057 (0.057)
+                  chains25             0.8413 (0.012)            trees200          200    -0.1074 [-0.1163, -0.0985]  -9.4%
+                                                                 default           200    -0.0007 [-0.0066, +0.0051]  +0.5%
+                  trees100             0.8687 (0.012)            default           200    +0.0331 [+0.0263, +0.0399]  +4.1%
+                  trees200             0.9313 (0.011)            default           200    +0.1067 [+0.0971, +0.1163]  +12.3%
+                  trees200.long x1     0.8848 (0.05)             default.long x1   10     +0.1022 [+0.0629, +0.1415]  +15.2%       not resolved
+                  trees200.long x2     0.8792 (0.052)            default.long x2   10     +0.0986 [+0.0548, +0.1423]  +15.3%       not resolved
+                  trees200.long x4      0.882 (0.052)            default.long x4   10     +0.1005 [+0.0620, +0.1390]  +14.9%       not resolved
+                  trees200.long x8     0.8817 (0.051)            default.long x8   10     +0.0900 [+0.0449, +0.1351]  +14.5%       not resolved
+                  trees200.long x16     0.879 (0.05)             default.long x16  10     +0.0949 [+0.0496, +0.1402]  +15.0%       not resolved
+                  trees50              0.8175 (0.012)            default           200    -0.0315 [-0.0412, -0.0219]  -2.2%
+  ite.cover *     default             0.961 (0.0022) +0.011
+                  default.long x1     0.973 (0.006) +0.023
+                  default.long x2     0.972 (0.0066) +0.022
+                  default.long x4     0.974 (0.0051) +0.024
+                  default.long x8     0.972 (0.0071) +0.022
+                  default.long x16    0.970 (0.0068) +0.020
+                  chains25            0.962 (0.0022) +0.012      trees200          200    +0.0043 [+0.0019, +0.0067]  +0.7 points
+                                                                 default           200    +0.0011 [-0.0004, +0.0026]  +0.3 points
+                  trees100            0.960 (0.0023) +0.010      default           200    -0.0012 [-0.0032, +0.0008]  +0.1 points
+                  trees200            0.958 (0.0021) +0.008      default           200    -0.0032 [-0.0057, -0.0008]  -0.1 points
+                  trees200.long x1    0.965 (0.009) +0.015       default.long x1   10     -0.0078 [-0.0169, +0.0013]  +0.1 points
+                  trees200.long x2    0.964 (0.0088) +0.014      default.long x2   10     -0.0076 [-0.0197, +0.0045]  +0.5 points
+                  trees200.long x4    0.965 (0.0081) +0.015      default.long x4   10     -0.0094 [-0.0187, -0.0001]  -0.0 points
+                  trees200.long x8    0.965 (0.0084) +0.015      default.long x8   10     -0.0066 [-0.0194, +0.0062]  +0.6 points
+                  trees200.long x16   0.967 (0.0076) +0.017      default.long x16  10     -0.0028 [-0.0106, +0.0050]  +0.5 points
+                  trees50             0.958 (0.0028) +0.008      default           200    -0.0031 [-0.0059, -0.0004]  -0.0 points
+  ate.bias        default            -0.009674 (0.0034)
+                  default.long x1    0.004118 (0.011)
+                  default.long x2    0.004637 (0.011)
+                  default.long x4    0.005033 (0.011)
+                  default.long x8    0.004776 (0.012)
+                  default.long x16   0.004814 (0.011)
+                  chains25           -0.009814 (0.0034)          trees200          200    +0.0091 [+0.0079, +0.0102]
+                                                                 default           200    -0.0001 [-0.0008, +0.0005]
+                  trees100           -0.01412 (0.0034)           default           200    -0.0044 [-0.0054, -0.0035]
+                  trees200           -0.01888 (0.0034)           default           200    -0.0092 [-0.0105, -0.0079]
+                  trees200.long x1   -0.006885 (0.01)            default.long x1   10     -0.0110 [-0.0165, -0.0055]
+                  trees200.long x2   -0.005608 (0.0099)          default.long x2   10     -0.0102 [-0.0140, -0.0065]
+                  trees200.long x4   -0.006998 (0.01)            default.long x4   10     -0.0120 [-0.0178, -0.0063]
+                  trees200.long x8   -0.006689 (0.011)           default.long x8   10     -0.0115 [-0.0174, -0.0055]
+                  trees200.long x16  -0.006088 (0.011)           default.long x16  10     -0.0109 [-0.0147, -0.0071]
+                  trees50            -0.00347 (0.0034)           default           200    +0.0062 [+0.0051, +0.0073]
+  ate.length      default               0.182 (0.001)
+                  default.long x1      0.1856 (0.003)
+                  default.long x2      0.1842 (0.0034)
+                  default.long x4      0.1839 (0.0031)
+                  default.long x8      0.1843 (0.0033)
+                  default.long x16     0.1841 (0.0033)
+                  chains25             0.1826 (0.001)            trees200          200    -0.0056 [-0.0063, -0.0048]
+                                                                 default           200    +0.0006 [+0.0000, +0.0011]
+                  trees100             0.1845 (0.0011)           default           200    +0.0024 [+0.0017, +0.0032]
+                  trees200             0.1882 (0.0011)           default           200    +0.0062 [+0.0054, +0.0069]
+                  trees200.long x1     0.1905 (0.004)            default.long x1   10     +0.0049 [-0.0006, +0.0104]
+                  trees200.long x2     0.1916 (0.0039)           default.long x2   10     +0.0074 [+0.0034, +0.0114]
+                  trees200.long x4     0.1908 (0.0033)           default.long x4   10     +0.0068 [+0.0046, +0.0090]
+                  trees200.long x8     0.1903 (0.0037)           default.long x8   10     +0.0060 [+0.0032, +0.0088]
+                  trees200.long x16    0.1904 (0.0037)           default.long x16  10     +0.0063 [+0.0036, +0.0090]
+                  trees50               0.179 (0.001)            default           200    -0.0030 [-0.0039, -0.0022]
+  ate.coverTails  default             0.940 [0.90, 0.97] -0.010
+                  default.long x1     1.000 [0.72, 1.00] +0.050
+                  default.long x2     1.000 [0.72, 1.00] +0.050
+                  default.long x4     1.000 [0.72, 1.00] +0.050
+                  default.long x8     1.000 [0.72, 1.00] +0.050
+                  default.long x16    1.000 [0.72, 1.00] +0.050
+                  chains25            0.935 [0.89, 0.96] -0.015  trees200          200    +0.0150 [-0.0020, +0.0320]  +0.2 points
+                                                                 default           200    -0.0050 [-0.0149, +0.0049]  +1.5 points
+                  trees100            0.940 [0.90, 0.97] -0.010  default           200    +0.0000 [-0.0140, +0.0140]  +1.4 points
+                  trees200            0.920 [0.87, 0.95] -0.030  default           200    -0.0200 [-0.0396, -0.0004]  +4.0 points
+                  trees200.long x1    1.000 [0.72, 1.00] +0.050  default.long x1   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x2    1.000 [0.72, 1.00] +0.050  default.long x2   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x4    1.000 [0.72, 1.00] +0.050  default.long x4   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x8    1.000 [0.72, 1.00] +0.050  default.long x8   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x16   1.000 [0.72, 1.00] +0.050  default.long x16  10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees50             0.935 [0.89, 0.96] -0.015  default           200    -0.0050 [-0.0271, +0.0171]  +2.7 points
+  ite.width       default               3.492 (0.018)
+                  default.long x1       3.595 (0.083)
+                  default.long x2       3.561 (0.079)
+                  default.long x4       3.514 (0.074)
+                  default.long x8       3.546 (0.08)
+                  default.long x16      3.504 (0.077)
+                  chains25              3.513 (0.018)            trees200          200    -0.2700 [-0.2903, -0.2498]
+                                                                 default           200    +0.0208 [+0.0085, +0.0332]
+                  trees100              3.592 (0.018)            default           200    +0.0995 [+0.0841, +0.1148]
+                  trees200              3.783 (0.016)            default           200    +0.2909 [+0.2691, +0.3127]
+                  trees200.long x1      3.834 (0.058)            default.long x1   10     +0.2394 [+0.1200, +0.3589]
+                  trees200.long x2      3.828 (0.059)            default.long x2   10     +0.2675 [+0.1634, +0.3717]
+                  trees200.long x4      3.818 (0.057)            default.long x4   10     +0.3038 [+0.2140, +0.3936]
+                  trees200.long x8      3.825 (0.06)             default.long x8   10     +0.2787 [+0.1746, +0.3827]
+                  trees200.long x16     3.829 (0.058)            default.long x16  10     +0.3251 [+0.2376, +0.4126]
+                  trees50               3.337 (0.022)            default           200    -0.1549 [-0.1755, -0.1343]
+  ite.bias        default            -0.05964 (0.021)
+                  default.long x1     0.02831 (0.067)
+                  default.long x2     0.03126 (0.068)
+                  default.long x4     0.03366 (0.067)
+                  default.long x8     0.03223 (0.069)
+                  default.long x16    0.03227 (0.069)
+                  chains25            -0.0604 (0.021)            trees200          200    +0.0553 [+0.0483, +0.0623]
+                                                                 default           200    -0.0008 [-0.0049, +0.0033]
+                  trees100           -0.08674 (0.021)            default           200    -0.0271 [-0.0329, -0.0213]
+                  trees200            -0.1157 (0.021)            default           200    -0.0560 [-0.0639, -0.0481]
+                  trees200.long x1   -0.03913 (0.062)            default.long x1   10     -0.0674 [-0.1020, -0.0329]
+                  trees200.long x2   -0.03162 (0.059)            default.long x2   10     -0.0629 [-0.0864, -0.0393]
+                  trees200.long x4   -0.04018 (0.06)             default.long x4   10     -0.0738 [-0.1096, -0.0381]
+                  trees200.long x8   -0.03813 (0.063)            default.long x8   10     -0.0704 [-0.1073, -0.0334]
+                  trees200.long x16  -0.03433 (0.063)            default.long x16  10     -0.0666 [-0.0905, -0.0427]
+                  trees50            -0.02177 (0.021)            default           200    +0.0379 [+0.0314, +0.0443]
+  pate.error      default             0.04985 (0.0026)
+                  default.long x1     0.04005 (0.0067)
+                  default.long x2     0.04088 (0.007)
+                  default.long x4     0.04032 (0.0064)
+                  default.long x8     0.04135 (0.007)
+                  default.long x16    0.04123 (0.0068)
+                  chains25            0.04992 (0.0026)           trees200          200    -0.0559 [-0.0896, -0.0234]  -2.3%        not resolved
+                                                                 default           200    +0.0015 [-0.0116, +0.0148]  +1.5%
+                  trees100            0.05107 (0.0026)           default           200    +0.0243 [+0.0018, +0.0473]  +4.8%
+                  trees200            0.05279 (0.0026)           default           200    +0.0573 [+0.0240, +0.0921]  +9.7%        not resolved
+                  trees200.long x1    0.03936 (0.0094)           default.long x1   10     -0.0175 [-Inf, +0.1549]     +16.8%       not resolved: no bound
+                  trees200.long x2    0.03767 (0.0085)           default.long x2   10     -0.0817 [-Inf, +0.0404]     +4.1%        not resolved: no bound
+                  trees200.long x4    0.03872 (0.0088)           default.long x4   10     -0.0405 [-Inf, +0.1426]     +15.3%       not resolved: no bound
+                  trees200.long x8    0.04006 (0.0092)           default.long x8   10     -0.0316 [-Inf, +0.1117]     +11.8%       not resolved: no bound
+                  trees200.long x16    0.0397 (0.0093)           default.long x16  10     -0.0379 [-Inf, +0.1009]     +10.6%       not resolved: no bound
+                  trees50             0.04822 (0.0025)           default           200    -0.0331 [-0.0612, -0.0058]  -0.6%
+  pate.cover      default             0.950 [0.91, 0.97] +0.000
+                  default.long x1     1.000 [0.72, 1.00] +0.050
+                  default.long x2     1.000 [0.72, 1.00] +0.050
+                  default.long x4     1.000 [0.72, 1.00] +0.050
+                  default.long x8     1.000 [0.72, 1.00] +0.050
+                  default.long x16    1.000 [0.72, 1.00] +0.050
+                  chains25            0.950 [0.91, 0.97] +0.000  trees200          200    +0.0150 [-0.0020, +0.0320]  +0.2 points
+                                                                 default           200    +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees100            0.940 [0.90, 0.97] -0.010  default           200    -0.0100 [-0.0239, +0.0039]  +2.4 points
+                  trees200            0.935 [0.89, 0.96] -0.015  default           200    -0.0150 [-0.0320, +0.0020]  +3.2 points
+                  trees200.long x1    1.000 [0.72, 1.00] +0.050  default.long x1   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x2    1.000 [0.72, 1.00] +0.050  default.long x2   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x4    1.000 [0.72, 1.00] +0.050  default.long x4   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x8    1.000 [0.72, 1.00] +0.050  default.long x8   10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees200.long x16   1.000 [0.72, 1.00] +0.050  default.long x16  10     +0.0000 [NA, NA]                         not resolved: no pair disagrees
+                  trees50             0.955 [0.92, 0.98] +0.005  default           200    +0.0050 [-0.0121, +0.0221]  +2.2 points
+  pate.length     default              0.1971 (0.00097)
+                  default.long x1      0.2003 (0.0029)
+                  default.long x2       0.199 (0.0032)
+                  default.long x4      0.1988 (0.003)
+                  default.long x8      0.1991 (0.0031)
+                  default.long x16     0.1989 (0.0032)
+                  chains25             0.1977 (0.00097)          trees200          200    -0.0045 [-0.0052, -0.0038]
+                                                                 default           200    +0.0005 [+0.0000, +0.0010]
+                  trees100             0.1992 (0.001)            default           200    +0.0020 [+0.0013, +0.0027]
+                  trees200             0.2022 (0.001)            default           200    +0.0051 [+0.0044, +0.0058]
+                  trees200.long x1     0.2042 (0.0039)           default.long x1   10     +0.0039 [-0.0014, +0.0091]
+                  trees200.long x2     0.2053 (0.0037)           default.long x2   10     +0.0062 [+0.0025, +0.0100]
+                  trees200.long x4     0.2045 (0.0032)           default.long x4   10     +0.0057 [+0.0036, +0.0079]
+                  trees200.long x8      0.204 (0.0035)           default.long x8   10     +0.0049 [+0.0023, +0.0076]
+                  trees200.long x16    0.2042 (0.0035)           default.long x16  10     +0.0053 [+0.0027, +0.0079]
+                  trees50              0.1948 (0.00096)          default           200    -0.0024 [-0.0032, -0.0016]
+
+acic (effects)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   231   0       0       0        37.7     2.97   12    13
+  trees200  231   0       0       0        80.7     2.71   12    15
+                  arm       value (error)               against  pairs  difference                  loss
+  ate.error *     default    0.01314 (0.0017)
+                  trees200   0.01263 (0.0017)           default  231    -0.0397 [-0.1025, +0.0137]  +1.4%        not resolved
+  ate.cover *     default    0.905 [0.86, 0.94] -0.045
+                  trees200   0.896 [0.85, 0.93] -0.054  default  231    -0.0087 [-0.0313, +0.0140]  +3.1 points
+  ite.rmse *      default     0.8905 (0.081)
+                  trees200    0.8348 (0.08)             default  231    -0.0755 [-0.0888, -0.0622]  -6.0%
+  ite.cover *     default    0.946 (0.0043) -0.004
+                  trees200   0.943 (0.0032) -0.007      default  231    -0.0037 [-0.0080, +0.0006]  +0.8 points
+  ate.bias        default   -0.000583 (0.00088)
+                  trees200  -0.0005241 (0.00085)        default  231    +0.0001 [-0.0004, +0.0005]
+  ate.length      default    0.03393 (0.00061)
+                  trees200   0.03087 (0.00047)          default  231    -0.0031 [-0.0039, -0.0022]
+  ate.coverTails  default    0.900 [0.86, 0.93] -0.050
+                  trees200   0.900 [0.86, 0.93] -0.050  default  231    +0.0000 [-0.0209, +0.0209]  +2.1 points
+  ite.width       default      2.288 (0.064)
+                  trees200     1.922 (0.051)            default  231    -0.3660 [-0.4041, -0.3279]
+  ite.bias        default   -0.003095 (0.0047)
+                  trees200  -0.002843 (0.0045)          default  231    +0.0003 [-0.0021, +0.0026]
+  ate.error, trees200 against default: -0.0527 to -0.0263 leaving out each setting
+
+acicYesNo30 (effects, yes/no)
+  arm                fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default            200   0       0       0        10.8     1.16   44    77
+  default.long x1    10    0       0       0        10.6     1.14   50    65
+  default.long x2    10    0       0       0        21.1     1.07   108   206
+  default.long x4    10    0       0       2        41.7     1.09   72    201
+  default.long x8    10    0       0       1        82.9     1.04   207   202
+  default.long x16   10    0       0       3        168.1    1.02   456   529
+  chains25           200   0       0       0        26.6     1.15   111   153
+  trees100           200   0       0       0        13.6     1.10   65    110
+  trees200           200   0       0       1        24.6     1.04   221   439
+  trees200.long x1   10    0       0       0        24.6     1.04   228   727
+  trees200.long x2   10    0       0       2        48.8     1.02   506   772
+  trees200.long x4   10    0       0       5        97.7     1.01   979   1873
+  trees200.long x8   10    0       0       7        192.3    1.01   2222  4039
+  trees200.long x16  10    0       0       7        388.1    1.00   3528  6328
+  trees50            200   0       0       0        8.0      1.26   29    38
+  default.long x16 not settled: 7 of 10; a difference is not credited to the model
+  trees200.long x16 not settled: 3 of 10; a difference is not credited to the model
+                  arm                value (error)               against           pairs  difference                  loss
+  ate.error *     default             0.07162 (0.0035)
+                  default.long x1       0.053 (0.014)
+                  default.long x2       0.051 (0.014)
+                  default.long x4     0.05185 (0.015)
+                  default.long x8     0.05042 (0.014)
+                  default.long x16    0.04982 (0.014)
+                  chains25            0.07185 (0.0035)           trees200          200    -0.0276 [-0.0465, -0.0093]  -0.9%
+                                                                 default           200    +0.0033 [-0.0031, +0.0098]  +1.0%
+                  trees100            0.07237 (0.0035)           default           200    +0.0104 [+0.0021, +0.0189]  +1.9%
+                  trees200            0.07386 (0.0035)           default           200    +0.0309 [+0.0125, +0.0499]  +5.1%
+                  trees200.long x1    0.05988 (0.015)            default.long x1   10     +0.1219 [-Inf, +Inf]        no bound      not resolved: no bound
+                  trees200.long x2    0.05962 (0.015)            default.long x2   10     +0.1560 [-Inf, +Inf]        no bound      not resolved: no bound
+                  trees200.long x4    0.05941 (0.015)            default.long x4   10     +0.1362 [-Inf, +Inf]        no bound      not resolved: no bound
+                  trees200.long x8    0.05892 (0.015)            default.long x8   10     +0.1557 [-Inf, +Inf]        no bound      not resolved: no bound
+                  trees200.long x16    0.0591 (0.015)            default.long x16  10     +0.1709 [-Inf, +Inf]        no bound      not resolved: no bound
+                  trees50             0.07134 (0.0035)           default           200    -0.0038 [-0.0188, +0.0108]  +1.1%
+  ate.cover *     default             0.910 [0.86, 0.94] -0.040
+                  default.long x1     1.000 [0.72, 1.00] +0.050
+                  default.long x2     1.000 [0.72, 1.00] +0.050
+                  default.long x4     1.000 [0.72, 1.00] +0.050
+                  default.long x8     1.000 [0.72, 1.00] +0.050
+                  default.long x16    1.000 [0.72, 1.00] +0.050
+                  chains25            0.910 [0.86, 0.94] -0.040  trees200          200    +0.0150 [-0.0020, +0.0320]  +0.2 points
+                                                                 default           200    +0.0000 [NA, NA]                          not resolved: no pair disagrees
+                  trees100            0.910 [0.86, 0.94] -0.040  default           200    +0.0000 [NA, NA]                          not resolved: no pair disagrees
+                  trees200            0.895 [0.84, 0.93] -0.055  default           200    -0.0150 [-0.0320, +0.0020]  +3.2 points
+                  trees200.long x1    0.900 [0.60, 0.98] -0.050  default.long x1   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x2    0.900 [0.60, 0.98] -0.050  default.long x2   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x4    0.900 [0.60, 0.98] -0.050  default.long x4   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x8    0.900 [0.60, 0.98] -0.050  default.long x8   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x16   0.900 [0.60, 0.98] -0.050  default.long x16  10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees50             0.920 [0.87, 0.95] -0.030  default           200    +0.0100 [-0.0039, +0.0239]  +0.4 points
+  ite.rmse *      default              0.1455 (0.0034)
+                  default.long x1      0.1501 (0.023)
+                  default.long x2      0.1486 (0.023)
+                  default.long x4      0.1471 (0.023)
+                  default.long x8      0.1467 (0.023)
+                  default.long x16     0.1465 (0.023)
+                  chains25             0.1456 (0.0034)           trees200          200    -0.0516 [-0.0607, -0.0426]  -4.2%
+                                                                 default           200    +0.0005 [-0.0034, +0.0045]  +0.5%
+                  trees100             0.1477 (0.0035)           default           200    +0.0142 [+0.0098, +0.0187]  +1.9%
+                  trees200             0.1542 (0.0038)           default           200    +0.0522 [+0.0424, +0.0619]  +6.4%
+                  trees200.long x1     0.1589 (0.024)            default.long x1   10     +0.0567 [+0.0113, +0.1021]  +10.7%        not resolved
+                  trees200.long x2      0.158 (0.024)            default.long x2   10     +0.0611 [+0.0131, +0.1091]  +11.5%        not resolved
+                  trees200.long x4     0.1573 (0.024)            default.long x4   10     +0.0686 [+0.0135, +0.1238]  +13.2%        not resolved
+                  trees200.long x8     0.1577 (0.024)            default.long x8   10     +0.0744 [+0.0041, +0.1448]  +15.6%        not resolved
+                  trees200.long x16    0.1576 (0.024)            default.long x16  10     +0.0724 [+0.0070, +0.1378]  +14.8%        not resolved
+                  trees50              0.1423 (0.0033)           default           200    -0.0205 [-0.0256, -0.0154]  -1.5%
+  ite.cover *     default             0.611 (0.012) -0.339
+                  default.long x1     0.609 (0.066) -0.341
+                  default.long x2     0.615 (0.067) -0.335
+                  default.long x4     0.626 (0.067) -0.324
+                  default.long x8     0.621 (0.067) -0.329
+                  default.long x16    0.625 (0.064) -0.325
+                  chains25            0.616 (0.012) -0.334       trees200          200    +0.0794 [+0.0684, +0.0904]  -6.8 points
+                                                                 default           200    +0.0054 [+0.0014, +0.0094]  -0.1 points
+                  trees100            0.593 (0.012) -0.357       default           200    -0.0177 [-0.0226, -0.0128]  +2.3 points
+                  trees200            0.537 (0.013) -0.413       default           200    -0.0740 [-0.0850, -0.0630]  +8.5 points
+                  trees200.long x1    0.543 (0.066) -0.406       default.long x1   10     -0.0656 [-0.1173, -0.0139]  +11.7 points  not resolved
+                  trees200.long x2    0.551 (0.067) -0.399       default.long x2   10     -0.0647 [-0.1193, -0.0101]  +11.9 points  not resolved
+                  trees200.long x4    0.556 (0.066) -0.394       default.long x4   10     -0.0699 [-0.1203, -0.0195]  +12.0 points  not resolved
+                  trees200.long x8    0.548 (0.067) -0.402       default.long x8   10     -0.0734 [-0.1324, -0.0144]  +13.2 points  not resolved
+                  trees200.long x16   0.552 (0.067) -0.398       default.long x16  10     -0.0729 [-0.1318, -0.0140]  +13.2 points  not resolved
+                  trees50             0.633 (0.012) -0.317       default           200    +0.0218 [+0.0156, +0.0279]  -1.6 points
+  rmse *          default              0.1177 (0.0012)
+                  default.long x1      0.1173 (0.0073)
+                  default.long x2      0.1165 (0.0072)
+                  default.long x4       0.116 (0.0073)
+                  default.long x8      0.1154 (0.0073)
+                  default.long x16     0.1153 (0.0071)
+                  chains25             0.1176 (0.0012)           trees200          200    -0.0575 [-0.0636, -0.0515]  -5.0%
+                                                                 default           200    -0.0009 [-0.0029, +0.0011]  +0.1%
+                  trees100             0.1195 (0.0012)           default           200    +0.0158 [+0.0133, +0.0183]  +1.8%
+                  trees200             0.1245 (0.0012)           default           200    +0.0566 [+0.0504, +0.0628]  +6.5%
+                  trees200.long x1     0.1239 (0.0072)           default.long x1   10     +0.0561 [+0.0238, +0.0884]  +9.2%         not resolved
+                  trees200.long x2     0.1236 (0.0072)           default.long x2   10     +0.0617 [+0.0273, +0.0962]  +10.1%        not resolved
+                  trees200.long x4     0.1232 (0.0072)           default.long x4   10     +0.0623 [+0.0280, +0.0965]  +10.1%        not resolved
+                  trees200.long x8     0.1233 (0.0072)           default.long x8   10     +0.0688 [+0.0288, +0.1088]  +11.5%        not resolved
+                  trees200.long x16    0.1232 (0.0072)           default.long x16  10     +0.0679 [+0.0312, +0.1045]  +11.0%        not resolved
+                  trees50              0.1155 (0.0012)           default           200    -0.0190 [-0.0224, -0.0155]  -1.5%
+  cover *         default             0.927 (0.0029) -0.023
+                  default.long x1     0.906 (0.024) -0.044
+                  default.long x2     0.908 (0.024) -0.042
+                  default.long x4     0.908 (0.025) -0.042
+                  default.long x8     0.912 (0.023) -0.038
+                  default.long x16    0.913 (0.022) -0.037
+                  chains25            0.928 (0.0028) -0.022      trees200          200    +0.0057 [+0.0034, +0.0080]  -0.3 points
+                                                                 default           200    +0.0005 [-0.0004, +0.0015]  +0.0 points
+                  trees100            0.927 (0.0029) -0.023      default           200    -0.0001 [-0.0012, +0.0010]  +0.1 points
+                  trees200            0.922 (0.0031) -0.028      default           200    -0.0051 [-0.0076, -0.0027]  +0.8 points
+                  trees200.long x1    0.900 (0.024) -0.050       default.long x1   10     -0.0066 [-0.0181, +0.0049]  +1.8 points
+                  trees200.long x2    0.900 (0.026) -0.050       default.long x2   10     -0.0080 [-0.0195, +0.0035]  +2.0 points
+                  trees200.long x4    0.901 (0.025) -0.049       default.long x4   10     -0.0063 [-0.0167, +0.0041]  +1.7 points
+                  trees200.long x8    0.900 (0.025) -0.050       default.long x8   10     -0.0124 [-0.0239, -0.0009]  +2.4 points
+                  trees200.long x16   0.901 (0.025) -0.049       default.long x16  10     -0.0123 [-0.0251, +0.0005]  +2.5 points
+                  trees50             0.924 (0.0029) -0.026      default           200    -0.0035 [-0.0050, -0.0021]  +0.5 points
+  ate.bias        default            -0.02565 (0.0047)
+                  default.long x1    -0.02971 (0.015)
+                  default.long x2     -0.0279 (0.014)
+                  default.long x4    -0.02868 (0.014)
+                  default.long x8    -0.02813 (0.014)
+                  default.long x16   -0.02725 (0.014)
+                  chains25           -0.02549 (0.0048)           trees200          200    +0.0072 [+0.0059, +0.0084]
+                                                                 default           200    +0.0002 [-0.0003, +0.0006]
+                  trees100           -0.02751 (0.0047)           default           200    -0.0019 [-0.0025, -0.0012]
+                  trees200           -0.03264 (0.0047)           default           200    -0.0070 [-0.0083, -0.0057]
+                  trees200.long x1   -0.03988 (0.015)            default.long x1   10     -0.0102 [-0.0145, -0.0059]
+                  trees200.long x2   -0.03905 (0.015)            default.long x2   10     -0.0111 [-0.0170, -0.0053]
+                  trees200.long x4   -0.03903 (0.015)            default.long x4   10     -0.0104 [-0.0147, -0.0060]
+                  trees200.long x8   -0.03872 (0.015)            default.long x8   10     -0.0106 [-0.0158, -0.0054]
+                  trees200.long x16  -0.03862 (0.015)            default.long x16  10     -0.0114 [-0.0169, -0.0059]
+                  trees50            -0.02183 (0.0048)           default           200    +0.0038 [+0.0029, +0.0047]
+  ate.length      default              0.2518 (0.00093)
+                  default.long x1      0.2513 (0.0055)
+                  default.long x2      0.2517 (0.006)
+                  default.long x4      0.2515 (0.0058)
+                  default.long x8      0.2504 (0.0058)
+                  default.long x16     0.2511 (0.0058)
+                  chains25             0.2517 (0.00096)          trees200          200    +0.0020 [+0.0007, +0.0032]
+                                                                 default           200    -0.0001 [-0.0007, +0.0005]
+                  trees100              0.251 (0.00088)          default           200    -0.0008 [-0.0015, -0.0000]
+                  trees200             0.2498 (0.00076)          default           200    -0.0021 [-0.0033, -0.0008]
+                  trees200.long x1     0.2479 (0.004)            default.long x1   10     -0.0033 [-0.0095, +0.0028]
+                  trees200.long x2     0.2482 (0.0041)           default.long x2   10     -0.0035 [-0.0111, +0.0041]
+                  trees200.long x4     0.2478 (0.0041)           default.long x4   10     -0.0037 [-0.0105, +0.0030]
+                  trees200.long x8     0.2478 (0.0037)           default.long x8   10     -0.0026 [-0.0095, +0.0043]
+                  trees200.long x16    0.2476 (0.004)            default.long x16  10     -0.0036 [-0.0101, +0.0029]
+                  trees50               0.252 (0.0012)           default           200    +0.0002 [-0.0010, +0.0013]
+  ate.coverTails  default             0.915 [0.87, 0.95] -0.035
+                  default.long x1     1.000 [0.72, 1.00] +0.050
+                  default.long x2     1.000 [0.72, 1.00] +0.050
+                  default.long x4     1.000 [0.72, 1.00] +0.050
+                  default.long x8     1.000 [0.72, 1.00] +0.050
+                  default.long x16    1.000 [0.72, 1.00] +0.050
+                  chains25            0.910 [0.86, 0.94] -0.040  trees200          200    +0.0100 [-0.0097, +0.0297]  +1.0 points
+                                                                 default           200    -0.0050 [-0.0149, +0.0049]  +1.5 points
+                  trees100            0.910 [0.86, 0.94] -0.040  default           200    -0.0050 [-0.0149, +0.0049]  +1.5 points
+                  trees200            0.900 [0.85, 0.93] -0.050  default           200    -0.0150 [-0.0370, +0.0070]  +3.7 points
+                  trees200.long x1    0.900 [0.60, 0.98] -0.050  default.long x1   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x2    0.900 [0.60, 0.98] -0.050  default.long x2   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x4    0.900 [0.60, 0.98] -0.050  default.long x4   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x8    0.900 [0.60, 0.98] -0.050  default.long x8   10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees200.long x16   0.900 [0.60, 0.98] -0.050  default.long x16  10     -0.1000 [-0.3262, +0.1262]  +22.6 points  not resolved
+                  trees50             0.910 [0.86, 0.94] -0.040  default           200    -0.0050 [-0.0221, +0.0121]  +2.2 points
+  ite.width       default              0.2204 (0.0041)
+                  default.long x1      0.2203 (0.025)
+                  default.long x2      0.2245 (0.026)
+                  default.long x4      0.2261 (0.025)
+                  default.long x8      0.2262 (0.025)
+                  default.long x16     0.2294 (0.025)
+                  chains25             0.2224 (0.0042)           trees200          200    +0.0286 [+0.0245, +0.0327]
+                                                                 default           200    +0.0021 [+0.0006, +0.0035]
+                  trees100             0.2137 (0.004)            default           200    -0.0067 [-0.0085, -0.0048]
+                  trees200             0.1939 (0.0033)           default           200    -0.0265 [-0.0306, -0.0224]
+                  trees200.long x1     0.1989 (0.024)            default.long x1   10     -0.0214 [-0.0431, +0.0003]
+                  trees200.long x2      0.203 (0.026)            default.long x2   10     -0.0215 [-0.0451, +0.0021]
+                  trees200.long x4     0.2046 (0.027)            default.long x4   10     -0.0215 [-0.0431, +0.0000]
+                  trees200.long x8     0.2011 (0.026)            default.long x8   10     -0.0250 [-0.0469, -0.0031]
+                  trees200.long x16     0.203 (0.026)            default.long x16  10     -0.0264 [-0.0530, +0.0001]
+                  trees50              0.2282 (0.0046)           default           200    +0.0078 [+0.0055, +0.0102]
+  ite.bias        default             -0.0123 (0.0023)
+                  default.long x1    -0.01423 (0.0069)
+                  default.long x2    -0.01335 (0.0068)
+                  default.long x4    -0.01373 (0.0068)
+                  default.long x8    -0.01346 (0.0066)
+                  default.long x16   -0.01304 (0.0066)
+                  chains25           -0.01222 (0.0023)           trees200          200    +0.0035 [+0.0029, +0.0041]
+                                                                 default           200    +0.0001 [-0.0001, +0.0003]
+                  trees100            -0.0132 (0.0023)           default           200    -0.0009 [-0.0012, -0.0006]
+                  trees200           -0.01567 (0.0022)           default           200    -0.0034 [-0.0040, -0.0028]
+                  trees200.long x1   -0.01914 (0.0071)           default.long x1   10     -0.0049 [-0.0070, -0.0028]
+                  trees200.long x2   -0.01874 (0.0071)           default.long x2   10     -0.0054 [-0.0083, -0.0025]
+                  trees200.long x4   -0.01872 (0.0071)           default.long x4   10     -0.0050 [-0.0071, -0.0028]
+                  trees200.long x8   -0.01857 (0.007)            default.long x8   10     -0.0051 [-0.0076, -0.0026]
+                  trees200.long x16  -0.01852 (0.0071)           default.long x16  10     -0.0055 [-0.0081, -0.0028]
+                  trees50            -0.01046 (0.0023)           default           200    +0.0018 [+0.0014, +0.0023]
+  width           default              0.4106 (0.0024)
+                  default.long x1      0.3982 (0.013)
+                  default.long x2      0.3987 (0.014)
+                  default.long x4      0.3995 (0.014)
+                  default.long x8      0.4015 (0.013)
+                  default.long x16      0.402 (0.013)
+                  chains25             0.4118 (0.0024)           trees200          200    -0.0180 [-0.0201, -0.0159]
+                                                                 default           200    +0.0012 [+0.0004, +0.0020]
+                  trees100             0.4186 (0.0026)           default           200    +0.0080 [+0.0069, +0.0092]
+                  trees200             0.4298 (0.0029)           default           200    +0.0192 [+0.0170, +0.0214]
+                  trees200.long x1     0.4189 (0.016)            default.long x1   10     +0.0207 [+0.0083, +0.0331]
+                  trees200.long x2     0.4187 (0.018)            default.long x2   10     +0.0200 [+0.0046, +0.0354]
+                  trees200.long x4     0.4205 (0.018)            default.long x4   10     +0.0210 [+0.0070, +0.0350]
+                  trees200.long x8     0.4191 (0.017)            default.long x8   10     +0.0175 [+0.0013, +0.0338]
+                  trees200.long x16    0.4211 (0.018)            default.long x16  10     +0.0191 [+0.0009, +0.0373]
+                  trees50              0.3962 (0.0023)           default           200    -0.0144 [-0.0156, -0.0132]
+  bias            default            -0.001067 (0.0011)
+                  default.long x1    0.002938 (0.0052)
+                  default.long x2    0.003019 (0.0052)
+                  default.long x4    0.002945 (0.0052)
+                  default.long x8    0.002881 (0.0052)
+                  default.long x16    0.00295 (0.0052)
+                  chains25           -0.001107 (0.0011)          trees200          200    -0.0000 [-0.0002, +0.0002]
+                                                                 default           200    -0.0000 [-0.0001, +0.0000]
+                  trees100           -0.001103 (0.0011)          default           200    -0.0000 [-0.0001, +0.0001]
+                  trees200           -0.001086 (0.0011)          default           200    -0.0000 [-0.0002, +0.0002]
+                  trees200.long x1   0.002904 (0.0053)           default.long x1   10     -0.0000 [-0.0014, +0.0014]
+                  trees200.long x2   0.003049 (0.0053)           default.long x2   10     +0.0000 [-0.0014, +0.0014]
+                  trees200.long x4   0.002932 (0.0053)           default.long x4   10     -0.0000 [-0.0013, +0.0013]
+                  trees200.long x8   0.002871 (0.0053)           default.long x8   10     -0.0000 [-0.0014, +0.0014]
+                  trees200.long x16  0.002903 (0.0053)           default.long x16  10     -0.0000 [-0.0014, +0.0013]
+                  trees50            -0.001087 (0.0011)          default           200    -0.0000 [-0.0001, +0.0001]
+
+acicYesNo05 (effects, yes/no)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   200   0       0       0        10.8     1.09   78    127
+  trees200  200   0       0       0        24.6     1.05   173   354
+                  arm       value (error)               against  pairs  difference                  loss
+  ate.error *     default    0.06938 (0.0031)
+                  trees200   0.06868 (0.003)            default  200    -0.0101 [-0.0278, +0.0084]  +0.8%
+  ate.cover *     default    0.920 [0.87, 0.95] -0.030
+                  trees200   0.925 [0.88, 0.95] -0.025  default  200    +0.0050 [-0.0121, +0.0221]  +1.2 points
+  ite.rmse *      default    0.07726 (0.0023)
+                  trees200   0.07885 (0.0024)           default  200    +0.0170 [+0.0106, +0.0234]  +2.4%
+  ite.cover *     default    0.752 (0.011) -0.198
+                  trees200   0.737 (0.011) -0.213       default  200    -0.0153 [-0.0214, -0.0092]  +2.1 points
+  rmse *          default    0.06253 (0.0012)
+                  trees200   0.06495 (0.0013)           default  200    +0.0361 [+0.0300, +0.0422]  +4.3%
+  cover *         default    0.955 (0.002) +0.005
+                  trees200   0.955 (0.0019) +0.005      default  200    -0.0007 [-0.0020, +0.0005]  +0.0 points
+  ate.bias        default   -0.03011 (0.0044)
+                  trees200  -0.03303 (0.0043)           default  200    -0.0029 [-0.0042, -0.0016]
+  ate.length      default     0.2631 (0.002)
+                  trees200    0.2559 (0.0016)           default  200    -0.0072 [-0.0090, -0.0053]
+  ate.coverTails  default    0.955 [0.92, 0.98] +0.005
+                  trees200   0.960 [0.92, 0.98] +0.010  default  200    +0.0050 [-0.0049, +0.0149]  +1.5 points
+  ite.width       default     0.1268 (0.0046)
+                  trees200    0.1237 (0.0046)           default  200    -0.0032 [-0.0049, -0.0015]
+  ite.bias        default   -0.007333 (0.0012)
+                  trees200  -0.008153 (0.0011)          default  200    -0.0008 [-0.0012, -0.0005]
+  width           default     0.1885 (0.0023)
+                  trees200    0.1937 (0.0025)           default  200    +0.0052 [+0.0040, +0.0064]
+  bias            default   0.0008722 (0.00054)
+                  trees200  0.0009462 (0.00054)         default  200    +0.0001 [-0.0000, +0.0002]
+
+ihdpGrouped (groups)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   200   0       200     0        8.3      1.69   6     18
+  trees200  200   0       200     0        16.4     1.42   8     23
+                  arm       value (error)               against  pairs  difference                  loss
+  ate.error *     default    0.03192 (0.0018)
+                  trees200    0.0315 (0.0017)           default  200    -0.0130 [-0.0534, +0.0288]  +2.9%        not resolved
+  ate.cover *     default    0.950 [0.91, 0.97] +0.000
+                  trees200   0.940 [0.90, 0.97] -0.010  default  200    -0.0100 [-0.0297, +0.0097]  +3.0 points
+  group.rmse *    default     0.1859 (0.003)
+                  trees200    0.1825 (0.0031)           default  200    -0.0207 [-0.0321, -0.0093]  -0.9%
+  group.cover *   default    0.907 (0.0046) -0.043
+                  trees200   0.903 (0.0049) -0.047      default  200    -0.0042 [-0.0108, +0.0024]  +1.1 points
+  ite.rmse        default      1.546 (0.013)
+                  trees200      1.55 (0.013)            default  200    +0.0027 [-0.0028, +0.0082]  +0.8%
+  ite.cover       default    0.824 (0.0034) -0.126
+                  trees200   0.801 (0.0036) -0.149      default  200    -0.0234 [-0.0277, -0.0191]  +2.8 points
+  ate.bias        default   0.0003084 (0.0023)
+                  trees200  -0.0001546 (0.0022)         default  200    -0.0005 [-0.0016, +0.0007]
+  ate.length      default     0.1311 (0.0011)
+                  trees200    0.1248 (0.0012)           default  200    -0.0062 [-0.0074, -0.0050]
+  ate.coverTails  default    0.950 [0.91, 0.97] +0.000
+                  trees200   0.940 [0.90, 0.97] -0.010  default  200    -0.0100 [-0.0297, +0.0097]  +3.0 points
+  ite.width       default       3.97 (0.027)
+                  trees200     3.671 (0.023)            default  200    -0.2988 [-0.3192, -0.2785]
+  ite.bias        default   0.001618 (0.0099)
+                  trees200  -0.0005922 (0.0097)         default  200    -0.0022 [-0.0075, +0.0031]
+  group.width     default     0.5897 (0.0054)
+                  trees200    0.5631 (0.0053)           default  200    -0.0266 [-0.0294, -0.0237]
+  groupSd.rmse    default     0.1885 (0.0072)
+                  trees200    0.1931 (0.0075)           default  200    +0.0193 [-0.0295, +0.0681]  +7.1%        not resolved
+  groupSd.cover   default    0.953 (0.01) +0.003
+                  trees200   0.938 (0.012) -0.012       default  200    -0.0150 [-0.0334, +0.0034]  +2.8 points
+
+index500 (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        1.8      1.18   16    48
+  chains10  100   0       0       0        4.3      1.16   45    108
+  trees100  100   0       0       0        2.3      1.13   21    85
+  trees200  100   0       0       0        4.4      1.04   87    336
+  trees50   100   0       0       0        1.2      1.30   10    31
+           arm       value (error)            against   pairs  difference                  loss
+  rmse *   default      4.152 (0.027)
+           chains10     4.106 (0.026)         trees200  100    -0.0200 [-0.0244, -0.0155]  -1.5%
+                                              default   100    -0.0109 [-0.0130, -0.0088]  -0.9%
+           trees100     4.132 (0.026)         default   100    -0.0045 [-0.0079, -0.0010]  -0.1%
+           trees200     4.188 (0.024)         default   100    +0.0091 [+0.0042, +0.0140]  +1.4%
+           trees50      4.185 (0.027)         default   100    +0.0081 [+0.0040, +0.0123]  +1.2%
+  cover *  default    0.966 (0.0012) +0.016
+           chains10   0.970 (0.0011) +0.020   trees200  100    -0.0070 [-0.0081, -0.0058]  -0.6 points
+                                              default   100    +0.0036 [+0.0029, +0.0043]  +0.4 points
+           trees100   0.972 (0.001) +0.022    default   100    +0.0051 [+0.0041, +0.0061]  +0.6 points
+           trees200   0.977 (0.00088) +0.027  default   100    +0.0106 [+0.0093, +0.0118]  +1.2 points
+           trees50    0.957 (0.0015) +0.007   default   100    -0.0099 [-0.0115, -0.0084]  -0.8 points
+  width    default      18.25 (0.076)
+           chains10     18.43 (0.078)         trees200  100    -1.3118 [-1.3932, -1.2304]
+                                              default   100    +0.1782 [+0.1533, +0.2032]
+           trees100     18.76 (0.081)         default   100    +0.5044 [+0.4608, +0.5479]
+           trees200     19.74 (0.095)         default   100    +1.4900 [+1.4039, +1.5761]
+           trees50       17.5 (0.077)         default   100    -0.7584 [-0.8168, -0.7000]
+  bias     default   -0.06722 (0.049)
+           chains10  -0.07077 (0.048)         trees200  100    -0.0011 [-0.0144, +0.0122]
+                                              default   100    -0.0036 [-0.0099, +0.0028]
+           trees100  -0.06978 (0.048)         default   100    -0.0026 [-0.0131, +0.0080]
+           trees200  -0.06968 (0.047)         default   100    -0.0025 [-0.0173, +0.0124]
+           trees50   -0.06584 (0.049)         default   100    +0.0014 [-0.0123, +0.0151]
+
+trig500 (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        1.7      1.31   10    36
+  chains10  100   0       0       0        4.3      1.27   28    69
+  trees100  100   0       0       0        2.3      1.24   13    43
+  trees200  100   0       0       0        4.4      1.10   28    132
+  trees50   100   0       0       0        1.2      1.42   8     25
+           arm       value (error)           against   pairs  difference                  loss
+  rmse *   default      3.277 (0.027)
+           chains10     3.229 (0.025)        trees200  100    -0.1029 [-0.1084, -0.0974]  -9.3%
+                                             default   100    -0.0146 [-0.0188, -0.0104]  -1.0%
+           trees100     3.323 (0.025)        default   100    +0.0141 [+0.0069, +0.0212]  +2.1%
+           trees200     3.579 (0.027)        default   100    +0.0883 [+0.0811, +0.0956]  +10.0%
+           trees50      3.235 (0.026)        default   100    -0.0129 [-0.0220, -0.0039]  -0.4%
+  cover *  default    0.936 (0.0018) -0.014
+           chains10   0.942 (0.0017) -0.008  trees200  100    +0.0046 [+0.0029, +0.0063]  -0.3 points
+                                             default   100    +0.0057 [+0.0045, +0.0070]  -0.5 points
+           trees100   0.940 (0.0018) -0.010  default   100    +0.0037 [+0.0019, +0.0056]  -0.2 points
+           trees200   0.937 (0.0019) -0.013  default   100    +0.0011 [-0.0009, +0.0032]  +0.1 points
+           trees50    0.929 (0.002) -0.021   default   100    -0.0073 [-0.0098, -0.0048]  +1.0 points
+  width    default      11.87 (0.065)
+           chains10     12.06 (0.067)        trees200  100    -1.0606 [-1.1176, -1.0035]
+                                             default   100    +0.1934 [+0.1716, +0.2152]
+           trees100     12.27 (0.069)        default   100    +0.3975 [+0.3599, +0.4350]
+           trees200     13.12 (0.082)        default   100    +1.2540 [+1.1891, +1.3189]
+           trees50      11.29 (0.062)        default   100    -0.5831 [-0.6236, -0.5425]
+  bias     default   0.005451 (0.032)
+           chains10  0.001523 (0.032)        trees200  100    +0.0050 [-0.0043, +0.0143]
+                                             default   100    -0.0039 [-0.0091, +0.0013]
+           trees100  0.0007769 (0.032)       default   100    -0.0047 [-0.0134, +0.0041]
+           trees200  -0.003466 (0.033)       default   100    -0.0089 [-0.0202, +0.0024]
+           trees50   -0.0009716 (0.031)      default   100    -0.0064 [-0.0167, +0.0038]
+
+index1k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        2.0      1.32   10    29
+  chains10  100   0       0       0        5.0      1.29   27    60
+  trees100  100   0       0       0        2.6      1.24   13    41
+  trees200  100   0       0       0        5.1      1.09   32    127
+  trees50   100   0       0       0        1.4      1.47   8     21
+           arm       value (error)            against   pairs  difference                  loss
+  rmse *   default      3.461 (0.02)
+           chains10      3.41 (0.019)         trees200  100    -0.0187 [-0.0232, -0.0142]  -1.4%
+                                              default   100    -0.0149 [-0.0171, -0.0127]  -1.3%
+           trees100     3.432 (0.019)         default   100    -0.0082 [-0.0121, -0.0044]  -0.4%
+           trees200     3.474 (0.019)         default   100    +0.0038 [-0.0012, +0.0088]  +0.9%
+           trees50        3.5 (0.018)         default   100    +0.0115 [+0.0066, +0.0164]  +1.7%
+  cover *  default    0.957 (0.0012) +0.007
+           chains10   0.963 (0.001) +0.013    trees200  100    -0.0139 [-0.0152, -0.0125]  -1.3 points
+                                              default   100    +0.0062 [+0.0052, +0.0071]  +0.7 points
+           trees100   0.966 (0.0011) +0.016   default   100    +0.0087 [+0.0076, +0.0098]  +1.0 points
+           trees200   0.977 (0.00072) +0.027  default   100    +0.0200 [+0.0184, +0.0216]  +2.2 points
+           trees50    0.942 (0.0015) -0.008   default   100    -0.0148 [-0.0169, -0.0127]  +0.3 points
+  width    default      14.47 (0.048)
+           chains10     14.71 (0.049)         trees200  100    -1.5830 [-1.6425, -1.5235]
+                                              default   100    +0.2384 [+0.2105, +0.2664]
+           trees100     15.02 (0.052)         default   100    +0.5567 [+0.5113, +0.6020]
+           trees200     16.29 (0.059)         default   100    +1.8214 [+1.7550, +1.8878]
+           trees50      13.81 (0.051)         default   100    -0.6565 [-0.7119, -0.6010]
+  bias     default   -0.07865 (0.032)
+           chains10     -0.08 (0.032)         trees200  100    -0.0045 [-0.0169, +0.0078]
+                                              default   100    -0.0014 [-0.0064, +0.0037]
+           trees100  -0.08223 (0.032)         default   100    -0.0036 [-0.0129, +0.0058]
+           trees200  -0.07548 (0.032)         default   100    +0.0032 [-0.0092, +0.0155]
+           trees50   -0.06876 (0.033)         default   100    +0.0099 [-0.0002, +0.0200]
+
+trig1k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        2.0      1.53   7     20
+  chains10  100   0       0       0        4.9      1.47   19    35
+  trees100  100   0       0       0        2.6      1.41   9     26
+  trees200  100   0       0       0        5.1      1.23   13    45
+  trees50   100   0       0       0        1.4      1.71   6     17
+           arm       value (error)           against   pairs  difference                  loss
+  rmse *   default      2.469 (0.02)
+           chains10     2.403 (0.019)        trees200  100    -0.0954 [-0.1016, -0.0891]  -8.5%
+                                             default   100    -0.0270 [-0.0318, -0.0221]  -2.2%
+           trees100     2.483 (0.018)        default   100    +0.0062 [-0.0016, +0.0140]  +1.4%
+           trees200     2.642 (0.019)        default   100    +0.0684 [+0.0605, +0.0763]  +7.9%
+           trees50      2.544 (0.024)        default   100    +0.0287 [+0.0150, +0.0425]  +4.3%
+  cover *  default    0.953 (0.0016) +0.003
+           chains10   0.961 (0.0014) +0.011  trees200  100    +0.0003 [-0.0008, +0.0014]  +0.1 points
+                                             default   100    +0.0083 [+0.0070, +0.0096]  +1.0 points
+           trees100   0.958 (0.0013) +0.008  default   100    +0.0051 [+0.0035, +0.0067]  +0.7 points
+           trees200   0.961 (0.0014) +0.011  default   100    +0.0080 [+0.0064, +0.0096]  +1.0 points
+           trees50    0.941 (0.002) -0.009   default   100    -0.0115 [-0.0143, -0.0086]  +0.9 points
+  width    default      9.587 (0.048)
+           chains10     9.898 (0.051)        trees200  100    -1.0573 [-1.1139, -1.0006]
+                                             default   100    +0.3105 [+0.2857, +0.3352]
+           trees100     9.986 (0.052)        default   100    +0.3982 [+0.3582, +0.4383]
+           trees200     10.95 (0.065)        default   100    +1.3677 [+1.3049, +1.4305]
+           trees50      9.147 (0.046)        default   100    -0.4407 [-0.4827, -0.3988]
+  bias     default   0.007149 (0.019)
+           chains10  0.003446 (0.019)        trees200  100    -0.0043 [-0.0122, +0.0037]
+                                             default   100    -0.0037 [-0.0090, +0.0015]
+           trees100  -0.0003118 (0.02)       default   100    -0.0075 [-0.0168, +0.0018]
+           trees200  0.007698 (0.02)         default   100    +0.0005 [-0.0092, +0.0103]
+           trees50   -0.007083 (0.02)        default   100    -0.0142 [-0.0250, -0.0035]
+
+friedman10k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        8.3      2.36   5     12
+  trees200  100   0       0       0        22.1     1.94   6     14
+           arm       value (error)            against  pairs  difference                  loss
+  rmse *   default     0.2486 (0.00087)
+           trees200    0.2513 (0.00089)       default  100    +0.0108 [+0.0039, +0.0176]  +1.8%
+  cover *  default    0.959 (0.00076) +0.009
+           trees200   0.962 (0.00074) +0.012  default  100    +0.0032 [+0.0014, +0.0050]  +0.5 points
+  width    default      1.125 (0.0017)
+           trees200     1.107 (0.0015)        default  100    -0.0182 [-0.0223, -0.0142]
+  bias     default   -0.00232 (0.0013)
+           trees200  -0.001645 (0.0012)       default  100    +0.0007 [-0.0006, +0.0020]
+
+friedman100k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   10    0       0       0        47.8     2.69   5     12
+  trees200  10    0       0       0        129.9    2.47   5     12
+           arm       value (error)           against  pairs  difference                  loss
+  rmse *   default     0.1357 (0.0013)
+           trees200    0.1265 (0.0012)       default  10     -0.0700 [-0.0891, -0.0509]  -5.0%
+  cover *  default    0.951 (0.0022) +0.001
+           trees200   0.931 (0.0029) -0.019  default  10     -0.0199 [-0.0278, -0.0120]  +2.6 points
+  width    default     0.6087 (0.0028)
+           trees200     0.499 (0.0017)       default  10     -0.1096 [-0.1149, -0.1043]
+  bias     default   -0.00252 (0.0017)
+           trees200  -0.002256 (0.0022)      default  10     +0.0003 [-0.0029, +0.0034]
+
+local10k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   100   0       0       0        8.4      1.68   6     16
+  trees200  100   0       0       0        22.9     1.50   8     19
+           arm       value (error)           against  pairs  difference                  loss
+  rmse *   default      1.268 (0.0094)
+           trees200     1.271 (0.0093)       default  100    +0.0025 [+0.0012, +0.0038]  +0.4%
+  cover *  default    0.866 (0.0015) -0.084
+           trees200   0.885 (0.0012) -0.065  default  100    +0.0189 [+0.0169, +0.0210]  -1.7 points
+  width    default      1.018 (0.0056)
+           trees200     1.417 (0.0058)       default  100    +0.3983 [+0.3913, +0.4053]
+  bias     default   -0.001019 (0.0046)
+           trees200  -3.07e-05 (0.0046)      default  100    +0.0010 [-0.0002, +0.0022]
+
+local100k (known, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   10    0       0       0        48.7     2.72   5     11
+  trees200  10    0       0       0        129.8    2.55   5     11
+           arm       value (error)           against  pairs  difference                  loss
+  rmse *   default      1.148 (0.041)
+           trees200     1.121 (0.037)        default  10     -0.0232 [-0.0385, -0.0080]  -0.8%
+  cover *  default    0.770 (0.0037) -0.180
+           trees200   0.779 (0.0052) -0.171  default  10     +0.0096 [+0.0019, +0.0173]  -0.2 points
+  width    default     0.9711 (0.011)
+           trees200     1.073 (0.011)        default  10     +0.1014 [+0.0848, +0.1181]
+  bias     default   -0.03257 (0.0098)
+           trees200  -0.03254 (0.01)         default  10     +0.0000 [-0.0052, +0.0052]
+
+acic1k (effects, n-trees's own)
+  arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  default   231   0       0       0        11.7     2.53   12    14
+  chains25  231   0       0       0        28.1     2.61   30    33
+  trees100  231   0       0       0        14.4     2.48   12    15
+  trees200  231   0       0       0        26.4     2.30   13    16
+  trees50   231   0       0       0        8.6      2.66   12    14
+                  arm       value (error)               against   pairs  difference                  loss
+  ate.error *     default    0.02775 (0.0026)
+                  chains25   0.02731 (0.0027)           trees200  231    -0.0167 [-0.0795, +0.0223]  +2.3%        not resolved
+                                                        default   231    -0.0160 [-0.0484, +0.0097]  +1.0%
+                  trees100   0.02795 (0.0029)           default   231    +0.0072 [-0.0409, +0.0397]  +4.1%        not resolved
+                  trees200   0.02777 (0.0023)           default   231    +0.0008 [-0.0389, +0.0574]  +5.9%        not resolved
+                  trees50    0.02799 (0.0027)           default   231    +0.0084 [-0.0291, +0.0410]  +4.2%        not resolved
+  ate.cover *     default    0.918 [0.88, 0.95] -0.032
+                  chains25   0.939 [0.90, 0.96] -0.011  trees200  231    +0.0173 [-0.0097, +0.0444]  +1.0 points
+                                                        default   231    +0.0216 [-0.0010, +0.0443]  +0.1 points
+                  trees100   0.939 [0.90, 0.96] -0.011  default   231    +0.0216 [-0.0040, +0.0473]  +0.4 points
+                  trees200   0.922 [0.88, 0.95] -0.028  default   231    +0.0043 [-0.0253, +0.0340]  +2.5 points
+                  trees50    0.939 [0.90, 0.96] -0.011  default   231    +0.0216 [-0.0010, +0.0443]  +0.1 points
+  ite.rmse *      default      1.224 (0.05)
+                  chains25      1.21 (0.051)            trees200  231    +0.0114 [-0.0003, +0.0230]  +2.3%
+                                                        default   231    -0.0205 [-0.0296, -0.0115]  -1.1%
+                  trees100     1.207 (0.051)            default   231    -0.0237 [-0.0365, -0.0110]  -1.1%
+                  trees200     1.194 (0.051)            default   231    -0.0319 [-0.0452, -0.0186]  -1.8%
+                  trees50       1.27 (0.051)            default   231    +0.0362 [+0.0216, +0.0507]  +5.2%
+  ite.cover *     default    0.902 (0.0048) -0.048
+                  chains25   0.925 (0.004) -0.025       trees200  231    +0.0227 [+0.0162, +0.0292]  -1.6 points
+                                                        default   231    +0.0229 [+0.0174, +0.0284]  -1.7 points
+                  trees100   0.904 (0.0044) -0.046      default   231    +0.0020 [-0.0022, +0.0062]  +0.2 points
+                  trees200   0.902 (0.0046) -0.048      default   231    +0.0002 [-0.0053, +0.0056]  +0.5 points
+                  trees50    0.898 (0.0055) -0.052      default   231    -0.0035 [-0.0086, +0.0015]  +0.9 points
+  ate.bias        default   -0.003096 (0.0018)
+                  chains25  -0.003591 (0.0018)          trees200  231    +0.0001 [-0.0008, +0.0009]
+                                                        default   231    -0.0005 [-0.0010, +0.0001]
+                  trees100  -0.003138 (0.0018)          default   231    -0.0000 [-0.0008, +0.0007]
+                  trees200  -0.003657 (0.0018)          default   231    -0.0006 [-0.0015, +0.0004]
+                  trees50   -0.00323 (0.0019)           default   231    -0.0001 [-0.0009, +0.0007]
+  ate.length      default    0.08393 (0.0013)
+                  chains25    0.0849 (0.0013)           trees200  231    +0.0059 [+0.0046, +0.0072]
+                                                        default   231    +0.0010 [-0.0002, +0.0021]
+                  trees100   0.08255 (0.0013)           default   231    -0.0014 [-0.0026, -0.0002]
+                  trees200   0.07902 (0.0012)           default   231    -0.0049 [-0.0061, -0.0037]
+                  trees50    0.08902 (0.0015)           default   231    +0.0051 [+0.0039, +0.0063]
+  ate.coverTails  default    0.909 [0.87, 0.94] -0.041
+                  chains25   0.939 [0.90, 0.96] -0.011  trees200  231    +0.0260 [-0.0037, +0.0556]  +0.4 points
+                                                        default   231    +0.0303 [+0.0061, +0.0545]  -0.6 points
+                  trees100   0.926 [0.89, 0.95] -0.024  default   231    +0.0173 [-0.0110, +0.0457]  +1.1 points
+                  trees200   0.913 [0.87, 0.94] -0.037  default   231    +0.0043 [-0.0277, +0.0363]  +2.8 points
+                  trees50    0.948 [0.91, 0.97] -0.002  default   231    +0.0390 [+0.0119, +0.0660]  -1.2 points
+  ite.width       default      3.114 (0.078)
+                  chains25     3.296 (0.083)            trees200  231    +0.5100 [+0.4585, +0.5615]
+                                                        default   231    +0.1820 [+0.1548, +0.2093]
+                  trees100     2.995 (0.073)            default   231    -0.1189 [-0.1493, -0.0884]
+                  trees200     2.786 (0.063)            default   231    -0.3279 [-0.3740, -0.2819]
+                  trees50       3.31 (0.082)            default   231    +0.1956 [+0.1592, +0.2321]
+  ite.bias        default   -0.01732 (0.0098)
+                  chains25  -0.01962 (0.0097)           trees200  231    +0.0005 [-0.0038, +0.0049]
+                                                        default   231    -0.0023 [-0.0053, +0.0007]
+                  trees100  -0.01681 (0.0097)           default   231    +0.0005 [-0.0036, +0.0047]
+                  trees200  -0.02017 (0.0097)           default   231    -0.0028 [-0.0077, +0.0020]
+                  trees50   -0.01812 (0.01)             default   231    -0.0008 [-0.0052, +0.0036]
+  ate.error, chains25 against trees200: -0.0379 to -0.0086 leaving out each setting
+  ate.error, chains25 against default: -0.0226 to -0.0095 leaving out each setting
+  ate.error, trees100 against default: -0.0067 to +0.0134 leaving out each setting
+  ate.error, trees200 against default: -0.0059 to +0.0153 leaving out each setting
+  ate.error, trees50 against default: +0.0010 to +0.0154 leaving out each setting
+
+Real data, continuous
+  problem                           arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  Another-Dataset-on-used-Fiat-500  chains10  30    0       0       0        5.4      1.27   29    51
+  Another-Dataset-on-used-Fiat-500  default   30    0       0       0        2.2      1.28   11    25
+  Another-Dataset-on-used-Fiat-500  trees100  30    0       0       0        2.8      1.23   13    41
+  Another-Dataset-on-used-Fiat-500  trees200  30    0       0       0        5.6      1.11   30    93
+  Another-Dataset-on-used-Fiat-500  trees50   30    0       0       0        1.5      1.45   8     18
+  Food_Delivery_Time                chains10  9     0       0       0        199.1    1.78   15    26
+  Food_Delivery_Time                default   9     0       0       0        101.0    1.78   6     17
+  Food_Delivery_Time                trees100  9     0       0       0        122.8    1.69   6     22
+  Food_Delivery_Time                trees200  9     0       0       0        201.4    1.61   7     22
+  Food_Delivery_Time                trees50   9     0       0       0        84.0     1.79   6     14
+  QSAR_fish_toxicity                chains10  30    0       0       0        2.4      1.26   29    63
+  QSAR_fish_toxicity                default   30    0       0       0        1.0      1.31   11    29
+  QSAR_fish_toxicity                trees100  30    0       0       0        1.3      1.19   16    44
+  QSAR_fish_toxicity                trees200  30    0       0       0        2.5      1.07   44    171
+  QSAR_fish_toxicity                trees50   30    0       0       0        0.7      1.46   8     23
+  airfoil_self_noise                chains10  30    0       0       0        6.6      2.15   13    18
+  airfoil_self_noise                default   30    0       0       0        2.6      2.09   5     13
+  airfoil_self_noise                trees100  30    0       0       0        3.4      2.06   5     13
+  airfoil_self_noise                trees200  30    0       0       0        6.5      1.81   6     15
+  airfoil_self_noise                trees50   30    0       0       0        1.9      2.15   5     12
+  concrete_compressive_strength     chains10  30    0       0       0        2.9      1.86   14    21
+  concrete_compressive_strength     default   30    0       0       0        1.2      1.90   6     15
+  concrete_compressive_strength     trees100  30    0       0       0        1.5      1.69   6     17
+  concrete_compressive_strength     trees200  30    0       0       0        2.9      1.50   8     20
+  concrete_compressive_strength     trees50   30    0       0       0        0.9      2.08   5     13
+  diamonds                          chains10  9     0       0       0        246.4    2.83   12    14
+  diamonds                          default   9     0       0       0        98.4     2.62   5     12
+  diamonds                          trees100  9     0       0       0        123.6    2.60   5     12
+  diamonds                          trees200  9     0       0       0        218.3    2.44   5     13
+  diamonds                          trees50   9     0       0       0        72.6     2.77   5     11
+  healthcare_insurance_expenses     chains10  30    0       0       0        5.4      1.16   44    77
+  healthcare_insurance_expenses     default   30    0       0       0        2.1      1.21   14    33
+  healthcare_insurance_expenses     trees100  30    0       0       0        2.9      1.13   24    60
+  healthcare_insurance_expenses     trees200  30    0       0       0        5.7      1.06   55    189
+  healthcare_insurance_expenses     trees50   30    0       0       0        1.5      1.26   12    28
+  houses                            chains10  9     0       0       0        49.7     2.70   12    15
+  houses                            default   9     0       0       0        19.8     2.60   5     12
+  houses                            trees100  9     0       0       0        25.3     2.49   5     12
+  houses                            trees200  9     0       0       0        45.9     2.25   5     12
+  houses                            trees50   9     0       0       0        14.6     2.53   5     12
+  miami_housing                     chains10  9     0       0       0        53.1     3.03   11    13
+  miami_housing                     default   9     0       0       0        21.5     2.67   5     11
+  miami_housing                     trees100  9     0       0       0        26.9     2.56   5     12
+  miami_housing                     trees200  9     0       0       0        48.3     2.34   5     12
+  miami_housing                     trees50   9     0       0       0        15.6     2.75   5     12
+  physiochemical_protein            chains10  9     0       0       0        124.4    2.75   12    13
+  physiochemical_protein            default   9     0       0       0        49.4     2.57   5     11
+  physiochemical_protein            trees100  9     0       0       0        63.4     2.55   5     11
+  physiochemical_protein            trees200  9     0       0       0        113.7    2.33   5     12
+  physiochemical_protein            trees50   9     0       0       0        35.8     2.57   5     11
+  superconductivity                 chains10  9     0       0       0        57.7     3.14   11    13
+  superconductivity                 default   9     0       0       0        23.4     2.90   5     11
+  superconductivity                 trees100  9     0       0       0        30.0     2.71   5     11
+  superconductivity                 trees200  9     0       0       0        53.4     2.59   5     11
+  superconductivity                 trees50   9     0       0       0        16.9     2.72   5     11
+  wine_quality                      chains10  9     0       0       0        20.7     1.87   14    23
+  wine_quality                      default   9     0       0       0        8.4      1.87   6     14
+  wine_quality                      trees100  9     0       0       0        10.9     1.74   6     15
+  wine_quality                      trees200  9     0       0       0        20.9     1.50   8     23
+  wine_quality                      trees50   9     0       0       0        6.0      2.02   5     12
+
+rmse *, chains10 against trees200
+  set                                    trees200, arm         difference
+  real.QSAR_fish_toxicity                0.9044, 0.9079        +0.0039 [-0.0046, +0.0124]  30 splits
+  real.concrete_compressive_strength     4.445, 4.497          +0.0113 [-0.0140, +0.0366]  30 splits
+  real.healthcare_insurance_expenses     4541, 4494            -0.0104 [-0.0181, -0.0027]  30 splits
+  real.airfoil_self_noise                1.848, 1.853          +0.0027 [-0.0288, +0.0343]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  750.6, 754.3          +0.0049 [-0.0011, +0.0108]  30 splits
+  real.wine_quality                      0.6799, 0.6804        +0.0008 [-0.0043, +0.0059]  9 splits
+  real.miami_housing                     8.631e+04, 8.494e+04  -0.0162 [-0.0459, +0.0134]  9 splits
+  real.houses                            0.2376, 0.2384        +0.0032 [-0.0066, +0.0129]  9 splits
+  real.superconductivity                 11.27, 11.51          +0.0212 [+0.0097, +0.0326]  9 splits
+  real.Food_Delivery_Time                7.796, 7.796          -0.0000 [-0.0010, +0.0010]  9 splits
+  real.physiochemical_protein            4.255, 4.275          +0.0047 [+0.0026, +0.0069]  9 splits
+  real.diamonds                          538.4, 531.8          -0.0123 [-0.0213, -0.0033]  9 splits
+  over 12 sets +0.0011 [-0.0054, +0.0077]; resampled [-0.0043, +0.0070], Wilcoxon p 0.52 
+
+crps, chains10 against trees200
+  set                                    trees200, arm     difference
+  real.QSAR_fish_toxicity                0.3322, 0.3331    +0.0027 [-0.0059, +0.0113]  30 splits
+  real.concrete_compressive_strength     0.1373, 0.1391    +0.0128 [-0.0167, +0.0423]  30 splits
+  real.healthcare_insurance_expenses     0.1796, 0.1766    -0.0164 [-0.0226, -0.0103]  30 splits
+  real.airfoil_self_noise                0.1411, 0.1426    +0.0109 [-0.0200, +0.0419]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.2113, 0.2124    +0.0051 [-0.0007, +0.0110]  30 splits
+  real.wine_quality                      0.433, 0.4333     +0.0007 [-0.0044, +0.0057]  9 splits
+  real.miami_housing                     0.1065, 0.1058    -0.0064 [-0.0182, +0.0055]  9 splits
+  real.houses                            0.2203, 0.2218    +0.0064 [-0.0036, +0.0164]  9 splits
+  real.superconductivity                 0.169, 0.1741     +0.0297 [+0.0173, +0.0422]  9 splits
+  real.Food_Delivery_Time                0.4649, 0.4647    -0.0004 [-0.0012, +0.0004]  9 splits
+  real.physiochemical_protein            0.3876, 0.3898    +0.0057 [+0.0029, +0.0084]  9 splits
+  real.diamonds                          0.06082, 0.06097  +0.0025 [-0.0044, +0.0093]  9 splits
+  over 12 sets +0.0044 [-0.0026, +0.0115]; resampled [-0.0011, +0.0113], Wilcoxon p 0.13 
+
+cover, chains10 against trees200
+  set                                    trees200, arm   difference
+  real.QSAR_fish_toxicity                0.9287, 0.9291  +0.0004 [-0.0074, +0.0083]  30 splits
+  real.concrete_compressive_strength     0.9402, 0.949   +0.0088 [-0.0036, +0.0213]  30 splits
+  real.healthcare_insurance_expenses     0.9299, 0.9296  -0.0003 [-0.0032, +0.0026]  30 splits
+  real.airfoil_self_noise                0.9526, 0.9654  +0.0128 [+0.0028, +0.0228]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.9388, 0.9405  +0.0017 [-0.0038, +0.0072]  30 splits
+  real.wine_quality                      0.9439, 0.9471  +0.0032 [+0.0005, +0.0058]  9 splits
+  real.miami_housing                     0.9561, 0.974   +0.0179 [+0.0126, +0.0231]  9 splits
+  real.houses                            0.9525, 0.9569  +0.0044 [+0.0020, +0.0069]  9 splits
+  real.superconductivity                 0.9493, 0.9591  +0.0098 [+0.0068, +0.0128]  9 splits
+  real.Food_Delivery_Time                0.9455, 0.9461  +0.0006 [-0.0004, +0.0016]  9 splits
+  real.physiochemical_protein            0.9484, 0.9552  +0.0068 [+0.0048, +0.0089]  9 splits
+  real.diamonds                          0.9503, 0.9572  +0.0069 [+0.0054, +0.0085]  9 splits
+  over 12 sets +0.0061 [+0.0026, +0.0096]; resampled [+0.0034, +0.0093], Wilcoxon p 0.00098 
+
+rmse *, chains10 against default
+  set                                    default, arm          difference
+  real.QSAR_fish_toxicity                0.9084, 0.9079        -0.0006 [-0.0065, +0.0053]  30 splits
+  real.concrete_compressive_strength     4.542, 4.497          -0.0104 [-0.0337, +0.0130]  30 splits
+  real.healthcare_insurance_expenses     4497, 4494            -0.0008 [-0.0042, +0.0025]  30 splits
+  real.airfoil_self_noise                1.899, 1.853          -0.0246 [-0.0483, -0.0009]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  754.9, 754.3          -0.0008 [-0.0048, +0.0032]  30 splits
+  real.wine_quality                      0.6828, 0.6804        -0.0035 [-0.0080, +0.0010]  9 splits
+  real.miami_housing                     8.819e+04, 8.494e+04  -0.0378 [-0.0582, -0.0175]  9 splits
+  real.houses                            0.2398, 0.2384        -0.0062 [-0.0117, -0.0007]  9 splits
+  real.superconductivity                 11.69, 11.51          -0.0154 [-0.0240, -0.0067]  9 splits
+  real.Food_Delivery_Time                7.797, 7.796          -0.0001 [-0.0006, +0.0003]  9 splits
+  real.physiochemical_protein            4.299, 4.275          -0.0056 [-0.0078, -0.0034]  9 splits
+  real.diamonds                          537.9, 531.8          -0.0115 [-0.0206, -0.0023]  9 splits
+  over 12 sets -0.0098 [-0.0171, -0.0025]; resampled [-0.0169, -0.0044], Wilcoxon p 0.00049 
+
+crps, chains10 against default
+  set                                    default, arm      difference
+  real.QSAR_fish_toxicity                0.3335, 0.3331    -0.0012 [-0.0069, +0.0045]  30 splits
+  real.concrete_compressive_strength     0.1409, 0.1391    -0.0133 [-0.0318, +0.0052]  30 splits
+  real.healthcare_insurance_expenses     0.1769, 0.1766    -0.0016 [-0.0051, +0.0018]  30 splits
+  real.airfoil_self_noise                0.146, 0.1426     -0.0232 [-0.0470, +0.0005]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.2125, 0.2124    -0.0007 [-0.0050, +0.0036]  30 splits
+  real.wine_quality                      0.4348, 0.4333    -0.0035 [-0.0082, +0.0013]  9 splits
+  real.miami_housing                     0.1095, 0.1058    -0.0342 [-0.0417, -0.0267]  9 splits
+  real.houses                            0.2232, 0.2218    -0.0064 [-0.0132, +0.0004]  9 splits
+  real.superconductivity                 0.1767, 0.1741    -0.0146 [-0.0230, -0.0063]  9 splits
+  real.Food_Delivery_Time                0.4649, 0.4647    -0.0005 [-0.0011, +0.0000]  9 splits
+  real.physiochemical_protein            0.3921, 0.3898    -0.0057 [-0.0081, -0.0033]  9 splits
+  real.diamonds                          0.06168, 0.06097  -0.0116 [-0.0170, -0.0062]  9 splits
+  over 12 sets -0.0097 [-0.0163, -0.0031]; resampled [-0.0160, -0.0048], Wilcoxon p 0.00049 
+
+cover, chains10 against default
+  set                                    default, arm    difference
+  real.QSAR_fish_toxicity                0.929, 0.9291   +0.0001 [-0.0079, +0.0082]  30 splits
+  real.concrete_compressive_strength     0.9439, 0.949   +0.0051 [-0.0037, +0.0140]  30 splits
+  real.healthcare_insurance_expenses     0.9294, 0.9296  +0.0001 [-0.0031, +0.0034]  30 splits
+  real.airfoil_self_noise                0.9609, 0.9654  +0.0045 [-0.0052, +0.0142]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.9397, 0.9405  +0.0008 [-0.0046, +0.0061]  30 splits
+  real.wine_quality                      0.944, 0.9471   +0.0031 [+0.0011, +0.0052]  9 splits
+  real.miami_housing                     0.964, 0.974    +0.0099 [+0.0061, +0.0137]  9 splits
+  real.houses                            0.9551, 0.9569  +0.0019 [+0.0001, +0.0036]  9 splits
+  real.superconductivity                 0.9545, 0.9591  +0.0047 [+0.0026, +0.0068]  9 splits
+  real.Food_Delivery_Time                0.9457, 0.9461  +0.0003 [-0.0005, +0.0012]  9 splits
+  real.physiochemical_protein            0.9525, 0.9552  +0.0028 [+0.0010, +0.0045]  9 splits
+  real.diamonds                          0.954, 0.9572   +0.0031 [+0.0020, +0.0043]  9 splits
+  over 12 sets +0.0030 [+0.0013, +0.0048]; resampled [+0.0017, +0.0047], Wilcoxon p 0.00049 
+
+rmse *, trees100 against default
+  set                                    default, arm          difference
+  real.QSAR_fish_toxicity                0.9084, 0.9081        -0.0003 [-0.0091, +0.0085]  30 splits
+  real.concrete_compressive_strength     4.542, 4.515          -0.0066 [-0.0506, +0.0373]  30 splits
+  real.healthcare_insurance_expenses     4497, 4505            +0.0015 [-0.0069, +0.0099]  30 splits
+  real.airfoil_self_noise                1.899, 1.877          -0.0115 [-0.0543, +0.0312]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  754.9, 753.6          -0.0018 [-0.0096, +0.0060]  30 splits
+  real.wine_quality                      0.6828, 0.681         -0.0027 [-0.0087, +0.0032]  9 splits
+  real.miami_housing                     8.819e+04, 8.721e+04  -0.0110 [-0.0529, +0.0310]  9 splits
+  real.houses                            0.2398, 0.2391        -0.0030 [-0.0105, +0.0044]  9 splits
+  real.superconductivity                 11.69, 11.53          -0.0139 [-0.0303, +0.0026]  9 splits
+  real.Food_Delivery_Time                7.797, 7.795          -0.0002 [-0.0014, +0.0010]  9 splits
+  real.physiochemical_protein            4.299, 4.278          -0.0049 [-0.0091, -0.0008]  9 splits
+  real.diamonds                          537.9, 537.1          -0.0015 [-0.0141, +0.0111]  9 splits
+  over 12 sets -0.0047 [-0.0079, -0.0015]; resampled [-0.0078, -0.0022], Wilcoxon p 0.0034 
+
+crps, trees100 against default
+  set                                    default, arm      difference
+  real.QSAR_fish_toxicity                0.3335, 0.3335    +0.0001 [-0.0089, +0.0090]  30 splits
+  real.concrete_compressive_strength     0.1409, 0.1396    -0.0100 [-0.0494, +0.0293]  30 splits
+  real.healthcare_insurance_expenses     0.1769, 0.1774    +0.0028 [-0.0053, +0.0109]  30 splits
+  real.airfoil_self_noise                0.146, 0.1443     -0.0118 [-0.0553, +0.0317]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.2125, 0.2122    -0.0018 [-0.0092, +0.0056]  30 splits
+  real.wine_quality                      0.4348, 0.4336    -0.0028 [-0.0089, +0.0033]  9 splits
+  real.miami_housing                     0.1095, 0.1083    -0.0107 [-0.0320, +0.0106]  9 splits
+  real.houses                            0.2232, 0.2224    -0.0035 [-0.0129, +0.0059]  9 splits
+  real.superconductivity                 0.1767, 0.1739    -0.0158 [-0.0325, +0.0008]  9 splits
+  real.Food_Delivery_Time                0.4649, 0.4648    -0.0002 [-0.0015, +0.0010]  9 splits
+  real.physiochemical_protein            0.3921, 0.3899    -0.0055 [-0.0097, -0.0013]  9 splits
+  real.diamonds                          0.06168, 0.06126  -0.0068 [-0.0152, +0.0017]  9 splits
+  over 12 sets -0.0055 [-0.0091, -0.0019]; resampled [-0.0090, -0.0027], Wilcoxon p 0.0049 
+
+cover, trees100 against default
+  set                                    default, arm    difference
+  real.QSAR_fish_toxicity                0.929, 0.9276   -0.0014 [-0.0127, +0.0098]  30 splits
+  real.concrete_compressive_strength     0.9439, 0.9443  +0.0004 [-0.0107, +0.0115]  30 splits
+  real.healthcare_insurance_expenses     0.9294, 0.9297  +0.0002 [-0.0027, +0.0032]  30 splits
+  real.airfoil_self_noise                0.9609, 0.9568  -0.0041 [-0.0152, +0.0071]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.9397, 0.9386  -0.0012 [-0.0081, +0.0057]  30 splits
+  real.wine_quality                      0.944, 0.9456   +0.0016 [-0.0010, +0.0042]  9 splits
+  real.miami_housing                     0.964, 0.9614   -0.0027 [-0.0085, +0.0032]  9 splits
+  real.houses                            0.9551, 0.9537  -0.0014 [-0.0036, +0.0008]  9 splits
+  real.superconductivity                 0.9545, 0.952   -0.0025 [-0.0054, +0.0005]  9 splits
+  real.Food_Delivery_Time                0.9457, 0.9458  +0.0000 [-0.0008, +0.0009]  9 splits
+  real.physiochemical_protein            0.9525, 0.9509  -0.0016 [-0.0029, -0.0002]  9 splits
+  real.diamonds                          0.954, 0.9527   -0.0014 [-0.0037, +0.0010]  9 splits
+  over 12 sets -0.0012 [-0.0021, -0.0002]; resampled [-0.0020, -0.0003], Wilcoxon p 0.064 
+
+rmse *, trees200 against default
+  set                                    default, arm          difference
+  real.QSAR_fish_toxicity                0.9084, 0.9044        -0.0045 [-0.0137, +0.0047]  30 splits
+  real.concrete_compressive_strength     4.542, 4.445          -0.0217 [-0.0522, +0.0088]  30 splits
+  real.healthcare_insurance_expenses     4497, 4541            +0.0096 [+0.0010, +0.0181]  30 splits
+  real.airfoil_self_noise                1.899, 1.848          -0.0273 [-0.0629, +0.0083]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  754.9, 750.6          -0.0057 [-0.0132, +0.0018]  30 splits
+  real.wine_quality                      0.6828, 0.6799        -0.0043 [-0.0093, +0.0007]  9 splits
+  real.miami_housing                     8.819e+04, 8.631e+04  -0.0216 [-0.0566, +0.0134]  9 splits
+  real.houses                            0.2398, 0.2376        -0.0094 [-0.0199, +0.0012]  9 splits
+  real.superconductivity                 11.69, 11.27          -0.0365 [-0.0485, -0.0246]  9 splits
+  real.Food_Delivery_Time                7.797, 7.796          -0.0001 [-0.0012, +0.0010]  9 splits
+  real.physiochemical_protein            4.299, 4.255          -0.0103 [-0.0132, -0.0075]  9 splits
+  real.diamonds                          537.9, 538.4          +0.0008 [-0.0145, +0.0161]  9 splits
+  over 12 sets -0.0109 [-0.0194, -0.0025]; resampled [-0.0191, -0.0044], Wilcoxon p 0.016 
+
+crps, trees200 against default
+  set                                    default, arm      difference
+  real.QSAR_fish_toxicity                0.3335, 0.3322    -0.0038 [-0.0128, +0.0051]  30 splits
+  real.concrete_compressive_strength     0.1409, 0.1373    -0.0261 [-0.0586, +0.0065]  30 splits
+  real.healthcare_insurance_expenses     0.1769, 0.1796    +0.0148 [+0.0079, +0.0217]  30 splits
+  real.airfoil_self_noise                0.146, 0.1411     -0.0342 [-0.0713, +0.0030]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.2125, 0.2113    -0.0058 [-0.0129, +0.0012]  30 splits
+  real.wine_quality                      0.4348, 0.433     -0.0041 [-0.0085, +0.0002]  9 splits
+  real.miami_housing                     0.1095, 0.1065    -0.0278 [-0.0450, -0.0107]  9 splits
+  real.houses                            0.2232, 0.2203    -0.0128 [-0.0246, -0.0010]  9 splits
+  real.superconductivity                 0.1767, 0.169     -0.0444 [-0.0578, -0.0310]  9 splits
+  real.Food_Delivery_Time                0.4649, 0.4649    -0.0002 [-0.0013, +0.0010]  9 splits
+  real.physiochemical_protein            0.3921, 0.3876    -0.0114 [-0.0148, -0.0080]  9 splits
+  real.diamonds                          0.06168, 0.06082  -0.0140 [-0.0246, -0.0035]  9 splits
+  over 12 sets -0.0142 [-0.0246, -0.0037]; resampled [-0.0241, -0.0059], Wilcoxon p 0.012 
+
+cover, trees200 against default
+  set                                    default, arm    difference
+  real.QSAR_fish_toxicity                0.929, 0.9287   -0.0003 [-0.0095, +0.0089]  30 splits
+  real.concrete_compressive_strength     0.9439, 0.9402  -0.0037 [-0.0173, +0.0099]  30 splits
+  real.healthcare_insurance_expenses     0.9294, 0.9299  +0.0004 [-0.0033, +0.0042]  30 splits
+  real.airfoil_self_noise                0.9609, 0.9526  -0.0083 [-0.0186, +0.0021]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.9397, 0.9388  -0.0009 [-0.0075, +0.0057]  30 splits
+  real.wine_quality                      0.944, 0.9439   -0.0001 [-0.0025, +0.0024]  9 splits
+  real.miami_housing                     0.964, 0.9561   -0.0079 [-0.0125, -0.0034]  9 splits
+  real.houses                            0.9551, 0.9525  -0.0026 [-0.0055, +0.0003]  9 splits
+  real.superconductivity                 0.9545, 0.9493  -0.0051 [-0.0091, -0.0011]  9 splits
+  real.Food_Delivery_Time                0.9457, 0.9455  -0.0002 [-0.0008, +0.0003]  9 splits
+  real.physiochemical_protein            0.9525, 0.9484  -0.0041 [-0.0058, -0.0024]  9 splits
+  real.diamonds                          0.954, 0.9503   -0.0038 [-0.0060, -0.0016]  9 splits
+  over 12 sets -0.0030 [-0.0049, -0.0011]; resampled [-0.0048, -0.0016], Wilcoxon p 0.0034 
+
+rmse *, trees50 against default
+  set                                    default, arm          difference
+  real.QSAR_fish_toxicity                0.9084, 0.916         +0.0083 [-0.0050, +0.0216]  30 splits
+  real.concrete_compressive_strength     4.542, 4.633          +0.0198 [-0.0217, +0.0613]  30 splits
+  real.healthcare_insurance_expenses     4497, 4488            -0.0022 [-0.0090, +0.0045]  30 splits
+  real.airfoil_self_noise                1.899, 1.931          +0.0167 [-0.0375, +0.0710]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  754.9, 757.9          +0.0039 [-0.0046, +0.0123]  30 splits
+  real.wine_quality                      0.6828, 0.6824        -0.0007 [-0.0077, +0.0064]  9 splits
+  real.miami_housing                     8.819e+04, 8.778e+04  -0.0051 [-0.0318, +0.0217]  9 splits
+  real.houses                            0.2398, 0.2413        +0.0059 [-0.0013, +0.0131]  9 splits
+  real.superconductivity                 11.69, 11.96          +0.0227 [+0.0115, +0.0338]  9 splits
+  real.Food_Delivery_Time                7.797, 7.8            +0.0003 [-0.0007, +0.0014]  9 splits
+  real.physiochemical_protein            4.299, 4.332          +0.0077 [+0.0025, +0.0129]  9 splits
+  real.diamonds                          537.9, 539.5          +0.0029 [-0.0092, +0.0150]  9 splits
+  over 12 sets +0.0067 [+0.0010, +0.0123]; resampled [+0.0020, +0.0120], Wilcoxon p 0.027 
+
+crps, trees50 against default
+  set                                    default, arm     difference
+  real.QSAR_fish_toxicity                0.3335, 0.3361   +0.0079 [-0.0028, +0.0185]  30 splits
+  real.concrete_compressive_strength     0.1409, 0.1446   +0.0257 [-0.0160, +0.0673]  30 splits
+  real.healthcare_insurance_expenses     0.1769, 0.1762   -0.0040 [-0.0113, +0.0033]  30 splits
+  real.airfoil_self_noise                0.146, 0.1497    +0.0252 [-0.0221, +0.0726]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.2125, 0.2135   +0.0044 [-0.0035, +0.0123]  30 splits
+  real.wine_quality                      0.4348, 0.4346   -0.0004 [-0.0073, +0.0065]  9 splits
+  real.miami_housing                     0.1095, 0.1113   +0.0163 [+0.0025, +0.0300]  9 splits
+  real.houses                            0.2232, 0.2251   +0.0088 [+0.0001, +0.0174]  9 splits
+  real.superconductivity                 0.1767, 0.1815   +0.0268 [+0.0167, +0.0370]  9 splits
+  real.Food_Delivery_Time                0.4649, 0.4651   +0.0003 [-0.0007, +0.0014]  9 splits
+  real.physiochemical_protein            0.3921, 0.3956   +0.0091 [+0.0030, +0.0151]  9 splits
+  real.diamonds                          0.06168, 0.0623  +0.0101 [+0.0026, +0.0175]  9 splits
+  over 12 sets +0.0108 [+0.0041, +0.0176]; resampled [+0.0054, +0.0173], Wilcoxon p 0.0049 
+
+cover, trees50 against default
+  set                                    default, arm    difference
+  real.QSAR_fish_toxicity                0.929, 0.9272   -0.0018 [-0.0107, +0.0072]  30 splits
+  real.concrete_compressive_strength     0.9439, 0.9479  +0.0040 [-0.0068, +0.0147]  30 splits
+  real.healthcare_insurance_expenses     0.9294, 0.9297  +0.0002 [-0.0033, +0.0038]  30 splits
+  real.airfoil_self_noise                0.9609, 0.9631  +0.0023 [-0.0088, +0.0133]  30 splits
+  real.Another-Dataset-on-used-Fiat-500  0.9397, 0.9395  -0.0003 [-0.0067, +0.0061]  30 splits
+  real.wine_quality                      0.944, 0.9472   +0.0032 [+0.0004, +0.0060]  9 splits
+  real.miami_housing                     0.964, 0.9677   +0.0037 [-0.0004, +0.0078]  9 splits
+  real.houses                            0.9551, 0.9563  +0.0013 [-0.0021, +0.0046]  9 splits
+  real.superconductivity                 0.9545, 0.9561  +0.0016 [-0.0026, +0.0058]  9 splits
+  real.Food_Delivery_Time                0.9457, 0.9459  +0.0002 [-0.0004, +0.0008]  9 splits
+  real.physiochemical_protein            0.9525, 0.9547  +0.0022 [-0.0002, +0.0047]  9 splits
+  real.diamonds                          0.954, 0.9557   +0.0017 [+0.0003, +0.0030]  9 splits
+  over 12 sets +0.0015 [+0.0004, +0.0026]; resampled [+0.0006, +0.0025], Wilcoxon p 0.021 
+
+Real data, yesno
+  problem                                arm       fits  failed  warned  settled  seconds  R-hat  bulk  tail
+  Bank_Customer_Churn                    chains10  9     0       0       0        39.5     1.54   18    28
+  Bank_Customer_Churn                    default   9     0       0       0        15.9     1.58   7     15
+  Bank_Customer_Churn                    trees100  9     0       0       0        20.8     1.55   7     22
+  Bank_Customer_Churn                    trees200  9     0       0       0        40.3     1.30   11    35
+  Bank_Customer_Churn                    trees50   9     0       0       0        11.3     1.75   6     16
+  E-CommereShippingData                  chains10  9     0       0       0        43.5     1.81   15    18
+  E-CommereShippingData                  default   9     0       0       0        17.6     1.93   6     14
+  E-CommereShippingData                  trees100  9     0       0       0        23.0     1.80   6     12
+  E-CommereShippingData                  trees200  9     0       0       0        44.1     1.34   10    22
+  E-CommereShippingData                  trees50   9     0       0       0        12.4     2.16   5     12
+  Fitness_Club                           chains10  30    0       0       0        6.4      1.08   88    337
+  Fitness_Club                           default   30    0       0       0        2.6      1.09   36    156
+  Fitness_Club                           trees100  30    0       0       0        3.3      1.06   52    193
+  Fitness_Club                           trees200  30    0       0       0        6.4      1.03   159   363
+  Fitness_Club                           trees50   30    0       0       0        1.8      1.14   20    69
+  Is-this-a-good-customer                chains10  30    0       0       0        7.7      1.05   139   339
+  Is-this-a-good-customer                default   30    0       0       0        3.1      1.06   68    157
+  Is-this-a-good-customer                trees100  30    0       0       0        4.0      1.05   87    214
+  Is-this-a-good-customer                trees200  30    0       0       0        7.7      1.03   214   390
+  Is-this-a-good-customer                trees50   30    0       0       0        2.2      1.13   24    75
+  Marketing_Campaign                     chains10  30    0       0       0        8.9      1.41   21    33
+  Marketing_Campaign                     default   30    0       0       0        3.5      1.44   8     21
+  Marketing_Campaign                     trees100  30    0       0       0        4.5      1.40   9     19
+  Marketing_Campaign                     trees200  30    0       0       0        8.7      1.29   11    30
+  Marketing_Campaign                     trees50   30    0       0       0        2.5      1.55   7     19
+  NATICUSdroid                           chains10  9     0       0       0        28.1     1.83   15    19
+  NATICUSdroid                           default   9     0       0       0        11.4     1.91   6     14
+  NATICUSdroid                           trees100  9     0       0       0        14.5     1.73   6     13
+  NATICUSdroid                           trees200  9     0       0       0        27.5     1.77   6     15
+  NATICUSdroid                           trees50   9     0       0       0        8.2      2.13   5     14
+  blood-transfusion-service-center       chains10  30    0       0       0        2.3      1.02   483   895
+  blood-transfusion-service-center       default   30    0       0       0        0.9      1.03   182   342
+  blood-transfusion-service-center       trees100  30    0       0       0        1.2      1.03   223   443
+  blood-transfusion-service-center       trees200  30    0       0       2        2.2      1.02   334   564
+  blood-transfusion-service-center       trees50   30    0       0       0        0.7      1.04   107   242
+  churn                                  chains10  9     0       0       0        17.5     1.95   14    20
+  churn                                  default   9     0       0       0        7.0      2.11   5     13
+  churn                                  trees100  9     0       0       0        9.0      1.95   6     14
+  churn                                  trees200  9     0       0       0        17.5     1.73   6     16
+  churn                                  trees50   9     0       0       0        5.0      2.05   5     12
+  coil2000_insurance_policies            chains10  9     0       0       0        32.5     1.32   25    49
+  coil2000_insurance_policies            default   9     0       0       0        13.1     1.30   11    24
+  coil2000_insurance_policies            trees100  9     0       0       0        17.1     1.24   13    37
+  coil2000_insurance_policies            trees200  9     0       0       0        32.7     1.10   29    79
+  coil2000_insurance_policies            trees50   9     0       0       0        9.4      1.47   8     24
+  credit-g                               chains10  30    0       0       0        4.8      1.04   215   659
+  credit-g                               default   30    0       0       0        1.9      1.05   92    244
+  credit-g                               trees100  30    0       0       0        2.5      1.03   160   356
+  credit-g                               trees200  30    0       0       0        4.8      1.02   300   567
+  credit-g                               trees50   30    0       0       0        1.4      1.10   29    94
+  diabetes                               chains10  30    0       0       0        2.4      1.06   126   427
+  diabetes                               default   30    0       0       0        1.0      1.07   45    149
+  diabetes                               trees100  30    0       0       0        1.3      1.06   68    232
+  diabetes                               trees200  30    0       0       0        2.4      1.03   209   397
+  diabetes                               trees50   30    0       0       0        0.7      1.12   25    77
+  hazelnut-spread-contaminant-detection  chains10  30    0       0       0        6.5      2.20   13    NA
+  hazelnut-spread-contaminant-detection  default   30    0       0       0        2.6      2.27   5     NA
+  hazelnut-spread-contaminant-detection  trees100  30    0       0       0        3.3      2.20   5     NA
+  hazelnut-spread-contaminant-detection  trees200  30    0       0       0        6.0      2.04   5     NA
+  hazelnut-spread-contaminant-detection  trees50   30    0       0       0        1.9      2.32   5     NA
+  heloc                                  chains10  9     0       0       0        25.4     1.42   21    38
+  heloc                                  default   9     0       0       0        10.4     1.44   8     22
+  heloc                                  trees100  9     0       0       0        13.0     1.39   9     22
+  heloc                                  trees200  9     0       0       0        24.0     1.20   16    51
+  heloc                                  trees50   9     0       0       0        7.8      1.66   6     19
+  in_vehicle_coupon_recommendation       chains10  9     0       0       0        61.7     2.00   14    20
+  in_vehicle_coupon_recommendation       default   9     0       0       0        25.0     2.03   5     13
+  in_vehicle_coupon_recommendation       trees100  9     0       0       0        31.9     2.05   5     15
+  in_vehicle_coupon_recommendation       trees200  9     0       0       0        59.3     1.80   6     16
+  in_vehicle_coupon_recommendation       trees50   9     0       0       0        17.7     2.02   5     13
+  jm1                                    chains10  9     0       0       0        23.8     1.74   15    24
+  jm1                                    default   9     0       0       0        9.8      1.78   6     14
+  jm1                                    trees100  9     0       0       0        12.4     1.61   7     16
+  jm1                                    trees200  9     0       0       0        22.6     1.48   8     25
+  jm1                                    trees50   9     0       0       0        7.3      1.92   6     14
+  online_shoppers_intention              chains10  9     0       0       0        43.6     1.90   14    23
+  online_shoppers_intention              default   9     0       0       0        17.7     1.95   6     15
+  online_shoppers_intention              trees100  9     0       0       0        22.9     1.86   6     16
+  online_shoppers_intention              trees200  9     0       0       0        43.4     1.71   6     20
+  online_shoppers_intention              trees50   9     0       0       0        12.6     2.06   5     16
+  polish_companies_bankruptcy            chains10  9     3       0       0        13.3     2.24   13    18
+  polish_companies_bankruptcy            default   9     3       0       0        5.4      2.20   5     12
+  polish_companies_bankruptcy            trees100  9     3       0       0        6.9      2.20   5     15
+  polish_companies_bankruptcy            trees200  9     3       0       0        12.8     1.80   6     14
+  polish_companies_bankruptcy            trees50   9     3       0       0        4.0      2.18   5     13
+  qsar-biodeg                            chains10  30    0       0       0        4.0      1.49   19    31
+  qsar-biodeg                            default   30    0       0       0        1.6      1.56   7     17
+  qsar-biodeg                            trees100  30    0       0       0        2.1      1.46   8     19
+  qsar-biodeg                            trees200  30    0       0       0        3.9      1.35   10    23
+  qsar-biodeg                            trees50   30    0       0       0        1.2      1.70   6     15
+  seismic-bumps                          chains10  9     0       0       0        9.1      1.06   152   355
+  seismic-bumps                          default   9     0       0       0        3.6      1.07   51    144
+  seismic-bumps                          trees100  9     0       0       0        4.7      1.05   79    181
+  seismic-bumps                          trees200  9     0       0       0        8.9      1.03   141   232
+  seismic-bumps                          trees50   9     0       0       0        2.5      1.13   23    99
+  taiwanese_bankruptcy_prediction        chains10  9     0       0       0        15.1     1.92   14    18
+  taiwanese_bankruptcy_prediction        default   9     0       0       0        6.1      2.04   5     13
+  taiwanese_bankruptcy_prediction        trees100  9     0       0       0        7.8      1.86   6     14
+  taiwanese_bankruptcy_prediction        trees200  9     0       0       0        14.6     1.52   7     16
+  taiwanese_bankruptcy_prediction        trees50   9     0       0       0        4.5      2.25   5     12
+  FLAG polish_companies_bankruptcy, chains10 against trees200: chains10 failed on 3 of 9 data sets
+  FLAG polish_companies_bankruptcy, chains10 against trees200: trees200 failed on 3 of 9 data sets
+
+logLoss *, chains10 against trees200
+  set                                         trees200, arm     difference
+  real.blood-transfusion-service-center       0.4795, 0.4798    +0.0007 [-0.0035, +0.0048]  30 splits
+  real.diabetes                               0.4708, 0.4709    +0.0002 [-0.0068, +0.0072]  30 splits
+  real.credit-g                               0.4936, 0.4953    +0.0034 [-0.0021, +0.0089]  30 splits
+  real.qsar-biodeg                            0.3201, 0.325     +0.0152 [-0.0193, +0.0497]  30 splits
+  real.Fitness_Club                           0.4751, 0.4745    -0.0011 [-0.0053, +0.0031]  30 splits
+  real.Is-this-a-good-customer                0.3154, 0.3151    -0.0010 [-0.0051, +0.0031]  30 splits
+  real.Marketing_Campaign                     0.2699, 0.2717    +0.0068 [-0.0108, +0.0244]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.2353, 0.2443    +0.0376 [-0.0135, +0.0886]  30 splits
+  real.seismic-bumps                          0.2116, 0.2113    -0.0012 [-0.0048, +0.0024]  9 splits
+  real.churn                                  0.1631, 0.157     -0.0390 [-0.0647, -0.0132]  9 splits
+  real.polish_companies_bankruptcy            0.1355, 0.1374    +0.0151 [-0.0372, +0.0673]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.08869, 0.08794  -0.0084 [-0.0320, +0.0153]  9 splits
+  real.NATICUSdroid                           0.1532, 0.1555    +0.0154 [-0.0059, +0.0366]  9 splits
+  real.coil2000_insurance_policies            0.2015, 0.201     -0.0022 [-0.0077, +0.0033]  9 splits
+  real.Bank_Customer_Churn                    0.3294, 0.3269    -0.0077 [-0.0125, -0.0029]  9 splits
+  real.heloc                                  0.5457, 0.5464    +0.0013 [-0.0015, +0.0042]  9 splits
+  real.jm1                                    0.4379, 0.4386    +0.0016 [-0.0008, +0.0040]  9 splits
+  real.E-CommereShippingData                  0.5021, 0.5       -0.0040 [-0.0059, -0.0021]  9 splits
+  real.online_shoppers_intention              0.2364, 0.2367    +0.0012 [-0.0057, +0.0081]  9 splits
+  real.in_vehicle_coupon_recommendation       0.518, 0.5252     +0.0139 [+0.0050, +0.0227]  9 splits
+  over 20 sets +0.0024 [-0.0043, +0.0091]; resampled [-0.0037, +0.0083], Wilcoxon p 0.37 
+
+brier, chains10 against trees200
+  set                                         trees200, arm     difference
+  real.blood-transfusion-service-center       0.1542, 0.1543    +0.0008 [-0.0033, +0.0050]  30 splits
+  real.diabetes                               0.1553, 0.1552    -0.0013 [-0.0099, +0.0073]  30 splits
+  real.credit-g                               0.1633, 0.1639    +0.0039 [-0.0028, +0.0105]  30 splits
+  real.qsar-biodeg                            0.09682, 0.09927  +0.0246 [-0.0120, +0.0612]  30 splits
+  real.Fitness_Club                           0.1548, 0.1545    -0.0017 [-0.0067, +0.0033]  30 splits
+  real.Is-this-a-good-customer                0.0929, 0.09281   -0.0009 [-0.0043, +0.0025]  30 splits
+  real.Marketing_Campaign                     0.08101, 0.08161  +0.0075 [-0.0106, +0.0256]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.06994, 0.0725   +0.0355 [-0.0149, +0.0860]  30 splits
+  real.seismic-bumps                          0.05642, 0.05642  +0.0000 [-0.0019, +0.0020]  9 splits
+  real.churn                                  0.03857, 0.03742  -0.0316 [-0.0755, +0.0122]  9 splits
+  real.polish_companies_bankruptcy            0.03481, 0.03549  +0.0203 [-0.0353, +0.0759]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.02386, 0.02372  -0.0062 [-0.0184, +0.0060]  9 splits
+  real.NATICUSdroid                           0.04487, 0.04562  +0.0169 [-0.0003, +0.0342]  9 splits
+  real.coil2000_insurance_policies            0.05291, 0.05285  -0.0011 [-0.0047, +0.0024]  9 splits
+  real.Bank_Customer_Churn                    0.09983, 0.09927  -0.0056 [-0.0122, +0.0010]  9 splits
+  real.heloc                                  0.1827, 0.183     +0.0016 [-0.0016, +0.0048]  9 splits
+  real.jm1                                    0.1381, 0.1383    +0.0018 [-0.0010, +0.0045]  9 splits
+  real.E-CommereShippingData                  0.1794, 0.1787    -0.0038 [-0.0061, -0.0015]  9 splits
+  real.online_shoppers_intention              0.07163, 0.07169  +0.0007 [-0.0065, +0.0079]  9 splits
+  real.in_vehicle_coupon_recommendation       0.1722, 0.175     +0.0161 [+0.0049, +0.0273]  9 splits
+  over 20 sets +0.0039 [-0.0027, +0.0104]; resampled [-0.0018, +0.0097], Wilcoxon p 0.31 
+  FLAG polish_companies_bankruptcy, chains10 against default: chains10 failed on 3 of 9 data sets
+  FLAG polish_companies_bankruptcy, chains10 against default: default failed on 3 of 9 data sets
+
+logLoss *, chains10 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.48, 0.4798      -0.0004 [-0.0021, +0.0013]  30 splits
+  real.diabetes                               0.4714, 0.4709    -0.0012 [-0.0049, +0.0026]  30 splits
+  real.credit-g                               0.4954, 0.4953    -0.0002 [-0.0033, +0.0029]  30 splits
+  real.qsar-biodeg                            0.3276, 0.325     -0.0078 [-0.0364, +0.0208]  30 splits
+  real.Fitness_Club                           0.4746, 0.4745    -0.0001 [-0.0022, +0.0021]  30 splits
+  real.Is-this-a-good-customer                0.3153, 0.3151    -0.0007 [-0.0037, +0.0024]  30 splits
+  real.Marketing_Campaign                     0.2738, 0.2717    -0.0073 [-0.0187, +0.0040]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.2515, 0.2443    -0.0287 [-0.0590, +0.0017]  30 splits
+  real.seismic-bumps                          0.2114, 0.2113    -0.0005 [-0.0026, +0.0015]  9 splits
+  real.churn                                  0.1582, 0.157     -0.0082 [-0.0350, +0.0185]  9 splits
+  real.polish_companies_bankruptcy            0.1386, 0.1374    -0.0088 [-0.0631, +0.0456]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.08851, 0.08794  -0.0063 [-0.0241, +0.0116]  9 splits
+  real.NATICUSdroid                           0.1554, 0.1555    +0.0006 [-0.0075, +0.0086]  9 splits
+  real.coil2000_insurance_policies            0.2012, 0.201     -0.0010 [-0.0033, +0.0014]  9 splits
+  real.Bank_Customer_Churn                    0.3272, 0.3269    -0.0007 [-0.0028, +0.0013]  9 splits
+  real.heloc                                  0.5468, 0.5464    -0.0007 [-0.0023, +0.0008]  9 splits
+  real.jm1                                    0.4387, 0.4386    -0.0003 [-0.0015, +0.0009]  9 splits
+  real.E-CommereShippingData                  0.5001, 0.5       -0.0000 [-0.0015, +0.0014]  9 splits
+  real.online_shoppers_intention              0.2371, 0.2367    -0.0017 [-0.0054, +0.0020]  9 splits
+  real.in_vehicle_coupon_recommendation       0.527, 0.5252     -0.0035 [-0.0100, +0.0031]  9 splits
+  over 20 sets -0.0039 [-0.0070, -0.0008]; resampled [-0.0070, -0.0016], Wilcoxon p 3.6e-05 
+
+brier, chains10 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.1544, 0.1543    -0.0005 [-0.0026, +0.0015]  30 splits
+  real.diabetes                               0.1554, 0.1552    -0.0013 [-0.0054, +0.0028]  30 splits
+  real.credit-g                               0.164, 0.1639     -0.0005 [-0.0041, +0.0032]  30 splits
+  real.qsar-biodeg                            0.09996, 0.09927  -0.0069 [-0.0331, +0.0193]  30 splits
+  real.Fitness_Club                           0.1545, 0.1545    -0.0001 [-0.0026, +0.0025]  30 splits
+  real.Is-this-a-good-customer                0.09287, 0.09281  -0.0006 [-0.0031, +0.0019]  30 splits
+  real.Marketing_Campaign                     0.08215, 0.08161  -0.0066 [-0.0176, +0.0044]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.07528, 0.0725   -0.0374 [-0.0677, -0.0070]  30 splits
+  real.seismic-bumps                          0.05645, 0.05642  -0.0005 [-0.0018, +0.0007]  9 splits
+  real.churn                                  0.03786, 0.03742  -0.0117 [-0.0527, +0.0292]  9 splits
+  real.polish_companies_bankruptcy            0.03592, 0.03549  -0.0118 [-0.0745, +0.0508]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.02385, 0.02372  -0.0056 [-0.0189, +0.0076]  9 splits
+  real.NATICUSdroid                           0.04554, 0.04562  +0.0019 [-0.0062, +0.0101]  9 splits
+  real.coil2000_insurance_policies            0.05289, 0.05285  -0.0007 [-0.0023, +0.0008]  9 splits
+  real.Bank_Customer_Churn                    0.09934, 0.09927  -0.0006 [-0.0030, +0.0018]  9 splits
+  real.heloc                                  0.1832, 0.183     -0.0008 [-0.0029, +0.0013]  9 splits
+  real.jm1                                    0.1384, 0.1383    -0.0004 [-0.0020, +0.0011]  9 splits
+  real.E-CommereShippingData                  0.1788, 0.1787    -0.0001 [-0.0019, +0.0017]  9 splits
+  real.online_shoppers_intention              0.07186, 0.07169  -0.0024 [-0.0070, +0.0021]  9 splits
+  real.in_vehicle_coupon_recommendation       0.1758, 0.175     -0.0045 [-0.0130, +0.0040]  9 splits
+  over 20 sets -0.0046 [-0.0086, -0.0005]; resampled [-0.0086, -0.0017], Wilcoxon p 0.00013 
+  FLAG polish_companies_bankruptcy, trees100 against default: trees100 failed on 3 of 9 data sets
+  FLAG polish_companies_bankruptcy, trees100 against default: default failed on 3 of 9 data sets
+
+logLoss *, trees100 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.48, 0.4796      -0.0009 [-0.0050, +0.0032]  30 splits
+  real.diabetes                               0.4714, 0.4713    -0.0005 [-0.0071, +0.0062]  30 splits
+  real.credit-g                               0.4954, 0.4947    -0.0014 [-0.0055, +0.0028]  30 splits
+  real.qsar-biodeg                            0.3276, 0.326     -0.0053 [-0.0492, +0.0386]  30 splits
+  real.Fitness_Club                           0.4746, 0.4747    +0.0002 [-0.0043, +0.0046]  30 splits
+  real.Is-this-a-good-customer                0.3153, 0.3153    +0.0001 [-0.0044, +0.0046]  30 splits
+  real.Marketing_Campaign                     0.2738, 0.2721    -0.0064 [-0.0298, +0.0170]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.2515, 0.2438    -0.0310 [-0.0784, +0.0165]  30 splits
+  real.seismic-bumps                          0.2114, 0.2114    +0.0001 [-0.0034, +0.0035]  9 splits
+  real.churn                                  0.1582, 0.1598    +0.0100 [-0.0355, +0.0555]  9 splits
+  real.polish_companies_bankruptcy            0.1386, 0.1376    -0.0077 [-0.0660, +0.0505]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.08851, 0.08849  +0.0001 [-0.0310, +0.0311]  9 splits
+  real.NATICUSdroid                           0.1554, 0.1549    -0.0038 [-0.0255, +0.0179]  9 splits
+  real.coil2000_insurance_policies            0.2012, 0.2013    +0.0002 [-0.0038, +0.0042]  9 splits
+  real.Bank_Customer_Churn                    0.3272, 0.3276    +0.0014 [-0.0041, +0.0069]  9 splits
+  real.heloc                                  0.5468, 0.5462    -0.0011 [-0.0041, +0.0019]  9 splits
+  real.jm1                                    0.4387, 0.4382    -0.0012 [-0.0046, +0.0021]  9 splits
+  real.E-CommereShippingData                  0.5001, 0.5005    +0.0009 [-0.0009, +0.0027]  9 splits
+  real.online_shoppers_intention              0.2371, 0.2377    +0.0026 [-0.0103, +0.0156]  9 splits
+  real.in_vehicle_coupon_recommendation       0.527, 0.5236     -0.0067 [-0.0141, +0.0008]  9 splits
+  over 20 sets -0.0025 [-0.0061, +0.0011]; resampled [-0.0061, +0.0002], Wilcoxon p 0.15 
+
+brier, trees100 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.1544, 0.1542    -0.0011 [-0.0050, +0.0027]  30 splits
+  real.diabetes                               0.1554, 0.1553    -0.0005 [-0.0079, +0.0070]  30 splits
+  real.credit-g                               0.164, 0.1637     -0.0018 [-0.0070, +0.0034]  30 splits
+  real.qsar-biodeg                            0.09996, 0.09928  -0.0074 [-0.0460, +0.0313]  30 splits
+  real.Fitness_Club                           0.1545, 0.1546    +0.0003 [-0.0046, +0.0053]  30 splits
+  real.Is-this-a-good-customer                0.09287, 0.0929   +0.0003 [-0.0034, +0.0040]  30 splits
+  real.Marketing_Campaign                     0.08215, 0.08175  -0.0052 [-0.0271, +0.0166]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.07528, 0.07267  -0.0352 [-0.0864, +0.0161]  30 splits
+  real.seismic-bumps                          0.05645, 0.05644  -0.0002 [-0.0030, +0.0026]  9 splits
+  real.churn                                  0.03786, 0.0379   +0.0010 [-0.0674, +0.0693]  9 splits
+  real.polish_companies_bankruptcy            0.03592, 0.03553  -0.0108 [-0.0717, +0.0502]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.02385, 0.02387  +0.0011 [-0.0205, +0.0226]  9 splits
+  real.NATICUSdroid                           0.04554, 0.04537  -0.0039 [-0.0216, +0.0139]  9 splits
+  real.coil2000_insurance_policies            0.05289, 0.05289  -0.0000 [-0.0035, +0.0035]  9 splits
+  real.Bank_Customer_Churn                    0.09934, 0.0994   +0.0007 [-0.0065, +0.0079]  9 splits
+  real.heloc                                  0.1832, 0.1829    -0.0014 [-0.0053, +0.0025]  9 splits
+  real.jm1                                    0.1384, 0.1382    -0.0012 [-0.0046, +0.0022]  9 splits
+  real.E-CommereShippingData                  0.1788, 0.1789    +0.0007 [-0.0013, +0.0027]  9 splits
+  real.online_shoppers_intention              0.07186, 0.07201  +0.0020 [-0.0135, +0.0175]  9 splits
+  real.in_vehicle_coupon_recommendation       0.1758, 0.1745    -0.0078 [-0.0183, +0.0026]  9 splits
+  over 20 sets -0.0035 [-0.0074, +0.0003]; resampled [-0.0074, -0.0008], Wilcoxon p 0.044 
+  FLAG polish_companies_bankruptcy, trees200 against default: trees200 failed on 3 of 9 data sets
+  FLAG polish_companies_bankruptcy, trees200 against default: default failed on 3 of 9 data sets
+
+logLoss *, trees200 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.48, 0.4795      -0.0011 [-0.0054, +0.0032]  30 splits
+  real.diabetes                               0.4714, 0.4708    -0.0013 [-0.0092, +0.0066]  30 splits
+  real.credit-g                               0.4954, 0.4936    -0.0037 [-0.0091, +0.0018]  30 splits
+  real.qsar-biodeg                            0.3276, 0.3201    -0.0230 [-0.0662, +0.0203]  30 splits
+  real.Fitness_Club                           0.4746, 0.4751    +0.0010 [-0.0038, +0.0059]  30 splits
+  real.Is-this-a-good-customer                0.3153, 0.3154    +0.0004 [-0.0038, +0.0045]  30 splits
+  real.Marketing_Campaign                     0.2738, 0.2699    -0.0141 [-0.0356, +0.0073]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.2515, 0.2353    -0.0662 [-0.1195, -0.0130]  30 splits
+  real.seismic-bumps                          0.2114, 0.2116    +0.0007 [-0.0041, +0.0055]  9 splits
+  real.churn                                  0.1582, 0.1631    +0.0307 [-0.0017, +0.0632]  9 splits
+  real.polish_companies_bankruptcy            0.1386, 0.1355    -0.0238 [-0.1239, +0.0763]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.08851, 0.08869  +0.0021 [-0.0183, +0.0225]  9 splits
+  real.NATICUSdroid                           0.1554, 0.1532    -0.0148 [-0.0338, +0.0042]  9 splits
+  real.coil2000_insurance_policies            0.2012, 0.2015    +0.0012 [-0.0040, +0.0064]  9 splits
+  real.Bank_Customer_Churn                    0.3272, 0.3294    +0.0070 [+0.0012, +0.0128]  9 splits
+  real.heloc                                  0.5468, 0.5457    -0.0021 [-0.0054, +0.0012]  9 splits
+  real.jm1                                    0.4387, 0.4379    -0.0019 [-0.0046, +0.0008]  9 splits
+  real.E-CommereShippingData                  0.5001, 0.5021    +0.0040 [+0.0011, +0.0068]  9 splits
+  real.online_shoppers_intention              0.2371, 0.2364    -0.0028 [-0.0095, +0.0038]  9 splits
+  real.in_vehicle_coupon_recommendation       0.527, 0.518      -0.0173 [-0.0287, -0.0060]  9 splits
+  over 20 sets -0.0063 [-0.0149, +0.0024]; resampled [-0.0145, +0.0010], Wilcoxon p 0.13 
+
+brier, trees200 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.1544, 0.1542    -0.0014 [-0.0058, +0.0031]  30 splits
+  real.diabetes                               0.1554, 0.1553    +0.0000 [-0.0094, +0.0094]  30 splits
+  real.credit-g                               0.164, 0.1633     -0.0043 [-0.0106, +0.0019]  30 splits
+  real.qsar-biodeg                            0.09996, 0.09682  -0.0315 [-0.0796, +0.0166]  30 splits
+  real.Fitness_Club                           0.1545, 0.1548    +0.0016 [-0.0040, +0.0073]  30 splits
+  real.Is-this-a-good-customer                0.09287, 0.0929   +0.0003 [-0.0032, +0.0038]  30 splits
+  real.Marketing_Campaign                     0.08215, 0.08101  -0.0141 [-0.0358, +0.0075]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.07528, 0.06994  -0.0729 [-0.1293, -0.0165]  30 splits
+  real.seismic-bumps                          0.05645, 0.05642  -0.0006 [-0.0030, +0.0019]  9 splits
+  real.churn                                  0.03786, 0.03857  +0.0199 [-0.0414, +0.0811]  9 splits
+  real.polish_companies_bankruptcy            0.03592, 0.03481  -0.0321 [-0.1419, +0.0776]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.02385, 0.02386  +0.0005 [-0.0194, +0.0205]  9 splits
+  real.NATICUSdroid                           0.04554, 0.04487  -0.0150 [-0.0331, +0.0031]  9 splits
+  real.coil2000_insurance_policies            0.05289, 0.05291  +0.0004 [-0.0038, +0.0046]  9 splits
+  real.Bank_Customer_Churn                    0.09934, 0.09983  +0.0050 [-0.0031, +0.0130]  9 splits
+  real.heloc                                  0.1832, 0.1827    -0.0024 [-0.0063, +0.0016]  9 splits
+  real.jm1                                    0.1384, 0.1381    -0.0022 [-0.0053, +0.0009]  9 splits
+  real.E-CommereShippingData                  0.1788, 0.1794    +0.0037 [+0.0009, +0.0065]  9 splits
+  real.online_shoppers_intention              0.07186, 0.07163  -0.0031 [-0.0098, +0.0036]  9 splits
+  real.in_vehicle_coupon_recommendation       0.1758, 0.1722    -0.0206 [-0.0359, -0.0054]  9 splits
+  over 20 sets -0.0084 [-0.0176, +0.0007]; resampled [-0.0172, -0.0010], Wilcoxon p 0.076 
+  FLAG polish_companies_bankruptcy, trees50 against default: trees50 failed on 3 of 9 data sets
+  FLAG polish_companies_bankruptcy, trees50 against default: default failed on 3 of 9 data sets
+
+logLoss *, trees50 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.48, 0.4802      +0.0005 [-0.0043, +0.0052]  30 splits
+  real.diabetes                               0.4714, 0.4727    +0.0024 [-0.0081, +0.0129]  30 splits
+  real.credit-g                               0.4954, 0.498     +0.0052 [-0.0014, +0.0117]  30 splits
+  real.qsar-biodeg                            0.3276, 0.3349    +0.0222 [-0.0234, +0.0678]  30 splits
+  real.Fitness_Club                           0.4746, 0.4748    +0.0005 [-0.0041, +0.0051]  30 splits
+  real.Is-this-a-good-customer                0.3153, 0.3151    -0.0005 [-0.0054, +0.0044]  30 splits
+  real.Marketing_Campaign                     0.2738, 0.2748    +0.0038 [-0.0186, +0.0262]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.2515, 0.2613    +0.0383 [-0.0224, +0.0991]  30 splits
+  real.seismic-bumps                          0.2114, 0.2114    -0.0002 [-0.0048, +0.0044]  9 splits
+  real.churn                                  0.1582, 0.1587    +0.0028 [-0.0398, +0.0455]  9 splits
+  real.polish_companies_bankruptcy            0.1386, 0.1391    +0.0028 [-0.0708, +0.0763]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.08851, 0.08863  +0.0017 [-0.0460, +0.0495]  9 splits
+  real.NATICUSdroid                           0.1554, 0.1574    +0.0125 [-0.0137, +0.0387]  9 splits
+  real.coil2000_insurance_policies            0.2012, 0.2013    +0.0005 [-0.0035, +0.0046]  9 splits
+  real.Bank_Customer_Churn                    0.3272, 0.3267    -0.0014 [-0.0072, +0.0044]  9 splits
+  real.heloc                                  0.5468, 0.5469    +0.0002 [-0.0031, +0.0035]  9 splits
+  real.jm1                                    0.4387, 0.439     +0.0006 [-0.0028, +0.0040]  9 splits
+  real.E-CommereShippingData                  0.5001, 0.4994    -0.0013 [-0.0047, +0.0022]  9 splits
+  real.online_shoppers_intention              0.2371, 0.2389    +0.0074 [-0.0067, +0.0215]  9 splits
+  real.in_vehicle_coupon_recommendation       0.527, 0.5324     +0.0100 [+0.0014, +0.0186]  9 splits
+  over 20 sets +0.0054 [+0.0009, +0.0099]; resampled [+0.0020, +0.0100], Wilcoxon p 0.0012 
+
+brier, trees50 against default
+  set                                         default, arm      difference
+  real.blood-transfusion-service-center       0.1544, 0.1544    +0.0004 [-0.0041, +0.0049]  30 splits
+  real.diabetes                               0.1554, 0.1557    +0.0019 [-0.0095, +0.0132]  30 splits
+  real.credit-g                               0.164, 0.165      +0.0057 [-0.0016, +0.0131]  30 splits
+  real.qsar-biodeg                            0.09996, 0.1027   +0.0272 [-0.0132, +0.0676]  30 splits
+  real.Fitness_Club                           0.1545, 0.1546    +0.0003 [-0.0048, +0.0054]  30 splits
+  real.Is-this-a-good-customer                0.09287, 0.09287  +0.0001 [-0.0039, +0.0041]  30 splits
+  real.Marketing_Campaign                     0.08215, 0.08259  +0.0052 [-0.0166, +0.0269]  30 splits
+  real.hazelnut-spread-contaminant-detection  0.07528, 0.07836  +0.0401 [-0.0315, +0.1118]  30 splits
+  real.seismic-bumps                          0.05645, 0.05649  +0.0007 [-0.0017, +0.0031]  9 splits
+  real.churn                                  0.03786, 0.03833  +0.0116 [-0.0664, +0.0897]  9 splits
+  real.polish_companies_bankruptcy            0.03592, 0.03624  +0.0090 [-0.0670, +0.0850]  6 splits
+  real.taiwanese_bankruptcy_prediction        0.02385, 0.02395  +0.0044 [-0.0223, +0.0311]  9 splits
+  real.NATICUSdroid                           0.04554, 0.04603  +0.0106 [-0.0126, +0.0338]  9 splits
+  real.coil2000_insurance_policies            0.05289, 0.05288  -0.0002 [-0.0032, +0.0029]  9 splits
+  real.Bank_Customer_Churn                    0.09934, 0.09927  -0.0006 [-0.0054, +0.0042]  9 splits
+  real.heloc                                  0.1832, 0.1833    +0.0005 [-0.0036, +0.0046]  9 splits
+  real.jm1                                    0.1384, 0.1385    +0.0009 [-0.0033, +0.0050]  9 splits
+  real.E-CommereShippingData                  0.1788, 0.1785    -0.0014 [-0.0058, +0.0029]  9 splits
+  real.online_shoppers_intention              0.07186, 0.07231  +0.0063 [-0.0041, +0.0166]  9 splits
+  real.in_vehicle_coupon_recommendation       0.1758, 0.1779    +0.0116 [+0.0006, +0.0227]  9 splits
+  over 20 sets +0.0067 [+0.0019, +0.0116]; resampled [+0.0031, +0.0116], Wilcoxon p 0.00039 
+
+The main comparison: trees200 default (arm, reference)
+
+Primary: the error on the real sets
+  continuous, 12 sets: -0.0109 [-0.0194, -0.0025] better
+  yesno, 19 sets: -0.0053 [-0.0142, +0.0036] not resolved
+  yesno, with those that failed too often, 20 sets: -0.0063 [-0.0149, +0.0024] not resolved
+
+Key, continuous: p by Holm's method over 8
+  problem  reading    difference                  p      adjusted
+  acic1k   ate.error  +0.0008 [-0.0389, +0.0574]  0.972  1.000     not resolved
+  acic1k   ate.cover  +0.0043 [-0.0253, +0.0340]  0.773  1.000     not resolved
+  acic1k   ite.rmse   -0.0319 [-0.0452, -0.0186]  0.000  0.000     better
+  acic1k   ite.cover  +0.0002 [-0.0053, +0.0056]  0.950  1.000     not resolved
+  acic     ate.error  -0.0397 [-0.1025, +0.0137]  0.128  0.640     not resolved
+  acic     ate.cover  -0.0087 [-0.0313, +0.0140]  0.451  1.000     not resolved
+  acic     ite.rmse   -0.0755 [-0.0888, -0.0622]  0.000  0.000     better
+  acic     ite.cover  -0.0037 [-0.0080, +0.0006]  0.095  0.567     not resolved
+Worse by the interval alone: none 
+
+Key, yesno: p by Holm's method over 10
+  problem      reading    difference                  p      adjusted
+  acicYesNo30  ate.error  +0.0309 [+0.0125, +0.0499]  0.001  0.007     worse
+  acicYesNo30  ate.cover  -0.0150 [-0.0320, +0.0020]  0.083  0.333     not resolved
+  acicYesNo30  ite.rmse   +0.0522 [+0.0424, +0.0619]  0.000  0.000     worse
+  acicYesNo30  ite.cover  -0.0740 [-0.0850, -0.0630]  0.000  0.000     worse
+  acicYesNo30  cover      -0.0051 [-0.0076, -0.0027]  0.000  0.000     worse
+  acicYesNo05  ate.error  -0.0101 [-0.0278, +0.0084]  0.272  0.713     not resolved
+  acicYesNo05  ate.cover  +0.0050 [-0.0121, +0.0221]  0.565  0.713     not resolved
+  acicYesNo05  ite.rmse   +0.0170 [+0.0106, +0.0234]  0.000  0.000     worse
+  acicYesNo05  ite.cover  -0.0153 [-0.0214, -0.0092]  0.000  0.000     worse
+  acicYesNo05  cover      -0.0007 [-0.0020, +0.0005]  0.238  0.713     not resolved
+Worse by the interval alone: acicYesNo30 ate.error, acicYesNo30 ite.rmse, acicYesNo30 ite.cover, acicYesNo30 cover, acicYesNo05 ite.rmse, acicYesNo05 ite.cover 
+
+By size: the log ratio of errors at the most rows less at the fewest
+  index, index100k less index500: +0.0225 [+0.0071, +0.0380]
+  trig, trig100k less trig500: -0.3093 [-0.4030, -0.2155]
+  friedman, friedman100k less friedman: -0.1537 [-0.1741, -0.1334]
+  local, local100k less local10k: -0.0257 [-0.0410, -0.0104]
+  contest, acic less acic1k: -0.0436 [-0.0605, -0.0266]
+  real, continuous, each doubling: +0.0000 [-0.0039, +0.0040]
+  real, yesno, each doubling: +0.0018 [-0.0044, +0.0079]
+
+Intervals that exclude zero: 499 of the 1067 comparisons printed above; 1 of the 2 primary, 8 of the 18 key
+
+Differences against training rows and by setting: benchmarks/R/evaluation/results/n-trees-differences.pdf 
