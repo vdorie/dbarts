@@ -116,8 +116,8 @@ never clashes with R's) and standard output instead; tests/cpp's
 standalone-math target is that build's recipe, and its nmath suite holds the
 copy to R's values. pnorm is the package's own in either build
 ([`dbarts_pnorm5`](../src/external/pnorm.c)): R's, with its scalings by powers
-of two written as products, which gives R's values in less time. The
-log-gamma is the C library's in either build, taken
+of two written as products, which gives R's values, compiled as R is, in
+less time. The log-gamma is the C library's in either build, taken
 through [`misc_logGamma`](../src/misc/logGamma.c), its reentrant form, since
 `lgamma` itself writes a process-wide global that chains on worker threads
 would race on, and the Student-t log-likelihood is the engine's own density
@@ -762,8 +762,10 @@ chains run on from there.
 The engine's arithmetic is written for multiply-add contraction within one
 expression (`-ffp-contract=on`), clang's default: a product named before
 an add is never fused into it, and every copy of an inline function rounds
-alike. The reference build and tests/cpp compile with that flag; shipped
-builds keep the compiler's default, so an exact test never constrains them.
+alike. The reference build and tests/cpp compile with that flag, all but
+src/external/pnorm.c, which takes R's own flags so that its values are those
+of R's library; shipped builds keep the compiler's default, so an exact test
+never constrains them.
 The promises below hold in full on the reference build, on tests/cpp, on
 clang builds, and on builds for a target with no fused multiply-add.
 GCC's default for a target that has one (aarch64, x86-64 at

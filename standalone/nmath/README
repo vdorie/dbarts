@@ -1,8 +1,8 @@
 A copy of part of R's math library (nmath), for builds of dbarts that do not
 run inside R. The R package never compiles it: there the engine calls R's own
 routines. pnorm is not here: every build, R's and this one, has the package's
-own, src/external/pnorm.c, taken from the same R. .Rbuildignore keeps the whole standalone/ directory out of the
-package tarball.
+own, src/external/pnorm.c, taken from the same R. .Rbuildignore keeps the
+whole standalone/ directory out of the package tarball.
 
 Source
 ------
@@ -50,7 +50,7 @@ the six routines and their flag combinations, bitwise there and within a
 relative 1e-13 elsewhere. Other flags change the last digits (with contraction
 of a * b + c turned off, qnorm moves by up to 432 units in the last place in
 its far tails, qchisq by 35, qt 11, dnorm 8), so a build that must match R's
-draws compiles the copy as R compiles nmath.
+draws compiles the copy, and src/external/pnorm.c, as R compiles nmath.
 
 The copy's own warnings (MATHLIB_WARNING in nmath.h, for one qgamma's
 "shape extremely small", reachable through qchisq at a tiny df) print with

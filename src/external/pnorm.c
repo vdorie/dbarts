@@ -19,7 +19,10 @@
  *  https://www.R-project.org/Licenses/
  *
  *  Changed for dbarts from R 4.6.2's src/nmath/pnorm.c, whose values it returns
- *  bit for bit where both are compiled alike:
+ *  bit for bit where both are compiled alike. One case is apart: a compiler that
+ *  fuses products and sums across statements (GCC, on a processor that can)
+ *  moves the last digit of some log-scale values beyond 5e6 standard deviations.
+ *  The changes:
  *
  *  - d_2 and do_del scale by powers of two with products, which are exact as
  *    ldexp is and spare its several library calls an evaluation;

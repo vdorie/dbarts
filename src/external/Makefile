@@ -28,7 +28,7 @@ io.o : io.c $(INCLUDE_DIR)/external/io.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c io.c -o io.o
 
 pnorm.o : pnorm.c $(INCLUDE_DIR)/external/nmath.h
-	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c pnorm.c -o pnorm.o
+	$(CC) $(ALL_CPPFLAGS) $(R_CFLAGS) -c pnorm.c -o pnorm.o
 
 random.o : random.c polyaGammaTail.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c random.c -o random.o

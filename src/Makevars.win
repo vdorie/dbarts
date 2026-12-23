@@ -57,6 +57,9 @@ MkInclude = $(R_HOME)/etc${R_ARCH}/Makeconf
 SUBDIRS = external misc rc
 SUBLIBS = $(SUBDIRS:=.a)
 
+# as in Makevars.in: external/pnorm.c takes R's flags alone, as R's own pnorm does
+R_CFLAGS = $(CPICFLAGS) $(SHLIB_CFLAGS) $(CFLAGS)
+
 all: $(SHLIB)
 
 $(SHLIB): sublibs
@@ -67,7 +70,7 @@ sublibs:
 	   PTHREAD_CPPFLAGS="$(PTHREAD_CPPFLAGS)" INST_DIR="$(INST_DIR)" \
            SSE2_FLAG="$(SSE2_FLAG)" SSE4_1_FLAG="$(SSE4_1_FLAG)" AVX_FLAG="$(AVX_FLAG)" AVX2_FLAG="$(AVX2_FLAG)" \
            NEON_FLAG="$(NEON_FLAG)" \
-           CC="$(CC)" CFLAGS="$(CFLAGS) $(CPICFLAGS) $(FP_CONTRACT_FLAG)" \
+           CC="$(CC)" CFLAGS="$(CFLAGS) $(CPICFLAGS) $(FP_CONTRACT_FLAG)" R_CFLAGS="$(R_CFLAGS)" \
            CXX="$(CXX)" CXXFLAGS="$(CXXFLAGS) $(CXXPICFLAGS) $(FP_CONTRACT_FLAG)" \
            CPPFLAGS="$(CPPFLAGS) $(REFERENCE_BUILD_FLAG)" AR="$(AR)" ARFLAGS="$(PKG_ARFLAGS)" RANLIB="$(RANLIB)") \
            || exit 1; \
