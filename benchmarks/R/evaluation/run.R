@@ -8,13 +8,16 @@
 #   Rscript run.R run size=<quick|full|published> question=<slug>
 #       [arms=default,again] [problems=...] [reps=1:25] [block=1]
 #       [processes=2] [ratio=<half-width>] [coverage=<half-width>]
-#       [extend=<problem>:<sets>,...] [real=yes] [force=<reason>] [dry=yes]
+#       [extend=<problem>:<sets>,... hours=<core-hours>]
+#       [real=yes] [force=<reason>] [dry=yes]
 #   Rscript run.R spread question=<slug> [hours=<core-hours>] [block=1]
 #   Rscript run.R report size=<size> [question=<slug>] [arms=...]
 #       [problems=...] [block=1]
 #
 # At the full size a question runs its protocol (protocols.R) and nothing else.
-# `dry` prints what a run would do and leaves no trace.
+# `dry` prints what a run would do and leaves no trace. As many fits run at once
+# as `processes` says, and all of them must fit in memory: a fit that does not
+# can take its neighbors, or the run, with it.
 #
 # One fit is one problem, repetition and arm. It is a file under
 # DBARTS_EVALUATION_DIR (fits/<size>/<problem>/<arm>/<repetition>.rds: its row
@@ -432,8 +435,8 @@ here <- function() nzchar(Sys.getenv("DBARTS_EVALUATION_LIBRARY"))
 
 logPath <- function() file.path(harnessDir(), "log.csv")
 
-# `extend` is the last column, so that a row written before there was one reads
-# as "", no extension.
+# `extend` and `hours` are the last columns, so that a row written before there
+# were any reads as "", no extension.
 readLog <- function() utils::read.csv(logPath(), colClasses = "character")
 
 # How many data sets a full question has of each problem: the usual count, or
@@ -472,7 +475,7 @@ missingFrom <- function(jobs, stored) !keyOf(jobs) %in% keyOf(stored)
 
 # The extension the rule gives a question's main comparison, "" for none. Its
 # spread is read once, when both arms have finished every simulated problem.
-extensionFor <- function(log, question, block, stored, stated, hours = Inf) {
+extensionFor <- function(log, question, block, stored, stated, hours) {
   protocol <- protocolOf(question)
   pair <- mainPair(protocol)
   jobs <- pairJobs(log, question, block, stored)
@@ -552,31 +555,47 @@ checkLog <- function(log, entry, stored) {
 }
 
 # A question is extended once, before it has read the real data, by the rule and
-# by no force. The rule's list ends sooner with fewer hours, so an extension is
-# the start of the one it gives without a limit.
+# by no force. The hours are set before the spread is read, and the extension is
+# all of what the rule gives for them: a part of it, or other hours afterwards,
+# would be a choice made on the spread. The log keeps both.
 checkExtension <- function(log, entry, stored) {
-  own <- log[log$question == entry$question & log$size == "full", ]
+  if (nzchar(entry$extend) != nzchar(entry$hours)) {
+    stop("extend= and hours= go together: the hours are those given to spread")
+  }
   if (!nzchar(entry$extend)) {
     return(invisible())
   }
+  own <- log[log$question == entry$question & log$size == "full", ]
   if (entry$real == "yes" || any(own$real == "yes")) {
     stop("an extension comes before the real data")
   }
-  if (length(setdiff(own$extend, c("", entry$extend))) > 0L) {
+  own <- own[nzchar(own$extend), ]
+  if (nrow(own) > 0L) {
+    if (all(own$extend == entry$extend & own$hours == entry$hours)) {
+      return(invisible())
+    }
     stop("question '", entry$question, "' was extended; it is allowed once")
-  }
-  if (entry$extend %in% own$extend) {
-    return(invisible())
   }
   block <- as.integer(entry$block)
   stated <- as.numeric(entry$ratio)
-  rule <- extensionFor(log, entry$question, block, stored, stated)
-  if (!startsWith(paste0(rule, ","), paste0(entry$extend, ","))) {
+  hours <- hoursOf(entry$hours)
+  rule <- extensionFor(log, entry$question, block, stored, stated, hours)
+  if (entry$extend != rule) {
     stop(
-      "the extension is the one that spread prints: ",
-      if (nzchar(rule)) paste0("extend=", rule, ", or its start") else "none"
+      "for hours=",
+      entry$hours,
+      " the rule gives ",
+      if (nzchar(rule)) paste0("extend=", rule) else "no extension"
     )
   }
+}
+
+hoursOf <- function(text) {
+  hours <- suppressWarnings(as.numeric(text))
+  if (!isTRUE(is.finite(hours))) {
+    stop("hours= is a number of core-hours, not '", text, "'")
+  }
+  hours
 }
 
 # A question's precision is the one of its first run, or the one last forced. A
@@ -660,7 +679,10 @@ runAction <- function(option) {
   }
   block <- as.integer(option("block", "1"))
   real <- option("real", "no") == "yes"
-  if (size != "full" && (real || nzchar(option("extend")))) {
+  if (
+    size != "full" &&
+      (real || nzchar(option("extend")) || nzchar(option("hours")))
+  ) {
     stop("the real data and an extension belong to the full size")
   }
   commit <- git("rev-parse", "--short=12", "HEAD")
@@ -681,7 +703,8 @@ runAction <- function(option) {
     extend = option("extend"),
     real = if (real) "yes" else "no",
     force = option("force"),
-    commit = commit
+    commit = commit,
+    hours = option("hours")
   )
   log <- readLog()
   entry <- withPrecision(log, entry)
@@ -791,8 +814,16 @@ reportAction <- function(option) {
   for (reason in log$force[nzchar(log$force)]) {
     cat("Forced:", reason, "\n")
   }
-  for (more in unique(log$extend[nzchar(log$extend)])) {
-    cat("Extended once, to data sets:", more, "\n")
+  more <- log[nzchar(log$extend), ]
+  for (i in which(!duplicated(more$extend))) {
+    cat(
+      "Extended once, to data sets: ",
+      more$extend[i],
+      ", for hours=",
+      more$hours[i],
+      "\n",
+      sep = ""
+    )
   }
   compared$ends <- list()
   suiteReport(results, size, precision[[1L]], precision[[2L]])
@@ -829,11 +860,15 @@ spreadAction <- function(option) {
     cat("Extended once, so no more\n")
   } else if (nzchar(option("hours"))) {
     stated <- precisionOf(option, log)[[1L]]
-    hours <- as.numeric(option("hours"))
+    hours <- hoursOf(option("hours"))
     e <- extensionFor(log, option("question"), block, stored, stated, hours)
     cat(
       "The extension by the rule:",
-      if (nzchar(e)) paste0("extend=", e) else "none",
+      if (nzchar(e)) {
+        paste0("extend=", e, " hours=", option("hours"))
+      } else {
+        "none"
+      },
       "\n"
     )
   }
