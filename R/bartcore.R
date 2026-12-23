@@ -2129,6 +2129,12 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   leftBehind <- !is.null(dataWritten(held, "offset.test")) &&
     !is.null(held@offset.test) &&
     !identical(dataOffset(held), offset)
+  if (leftBehind) {
+    # but not one the flat C API has set since, which the data show once taken
+    takeFlatSets(sampler, ptr)
+    held <- heldData(sampler)
+    leftBehind <- !is.null(dataWritten(held, "offset.test"))
+  }
   dataOffset(held) <- offset
   putHeldData(sampler, held)
 

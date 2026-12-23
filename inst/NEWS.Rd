@@ -1209,9 +1209,9 @@
             \code{dbarts_sampler_getInfo} reports a sampler's sizes and
             family in one struct. The C entries run the sampler into a
             caller-owned \code{dbarts_results} (initialize it with
-            \code{DBARTS_RESULTS_INIT}), swap its response, offset and
-            residual scale (copying them), read its latents and residual
-            standard deviations, predict, store
+            \code{DBARTS_RESULTS_INIT}), swap its response, offset, test
+            offset and residual scale (copying them), read its latents and
+            residual standard deviations, predict, store
             and print trees, and register a per-draw callback, which names
             the draw's values it reads so that no other is computed, and a
             per-sweep hook, which sets each chain's offset and residual
