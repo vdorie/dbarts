@@ -5515,6 +5515,11 @@ survivalProbabilities.bart <- function(
       combineChains = FALSE
     )
   } else {
+    # without them predict gives the current trees' one evaluation, which has
+    # no draws to pair with the scale's
+    if (!is.null(object[["fit"]]) && !object$fit$control@keepTrees) {
+      refuseWithoutTrees("survivalProbabilities at 'newdata'")
+    }
     # predict forms the offset at 'newdata'; asked here first only so that a
     # fit offset it cannot evaluate there is refused in this function's name
     if (is.null(offset) && !is.null(object[["fit"]])) {
@@ -5533,9 +5538,7 @@ survivalProbabilities.bart <- function(
   # The scale the normal tail divides by. A homoscedastic fit's is the stored
   # per-draw sigma at any rows; a heteroscedastic fit's is the surface, which
   # the training rows read off s.train and 'newdata' off the replay predict
-  # parks on its result. A sampler that replays no variance surface has no
-  # scale at those rows, so the curves are refused rather than drawn at the
-  # pinned sigma - the wording the ppd branch uses for the same gap.
+  # parks on its result.
   # A heteroscedastic fit carries no sigma at all, so one whose s.train
   # keepFits dropped has no scale at its training rows either.
   heteroscedastic <- fitIsHeteroscedastic(object) ||
@@ -5561,15 +5564,7 @@ survivalProbabilities.bart <- function(
     }
     heteroscedasticScale(object[[stored]], n.chains)
   } else {
-    replayed <- attr(linearPredictor, "s")
-    if (is.null(replayed)) {
-      stop(
-        "survival probabilities at 'newdata' are not available on a ",
-        "heteroscedastic fit whose sampler replays no variance surface; ",
-        "refit with keepTrees = TRUE"
-      )
-    }
-    heteroscedasticScale(replayed, n.chains)
+    heteroscedasticScale(attr(linearPredictor, "s"), n.chains)
   }
 
   answerSurvivalSubjects(

@@ -1737,12 +1737,6 @@ predict.bart <- function(
     result <- result$mean
   }
   if (type == "sigma") {
-    if (is.null(s)) {
-      stop(
-        "type = \"sigma\" is not available on a heteroscedastic fit whose ",
-        "sampler replays no variance surface"
-      )
-    }
     if (!is.null(ci.level)) {
       return(padPredictedRows(
         posteriorInterval(s, ci.level),
@@ -1762,37 +1756,11 @@ predict.bart <- function(
     }
 
     if (type == "ppd") {
-      # keepFits = FALSE drops a heteroscedastic fit's s.train, which its
-      # resid.scale descriptor survives, so this refuses rather than silently
-      # sampling as if homoscedastic
-      if (
-        is.null(s) &&
-          is.null(object[["s.train"]]) &&
-          fitIsHeteroscedastic(object)
-      ) {
-        stop(
-          "posterior predictive sampling needs this heteroscedastic fit's ",
-          "'s.train' draws to tell it apart from a homoscedastic one here, ",
-          "and 'keepFits = FALSE' dropped them (automatically, when a ",
-          "'callback' was supplied, unless overridden); refit with ",
-          "'keepFits = TRUE'"
-        )
-      }
-      # the replayed s(x) above IS the noise scale at these rows; a
-      # heteroscedastic fit whose sampler replays none cannot be drawn from
-      if (is.null(s) && !is.null(object[["s.train"]])) {
-        stop(
-          "posterior predictive sampling is not available on a ",
-          "heteroscedastic fit whose sampler replays no variance surface"
-        )
-      }
       # ppd sampling pairs one draw of noise with one draw of ev, one per
       # posterior sample; without the tree store, object$fit$predict above
       # replayed only the current trees (one evaluation, not one per draw),
       # the same shape refuseWithoutTrees's callers see, so refuse the same
       # way rather than let the length mismatch reach rnorm/rep_len below.
-      # Checked after the heteroscedastic-specific stops above, which name
-      # the more informative cause (keepFits) when either one applies.
       if (!object$fit$control@keepTrees) {
         stop(
           "predict requires the fit's saved trees; refit with ",

@@ -141,7 +141,7 @@ expect_equal(
   tolerance = 1e-12
 )
 
-# ---- without saved trees there is no surface at newdata, and it is named ----
+# ---- without saved trees there are no draws at newdata to make curves of ----
 fit.no.trees <- bart(
   x,
   cbind(time, status),
@@ -157,7 +157,15 @@ fit.no.trees <- bart(
 )
 expect_error(
   survivalProbabilities(fit.no.trees, times, newdata = x.test),
-  "replays no variance surface"
+  "saved trees; refit with keepTrees = TRUE"
+)
+# predict gives the current trees' one evaluation, of s(x) as of f(x)
+s.current <- predict(fit.no.trees, x.test, type = "sigma")
+expect_equal(length(s.current), 20L)
+expect_true(all(s.current > 0))
+expect_identical(
+  attr(predict(fit.no.trees, x.test, type = "bart"), "s"),
+  s.current
 )
 # the TRAINING rows are unaffected: s.train is a run channel, not a replay
 expect_equal(

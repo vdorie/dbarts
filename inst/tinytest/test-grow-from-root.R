@@ -187,7 +187,8 @@ growControl <- dbarts::dbartsControl(
 growInit <- function(sampler) {
   invisible(sampler$run(50L, 0L)) # fit the scale surface the scan then reads
   sampler$growFromRoot(1L)
-  as.vector(sampler$predict(xGrow))
+  fit <- sampler$predict(xGrow)
+  as.vector(if (is.list(fit)) fit$mean else fit)
 }
 fitHeteroscedastic <- growInit(dbarts::dbarts(
   xGrow,

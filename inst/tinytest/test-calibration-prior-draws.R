@@ -36,7 +36,8 @@ priorDraws <- function(sampler, rows, draws = numDraws) {
   for (draw in seq_len(draws)) {
     sampler$sampleTreesFromPrior(updateState = FALSE)
     sampler$sampleLeafParametersFromPrior(updateState = FALSE)
-    out[draw, ] <- sampler$predict(rows)
+    fit <- sampler$predict(rows)
+    out[draw, ] <- if (is.list(fit)) fit$mean else fit
   }
   out
 }

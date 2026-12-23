@@ -301,20 +301,6 @@ expect_identical(
   )
 )
 
-fitNoSurface <- fitHom
-fitNoSurface$s.train <- fit$s.train
-noSurfaceRefusal <- tryCatch(
-  predict(fitNoSurface, x.test, type = "ppd"),
-  error = function(e) conditionMessage(e)
-)
-expect_identical(
-  noSurfaceRefusal,
-  paste0(
-    "posterior predictive sampling is not available on a heteroscedastic ",
-    "fit whose sampler replays no variance surface"
-  )
-)
-
 # ---- ci.level summarizes s(x) as it summarizes the value ----
 # the "s" attribute rides the rows it describes: an est, ci.lower, ci.upper
 # band per row, the band posteriorInterval gives of the draws, padded as the

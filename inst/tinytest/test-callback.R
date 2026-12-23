@@ -741,11 +741,9 @@ fitTrainingFitsOnly <- bart(
 expect_null(fitTrainingFitsOnly$yhat.train)
 expect_error(plot(fitTrainingFitsOnly), "keepTrainingFits")
 
-# heteroscedastic + keepFits = FALSE: predict(type = "ppd") cannot tell this
-# fit apart from a homoscedastic one once s.train is dropped and keepTrees
-# is FALSE (its live replay carries no variance surface either) - refused
-# by name rather than silently sampling without s(x). The resid.scale
-# descriptor is the fix: it survives keepFits = FALSE where s.train does not.
+# heteroscedastic + keepFits = FALSE: the resid.scale descriptor survives
+# where s.train does not, and predict(type = "ppd") is refused for the draws a
+# fit without saved trees does not have
 fitHetero <- bart(
   x,
   y,
@@ -763,7 +761,7 @@ expect_identical(fitHetero$resid.scale, "forest")
 expect_null(fitHetero$s.train)
 expect_error(
   predict(fitHetero, x, type = "ppd"),
-  "keepFits"
+  "saved trees; refit with keepTrees = TRUE"
 )
 
 # amplitude-coupled + keepFits = FALSE: forestFits and bases go and the glue
