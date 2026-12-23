@@ -207,7 +207,8 @@ alternative.
   k-th from the right). A portable bit count for
   [`SparseColumnData`](../../src/bartcore/data.hpp) is timed in S9: it moves no draw, and at R's x86
   baseline `std::popcount` is a library call in every sparse read (machine lens). The read,
-  `SparseColumnData::at`, is inlined by order: gcc 13 on x86 otherwise left it a call for one end of the loop, which
+  `SparseColumnData::at`, is inlined by order: gcc 13 on x86 otherwise left it a call, for one end of the loop under a plain cut and for both
+  under a categorical split or one sending missing values left. Under a plain cut that end
   took 5.9 cycles a row to the C function's 4.5 and a `sparse5` sweep 1.11, 1.15 and 1.17 of main's at 200, 5,000 and
   100,000 rows. Inlined, the sweep takes 0.98, 0.99 and 0.99 (upper ends 0.986, 1.013 and 0.991). Blocks with the
   read inlined were slower than the plain loop on that cell at all three sizes (dec-A658). The two loops end
