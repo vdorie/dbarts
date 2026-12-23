@@ -5644,6 +5644,16 @@ Calls that are internal:
 11. [Builder] The test that rehearses a later release's longer structs makes its header and two sources from the shipped ones with a script, so that dbarts.h and src hold no trace of it. The plan had a test-only block in the shipped header.
 12. [Builder] A build without R chooses the support library's vector routines before `main`, in standalone/host_standalone.cpp. They were null there, which stopped the first run of a C program with no R. The alternative was an entry the caller must call first.
 13. [Builder] What the C programs draw is compared with R's draws by a target of its own, `standalone-draws`, which needs the installed package and skips where its compiler fuses products across statements. The alternative was numbers written in the test.
+Calls that a package author sees, made at the review:
+14. [Orchestrator] A package that calls through the header's stubs is warned, when it is compiled, of a status it does not look at. Every call that returns a status is marked, `dbarts_sampler_destroy` with them. The alternative was a sentence in the header.
+15. [Orchestrator] An offset for test rows that is not finite is refused, at creation and in predict, infinite ones among them. R refuses a missing one and takes an infinite one. The alternative was R's rule.
+16. [Orchestrator] Predictors described by a longer struct than the library knows are refused if the part it does not know holds anything, as a sampler's description is. A longer results struct is accepted, and a field the library does not know is left as it was. The alternative was to accept the first too and ignore what it asks for.
+17. [Orchestrator] Keeping trees with room for no draws is refused, at creation and in `dbarts_sampler_setTreeStorage`. One draw was kept before. The alternative was to say so in the header.
+18. [Builder] Creation refuses a `dartRho` that is neither 0, which stands for the number of columns, nor finite and positive, and a test offset with no test rows. A `namedSd` with `kIsDrawn` is taken, since it is the prior R writes `normal(sd = invchi(df, scale))`; the header now says so. The alternative was to refuse the pair, as the review proposed.
+19. [Builder] A results, predictor or facts struct that says it is smaller than its first release's is refused, as a description was. The alternative was to fill or read what fits.
+20. [Builder] When memory runs out in `dbarts_sampler_setResponse` or `dbarts_sampler_setOffset`, some chains may hold the new values; the header tells the caller to make the call again before running. The alternative was a copy to undo from.
+And one internal:
+21. [Builder] The place where a predict notes how it shared its work, which only tests read, is one per thread, so that two samplers may predict at once. A test that sets its cutoff sets it for its own thread. The alternative was a lock.
 Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, sampler_build.cpp, host.hpp, host_r.cpp; src/bartcore/sampler.hpp; inst/tinytest/test-capi.R; tests/cpp/test_capi.cpp, Makefile. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B902], [dec-B615], [dec-B639], [dec-B578], [dec-A564]. [dec-A661]
 
 ## B. Decisions with maintainer evidence

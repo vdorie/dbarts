@@ -1202,9 +1202,10 @@
             (\code{\link{dbarts}} or \code{\link{dbartsSpec}}) and read its
             handle out of the object's external pointer with
             \code{R_ExternalPtrAddr}. Every function that takes a sampler
-            returns a status, and none raises an R error:
+            returns a status:
             \code{dbarts_lastErrorMessage} gives the reason for a failure,
-            and \code{DBARTS_R_CHECK} raises it in R.
+            and \code{DBARTS_R_CHECK} raises it in R. The compiler warns
+            where a stub's status is not looked at.
             \code{dbarts_sampler_getInfo} reports a sampler's sizes and
             family in one struct. The C entries run the sampler into a
             caller-owned \code{dbarts_results} (initialize it with

@@ -1994,7 +1994,10 @@ for its chain, the engine's [`CallbackStop`](../../src/bartcore/facade.hpp) nami
 the holder's, taken by its `run`; `spec-append` makes its longer header and sources with
 [append_spec.awk](../../tests/cpp/append_spec.awk), so the shipped header has no test-only block; the standalone build now
 chooses the vector routines itself, null there until then; and `standalone-draws` compares the C programs' draws with R's.
-No close-call field: none was ruled.
+No close-call field: none was ruled. The review's fixes: every struct a caller sizes is read by one set of rules
+([`SizedStruct`](../../src/bridge_core.hpp)); `predictPartition` is a function-local thread_local, since gcc for Windows does not
+link one at namespace scope; the warnings after a run own no memory; and the stubs carry the compiler's unused-result
+attribute, held by `header-compiles` over C99 to C23 and C++11 to C++23.
 
 ### S4: the consumer ports (stan4bart, treatSens)
 

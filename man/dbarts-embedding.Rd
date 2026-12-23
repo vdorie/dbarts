@@ -182,8 +182,12 @@
 
     Every function that takes a sampler returns a status, 0 when all went well, positive when it did
     with a note, and negative when it failed; \code{dbarts_lastErrorMessage()} then says why. None of
-    them raises an R error: a package called from R hands the status to \code{DBARTS_R_CHECK}, which
-    raises the message as one. An interrupt ends a run with \code{DBARTS_INTERRUPTED}, which
+    them raises an R error of its own: a package called from R hands the status to
+    \code{DBARTS_R_CHECK}, which raises the message as one. Two errors can still come out of
+    \code{dbarts_sampler_run}: one that a draw callback raises itself, and a warning after the run
+    that the session turns into an error, as \code{options(warn = 2)} does. A package that calls
+    through the header's stubs is warned, when it is compiled, of a status it does not look at.
+    An interrupt ends a run with \code{DBARTS_INTERRUPTED}, which
     \code{DBARTS_R_CHECK} raises as R's interrupt condition (not an error: \code{try()} lets it
     through). The sampler stays usable, the results of that call are to be discarded, and a pass over
     the trees is possibly partly applied. A run also warns of a slow monotone leaf-order count once

@@ -284,8 +284,8 @@ the same sites:
   `LinkingTo: dbarts` consumer with no R call frame to consult, so the message
   must self-identify. All 23 hardcoded instances are a `dbarts_sampler_*`
   function naming itself
-  (["dbarts_sampler_run: results.structSize is 0"](../../src/C_interface.cpp):
-  `"dbarts_sampler_run: results.structSize is 0..."`). Always follow the name
+  (["dbarts_sampler_setVerbose: printEvery must be at least 1"](../../src/C_interface.cpp)).
+  Always follow the name
   with `:`. The message is what `dbarts_lastErrorMessage` returns. A refusal
   shared with R that carries no name is given it by the entry's guard, so each
   `DBARTS_INVALID_ARGUMENT` and `DBARTS_UNSUPPORTED` message begins with one.
@@ -308,8 +308,8 @@ the same sites:
 A helper reached from both the .Call bridge and the flat C API takes the
 dynamic prefix and is handed the flat entry's own name, since that route
 has no R call frame at all; three refusals are the outstanding exceptions,
-prefixed by none of them - the factor level-code texts
-([`categoricalTrainingMessage`](../../src/sampler_build.cpp), [`orderedFactorTrainingMessage`](../../src/sampler_build.cpp), [`categoricalTestMessage`](../../src/bridge_core.cpp), [`orderedFactorTestMessage`](../../src/bridge_core.cpp)),
+prefixed by none of them - the factor level-code texts, for a test column
+[`categoricalTestMessage`](../../src/bridge_core.cpp) and [`orderedFactorTestMessage`](../../src/bridge_core.cpp),
 raised from the shared [`validateCategoricalPredictors`](../../src/sampler_build.cpp)
 and [`validateTestContainerAgainstStore`](../../src/R_interface_bartcore.cpp), the
 level-count ceilings ([`refuseLevelCountPastCeiling`](../../src/bridge_core.cpp)),
