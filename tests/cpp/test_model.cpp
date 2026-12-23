@@ -201,9 +201,8 @@ static void testPolyaGamma(ext_rng* rng) {
               "polya-gamma variance");
   }
 
-  // a non-finite psi returns NaN without drawing, where the squeeze on NaN
-  // series bounds would never end. The infinities go first and short-circuit
-  // the NaN, so a draw without the guard fails here rather than spinning.
+  // a non-finite psi returns NaN without drawing. A draw without the guard
+  // never ends here, its proposal, NaN or 0, being drawn again each time.
   ext_rng* guardRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* referenceRng =
     ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -217,10 +216,10 @@ static void testPolyaGamma(ext_rng* rng) {
           ext_rng_simulatePolyaGamma(referenceRng, 1.5),
         "polya-gamma draw at a non-finite psi consumes no generator draw");
   // past |psi| = 1e154 the draw is its limit, 0.5 / |psi|, without drawing.
-  // The squeeze still ends from 1e155 to 1e160, but about half its draws
-  // there stray from the limit, and from about 1.27e162 it never ends, so
-  // twenty draws at each of 1e155 and 1e160 short-circuit the larger psi for
-  // a draw without the limit, or with it moved up that band.
+  // Without the limit about half the draws from 1e155 to 1e162 stray from it,
+  // and past about 1e206 some never end, so twenty draws at each of 1e155 and
+  // 1e160 short-circuit the larger psi for a draw without the limit, or with
+  // it moved up that band.
   bool atLimit = true;
   for (int i = 0; i < 20 && atLimit; ++i)
     atLimit = ext_rng_simulatePolyaGamma(guardRng, 1e155) == 0.5 / 1e155 &&
