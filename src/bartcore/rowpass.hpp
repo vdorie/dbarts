@@ -138,6 +138,23 @@ struct ConstantFit {
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t) const { return value; }
 };
 
+/// What is held for a row with the fits of N trees folded into it in order,
+/// ((held op fit) op fit) op ..., Op being the operation.
+template <typename Op, typename Fit, std::size_t N>
+struct Folded {
+  const double* held;
+  std::array<Fit, N> fits;
+
+  BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
+    return [&]<std::size_t... tree>(std::index_sequence<tree...>)
+             BARTCORE_ALWAYS_INLINE {
+      double value = held[i];
+      ((value = Op{}(value, fits[tree](i))), ...);
+      return value;
+    }(std::make_index_sequence<N>{});
+  }
+};
+
 /// The response less what is held against it, plus one tree's fit: the first
 /// tree's residual where the total fit is held, and the new total fit where
 /// the last tree's residual is.
@@ -183,6 +200,48 @@ struct StoreRow {
 };
 template <typename Stored>
 StoreRow(Stored*) -> StoreRow<Stored>;
+
+/// Adds a row's value to what is held for it.
+struct AddRow {
+  double* held;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t,
+                                         double value) const {
+    held[i] += value;
+  }
+};
+
+/// Subtracts a row's value from what is held for it.
+struct SubtractRow {
+  double* held;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t,
+                                         double value) const {
+    held[i] -= value;
+  }
+};
+
+/// Folds the fits of trees 0 to \p numTrees - 1 into \p held, a value a row for
+/// \p numRows rows, in tree order: ((held op fit) op fit) op ..., Op being the
+/// operation. fitOf(t) is tree t's fit by row, of one type for every tree.
+///
+/// Four trees are taken a pass over the rows, which keeps that order exactly
+/// and reads and writes what is held a quarter as often.
+template <typename Op, typename FitOf>
+void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
+              double* held) {
+  using Fit = decltype(fitOf(std::size_t(0)));
+  std::size_t t = 0;
+  for ( ; t + 4 <= numTrees; t += 4)
+    forEachRow<double>(
+      numRows,
+      Folded<Op, Fit, 4>{held,
+                         {fitOf(t), fitOf(t + 1), fitOf(t + 2), fitOf(t + 3)}},
+      StoreRow{held});
+  for ( ; t < numTrees; ++t)
+    forEachRow<double>(numRows, Folded<Op, Fit, 1>{held, {fitOf(t)}},
+                       StoreRow{held});
+}
 
 /// Brings an array of row numbers into cache in step with the pass, one hint a
 /// cache line. The batches tile the rows, so the first batch to start in a line
