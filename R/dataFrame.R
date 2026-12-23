@@ -554,11 +554,10 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
   frame <- data.frame(row.names = seq_len(NROW(y)))
   frame[[if (is.null(label)) "y" else label]] <- response
   labels <- attr(x, "term.labels", exact = TRUE)
+  formulaLabels <- if (!is.null(terms)) termNames(terms)
   if (is.null(labels)) {
-    labels <- attr(terms, "term.labels")
+    labels <- formulaLabels
   }
-  labels <- sub("^`(.*)`$", "\\1", labels)
-  formulaLabels <- sub("^`(.*)`$", "\\1", attr(terms, "term.labels"))
   placed <- character()
   # the columns the formula's terms name, which its record describes; a
   # sparse column, which the record does not hold, rides beside it
@@ -608,16 +607,20 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
   ) {
     sparse <- setdiff(
       names(frame)[vapply(frame, isS4, NA)],
-      c(label, attr(terms, "term.labels"))
+      c(label, formulaLabels)
     )
-    kept <- termsWithResponse(terms, label)
+    # a hazard fit's response is its events column, not the Surv() call
+    kept <- termsWithResponse(
+      terms,
+      if (hazard) as.name(label) else attr(terms, "response.variable")
+    )
     if (length(extra) > 0L) {
       attr(kept, "dataClasses") <- c(
         structure("numeric", names = label),
         attr(kept, "dataClasses")[-1L]
       )
     }
-    attr(frame, "terms") <- termsWithSparse(kept, label, c(extra, sparse))
+    attr(frame, "terms") <- termsWithSparse(kept, c(extra, sparse))
   }
   attr(frame, "na.action") <- object@na.action
   frame
@@ -626,20 +629,16 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
 ## A terms record with each sparse column of the frame listed as a term, after
 ## the others, so that a fitter that cannot read one stops at it, as lm does on
 ## the frame a kept formula gives, and does not fit the dense terms alone.
-termsWithSparse <- function(terms, label, sparse) {
+termsWithSparse <- function(terms, sparse) {
   if (length(sparse) == 0L) {
     return(terms)
   }
   rhs <- c(attr(terms, "term.labels"), sparse)
-  rhs[length(rhs) - length(sparse) + seq_along(sparse)] <- vapply(
-    sparse,
-    function(name) deparse(as.name(name), backtick = TRUE),
-    ""
-  )
+  rhs[length(rhs) - length(sparse) + seq_along(sparse)] <- asTermCode(sparse)
   result <- stats::terms(
     stats::reformulate(
       rhs,
-      response = str2lang(label),
+      response = attr(terms, "variables")[[2L]],
       intercept = attr(terms, "intercept") == 1L
     ),
     keep.order = TRUE
@@ -789,10 +788,9 @@ joinedTermColumns <- function(x, predictors, parts, term, template) {
   columns
 }
 
-## A one-sided terms record with `label`, the response as model.frame names it,
-## put back in front of its variables, as the record of the two-sided formula.
-termsWithResponse <- function(terms, label) {
-  response <- str2lang(label)
+## A one-sided terms record with `response` put back in front of its variables,
+## as the record of the two-sided formula.
+termsWithResponse <- function(terms, response) {
   result <- call("~", response, terms[[2L]])
   attributes(result) <- attributes(terms)
   prepend <- function(variables) {
@@ -805,13 +803,14 @@ termsWithResponse <- function(terms, label) {
   factors <- attr(terms, "factors")
   if (length(factors) > 0L) {
     factors <- rbind(0L, factors)
-    rownames(factors)[1L] <- label
+    rownames(factors)[1L] <- deparse1(response, backtick = TRUE)
     attr(result, "factors") <- factors
   }
   ## The block holds every offset summed in one "(offset)" column, which
   ## model.offset() reads; an offset() term named here would count twice.
   attr(result, "offset") <- NULL
   attr(result, "response") <- 1L
+  attr(result, "response.variable") <- NULL
   result
 }
 
@@ -825,20 +824,7 @@ dataResponseLabel <- function(object) {
     return(NULL)
   }
   first <- names(classes)[1L]
-  variables <- vapply(
-    as.list(attr(terms, "variables"))[-1L],
-    function(variable) {
-      paste(
-        deparse(
-          variable,
-          width.cutoff = 500L,
-          backtick = !is.symbol(variable) && is.language(variable)
-        ),
-        collapse = " "
-      )
-    },
-    ""
-  )
+  variables <- modelFrameNames(terms)
   if (first %in% variables || startsWith(first, "(")) NULL else first
 }
 
@@ -992,10 +978,9 @@ withPlainTerms <- function(frame) {
   }
   columns <- names(frame)
   predictors <- columns[-1L][!startsWith(columns[-1L], "(")]
-  quoted <- function(name) paste0("`", name, "`")
   formula <- stats::reformulate(
-    quoted(predictors),
-    response = quoted(columns[1L])
+    asTermCode(predictors),
+    response = as.name(columns[1L])
   )
   terms <- stats::terms(formula)
   environment(terms) <- baseenv()

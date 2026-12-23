@@ -1898,10 +1898,7 @@ dbarts <- function(
     if (family %in% hazardTokens) {
       # a transformed or indicator-coded period predictor is read back as the
       # appended column at prediction, so any term that reads it is refused
-      termVars <- unlist(lapply(
-        predictorAttr(data, "term.labels"),
-        function(label) all.vars(str2lang(label))
-      ))
+      termVars <- predictorVariables(data)
       if ("period" %in% termVars) {
         stop(
           "a hazard fit appends its own 'period' column; rename the ",

@@ -1464,7 +1464,16 @@
             \code{1x}, \code{x-y}, \code{x:y} or \code{if} in a frame
             read with \code{check.names = FALSE}, through \code{y ~ .} or
             written in backticks. 0.9-34 stopped with \dQuote{undefined
-            columns selected} unless the name held a space.
+            columns selected} unless the name held a space. A name holding a
+            backtick or a backslash stopped it whatever else it held.
+      \item \code{predict} and \code{test} read such a column by its name. On
+            a fit made from a data frame, 0.9-34 read the name as R code and
+            stopped, or asked for other variables. \code{pdbart} and
+            \code{pd2bart} now find it given unquoted in backticks, and
+            \code{model.frame} works on a fit whose response has such a name.
+      \item \code{predict} on an \code{rbart_vi} fit warns that \code{ci.level}
+            and any other argument it does not take are disregarded, as
+            \code{fitted} does. 0.9-34 dropped them without a word.
     }
   }
 }

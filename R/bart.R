@@ -2405,16 +2405,11 @@ extractMultinomialFormulaData <- function(
   if (!is.null(attr(modelTerms, "offset"))) {
     refuseFlatOffsetOnMultinomial(model.offset(modelFrame))
   }
-  termLabels <- attr(modelTerms, "term.labels")
   refuseInteractionTerms(modelTerms)
-  badLabels <- grepl("^`[^`]*`$", termLabels)
-  if (sum(badLabels) > 0) {
-    termLabels[badLabels] <- gsub("^`(.*)`$", "\\1", termLabels[badLabels])
-  }
 
   # the predictor terms, with their predvars, ride to the coded design so
   # predict rebuilds a data-dependent basis from the training values
-  x <- modelFrame[termLabels]
+  x <- modelFrame[termNames(modelTerms)]
   attr(x, "dbartsTerms") <- predictorTerms(
     modelTerms,
     formulaDataNames(data),

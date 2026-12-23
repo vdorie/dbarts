@@ -1640,6 +1640,12 @@ freezeExpression <- function(expr, dataNames, env, numRows) {
 ## stay as written, since they name the columns.
 predictorTerms <- function(modelTerms, dataNames, numRows) {
   terms <- stats::delete.response(modelTerms)
+  # the response as written, which names its column again in a record of both
+  # sides (termsWithResponse)
+  if (attr(modelTerms, "response") > 0L) {
+    attr(terms, "response.variable") <-
+      attr(modelTerms, "variables")[[attr(modelTerms, "response") + 1L]]
+  }
   # the data classes keep the response's entry first, its name the label
   # model.frame gave the response; R from 4.7.0 drops it in delete.response()
   attr(terms, "dataClasses") <- attr(modelTerms, "dataClasses")
@@ -1656,6 +1662,63 @@ predictorTerms <- function(modelTerms, dataNames, numRows) {
   )
   environment(terms) <- baseenv()
   terms
+}
+
+## The name model.frame() gives the column of each of a terms record's
+## variables: a name stands bare, and a call is deparsed with the names in it
+## in backticks.
+modelFrameNames <- function(terms) {
+  vapply(
+    as.list(attr(terms, "variables"))[-1L],
+    function(variable) {
+      paste(
+        deparse(
+          variable,
+          width.cutoff = 500L,
+          backtick = !is.symbol(variable) && is.language(variable)
+        ),
+        collapse = " "
+      )
+    },
+    ""
+  )
+}
+
+## The column name of each term. A term's label is code, `the x` in its
+## backticks, so a term of one variable is named as that variable's column is;
+## an interaction, which has no column, keeps its label. Not for a record whose
+## offset() variables have been dropped, whose factors no longer line up.
+termNames <- function(terms) {
+  labels <- attr(terms, "term.labels")
+  single <- which(attr(terms, "order") == 1L)
+  if (length(single) > 0L) {
+    factors <- attr(terms, "factors")
+    variables <- vapply(single, function(j) which(factors[, j] > 0L)[1L], 0L)
+    labels[single] <- modelFrameNames(terms)[variables]
+  }
+  labels
+}
+
+## The columns the predictors of `data` are read from: the variables of the
+## right-hand side of its formula, whose term labels are code, or without one
+## the names of the columns themselves.
+predictorVariables <- function(data) {
+  terms <- predictorAttr(data, "terms")
+  if (is.null(terms)) {
+    return(predictorAttr(data, "term.labels"))
+  }
+  labels <- attr(terms, "term.labels")
+  unique(unlist(lapply(labels, function(label) all.vars(str2lang(label)))))
+}
+
+## Column names written as code, in backticks where they need them.
+asTermCode <- function(names) {
+  vapply(
+    names,
+    function(name) deparse(as.name(name), backtick = TRUE),
+    "",
+    USE.NAMES = FALSE
+  )
 }
 
 ## The names a formula's 'data' carries, and the rows it has (NA when that is
@@ -2091,8 +2154,7 @@ predictorDataNames <- function(x.train) {
   if (!is.null(trainTerms)) {
     return(all.vars(attr(dropOffsetTerms(trainTerms), "variables")))
   }
-  labels <- sub("^`(.*)`$", "\\1", attr(x.train, "term.labels"))
-  unique(c(labels, colnames(x.train)))
+  unique(c(attr(x.train, "term.labels"), colnames(x.train)))
 }
 
 ## A sparse column of a data-frame test set made dense where the fit cannot
@@ -2207,11 +2269,12 @@ validateXTest <- function(
     # given term labels on the test rows. A formula fit's training terms
     # rebuild them with the training predvars, as predict.lm does, so a
     # data-dependent basis means at a test row what it meant in training,
-    # whatever other rows the test set holds; a label they do not cover (a
-    # hazard fit's appended period) is read by its own name
+    # whatever other rows the test set holds; a column they do not cover (a
+    # fit made from a data frame has none; a hazard fit appends its period) is
+    # read by its own name, never as code
     trainTerms <- attr(x.train, "terms")
     replayTerms <- function(data, labels) {
-      replayLabels <- labels
+      named <- labels
       frame <- NULL
       if (!is.null(trainTerms)) {
         predictorOnly <- dropOffsetTerms(trainTerms)
@@ -2226,29 +2289,14 @@ validateXTest <- function(
           data = data,
           na.action = stats::na.pass
         )
-        replayLabels <- labels[labels %not_in% names(frame)]
-        frame <- frame[labels[labels %in% names(frame)]]
+        named <- labels[labels %not_in% names(frame)]
       }
-      if (length(replayLabels) > 0L) {
-        testFormula <- as.formula(paste(
-          "~",
-          paste(replayLabels, collapse = " + ")
-        ))
-        refuseMissingVariables(all.vars(testFormula), data, "test", "the model")
-        replayed <- model.frame(
-          formula = testFormula,
-          data = data,
-          na.action = stats::na.pass
-        )
-        if (is.null(frame)) {
-          return(replayed)
-        }
-        for (label in replayLabels) {
-          frame[[label]] <- replayed[[label]]
-        }
-        frame <- frame[labels]
+      refuseMissingVariables(named, data, "test", "the model")
+      if (is.null(frame)) {
+        return(data[named])
       }
-      frame
+      frame[named] <- data[named]
+      frame[labels]
     }
     if (any(isSparseColumn)) {
       # sparse columns ride to the engine unexpanded, coded over the training
@@ -2263,9 +2311,8 @@ validateXTest <- function(
         )
       }
       if (!is.null(termLabels)) {
-        bareLabels <- sub("^`(.*)`$", "\\1", termLabels)
-        sparseNames <- intersect(bareLabels, names(x.test)[isSparseColumn])
-        denseLabels <- termLabels[bareLabels %not_in% sparseNames]
+        sparseNames <- intersect(termLabels, names(x.test)[isSparseColumn])
+        denseLabels <- termLabels[termLabels %not_in% sparseNames]
         sparseColumns <- x.test[sparseNames]
         dense <- x.test[!isSparseColumn]
         if (length(denseLabels) > 0L) {
@@ -4291,16 +4338,17 @@ dbartsData <- function(
         }
         expandedTerms <- terms(formula, data = placeholderFrame)
         denseTermLabels <- character(0)
-        for (label in attr(expandedTerms, "term.labels")) {
-          bareLabel <- sub("^`(.*)`$", "\\1", label)
+        expandedNames <- termNames(expandedTerms)
+        for (i in seq_along(expandedNames)) {
+          label <- attr(expandedTerms, "term.labels")[i]
           sparseHits <- intersect(
             all.vars(str2lang(label)),
             names(sparseColumns)
           )
           if (length(sparseHits) == 0L) {
             denseTermLabels <- c(denseTermLabels, label)
-          } else if (bareLabel %in% names(sparseColumns)) {
-            usedSparseNames <- c(usedSparseNames, bareLabel)
+          } else if (expandedNames[i] %in% names(sparseColumns)) {
+            usedSparseNames <- c(usedSparseNames, expandedNames[i])
           } else {
             stop(
               "sparse predictor '",
@@ -4569,14 +4617,8 @@ dbartsData <- function(
       stop("predictors must be specified for regression tree analysis")
     }
 
-    termLabels <- attr(modelTerms, "term.labels")
     refuseInteractionTerms(modelTerms)
-    badLabels <- grepl("^`[^`]*`$", termLabels)
-    if (sum(badLabels) > 0) {
-      termLabels[badLabels] <- gsub("^`(.*)`$", "\\1", termLabels[badLabels])
-    }
-
-    predictorFrame <- modelFrame[termLabels]
+    predictorFrame <- modelFrame[termNames(modelTerms)]
     if (length(sparseColumns) > 0L) {
       # a sparse column is indexed by the source rows the frame carries,
       # which 'subset' and na.action have already shaped

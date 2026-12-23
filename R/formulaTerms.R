@@ -545,12 +545,7 @@ readForestTerms <- function(entry, response, data, env) {
     }
     forestFormulaTerms(
       expr,
-      labels = vapply(
-        value[isTerm],
-        function(name) deparse(as.name(name), backtick = TRUE),
-        "",
-        USE.NAMES = FALSE
-      ),
+      labels = asTermCode(value[isTerm]),
       columns = value[!isTerm],
       named = TRUE
     )
