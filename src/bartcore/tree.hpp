@@ -1955,7 +1955,8 @@ private:
   }
 };
 
-/// A flattened tree as a replay reads it, borrowed.
+/// A flattened tree as a replay reads it, borrowed. Its spans are built from a
+/// pointer and a count: libc++ 14's std::span takes no container.
 struct FlatTree {
   std::span<const FlatNode> nodes;
   /// The words of the pooled rules' masks; null where no rule is pooled.

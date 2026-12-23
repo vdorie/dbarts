@@ -741,6 +741,12 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
     between. So that gate and its mutant are void, and the sweep is the one caller of `addTreeTestFits`.
   - A training split at a column complete in training takes the shorter cut test. The test rows always take the one
     that places a missing row.
+  - Timed on x86, 01aef3019 over 823805e2b, 75 trees (ratio, lower and upper end): `test` 0.388 (0.378-0.397) at 1,000
+    rows, above its target, and 0.319 (0.308-0.324) at 100,000; `testFactor10` 0.336 (0.327-0.348) and 0.290
+    (0.285-0.291); `predict` 0.462 (0.452-0.467) and `predictFactor10` 0.342 (0.334-0.348) at 100,000. `numeric` at
+    200, 5,000 and 100,000: 0.994 (0.989-1.003), 0.969 (0.956-0.980), 0.992 (0.989-1.007); `forests` 0.992
+    (0.990-1.004), 0.973 (0.879-1.010), 0.994 (0.991-1.002). `gp1` at 200: 0.996 (0.991-1.031) over ten rounds, so
+    the upper end is past 1.02. arm64 is owed.
 
 ### S4b. The test-row leaf map (D2), and the off-sweep sites
 

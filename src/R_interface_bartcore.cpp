@@ -11047,7 +11047,8 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
         if (replaySource != NULL) {
           counts.resize(nodes->size());
           bartcore::countFlatRows(
-            bartcore::FlatTree{*nodes, masks != NULL ? masks->data() : NULL},
+            bartcore::FlatTree{{nodes->data(), nodes->size()},
+                               masks != NULL ? masks->data() : NULL},
             replayColumns, replayNumRows, counts.data());
         } else if (useSaved) {
           // saved trees carry no counts; a null replay source (a sparse or

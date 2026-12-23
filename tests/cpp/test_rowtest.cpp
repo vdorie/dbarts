@@ -426,8 +426,8 @@ void testRulesInATree() {
         const std::vector<double> values(tree.nodes.size());
         tree.flatten(data, values.data(), nodes, nullptr, 1, nullptr, &masks);
         const auto checkFlat = [&](const auto& columns) {
-          withFlatRowTest(FlatTree{nodes, masks.data()}, nodes[0], columns,
-                          [&](auto test) {
+          const FlatTree flat{{nodes.data(), nodes.size()}, masks.data()};
+          withFlatRowTest(flat, nodes[0], columns, [&](auto test) {
             reached[indexIn<decltype(test)>(std::type_identity<RowTests>{})] =
               true;
             for (std::size_t i = 0; i < numRows; ++i)

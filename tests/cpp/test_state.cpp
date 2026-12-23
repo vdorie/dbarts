@@ -56,12 +56,13 @@ static void testFlattenRoundTrip() {
 
   // replay against the raw predictors reproduces the live counts
   std::vector<std::uint32_t> replayed(flat.size());
-  countFlatRows(FlatTree{flat}, DenseColumns{x.data(), n}, n, replayed.data());
+  const FlatTree flattened{{flat.data(), flat.size()}};
+  countFlatRows(flattened, DenseColumns{x.data(), n}, n, replayed.data());
   check(replayed == counts, "flat replay reproduces the live counts");
 
   // per-row prediction accumulates each row's leaf parameter
   std::vector<double> fits(n, 0.0);
-  replayConstantLeaves(FlatTree{flat}, DenseColumns{x.data(), n}, n,
+  replayConstantLeaves(flattened, DenseColumns{x.data(), n}, n,
                        Add{fits.data()});
   bool fitsMatch = true;
   for (size_t i = 0; i < n; ++i) {
@@ -162,8 +163,8 @@ static void testCategoricalFlattenBoundaries() {
           "the tag matches the pooling tier");
 
     std::vector<std::uint32_t> replayed(flat.size());
-    countFlatRows(FlatTree{flat, masks.data()}, DenseColumns{x.data(), n}, n,
-                  replayed.data());
+    countFlatRows(FlatTree{{flat.data(), flat.size()}, masks.data()},
+                  DenseColumns{x.data(), n}, n, replayed.data());
     check(replayed == counts, "flatten -> replay reproduces live routing");
     check(flatTreeIsWellFormed(store, flat.data(), flat.size(), masks.data(),
                                masks.size()),

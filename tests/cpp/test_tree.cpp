@@ -638,7 +638,8 @@ static void testMissingMechanics() {
 
   // raw-value replay routes NaN by the flag
   std::vector<std::uint32_t> counts(flat.size());
-  countFlatRows(FlatTree{flat}, DenseColumns{x.data(), n}, n, counts.data());
+  countFlatRows(FlatTree{{flat.data(), flat.size()}},
+                DenseColumns{x.data(), n}, n, counts.data());
   size_t expectedRight = 0;
   for (size_t i = 0; i < n; ++i)
     if (isNA(x[i]) || x[i] > store.cutPoints[0][4]) ++expectedRight;
@@ -759,25 +760,26 @@ static void testMappedSourceReplay() {
   };
   auto replayWith = [&]<typename Columns>(const Columns& source,
                                           const std::uint64_t* masks,
-                                          size_t numRows = n) {
+                                          size_t numRows) {
     Replay out{std::vector<std::uint32_t>(flat.size()),
                std::vector<double>(numRows, 0.0),
                std::vector<double>(numRows, 0.0),
                std::vector<double>(numRows, 0.0)};
     const FlatCovariates<Columns> u{source, covariates, means, sds, 2};
     double uStar[2];
-    countFlatRows(FlatTree{flat, masks}, source, numRows, out.counts.data());
-    replayConstantLeaves(FlatTree{flat, masks}, source, numRows,
+    const std::span<const FlatNode> nodes(flat.data(), flat.size());
+    countFlatRows(FlatTree{nodes, masks}, source, numRows, out.counts.data());
+    replayConstantLeaves(FlatTree{nodes, masks}, source, numRows,
                          Add{out.scalar.data()});
-    replayLinearLeaves(FlatTree{flat, masks, slopes}, u, numRows,
+    replayLinearLeaves(FlatTree{nodes, masks, slopes}, u, numRows,
                        Add{out.linear.data()});
-    replayFunctionLeaves(FlatTree{flat, masks, blocks}, u, lengthscales,
+    replayFunctionLeaves(FlatTree{nodes, masks, blocks}, u, lengthscales,
                          blockOffsets.data(), uStar, numRows,
                          Add{out.function.data()});
     return out;
   };
   auto replay = [&](const auto& source) {
-    return replayWith(source, maskChannel);
+    return replayWith(source, maskChannel, n);
   };
 
   Replay dense = replay(DenseColumns{storeBlock.data(), n});
@@ -787,8 +789,8 @@ static void testMappedSourceReplay() {
   // the pooled rule's directions are in the channel and nowhere else: replayed
   // against an empty one every row of that subtree goes left instead
   const std::uint64_t emptyChannel[2] = {0, 0};
-  check(replayWith(DenseColumns{storeBlock.data(), n}, emptyChannel).counts !=
-          dense.counts,
+  check(replayWith(DenseColumns{storeBlock.data(), n}, emptyChannel, n)
+            .counts != dense.counts,
         "the pooled rule routes by its side channel, not by the record");
 
   // the block over and over, which takes the replay more than one block of

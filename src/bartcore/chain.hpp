@@ -7774,12 +7774,15 @@ private:
   FlatTree flatTree(KeptTrees kept, const AnyForest& forest, size_t t,
                     PredictScratch&) const {
     const size_t at = kept.slot * forest.numTrees + t;
-    FlatTree tree{forest.savedTrees[at]};
+    const auto& nodes = forest.savedTrees[at];
+    FlatTree tree{{nodes.data(), nodes.size()}};
     if (data_.hasPooledCategorical)
       tree.masks = forest.savedTreeMasks[at].data();
     if constexpr (requires { forest.savedTreeParams; })
-      if (!forest.savedTreeParams.empty())
-        tree.sideChannel = forest.savedTreeParams[at];
+      if (!forest.savedTreeParams.empty()) {
+        const auto& params = forest.savedTreeParams[at];
+        tree.sideChannel = {params.data(), params.size()};
+      }
     return tree;
   }
   /// A function-valued leaf's block is worked out again from the fits and the
@@ -7788,13 +7791,16 @@ private:
                     PredictScratch& scratch) {
     flattenTree(forest, t, scratch.flat, scratch.counts, &scratch.slopes,
                 &scratch.maskBuffer);
-    return {scratch.flat, scratch.maskBuffer.data(), scratch.slopes};
+    return {{scratch.flat.data(), scratch.flat.size()},
+            scratch.maskBuffer.data(),
+            {scratch.slopes.data(), scratch.slopes.size()}};
   }
   FlatTree flatTree(LiveTrees, VarianceForest& forest, size_t t,
                     PredictScratch& scratch) {
     flattenVarianceTree(forest, t, scratch.leafValues, scratch.flat,
                         &scratch.maskBuffer);
-    return {scratch.flat, scratch.maskBuffer.data()};
+    return {{scratch.flat.data(), scratch.flat.size()},
+            scratch.maskBuffer.data()};
   }
 
   /// The total of one mean forest's trees at new rows, on its internal scale.
