@@ -50,9 +50,9 @@
 # per-family flat C buffers beyond the dimensions and one plain run; any cell
 # the matrix marks "-" other than the two kinds above; the Gaps table.
 #
-# exact-gates.yaml runs it on every pull request and push to main that touches
-# more than documents, and doc-freshness.yaml runs --parse on every one, so a
-# documents-only change that drifts from the pins is caught as well.
+# equivalence.yaml runs it on every pull request that changes package code, and
+# doc-freshness.yaml runs --parse on every one, so a documents-only change that
+# drifts from the pins is caught as well.
 #
 # Every fixture is tiny (n = 40, a handful of trees, 0 burn-in, 1 sample,
 # n.threads = 1L throughout) and reseeded per check, so a run is deterministic

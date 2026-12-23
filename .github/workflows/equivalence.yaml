@@ -1,44 +1,44 @@
-# Statistical-equivalence gate (benchmarks/R/equivalence.R compare), z-mode
-# only, so no --bitwise: bitwise exactness is RNG- and machine-dependent and
-# stays a same-machine check, which mac.yaml runs on main on the arm64
-# reference build (see benchmarks/README.md). Any runner OS works here, so
-# this runs on the cheaper ubuntu-latest rather than mac.yaml's arch-pinned
-# macos-latest. --strict-coverage turns a scenario the baseline
-# predates into a failure instead of a warning.
+# Whether the draws have moved, by two compares. draws, on a pull request: this
+# change against its base commit, bit for bit, on one machine. equivalence, called
+# by nightly.yaml: benchmarks/R/equivalence.R compare on the shipped build against
+# the recorded baseline, by z scores only, since bits depend on the machine;
+# mac.yaml compares them where they were recorded. --strict-coverage turns a
+# scenario the baseline predates into a failure instead of a warning. That is the
+# gaussian arm: the BCF and multinomial cross-host compares are exact-gates.yaml's.
+# A dispatch on a branch runs both.
 #
-# This is the gaussian arm only. The BCF and multinomial cross-host compares
-# used to run here too (weekly), but they are byte-identical to the compares
-# exact-gates.yaml already runs on every push against the same pinned
-# baselines, so they were removed as a duplicate gate rather than kept as a
-# second cadence over the same evidence.
-#
-# No pull request runs it: a pull request's exact gates and R tests run the
-# shipped x86 build, and cpp-tests.yaml's draws job compares the reference
-# build's draws with the base commit's.
-#
-# NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
-# is main; a run also comes from a push to main (below) or from
-# `gh workflow run equivalence`. See valgrind.yaml.
+# draws also runs the composition matrix, every claim of
+# docs/design/feature-matrix.md, what each response model takes and refuses,
+# since a change of R code alone can break one and starts no other gate.
 on:
-  schedule:
-    - cron: '0 6 * * 1'
-  workflow_dispatch:
-  # a landing starts it when its files can change draws or what they are
-  # compared with
-  push:
+  pull_request:
     branches: [main]
+    # what can change draws, or what they are compared with
     paths:
       - 'src/**'
-      - 'R/**'
       - 'inst/include/**'
       - 'configure'
       - 'configure.ac'
       - 'tools/m4/**'
-      - 'benchmarks/R/equivalence.R'
-      - 'benchmarks/baselines/equivalence-*.rds'
-      - 'benchmarks/baselines/MANIFEST'
-      - '.github/compare-draws.sh'
+      - 'tools/build-aux/**'
+      - 'R/**'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'inst/common/**'
+      - 'inst/tinytest/test-reproducibility-*'
+      - 'benchmarks/R/*equivalence*.R'
+      - 'benchmarks/R/composition-matrix.R'
+      - 'benchmarks/baselines/**'
+      - '.github/compare-draws.*'
       - '.github/workflows/equivalence.yaml'
+  workflow_call:
+  workflow_dispatch:
+
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
+concurrency:
+  group: equivalence-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 name: equivalence
 
@@ -49,14 +49,106 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
-  # A started run finishes, and of the runs waiting behind it only the newest is
-  # kept, as in mac.yaml, which says how a replaced one ends.
+  # Whether the change draws what its base commit draws. Both are built here with
+  # --enable-reference-build, the scalar, fixed-order draw path, and run on this
+  # one machine, so their draws must agree bit for bit. The recorded baselines do
+  # not enter as numbers: their bits are the Mac's. They say what the change means to
+  # move: a scenario may differ only where the pull request changes its recorded
+  # values. The rules are in
+  # .github/compare-draws.R; to run it by hand, see .github/compare-draws.sh.
+  draws:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      # the base commit is built from the history
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Take apt's packages from Ubuntu's own mirror first
+        run: bash .github/wait-before-retry.sh mirror
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 3
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        shell: bash
+        run: bash .github/wait-before-retry.sh
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome != 'success'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 6
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      # A pull request's checkout is its merge into main, whose first parent is
+      # main. A run by hand compares with where the branch left main, and on main
+      # with the commit before.
+      - name: Build the base commit and this one
+        id: builds
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
+            base=$(git rev-parse HEAD^1)
+          fi
+          bash .github/compare-draws.sh build "$base" "$RUNNER_TEMP/draws"
+
+      - name: Compare their draws
+        run: |
+          EQUIVALENCE_CORES=$(nproc) \
+            bash .github/compare-draws.sh compare "$RUNNER_TEMP/draws"
+
+      - name: Check the composition matrix against the package
+        if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
+        timeout-minutes: 5
+        run: R_LIBS="$RUNNER_TEMP/draws/lib-head" Rscript benchmarks/R/composition-matrix.R
+
+      # A file that reports zero assertions has exited at its build-mode
+      # guard, which on the reference build means the install did not define
+      # DBARTS_REFERENCE_BUILD - a silent pass otherwise, so it fails here.
+      - name: Run the seeded-drift snapshot tests
+        if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
+        run: |
+          R_LIBS="$RUNNER_TEMP/draws/lib-head" Rscript -e '
+            library(dbarts); library(tinytest)
+            files <- c(
+              "test-reproducibility-continuousResponse-singleThreaded.R",
+              "test-reproducibility-continuousResponse-multithreaded.R",
+              "test-reproducibility-binaryResponse.R",
+              "test-reproducibility-xbart.R")
+            fail <- FALSE
+            for (f in files) {
+              r <- run_test_file(
+                system.file("tinytest", f, package = "dbarts"), verbose = 0)
+              bad <- sum(!vapply(r, isTRUE, logical(1)))
+              cat(f, ": ", length(r), " assertions, ", bad, " failed\n", sep = "")
+              if (length(r) == 0L || bad > 0L) fail <- TRUE
+            }
+            if (fail) quit(status = 1L)
+          '
+
+  # The recorded baseline, all 20 seeds, on the shipped build, by z scores.
   equivalence:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    concurrency:
-      group: equivalence-${{ github.ref }}
-      cancel-in-progress: false
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}

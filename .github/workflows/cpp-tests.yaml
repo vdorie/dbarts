@@ -2,32 +2,29 @@
 # which exercise the header-only bartcore engine directly (not through the R
 # bridge), in three Linux jobs: cpp-tests, as the package is built; cpp-leak,
 # under ASAN+UBSAN with the leak sanitizer on, by clang; and cpp-tests-tsan, the
-# threaded suites under ThreadSanitizer. A fourth, draws, builds the base commit and the
-# change and compares what they draw.
-#
-# The same tests on a Mac, and the compares with the baselines recorded there,
-# are mac.yaml's, on main.
+# threaded suites under ThreadSanitizer. A pull request runs the first; nightly.yaml
+# calls all three, and a dispatch on a branch runs them too. The same tests on a
+# Mac are mac.yaml's.
 on:
-  push:
-    branches: [main]
-    # documentation-only pushes cannot change what this builds and runs
-    # (src/ + tests/cpp); benchmarks/ is NOT ignored, since the draws job below
-    # runs the equivalence harnesses from there and reads their baselines
-    paths-ignore: &ignored
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'inst/NEWS.Rd'
-      - 'man/**'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
+    paths:
+      - 'src/**'
+      - 'inst/include/**'
+      - 'configure'
+      - 'configure.ac'
+      - 'tools/m4/**'
+      - 'tools/build-aux/**'
+      - 'tests/cpp/**'
+      - 'standalone/**'
+      - '.github/workflows/cpp-tests.yaml'
+  workflow_call:
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: cpp-tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: cpp-tests
@@ -39,31 +36,9 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
-  # Runs only on a push to main, and skips the other jobs when this workflow
-  # passed on this commit in its pull request. Elsewhere it is skipped itself,
-  # at no cost; a job whose `needs` was skipped is then skipped too unless its
-  # own `if` calls a status function, hence !cancelled() on the others. It also
-  # lets them run when this one fails.
-  passed-already:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    outputs:
-      passed: ${{ steps.ask.outputs.passed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: ask
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/passed-on-pull-request.sh
-
   # The C++ component tests as the package is built, on arm64, whose kernels
   # (NEON) the sanitizer jobs below do not run.
   cpp-tests:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
 
@@ -126,103 +101,6 @@ jobs:
           ./test_bartcore pgdensity
           make launcher-check
 
-  # Whether the change draws what its base commit draws. Both are built here with
-  # --enable-reference-build, the scalar, fixed-order draw path, and run on this
-  # one machine, so their draws must agree bit for bit. The recorded baselines do
-  # not enter as numbers: their bits are the Mac's, and mac.yaml compares them on
-  # main. They say what the change means to move: a scenario may differ only
-  # where the pull request changes its recorded values. The rules are in
-  # .github/compare-draws.R; to run it by hand, see .github/compare-draws.sh.
-  draws:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 45
-
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      # the base commit is built from the history
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Take apt's packages from Ubuntu's own mirror first
-        run: bash .github/wait-before-retry.sh mirror
-
-      - id: setup_r_1
-        continue-on-error: true
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 3
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        shell: bash
-        run: bash .github/wait-before-retry.sh
-
-      - name: Retry setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 6
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          needs: check
-
-      # A pull request's checkout is its merge into main, whose first parent is
-      # main; a push names the commit it replaced. A run by hand compares with
-      # where the branch left main, and on main with the commit before.
-      - name: Build the base commit and this one
-        id: builds
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          case $GITHUB_EVENT_NAME in
-            pull_request) base=$(git rev-parse HEAD^1) ;;
-            push) base=$BEFORE ;;
-            *)
-              base=$(git merge-base origin/main HEAD)
-              if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD^1); fi
-              ;;
-          esac
-          bash .github/compare-draws.sh build "$base" "$RUNNER_TEMP/draws"
-
-      - name: Compare their draws
-        run: |
-          EQUIVALENCE_CORES=$(nproc) \
-            bash .github/compare-draws.sh compare "$RUNNER_TEMP/draws"
-
-      # A file that reports zero assertions has exited at its build-mode
-      # guard, which on the reference build means the install did not define
-      # DBARTS_REFERENCE_BUILD - a silent pass otherwise, so it fails here.
-      - name: Run the seeded-drift snapshot tests
-        if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
-        run: |
-          R_LIBS="$RUNNER_TEMP/draws/lib-head" Rscript -e '
-            library(dbarts); library(tinytest)
-            files <- c(
-              "test-reproducibility-continuousResponse-singleThreaded.R",
-              "test-reproducibility-continuousResponse-multithreaded.R",
-              "test-reproducibility-binaryResponse.R",
-              "test-reproducibility-xbart.R")
-            fail <- FALSE
-            for (f in files) {
-              r <- run_test_file(
-                system.file("tinytest", f, package = "dbarts"), verbose = 0)
-              bad <- sum(!vapply(r, isTRUE, logical(1)))
-              cat(f, ": ", length(r), " assertions, ", bad, " failed\n", sep = "")
-              if (length(r) == 0L || bad > 0L) fail <- TRUE
-            }
-            if (fail) quit(status = 1L)
-          '
-
   # The C++ component tests under ASAN+UBSAN with the leak sanitizer ON, on
   # Linux: macOS has no leak checker, and sanitizers.yaml must keep
   # detect_leaks=0 because it runs R itself, whose own allocations leak. The
@@ -231,8 +109,7 @@ jobs:
   # ones the tests/cpp sanitizer runs use everywhere, and the compiler is clang,
   # whose sanitizer build takes about half of gcc's time.
   cpp-leak:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -331,8 +208,7 @@ jobs:
   # run. Linux, where gcc and clang both carry it; R's own libraries stay
   # uninstrumented, which the suites never call into at runtime.
   cpp-tests-tsan:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
 

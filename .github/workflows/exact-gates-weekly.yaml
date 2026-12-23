@@ -1,6 +1,6 @@
 # The deterministic correctness gates of exact-gates.yaml in their FULL mode,
-# weekly. exact-gates.yaml runs every gate in quick mode on each pull request and
-# runs full only when dispatched by hand with mode=full; the monotone
+# weekly. exact-gates.yaml runs every gate in quick mode, on pull requests that
+# change C or C++ code and nightly, and runs full only when dispatched by hand with mode=full; the monotone
 # enumeration gate's full mode (triple the draws, about three times its quick
 # run) does not run there at all. This workflow runs it, and the other gates'
 # full modes with it, on a longer limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).

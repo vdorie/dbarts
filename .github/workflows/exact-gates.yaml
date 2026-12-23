@@ -11,10 +11,10 @@
 # quit(status=1L) on deviation; forests-blocks-equivalence.R holds two spellings
 # of one model to each other the same way, at a seed. That makes them deterministic regression
 # detectors that catch engine-math breakage without false-alarming, so they
-# gate push / pull_request -- unlike the STATISTICAL gate sbc.yaml, whose
+# gate pull requests that change C or C++ code or a gate, and nightly.yaml calls
+# them -- unlike the STATISTICAL gate sbc.yaml, whose
 # rank-uniformity tests occasionally false-alarm at the nominal level and
-# stays schedule / workflow_dispatch only. equivalence.yaml's z-mode compare
-# runs on main, after a push that can change draws, and weekly.
+# stays schedule / workflow_dispatch only.
 #
 # Because the target is derived in-script (not a machine-specific recorded
 # draw), the gates are host-portable, so this runs on the cheaper
@@ -27,18 +27,12 @@
 # the flag is what makes the comparison meaningful off-host -- it exempts the
 # point-in-time snapshot channels and gates every draws-axis channel under a
 # two-tier verdict whose tier 1 is a tight deviation bound. That makes this
-# workflow the per-push half of the cross-host gate; equivalence.yaml carries
-# the weekly half and the gaussian arm. Those two compares, and the
+# workflow the cross-host gate of those two; equivalence.yaml has the gaussian
+# arm. Those two compares, and the
 # code-path pins and seeded-drift snapshot files run after them, run against the REFERENCE build (--enable-reference-build, the scalar
 # fixed-order draw path), installed a second time in this job: the tier-1
 # bound is tighter than the shipped build's re-associated draw path can hold
 # across hosts. Everything above them is a shipped-build gate.
-#
-# The composition matrix (composition-matrix.R) runs ahead of the gates: it
-# attempts every claim of docs/design/feature-matrix.md, what each response
-# model takes and refuses, against the installed build, in about 5 seconds
-# plus the compile of its flat C consumer. It draws nothing worth comparing
-# and takes no mode, so it stands outside the gate list.
 #
 # Three more jobs take the long gates, spread so that the four end at about the
 # same time. logistic-and-monotone runs two gates of 7 to 12 minutes each in
@@ -72,30 +66,41 @@
 # locally. benchmarks/ is .Rbuildignore'd and does not ship, so the gates run
 # against the installed build.
 on:
-  push:
-    branches: [main]
-    # docs- and TODO-only pushes cannot change engine math or the gates; the
-    # baselines' MANIFEST can, since it names the files compared below
-    paths-ignore: &ignored
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'inst/NEWS.Rd'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
+    # C and C++ code, and the gates with what they read
+    paths:
+      - 'src/**'
+      - 'inst/include/**'
+      - 'configure'
+      - 'configure.ac'
+      - 'tools/m4/**'
+      - 'tools/build-aux/**'
+      - 'benchmarks/R/*exact*.R'
+      - 'benchmarks/R/*-balance.R'
+      - 'benchmarks/R/*equivalence*.R'
+      - 'benchmarks/R/*-reference.R'
+      - 'benchmarks/R/*-reduction.R'
+      - 'benchmarks/R/aft-hetero-pit.R'
+      - 'benchmarks/R/monotone-successive-conditional.R'
+      - 'benchmarks/R/negbin-mixing.R'
+      - 'benchmarks/baselines/**'
+      - '.github/compare-draws.sh'
+      - '.github/run-parallel.sh'
+      - '.github/workflows/exact-gates.yaml'
+  workflow_call:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'gate mode: quick (fast, per-push) or full (long)'
+        description: 'gate mode: quick or full (long)'
         default: quick
         type: choice
         options: [quick, full]
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: exact-gates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: exact-gates
@@ -107,29 +112,7 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
-  # Runs only on a push to main, and skips the other jobs when this workflow
-  # passed on this commit in its pull request. Elsewhere it is skipped itself,
-  # at no cost; a job whose `needs` was skipped is then skipped too unless its
-  # own `if` calls a status function, hence !cancelled() on the others. It also
-  # lets them run when this one fails.
-  passed-already:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    outputs:
-      passed: ${{ steps.ask.outputs.passed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: ask
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/passed-on-pull-request.sh
-
   exact-gates:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     # both setup-r attempts and the dependencies at their limits, 29 minutes
     # with the wait between, and about 31 for some 20 of work
@@ -190,14 +173,9 @@ jobs:
         id: install
         run: R CMD INSTALL .
 
-      # a failure here leaves the gates below to run
-      - name: Check the composition matrix against the package
-        timeout-minutes: 5
-        run: Rscript benchmarks/R/composition-matrix.R
-
       - name: Run the gates
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        # quick on every push / PR; mode=full only when dispatched with it set.
+        # quick, unless dispatched with mode=full.
         # GHA ternary: the truthy branch must be 'quick' (the empty full-mode
         # arg is the || fallback), so test for NOT-full rather than full.
         env:
@@ -354,7 +332,7 @@ jobs:
       # x86 host (gcc 13, R 4.6.1) the pinned values land within 2e-13 of the
       # recorded ones, the same accept/reject path in every sweep. This catches
       # a draw shift confined to x86 code paths; a failure here alone is first
-      # checked on arm64 (cpp-tests, draws), since a cross-host bitwise mismatch is
+      # checked on arm64 (equivalence, draws), since a cross-host bitwise mismatch is
       # not a regression and a toolchain change can move a single decision.
       - name: Run the seeded-drift snapshot tests on x86
         if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
@@ -380,8 +358,6 @@ jobs:
   # Two long gates that do not fit in the main job, each about as long as the
   # other on a core of its own, and the short check beside them.
   logistic-and-monotone:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     # as in the main job
     timeout-minutes: 60
@@ -466,8 +442,6 @@ jobs:
   # of the Polya-Gamma rule, and outer-step-exact.R's two logistic outer steps at
   # fractional weights. The steps before the gates are the job's above.
   long-gates:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     # as in the main job
     timeout-minutes: 60
@@ -522,8 +496,6 @@ jobs:
   # geweke-mc.R's joint checks of the latent families are statistical, read at
   # a 5% false-alarm level, and run on sbc.yaml's schedule.
   polya-gamma-latents:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     # as in the main job
     timeout-minutes: 60

@@ -190,9 +190,7 @@ tiers takes the higher.
 - Work stays on its branch until the feature is complete: implemented,
   reviewed, gated, recorded and green in CI on the branch tip; only then
   does it merge into main (dec-B494). A feature built in several slices
-  merges once, at the end. On main each commit runs in its own
-  concurrency group, so a merge does not cancel the previous one's runs.
-  Engine features merge serially.
+  merges once, at the end. Engine features merge serially.
 
 ## Local checks
 
@@ -201,8 +199,8 @@ While working, run what helps. Then, once, on the commit you report, run
 configure changed, the C++ tests (dec-B1014). It can take 10 minutes: run it
 in the background and wait on it. The pull request opens at the builder's
 report (a stack's: Landing, step 3), and the review runs beside GitHub's
-checks. Nothing merges until those pass; the Mac jobs and equivalence run on
-main after the merge. A failure goes to the builder with the review's findings.
+checks. Nothing merges until those pass; the slower checks run on main at night
+(CI). A failure goes to the builder with the review's findings.
 Nobody reruns what GitHub runs to see whether it passes.
 
 A recorded result that changes (a baseline, a snapshot) is compared on the Mac,
@@ -346,16 +344,15 @@ The procedure around those edits, as practiced:
    the branch and open its pull request into main (dec-B929). The fix round
    and then, when the feature is complete (Process by risk), the records
    commit (a fast-forward keeps its hashes) go to the same branch. The pull
-   request's triggers and path filters start every workflow its diff owes;
-   for an engine landing the cpp-leak job (tests/cpp under ASAN and UBSAN
-   with the leak sanitizer), sanitizers and exact-gates are among them.
-   Nothing is dispatched by hand except a workflow the merge script reports
-   never started. valgrind's short run (the files in
-   `.github/valgrind-targeted.txt`, the only check that sees a leak on the
-   R-loaded path) starts on every pull request that changes package code or
-   tests (dec-B939); the full run stays weekly. A change that adds memory
-   handling or an error path in the R-to-C++ layer adds a test file reaching
-   it to that list in the same pull request.
+   request's triggers and path filters start every workflow its diff owes
+   (CI, below). The nightly checks can be dispatched on the branch when a
+   change is likely to break one: `gh workflow run nightly.yaml --ref <branch>`
+   for all of them, or one by its own file. The merge script reads a
+   dispatched run on the head as it reads the others: it waits for one still
+   going and refuses on a red one. valgrind's list
+   (`.github/valgrind-targeted.txt`) is the only check that sees a leak on the
+   R-loaded path: a change that adds memory handling or an error path in the
+   R-to-C++ layer adds a test file reaching it in the same pull request.
    A stack: when two reviewed features wait on each other, open one pull
    request, for the top of the stack, when both are ready to land, and land
    that. Main fast-forwards through both; the lower one is not landed on its
@@ -365,10 +362,7 @@ The procedure around those edits, as practiced:
    on both machines, say), not for landing gates (dec-B769). Land with
    `.claude/scripts/land-pr.mjs`: it fast-forwards main to the head and
    pushes main only when main is an ancestor of the head and every owed
-   check passed on that head; GitHub then marks the pull request merged. No
-   pull request waits for a Mac (dec-B1013): R CMD check on the Mac and the
-   compares with the recorded baselines run on main after the merge (CI,
-   below), equivalence.yaml's statistical compare among them (dec-A648). If
+   check passed on that head; GitHub then marks the pull request merged. If
    main moved meanwhile, rebase, rewrite the records commit for the new
    hashes and push the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
@@ -387,22 +381,12 @@ The procedure around those edits, as practiced:
    own command on a literal path; never read a merge's or push's status
    through a pipe: `git merge --ff-only X | tail -1` reports tail's exit
    status, not the merge's.
-5. Watch CI on main to green (below). In the runs of check-standard,
-   cpp-tests, exact-gates, lint and sanitizers the jobs read "skipped" when
-   the pull request passed that workflow on the same commit, first time and
-   with no other run of it there, failed or unfinished, and the run is
-   green: nothing is left to wait for in it, and the pull request's run is the
-   evidence. Jobs that do run there mean that no such pass was found, and
-   they count as on a pull request; a workflow whose pull request run needed a
-   rerun to pass runs again on main. pkgdown, doc-freshness, mac and, where the
-   diff can change draws, equivalence always run.
-   The Mac jobs and equivalence are part of what is watched: a landing is not
-   green until they passed on its commit or on a later one that replaced it. Then
+5. On main only doc-freshness and pkgdown follow the push: the merge is a
+   fast-forward to the commit the pull request tested. Watch those two. Then
    delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
-   main's sha. The next engine feature branches off a main whose engine CI
-   is green; an R-surface feature need not wait.
+   main's sha. A red nightly run is mended before other work (dec-B1017).
 
 Each session closes out (dec-B629). The maintainer calls a wind-down: no
 new work starts and the lines in flight finish. Then every agent-made call
@@ -499,23 +483,50 @@ probes, and no more (Local checks).
 
 ## CI
 
-Workflows on a push to main and on a pull request into main, and what they
-ignore (read the yaml for the current lists; this is the shape).
-check-standard, cpp-tests, exact-gates, lint, pkgdown and sanitizers take
-one list for both, through a YAML anchor, so the two cannot drift. mac and
-equivalence run on main only.
+What a change can break decides which checks run before its merge; the rest run
+at night (dec-B1017). The path filters are in each file under `on:`.
 
-On a push to main, check-standard, cpp-tests, exact-gates, lint and sanitizers
-start with a job, passed-already, that asks GitHub whether the same workflow
-passed on the same commit in a pull request (.github/passed-on-pull-request.sh),
-and skip their other jobs when it did. Anything short of a clear yes runs
-everything: a run on that commit that failed, is still going or passed only
-when rerun, a commit pushed without a pull request, an error. On other events passed-already is itself skipped and
-nothing waits for it. check-standard and lint also run every Sunday on main, in
-full: that meets a new R or a new version of a dependency, and it renews the
-dependency caches, which a pull request can read from main but not from another
-pull request. exact-gates-weekly renews the one with the BART package. mac runs
-every Sunday too.
+| a pull request that changes | starts |
+|---|---|
+| anything | doc-freshness |
+| package code or tests | check-standard (R release on Linux and Windows, and the API hash), lint, pkgdown |
+| what can move a draw: R code, C or C++, the snapshot tests, the baselines | equivalence's draws job, with the composition matrix |
+| C, C++ or configure | also exact-gates, cpp-tests' first job, sanitizers' gcc build, rchk |
+| a gate's own files, or `tests/cpp/` | that gate: exact-gates, or cpp-tests |
+| a study script | lint |
+| a workflow | itself, except a weekly or monthly one, which is dispatched on its branch before it lands |
+
+- Nightly: nightly.yaml calls check-standard, mac, cpp-tests, exact-gates,
+  equivalence, sanitizers and valgrind (its list), each with every job. The night
+  is skipped when the one before passed and nothing but docs and studies changed
+  since; Sunday's always runs, and meets a new R, compiler or version of a
+  dependency.
+- Weekly: valgrind on the whole suite (skipped like a night, but for the first
+  Saturday of a month), exact-gates-weekly (the full gates, and
+  the test files with an at_home() block with it on), sbc, rchk and lint.
+  Monthly: revdep-smoke.
+- A push to main: doc-freshness, since records go there without a pull request,
+  and pkgdown, which publishes the site.
+- By hand, on any branch: every one, `gh workflow run <file> --ref <branch>`.
+
+Before a release, put the release commit at the tip of a branch or tag, start
+these on it, and read that every run on it is green:
+
+    for w in nightly valgrind exact-gates-weekly sbc rchk revdep-smoke lint \
+      doc-freshness pkgdown; do gh workflow run $w.yaml --ref <branch or tag>; done
+    gh run list --commit <full sha> --limit 50
+
+The nights, one line each, to see last night's or to count the red ones:
+
+    gh run list --workflow nightly.yaml --event schedule \
+      --json createdAt,headSha,conclusion,attempt,url
+
+GitHub may start a night many hours late or drop it (a date without a line). The
+next one covers what it missed; when two are late together the second waits for
+the first, and does nothing if that passed. A red night is followed by a run
+every night until one passes, changed or not. A night with an `attempt` above 1
+was red first. A job no machine picked up is not a pass: rerun it with
+`gh run rerun <id> --failed`.
 
 Long steps run several processes at once, as many as the machine has cores,
 through .github/run-parallel.sh: the exact gates, one process a gate, the
@@ -528,22 +539,20 @@ time in a test is tighter there: test-prior-predictive.R allows 1.5 s for a
 call. To repeat a shard, `SHARD=3 SHARDS=16 Rscript
 .github/test-shard.R` against an installed package.
 
-What each ignores:
+Notes on single workflows:
 
-- check-standard, sanitizers: `docs/**`, `TODO`, `**.md`,
-  `benchmarks/**`. sanitizers also ignores `inst/NEWS.Rd`.
-- cpp-tests, all on Linux: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`,
-  `man/**`. It does NOT ignore `benchmarks/**`, which its draws job runs. Its
+- cpp-tests, all on Linux. Its
   cpp-tests job runs tests/cpp on arm64 and its cpp-leak job builds them under
   ASAN and UBSAN with the leak sanitizer on, with clang (sanitizers.yaml keeps
   detect_leaks=0 because R itself leaks). The suites that share a random stream
   run there in one process and the others in one each, so every test draws what
-  it draws in one run of them all; a suite in neither list fails the job. Its draws job installs the reference
+  it draws in one run of them all; a suite in neither list fails the job.
+- equivalence: its draws job installs the reference
   build (`--enable-reference-build`, the scalar fixed-order draw path) of the
   base commit and of the change, runs each commit's three equivalence harnesses
   on its own build (the first 2 of the 20 seeds, at full length) and compares
   the two bit for bit, on one machine (`.github/compare-draws.sh`). Two seeds,
-  where the Mac's compare on main runs 20, is the harness's choice (dec-A645),
+  where the Mac's compare runs 20, is the harness's choice (dec-A645),
   not part of the ruling: of 13 planted changes the job's compare caught 12, and
   the 13th, a tiny shift in a gamma draw's cutoff, got past 20 seeds on the Mac
   too, in the 56 scenarios run (the three slowest left out). A scenario without a
@@ -558,20 +567,13 @@ What each ignores:
   --configure-args=--enable-reference-build .` and then
   `tinytest::run_test_file()` on each. They were recorded on arm64 macOS
   and pass on Linux, arm64 and x86-64, within their tolerance; exact-gates runs
-  them on x86-64, after its cross-host compares.
-- mac: `docs/**`, `TODO`, `**.md`. No pull request starts it (next).
-- exact-gates: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`.
-  It does not ignore benchmarks/. Its gates are spread over four jobs. On main each commit is
-  its own concurrency group, so a later push no longer cancels a slice's
-  run; on other branches a newer push still supersedes an older one. Its first
-  check is the composition matrix (benchmarks/R/composition-matrix.R: every
-  claim of docs/design/feature-matrix.md attempted on the installed build,
-  seconds). Its gate loop runs on the shipped build; the two cross-host
+  them on x86-64, after its cross-host compares. Last it runs the composition
+  matrix (benchmarks/R/composition-matrix.R: every claim of
+  docs/design/feature-matrix.md attempted on the installed build, seconds).
+- exact-gates: its gates are spread over four jobs. Its gate loop runs on the shipped build; the two cross-host
   equivalence compares that follow get their own reference install, the
   tier-1 bound being tighter than the shipped draw path holds off-host.
-- lint: `docs/**`, `TODO`, `**.md`, `benchmarks/baselines/**`.
-- pkgdown: `docs/**`, `TODO`, `benchmarks/**`, but not `**.md`
-  (README is an input).
+- pkgdown: README.md is an input.
   Its concurrency group is "deploy" only for a push or dispatch on main
   or a release; any other run has its own group, so a branch run never
   cancels main's. It deploys only from main or a release.
@@ -602,58 +604,25 @@ What each ignores:
   repo's pre-1.0-0 tags (`0.8-7`, `bartcore-pre-cran-rebase`) predate
   the major-1 line and do not match either pattern.
 
-The Mac (dec-B1013). mac.yaml holds the two jobs that need one, R CMD check and
+The Mac. mac.yaml holds the two jobs that need one, R CMD check and
 the C++ tests with the snapshot files and the three `--bitwise` compares with
-the baselines benchmarks/baselines/MANIFEST calls current, all 20 seeds. They
-run on main after each merge, always (they do not ask passed-already), and
-every Sunday. Only there are found: a check failure of the Mac's own, a
-difference that Apple's compiler or math library makes, and a baseline recorded
-wrongly or from another commit. Each job waits in a line of its own: a started
-one finishes, and of those waiting behind it only the newest is kept. GitHub
-counts a job that waits for a machine as started, so one older job may still
-run before the newest. A replaced job ends as "cancelled" with the note "a
-higher priority waiting request", and its commit is tested by the newer run. A
-job no machine picked up ends as "cancelled" too, with the note "not acquired
-by Runner"; it tested nothing and is not a pass. `land-pr.mjs --watch` tells
-the two apart, and for a replaced job exits 3 and names the run to watch
-instead.
+the baselines benchmarks/baselines/MANIFEST calls current, all 20 seeds. Only
+there are found: a check failure of the Mac's own, a difference that Apple's
+compiler or math library makes, and a baseline recorded wrongly or from another
+commit. GitHub gives the repository's owner five Macs at a time; a night takes
+two.
 
-A red Mac run on main: the fault is in one of the commits since the last Mac run
+A red Mac job: the fault is in one of the commits since the last night
 that passed, which may be several merges, and main has it. Read the step first; a
 failed setup step is the runner's. In R CMD check, compare with the Linux and
 Windows checks of the same commit. In the compares, see which scenarios are named:
 if a merge since the last pass recorded their baseline again, that file is the first
 suspect; if none did, the draws moved in a way the Linux compare cannot see. Bisect
-on an arm64 Mac with the reference build and `EQUIVALENCE_SCENARIOS`. Then fix or
-revert before the next engine change lands: until then nothing else on main has its
-bits checked.
+on an arm64 Mac with the reference build and `EQUIVALENCE_SCENARIOS`. A red
+equivalence job is read the same way, but bisected on x86-64 Linux with the
+default build, which is what it tests.
 
-So a docs-only pull request or push (the TODO pointer file counts as docs)
-fires doc-freshness alone. Any `.github/` touch fires the workflows that
-do not ignore it. equivalence runs on main after a push that
-touches `src/**`, `R/**`, `inst/include/**`,
-`configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
-`equivalence-*.rds` baseline, the MANIFEST, `.github/compare-draws.sh` or its own
-file, and weekly; it waits in a line and may be replaced as a Mac job is, and a
-red run is read as one of theirs, but bisected on x86-64 Linux with the default
-build, which is what it tests, not on a Mac with the reference build. valgrind also runs its short list on a pull request to main
-whose diff touches `R/**`, `src/**`, `inst/**`, `DESCRIPTION`, `NAMESPACE`,
-`configure`, `configure.ac`, `tools/m4/**`, its file, its scripts or its
-list (a concurrency group per pull request); there it takes the short list without
-first running the job that chooses a mode. Its scheduled runs skip when none of
-those changed on main since the last scheduled run of the same mode that
-succeeded, except the first Saturday of a month. rchk also runs on a pull
-request to main whose diff touches `src/**`, `inst/include/**`, `configure`,
-`configure.ac`, `tools/m4/**` or its file (a concurrency group per pull
-request). revdep-smoke, sbc and exact-gates-weekly are schedule and dispatch
-only, and valgrind and rchk have besides those only their pull
-request: no push to main starts any of the five. A change to one of the first
-three is tried by a dispatch on its branch before it lands.
-exact-gates-weekly also runs the test files with an
-at_home() block with it on, which no other workflow does. GitHub
-binds only `schedule` to the default branch, which is
-main; a dispatch runs from any branch the file is on
-(`gh workflow run sbc.yaml --ref <branch>`).
+GitHub binds only `schedule` to the default branch, which is main.
 
 Reading a red run: "cancelled" usually means the job hit its
 `timeout-minutes` and left its running step cancelled; a step that hits its own

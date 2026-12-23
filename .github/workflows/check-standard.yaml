@@ -1,31 +1,30 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
-# R CMD check on Linux and Windows; the Mac's is mac.yaml's, on main only.
+# R CMD check on Linux and Windows; the Mac's is mac.yaml's. A pull request runs
+# the release version of R on each. nightly.yaml calls every job, which also saves
+# the dependency caches that pull requests read: they can read main's and their
+# own but not each other's.
 on:
-  push:
-    branches: [main]
-    # documentation- and benchmark-only pushes cannot change what R CMD
-    # check builds and tests (benchmarks/ and docs/ are .Rbuildignore'd)
-    paths-ignore: &ignored
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'benchmarks/**'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
-  # Weekly on main, where nothing is skipped: it meets a new R or a new version
-  # of a dependency, and it saves the dependency caches that pull requests read,
-  # which can read main's and their own but not each other's.
-  schedule:
-    - cron: '0 5 * * 0'
+    # what R CMD check cannot see is .Rbuildignore'd
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!TODO'
+      - '!**.md'
+      - '!benchmarks/**'
+      - '!tests/cpp/**'
+      - '!standalone/**'
+      - '!.github/**'
+      - '.github/workflows/check-standard.yaml'
+  workflow_call:
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run, and a scheduled run is its own too; elsewhere a newer
-# push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && github.run_id || github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: check-standard-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: R-CMD-check
@@ -37,29 +36,7 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
-  # Runs only on a push to main, and skips the other jobs when this workflow
-  # passed on this commit in its pull request. Elsewhere it is skipped itself,
-  # at no cost; a job whose `needs` was skipped is then skipped too unless its
-  # own `if` calls a status function, hence !cancelled() on the others. It also
-  # lets them run when this one fails.
-  passed-already:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    outputs:
-      passed: ${{ steps.ask.outputs.passed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: ask
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/passed-on-pull-request.sh
-
   R-CMD-check:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 45
 
@@ -68,12 +45,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,  r: 'release'}
-          - {os: ubuntu-latest,  r: 'oldrel-1'}
-          - {os: ubuntu-latest,  r: '4.2'}
+        config: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"os": "windows-latest", "r": "release"},
+          {"os": "ubuntu-latest", "r": "release"}]' || '[
+          {"os": "windows-latest", "r": "release"},
+          {"os": "ubuntu-latest", "r": "release"},
+          {"os": "ubuntu-latest", "r": "devel", "http-user-agent": "release"},
+          {"os": "ubuntu-latest", "r": "oldrel-1"},
+          {"os": "ubuntu-latest", "r": "4.2"}]') }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -176,8 +156,7 @@ jobs:
   # the win-aarch64 toolchain is experimental and Suggests must build from
   # source, so a full check would let unrelated flakiness mask the signal.
   windows-arm64-neon:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    if: github.event_name != 'pull_request'
     runs-on: windows-11-arm
     timeout-minutes: 40
 
@@ -234,7 +213,7 @@ jobs:
         # invokes tests/tinytest.R itself; no results object reaches this
         # YAML without re-running the suite), so it does not gain a
         # whole-suite floor here. That whole-suite floor already runs on
-        # every push/PR via sanitizers.yaml.
+        # every night in sanitizers.yaml.
         run: Rscript -e 'res <- tinytest::run_test_file(system.file("tinytest", "test-simd.R", package = "dbarts")); print(res); stopifnot(length(res) >= 2L, all(sapply(res, isTRUE)))'
 
   # dec-B111: an ABI change (the header's baked hash) with no minor-version
@@ -245,8 +224,6 @@ jobs:
   # reason to pay a full-history checkout five times over that matrix for
   # a check that reads one file.
   check-api-hash:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
