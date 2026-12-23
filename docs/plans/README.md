@@ -162,15 +162,6 @@ tiers takes the higher.
   or calibration gate): a plan with a blind critique; an implementer; one
   opus review that runs mutants. The same reviewer checks the fix round
   unless the fixes change engine behavior, which takes a fresh review.
-  Builder's local gates: the RNG class's battery above, the full tinytest
-  suite, sanitizers on tests/cpp, and the arm64 reproducibility snapshots.
-  The builder runs no local `R CMD check` (CI runs it on five
-  configurations, and on the Mac after the merge) and no local R-loaded
-  ASan run (sanitizers.yaml runs the whole suite instrumented). A change
-  that records a baseline again gets its bitwise compare on the builder's
-  Mac before the pull request: Linux cannot tell a wrong recording from a
-  right one. No x86 leg: the landing takes its pull request's workflows
-  (Landing, step 3).
 - Small R-only fix (no draw moves; nothing a fit object carries changes; no
   argument, return shape or message changes beyond the fix's own; about 50
   lines of package code or fewer): no review agent. The orchestrator reads
@@ -181,10 +172,8 @@ tiers takes the higher.
   review, whose reviewer also checks the fix round (from 2026-11-29 to
   2026-12-11, 15 of 35 R-surface reviewers' fix-round checks owed a
   further fix, 11 leaving out wording-only fixes; 8 of 13 over the twelve
-  landings measured on 2026-10-08); locally the test files the change touches, the snapshots, lint,
-  air, doc-freshness and the codoc checks. CI runs the full suite, check
-  and sanitizers.
-- Docs, text, workflows, records: no review; lint, air and doc-freshness.
+  landings measured on 2026-10-08).
+- Docs, text, workflows, records: no review.
 - Gate-only slices (a test harness or a CI gate, no package code) take
   the R-surface tier's review, not the engine tier's: in the measured
   twelve, the one such slice took three reviews and two fix rounds and
@@ -201,6 +190,21 @@ tiers takes the higher.
   merges once, at the end. On main each commit runs in its own
   concurrency group, so a merge does not cancel the previous one's runs.
   Engine features merge serially.
+
+## Local checks
+
+While working, run what helps. Then, once, on the commit you report, run
+`tools/local-checks.sh <library>`: the whole R suite and, when C or C++
+changed, the C++ tests (dec-B1014). The pull request opens at the builder's
+report, and the review runs beside GitHub's checks. GitHub runs everything,
+and nothing merges until it passes; a failure there goes to the builder with
+the review's findings. Nobody reruns what GitHub runs to see whether it passes.
+
+A recorded result that changes (a baseline, a snapshot) is compared on the Mac,
+on the reference build, by whoever records it: Linux cannot tell a wrong
+recording from a right one. A change of docs or records alone runs nothing
+here, but one that goes to main without a pull request runs
+`Rscript tools/check-doc-freshness.R .` first.
 
 ## Studies
 
@@ -327,14 +331,13 @@ The procedure around those edits, as practiced:
    on every R call; `~/.Renviron` overrides `R_LIBS_USER`, so the prefix
    is not optional). One writer per worktree.
 2. Review and gates by the slice's tier (Process by risk, above): for a
-   change to draws, a second reader's review, which audits the builder's
-   gate logs (below, Reviewer checklist) and runs its own mutants and
-   probes, against the slice's own library. `--preclean` on every engine commit: a stale
-   object silently fails the bitwise gates.
-3. When the feature is complete (Process by risk), rebase onto
-   `origin/main` (re-gating what the rebase touches), write the records
-   commit on the branch (a fast-forward keeps its hashes), then push the
-   branch and open its pull request into main (dec-B929). The pull
+   change to draws, a second reader's review, which runs its own mutants
+   and probes, against its own library. `--preclean` on every engine
+   commit: a stale object silently fails the bitwise gates.
+3. At the builder's report (Local checks), rebase onto `origin/main`, push
+   the branch and open its pull request into main (dec-B929). The fix round
+   and then, when the feature is complete (Process by risk), the records
+   commit (a fast-forward keeps its hashes) go to the same branch. The pull
    request's triggers and path filters start every workflow its diff owes;
    for an engine landing the cpp-leak job (tests/cpp under ASAN and UBSAN
    with the leak sanitizer), sanitizers and equivalence.yaml are among them.
@@ -358,8 +361,8 @@ The procedure around those edits, as practiced:
    pull request waits for a Mac (dec-B1013): R CMD check on the Mac and the
    compares with the recorded baselines run on main after the merge (CI,
    below). If
-   main moved meanwhile, rebase (re-gating what the rebase touches),
-   rewrite the records commit for the new hashes and push the result as a
+   main moved meanwhile, rebase, rewrite the records commit for the new
+   hashes and push the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
    land on the same pull request with `--carry-from <the pull request's
    head>`: a check whose filter ignores every file that differs keeps its
@@ -401,51 +404,26 @@ rejected call gets a fix. Then the follow-ups are planned. Landings do not
 wait for the close-out.
 
 Independent file-disjoint slices may run in parallel worktrees off one
-base, each with its own implementer and gate run; they stack by rebase in
-slice order and the batch is gated once with one merged-tree battery plus
-cross-slice probes. Hard chains stay serial.
+base, each with its own implementer; they stack by rebase in slice order,
+and the local checks and cross-slice probes run once on the top. Hard chains
+stay serial.
 
 ## Reviewer checklist
 
-The reviewer audits the builder's logs rather than rerunning them: the
-full suite, the equivalence trio, the snapshot files, and the cheap chain
-(lintr, air, rc-codoc, win-drift, doc-freshness, verify-anchors). Each log
-must name the tip's sha and the library it ran against, and each gate's
-own exit status (a pipe into `tail` masks it). The bullets below say what
-each cheap gate must show. CI's lint.yaml and doc-freshness.yaml on the
-tip are the gate for the chain. The reviewer reruns
-only the test files the change touches, their mutants and its own probes,
-and reruns a full gate only when its log is missing, from another sha, or
-doubtful. CI on the tip is the full-suite gate (dec-B769).
+The reviewer runs the test files the change touches, their mutants and its own
+probes, and no more (Local checks).
 
-The builder's local pre-push chain (the cheap chain above) and its local
-bitwise equivalence trio and snapshot files are feedback before the push,
-not landing gates; CI on the tip is the gate. A builder may skip the trio
-for a change that cannot reach the engine.
-
-- `air format --check .` tree-wide, and `lintr::lint()` on every touched R
-  file against the slice's own library (a stale library manufactures
-  `object_usage_linter` false positives). `lintr::lint_package()` whenever
-  a slice moves names, touches many R files or edits NAMESPACE; per-file
-  lintr is necessary, not sufficient. `air.toml` excludes docs/, whose
-  verbatim records must not be reformatted.
 - A `_pkgdown.yml` entry plus `pkgdown::check_pkgdown(".")` for every new
   exported Rd topic.
 - `inst/NEWS.Rd` must parse when touched: gate on a non-NULL result from
   `tools:::.build_news_db_from_package_NEWS_Rd("inst/NEWS.Rd")` and its
   entry count. `tools:::.build_news_db(".")` is a silent no-op.
-- `R CMD check --as-cran` runs in CI (check-standard, five configurations; the
-  Mac's on main, in mac), not locally. When one is run by hand, build the tarball from a clean copy
-  staged outside the tree; CRAN's core limit fires parallel's own error
+- When `R CMD check --as-cran` is run by hand, build the tarball from a clean
+  copy staged outside the tree; CRAN's core limit fires parallel's own error
   before the package's validation does.
 - A change that adds, lifts or rewords a refusal, or moves what a family
   takes, brings docs/design/feature-matrix.md and the pins of
-  benchmarks/R/composition-matrix.R up to date in the same commit, and runs
-  that script (about 5 seconds).
-- `tools/check-rc-codoc.R` (reference-class methods, which `codoc` cannot
-  see) and `tools/check-doc-freshness.R`, each gated on its OWN exit
-  status. A `Rscript ... | tail -1` chain masks a failure behind tail's
-  exit 0.
+  benchmarks/R/composition-matrix.R up to date in the same commit.
 - Build provenance before trusting a suite: the installed package's mtime
   must postdate the source it claims to test, and the build MODE must be
   the one the gate expects: `dbarts:::buildInfo()$mode` on the library
@@ -480,19 +458,16 @@ for a change that cannot reach the engine.
   column is not inert either; never use one to disable splitting.
 - A snapshot-valued test is replayed as a whole file when its draws move;
   the values depend on the file's full execution history.
-- Sanitizers, locally, before pushing any engine commit that makes new
-  numerics reachable: build tests/cpp with
+- To reproduce a finding of the cpp-leak job on the Mac, build tests/cpp with
   `OPT="-O2 -g -fsanitize=address,undefined"` and run with
   `ASAN_OPTIONS=detect_container_overflow=0` (container-overflow is a
   false positive from mixing instrumented objects with the
   uninstrumented static libraries). On macOS symbolization spawns `atos`,
   which raises the Developer Tool Access prompt; a prompt means a
   diagnostic fired, so read the count.
-- That bullet covers tests/cpp, and the cpp-leak job runs the same build
-  on Linux with the leak sanitizer on. The R-loaded path (the bridge, the
-  flat C entry file, anything only a `.Call` reaches) is sanitizers.yaml's,
-  which runs the whole suite instrumented; builders do not repeat it. To
-  reproduce one of its findings locally, the path IS reachable on macOS. SIP strips `DYLD_INSERT_LIBRARIES` from the
+- The R-loaded path (the bridge, the flat C entry file, anything only a
+  `.Call` reaches) is sanitizers.yaml's, which runs the whole suite
+  instrumented. Its findings can be reproduced on macOS too. SIP strips `DYLD_INSERT_LIBRARIES` from the
   `bin/R` shell wrapper, not from `$(R RHOME)/bin/exec/R`. Build with
   `R_MAKEVARS_USER=<file adding -fsanitize=address to CFLAGS, CXXFLAGS
   and LDFLAGS> R CMD INSTALL --preclean --no-test-load -l <lib> .` (the
@@ -636,8 +611,7 @@ revert before the next engine change lands: until then nothing else on main has 
 bits checked.
 
 So a docs-only pull request or push (the TODO pointer file counts as docs)
-fires doc-freshness alone; run the freshness guard locally and that is the
-whole gate for a records push. Any `.github/` touch fires the workflows that
+fires doc-freshness alone. Any `.github/` touch fires the workflows that
 do not ignore it. equivalence also runs on a pull request to main whose diff
 touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
