@@ -75,7 +75,7 @@ Then, last, the real data, for the default and the one arm named beforehand:
   does not reach the fit is dropped with a warning. The grouped problem's fits
   always warn, its published formula having treatment in both parts.
 - The real data come last: they are refused until the question's simulated
-  problems, all of them, were run at the full size for both arms.
+  problems, all of them, have finished at the full size for both arms.
 - A question reads the real data once. A second reading is refused unless it is
   given `force=<reason>`, which the log keeps.
 - `block=2` is the same problems on new seeds, for a new question that should
@@ -145,13 +145,14 @@ otherwise.
 `published.csv` names the problem and arm behind each number and what a
 difference was found to come from: the paper, a setting of ours, or open. The
 report gives ours beside theirs with both errors. Two errors apart is
-agreement, which 10 of the 34 readings meet (2026-12-22, 10 to 100
-repetitions). The suite is close to these papers where the table says so, and
-does not reproduce them.
+agreement, which 9 of the 34 readings meet (2026-12-22, 10 to 100
+repetitions); a tenth, the contest's length, meets it by one bad fit. The suite
+is close to these papers where the table says so, and does not reproduce them.
 
 | Published | Ours | Reading |
 |---|---|---|
-| 2016 contest: coverage .81 and .82, length .040, error of individual effects .36 | .83 (.04), .74 (.05), .041 (.004), .35 (.02) | Agrees. The contest's BART saw factors as indicators, and its effects are scored against y1 - y0, in sds of y. One set carries the length: .037 without it |
+| 2016 contest: coverage .81 and .82, length .040, error of individual effects .36 | .83 (.04), .74 (.05), .041 (.004), .35 (.02) | Agrees, but for the length. The contest's BART saw factors as indicators, and its effects are scored against y1 - y0, in sds of y |
+| The same: length | .0366 (.0015) without set 76 | Open: 2.3 errors short. Set 76 has .352, where the contest's own BART has .045: a chain that did not mix (R-hat 2.12, 1.3 effective draws). It stays in the table as run. None of the 77 chains mixed, one short chain a set as in the contest (R-hat 1.4 to 2.1). This report does not print R-hat; the columns `rhat` and `essBulk` of `results/published.csv.gz` have it |
 | He and Hahn 2023, Table 4: RMSE 1.27 and 2.08 | 1.24 (.01), 2.04 (.03) | Agrees |
 | The same: coverage .74 and .73 | .92, .92 | Open. Their number of trees is not printed; 35 to 50 bring the coverage and not the RMSE |
 | Chipman 2010, Table 4: RMSE .89, .94 | 1.73, 1.80 at new rows; .87, .92 at the training rows | The paper's gap: the text says new rows. On 20 sets the `BART` package has 1.77 there, and random forests 2.90 where the table has 1.25 |
@@ -159,7 +160,8 @@ does not reproduce them.
 
 Hahn's design prints no noise sd. The suite takes sd(E[y])/3 from the authors'
 later code (stochtree), not from the paper; in 50 sets of each of the eight
-designs, interval lengths then came within a fifth of the paper's. At 250 rows
+designs, the average effect's interval lengths then came within a fifth of the
+paper's; the individual effects' ran up to 26 percent short. At 250 rows
 this is a problem with a known truth and not a published check: its average
 effect does not reproduce, .47 (.04) for .84. At that noise, 40 sets each of the
 `BART` package, another offset, another coding and a shorter chain gave .45 to

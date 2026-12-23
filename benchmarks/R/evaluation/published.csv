@@ -91,5 +91,5 @@ index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",open: their nu
 index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
 acic,contest,ate.cover,one,sd,0.81,7700,"Hahn 2020, Table 4",agrees
 acic,contest,ate.coverTails,one,sd,0.82,7700,"Dorie 2019, section 6",agrees
-acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",agrees: .037 without its longest
+acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",open: set 76 carries it (R-hat 2.12); .0366 (.0015) without it
 acic,contest,ite.rmseOutcomes,mean,sd,0.36,7700,"Hahn 2020, Table 4",agrees

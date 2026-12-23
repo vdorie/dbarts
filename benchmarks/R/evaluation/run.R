@@ -326,8 +326,9 @@ readLog <- function() utils::read.csv(logPath(), colClasses = "character")
 # Whether a run may start. A question reads the real data once: a second entry
 # with real data is refused unless it repeats the first exactly, which resumes
 # it, or a reason is given, which the log keeps. The one reading compares the
-# default with one named arm, and comes after the question's simulated problems.
-checkLog <- function(log, entry) {
+# default with one named arm, and comes after the question's simulated problems,
+# whose rows are all in the `stored` table by then.
+checkLog <- function(log, entry, stored) {
   same <- function(rows, fields) {
     Reduce(`&`, lapply(fields, function(f) rows[[f]] == entry[[f]]))
   }
@@ -352,16 +353,27 @@ checkLog <- function(log, entry) {
     }
     whole <- data.frame(question = entry$question, size = "full", real = "no")
     whole <- merge(log, cbind(whole, problems = "all", reps = "all"))
-    if (!all(named %in% unlist(strsplit(whole$arms, " ")))) {
-      stop("the real data come last: run both arms on all simulated problems")
+    finished <- function(block) {
+      ran <- unlist(strsplit(whole$arms[whole$block == block], " "))
+      if (!all(named %in% ran)) {
+        return(FALSE)
+      }
+      block <- as.integer(block)
+      jobs <- jobsOf("full", named, names(problems), NULL, block, FALSE)
+      all(keyOf(jobs) %in% keyOf(stored))
+    }
+    if (!any(vapply(unique(whole$block), finished, NA))) {
+      stop(
+        "the real data come last: finish both arms on the simulated problems"
+      )
     }
   }
   "new"
 }
 
-# A question's precision is the one of its first run. A run that names none
-# takes it over, so that an arm added later keeps it; one that names another is
-# refused, unless a reason is given, which the log keeps.
+# A question's precision is the one of its first run, or the one last forced. A
+# run that names none takes it over, so that an arm added later keeps it; one
+# that names another is refused, unless a reason is given, which the log keeps.
 withPrecision <- function(log, entry) {
   earlier <- log[log$question == entry$question & log$size == entry$size, ]
   if (nrow(earlier) == 0L) {
@@ -464,10 +476,10 @@ runAction <- function(option) {
   )
   log <- readLog()
   entry <- withPrecision(log, entry)
-  if (checkLog(log, entry) == "new") {
+  stored <- readResults(size)
+  if (checkLog(log, entry, stored) == "new") {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
-  stored <- readResults(size)
   done <- keyOf(jobs) %in%
     keyOf(stored) |
     file.exists(mapply(fitPath, size, jobs$problem, jobs$arm, jobs$rep))

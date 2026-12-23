@@ -237,29 +237,43 @@ entry <- data.frame(
   force = "",
   commit = "a"
 )
-refused(checkLog(log, entry), "the real data come last")
+both <- c("default", "trees200")
+stored <- jobsOf("full", both, names(problems), NULL, 1L, FALSE)
+refused(checkLog(log, entry, stored), "the real data come last")
 simulated <- entry
 simulated[c("arms", "real")] <- c("default again", "no")
 log <- rbind(log, simulated)
-simulated[c("arms", "problems")] <- c("trees200", "friedman")
-refused(checkLog(rbind(log, simulated), entry), "the real data come last")
-simulated$problems <- "all"
+# a run of the arm on part of the problems is not enough
+simulated$arms <- "trees200"
+for (part in list(
+  c("problems", "friedman"),
+  c("reps", "1:5"),
+  c("size", "quick")
+)) {
+  partial <- simulated
+  partial[[part[1L]]] <- part[2L]
+  late <- rbind(log, partial)
+  refused(checkLog(late, entry, stored), "the real data come last")
+}
+# nor is one that did not finish
 log <- rbind(log, simulated)
-holds(checkLog(log, entry) == "new")
+refused(checkLog(log, entry, stored[-1L, ]), "the real data come last")
+refused(checkLog(log, entry, NULL), "the real data come last")
+holds(checkLog(log, entry, stored) == "new")
 log <- rbind(log, entry)
 again <- entry
 again$commit <- "b"
-holds(checkLog(log, again) == "resume")
+holds(checkLog(log, again, stored) == "resume")
 again$arms <- "default trees100"
-refused(checkLog(log, again), "second reading needs force")
+refused(checkLog(log, again, stored), "second reading needs force")
 again$force <- "the first read the wrong library"
-holds(checkLog(log, again) == "new")
+holds(checkLog(log, again, stored) == "new")
 entry$question <- "another"
-refused(checkLog(log, entry), "the real data come last")
+refused(checkLog(log, entry, stored), "the real data come last")
 entry$arms <- "default trees100 trees200"
-refused(checkLog(log, entry), "one named arm")
+refused(checkLog(log, entry, stored), "one named arm")
 entry$real <- "no"
-holds(checkLog(log, entry) == "new")
+holds(checkLog(log, entry, stored) == "new")
 
 # a question keeps the precision of its first run through a later run that
 # names none, which is the one the report reads
@@ -273,6 +287,11 @@ log <- rbind(log, later)
 later$ratio <- "0.05"
 refused(withPrecision(log, later), "was run with ratio=0.02")
 later$force <- "the plan had a slip"
+later <- withPrecision(log, later)
+holds(later$ratio == "0.05")
+# a forced one then holds
+log <- rbind(log, later)
+later[c("ratio", "force")] <- ""
 holds(withPrecision(log, later)$ratio == "0.05")
 entry[c("question", "ratio")] <- c("q", "0.02")
 refused(withPrecision(log, entry), "was run with no ratio")
@@ -578,6 +597,10 @@ other$build[other$arm == "tiny"] <- "two"
 warned <- "WARNING: different builds of dbarts .*default one, tiny two"
 holds(grepl(warned, printed(problemReport(other, "effects", none))))
 holds(!grepl("WARNING", text))
+callers <- both
+callers$caller <- ifelse(callers$arm == "tiny", "four", "three")
+text <- printed(problemReport(callers, "effects", none))
+holds(grepl("called through are compared: default three, tiny four", text))
 arms$tiny$library <- "elsewhere"
 holds(!grepl("WARNING", printed(problemReport(other, "effects", none))))
 arms$tiny$library <- NULL
@@ -605,11 +628,11 @@ holds(grepl(warned, printed(suiteReport(real, "full", 0.02, 0.04))))
 # a question's report reads the precision its first run stated
 log <- readLog()[0L, ]
 entry[c("question", "size", "ratio", "coverage")] <- c("q", "quick", "9", "9")
-log <- rbind(log, entry)
-entry[c("ratio", "coverage")] <- ""
-log <- rbind(log, withPrecision(log, entry))
-readLog <- function() log
+logPath <- function() file.path(made, "log.csv")
+utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
 option <- function(...) optionsOf(c("size=quick", "question=q", ...))
+invisible(printed(runAction(option("arms=tiny", "problems=made"))))
+holds(identical(readLog()$ratio, c("9", "9")))
 text <- printed(reportAction(option("arms=tiny,tinySame", "problems=made")))
 holds(grepl("Precision stated: ratio 9, coverage 9", text))
 holds(grepl("made (known)", text, fixed = TRUE))
@@ -624,12 +647,12 @@ made <- data.frame(
   sdY = 5,
   ate.cover = rep(c(1, 1, 1, 0), 5L),
   ate.coverTails = rep(c(1, 1, 1, 0), 5L),
-  ate.length = 0.2,
-  ite.rmse = 1
+  ate.length = rep(c(0.15, 0.25), 10L),
+  ite.rmseOutcomes = 1
 )
 lines <- utils::capture.output(publishedReport(made))
 holds(sum(grepl("0.75 (0.091)", lines, fixed = TRUE)) == 2L)
-holds(sum(grepl(" 0.04 (NA)", lines, fixed = TRUE)) == 1L)
-holds(any(grepl("^2 of 4 within two errors$", lines)))
+holds(sum(grepl(" 0.04 (0.0023)", lines, fixed = TRUE)) == 1L)
+holds(any(grepl("^2 of 4 agree; 3 are within two errors$", lines)))
 
 cat(checks, "checks passed\n")

@@ -417,12 +417,13 @@ suiteReport <- function(results, size, ratio, coverage) {
 # errors apart is agreement. A paper that prints no error is given ours at its
 # own repetitions, or the binomial one for a coverage of one effect; ours for
 # that is from Wilson's interval. `verdict` is what a difference was found to
-# come from. The papers' effects are in units
+# come from, and may say that a reading within two errors is no agreement. The papers' effects are in units
 # of the outcome, so nothing is standardized but where the table says "sd".
 publishedReport <- function(results) {
   published <- utils::read.csv(file.path(harnessDir(), "published.csv"))
   lines <- list()
   within <- logical()
+  agrees <- logical()
   for (i in seq_len(nrow(published))) {
     p <- published[i, ]
     s <- results[results$problem == p$problem & results$arm == p$arm, ]
@@ -456,6 +457,7 @@ publishedReport <- function(results) {
     }
     z <- (own[["estimate"]] - p$value) / sqrt(own[["error"]]^2 + theirs^2)
     within <- c(within, abs(z) <= 2)
+    agrees <- c(agrees, abs(z) <= 2 && startsWith(p$verdict, "agrees"))
     lines[[length(lines) + 1L]] <- c(
       p$problem,
       p$arm,
@@ -475,5 +477,12 @@ publishedReport <- function(results) {
       c("source", "verdict")
     )
   )
-  cat(sum(within, na.rm = TRUE), "of", length(within), "within two errors\n")
+  cat(
+    sum(agrees, na.rm = TRUE),
+    "of",
+    length(agrees),
+    "agree;",
+    sum(within, na.rm = TRUE),
+    "are within two errors\n"
+  )
 }
