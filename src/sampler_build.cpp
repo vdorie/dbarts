@@ -269,15 +269,12 @@ const char* refusedAmplitudeFamilyReason(bartcore::ResponseFamily family) {
 /// successes are then held to.
 void refuseBadTrials(const double* trials, size_t numObservations,
                      const char* caller) {
-  for (size_t i = 0; i < numObservations; ++i) {
+  for (size_t i = 0; i < numObservations; ++i)
     if (!(trials[i] >= 0.0) || !std::isfinite(trials[i]) ||
         trials[i] != std::floor(trials[i]))
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: trials must be non-negative whole numbers", caller);
-    if (trials[i] > bartcore::maximumCount)
-      refuseCountOverCap(caller, "logistic", "the trials",
-                         "each trial is a Polya-Gamma draw per sweep");
-  }
+  refuseTrialsOverCap(caller, trials, numObservations);
 }
 
 /// The node scale of a family where none is stated, mirroring
@@ -309,9 +306,8 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   std::memcpy(&givenSize, given, sizeof givenSize);
   if (givenSize == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s, "
-           "or %s_init(&s, sizeof s))", caller, name, type, type, initializer,
-           type);
+           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s)",
+           caller, name, type, type, initializer);
   if (givenSize < firstSize)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: structSize %lu is smaller than any %s", caller,
@@ -467,10 +463,7 @@ void SamplerBuild::readWeights() {
              "at 0 and 1, mark rows in and out", caller_, spec_.family);
     enforceBinaryWeightPolicy(family_, weights_, numObservations_, caller_);
   }
-  // rows taken of a larger data set keep weights of 1, which that whole data
-  // set's weights decided on
-  if (extension_.store == nullptr &&
-      (isMultinomial() || dropsUnitWeights(family_)) &&
+  if ((isMultinomial() || dropsUnitWeights(family_)) &&
       allOnes(weights_, numObservations_))
     weights_ = nullptr;
 }

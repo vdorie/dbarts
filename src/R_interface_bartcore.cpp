@@ -3385,11 +3385,8 @@ void readBinomialCounts(const int* counts, size_t n,
   for (size_t i = 0; i < n; ++i) {
     successes[i] = static_cast<double>(counts[i]);
     trials[i] = successes[i] + static_cast<double>(counts[n + i]);
-    if (trials[i] > bartcore::maximumCount)
-      bartcore_bridge::refuseCountOverCap(
-        caller, "logistic", "the trials",
-        "each trial is a Polya-Gamma draw per sweep");
   }
+  bartcore_bridge::refuseTrialsOverCap(caller, trials.data(), n);
 }
 
 // Under logistic, a data object carrying a counts slot holds a binomial
@@ -3452,8 +3449,7 @@ bartcore::ResponseFamily parseSamplerSpecification(
   // value, so sigma enters as sqrt(value) and is never drawn
   if (!model.responseIsBinary && model.sigmaIsFixed)
     data.sigmaEstimate = std::sqrt(model.fixedSigmaSq);
-  // ahead of the build, for the summary and for a fold, whose rows are some of
-  // the data's and whose weights of 1 stay where the whole data's are not all 1
+  // ahead of the build, for the summary
   if (dropsUnitWeights(family)) dropUnitWeights(data);
   // Student-t continuous errors: a finite resid.df selects the scale-mixture
   // error distribution - a positive value fixes the degrees of freedom, 0

@@ -1117,7 +1117,7 @@ void testSizedRead() {
                "sized read: a larger struct asking for something is refused");
   checkRefused([&] { read(older, asks, 0); }, DBARTS_INVALID_ARGUMENT,
                "e: given.structSize is 0 - set it to sizeof(thing) (e.g. thing "
-               "s = THING_INIT, or thing_init(&s, sizeof s))",
+               "s = THING_INIT)",
                "sized read: a size no one set");
   checkRefused([&] { read(older, asks, sizeof(First) - 8); },
                DBARTS_INVALID_ARGUMENT,

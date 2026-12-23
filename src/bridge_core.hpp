@@ -590,6 +590,10 @@ void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, std::size_t numObservations,
                                  double shape, bool drawsShape);
 
+/// Errors where a binomial row has more than bartcore::maximumCount trials.
+void refuseTrialsOverCap(const char* caller, const double* trials,
+                         std::size_t numObservations);
+
 /// Errors where a binomial row of weight w > 1 would draw more than
 /// bartcore::maximumCount Polya-Gamma units per sweep, w times its trials;
 /// at w = 1 the trials' own cap stands. Null weights or trials are a no-op.

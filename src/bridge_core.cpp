@@ -233,6 +233,14 @@ void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                          "sweep");
 }
 
+void refuseTrialsOverCap(const char* caller, const double* trials,
+                         size_t numObservations) {
+  for (size_t i = 0; i < numObservations; ++i)
+    if (trials[i] > bartcore::maximumCount)
+      refuseCountOverCap(caller, "logistic", "the trials",
+                         "each trial is a Polya-Gamma draw per sweep");
+}
+
 void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
                                  const double* trials,
                                  size_t numObservations) {

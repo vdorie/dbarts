@@ -1188,8 +1188,10 @@ calls 73 and 75, and hand-written slots S2b refuses are call 80. New words reach
 `dbarts_lastErrorMessage`, each prefixed with the entry's name (R7):
 
 - `spec is NULL`; `spec.structSize is 0 - set it to sizeof(dbarts_sampler_spec) (e.g. dbarts_sampler_spec s =
-  DBARTS_SAMPLER_SPEC_INIT, or dbarts_sampler_spec_init(&s, sizeof s))`; `structSize %zu is smaller than any dbarts_sampler_spec`;
-- `the response is NULL`; `the response must be finite`; then the support rule's existing words, family by family;
+  DBARTS_SAMPLER_SPEC_INIT)`, to which S3 adds `, or dbarts_sampler_spec_init(&s, sizeof s)` with the function;
+  `structSize %zu is smaller than any dbarts_sampler_spec`;
+- `the response is NULL`; the support rule's existing words, family by family; then, where no family's rule speaks,
+  `the response must be finite`;
 - `family 0 (AUTO) is not a family; state a dbarts_family from GAUSSIAN to STUDENT` (INVALID_ARGUMENT); `this build creates no
   multinomial sampler from C` and `family %d is not one this build creates` (UNSUPPORTED, for 8 and every value past it);
 - `spec is larger than this build knows and byte %zu past its end is not zero` (UNSUPPORTED);
@@ -1649,8 +1651,8 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     `gnu_printf` attribute under MinGW, one change that lets S3's messages keep `%zu`, at the price of a second macro for
     one compiler and two spellings in the bridge. S3's messages take the cast too.
 80. (S2b) The build refuses every value the engine could not run: what the R parse refuses first (its words stand, the
-    build's reach a C caller) and six that only a hand-written slot brings from R, each taken by main: a response or
-    offset that is not finite, `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, a missing test value in a
+    build's reach a C caller) and six that only a hand-written slot brings from R, each taken by main: an offset
+    or a gaussian or aft response that is not finite (the other families' keeps its family's words), `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, a missing test value in a
     column that had none in training, and a `sparseDensityThreshold` above 1 (main ran it as 1). R's parse does not
     catch the last, though it states the bound: `assertDoubleConstraint` in src/rc/bounds.c holds RC_LEQ on a double
     only where the bound is infinite, a fault older than this slice. A control with a slot set by hand reaches the
