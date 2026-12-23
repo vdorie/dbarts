@@ -122,6 +122,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "pgfreed")) runPgfreedTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgrows")) runPgrowsTests();
+  // its own rngs; draws nothing from rngState
+  if (suiteSelected(filter, "pgunit")) runPgunitTests();
   if (slowSuiteSelected(filter, "slow-pgsmall")) runPgfreedSmallShapeTests();
   if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
   if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();

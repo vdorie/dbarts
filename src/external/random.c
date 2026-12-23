@@ -597,7 +597,8 @@ static double simulateTruncatedInverseGaussian(ext_rng* generator, double z) {
         break;
     }
   } else {
-    // standard Michael-Schucany-Haas draws until one lands below t
+    // standard Michael-Schucany-Haas draws until one lands in (0, t]; a normal
+    // of +Inf, from two uniforms next to 1, gives NaN and is drawn again
     double mean = 1.0 / z;
     do {
       double y = ext_rng_simulateStandardNormal(generator);
@@ -608,7 +609,7 @@ static double simulateTruncatedInverseGaussian(ext_rng* generator, double z) {
       if (ext_rng_simulateContinuousUniform(generator) >
           mean / (mean + result))
         result = mean * mean / result;
-    } while (result > t);
+    } while (!(result > 0.0 && result <= t));
   }
   return result;
 }

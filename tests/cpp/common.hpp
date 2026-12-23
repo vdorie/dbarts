@@ -617,6 +617,8 @@ void runPgstepTests();
 void runPgfreedTests();
 // The per-row draw and the loops that call it; own rngs.
 void runPgrowsTests();
+// The Polya-Gamma unit draw against a written-out reference; own rngs.
+void runPgunitTests();
 // Its slow arms, run only when named: small shapes' cold starts, the capped K
 // and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();
