@@ -5564,6 +5564,15 @@ Calls that change what a user gets:
 10. [Coordinator, on the review] The rows of a one-column data frame of an offset without the treatment, chosen by the treatment, stop where main fit them right: `unlist(data.frame(a = o)[z >= 0, ])`, `subset(data.frame(a = o), z < 2)[rows, ]`, `transform(...)[rows, ]`. They are plain vectors, as `o[z >= 0]` is, which stops on main.
 Record: bartCause R/offset.R, R/bcf.R and their help, inst/tinytest; board bartc-offset-rule-design for the forms still silent. Marked: agent's call, not yet read by the maintainer. [dec-A656]
 
+**The row tests' small calls: where they sit, and how the block loop ends**
+Builds S2 of the engine plan under its calls C4, C5 and C12 (dec-A630). No draw moves and no user sees a difference. Calls 4 and 5 come with the removal of the C kernels, which waits for the x86 timing.
+1. [Agent] `withRowTest` is a member of the tree, which holds the store and the pooled masks, and refuses to compile a test that the list of tests does not hold. The alternative, the plan's free function, would take both as arguments at each call.
+2. [Agent] The block loop ends by splitting the last rows between its two ends and noting them as it does a full block, so the plain loop is left with at most one block's misplaced rows. The alternative, going over to the plain loop once fewer than two blocks remain, gives up the gain on most nodes, which are small.
+3. [Agent] The block width is a template argument with 64 as the engine's value, so the test can also run a width of 8, which meets the ends of a block far more often. The alternative was a constant. The width is still to be timed on x86 (C4).
+4. [Agent] The kernel benchmark of sparse layouts keeps its dense column as a plain loop of its own, since the C kernel it called goes; the alternative was deleting the comparison. The u8 width benchmark goes with the partition cells, there being no kernel left to compare.
+5. [Agent] test-simd.R drops its two fits with no offset, whose one remaining kernel chosen by instruction set, a constant fill, the other two take as well, and its floors in the workflows become 6. The alternative was keeping them at twice the time for no added check.
+Record: docs/plans/engine-abstractions.md; src/bartcore/rowtest.hpp; tests/cpp/test_rowtest.cpp; scratch/one-row-test/. Marked: blank. See also: [dec-B987], [dec-A630], [dec-A655]. [dec-A658]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
