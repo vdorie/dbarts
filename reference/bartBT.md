@@ -754,19 +754,20 @@ family(object, ...)
   samples (see `type` above), unsummarized. When given, the result is
   instead a matrix with one row per observation and columns `est` (the
   posterior mean), `ci.lower`, and `ci.upper` giving a symmetric
-  credible band at that level, pooled over all samples and chains. The
-  kind of interval follows `type`: `"ev"` yields a credible interval for
-  the conditional mean (a probability for binary responses), `"ppd"` a
-  prediction interval that additionally carries the residual noise (and
-  so is wider), and `"bart"` a credible interval on the latent scale. A
-  row with no draws, a weight-0 row of a posterior predictive draw (see
-  `weights`), has `NA` in all three columns. For
-  `fitted(type = "forest")` it returns the rows-by-forests-by-3 array of
-  `est`, `ci.lower` and `ci.upper`, as for a multinomial fit;
-  `predict(type = "forest")` refuses it by name, since that arm reports
-  each forest's own total before any basis. It is also refused on
-  `residuals`, where it would band a constant minus an increasing triple
-  and so mislabel two of its three columns; take
+  credible band at that level, pooled over all samples and chains; at
+  new rows that takes the fit's saved trees, and without them it is an
+  error. The kind of interval follows `type`: `"ev"` yields a credible
+  interval for the conditional mean (a probability for binary
+  responses), `"ppd"` a prediction interval that additionally carries
+  the residual noise (and so is wider), and `"bart"` a credible interval
+  on the latent scale. A row with no draws, a weight-0 row of a
+  posterior predictive draw (see `weights`), has `NA` in all three
+  columns. For `fitted(type = "forest")` it returns the
+  rows-by-forests-by-3 array of `est`, `ci.lower` and `ci.upper`, as for
+  a multinomial fit; `predict(type = "forest")` refuses it by name,
+  since that arm reports each forest's own total before any basis. It is
+  also refused on `residuals`, where it would band a constant minus an
+  increasing triple and so mislabel two of its three columns; take
   `y - fitted(object, ci.level = )` instead, where the reversal is
   visible at the call site.
 
@@ -1505,7 +1506,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.154757
+#> total seconds in loop: 0.131801
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 3 3 2 2 2 2 2 4 2 3 3 3 1 2 1 2 3 

@@ -125,8 +125,9 @@ bart's four own-class fits (&quot;bartMultinomial&quot;,
     observations are used, always: a <code>test</code> set that rode the fit call
     never changes what the call with no <code>newdata</code> returns, and
     <code>sample = "test"</code> is how to get its subjects. An AFT fit reads the
-    training subjects from its stored draws; a hazard <code>object</code> must have
-    been fit with <code>keepTrees = TRUE</code> to give them.</p></dd>
+    training subjects from its stored draws; for those of <code>newdata</code> it
+    must have been fit with <code>keepTrees = TRUE</code>. A hazard <code>object</code>
+    must have been fit with <code>keepTrees = TRUE</code> for either.</p></dd>
 
   <dt id="arg-offset">offset<a class="anchor" aria-label="anchor" href="#arg-offset"></a></dt>
 <dd><p>The offset at the subjects of <code>newdata</code>, as <code><a href="bartBT.html">predict</a></code>

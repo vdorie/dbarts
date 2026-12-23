@@ -71,8 +71,9 @@ survivalProbabilities(object, ...)
   observations are used, always: a `test` set that rode the fit call
   never changes what the call with no `newdata` returns, and
   `sample = "test"` is how to get its subjects. An AFT fit reads the
-  training subjects from its stored draws; a hazard `object` must have
-  been fit with `keepTrees = TRUE` to give them.
+  training subjects from its stored draws; for those of `newdata` it
+  must have been fit with `keepTrees = TRUE`. A hazard `object` must
+  have been fit with `keepTrees = TRUE` for either.
 
 - offset:
 

@@ -119,7 +119,7 @@ observations, the number of trees, and the number of chains, and
 everything else is a rounding error beside them. The predictor store
 costs 2 bytes per cell once, whatever the chain count, because every
 chain reads the same store. A test set costs its own store, 2 bytes per
-test cell, plus 16 bytes per test row per chain.
+test cell, plus 8 bytes per test row per chain.
 
 Worked examples, for the sampler alone (the engine and its predictor
 store, not the returned draws):

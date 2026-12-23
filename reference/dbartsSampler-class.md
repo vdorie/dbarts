@@ -2705,12 +2705,9 @@ probabilities instead: an n.test x K x n.samples (x n.chains) array, the
 K axis inserted between the rows and the samples. Unlike the
 single-forest case, this samples axis is never dropped: it is sized `1`
 rather than omitted when there are no saved trees to replay. A
-heteroscedastic (variance forest) single-forest sampler with saved trees
-to replay returns not a bare array but a named list
-`list(mean = ..., variance = ...)`, both members the single-forest shape
-above; without saved trees there is nothing for the variance forest to
-replay, so the bare mean array returns alone, exactly as a
-non-heteroscedastic sampler's would.
+heteroscedastic (variance forest) single-forest sampler returns not a
+bare array but a named list `list(mean = ..., variance = ...)`, both
+members the single-forest shape above, with or without saved trees.
 
 For `getTrees`, a `data.frame` with one row per tree node in
 depth-first, left-hand-side pre-order, with columns `forest` (indexed
