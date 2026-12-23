@@ -66,8 +66,9 @@ survivalProbabilities(object, ...)
     observations are used, always: a \code{test} set that rode the fit call
     never changes what the call with no \code{newdata} returns, and
     \code{sample = "test"} is how to get its subjects. An AFT fit reads the
-    training subjects from its stored draws; a hazard \code{object} must have
-    been fit with \code{keepTrees = TRUE} to give them.
+    training subjects from its stored draws; for those of \code{newdata} it
+    must have been fit with \code{keepTrees = TRUE}. A hazard \code{object}
+    must have been fit with \code{keepTrees = TRUE} for either.
   }
   \item{offset}{
     The offset at the subjects of \code{newdata}, as \code{\link[=predict.bart]{predict}}

@@ -728,8 +728,8 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
   one-thread-mechanism's site. **Hours:** 14 to 20 (the flat tests, function leaves and threads).
 - **As built (dec-A663).** Where the text above and this differ, this holds.
   - Live trees: [`Tree::routeRows`](../../src/bartcore/tree.hpp) over a `CodeBlock`, called by
-    [`addTreeTestFits`](../../src/bartcore/chain.hpp) at the six mean sites and by `refreshVarianceTestFits`. Every
-    site adds into the forest's test total, so `currTestFits` is gone here and not in S4b.
+    [`addTreeTestFits`](../../src/bartcore/chain.hpp) for the mean forests and by `refreshVarianceTestFits`. Each
+    tree adds into the forest's test total, so `currTestFits` is gone here and not in S4b.
   - Kept and live trees over new rows: [`forEachTree`](../../src/bartcore/chain.hpp) hands over a
     [`FlatTree`](../../src/bartcore/tree.hpp), live trees flattened as before, and `replayConstantLeaves`,
     `replayLinearLeaves` or `replayFunctionLeaves` routes it; `getTrees(newdata)` counts its rows by the same routing.
@@ -737,6 +737,10 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
     tests of a set of categories, not one, as the live trees have two.
   - Sampler has one [`predictColumns`](../../src/bartcore/sampler.hpp) over what is asked, for `predict` and the two
     facets, which stay as what says that a sampler has forest fits or variances.
+  - A prior draw forms no test fits: the next sweep that reports them forms them again, and no call reads them in
+    between. So that gate and its mutant are void, and the sweep is the one caller of `addTreeTestFits`.
+  - A training split at a column complete in training takes the shorter cut test. The test rows always take the one
+    that places a missing row.
 
 ### S4b. The test-row leaf map (D2), and the off-sweep sites
 
@@ -755,7 +759,7 @@ A landing of its own (E2) on S4, and before S7b (C38).
   additions (products, for the variance forest) in today's order and the fits are bitwise today's. The gather runs
   once, after the forest's last tree and before anything that moves leaf values between forests (the multinomial
   centering leaves the test totals alone, and must still); a gp leaf's runs in each tree's own step (C29). The prior
-  draw's test fits come the same way.
+  draw forms no test fits.
 - **Rebuilt through S4.** A marked tree's map is rebuilt by S4's `routeRows` with a combiner, `RecordLeaf{map}`,
   that writes the leaf of each row it is handed; S4b writes no routing loop. Threaded as S4 routes (each worker's
   range of test rows, then the gather by the same ranges), so maps and fits are byte-identical at any thread count.

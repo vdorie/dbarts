@@ -247,7 +247,7 @@ one re-record; OPT-IN only). The primary target.
 
 - fp32 SCRATCH/FITS BUNDLE (same opt-in flag, same SBC gate as treeY,
   gaussian/continuous path only): Forest::totalFits ([`Forest::totalFits`](../../src/bartcore/combiner.hpp), n),
-  test-fit accumulators totalTestFits/currTestFits (nTest), the
+  test-fit accumulator totalTestFits (nTest), the
   non-constant-leaf treeFits slab (n*trees, dense-leaf models only), the
   variance-forest arrays for HBART (factorByTree n*treesVar,
   combinedVariance/meanResidual/divisor/treeResidual n each,
