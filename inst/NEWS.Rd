@@ -1196,13 +1196,21 @@
             declares no R type and no longer defines \code{USE_FC_LEN_T} or
             includes \code{Rversion.h}; a consumer that needs them includes
             them itself.
-      \item The header creates no sampler: build it in R
+      \item A sampler of one forest with constant leaves can be made in C,
+            by \code{dbarts_sampler_create} from a
+            \code{dbarts_sampler_spec}. For any other, build it in R
             (\code{\link{dbarts}} or \code{\link{dbartsSpec}}) and read its
             handle out of the object's external pointer with
-            \code{R_ExternalPtrAddr}. The C entries run the sampler into a
+            \code{R_ExternalPtrAddr}. Every function that takes a sampler
+            returns a status, and none raises an R error:
+            \code{dbarts_lastErrorMessage} gives the reason for a failure,
+            and \code{DBARTS_R_CHECK} raises it in R.
+            \code{dbarts_sampler_getInfo} reports a sampler's sizes and
+            family in one struct. The C entries run the sampler into a
             caller-owned \code{dbarts_results} (initialize it with
             \code{DBARTS_RESULTS_INIT}), swap its response, offset and
-            residual scale (copying them), read its latents, predict, store
+            residual scale (copying them), read its latents and residual
+            standard deviations, predict, store
             and print trees, and register a per-draw callback, which names
             the draw's values it reads so that no other is computed, and a
             per-sweep hook, which sets each chain's offset and residual

@@ -107,7 +107,7 @@ Code (read):
   [`warnOnSlowCount`](../../R/bartcore.R) once per run() call, merged by
   [`runWithBurnIn`](../../R/bart.R) and [`bart2Negbin`](../../R/bart.R) so one fit warns once, and warned once per
   holder on the flat route ([`slowCountWarned`](../../src/bridge_core.hpp),
-  [`raiseSlowCountWarning`](../../src/C_interface.cpp)).
+  now [`warnAfterRun`](../../src/host_r.cpp)).
 - Test predictions: runSweeps passes `record` as sampleParametersAndSetFits's `updateTestFits` and zeroes and sums
   `totalTestFits` whenever `record` holds and test rows exist; the variance forest's test twin,
   [`refreshVarianceTestFits`](../../src/bartcore/chain.hpp), runs on the same condition. Only the copy in

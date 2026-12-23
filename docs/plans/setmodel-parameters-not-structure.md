@@ -126,7 +126,7 @@ Run on e2f37f6d (shipped build, arm64 macOS; library scratch/libs/smp-plan, prob
   `run()$k` 1.63 1.68 1.56 ..., the copy draws too; from `chi()` to a fixed 3, `NULL` on both; created fixed,
   `NULL`. 0.9-34 gives the same: draws after fixed to drawn, `NULL` after drawn to fixed. The pin covers
   `$setLeafPrior` only (["sampler$setLeafPrior(normal(k = 3))"](../../inst/tinytest/test-run-k-after-setleafprior.R));
-  `$setModel` is unpinned. The flat C API's [`dbarts_sampler_kIsSampled`](../../src/C_interface.cpp) reports the
+  `$setModel` is unpinned. The flat C API's `dbarts_sampler_kIsSampled` (retired: [`dbarts_sampler_kIsSampled`](../../src/C_interface.cpp)) reports the
   creation option, and the API has no prior setter, so stan4bart, which reads it once at creation, cannot see a
   switch.
 - Defect 2, a zero split probability: present. `setModel` with `split.probs` of `c(0, 0.5, 0.5)` after 50 sweeps

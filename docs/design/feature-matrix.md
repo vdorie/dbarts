@@ -122,9 +122,10 @@ the softmax map setting its leaf scale ([`setLeafPriorOnForests`](../../R/fittin
 ## 2. Reach
 
 `xbart()` and the flat C API, cited by the token or by the refusal/absence. The flat column
-reads DRIVABILITY rather than construction: `dbarts.h` declares no creation entry, so every
-sampler named here is built in R and the handle a flat entry takes is the address in that
-object's external pointer.
+reads DRIVABILITY rather than construction: each sampler named here is built in R, and the handle a
+flat entry takes is the address in that object's external pointer.
+[`dbarts_sampler_create`](../../inst/include/dbarts/dbarts.h) makes from C the one-forest ones with constant leaves, of every
+family but multinomial.
 
 | model | `xbart()` | flat C `dbarts.h` |
 |---|---|---|
@@ -134,7 +135,7 @@ object's external pointer.
 | logistic | S [`xbart`](../../R/xbart.R), [`logistic`](../../R/xbart.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`logistic`](../../src/R_interface_bartcore.cpp) |
 | ordinal | R [`resolveClassificationFamily`](../../R/data.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`ordinal`](../../src/R_interface_bartcore.cpp) [f3] |
 | nbinom | M [`xbart`](../../R/xbart.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`nbinom`](../../src/R_interface_bartcore.cpp) [f3] |
-| multinom | R [`resolveClassificationFamily`](../../R/data.R) | S [`dbarts_sampler_numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h) [f4] |
+| multinom | R [`resolveClassificationFamily`](../../R/data.R) | S [`numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h) [f4] |
 | aft | M [`xbart`](../../R/xbart.R) | S [`DBARTS_FAMILY_AFT`](../../inst/include/dbarts/dbarts.h) |
 | hazard | M [`xbart`](../../R/xbart.R) | S, as probit [f5] |
 | hurdle | M | M [f10] |
@@ -318,11 +319,11 @@ being a control-attribute decoration. The header's specification-attribute block
 
 [f4] `dbarts(x, y, family = "multinomial")` (matrix interface only) takes a counts matrix or a
 one-hot-expanded factor response ([`dbarts`](../../R/dbarts.R), [`multinomial`](../../R/dbarts.R),
-[`resolveMultinomialCounts`](../../R/data.R)); there is no separate creation entry and no `dbarts.h`
-one at all. A multinomial sampler built in R runs and predicts through the flat API: its train,
+[`resolveMultinomialCounts`](../../R/data.R)); there is no separate creation entry, and
+`dbarts_sampler_create` refuses the family. A multinomial sampler built in R runs and predicts through the flat API: its train,
 test and predict buffers are K fitted values per observation wide
-([`dbarts_sampler_numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h)), its split
-counts one set per category forest ([`dbarts_sampler_numVariableCountForests`](../../inst/include/dbarts/dbarts.h)),
+([`numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h)), its split
+counts one set per category forest ([`numVariableCountForests`](../../inst/include/dbarts/dbarts.h)),
 and a flat predict takes its offset as a rows x K matrix, as R's does. The counts and the
 category offsets stay R methods.
 

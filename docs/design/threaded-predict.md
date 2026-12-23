@@ -49,10 +49,9 @@ loop `t = 0..numTrees-1` identical at every entry point: each (slab,
 row) pair owns its accumulator and sees the same addend order, so a
 partition keeping a (slab, row) pair whole in one thread is bitwise
 identical at every thread count. No RNG, no `Rf_error`, no `R_alloc`
-runs inside the threaded region - [`translateSource`](../../src/C_interface.cpp)'s
-`R_alloc` runs strictly before, so
-["main-R-thread-only"](../../inst/include/dbarts/dbarts.h) stays unrelaxed. The
-same shape covers `predictPerForestColumns`, `predictVarianceColumns`, and
+runs inside the threaded region. The flat entry names nothing of R's: its
+[`translateSource`](../../src/C_interface.cpp) owns its buffers and runs
+strictly before. The same shape covers `predictPerForestColumns`, `predictVarianceColumns`, and
 [`predictBlend`](../../R/generics.R) - the route by which a BCF fit's *plain*
 `predict` reaches the replay, via [`predictForest`](../../R/generics.R).
 

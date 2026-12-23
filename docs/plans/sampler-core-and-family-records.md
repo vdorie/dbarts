@@ -230,7 +230,7 @@ tests/cpp lines that build samplers by family keep working
 (Calls made, 4). `Chain` drops its `family_` member and holds a pointer to its row, set once at construction;
 `SamplerShape` gains `responseKind` and loses `family`, `carriesShape` and `carriesResidualDf`, which the row answers.
 The C bridge maps the kind to `dbarts_family` in one exhaustive switch (Student-t to GAUSSIAN, as dec-B615 has it;
-multinomial to MULTINOMIAL), replacing the counts-mutation fingerprint in [`dbarts_sampler_family`](../../src/C_interface.cpp).
+multinomial to MULTINOMIAL), replacing the counts-mutation fingerprint in `dbarts_sampler_family` (retired: [`dbarts_sampler_family`](../../src/C_interface.cpp)).
 
 ### Optional steps
 
@@ -351,7 +351,7 @@ Neither plan blocks the other; both cite by symbol, and whichever lands second r
 - The build stage calls the factories, whose signatures SC1 to SC3 keep (`ResponseFamily` in, `SamplerBase` out).
 - S3 comes after SC3 (dec-B1006) and reads the new shape: `usesVarianceForest` from `capabilities().varianceForest`,
   `usesStudentResidual` from the row's `carriesResidualDf`, `family` from the kind map. S3 removes
-  [`dbarts_sampler_family`](../../src/C_interface.cpp), which SC1 converts: one function written twice. The header
+  `dbarts_sampler_family` (retired: [`dbarts_sampler_family`](../../src/C_interface.cpp)), which SC1 converts: one function written twice. The header
   sentence on family growth (capi-sampler-info) is S3's.
 
 ### What the engine rework changes here
@@ -829,7 +829,7 @@ The engine's 60 and main's bridge, by function:
 | the single-precision refusal | 1 | admitsSinglePrecision |
 | setData's logistic weights restated | 1 | gone: the swap installs them |
 | [`responseKindOf`](../../src/R_interface_bartcore.cpp), `supportFamily` before | 7 | a map to the kind |
-| [`dbarts_sampler_family`](../../src/C_interface.cpp) | 6 | a map from the kind |
+| `dbarts_sampler_family` (retired: [`dbarts_sampler_family`](../../src/C_interface.cpp)) | 6 | a map from the kind |
 | [`dropsUnitWeights`](../../src/R_interface_bartcore.cpp) | 3 | a switch over the kind |
 | [`dbarts_sampler_setResponse`](../../src/C_interface.cpp) | 1 | support |
 
