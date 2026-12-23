@@ -391,6 +391,38 @@ expect_identical(divergenceWarnings, 1L)
 rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
+# close calls of the Polya-Gamma draws, which the test widening makes of every
+# exact one, warn once over two runs on one holder, with the count so far
+specClose <- dbarts(
+  x,
+  as.numeric(y > median(y)),
+  offset = rep_len(c(-12, 12), length(y)),
+  family = "logistic",
+  control = control,
+  n.trees = 5L
+)
+dbarts:::setLatentTestSettings(specClose, widen = 1e300)
+closeCounts <- double(0L)
+withCallingHandlers(
+  for (i in 1:2) {
+    CALL("capi_run", specClose$getPointer(), 0L, 2L, TRUE, FALSE)
+    if (i == 1L) {
+      closeAfterFirst <- sum(specClose$getLatentStepCounts()[, "close.calls"])
+    }
+  },
+  dbartsCloseCallWarning = function(w) {
+    closeCounts <<- c(closeCounts, w$count)
+    invokeRestart("muffleWarning")
+  }
+)
+expect_true(closeAfterFirst > 0)
+expect_equal(closeCounts, closeAfterFirst)
+expect_true(
+  sum(specClose$getLatentStepCounts()[, "close.calls"]) > closeAfterFirst
+)
+rm(specClose, closeCounts, closeAfterFirst)
+invisible(gc(FALSE))
+
 # and the same from a MULTI-CHAIN inline run: two chains on one thread, so
 # every call still reaches this thread, and the jump comes out of the middle of
 # the engine's chain loop rather than its first iteration - where the per-chain
