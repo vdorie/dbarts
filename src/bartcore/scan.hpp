@@ -10,6 +10,7 @@
 
 #include "data.hpp"
 #include "model.hpp"
+#include "rowtest.hpp"
 
 // Leaf-model-templated cut-scan primitive: for one ordinal variable over a
 // node's index segment, histogram the members' sufficient statistics per code,
@@ -32,34 +33,6 @@ namespace bartcore {
 /// exactly zero after the caller's max-shift, and the cut is never drawn.
 inline constexpr double cutScanEmptySentinel =
   -std::numeric_limits<double>::infinity();
-
-/// Per-storage code readers for the histogram passes. Neither owns anything;
-/// both are valid only for the call that built them.
-struct DenseCodeReader {
-  const xint_t* codes;
-  xint_t operator[](std::size_t observation) const {
-    return codes[observation];
-  }
-};
-struct SparseCodeReader {
-  const SparseColumnData* column;
-  xint_t operator[](std::size_t observation) const {
-    return column->at(observation);
-  }
-};
-
-/// Call `body` with the code reader for `variable`'s storage kind. The kind is
-/// a template parameter of the body, so a histogram loop inside it resolves
-/// the storage once per scan rather than once per observation; hoisting the
-/// kind into a local does not, the reads staying a runtime choice.
-template <typename Body>
-void withColumnCodes(const ColumnStore& data, std::size_t variable,
-                     Body body) {
-  if (data.columnIsSparse(variable))
-    body(SparseCodeReader{&data.sparseColumn(variable)});
-  else
-    body(DenseCodeReader{data.column(variable)});
-}
 
 /// Constant-leaf histogram bin: the (count, sum w, sum wz) reduction the
 /// ConstantGaussianLeaf marginal consumes. count is the member tally, and is
@@ -154,7 +127,7 @@ std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
   withColumnCodes(data, variable, [&](auto codes) {
     for (std::size_t i = 0; i < numMembers; ++i) {
       std::size_t obs = indices[i];
-      xint_t code = codes[obs];
+      xint_t code = codes.at(obs);
       double weight = weights == nullptr ? 1.0 : weights[obs];
       // naCode indexes no bin: the missing rows reduce once, into the bin
       // every candidate adds to one of its two children
@@ -336,7 +309,7 @@ std::size_t scanCategoryHistogram(const ColumnStore& data, std::size_t variable,
   withColumnCodes(data, variable, [&](auto codes) {
     for (std::size_t i = 0; i < numMembers; ++i) {
       std::size_t obs = indices[i];
-      std::size_t code = codes[obs];
+      std::size_t code = codes.at(obs);
       if (scratch.seen[code] == 0) {
         scratch.seen[code] = 1;
         scratch.touched.push_back(static_cast<std::uint32_t>(code));

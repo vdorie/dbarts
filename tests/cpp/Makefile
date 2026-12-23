@@ -83,7 +83,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_nmath.cpp test_frequency.cpp test_pgdensity.cpp test_pgdraw.cpp test_pgstep.cpp \
            test_pgfreed.cpp test_pgrows.cpp \
            test_sweep_check.cpp test_marks.cpp test_rowpass.cpp \
-           test_bridge_core.cpp test_response_facts.cpp
+           test_rowtest.cpp test_bridge_core.cpp test_response_facts.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
 
@@ -389,14 +389,16 @@ clean:
 	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
 	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
-	rm -f suite-marks suite-rowpass suite-bridge_core suite-response_facts
+	rm -f suite-marks suite-rowpass suite-rowtest suite-bridge_core
+	rm -f suite-response_facts
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o test_capabilities.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o
-	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_response_facts.o
+	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_rowtest.o
+	rm -f test_response_facts.o
 	rm -f test_bridge_core.o bridge_core.o refusal.o sampler_build.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
@@ -404,7 +406,8 @@ clean:
 	rm -f test_level_shift.d test_capabilities.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d
-	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_response_facts.d
+	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_rowtest.d
+	rm -f test_response_facts.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d sampler_build.d
 	rm -rf test_bartcore.dSYM
 	rm -f build-standalone/nmath/bd0.o build-standalone/nmath/chebyshev.o
