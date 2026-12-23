@@ -304,6 +304,10 @@ settingDifferences <- function(results, protocol) {
     k <- k[k$lead & k$how != "root" & k$metric %in% names(r), ]
     lapply(seq_len(nrow(k)), function(i) {
       m <- matched(armOf(r, pair[2L]), armOf(r, pair[1L]), k$metric[i])
+      # a reading another problem's rows have and this one's do not
+      if (length(m$x) == 0L) {
+        return(NULL)
+      }
       d <- m$x - m$reference
       if (k$how[i] == "error") {
         d <- log(m$x) - log(m$reference)
