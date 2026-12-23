@@ -130,7 +130,8 @@ NMATH_LIB := $(SA_BUILD)/nmath/libnmath.a
 NMATH_CPPFLAGS := -DMATHLIB_STANDALONE -include errno.h -include $(NMATH_DIR)/prefix.h \
                   -I$(NMATH_DIR)/include
 
-all: header-compiles bridge-core-standalone test_bartcore r-math-symbols signgam-free standalone-config standalone-math
+all: header-compiles bridge-core-standalone test_bartcore r-math-symbols signgam-free standalone-config standalone-math \
+     standalone-consumer spec-append
 
 # -Wno-unused-function: the header's one static inline helper
 # (dbarts_dense_predictor_source) has no caller when the header is compiled
@@ -299,15 +300,116 @@ $(SA_BUILD)/standalone_math: $(SA_BUILD)/standalone_math.o $(SA_EXTERNAL_LIB) $(
 	@# after a build is not rebuilt
 	@sleep 1
 
+# Fails where a program references a symbol of R's.
+define refuse-r-symbols
+@rsyms=$$(nm -u $(1) | grep -E '^ *U? *_?(Rf_|R_|Rprintf|REprintf|unif_rand|norm_rand)'); \
+if [ -n "$$rsyms" ]; then \
+  echo "error: $(1) references R:" $$rsyms >&2; exit 1; \
+fi; \
+echo "$@: no R symbol in $(1)"
+endef
+
 # Builds, runs, and checks the binary references nothing of R.
 standalone-math: $(SA_BUILD)/standalone_math
 	./$(SA_BUILD)/standalone_math
-	@rsyms=$$(nm -u $(SA_BUILD)/standalone_math | \
-	  grep -E '^ *U? *_?(Rf_|R_|Rprintf|REprintf|unif_rand|norm_rand)'); \
-	if [ -n "$$rsyms" ]; then \
-	  echo "error: the standalone binary references R:" $$rsyms >&2; exit 1; \
-	fi
-	@echo "standalone-math: no R symbol in $(SA_BUILD)/standalone_math"
+	$(call refuse-r-symbols,$(SA_BUILD)/standalone_math)
+
+# --- The library without R, as a C program uses it ---
+#
+# The bridge's half with no R in it, the engine's instantiations and the
+# support libraries, twice: from the tree's files into shipped/, and into
+# appended/ from the copies append_spec.awk grows as a later release would.
+# standalone_consumer.c is linked with the first; compiled again against the
+# grown header and compiled as it was, it is linked with the second, and all
+# three print the same draws.
+SA_LIBRARY := $(BRIDGE_CORE) host_standalone
+SA_SHIPPED := $(SA_BUILD)/shipped
+SA_APPENDED := $(SA_BUILD)/appended
+SA_SHIPPED_LIBRARY := $(SA_LIBRARY:%=$(SA_SHIPPED)/%.o)
+SA_APPENDED_LIBRARY := $(SA_LIBRARY:%=$(SA_APPENDED)/%.o)
+SA_SUPPORT := $(SA_BUILD)/engine.o $(SA_EXTERNAL_LIB) $(SA_MISC_LIB) $(NMATH_LIB)
+SA_GROWN := $(SA_APPENDED)/dbarts/dbarts.h $(SA_APPENDED)/C_interface.cpp \
+            $(SA_APPENDED)/bridge_core.cpp
+
+# sampler_build.cpp takes its instantiations from engine.o, as the suites' does
+SA_COMPILE = $(CXX) $(OPT) $(CXXFLAGS) $(SA_CPPFLAGS) $(1) -I../../src -I. -c -o $@ $<
+SA_SHIPPED_FLAGS := -I../../inst/include
+# the grown structs' initializers end before the fields added to them
+SA_APPENDED_FLAGS := -I$(SA_APPENDED) -Wno-missing-field-initializers
+$(SA_SHIPPED)/sampler_build.o $(SA_APPENDED)/sampler_build.o: \
+  CXXFLAGS += -include engine.hpp
+
+$(SA_SHIPPED) $(SA_APPENDED)/dbarts:
+	mkdir -p $@
+
+$(SA_BUILD)/engine.o: engine.cpp | $(SA_SHIPPED)
+	$(call SA_COMPILE,$(SA_SHIPPED_FLAGS))
+$(SA_SHIPPED)/%.o: ../../src/%.cpp | $(SA_SHIPPED)
+	$(call SA_COMPILE,$(SA_SHIPPED_FLAGS))
+$(SA_SHIPPED)/%.o: $(STANDALONE)/%.cpp | $(SA_SHIPPED)
+	$(call SA_COMPILE,$(SA_SHIPPED_FLAGS))
+
+$(SA_APPENDED)/dbarts/dbarts.h: $(HEADER) append_spec.awk | $(SA_APPENDED)/dbarts
+	awk -f append_spec.awk $< > $@.new && mv -f $@.new $@
+$(SA_APPENDED)/C_interface.cpp $(SA_APPENDED)/bridge_core.cpp: \
+  $(SA_APPENDED)/%.cpp: ../../src/%.cpp append_spec.awk | $(SA_APPENDED)/dbarts
+	awk -f append_spec.awk $< > $@.new && mv -f $@.new $@
+$(SA_APPENDED)/C_interface.o $(SA_APPENDED)/bridge_core.o: \
+  $(SA_APPENDED)/%.o: $(SA_APPENDED)/%.cpp $(SA_GROWN)
+	$(call SA_COMPILE,$(SA_APPENDED_FLAGS))
+$(SA_APPENDED)/%.o: ../../src/%.cpp $(SA_GROWN)
+	$(call SA_COMPILE,$(SA_APPENDED_FLAGS))
+$(SA_APPENDED)/%.o: $(STANDALONE)/%.cpp $(SA_GROWN)
+	$(call SA_COMPILE,$(SA_APPENDED_FLAGS))
+
+# as the suites' objects do, each depends on the flags it was built with
+$(SA_BUILD)/engine.o $(SA_SHIPPED_LIBRARY) $(SA_APPENDED_LIBRARY): build-flags
+
+# the consumers are C99, and read dbarts.h alone
+SA_CONSUMER_CC = $(CC) -std=c99 -pedantic -Wall -Wextra -MMD -MP -c -o $@ $<
+$(SA_SHIPPED)/standalone_consumer.o $(SA_SHIPPED)/spec_append_released.o: \
+  $(SA_SHIPPED)/%.o: %.c | $(SA_SHIPPED)
+	$(SA_CONSUMER_CC) $(SA_SHIPPED_FLAGS)
+$(SA_APPENDED)/standalone_consumer.o $(SA_APPENDED)/spec_append.o: \
+  $(SA_APPENDED)/%.o: %.c $(SA_GROWN)
+	$(SA_CONSUMER_CC) $(SA_APPENDED_FLAGS)
+
+SA_LINK = $(CXX) $(OPT) $(CXXFLAGS) -o $@ $^ -lpthread -lm
+$(SA_SHIPPED)/standalone_consumer: $(SA_SHIPPED)/standalone_consumer.o \
+                                   $(SA_SHIPPED_LIBRARY) $(SA_SUPPORT)
+	$(SA_LINK)
+$(SA_SHIPPED)/spec_append: $(SA_APPENDED)/spec_append.o $(SA_SHIPPED)/spec_append_released.o \
+                           $(SA_SHIPPED_LIBRARY) $(SA_SUPPORT)
+	$(SA_LINK)
+$(SA_APPENDED)/released_consumer: $(SA_SHIPPED)/standalone_consumer.o \
+                                  $(SA_APPENDED_LIBRARY) $(SA_SUPPORT)
+	$(SA_LINK)
+$(SA_APPENDED)/standalone_consumer: $(SA_APPENDED)/standalone_consumer.o \
+                                    $(SA_APPENDED_LIBRARY) $(SA_SUPPORT)
+	$(SA_LINK)
+$(SA_APPENDED)/spec_append: $(SA_APPENDED)/spec_append.o $(SA_SHIPPED)/spec_append_released.o \
+                            $(SA_APPENDED_LIBRARY) $(SA_SUPPORT)
+	$(SA_LINK)
+
+-include $(SA_BUILD)/engine.d $(SA_SHIPPED_LIBRARY:.o=.d) $(SA_APPENDED_LIBRARY:.o=.d) \
+         $(SA_SHIPPED)/standalone_consumer.d $(SA_SHIPPED)/spec_append_released.d \
+         $(SA_APPENDED)/standalone_consumer.d $(SA_APPENDED)/spec_append.d
+
+standalone-consumer: $(SA_SHIPPED)/standalone_consumer
+	./$< > $(SA_SHIPPED)/consumer.txt
+	$(call refuse-r-symbols,$<)
+
+spec-append: standalone-consumer $(SA_SHIPPED)/spec_append $(SA_APPENDED)/released_consumer \
+             $(SA_APPENDED)/standalone_consumer $(SA_APPENDED)/spec_append
+	./$(SA_APPENDED)/released_consumer | cmp - $(SA_SHIPPED)/consumer.txt
+	./$(SA_APPENDED)/standalone_consumer | cmp - $(SA_SHIPPED)/consumer.txt
+	./$(SA_APPENDED)/spec_append > $(SA_APPENDED)/appended.txt
+	./$(SA_SHIPPED)/spec_append refused
+	@echo "$@: older and newer descriptions make the same samplers, and what a library lacks is refused"
+
+# Not part of all: it wants the dbarts this tree built where R finds it.
+standalone-draws: spec-append
+	Rscript standalone_draws.R $(SA_SHIPPED)/consumer.txt $(SA_APPENDED)/appended.txt
 
 # The R package's dbarts.so (left in src/ by the in-place build) calls R's own
 # math, never the copy: each of the six names the engine and the support
@@ -448,10 +550,37 @@ clean:
 	rm -f build-standalone/external/libexternal.a
 	rm -f build-standalone/standalone_math build-standalone/standalone_math.o
 	rm -f build-standalone/standalone_math.d
+	rm -f build-standalone/engine.o build-standalone/engine.d
+	rm -f build-standalone/shipped/bridge_core.o build-standalone/shipped/bridge_core.d
+	rm -f build-standalone/shipped/refusal.o build-standalone/shipped/refusal.d
+	rm -f build-standalone/shipped/captured_error.o build-standalone/shipped/captured_error.d
+	rm -f build-standalone/shipped/sampler_build.o build-standalone/shipped/sampler_build.d
+	rm -f build-standalone/shipped/C_interface.o build-standalone/shipped/C_interface.d
+	rm -f build-standalone/shipped/host_standalone.o build-standalone/shipped/host_standalone.d
+	rm -f build-standalone/shipped/standalone_consumer build-standalone/shipped/consumer.txt
+	rm -f build-standalone/shipped/standalone_consumer.o build-standalone/shipped/standalone_consumer.d
+	rm -f build-standalone/shipped/spec_append build-standalone/shipped/spec_append_released.o
+	rm -f build-standalone/shipped/spec_append_released.d
+	rm -f build-standalone/appended/dbarts/dbarts.h build-standalone/appended/dbarts/dbarts.h.new
+	rm -f build-standalone/appended/C_interface.cpp build-standalone/appended/C_interface.cpp.new
+	rm -f build-standalone/appended/bridge_core.cpp build-standalone/appended/bridge_core.cpp.new
+	rm -f build-standalone/appended/bridge_core.o build-standalone/appended/bridge_core.d
+	rm -f build-standalone/appended/refusal.o build-standalone/appended/refusal.d
+	rm -f build-standalone/appended/captured_error.o build-standalone/appended/captured_error.d
+	rm -f build-standalone/appended/sampler_build.o build-standalone/appended/sampler_build.d
+	rm -f build-standalone/appended/C_interface.o build-standalone/appended/C_interface.d
+	rm -f build-standalone/appended/host_standalone.o build-standalone/appended/host_standalone.d
+	rm -f build-standalone/appended/released_consumer build-standalone/appended/standalone_consumer
+	rm -f build-standalone/appended/standalone_consumer.o build-standalone/appended/standalone_consumer.d
+	rm -f build-standalone/appended/spec_append build-standalone/appended/spec_append.o
+	rm -f build-standalone/appended/spec_append.d build-standalone/appended/appended.txt
 	@# a directory still holding a file this list does not name fails here
 	if [ -d build-standalone/nmath ]; then rmdir build-standalone/nmath; fi
 	if [ -d build-standalone/misc ]; then rmdir build-standalone/misc; fi
 	if [ -d build-standalone/external ]; then rmdir build-standalone/external; fi
+	if [ -d build-standalone/shipped ]; then rmdir build-standalone/shipped; fi
+	if [ -d build-standalone/appended/dbarts ]; then rmdir build-standalone/appended/dbarts; fi
+	if [ -d build-standalone/appended ]; then rmdir build-standalone/appended; fi
 	if [ -d build-standalone ]; then rmdir build-standalone; fi
 
-.PHONY: all header-compiles bridge-core-standalone run launcher-check clean standalone-math r-math-symbols signgam-free standalone-config FORCE
+.PHONY: all header-compiles bridge-core-standalone run launcher-check clean standalone-math r-math-symbols signgam-free standalone-config standalone-consumer spec-append standalone-draws FORCE
