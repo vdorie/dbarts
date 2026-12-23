@@ -4206,6 +4206,13 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
     bartcore::ResponseFamily family = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
       moveRecord);
+    // every row of the data, those no fold trains on among them
+    enforceBinaryWeightPolicy(family, data.weights, data.numObservations,
+                              creationCaller);
+    bartcore_bridge::validateWeightedResponse(
+      family, model.numOrdinalCategories, data.y,
+      dataOrNull(data.binomialTrials), data.weights, model.shape,
+      data.numObservations, creationCaller);
     requireResolvedSigmaEstimate(family, data.sigmaEstimate);
     // a fold's leaf takes its constants from the handle's data, whatever the
     // object records (dec-B304)

@@ -27,6 +27,19 @@ void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
                      const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller);
 
+/// Errors on a response outside its family's support (validateResponseSupport)
+/// and on one whose \p trials, \p weights or fixed \p shape would have a row
+/// draw more than bartcore::maximumCount Polya-Gamma units a sweep; \p trials
+/// and \p weights are null for none. prepare() holds the rows it is given to
+/// this. A caller that takes those rows of a larger data set holds the whole
+/// of it first, with enforceBinaryWeightPolicy, or whether a bad row is
+/// refused would turn on which rows were taken.
+void validateWeightedResponse(bartcore::ResponseFamily family,
+                              std::size_t numCategories, const double* y,
+                              const double* trials, const double* weights,
+                              double shape, std::size_t numObservations,
+                              const char* caller);
+
 /// A description's two predictor sets as the store reads them, with the
 /// buffers the views point into.
 struct PredictorViews {

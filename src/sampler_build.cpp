@@ -328,6 +328,25 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   std::memcpy(known, &knownSize, sizeof knownSize);
 }
 
+void validateWeightedResponse(bartcore::ResponseFamily family,
+                              size_t numCategories, const double* y,
+                              const double* trials, const double* weights,
+                              double shape, size_t numObservations,
+                              const char* caller) {
+  validateResponseSupport(family, numCategories, y, numObservations, caller,
+                          trials);
+  refuseWeightedTrialsOverCap(caller, weights, trials, numObservations);
+  if (family != bartcore::ResponseFamily::nbinom) return;
+  // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
+  // cost the counts carry; the grid a drawn one comes from stops at 50
+  if (shape > bartcore::maximumCount)
+    refuseCountOverCap(caller, "nbinom", "a fixed 'shape'",
+                       "each unit of the shape is a Polya-Gamma draw per row "
+                       "per sweep");
+  refuseWeightedCountsOverCap(caller, weights, y, numObservations, shape,
+                              !(shape > 0.0));
+}
+
 std::unique_ptr<bartcore::ColumnStore>
 buildStore(const dbarts_sampler_spec& spec, const SpecExtension& extension,
            const std::vector<size_t>& gatherColumns, const char* caller) {
@@ -475,20 +494,8 @@ void SamplerBuild::readResponse() {
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: an ordinal response needs numCategories of at least 2",
            caller_);
-  validateResponseSupport(family_, spec_.numCategories, spec_.y,
-                          numObservations_, caller_, spec_.trials);
-  refuseWeightedTrialsOverCap(caller_, weights_, spec_.trials,
-                              numObservations_);
-  if (family_ == bartcore::ResponseFamily::nbinom) {
-    // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
-    // cost the counts carry; the grid a drawn one comes from stops at 50
-    if (spec_.shape > bartcore::maximumCount)
-      refuseCountOverCap(caller_, "nbinom", "a fixed 'shape'",
-                         "each unit of the shape is a Polya-Gamma draw per row "
-                         "per sweep");
-    refuseWeightedCountsOverCap(caller_, weights_, spec_.y, numObservations_,
-                                spec_.shape, !(spec_.shape > 0.0));
-  }
+  validateWeightedResponse(family_, spec_.numCategories, spec_.y, spec_.trials,
+                           weights_, spec_.shape, numObservations_, caller_);
   if (family_ == bartcore::ResponseFamily::aft) {
     // a weighted truncated-latent draw is not a coherent likelihood
     if (weights_ != nullptr)

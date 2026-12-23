@@ -209,3 +209,91 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(runif(1), unmoved)
+
+# --- xbart: a row over a cap is refused whether or not a fold trains on it ---
+# one row in six is held out here, so some of these seeds hold out the bad one
+heldX <- matrix(runif(60L), 60L)
+heldY <- rep(c(0, 1), 30L)
+heldCounts <- matrix(1000L, 60L, 2L)
+lastRow <- function(value) replace(rep(1, 60L), 60L, value)
+crossValidate <- function(seed, y, weights) {
+  xbart(
+    heldX,
+    y,
+    weights = weights,
+    family = "logistic",
+    method = "random subsample",
+    n.test = 10,
+    n.reps = 1L,
+    n.samples = 2L,
+    n.burn = c(1L, 1L),
+    n.trees = 2L,
+    n.threads = 1L,
+    seed = seed
+  )
+}
+for (seed in 1:12) {
+  expect_error(
+    crossValidate(seed, heldY, lastRow(2e6)),
+    weightRefusal("sampler creation"),
+    fixed = TRUE,
+    info = seed
+  )
+  expect_error(
+    crossValidate(seed, heldCounts, lastRow(5000)),
+    refusal("sampler creation", "logistic", "'weights' times the trials"),
+    fixed = TRUE,
+    info = seed
+  )
+}
+rm(crossValidate)
+
+# the same of every rule on the rows, at the fold's own entry, which holds the
+# last row out
+heldFold <- function(family, response, ...) {
+  full <- dbarts(heldX, response, family = family, control = control, n.trees = 2L)
+  data <- dbarts:::engineData(full$data)
+  bad <- list(...)
+  for (slot in names(bad)) {
+    attr(data, slot) <- bad[[slot]]
+  }
+  dbarts:::bartcoreSamplerFromHandle(
+    dbarts:::bartcoreDataHandle(full$control, full$data),
+    full$control,
+    full$model,
+    data,
+    1:59,
+    60L,
+    family = dbarts:::bridgeFamily(full$control, full$model)
+  )
+}
+heldLevels <- factor(rep(1:3, 20L), ordered = TRUE)
+heldFolds <- list(
+  list("probit", heldY, list(y = c(heldY[-60L], 2)), "coded 0 or 1"),
+  list("logistic", heldY, list(y = c(heldY[-60L], NaN)), "coded 0 or 1"),
+  list(
+    "ordinal",
+    heldLevels,
+    list(y = c(rep(1:3, length.out = 59L), 4)),
+    "integer category index"
+  ),
+  list("nbinom", heldY, list(y = c(heldY[-60L], -1)), "non-negative integer"),
+  list(
+    "nbinom",
+    heldY,
+    list(weights = lastRow(1e6)),
+    "'weights' times (y + r)"
+  ),
+  list("probit", heldY, list(weights = lastRow(0.5)), "other than 0 and 1"),
+  list("gaussian", heldX[, 1L], list(weights = lastRow(-1)), "non-negative")
+)
+for (case in heldFolds) {
+  expect_error(
+    do.call(heldFold, c(case[1:2], case[[3L]])),
+    case[[4L]],
+    fixed = TRUE,
+    info = paste(case[[1L]], case[[4L]])
+  )
+}
+expect_silent(heldFold("probit", heldY))
+rm(heldX, heldY, heldCounts, heldLevels, heldFolds, heldFold, lastRow, case, seed)
