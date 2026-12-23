@@ -699,11 +699,11 @@ chain holds its own is refused, since no one response transform fits chains on
 their own offsets. A copy, a stored state and the R object's data carry the
 sampler-wide offset only.
 
-**What the C API sets shows in R.** `dbarts_sampler_setResponse` and
-`dbarts_sampler_setOffset` write no R object. They mark the holder
-(`FlatSets`), and the reads of the data's values, the sampler's `data` field
-and `storeState()`, ask for the marked values first (`takeFlatSets`) and copy
-in those in force.
+**What the C API sets shows in R.** `dbarts_sampler_setResponse`,
+`dbarts_sampler_setOffset` and `dbarts_sampler_setTestOffset` write no R
+object. They mark the holder (`FlatSets`), and the reads of the data's values,
+the sampler's `data` field and `storeState()`, ask for the marked values first
+(`takeFlatSets`) and copy in those in force.
 
 **Per-draw callback.** Two forms reach one engine hook. A compiled function of
 the shipped `dbarts_draw_callback` type is registered through

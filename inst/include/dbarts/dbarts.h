@@ -117,11 +117,12 @@
 ///   round trip, tree extraction - is an R method on that same object, and the
 ///   two views drive one engine; a sampler made by dbarts_sampler_create has
 ///   the entries of this header alone.
-/// - COPY-ON-SET. dbarts_sampler_setResponse and dbarts_sampler_setOffset
-///   COPY into buffers the sampler owns and allocated at creation: the
-///   caller's array is free the moment the call returns, and storing the copy
-///   allocates nothing. (Changing the observation count or the test row count
-///   is an R-side conduit, and it is the one thing that resizes those buffers.)
+/// - COPY-ON-SET. dbarts_sampler_setResponse, dbarts_sampler_setOffset and
+///   dbarts_sampler_setTestOffset COPY into buffers the sampler owns and
+///   allocated at creation: the caller's array is free the moment the call
+///   returns, and storing the copy allocates nothing. (Changing the
+///   observation count or the test row count is an R-side conduit, and it is
+///   the one thing that resizes those buffers.)
 ///   What a family derives from the values may allocate, and so run out of
 ///   memory; dbarts_sampler_setResponse says what that leaves. The
 ///   copy is what the caller conditions on, so a value changed by writing
@@ -206,7 +207,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0xf404e061e14933f0ULL
+#  define DBARTS_C_API_HASH 0x7d7e330d182f2db8ULL
 #endif
 
 #ifdef __cplusplus
@@ -1121,6 +1122,9 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
   X(dbarts_status, dbarts_sampler_setOffset, \
     (dbarts_sampler* sampler, const double* offset, int updateScale), \
     (sampler, offset, updateScale)) \
+  X(dbarts_status, dbarts_sampler_setTestOffset, \
+    (dbarts_sampler* sampler, const double* testOffset), \
+    (sampler, testOffset)) \
   X(dbarts_status, dbarts_sampler_setSigma, \
     (dbarts_sampler* sampler, double sigma), (sampler, sigma)) \
   X(dbarts_status, dbarts_sampler_getSigmas, \
@@ -1543,13 +1547,28 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
 /// multi-forest sampler, at any forest count, refuses true (see setResponse),
 /// as does a sampler with gp leaves that holds saved draws and a response
 /// scale, whatever the offset. COPIED, on the copy-on-set rule above: the
-/// caller's offset is free on return.
+/// caller's offset is free on return. The test rows keep their own offset,
+/// which dbarts_sampler_setTestOffset changes.
 ///
 /// DBARTS_UNSUPPORTED where the sampler carries no offset at all.
 /// DBARTS_SCALE_KEPT and DBARTS_OUT_OF_MEMORY are as at
 /// dbarts_sampler_setResponse.
 dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
                                        const double* offset, int updateScale);
+/// The offset of the sampler's test rows: testOffset has numTestObservations
+/// finite values, or is null to remove it. It is added to the test fits a run
+/// reports, in dbarts_results and to a draw callback, from the next run on, and
+/// moves no draw. The training rows keep their own offset, which
+/// dbarts_sampler_setOffset changes, and dbarts_sampler_predict takes one of
+/// its own and reads neither. COPIED, on the copy-on-set rule above: the
+/// caller's testOffset is free on return.
+///
+/// DBARTS_UNSUPPORTED on a sampler of several forests, multinomial included,
+/// whatever testOffset is: it has no one fit a row to add a value to. Values
+/// for a sampler with no test rows, or any that are not finite, are
+/// DBARTS_INVALID_ARGUMENT; null is DBARTS_OK there and does nothing.
+dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
+                                           const double* testOffset);
 /// Holds the residual standard deviation at sigma (original response scale)
 /// until the next call or gaussian draw; the Gibbs conditioning hook. Only a
 /// sampler that HAS a residual sd to set takes it: gaussian (Student-t

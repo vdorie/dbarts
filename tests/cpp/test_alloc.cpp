@@ -1837,6 +1837,9 @@ void runFlatEntriesArm() {
   failEachAllocation("dbarts_sampler_setOffset", keep, [&] {
     return dbarts_sampler_setOffset(sampler, y.data(), 1);
   });
+  failEachAllocation("dbarts_sampler_setTestOffset", keep, [&] {
+    return dbarts_sampler_setTestOffset(sampler, y.data());
+  });
   failEachAllocation("dbarts_sampler_setSweepHook", keep, [&] {
     return dbarts_sampler_setSweepHook(sampler, &doNothing, nullptr);
   });

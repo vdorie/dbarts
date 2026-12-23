@@ -29,6 +29,7 @@
 using std::size_t;
 using bartcore_bridge::adoptVector;
 using bartcore_bridge::CapturedError;
+using bartcore_bridge::isMultiForest;
 using bartcore_bridge::lastFailure;
 using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
@@ -470,7 +471,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   return dbarts_foldLayout(hash);
 }
 } // namespace
-static_assert(dbarts_apiSignatureToken == 0xc246e24aa701adc3ULL,
+static_assert(dbarts_apiSignatureToken == 0x4b0ce5fe3cbddf9bULL,
               "dbarts.h C API signatures moved (the entry-point list, not the "
               "layout fold); re-bake this literal here and DBARTS_C_API_HASH "
               "with it");
@@ -816,6 +817,27 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
     updateScale != 0));
 }
 
+dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
+                                           const double* testOffset) {
+  bartcore::SamplerBase& engine(samplerOf(sampler));
+  // $setTestOffset's two refusals of several forests, amplitudes with no
+  // combined fit off the training rows and the softmax, are one here
+  if (isMultiForest(engine))
+    refuse(DBARTS_UNSUPPORTED,
+           "dbarts_sampler_setTestOffset: a sampler of several forests takes "
+           "no test offset of one value per row");
+  const size_t numTestObservations = engine.shape().numTestObservations;
+  if (testOffset != nullptr && numTestObservations == 0)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_setTestOffset: the sampler has no test rows");
+  refuseNonFinite(testOffset, numTestObservations,
+                  "dbarts_sampler_setTestOffset", "testOffset");
+  engine.setTestOffset(
+    adoptVector(sampler->ownedTestOffset, testOffset, numTestObservations));
+  sampler->flatSets.testOffset = true;
+  return DBARTS_OK;
+}
+
 dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
   // reachable here: a handle can name any sampler R builds, the pinned
   // families (probit, logistic, ordinal, nbinom, multinomial) and the
@@ -1094,6 +1116,7 @@ DBARTS_ENTRY_KIND(dbarts_sampler_setDrawCallback, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setSweepHook, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setResponse, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setOffset, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setTestOffset, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_setSigma, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_getSigmas, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_getLatents, sampler)

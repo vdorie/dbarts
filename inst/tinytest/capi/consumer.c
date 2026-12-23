@@ -818,6 +818,23 @@ SEXP capi_set_offset(SEXP ptrExpr, SEXP offsetExpr, SEXP updateScaleExpr) {
                              Rf_asLogical(updateScaleExpr) == TRUE)));
 }
 
+/* the array handed over is overwritten once the call returns, so a sampler that
+ * went on reading it would add the new values */
+SEXP capi_set_test_offset(SEXP ptrExpr, SEXP testOffsetExpr) {
+  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
+  double* buffer = NULL;
+  size_t length = 0;
+  int status;
+  if (!Rf_isNull(testOffsetExpr)) {
+    length = (size_t) XLENGTH(testOffsetExpr);
+    buffer = (double*) R_alloc(length, sizeof(double));
+    memcpy(buffer, REAL(testOffsetExpr), length * sizeof(double));
+  }
+  status = settled(dbarts_sampler_setTestOffset(sampler, buffer));
+  for (size_t i = 0; i < length; ++i) buffer[i] = 1e6;
+  return Rf_ScalarInteger(status);
+}
+
 SEXP capi_set_sigma(SEXP ptrExpr, SEXP sigmaExpr) {
   return Rf_ScalarInteger(settled(
     dbarts_sampler_setSigma(samplerFromExpr(ptrExpr), Rf_asReal(sigmaExpr))));
@@ -1701,7 +1718,7 @@ static const char* const capi_inRunNames[] = {
   "dbarts_sampler_sampleTreesFromPrior", "dbarts_sampler_setDrawCallback",
   "dbarts_sampler_setTreeStorage", "dbarts_sampler_printTrees",
   "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose",
-  "dbarts_sampler_getSigmas", NULL
+  "dbarts_sampler_getSigmas", "dbarts_sampler_setTestOffset", NULL
 };
 
 typedef struct {
@@ -1738,6 +1755,7 @@ static dbarts_status capi_callEntry(dbarts_sampler* s, int entry) {
   case 12: return dbarts_sampler_setNumThreads(s, 7);
   case 13: return dbarts_sampler_setVerbose(s, 1, 0);
   case 14: return dbarts_sampler_getSigmas(s, NULL);
+  case 15: return dbarts_sampler_setTestOffset(s, NULL);
   /* past the names, the one that answers */
   default: return dbarts_sampler_getInfo(s, &capi_inRunInfo);
   }

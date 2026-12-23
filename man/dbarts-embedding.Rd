@@ -174,8 +174,9 @@
 
     What the header reaches is the per-sweep loop: \code{dbarts_sampler_run} into caller-owned
     buffers, the conditioning channels \code{setResponse}, \code{setOffset} and
-    \code{setSigma}, \code{getLatents}, \code{predict}, tree storage and printing, and the
-    residual standard deviations (\code{getSigmas}). One call, \code{dbarts_sampler_getInfo}, fills a
+    \code{setSigma}, the test rows' offset (\code{setTestOffset}), \code{getLatents}, \code{predict},
+    tree storage and printing, and the residual standard deviations (\code{getSigmas}).
+    One call, \code{dbarts_sampler_getInfo}, fills a
     struct with what the outer sampler sizes its buffers from: the numbers of observations, chains,
     forests and stored draws, the widths of a multinomial or multi-forest sampler's fits and split
     counts, the family, and whether \code{k} is drawn.
