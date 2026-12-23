@@ -3234,6 +3234,7 @@ public:
   /// model alone, so constexpr.
   static constexpr bool usesFunctionLeaves() { return L::hasFunctionParams; }
 
+  ResponseKind responseKind() const { return facts_->kind; }
   /// The family that names this response in a request: gaussian for Student-t
   /// errors, and logistic for a multinomial one, which no request names.
   ResponseFamily family() const {

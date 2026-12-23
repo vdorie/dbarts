@@ -222,7 +222,83 @@ expect_true(startsWith(
   "sampler creation: a gaussian or aft sampler calibrates its residual variance"
 ))
 expect_identical(unresolved[[2L]], unmoved)
-rm(unresolved)
+# an aft sampler reads the estimate as a gaussian one does; a probit one has no
+# residual scale to start
+survival <- dbarts(
+  x,
+  cbind(exp(y), rep_len(c(1, 0), n)),
+  family = "aft",
+  control = control,
+  n.trees = 10L
+)
+binary <- dbarts(
+  x,
+  as.double(y > median(y)),
+  family = "probit",
+  control = control,
+  n.trees = 10L
+)
+noSigma <- list(sigma = NA_real_)
+expect_identical(
+  refusedCreation(data = noSigma, from = survival, family = "aft"),
+  unresolved
+)
+expect_identical(
+  refusedCreation(data = noSigma, from = binary, family = "probit")[[1L]],
+  "not refused"
+)
+rm(noSigma, unresolved)
+# a survival status is aft's alone, at creation and beside a new response
+statusRefusal <- "survival status supplied for a non-aft response family"
+expect_identical(
+  refusedCreation(data = list(status = rep(1, n))),
+  list(statusRefusal, unmoved)
+)
+expect_error(
+  .Call(
+    dbarts:::C_dbarts_bartcore_setResponse,
+    sampler$getPointer(),
+    y,
+    FALSE,
+    rep(1, n)
+  ),
+  statusRefusal
+)
+rm(statusRefusal)
+# the single-precision residual is a gaussian response's, whatever its errors:
+# with Student-t ones it is built, and is not the double-precision sampler
+expect_identical(
+  refusedCreation(
+    control = list(storage = "single"),
+    from = binary,
+    family = "probit"
+  ),
+  list(
+    paste(
+      "storage = \"single\" is currently supported only for gaussian models",
+      "with constant leaves"
+    ),
+    unmoved
+  )
+)
+studentFits <- lapply(c("double", "single"), function(storage) {
+  dbarts(
+    x,
+    y,
+    family = dbartsFamilies$student(5),
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 7L,
+      storage = storage
+    ),
+    n.trees = 10L
+  )$run(0L, 5L)$train
+})
+expect_true(all(is.finite(studentFits[[2L]])))
+expect_false(identical(studentFits[[1L]], studentFits[[2L]]))
+rm(binary, studentFits, survival)
 # a refusal only the finished sampler can give comes in its own words too
 expect_identical(
   refusedCreation(
@@ -244,6 +320,47 @@ expect_identical(
   )
 )
 rm(refusedCreation, unmoved)
+
+# a response range record handed to the bridge is two finite numbers that do
+# not decrease, and on a count sampler, whose range is a center's window, do
+# not agree either
+counted <- dbarts(
+  x,
+  rep_len(c(0, 1, 3, 4), n),
+  family = "nbinom",
+  control = control,
+  n.trees = 10L
+)
+anchor <- function(sampler, record) {
+  .Call(dbarts:::C_dbarts_bartcore_anchor, sampler$getPointer(), record)
+}
+setRange <- function(sampler, record) {
+  data <- dbarts:::engineData(sampler$data)
+  data@response.range <- record
+  .Call(
+    dbarts:::C_dbarts_bartcore_setData,
+    sampler$getPointer(),
+    data,
+    "none",
+    "record",
+    "keep",
+    NULL,
+    NULL
+  )
+}
+rangeRefusal <- function(bound) {
+  paste(
+    "the data's response.range record must be two finite numbers, the second",
+    bound,
+    "the first"
+  )
+}
+for (set in list(anchor, setRange)) {
+  expect_error(set(counted, c(2, 2)), rangeRefusal("above"), fixed = TRUE)
+  expect_error(set(sampler, c(2, 1)), rangeRefusal("not below"), fixed = TRUE)
+  expect_silent(set(sampler, c(2, 2)))
+}
+rm(anchor, counted, rangeRefusal, set, setRange)
 
 # an infinite test offset moves the test fits and nothing else
 offsetTest <- dbarts(

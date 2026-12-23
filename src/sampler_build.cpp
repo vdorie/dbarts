@@ -242,25 +242,28 @@ void fillInteractionsAndBlocks(Spec& spec,
   spec.blockTreeCounts = blocks.treeCounts;
 }
 
-/// Why a family does not combine several forests, null for one that does.
-/// Admission turns on the calibration map having a latent scale to state its
-/// leaf scales against, and on the family's own parameter block being shown to
-/// interleave with the amplitude block.
-const char* refusedAmplitudeFamilyReason(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
-    return nullptr;
-  case bartcore::ResponseFamily::aft:
+/// Why a kind of response does not combine several forests, null for one that
+/// does. Admission turns on the calibration map having a latent scale to state
+/// its leaf scales against, and on the response's own parameter block being
+/// shown to interleave with the amplitude block.
+const char* refusedAmplitudeKindReason(bartcore::ResponseKind kind) {
+  if (bartcore::responseFacts(kind).admittedByAmplitudeCoupling) return nullptr;
+  switch (kind) {
+  case bartcore::ResponseKind::aft:
     return "an AFT (survival) response: it draws sigma, which the coupling "
            "pins, and its censoring status reaches no K-forest creation path";
-  case bartcore::ResponseFamily::ordinal:
+  case bartcore::ResponseKind::ordinal:
     return "an ordinal response: its threshold block is not shown to "
            "interleave with the amplitude block";
-  case bartcore::ResponseFamily::nbinom:
+  case bartcore::ResponseKind::nbinom:
     return "a count (nbinom) response: its shape block is not shown to "
            "interleave with the amplitude block";
+  case bartcore::ResponseKind::gaussian:
+  case bartcore::ResponseKind::studentT:
+  case bartcore::ResponseKind::probit:
+  case bartcore::ResponseKind::logistic:
+  case bartcore::ResponseKind::multinomial:
+    break;
   }
   return "this response family";
 }
@@ -277,19 +280,23 @@ void refuseBadTrials(const double* trials, size_t numObservations,
   refuseTrialsOverCap(caller, trials, numObservations);
 }
 
-/// The node scale of a family where none is stated, mirroring
-/// defaultLeafScale() in R/model.R. Every enumerator is listed and there is no
-/// default arm, so a family added without one fails the tests' build.
-double defaultLeafScale(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::ordinal:
-  case bartcore::ResponseFamily::nbinom:
+/// The node scale of a kind of response where none is stated, mirroring
+/// defaultLeafScale() in R/model.R. A multinomial's comes from its own
+/// calibration map, so its logistic one here is read by nothing. Every
+/// enumerator is listed and there is no default arm, so a kind added without
+/// one fails the tests' build.
+double defaultLeafScale(bartcore::ResponseKind kind) {
+  switch (kind) {
+  case bartcore::ResponseKind::probit:
+  case bartcore::ResponseKind::ordinal:
+  case bartcore::ResponseKind::nbinom:
     return 3.0;
-  case bartcore::ResponseFamily::logistic:
+  case bartcore::ResponseKind::logistic:
+  case bartcore::ResponseKind::multinomial:
     return std::numbers::pi * std::sqrt(3.0);
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
+  case bartcore::ResponseKind::gaussian:
+  case bartcore::ResponseKind::studentT:
+  case bartcore::ResponseKind::aft:
     break;
   }
   return 0.5;
@@ -324,15 +331,15 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   std::memcpy(known, &knownSize, sizeof knownSize);
 }
 
-void validateWeightedResponse(bartcore::ResponseFamily family,
+void validateWeightedResponse(bartcore::ResponseKind kind,
                               size_t numCategories, const double* y,
                               const double* trials, const double* weights,
                               double shape, size_t numObservations,
                               const char* caller) {
-  validateResponseSupport(family, numCategories, y, numObservations, caller,
+  validateResponseSupport(kind, numCategories, y, numObservations, caller,
                           trials);
   refuseWeightedTrialsOverCap(caller, weights, trials, numObservations);
-  if (family != bartcore::ResponseFamily::nbinom) return;
+  if (!bartcore::responseFacts(kind).carriesShape) return;
   // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
   // cost the counts carry; the grid a drawn one comes from stops at 50
   if (shape > bartcore::maximumCount)
@@ -407,36 +414,30 @@ void SamplerBuild::prepare(const dbarts_sampler_spec* spec,
 }
 
 void SamplerBuild::readFamily() {
+  using Family = bartcore::ResponseFamily;
+  using Kind = bartcore::ResponseKind;
+  auto fits = [this](Family family, Kind kind) {
+    family_ = family;
+    facts_ = &bartcore::responseFacts(kind);
+  };
   switch (spec_.family) {
   case DBARTS_FAMILY_AUTO:
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: family 0 (AUTO) is not a family; state a dbarts_family from "
            "GAUSSIAN to STUDENT", caller_);
-  case DBARTS_FAMILY_GAUSSIAN:
-  case DBARTS_FAMILY_STUDENT: // a gaussian response with its own errors
-    family_ = bartcore::ResponseFamily::gaussian;
-    return;
-  case DBARTS_FAMILY_PROBIT:
-    family_ = bartcore::ResponseFamily::probit;
-    return;
-  case DBARTS_FAMILY_LOGISTIC:
-    family_ = bartcore::ResponseFamily::logistic;
-    return;
-  case DBARTS_FAMILY_AFT:
-    family_ = bartcore::ResponseFamily::aft;
-    return;
-  case DBARTS_FAMILY_ORDINAL:
-    family_ = bartcore::ResponseFamily::ordinal;
-    return;
-  case DBARTS_FAMILY_NBINOM:
-    family_ = bartcore::ResponseFamily::nbinom;
-    return;
+  case DBARTS_FAMILY_GAUSSIAN: return fits(Family::gaussian, Kind::gaussian);
+  // a gaussian response with its own errors
+  case DBARTS_FAMILY_STUDENT: return fits(Family::gaussian, Kind::studentT);
+  case DBARTS_FAMILY_PROBIT: return fits(Family::probit, Kind::probit);
+  case DBARTS_FAMILY_LOGISTIC: return fits(Family::logistic, Kind::logistic);
+  case DBARTS_FAMILY_AFT: return fits(Family::aft, Kind::aft);
+  case DBARTS_FAMILY_ORDINAL: return fits(Family::ordinal, Kind::ordinal);
+  case DBARTS_FAMILY_NBINOM: return fits(Family::nbinom, Kind::nbinom);
   case DBARTS_FAMILY_MULTINOMIAL:
     if (extension_.multinomial.counts == nullptr)
       refuse(DBARTS_UNSUPPORTED,
              "%s: this build creates no multinomial sampler from C", caller_);
-    family_ = bartcore::ResponseFamily::logistic; // one a category
-    return;
+    return fits(Family::logistic, Kind::multinomial); // one a category
   }
   refuse(DBARTS_UNSUPPORTED, "%s: family %d is not one this build creates",
          caller_, spec_.family);
@@ -454,17 +455,16 @@ void SamplerBuild::readWeights() {
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: weightsType %d is not a dbarts_weights_type", caller_,
              spec_.weightsType);
-    if (family_ != bartcore::ResponseFamily::gaussian &&
-        family_ != bartcore::ResponseFamily::aft &&
+    if (!facts_->hasResidualScale &&
         spec_.weightsType == DBARTS_WEIGHTS_PRECISION)
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: weights.type = \"precision\" needs a residual scale, and "
              "family %d has none: its weights count identical observations or, "
              "at 0 and 1, mark rows in and out", caller_, spec_.family);
-    enforceBinaryWeightPolicy(family_, weights_, numObservations_, caller_);
+    enforceBinaryWeightPolicy(facts_->kind, weights_, numObservations_,
+                              caller_);
   }
-  if ((isMultinomial() || dropsUnitWeights(family_)) &&
-      allOnes(weights_, numObservations_))
+  if (dropsUnitWeights(facts_->kind) && allOnes(weights_, numObservations_))
     weights_ = nullptr;
 }
 
@@ -473,19 +473,21 @@ void SamplerBuild::readResponse() {
   if (spec_.y == nullptr)
     refuse(DBARTS_INVALID_ARGUMENT, "%s: the response is NULL", caller_);
   if (spec_.trials != nullptr) {
-    if (family_ != bartcore::ResponseFamily::logistic)
+    if (!facts_->takesTrials)
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: trials is read under DBARTS_FAMILY_LOGISTIC only; family %d "
              "takes no trial counts", caller_, spec_.family);
     refuseBadTrials(spec_.trials, numObservations_, caller_);
   }
-  if (family_ == bartcore::ResponseFamily::ordinal && spec_.numCategories < 2)
+  if (facts_->support == bartcore::ResponseSupport::categoryIndex &&
+      spec_.numCategories < 2)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: an ordinal response needs numCategories of at least 2",
            caller_);
-  validateWeightedResponse(family_, spec_.numCategories, spec_.y, spec_.trials,
-                           weights_, spec_.shape, numObservations_, caller_);
-  if (family_ == bartcore::ResponseFamily::aft) {
+  validateWeightedResponse(facts_->kind, spec_.numCategories, spec_.y,
+                           spec_.trials, weights_, spec_.shape,
+                           numObservations_, caller_);
+  if (facts_->carriesCensoring) {
     // a weighted truncated-latent draw is not a coherent likelihood
     if (weights_ != nullptr)
       refuse(DBARTS_UNSUPPORTED,
@@ -513,8 +515,7 @@ void SamplerBuild::refuseBadPriors() const {
   auto isPositiveFinite = [](double value) {
     return std::isfinite(value) && value > 0.0;
   };
-  if (family_ == bartcore::ResponseFamily::gaussian ||
-      family_ == bartcore::ResponseFamily::aft) {
+  if (facts_->hasResidualScale) {
     require(isPositiveFinite(spec_.sigmaEstimate),
             "a gaussian, Student-t or aft sampler needs a finite positive "
             "sigmaEstimate");
@@ -525,7 +526,7 @@ void SamplerBuild::refuseBadPriors() const {
             "sigmaPriorDf must be finite and positive, and sigmaPriorScale "
             "not negative");
   }
-  if (spec_.family == DBARTS_FAMILY_STUDENT)
+  if (facts_->carriesResidualDf)
     require(std::isfinite(spec_.residualDf) && spec_.residualDf >= 0.0,
             "residualDf must be positive to fix the degrees of freedom, or 0 "
             "to estimate them");
@@ -645,35 +646,19 @@ void SamplerBuild::fillOptions() {
   options_.predictParallelCutoff = spec_.predictParallelCutoff;
   options_.sparseDensityThreshold = spec_.sparseDensityThreshold;
 
-  options_.sigmaIsFixed =
-    spec_.sigmaIsFixed != 0 && (family_ == bartcore::ResponseFamily::gaussian ||
-                                family_ == bartcore::ResponseFamily::aft);
-  if (spec_.family == DBARTS_FAMILY_STUDENT)
-    options_.residualDf = spec_.residualDf;
-  if (family_ == bartcore::ResponseFamily::ordinal)
+  options_.sigmaIsFixed = spec_.sigmaIsFixed != 0 && facts_->hasResidualScale;
+  if (facts_->carriesResidualDf) options_.residualDf = spec_.residualDf;
+  if (facts_->carriesOrdinalThresholds)
     options_.numCategories = spec_.numCategories;
-  if (family_ == bartcore::ResponseFamily::nbinom)
-    options_.shape = spec_.shape;
-  if (family_ == bartcore::ResponseFamily::aft)
+  if (facts_->carriesShape) options_.shape = spec_.shape;
+  if (facts_->carriesCensoring)
     options_.survivalStatus = spec_.survivalStatus; // copied by the response
   // a family with a residual scale reads its weights as stated; probit and
   // ordinal weights are 0 and 1, the rows in, which the engine reads as its
   // mask; the rest are counts, whatever is stated beside no weights
-  bool readsCounts = false;
-  switch (family_) {
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
-    readsCounts = spec_.weightsType == DBARTS_WEIGHTS_FREQUENCY;
-    break;
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::ordinal:
-    break;
-  case bartcore::ResponseFamily::logistic:
-  case bartcore::ResponseFamily::nbinom:
-    readsCounts = true;
-    break;
-  }
-  if (readsCounts)
+  if (facts_->weights == bartcore::WeightsMeaning::counts ||
+      (facts_->hasResidualScale &&
+       spec_.weightsType == DBARTS_WEIGHTS_FREQUENCY))
     options_.weightsReading = bartcore::WeightsReading::frequency;
 
   options_.maxNumCuts = spec_.numCuts;
@@ -726,7 +711,7 @@ void SamplerBuild::refuseSinglePrecision() const {
   if (extension_.store != nullptr)
     refuse(DBARTS_UNSUPPORTED,
            "storage = \"single\" is not supported for this sampler");
-  if (isMultinomial() || family_ != bartcore::ResponseFamily::gaussian ||
+  if (!facts_->admitsSinglePrecision ||
       options_.numLeafCovariates != 0 || options_.gpLeaves ||
       bartcore::monotoneConstraintIsActive(options_, numPredictors_))
     refuse(DBARTS_UNSUPPORTED, "%s", storageSingleUnsupportedMessage);
@@ -745,7 +730,10 @@ void SamplerBuild::refuseSinglePrecision() const {
 // (bartcore::forestsTakeLeafPrior), so k, its prior and a named sd are then
 // read.
 void SamplerBuild::refuseForestComposition() const {
-  if (const char* reason = refusedAmplitudeFamilyReason(family_))
+  // Student-t errors are named among the offenders below, so the reason is the
+  // one of the response without them
+  if (const char* reason = refusedAmplitudeKindReason(
+        bartcore::responseKindFor(family_, notStated)))
     refuse(DBARTS_UNSUPPORTED,
            "a model of several forests does not support %s", reason);
   if (!views_.x.isDenseColumnar())
@@ -762,7 +750,7 @@ void SamplerBuild::refuseForestComposition() const {
     offender = "a linear or Gaussian-process leaf prior";
   else if (options_.updateK && !shared) offender = "a k hyperprior";
   else if (options_.k != 2.0 && !shared) offender = "a non-default k";
-  else if (options_.nodeScale != defaultLeafScale(family_))
+  else if (options_.nodeScale != defaultLeafScale(facts_->kind))
     offender = "a non-default leaf scale";
   // the check above does not fire on a model that names its sd instead, which
   // the calibration map would drop in silence

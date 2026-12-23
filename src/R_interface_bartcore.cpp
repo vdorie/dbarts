@@ -75,7 +75,6 @@ using bartcore_bridge::runHolder;
 using bartcore_bridge::SamplerBuild;
 using bartcore_bridge::SpecExtension;
 using bartcore_bridge::sumToOneTolerance;
-using bartcore_bridge::supportFamily;
 using bartcore_bridge::translateSource;
 using bartcore_bridge::validateColumnValues;
 using bartcore_bridge::validateResponseSupport;
@@ -2631,19 +2630,6 @@ void fillPredictors(CreationSpec& creation, const ParsedControl& control,
   creation.extension.recreation.cutGrid = suppliedCutGridOf(data);
 }
 
-/// The header's name for \p family, Student-t errors being gaussian's own.
-int familyCodeOf(bartcore::ResponseFamily family, bool studentErrors) {
-  switch (family) {
-  case bartcore::ResponseFamily::gaussian: break;
-  case bartcore::ResponseFamily::probit: return DBARTS_FAMILY_PROBIT;
-  case bartcore::ResponseFamily::logistic: return DBARTS_FAMILY_LOGISTIC;
-  case bartcore::ResponseFamily::aft: return DBARTS_FAMILY_AFT;
-  case bartcore::ResponseFamily::ordinal: return DBARTS_FAMILY_ORDINAL;
-  case bartcore::ResponseFamily::nbinom: return DBARTS_FAMILY_NBINOM;
-  }
-  return studentErrors ? DBARTS_FAMILY_STUDENT : DBARTS_FAMILY_GAUSSIAN;
-}
-
 /// How THE forest's leaves and trees are bounded, which the model holds
 /// resolved.
 void fillSingleForest(SpecExtension& extension, const ParsedModel& model,
@@ -2693,7 +2679,7 @@ void fillSingleForest(SpecExtension& extension, const ParsedModel& model,
 /// What is borrowed here is the objects' or the parse's.
 void fillSpecification(CreationSpec& creation, const ParsedControl& control,
                        const ParsedModel& model, const ParsedData& data,
-                       SEXP modelExpr, bartcore::ResponseFamily family) {
+                       SEXP modelExpr, bartcore::ResponseKind kind) {
   dbarts_sampler_spec& spec(creation.spec);
   fillPredictors(creation, control, data);
   spec.y = data.y;
@@ -2703,16 +2689,15 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   // scale, whose weights are counts or 0 and 1 in any case
   bool readsPrecisions = model.weightsReading ==
       bartcore::WeightsReading::precision &&
-    (family == bartcore::ResponseFamily::gaussian ||
-     family == bartcore::ResponseFamily::aft);
+    bartcore::responseFacts(kind).hasResidualScale;
   spec.weightsType = readsPrecisions ? DBARTS_WEIGHTS_PRECISION
                                      : DBARTS_WEIGHTS_FREQUENCY;
   spec.offset = data.offset;
   spec.testOffset = data.testOffset;
 
-  bool studentErrors = std::isfinite(model.residualDf);
-  spec.family = familyCodeOf(family, studentErrors);
-  if (studentErrors) spec.residualDf = model.residualDf;
+  spec.family = bartcore_bridge::familyCodeOf(kind);
+  if (bartcore::responseFacts(kind).carriesResidualDf)
+    spec.residualDf = model.residualDf;
   spec.sigmaEstimate = data.sigmaEstimate;
   spec.sigmaIsFixed = model.sigmaIsFixed;
   spec.sigmaPriorDf = model.sigmaDf;
@@ -2804,10 +2789,10 @@ const double* validateSurvivalStatus(SEXP statusExpr, size_t numObservations) {
 // ingest.
 void applySurvivalStatus(CreationSpec& creation, SEXP dataExpr,
                          size_t numObservations,
-                         bartcore::ResponseFamily family) {
+                         bartcore::ResponseKind kind) {
   SEXP statusExpr = slotOrNull(dataExpr, "status");
   if (Rf_isNull(statusExpr)) return;
-  if (family != bartcore::ResponseFamily::aft)
+  if (!bartcore::responseFacts(kind).carriesCensoring)
     Rf_error("survival status supplied for a non-aft response family");
   creation.spec.survivalStatus =
     validateSurvivalStatus(statusExpr, numObservations);
@@ -3425,10 +3410,10 @@ static void dropUnitWeights(ParsedData& data) {
 }
 
 // The shared parse of the sampler-creation paths: fills the parsed views from
-// the specification objects, resolves the response family and applies the
+// the specification objects, resolves the kind of response and applies the
 // fixed-sigma variance semantics. What the family can carry is the build's to
 // check (bartcore_bridge::SamplerBuild::prepare).
-bartcore::ResponseFamily parseSamplerSpecification(
+bartcore::ResponseKind parseSamplerSpecification(
     SEXP controlExpr, SEXP modelExpr, SEXP dataExpr, const char* familyName,
     ParsedControl& control, ParsedModel& model, ParsedData& data,
     MoveRecord& moveRecord) {
@@ -3449,8 +3434,10 @@ bartcore::ResponseFamily parseSamplerSpecification(
   // value, so sigma enters as sqrt(value) and is never drawn
   if (!model.responseIsBinary && model.sigmaIsFixed)
     data.sigmaEstimate = std::sqrt(model.fixedSigmaSq);
+  const bartcore::ResponseKind kind =
+    bartcore::responseKindFor(family, model.residualDf);
   // ahead of the build, for the summary
-  if (dropsUnitWeights(family)) dropUnitWeights(data);
+  if (dropsUnitWeights(kind)) dropUnitWeights(data);
   // Student-t continuous errors: a finite resid.df selects the scale-mixture
   // error distribution - a positive value fixes the degrees of freedom, 0
   // estimates them on the grid. Only the gaussian family carries it; NaN
@@ -3463,7 +3450,7 @@ bartcore::ResponseFamily parseSamplerSpecification(
       Rf_error("'resid.df' must be positive to fix the degrees of freedom, "
                "or 0 to estimate them");
   }
-  return family;
+  return kind;
 }
 
 // The starting residual sd is a REQUIRED input of every creation path that
@@ -3474,17 +3461,14 @@ bartcore::ResponseFamily parseSamplerSpecification(
 // dbartsData's @sigma defaults to NA and only the R resolution layer fills it
 // (estimateStartingSigma), so this is the gate for a caller that arrives with a
 // raw specification - the flat C API, which has no layer ahead of it. Keyed on
-// the family alone: gaussian and aft read sigmaEstimate at chain construction,
-// buildVarianceForest included - it calibrates the variance forest's own
-// scale leaf from the same value before pinning the scalar sigma at 1, so a
-// heteroscedastic sampler needs a resolved @sigma too - while the
-// fixed-unit-scale families (probit, logistic, ordinal, nbinom) never read
-// the value and keep the NA their R path leaves them.
-void requireResolvedSigmaEstimate(bartcore::ResponseFamily family,
+// the kind alone: those with a residual scale read sigmaEstimate at chain
+// construction, buildVarianceForest included - it calibrates the variance
+// forest's own scale leaf from the same value before pinning the scalar sigma
+// at 1, so a heteroscedastic sampler needs a resolved @sigma too - while the
+// rest never read the value and keep the NA their R path leaves them.
+void requireResolvedSigmaEstimate(bartcore::ResponseKind kind,
                                   double sigmaEstimate) {
-  if (family != bartcore::ResponseFamily::gaussian &&
-      family != bartcore::ResponseFamily::aft)
-    return;
+  if (!bartcore::responseFacts(kind).hasResidualScale) return;
   if (std::isfinite(sigmaEstimate) && sigmaEstimate > 0.0) return;
   Rf_error("sampler creation: a gaussian or aft sampler calibrates its "
            "residual variance prior from a starting estimate of sigma, which "
@@ -3795,12 +3779,12 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
                  model = ParsedModel{}, moveRecord = MoveRecord{},
                  creation = CreationSpec{}, build = SamplerBuild{},
                  refusal = EngineRefusal{}]() mutable -> SEXP {
-    bartcore::ResponseFamily family = parseSamplerSpecification(
+    bartcore::ResponseKind kind = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
       moveRecord);
-    requireResolvedSigmaEstimate(family, data.sigmaEstimate);
-    fillSpecification(creation, control, model, data, modelExpr, family);
-    applySurvivalStatus(creation, dataExpr, data.numObservations, family);
+    requireResolvedSigmaEstimate(kind, data.sigmaEstimate);
+    fillSpecification(creation, control, model, data, modelExpr, kind);
+    applySurvivalStatus(creation, dataExpr, data.numObservations, kind);
     applyVarianceRecord(creation, modelExpr, data.numPredictors);
     applyForestRecords(creation, modelExpr, model, data);
     applyMoveRecord(creation, moveRecord);
@@ -3935,7 +3919,7 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
                  creation = CreationSpec{}, build = SamplerBuild{},
                  refusal = EngineRefusal{}]() mutable -> SEXP {
     // the data's response is ignored, the counts being the response
-    bartcore::ResponseFamily family = parseSamplerSpecification(
+    bartcore::ResponseKind kind = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, "", control, model, data, moveRecord);
     refuseMultinomialFlatOffsets(data);
     parseMultinomialCounts(countsExpr, data.numObservations, numCategories,
@@ -3946,7 +3930,7 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
                             numCategories, testOffset,
                             "multinomial category test offset");
 
-    fillSpecification(creation, control, model, data, modelExpr, family);
+    fillSpecification(creation, control, model, data, modelExpr, kind);
     applyMoveRecord(creation, moveRecord);
     creation.spec.family = DBARTS_FAMILY_MULTINOMIAL;
     creation.spec.numCategories = numCategories;
@@ -4199,17 +4183,17 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
     if (modelStatesMoves(modelExpr))
       Rf_error("a sampler over a data handle takes no per-forest move "
                "settings; give them to the control instead");
-    bartcore::ResponseFamily family = parseSamplerSpecification(
+    bartcore::ResponseKind kind = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
       moveRecord);
     // every row of the data, those no fold trains on among them
-    enforceBinaryWeightPolicy(family, data.weights, data.numObservations,
+    enforceBinaryWeightPolicy(kind, data.weights, data.numObservations,
                               creationCaller);
     bartcore_bridge::validateWeightedResponse(
-      family, model.numOrdinalCategories, data.y,
+      kind, model.numOrdinalCategories, data.y,
       dataOrNull(data.binomialTrials), data.weights, model.shape,
       data.numObservations, creationCaller);
-    requireResolvedSigmaEstimate(family, data.sigmaEstimate);
+    requireResolvedSigmaEstimate(kind, data.sigmaEstimate);
     // a fold's leaf takes its constants from the handle's data, whatever the
     // object records (dec-B304)
     data.suppliedLeafCenters.clear();
@@ -4324,7 +4308,7 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
         data.missingSeen[columns.empty() ? j : columns[j]];
 
     // the fold's rows and the view's columns in place of the data's
-    fillSpecification(creation, control, model, data, modelExpr, family);
+    fillSpecification(creation, control, model, data, modelExpr, kind);
     applyMoveRecord(creation, moveRecord);
     creation.spec.y = response.data();
     creation.spec.trials = dataOrNull(trials);
@@ -5626,11 +5610,11 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // an nbinom sampler appends its per-draw shape r right after the ordinal
   // threshold slot, so every later conditional slot shifts by it; no family
   // carries both, but the arithmetic composes regardless of that
-  bool hasShape = shape.carriesShape;
+  bool hasShape = shape.facts().carriesShape;
   // a Student-t error distribution appends its per-draw df nu next, on the
   // same arithmetic; no response carries both, but the count composes
   // regardless
-  bool hasResidualDf = shape.carriesResidualDf;
+  bool hasResidualDf = shape.facts().carriesResidualDf;
   // a heteroscedastic sampler reports no sigma: its engine holds the scalar
   // fixed, and the per-observation variance channel is the residual scale
   bool hasSigma = !hasVariance;
@@ -6189,7 +6173,7 @@ SEXP bartcore_setResponse(SEXP ptrExpr, SEXP yExpr, SEXP updateScaleExpr,
                                          "$setResponse");
   const double* status = NULL;
   if (!Rf_isNull(statusExpr)) {
-    if (shape.family != bartcore::ResponseFamily::aft)
+    if (!shape.facts().carriesCensoring)
       Rf_error("survival status supplied for a non-aft response family");
     status = validateSurvivalStatus(statusExpr, shape.numObservations);
   }
@@ -6283,7 +6267,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
   // the whole-data conduit may change the number of observations, which the
   // status is stated over, so it stays refused; the response conduit takes a
   // status of its own at a fixed n
-  if (shape.family == bartcore::ResponseFamily::aft)
+  if (shape.facts().carriesCensoring)
     Rf_error("aft (survival) models fix the censoring structure at creation "
              "on the whole-data conduit, whose replacement may change the "
              "number of observations the status is stated over; change the "
@@ -6338,7 +6322,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
         Rf_error("$setData: a binomial sampler's data carry its response as "
                  "the n x 2 counts of successes and failures, which 'newData' "
                  "does not");
-    } else if (shape.family == bartcore::ResponseFamily::logistic &&
+    } else if (shape.facts().takesTrials &&
                !Rf_isNull(
                  bartcore_bridge::readNullableSlot(dataExpr, "counts"))) {
       Rf_error("$setData: 'newData' carries counts of successes and "
@@ -6373,23 +6357,24 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     // a full PG(1, psi) precision. Replacement data given WITHOUT weights is
     // unweighted, exactly as at creation and as it is for gaussian - for
     // logistic that reads as single-trial rows, unit counts. A multinomial
-    // sampler, which reports the logistic family, held its weights and its
-    // counts to its own rules above, and its y is unread.
+    // sampler held its weights and its counts to its own rules above, and its
+    // y is unread.
     if (data.weights != NULL && !ownsCounts) {
       refuseBinaryWeightChange(sampler);
-      enforceBinaryWeightPolicy(shape.family, data.weights,
+      enforceBinaryWeightPolicy(shape.responseKind, data.weights,
                                 data.numObservations, "$setData");
-      if (dropsUnitWeights(shape)) dropUnitWeights(data);
+      if (dropsUnitWeights(shape.responseKind)) dropUnitWeights(data);
     }
     // the whole-data conduit swaps y too, so it carries the same support rule
     if (!ownsCounts)
-      validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1,
+      validateResponseSupport(shape.responseKind,
+                              shape.numOrdinalThresholds + 1,
                               data.y, data.numObservations,
                               "$setData", newTrials);
     bartcore_bridge::refuseWeightedTrialsOverCap(
       "$setData", data.weights, newTrials, data.numObservations);
     // and the counts' cap, r kept across the swap
-    if (shape.family == bartcore::ResponseFamily::nbinom)
+    if (shape.facts().carriesShape)
       bartcore_bridge::refuseWeightedCountsOverCap(
         "$setData", data.weights, data.y, data.numObservations,
         sampler.shapeParameter(0), shape.drawsShape);
@@ -6462,7 +6447,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       SEXP rangeSymbol = Rf_install("response.range");
       SEXP rangeExpr = R_has_slot(dataExpr, rangeSymbol)
         ? R_do_slot(dataExpr, rangeSymbol) : R_NilValue;
-      bool count = shape.family == bartcore::ResponseFamily::nbinom;
+      bool count = shape.facts().units == bartcore::ResponseUnits::countShift;
       if (!Rf_isReal(rangeExpr) || Rf_xlength(rangeExpr) != 2 ||
           !std::isfinite(REAL(rangeExpr)[0]) ||
           !std::isfinite(REAL(rangeExpr)[1]) ||
@@ -6599,9 +6584,9 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     // counts now in force rather than left at the deterministic cold start a
     // data swap installs - a null weight vector being unit counts. Without
     // this a sampler created with counts and handed weightless data would
-    // carry omega = 1/4 into the next sweep's tree moves. A multinomial
-    // coupling took its weights with its counts and holds no latents.
-    if (shape.family == bartcore::ResponseFamily::logistic && !ownsCounts)
+    // carry omega = 1/4 into the next sweep's tree moves. A test of the kind,
+    // not of a fact: nbinom holds such latents too and needs nothing restated.
+    if (shape.responseKind == bartcore::ResponseKind::logistic)
       sampler.setWeights(weights);
 
     // nothing to hold: this door refuses a CSC-built sampler and sparse data,
@@ -6784,26 +6769,25 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
   const double* weights = REAL(weightsExpr);
   // the same values creation accepts, or the swap walks the sampler off its
   // family's weight policy: a negative or infinite logistic count has no
-  // Polya-Gamma shape. A multinomial sampler reports the logistic family and
-  // holds its own rule.
+  // Polya-Gamma shape. A multinomial sampler's rule reads its trials.
   if (shape.supportsCountsMutation) {
     bartcore_bridge::enforceMultinomialWeightPolicy(
       weights, numObservations, holder.ownedTrials.data(), "$setWeights");
   } else {
-    enforceBinaryWeightPolicy(shape.family, weights, numObservations,
+    enforceBinaryWeightPolicy(shape.responseKind, weights, numObservations,
                               "$setWeights");
     if (shape.holdsTrials)
       bartcore_bridge::refuseWeightedTrialsOverCap(
         "$setWeights", weights, holder.ownedBinomialTrials.data(),
         numObservations);
-    if (shape.family == bartcore::ResponseFamily::nbinom)
+    if (shape.facts().carriesShape)
       bartcore_bridge::refuseWeightedCountsOverCap(
         "$setWeights", weights, holder.ownedResponse.data(), numObservations,
         holder.sampler->shapeParameter(0), shape.drawsShape);
   }
   // all ones is no weights where the data conduits hand the engine none
   const bool asNone =
-    dropsUnitWeights(shape) && allOnes(weights, numObservations);
+    dropsUnitWeights(shape.responseKind) && allOnes(weights, numObservations);
   holder.sampler->setWeights(
     adoptVector(holder.ownedWeights, asNone ? NULL : weights, numObservations));
   return rederiveAfterInstall(holder, "$setWeights", updateScale,
@@ -6854,15 +6838,13 @@ SEXP bartcore_setControl(SEXP ptrExpr, SEXP controlExpr) {
 
 namespace {
 
-/// Writes the residual prior half of \p model into \p parameters: gaussian
-/// and aft both draw sigma from a variance prior; the binary families fix it,
-/// so a model install leaves their sigma alone.
+/// Writes the residual prior half of \p model into \p parameters where the
+/// response has a residual scale; the others fix sigma, which a model install
+/// leaves alone.
 void fillResidualParameters(bartcore::ModelParameters& parameters,
                             const ParsedModel& model, SEXP dataExpr,
                             const bartcore::SamplerShape& shape) {
-  bool drawsSigma = shape.family == bartcore::ResponseFamily::gaussian ||
-                    shape.family == bartcore::ResponseFamily::aft;
-  if (!drawsSigma) return;
+  if (!shape.facts().hasResidualScale) return;
   // the prior half travels in both arms: a homoscedastic chain reads it only
   // when sigma is drawn, but a heteroscedastic one recalibrates its scale leaf
   // from the whole triple whatever fixed() says about sigma
@@ -7028,12 +7010,12 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
     // lengthscale, each checked here so that the installs after the prior's
     // cannot fail
     bool installsDf = std::isfinite(model.residualDf);
-    if (installsDf && !shape.carriesResidualDf)
+    if (installsDf && !shape.facts().carriesResidualDf)
       Rf_error("$setModel: this sampler has no Student-t degrees of freedom "
                "('resid.df') to change");
     bool installsShape = model.countResponse;
     if (installsShape &&
-        (!shape.carriesShape ||
+        (!shape.facts().carriesShape ||
          (model.shape > 0.0 && (model.shape != std::round(model.shape) ||
                                 model.shape > bartcore::maximumCount))))
       Rf_error("$setModel: the negative-binomial shape must be a whole number "
@@ -7281,7 +7263,8 @@ SEXP bartcore_getSigmas(SEXP ptrExpr) {
 SEXP bartcore_getLatentStepCounts(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
-  if (!shape.holdsPolyaGammaLatents) return R_NilValue;
+  if (shape.facts().latent != bartcore::Augmentation::polyaGamma)
+    return R_NilValue;
   size_t numChains = shape.numChains;
   SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 4));
   double* counts = REAL(result);
@@ -7335,7 +7318,7 @@ SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr,
 SEXP bartcore_getShape(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
-  if (!shape.carriesShape) return R_NilValue;
+  if (!shape.facts().carriesShape) return R_NilValue;
   size_t numChains = shape.numChains;
   SEXP result =
     PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(numChains)));
@@ -8171,8 +8154,8 @@ SEXP bartcore_anchor(SEXP ptrExpr, SEXP recordExpr) {
     const double* record =
       Rf_isReal(recordExpr) && Rf_xlength(recordExpr) == 2 ? REAL(recordExpr)
                                                             : nullptr;
-    bool count =
-      holder.sampler->shape().family == bartcore::ResponseFamily::nbinom;
+    bool count = holder.sampler->shape().facts().units ==
+                 bartcore::ResponseUnits::countShift;
     if (record == nullptr || !std::isfinite(record[0]) ||
         !std::isfinite(record[1]) || record[1] < record[0] ||
         (count && record[1] == record[0]))
@@ -8942,7 +8925,7 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
                        ordinalThresholdsExpr, sigmaExpr, shapeExpr,
                        dfExpr);
   refuseAugmentationCountsOverCap(distribution, in, true);
-  validateResponseSupport(supportFamily(distribution),
+  validateResponseSupport(responseKindOf(distribution),
                           in.numOrdinalThresholds + 1, in.y,
                           in.numObservations, "dbartsDrawLatents");
   // everything that can longjmp runs BEFORE the generator exists, the result
@@ -8971,7 +8954,7 @@ SEXP bartcore_workingResponse(SEXP familyExpr, SEXP latentExpr, SEXP yExpr,
   // the ordinal working response is the latent less the offset, so y never
   // enters it and there is no category count here to state its support against
   if (distribution != AugmentationDistribution::ordinal)
-    validateResponseSupport(supportFamily(distribution), 0, in.y,
+    validateResponseSupport(responseKindOf(distribution), 0, in.y,
                             in.numObservations, "dbartsWorkingResponse");
   SEXP result =
     PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(in.numObservations)));
@@ -8996,7 +8979,7 @@ namespace bartcore_bridge {
 // names the arms to add. Update it only together with those arms.
 static_assert(bartcore_bridge::numAugmentationDistributions == 6,
               "a distribution was added to AugmentationDistribution: "
-              "augmentationDistribution, supportFamily, "
+              "augmentationDistribution, responseKindOf, "
               "distributionDrawsPrecision, distributionDrawsPolyaGamma, "
               "drawAugmentationDistributions and computeWorkingResponse each "
               "need an arm for it");
@@ -9013,20 +8996,18 @@ AugmentationDistribution augmentationDistribution(const char* name) {
   return AL::studentT;
 }
 
-bartcore::ResponseFamily supportFamily(AugmentationDistribution distribution) {
+bartcore::ResponseKind responseKindOf(AugmentationDistribution distribution) {
   using AL = AugmentationDistribution;
-  using RF = bartcore::ResponseFamily;
+  using Kind = bartcore::ResponseKind;
   switch (distribution) {
-  case AL::probit: return RF::probit;
-  case AL::logistic: return RF::logistic;
-  case AL::ordinal: return RF::ordinal;
-  case AL::aft: return RF::aft;
-  case AL::nbinom: return RF::nbinom;
-  // a Student-t response is unconstrained, which is the gaussian arm; the
-  // aft arm would state the same nothing, so the choice is documentary
-  case AL::studentT: return RF::gaussian;
+  case AL::probit: return Kind::probit;
+  case AL::logistic: return Kind::logistic;
+  case AL::ordinal: return Kind::ordinal;
+  case AL::aft: return Kind::aft;
+  case AL::nbinom: return Kind::nbinom;
+  case AL::studentT: return Kind::studentT;
   }
-  return RF::gaussian; // unreached: the switch above is total
+  return Kind::gaussian; // unreached: the switch above is total
 }
 
 bool distributionDrawsPrecision(AugmentationDistribution distribution) {

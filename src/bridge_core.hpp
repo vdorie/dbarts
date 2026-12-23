@@ -552,6 +552,9 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale);
 
+/// The header's dbarts_family for \p kind, Student-t errors as STUDENT.
+int familyCodeOf(bartcore::ResponseKind kind);
+
 /// Errors on a weight vector its family cannot carry: probit and ordinal on
 /// any element other than 0 and 1, which are membership composed with the
 /// active-row mask (a weighted truncated-normal latent likelihood is not a
@@ -567,7 +570,7 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
 /// no-op. Called at creation and on every conduit that installs weights
 /// afterwards, so one text states the rule wherever it is enforced. The R layer
 /// states it first; these errors stand behind it.
-void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
+void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                                const double* weights,
                                std::size_t numObservations, const char* caller);
 
@@ -623,7 +626,7 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler);
 /// ordinal and ignored otherwise; a null y is a no-op. Called at creation (so
 /// the flat C API, which has no R surface ahead of it, states the same rule)
 /// and on every conduit that swaps y. caller labels the error.
-void validateResponseSupport(bartcore::ResponseFamily family,
+void validateResponseSupport(bartcore::ResponseKind kind,
                              std::size_t numCategories, const double* y,
                              std::size_t numObservations, const char* caller,
                              const double* trials = NULL);
@@ -866,10 +869,8 @@ void refuseInvalidSurvivalStatus(const double* status,
 
 /// Whether weights that are all 1 run as no weights: under probit, ordinal,
 /// nbinom and multinomial, where they are the unweighted model. Logistic and
-/// gaussian keep them as weights. A multinomial sampler reports the logistic
-/// family, so a live sampler is asked through its shape.
-bool dropsUnitWeights(bartcore::ResponseFamily family);
-bool dropsUnitWeights(const bartcore::SamplerShape& shape);
+/// gaussian keep them as weights.
+bool dropsUnitWeights(bartcore::ResponseKind kind);
 bool allOnes(const double* weights, std::size_t numObservations);
 
 /// Errors where a multinomial row of weight w > 1 would draw more than

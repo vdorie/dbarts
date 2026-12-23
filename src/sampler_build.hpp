@@ -27,14 +27,14 @@ void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
                      const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller);
 
-/// Errors on a response outside its family's support (validateResponseSupport)
+/// Errors on a response outside its kind's support (validateResponseSupport)
 /// and on one whose \p trials, \p weights or fixed \p shape would have a row
 /// draw more than bartcore::maximumCount Polya-Gamma units a sweep; \p trials
 /// and \p weights are null for none. prepare() holds the rows it is given to
 /// this. A caller that takes those rows of a larger data set holds the whole
 /// of it first, with enforceBinaryWeightPolicy, or whether a bad row is
 /// refused would turn on which rows were taken.
-void validateWeightedResponse(bartcore::ResponseFamily family,
+void validateWeightedResponse(bartcore::ResponseKind kind,
                               std::size_t numCategories, const double* y,
                               const double* trials, const double* weights,
                               double shape, std::size_t numObservations,
@@ -77,10 +77,9 @@ public:
   /// prepare().
   std::unique_ptr<dbarts_sampler_t> finish();
 
-  /// What prepare() settled: the engine's options, the family it fits, and the
-  /// moves in force on each forest, the variance forest's last.
+  /// What prepare() settled: the engine's options and the moves in force on
+  /// each forest, the variance forest's last.
   const bartcore::SamplerOptions& options() const { return options_; }
-  bartcore::ResponseFamily family() const { return family_; }
   const std::vector<bartcore::MoveSettings>& forestMoves() const {
     return forestMoves_;
   }
@@ -120,7 +119,10 @@ private:
   std::size_t numObservations_ = 0, numPredictors_ = 0, numTestRows_ = 0;
   PredictorViews views_;
   const double* weights_ = nullptr; ///< the spec's, or null where they drop
+  /// What the engine's factories are asked for, unread by the multinomial one.
   bartcore::ResponseFamily family_ = bartcore::ResponseFamily::gaussian;
+  /// The fixed facts of the kind of response fitted.
+  const bartcore::ResponseFacts* facts_ = nullptr;
   bartcore::SamplerOptions options_;
   bartcore::AmplitudeSpec amplitude_;
   bartcore::MultinomialSpec multinomial_;

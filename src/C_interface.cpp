@@ -601,7 +601,7 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
                                               "dbarts_sampler_setResponse");
   const bartcore::SamplerShape shape = samplerOf(sampler).shape();
   const double* owned;
-  if (shape.family == bartcore::ResponseFamily::ordinal) {
+  if (shape.facts().support == bartcore::ResponseSupport::categoryIndex) {
     // an ordinal sampler holds its categories from 1, as R codes them; this
     // door counts them from 0, as every category code here does. The range
     // its caller sees is checked in place, then the owned response, already
@@ -838,24 +838,11 @@ int dbarts_sampler_usesDart(const dbarts_sampler* sampler) {
 }
 
 int dbarts_sampler_family(const dbarts_sampler* sampler) {
-  bartcore::SamplerShape shape = samplerOf(sampler).shape();
-  // the counts-mutation capability is the multinomial coupling's own
-  // fingerprint, and every multinomial handle is an R-built sampler's, since
-  // no entry here builds one. Every other
-  // family maps one to one off shape().family, and AUTO/STUDENT are never
-  // reported (creation resolves AUTO, and a Student-t sampler's family IS
-  // gaussian)
-  if (shape.supportsCountsMutation) return DBARTS_FAMILY_MULTINOMIAL;
-  using RF = bartcore::ResponseFamily;
-  switch (shape.family) {
-  case RF::gaussian: return DBARTS_FAMILY_GAUSSIAN;
-  case RF::probit: return DBARTS_FAMILY_PROBIT;
-  case RF::logistic: return DBARTS_FAMILY_LOGISTIC;
-  case RF::aft: return DBARTS_FAMILY_AFT;
-  case RF::ordinal: return DBARTS_FAMILY_ORDINAL;
-  case RF::nbinom: return DBARTS_FAMILY_NBINOM;
-  }
-  return DBARTS_FAMILY_GAUSSIAN; // unreached: ResponseFamily is exhausted above
+  // AUTO and STUDENT are never reported: creation resolves AUTO, and a
+  // Student-t sampler's family IS gaussian
+  const int family =
+    bartcore_bridge::familyCodeOf(samplerOf(sampler).shape().responseKind);
+  return family == DBARTS_FAMILY_STUDENT ? DBARTS_FAMILY_GAUSSIAN : family;
 }
 
 size_t dbarts_sampler_numFittedValuesPerObservation(

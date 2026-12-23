@@ -7,8 +7,10 @@
 #include "common.hpp"
 
 #include <cstring>
+#include <numbers>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "bridge_core.hpp"
 #include "sampler_build.hpp"
@@ -215,6 +217,11 @@ void testSamplerRefusals(Samplers& samplers) {
                "by definition; only gaussian and aft samplers carry a sigma "
                "to set",
                "bridge: probit fixes its sigma");
+  checkRefused(sigma(*multinomial), DBARTS_UNSUPPORTED,
+               "e: this response family fixes the residual standard deviation "
+               "by definition; only gaussian and aft samplers carry a sigma "
+               "to set",
+               "bridge: a softmax has no sigma");
   checkRefused(sigma(*variance), DBARTS_UNSUPPORTED,
                "e: this sampler's variance forest owns the residual scale; "
                "there is no single sigma to set",
@@ -227,6 +234,9 @@ void testSamplerRefusals(Samplers& samplers) {
                "aft (survival) models do not support case weights, so no "
                "weighted likelihood can be set after creation",
                "bridge: aft takes no weights");
+  checkAccepted([&] {
+    bartcore_bridge::refuseBinaryWeightChange(*multinomial);
+  }, "bridge: a softmax takes new weights, counts of its rows");
 
   bartcore::SamplerShape shape = gaussian->shape();
   checkAccepted([&] { bartcore_bridge::refuseBinomialResponseSwap(shape, "e"); },
@@ -269,28 +279,34 @@ void testValueRefusals(Samplers& samplers) {
                "e: offset contains non-finite values",
                "bridge: a NaN in the last row is found");
 
-  auto support = [](ResponseFamily family, std::vector<double> y) {
-    return [family, y] {
-      bartcore_bridge::validateResponseSupport(family, 3, y.data(), y.size(),
+  auto support = [](ResponseKind kind, std::vector<double> y) {
+    return [kind, y] {
+      bartcore_bridge::validateResponseSupport(kind, 3, y.data(), y.size(),
                                                "e");
     };
   };
-  checkAccepted(support(ResponseFamily::probit, { 0.0, 1.0 }),
+  checkAccepted(support(ResponseKind::probit, { 0.0, 1.0 }),
                 "bridge: 0/1 is a binary response");
-  checkRefused(support(ResponseFamily::logistic, { 0.0, 2.0 }),
+  checkRefused(support(ResponseKind::logistic, { 0.0, 2.0 }),
                DBARTS_INVALID_ARGUMENT,
                "e: a binary (probit/logistic) response must be coded 0 or 1; "
                "fit family = \"gaussian\" for a continuous response",
                "bridge: a binary response is 0/1");
-  checkAccepted(support(ResponseFamily::ordinal, { 1.0, 3.0 }),
+  const double two[2] = { 2.0, 2.0 };
+  const double successes[2] = { 0.0, 2.0 };
+  checkAccepted([&] {
+    bartcore_bridge::validateResponseSupport(ResponseKind::logistic, 0,
+                                             successes, 2, "e", two);
+  }, "bridge: a logistic response with trials counts its successes");
+  checkAccepted(support(ResponseKind::ordinal, { 1.0, 3.0 }),
                 "bridge: an ordinal response in range passes");
-  checkRefused(support(ResponseFamily::ordinal, { 1.0, 4.0 }),
+  checkRefused(support(ResponseKind::ordinal, { 1.0, 4.0 }),
                DBARTS_INVALID_ARGUMENT,
                "e: an ordinal response must be an integer category index in "
                "[1, 3], the coding fixed when the sampler was created; make a "
                "new sampler to change the category set",
                "bridge: an ordinal response is a category index");
-  checkRefused(support(ResponseFamily::nbinom, { 1.0, -1.0 }),
+  checkRefused(support(ResponseKind::nbinom, { 1.0, -1.0 }),
                DBARTS_INVALID_ARGUMENT,
                "e: family \"nbinom\" requires a non-negative integer (count) "
                "response",
@@ -299,9 +315,9 @@ void testValueRefusals(Samplers& samplers) {
     "e: family \"nbinom\" requires counts no larger than 1000000; the shape "
     "grid's count histogram is sized from the largest count, so a larger one "
     "allocates without bound";
-  checkAccepted(support(ResponseFamily::nbinom, { bartcore::maximumCount }),
+  checkAccepted(support(ResponseKind::nbinom, { bartcore::maximumCount }),
                 "bridge: a count at the cap passes");
-  checkRefused(support(ResponseFamily::nbinom, { bartcore::maximumCount + 1 }),
+  checkRefused(support(ResponseKind::nbinom, { bartcore::maximumCount + 1 }),
                DBARTS_INVALID_ARGUMENT, overCap,
                "bridge: a count past the cap is refused");
 
@@ -338,48 +354,59 @@ void testValueRefusals(Samplers& samplers) {
     "1000000; each unit of a count is a Polya-Gamma draw per sweep",
     "bridge: weighted counts meet the cap");
 
-  auto policy = [](ResponseFamily family, double weight) {
-    return [family, weight] {
-      bartcore_bridge::enforceBinaryWeightPolicy(family, &weight, 1, "e");
+  auto policy = [](ResponseKind kind, double weight) {
+    return [kind, weight] {
+      bartcore_bridge::enforceBinaryWeightPolicy(kind, &weight, 1, "e");
     };
   };
-  checkAccepted(policy(ResponseFamily::gaussian, 0.5),
+  checkAccepted(policy(ResponseKind::gaussian, 0.5),
                 "bridge: a gaussian weight is a precision");
-  checkRefused(policy(ResponseFamily::gaussian, -0.5), DBARTS_INVALID_ARGUMENT,
-               "gaussian case weights must be finite and non-negative: a "
-               "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)",
-               "bridge: a negative gaussian weight is refused");
-  checkAccepted(policy(ResponseFamily::probit, 0.0),
+  for (ResponseKind kind : { ResponseKind::gaussian, ResponseKind::studentT })
+    checkRefused(policy(kind, -0.5), DBARTS_INVALID_ARGUMENT,
+                 "gaussian case weights must be finite and non-negative: a "
+                 "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)",
+                 "bridge: a negative gaussian weight is refused, whatever the "
+                 "errors");
+  checkAccepted(policy(ResponseKind::probit, 0.0),
                 "bridge: a probit weight of 0 is a row out");
-  checkRefused(policy(ResponseFamily::probit, 0.5), DBARTS_INVALID_ARGUMENT,
+  checkRefused(policy(ResponseKind::probit, 0.5), DBARTS_INVALID_ARGUMENT,
                "probit models do not support weights other than 0 and 1, "
                "which mark rows in and out of the likelihood: a weighted "
                "probit has no tractable latent-variable form, and weighted "
                "binary regression is family = \"logistic\"",
                "bridge: a probit weight is 0 or 1");
-  checkRefused(policy(ResponseFamily::ordinal, 2.0), DBARTS_INVALID_ARGUMENT,
+  checkRefused(policy(ResponseKind::ordinal, 2.0), DBARTS_INVALID_ARGUMENT,
                "ordinal models do not support weights other than 0 and 1, "
                "which mark rows in and out of the likelihood: a weighted "
                "truncated-normal latent likelihood is not a coherent model",
                "bridge: an ordinal weight is 0 or 1");
-  checkAccepted(policy(ResponseFamily::logistic, 0.5),
+  checkAccepted(policy(ResponseKind::logistic, 0.5),
                 "bridge: a logistic count need not be whole");
   for (double weight : { -1.0, inf, nan })
-    checkRefused(policy(ResponseFamily::logistic, weight),
+    checkRefused(policy(ResponseKind::logistic, weight),
                  DBARTS_INVALID_ARGUMENT,
                  "logistic weights are observation counts and must be finite "
                  "and non-negative",
                  "bridge: a logistic weight is a count");
-  checkRefused(policy(ResponseFamily::logistic, bartcore::maximumCount + 1),
+  checkRefused(policy(ResponseKind::logistic, bartcore::maximumCount + 1),
                DBARTS_INVALID_ARGUMENT,
                "e: family \"logistic\" requires 'weights' no larger than "
                "1000000; each unit of a count is a Polya-Gamma draw per sweep",
                "bridge: a logistic weight meets the cap");
-  checkRefused(policy(ResponseFamily::nbinom, 0.5), DBARTS_INVALID_ARGUMENT,
+  checkRefused(policy(ResponseKind::nbinom, 0.5), DBARTS_INVALID_ARGUMENT,
                "nbinom weights are observation counts and must be "
                "non-negative whole numbers; an exposure belongs in the offset "
                "as a log-exposure term",
                "bridge: an nbinom weight is a count");
+  // such weights draw as none would, so a fit cannot tell a wrong answer
+  for (ResponseKind kind : { ResponseKind::probit, ResponseKind::ordinal,
+                             ResponseKind::nbinom, ResponseKind::multinomial })
+    check(bartcore_bridge::dropsUnitWeights(kind),
+          "bridge: weights all of 1 are dropped where they say nothing");
+  for (ResponseKind kind : { ResponseKind::gaussian, ResponseKind::studentT,
+                             ResponseKind::logistic, ResponseKind::aft })
+    check(!bartcore_bridge::dropsUnitWeights(kind),
+          "bridge: weights all of 1 are kept by the other kinds");
 
   const double mask[2] = { 1.0, 0.5 };
   checkAccepted([&] { bartcore_bridge::refuseNonBinaryMask(mask, 1); },
@@ -704,6 +731,12 @@ void testSpecCoverage(const Samplers& samplers) {
             s.residualDf = 6.5;
           }).residualDf),
         "spec coverage: residualDf, under STUDENT alone");
+  auto holdsSigma = [&](int code) {
+    return optionsOf(code, [](auto& s) { s.sigmaIsFixed = 1; }).sigmaIsFixed;
+  };
+  check(holdsSigma(DBARTS_FAMILY_STUDENT) && holdsSigma(DBARTS_FAMILY_AFT) &&
+          !holdsSigma(DBARTS_FAMILY_PROBIT),
+        "spec coverage: sigmaIsFixed, where there is a sigma to draw");
   check(optionsOf(DBARTS_FAMILY_NBINOM, [](auto& s) { s.shape = 2.5; }).shape ==
           2.5, "spec coverage: shape");
   check(optionsOf(DBARTS_FAMILY_ORDINAL, [](auto&) {}).numCategories == 5,
@@ -722,6 +755,12 @@ void testSpecCoverage(const Samplers& samplers) {
   };
   check(readingOf(DBARTS_FAMILY_GAUSSIAN, DBARTS_WEIGHTS_FREQUENCY) ==
             bartcore::WeightsReading::frequency &&
+          readingOf(DBARTS_FAMILY_STUDENT, DBARTS_WEIGHTS_FREQUENCY) ==
+            bartcore::WeightsReading::frequency &&
+          readingOf(DBARTS_FAMILY_NBINOM, DBARTS_WEIGHTS_PRECISION) ==
+            bartcore::WeightsReading::frequency &&
+          readingOf(DBARTS_FAMILY_PROBIT, DBARTS_WEIGHTS_FREQUENCY) ==
+            bartcore::WeightsReading::precision &&
           readingOf(DBARTS_FAMILY_GAUSSIAN, DBARTS_WEIGHTS_PRECISION) ==
             bartcore::WeightsReading::precision &&
           readingOf(DBARTS_FAMILY_LOGISTIC, DBARTS_WEIGHTS_PRECISION) ==
@@ -1217,6 +1256,11 @@ void testCreationRefusals(const Samplers& samplers) {
     d.fit(DBARTS_FAMILY_PROBIT);
     d.spec.trials = d.weights.data();
   });
+  invalid("e: trials is read under DBARTS_FAMILY_LOGISTIC only; family 6 takes "
+          "no trial counts", [](Described& d) {
+    d.fit(DBARTS_FAMILY_NBINOM);
+    d.spec.trials = d.weights.data();
+  });
   invalid("e: trials must be non-negative whole numbers", [](Described& d) {
     d.fit(DBARTS_FAMILY_LOGISTIC);
     d.weights[2] = 1.5;
@@ -1230,6 +1274,12 @@ void testCreationRefusals(const Samplers& samplers) {
           [](Described& d) {
     d.fit(DBARTS_FAMILY_ORDINAL);
     d.spec.numCategories = 1;
+  });
+  invalid("e: family \"nbinom\" requires a fixed 'shape' no larger than "
+          "1000000; each unit of the shape is a Polya-Gamma draw per row per "
+          "sweep", [](Described& d) {
+    d.fit(DBARTS_FAMILY_NBINOM);
+    d.spec.shape = bartcore::maximumCount + 1;
   });
   invalid("aft (survival) models require a status vector", [](Described& d) {
     d.spec.family = DBARTS_FAMILY_AFT;
@@ -1269,8 +1319,19 @@ void testCreationRefusals(const Samplers& samplers) {
     invalid("e: " + text, [=](Described& d) { d.spec.*field = value; });
   };
   using Spec = dbarts_sampler_spec;
-  number("a gaussian, Student-t or aft sampler needs a finite positive "
-         "sigmaEstimate", &Spec::sigmaEstimate, 0.0);
+  for (int family : { DBARTS_FAMILY_GAUSSIAN, DBARTS_FAMILY_STUDENT,
+                      DBARTS_FAMILY_AFT })
+    invalid("e: a gaussian, Student-t or aft sampler needs a finite positive "
+            "sigmaEstimate", [=](Described& d) {
+      d.fit(family);
+      d.spec.sigmaEstimate = 0.0;
+    });
+  for (int family : { DBARTS_FAMILY_PROBIT, DBARTS_FAMILY_LOGISTIC,
+                      DBARTS_FAMILY_ORDINAL, DBARTS_FAMILY_NBINOM })
+    checkAccepted(prepared([=](Described& d) {
+      d.fit(family);
+      d.spec.sigmaEstimate = nan;
+    }), "creation: a family with no residual scale reads no sigmaEstimate");
   const char* const sigmaPrior =
     "sigmaPriorDf must be finite and positive, and sigmaPriorScale not "
     "negative";
@@ -1281,6 +1342,8 @@ void testCreationRefusals(const Samplers& samplers) {
     d.fit(DBARTS_FAMILY_STUDENT);
     d.spec.residualDf = -1.0;
   });
+  checkAccepted(prepared([](Described& d) { d.spec.residualDf = -1.0; }),
+                "creation: a gaussian response reads no residualDf");
   number("k must be positive", &Spec::k, 0.0);
   number("nodeScale must be finite and positive", &Spec::nodeScale, inf);
   number("namedSd must be finite and positive, or 0 for none", &Spec::namedSd,
@@ -1359,10 +1422,15 @@ void testCreationRefusals(const Samplers& samplers) {
   });
   const std::string single = "storage = \"single\" is currently supported only "
                              "for gaussian models with constant leaves";
-  unsupported(single, [](Described& d) {
-    d.fit(DBARTS_FAMILY_PROBIT);
+  for (int family : { DBARTS_FAMILY_PROBIT, DBARTS_FAMILY_AFT })
+    unsupported(single, [=](Described& d) {
+      d.fit(family);
+      d.spec.singlePrecisionResidual = 1;
+    });
+  checkAccepted(prepared([](Described& d) {
+    d.fit(DBARTS_FAMILY_STUDENT);
     d.spec.singlePrecisionResidual = 1;
-  });
+  }), "creation: Student-t errors take the single-precision residual");
   auto severalForests = [](Described& d) {
     static const bartcore_bridge::ForestRecord forests[2] = {
       { 3, 0.9, 1.5, 0.0, 0.0, 1, 0.0, nullptr, 0, 0, nullptr, 0, {}, {},
@@ -1382,6 +1450,36 @@ void testCreationRefusals(const Samplers& samplers) {
     });
   };
   checkAccepted(prepared(severalForests), "creation: several forests pass");
+  auto refusesFamily = [&](int family, const std::string& reason) {
+    unsupported("a model of several forests does not support " + reason,
+                [=](Described& d) {
+      severalForests(d);
+      d.fit(family);
+    });
+  };
+  refusesFamily(DBARTS_FAMILY_AFT,
+                "an AFT (survival) response: it draws sigma, which the "
+                "coupling pins, and its censoring status reaches no K-forest "
+                "creation path");
+  refusesFamily(DBARTS_FAMILY_ORDINAL,
+                "an ordinal response: its threshold block is not shown to "
+                "interleave with the amplitude block");
+  refusesFamily(DBARTS_FAMILY_NBINOM,
+                "a count (nbinom) response: its shape block is not shown to "
+                "interleave with the amplitude block");
+  offends("Student-t residuals",
+          [](Described& d) { d.fit(DBARTS_FAMILY_STUDENT); });
+  // a family's own scale is no offense: 3 under probit, pi sqrt(3) under
+  // logistic
+  for (auto [family, scale] :
+       { std::pair(DBARTS_FAMILY_PROBIT, 3.0),
+         std::pair(DBARTS_FAMILY_LOGISTIC,
+                   std::numbers::pi * std::sqrt(3.0)) })
+    checkAccepted(prepared([=](Described& d) {
+      severalForests(d);
+      d.fit(family);
+      d.spec.nodeScale = scale;
+    }), "creation: several forests take a binary family at its own scale");
   offends("a DART tree prior", [](Described& d) { d.spec.useDart = 1; });
   offends("a non-default leaf scale",
           [](Described& d) { d.spec.nodeScale = 0.6; });

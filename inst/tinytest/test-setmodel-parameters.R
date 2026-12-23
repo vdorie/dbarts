@@ -74,6 +74,30 @@ agreeAfter(held3, build(family = student(df = 30))$model)
 agreeAfter(held3, drawnDf()$model)
 agreeAfter(drawnDf, held3()$model)
 
+# ---- the residual prior -----------------------------------------------------
+
+# every family that draws sigma takes a new prior on it, whatever its errors
+chisq <- dbartsPriors$chisq
+fixedSigma <- dbartsPriors$fixed
+survival <- cbind(exp(y), rep_len(c(1, 1, 0), n))
+sigmaFamilies <- list(
+  gaussian = list(family = dbartsFamilies$gaussian, response = y),
+  student = list(
+    family = function(sigma) student(df = 3, sigma = sigma),
+    response = y
+  ),
+  aft = list(family = dbartsFamilies$aft, response = survival)
+)
+for (drawing in sigmaFamilies) {
+  under <- function(sigma) {
+    maker(family = drawing$family(sigma = sigma), response = drawing$response)
+  }
+  asCreated(under(chisq(3, 0.9)), under(chisq(10, 0.5)))
+  held <- asCreated(under(chisq(3, 0.9)), under(fixedSigma(0.25)))
+  expect_equal(unique(as.vector(held$run(0L, 5L)$sigma)), 0.5)
+}
+rm(chisq, drawing, fixedSigma, held, sigmaFamilies, survival, under)
+
 # ---- negative-binomial shape ------------------------------------------------
 
 held4 <- maker(family = nbinom(shape = 4), response = yCount)

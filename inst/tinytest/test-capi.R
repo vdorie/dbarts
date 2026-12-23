@@ -933,6 +933,35 @@ expect_equal(CALL("capi_sampler_family", ptrCount), familyConstants[["nbinom"]])
 rm(ptrCount, specCount, capRefusal)
 invisible(gc(FALSE))
 
+# the families no sampler above has, each by the header's own name
+thirds <- cut(y, 3L, labels = FALSE)
+familyResponses <- list(
+  logistic = yBinary,
+  aft = cbind(exp(y), 1),
+  ordinal = thirds,
+  multinomial = factor(thirds)
+)
+for (name in names(familyResponses)) {
+  named <- dbarts(
+    x,
+    familyResponses[[name]],
+    family = name,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 5L
+    ),
+    n.trees = 5L
+  )
+  expect_equal(
+    CALL("capi_sampler_family", named$getPointer()),
+    familyConstants[[name]],
+    info = name
+  )
+}
+rm(familyResponses, name, named, thirds)
+
 # tree storage, prediction, and the state round trip stan4bart's
 # predict-after-reload uses
 CALL("capi_set_tree_storage", ptr1, TRUE, nSamples)

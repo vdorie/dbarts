@@ -76,6 +76,9 @@ struct SamplerShape {
   /// dbarts_sampler_numSavedSamples reports it.
   std::size_t numSavedDraws;
   ResponseFamily family;
+  /// Which kind of response; facts() holds what is fixed for it.
+  ResponseKind responseKind;
+  const ResponseFacts& facts() const { return responseFacts(responseKind); }
   /// The leaf model the forests carry, which qualifies what the calibration
   /// surface's reported prior sd means (equality for the constant leaf, a
   /// stated bound otherwise). A property of the sampler's type.
@@ -632,6 +635,7 @@ public:
     s.savedTreeCapacity = impl_.savedTreeCapacity();
     s.numSavedDraws = impl_.filledSavedDraws();
     s.family = impl_.family();
+    s.responseKind = impl_.responseKind();
     s.leafModel = Sampler<L, ResidT>::leafModel();
     s.monotoneDirections = impl_.monotoneDirections();
     s.monotonePrior = impl_.monotonePrior();

@@ -268,11 +268,9 @@ struct AugmentationInputs {
 /// no surface reaches a dispatch through a family value.
 AugmentationDistribution augmentationDistribution(const char* name);
 
-/// The family arm validateResponseSupport states a distribution's response
-/// support with. Only a support statement - never a dispatch key: studentT
-/// answers gaussian because a Student-t response is unconstrained, exactly
-/// as a gaussian one is, not because the two share a distribution.
-bartcore::ResponseFamily supportFamily(AugmentationDistribution distribution);
+/// The kind of response whose support validateResponseSupport holds a
+/// distribution's to. Only a support statement, never a dispatch key.
+bartcore::ResponseKind responseKindOf(AugmentationDistribution distribution);
 
 /// True where the drawn latent is a PRECISION weighting its row rather than a
 /// location standing in for the response, which is what dbarts_sampler_

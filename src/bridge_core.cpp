@@ -157,34 +157,18 @@ bool holdsSavedGPDraws(const bartcore::SamplerShape& shape) {
   return shape.usesFunctionLeaves && shape.numSavedDraws > 0;
 }
 
-// The re-anchor of a response that has a scale: gaussian (Student-t and the
-// heteroscedastic variants included), aft and nbinom, whose transform or count
-// center updateScale re-derives. A probit, logistic or ordinal response is
-// scale-free, so updateScale derives nothing for it and moves no saved draw.
-// A switch over every enumerator with no default arm, so a family added later
-// is classified here or tests/cpp's -Werror=switch stops it (the package build,
-// where CRAN forbids making a warning an error, only warns); an unclassified
-// value falls through to the family that has a scale, which keeps the refusal.
-static bool familyHasResponseScale(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
-  case bartcore::ResponseFamily::nbinom:
-    return true;
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
-  case bartcore::ResponseFamily::ordinal:
-    return false;
-  }
-  return true;
+// updateScale re-derives the transform of a response that has units (gaussian,
+// Student-t and aft its range, nbinom its center) and derives nothing for one
+// without, so it moves no saved draw there.
+static bool hasResponseUnits(const bartcore::SamplerShape& shape) {
+  return shape.facts().units != bartcore::ResponseUnits::none;
 }
 
 void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
                                const char* caller, int updateScale) {
   if (updateScale == 0) return;
   bartcore::SamplerShape shape = sampler.shape();
-  if (!holdsSavedGPDraws(shape) || !familyHasResponseScale(shape.family))
-    return;
+  if (!holdsSavedGPDraws(shape) || !hasResponseUnits(shape)) return;
   refuse(DBARTS_INVALID_ARGUMENT,
          "%s: 'updateScale' cannot be TRUE for a sampler with gp leaves "
          "that holds saved draws: re-derive the scale during burn-in, "
@@ -194,8 +178,7 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
 
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale) {
-  if (updateScale == 0 ||
-      !familyHasResponseScale(sampler.shape().family) ||
+  if (updateScale == 0 || !hasResponseUnits(sampler.shape()) ||
       !sampler.chainsHoldOwnOffsets())
     return;
   refuse(DBARTS_INVALID_ARGUMENT,
@@ -262,11 +245,36 @@ void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
          "R sampler's $setResponse, or make a new sampler", caller);
 }
 
-void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
+int familyCodeOf(bartcore::ResponseKind kind) {
+  switch (kind) {
+  case bartcore::ResponseKind::gaussian: return DBARTS_FAMILY_GAUSSIAN;
+  case bartcore::ResponseKind::studentT: return DBARTS_FAMILY_STUDENT;
+  case bartcore::ResponseKind::probit: return DBARTS_FAMILY_PROBIT;
+  case bartcore::ResponseKind::logistic: return DBARTS_FAMILY_LOGISTIC;
+  case bartcore::ResponseKind::aft: return DBARTS_FAMILY_AFT;
+  case bartcore::ResponseKind::ordinal: return DBARTS_FAMILY_ORDINAL;
+  case bartcore::ResponseKind::nbinom: return DBARTS_FAMILY_NBINOM;
+  case bartcore::ResponseKind::multinomial: return DBARTS_FAMILY_MULTINOMIAL;
+  }
+  return DBARTS_FAMILY_GAUSSIAN; // unreached: the switch above is total
+}
+
+void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                                const double* weights,
                                size_t numObservations, const char* caller) {
   if (weights == NULL) return;
-  if (family == bartcore::ResponseFamily::probit)
+  switch (kind) {
+  // a value past this scan fits silently rather than erroring, and !(w >= 0.0)
+  // catches NaN
+  case bartcore::ResponseKind::gaussian:
+  case bartcore::ResponseKind::studentT:
+    for (size_t i = 0; i < numObservations; ++i)
+      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "gaussian case weights must be finite and non-negative: a "
+               "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
+    break;
+  case bartcore::ResponseKind::probit:
     for (size_t i = 0; i < numObservations; ++i)
       if (weights[i] != 0.0 && weights[i] != 1.0)
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -274,7 +282,8 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "which mark rows in and out of the likelihood: a weighted "
                "probit has no tractable latent-variable form, and weighted "
                "binary regression is family = \"logistic\"");
-  if (family == bartcore::ResponseFamily::ordinal)
+    break;
+  case bartcore::ResponseKind::ordinal:
     for (size_t i = 0; i < numObservations; ++i)
       if (weights[i] != 0.0 && weights[i] != 1.0)
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -282,7 +291,8 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "which mark rows in and out of the likelihood: a weighted "
                "truncated-normal latent likelihood is not a coherent "
                "model");
-  if (family == bartcore::ResponseFamily::logistic)
+    break;
+  case bartcore::ResponseKind::logistic:
     for (size_t i = 0; i < numObservations; ++i) {
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -293,8 +303,9 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                            "each unit of a count is a Polya-Gamma draw per "
                            "sweep");
     }
+    break;
   // the product with the count is capped where y is known
-  if (family == bartcore::ResponseFamily::nbinom)
+  case bartcore::ResponseKind::nbinom:
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
           weights[i] != std::floor(weights[i]))
@@ -302,22 +313,17 @@ void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
                "nbinom weights are observation counts and must be "
                "non-negative whole numbers; an exposure belongs in the "
                "offset as a log-exposure term");
-  // a value past this scan fits silently rather than erroring, and !(w >= 0.0)
-  // catches NaN
-  if (family == bartcore::ResponseFamily::gaussian)
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "gaussian case weights must be finite and non-negative: a "
-               "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
-}
-
-static bool familyCarriesNoWeights(const bartcore::SamplerBase& sampler) {
-  return sampler.shape().family == bartcore::ResponseFamily::aft;
+    break;
+  // aft takes no weights, which its callers refuse in their own words, and a
+  // multinomial's meet enforceMultinomialWeightPolicy, with its trials
+  case bartcore::ResponseKind::aft:
+  case bartcore::ResponseKind::multinomial:
+    break;
+  }
 }
 
 void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
-  if (!familyCarriesNoWeights(sampler)) return;
+  if (sampler.shape().facts().weights != bartcore::WeightsMeaning::none) return;
   refuse(DBARTS_UNSUPPORTED,
          "aft (survival) models do not support case weights, so no "
          "weighted likelihood can be set after creation");
@@ -327,16 +333,16 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
 // out-of-support y are silently garbage (a non-0/1 y drives probit latents into
 // the hundreds), and the nbinom histogram holds maxCount + 1 doubles, so a
 // negative count underflows its size and y = 1e9 asks for 8 GB where no R error
-// can be raised. A multinomial sampler reports the logistic family, but the
-// multi-forest response guard refuses every conduit that reaches this ahead of
-// it and $setData's multinomial branch does not call it, so its counts are
-// never read against the binary rule.
-void validateResponseSupport(bartcore::ResponseFamily family,
+// can be raised. A multinomial sampler's counts are held to theirs as they are
+// parsed, and every conduit of one response vector refuses that sampler ahead
+// of this.
+void validateResponseSupport(bartcore::ResponseKind kind,
                              size_t numCategories, const double* y,
                              size_t numObservations, const char* caller,
                              const double* trials) {
   if (y == NULL) return;
-  if (family == bartcore::ResponseFamily::logistic && trials != NULL) {
+  const bartcore::ResponseFacts& facts = bartcore::responseFacts(kind);
+  if (facts.takesTrials && trials != NULL) {
     for (size_t i = 0; i < numObservations; ++i)
       if (!(y[i] >= 0.0 && y[i] <= trials[i]) || y[i] != std::floor(y[i]))
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -344,9 +350,8 @@ void validateResponseSupport(bartcore::ResponseFamily family,
                "from 0 to the row's trials", caller);
     return;
   }
-  switch (family) {
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
+  switch (facts.support) {
+  case bartcore::ResponseSupport::binary:
     for (size_t i = 0; i < numObservations; ++i)
       if (y[i] != 0.0 && y[i] != 1.0)
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -354,7 +359,7 @@ void validateResponseSupport(bartcore::ResponseFamily family,
                "1; fit family = \"gaussian\" for a continuous response",
                caller);
     break;
-  case bartcore::ResponseFamily::ordinal:
+  case bartcore::ResponseSupport::categoryIndex:
     for (size_t i = 0; i < numObservations; ++i)
       if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 1.0 ||
           y[i] > static_cast<double>(numCategories))
@@ -364,7 +369,7 @@ void validateResponseSupport(bartcore::ResponseFamily family,
                "make a new sampler to change the category set", caller,
                static_cast<unsigned long>(numCategories));
     break;
-  case bartcore::ResponseFamily::nbinom:
+  case bartcore::ResponseSupport::count:
     for (size_t i = 0; i < numObservations; ++i) {
       if (!std::isfinite(y[i]) || y[i] < 0.0 || y[i] != std::floor(y[i]))
         refuse(DBARTS_INVALID_ARGUMENT,
@@ -377,12 +382,11 @@ void validateResponseSupport(bartcore::ResponseFamily family,
                            "without bound");
     }
     break;
-  // gaussian and aft constrain nothing (any real y). Every enumerator is
-  // listed and there is no default arm: a family added without one would get
-  // NO validation, which is exactly the silent-garbage and huge-allocation
-  // pair above, so it must fail the build instead.
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
+  // Every enumerator is listed and there is no default arm: a support added
+  // without one would get NO validation, which is exactly the silent-garbage
+  // and huge-allocation pair above, so it must fail the build instead.
+  case bartcore::ResponseSupport::real:
+  case bartcore::ResponseSupport::categoryCounts:
     break;
   }
 }
@@ -408,9 +412,9 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
   bartcore::SamplerShape shape = sampler.shape();
   // support before install: the engine's next latent draw consumes y
   refuseNonFinite(y, shape.numObservations, caller, "response");
-  validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1, y,
-                          shape.numObservations, caller);
-  if (shape.family == bartcore::ResponseFamily::nbinom)
+  validateResponseSupport(shape.responseKind, shape.numOrdinalThresholds + 1,
+                          y, shape.numObservations, caller);
+  if (shape.facts().carriesShape)
     refuseWeightedCountsOverCap(caller, sampler.weights(), y,
                                 shape.numObservations,
                                 sampler.shapeParameter(0), shape.drawsShape);
@@ -443,15 +447,14 @@ void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
 // Chain::setSigma installs the value unconditionally and the constant-leaf
 // draws divide by sigma_ * sigma_, but sigmaIsFixed_ gates off the redraw that
 // would correct it, so a value set here would stand for the sampler's life.
-// buildVarianceForest leaves family_ gaussian, so the family test alone would
-// miss a heteroscedastic sampler. Keyed on the family, NOT on sigmaIsFixed_: a
-// gaussian sampler with family = gaussian(sigma = fixed(value)) pins sigma too,
-// and driving it per sweep is the supported outer-Gibbs conditioning idiom.
+// A variance forest leaves the kind of response as it was, so the kind alone
+// would miss a heteroscedastic sampler. Keyed on the kind, NOT on
+// sigmaIsFixed_: a gaussian sampler with family = gaussian(sigma =
+// fixed(value)) pins sigma too, and driving it per sweep is the supported
+// outer-Gibbs conditioning idiom.
 bool sigmaIsPinned(const bartcore::SamplerBase& sampler) {
   bartcore::SamplerShape shape = sampler.shape();
-  return shape.hasVarianceForest ||
-         (shape.family != bartcore::ResponseFamily::gaussian &&
-          shape.family != bartcore::ResponseFamily::aft);
+  return shape.hasVarianceForest || !shape.facts().hasResidualScale;
 }
 
 void refusePinnedSigmaChange(const bartcore::SamplerBase& sampler,
@@ -779,14 +782,20 @@ void refuseInvalidSurvivalStatus(const double* status, size_t n) {
              "survival status must be 0 (censored) or 1 (event)");
 }
 
-bool dropsUnitWeights(bartcore::ResponseFamily family) {
-  return family == bartcore::ResponseFamily::probit ||
-         family == bartcore::ResponseFamily::ordinal ||
-         family == bartcore::ResponseFamily::nbinom;
-}
-
-bool dropsUnitWeights(const bartcore::SamplerShape& shape) {
-  return shape.supportsCountsMutation || dropsUnitWeights(shape.family);
+bool dropsUnitWeights(bartcore::ResponseKind kind) {
+  switch (kind) {
+  case bartcore::ResponseKind::probit:
+  case bartcore::ResponseKind::ordinal:
+  case bartcore::ResponseKind::nbinom:
+  case bartcore::ResponseKind::multinomial:
+    return true;
+  case bartcore::ResponseKind::gaussian:
+  case bartcore::ResponseKind::studentT:
+  case bartcore::ResponseKind::logistic:
+  case bartcore::ResponseKind::aft:
+    return false;
+  }
+  return false; // unreached: the switch above is total
 }
 
 bool allOnes(const double* weights, size_t n) {
