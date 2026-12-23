@@ -269,8 +269,8 @@ FreshDraw drawRejection(
     // A proposal that rounds to 0 is taken as the smallest draw, untested: the
     // tilt at that value can be 0, which would reject every try. A proposal its
     // own tilt rejects would be drawn again and round to 0 again but for a
-    // chance that moves the draw's distribution by at most (b |psi|)^2 / (4 pi),
-    // below 2^-43.
+    // chance that moves the draw's distribution by at most
+    // (b |psi|)^2 / (4 pi), below 2^-43.
     if (y < kSmallestDraw) {
       r.omega = kSmallestDraw;
       return r;
