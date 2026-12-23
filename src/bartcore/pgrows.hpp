@@ -195,7 +195,7 @@ public:
 
 private:
   /// The step's charge to the poll, in unit draws: a step takes about 40 to
-  /// 120 us where the rule takes it, a unit about 0.05 to 0.13 us.
+  /// 120 us where the rule takes it, a unit about 0.03 to 0.06 us on x86.
   static constexpr long kStepPollCharge = 512;
 
   struct StepState {

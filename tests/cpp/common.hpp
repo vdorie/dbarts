@@ -699,9 +699,11 @@ void runPgfreedTests();
 void runPgrowsTests();
 // The Polya-Gamma unit draw against a written-out reference; own rngs.
 void runPgunitTests();
+// The exponential and each draw that takes one, against exact distribution
+// functions; own rngs.
 void runExponentialTests();
-// Its slow arms, run only when named: small shapes' cold starts, the capped K
-// and the band below the mean draw; own rngs.
+// The pgfreed suite's slow arms, run only when named: small shapes' cold
+// starts, the capped K and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();
 void runPgfreedCappedTests();
 void runPgfreedBandTests();

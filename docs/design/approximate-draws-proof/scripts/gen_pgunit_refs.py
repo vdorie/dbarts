@@ -4,8 +4,9 @@ hex-float doubles, included by tests/cpp/test_pgunit.cpp after it declares the r
 - kUnitQuantiles: the k / 100 quantiles, k = 1 to 99, of PG(1, psi) at the |psi| of PSI, on both sides of 3.125,
   where the draw changes its proposal. The distribution function comes from the Laplace transform alone, at 70
   digits: X = 4 omega has E exp(-s X) = cosh(z) / cosh(sqrt(z^2 + 2 s)), z = |psi| / 2, inverted by quadrature on
-  Talbot's contour. No density series and no truncation point of the draw's enters. Each quantile is solved by Newton's method inside a bracket to 22 digits, then checked on a contour of more nodes: the
-  distribution function there within 1e-18 of its probability.
+  Talbot's contour. No density series and no truncation point of the draw's enters. Each quantile is solved by
+  Newton's method inside a bracket to 22 digits, then checked on a contour of more nodes: the distribution function
+  there within 1e-18 of its probability.
 
 Usage, from this folder, in the environment of ../requirements.txt:
     python3 -B gen_pgunit_refs.py ../../../../tests/cpp/pgunit_refs.inc [NPROC]

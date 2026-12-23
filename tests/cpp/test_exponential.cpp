@@ -1,8 +1,8 @@
 // The standard exponential and the draws that take it, each against its own
 // distribution function:
 //
-// - the exponential itself, and that it is finite and above 0 whatever the
-//   generator returns;
+// - the exponential itself, and that it is finite and above 0 whatever number
+//   the generator returns;
 // - normals past a bound and between two, the latter where the interval is so
 //   far out that its draw proposes from an exponential;
 // - gammas of shapes below 1, at 1 and above it;
