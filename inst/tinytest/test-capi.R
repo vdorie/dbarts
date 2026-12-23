@@ -163,7 +163,6 @@ expect_false("unknown status" %in% statusWords)
 expect_identical(CALL("capi_status_string", -99L), "unknown status")
 # DBARTS_R_CHECK raises a status the thread's record does not hold in the
 # status's words, and an interrupt as R's own condition
-expect_identical(CALL("capi_last_message"), "")
 expect_identical(
   tryCatch(CALL("capi_raise_status", -3L), error = conditionMessage),
   "out of memory"
@@ -548,7 +547,27 @@ options(warned)
 expect_silent(
   CALL("capi_run", specWarned$getPointer(), 0L, 2L, TRUE, FALSE)
 )
-rm(specClose, specWarned, closeSampler, warned)
+# a run that failed gives no warning, and the next that ends well gives it
+specFailed <- closeSampler()
+CALL("capi_set_draw_callback", specFailed$getPointer(), TRUE)
+CALL("capi_draw_reset", 1L)
+CALL("capi_draw_stop_status", -1L)
+expect_identical(
+  tryCatch(
+    CALL("capi_run_plain", specFailed$getPointer(), 0L, 2L),
+    warning = class,
+    error = conditionMessage
+  ),
+  "the draw callback for chain 1 returned -1"
+)
+CALL("capi_draw_reset", -1L)
+CALL("capi_set_draw_callback", specFailed$getPointer(), FALSE)
+expect_warning(
+  CALL("capi_run_plain", specFailed$getPointer(), 0L, 2L),
+  "random draws kept their previous values because of rounding error",
+  class = "dbartsCloseCallWarning"
+)
+rm(specClose, specWarned, specFailed, closeSampler, warned)
 rm(closeCounts, closeAfterFirst)
 invisible(gc(FALSE))
 
@@ -3328,6 +3347,7 @@ interrupted <- local({
   )
 })
 expect_identical(interrupted, c("interrupt", "condition"))
+expect_identical(CALL("capi_last_message"), "the run was interrupted")
 again <- gibbsRun(hookSampler(2L, 2L), 6L, FALSE)
 expect_identical(again$train, reference$train)
 expect_identical(again$sigma, reference$sigma)

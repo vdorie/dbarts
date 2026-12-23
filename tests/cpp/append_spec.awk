@@ -1,6 +1,7 @@
 # Makes dbarts.h, C_interface.cpp or bridge_core.cpp as a later release's would
 # be that lets C describe several forests: fields appended to
-# dbarts_sampler_spec and dbarts_forest_info, and what reads and writes them.
+# dbarts_sampler_spec, dbarts_sampler_info and dbarts_forest_info, and what
+# reads and writes them.
 # The spec-append target compiles its library from the three. Every line changed
 # is found by its text, and the run fails where one is not there once.
 
@@ -33,6 +34,10 @@ function changed(which) { ++count[which]; ++changes }
   print "  size_t testForestIndex;"
   changed("forest_info")
 }
+/^\} dbarts_sampler_info;$/ {
+  print "  size_t testNumChains;"
+  changed("info")
+}
 
 # --- C_interface.cpp ---
 /^#include "bridge_core.hpp"$/ && FILENAME ~ /C_interface/ {
@@ -50,6 +55,11 @@ function changed(which) { ++count[which]; ++changes }
   changed("forest_info_fields")
   next
 }
+/^  V\(usesVarianceForest\) V\(usesStudentResidual\)$/ {
+  print $0 " W(testNumChains)"
+  changed("info_fields")
+  next
+}
 # the append moves the token, which the header's own number must not match
 /^static_assert\(dbarts_apiToken\(\) == DBARTS_C_API_HASH,$/ {
   sub(/==/, "!=")
@@ -61,7 +71,11 @@ function changed(which) { ++count[which]; ++changes }
 }
 
 # --- bridge_core.cpp ---
-# joined by a comma, being all of a loop's body
+# the second joined by a comma, being all of a loop's body
+/^  forests\.resize\(shape\.numForests\);$/ {
+  print "  info.testNumChains = shape.numChains;"
+  changed("info_facts")
+}
 /^    forests\[f\]\.numTrees = sampler\.numTreesInForest\(f\);$/ {
   print "    forests[f].testForestIndex = f + 1,"
   changed("facts")
@@ -70,10 +84,10 @@ function changed(which) { ++count[which]; ++changes }
 { print }
 
 END {
-  if (FILENAME ~ /dbarts\.h$/) expected = "forest_spec spec forest_info"
+  if (FILENAME ~ /dbarts\.h$/) expected = "forest_spec spec forest_info info"
   else if (FILENAME ~ /C_interface\.cpp$/)
-    expected = "include spec_fields forest_info_fields token create"
-  else expected = "facts"
+    expected = "include spec_fields info_fields forest_info_fields token create"
+  else expected = "info_facts facts"
   wanted = split(expected, names, " ")
   for (i = 1; i <= wanted; ++i)
     if (count[names[i]] != 1) {

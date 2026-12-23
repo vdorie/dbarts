@@ -46,8 +46,8 @@ static void useTwoForests(dbarts_sampler* sampler) {
   require(dbarts_sampler_getInfo(sampler, &info) == DBARTS_OK &&
             info.numForests == 2 && facts[0].numTrees == NUM_TREES &&
             facts[1].numTrees == 5 && facts[0].testForestIndex == 1 &&
-            facts[1].testForestIndex == 2,
-          "both of an element's fields are written at its own size");
+            facts[1].testForestIndex == 2 && info.testNumChains == NUM_CHAINS,
+          "every field of the facts and of an element is written");
   readReleasedForests(sampler, NUM_TREES, 5);
   printVector("treated", "train", train, sizeof train / sizeof *train);
   printVector("treated", "sigma", sigma, NUM_SAMPLES * NUM_CHAINS);
