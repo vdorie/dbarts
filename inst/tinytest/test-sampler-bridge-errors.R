@@ -129,7 +129,8 @@ rm(value)
 refusedCreation <- function(
   data = list(),
   control = list(),
-  from = sampler
+  from = sampler,
+  family = ""
 ) {
   objects <- list(from$control, from$model, dbarts:::engineData(from$data))
   for (slot in names(control)) {
@@ -146,7 +147,7 @@ refusedCreation <- function(
         objects[[1L]],
         objects[[2L]],
         objects[[3L]],
-        "",
+        family,
         NULL,
         NULL
       )
@@ -162,6 +163,40 @@ expect_identical(
   refusedCreation(data = list(y = replace(y, 1L, Inf))),
   list("sampler creation: the response must be finite", unmoved)
 )
+# a family that states what its response holds says so of such a value too
+for (family in c("probit", "logistic", "ordinal", "nbinom")) {
+  response <- if (family == "ordinal") {
+    factor(rep_len(1:3, n), ordered = TRUE)
+  } else {
+    rep_len(c(0, 1), n)
+  }
+  own <- dbarts(
+    x,
+    response,
+    family = family,
+    control = control,
+    n.trees = 10L
+  )
+  for (value in c(Inf, NaN)) {
+    expect_true(
+      startsWith(
+        refusedCreation(
+          data = list(y = replace(rep(1, n), 1L, value)),
+          from = own,
+          family = family
+        )[[1L]],
+        switch(
+          family,
+          ordinal = "sampler creation: an ordinal response must be an integer",
+          nbinom = "sampler creation: family \"nbinom\" requires a non-negative",
+          "sampler creation: a binary (probit/logistic) response must be coded"
+        )
+      ),
+      info = paste(family, value)
+    )
+  }
+}
+rm(family, response, own, value)
 expect_identical(
   refusedCreation(data = list(offset = replace(y, 1L, NaN))),
   list("sampler creation: offset contains non-finite values", unmoved)

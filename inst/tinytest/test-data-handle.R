@@ -309,3 +309,32 @@ view.linear <- dbarts:::bartcoreSamplerFromHandle(
 )
 r.linear <- bartcoreRun(view.linear, 20L, 30L)
 expect_true(all(is.finite(r.linear$train)))
+
+# a view of a survival sampler's rows is handed no event status, and takes
+# every row as censored
+if (requireNamespace("survival", quietly = TRUE)) {
+  sampler.aft <- dbarts(
+    x,
+    survival::Surv(exp(y / 10), rep(0, n)),
+    family = "aft",
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 11L
+    ),
+    n.trees = 20L
+  )
+  view.aft <- dbarts:::bartcoreSamplerFromHandle(
+    dbarts:::bartcoreDataHandle(sampler.aft$control, sampler.aft$data),
+    sampler.aft$control,
+    sampler.aft$model,
+    sampler.aft$data,
+    seq_len(n),
+    family = "aft"
+  )
+  expect_identical(
+    bartcoreRun(view.aft, 5L, 10L)$train,
+    sampler.aft$run(5L, 10L)$train
+  )
+}

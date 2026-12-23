@@ -479,10 +479,6 @@ void SamplerBuild::readResponse() {
   if (isMultinomial()) return; // its counts ride the extension, y unread
   if (spec_.y == nullptr)
     refuse(DBARTS_INVALID_ARGUMENT, "%s: the response is NULL", caller_);
-  for (size_t i = 0; i < numObservations_; ++i)
-    if (!std::isfinite(spec_.y[i]))
-      refuse(DBARTS_INVALID_ARGUMENT, "%s: the response must be finite",
-             caller_);
   if (spec_.trials != nullptr) {
     if (family_ != bartcore::ResponseFamily::logistic)
       refuse(DBARTS_INVALID_ARGUMENT,
@@ -501,11 +497,18 @@ void SamplerBuild::readResponse() {
     if (weights_ != nullptr)
       refuse(DBARTS_UNSUPPORTED,
              "aft (survival) models do not support case weights");
-    if (spec_.survivalStatus == nullptr)
+    // rows taken of a built store come without one, and all run as censored
+    if (spec_.survivalStatus != nullptr)
+      refuseInvalidSurvivalStatus(spec_.survivalStatus, numObservations_);
+    else if (extension_.store == nullptr)
       refuse(DBARTS_INVALID_ARGUMENT,
              "aft (survival) models require a status vector");
-    refuseInvalidSurvivalStatus(spec_.survivalStatus, numObservations_);
   }
+  // after the families' own rules, which refuse such a value in their words
+  for (size_t i = 0; i < numObservations_; ++i)
+    if (!std::isfinite(spec_.y[i]))
+      refuse(DBARTS_INVALID_ARGUMENT, "%s: the response must be finite",
+             caller_);
   refuseNonFinite(spec_.offset, numObservations_, caller_, "offset");
 }
 
