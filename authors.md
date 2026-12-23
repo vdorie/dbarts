@@ -9,8 +9,23 @@
 
 - **Robert McCulloch**. Author.
 
-- **R Core Team**. Contributor.  
+- **R Core Team**. Contributor, copyright holder.  
+  basis of RNG, pnorm.c
+
+- **The R Foundation**. Copyright holder.  
+  pnorm.c
+
+- **Robert Gentleman**. Contributor, copyright holder.  
   basis of RNG
+
+- **Ross Ihaka**. Contributor, copyright holder.  
+  basis of RNG, pnorm.c
+
+- **Makoto Matsumoto**. Contributor, copyright holder.  
+  Mersenne Twister in the RNG
+
+- **Takuji Nishimura**. Contributor, copyright holder.  
+  Mersenne Twister in the RNG
 
 - **Guido U Draheim**. Contributor.  
   ax_check_compile_flag.m4
@@ -38,6 +53,9 @@
   ax_compiler_vendor.m4
 
 - **Daniel Richard G.**. Contributor.  
+  ax_pthread.m4
+
+- **Marc Stevens**. Contributor.  
   ax_pthread.m4
 
 ## Citation
