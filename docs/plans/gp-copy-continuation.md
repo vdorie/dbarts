@@ -23,7 +23,7 @@ on the history-dependent order of the tree's span. No state format, C API or fac
 - Cause (diagnosis in scratch/gpcopy/diagnosis.md): a restore rebuilds each live tree from the identity order
   ([`Chain::rebuildLiveForest`](../../src/bartcore/chain.hpp), [`Tree::initialize`](../../src/bartcore/tree.hpp),
   [`Tree::repartitionSubtree`](../../src/bartcore/tree.hpp)), while the live order comes from
-  [`Tree::partitionByPredicate`](../../src/bartcore/tree.hpp)'s unstable swap partition.
+  [`partitionRows`](../../src/bartcore/rowtest.hpp)'s unstable swap partition.
   [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) builds the kernel and its
   Cholesky factor in member order and assigns standard normals by position, so a permuted span is a different
   valid draw. Everything else a restore carries (generators, lengthscales, standardization, k, sigma) is exact:

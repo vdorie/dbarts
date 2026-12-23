@@ -78,7 +78,8 @@ xint_t cutFor(std::size_t share) {
 /// The categories of a factor of \p K, the missing one last.
 std::vector<xint_t> categories(std::uint32_t K) {
   std::vector<xint_t> levels;
-  for (std::uint32_t c = 0; c < K; ++c) levels.push_back(static_cast<xint_t>(c));
+  for (std::uint32_t c = 0; c < K; ++c)
+    levels.push_back(static_cast<xint_t>(c));
   std::swap(levels[0], levels[K / 2]);
   levels.push_back(missingCategoryCode(K));
   return levels;
@@ -201,7 +202,7 @@ void testRowTest() {
   std::snprintf(what, sizeof what, "%s sends each row where its rule does",
                 __PRETTY_FUNCTION__);
   check(sides, what);
-  std::snprintf(what, sizeof what, "%s: rows are left in the plain loop's order",
+  std::snprintf(what, sizeof what, "%s leaves rows in the plain loop's order",
                 __PRETTY_FUNCTION__);
   check(order, what);
   std::snprintf(what, sizeof what, "%s: the C kernel leaves the same order",
