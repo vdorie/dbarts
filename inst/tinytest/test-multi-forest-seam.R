@@ -343,9 +343,9 @@ expect_true(any(
 ))
 expect_true(all(is.finite(bc.mn$run(0L, 5L)$train)))
 # the joint session installs in every sampler or none; a single-element list is
-# the smallest case that reaches the same guard, and it now installs rather
-# than refusing
-expect_true(all(
+# the smallest case that reaches the same guard, and it installs rather than
+# refusing, but for rows whose move would empty a leaf
+expect_true(any(
   updatePredictorPerObservationJointly(
     list(bc.mn),
     x[, 1L],

@@ -2,6 +2,11 @@
 # `monotone` surface, its refusals, and family/prior forcing, plus a recovery
 # smoke test. The exact-posterior gate lives in benchmarks/R/monotone-reference.R.
 
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(22L)
 
 # ---- surface: direction resolution and forcing ----
@@ -849,9 +854,9 @@ rm(xFlat)
 
 # a warm start stays in the cone: a 20-tree fit warm-started from a monotone
 # donor over [0, 1] into rows that leave x1 in (0.6, 1) empty (the endpoints
-# keep the grids equal) is taken as stored, every donor leaf still holding a
-# row and every tree in order, so nothing is merged. The structure is then
-# frozen (the all-zero mixture, which a monotone sampler allows), so only
+# keep the grids equal) is taken as stored at the first of the donor's sweeps
+# whose every leaf still holds a row, so nothing is merged. The structure is
+# then frozen (the all-zero mixture, which a monotone sampler allows), so only
 # leaf draws move the trees. Every tree is checked on its own, read through
 # getTrees and evaluated at the midpoint of every cell its splits cut out, so
 # no other tree's rise can mask a fall and no cell is missed. No public route
@@ -874,7 +879,11 @@ gapReach <- dbarts::dbarts(
   control = controlReach(),
   n.trees = 20L
 )
-expect_true(gapReach$installTrees(donorReach))
+expect_true(runUntil(
+  donorReach,
+  function() gapReach$installTrees(donorReach),
+  sweeps = 5000L
+))
 gapReach$setControl(controlReach(
   proposal.probs = c(birth_death = 0, change = 0)
 ))

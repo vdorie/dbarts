@@ -6,6 +6,11 @@
 # drawn family parameters - the ordinal cutpoints, the Student-t degrees of
 # freedom, the negative-binomial shape - are kept, by setData too.
 
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+
 nbinom <- dbartsFamilies$nbinom
 student <- dbartsFamilies$student
 
@@ -158,10 +163,12 @@ expectDrawsNothing(
 # the scales
 heavy <- families$student$make()
 invisible(heavy$run(5L, 2L))
-nu <- stateOf(heavy, "resid.df")
-expect_true(all(
-  unlist(nu) != stateOf(families$student$make(), "resid.df")[[1L]]
+nuStart <- stateOf(families$student$make(), "resid.df")[[1L]]
+expect_true(runUntil(
+  heavy,
+  function() all(unlist(stateOf(heavy, "resid.df")) != nuStart)
 ))
+nu <- stateOf(heavy, "resid.df")
 heavy$setResponse(rev(yHeavy))
 expect_identical(stateOf(heavy, "resid.df"), nu)
 

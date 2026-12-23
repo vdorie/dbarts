@@ -5148,22 +5148,46 @@ static bool sameLiveTrees(const SamplerStateData& a,
   return true;
 }
 
+/// The nodes of a state's live trees, every chain and forest, which a merge
+/// lowers.
+static size_t numLiveNodes(const SamplerStateData& state) {
+  size_t result = 0;
+  for (const ChainStateData& chain : state.chains) {
+    for (const ForestStateData& forest : chain.forests)
+      for (const std::vector<FlatNode>& tree : forest.trees)
+        result += tree.size();
+    for (const std::vector<FlatNode>& tree : chain.varianceTrees)
+      result += tree.size();
+  }
+  return result;
+}
+
 /// A state stored before a forced setPredictor routes no row to some of its
 /// bottom nodes. Restoring it, or warm-starting from it on the same grid,
 /// merges those nodes exactly as the forced update merged them, leaves every
 /// live tree occupied, and the sampler then runs and restores itself.
+///
+/// \p x is what \p sampler was made with, \p xNew the update. The update merges
+/// a leaf only where a chain nested two splits on x0, so the chain runs until
+/// it has.
 template <typename L>
 static void checkStaleStateMerges(Sampler<L>& sampler,
+                                  const std::vector<double>& x,
                                   const std::vector<double>& xNew,
                                   const char* label) {
   Results empty;
-  sampler.run(40, 0, empty);
-  SamplerStateData stale;
-  sampler.getState(stale);
-  sampler.setPredictor(xNew.data(), true, false);
-  SamplerStateData forced;
-  sampler.getState(forced);
-  bool merged = !sameLiveTrees(stale, forced);
+  SamplerStateData stale, forced;
+  bool merged = false;
+  for (int attempt = 0; attempt < 50 && !merged; ++attempt) {
+    if (attempt > 0) sampler.setPredictor(x.data(), true, false);
+    sampler.run(40, 0, empty);
+    stale = SamplerStateData();
+    sampler.getState(stale);
+    sampler.setPredictor(xNew.data(), true, false);
+    forced = SamplerStateData();
+    sampler.getState(forced);
+    merged = numLiveNodes(forced) < numLiveNodes(stale);
+  }
 
   bool restores = restoresAltered(sampler, stale);
   SamplerStateData restored;
@@ -5219,11 +5243,8 @@ static void checkStaleStateMerges(Sampler<L>& sampler,
 
 static void testStaleStateMerge() {
   // The data come from a pinned generator state, not from wherever the tests
-  // before this one left it: a forced update merges a leaf only where a chain
-  // nested two splits on x0, which 40 sweeps leave on some draws of the data
-  // and not on others. Each kind's "merged a stale leaf" check asserts that
-  // premise. The state is left advanced, not restored, so the tests after
-  // this one read the same stream whichever suites ran first.
+  // before this one left it. The state is left advanced, not restored, so the
+  // tests after this one read the same stream whichever suites ran first.
   rngState = 303243635367295568ull;
   const size_t n = 200, p = 2;
   std::vector<double> x(n * p), y(n), z(n), xNew;
@@ -5257,7 +5278,7 @@ static void testStaleStateMerge() {
     ConstantLeafSampler s(x.data(), y.data(), n, p, nullptr, nullptr,
                           ResponseFamily::gaussian, 1.0, 3.0, rawScale,
                           options, &r);
-    checkStaleStateMerges(s, xNew, "constant and variance leaves");
+    checkStaleStateMerges(s, x, xNew, "constant and variance leaves");
   }
   std::vector<size_t> covariates = {0};
   {
@@ -5269,7 +5290,7 @@ static void testStaleStateMerge() {
     Sampler<LinearGaussianLeaf> s(x.data(), y.data(), n, p, nullptr, nullptr,
                                   ResponseFamily::gaussian, 1.0, 3.0, rawScale,
                                   options, &r);
-    checkStaleStateMerges(s, xNew, "linear leaf");
+    checkStaleStateMerges(s, x, xNew, "linear leaf");
   }
   {
     SamplerOptions options;
@@ -5281,7 +5302,7 @@ static void testStaleStateMerge() {
     Sampler<GPGaussianLeaf> s(x.data(), y.data(), n, p, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0, rawScale,
                               options, &r);
-    checkStaleStateMerges(s, xNew, "gp leaf");
+    checkStaleStateMerges(s, x, xNew, "gp leaf");
   }
   {
     std::int8_t directions[] = {1, 0};
@@ -5292,7 +5313,7 @@ static void testStaleStateMerge() {
     Sampler<MonotoneConstantGaussianLeaf> s(
       x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, rawScale, options, &r);
-    checkStaleStateMerges(s, xNew, "monotone leaf");
+    checkStaleStateMerges(s, x, xNew, "monotone leaf");
   }
   {
     SamplerOptions options;
@@ -5307,7 +5328,7 @@ static void testStaleStateMerge() {
     ext_rng* r = newRng(715u);
     ConstantLeafSampler s(x.data(), y.data(), n, p, nullptr, nullptr, 1.0, 3.0,
                           rawScale, options, spec, &r);
-    checkStaleStateMerges(s, xNew, "two-forest sampler");
+    checkStaleStateMerges(s, x, xNew, "two-forest sampler");
   }
   for (ext_rng* r : rngs) ext_rng_destroy(r);
   printf("ok: a stale state merges empty leaves on install\n");
@@ -5635,8 +5656,9 @@ static void testRestoreStatus() {
     ext_rng_setSeed(rngs[c], 731u + static_cast<std::uint_least32_t>(c));
   }
   SamplerOptions options;
-  options.numTrees = 10;
-  options.numVarianceTrees = 6;
+  // enough trees that the forced update merges a leaf in each kind
+  options.numTrees = 40;
+  options.numVarianceTrees = 40;
   options.numChains = numChains;
   ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,

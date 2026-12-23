@@ -230,9 +230,9 @@ sampler <- dbarts::dbarts(
   split.probs = c(X6 = 2, .default = 1),
   n.trees = n.trees
 )
-# 1000 burn + 1000 samples: the 2x prior split weight on X6 only clears the
+# 1000 burn + 20000 samples: the 2x prior split weight on X6 only clears the
 # per-variable varcount noise over a run this long
-samples <- sampler$run(1000L, 1000L)
+samples <- sampler$run(1000L, 20000L)
 
 
 varcounts <- apply(samples$varcount, 1L, mean)

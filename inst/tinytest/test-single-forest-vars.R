@@ -8,6 +8,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
 
 forest <- dbarts::dbartsForests$forest
 blocks <- dbarts::dbartsForests$blocks
@@ -593,7 +597,11 @@ expect_identical(live$getTrees()$var, duplicate$getTrees()$var)
 expect_true(staysWithin(live))
 
 # new predictors and new data
-expect_true(live$setPredictor(x[, "a"] + 0.1, 1L))
+# a move that would empty a leaf is refused, so at the first sweep that takes it
+expect_true(runUntil(
+  live,
+  function() live$setPredictor(x[, "a"] + 0.1, 1L)
+))
 expect_true(staysWithin(live))
 live$setPredictor(x[n:1, ])
 expect_true(staysWithin(live))

@@ -4644,7 +4644,7 @@ namespace {
 // hold pooled masks; two chains of mean and variance trees over a wrapped
 // ring of kept draws.
 struct FirstSeenSampler {
-  static constexpr size_t n = 420, p = 4, numTrees = 20, numVarianceTrees = 6;
+  static constexpr size_t n = 420, p = 4, numTrees = 20, numVarianceTrees = 12;
   static constexpr size_t numChains = 2, capacity = 6;
   std::vector<ext_rng*> rngs;
   std::unique_ptr<ConstantLeafSampler> sampler;
@@ -5275,15 +5275,17 @@ static void testStateMissingRecord() {
       sampler->setPredictor(withMissing.data(), true, false) ==
         PredictorUpdateResult::accepted;
     bool emptied = false, keptLeft = false;
-    for (const SamplerStateData* from : {&before, &after})
-      for (size_t c = 0; c < numChains; ++c) {
-        lone.chains[0].rngState = from->chains[c].rngState;
-        std::vector<unsigned char> unused;
-        bool right =
-          directionsDrawn(lone, 0, flags.data(), {}, 0, unused)[0] != 0;
-        asDrawn = asDrawn && restoresWithStatus(*sampler, lone, nullptr, right);
-        (right ? emptied : keptLeft) = true;
-      }
+    // sixteen positions of one generator, among which both sides come up
+    FirstSeenSampler positions(x, y);
+    for (int i = 0; i < 16; ++i) {
+      positions->run(1, 0, none);
+      lone.chains[0].rngState = positions.state().chains[0].rngState;
+      std::vector<unsigned char> unused;
+      bool right =
+        directionsDrawn(lone, 0, flags.data(), {}, 0, unused)[0] != 0;
+      asDrawn = asDrawn && restoresWithStatus(*sampler, lone, nullptr, right);
+      (right ? emptied : keptLeft) = true;
+    }
     check(asDrawn && emptied && keptLeft,
           "missing record: a state is judged with the sides drawn for it");
   }
@@ -10204,12 +10206,14 @@ static void testPrintTreesForest() {
   Results empty;
   sampler.run(150, 2, empty);
 
-  const size_t chain = 0, slot = 0, trees[] = {0, 1, 2};
+  // ten trees, so that some rule of forest 0 is off the moderator
+  const size_t chain = 0, slot = 0,
+               trees[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   auto dump = [&](size_t forestIndex, size_t numSampleIndices) {
     std::string text;
     beginPrintCapture(text);
-    sampler.printTrees(&chain, 1, &slot, numSampleIndices, trees, 3,
-                       forestIndex, false);
+    sampler.printTrees(&chain, 1, &slot, numSampleIndices, trees,
+                       std::size(trees), forestIndex, false);
     endPrintCapture();
     return text;
   };
