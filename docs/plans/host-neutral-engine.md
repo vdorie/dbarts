@@ -1651,7 +1651,8 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     column that had none in training, and a `sparseDensityThreshold` above 1 (main ran it as 1). R's parse does not
     catch the last, though it states the bound: `assertDoubleConstraint` in src/rc/bounds.c holds RC_LEQ on a double
     only where the bound is infinite, a fault older than this slice. A control with a slot set by hand reaches the
-    build through `xbart(control = )`, which call 89 closes, and `n.thin` through `$setControl` followed by `$copy()`.
+    build through `xbart(control = )`, which call 89 closes; `$setControl` refuses an `n.thin` of 0 itself (dec-B983), so
+    the parse's words come first there and at a creation, and the build's reach a C caller.
     An infinite test offset and an infinite or zero sigma prior scale pass, since a public call reaches them and main
     takes them. Alternative: check these in the C entry alone, two lists to keep equal.
 81. (S2b) Where two things are wrong with hand-written objects, the one named can differ from main's, the fill reading the

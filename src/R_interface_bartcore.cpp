@@ -632,7 +632,7 @@ void parseControl(ParsedControl& control, SEXP controlExpr) {
   REPROTECT_SLOT(slotExpr, controlExpr, "n.thin", slotIndex);
   control.treeThinningRate = static_cast<uint32_t>(
     rc_getInt(slotExpr, "tree thinning rate", RC_LENGTH | RC_EQ,
-              rc_asRLength(1), RC_VALUE | RC_GEQ, 0, RC_END));
+              rc_asRLength(1), RC_VALUE | RC_GEQ, 1, RC_END));
 
   REPROTECT_SLOT(slotExpr, controlExpr, "printEvery", slotIndex);
   int printValue = rc_getInt(slotExpr, "print every", RC_LENGTH | RC_EQ,

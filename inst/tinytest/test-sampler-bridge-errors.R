@@ -89,6 +89,19 @@ expect_null(sampler$setControl(dbartsControl(
 expect_identical(sampler$control@n.samples, samplesBefore)
 rm(samplesBefore)
 
+# an n.thin set by hand to 0 is refused, and the sampler keeps its own
+unthinned <- sampler$control
+thinBefore <- unthinned@n.thin
+attr(unthinned, "n.thin") <- 0L
+expect_error(
+  sampler$setControl(unthinned),
+  "tree thinning rate must be greater than or equal to 1",
+  fixed = TRUE
+)
+expect_identical(sampler$control@n.thin, thinBefore)
+expect_true(all(sampler$run(0L, 2L)$sigma > 1e-8))
+rm(thinBefore, unthinned)
+
 # an active-row mask is 0/1 membership: the R method refuses a fractional
 # value, and the bridge behind it refuses one below 1 as it does one above
 expect_error(
@@ -155,7 +168,7 @@ expect_identical(
 )
 expect_identical(
   refusedCreation(control = list(n.thin = 0L)),
-  list("sampler creation: numThin must be at least 1", unmoved)
+  list("tree thinning rate must be greater than or equal to 1", unmoved)
 )
 expect_identical(
   refusedCreation(data = list(x.test = cbind(NA_real_, x[1:2, 2L]))),
