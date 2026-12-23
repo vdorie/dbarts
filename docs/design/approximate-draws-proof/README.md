@@ -58,6 +58,12 @@ eight minutes on two processes):
 cd scripts && ../VENV/bin/python -B gen_pgdraw_refs.py ../../../../tests/cpp/pgdraw_refs.inc 2
 ```
 
+`scripts/gen_pgunit_refs.py` writes the unit draw's quantiles, tests/cpp/pgunit_refs.inc (about ten seconds):
+
+```sh
+cd scripts && ../VENV/bin/python -B gen_pgunit_refs.py ../../../../tests/cpp/pgunit_refs.inc 2
+```
+
 `scripts/bench/` times today's exact sum and the kernels' per-term costs. From the package root, with R's headers
 and library:
 

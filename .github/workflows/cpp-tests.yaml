@@ -183,7 +183,7 @@ jobs:
           together="data tree scan grow moves interaction model sampler shape capi state fuzz"
           alone="pgdensity pgfreed ensemble pgdraw pgstep monotone alloc pgrows level_shift
             frequency marks capabilities sweep_check rowpass rowtest treefits
-            bridge_core response_facts nmath pgunit"
+            bridge_core response_facts nmath pgunit exponential"
           # every suite of the program once, but for the slow ones, which run
           # only when named: the program lists its suites when given a wrong name
           said=$(./suite-all none 2>&1 || true)

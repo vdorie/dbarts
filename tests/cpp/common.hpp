@@ -13,6 +13,7 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -81,6 +82,56 @@ inline bool rngStreamsAgree(ext_rng* a, ext_rng* b, int numDraws = 32) {
       return false;
   return true;
 }
+
+/// A draw, and how many uniforms it read.
+struct ScriptedDraw {
+  double value;
+  std::size_t numRead;
+};
+
+/// A generator that gives listed uniforms, then a seeded stream's, and counts
+/// what is read of it.
+class ScriptedUniforms {
+public:
+  ScriptedUniforms() {
+    ext_rng_userFunction uniform;
+    uniform.f.stateful = &next;
+    uniform.state = this;
+    rng_ = ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniform);
+  }
+  ~ScriptedUniforms() { ext_rng_destroy(rng_); }
+  ScriptedUniforms(const ScriptedUniforms&) = delete;
+  ScriptedUniforms& operator=(const ScriptedUniforms&) = delete;
+
+  /// What \p simulate, a function of a generator and a parameter, draws at
+  /// \p parameter from \p script and the stream after it, the same stream on
+  /// every call.
+  ScriptedDraw draw(double (*simulate)(ext_rng*, double), double parameter,
+                    const std::vector<double>& script) {
+    script_ = &script;
+    numRead_ = 0;
+    stream_ = 17u;
+    const double value = simulate(rng_, parameter);
+    return {value, numRead_};
+  }
+
+private:
+  static double next(void* state) {
+    ScriptedUniforms& self = *static_cast<ScriptedUniforms*>(state);
+    const std::size_t i = self.numRead_++;
+    if (i < self.script_->size()) return (*self.script_)[i];
+    // splitmix64, which a small seed starts well
+    std::uint64_t bits = self.stream_ += 0x9e3779b97f4a7c15u;
+    bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9u;
+    bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebu;
+    return std::ldexp(static_cast<double>((bits ^ (bits >> 31)) >> 11), -53);
+  }
+
+  ext_rng* rng_;
+  const std::vector<double>* script_ = nullptr;
+  std::size_t numRead_ = 0;
+  std::uint64_t stream_ = 0;
+};
 
 // PG(b, z) at a whole shape b as the sum of its units, lround(b) independent
 // PG(1, z) draws: the reference whole rows drawn as units are held to.
@@ -547,6 +598,9 @@ double chiSquareStatistic(const std::vector<double>& counts,
                           const std::vector<double>& probabilities,
                           double numDraws);
 double chiSquareUpperTail(double statistic, double df);
+/// The p-value of the chi-square test that draws counted in \p counts fall in
+/// cells of equal probability.
+double equalCellsPValue(const std::vector<double>& counts);
 
 /// \brief One logistic row's log-likelihood at log-odds \p eta, written apart
 /// from the engine's.
@@ -645,6 +699,7 @@ void runPgfreedTests();
 void runPgrowsTests();
 // The Polya-Gamma unit draw against a written-out reference; own rngs.
 void runPgunitTests();
+void runExponentialTests();
 // Its slow arms, run only when named: small shapes' cold starts, the capped K
 // and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();

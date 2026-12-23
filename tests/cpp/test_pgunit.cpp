@@ -1,9 +1,16 @@
-// The Polya-Gamma unit draw, ext_rng_simulatePolyaGamma, which settles its two
-// comparisons by cheap bounds where it can, against the same draw without them:
+// The Polya-Gamma unit draw, ext_rng_simulatePolyaGamma:
 //
-// - the bounds on the tail's probability (external/polyaGammaTail.h);
-// - on scripted uniforms, the same value from the same number of uniforms with
-//   the first or the accepting uniform on either side of every bound;
+// - its distribution function against PG(1, psi)'s own, made another way, on
+//   both sides of |psi| 3.125, where the proposal changes;
+// - the bounds on the tail's probability (external/polyaGammaTail.h).
+//
+// The rest is against the same draw without the bounds that settle its three
+// comparisons, which on scripted uniforms sees what no run of draws could:
+//
+// - the same value from the same number of uniforms with the first, a head
+//   proposal's or the accepting uniform on either side of every bound;
+// - a refused proposal goes back to the choice between head and tail;
+// - which proposal is made on either side of |psi| 3.125;
 // - a proposal that is not a number is drawn again;
 // - the same values over a long run.
 //
@@ -16,8 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <vector>
 
 #include <external/nmath.h>
@@ -41,6 +48,18 @@ constexpr bool kRoundsAlike = false;
 #endif
 
 constexpr double kTruncationPoint = 0.64;
+/// The least and the proposal's rate of a normal whose inverse square is up to
+/// the truncation point.
+constexpr double kNormalBound = 1.25;
+constexpr double kNormalRate = 1.8042472;
+
+/// The k / 100 quantiles of PG(1, psi), k = 1 to 99.
+struct UnitQuantiles {
+  double psi;
+  double q[99];
+};
+
+#include "pgunit_refs.inc"
 
 /// The nth coefficient of the draw's alternating series.
 double referenceSeriesCoefficient(std::size_t n, double x) {
@@ -71,15 +90,14 @@ double referenceTruncatedInverseGaussian(ext_rng* rng, double z) {
   const double t = kTruncationPoint;
   double result;
   if (z < 1.0 / t) {
+    double v;
     do {
-      double e1, e2;
-      do {
-        e1 = ext_rng_simulateExponential(rng, 1.0);
-        e2 = ext_rng_simulateExponential(rng, 1.0);
-      } while (e1 * e1 > 2.0 * e2 / t);
-      result = t / ((1.0 + t * e1) * (1.0 + t * e1));
-    } while (ext_rng_simulateContinuousUniform(rng) >
-             std::exp(-0.5 * z * z * result));
+      const double n =
+        kNormalBound + ext_rng_simulateExponential(rng, 1.0) / kNormalRate;
+      const double d = n - kNormalRate;
+      result = 1.0 / (n * n);
+      v = 0.5 * (d * d + z * z * result);
+    } while (ext_rng_simulateContinuousUniform(rng) > std::exp(-v));
   } else {
     const double mean = 1.0 / z;
     do {
@@ -95,8 +113,8 @@ double referenceTruncatedInverseGaussian(ext_rng* rng, double z) {
   return result;
 }
 
-/// The unit draw with the tail's probability and the series always formed, for
-/// |psi| to 1e154.
+/// The unit draw with the tail's probability, a head proposal's exp and the
+/// series always formed, for |psi| to 1e154.
 double referencePolyaGamma(ext_rng* rng, double psi) {
   const double z = 0.5 * std::fabs(psi);
   const double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
@@ -128,63 +146,15 @@ bool sameValue(double actual, double expected) {
           std::fabs(actual - expected) <= 1e-10 * std::fabs(expected));
 }
 
-/// A draw, and how many uniforms it read.
-struct Draw {
-  double value;
-  std::size_t numRead;
-};
-
-/// A generator that gives listed uniforms, then a seeded stream's, and counts
-/// what is read of it.
-class ScriptedUniforms {
-public:
-  ScriptedUniforms() {
-    ext_rng_userFunction uniform;
-    uniform.f.stateful = &next;
-    uniform.state = this;
-    rng_ = ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniform);
-  }
-  ~ScriptedUniforms() { ext_rng_destroy(rng_); }
-  ScriptedUniforms(const ScriptedUniforms&) = delete;
-  ScriptedUniforms& operator=(const ScriptedUniforms&) = delete;
-
-  /// What \p simulate, a function of a generator and psi, draws at \p psi from
-  /// \p script and the stream after it, the same stream on every call.
-  Draw draw(double (*simulate)(ext_rng*, double), double psi,
-            const std::vector<double>& script) {
-    script_ = &script;
-    numRead_ = 0;
-    stream_ = 17u;
-    const double value = simulate(rng_, psi);
-    return {value, numRead_};
-  }
-
-private:
-  static double next(void* state) {
-    ScriptedUniforms& self = *static_cast<ScriptedUniforms*>(state);
-    const std::size_t i = self.numRead_++;
-    if (i < self.script_->size()) return (*self.script_)[i];
-    // splitmix64, which a small seed starts well
-    std::uint64_t bits = self.stream_ += 0x9e3779b97f4a7c15u;
-    bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9u;
-    bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebu;
-    return std::ldexp(static_cast<double>((bits ^ (bits >> 31)) >> 11), -53);
-  }
-
-  ext_rng* rng_;
-  const std::vector<double>* script_ = nullptr;
-  std::size_t numRead_ = 0;
-  std::uint64_t stream_ = 0;
-};
-
 /// Whether the library's draw and the reference agree at \p psi on \p script,
 /// in their values and in the uniforms they read. \p numRead, where given,
 /// gets how many the reference read.
 bool agreeOn(ScriptedUniforms& uniforms, double psi,
              const std::vector<double>& script,
              std::size_t* numRead = nullptr) {
-  const Draw expected = uniforms.draw(referencePolyaGamma, psi, script);
-  const Draw actual = uniforms.draw(ext_rng_simulatePolyaGamma, psi, script);
+  const ScriptedDraw expected = uniforms.draw(referencePolyaGamma, psi, script);
+  const ScriptedDraw actual =
+    uniforms.draw(ext_rng_simulatePolyaGamma, psi, script);
   if (numRead != nullptr) *numRead = expected.numRead;
   return sameValue(actual.value, expected.value) &&
          actual.numRead == expected.numRead;
@@ -197,11 +167,56 @@ std::vector<double> around(double u) {
   return {std::nextafter(u, -1.0), u, std::nextafter(u, 2.0)};
 }
 
-/// The uniform the exponential draw turns into \p e, above 0, reading no other.
-double uniformForExponential(double e) {
-  const double doublings = std::floor(e / M_LN2);
-  return std::ldexp(1.0 + (e - doublings * M_LN2),
-                    -static_cast<int>(doublings) - 1);
+/// The uniform the exponential draw turns into \p e.
+double uniformForExponential(double e) { return std::exp(-e); }
+
+/// The chance that the draw accepts a proposal \p x: its series over the
+/// series' first term. Twenty terms are past a double's digits at every x.
+double acceptanceProbability(double x) {
+  double sum = 0.0;
+  for (std::size_t n = 20; n-- > 0;)
+    sum = referenceSeriesCoefficient(n, x) - sum;
+  return sum / referenceSeriesCoefficient(0, x);
+}
+
+/// Plain draws in 100 cells of equal probability under PG(1, psi), by a
+/// chi-square test and by the largest gap between the two distribution
+/// functions at the cells' edges. Seen nine times in ten at this many draws: a
+/// gap of 0.0014, or one cell's share wrong by a twentieth of itself. Smaller
+/// errors, a refusal left out among them, are the scripted draws' to see.
+void testDistribution() {
+  const int numDraws = 4000000;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 41);
+  double leastP = 1.0, largestGap = 0.0;
+  for (const UnitQuantiles& cell : kUnitQuantiles) {
+    std::vector<double> counts(std::size(cell.q) + 1, 0.0);
+    for (int i = 0; i < numDraws; ++i) {
+      const double x = ext_rng_simulatePolyaGamma(rng, cell.psi);
+      counts[static_cast<std::size_t>(
+        std::upper_bound(std::begin(cell.q), std::end(cell.q), x) -
+        std::begin(cell.q))] += 1.0;
+    }
+    double below = 0.0, gap = 0.0;
+    for (std::size_t j = 0; j < std::size(cell.q); ++j) {
+      below += counts[j];
+      gap = std::max(gap, std::fabs(below / numDraws -
+                                    static_cast<double>(j + 1) /
+                                      static_cast<double>(counts.size())));
+    }
+    const double p = equalCellsPValue(counts);
+    printf("pgunit: |psi| %.1f, chi-square p %.3g, largest gap %.2g\n",
+           cell.psi, p, gap);
+    leastP = std::min(leastP, p);
+    largestGap = std::max(largestGap, gap);
+  }
+  ext_rng_destroy(rng);
+  check(leastP >= 1e-4, "the unit draw's cells hold PG(1, psi)'s shares");
+  // 2.2 / sqrt(n) is passed by chance about once in 8,000 times
+  check(largestGap <= 2.2 / std::sqrt(numDraws),
+        "the unit draw's distribution function is PG(1, psi)'s");
+  printf("ok: the unit draw's distribution (least p %.3g, largest gap %.2g)\n",
+         leastP, largestGap);
 }
 
 /// The two bounds on the tail's probability: the polynomial's gap on [0, 4] at
@@ -254,8 +269,46 @@ void testBranchUniform() {
   printf("ok: the branch uniform at its bounds\n");
 }
 
-/// The accepting uniform about 0.99 and about the lowest that a proposal can
-/// reject, on proposals of every size. The second term is largest against the
+/// A head proposal's uniform about exp(-v) and the two bounds that settle most
+/// comparisons with it, 1 - v and 1 - v + v^2 / 2, for proposals from v = 0,
+/// where the three meet, to v where the bounds say nothing.
+void testHeadUniform() {
+  ScriptedUniforms uniforms;
+  int numApart = 0, numRefused = 0;
+  for (double absPsi : {0.0, 1e-3, 1.0, 2.5, std::nextafter(3.125, 0.0)}) {
+    const double z = 0.5 * absPsi;
+    for (double e : {1e-15, 0.3, 0.9, 0.99, 0.999, 0.9999999, 1.0, 1.01, 1.5,
+                     2.5, 3.5, 5.0, 10.0, 20.0}) {
+      // the exponential in units of the one that proposes the rate itself,
+      // where v is least
+      const double first =
+        uniformForExponential(e * (kNormalRate - kNormalBound) * kNormalRate);
+      const double n = kNormalBound - std::log(first) / kNormalRate;
+      const double d = n - kNormalRate;
+      const double v = 0.5 * (d * d + z * z / (n * n));
+      std::vector<double> tests = around(std::exp(-v));
+      for (double middle : {std::exp(-v), 1.0 - v, 1.0 - v + 0.5 * v * v})
+        for (double gap : {1e-13, 3e-13, 9e-13, 1.1e-12, 1e-9, 1e-6, 1e-3}) {
+          tests.push_back(middle - gap);
+          tests.push_back(middle + gap);
+        }
+      for (double u : tests) {
+        if (!(u > 0.0 && u < 1.0)) continue;
+        std::size_t numRead;
+        if (!agreeOn(uniforms, absPsi, {0.9999, first, u, 0.5}, &numRead))
+          ++numApart;
+        if (numRead > 4) ++numRefused;
+      }
+    }
+  }
+  check(numRefused > 0, "some uniform refuses its head proposal");
+  check(numApart == 0, "a head proposal's uniform decides as exp(-v)");
+  printf("ok: a head proposal's uniform at its bounds (%d refused)\n",
+         numRefused);
+}
+
+/// The accepting uniform about 0.99 and about the chance that its proposal is
+/// accepted, on proposals of every size. The second term is largest against the
 /// first at the truncation point, so proposals sit just either side of it.
 void testAcceptingUniform() {
   struct Proposal {
@@ -267,40 +320,114 @@ void testAcceptingUniform() {
   // term
   for (double e : {1e-15, 0.01, 1.0, 5.0, 40.0, 742.0})
     proposals.push_back({0.0, {0.1, uniformForExponential(e)}});
-  // up to it, from two exponentials and a thinning uniform
-  for (double e : {1e-15, 0.5, 4.0, 10.0})
-    proposals.push_back({0.0,
-                         {0.9, uniformForExponential(e),
-                          uniformForExponential(e * e + 1.0), 0.5}});
+  // up to it, from an exponential and a uniform that keeps any proposal of it
+  for (double e : {1e-15, 0.05, 0.5, 4.0, 10.0})
+    proposals.push_back({0.0, {0.9, uniformForExponential(e), 1e-300}});
   // and from a normal near 0, at about 2 / |psi|; the last two make a
   // subnormal first term and one that is 0
   for (double psi : {3.125, 20.0, 2000.0, 2900.0, 1e6})
     proposals.push_back({psi, {0.9999, 0.5, 0.5, 0.5}});
 
-  std::vector<double> accepting = {0.5, std::nextafter(0.99, 0.0), 0.99,
+  std::vector<double> accepting = {std::nextafter(0.99, 0.0), 0.99,
                                    std::nextafter(0.99, 1.0),
                                    std::nextafter(1.0, 0.0)};
   for (int i = 0; i <= 100; ++i) accepting.push_back(0.994 + 1e-5 * i);
 
   ScriptedUniforms uniforms;
-  int numApart = 0, numRejected = 0;
-  bool scriptsHold = true;
+  int numApart = 0, numRefused = 0;
+  bool scriptsHold = true, decidesAtChance = true;
   for (const Proposal& proposal : proposals) {
     std::vector<double> script = proposal.script;
-    script.push_back(0.0);
+    // a half accepts any proposal, so the draw ends where the script does
+    script.push_back(0.5);
+    const ScriptedDraw accepted =
+      uniforms.draw(ext_rng_simulatePolyaGamma, proposal.psi, script);
+    scriptsHold = scriptsHold && accepted.numRead == script.size();
     for (double u : accepting) {
       script.back() = u;
       std::size_t numRead;
       if (!agreeOn(uniforms, proposal.psi, script, &numRead)) ++numApart;
-      if (numRead > script.size()) ++numRejected;
-      // a half accepts any proposal, so the draw ends where the script does
-      if (u == 0.5) scriptsHold = scriptsHold && numRead == script.size();
+      if (numRead > script.size()) ++numRefused;
+    }
+    // the chance itself, not only the reference's view of it: a uniform just
+    // below accepts at once, and one just above refuses
+    const double chance = acceptanceProbability(4.0 * accepted.value);
+    if (!(chance < 1.0 - 1e-8)) continue;
+    for (double gap : {-1e-9, 1e-9}) {
+      script.back() = chance + gap;
+      const ScriptedDraw decided =
+        uniforms.draw(ext_rng_simulatePolyaGamma, proposal.psi, script);
+      decidesAtChance =
+        decidesAtChance && (decided.numRead == script.size()) == (gap < 0.0) &&
+        (decided.value == accepted.value) == (gap < 0.0);
     }
   }
   check(scriptsHold, "each script gives its proposal and accepting uniform");
-  check(numRejected > 0, "some accepting uniform rejects its proposal");
+  check(numRefused > 0, "some accepting uniform refuses its proposal");
   check(numApart == 0, "the accepting uniform decides as the series");
-  printf("ok: the accepting uniform at its bound (%d rejected)\n", numRejected);
+  check(decidesAtChance,
+        "a proposal is accepted up to its chance and refused past it");
+  printf("ok: the accepting uniform at its bound (%d refused)\n", numRefused);
+}
+
+/// After a refusal the next uniform chooses between the head and the tail
+/// again: each piece refused, then each chosen, gives the draw of the second
+/// choice alone, on both sides of |psi| 3.125.
+void testRefusedProposal() {
+  // past the chance of each first proposal below, the largest 0.99987, of the
+  // 0.4 that a normal of 0 proposes at psi 5
+  const double refuse = 0.9999;
+  // the tail's probability is 0.02 at 3.125 and more below it
+  const double tail = 0.001, head = 0.9999;
+  ScriptedUniforms uniforms;
+  bool agree = true;
+  for (double psi : {0.0, 2.5, std::nextafter(3.125, 0.0), 3.125, 5.0}) {
+    // a proposal next to the truncation point: in the tail an exponential near
+    // 0; in the head one near 0 and a uniform that keeps it, or a normal of 0
+    // and the uniform that keeps its first root
+    const std::vector<double> nearTail = {tail, uniformForExponential(1e-3)};
+    const std::vector<double> nearHead =
+      psi < 3.125
+        ? std::vector<double>{head, uniformForExponential(1e-3), 1e-9}
+        : std::vector<double>{head, 0.5, 0.5, 1e-9};
+    for (const std::vector<double>* first : {&nearTail, &nearHead})
+      for (const std::vector<double>* second : {&nearTail, &nearHead}) {
+        std::vector<double> alone(*second);
+        alone.push_back(0.5);
+        std::vector<double> script(*first);
+        script.push_back(refuse);
+        script.insert(script.end(), alone.begin(), alone.end());
+        const ScriptedDraw expected =
+          uniforms.draw(ext_rng_simulatePolyaGamma, psi, alone);
+        const ScriptedDraw actual =
+          uniforms.draw(ext_rng_simulatePolyaGamma, psi, script);
+        // a proposal from the tail is past the truncation point
+        agree = agree && expected.numRead == alone.size() &&
+                (4.0 * expected.value > kTruncationPoint) ==
+                  (second == &nearTail);
+        agree = agree && actual.numRead == script.size() &&
+                actual.value == expected.value;
+      }
+  }
+  check(agree, "a refused proposal goes back to the choice of the piece");
+  printf("ok: a refused proposal\n");
+}
+
+/// Below |psi| 3.125 a head proposal reads an exponential and a test, and from
+/// it on a normal's two uniforms and a root's.
+void testProposalSwitch() {
+  const std::vector<double> script = {0.9999, 0.5, 0.5, 0.5, 0.5, 0.5};
+  ScriptedUniforms uniforms;
+  bool agree = true;
+  for (double sign : {-1.0, 1.0}) {
+    const double below = sign * std::nextafter(3.125, 0.0);
+    agree = agree && uniforms.draw(ext_rng_simulatePolyaGamma, below, script)
+                         .numRead == 4 &&
+            uniforms.draw(ext_rng_simulatePolyaGamma, sign * 3.125, script)
+                .numRead == 5;
+  }
+  check(agree, "the head's proposal changes at |psi| 3.125");
+  printf("ok: the proposal on either side of |psi| 3.125\n");
 }
 
 /// Two uniforms next to 1 make a normal of +Inf, and from |psi| = 3.125 its
@@ -314,9 +441,9 @@ void testInfiniteNormal() {
   ScriptedUniforms uniforms;
   bool agree = true;
   for (double psi : {3.125, -7.695, 94.0, 1.28e110}) {
-    const Draw expected =
+    const ScriptedDraw expected =
       uniforms.draw(ext_rng_simulatePolyaGamma, psi, plain);
-    const Draw actual =
+    const ScriptedDraw actual =
       uniforms.draw(ext_rng_simulatePolyaGamma, psi, infiniteFirst);
     agree = agree && expected.numRead == plain.size() &&
             actual.numRead == infiniteFirst.size() &&
@@ -361,9 +488,13 @@ void testLongRun() {
 }  // namespace
 
 void runPgunitTests() {
+  testDistribution();
   testTailBounds();
   testBranchUniform();
+  testHeadUniform();
   testAcceptingUniform();
+  testRefusedProposal();
+  testProposalSwitch();
   testInfiniteNormal();
   testLongRun();
 }

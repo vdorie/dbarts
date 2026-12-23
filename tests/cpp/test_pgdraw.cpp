@@ -544,9 +544,7 @@ quantilePValue(const QuantileCell& cell, const std::vector<double>& draws) {
     counts[static_cast<std::size_t>(
       std::upper_bound(cell.q, cell.q + 19, y) - cell.q
     )] += 1.0;
-  const std::vector<double> probabilities(20, 0.05);
-  const double n = static_cast<double>(draws.size());
-  return chiSquareUpperTail(chiSquareStatistic(counts, probabilities, n), 19.0);
+  return equalCellsPValue(counts);
 }
 
 void testQuantiles() {

@@ -349,3 +349,12 @@ CreationFixture::CreationFixture() {
     counts[static_cast<size_t>(numCategories * runif01()) * n + i] = 1;
   }
 }
+
+double equalCellsPValue(const std::vector<double>& counts) {
+  const double numCells = static_cast<double>(counts.size());
+  double numDraws = 0.0;
+  for (double count : counts) numDraws += count;
+  const std::vector<double> probabilities(counts.size(), 1.0 / numCells);
+  return chiSquareUpperTail(chiSquareStatistic(counts, probabilities, numDraws),
+                            numCells - 1.0);
+}

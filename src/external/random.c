@@ -40,7 +40,13 @@
 #include "polyaGammaTail.h" // the Polya-Gamma draw's tail probability
 #include "rng_internal.h" // struct ext_rng layout
 
-static double simulateStandardExponential(ext_rng* generator);
+/// A standard exponential by inversion, from one uniform. It is finite and
+/// above 0 only because ext_rng_simulateContinuousUniform keeps every number
+/// inside (0, 1), a user's generator's too. A caller that needs the value twice
+/// keeps it: a second call is another draw.
+static double simulateStandardExponential(ext_rng* generator) {
+  return -log(ext_rng_simulateContinuousUniform(generator));
+}
 
 double ext_rng_simulateExponential(ext_rng* generator, double scale) {
   if (!isfinite(scale) || scale <= 0.0) {
@@ -291,67 +297,6 @@ double ext_rng_simulateGamma(ext_rng* generator, double shape, double scale) {
 #undef si
 #undef c
 
-static double simulateStandardExponential(ext_rng* generator) {
-  /*  REFERENCE
-   *
-   *    Ahrens, J.H. and Dieter, U. (1972).
-   *    Computer methods for sampling from the exponential and
-   *    normal distributions.
-   *    Comm. ACM, 15, 873-882.
-   */
-
-  /* q[k-1] = sum(log(2)^k / k!)  k=1,..,n, */
-  /* The highest n (here 16) is determined by q[n-1] = 1.0 */
-  /* within standard precision */
-  static const double q[] = {
-    0.6931471805599453,
-    0.9333736875190459,
-    0.9888777961838675,
-    0.9984959252914960,
-    0.9998292811061389,
-    0.9999833164100727,
-    0.9999985691438767,
-    0.9999998906925558,
-    0.9999999924734159,
-    0.9999999995283275,
-    0.9999999999728814,
-    0.9999999999985598,
-    0.9999999999999289,
-    0.9999999999999968,
-    0.9999999999999999,
-    1.0000000000000000
-  };
-
-  double a = 0.;
-  double u = ext_rng_simulateContinuousUniform(
-    generator
-  ); /* precaution if u = 0 is ever returned */
-  while (u <= 0.0 || u >= 1.0)
-    u = ext_rng_simulateContinuousUniform(generator);
-  do {
-    u += u;
-    if (u > 1.0)
-      break;
-    a += q[0];
-  } while (true);
-  u -= 1.0;
-
-  if (u <= q[0])
-    return a + u;
-
-  int_least32_t i = 0;
-  double ustar = ext_rng_simulateContinuousUniform(generator);
-  double umin = ustar;
-  do {
-    ustar = ext_rng_simulateContinuousUniform(generator);
-    if (umin > ustar)
-      umin = ustar;
-    ++i;
-  } while (u > q[i]);
-
-  return a + umin * q[0];
-}
-
 size_t ext_rng_drawFromDiscreteDistribution(
   ext_rng* generator,
   const double* probabilities,
@@ -568,7 +513,8 @@ static double pgSeriesCoefficient(size_t n, double x) {
 /// its first is 3 exp(-4 / x) up to the truncation point and 3 exp(-pi^2 x)
 /// past it, so at most 0.0058, and the first less the second, which bounds the
 /// density from below, is at least 0.994 of the first. Where the first
-/// underflows the second is exactly 0, and any uniform accepts.
+/// underflows the second is exactly 0, and any uniform accepts. The bound is
+/// for this pgTruncationPoint, at which both exponentials are largest.
 static const double pgSureAcceptance = 0.99;
 
 /// Whether \p u, a uniform, is below pgTailProbability(z). That is formed only
@@ -585,24 +531,49 @@ static bool isTailProposal(double u, double z) {
   return u < pgTailProbability(z);
 }
 
-// inverse-Gaussian(1 / z, 1) truncated to (0, pgTruncationPoint]
+/// 1 / sqrt(pgTruncationPoint): 1 / n^2 is in (0, pgTruncationPoint] just when
+/// n is at least this.
+static const double pgNormalBound = 1.25;
+
+/// The rate of the exponential from which a normal past pgNormalBound is
+/// proposed. Any positive value gives the same distribution, so long as the
+/// proposal and its test use the one value; this is Robert's (1995), which
+/// accepts most often: (b + sqrt(b^2 + 4)) / 2 at the bound b.
+static const double pgNormalRate = 1.8042472;
+
+/// Whether \p u, a uniform, is at most exp(-v), for \p v at least 0. As
+/// 1 - v <= exp(-v) <= 1 - v + v^2 / 2, most comparisons need no exp. The
+/// margin is outward on both sides, and above what rounding moves a bound by.
+static bool isAtMostExpOfMinus(double u, double v) {
+  static const double margin = 1e-12;
+  double lower = 1.0 - v;
+  if (u <= lower - margin)
+    return true;
+  if (u > lower + 0.5 * v * v + margin)
+    return false;
+  return u <= exp(-v);
+}
+
+/// An inverse-Gaussian(1 / z, 1) draw truncated to (0, pgTruncationPoint]: its
+/// density there is proportional to x^(-3/2) exp(-1 / (2 x) - z^2 x / 2).
 static double simulateTruncatedInverseGaussian(ext_rng* generator, double z) {
   double t = pgTruncationPoint;
   double result;
   if (z < 1.0 / t) {
-    // mean exceeds the truncation point: one-sided chi-square style
-    // rejection (Devroye), thinned by the mean term
-    for ( ; ; ) {
-      double e1, e2;
-      do {
-        e1 = simulateStandardExponential(generator);
-        e2 = simulateStandardExponential(generator);
-      } while (e1 * e1 > 2.0 * e2 / t);
-      result = t / ((1.0 + t * e1) * (1.0 + t * e1));
-      if (ext_rng_simulateContinuousUniform(generator) <=
-          exp(-0.5 * z * z * result))
-        break;
-    }
+    // The mean exceeds the truncation point. At z = 0 the draw is 1 / n^2 for a
+    // normal n past pgNormalBound, proposed as the bound plus an exponential
+    // and accepted with probability exp(-(n - rate)^2 / 2). The mean term,
+    // exp(-z^2 x / 2) at the same proposal's x, multiplies that probability, so
+    // one uniform decides both.
+    double v;
+    do {
+      double n =
+        pgNormalBound + simulateStandardExponential(generator) / pgNormalRate;
+      double d = n - pgNormalRate;
+      result = 1.0 / (n * n);
+      v = 0.5 * (d * d + z * z * result);
+    } while (
+      !isAtMostExpOfMinus(ext_rng_simulateContinuousUniform(generator), v));
   } else {
     // standard Michael-Schucany-Haas draws until one lands in (0, t]; a normal
     // of +Inf, from two uniforms next to 1, gives NaN and is drawn again
@@ -634,6 +605,8 @@ double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi) {
   double z = 0.5 * fabs(psi);
   double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
 
+  // a refused proposal goes back to the choice of the piece: another from the
+  // same piece would leave the two pieces in the wrong proportion
   for ( ; ; ) {
     double x = isTailProposal(ext_rng_simulateContinuousUniform(generator), z)
       ? pgTruncationPoint + simulateStandardExponential(generator) / rate

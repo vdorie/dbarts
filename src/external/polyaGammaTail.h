@@ -14,7 +14,9 @@
 #include <math.h> // exp, log, sqrt, M_PI
 
 /// Where the draw's proposal passes from the truncated inverse Gaussian to the
-/// exponential tail, and its series from one form to the other.
+/// exponential tail, and its series from one form to the other. What rests on
+/// it moves with it: below, pgTailApproximation()'s coefficients and
+/// pgTailBound; in random.c, pgNormalBound and pgSureAcceptance.
 static const double pgTruncationPoint = 0.64;
 
 /// pgTailApproximation() stands in for p below this z only.
