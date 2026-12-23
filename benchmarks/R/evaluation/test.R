@@ -124,6 +124,12 @@ apart[1L, , ] <- apart[1L, , ] + 1
 holds(mixingOf(apart)[["rhat"]] > 1.05)
 near(mixingOf(apart)[["settled"]], 0)
 near(mixingOf(free[1:3, , , drop = FALSE])[["settled"]], 0)
+# an R-hat between 1.01 and 1.1 with draws enough does not settle
+middling <- withSeed(1L, array(rnorm(64000L), c(16L, 4000L, 1L)))
+middling[1:8, , ] <- middling[1:8, , ] + 0.35
+r <- mixingOf(middling)
+holds(r[["rhat"]] > 1.012 && r[["rhat"]] < 1.05 && r[["essBulk"]] > 400)
+near(r[["settled"]], 0)
 near(mixingOf(array(1, c(4L, 1000L, 1L)))[["settled"]], 0)
 # the worst of several, and an autoregression's effective draws n (1 - r) / (1 + r)
 both <- array(c(free, apart), c(4L, 1000L, 2L))
@@ -150,16 +156,41 @@ near(mean(effective) / (20000 / 9), 1, 0.08)
 
 near(meanOver(c(1, 2, 3, 6))[1:2], c(3, sqrt(14 / 3) / 2))
 near(meanOver(c(1, 2, 3, 6))[["hi"]], 3 + qt(0.975, 3) * sqrt(14 / 3) / 2)
+holds(is.na(meanOver(c(1, 1, 1))[["error"]]))
 near(shareOver(rep(0:1, c(20L, 180L)))[1:2], c(0.9, sqrt(0.09 / 200)))
+# Wilson's interval solves |c - p| = z sqrt(p (1 - p) / n) for p; at 1 its
+# lower end is n / (n + z^2)
+near(shareOver(rep(1, 25L))[3:4], c(25 / (25 + qnorm(0.975)^2), 1))
+ends <- shareOver(rep(0:1, c(20L, 180L)))[3:4]
+near(abs(0.9 - ends), qnorm(0.975) * sqrt(ends * (1 - ends) / 200))
 # the root mean square of n normal errors has error sd / sqrt(2 n)
 e <- qnorm(ppoints(2000L))
 near(rootMeanSquareOver(e)[["estimate"]], sqrt(mean(e^2)))
 near(rootMeanSquareOver(e)[["error"]] * sqrt(4000), 1, 0.06)
-# a doubled error is log 2 in every resample, whatever its sign
-near(rootRatioOver(-2 * e, e), c(log(2), 0, log(2), log(2)))
-# unpaired normal errors: the log ratio has error sqrt(1 / n)
+# a doubled error is log 2 in every data set, whatever its sign
+near(rootRatioOver(-2 * e, e)[-2L], rep(log(2), 3L), 1e-6)
+# Fieller's ends are the ratios r at which mean(x - r y) is t errors from 0;
+# unpaired normal errors give the log ratio an error of sqrt(1 / n)
 other <- withSeed(3L, sample(e))
-near(rootRatioOver(other, e)[["error"]] * sqrt(2000), 1, 0.06)
+r <- rootRatioOver(other, e)
+near((r[["hi"]] - r[["lo"]]) / 2 / 1.96 * sqrt(2000), 1, 0.06)
+short <- withSeed(6L, matrix(rnorm(40L), 20L))
+r <- rootRatioOver(short[, 1L], short[, 2L])
+for (end in exp(2 * r[c("lo", "hi")])) {
+  d <- short[, 1L]^2 - end * short[, 2L]^2
+  near(abs(mean(d)) / (sd(d) / sqrt(20)), qt(0.975, 19), 1e-8)
+}
+holds(rootRatioOver(1:2, c(5, 0.1))[["hi"]] == Inf)
+holds(is.na(rootRatioOver(1:3, -(1:3))[["hi"]]))
+hits <- withSeed(
+  7L,
+  replicate(4000L, {
+    b <- rnorm(10L)
+    r <- rootRatioOver(0.7 * b + sqrt(0.51) * rnorm(10L), b)
+    r[["lo"]] <= 0 && 0 <= r[["hi"]]
+  })
+)
+holds(mean(hits) > 0.94)
 near(pairedOver(c(2, 3, 5), c(1, 1, 2))[1:2], c(2, 1 / sqrt(3)))
 holds(is.na(pairedOver(c(1, 1, 0), c(1, 1, 0))[["lo"]]))
 near(splitsOver(c(1, 2, 3), 0.5)[1:2], c(2, sqrt(1 / 3 + 1 / 2)))
@@ -188,6 +219,8 @@ holds(grepl("^not resolved", resolvedLabel(pairedOver(1:3, 1:3), 0.01)))
 holds(largestLoss(c(lo = -0.02, hi = 0.10), "cover", 0.90) == "+2.0 points")
 holds(largestLoss(c(lo = 0, hi = 0.05), "one", 0.97) == "+3.0 points")
 holds(largestLoss(c(lo = -1, hi = log(1.1)), "error", NA) == "+10.0%")
+holds(largestLoss(c(lo = -1, hi = Inf), "root", NA) == "no bound")
+holds(resolvedLabel(c(lo = -1, hi = Inf), NA) == "not resolved: no bound")
 
 log <- readLog()[0L, ]
 entry <- data.frame(
@@ -204,6 +237,14 @@ entry <- data.frame(
   force = "",
   commit = "a"
 )
+refused(checkLog(log, entry), "the real data come last")
+simulated <- entry
+simulated[c("arms", "real")] <- c("default again", "no")
+log <- rbind(log, simulated)
+simulated[c("arms", "problems")] <- c("trees200", "friedman")
+refused(checkLog(rbind(log, simulated), entry), "the real data come last")
+simulated$problems <- "all"
+log <- rbind(log, simulated)
 holds(checkLog(log, entry) == "new")
 log <- rbind(log, entry)
 again <- entry
@@ -214,11 +255,27 @@ refused(checkLog(log, again), "second reading needs force")
 again$force <- "the first read the wrong library"
 holds(checkLog(log, again) == "new")
 entry$question <- "another"
-holds(checkLog(log, entry) == "new")
+refused(checkLog(log, entry), "the real data come last")
 entry$arms <- "default trees100 trees200"
 refused(checkLog(log, entry), "one named arm")
 entry$real <- "no"
 holds(checkLog(log, entry) == "new")
+
+# a question keeps the precision of its first run through a later run that
+# names none, which is the one the report reads
+entry[c("question", "ratio", "coverage")] <- c("q2", "0.02", "0.04")
+log <- rbind(log, withPrecision(log, entry))
+later <- entry
+later[c("arms", "ratio", "coverage")] <- c("trees50", "", "")
+later <- withPrecision(log, later)
+holds(later$ratio == "0.02" && later$coverage == "0.04")
+log <- rbind(log, later)
+later$ratio <- "0.05"
+refused(withPrecision(log, later), "was run with ratio=0.02")
+later$force <- "the plan had a slip"
+holds(withPrecision(log, later)$ratio == "0.05")
+entry[c("question", "ratio")] <- c("q", "0.02")
+refused(withPrecision(log, entry), "was run with no ratio")
 
 # jobs: a new block is new repetitions, but not in the real sets; a long arm
 # keeps to its problems and first 10 repetitions
@@ -245,12 +302,60 @@ set.seed(1L)
 invisible(problemData("hahn500", "quick", 1L))
 near(runif(1L), a)
 
-d <- problemData("hahn250", "full", 1L)
-near(mean(d$tau[d$x$x4 == 0]), 1)
+# truths carry no noise: they are the published functions of the predictors,
+# and the outcomes stand as far from them as the design says
+friedman <- function(x) {
+  10 *
+    sin(pi * x[, 1L] * x[, 2L]) +
+    20 * (x[, 3L] - 0.5)^2 +
+    10 * x[, 4L] +
+    5 * x[, 5L]
+}
+near(one$fNew, friedman(one$xNew))
+near(sd(one$y - friedman(one$x)), 1, 0.1)
+d <- problemData("friedmanLow", "full", 1L)
+near(sd(d$y - friedman(d$x)), 0.25, 0.025)
+trig <- function(x) 5 * sin(3 * x[, 1L]) + 2 * x[, 2L]^2 + 3 * x[, 3L] * x[, 4L]
+d <- problemData("trig10k", "full", 1L)
+near(d$fNew, trig(d$xNew))
+near(sd(d$y - trig(d$x)) / sd(trig(d$x)), 1, 0.03)
+
+g <- c(2, -1, -4)
+for (nonlinear in c(FALSE, TRUE)) {
+  for (varying in c(FALSE, TRUE)) {
+    d <- makeHahn(20000L, nonlinear, varying)(1L, 1L, "full")
+    x <- d$x
+    mu <- if (nonlinear) -6 + 6 * abs(x$x3 - 1) else 1 + x$x1 * x$x3
+    tau <- if (varying) 1 + 2 * x$x2 * x$x4 else rep(3, 20000L)
+    near(d$tau, tau)
+    near(d$population, mean(tau), 0.05)
+    expected <- mu + g[as.integer(x$x5)] + tau * d$z
+    near(sd(d$y - expected) / (sd(expected) / 3), 1, 0.02)
+  }
+}
+
 d <- problemData("ihdpGrouped", "full", 1L)
 near(c(length(d$y), nlevels(d$g), mean(d$tau[d$z == 1])), c(747, 26, 4))
-d <- problemData("acicYesNo05", "full", 1L)
-near(mean(d$pNew < 0 | d$pNew > 1), 0)
+
+# the contest scores the treated; its outcomes are at hand where published
+d <- problemData("acic", "published", 1L)
+holds(
+  identical(d$scored, d$z == 1L) &&
+    is.null(problemData("acic", "full", 1L)$outcomes)
+)
+near(mean(d$outcomes - d$tau), 0, 0.1)
+holds(sd(d$outcomes - d$tau) > 0.5)
+
+# a new row's probability is that of the treatment it drew, and the full
+# size's surfaces are not the quick size's
+for (size in c("quick", "full")) {
+  d <- problemData("acicYesNo30", size, 1L)
+  surfaces <- acicSurfaces(31L, if (size == "quick") 101L else 10001L)
+  p <- list(surfaces$mu.0, surfaces$mu.1)
+  p <- mapSurfaces(p, surfaces$z == 0L, 1, 0.3, "logistic")
+  rows <- match(rownames(d$xNew), rownames(acicPackage()("input_2016")))
+  near(d$pNew, ifelse(d$zNew == 1L, p[[2L]][rows], p[[1L]][rows]))
+}
 
 path <- tempfile()
 writeLines(
@@ -320,6 +425,177 @@ r <- scoreEffects(own$icate, d$tau)$metrics
 near(r[["ate.error"]] + mean(d$tau), printed$estimate, 1e-8)
 near(r[["ate.length"]], printed$ci.upper - printed$ci.lower, 1e-8)
 
+## ---------------------------------------------------------- the runner
+
+# individual effects are scored on the scored units, wherever they stand
+scored <- c(FALSE, TRUE, FALSE, TRUE)
+tau <- c(9, 1, 7, 3)
+d <- list(kind = "effects", yesno = FALSE, y = 1:4, tau = tau, scored = scored)
+d$outcomes <- tau + 1
+icate <- array(rep(c(1, 3), each = 8L), c(2L, 4L, 2L))
+icate <- icate + rep(c(-1, 1), 8L)
+m <- scoreFit(d, list(icate = icate), 1L)$metrics
+near(m[c("ate.error", "ite.rmse", "ite.rmseOutcomes")], c(0, 0, 1))
+
+# made-up arms on a made-up problem, in a directory of their own
+suite <- Sys.getenv("DBARTS_EVALUATION_DIR")
+made <- tempfile("evaluation")
+dir.create(made)
+Sys.setenv(DBARTS_EVALUATION_DIR = made)
+resultsPath <- function(size) file.path(made, paste0(size, ".csv.gz"))
+problems$made <- problem("known", makeFriedman(40L, 5L, 1), 3L, 3L, 1)
+tiny <- list(n.trees = 5L, n.chains = 2L, n.burn = 5L, n.samples = 20L)
+arms$tiny <- arm(args = tiny)
+arms$tinyToo <- arm(args = tiny)
+arms$tinySame <- arm(args = tiny, against = "tiny")
+arms$tinyAgain <- arm(args = tiny, stream = 2L)
+arms$broken <- arm(args = list(n.trees = -1L))
+arms$tinyLong <- arm(args = list(n.trees = 5L, n.chains = 2L), long = TRUE)
+longProblems <- "made"
+longLengths <- c(1, 2)
+tinies <- c("tiny", "tinyToo", "tinySame", "tinyAgain", "broken", "tinyLong")
+jobs <- jobsOf("quick", tinies, "made", NULL, 1L, FALSE)
+runJobs("quick", jobs, 1L)
+invisible(collectRows("quick", jobs))
+r <- readResults("quick")
+row <- function(arm, rep = 1L) r[r$arm == arm & r$rep == rep, ]
+metrics <- c("rmse", "cover", "width", "bias", "rhat")
+# an arm's name changes nothing, a second stream changes the fit alone, and
+# every arm sees the problem's own data
+for (other in c("tinyToo", "tinySame")) {
+  near(unlist(row(other)[metrics]), unlist(row("tiny")[metrics]))
+}
+holds(row("tinyAgain")$rmse != row("tiny")$rmse)
+for (i in 1:3) {
+  sums <- r$data[r$rep == i]
+  holds(all(sums == dataChecksum(problemData("made", "quick", i))))
+}
+# the row is the score of the fit that its seed gives
+d <- problemData("made", "quick", 2L)
+fit <- fitDbarts(d, tiny, seedOf("made", "quick", 2L, "fit", 1L), 1)
+near(
+  row("tiny", 2L)$rmse,
+  sqrt(mean((colMeans(pooled(fit$f)) - d$fNew)^2)),
+  1e-8
+)
+# a failed fit is a row with its error; a long arm doubles until it settles
+holds(
+  sum(r$arm == "broken") == 3L && all(grepl("n.trees", row("broken")$status))
+)
+holds(is.na(row("broken")$rmse) && all(r$length[r$arm == "tinyLong"] == 2))
+# what is missing stays missing in the file, also beside a process that ended
+ended <- data.frame(problem = "made", rep = 1L, arm = "gone", status = "ended")
+saveAtomic(list(row = ended), fitPath("quick", "made", "gone", 1L))
+jobs <- data.frame(problem = "made", arm = "gone", rep = 1L)
+invisible(collectRows("quick", jobs))
+near(
+  c(nrow(readResults("quick")), sum(is.na(readResults("quick")$data))),
+  c(19, 1)
+)
+
+## --------------------------------------------------------- the reports
+
+printed <- function(expr) paste(utils::capture.output(expr), collapse = "\n")
+madeRows <- function(arm, reps, error, failed = integer(), problem = "made") {
+  out <- reps %in% failed
+  data.frame(
+    problem = problem,
+    rep = reps,
+    arm = arm,
+    status = ifelse(out, "it broke", "ok"),
+    length = 1,
+    data = paste("data", reps),
+    package = "dbarts",
+    build = "one",
+    cpu = 3,
+    sdY = 2,
+    rhat = 1.234,
+    essBulk = 321,
+    essTail = 654,
+    settled = 0,
+    ate.error = ifelse(out, NA, error),
+    ate.cover = ifelse(out, NA, 1),
+    ite.rmse = ifelse(out, NA, abs(error)),
+    logLoss = ifelse(out, NA, abs(error))
+  )
+}
+e <- withSeed(5L, rnorm(25L))
+both <- rbind(
+  madeRows("default", 1:25, e),
+  madeRows("tiny", 1:24, 1.1 * e[1:24], failed = 1:5)
+)
+none <- list(NA_real_, NA_real_)
+text <- printed(problemReport(both, "effects", none))
+# every fit counts, failed ones are named, and 19 pairs are left, of the same
+# repetitions: the error a tenth larger is a log ratio of +0.0953
+holds(grepl("tiny +24 +5 +3.0 +1.23 +321 +654", text))
+paired <- " *\\n +tiny [^\n]+ 19 +[+]0.0953 \\[[+]0.0953, [+]0.0953\\] +[+]10.0%"
+for (reading in c("ate.error", "ite.rmse")) {
+  holds(grepl(paste0(reading, " [*] +default [^\n]+", paired), text))
+}
+# no order of the rows changes that
+mixed <- both[withSeed(1L, sample(nrow(both))), ]
+holds(identical(printed(problemReport(mixed, "effects", none)), text))
+# a coverage of 1 has an interval, and an error in sds of the outcome
+holds(grepl("default +1.000 \\[0.87, 1.00\\] [+]0.050", text))
+holds(grepl(
+  sprintf("ate.error \\* +default +%.4g ", sqrt(mean(e^2)) / 2),
+  text
+))
+# the precision decides what is not resolved
+wide <- both
+wide$ate.error <- wide$ate.error + c(rep(0, 25L), withSeed(6L, rnorm(24L)))
+holds(!grepl("not resolved\n", printed(problemReport(wide, "effects", none))))
+text <- printed(problemReport(wide, "effects", list(0.02, 0.04)))
+holds(grepl("not resolved\n", text))
+# arms that saw other data are not compared; two builds are, under a warning,
+# unless one is an arm of its own library
+other <- both
+other$data[other$arm == "tiny" & other$rep == 9L] <- "else"
+refused(printed(problemReport(other, "effects", none)), "different data")
+other <- both
+other$build[other$arm == "tiny"] <- "two"
+warned <- "WARNING: different builds of dbarts .*default one, tiny two"
+holds(grepl(warned, printed(problemReport(other, "effects", none))))
+holds(!grepl("WARNING", text))
+arms$tiny$library <- "elsewhere"
+holds(!grepl("WARNING", printed(problemReport(other, "effects", none))))
+arms$tiny$library <- NULL
+
+# the real sets: the arm and set that failed, seconds and mixing, the builds
+sets <- tabarena()
+sets <- paste0("real.", sets$name[sets$outcome == "yesno"][1:3])
+real <- do.call(
+  rbind,
+  lapply(sets, function(s) {
+    rbind(
+      madeRows("default", 1:9, e[1:9], problem = s),
+      madeRows("tiny", 1:9, 1.1 * e[1:9], if (s == sets[2L]) 4L, s)
+    )
+  })
+)
+text <- printed(suiteReport(real, "full", 0.02, 0.04))
+short <- sub("real.", "", sets, fixed = TRUE)
+holds(grepl(paste(short[2L], "+tiny +9 +1 +3.0 +1.23 +321 +654"), text))
+holds(grepl(paste(short[1L], "+tiny +9 +0 +3.0 +1.23 +321 +654"), text))
+holds(grepl("over 3 sets [+]0.0953", text) && grepl("ratio 0.02", text))
+real$build[real$arm == "tiny"] <- "two"
+holds(grepl(warned, printed(suiteReport(real, "full", 0.02, 0.04))))
+
+# a question's report reads the precision its first run stated
+log <- readLog()[0L, ]
+entry[c("question", "size", "ratio", "coverage")] <- c("q", "quick", "9", "9")
+log <- rbind(log, entry)
+entry[c("ratio", "coverage")] <- ""
+log <- rbind(log, withPrecision(log, entry))
+readLog <- function() log
+option <- function(...) optionsOf(c("size=quick", "question=q", ...))
+text <- printed(reportAction(option("arms=tiny,tinySame", "problems=made")))
+holds(grepl("Precision stated: ratio 9, coverage 9", text))
+holds(grepl("made (known)", text, fixed = TRUE))
+refused(reportAction(option("ratio=1")), "the question was run with")
+Sys.setenv(DBARTS_EVALUATION_DIR = suite)
+
 # the published report puts lengths, never coverages, over the outcome's sd
 made <- data.frame(
   problem = "acic",
@@ -332,7 +608,8 @@ made <- data.frame(
   ite.rmse = 1
 )
 lines <- utils::capture.output(publishedReport(made))
-holds(sum(grepl("0.75 (0.097)", lines, fixed = TRUE)) == 2L)
-holds(sum(grepl(" 0.04 (0)", lines, fixed = TRUE)) == 1L)
+holds(sum(grepl("0.75 (0.091)", lines, fixed = TRUE)) == 2L)
+holds(sum(grepl(" 0.04 (NA)", lines, fixed = TRUE)) == 1L)
+holds(any(grepl("^2 of 4 within two errors$", lines)))
 
 cat(checks, "checks passed\n")

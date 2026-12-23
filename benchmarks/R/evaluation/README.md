@@ -13,7 +13,7 @@ this folder computes them and does not restate them.
 | `scoring.R` | the metrics and their Monte Carlo errors |
 | `run.R` | the runner, the results table, the log |
 | `report.R` | the reports |
-| `test.R` | each metric and rule against an answer known by hand or in closed form |
+| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form |
 | `overlap.R` | how many of the real sets a held-out list may name, as a count |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
 | `published.csv` | published BART results the suite is checked against |
@@ -40,8 +40,10 @@ would lead to. The full size has its own seeds and does not count quick runs.
 
 Downloads and fits go under `DBARTS_EVALUATION_DIR`, or, when it is not set, the
 directory `tools::R_user_dir("dbarts-evaluation", "cache")` gives. Nothing
-downloaded is copied into the repository; the licenses in `sources.csv` are what
-each source states and were not reviewed.
+downloaded is copied into the repository. The licenses in `sources.csv` are what
+each source states, and were not reviewed. The infant health data (`ihdp`)
+states none. Four real sets say only "Public", which names no license:
+Bank_Customer_Churn, heloc, houses and Marketing_Campaign.
 
     Rscript test.R
     Rscript run.R fetch
@@ -50,7 +52,9 @@ each source states and were not reviewed.
 
 The full size, the precision wanted being a half-width: `ratio` of a mean log
 ratio, `coverage` of a difference in coverage. The report writes "not resolved"
-where an interval is wider.
+where an interval is wider. A question keeps the precision of its first run: a
+later run need not repeat it, and one that names another is refused unless it
+is given `force=<reason>`.
 
     Rscript run.R run size=full question=<name> arms=default,trees200 \
         ratio=0.02 coverage=0.04 processes=8
@@ -67,6 +71,8 @@ Then, last, the real data, for the default and the one arm named beforehand:
   under `fits/` is not run again, so a stopped run is resumed by the same
   command, and a later arm is compared without rerunning the others. A failed
   fit is a row, and the report counts it.
+- The real data come last: they are refused until the question's simulated
+  problems, all of them, were run at the full size for both arms.
 - A question reads the real data once. A second reading is refused unless it is
   given `force=<reason>`, which the log keeps.
 - `block=2` is the same problems on new seeds, for a new question that should
@@ -74,6 +80,10 @@ Then, last, the real data, for the default and the one arm named beforehand:
 - Rows in `results/` hold the metrics. Each scored row's posterior mean and
   interval ends (95 and 90 percent) are in `fits/`, outside git; attach them to
   a release when a study is published.
+- Arms run by different builds of dbarts, bartCause or stan4bart are compared
+  under a warning. Rows of an old build are reused like any other: to run the
+  default anew, drop its rows from `results/` and use an empty directory. The
+  same after a change to a problem.
 - Commit `log.csv` and `results/` after each run, quick ones included.
 - Seconds are of processor time on one thread. Compare them within one run on
   one machine only.
@@ -85,7 +95,21 @@ arm, so every arm sees the same data and an arm can be added later. The random
 number generator's version is set at every draw. An arm may ask for a second
 stream of the sampler's seed (`stream = 2`): `again` is the default run a second
 time on the same data, and shows how large a difference chance makes. The
-report refuses arms whose data checksums differ.
+report refuses arms whose data checksums differ. The yes/no contest problems
+also have outcome surfaces of their own in each size.
+
+## The intervals at few data sets
+
+- The ratio of two arms' average-effect errors has Fieller's interval. On paired
+  normal errors it covered .96 to .99 at 5 and 10 data sets, .95 to .96 at 25 and
+  .95 at 100; on heavier-tailed ones, .96 to 1.00. It can have no upper end at few
+  data sets, and the report then says "not resolved: no bound". Resampling the
+  data sets covered .81, .88, .92 and .94.
+- The interval across real data sets does come from resampling them. On normal
+  values it covered .85 at 5 sets, .89 at 10 and .96 at 32: read the one over the
+  12 continuous sets as nearer 90 than 95 percent.
+- A share of data sets has Wilson's interval. "All alike" stands where the data
+  sets agree and no error can be given.
 
 ## Adding a problem
 

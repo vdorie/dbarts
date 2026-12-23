@@ -196,7 +196,9 @@ resultsPath <- function(size) {
 
 readResults <- function(size) {
   path <- resultsPath(size)
-  if (file.exists(path)) utils::read.csv(path) else NULL
+  if (file.exists(path)) {
+    utils::read.csv(path, na.strings = c("NA", ""))
+  }
 }
 
 bindRows <- function(rows) {
@@ -324,7 +326,7 @@ readLog <- function() utils::read.csv(logPath(), colClasses = "character")
 # Whether a run may start. A question reads the real data once: a second entry
 # with real data is refused unless it repeats the first exactly, which resumes
 # it, or a reason is given, which the log keeps. The one reading compares the
-# default with one named arm.
+# default with one named arm, and comes after the question's simulated problems.
 checkLog <- function(log, entry) {
   same <- function(rows, fields) {
     Reduce(`&`, lapply(fields, function(f) rows[[f]] == entry[[f]]))
@@ -348,8 +350,38 @@ checkLog <- function(log, entry) {
     if (length(named) != 2L || !"default" %in% named) {
       stop("the real data are read for the default and one named arm")
     }
+    whole <- data.frame(question = entry$question, size = "full", real = "no")
+    whole <- merge(log, cbind(whole, problems = "all", reps = "all"))
+    if (!all(named %in% unlist(strsplit(whole$arms, " ")))) {
+      stop("the real data come last: run both arms on all simulated problems")
+    }
   }
   "new"
+}
+
+# A question's precision is the one of its first run. A run that names none
+# takes it over, so that an arm added later keeps it; one that names another is
+# refused, unless a reason is given, which the log keeps.
+withPrecision <- function(log, entry) {
+  earlier <- log[log$question == entry$question & log$size == entry$size, ]
+  if (nrow(earlier) == 0L) {
+    return(entry)
+  }
+  for (field in c("ratio", "coverage")) {
+    stated <- earlier[[field]][nrow(earlier)]
+    if (!nzchar(entry[[field]])) {
+      entry[[field]] <- stated
+    } else if (entry[[field]] != stated && !nzchar(entry$force)) {
+      stop(
+        "question '",
+        entry$question,
+        "' was run with ",
+        if (nzchar(stated)) paste0(field, "=", stated) else paste("no", field),
+        "; another precision needs force=<reason>"
+      )
+    }
+  }
+  entry
 }
 
 git <- function(...) {
@@ -431,6 +463,7 @@ runAction <- function(option) {
     commit = commit
   )
   log <- readLog()
+  entry <- withPrecision(log, entry)
   if (checkLog(log, entry) == "new") {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
@@ -455,9 +488,11 @@ reportAction <- function(option) {
   results <- readResults(size)
   log <- readLog()
   log <- log[log$size == size & log$question == option("question"), ]
+  if (nzchar(option("ratio")) || nzchar(option("coverage"))) {
+    stop("the precision is the one the question was run with")
+  }
   last <- function(field) {
-    value <- if (nrow(log) > 0L) log[[field]][nrow(log)] else ""
-    if (nzchar(option(field))) option(field) else value
+    if (nrow(log) > 0L) as.numeric(log[[field]][nrow(log)]) else NA_real_
   }
   results <- results[
     results$arm %in%
@@ -472,12 +507,10 @@ reportAction <- function(option) {
   counts <- vapply(problems, function(p) p$reps[[size]], 0L)[results$problem]
   isReal <- startsWith(results$problem, "real.")
   results <- results[isReal | (results$rep - 1L) %/% counts + 1L == block, ]
-  suiteReport(
-    results,
-    size,
-    as.numeric(last("ratio")),
-    as.numeric(last("coverage"))
-  )
+  for (reason in log$force[nzchar(log$force)]) {
+    cat("Forced:", reason, "\n")
+  }
+  suiteReport(results, size, last("ratio"), last("coverage"))
 }
 
 listAction <- function() {

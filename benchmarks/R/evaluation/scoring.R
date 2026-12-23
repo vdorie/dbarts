@@ -184,14 +184,21 @@ estimate <- function(value, error, df = Inf, lo = NA_real_, hi = NA_real_) {
   c(estimate = value, error = error, lo = lo, hi = hi)
 }
 
-# A mean over data sets and its Monte Carlo error (Morris 2019, Table 6).
+# A mean over data sets and its Monte Carlo error (Morris 2019, Table 6). Where
+# every one agrees the spread is not estimated, so the error is NA and never 0.
 meanOver <- function(x) {
-  estimate(mean(x), sd(x) / sqrt(length(x)), length(x) - 1)
+  error <- if (length(x) < 2L || sd(x) == 0) NA else sd(x) / sqrt(length(x))
+  estimate(mean(x), as.numeric(error), length(x) - 1)
 }
 
-# The coverage of one effect a data set.
+# The coverage of one effect a data set: Morris's error, which is 0 at a share
+# of 0 or 1, and Wilson's (1927) interval, which is not empty there.
 shareOver <- function(x) {
-  estimate(mean(x), sqrt(mean(x) * (1 - mean(x)) / length(x)))
+  n <- length(x)
+  ends <- suppressWarnings(stats::prop.test(sum(x), n, correct = FALSE))
+  ends <- as.vector(ends$conf.int)
+  error <- sqrt(mean(x) * (1 - mean(x)) / n)
+  estimate(mean(x), error, lo = ends[1L], hi = ends[2L])
 }
 
 resampled <- function(n, statistic, draws = 2000L) {
@@ -212,29 +219,36 @@ rootMeanSquareOver <- function(error) {
   estimate(sqrt(mean(error^2)), sd(s), lo = ends[1L], hi = ends[2L])
 }
 
-# The log ratio of two arms' root mean square errors of an average effect, its
-# interval from resampling the data sets, pairs kept together.
+# The log ratio of two arms' root mean square errors of an average effect. It
+# is half the log of a ratio of paired means, those of the squared errors, whose
+# interval is Fieller's (Franz 2007). It has no upper end where the reference's
+# mean is not told from 0, which happens with few data sets.
 rootRatioOver <- function(error, reference) {
-  statistic <- function(i) log(sum(error[i]^2) / sum(reference[i]^2)) / 2
-  s <- resampled(length(error), statistic)
-  ends <- stats::quantile(s, c(0.025, 0.975), names = FALSE)
-  estimate(statistic(seq_along(error)), sd(s), lo = ends[1L], hi = ends[2L])
+  x <- error^2
+  y <- reference^2
+  n <- length(x)
+  value <- log(mean(x) / mean(y)) / 2
+  if (n < 2L || all(x == y)) {
+    return(estimate(value, NA_real_))
+  }
+  shrink <- stats::qt(0.975, n - 1)^2 / n
+  a <- mean(y)^2 - shrink * stats::var(y)
+  b <- mean(x) * mean(y) - shrink * stats::cov(x, y)
+  c <- mean(x)^2 - shrink * stats::var(x)
+  if (a <= 0) {
+    return(estimate(value, NA_real_, lo = -Inf, hi = Inf))
+  }
+  ends <- (b + c(-1, 1) * sqrt(max(b^2 - a * c, 0))) / a
+  ends <- log(pmax(ends, 0)) / 2
+  estimate(value, NA_real_, lo = ends[1L], hi = ends[2L])
 }
 
-# A paired difference. Where every pair agrees the spread is not estimated, so
-# the error is NA and never 0.
-pairedOver <- function(x, reference) {
-  d <- x - reference
-  if (length(d) < 2L || sd(d) == 0) {
-    return(estimate(mean(d), NA_real_))
-  }
-  meanOver(d)
-}
+pairedOver <- function(x, reference) meanOver(x - reference)
 
 # Splits of one data set share rows: Nadeau and Bengio (2003).
 splitsOver <- function(x, testToTrain) {
   J <- length(x)
-  error <- if (J < 2L) NA_real_ else sqrt(stats::var(x) * (1 / J + testToTrain))
+  error <- meanOver(x)[["error"]] * sqrt(1 + J * testToTrain)
   estimate(mean(x), error, J - 1)
 }
 
@@ -249,12 +263,14 @@ setsOver <- function(x) {
   )
 }
 
-# "not resolved": the half-width is missing or above the precision the plan
-# stated. With none stated there is nothing to miss.
+# "not resolved": the half-width is missing, has no bound or is above the
+# precision the plan stated. With none stated there is nothing to miss.
 resolvedLabel <- function(e, precision) {
   half <- unname(e["hi"] - e["lo"]) / 2
   if (is.na(half)) {
     "not resolved: no pair disagrees"
+  } else if (is.infinite(half)) {
+    "not resolved: no bound"
   } else if (is.na(precision)) {
     ""
   } else if (half > precision) {

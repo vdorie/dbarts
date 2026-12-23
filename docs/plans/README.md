@@ -257,9 +257,11 @@ Reported everywhere:
   equal-tailed beside.
 - Monte Carlo error (Morris 2019, Table 6). Quantities first averaged over rows:
   sd over data sets / sqrt(count), on paired differences between arms. Coverage
-  of one effect a data set: sqrt(c(1 - c) / count). The RMSE of an average
-  effect is one number over data sets: the ratio's interval comes from
-  resampling them (ours).
+  of one effect a data set: sqrt(c(1 - c) / count), given with Wilson's (1927)
+  interval, since that error is 0 at a coverage of 1. The RMSE of an average
+  effect is one number over data sets: the ratio's interval is Fieller's, for
+  the ratio of the paired means of the squared errors (Franz 2007). With few
+  data sets it may have no upper end: "not resolved".
 - Several splits of one data set share rows: the variance of their mean is the
   variance over the J splits times (1/J + test rows / training rows) (Nadeau and
   Bengio 2003).
