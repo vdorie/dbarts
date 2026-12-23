@@ -245,9 +245,9 @@ struct Store {
 };
 
 /// Every rule a tree can hold gets the row test that agrees with the tree's
-/// own descent, the rules here reach every row test, and a split at the root
-/// starts from the rows in order for a dense numeric column that has never held
-/// a missing value, and for no other.
+/// own descent, the rules here reach every row test, and a split starts from the
+/// rows in order at the root, for a dense numeric column that has never held a
+/// missing value, and nowhere else.
 void testRulesInATree() {
   std::array<bool, std::tuple_size_v<RowTests>> reached{};
   bool sides = true, order = true;
@@ -299,13 +299,26 @@ void testRulesInATree() {
         rows = reversed;
         tree.repartitionSubtree(data, 0);
         order &= rows == asHeld && inOrder != asHeld;
+
+        // below the root the rows are taken as held, a plain numeric column's
+        // too
+        Rule below;
+        below.variableIndex = 0;
+        below.setSplitIndex(static_cast<int32_t>(data.numCuts[0] / 4));
+        std::vector<index_t> held(rows.begin(), rows.begin() + numLeft);
+        partitionPlainly(held, [&](std::size_t i) {
+          return tree.ruleSendsRight(data, below, data.codeAt(0, i));
+        });
+        tree.birth(data, tree.at(0).leftChild, below, y.data(), nullptr);
+        order &= std::equal(held.begin(), held.end(), rows.begin());
       }
     }
   }
   check(sides, "a rule's row test agrees with the tree's descent");
   check(std::find(reached.begin(), reached.end(), false) == reached.end(),
         "the rules of a tree reach every row test");
-  check(order, "the root starts in row order for a plain numeric column alone");
+  check(order, "a split starts in row order only at the root, for a plain numeric "
+        "column");
 }
 
 }  // namespace
