@@ -640,8 +640,7 @@ Built 2026-12-22 in four commits on the bridge half of host-neutral-engine: the 
 sampler and the factories reading it; the bridge reading it; the removals. The calls made are dec-A654. No draw,
 message or default moves and dbarts.h is untouched. The counts on that base were the appendix's: R_interface_bartcore.cpp
 35, bridge_core.cpp 25, sampler_build.cpp 39 and its header 1. What still names a family is the parse of a request and
-the map from it to a kind; what still names a kind is a switch that lists all eight and setData's restated logistic
-weights.
+the map from it to a kind; what still names a kind is a switch that lists all eight.
 
 - `Sampler` and `SamplerShape` answer `responseKind()` and [`facts()`](../../src/bartcore/facade.hpp).
 - `holdsPolyaGammaLatents` left the shape too, its one reader asking the row's `latent`.
@@ -690,7 +689,6 @@ before the conversion.
 | setData, counts on a binary logistic | takesTrials | test-count-response-doors.R, test-binomial.R |
 | setData, setWeights, count cap | carriesShape | test-frequency-counts-bridge.R |
 | setData, supplied range | units | test-sampler-bridge-errors.R (new) |
-| setData, weights restated | the kind, logistic | none found: the swap installs the weights itself, and a sweep draws every latent first |
 | fillResidualParameters | hasResidualScale | test-setmodel-parameters.R (new for aft, Student-t) |
 | installs of a df, of a shape | carriesResidualDf, carriesShape | test-setmodel-parameters.R |
 | latent step counts | latent | test-fractional-weights-embedding.R, test-latent-draws.R |
@@ -709,7 +707,7 @@ What a multinomial sampler reaches, where each site read "logistic" before:
 | creation: refuseBadPriors, fillOptions | logistic: no sigma, no df, no shape; counts read ahead | the row says the same |
 | creation: single precision | refused by a test of its own | its row does not admit it |
 | setWeights: refuseBinaryWeightChange | passes, as logistic's | passes, its weights being counts |
-| setData: weights restated | the test excluded it by name | the test is of the kind logistic |
+| setData: weights restated | the test excluded it by name | gone: the swap installs the weights itself |
 | setSigma: sigmaIsPinned | pinned, as logistic's | no residual scale, pinned |
 | updateScale's two guards, setData's supplied range, bartcore_anchor | no units | units none |
 | setModel: fillResidualParameters | several forests refused ahead | no residual scale |
@@ -754,13 +752,13 @@ The engine's 60 and main's bridge, by function:
 | [`hasResponseUnits`](../../src/bridge_core.cpp), `familyHasResponseScale` before, the count family's supplied and stored ranges | 8 | units |
 | [`validateResponseSupport`](../../src/R_interface_bartcore.cpp), setData's counts on a binary logistic | 8 | support, takesTrials |
 | the single-precision refusal | 1 | admitsSinglePrecision |
-| setData's logistic weights restated | 1 | kept (family behavior) |
+| setData's logistic weights restated | 1 | gone: the swap installs them |
 | [`responseKindOf`](../../src/R_interface_bartcore.cpp), `supportFamily` before | 7 | a map to the kind |
 | [`dbarts_sampler_family`](../../src/C_interface.cpp) | 6 | a map from the kind |
 | [`dropsUnitWeights`](../../src/R_interface_bartcore.cpp) | 3 | a switch over the kind |
 | [`dbarts_sampler_setResponse`](../../src/C_interface.cpp) | 1 | support |
 
-Replaced by record reads 83; kept in switches over the kind 45; parsing and request defaults 8; family behavior 1.
+Replaced by record reads 83; kept in switches over the kind 45; parsing and request defaults 8; removed 1.
 
 What the bridge's rework adds, 36 tests in new functions for 6 that leave the parse (`parseSamplerSpecification` 6 to 1,
 the single-precision refusal moved whole):

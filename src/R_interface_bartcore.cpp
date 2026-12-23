@@ -6571,15 +6571,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       holder.ownedCategoryOffset = std::move(categoryOffset);
       holder.ownedCategoryTestOffset = std::move(categoryTestOffset);
     }
-    // a family whose augmentation is STATED against the counts takes them
-    // through the weight conduit as well, so the latents are drawn against the
-    // counts now in force rather than left at the deterministic cold start a
-    // data swap installs - a null weight vector being unit counts. Without
-    // this a sampler created with counts and handed weightless data would
-    // carry omega = 1/4 into the next sweep's tree moves. A test of the kind,
-    // not of a fact: nbinom holds such latents too and needs nothing restated.
-    if (shape.responseKind == bartcore::ResponseKind::logistic)
-      sampler.setWeights(weights);
 
     // nothing to hold: this door refuses a CSC-built sampler and sparse data,
     // and a dense build keeps no pointer into the new data
