@@ -264,18 +264,20 @@ Reported everywhere:
   the one `summary()` prints, mean plus or minus 1.96 sd (Hill 2011);
   equal-tailed beside.
 - Monte Carlo error (Morris 2019, Table 6). Quantities first averaged over rows:
-  sd over data sets / sqrt(count), on paired differences between arms. Coverage
-  of one effect a data set: sqrt(c(1 - c) / count), given with Wilson's (1927)
-  interval, since that error is 0 at a coverage of 1. The RMSE of an average
-  effect is one number over data sets: the ratio's interval is Fieller's, for
-  the ratio of the paired means of the squared errors (Franz 2007). With few
-  data sets it may have no upper end: "not resolved".
+  sd over data sets / sqrt(count), on paired differences between arms; where the
+  data sets run through a list of settings, equal weight to each setting and the
+  sd within them (ours). Coverage of one effect a data set: sqrt(c(1 - c) /
+  count), given with Wilson's (1927) interval, since that error is 0 at a
+  coverage of 1. The RMSE of an average effect is one number over data sets: the
+  ratio's interval is Fieller's, for the ratio of the paired means of the squared
+  errors (Franz 2007). With few data sets it may have no upper end: "not
+  resolved".
 - Several splits of one data set share rows: the variance of their mean is the
   variance over the J splits times (1/J + test rows / training rows) (Nadeau and
   Bengio 2003).
 - Across real data sets, the data set is the unit (Boulesteix 2015): show every
-  set, then the mean log ratio with an interval from resampling data sets (Zhao
-  2026), and Wilcoxon's signed-rank test (Demsar 2006).
+  set, then the mean log ratio with its t interval; beside it the interval from
+  resampling data sets (Zhao 2026) and Wilcoxon's signed-rank test (Demsar 2006).
 - No pass marks. We found no published size of loss that is too much. Give the
   estimate, its interval and the largest loss the interval still allows. Never
   write "the same" or "no difference".
@@ -284,17 +286,17 @@ How long a chain runs:
 
 - Default runs use the shipped chains and draws and are never extended or
   dropped: they are what users get.
-- Long runs, on 10 data sets of each of four problems, for both main arms, show
-  whether a difference belongs to the model or to short chains. Settled means at
-  least four chains, rank-normalized R-hat below 1.01, and bulk and tail
-  effective draws above 400 (Vehtari 2021), for sigma, f at 25 fixed rows and
-  every effect scored (Dorie 2022: check the quantity of interest).
-- Not settled: double warm-up and kept draws, up to 16 times the shipped length.
-  Then stop, report "not settled" with the values, and do not credit the model
-  with the difference. Expect this: longer warm-up can raise BART's R-hat (Tan
-  2024, 9.1).
-- Ours: the 10 data sets, the 25 rows, the doubling, the cap, and what is
-  concluded.
+- Long runs, on 10 data sets of each of four problems, for both main arms at 1,
+  2, 4, 8 and 16 times the shipped warm-up and kept draws, show whether a
+  difference belongs to the model or to short chains. Every length is run and
+  shown, whether or not a shorter one settled. Settled means at least four
+  chains, rank-normalized R-hat below 1.01, and bulk and tail effective draws
+  above 400 (Vehtari 2021), for sigma, f at 25 fixed rows and every effect scored
+  (Dorie 2022: check the quantity of interest).
+- Not settled at the longest: say so, with the values, and do not credit the
+  model with the difference. Expect this: longer warm-up can raise BART's R-hat
+  (Tan 2024, 9.1).
+- Ours: the 10 data sets, the 25 rows, the lengths, and what is concluded.
 
 How many repetitions a study runs:
 
@@ -311,11 +313,12 @@ How many repetitions a study runs:
   buys (Lakens 2022). If the precision is missed: "not resolved", with the
   interval.
 
-Before the first run the plan names one main comparison, the problems, the
-counts and what would be recommended for each outcome. The maintainer decides. A
-small study may stop an idea or call for a full one; it may not change a default
-or support a claim in NEWS. The full one uses new seeds and does not count the
-small one's runs.
+Before the first run the plan fixes the analyses: one main comparison, the
+problems, the counts and what would be recommended for each outcome. Nothing is
+compared until every fit is done. The report takes each kind of problem by itself
+and argues for a default; the maintainer decides. A small study may stop an idea
+or call for a full one; it may not change a default or support a claim in NEWS.
+The full one uses new seeds and does not count the small one's runs.
 
 ## Landing
 

@@ -1259,6 +1259,80 @@ moves <- "ate.error, tiny against default: [+]0.0953 to [+]0.0953 leaving out ea
 holds(grepl(moves, text))
 Sys.setenv(DBARTS_EVALUATION_DIR = suite)
 
+## ------------------------------------------------------------ the timings
+
+for (e in parse(file.path(harnessDir(), "timing.R"), keep.source = FALSE)) {
+  eval(e, globalenv())
+}
+# every fit once a round, each round in an order of its own that a resumed run
+# meets again
+jobs <- timingJobs(timingSizes, timingArms, timingThreads, 5L)
+near(nrow(jobs), 4 * 8 * 2 * 5)
+name <- paste(jobs$rows, jobs$arm, jobs$threads)
+byRound <- split(name, jobs$round)
+holds(all(vapply(
+  byRound,
+  function(x) setequal(x, name) && !anyDuplicated(x),
+  NA
+)))
+holds(
+  length(unique(byRound)) == 5L &&
+    !identical(byRound[[1L]], sort(byRound[[1L]]))
+)
+holds(identical(jobs, timingJobs(timingSizes, timingArms, timingThreads, 5L)))
+holds(length(unique(timingPath(jobs))) == 320L)
+holds(identical(timingPath(jobs[7L, ]), timingPath(jobs)[7L]))
+# another run is seen however it was started, and this process, a report or
+# another program is none
+r <- "/usr/lib/R/bin/exec/R --no-echo --no-restore --file="
+seen <- c(
+  paste0("  812 ", r, "run.R --args run size=full question=q"),
+  paste0("  813 ", r, "/a/b/timing.R --args one 500 default 1 1")
+)
+unseen <- c(
+  paste0("  900 ", r, "timing.R --args run"),
+  paste0("  814 ", r, "run.R --args report size=full"),
+  paste0("  815 ", r, "prune.R --args run"),
+  "  816 vi run.R"
+)
+near(length(liveRuns(c(seen, unseen), 900L)), 2)
+near(length(liveRuns(c(seen, unseen), 901L)), 3)
+refused(checkAlone(seen), "another run of the suite is live here")
+checkAlone(unseen[-1L])
+holds(any(grepl(Sys.getpid(), processLines())))
+refused(checkPower("power-saver"), "powerprofilesctl launch -p performance")
+checkPower("performance")
+checkPower(NA_character_)
+# 100,000 rows of 500 kept draws: 1.5 GB twice from 4 chains, 3.7 from 10
+near(leastBytes(1e5, "default") / 2^30, 0.5 + 2 * 8 * 1e5 * 2000 / 2^30)
+near(leastBytes(1e5, "chains10") / 2^30, 0.5 + 2 * 8 * 1e5 * 5000 / 2^30)
+holds(!fits(1e5, "chains10", 7 * 2^30) && fits(1e5, "default", 7 * 2^30))
+holds(fits(1e5, "chains10", NA))
+# medians and ranges by hand, of the fits that finished
+r <- data.frame(
+  rows = 500L,
+  arm = "default",
+  threads = "1",
+  round = 1:4,
+  status = c("ok", "ok", "ok", "process ended: 137"),
+  seconds = c(3, 1, 20, 99),
+  cpu = c(5, 4, 6, 99),
+  predictSeconds = 0.5,
+  peakBytes = c(1, 2, 3, 99) * 2^30,
+  machine = "m",
+  build = "b"
+)
+line <- "default +3 of 4 +3 [(]1 to 20[)] +5 [(]4 to 6[)] +0.5 [(]0.5 to 0.5[)] +2 [(]1 to 3[)]"
+holds(grepl(line, printed(timingReport(r))))
+r$peakBytes <- NA
+holds(grepl("not known", printed(timingReport(r))))
+# one fit
+j <- data.frame(rows = 60L, arm = "tiny", threads = "1", round = 1L)
+row <- timeFit(j, 50L)
+holds(row$status == "ok" && row$seconds >= 0 && row$predictSeconds >= 0)
+holds(row$build == buildOf("dbarts") && row$rows == 60L)
+holds(is.na(row$peakBytes) || row$peakBytes >= row$fitBytes)
+
 # the published report puts lengths, never coverages, over the outcome's sd
 made <- data.frame(
   problem = "acic",
