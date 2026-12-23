@@ -1181,8 +1181,7 @@ public:
   /// The constant leaf stores compact node-indexed mu tables plus a per-tree
   /// obs-to-leaf map in place of the dense per-tree fit slab; vector and
   /// function leaves keep the slab.
-  static constexpr bool leafIsConstant =
-    !L::hasVectorParams && !L::hasFunctionParams;
+  static constexpr bool leafIsConstant = !CovariateLeafModel<L>;
 
   /// Only the plain constant leaf ever builds a variance forest - the
   /// constructor's own guard - so the re-anchoring paths below are compiled
@@ -2328,7 +2327,7 @@ public:
   void resizeTestStorage() {
     for (Forest<L, ResidT>& forest : forests_) {
       forest.totalTestFits.assign(data_.numTestObservations, 0.0);
-      if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      if constexpr (CovariateLeafModel<L>)
         forest.leaf.rebuildTestCovariates(data_);
     }
     if (varianceForest_)
@@ -2507,7 +2506,7 @@ public:
     clearRebuildMarks();
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
-      if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      if constexpr (CovariateLeafModel<L>)
         forest.leaf.regatherTrainingCovariates(data_);
       for (size_t t = 0; t < forest.numTrees; ++t) {
         if (reroute) forest.trees[t].repartitionSubtree(data_, 0);
@@ -2549,7 +2548,7 @@ public:
   /// hold the row count the chain is sized for. Allocates nothing.
   void resetEveryTree() noexcept {
     if (forests_.empty()) return;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       for (Forest<L, ResidT>& forest : forests_)
         forest.leaf.regatherTrainingCovariates(data_);
     markRebuildAt(0, 0);
@@ -3467,7 +3466,7 @@ public:
         std::size_t base = ((kept.first + i) % capacity) * forest.numTrees;
         for (std::size_t t = base; t < base + forest.numTrees; ++t) {
           convertLeafValueUnits(forest.savedTrees[t], ratio, perTree);
-          if constexpr (L::hasVectorParams || L::hasFunctionParams)
+          if constexpr (CovariateLeafModel<L>)
             convertSavedParamUnits(f, forest.savedTrees[t],
                                    forest.savedTreeParams[t], ratio, offsets);
         }
@@ -3855,7 +3854,7 @@ public:
       // still marked for rebuild at the tree's own draw, which is also
       // what declines the fused suffstat pass for this sweep
       forest.leafOfStale[t] = 1;
-    } else if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    } else if constexpr (CovariateLeafModel<L>) {
       // vector and function leaves carry the dense slab in place of the
       // (mu, leafOf) pair; for the function leaf the row IS the parameters
       misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
@@ -4058,7 +4057,7 @@ public:
   /// (settleAfterAllocationFailure); the sweep check's, thrown with no tree in
   /// flight, leaves every tree as grown.
   void growForestFromRoot(size_t numSweeps, size_t chainIndex = 0) {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       // non-constant leaves fall back to prior-grown init
       (void) numSweeps;
       (void) chainIndex;
@@ -4078,7 +4077,7 @@ public:
   void growForestFromRootSweeps(size_t numSweeps, size_t chainIndex) {
     (void) numSweeps;
     (void) chainIndex;
-    if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+    if constexpr (!CovariateLeafModel<L>) {
       size_t n = data_.numObservations;
       GrowScratch growScratch;
       growScratch.categoryScan.exhaustiveCap =
@@ -4296,7 +4295,7 @@ public:
         Tree& tree(forest.trees[t]);
         tree.bottomScratch.clear();
         tree.fillBottom(0, tree.bottomScratch);
-        if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+        if constexpr (!CovariateLeafModel<L>) {
           forest.paramByNode.assign(tree.nodes.size(), 0.0);
           // the draws become the live leaf block, so under a constraint they
           // must come from the prior truncated to the monotone cone - drawn
@@ -4386,7 +4385,7 @@ public:
   /// so nothing is recovered.
   void recoverLeafParameters(Forest<L, ResidT>& forest, size_t t,
                              std::vector<double>& params) {
-    if constexpr (!L::hasVectorParams && !L::hasFunctionParams)
+    if constexpr (!CovariateLeafModel<L>)
       recoverParametersFromFits(forest, t, params);
     else if constexpr (L::hasVectorParams)
       params = forest.paramsByTree[t];
@@ -4678,7 +4677,7 @@ public:
   void repartitionTrees() {
     for (Forest<L, ResidT>& forest : forests_) {
       // the restored raw values re-gather to exactly the old covariates
-      if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      if constexpr (CovariateLeafModel<L>)
         forest.leaf.regatherTrainingCovariates(data_);
       for (size_t t = 0; t < forest.numTrees; ++t)
         forest.trees[t].repartitionSubtree(data_, 0);
@@ -4809,7 +4808,7 @@ public:
     } catch (...) {
       // the store holds the replacement's values, which covariates gathered
       // before the leaf was reinitialized do not
-      if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      if constexpr (CovariateLeafModel<L>)
         if (!numObservationsChanged)
           for (Forest<L, ResidT>& forest : forests_)
             forest.leaf.regatherTrainingCovariates(data_);
@@ -5586,7 +5585,7 @@ public:
                             const double* treeFits) {
     std::vector<std::uint64_t>* masks = data_.hasPooledCategorical
       ? &forest.savedTreeMasks[slot * forest.numTrees + t] : nullptr;
-    if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+    if constexpr (!CovariateLeafModel<L>) {
       forest.trees[t].flatten(data_, forest.muByTree[t].data(),
                               forest.savedTrees[slot * forest.numTrees + t],
                               nullptr, 1, nullptr, masks);
@@ -5785,7 +5784,7 @@ public:
         fs.treeMasks.clear();
         fs.savedTreeMasks.clear();
       }
-      if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+      if constexpr (!CovariateLeafModel<L>) {
         std::vector<double> params;
         for (size_t t = 0; t < forest.numTrees; ++t) {
           recoverParametersFromFits(forest, t, params);
@@ -5835,7 +5834,7 @@ public:
       fs.leafCovariateCenters.clear();
       fs.leafCovariateScales.clear();
       fs.leafLengthscales.clear();
-      if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+      if constexpr (CovariateLeafModel<L>) {
         // a column without spread is written as absent rather than as the
         // placeholder 1 the leaf divides by
         LeafStandardization standardization =
@@ -6606,8 +6605,7 @@ public:
   /// fits of 0 where the leaf carries them and an empty mask where the
   /// forest has a mask channel, the tree a new fit's forest starts as.
   void appendSingleLeaves(ForestStateData& fs, size_t f) const {
-    bool params =
-      L::hasVectorParams || L::hasFunctionParams || !fs.treeParams.empty();
+    bool params = CovariateLeafModel<L> || !fs.treeParams.empty();
     while (fs.trees.size() < forests_[f].numTrees) {
       fs.trees.emplace_back(1);
       if (params) fs.treeParams.emplace_back(singleLeafParams(f), 0.0);
@@ -6882,7 +6880,7 @@ public:
   static bool leafCalibrationIsValid(const Forest<L, ResidT>& forest,
                                      const ForestStateData& fs) {
     std::size_t q = 0;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       q = forest.leaf.numCovariates();
     else
       (void) forest;
@@ -7043,7 +7041,7 @@ public:
           size_t to = i * forest.numTrees;
           for (size_t t = 0; t < forest.numTrees; ++t) {
             forest.savedTrees[to + t] = fs.savedTrees[from + t];
-            if constexpr (L::hasVectorParams || L::hasFunctionParams)
+            if constexpr (CovariateLeafModel<L>)
               forest.savedTreeParams[to + t] = fs.savedTreeParams[from + t];
             if (data_.hasPooledCategorical) {
               if (fs.savedTreeMasks.empty())
@@ -7055,7 +7053,7 @@ public:
         }
       } else if (!fs.savedTrees.empty()) {
         forest.savedTrees = fs.savedTrees;
-        if constexpr (L::hasVectorParams || L::hasFunctionParams)
+        if constexpr (CovariateLeafModel<L>)
           forest.savedTreeParams = fs.savedTreeParams;
         if (data_.hasPooledCategorical) {
           if (fs.savedTreeMasks.empty())
@@ -7235,7 +7233,7 @@ private:
     forest.kNumLeaves = 0.0;
     if constexpr (leafTracksNodeAverages)
       tree.setNodeAverages(residual, weights);
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       std::copy(residual, residual + n, forest.treeY.begin());
 
     std::vector<double> fits(n, 0.0);
@@ -7825,7 +7823,7 @@ private:
     misc_setVectorToConstant(out, numRows, 0.0);
     const Add add{out};
     forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-      if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+      if constexpr (!CovariateLeafModel<L>) {
         replayConstantLeaves(tree, columns, numRows, add);
       } else {
         const L& leaf = forest.leaf;

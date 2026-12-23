@@ -1175,7 +1175,7 @@ public:
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
     LeafRows markRows;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(state.chains[c], true, markRows);
@@ -1976,7 +1976,7 @@ public:
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
     LeafRows markRows;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(snapshot[c], false, markRows);
@@ -2173,7 +2173,7 @@ public:
     records.forestAnchor = calibration.mapAnchor;
     records.forestUnit = calibration.mapUnit;
     // every chain is created on one standardization and no install moves it
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       const L& leaf = chains_[0]->leaf();
       std::vector<std::uint8_t> markStorage;
       std::vector<double> markCountStorage;
@@ -2600,7 +2600,7 @@ public:
     std::vector<double> trialCounts, fallbackCountStorage, afterCountStorage,
       beforeCountStorage;
     ReplacementLeafRows leafRows;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       if (replacement.trials != nullptr)
         composeTrialCounts(replacement.trials, weights, numObservations,
                            trialCounts);
@@ -2740,7 +2740,7 @@ public:
   std::vector<std::uint8_t> rederiveStandardization(
       const std::uint8_t* replaced, bool tooFewUnitsIn) override {
     std::vector<std::uint8_t> keptCovariates;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       SavedDrawSlots kept = savedDrawSlots();
       const L& leaf = chains_[0]->leaf();
       std::vector<std::uint8_t> storage;
@@ -2949,13 +2949,13 @@ public:
   /// The leaf covariate designation (linear and GP leaves); 0/null for
   /// scalar leaf models.
   size_t numLeafCovariates() const {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       return chains_[0]->leaf().numCovariates();
     else
       return 0;
   }
   const size_t* leafCovariateColumns() const {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams)
+    if constexpr (CovariateLeafModel<L>)
       return chains_[0]->leaf().covariateColumns().data();
     else
       return nullptr;
@@ -3703,7 +3703,7 @@ private:
   void refuseLeafDerivation(const double* x, size_t n,
                             const SuppliedStandardization& supplied,
                             const LeafRows& rows) const {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       const L& leaf = chains_[0]->leaf();
       bool placeholder = false;
       if constexpr (L::hasFunctionParams)
@@ -3772,7 +3772,7 @@ private:
   /// \throws LeafStandardizationError for the covariate.
   void refuseLeafCovariateValues(const double* values, size_t column,
                                  const LeafRows* rederivedOver) const {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       const L& leaf = chains_[0]->leaf();
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         if (leaf.covariateColumns()[j] != column) continue;
@@ -3825,7 +3825,7 @@ private:
     // a binomial response's rows are read at their trials times the weights
     std::vector<double> trialCounts, fallbackCountStorage;
     LeafRows leafRows;
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       if (options_.trials != nullptr)
         composeTrialCounts(options_.trials, weights, data_.numObservations,
                            trialCounts);

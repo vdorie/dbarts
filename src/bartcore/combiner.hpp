@@ -1259,7 +1259,7 @@ protected:
 /// chain is.
 template <IntegrableLeafModel L, typename ResidT = double>
 struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
-  static_assert(!L::hasVectorParams && !L::hasFunctionParams,
+  static_assert(!CovariateLeafModel<L>,
                 "an amplitude coupling is a constant-leaf model");
 
   /// numForests is the chain's own forest count, which sizes every per-forest
@@ -1955,7 +1955,7 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// mask, or none, exactly as without this composition.
 template <IntegrableLeafModel L, typename ResidT = double>
 struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
-  static_assert(!L::hasVectorParams && !L::hasFunctionParams,
+  static_assert(!CovariateLeafModel<L>,
                 "multinomial is a constant-leaf model");
 
   MultinomialForestCombiner(const ColumnStore& data, const MultinomialSpec& spec)
