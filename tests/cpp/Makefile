@@ -76,7 +76,7 @@ R_LDFLAGS := $(shell R CMD config --ldflags)
 # engine.cpp holds the samplers they all link to (engine.hpp).
 SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp \
            test_scan.cpp test_grow.cpp test_moves.cpp test_interaction.cpp \
-           test_model.cpp test_sampler.cpp test_shape.cpp test_facade.cpp \
+           test_model.cpp test_sampler.cpp test_shape.cpp \
            test_state.cpp test_capi.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
            test_alloc.cpp test_fuzz.cpp \
@@ -385,14 +385,14 @@ launcher-check: test_bartcore
 clean:
 	rm -f test_bartcore test_bartcore.new build-flags absent.cpp absent.o absent.d
 	rm -f suite-all suite-data suite-tree suite-scan suite-grow suite-moves
-	rm -f suite-interaction suite-model suite-sampler suite-shape suite-facade
+	rm -f suite-interaction suite-model suite-sampler suite-shape
 	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
 	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
 	rm -f suite-marks suite-rowpass suite-bridge_core suite-response_facts
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
-	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
+	rm -f test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o
@@ -400,7 +400,7 @@ clean:
 	rm -f test_bridge_core.o bridge_core.o refusal.o sampler_build.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
-	rm -f test_facade.d test_state.d test_capi.d test_ensemble.d test_monotone.d
+	rm -f test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d

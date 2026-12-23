@@ -125,11 +125,10 @@ the parameter on all three predict virtuals - with no default argument (a
 default on a virtual binds from the static type, and every real call goes
 through `SamplerBase&`); the overrides and the dense convenience spellings
 take and forward it too, or those calls would silently have stayed serial.
-`tests/cpp/test_facade.cpp`'s virtual enumerator ([`FacadeVirtual`](../../tests/cpp/test_facade.cpp)),
-spy ([`SpySampler`](../../tests/cpp/test_facade.cpp)), and conformance checks
-(["the thread count crosses the boundary intact"](../../tests/cpp/test_facade.cpp))
-record the `numThreads` a forwarder was handed and assert it passed through,
-disproving "the wiring is a no-op".
+[`testPredictThreadPartition`](../../tests/cpp/test_sampler.cpp) asserts that the
+count given resolves to that many workers, disproving "the wiring is a no-op";
+[`Sampler`](../../src/bartcore/sampler.hpp) implements the virtuals itself, so no
+forwarder stands between the call and the replay.
 
 ## 6. Bridge and R surface
 

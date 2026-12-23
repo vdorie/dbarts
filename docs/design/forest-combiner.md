@@ -134,7 +134,7 @@ contraction of that forest's own n x q_f row-major basis with its own amplitude
 vector, of which bcf's `a mu + b_z tau` is the K = 2 instance
 ([`TestPeer::bcfGlue`](../../tests/cpp/test_peer.hpp),
 [`Chain::Chain`](../../src/bartcore/chain.hpp),
-[`createAmplitudeSampler`](../../src/bartcore/facade.hpp)). The SPELLING
+[`createAmplitudeSampler`](../../src/bartcore/factory.hpp)). The SPELLING
 followed: see that design note's discharged naming debt.
 
 What is combiner-hierarchy content, and stays here:
@@ -260,10 +260,10 @@ What still does NOT generalize, after M4:
   response distribution: it carries gaussian, probit and logistic arms and
   keeps the row of facts of the kind built ([`Chain::Chain`](../../src/bartcore/chain.hpp)), so a binary amplitude coupling
   is a shipped shape. What does not generalize is the rest: aft, ordinal and
-  nbinom are refused at the factory ([`createAmplitudeSampler`](../../src/bartcore/facade.hpp)), each wanting a block
+  nbinom are refused at the factory ([`createAmplitudeSampler`](../../src/bartcore/factory.hpp)), each wanting a block
   of its own interleaved with the amplitudes, and `createAmplitudeSampler`
   still carries a single `SamplerFacade<ConstantGaussianLeaf>` instantiation
-  ([`createAmplitudeSampler`](../../src/bartcore/facade.hpp)), so the leaf type is fixed whatever the family. That
+  ([`createAmplitudeSampler`](../../src/bartcore/factory.hpp)), so the leaf type is fixed whatever the family. That
   remainder is M4.4.
 - (iii) The NAMING. Was the debt: every layer read "BCF" where it meant
   "carries amplitudes". DISCHARGED - the family is spelled `AmplitudeSpec` /

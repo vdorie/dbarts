@@ -2,7 +2,8 @@
 
 Status: PLANNED 2026-11-10; refreshed 2026-12-22 on main b9b4c0b54 for dec-B1006, which puts both parts before the
 C header's creation stage and before 1.0-0. SC1 is built and not merged
-([Landing note: SC1](#landing-note-sc1)); SC2 and SC3 are not built. Board items family-fact-records (dec-B767) and
+([Landing note: SC1](#landing-note-sc1)); SC2 is built on its branch
+([Landing note: SC2](#landing-note-sc2)); SC3 is not built. Board items family-fact-records (dec-B767) and
 sampler-core-and-capabilities (dec-B763). The first version's SC0, a fix of aft's leaf rows, is gone: main has it
 ([SC0 is on main](#sc0-is-on-main)). Where each slice stands among the engine rework's and the header's:
 [Order](engine-abstractions.md#order) in engine-abstractions.md.
@@ -64,10 +65,10 @@ After the three slices land:
   capi-sampler-info, chain-split.
 - The memo: [4. How the current shape lines up](../design/engine-generics-review.md#4-how-the-current-shape-lines-up),
   "shrinking that class to a common core plus a queried capability object touches no sampling code at all".
-- The boundary today: [`SamplerBase`](../../src/bartcore/facade.hpp), [`SamplerFacade`](../../src/bartcore/facade.hpp),
-  [`SamplerShape`](../../src/bartcore/facade.hpp), [`makeIngestingFacade`](../../src/bartcore/facade.hpp); its
-  conformance gate [`runFacadeTests`](../../tests/cpp/test_facade.cpp) and
-  [`checkShapeMatchesImpl`](../../tests/cpp/test_shape.cpp). The bridge fetches `shape()` at 118 sites (93 in
+- The boundary before SC2: [`SamplerBase`](../../src/bartcore/facade.hpp), retired: [`SamplerFacade`](../../src/bartcore/facade.hpp),
+  [`SamplerShape`](../../src/bartcore/facade.hpp), retired: [`makeIngestingFacade`](../../src/bartcore/facade.hpp); its
+  conformance gate `runFacadeTests` (test_facade.cpp, since deleted) and
+  retired: [`checkShapeMatchesImpl`](../../tests/cpp/test_shape.cpp). The bridge fetches `shape()` at 118 sites (93 in
   R_interface_bartcore.cpp, 25 in C_interface.cpp; 107 in November); it reads the presence fields SC3 moves at 31 places
   (29), and calls the 20 functions SC3 moves at 26 (25). tests/cpp compiles the samplers once, in engine.cpp, whose
   explicit instantiations name `SamplerFacade`.
@@ -358,8 +359,8 @@ Neither plan blocks the other; both cite by symbol, and whichever lands second r
 Read slice by slice against engine-abstractions.md: neither ruling loses a part or changes shape.
 
 - S6 folds the factories' refusal lists into one function and the store builds into one, so it rewrites about nine small
-  sites SC1 and SC2 convert ([`varianceForestIsRefused`](../../src/bartcore/facade.hpp),
-  [`trialsAreRefused`](../../src/bartcore/facade.hpp), the factories' returns). S6 first would save an hour or two and
+  sites SC1 and SC2 convert ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp),
+  [`trialsAreRefused`](../../src/bartcore/factory.hpp), the factories' returns). S6 first would save an hour or two and
   hold the header until S6 is in.
 - S4 merges the predict entries, so it rewrites `predictVariance` and `predictPerForest`, which SC3 puts on facets, and
   [`predict`](../../src/bartcore/facade.hpp), with the bridge's two callers: five functions, about an hour, for whichever
@@ -717,6 +718,48 @@ What a multinomial sampler reaches, where each site read "logistic" before:
 It does not reach `enforceBinaryWeightPolicy` (its own rule reads its trials too), `validateResponseSupport` and
 `refuseSwappedResponse` (every way in for one response vector refuses it) or `refuseForestComposition`.
 
+## Landing note: SC2
+
+Built 2026-12-23 on SC1's branch; the calls made are dec-A659. No draw, message or default moves and dbarts.h is
+untouched. [`Sampler`](../../src/bartcore/sampler.hpp) is the one implementation of
+[`SamplerBase`](../../src/bartcore/facade.hpp).
+
+- The interface stays in facade.hpp, which sampler.hpp now includes, and the factories moved to a header of their own,
+  [`createSampler`](../../src/bartcore/factory.hpp), since they build what sampler.hpp defines.
+- `Sampler`'s reader of the shape r is `shapeParameter`, `shape` being the counts and capabilities.
+- The dense spelling of `predictVariance` and the short ones of `savedTreeSlopes` and `savedTreeMasks` had no caller
+  outside tests/cpp and are gone.
+
+test_facade.cpp held 94 rows, one a virtual, and is deleted. Each row's comparison of a call through the base with the
+same call on the sampler is what `override` now states. What the rows checked of the engine, and where it is checked
+now ("moved" marks a test written into test_sampler.cpp from the row):
+
+| engine behavior | rows | checked now |
+|---|---|---|
+| a read answers for the chain named: sigma, squared residuals, latents, latent counts, forest fits, split counts, trees | sigma, sumOfSquaredResiduals, latents, latentStepCounts, forestTotalFits, forestVariableCounts, flattenTree, savedTree | [`testReadsAnswerForTheNamed`](../../tests/cpp/test_sampler.cpp) (moved) |
+| a read answers for the forest, slot and tree named | savedTree, savedTreeSlopes, savedTreeMasks, forestCalibration, numTreesInForest, numForestAmplitudes | the same (moved; the slopes and masks were compared by address, now by value) |
+| the partly filled, then wrapped, saved-tree store | shape, run, currentSampleNum, savedSlotForDraw | [`testSavedDrawOrder`](../../tests/cpp/test_state.cpp), [`testStoppedRunKeepsEarlierDraws`](../../tests/cpp/test_sampler.cpp), test_shape.cpp's `numSavedDraws` |
+| the case weights and the offset read back as installed, null once cleared | weights, offset, setWeights, setOffset | [`testInstallsReachBothChains`](../../tests/cpp/test_sampler.cpp) (moved) |
+| the residual prior reaches both chains and no tree prior | setResidualPrior | the same (moved) |
+| the rescaling step off and on; progress printed exactly while verbose | setRescaleTrees, setVerbose | the same (moved) |
+| latent decisions widened in both chains, or none made under the split | setLatentTestSettings, setLatentMethod | the same (moved) |
+| constant leaves have no standardization to derive again | rederiveStandardization | the same (moved); a linear leaf's in test_state.cpp |
+| the grid, transform and map a sampler reports, by coupling | derivedRecords | [`testDerivedRecordsByCoupling`](../../tests/cpp/test_sampler.cpp) (moved) |
+| a leaf covariate's new values refused under the scale left in force, nothing moved | refuseLeafCovariateColumn, setPredictor | [`testLeafCovariateRefusal`](../../tests/cpp/test_sampler.cpp) (moved) |
+| the short spellings place splits by position | setPredictor, updatePredictor, setCutPoints | [`testShortSpellingsPlaceByPosition`](../../tests/cpp/test_sampler.cpp) (new; mutant 14) |
+| the counts a sampler reports | shape, setTreeStorage, setNumThreads, setTestData | [`checkShapeMatchesAccessors`](../../tests/cpp/test_shape.cpp), with a negative binomial and a monotone sampler added |
+| the predict thread count | predict, predictPerForest, predictVariance | [`testPredictThreadPartition`](../../tests/cpp/test_sampler.cpp) |
+| chains on offsets of their own | chainsHoldOwnOffsets, restoreSharedOffset, isRunning | [`testSweepHookChainIsolation`](../../tests/cpp/test_sampler.cpp) |
+| the transform kept or derived again | setOffset, setResponse, rederiveScale, setAnchor, getAnchor, fitScale | [`testRederiveScale`](../../tests/cpp/test_sampler.cpp), [`testScaleKeptStatus`](../../tests/cpp/test_sampler.cpp), test_state.cpp |
+| data, predictors, test rows, grids | setData, setPredictor, updatePredictor, updatePredictorPerObservation, beginPredictorUpdate, setCutPoints, setTestData, setTestOffset | test_moves.cpp, test_model.cpp, test_monotone.cpp, test_state.cpp |
+| state, donor forests, prior draws | getState, setState, installForests, sample...FromPrior, growFromRoot, liveSplitOnZeroProbability | test_state.cpp, test_moves.cpp, test_grow.cpp |
+| forest settings | setModel, setMoveSettings, setForestTreePrior, setFittingLeafPrior, setForestNamedSd, setForestFixedK, setForestMapSd, setForestCoefficientPrior, setDart | test_sampler.cpp's test of each, test_state.cpp (DART) |
+| amplitudes and bases | amplitudes, setForestBasis, setForestBasisRescaled, setForestWeights, predictPerForest, fitsWithoutOffset | test_sampler.cpp, test_state.cpp |
+| counts and their offsets | setCounts, setCategoryOffset, setCategoryTestOffset, setBinomialCounts | test_sampler.cpp, test_frequency.cpp |
+| a response's global blocks, censoring, the mask | setResidualDf, setNegativeBinomialShape, shapeParameter, setSurvivalStatus, setActiveRows, setLeafLengthscales, currentVarianceFits | test_sampler.cpp, test_state.cpp, test_marks.cpp, test_model.cpp |
+| the tallies | gpFallbackTally, slowCountTally, kDivergence | test-engine-constants.R, test_monotone.cpp, test_sweep_check.cpp |
+| a call refused off its shape | setSigma and the setters above | each setter's own test; every one of the ten facets in SC3's test_capabilities.cpp |
+
 ## Appendix: the name tests
 
 Counted by `grep -c 'ResponseFamily::\|RF::'`. Main 5e5fab549: chain.hpp 48, facade.hpp 7, sampler.hpp 4, combiner.hpp 1,
@@ -730,14 +773,14 @@ The engine's 60 and main's bridge, by function:
 |---|---|---|
 | [`Chain`](../../src/bartcore/chain.hpp) single-forest and amplitude constructors, the construction switches | 12 | switches over the kind |
 | `sigmaIsFixed_` at both constructors, [`setResidualPrior`](../../src/bartcore/chain.hpp) | 6 | hasResidualScale |
-| [`buildVarianceForest`](../../src/bartcore/chain.hpp)'s gate, [`varianceForestIsRefused`](../../src/bartcore/facade.hpp) | 4 | precisionChannelFree |
+| [`buildVarianceForest`](../../src/bartcore/chain.hpp)'s gate, [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) | 4 | precisionChannelFree |
 | [`carriesUnits`](../../src/bartcore/chain.hpp) | 3 | units |
 | [`latentScaleAnchor`](../../src/bartcore/chain.hpp), [`derivedForestSdUnit`](../../src/bartcore/chain.hpp), [`rowsForBasisScale`](../../src/bartcore/chain.hpp) | 18 | latentScale |
 | [`forestRescaleApplies`](../../src/bartcore/chain.hpp), [`collapsedRescaleApplies`](../../src/bartcore/chain.hpp) | 2 | rescalesLatents, scoresScaledFits |
 | the multinomial chain and sampler's logistic, `Chain`'s `family_` member | 3 | the multinomial row, the row pointer |
-| [`createConstantLeafSampler`](../../src/bartcore/facade.hpp) | 1 | admitsSinglePrecision |
-| [`trialsAreRefused`](../../src/bartcore/facade.hpp) | 1 | takesTrials |
-| [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) | 3 | admittedByAmplitudeCoupling |
+| [`createConstantLeafSampler`](../../src/bartcore/factory.hpp) | 1 | admitsSinglePrecision |
+| [`trialsAreRefused`](../../src/bartcore/factory.hpp) | 1 | takesTrials |
+| [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) | 3 | admittedByAmplitudeCoupling |
 | [`withResponseFallback`](../../src/bartcore/sampler.hpp) | 3 | units |
 | [`sharedLevelShiftApplies`](../../src/bartcore/chain.hpp) | 3 | takesSharedLevelShift |
 | [`AmplitudeSpec`](../../src/bartcore/combiner.hpp)'s family default | 1 | kept (a request) |

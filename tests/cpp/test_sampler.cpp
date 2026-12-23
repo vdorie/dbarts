@@ -3932,10 +3932,10 @@ static void testMembershipAcrossForests() {
     sampler.run(30, 0, results);
     sampler.setActiveRows(half.data());
     sampler.run(10, 0, results);
-    std::vector<double> held(sampler.latents(), sampler.latents() + n);
+    std::vector<double> held(sampler.latents(0), sampler.latents(0) + n);
     ext_rng* reference = cloneRng(sampler.rng());
     sampler.setActiveRows(nullptr);
-    check(std::equal(held.begin(), held.end(), sampler.latents()) &&
+    check(std::equal(held.begin(), held.end(), sampler.latents(0)) &&
             rngStreamsAgree(reference, sampler.rng()),
           "a cleared mask keeps every latent and draws nothing");
     ext_rng_destroy(reference);
@@ -3967,7 +3967,7 @@ static void testMembershipAcrossForests() {
     sampler.run(30, 0, results);
 
     auto scales = [&]() {
-      return std::vector<double>(sampler.latents(), sampler.latents() + n);
+      return std::vector<double>(sampler.latents(0), sampler.latents(0) + n);
     };
     // whether the working precisions are weights x scales (x mask) at every row
     auto composed = [&](const std::vector<double>& weights,
@@ -6026,7 +6026,8 @@ static void testAmplitudePerForestReplay() {
 
     Results results;
     sampler.run(120, numSamples, results);
-    sampler.predictPerForest(x.data(), n, 1, replayed.data());
+    sampler.predictPerForest(
+      densePredictorSource(x.data(), n, p), n, 1, replayed.data());
 
     const double* lastSlot = replayed.data() + (numSamples - 1) * n * 2;
     check(maxPerForestGap(sampler, lastSlot) < 1.0e-12,
@@ -6067,7 +6068,8 @@ static void testAmplitudePerForestReplay() {
 
     Results results;
     sampler.run(120, 1, results);
-    sampler.predictPerForest(x.data(), n, 1, replayed.data());
+    sampler.predictPerForest(
+      densePredictorSource(x.data(), n, p), n, 1, replayed.data());
     check(maxPerForestGap(sampler, replayed.data()) < 1.0e-12,
           "live-tree per-forest replay reproduces each forest's own total");
 
@@ -10513,7 +10515,7 @@ static void testScaleKeptStatus() {
                                 0.37804942330213542, options, rngs.data());
     Results results;
     sampler.run(5, 0, results);
-    check(sampler.latents()[9] > logTime[9],
+    check(sampler.latents(0)[9] > logTime[9],
           "a censored row's latent leaves its censoring time");
     double lo = 0.0, hi = 0.0, loAfter = 0.0, hiAfter = 0.0;
     sampler.getAnchor(lo, hi);
@@ -18285,6 +18287,546 @@ static void testDrawInfoLatents() {
   printf("ok: a draw carries its chain's latents\n");
 }
 
+namespace {
+
+/// Two-chain samplers of unequal chains and forests, with a saved-tree store
+/// that is partly filled, so that a call which reads or writes the wrong chain,
+/// forest, slot or tree answers with another value.
+struct TwoChains {
+  static constexpr std::size_t n = 120, p = 2, numChains = 2;
+
+  std::vector<double> x, xPooled, y, binary, weights, basis, edgeOffset;
+  std::vector<int> counts, trials;
+  std::vector<ext_rng*> rngs;
+
+  TwoChains() {
+    for (std::size_t i = 0; i < n * p; ++i) x.push_back(runif01());
+    xPooled = x;
+    counts.assign(3 * n, 0);
+    trials.assign(n, 1);
+    edgeOffset.assign(n, 5.3);
+    for (std::size_t i = 0; i < n; ++i) {
+      // 70 levels, so the column pools its masks
+      xPooled[n + i] = static_cast<double>(i % 70);
+      y.push_back(2.0 * x[i] - x[n + i] + 0.3 * (runif01() - 0.5));
+      binary.push_back(y[i] > 0.0 ? 1.0 : 0.0);
+      weights.push_back(1.0 + static_cast<double>(i % 3));
+      basis.push_back(1.0);
+      basis.push_back(x[i] > 0.5 ? 1.0 : 0.0);
+      counts[(i % 3) * n + i] = 1;
+    }
+  }
+  ~TwoChains() {
+    for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  }
+
+  /// numChains generators of their own, seeded from \p seed.
+  ext_rng* const* seeded(std::uint32_t seed) {
+    for (std::size_t c = 0; c < numChains; ++c) {
+      rngs.push_back(
+        ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr));
+      ext_rng_setSeed(rngs.back(), seed + static_cast<std::uint32_t>(c));
+    }
+    return rngs.data() + rngs.size() - numChains;
+  }
+
+  static SamplerOptions options(std::size_t numTrees) {
+    SamplerOptions options;
+    options.numTrees = numTrees;
+    options.numChains = numChains;
+    options.keepTrees = true;
+    options.numSamplesToStore = 3;
+    return options;
+  }
+
+  template <typename L = ConstantGaussianLeaf>
+  std::unique_ptr<Sampler<L>> single(const std::vector<double>& predictors,
+                                     const std::vector<double>& response,
+                                     ResponseFamily family,
+                                     const SamplerOptions& options,
+                                     std::uint32_t seed,
+                                     const double* weights = nullptr,
+                                     const double* offset = nullptr) {
+    return std::make_unique<Sampler<L>>(
+      predictors.data(), response.data(), n, p, weights, offset, family, 1.0,
+      3.0, 0.37804942330213542, options, seeded(seed));
+  }
+
+  /// Two forests of 6 and 4 trees whose amplitudes are 1 and 2 wide.
+  std::unique_ptr<ConstantLeafSampler> amplitude(std::uint32_t seed) {
+    AmplitudeSpec spec;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 6;
+    spec.forests[1].forest.numTrees = 4;
+    spec.forests[1].kind = ForestKind::levels;
+    spec.forests[1].basis = basis.data();
+    spec.forests[1].numBasisColumns = 2;
+    return std::make_unique<ConstantLeafSampler>(
+      x.data(), y.data(), n, p, nullptr, nullptr, 1.0, 3.0,
+      0.37804942330213542, options(6), spec, seeded(seed));
+  }
+
+  std::unique_ptr<ConstantLeafSampler> multinomial(std::uint32_t seed) {
+    MultinomialSpec spec;
+    spec.numCategories = 3;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    spec.forest.numTrees = 5;
+    return std::make_unique<ConstantLeafSampler>(
+      x.data(), n, p, options(5), spec, seeded(seed));
+  }
+
+  /// Logistic, not yet run, its rows near the edge of the Polya-Gamma draw's
+  /// region of one exact draw of the whole shape: each chain's fit puts other
+  /// rows past it.
+  std::unique_ptr<ConstantLeafSampler> edgeLogistic(std::uint32_t seed) {
+    return single(x, binary, ResponseFamily::logistic, options(6), seed,
+                  weights.data(), edgeOffset.data());
+  }
+};
+
+/// Whether \p read, handed a chain number, answers for that chain as
+/// \p expected does and answers otherwise for the other one.
+template <typename Read, typename Expected>
+bool answersPerChain(Read read, Expected expected) {
+  return read(0) == expected(0) && read(1) == expected(1) && read(0) != read(1);
+}
+
+/// After a recorded sweep the newest saved draw is the live trees: each saved
+/// tree, its slopes and its masks are those the live tree flattens to, at every
+/// chain, forest and tree.
+template <typename L>
+void checkSavedMatchLive(Sampler<L>& sampler, const char* label) {
+  const std::size_t slot =
+    sampler.savedSlotForDraw(sampler.filledSavedDraws() - 1);
+  bool nodesMatch = true, channelsMatch = true;
+  std::vector<std::vector<FlatNode>> seen;
+  for (std::size_t c = 0; c < sampler.numChains(); ++c)
+    for (std::size_t f = 0; f < sampler.numForests(); ++f)
+      for (std::size_t t = 0; t < sampler.numTreesInForest(f); ++t) {
+        std::vector<FlatNode> nodes;
+        std::vector<std::uint32_t> counts;
+        std::vector<double> slopes;
+        std::vector<std::uint64_t> masks;
+        sampler.flattenTree(c, t, nodes, counts, &slopes, &masks, f);
+        nodesMatch &=
+          sameFlatTrees({nodes}, {sampler.savedTree(c, slot, t, f)});
+        if (!slopes.empty())
+          channelsMatch &=
+            sameBits(slopes, sampler.savedTreeSlopes(c, slot, t, f));
+        if (!masks.empty())
+          channelsMatch &= masks == sampler.savedTreeMasks(c, slot, t, f);
+        seen.push_back(nodes);
+      }
+  bool differ = false;
+  for (std::size_t i = 1; i < seen.size(); ++i)
+    differ |= !sameFlatTrees({seen[0]}, {seen[i]});
+  check(nodesMatch && channelsMatch && differ, label);
+}
+
+}  // namespace
+
+/// Every read that takes a chain, a forest, a slot or a tree answers for the
+/// one named.
+static void testReadsAnswerForTheNamed() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0xd1b54a32d192ed03ull;
+  TwoChains data;
+  const std::size_t n = TwoChains::n;
+  Results none;
+
+  auto sampler = data.single(data.x, data.y, ResponseFamily::gaussian,
+                             TwoChains::options(8), 51001u);
+  sampler->run(10, 2, none);
+  check(answersPerChain(
+          [&](std::size_t c) { return sampler->sigma(c); },
+          [&](std::size_t c) { return sampler->chain(c).sigma(); }),
+        "named reads: sigma is the named chain's");
+  check(answersPerChain(
+          [&](std::size_t c) { return sampler->sumOfSquaredResiduals(c); },
+          [&](std::size_t c) {
+            return sampler->chain(c).sumOfSquaredResiduals();
+          }),
+        "named reads: the sum of squared residuals is the named chain's");
+  checkSavedMatchLive(*sampler, "named reads: a gaussian sampler's saved trees "
+                                "are the live ones at every chain and tree");
+
+  auto amplitude = data.amplitude(51004u);
+  amplitude->run(10, 2, none);
+  checkSavedMatchLive(*amplitude, "named reads: two forests' saved trees are "
+                                  "the live ones at every chain and forest");
+  bool perChain = true, perForest = true;
+  for (std::size_t f = 0; f < 2; ++f) {
+    auto fits = [&](std::size_t c) {
+      std::vector<double> out(n);
+      amplitude->forestTotalFits(c, f, out.data());
+      return out;
+    };
+    perChain &= answersPerChain(fits, [&](std::size_t c) {
+      std::vector<double> out(n);
+      amplitude->chain(c).forestTotalFits(f, out.data());
+      return out;
+    });
+    perChain &= answersPerChain(
+      [&](std::size_t c) {
+        std::vector<std::uint32_t> out(TwoChains::p);
+        amplitude->forestVariableCounts(c, f, out.data());
+        return out;
+      },
+      [&](std::size_t c) {
+        std::vector<std::uint32_t> out(TwoChains::p);
+        amplitude->chain(c).forestVariableCounts(f, out.data());
+        return out;
+      });
+  }
+  for (std::size_t c = 0; c < 2; ++c)
+    perForest &= amplitude->forestCalibration(c, 0).mapSd ==
+                   amplitude->chain(c).forestCalibration(0).mapSd &&
+                 amplitude->forestCalibration(c, 1).mapSd ==
+                   amplitude->chain(c).forestCalibration(1).mapSd;
+  perForest &= amplitude->forestCalibration(0, 0).mapSd !=
+               amplitude->forestCalibration(0, 1).mapSd;
+  check(perChain, "named reads: a forest's fits and split counts are the named "
+                  "chain's");
+  check(perForest, "named reads: a calibration is the named forest's");
+  check(amplitude->numForestAmplitudes(0) == 1 &&
+          amplitude->numForestAmplitudes(1) == 2 &&
+          amplitude->numTreesInForest(0) == 6 &&
+          amplitude->numTreesInForest(1) == 4,
+        "named reads: the amplitude widths and tree counts are the forest's");
+
+  const std::size_t leafCovariate = 0;
+  const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::categorical};
+  SamplerOptions linearOptions = TwoChains::options(4);
+  linearOptions.leafCovariateColumns = &leafCovariate;
+  linearOptions.numLeafCovariates = 1;
+  linearOptions.predictors.columnTypes = kinds;
+  // a level's parity moves the response, so the trees split on the levels
+  std::vector<double> byLevel(data.y);
+  for (std::size_t i = 0; i < n; ++i) byLevel[i] += i % 2 == 0 ? 2.0 : -2.0;
+  auto linear = data.single<LinearGaussianLeaf>(
+    data.xPooled, byLevel, ResponseFamily::gaussian, linearOptions, 51011u);
+  linear->run(40, 2, none);
+  std::size_t pooled[TwoChains::numChains] = {};
+  for (std::size_t c = 0; c < TwoChains::numChains; ++c)
+    for (std::size_t t = 0; t < 4; ++t)
+      pooled[c] += linear->savedTreeMasks(c, 1, t, 0).size();
+  check(pooled[0] > 0 && pooled[1] > 0,
+        "named reads: the linear fixture saves pooled masks in both chains");
+  checkSavedMatchLive(*linear, "named reads: saved slopes and masks are the "
+                               "live ones at every chain and tree");
+
+  auto logistic = data.edgeLogistic(51030u);
+  logistic->run(0, 6, none);
+  check(logistic->latents(0) != logistic->latents(1) &&
+          logistic->latents(1) == logistic->chain(1).latents(),
+        "named reads: the latents are the named chain's");
+  check(logistic->latentStepCounts(0).rejections > 0 &&
+          answersPerChain(
+            [&](std::size_t c) {
+              return logistic->latentStepCounts(c).rejections;
+            },
+            [&](std::size_t c) {
+              return logistic->chain(c).latentStepCounts().rejections;
+            }),
+        "named reads: the latent draws are counted for the named chain");
+  rngState = savedRngState;
+  printf("ok: a read answers for the chain, forest, slot and tree named\n");
+}
+
+/// A sampler-wide setting reaches both chains, and the sampler-wide values are
+/// read back as they were given.
+static void testInstallsReachBothChains() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0xd1b54a32d192ed03ull;
+  TwoChains data;
+  const std::size_t n = TwoChains::n;
+  Results none;
+  auto onBoth = [](auto& sampler, auto holds) {
+    return holds(sampler.chain(0)) && holds(sampler.chain(1));
+  };
+
+  auto sampler = data.single(data.x, data.y, ResponseFamily::gaussian,
+                             TwoChains::options(8), 51101u);
+  sampler->run(5, 1, none);
+
+  sampler->setWeights(data.weights.data());
+  bool held = sampler->weights() == data.weights.data() &&
+              onBoth(*sampler, [&](const Chain<ConstantGaussianLeaf>& chain) {
+                const double* working = TestPeer::workingWeights(chain);
+                return working != nullptr &&
+                       std::equal(working, working + n, data.weights.begin());
+              });
+  sampler->setWeights(nullptr);
+  check(held && sampler->weights() == nullptr &&
+          onBoth(*sampler, [](const Chain<ConstantGaussianLeaf>& chain) {
+            return TestPeer::workingWeights(chain) == nullptr;
+          }),
+        "installs: weights reach both chains and are read back, null once "
+        "cleared");
+
+  // chain 0 comes to hold an offset of its own, which the sampler-wide read
+  // never reports
+  std::vector<double> own(n, 0.25);
+  sampler->setOffset(data.edgeOffset.data(), false);
+  auto write = [&](ChainView& chain, std::size_t c, std::size_t, bool) {
+    if (c == 0) chain.setOffsetHoldingScale(own.data());
+    return false;
+  };
+  sampler->run(1, 0, none, {}, sweepHookOf(write));
+  check(sampler->chainsHoldOwnOffsets() &&
+          sampler->offset() == data.edgeOffset.data(),
+        "installs: the offset read is the sampler-wide one");
+  sampler->setOffset(nullptr, false);
+  check(!sampler->chainsHoldOwnOffsets() && sampler->offset() == nullptr,
+        "installs: and null once the offset is removed");
+
+  ModelParameters fixed;
+  fixed.sigmaIsFixed = true;
+  fixed.sigmaEstimate = 1.7;
+  fixed.power = 3.0;
+  sampler->setResidualPrior(fixed);
+  checkNear(sampler->sigma(0), 1.7, 1.0e-12,
+            "installs: chain 0 holds the residual prior's sigma");
+  checkNear(sampler->sigma(1), 1.7, 1.0e-12,
+            "installs: chain 1 holds the residual prior's sigma");
+  check(onBoth(*sampler, [](Chain<ConstantGaussianLeaf>& chain) {
+          return TestPeer::forestTreePrior(chain, 0).power == 2.0;
+        }),
+        "installs: the residual prior writes no tree prior");
+
+  bool toggled = true;
+  for (bool value : {false, true}) {
+    sampler->setRescaleTrees(value);
+    toggled &= onBoth(*sampler, [&](Chain<ConstantGaussianLeaf>& chain) {
+      return TestPeer::rescaleTrees(chain) == value;
+    });
+  }
+  check(toggled, "installs: the rescaling step is turned off and on in both "
+                 "chains");
+
+  auto printed = [&]() {
+    std::string text;
+    beginPrintCapture(text);
+    sampler->run(0, 1, none);
+    endPrintCapture();
+    return text;
+  };
+  bool quiet = printed().empty();
+  sampler->setVerbose(true, 1);
+  bool loud = !printed().empty();
+  sampler->setVerbose(false, 100);
+  check(quiet && loud && printed().empty(),
+        "installs: progress is printed exactly while verbose");
+
+  // a leaf with no covariate has no standardization to derive again
+  SamplerStateData before, after;
+  sampler->getState(before);
+  std::vector<std::uint8_t> kept = sampler->rederiveStandardization();
+  sampler->getState(after);
+  check(kept.empty() && samplerStatesAgree(before, after),
+        "installs: constant leaves have no standardization, and nothing moves");
+
+  // widened, every exact draw of the region is a close call; split, none is
+  // made at all
+  auto widened = data.edgeLogistic(51130u);
+  widened->setLatentTestSettings(LatentTestSettings{.widen = 1e300});
+  widened->run(0, 6, none);
+  auto split = data.edgeLogistic(51130u);
+  split->setLatentMethod(LatentMethod::split);
+  split->run(0, 6, none);
+  bool everyClose = true, everySplit = true;
+  for (std::size_t c = 0; c < 2; ++c) {
+    LatentStepCounts counts = widened->latentStepCounts(c);
+    everyClose &=
+      counts.closeCalls > 0 && counts.closeCalls == counts.rejections;
+    everySplit &= split->latentStepCounts(c).rejections == 0;
+  }
+  check(everyClose, "installs: both chains' latent decisions widen");
+  check(everySplit, "installs: both chains draw their latents by the split");
+  rngState = savedRngState;
+  printf("ok: an install reaches both chains\n");
+}
+
+/// What a sampler reports of its data and its units, by coupling: a gaussian
+/// sampler's transform and no map, a multinomial one's neither, an amplitude
+/// one's transform and its map's anchor and unit.
+static void testDerivedRecordsByCoupling() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0xd1b54a32d192ed03ull;
+  TwoChains data;
+  auto gaussian = data.single(data.x, data.y, ResponseFamily::gaussian,
+                              TwoChains::options(8), 51201u);
+  auto multinomial = data.multinomial(51203u);
+  auto amplitude = data.amplitude(51205u);
+
+  DerivedRecords plain, rangeOnly, softmax, mapped;
+  rangeOnly.withGrids = false;
+  gaussian->derivedRecords(plain);
+  gaussian->derivedRecords(rangeOnly);
+  multinomial->derivedRecords(softmax);
+  amplitude->derivedRecords(mapped);
+
+  double lo, hi;
+  gaussian->getAnchor(lo, hi);
+  auto carriesRange = [&](const DerivedRecords& records) {
+    return records.hasRange && records.rangeMin == lo && records.rangeMax == hi;
+  };
+  check(carriesRange(plain) && plain.cutPoints == gaussian->data().cutPoints &&
+          plain.cutMass == gaussian->data().cutMass &&
+          std::isnan(plain.forestAnchor) && std::isnan(plain.forestUnit),
+        "derived records: a gaussian sampler's grid and transform, and no map");
+  check(carriesRange(rangeOnly) && rangeOnly.cutPoints.empty() &&
+          rangeOnly.cutMass.empty(),
+        "derived records: read without the grids, the transform alone");
+  check(softmax.cutPoints == multinomial->data().cutPoints &&
+          !softmax.hasRange && std::isnan(softmax.forestAnchor),
+        "derived records: a multinomial sampler has no transform and no map");
+  ForestCalibration calibration = amplitude->forestCalibration(0, 0);
+  check(mapped.hasRange && std::isfinite(mapped.forestAnchor) &&
+          mapped.forestAnchor == calibration.mapAnchor &&
+          mapped.forestUnit == calibration.mapUnit,
+        "derived records: an amplitude sampler's map anchor and unit");
+  rngState = savedRngState;
+  printf("ok: derived records by coupling\n");
+}
+
+/// New values for a leaf covariate must gather to finite numbers under the
+/// standardization the update leaves in force: the one held, or the one a
+/// re-derivation takes.
+static void testLeafCovariateRefusal() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0xd1b54a32d192ed03ull;
+  TwoChains data;
+  const std::size_t n = TwoChains::n, p = TwoChains::p, leafCovariate = 0;
+  SamplerOptions options = TwoChains::options(4);
+  options.leafCovariateColumns = &leafCovariate;
+  options.numLeafCovariates = 1;
+  auto sampler = data.single<LinearGaussianLeaf>(
+    data.x, data.y, ResponseFamily::gaussian, options, 51301u);
+
+  auto reasonOf = [](auto&& call) {
+    std::optional<LeafStandardizationError> refusal;
+    try {
+      call();
+    } catch (const LeafStandardizationError& error) {
+      refusal = error;
+    }
+    return refusal;
+  };
+  using Reason = LeafStandardizationError::Reason;
+
+  std::vector<double> column(data.x.begin(), data.x.begin() + n);
+  sampler->refuseLeafCovariateColumn(column.data(), leafCovariate);
+  column[7] = INFINITY;
+  sampler->refuseLeafCovariateColumn(column.data(), 1);
+  auto infinite = reasonOf([&] {
+    sampler->refuseLeafCovariateColumn(column.data(), leafCovariate);
+  });
+  check(infinite && infinite->reason == Reason::infinite &&
+          infinite->row == 7 && infinite->column == leafCovariate,
+        "leaf covariate: an infinite value is refused on its column alone");
+
+  // times 1e308 the values overflow under the scale in force and not under
+  // the one read from them
+  std::vector<double> far(data.x);
+  for (std::size_t i = 0; i < n; ++i) far[i] *= 1.0e308;
+  PredictorSource source = densePredictorSource(far.data(), n, p);
+  std::vector<xint_t> held = storageDigest(sampler->data());
+  auto overflow =
+    reasonOf([&] { (void) sampler->setPredictor(source, true, true); });
+  check(overflow && overflow->reason == Reason::overflow &&
+          storageDigest(sampler->data()) == held,
+        "leaf covariate: refused under the scale held, nothing moved");
+  StandardizationUpdate rederive;
+  rederive.rederive = true;
+  check(sampler->setPredictor(source, true, true, SplitPlacement::byPosition,
+                              rederive) == PredictorUpdateResult::accepted,
+        "leaf covariate: taken where the caller derives the scale again");
+  rngState = savedRngState;
+  printf("ok: a leaf covariate's new values are held to its scale\n");
+}
+
+/// The shorter spellings of a predictor change leave the splits at their cut
+/// positions, as the full one told to does and one told to place them by value
+/// does not.
+static void testShortSpellingsPlaceByPosition() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0xd1b54a32d192ed03ull;
+  TwoChains data;
+  const std::size_t n = TwoChains::n, p = TwoChains::p;
+  // column 0 stretched, so a position and a value name different cuts
+  std::vector<double> stretched(data.x);
+  for (std::size_t i = 0; i < n; ++i)
+    stretched[i] = stretched[i] * stretched[i] * stretched[i];
+  const PredictorSource whole = densePredictorSource(stretched.data(), n, p),
+                        first = densePredictorSource(stretched.data(), n, 1);
+  const std::size_t column = 0;
+  std::vector<double> cuts = {0.05, 0.1, 0.2, 0.6};
+  const double* newCuts[] = {cuts.data()};
+  const std::uint32_t numCuts[] = {4};
+  const StandardizationUpdate held;
+
+  using Change = std::function<void(SamplerBase&)>;
+  auto stateAfter = [&](const Change& change) {
+    auto sampler = data.single(data.x, data.y, ResponseFamily::gaussian,
+                               TwoChains::options(8), 51401u);
+    Results none;
+    sampler->run(20, 1, none);
+    change(*sampler);
+    SamplerStateData state;
+    sampler->getState(state);
+    return state;
+  };
+  auto checkShort = [&](const Change& shorter,
+                        const std::function<void(SamplerBase&, SplitPlacement)>&
+                          full,
+                        const char* label) {
+    auto placed = [&](SplitPlacement placement) {
+      return stateAfter(
+        [&](SamplerBase& sampler) { full(sampler, placement); });
+    };
+    SamplerStateData state = stateAfter(shorter);
+    check(samplerStatesAgree(state, placed(SplitPlacement::byPosition)) &&
+            !samplerStatesAgree(state, placed(SplitPlacement::byValue)),
+          label);
+  };
+
+  auto setWhole = [&](SamplerBase& s, SplitPlacement placement) {
+    (void) s.setPredictor(whole, true, true, placement, held);
+  };
+  auto setColumn = [&](SamplerBase& s, SplitPlacement placement) {
+    (void) s.updatePredictor(first, &column, 1, true, true, placement, held);
+  };
+  checkShort([&](SamplerBase& s) { (void) s.setPredictor(whole, true, true); },
+             setWhole, "short spellings: setPredictor of a view");
+  checkShort(
+    [&](SamplerBase& s) {
+      (void) s.setPredictor(stretched.data(), true, true);
+    },
+    setWhole, "short spellings: setPredictor of a matrix");
+  checkShort(
+    [&](SamplerBase& s) {
+      (void) s.updatePredictor(first, &column, 1, true, true);
+    },
+    setColumn, "short spellings: updatePredictor of a view");
+  checkShort(
+    [&](SamplerBase& s) {
+      (void) s.updatePredictor(stretched.data(), &column, 1, true, true);
+    },
+    setColumn, "short spellings: updatePredictor of a column");
+  checkShort(
+    [&](SamplerBase& s) {
+      s.setCutPoints(newCuts, numCuts, &column, 1, data.x.data());
+    },
+    [&](SamplerBase& s, SplitPlacement placement) {
+      s.setCutPoints(newCuts, numCuts, &column, 1, data.x.data(), placement);
+    },
+    "short spellings: setCutPoints");
+  rngState = savedRngState;
+  printf("ok: the short spellings place splits by position\n");
+}
+
 void runSamplerTests(ext_rng* rng) {
   testFitsWithoutOffset();
   testBCFTauModeratorRestriction(rng);
@@ -18399,4 +18941,9 @@ void runSamplerTests(ext_rng* rng) {
   testFittingLeafPriorInstall();
   testForestTreePriorInstall();
   testForestTreePriorMatchesCreation();
+  testReadsAnswerForTheNamed();
+  testInstallsReachBothChains();
+  testDerivedRecordsByCoupling();
+  testLeafCovariateRefusal();
+  testShortSpellingsPlaceByPosition();
 }

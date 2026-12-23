@@ -42,15 +42,15 @@ path.
 INVARIANT (non-negotiable, verified by the blind critique below): the default
 instantiation stays BITWISE-IDENTICAL and pays ZERO new runtime cost.
 
-The facade already resolves runtime choices into monomorphic instantiations:
-`createSampler` ([`createSampler`](../../src/bartcore/facade.hpp)) reads the family / IsCategorical /
+The factory already resolves runtime choices into monomorphic instantiations:
+`createSampler` ([`createSampler`](../../src/bartcore/factory.hpp)) reads the family / IsCategorical /
 ServesRawValues / leaf-covariate axes and dispatches ONCE to build a concrete
-`SamplerFacade<L>` ([`SamplerFacade`](../../src/bartcore/facade.hpp)), handing the R bridge a type-erased
+`Sampler<L>` ([`Sampler`](../../src/bartcore/sampler.hpp)), handing the R bridge a type-erased
 `SamplerBase*`; every later call is "one virtual hop into fully typed code"
 ([`SamplerBase`](../../src/bartcore/facade.hpp)). The sweep is fully monomorphic - no per-element dispatch.
 
 Storage precision/width is ONE MORE axis on that factory. Thread a `Storage`
-policy through `SamplerFacade<L, Storage>` and the Chain; the factory gains
+policy through `Sampler<L, Storage>` and the Chain; the factory gains
 one construction-time branch on the opt-in flag. The `Storage = default`
 instantiation is the code the compiler emits today (byte-identical, no new
 branch/virtual on the hot path); the direct cost is COMPILE-TIME + binary size
@@ -330,7 +330,7 @@ BITWISE; ~400MB saved at n=5e5.
 
 Commit d384211: opt-in `storage="single"` on dbartsControl/bart2 -> real fp32
 treeY (std::vector<ResidT>, ResidT=double default; +1 instantiation
-SamplerFacade<ConstantGaussianLeaf,float> minted only at the
+Sampler<ConstantGaussianLeaf,float> minted only at the
 gaussian-constant-leaf branch) + four float-input suffstat kernels (load
 float, accumulate double). Un-anchored, per the falsification result in 3b.
 Errors clearly on probit/hetero/monotone/BCF/multinomial (not offered there).

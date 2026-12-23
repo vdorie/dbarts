@@ -887,10 +887,10 @@ static void testJointPerObservationUpdate() {
 
   SamplerOptions options;
   options.numTrees = 25;
-  SamplerFacade<ConstantGaussianLeaf> samplerA(
+  Sampler<ConstantGaussianLeaf> samplerA(
     xA.data(), yA.data(), n, size_t(2), nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
     0.37804942330213542, options, &rngA);
-  SamplerFacade<ConstantGaussianLeaf> samplerB(
+  Sampler<ConstantGaussianLeaf> samplerB(
     xB.data(), yB.data(), n, size_t(2), nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
     0.37804942330213542, options, &rngB);
   Results empty;
@@ -912,16 +912,16 @@ static void testJointPerObservationUpdate() {
   size_t numInstalled = 0;
   for (size_t i = 0; i < n; ++i) {
     columnsAgree &=
-      samplerA.impl().data().codeAt(0, i) == samplerB.impl().data().codeAt(0, i);
+      samplerA.data().codeAt(0, i) == samplerB.data().codeAt(0, i);
     if (installed[i]) {
       ++numInstalled;
       valuesConsistent &=
-        samplerA.impl().data().codeAt(0, i) ==
-        samplerA.impl().data().codeFor(0, 10.0);
+        samplerA.data().codeAt(0, i) ==
+        samplerA.data().codeFor(0, 10.0);
     } else {
       valuesConsistent &=
-        samplerA.impl().data().codeAt(0, i) ==
-        samplerA.impl().data().codeFor(0, xB[i]);
+        samplerA.data().codeAt(0, i) ==
+        samplerA.data().codeFor(0, xB[i]);
     }
   }
   check(columnsAgree, "joint update keeps shared column identical");
@@ -931,8 +931,8 @@ static void testJointPerObservationUpdate() {
 
   bool occupied = true;
   for (size_t t = 0; t < 25; ++t)
-    occupied &= samplerA.impl().chain(0).tree(t).bottomNodesAreOccupied() &&
-                samplerB.impl().chain(0).tree(t).bottomNodesAreOccupied();
+    occupied &= samplerA.chain(0).tree(t).bottomNodesAreOccupied() &&
+                samplerB.chain(0).tree(t).bottomNodesAreOccupied();
   check(occupied, "joint update keeps every leaf occupied in both samplers");
 
   ext_rng_destroy(rngB);
@@ -967,21 +967,21 @@ static void testJointLeafCovariateRefusal() {
   ext_rng_setSeed(rng1, 4102u);
   SamplerOptions options;
   options.numTrees = 5;
-  SamplerFacade<ConstantGaussianLeaf> sampler0(
+  Sampler<ConstantGaussianLeaf> sampler0(
     x0.data(), y.data(), n, size_t(2), nullptr, nullptr,
     ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &rng0);
   size_t covariates[] = {0};
   options.leafCovariateColumns = covariates;
   options.numLeafCovariates = 1;
-  SamplerFacade<LinearGaussianLeaf> sampler1(
+  Sampler<LinearGaussianLeaf> sampler1(
     x1.data(), y.data(), n, size_t(2), nullptr, nullptr,
     ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &rng1);
   Results empty;
   sampler0.run(10, 0, empty);
   sampler1.run(10, 0, empty);
 
-  std::vector<xint_t> codes0 = storageDigest(sampler0.impl().data());
-  std::vector<xint_t> codes1 = storageDigest(sampler1.impl().data());
+  std::vector<xint_t> codes0 = storageDigest(sampler0.data());
+  std::vector<xint_t> codes1 = storageDigest(sampler1.data());
   size_t stateLength = ext_rng_getSerializedStateLength(rng0);
   std::vector<unsigned char> generatorBefore(stateLength),
     generatorAfter(stateLength);
@@ -1005,8 +1005,8 @@ static void testJointLeafCovariateRefusal() {
                  "naming the refusing sampler, its column and the row");
 
   ext_rng_writeSerializedState(rng0, generatorAfter.data());
-  check(storageDigest(sampler0.impl().data()) == codes0 &&
-          storageDigest(sampler1.impl().data()) == codes1,
+  check(storageDigest(sampler0.data()) == codes0 &&
+          storageDigest(sampler1.data()) == codes1,
         "joint update: a refused call leaves both stores as they were");
   check(generatorAfter == generatorBefore,
         "joint update: a refused call draws no scan order");

@@ -164,7 +164,7 @@ Settled here, each with its alternative:
 | [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp) | float exempt | unify, its own bound (C4) |
 | [`sharedLevelShiftApplies`](../../src/bartcore/chain.hpp) | float refused | unify, if D2 is yes |
 | the `static_assert` in [`Chain`](../../src/bartcore/chain.hpp) and [`Forest`](../../src/bartcore/combiner.hpp) | names the two types allowed | keep: it is the type parameter's contract |
-| [`createConstantLeafSampler`](../../src/bartcore/facade.hpp) | makes the float engine | keep: the choice has to be made once |
+| [`createConstantLeafSampler`](../../src/bartcore/factory.hpp) | makes the float engine | keep: the choice has to be made once |
 | the refusals of `"single"` in [src/R_interface_bartcore.cpp](../../src/R_interface_bartcore.cpp) and [R/spec.R](../../R/spec.R) | other families, leaves, several forests, `xbart` | keep: there is no float engine for them (dec-B23). `xbart` is board item xbart-storage-single |
 
 After the change no test on the type is left outside the two `static_assert`s; the check's bound (C4) is a constant

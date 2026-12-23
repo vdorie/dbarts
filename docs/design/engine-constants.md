@@ -83,7 +83,7 @@ and the record below is of the build that had it.
 Origin, from the comment at its definition: the per-node sufficient-statistic
 scratch is a fixed-size stack array sized for it, and the factory rejects any
 designation above it. The refusal is user-visible in
-[`leafCovariateDesignationIsValid`](../../src/bartcore/facade.hpp), which is why the sweep can
+[`leafCovariateDesignationIsValid`](../../src/bartcore/factory.hpp), which is why the sweep can
 only measure up to the cap.
 
 The sweep is

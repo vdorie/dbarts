@@ -67,7 +67,7 @@ stored raw values was tracked down and given an explicit, narrow home:
 The panel's proposed resolutions, from that same 2026-07-06 synthesis:
 re-cuttability as an explicit creation-time column flag (default off), so
 refusals reflect a column's declared state rather than a policy surprise -
-the sparse-column precedent ([`leafCovariateDesignationIsValid`](../../src/bartcore/facade.hpp)); and, on a split panel call
+the sparse-column precedent ([`leafCovariateDesignationIsValid`](../../src/bartcore/factory.hpp)); and, on a split panel call
 (2/3), keeping a READ-ONLY borrow of REAL(x) as the pure-continuous matrix
 fast path, with write-through dying regardless of that split. The read-only
 borrow survived into the shipped design, narrowed to construction only (see
@@ -118,7 +118,7 @@ storage on updatable columns; that flag was designed, then killed before
 being built - see "Considered and rejected." Mutation instead works by
 reference-install, below.) With no flag set, a column owns codes only;
 undeclared capabilities refuse at the call with a declared-state error -
-the same precedent already used for sparse columns ([`leafCovariateDesignationIsValid`](../../src/bartcore/facade.hpp)), so
+the same precedent already used for sparse columns ([`leafCovariateDesignationIsValid`](../../src/bartcore/factory.hpp)), so
 refusals reflect a column's declared state rather than being a policy
 surprise.
 

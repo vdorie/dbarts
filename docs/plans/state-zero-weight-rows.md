@@ -173,7 +173,7 @@ The install, Z the recorded rows, w and a the destination's weights and mask in 
 - The flat C header is not touched and [`DBARTS_C_API_HASH`](../../inst/include/dbarts/dbarts.h) does not
   move. facade.hpp changes (retired: [`SamplerBase::reapplyWeights`](../../src/bartcore/facade.hpp) gains an
   argument, one reader is added): `--preclean` on every install, and the table of virtuals in
-  [`FacadeVirtual`](../../tests/cpp/test_facade.cpp) gains its row.
+  `FacadeVirtual` (test_facade.cpp, since deleted) gains its row.
 - A warm start reads no scale and no digest and is not changed.
 - No R code changes, and no NEWS entry: Student-t fits, the digest and the redraw are all new in 1.0-0.
 - Out of scope: the logistic family; drawing nothing for a row that leaves the likelihood and comes back
@@ -202,7 +202,7 @@ The install, Z the recorded rows, w and a the destination's weights and mask in 
      remaining rows in redraw those (the existing two checks, after the new call);
    - a record under which no row enters: scales identical to the stored ones, generator untouched;
    - the existing check without a record stays: every scale in the likelihood redrawn.
-   [`FacadeVirtual`](../../tests/cpp/test_facade.cpp): the reader's row (the boundary reports the
+   `FacadeVirtual` (test_facade.cpp, since deleted): the reader's row (the boundary reports the
    implementation's flags) and the changed call.
 2. Bridge. [`storeState`](../../src/R_interface_bartcore.cpp) allocates the raw vector, has the sampler
    fill it and attaches it when the sampler says it keeps one.

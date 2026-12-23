@@ -75,8 +75,8 @@ Three forks, in the order they bind. Only the first is decided here.
   already implies. This is the whole basis of the re-grounded kill logic.
 - `E = 3` (heteroscedastic BCF) is **not constructible**:
   `createBCFSampler` returns nullptr on `numVarianceTrees > 0`
-  ([`createAmplitudeSampler`](../../src/bartcore/facade.hpp)), multinomial likewise
-  ([`createMultinomialSampler`](../../src/bartcore/facade.hpp)), both asserted at
+  ([`createAmplitudeSampler`](../../src/bartcore/factory.hpp)), multinomial likewise
+  ([`createMultinomialSampler`](../../src/bartcore/factory.hpp)), both asserted at
   [`testVarianceForestRefusal`](../../tests/cpp/test_model.cpp).
 - **A tree with no split on the mutated column cannot veto - exactly.**
   In `UpdateSessionImpl` the override never fires

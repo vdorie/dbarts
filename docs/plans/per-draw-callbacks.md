@@ -428,7 +428,7 @@ spawned-worker path via `DrawRelay`, which also records whether an
 abort came from the callback rather than from an interrupt and reports
 that through an out-parameter. Changing the virtual `run` signature
 also touched [src/bartcore/facade.hpp](../../src/bartcore/facade.hpp) and its
-[tests/cpp/test_facade.cpp](../../tests/cpp/test_facade.cpp) spy - both
+tests/cpp/test_facade.cpp (since deleted) spy - both
 beyond the plan's stated S1 file list, along with
 [`R/bartcore.R`](../../R/bartcore.R) and
 [src/R_interface.cpp](../../src/R_interface.cpp) below.

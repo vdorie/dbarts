@@ -264,9 +264,9 @@ weights = response_->workingWeights() every sweep ([`Chain::run`](../../src/bart
 through the same channel would COLLIDE with the family's own latent precisions. So a
 variance forest requires ResponseFamily::gaussian and is REFUSED at construction for
 probit, logistic, nbinom, and ordinal, checked at the factory against the family
-argument ([`varianceForestIsRefused`](../../src/bartcore/facade.hpp)) before any Chain is built - the same
+argument ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp)) before any Chain is built - the same
 construction-time refusal shape monotone uses for categorical columns
-([`monotoneConstraintIsActive`](../../src/bartcore/facade.hpp)). Only the Gaussian family, whose workingWeights() returns the
+([`monotoneConstraintIsActive`](../../src/bartcore/factory.hpp)). Only the Gaussian family, whose workingWeights() returns the
 borrowed user weights ([`GaussianResponse::workingWeights`](../../src/bartcore/model.hpp)), leaves the channel available to carry
 w_i / s^2(x_i). (Heteroscedastic probit/logistic - modeling a variance surface under
 a latent link - is a real model but needs a distinct latent-plus-scale plumbing out
@@ -408,7 +408,7 @@ Binding requirement (rng class: neutral when no variance forest is declared). A
 homoscedastic fit MUST be byte-identical to today. Construction-time mechanism,
 mirroring monotone (monotone.md) and BCF ([`ForestCombiner`](../../src/bartcore/combiner.hpp)):
 
-- No `variance` / `n.trees.variance` -> the factory ([`createSampler`](../../src/bartcore/facade.hpp))
+- No `variance` / `n.trees.variance` -> the factory ([`createSampler`](../../src/bartcore/factory.hpp))
   builds the UNCHANGED single-forest ConstantGaussianLeaf Chain with
   varianceForest_ null (or the combiner absent). Not a variance-capable type with
   the forest switched off - the SAME object code, so the identical rng stream. The

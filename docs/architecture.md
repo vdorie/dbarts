@@ -26,8 +26,8 @@ it are in docs/design/, anchored by core-generalization.md.
     src/sampler_build.{hpp,cpp}    checks a description and makes the sampler
                                |
                                v  bartcore::createSampler(...) [one call, at creation]
-    src/bartcore/facade.hpp    SamplerBase (virtual) / SamplerFacade<L>
-                               the type-erased boundary
+    src/bartcore/facade.hpp    SamplerBase, the type-erased boundary
+    src/bartcore/factory.hpp   the factories, which choose Sampler<L>
                                |
                                v  one vtable hop per call thereafter
     src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,data,
@@ -146,12 +146,13 @@ nothing.
 
 `src/bartcore/facade.hpp` defines `SamplerBase`, an abstract class exposing
 every operation a host needs (run, the setters, tree and state serialization,
-prediction, queries), and `SamplerFacade<L, ResidT = double>`, a `final`
-class template that implements `SamplerBase` by forwarding each call to a
-`Sampler<L, ResidT> impl_`. It exists because the leaf model is a
-compile-time parameter, which forces type erasure: it is the one concrete
+prediction, queries). `Sampler<L, ResidT = double>` (sampler.hpp) is its one
+implementation, a `final` class template. The base exists because the leaf
+model is a compile-time parameter, which forces type erasure: it is the one
 type the rest of the package holds a pointer to, so no caller of the engine
-has to be templated on `L` itself.
+has to be templated on `L` itself. No virtual has a default argument, since a
+default binds from the static type of the object; the shorter spellings are
+non-virtual overloads on the base, which `Sampler` re-exposes.
 
 `ResidT` is a second compile-time parameter, carrying the opt-in fp32
 residual storage (`storage = "single"`;
@@ -159,10 +160,10 @@ docs/design/reduced-precision-storage.md). It mints exactly one extra
 instantiation, the gaussian constant leaf with `ResidT = float`, alongside
 the `double` path everything else uses.
 
-Selection of `L` happens exactly once, in the free factory functions at the
-bottom of facade.hpp (`createSampler` and its siblings), called from the
+Selection of `L` happens exactly once, in the free factory functions of
+factory.hpp (`createSampler` and its siblings), called from the
 bridge at sampler creation. Every factory that can build a variance forest
-asks one shared predicate, [`varianceForestIsRefused`](../src/bartcore/facade.hpp),
+asks one shared predicate, [`varianceForestIsRefused`](../src/bartcore/factory.hpp),
 so they cannot drift apart: a variance forest is refused for any family other
 than gaussian and aft, with designated leaf covariates, with Student-t
 residuals, or with an active monotone constraint. Nothing re-dispatches on
@@ -356,8 +357,8 @@ flag for either.
 
 `dbartsSampler$run` (R/dbarts.R) calls `bartcoreSamplerRun` (R/bartcore.R),
 which `.Call`s `bartcore_run` (`src/R_interface_bartcore.cpp`). The bridge
-calls `run` on the `SamplerBase` it holds; the facade forwards to
-`Sampler::run` (sampler.hpp), which hands each chain to `Chain::run`
+calls `run` on the `SamplerBase` it holds, which is `Sampler::run`
+(sampler.hpp) and hands each chain to `Chain::run`
 (chain.hpp). One iteration of `Chain::run` is:
 
 1. The per-sweep hook, if one is set: where a caller changes conditioning

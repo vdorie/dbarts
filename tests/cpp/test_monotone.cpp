@@ -846,8 +846,6 @@ static void testMonotoneCountScale() {
 
 namespace {
 
-using MonotoneFacade = SamplerFacade<MonotoneConstantGaussianLeaf>;
-
 // The data of the missing-value tests is f, a 4-level factor with no missing
 // value, x1 uniform and y rising in x1.
 const size_t arrivalRows = 400;
@@ -888,7 +886,7 @@ struct Arrival {
   std::int8_t directions[2];
   std::vector<ext_rng*> rngs;
   std::vector<const double*> values;
-  std::unique_ptr<MonotoneFacade> facade;
+  std::unique_ptr<Sampler<MonotoneConstantGaussianLeaf>> built;
   size_t numChains;
   double cut = 0.0;
 
@@ -925,7 +923,7 @@ struct Arrival {
     options.changeProbability = 0.0;
     options.monotoneDirections = directions;
     options.predictors.columnTypes = arrivalTypes;
-    facade = std::make_unique<MonotoneFacade>(
+    built = std::make_unique<Sampler<MonotoneConstantGaussianLeaf>>(
         x.data(), y.data(), arrivalRows, size_t(2), nullptr, nullptr,
         ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
         rngs.data());
@@ -969,7 +967,7 @@ struct Arrival {
     for (ext_rng* rng : rngs) ext_rng_destroy(rng);
   }
 
-  Sampler<MonotoneConstantGaussianLeaf>& sampler() { return facade->impl(); }
+  Sampler<MonotoneConstantGaussianLeaf>& sampler() { return *built; }
   bool factorHasMissing() { return sampler().data().hasMissing[0] != 0; }
   // the value installed at leaf k of chain c's hand tree
   double installed(size_t c, size_t k) const {
@@ -1333,8 +1331,8 @@ static void testMonotoneMissingArrives() {
     // the sampler that leads the sweep draws its scan order
     Arrival held(x, y, {{false}}), broken(x, y, {{true}}, first == 1);
     Arrival heldTwin(x, y, {{false}}), brokenTwin(x, y, {{true}}, first == 1);
-    SamplerBase* samplers[2] = {held.facade.get(), broken.facade.get()};
-    SamplerBase* twins[2] = {heldTwin.facade.get(), brokenTwin.facade.get()};
+    SamplerBase* samplers[2] = {held.built.get(), broken.built.get()};
+    SamplerBase* twins[2] = {heldTwin.built.get(), brokenTwin.built.get()};
     if (first == 1) {
       std::swap(samplers[0], samplers[1]);
       std::swap(twins[0], twins[1]);
@@ -1363,13 +1361,13 @@ static void testMonotoneMissingArrives() {
   // given the value, the row judged last is one of them, and its draw is
   // still on, found valid and not committed, when the sweep ends
   {
-    using PlainFacade = SamplerFacade<ConstantGaussianLeaf>;
+    using PlainSampler = Sampler<ConstantGaussianLeaf>;
     std::vector<double> yPlain(n);
     for (size_t i = 0; i < n; ++i)
       yPlain[i] = (x[i] < 2.0 ? -1.0 : 1.0) + x[n + i];
     struct Plain {
       std::vector<ext_rng*> rngs;
-      std::unique_ptr<PlainFacade> facade;
+      std::unique_ptr<PlainSampler> built;
       Plain(const std::vector<double>& x, const std::vector<double>& y) {
         for (std::uint32_t c = 0; c < 2; ++c) {
           rngs.push_back(
@@ -1383,23 +1381,23 @@ static void testMonotoneMissingArrives() {
         options.keepTrees = true;
         options.numSamplesToStore = 4;
         options.predictors.columnTypes = arrivalTypes;
-        facade = std::make_unique<PlainFacade>(
+        built = std::make_unique<PlainSampler>(
             x.data(), y.data(), arrivalRows, size_t(2), nullptr, nullptr,
             ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
             rngs.data());
         Results none;
-        facade->impl().run(60, 4, none);
+        built->run(60, 4, none);
       }
       ~Plain() {
-        facade.reset();
+        built.reset();
         for (ext_rng* rng : rngs) ext_rng_destroy(rng);
       }
       SamplerStateData state() {
         SamplerStateData result;
-        facade->impl().getState(result);
+        built->getState(result);
         return result;
       }
-      bool flagged() { return facade->impl().data().hasMissing[0] != 0; }
+      bool flagged() { return built->data().hasMissing[0] != 0; }
     };
     auto numRight = [](const SamplerStateData& state) {
       size_t count = 0;
@@ -1412,7 +1410,7 @@ static void testMonotoneMissingArrives() {
     // alone it takes the two rows, and its kept rules draw
     {
       Plain alone(x, yPlain);
-      bool valid = alone.facade->impl().updatePredictorPerObservation(
+      bool valid = alone.built->updatePredictorPerObservation(
           twoMissing.data(), 0, installed.get());
       checkAt(valid && installed[row] && installed[second] && alone.flagged() &&
                   numRight(alone.state()) > 0,
@@ -1433,9 +1431,9 @@ static void testMonotoneMissingArrives() {
       Plain plain(x, yPlain), plainTwin(x, yPlain);
       Arrival broken(x, y, {{true}}, first == 1);
       Arrival brokenTwin(x, y, {{true}}, first == 1);
-      SamplerBase* samplers[2] = {plain.facade.get(), broken.facade.get()};
-      SamplerBase* twins[2] = {plainTwin.facade.get(),
-                               brokenTwin.facade.get()};
+      SamplerBase* samplers[2] = {plain.built.get(), broken.built.get()};
+      SamplerBase* twins[2] = {plainTwin.built.get(),
+                               brokenTwin.built.get()};
       if (first == 1) {
         std::swap(samplers[0], samplers[1]);
         std::swap(twins[0], twins[1]);
@@ -1447,9 +1445,9 @@ static void testMonotoneMissingArrives() {
       if (every) {
         Plain probe(x, yPlain);
         std::unique_ptr<PredictorUpdateSession> session =
-            probe.facade->beginPredictorUpdate(brought, 0);
+            probe.built->beginPredictorUpdate(brought, 0);
         std::vector<size_t> scanOrder(n);
-        ext_rng_drawPermutation(probe.facade->rng(), scanOrder.data(), n);
+        ext_rng_drawPermutation(probe.built->rng(), scanOrder.data(), n);
         checkAt(session->observationWouldRemainValid(scanOrder[n - 1]), label,
                 "alone, the leading sampler finds the row judged last valid");
       }

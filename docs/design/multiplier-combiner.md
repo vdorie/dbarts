@@ -14,7 +14,7 @@ constructor ([`Chain`](../../src/bartcore/chain.hpp)), `expandForestSpecs`
 GAUSSIAN, PROBIT and LOGISTIC responses ([`resolveSamplerSpec`](../../R/spec.R) admits
 those three and refuses each other family by name,
 [`Chain`](../../src/bartcore/chain.hpp) builds the matching response model,
-[`createAmplitudeSampler`](../../src/bartcore/facade.hpp) the engine-side door), and
+[`createAmplitudeSampler`](../../src/bartcore/factory.hpp) the engine-side door), and
 CONSTANT leaves only ([`AmplitudeForestCombiner`](../../src/bartcore/combiner.hpp)).
 Under a latent family the combination is the
 INDEX, on the link's own fixed scale: sigma is pinned, the response transform
@@ -655,7 +655,7 @@ reported forest, in exactly the bytes a one-forest declaration receives.
   version constant before 1.0-0 ships and bumps `DBARTS_C_API_MINOR` after,
   and changes `DBARTS_C_API_HASH` either way.
 - A variance forest. `createAmplitudeSampler` refuses `numVarianceTrees > 0`
-  ([`createAmplitudeSampler`](../../src/bartcore/facade.hpp)).
+  ([`createAmplitudeSampler`](../../src/bartcore/factory.hpp)).
 - A leaf-prior calibration named in response units. The map owns the leaf
   scales, so the single-forest writer refuses ANY combining sampler
   ([`Chain::setForestNamedSd`](../../src/bartcore/chain.hpp)). What a live

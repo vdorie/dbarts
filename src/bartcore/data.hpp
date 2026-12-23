@@ -2688,7 +2688,7 @@ struct ColumnStore {
     ownedTestValues.clear();
     // gather what the parent can serve raw (dense-backed columns, or its
     // own gathered copies); columns it cannot are left ungathered, so the
-    // view's rawColumn returns null and the facade refuses the designation.
+    // view's rawColumn returns null and the factory refuses the designation.
     // rawColumnsToGather index the view's columns, read from their parent map
     for (size_t k = 0; k < numRawColumnsToGather; ++k) {
       size_t parentColumnIndex = parentColumns[rawColumnsToGather[k]];

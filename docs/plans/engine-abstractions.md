@@ -84,10 +84,10 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   before; the two for several forests and multinomial build it from
   [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), which drops sparse columns (gap 5). All three pass
   the store per-column cut caps, so only a refusal keeps uneven `n.cuts` from several forests (gap 7).
-  [`createSamplerOverStore`](../../src/bartcore/facade.hpp) repeats [`createSampler`](../../src/bartcore/facade.hpp)'s
+  [`createSamplerOverStore`](../../src/bartcore/factory.hpp) repeats [`createSampler`](../../src/bartcore/factory.hpp)'s
   choice of leaf type without the single and monotone arms (gap 6). The two factories for several forests and
-  multinomial, [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and
-  [`createMultinomialSampler`](../../src/bartcore/facade.hpp), keep their own refusal lists (`numVarianceTrees`,
+  multinomial, [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
+  [`createMultinomialSampler`](../../src/bartcore/factory.hpp), keep their own refusal lists (`numVarianceTrees`,
   trials, monotone) beside the helpers the other two call (`varianceForestIsRefused`, `trialsAreRefused`,
   `monotoneConstraintIsActive`).
 - **pnorm.** Under R, [`ext_pnorm`](../../src/include/external/nmath.h) is R's `Rf_pnorm5`, which scales through
@@ -122,7 +122,7 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
 - **host-neutral-engine** has two halves. Its bridge half (S2a, S2b) is built and reviewed on its branch: it splits the
   bridge and adds src/sampler_build.cpp, where the refusals of sparse predictors, test predictors and per-column n.cuts
   with several forests and multinomial then live, and where the bridge calls
-  [`createSampler`](../../src/bartcore/facade.hpp) and [`createSamplerOverStore`](../../src/bartcore/facade.hpp). S1b,
+  [`createSampler`](../../src/bartcore/factory.hpp) and [`createSamplerOverStore`](../../src/bartcore/factory.hpp). S1b,
   S5 and S6 edit those files, so they follow that half, not the header stage (S3), which none of them needs. It touches
   tests/cpp/Makefile beside the `r-math-symbols` target.
 - **sampler-core-and-family-records** (dec-B763, dec-B767) is before 1.0-0 and before the header stage (dec-B1006). It
@@ -851,13 +851,13 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 
 - **States once:** building the store, in one private Sampler function the three constructors that build one call, each
   reading [`creationPredictorSource`](../../src/bartcore/data.hpp); and the choice of leaf and stored type, in one
-  function taking a generic lambda that makes the sampler, used by [`createSampler`](../../src/bartcore/facade.hpp)
-  and [`createSamplerOverStore`](../../src/bartcore/facade.hpp); and which compositions are refused, in one function
-  all four factories call, in place of the lists [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and
-  [`createMultinomialSampler`](../../src/bartcore/facade.hpp) keep. Those two do not go through the leaf chooser
+  function taking a generic lambda that makes the sampler, used by [`createSampler`](../../src/bartcore/factory.hpp)
+  and [`createSamplerOverStore`](../../src/bartcore/factory.hpp); and which compositions are refused, in one function
+  all four factories call, in place of the lists [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
+  [`createMultinomialSampler`](../../src/bartcore/factory.hpp) keep. Those two do not go through the leaf chooser
   (C21).
 - **Monotone on the fold path.** No R door reaches a fold with a monotone constraint:
-  [`createSamplerOverStore`](../../src/bartcore/facade.hpp) is reached only from `bartcore_createFromHandle`, which
+  [`createSamplerOverStore`](../../src/bartcore/factory.hpp) is reached only from `bartcore_createFromHandle`, which
   only xbart calls (through `bartcoreSamplerFromHandle`), and xbart builds its model without the monotone attribute
   (R/xbart.R) and has no `monotone` argument. So S6 builds no monotone arm for the store path: the chooser it shares
   refuses a monotone constraint there, as `createSamplerOverStore` does today, and a tests/cpp case pins the

@@ -175,7 +175,7 @@ jobs:
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           together="data tree scan grow moves interaction model sampler shape capi state fuzz"
           alone="pgdensity pgfreed ensemble pgdraw pgstep monotone alloc pgrows level_shift
-            frequency marks facade sweep_check rowpass bridge_core
+            frequency marks sweep_check rowpass bridge_core
             response_facts nmath"
           # every suite of the program once, but for the slow ones, which run
           # only when named: the program lists its suites when given a wrong name
@@ -260,7 +260,6 @@ jobs:
           make -j"$(nproc)" OPT='-O1 -g -fsanitize=thread'
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           MAKEFLAGS="-j$(nproc)" ./test_bartcore sampler
-          ./test_bartcore facade
           ./test_bartcore capi
           # here too, for Linux and GNU make 4; it recompiles without the sanitizer
           make launcher-check

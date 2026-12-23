@@ -496,7 +496,7 @@ bartcore branch.
 ## Tests
 
 tests/cpp ([test_sampler.cpp](../../tests/cpp/test_sampler.cpp), [test_state.cpp](../../tests/cpp/test_state.cpp),
-[test_facade.cpp](../../tests/cpp/test_facade.cpp)):
+test_facade.cpp, since deleted):
 - Creation: a fixed named sd's k equals the reader's `k.scale` over it bitwise, the internal leaf scale
   equals a k-spelled sampler's; a drawn one's chi scale and start likewise.
 - Invariant, one check per site of step 4: after each re-anchor setter at `updateScale`, applyNewData and

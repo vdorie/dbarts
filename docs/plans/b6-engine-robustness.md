@@ -38,13 +38,13 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
 | partial-update-missing-gauge | stale: the ruling went the other way | dec-B321 |
 | engine-sd-install-repeat-check | Done 2026-12-04, no defect; nothing rides | dec-A477 call 12 |
 
-- Factor direction. [`monotoneConstraintIsActive`](../../src/bartcore/facade.hpp) returns false as soon as a
+- Factor direction. [`monotoneConstraintIsActive`](../../src/bartcore/factory.hpp) returns false as soon as a
   nonzero direction sits on a subset-splitting column, so
-  [`createSampler`](../../src/bartcore/facade.hpp) builds the unconstrained constant leaf and the whole
-  constraint is dropped; [`varianceForestIsRefused`](../../src/bartcore/facade.hpp) reads the same answer and so
-  admits a variance forest beside it. [`createSamplerOverStore`](../../src/bartcore/facade.hpp),
-  [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and
-  [`createMultinomialSampler`](../../src/bartcore/facade.hpp) never read `monotoneDirections` at all, so any
+  [`createSampler`](../../src/bartcore/factory.hpp) builds the unconstrained constant leaf and the whole
+  constraint is dropped; [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) reads the same answer and so
+  admits a variance forest beside it. [`createSamplerOverStore`](../../src/bartcore/factory.hpp),
+  [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
+  [`createMultinomialSampler`](../../src/bartcore/factory.hpp) never read `monotoneDirections` at all, so any
   direction is dropped there; so does `createSampler`'s own branch for leaf covariates, which builds the linear
   or gp leaf (neither has a monotone instantiation) without reading the directions (R refuses that combination
   first, ["monotone constraints require the constant leaf"](../../R/model.R)). No R door reaches these: monotone-doors.R shows R refusing a direction on a

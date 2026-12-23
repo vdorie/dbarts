@@ -97,7 +97,6 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "model")) runModelTests(rng);
   if (suiteSelected(filter, "sampler")) runSamplerTests(rng);
   if (suiteSelected(filter, "shape")) runShapeTests(rng);
-  if (suiteSelected(filter, "facade")) runFacadeTests();
   if (suiteSelected(filter, "capi")) runCapiTests();
   if (suiteSelected(filter, "bridge_core")) runBridgeCoreTests();
   if (suiteSelected(filter, "state")) runStateTests(rng);

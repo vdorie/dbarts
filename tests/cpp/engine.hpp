@@ -17,7 +17,7 @@
 #include <bartcore/bartcore.hpp>
 
 /// Applies \p DECLARE to each leaf model and precision the factories in
-/// facade.hpp build a sampler from.
+/// factory.hpp build a sampler from.
 #define TESTS_CPP_FOR_EACH_ENGINE(DECLARE)        \
   DECLARE(ConstantGaussianLeaf, double)           \
   DECLARE(ConstantGaussianLeaf, float)            \
@@ -30,8 +30,7 @@ namespace bartcore {
 #define TESTS_CPP_DECLARE_ENGINE(L, ResidT)       \
   extern template struct Forest<L, ResidT>;       \
   extern template class Chain<L, ResidT>;         \
-  extern template class Sampler<L, ResidT>;       \
-  extern template class SamplerFacade<L, ResidT>;
+  extern template class Sampler<L, ResidT>;
 TESTS_CPP_FOR_EACH_ENGINE(TESTS_CPP_DECLARE_ENGINE)
 #undef TESTS_CPP_DECLARE_ENGINE
 

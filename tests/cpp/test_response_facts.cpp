@@ -329,15 +329,14 @@ void testRowsAgainstFactories(const FactsData& data) {
     SamplerOptions single = options;
     single.fp32Residual = true;
     std::unique_ptr<SamplerBase> stored = create(single);
-    expect((dynamic_cast<SamplerFacade<ConstantGaussianLeaf, float>*>(
+    expect((dynamic_cast<Sampler<ConstantGaussianLeaf, float>*>(
               stored.get()) != nullptr) == answer.singlePrecision &&
              facts.admitsSinglePrecision == answer.singlePrecision,
            "whether the residual is stored in single precision");
 
     std::unique_ptr<SamplerBase> built = create(options);
     const auto& chain =
-      dynamic_cast<SamplerFacade<ConstantGaussianLeaf>&>(*built).impl().chain(
-        0);
+      dynamic_cast<Sampler<ConstantGaussianLeaf>&>(*built).chain(0);
     expect(TestPeer::sigmaIsDrawn(chain) == answer.drawnSigma &&
              facts.hasResidualScale == answer.drawnSigma,
            "whether sigma is drawn");
@@ -391,7 +390,7 @@ void testRowsAgainstFactories(const FactsData& data) {
   std::unique_ptr<SamplerBase> built = createMultinomialSampler(
     data.x.data(), factsN, factsP, options, spec, &rng);
   const auto& chain =
-    dynamic_cast<SamplerFacade<ConstantGaussianLeaf>&>(*built).impl().chain(0);
+    dynamic_cast<Sampler<ConstantGaussianLeaf>&>(*built).chain(0);
   const ResponseFacts& facts = responseFacts(ResponseKind::multinomial);
   KindCheck expect{"multinomial"};
   expect(!TestPeer::sigmaIsDrawn(chain) && !facts.hasResidualScale,

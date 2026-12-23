@@ -182,8 +182,8 @@ treatSens build against the new header and pass their suites.
 - The engine's creation inputs are already plain C++ structs with borrowed pointers: [`SamplerOptions`](../../src/bartcore/chain.hpp),
   [`AmplitudeSpec`](../../src/bartcore/combiner.hpp), [`ForestSpec`](../../src/bartcore/combiner.hpp),
   [`MultinomialSpec`](../../src/bartcore/combiner.hpp), [`PredictorSource`](../../src/bartcore/data.hpp), consumed by the
-  factories [`createSampler`](../../src/bartcore/facade.hpp), [`createSamplerOverStore`](../../src/bartcore/facade.hpp),
-  [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and [`createMultinomialSampler`](../../src/bartcore/facade.hpp). What
+  factories [`createSampler`](../../src/bartcore/factory.hpp), [`createSamplerOverStore`](../../src/bartcore/factory.hpp),
+  [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and [`createMultinomialSampler`](../../src/bartcore/factory.hpp). What
   is R-shaped is the stage above them.
 - The R parse: [`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp) fills three bridge structs from the S4
   objects, `optionsFromParsed` (since S2b the build stage's [`fillOptions`](../../src/sampler_build.cpp)) turns them into options (reading the DART prior off the model

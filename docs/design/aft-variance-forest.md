@@ -10,7 +10,7 @@ this record says about the R and engine sides still holds.
 
 Admits `variance =` under `family = "aft"`, giving log-normal AFT a covariate-dependent
 dispersion s(x) beside its mean surface. The refusal was R-side
-(["a variance forest requires family"](../../R/spec.R)) and engine-side ([`varianceForestIsRefused`](../../src/bartcore/facade.hpp)
+(["a variance forest requires family"](../../R/spec.R)) and engine-side ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp)
 and the `family == ResponseFamily::gaussian` guard before `buildVarianceForest` in the single-forest
 Chain constructor); the reason both give does not hold for aft.
 
@@ -88,9 +88,9 @@ gaussian and aft together.
 ## 4. Factory and chain gates
 
 `varianceForestIsRefused`'s `family != gaussian` becomes `family != gaussian && family != aft`.
-Every factory that CAN build one asks it ([`createSampler`](../../src/bartcore/facade.hpp), [`createSamplerOverStore`](../../src/bartcore/facade.hpp));
+Every factory that CAN build one asks it ([`createSampler`](../../src/bartcore/factory.hpp), [`createSamplerOverStore`](../../src/bartcore/factory.hpp));
 the amplitude and multinomial factories carry their own bare `numVarianceTrees > 0` refusals
-([`createAmplitudeSampler`](../../src/bartcore/facade.hpp), [`createMultinomialSampler`](../../src/bartcore/facade.hpp)) and stay refusing. The Chain
+([`createAmplitudeSampler`](../../src/bartcore/factory.hpp), [`createMultinomialSampler`](../../src/bartcore/factory.hpp)) and stay refusing. The Chain
 constructor's `family == ResponseFamily::gaussian && options.numVarianceTrees > 0` admits aft too,
 both arms inside the constant-leaf `if constexpr` guard.
 
@@ -241,7 +241,7 @@ only new code passing one vector where a scalar goes today.
 Engine: `ResponseModel::setVarianceSurface` (default no-op) with `GaussianResponse` and
 `AFTResponse` overrides; [`Chain::installVarianceSurface`](../../src/bartcore/chain.hpp) from both allocation points
 ([`Chain::buildVarianceForest`](../../src/bartcore/chain.hpp), [`Chain::resizeVarianceStorage`](../../src/bartcore/chain.hpp));
-[`varianceForestIsRefused`](../../src/bartcore/facade.hpp) and the single-forest Chain constructor admit aft. The
+[`varianceForestIsRefused`](../../src/bartcore/factory.hpp) and the single-forest Chain constructor admit aft. The
 homoscedastic arm of every reader keeps the literal `sigma * scale` expression.
 
 Gates, this host, arm64/macOS.

@@ -165,13 +165,13 @@ variance forest through `variance =` ([`dbartsSpec`](../../R/spec.R), [`variance
 stay out of its reach. A `forests =` fit resolves gaussian, probit or logistic only, aft,
 ordinal and nbinom being refused by name at the R layer, the bridge and the factory alike
 (["a model of several forests does not support family"](../../R/spec.R),
-[`refusedAmplitudeKindReason`](../../src/sampler_build.cpp), [`createAmplitudeSampler`](../../src/bartcore/facade.hpp)); `bart()` reaches the
+[`refusedAmplitudeKindReason`](../../src/sampler_build.cpp), [`createAmplitudeSampler`](../../src/bartcore/factory.hpp)); `bart()` reaches the
 same machinery through a `forest()` formula term, under an identical gate ([f6]).
 
 ## 4. Composition rules
 
 A variance forest requires `family = "gaussian"` or `"aft"`
-(["a variance forest requires family"](../../R/spec.R), [`varianceForestIsRefused`](../../src/bartcore/facade.hpp)) -
+(["a variance forest requires family"](../../R/spec.R), [`varianceForestIsRefused`](../../src/bartcore/factory.hpp)) -
 heteroscedastic IS that capability, so its row carries no variance-forest cell. The other four
 single-forest families - probit, logistic, ordinal, nbinom - are refused because each already
 routes precision through its own latent channel, the one a variance forest divides into; aft
@@ -381,7 +381,7 @@ install takes a saved slot's trees but the donor's LIVE amplitudes, and nothing 
 ([The mutation-legality table](bart-as-a-component.md#the-mutation-legality-table),
 [Mutation surface](bcf.md#mutation-surface)).
 
-[f13] A variance forest is built over gaussian or aft ([`varianceForestIsRefused`](../../src/bartcore/facade.hpp)); its
+[f13] A variance forest is built over gaussian or aft ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp)); its
 row's channels otherwise follow the base family's own row, except sigma and `updateScale`,
 which the variance forest pins or refuses for both regardless of family. `setData` stays
 refused under aft as always, since a whole-data replacement may change n

@@ -570,10 +570,6 @@ void runInteractionTests(ext_rng* rng);
 void runModelTests(ext_rng* rng);
 void runSamplerTests(ext_rng* rng);
 void runShapeTests(ext_rng* rng);
-// no rng argument on purpose: the conformance fixtures own their generators
-// and the suite restores the shared runif01 stream, so it neither shifts nor
-// is shifted by any other suite's draws
-void runFacadeTests();
 // the flat C API's per-draw struct and its registration; takes no rng
 void runCapiTests();
 // the R-free half of the bridge: the shared refusals and the translate stage;

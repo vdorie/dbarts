@@ -84,7 +84,7 @@ rides `PredictorSource` at [`PredictorSource`](../../src/bartcore/data.hpp), rea
 `SamplerOptions::predictors` [`SamplerOptions::predictors`](../../src/bartcore/chain.hpp)) and consumed once at construction.
 As shipped the field is `monotoneDirections` ([`SamplerOptions::monotoneDirections`](../../src/bartcore/chain.hpp)). A nonzero
 entry on any column selects the constrained
-instantiation at the factory (`createSampler`, [`createSampler`](../../src/bartcore/facade.hpp)); an all-zero
+instantiation at the factory (`createSampler`, [`createSampler`](../../src/bartcore/factory.hpp)); an all-zero
 vector is treated as null and selects the existing constant-leaf path unchanged
 (section 8). This mirrors how the linear-leaf designation rides and dispatches,
 and keeps the constraint out of the data container - the same data can be fit
@@ -125,7 +125,7 @@ not matching dbarts's `lower.case.dotted` R style.
 factor (category codes 0..K-1 carry no order; core-generalization.md). A
 nonzero direction on a categorical column is refused at spec time in R and,
 defensively, at the factory (its own subset-splitting refusal in the
-monotone scan, [`monotoneConstraintIsActive`](../../src/bartcore/facade.hpp)). ORDERED factors are their own `ColumnKind`
+monotone scan, [`monotoneConstraintIsActive`](../../src/bartcore/factory.hpp)). ORDERED factors are their own `ColumnKind`
 and, like numeric columns, split by THRESHOLD, so both accept the constraint -
 their codes are ordered, so `splitInterval` and the neighbor test are meaningful.
 So "categorical refuses" is precisely "unordered factors refuse; ordinal columns
@@ -481,7 +481,7 @@ follow-up, not v1 scope.
   at construction like `columnTypes`. No dbarts.h / ABI change in v1 (the
   robust-errors/ordinal precedent) - monotone is reachable only through the R
   surface and internal bridge, so no LinkingTo consumer sees it.
-- **Factory ([`createSampler`](../../src/bartcore/facade.hpp)):** any nonzero direction selects the monotone
+- **Factory ([`createSampler`](../../src/bartcore/factory.hpp)):** any nonzero direction selects the monotone
   constant-leaf instantiation (`MonotoneConstantGaussianLeaf` +
   `ConstrainedConjugateMove`); all-zero selects the existing constant-leaf path
   verbatim (section 8).

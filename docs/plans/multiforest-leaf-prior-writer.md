@@ -171,7 +171,7 @@ effect on the next sweep, reinterprets no drawn value, and survives re-creation.
    - The `AmplitudeSpec` anchor override and `ForestCalibration::mapAnchor`.
    - Fan-outs in [`Sampler`](../../src/bartcore/sampler.hpp), as for `setForestPriorScale`.
 2. Facade: two [`SamplerBase`](../../src/bartcore/facade.hpp) virtuals, and the spy table
-   [`FacadeVirtual`](../../tests/cpp/test_facade.cpp).
+   `FacadeVirtual` (test_facade.cpp, since deleted).
 3. Bridge:
    - `bartcore_setForestK(ptr, k)`, for every forest, refusing k that is not positive; `Inf` is
      accepted. The multinomial predicate is the same on every forest, so a refusal comes before any

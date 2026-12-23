@@ -726,7 +726,7 @@ void testScaleMarks() {
     ConstantLeafSampler aft(data.x.data(), y.data(), markN, markP, nullptr,
                             nullptr, ResponseFamily::aft, 1.0, 3.0,
                             0.37804942330213542, options, &rng);
-    check(sweepThenMarks(aft, [&] { aft.setSigma(2.0 * aft.sigma()); }, all,
+    check(sweepThenMarks(aft, [&] { aft.setSigma(2.0 * aft.sigma(0)); }, all,
                          uncensored),
           "marks: sigma marks every row");
     ext_rng_destroy(rng);

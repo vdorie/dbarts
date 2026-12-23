@@ -1032,7 +1032,7 @@ static void testFactoryIngestionRefusal() {
           == nullptr,
         "a factor cell the store cannot represent refuses at the factory");
 
-  // the linear-leaf arm mints its facade through the same path
+  // the linear-leaf arm builds its sampler through the same path
   size_t covariate[] = {0};
   SamplerOptions leafOptions = options;
   leafOptions.leafCovariateColumns = covariate;
@@ -1350,7 +1350,9 @@ static void testReanchorKeepsSavedDraws() {
       liveBefore(n * numChains), liveAfter(liveBefore.size());
     sampler->predict(xTest.data(), numTest, 1, kept.data());
     if (c.variance)
-      sampler->predictVariance(xTest.data(), numTest, 1, keptVariance.data());
+      sampler->predictVariance(
+        densePredictorSource(xTest.data(), numTest, p), numTest, 1,
+        keptVariance.data());
     for (size_t k = 0; k < numChains; ++k)
       sampler->fitsWithoutOffset(k, liveBefore.data() + k * n);
     SamplerStateData stateBefore;
@@ -1363,7 +1365,9 @@ static void testReanchorKeepsSavedDraws() {
       sampler->predict(xTest.data(), numTest, 1, now.data());
       double worst = worstGap(kept, now);
       if (c.variance) {
-        sampler->predictVariance(xTest.data(), numTest, 1, nowVariance.data());
+        sampler->predictVariance(
+          densePredictorSource(xTest.data(), numTest, p), numTest, 1,
+          nowVariance.data());
         check(worstGap(keptVariance, nowVariance) < 1e-12,
               (label + "kept variance draws are unchanged after " + after)
                 .c_str());
@@ -3557,7 +3561,7 @@ static void testLinearLeafFormats(ext_rng* rng) {
         "flattened tree carries one slope per leaf");
   const std::vector<FlatNode>& saved(sampler->savedTree(0, numSamples - 1, 0));
   const std::vector<double>& savedSlopes(
-    sampler->savedTreeSlopes(0, numSamples - 1, 0));
+    sampler->savedTreeSlopes(0, numSamples - 1, 0, 0));
   check(savedSlopes.size() == (saved.size() + 1) / 2,
         "saved tree carries one slope per leaf");
 
@@ -7853,14 +7857,13 @@ static void testGPLeafEndToEnd(ext_rng*) {
     continuedFinite = continuedFinite && std::isfinite(fit);
   check(continuedFinite, "prior draws continue into finite sampling");
 
-  // the type-erased facade instantiates every member for the function-leaf
-  // shape; a fresh sampler's live prediction is the response center (all
-  // trees are over-cap roots with zero fits)
-  SamplerFacade<GPGaussianLeaf> facade(
+  // a fresh sampler's live prediction is the response center (all trees are
+  // over-cap roots with zero fits)
+  Sampler<GPGaussianLeaf> fresh(
     x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
     ySd, 3.0, 0.37804942330213542, options, &rng);
   std::vector<double> predictions(numTest, 1.0);
-  facade.predict(xTest.data(), numTest, 1, predictions.data());
+  fresh.predict(xTest.data(), numTest, 1, predictions.data());
   bool predictionsCentered = true;
   for (double prediction : predictions)
     predictionsCentered = predictionsCentered &&
@@ -11028,7 +11031,7 @@ static void testActiveRowsAFTCensored(ext_rng*) {
   printf("ok: active rows, aft censored redraw\n");
 }
 
-// The engine test-container entry (facade setTestData): a sampler given a
+// The engine test-container entry (setTestData): a sampler given a
 // mixed dense + CSC test set records test fits BITWISE-IDENTICALLY to one given
 // the dense test matrix of the same values, and the entry REFUSES a designated
 // leaf covariate that would be CSC-backed. Uses local rngs and restores the

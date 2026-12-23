@@ -336,8 +336,8 @@ reading `s^2(x)` there through the accessor over the draw sampler's own test row
 the private draw sampler forces `keepTrees` off and the drawn trees are never recorded. The homoscedastic path is
 untouched and bit-identical, and no draw moves anywhere - all three equivalence baselines replay bitwise.
 
-Gated by [`testCurrentVarianceRead`](../../tests/cpp/test_state.cpp), whose swap arm is the rebuild's own poison; the
-facade coverage row ([`FacadeVirtual::currentVarianceFits`](../../tests/cpp/test_facade.cpp)); and the accessor section
+Gated by [`testCurrentVarianceRead`](../../tests/cpp/test_state.cpp), whose swap arm is the rebuild's own poison; and the
+accessor section
 of [test-heteroscedastic.R](../../inst/tinytest/test-heteroscedastic.R), which pins the channel agreement bitwise at one
 and at three chains, both NULLs, the rebuild after a test-predictor swap, and the drawn factor's two moments against the
 calibrated degrees of freedom and scale - the closed-form standard error

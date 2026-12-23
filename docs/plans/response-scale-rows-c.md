@@ -293,8 +293,8 @@ None. The one this plan raised, a multinomial sampler given the argument, is set
      `accepted` and the rows-in transform;
    - every row in: `accepted`, every row's transform; a constant response with every row in: the window
      and `accepted`; a probit sampler: `accepted` and bit for bit the install alone.
-   [`SpySampler`](../../tests/cpp/test_facade.cpp) and the list of
-   [`FacadeVirtual`](../../tests/cpp/test_facade.cpp) take the new virtual, which forwards the status.
+   `SpySampler` (test_facade.cpp, since deleted) and the list of
+   `FacadeVirtual` (test_facade.cpp, since deleted) take the new virtual, which forwards the status.
 5. tinytest, a new file test-update-scale-rows.R, fixtures as slice B's (rows out extreme, no missing
    predictor value) and, but for one arm, no test set. "Fails today" on every arm that passes the
    argument: it is unused.

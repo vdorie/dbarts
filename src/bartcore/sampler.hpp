@@ -27,6 +27,7 @@
 
 #include "chain.hpp"
 #include "data.hpp"
+#include "facade.hpp"
 #include "model.hpp"
 
 namespace bartcore {
@@ -81,131 +82,6 @@ private:
   std::vector<std::string> lines_;
 };
 
-/// Outcome of a transactional predictor change. invalidCutPoints reports a
-/// quantile-mode cut refresh whose new column would induce fewer cuts than
-/// existing splits require; unlike the pre-1.0 engine, which errored midway
-/// through installation, nothing has been modified.
-enum class PredictorUpdateResult { accepted, rolledBack, invalidCutPoints };
-
-/// Outcome of a response or offset swap. scaleKept: the swap asked for the
-/// response transform to be re-derived while a row was out of the likelihood
-/// and the rows in held fewer than two distinct values of what it is derived
-/// from, so the transform in force was kept and the swap made as with
-/// updateScale false. Nothing is raised: the caller decides what to say.
-enum class ResponseUpdateResult { accepted, scaleKept };
-
-/// Outcome of a basis install that takes a numeric forest's default scale
-/// again from the column it installs (Sampler::setForestBasisRescaled).
-/// refused: nothing was installed and no prior moved. rescaled: the column
-/// was installed and the forest's default restated from its scale.
-/// keptTooFewRows, keptConstant and keptTotalAtMostOne: the column was
-/// installed and the scale in force kept, fewer than two rows being in the
-/// likelihood, the column having no scale over the rows in
-/// (basisColumnScale), or, under frequency weights, the counts over the rows
-/// in totaling at most 1 (BasisScaleError::totalAtMostOne). Nothing is raised:
-/// the caller decides what to say.
-enum class BasisRescaleResult : std::uint8_t {
-  refused,
-  rescaled,
-  keptTooFewRows,
-  keptConstant,
-  keptTotalAtMostOne
-};
-
-/// A whole sampler's serializable state: per-chain states, the cut grid they
-/// were read on, the saved-tree write position, and the draw count that
-/// position is read against.
-struct SamplerStateData {
-  std::vector<ChainStateData> chains;
-  /// The store's cut points when the state was read, an empty vector per
-  /// column that splits by subset: the grid every live threshold of the
-  /// chains is a point of. A record of where the trees were stored, which an
-  /// install compares with the store's grid or, asked to adopt it, makes the
-  /// store's (Sampler::setState).
-  std::vector<std::vector<double>> cutPoints;
-  /// That grid's weights (ColumnStore::cutMass), empty per unweighted column;
-  /// the whole vector empty where none is weighted, as a state stored without
-  /// weights reads. Written to the store only by an install that adopts the
-  /// grid.
-  std::vector<std::vector<double>> cutMass;
-  size_t currentSampleNum = 0;
-  /// Recorded draws the store retains, capped at its capacity. Required: it
-  /// cannot be inferred from the buffer, whose unwritten slots hold zero-leaf
-  /// trees that read as legitimate draws.
-  size_t recordedDraws = 0;
-  /// A byte per predictor: whether the column could hold a missing value when
-  /// the state was read (ColumnStore::hasMissing), whatever it then held.
-  /// Empty where the state carries no record, which does not say that none
-  /// could.
-  std::vector<std::uint8_t> missingColumns;
-};
-
-/// What a warm start (installForests) did: ok for a donor installed, declined
-/// for one an unforced call did not install because a tree or a leaf value
-/// would have had to change, and otherwise why it was refused. A single donor
-/// forest can seed several chains, so the donor's chain count need not match.
-/// gridMismatch: another number of columns, a column that splits by subset on
-/// one side only, a donor grid that repeats a point, or, on a column the
-/// store holds as an ordered factor, a donor grid other than the store's.
-/// rebuildFailed: a donor tree does not build, on the grid the donor records
-/// or on the store's; found on scratch before anything is written, and
-/// undone where an install fails all the same. leafKindMismatch: gp leaves
-/// on one side only; leafRowsMismatch: gp leaves fit to another number of
-/// rows; leafBlockMismatch: a tree's leaf block not of the size the donor's
-/// own leaves give; valueMismatch: a sigma, k, DART weight or concentration,
-/// or response transform no chain could run from
-/// (Chain::drawnScalarsAreValid), refused with and without force.
-enum class WarmStartResult {
-  ok, declined, shapeMismatch, gridMismatch, varianceMismatch,
-  varianceSlotMismatch, rebuildFailed, leafKindMismatch, leafRowsMismatch,
-  leafBlockMismatch, valueMismatch
-};
-
-/// A warm-start donor's leaves as its own blocks give them: constant with
-/// none, linear with numCovariates slopes a leaf, gp with numObservations
-/// fits a tree.
-struct DonorLeafShape {
-  enum class Kind { constant, linear, gp } kind = Kind::constant;
-  std::size_t numCovariates = 0, numObservations = 0;
-};
-
-/// What a warm start's caller did to put a donor's trees on this sampler's
-/// columns, which a donor read as it stands lacks: the splits it could not
-/// place are unplacedVariable in the trees, and the rest is said here.
-/// unseenCategories holds, by predictor, this store's codes of an unordered
-/// factor's levels the donor never had, ascending, whose sides are drawn
-/// (drawFlatMissingDirections). slopesLeftBehind: a linear donor's slopes on
-/// covariates this sampler lacks were left out of the blocks given;
-/// slopesStartedAtZero: this sampler's covariates the donor lacks hold 0.
-struct DonorRelabeling {
-  UnseenCategories unseenCategories;
-  bool slopesLeftBehind = false, slopesStartedAtZero = false;
-};
-
-/// What a warm start installed, filled by installForests for a donor that
-/// went in: a chain's counts for its mean forests and for its variance
-/// forest, and the two ways the leaves it holds are not the donor's -
-/// function fits started at 0 for a donor recorded on other cut points, and
-/// a linear donor's slopes left behind. An install is altered exactly when a
-/// count names a change or one of those is up. The rest say
-/// what the donor is read as and change nothing of it: slopes of 0 under a
-/// constant donor, and DART or a variance forest on one side only, the
-/// sampler's own started as a new fit's or the donor's left behind.
-struct WarmStartReport {
-  std::vector<WarmStartTreeCounts> mean, variance;
-  bool fitsCold = false, slopesLeftBehind = false;
-  bool slopesStartedAtZero = false, dartStartedFresh = false,
-       dartLeftBehind = false, varianceStartedFresh = false,
-       varianceLeftBehind = false;
-  bool changed() const {
-    bool any = fitsCold || slopesLeftBehind;
-    for (const WarmStartTreeCounts& counts : mean) any = any || counts.changed();
-    for (const WarmStartTreeCounts& counts : variance)
-      any = any || counts.changed();
-    return any;
-  }
-};
-
 /// Relays a host's sweep hook and per-draw observer and records that either
 /// returned nonzero, so a true return from Sampler::run can be told apart from
 /// an interrupt. One relay serves every chain: it holds no per-chain state and
@@ -229,30 +105,6 @@ struct CallbackRelay {
     CallbackRelay& relay = *static_cast<CallbackRelay*>(context);
     return relay.record(relay.draw.fn(relay.draw.context, draw));
   }
-};
-
-/// A sequential per-observation predictor update: stage one observation's
-/// leaf moves, test that no leaf empties, then commit or skip, with a single
-/// fits rebuild at the end. Type-erased so several samplers sharing an
-/// index-aligned column can be swept jointly, committing all-or-none.
-class PredictorUpdateSession {
-public:
-  virtual ~PredictorUpdateSession() = default;
-  /// Stages observation i's leaf moves against the running occupancy counts;
-  /// true unless some tree's leaf would be left empty or, the value being the
-  /// column's first missing one, some monotone tree's leaf values would be
-  /// left out of order. A first missing value is judged with the column's
-  /// rules holding the directions its arrival draws; they stay on, with the
-  /// column's flag, only if the observation is then committed, and are taken
-  /// back, generators included, by the next call here or by finalize
-  /// otherwise. A false stages nothing the caller has to undo.
-  virtual bool observationWouldRemainValid(size_t i) = 0;
-  /// Installs observation i's staged value and occupancy moves.
-  virtual void commitObservation(size_t i) = 0;
-  /// Re-routes all observations and rebuilds fits. The sequential guard
-  /// admits no empty leaf and no tree out of order, so false is an internal
-  /// invariant violation.
-  virtual bool finalize() = 0;
 };
 
 /// Starts numWorkers threads, worker w running body(w), with SIGINT blocked
@@ -289,21 +141,26 @@ void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
 #endif
 }
 
-/// Sampler::setState's adoptCapacity default: judge a state's saved trees
-/// against the live store and leave its capacity alone.
-inline constexpr std::size_t keepStoreCapacity = static_cast<std::size_t>(-1);
-
-/// The forest index Sampler::setForestTreePrior reads as the variance forest.
-inline constexpr std::size_t varianceForestIndex =
-  static_cast<std::size_t>(-1);
-
-/// The sampler proper: a shared column store and one or more chains over it.
-/// Chains run independently (optionally on worker threads) and hold all
-/// per-chain state; the sampler owns the data and orchestrates transactions,
-/// which are all-or-none across every tree of every chain.
+/// The sampler proper, behind SamplerBase: a shared column store and one or
+/// more chains over it. Chains run independently (optionally on worker threads)
+/// and hold all per-chain state; the sampler owns the data and orchestrates
+/// transactions, which are all-or-none across every tree of every chain.
 template <IntegrableLeafModel L, typename ResidT = double>
-class Sampler {
+class Sampler final : public SamplerBase {
 public:
+  // an override hides the base's shorter and dense spellings of its name
+  using SamplerBase::flattenTree;
+  using SamplerBase::installForests;
+  using SamplerBase::predict;
+  using SamplerBase::rederiveStandardization;
+  using SamplerBase::run;
+  using SamplerBase::savedTree;
+  using SamplerBase::setCutPoints;
+  using SamplerBase::setData;
+  using SamplerBase::setPredictor;
+  using SamplerBase::setState;
+  using SamplerBase::updatePredictor;
+
   /// rngs supplies one generator per chain (options.numChains of them). With
   /// numThreads > 1 no rng may call into R (or otherwise share state).
   /// weights apply only to the gaussian family.
@@ -464,7 +321,7 @@ public:
   bool ingestionRefused() const { return ingestionRefused_; }
 
   /// The GP fallback census of the last run, summed over chains.
-  GPFallbackTally gpFallbackTally() const {
+  GPFallbackTally gpFallbackTally() const override {
     GPFallbackTally total;
     for (const auto& chain : chains_) total.add(chain->gpFallbackTally());
     return total;
@@ -472,35 +329,35 @@ public:
 
   /// The slow-count tally of the last run, summed over chains; empty off a
   /// normalized leaf.
-  SlowCountTally slowCountTally() const {
+  SlowCountTally slowCountTally() const override {
     SlowCountTally total;
     for (const auto& chain : chains_) total.add(chain->slowCountTally());
     return total;
   }
 
   /// How chain \p chainNum's Polya-Gamma rows were drawn since it started.
-  LatentStepCounts latentStepCounts(size_t chainNum) const {
+  LatentStepCounts latentStepCounts(size_t chainNum) const override {
     return chains_[chainNum]->latentStepCounts();
   }
 
   /// Chain::setLatentMethod on every chain.
-  void setLatentMethod(LatentMethod method) {
+  void setLatentMethod(LatentMethod method) override {
     for (auto& chain : chains_) chain->setLatentMethod(method);
   }
 
   /// SamplerOptions::freshLatentsAfterChange, on every chain.
-  void setFreshLatentsAfterChange(bool fresh) {
+  void setFreshLatentsAfterChange(bool fresh) override {
     options_.freshLatentsAfterChange = fresh;
     for (auto& chain : chains_) chain->setFreshLatentsAfterChange(fresh);
   }
 
   /// Chain::setLatentTestSettings on every chain.
-  void setLatentTestSettings(const LatentTestSettings& settings) {
+  void setLatentTestSettings(const LatentTestSettings& settings) override {
     for (auto& chain : chains_) chain->setLatentTestSettings(settings);
   }
 
   /// The chains whose k diverged in the last run, as KDivergenceReport says.
-  KDivergenceReport kDivergence() const {
+  KDivergenceReport kDivergence() const override {
     KDivergenceReport report;
     for (size_t c = 0; c < chains_.size(); ++c) {
       if (!chains_[c]->kDiverged()) continue;
@@ -537,7 +394,7 @@ public:
   /// gather dense raw test covariates that sparse storage does not serve, and
   /// a factor cell that is not a level code of the training table. A throw
   /// part way leaves the sampler with no test rows.
-  bool setTestData(const PredictorSource& source) {
+  bool setTestData(const PredictorSource& source) override {
     size_t numCovariates = numLeafCovariates();
     const size_t* covariateColumns = leafCovariateColumns();
     for (size_t k = 0; k < numCovariates; ++k)
@@ -556,23 +413,18 @@ public:
     return true;
   }
 
-  /// Dense convenience spelling: a plain column-major test matrix. Every
-  /// column is dense, so the CSC-backed leaf-covariate refusal cannot fire.
-  void setTestPredictors(const double* x_test, size_t numTestObservations) {
-    setTestData(densePredictorSource(x_test, numTestObservations,
-                                     data_.numPredictors));
-  }
-
   /// Borrowed, length numTestObservations (the caller validates); null
   /// clears. Added to recorded test fits; predictions take their offset as
   /// an argument instead.
-  void setTestOffset(const double* testOffset) {
+  void setTestOffset(const double* testOffset) override {
     data_.testOffset = testOffset;
   }
 
   /// Whether a run of this sampler is in flight: from run()'s entry to its
   /// return, read on any thread.
-  bool isRunning() const { return running_.load(std::memory_order_relaxed); }
+  bool isRunning() const override {
+    return running_.load(std::memory_order_relaxed);
+  }
 
   /// Runs every chain numBurnIn + numSamples iterations, filling per-chain
   /// slabs of the (chain-major) results arrays; see Results. Chains execute
@@ -608,10 +460,9 @@ public:
   /// Throws std::logic_error, changing nothing, when called while a run of
   /// this sampler is in progress, as from inside its onSweep.
   bool run(size_t numBurnIn, size_t numSamples, Results& results,
-           const std::function<bool()>& pollInterrupt = {},
-           const SweepHook& onSweep = SweepHook(),
-           const DrawHook& onDraw = DrawHook(),
-           bool* stoppedByCallback = nullptr) {
+           const std::function<bool()>& pollInterrupt,
+           const SweepHook& onSweep, const DrawHook& onDraw,
+           bool* stoppedByCallback) override {
     if (running_.load(std::memory_order_relaxed))
       throw std::logic_error("a run cannot start inside a run's sweep hook");
     size_t numChains = chains_.size();
@@ -1036,7 +887,7 @@ public:
   size_t savedTreeCapacity() const {
     return chains_[0]->savedTreeCapacity();
   }
-  size_t currentSampleNum() const { return currentSampleNum_; }
+  size_t currentSampleNum() const override { return currentSampleNum_; }
   /// Recorded draws the store retains: min(draws recorded since the last
   /// reset, capacity). Every saved-tree read reports exactly this many draws,
   /// so a store still filling reports what it holds instead of padding with
@@ -1047,7 +898,7 @@ public:
   /// retained draws are read OLDEST FIRST, ending at the slot before the write
   /// cursor, so the order is chronological however many run() calls filled the
   /// ring; on a full store this is (currentSampleNum + drawIndex) % capacity.
-  size_t savedSlotForDraw(size_t drawIndex) const {
+  size_t savedSlotForDraw(size_t drawIndex) const override {
     size_t capacity = savedTreeCapacity();
     if (capacity == 0) return 0;
     return (currentSampleNum_ + capacity - recordedDraws_ + drawIndex) %
@@ -1061,17 +912,17 @@ public:
 
   const std::vector<FlatNode>& savedTree(size_t chainNum, size_t slot,
                                          size_t treeNum,
-                                         size_t forestIndex = 0) const {
+                                         size_t forestIndex) const override {
     return chains_[chainNum]->savedTree(slot, treeNum, forestIndex);
   }
-  const std::vector<double>& savedTreeSlopes(size_t chainNum, size_t slot,
-                                             size_t treeNum,
-                                             size_t forestIndex = 0) const {
+  const std::vector<double>& savedTreeSlopes(
+    size_t chainNum, size_t slot, size_t treeNum,
+    size_t forestIndex) const override {
     return chains_[chainNum]->savedTreeSlopes(slot, treeNum, forestIndex);
   }
   const std::vector<std::uint64_t>& savedTreeMasks(
     size_t chainNum, size_t slot, size_t treeNum,
-    size_t forestIndex = 0) const {
+    size_t forestIndex) const override {
     return chains_[chainNum]->savedTreeMasks(slot, treeNum, forestIndex);
   }
   /// slopes, when non-null, receives a vector-parameter tree's slopes
@@ -1081,9 +932,9 @@ public:
   void flattenTree(size_t chainNum, size_t treeNum,
                    std::vector<FlatNode>& nodes,
                    std::vector<std::uint32_t>& counts,
-                   std::vector<double>* slopes = nullptr,
-                   std::vector<std::uint64_t>* masks = nullptr,
-                   size_t forestIndex = 0) {
+                   std::vector<double>* slopes,
+                   std::vector<std::uint64_t>* masks,
+                   size_t forestIndex) override {
     chains_[chainNum]->flattenTree(treeNum, nodes, counts, slopes, masks,
                                    forestIndex);
   }
@@ -1210,31 +1061,26 @@ public:
         throw std::runtime_error("prediction failed: " + firstError[w]);
   }
 
-  /// Fits for raw column-major test rows, on the original response scale
+  /// Fits for new rows, on the original response scale
   /// (offsets are the caller's problem). With saved trees, out is
   /// numTestObservations (x numReportedLocations) x filledSavedDraws() x
   /// numChains, chain-major like Results, the retained draws oldest first;
   /// without, one slab per chain from the live trees. A multi-location combiner (multinomial: K softmax channels)
   /// inserts the K location dimension between the observations and the slots;
   /// L = 1 keeps the exact numTestObservations-per-slot byte layout.
-  void predict(const double* x_test, size_t numTestObservations,
-               size_t numThreads, double* out) {
-    predictColumns(DenseColumns{x_test, numTestObservations},
-                   numTestObservations, nullptr, numThreads, out);
-  }
-
-  /// The same over a borrowed view: a dense block reads through the reader the
-  /// raw entry builds, so its replay is unchanged, while a CSC-backed source
-  /// routes rows off rank bitmaps built here, for this call only. Nothing is
-  /// retained - the view is the caller's, and the sampler's own test store is
-  /// untouched.
+  ///
+  /// The rows are a borrowed view's: a dense block is read as it lies, while a
+  /// CSC-backed source routes rows off rank bitmaps built here, for this call
+  /// only. Nothing is retained - the view is the caller's, and the sampler's
+  /// own test store is untouched.
   ///
   /// categoryOffset, when non-null, is the caller's per-call nNew x K offset
   /// for a multi-location surface, added to the raw fits before the softmax.
   /// It is never read from the sampler: predict's rows are the caller's, so
   /// its offset must be too.
   void predict(const PredictorSource& source, size_t numTestObservations,
-               const double* categoryOffset, size_t numThreads, double* out) {
+               const double* categoryOffset, size_t numThreads,
+               double* out) override {
     if (source.isDenseBlock())
       predictColumns(DenseColumns{source.denseValues, numTestObservations},
                      numTestObservations, categoryOffset, numThreads, out);
@@ -1304,7 +1150,7 @@ public:
   /// recombination both belong to the caller.
   void predictPerForest(const PredictorSource& source,
                         size_t numTestObservations, size_t numThreads,
-                        double* out) {
+                        double* out) override {
     if (source.isDenseBlock())
       predictPerForestColumns(
         DenseColumns{source.denseValues, numTestObservations},
@@ -1312,13 +1158,6 @@ public:
     else
       predictPerForestColumns(PredictorSourceColumns(source, data_.types.data()),
                               numTestObservations, numThreads, out);
-  }
-
-  /// Dense convenience spelling: a plain column-major block of new rows.
-  void predictPerForest(const double* x_test, size_t numTestObservations,
-                        size_t numThreads, double* out) {
-    predictPerForestColumns(DenseColumns{x_test, numTestObservations},
-                            numTestObservations, numThreads, out);
   }
 
   template <typename Columns>
@@ -1361,24 +1200,16 @@ public:
   /// Chain chainNum's CURRENT variance surface on the original scale, training
   /// or test rows; Chain::currentVarianceFits states the contract and owns the
   /// two refusals.
-  bool currentVarianceFits(size_t chainNum, bool test, double* out) {
+  bool currentVarianceFits(size_t chainNum, bool test, double* out) override {
     return chains_[chainNum]->currentVarianceFits(test, out);
   }
 
-  /// The variance surface s^2(x) for raw column-major new rows, original scale,
-  /// mirroring predict: out is numTestObservations x filledSavedDraws() x
-  /// numChains, chain-major, same draw order. Requires saved trees
-  /// (keepTrees).
-  void predictVariance(const double* x_test, size_t numTestObservations,
-                       size_t numThreads, double* out) {
-    predictVarianceColumns(DenseColumns{x_test, numTestObservations},
-                           numTestObservations, numThreads, out);
-  }
-
-  /// The variance twin of the view-taking predict.
+  /// The variance surface s^2(x) for new rows, original scale, mirroring
+  /// predict: out is numTestObservations x filledSavedDraws() x numChains,
+  /// chain-major, same draw order. Requires saved trees (keepTrees).
   void predictVariance(const PredictorSource& source,
                        size_t numTestObservations, size_t numThreads,
-                       double* out) {
+                       double* out) override {
     if (source.isDenseBlock())
       predictVarianceColumns(
         DenseColumns{source.denseValues, numTestObservations},
@@ -1412,7 +1243,7 @@ public:
   // store's: a state records the ones it was read on, and only an install
   // told to adopt them writes them.
 
-  void getState(SamplerStateData& state) {
+  void getState(SamplerStateData& state) override {
     state.chains.resize(chains_.size());
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
@@ -1553,12 +1384,8 @@ public:
   /// installed leaves it false.
   bool setState(const SamplerStateData& state,
                 const double* currentPredictors,
-                bool* lengthscaleRefused = nullptr,
-                bool* altered = nullptr,
-                size_t adoptCapacity = keepStoreCapacity,
-                bool force = true,
-                bool* notClean = nullptr,
-                bool* gridDiffers = nullptr) {
+                bool* lengthscaleRefused, bool* altered, size_t adoptCapacity,
+                bool force, bool* notClean, bool* gridDiffers) override {
     if (lengthscaleRefused != nullptr) *lengthscaleRefused = false;
     if (altered != nullptr) *altered = false;
     if (notClean != nullptr) *notClean = false;
@@ -1871,10 +1698,9 @@ public:
   WarmStartResult installForests(
       const SamplerStateData& donor,
       const std::vector<std::pair<size_t, int>>& sampleMap,
-      const double* currentPredictors, bool force = true,
-      bool* altered = nullptr, WarmStartReport* report = nullptr,
-      const DonorLeafShape* donorLeaves = nullptr,
-      const DonorRelabeling* relabeling = nullptr) {
+      const double* currentPredictors, bool force, bool* altered,
+      WarmStartReport* report, const DonorLeafShape* donorLeaves,
+      const DonorRelabeling* relabeling) override {
     if (altered != nullptr) *altered = false;
     if (sampleMap.size() != chains_.size())
       return WarmStartResult::shapeMismatch;
@@ -2319,7 +2145,8 @@ public:
   // from chain 0's response model against the incoming vector: rows are in
   // by membership, which every chain shares. Where it has, every chain takes
   // the swap with updateScale false, so none of them branches on the keep.
-  ResponseUpdateResult setOffset(const double* offset, bool updateScale) {
+  ResponseUpdateResult setOffset(const double* offset,
+                                 bool updateScale) override {
     bool keep = updateScale && chains_[0]->lacksDistinctRowsIn(
                                  IncomingVector::offset, offset);
     updateScale = updateScale && !keep;
@@ -2334,22 +2161,22 @@ public:
   /// sweep hook wrote through the chain's ChainView. Every sampler-wide
   /// install (creation, setOffset, setData) puts each chain back on the
   /// sampler-wide offset.
-  bool chainsHoldOwnOffsets() const {
+  bool chainsHoldOwnOffsets() const override {
     for (const auto& chain : chains_)
       if (chain->offset() != sharedOffset_) return true;
     return false;
   }
   /// Puts each chain that holds its own offset back on the sampler-wide one,
   /// the transform held, as ChainView::setOffsetHoldingScale wrote it.
-  void restoreSharedOffset() {
+  void restoreSharedOffset() override {
     for (auto& chain : chains_)
       if (chain->offset() != sharedOffset_)
         chain->setOffset(sharedOffset_, false);
   }
   /// The sampler-wide offset in force, null for none: what the last
   /// sampler-wide install handed every chain, never one a sweep hook wrote.
-  const double* offset() const { return sharedOffset_; }
-  ResponseUpdateResult setResponse(const double* y, bool updateScale) {
+  const double* offset() const override { return sharedOffset_; }
+  ResponseUpdateResult setResponse(const double* y, bool updateScale) override {
     bool keep = updateScale && chains_[0]->lacksDistinctRowsIn(
                                  IncomingVector::response, y);
     updateScale = updateScale && !keep;
@@ -2368,7 +2195,7 @@ public:
   /// nothing to derive, or where the rows in have too little to read
   /// (scaleKept): the transform in force stays, whatever rows it was read
   /// from.
-  ResponseUpdateResult rederiveScale() {
+  ResponseUpdateResult rederiveScale() override {
     double min, max;
     chains_[0]->getScale(min, max);
     if (!chains_[0]->carriesUnits(min, max))
@@ -2390,7 +2217,7 @@ public:
   /// follows goes into the recorded transform only because this put the
   /// chains there. A chain already there is left untouched. Ignored where
   /// the family carries no such units.
-  void setAnchor(double min, double max) {
+  void setAnchor(double min, double max) override {
     if (!chains_[0]->carriesUnits(min, max)) return;
     anchorMin_ = min;
     anchorMax_ = max;
@@ -2400,14 +2227,14 @@ public:
       if (chainMin != min || chainMax != max) chain->moveScale(min, max);
     }
   }
-  void getAnchor(double& min, double& max) const {
+  void getAnchor(double& min, double& max) const override {
     min = anchorMin_;
     max = anchorMax_;
   }
 
   /// The values the sampler derived from its data and holds while the data
   /// move, which a host records to re-create it on them (DerivedRecords).
-  void derivedRecords(DerivedRecords& records) const {
+  void derivedRecords(DerivedRecords& records) const override {
     if (records.withGrids) {
       records.cutPoints = data_.cutPoints;
       records.cutMass = data_.cutMass;
@@ -2438,7 +2265,7 @@ public:
   /// host rejects the families that carry no weights. Each chain marks the
   /// rows whose weight differs from the sampler's copy of the weights in
   /// force, which a host may have overwritten in place.
-  void setWeights(const double* weights) {
+  void setWeights(const double* weights) override {
     const double* previous = weights_.empty() ? nullptr : weights_.data();
     for (auto& chain : chains_) chain->setWeights(weights, previous);
     keepWeights(weights);
@@ -2446,40 +2273,40 @@ public:
   /// A new per-observation censoring status, fanned to every chain: each
   /// rebuilds its own censoring structure against its own observed times.
   /// Nothing is drawn here or at the setResponse that follows.
-  void setSurvivalStatus(const double* status) {
+  void setSurvivalStatus(const double* status) override {
     for (auto& chain : chains_) chain->setSurvivalStatus(status);
   }
-  void setSigma(double sigmaOriginalScale) {
+  void setSigma(double sigmaOriginalScale) override {
     for (auto& chain : chains_) chain->setSigma(sigmaOriginalScale);
   }
-  const double* latents(size_t chainNum = 0) const {
+  const double* latents(size_t chainNum) const override {
     return chains_[chainNum]->latents();
   }
 
   /// Between-run reconfiguration. Chain count, tree count, generators, and the
   /// cut grid are fixed at creation;
   /// the host refuses changes to those.
-  void setNumThreads(size_t numThreads) {
+  void setNumThreads(size_t numThreads) override {
     options_.numThreads = numThreads;
     for (auto& chain : chains_) chain->setNumThreads(numThreads);
   }
-  void setNumThin(size_t numThin) {
+  void setNumThin(size_t numThin) override {
     options_.numThin = numThin;
     for (auto& chain : chains_) chain->setNumThin(numThin);
   }
-  void setVerbose(bool verbose, size_t printEvery) {
+  void setVerbose(bool verbose, size_t printEvery) override {
     options_.verbose = verbose;
     options_.printEvery = printEvery;
     for (auto& chain : chains_) chain->setVerbose(verbose, printEvery);
   }
   /// Chain::setRescaleTrees on every chain.
-  void setRescaleTrees(bool rescaleTrees) {
+  void setRescaleTrees(bool rescaleTrees) override {
     options_.rescaleTrees = rescaleTrees;
     for (auto& chain : chains_) chain->setRescaleTrees(rescaleTrees);
   }
   /// The multiplier taking internal-scale fits to the original response
   /// scale: the response range for gaussian, 1 for the binary families.
-  double fitScale() const { return chains_[0]->fitScale(); }
+  double fitScale() const override { return chains_[0]->fitScale(); }
 
   /// Reconfigure saved-tree storage: toggling keepTrees or changing the
   /// capacity reallocates every chain's slots and resets the write position;
@@ -2489,7 +2316,7 @@ public:
   /// allocation that fails (a capacity too large to hold) throws with the
   /// store, its capacity and its recorded draws exactly as they were. The old
   /// and new stores coexist for the length of the swap.
-  void setTreeStorage(bool keepTrees, size_t numSamplesToStore) {
+  void setTreeStorage(bool keepTrees, size_t numSamplesToStore) override {
     size_t capacity =
       keepTrees ? (numSamplesToStore > 0 ? numSamplesToStore : 1) : 0;
     if (keepTrees == options_.keepTrees && capacity == savedTreeCapacity())
@@ -2518,7 +2345,7 @@ public:
   /// probabilities that give zero to a column a live tree splits on must be
   /// refused first (liveSplitOnZeroProbability): the install clears the
   /// column from the first forest's mask and leaves the trees as they are.
-  void setModel(const ModelParameters& model) {
+  void setModel(const ModelParameters& model) override {
     for (auto& chain : chains_) chain->setModel(model);
   }
 
@@ -2527,7 +2354,8 @@ public:
   /// False, writing nothing, where the index names no forest or \p base is not
   /// in (0, 1) or \p power is not positive; nothing else moves, so installed
   /// before any run it matches creating with the values.
-  bool setForestTreePrior(std::size_t forestIndex, double base, double power) {
+  bool setForestTreePrior(std::size_t forestIndex, double base,
+                          double power) override {
     bool variance = forestIndex == varianceForestIndex;
     if ((variance ? !hasVarianceForest() : forestIndex >= numForests()) ||
         !(base > 0.0 && base < 1.0) || !(power > 0.0))
@@ -2542,7 +2370,7 @@ public:
 
   /// Installs \p model's residual prior on every chain and nothing else.
   /// Chain::setResidualPrior states the semantics.
-  void setResidualPrior(const ModelParameters& model) {
+  void setResidualPrior(const ModelParameters& model) override {
     for (auto& chain : chains_) chain->setResidualPrior(model);
   }
 
@@ -2551,7 +2379,7 @@ public:
   /// forest, a multinomial one, one whose forests all have a basis, or one
   /// whose several forests with no basis all state their own sd).
   /// Chain::installFittingLeafPrior states the semantics.
-  bool setFittingLeafPrior(const FittingLeafPrior& prior) {
+  bool setFittingLeafPrior(const FittingLeafPrior& prior) override {
     for (const auto& chain : chains_)
       if (!chain->takesFittingLeafPrior(prior)) return false;
     for (auto& chain : chains_) chain->installFittingLeafPrior(prior);
@@ -2562,7 +2390,7 @@ public:
   /// live tree of the first forest splits on, on any chain, or -1 where there
   /// is none. Writes nothing; kept draws are not read.
   std::int32_t liveSplitOnZeroProbability(
-      const double* splitProbabilities) const {
+      const double* splitProbabilities) const override {
     std::vector<std::uint8_t> used(data_.numPredictors, 0);
     for (const auto& chain : chains_) chain->markLiveSplitColumns(used.data());
     for (std::size_t j = 0; j < used.size(); ++j)
@@ -2574,7 +2402,7 @@ public:
   /// Installs a Student-t residual df on every chain
   /// (ResponseModel::installResidualDf); false, writing nothing, off a family
   /// carrying one or at a value that is not finite.
-  bool setResidualDf(double residualDf) {
+  bool setResidualDf(double residualDf) override {
     if (!facts_->carriesResidualDf || !std::isfinite(residualDf)) return false;
     for (auto& chain : chains_) chain->setResidualDf(residualDf);
     return true;
@@ -2584,7 +2412,7 @@ public:
   /// (ResponseModel::installShape); false, writing nothing, off a family
   /// carrying one, or at a NaN or a positive shape that is not whole or exceeds
   /// maximumCount.
-  bool setNegativeBinomialShape(double shape) {
+  bool setNegativeBinomialShape(double shape) override {
     if (!facts_->carriesShape || std::isnan(shape) ||
         (shape > 0.0 && (shape != std::round(shape) || shape > maximumCount)))
       return false;
@@ -2599,7 +2427,7 @@ public:
   /// to replay under another kernel, which sets *\p heldBySavedDraws. Supplied
   /// values equal to those in force are not rewritten.
   bool setLeafLengthscales(const double* lengthscales, std::size_t count,
-                           bool* heldBySavedDraws) {
+                           bool* heldBySavedDraws) override {
     *heldBySavedDraws = false;
     if constexpr (!L::hasFunctionParams) {
       return false;
@@ -2624,7 +2452,7 @@ public:
   /// Installs DART's settings on every chain (Chain::setDart); false, writing
   /// nothing, off DART, where a, b or alpha is not positive and finite, or
   /// where rho is not finite.
-  bool setDart(const DartPrior& stated) {
+  bool setDart(const DartPrior& stated) override {
     auto positive = [](double x) { return x > 0.0 && x < HUGE_VAL; };
     if (!chains_[0]->usesDart() || !positive(stated.betaA) ||
         !positive(stated.betaB) || !positive(stated.alpha) ||
@@ -2641,7 +2469,7 @@ public:
   /// returning false, changes nothing. Installed before any run it matches
   /// creating with the settings, since nothing reads them before a sweep.
   bool setMoveSettings(const std::vector<MoveSettings>& forestSettings,
-                       const MoveSettings* varianceSettings) {
+                       const MoveSettings* varianceSettings) override {
     if (forestSettings.size() != numForests() ||
         (varianceSettings != nullptr) != hasVarianceForest())
       return false;
@@ -2650,21 +2478,21 @@ public:
     return true;
   }
 
-  double sumOfSquaredResiduals(size_t chainNum) {
+  double sumOfSquaredResiduals(size_t chainNum) override {
     return chains_[chainNum]->sumOfSquaredResiduals();
   }
 
   /// Prior draws, every chain from its own generator: tree structures alone
   /// (fits left stale), or leaf parameters with the fits rebuilt to match.
-  void sampleTreesFromPrior() {
+  void sampleTreesFromPrior() override {
     for (auto& chain : chains_) chain->sampleTreesFromPrior();
   }
-  void sampleNodeParametersFromPrior() {
+  void sampleNodeParametersFromPrior() override {
     for (auto& chain : chains_) chain->sampleNodeParametersFromPrior();
   }
   /// The variance forest's own prior draw, structures and leaf factors; a
   /// no-op on every homoscedastic sampler.
-  void sampleVarianceForestFromPrior() {
+  void sampleVarianceForestFromPrior() override {
     for (auto& chain : chains_) chain->sampleVarianceForestFromPrior();
   }
   /// Every chain's hyperparameters from their prior, each from its own
@@ -2672,7 +2500,7 @@ public:
   /// first chain's. A refusal throws from the first chain, before any chain
   /// draws.
   PriorHyperparameterDraw sampleHyperparametersFromPrior(
-      std::size_t maxForestAttempts) {
+      std::size_t maxForestAttempts) override {
     PriorHyperparameterDraw first;
     for (std::size_t c = 0; c < chains_.size(); ++c) {
       PriorHyperparameterDraw drawn =
@@ -2691,7 +2519,7 @@ public:
   /// seeded from R's stream once at sampler creation, and never touches R's
   /// stream during sampling. Constant leaf only (Chain no-ops for
   /// vector/function leaves; the R surface refuses them).
-  void growFromRoot(size_t numSweeps) {
+  void growFromRoot(size_t numSweeps) override {
     size_t numChains = chains_.size();
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
                                                         : numChains;
@@ -2734,7 +2562,7 @@ public:
   void printTrees(const size_t* chainIndices, size_t numChainIndices,
                   const size_t* sampleIndices, size_t numSampleIndices,
                   const size_t* treeIndices, size_t numTreeIndices,
-                  size_t forestIndex, bool useLiveTrees) {
+                  size_t forestIndex, bool useLiveTrees) override {
     int indent = 0;
     for (size_t i = 0; i < numChainIndices; ++i) {
       size_t chainNum = chainIndices[i];
@@ -2825,8 +2653,8 @@ public:
                              size_t numObservations, const double* weights,
                              const double* offset, const double* x_test,
                              size_t numTestObservations,
-                             const double* testOffset = nullptr,
-                             const DataReplacement& replacement = {}) {
+                             const double* testOffset,
+                             const DataReplacement& replacement) override {
     bool hasTest = x_test != nullptr && numTestObservations > 0;
     // a binomial response's trials come with its successes, and only to one;
     // a coupling's counts come to the coupling that owns them, and only to
@@ -2983,7 +2811,7 @@ public:
   /// \returns one byte per leaf covariate, nonzero where it was kept; empty
   /// for a leaf that takes none.
   std::vector<std::uint8_t> rederiveStandardization(
-      const std::uint8_t* replaced = nullptr, bool tooFewUnitsIn = false) {
+      const std::uint8_t* replaced, bool tooFewUnitsIn) override {
     std::vector<std::uint8_t> keptCovariates;
     if constexpr (L::hasVectorParams || L::hasFunctionParams) {
       SavedDrawSlots kept = savedDrawSlots();
@@ -3041,8 +2869,8 @@ public:
   /// says which leaf covariate constants the new values must gather under.
   PredictorUpdateResult setPredictor(
       const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition,
-      const StandardizationUpdate& standardization = {}) {
+      SplitPlacement placement,
+      const StandardizationUpdate& standardization) override {
     WholeMatrixUpdate strategy{data_, newX};
     return runPredictorTransaction(strategy, forceUpdate, updateCutPoints,
                                    placement, standardization);
@@ -3055,29 +2883,11 @@ public:
   PredictorUpdateResult updatePredictor(
       const PredictorSource& newColumns, const size_t* columns,
       size_t numColumns, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition,
-      const StandardizationUpdate& standardization = {}) {
+      SplitPlacement placement,
+      const StandardizationUpdate& standardization) override {
     SubsetUpdate strategy{data_, newColumns, columns, numColumns};
     return runPredictorTransaction(strategy, forceUpdate, updateCutPoints,
                                    placement, standardization);
-  }
-
-  /// Dense convenience spellings: plain column-major blocks over the store's
-  /// own row count.
-  PredictorUpdateResult setPredictor(
-      const double* newX, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) {
-    return setPredictor(densePredictorSource(newX, data_.numObservations,
-                                             data_.numPredictors),
-                        forceUpdate, updateCutPoints, placement);
-  }
-  PredictorUpdateResult updatePredictor(
-      const double* newColumns, const size_t* columns, size_t numColumns,
-      bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition) {
-    return updatePredictor(
-      densePredictorSource(newColumns, data_.numObservations, numColumns),
-      columns, numColumns, forceUpdate, updateCutPoints, placement);
   }
 
   /// Install externally chosen cut points (strictly increasing) for a subset
@@ -3092,7 +2902,7 @@ public:
   void setCutPoints(const double* const* newCutPoints,
                     const std::uint32_t* numCutPoints, const size_t* columns,
                     size_t numColumns, const double* currentPredictors,
-                    SplitPlacement placement = SplitPlacement::byPosition) {
+                    SplitPlacement placement) override {
     std::vector<std::vector<double>> oldCutPoints(data_.numPredictors);
     for (size_t k = 0; k < numColumns; ++k)
       if (oldCutPoints[columns[k]].empty())
@@ -3174,7 +2984,7 @@ public:
   /// a leaf takes the column and its new values break under the constants in
   /// force (refuseLeafCovariateColumn).
   bool updatePredictorPerObservation(const double* newColumn, size_t column,
-                                     bool* installed) {
+                                     bool* installed) override {
     size_t n = data_.numObservations;
     refuseLeafCovariateColumn(newColumn, column);
     UpdateSessionImpl session(*this, newColumn, column);
@@ -3192,7 +3002,7 @@ public:
   }
 
   std::unique_ptr<PredictorUpdateSession> beginPredictorUpdate(
-    const double* newColumn, size_t column) {
+    const double* newColumn, size_t column) override {
     return std::make_unique<UpdateSessionImpl>(*this, newColumn, column);
   }
 
@@ -3203,11 +3013,11 @@ public:
   ///
   /// \throws LeafStandardizationError for the covariate.
   void refuseLeafCovariateColumn(const double* newColumn,
-                                 size_t column) const {
+                                 size_t column) const override {
     refuseLeafCovariateValues(newColumn, column, nullptr);
   }
 
-  ext_rng* rng() const { return chains_[0]->rng(); }
+  ext_rng* rng() const override { return chains_[0]->rng(); }
 
   /// The leaf covariate designation (linear and GP leaves); 0/null for
   /// scalar leaf models.
@@ -3229,14 +3039,52 @@ public:
     return std::find(columns, columns + numLeafCovariates(), column) !=
            columns + numLeafCovariates();
   }
+  /// SamplerBase::shape, read off chain 0 wherever a chain answers.
+  SamplerShape shape() const override {
+    SamplerShape s;
+    s.numObservations = numObservations();
+    s.numPredictors = numPredictors();
+    s.numTestObservations = numTestObservations();
+    s.numChains = numChains();
+    s.numThreads = numThreads();
+    s.numTrees = numTrees();
+    s.numForests = numForests();
+    s.numLeafCovariates = numLeafCovariates();
+    s.leafCovariateColumns = leafCovariateColumns();
+    s.numReportedLocations = numReportedLocations();
+    s.numVariableCountForests = numVariableCountForests();
+    s.numAmplitudes = totalAmplitudes();
+    s.numOrdinalThresholds = numOrdinalThresholds();
+    s.drawsShape = drawsShape();
+    s.savedTreeCapacity = savedTreeCapacity();
+    s.numSavedDraws = filledSavedDraws();
+    s.responseKind = responseKind();
+    s.leafModel = leafModel();
+    s.monotoneDirections = monotoneDirections();
+    s.monotonePrior = monotonePrior();
+    s.hasVarianceForest = hasVarianceForest();
+    s.usesFunctionLeaves = usesFunctionLeaves();
+    s.kIsSampled = kIsSampled();
+    s.usesDart = usesDart();
+    s.supportsResponseMutation = supportsResponseMutation();
+    s.supportsForestWeights = supportsForestWeights();
+    s.supportsCountsMutation = supportsCountsMutation();
+    s.holdsTrials = holdsTrials();
+    s.testFitsAreDefined = testFitsAreDefined();
+    s.forestReportingIsDefined = forestReportingIsDefined();
+    return s;
+  }
+
   /// True for function-valued (GP) leaf models, whose state and reporting
   /// layouts differ from the vector-parameter ones. A property of the leaf
   /// model alone, so constexpr.
   static constexpr bool usesFunctionLeaves() { return L::hasFunctionParams; }
 
   ResponseKind responseKind() const { return facts_->kind; }
-  double sigma(size_t chainNum = 0) const { return chains_[chainNum]->sigma(); }
-  double k(size_t chainNum = 0) const { return chains_[chainNum]->k(); }
+  double sigma(size_t chainNum) const override {
+    return chains_[chainNum]->sigma();
+  }
+  double k(size_t chainNum) const { return chains_[chainNum]->k(); }
   /// Whether a run records k: the reported forest draws it, or a forest of a
   /// group sharing one prior total does, under the model as it now stands, so
   /// the answer follows setLeafPrior, setModel and setForest rather than the
@@ -3252,7 +3100,7 @@ public:
     return false;
   }
   bool usesDart() const { return options_.useDart; }
-  const ColumnStore& data() const { return data_; }
+  const ColumnStore& data() const override { return data_; }
   const Chain<L, ResidT>& chain(size_t chainNum) const { return *chains_[chainNum]; }
   Chain<L, ResidT>& chain(size_t chainNum) { return *chains_[chainNum]; }
   size_t numChains() const { return chains_.size(); }
@@ -3278,9 +3126,9 @@ public:
   /// Whether an nbinom shape is drawn on its grid rather than fixed.
   bool drawsShape() const { return chains_[0]->drawsShape(); }
   /// The case weights in force, null for none; every chain holds the same.
-  const double* weights() const { return chains_[0]->weights(); }
+  const double* weights() const override { return chains_[0]->weights(); }
   /// Chain chainNum's shape r in force, 0 off a family carrying one.
-  double shape(size_t chainNum) const {
+  double shapeParameter(size_t chainNum) const override {
     return chains_[chainNum]->shape();
   }
   bool testFitsAreDefined() const {
@@ -3295,7 +3143,7 @@ public:
   /// every chain; false, installing nothing, on a refusal. Every chain refuses
   /// on the same conditions, so the fan-out cannot land half applied.
   bool setForestBasis(size_t forestIndex, const double* values,
-                      size_t numColumns) {
+                      size_t numColumns) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setForestBasis(forestIndex, values, numColumns) &&
@@ -3319,7 +3167,7 @@ public:
   /// (basisColumnScale), the column is installed and the scale in force kept.
   BasisRescaleResult setForestBasisRescaled(size_t forestIndex,
                                             const double* values,
-                                            size_t numColumns) {
+                                            size_t numColumns) override {
     if (numColumns != 1 || values == nullptr ||
         !chains_[0]->restatesForestBasisScale(forestIndex))
       return BasisRescaleResult::refused;
@@ -3360,7 +3208,7 @@ public:
   /// forestIndex in every chain, each of which composes it into its own
   /// scratch; false, installing nothing, on a refusal. Every chain refuses on
   /// the same two conditions, so the fan-out cannot land half applied.
-  bool setForestWeights(size_t forestIndex, const double* weights) {
+  bool setForestWeights(size_t forestIndex, const double* weights) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setForestWeights(forestIndex, weights) && installed;
@@ -3373,14 +3221,14 @@ public:
   /// caller reads each rather than a flattened summary.
   /// Chain::forestCalibration states the semantics.
   ForestCalibration forestCalibration(size_t chainNum,
-                                      size_t forestIndex) const {
+                                      size_t forestIndex) const override {
     return chains_[chainNum]->forestCalibration(forestIndex);
   }
   /// Names forest forestIndex's leaf-prior sd on EVERY chain; false, writing
   /// nothing, on a refusal. Every chain refuses on the same two conditions, so
   /// the fan-out cannot land half applied. Chain::setForestNamedSd states the
   /// semantics.
-  bool setForestNamedSd(size_t forestIndex, double namedSd) {
+  bool setForestNamedSd(size_t forestIndex, double namedSd) override {
     bool written = true;
     for (auto& chain : chains_)
       written = chain->setForestNamedSd(forestIndex, namedSd) && written;
@@ -3389,7 +3237,7 @@ public:
   /// Restates forest forestIndex's fixed k on EVERY chain; false, writing
   /// nothing, on a refusal, which every chain makes on the same predicate.
   /// Chain::setForestFixedK states the semantics.
-  bool setForestFixedK(size_t forestIndex, double k) {
+  bool setForestFixedK(size_t forestIndex, double k) override {
     bool written = true;
     for (auto& chain : chains_)
       written = chain->setForestFixedK(forestIndex, k) && written;
@@ -3398,7 +3246,7 @@ public:
   /// Restates map forest forestIndex's spread on EVERY chain; false, writing
   /// nothing, where a chain refuses it, every chain checked first.
   /// Chain::setForestMapSd states the semantics.
-  bool setForestMapSd(size_t forestIndex, double sd) {
+  bool setForestMapSd(size_t forestIndex, double sd) override {
     for (const auto& chain : chains_)
       if (!chain->takesForestMapSd(forestIndex, sd)) return false;
     for (auto& chain : chains_) chain->setForestMapSd(forestIndex, sd);
@@ -3408,7 +3256,7 @@ public:
   /// writing nothing, where a chain refuses it, every chain checked first.
   /// Chain::setForestCoefficientPrior states the semantics.
   bool setForestCoefficientPrior(size_t forestIndex, bool held, double df,
-                                 double sd) {
+                                 double sd) override {
     for (const auto& chain : chains_)
       if (!chain->takesForestCoefficientPrior(forestIndex, held, df, sd))
         return false;
@@ -3420,7 +3268,7 @@ public:
   /// each of which copies it into its own family buffer; false, installing
   /// nothing, on a refusal. Every chain refuses on the same value scan, so the
   /// fan-out cannot land half applied.
-  bool setActiveRows(const double* active) {
+  bool setActiveRows(const double* active) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setActiveRows(active) && installed;
@@ -3435,7 +3283,7 @@ public:
   /// Installs the borrowed replacement counts and trials in every chain, so a
   /// multi-chain sampler cannot be left half swapped; false, installing
   /// nothing, on a refusal. Every chain refuses on the same predicate.
-  bool setCounts(const int* counts, const int* trials) {
+  bool setCounts(const int* counts, const int* trials) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setCounts(counts, trials) && installed;
@@ -3448,7 +3296,8 @@ public:
   /// chain, drawing nothing (Chain::setBinomialCounts); false, installing
   /// nothing, where the response holds no trials, which every chain answers
   /// alike.
-  bool setBinomialCounts(const double* successes, const double* trials) {
+  bool setBinomialCounts(const double* successes,
+                         const double* trials) override {
     if (!holdsTrials()) return false;
     for (auto& chain : chains_) chain->setBinomialCounts(successes, trials);
     return true;
@@ -3457,7 +3306,7 @@ public:
   /// chain, so a multi-chain sampler cannot be left half offset; false,
   /// installing nothing, on a refusal. Every chain refuses on the same
   /// predicate.
-  bool setCategoryOffset(const double* offset) {
+  bool setCategoryOffset(const double* offset) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setCategoryOffset(offset) && installed;
@@ -3465,7 +3314,7 @@ public:
   }
   /// The same for the borrowed nTest x K TEST offset, which every chain's
   /// reported test blend reads; false, installing nothing, on a refusal.
-  bool setCategoryTestOffset(const double* offset) {
+  bool setCategoryTestOffset(const double* offset) override {
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setCategoryTestOffset(offset) && installed;
@@ -3473,29 +3322,32 @@ public:
   }
   /// The amplitude channel; chain 0 answers the two shape questions for all,
   /// as every chain carries the same combiner and the same bases.
-  size_t totalAmplitudes() const { return chains_[0]->totalAmplitudes(); }
-  size_t numForestAmplitudes(size_t forestIndex) const {
+  size_t totalAmplitudes() const override {
+    return chains_[0]->totalAmplitudes();
+  }
+  size_t numForestAmplitudes(size_t forestIndex) const override {
     return chains_[0]->numForestAmplitudes(forestIndex);
   }
-  bool amplitudes(size_t chainNum, double* out) const {
+  bool amplitudes(size_t chainNum, double* out) const override {
     return chains_[chainNum]->amplitudes(out);
   }
-  void forestTotalFits(size_t chainNum, size_t forestIndex, double* out) const {
+  void forestTotalFits(size_t chainNum, size_t forestIndex,
+                       double* out) const override {
     chains_[chainNum]->forestTotalFits(forestIndex, out);
   }
   /// Chain chainNum's combined per-observation location on the response scale
   /// and without the offset; false, writing nothing, on a multi-location
   /// coupling. Non-const: the read refills the combiner's scratch buffer
   /// (Chain::fitsWithoutOffset states the choice).
-  bool fitsWithoutOffset(size_t chainNum, double* out) {
+  bool fitsWithoutOffset(size_t chainNum, double* out) override {
     return chains_[chainNum]->fitsWithoutOffset(out);
   }
   void forestVariableCounts(size_t chainNum, size_t forestIndex,
-                            std::uint32_t* out) const {
+                            std::uint32_t* out) const override {
     chains_[chainNum]->forestVariableCounts(forestIndex, out);
   }
   size_t numTrees() const { return options_.numTrees; }
-  size_t numTreesInForest(size_t forestIndex) const {
+  size_t numTreesInForest(size_t forestIndex) const override {
     return chains_[0]->numTreesInForest(forestIndex);
   }
   size_t numObservations() const { return data_.numObservations; }
@@ -4290,8 +4142,8 @@ private:
   template <typename Strategy>
   PredictorUpdateResult runPredictorTransaction(
       Strategy& strategy, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition,
-      const StandardizationUpdate& standardization = {}) {
+      SplitPlacement placement,
+      const StandardizationUpdate& standardization) {
     std::vector<double> scratch;
     std::vector<std::uint8_t> rowStorage;
     std::vector<double> countStorage;

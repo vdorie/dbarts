@@ -9,9 +9,166 @@
 #include <type_traits>
 #include <vector>
 
-#include "sampler.hpp"
+#include "chain.hpp"
 
 namespace bartcore {
+
+/// Outcome of a transactional predictor change. invalidCutPoints reports a
+/// quantile-mode cut refresh whose new column would induce fewer cuts than
+/// existing splits require; unlike the pre-1.0 engine, which errored midway
+/// through installation, nothing has been modified.
+enum class PredictorUpdateResult { accepted, rolledBack, invalidCutPoints };
+
+/// Outcome of a response or offset swap. scaleKept: the swap asked for the
+/// response transform to be re-derived while a row was out of the likelihood
+/// and the rows in held fewer than two distinct values of what it is derived
+/// from, so the transform in force was kept and the swap made as with
+/// updateScale false. Nothing is raised: the caller decides what to say.
+enum class ResponseUpdateResult { accepted, scaleKept };
+
+/// Outcome of a basis install that takes a numeric forest's default scale
+/// again from the column it installs (Sampler::setForestBasisRescaled).
+/// refused: nothing was installed and no prior moved. rescaled: the column
+/// was installed and the forest's default restated from its scale.
+/// keptTooFewRows, keptConstant and keptTotalAtMostOne: the column was
+/// installed and the scale in force kept, fewer than two rows being in the
+/// likelihood, the column having no scale over the rows in
+/// (basisColumnScale), or, under frequency weights, the counts over the rows
+/// in totaling at most 1 (BasisScaleError::totalAtMostOne). Nothing is raised:
+/// the caller decides what to say.
+enum class BasisRescaleResult : std::uint8_t {
+  refused,
+  rescaled,
+  keptTooFewRows,
+  keptConstant,
+  keptTotalAtMostOne
+};
+
+/// A whole sampler's serializable state: per-chain states, the cut grid they
+/// were read on, the saved-tree write position, and the draw count that
+/// position is read against.
+struct SamplerStateData {
+  std::vector<ChainStateData> chains;
+  /// The store's cut points when the state was read, an empty vector per
+  /// column that splits by subset: the grid every live threshold of the
+  /// chains is a point of. A record of where the trees were stored, which an
+  /// install compares with the store's grid or, asked to adopt it, makes the
+  /// store's (Sampler::setState).
+  std::vector<std::vector<double>> cutPoints;
+  /// That grid's weights (ColumnStore::cutMass), empty per unweighted column;
+  /// the whole vector empty where none is weighted, as a state stored without
+  /// weights reads. Written to the store only by an install that adopts the
+  /// grid.
+  std::vector<std::vector<double>> cutMass;
+  size_t currentSampleNum = 0;
+  /// Recorded draws the store retains, capped at its capacity. Required: it
+  /// cannot be inferred from the buffer, whose unwritten slots hold zero-leaf
+  /// trees that read as legitimate draws.
+  size_t recordedDraws = 0;
+  /// A byte per predictor: whether the column could hold a missing value when
+  /// the state was read (ColumnStore::hasMissing), whatever it then held.
+  /// Empty where the state carries no record, which does not say that none
+  /// could.
+  std::vector<std::uint8_t> missingColumns;
+};
+
+/// What a warm start (installForests) did: ok for a donor installed, declined
+/// for one an unforced call did not install because a tree or a leaf value
+/// would have had to change, and otherwise why it was refused. A single donor
+/// forest can seed several chains, so the donor's chain count need not match.
+/// gridMismatch: another number of columns, a column that splits by subset on
+/// one side only, a donor grid that repeats a point, or, on a column the
+/// store holds as an ordered factor, a donor grid other than the store's.
+/// rebuildFailed: a donor tree does not build, on the grid the donor records
+/// or on the store's; found on scratch before anything is written, and
+/// undone where an install fails all the same. leafKindMismatch: gp leaves
+/// on one side only; leafRowsMismatch: gp leaves fit to another number of
+/// rows; leafBlockMismatch: a tree's leaf block not of the size the donor's
+/// own leaves give; valueMismatch: a sigma, k, DART weight or concentration,
+/// or response transform no chain could run from
+/// (Chain::drawnScalarsAreValid), refused with and without force.
+enum class WarmStartResult {
+  ok, declined, shapeMismatch, gridMismatch, varianceMismatch,
+  varianceSlotMismatch, rebuildFailed, leafKindMismatch, leafRowsMismatch,
+  leafBlockMismatch, valueMismatch
+};
+
+/// A warm-start donor's leaves as its own blocks give them: constant with
+/// none, linear with numCovariates slopes a leaf, gp with numObservations
+/// fits a tree.
+struct DonorLeafShape {
+  enum class Kind { constant, linear, gp } kind = Kind::constant;
+  std::size_t numCovariates = 0, numObservations = 0;
+};
+
+/// What a warm start's caller did to put a donor's trees on this sampler's
+/// columns, which a donor read as it stands lacks: the splits it could not
+/// place are unplacedVariable in the trees, and the rest is said here.
+/// unseenCategories holds, by predictor, this store's codes of an unordered
+/// factor's levels the donor never had, ascending, whose sides are drawn
+/// (drawFlatMissingDirections). slopesLeftBehind: a linear donor's slopes on
+/// covariates this sampler lacks were left out of the blocks given;
+/// slopesStartedAtZero: this sampler's covariates the donor lacks hold 0.
+struct DonorRelabeling {
+  UnseenCategories unseenCategories;
+  bool slopesLeftBehind = false, slopesStartedAtZero = false;
+};
+
+/// What a warm start installed, filled by installForests for a donor that
+/// went in: a chain's counts for its mean forests and for its variance
+/// forest, and the two ways the leaves it holds are not the donor's -
+/// function fits started at 0 for a donor recorded on other cut points, and
+/// a linear donor's slopes left behind. An install is altered exactly when a
+/// count names a change or one of those is up. The rest say
+/// what the donor is read as and change nothing of it: slopes of 0 under a
+/// constant donor, and DART or a variance forest on one side only, the
+/// sampler's own started as a new fit's or the donor's left behind.
+struct WarmStartReport {
+  std::vector<WarmStartTreeCounts> mean, variance;
+  bool fitsCold = false, slopesLeftBehind = false;
+  bool slopesStartedAtZero = false, dartStartedFresh = false,
+       dartLeftBehind = false, varianceStartedFresh = false,
+       varianceLeftBehind = false;
+  bool changed() const {
+    bool any = fitsCold || slopesLeftBehind;
+    for (const WarmStartTreeCounts& counts : mean) any = any || counts.changed();
+    for (const WarmStartTreeCounts& counts : variance)
+      any = any || counts.changed();
+    return any;
+  }
+};
+
+/// A sequential per-observation predictor update: stage one observation's
+/// leaf moves, test that no leaf empties, then commit or skip, with a single
+/// fits rebuild at the end. Type-erased so several samplers sharing an
+/// index-aligned column can be swept jointly, committing all-or-none.
+class PredictorUpdateSession {
+public:
+  virtual ~PredictorUpdateSession() = default;
+  /// Stages observation i's leaf moves against the running occupancy counts;
+  /// true unless some tree's leaf would be left empty or, the value being the
+  /// column's first missing one, some monotone tree's leaf values would be
+  /// left out of order. A first missing value is judged with the column's
+  /// rules holding the directions its arrival draws; they stay on, with the
+  /// column's flag, only if the observation is then committed, and are taken
+  /// back, generators included, by the next call here or by finalize
+  /// otherwise. A false stages nothing the caller has to undo.
+  virtual bool observationWouldRemainValid(size_t i) = 0;
+  /// Installs observation i's staged value and occupancy moves.
+  virtual void commitObservation(size_t i) = 0;
+  /// Re-routes all observations and rebuilds fits. The sequential guard
+  /// admits no empty leaf and no tree out of order, so false is an internal
+  /// invariant violation.
+  virtual bool finalize() = 0;
+};
+
+/// Sampler::setState's adoptCapacity default: judge a state's saved trees
+/// against the live store and leave its capacity alone.
+inline constexpr std::size_t keepStoreCapacity = static_cast<std::size_t>(-1);
+
+/// The forest index Sampler::setForestTreePrior reads as the variance forest.
+inline constexpr std::size_t varianceForestIndex =
+  static_cast<std::size_t>(-1);
 
 /// Every nullary count and capability of a sampler in one by-value POD, so a
 /// new one costs a field and a fill line rather than a declaration, a forward,
@@ -126,9 +283,13 @@ struct SamplerShape {
 static_assert(std::is_trivially_destructible_v<SamplerShape>,
               "SamplerShape must not own storage: Rf_error skips its dtor");
 
-/// Type-erased boundary for hosts (the R bridge): all type information is
-/// resolved once, in the factory; every later call is one virtual hop into
-/// fully typed code.
+/// The type-erased boundary for hosts (the R bridge), which Sampler<L, ResidT>
+/// implements: all type information is resolved once, in the factory; every
+/// later call is one virtual hop into fully typed code.
+///
+/// No virtual here carries a default argument, which would bind from the static
+/// type of the caller. The shorter spellings of a call are non-virtual
+/// overloads that state what they leave out.
 class SamplerBase {
 public:
   virtual ~SamplerBase() = default;
@@ -139,10 +300,17 @@ public:
 
   virtual bool run(std::size_t numBurnIn, std::size_t numSamples,
                    Results& results,
-                   const std::function<bool()>& pollInterrupt = {},
-                   const SweepHook& onSweep = SweepHook(),
-                   const DrawHook& onDraw = DrawHook(),
-                   bool* stoppedByCallback = nullptr) = 0;
+                   const std::function<bool()>& pollInterrupt,
+                   const SweepHook& onSweep, const DrawHook& onDraw,
+                   bool* stoppedByCallback) = 0;
+  /// A run nothing interrupts, watches or conditions but what is named.
+  bool run(std::size_t numBurnIn, std::size_t numSamples, Results& results,
+           const std::function<bool()>& pollInterrupt = {},
+           const SweepHook& onSweep = SweepHook(),
+           const DrawHook& onDraw = DrawHook()) {
+    return run(numBurnIn, numSamples, results, pollInterrupt, onSweep, onDraw,
+               nullptr);
+  }
   /// Whether a run is in flight (Sampler::isRunning).
   virtual bool isRunning() const = 0;
   /// The two response-side swaps report whether a transform they were asked
@@ -194,7 +362,17 @@ public:
     const double* x, const double* y, std::size_t numObservations,
     const double* weights, const double* offset, const double* x_test,
     std::size_t numTestObservations, const double* testOffset,
-    const DataReplacement& replacement = {}) = 0;
+    const DataReplacement& replacement) = 0;
+  /// A replacement that derives everything again, as a creation would.
+  [[nodiscard]] bool setData(const double* x, const double* y,
+                             std::size_t numObservations,
+                             const double* weights, const double* offset,
+                             const double* x_test,
+                             std::size_t numTestObservations,
+                             const double* testOffset = nullptr) {
+    return setData(x, y, numObservations, weights, offset, x_test,
+                   numTestObservations, testOffset, DataReplacement{});
+  }
   /// Derive the leaf covariate standardization again over the covariates in
   /// force at the rows now in the likelihood, at the covariates whose
   /// predictor column \p replaced marks (a byte per predictor; null marks
@@ -204,7 +382,12 @@ public:
   /// of the host's units are in. Returns a byte per leaf covariate, nonzero
   /// where it was kept (Sampler::rederiveStandardization).
   virtual std::vector<std::uint8_t> rederiveStandardization(
-    const std::uint8_t* replaced = nullptr, bool tooFewUnitsIn = false) = 0;
+    const std::uint8_t* replaced, bool tooFewUnitsIn) = 0;
+  /// The same with enough of the host's units in.
+  std::vector<std::uint8_t> rederiveStandardization(
+      const std::uint8_t* replaced = nullptr) {
+    return rederiveStandardization(replaced, false);
+  }
   /// Replace the predictors from a borrowed view of any shape - dense,
   /// mapped, CSC or mixed, either dense channel - consumed column by column:
   /// a CSC column onto a CSC-backed store column is read as its entries and
@@ -223,16 +406,31 @@ public:
   /// written.
   virtual PredictorUpdateResult setPredictor(
     const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-    SplitPlacement placement = SplitPlacement::byPosition,
-    const StandardizationUpdate& standardization = {}) = 0;
+    SplitPlacement placement,
+    const StandardizationUpdate& standardization) = 0;
   /// Overwrite store columns columns[0..numColumns) from argument columns
   /// 0..numColumns of the view, under setPredictor's preconditions. A column
   /// named twice is applied in order and, on a reject, restored exactly.
   virtual PredictorUpdateResult updatePredictor(
     const PredictorSource& newColumns, const std::size_t* columns,
     std::size_t numColumns, bool forceUpdate, bool updateCutPoints,
-    SplitPlacement placement = SplitPlacement::byPosition,
-    const StandardizationUpdate& standardization = {}) = 0;
+    SplitPlacement placement,
+    const StandardizationUpdate& standardization) = 0;
+  /// The two under the leaf standardization in force, splits staying at their
+  /// cut positions unless placement says otherwise.
+  PredictorUpdateResult setPredictor(
+      const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
+      SplitPlacement placement = SplitPlacement::byPosition) {
+    return setPredictor(newX, forceUpdate, updateCutPoints, placement,
+                        StandardizationUpdate{});
+  }
+  PredictorUpdateResult updatePredictor(
+      const PredictorSource& newColumns, const std::size_t* columns,
+      std::size_t numColumns, bool forceUpdate, bool updateCutPoints,
+      SplitPlacement placement = SplitPlacement::byPosition) {
+    return updatePredictor(newColumns, columns, numColumns, forceUpdate,
+                           updateCutPoints, placement, StandardizationUpdate{});
+  }
   /// Dense convenience spellings (the dbarts.h shape): plain column-major
   /// blocks over the store's own row count.
   PredictorUpdateResult setPredictor(
@@ -254,8 +452,14 @@ public:
   virtual void setCutPoints(
     const double* const* newCutPoints, const std::uint32_t* numCutPoints,
     const std::size_t* columns, std::size_t numColumns,
-    const double* currentPredictors,
-    SplitPlacement placement = SplitPlacement::byPosition) = 0;
+    const double* currentPredictors, SplitPlacement placement) = 0;
+  void setCutPoints(const double* const* newCutPoints,
+                    const std::uint32_t* numCutPoints,
+                    const std::size_t* columns, std::size_t numColumns,
+                    const double* currentPredictors) {
+    setCutPoints(newCutPoints, numCutPoints, columns, numColumns,
+                 currentPredictors, SplitPlacement::byPosition);
+  }
   virtual bool updatePredictorPerObservation(const double* newColumn,
                                              std::size_t column,
                                              bool* installed) = 0;
@@ -280,26 +484,39 @@ public:
   /// 1 for the BCF treatment forest).
   virtual const std::vector<FlatNode>& savedTree(
     std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex = 0) const = 0;
+    std::size_t forestIndex) const = 0;
   /// Slopes of one saved tree, parallel to savedTree's pre-order leaves;
   /// meaningful only for vector-parameter leaf models.
   virtual const std::vector<double>& savedTreeSlopes(
     std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex = 0) const = 0;
+    std::size_t forestIndex) const = 0;
   /// Flattened mask words of one saved tree; meaningful only when the store
   /// has wide categorical columns.
   virtual const std::vector<std::uint64_t>& savedTreeMasks(
     std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex = 0) const = 0;
+    std::size_t forestIndex) const = 0;
   /// slopes, when non-null, receives a vector-parameter tree's slopes
   /// (one block per leaf in pre-order); cleared for scalar leaf models.
   /// masks, when non-null, receives the wide categorical side channel.
   virtual void flattenTree(std::size_t chainNum, std::size_t treeNum,
                            std::vector<FlatNode>& nodes,
                            std::vector<std::uint32_t>& counts,
-                           std::vector<double>* slopes = nullptr,
-                           std::vector<std::uint64_t>* masks = nullptr,
-                           std::size_t forestIndex = 0) = 0;
+                           std::vector<double>* slopes,
+                           std::vector<std::uint64_t>* masks,
+                           std::size_t forestIndex) = 0;
+  /// The first forest's trees, for a sampler that has one.
+  const std::vector<FlatNode>& savedTree(std::size_t chainNum,
+                                         std::size_t slot,
+                                         std::size_t treeNum) const {
+    return savedTree(chainNum, slot, treeNum, 0);
+  }
+  void flattenTree(std::size_t chainNum, std::size_t treeNum,
+                   std::vector<FlatNode>& nodes,
+                   std::vector<std::uint32_t>& counts,
+                   std::vector<double>* slopes = nullptr,
+                   std::vector<std::uint64_t>* masks = nullptr) {
+    flattenTree(chainNum, treeNum, nodes, counts, slopes, masks, 0);
+  }
   /// Fits for new rows of a borrowed predictor view; a CSC-backed view routes
   /// its rows resident, without a dense n x p materialization. categoryOffset,
   /// when non-null, is the caller's numTestObservations x K offset for a
@@ -308,9 +525,7 @@ public:
   /// it, since these rows are the caller's.
   ///
   /// numThreads is the per-call worker count: 0 means the sampler's own, and a
-  /// resolved count below 1 is treated as 1. It is undefaulted here because a
-  /// default argument on a virtual binds from the STATIC type, and every real
-  /// call arrives through a SamplerBase reference.
+  /// resolved count below 1 is treated as 1.
   virtual void predict(const PredictorSource& source,
                        std::size_t numTestObservations,
                        const double* categoryOffset, std::size_t numThreads,
@@ -329,21 +544,14 @@ public:
   virtual void predictVariance(const PredictorSource& source,
                                std::size_t numTestObservations,
                                std::size_t numThreads, double* out) = 0;
-  /// Dense convenience spellings (the dbarts.h shape): a plain column-major
-  /// block of new rows, as setTestPredictors takes.
-  /// They take numThreads too: without it every dbarts.h-shaped call would
-  /// silently stay serial.
+  /// Dense convenience spelling (the dbarts.h shape): a plain column-major
+  /// block of new rows, as setTestPredictors takes. It takes numThreads too:
+  /// without it every dbarts.h-shaped call would silently stay serial.
   void predict(const double* x_test, std::size_t numTestObservations,
                std::size_t numThreads, double* out) {
     predict(densePredictorSource(x_test, numTestObservations,
                                  data().numPredictors),
             numTestObservations, nullptr, numThreads, out);
-  }
-  void predictVariance(const double* x_test, std::size_t numTestObservations,
-                       std::size_t numThreads, double* out) {
-    predictVariance(densePredictorSource(x_test, numTestObservations,
-                                         data().numPredictors),
-                    numTestObservations, numThreads, out);
   }
   virtual void getState(SamplerStateData& state) = 0;
   /// currentPredictors supplies raw for a cross-grid restore's re-quantization
@@ -363,12 +571,19 @@ public:
   /// other than the state records.
   virtual bool setState(const SamplerStateData& state,
                         const double* currentPredictors,
-                        bool* lengthscaleRefused = nullptr,
-                        bool* altered = nullptr,
-                        std::size_t adoptCapacity = keepStoreCapacity,
-                        bool force = true,
-                        bool* notClean = nullptr,
-                        bool* gridDiffers = nullptr) = 0;
+                        bool* lengthscaleRefused, bool* altered,
+                        std::size_t adoptCapacity, bool force, bool* notClean,
+                        bool* gridDiffers) = 0;
+  /// The same without word of a grid that differs; a call that names no more
+  /// than the state forces it onto the store at the capacity it has.
+  bool setState(const SamplerStateData& state,
+                const double* currentPredictors,
+                bool* lengthscaleRefused = nullptr, bool* altered = nullptr,
+                std::size_t adoptCapacity = keepStoreCapacity,
+                bool force = true, bool* notClean = nullptr) {
+    return setState(state, currentPredictors, lengthscaleRefused, altered,
+                    adoptCapacity, force, notClean, nullptr);
+  }
   /// The sampler's response transform, Sampler::setAnchor's: written by a
   /// host re-creating a sampler from its record, read back to keep one.
   virtual void setAnchor(double min, double max) = 0;
@@ -385,10 +600,19 @@ public:
   virtual WarmStartResult installForests(
       const SamplerStateData& donor,
       const std::vector<std::pair<std::size_t, int>>& sampleMap,
+      const double* currentPredictors, bool force, bool* altered,
+      WarmStartReport* report, const DonorLeafShape* donorLeaves,
+      const DonorRelabeling* relabeling) = 0;
+  /// The same for a donor read as it stands, forced unless told otherwise.
+  WarmStartResult installForests(
+      const SamplerStateData& donor,
+      const std::vector<std::pair<std::size_t, int>>& sampleMap,
       const double* currentPredictors, bool force = true,
       bool* altered = nullptr, WarmStartReport* report = nullptr,
-      const DonorLeafShape* donorLeaves = nullptr,
-      const DonorRelabeling* relabeling = nullptr) = 0;
+      const DonorLeafShape* donorLeaves = nullptr) {
+    return installForests(donor, sampleMap, currentPredictors, force, altered,
+                          report, donorLeaves, nullptr);
+  }
   virtual void sampleTreesFromPrior() = 0;
   virtual void sampleNodeParametersFromPrior() = 0;
   virtual void sampleVarianceForestFromPrior() = 0;
@@ -588,408 +812,6 @@ public:
   virtual std::size_t numTreesInForest(std::size_t forestIndex) const = 0;
 };
 
-template <IntegrableLeafModel L, typename ResidT = double>
-class SamplerFacade final : public SamplerBase {
-public:
-  template <typename... Args>
-  explicit SamplerFacade(Args&&... args) : impl_(std::forward<Args>(args)...) {}
-
-  SamplerShape shape() const override {
-    SamplerShape s;
-    s.numObservations = impl_.numObservations();
-    s.numPredictors = impl_.numPredictors();
-    s.numTestObservations = impl_.numTestObservations();
-    s.numChains = impl_.numChains();
-    s.numThreads = impl_.numThreads();
-    s.numTrees = impl_.numTrees();
-    s.numForests = impl_.numForests();
-    s.numLeafCovariates = impl_.numLeafCovariates();
-    s.leafCovariateColumns = impl_.leafCovariateColumns();
-    s.numReportedLocations = impl_.numReportedLocations();
-    s.numVariableCountForests = impl_.numVariableCountForests();
-    s.numAmplitudes = impl_.totalAmplitudes();
-    s.numOrdinalThresholds = impl_.numOrdinalThresholds();
-    s.drawsShape = impl_.drawsShape();
-    s.savedTreeCapacity = impl_.savedTreeCapacity();
-    s.numSavedDraws = impl_.filledSavedDraws();
-    s.responseKind = impl_.responseKind();
-    s.leafModel = Sampler<L, ResidT>::leafModel();
-    s.monotoneDirections = impl_.monotoneDirections();
-    s.monotonePrior = impl_.monotonePrior();
-    s.hasVarianceForest = impl_.hasVarianceForest();
-    s.usesFunctionLeaves = Sampler<L, ResidT>::usesFunctionLeaves();
-    s.kIsSampled = impl_.kIsSampled();
-    s.usesDart = impl_.usesDart();
-    s.supportsResponseMutation = impl_.supportsResponseMutation();
-    s.supportsForestWeights = impl_.supportsForestWeights();
-    s.supportsCountsMutation = impl_.supportsCountsMutation();
-    s.holdsTrials = impl_.holdsTrials();
-    s.testFitsAreDefined = impl_.testFitsAreDefined();
-    s.forestReportingIsDefined = impl_.forestReportingIsDefined();
-    return s;
-  }
-
-  bool run(std::size_t numBurnIn, std::size_t numSamples, Results& results,
-           const std::function<bool()>& pollInterrupt = {},
-           const SweepHook& onSweep = SweepHook(),
-           const DrawHook& onDraw = DrawHook(),
-           bool* stoppedByCallback = nullptr) override {
-    return impl_.run(numBurnIn, numSamples, results, pollInterrupt, onSweep,
-                     onDraw, stoppedByCallback);
-  }
-  bool isRunning() const override { return impl_.isRunning(); }
-  ResponseUpdateResult setOffset(const double* offset,
-                                 bool updateScale) override {
-    return impl_.setOffset(offset, updateScale);
-  }
-  ResponseUpdateResult setResponse(const double* y,
-                                   bool updateScale) override {
-    return impl_.setResponse(y, updateScale);
-  }
-  bool chainsHoldOwnOffsets() const override {
-    return impl_.chainsHoldOwnOffsets();
-  }
-  void restoreSharedOffset() override { impl_.restoreSharedOffset(); }
-  const double* offset() const override { return impl_.offset(); }
-  void setWeights(const double* weights) override {
-    impl_.setWeights(weights);
-  }
-  const double* weights() const override { return impl_.weights(); }
-  void setSurvivalStatus(const double* status) override {
-    impl_.setSurvivalStatus(status);
-  }
-  void setSigma(double sigmaOriginalScale) override {
-    impl_.setSigma(sigmaOriginalScale);
-  }
-  bool setTestData(const PredictorSource& source) override {
-    return impl_.setTestData(source);
-  }
-  void setTestOffset(const double* testOffset) override {
-    impl_.setTestOffset(testOffset);
-  }
-  bool setData(const double* x, const double* y, std::size_t numObservations,
-               const double* weights, const double* offset,
-               const double* x_test, std::size_t numTestObservations,
-               const double* testOffset,
-               const DataReplacement& replacement = {}) override {
-    return impl_.setData(x, y, numObservations, weights, offset, x_test,
-                         numTestObservations, testOffset, replacement);
-  }
-  std::vector<std::uint8_t> rederiveStandardization(
-    const std::uint8_t* replaced = nullptr,
-    bool tooFewUnitsIn = false) override {
-    return impl_.rederiveStandardization(replaced, tooFewUnitsIn);
-  }
-  // the view-taking overrides hide the base's dense convenience spellings;
-  // re-expose them so a dense caller still resolves
-  using SamplerBase::setPredictor;
-  using SamplerBase::updatePredictor;
-  PredictorUpdateResult setPredictor(
-      const PredictorSource& newX, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition,
-      const StandardizationUpdate& standardization = {}) override {
-    return impl_.setPredictor(newX, forceUpdate, updateCutPoints, placement,
-                              standardization);
-  }
-  PredictorUpdateResult updatePredictor(
-      const PredictorSource& newColumns, const std::size_t* columns,
-      std::size_t numColumns, bool forceUpdate, bool updateCutPoints,
-      SplitPlacement placement = SplitPlacement::byPosition,
-      const StandardizationUpdate& standardization = {}) override {
-    return impl_.updatePredictor(newColumns, columns, numColumns, forceUpdate,
-                                 updateCutPoints, placement, standardization);
-  }
-  void setCutPoints(
-      const double* const* newCutPoints, const std::uint32_t* numCutPoints,
-      const std::size_t* columns, std::size_t numColumns,
-      const double* currentPredictors,
-      SplitPlacement placement = SplitPlacement::byPosition) override {
-    impl_.setCutPoints(newCutPoints, numCutPoints, columns, numColumns,
-                       currentPredictors, placement);
-  }
-  bool updatePredictorPerObservation(const double* newColumn,
-                                     std::size_t column,
-                                     bool* installed) override {
-    return impl_.updatePredictorPerObservation(newColumn, column, installed);
-  }
-  std::unique_ptr<PredictorUpdateSession> beginPredictorUpdate(
-    const double* newColumn, std::size_t column) override {
-    return impl_.beginPredictorUpdate(newColumn, column);
-  }
-  void refuseLeafCovariateColumn(const double* newColumn,
-                                 std::size_t column) const override {
-    impl_.refuseLeafCovariateColumn(newColumn, column);
-  }
-  std::size_t currentSampleNum() const override {
-    return impl_.currentSampleNum();
-  }
-  std::size_t savedSlotForDraw(std::size_t drawIndex) const override {
-    return impl_.savedSlotForDraw(drawIndex);
-  }
-  const std::vector<FlatNode>& savedTree(
-    std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex) const override {
-    return impl_.savedTree(chainNum, slot, treeNum, forestIndex);
-  }
-  const std::vector<double>& savedTreeSlopes(
-    std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex) const override {
-    return impl_.savedTreeSlopes(chainNum, slot, treeNum, forestIndex);
-  }
-  const std::vector<std::uint64_t>& savedTreeMasks(
-    std::size_t chainNum, std::size_t slot, std::size_t treeNum,
-    std::size_t forestIndex) const override {
-    return impl_.savedTreeMasks(chainNum, slot, treeNum, forestIndex);
-  }
-  void flattenTree(std::size_t chainNum, std::size_t treeNum,
-                   std::vector<FlatNode>& nodes,
-                   std::vector<std::uint32_t>& counts,
-                   std::vector<double>* slopes,
-                   std::vector<std::uint64_t>* masks,
-                   std::size_t forestIndex) override {
-    impl_.flattenTree(chainNum, treeNum, nodes, counts, slopes, masks,
-                      forestIndex);
-  }
-  // as for setPredictor: the view-taking overrides hide the base's dense
-  // convenience spellings, so re-expose them
-  using SamplerBase::predict;
-  using SamplerBase::predictVariance;
-  void predict(const PredictorSource& source, std::size_t numTestObservations,
-               const double* categoryOffset, std::size_t numThreads,
-               double* out) override {
-    impl_.predict(source, numTestObservations, categoryOffset, numThreads,
-                  out);
-  }
-  void predictPerForest(const PredictorSource& source,
-                        std::size_t numTestObservations,
-                        std::size_t numThreads, double* out) override {
-    impl_.predictPerForest(source, numTestObservations, numThreads, out);
-  }
-  void predictVariance(const PredictorSource& source,
-                       std::size_t numTestObservations,
-                       std::size_t numThreads, double* out) override {
-    impl_.predictVariance(source, numTestObservations, numThreads, out);
-  }
-  void getState(SamplerStateData& state) override { impl_.getState(state); }
-  bool setState(const SamplerStateData& state,
-                const double* currentPredictors, bool* lengthscaleRefused,
-                bool* altered, std::size_t adoptCapacity, bool force,
-                bool* notClean, bool* gridDiffers) override {
-    return impl_.setState(state, currentPredictors, lengthscaleRefused,
-                          altered, adoptCapacity, force, notClean,
-                          gridDiffers);
-  }
-  void setAnchor(double min, double max) override {
-    impl_.setAnchor(min, max);
-  }
-  void getAnchor(double& min, double& max) const override {
-    impl_.getAnchor(min, max);
-  }
-  void derivedRecords(DerivedRecords& records) const override {
-    impl_.derivedRecords(records);
-  }
-  WarmStartResult installForests(
-      const SamplerStateData& donor,
-      const std::vector<std::pair<std::size_t, int>>& sampleMap,
-      const double* currentPredictors, bool force = true,
-      bool* altered = nullptr, WarmStartReport* report = nullptr,
-      const DonorLeafShape* donorLeaves = nullptr,
-      const DonorRelabeling* relabeling = nullptr) override {
-    return impl_.installForests(donor, sampleMap, currentPredictors, force,
-                                altered, report, donorLeaves, relabeling);
-  }
-  void sampleTreesFromPrior() override { impl_.sampleTreesFromPrior(); }
-  void sampleNodeParametersFromPrior() override {
-    impl_.sampleNodeParametersFromPrior();
-  }
-  void sampleVarianceForestFromPrior() override {
-    impl_.sampleVarianceForestFromPrior();
-  }
-  PriorHyperparameterDraw sampleHyperparametersFromPrior(
-      std::size_t maxForestAttempts) override {
-    return impl_.sampleHyperparametersFromPrior(maxForestAttempts);
-  }
-  void growFromRoot(std::size_t numSweeps) override {
-    impl_.growFromRoot(numSweeps);
-  }
-  void setNumThreads(std::size_t numThreads) override {
-    impl_.setNumThreads(numThreads);
-  }
-  void setNumThin(std::size_t numThin) override { impl_.setNumThin(numThin); }
-  void setVerbose(bool verbose, std::size_t printEvery) override {
-    impl_.setVerbose(verbose, printEvery);
-  }
-  void setRescaleTrees(bool rescaleTrees) override {
-    impl_.setRescaleTrees(rescaleTrees);
-  }
-  double fitScale() const override { return impl_.fitScale(); }
-  GPFallbackTally gpFallbackTally() const override {
-    return impl_.gpFallbackTally();
-  }
-  SlowCountTally slowCountTally() const override {
-    return impl_.slowCountTally();
-  }
-  KDivergenceReport kDivergence() const override {
-    return impl_.kDivergence();
-  }
-  LatentStepCounts latentStepCounts(std::size_t chainNum) const override {
-    return impl_.latentStepCounts(chainNum);
-  }
-  void setLatentMethod(LatentMethod method) override {
-    impl_.setLatentMethod(method);
-  }
-  void setLatentTestSettings(const LatentTestSettings& settings) override {
-    impl_.setLatentTestSettings(settings);
-  }
-  void setFreshLatentsAfterChange(bool fresh) override {
-    impl_.setFreshLatentsAfterChange(fresh);
-  }
-  void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) override {
-    impl_.setTreeStorage(keepTrees, numSamplesToStore);
-  }
-  void setModel(const ModelParameters& model) override {
-    impl_.setModel(model);
-  }
-  bool setForestTreePrior(std::size_t forestIndex, double base,
-                          double power) override {
-    return impl_.setForestTreePrior(forestIndex, base, power);
-  }
-  std::int32_t liveSplitOnZeroProbability(
-    const double* splitProbabilities) const override {
-    return impl_.liveSplitOnZeroProbability(splitProbabilities);
-  }
-  void setResidualPrior(const ModelParameters& model) override {
-    impl_.setResidualPrior(model);
-  }
-  bool setFittingLeafPrior(const FittingLeafPrior& prior) override {
-    return impl_.setFittingLeafPrior(prior);
-  }
-  bool setResidualDf(double residualDf) override {
-    return impl_.setResidualDf(residualDf);
-  }
-  bool setNegativeBinomialShape(double shape) override {
-    return impl_.setNegativeBinomialShape(shape);
-  }
-  bool setLeafLengthscales(const double* lengthscales, std::size_t count,
-                           bool* heldBySavedDraws) override {
-    return impl_.setLeafLengthscales(lengthscales, count, heldBySavedDraws);
-  }
-  bool setDart(const DartPrior& stated) override {
-    return impl_.setDart(stated);
-  }
-  bool setMoveSettings(const std::vector<MoveSettings>& forestSettings,
-                       const MoveSettings* varianceSettings) override {
-    return impl_.setMoveSettings(forestSettings, varianceSettings);
-  }
-  double sumOfSquaredResiduals(std::size_t chainNum) override {
-    return impl_.sumOfSquaredResiduals(chainNum);
-  }
-  void printTrees(const std::size_t* chainIndices,
-                  std::size_t numChainIndices,
-                  const std::size_t* sampleIndices,
-                  std::size_t numSampleIndices, const std::size_t* treeIndices,
-                  std::size_t numTreeIndices,
-                  std::size_t forestIndex, bool useLiveTrees) override {
-    impl_.printTrees(chainIndices, numChainIndices, sampleIndices,
-                     numSampleIndices, treeIndices, numTreeIndices,
-                     forestIndex, useLiveTrees);
-  }
-
-  ext_rng* rng() const override { return impl_.rng(); }
-  const ColumnStore& data() const override { return impl_.data(); }
-  const double* latents(std::size_t chainNum) const override {
-    return impl_.latents(chainNum);
-  }
-  double sigma(std::size_t chainNum) const override {
-    return impl_.sigma(chainNum);
-  }
-  double shapeParameter(std::size_t chainNum) const override {
-    return impl_.shape(chainNum);
-  }
-  bool setForestBasis(std::size_t forestIndex, const double* values,
-                      std::size_t numColumns) override {
-    return impl_.setForestBasis(forestIndex, values, numColumns);
-  }
-  BasisRescaleResult setForestBasisRescaled(std::size_t forestIndex,
-                                            const double* values,
-                                            std::size_t numColumns) override {
-    return impl_.setForestBasisRescaled(forestIndex, values, numColumns);
-  }
-  bool setForestWeights(std::size_t forestIndex,
-                        const double* weights) override {
-    return impl_.setForestWeights(forestIndex, weights);
-  }
-  ForestCalibration forestCalibration(
-      std::size_t chainNum, std::size_t forestIndex) const override {
-    return impl_.forestCalibration(chainNum, forestIndex);
-  }
-  bool setForestNamedSd(std::size_t forestIndex, double namedSd) override {
-    return impl_.setForestNamedSd(forestIndex, namedSd);
-  }
-  bool setForestFixedK(std::size_t forestIndex, double k) override {
-    return impl_.setForestFixedK(forestIndex, k);
-  }
-  bool setForestMapSd(std::size_t forestIndex, double sd) override {
-    return impl_.setForestMapSd(forestIndex, sd);
-  }
-  bool setForestCoefficientPrior(std::size_t forestIndex, bool held, double df,
-                                 double sd) override {
-    return impl_.setForestCoefficientPrior(forestIndex, held, df, sd);
-  }
-  bool setActiveRows(const double* active) override {
-    return impl_.setActiveRows(active);
-  }
-  ResponseUpdateResult rederiveScale() override {
-    return impl_.rederiveScale();
-  }
-  bool setCounts(const int* counts, const int* trials) override {
-    return impl_.setCounts(counts, trials);
-  }
-  bool setBinomialCounts(const double* successes,
-                         const double* trials) override {
-    return impl_.setBinomialCounts(successes, trials);
-  }
-  bool setCategoryOffset(const double* offset) override {
-    return impl_.setCategoryOffset(offset);
-  }
-  bool setCategoryTestOffset(const double* offset) override {
-    return impl_.setCategoryTestOffset(offset);
-  }
-  std::size_t totalAmplitudes() const override {
-    return impl_.totalAmplitudes();
-  }
-  std::size_t numForestAmplitudes(std::size_t forestIndex) const override {
-    return impl_.numForestAmplitudes(forestIndex);
-  }
-  bool amplitudes(std::size_t chainNum, double* out) const override {
-    return impl_.amplitudes(chainNum, out);
-  }
-  void forestTotalFits(std::size_t chainNum, std::size_t forestIndex,
-                       double* out) const override {
-    impl_.forestTotalFits(chainNum, forestIndex, out);
-  }
-  bool fitsWithoutOffset(std::size_t chainNum, double* out) override {
-    return impl_.fitsWithoutOffset(chainNum, out);
-  }
-  bool currentVarianceFits(std::size_t chainNum, bool test,
-                           double* out) override {
-    return impl_.currentVarianceFits(chainNum, test, out);
-  }
-  void forestVariableCounts(std::size_t chainNum, std::size_t forestIndex,
-                            std::uint32_t* out) const override {
-    impl_.forestVariableCounts(chainNum, forestIndex, out);
-  }
-  std::size_t numTreesInForest(std::size_t forestIndex) const override {
-    return impl_.numTreesInForest(forestIndex);
-  }
-
-  Sampler<L, ResidT>& impl() { return impl_; }
-  const Sampler<L, ResidT>& impl() const { return impl_; }
-
-private:
-  Sampler<L, ResidT> impl_;
-};
-
 /// One sequential sweep over samplers sharing an index-aligned predictor
 /// column: each observation is installed in every sampler or in none, so the
 /// fits never diverge. An observation is declined when any sampler's session
@@ -1045,264 +867,6 @@ inline bool updatePredictorPerObservationJointly(
   for (std::size_t k = 0; k < numSamplers; ++k)
     allValid &= sessions[k]->finalize();
   return allValid;
-}
-
-/// A facade over leaf model L, or null when its creation build refused a
-/// predictor cell the store cannot represent. Every factory that INGESTS
-/// values mints its facade here, so the engine's own ingestion check reaches a
-/// host through the null return the factories already use for a refusal - not
-/// through an exception, which the hosts that raise on it cannot carry across
-/// their C boundary. A factory over a pre-built store ingests nothing and
-/// constructs directly.
-template <IntegrableLeafModel L, typename ResidT = double, typename... Args>
-inline std::unique_ptr<SamplerBase> makeIngestingFacade(Args&&... args) {
-  auto sampler =
-    std::make_unique<SamplerFacade<L, ResidT>>(std::forward<Args>(args)...);
-  if (sampler->impl().ingestionRefused()) return nullptr;
-  return sampler;
-}
-
-namespace detail {
-
-/// createSampler's constant-leaf branch over the response families, reached
-/// only after its refusals and its monotone dispatch, so it reads no
-/// direction; not a factory of its own. rngs supplies one generator per
-/// chain (options.numChains of them).
-///
-/// The opt-in fp32 running residual (options.fp32Residual) mints ONE extra
-/// instantiation - the gaussian constant leaf with ResidT = float - and only
-/// on that branch; every other family/leaf keeps the fp64 engine. The R bridge
-/// validates the gaussian-constant-leaf gate before setting the flag; a
-/// non-gaussian request never reaches the float branch.
-inline std::unique_ptr<SamplerBase> createConstantLeafSampler(
-  const double* x, const double* y, std::size_t numObservations,
-  std::size_t numPredictors, const double* weights, const double* offset,
-  ResponseFamily family, double sigmaEstimate, double sigmaDf,
-  double sigmaRawScale, const SamplerOptions& options, ext_rng* const* rngs) {
-  if (options.fp32Residual &&
-      responseFacts(responseKindFor(family, options.residualDf))
-        .admitsSinglePrecision)
-    return makeIngestingFacade<ConstantGaussianLeaf, float>(
-      x, y, numObservations, numPredictors, weights, offset, family,
-      sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-  return makeIngestingFacade<ConstantGaussianLeaf>(
-    x, y, numObservations, numPredictors, weights, offset, family,
-    sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-}
-
-}  // namespace detail
-
-/// Shared designation check for the leaf-covariate dispatchers: every
-/// designated column must be in range, non-categorical, and able to serve
-/// contiguous raw values - the callers differ only in how they answer those
-/// last two questions.
-template <typename IsCategorical, typename ServesRawValues>
-inline bool leafCovariateDesignationIsValid(const SamplerOptions& options,
-                                            std::size_t numPredictors,
-                                            IsCategorical isCategorical,
-                                            ServesRawValues servesRawValues) {
-  if (options.leafCovariateColumns == nullptr) return false;
-  for (std::size_t k = 0; k < options.numLeafCovariates; ++k) {
-    std::size_t j = options.leafCovariateColumns[k];
-    if (j >= numPredictors || isCategorical(j) || !servesRawValues(j))
-      return false;
-  }
-  return true;
-}
-
-/// Whether any predictor carries a nonzero monotone direction (the constrained
-/// leaf's construction-time selector); a null spec or an all-zero vector keeps
-/// the unchanged constant-leaf path. A factory that cannot honor an active
-/// constraint refuses it rather than build a sampler without it.
-inline bool monotoneConstraintIsActive(const SamplerOptions& options,
-                                       std::size_t numPredictors) {
-  if (options.monotoneDirections == nullptr) return false;
-  for (std::size_t j = 0; j < numPredictors; ++j)
-    if (options.monotoneDirections[j] != 0) return true;
-  return false;
-}
-
-/// Whether createSampler refuses the monotone directions: a nonzero direction
-/// on a subset-splitting column, whose category codes are unordered, so that
-/// monotonicity is undefined on them (an ordered factor takes one, its level
-/// codes being ordered); or any nonzero direction beside leaf covariates, as
-/// the monotone leaf is the constant one alone.
-inline bool monotoneDirectionsAreRefused(const SamplerOptions& options,
-                                         std::size_t numPredictors) {
-  if (!monotoneConstraintIsActive(options, numPredictors)) return false;
-  if (options.numLeafCovariates != 0) return true;
-  for (std::size_t j = 0; j < numPredictors; ++j)
-    if (options.monotoneDirections[j] != 0 &&
-        options.predictors.splitsBySubset(j))
-      return true;
-  return false;
-}
-
-/// Whether a heteroscedastic variance forest is refused for this model. The
-/// forest routes through the per-observation weight channel, so it is admitted
-/// exactly where that channel is free (ResponseFacts::precisionChannelFree):
-/// gaussian, and aft, whose contained Gaussian carries a null weight pointer
-/// and whose censored latents are drawn at the row's own scale rather than a
-/// shared sigma. Refused for a non-constant mean leaf too, the monotone
-/// instantiation included, and for a residual df stated for a kind that has
-/// none, which would otherwise be dropped without a word. Every sampler factory
-/// that can build one asks here, so the two cannot drift. False off a variance
-/// forest, which short-circuits the monotone scan.
-inline bool varianceForestIsRefused(const SamplerOptions& options,
-                                    ResponseFamily family,
-                                    std::size_t numPredictors) {
-  if (options.numVarianceTrees == 0) return false;
-  const ResponseFacts& facts =
-    responseFacts(responseKindFor(family, options.residualDf));
-  return !facts.precisionChannelFree ||
-         (std::isfinite(options.residualDf) && !facts.carriesResidualDf) ||
-         options.numLeafCovariates != 0 ||
-         monotoneConstraintIsActive(options, numPredictors);
-}
-
-/// Trials are a binomial response's, refused under a kind that takes none.
-inline bool trialsAreRefused(const SamplerOptions& options,
-                             ResponseFamily family) {
-  return options.trials != nullptr &&
-         !responseFacts(responseKindFor(family, options.residualDf))
-            .takesTrials;
-}
-
-/// Dispatch on the leaf model: designated leaf covariates select the
-/// linear-leaf instantiation - or the GP one under options.gpLeaves - an
-/// active monotone constraint the monotone constant leaf, and anything else
-/// the constant leaf. Returns null on an invalid designation - a column out of
-/// range, or a subset-splitting column (its category codes are unordered;
-/// interact through splits instead) - which the host turns into its own
-/// error. An ordered factor is admissible, entering as its standardized level
-/// codes, i.e. as equally-spaced interval data. Null also on refused monotone
-/// directions (monotoneDirectionsAreRefused), a refused variance forest or
-/// trials, and a refused ingestion: a factor cell the store cannot represent
-/// (see makeIngestingFacade).
-inline std::unique_ptr<SamplerBase> createSampler(
-  const double* x, const double* y, std::size_t numObservations,
-  std::size_t numPredictors, const double* weights, const double* offset,
-  ResponseFamily family, double sigmaEstimate, double sigmaDf,
-  double sigmaRawScale, const SamplerOptions& options, ext_rng* const* rngs) {
-  // refused before any Chain is built
-  if (varianceForestIsRefused(options, family, numPredictors) ||
-      trialsAreRefused(options, family) ||
-      monotoneDirectionsAreRefused(options, numPredictors))
-    return nullptr;
-  if (monotoneConstraintIsActive(options, numPredictors))
-    return makeIngestingFacade<MonotoneConstantGaussianLeaf>(
-      x, y, numObservations, numPredictors, weights, offset, family,
-      sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-  if (options.numLeafCovariates == 0)
-    return detail::createConstantLeafSampler(
-      x, y, numObservations, numPredictors, weights, offset, family,
-      sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-
-  // CSC-backed columns hold no contiguous raw values for a leaf model: a
-  // design whose every column is CSC-backed is refused outright, a mixed one
-  // per designated column
-  if (predictorSourceIsAllCsc(options.predictors, numPredictors))
-    return nullptr;
-  if (!leafCovariateDesignationIsValid(
-        options, numPredictors,
-        [&](std::size_t j) { return options.predictors.splitsBySubset(j); },
-        [&](std::size_t j) { return options.predictors.sourceOf(j) >= 0; }))
-    return nullptr;
-  if (options.gpLeaves)
-    return makeIngestingFacade<GPGaussianLeaf>(
-      x, y, numObservations, numPredictors, weights, offset, family,
-      sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-  return makeIngestingFacade<LinearGaussianLeaf>(
-    x, y, numObservations, numPredictors, weights, offset, family,
-    sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-}
-
-/// As createSampler, but over a pre-built store - typically a row-subset
-/// view (ColumnStore::buildFromParent) sharing a parent's cut grid.
-/// y/weights/offset match the store's observations and stay alive for the
-/// sampler's lifetime; the raw-x mutation surface must not be called on the
-/// result when the store holds no raw values. Designated leaf covariates
-/// select the linear-leaf instantiation exactly as createSampler does, with
-/// one extra requirement: the store must serve raw values for every
-/// designated column (a view gathers them when built with the designation).
-/// Returns null on an invalid designation, on a refused variance forest or
-/// trials, and on any active monotone constraint, which no instantiation here
-/// honors.
-inline std::unique_ptr<SamplerBase> createSamplerOverStore(
-  ColumnStore&& store, const double* y, const double* weights,
-  const double* offset, ResponseFamily family, double sigmaEstimate,
-  double sigmaDf, double sigmaRawScale, const SamplerOptions& options,
-  ext_rng* const* rngs) {
-  // as createSampler: the same refusal, so a view cannot build a composition
-  // the full-data factory declines
-  if (varianceForestIsRefused(options, family, store.numPredictors) ||
-      trialsAreRefused(options, family) ||
-      monotoneConstraintIsActive(options, store.numPredictors))
-    return nullptr;
-  if (options.numLeafCovariates == 0)
-    return std::make_unique<SamplerFacade<ConstantGaussianLeaf>>(
-      std::move(store), y, weights, offset, family, sigmaEstimate, sigmaDf,
-      sigmaRawScale, options, rngs);
-
-  if (!leafCovariateDesignationIsValid(
-        options, store.numPredictors,
-        [&](std::size_t j) { return store.splitsBySubset(j); },
-        [&](std::size_t j) { return store.rawColumn(j) != nullptr; }))
-    return nullptr;
-  if (options.gpLeaves)
-    return std::make_unique<SamplerFacade<GPGaussianLeaf>>(
-      std::move(store), y, weights, offset, family, sigmaEstimate, sigmaDf,
-      sigmaRawScale, options, rngs);
-  return std::make_unique<SamplerFacade<LinearGaussianLeaf>>(
-    std::move(store), y, weights, offset, family, sigmaEstimate, sigmaDf,
-    sigmaRawScale, options, rngs);
-}
-
-/// A K-forest combining sampler, bcf's two-forest shape
-/// being its K = 2 instance: constant-leaf only, so the single instantiation -
-/// the family rides the spec and selects a runtime response model, exactly as
-/// it does on the single-forest path. rngs supplies one generator per chain.
-/// Returns null on any active monotone constraint, which the instantiation
-/// does not honor, and on a kind of response the coupling does not take
-/// (ResponseFacts::admittedByAmplitudeCoupling).
-inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
-  const double* x, const double* y, std::size_t numObservations,
-  std::size_t numPredictors, const double* weights, const double* offset,
-  double sigmaEstimate, double sigmaDf, double sigmaRawScale,
-  const SamplerOptions& options, const AmplitudeSpec& spec,
-  ext_rng* const* rngs) {
-  // only the single-forest chain builds a variance forest and only
-  // createSampler a monotone leaf, so accepting either at these two factories
-  // would drop it silently
-  if (options.numVarianceTrees > 0 ||
-      monotoneConstraintIsActive(options, numPredictors))
-    return nullptr;
-  // the doors: Student-t errors need their df block, ordinal its threshold
-  // block and nbinom its shape block shown to interleave with the amplitude
-  // block, and aft, which draws sigma, its censoring status threaded here. Each
-  // is refused rather than built as a gaussian response
-  if (!responseFacts(responseKindFor(spec.family, options.residualDf))
-         .admittedByAmplitudeCoupling)
-    return nullptr;
-  if (trialsAreRefused(options, spec.family)) return nullptr;
-  return makeIngestingFacade<ConstantGaussianLeaf>(
-    x, y, numObservations, numPredictors, weights, offset, sigmaEstimate,
-    sigmaDf, sigmaRawScale, options, spec, rngs);
-}
-
-/// A K-forest multinomial (softmax) sampler: constant-leaf only, so the
-/// single instantiation. rngs supplies one generator per chain. Returns null
-/// on any active monotone constraint, as createAmplitudeSampler does.
-inline std::unique_ptr<SamplerBase> createMultinomialSampler(
-  const double* x, std::size_t numObservations, std::size_t numPredictors,
-  const SamplerOptions& options, const MultinomialSpec& spec,
-  ext_rng* const* rngs) {
-  // as createAmplitudeSampler; its counts ride the spec, never trials
-  if (options.numVarianceTrees > 0 || options.trials != nullptr ||
-      monotoneConstraintIsActive(options, numPredictors))
-    return nullptr;
-  return makeIngestingFacade<ConstantGaussianLeaf>(
-    x, numObservations, numPredictors, options, spec, rngs);
 }
 
 }  // namespace bartcore

@@ -2885,7 +2885,7 @@ static void testModelParameterInstalls() {
   auto created = constant(held9, ResponseFamily::nbinom, counts.data(), 200u);
   check(!installed->setNegativeBinomialShape(4.5) &&
           !installed->setNegativeBinomialShape(2.0e6) &&
-          installed->shape(0) == 4.0,
+          installed->shapeParameter(0) == 4.0,
         "setNegativeBinomialShape: a shape not whole or past maximumCount is "
         "refused, writing nothing");
   check(installed->setNegativeBinomialShape(9.0),
@@ -2900,7 +2900,7 @@ static void testModelParameterInstalls() {
       kept = kept && omega[i] == 0.25 * (counts[i] + 4.0) &&
              working[i] == 0.5 * (counts[i] - 9.0) / omega[i] - anchor;
     }
-    check(installed->shape(c) == 9.0 && kept,
+    check(installed->shapeParameter(c) == 9.0 && kept,
           "setNegativeBinomialShape: every chain keeps omega and rebuilds its "
           "working response under the new shape");
   }
@@ -2920,7 +2920,7 @@ static void testModelParameterInstalls() {
         "setNegativeBinomialShape: an estimated shape is taken");
   for (size_t c = 0; c < 2; ++c)
     check(TestPeer::response(installed->chain(c)).drawsShape() &&
-            installed->shape(c) == 9.0,
+            installed->shapeParameter(c) == 9.0,
           "setNegativeBinomialShape: held to drawn starts at the shape in "
           "force, every chain");
 
@@ -4728,7 +4728,8 @@ static void testVarianceSavedTreeState() {
   auto donor = makeSampler(3131, numVarianceTrees);
   donor->run(60, numSamples, results);
   std::vector<double> before(nTest * numSamples);
-  donor->predictVariance(xTest.data(), nTest, 1, before.data());
+  donor->predictVariance(
+    densePredictorSource(xTest.data(), nTest, p), nTest, 1, before.data());
   bool positive = true;
   for (double v : before) positive = positive && v > 0.0;
   check(positive, "variance saved state: the donor's replay is positive");
@@ -4742,13 +4743,15 @@ static void testVarianceSavedTreeState() {
   auto dest = makeSampler(6262, numVarianceTrees);
   dest->run(60, numSamples, results);
   std::vector<double> own(nTest * numSamples);
-  dest->predictVariance(xTest.data(), nTest, 1, own.data());
+  dest->predictVariance(
+    densePredictorSource(xTest.data(), nTest, p), nTest, 1, own.data());
   check(own != before,
         "variance saved state: the destination's own surface differs first");
   check(dest->setState(state, nullptr),
         "variance saved state: a heteroscedastic state installs");
   std::vector<double> after(nTest * numSamples);
-  dest->predictVariance(xTest.data(), nTest, 1, after.data());
+  dest->predictVariance(
+    densePredictorSource(xTest.data(), nTest, p), nTest, 1, after.data());
   check(after == before,
         "variance saved state: the restored slots replay bitwise");
   checkStructuralRoundTrip(state, *dest,
@@ -4781,7 +4784,8 @@ static void testVarianceSavedTreeState() {
         "variance saved state: an empty block under a live capacity is "
         "refused");
   std::vector<double> unchanged(nTest * numSamples);
-  dest->predictVariance(xTest.data(), nTest, 1, unchanged.data());
+  dest->predictVariance(
+    densePredictorSource(xTest.data(), nTest, p), nTest, 1, unchanged.data());
   check(unchanged == after,
         "variance saved state: a refused install changes nothing");
 
@@ -6786,7 +6790,8 @@ static void testStateStoreSizes() {
   auto keptVariance = [&](auto& sampler) {
     std::vector<double> out(nTest * sampler.filledSavedDraws());
     if (!out.empty())
-      sampler.predictVariance(xTest.data(), nTest, 1, out.data());
+      sampler.predictVariance(
+        densePredictorSource(xTest.data(), nTest, p), nTest, 1, out.data());
     return out;
   };
   // the last `count` draws of one chain's slab
@@ -7040,7 +7045,9 @@ static void testStateStoreSizes() {
     auto keptWide = [&](auto& sampler, bool variance) {
       std::vector<double> out(nTest * sampler.filledSavedDraws());
       if (variance)
-        sampler.predictVariance(xTestWide.data(), nTest, 1, out.data());
+        sampler.predictVariance(
+          densePredictorSource(xTestWide.data(), nTest, p), nTest, 1,
+          out.data());
       else
         sampler.predict(xTestWide.data(), nTest, 1, out.data());
       return out;

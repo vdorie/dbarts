@@ -331,7 +331,7 @@ rest.
    the arm that does it not being entered. Under per-chain responses
    ([5. Recommendation](../design/per-chain-responses.md#5-recommendation)) the pooled answer is that
    design's to state. [`SamplerBase`](../../src/bartcore/facade.hpp)'s two virtuals return the status and
-   [`SamplerFacade`](../../src/bartcore/facade.hpp) forwards it.
+   retired: [`SamplerFacade`](../../src/bartcore/facade.hpp) forwards it.
 3. Bridge. `bartcore_setResponse` and `bartcore_setOffset` return a length-one logical, "warn now": TRUE
    when the engine returned `scaleKept` and the holder's new `scaleKeptWarned` was clear, which the call
    then sets; FALSE otherwise. So the R methods return nothing new, and tinytest sees a later keep only
@@ -472,7 +472,7 @@ rest.
    draws of constant leaves (gp leaves holding saved draws refuse the call), and with a named sd, which
    the keep leaves where it was; rows in at two values: `accepted` and the rows-in transform; every row
    in at a constant response: dec-B386's window and `accepted`; the facade forwards the status
-   ([`SpySampler`](../../tests/cpp/test_facade.cpp) takes the new return type). The C API test as item 8.
+   (`SpySampler` (test_facade.cpp, since deleted) takes the new return type). The C API test as item 8.
 5. R, the rows and the warnings. One function in [spec.R](../../R/spec.R) answers rule 4 for a data
    object and a mask and raises the creation warning, for the families that take something from the
    response (gaussian with any residual distribution, nbinom) and no other. Its callers:

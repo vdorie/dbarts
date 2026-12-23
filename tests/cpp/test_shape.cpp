@@ -1,7 +1,6 @@
-// SamplerShape oracle: the type-erased shape must agree with the typed impl
-// on every field, over every construction path a concrete facade type can be
-// held by. A swapped or forgotten fill line shows up here rather than as a
-// mis-sized buffer in the bridge.
+// SamplerShape oracle: the shape must agree with the sampler's own accessor on
+// every field, over every construction path. A swapped or forgotten fill line
+// shows up here rather than as a mis-sized buffer in the bridge.
 
 #include "common.hpp"
 
@@ -14,17 +13,15 @@ void checkField(bool matches, const char* path, const char* field) {
   check(matches, what);
 }
 
-/// The oracle. Every SamplerShape field has a Sampler<L> counterpart of the
-/// same name, so the comparison is one macro per field; a new field that
-/// forgets its typed accessor fails to compile here.
+/// The oracle. Every SamplerShape field but two has an accessor of its own name
+/// on Sampler, so the comparison is one macro per field.
 #define CHECK_SHAPE_FIELD(field) \
-  checkField(shape.field == impl.field(), path, #field)
+  checkField(shape.field == sampler.field(), path, #field)
 
 template <typename L, typename ResidT>
-void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
-                           const char* path) {
-  SamplerShape shape = facade.shape();
-  const Sampler<L, ResidT>& impl(facade.impl());
+void checkShapeMatchesAccessors(const Sampler<L, ResidT>& sampler,
+                                const char* path) {
+  SamplerShape shape = sampler.shape();
 
   CHECK_SHAPE_FIELD(numObservations);
   CHECK_SHAPE_FIELD(numPredictors);
@@ -37,10 +34,17 @@ void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
   CHECK_SHAPE_FIELD(leafCovariateColumns);
   CHECK_SHAPE_FIELD(numReportedLocations);
   CHECK_SHAPE_FIELD(numVariableCountForests);
+  checkField(shape.numAmplitudes == sampler.totalAmplitudes(), path,
+             "numAmplitudes");
   CHECK_SHAPE_FIELD(numOrdinalThresholds);
+  CHECK_SHAPE_FIELD(drawsShape);
   CHECK_SHAPE_FIELD(savedTreeCapacity);
+  checkField(shape.numSavedDraws == sampler.filledSavedDraws(), path,
+             "numSavedDraws");
   CHECK_SHAPE_FIELD(responseKind);
   CHECK_SHAPE_FIELD(leafModel);
+  CHECK_SHAPE_FIELD(monotoneDirections);
+  CHECK_SHAPE_FIELD(monotonePrior);
   CHECK_SHAPE_FIELD(hasVarianceForest);
   CHECK_SHAPE_FIELD(usesFunctionLeaves);
   CHECK_SHAPE_FIELD(kIsSampled);
@@ -50,6 +54,7 @@ void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
   CHECK_SHAPE_FIELD(supportsCountsMutation);
   CHECK_SHAPE_FIELD(holdsTrials);
   CHECK_SHAPE_FIELD(testFitsAreDefined);
+  CHECK_SHAPE_FIELD(forestReportingIsDefined);
 }
 
 #undef CHECK_SHAPE_FIELD
@@ -73,8 +78,8 @@ struct ShapeFixture {
 /// A short run before the read, so the state-dependent fields
 /// (savedTreeCapacity in particular) are exercised past their initial values.
 template <typename L>
-void runBriefly(SamplerFacade<L>& facade, size_t numTestObservations) {
-  SamplerShape shape = facade.shape();
+void runBriefly(Sampler<L>& sampler, size_t numTestObservations) {
+  SamplerShape shape = sampler.shape();
   const size_t numSamples = 4;
   size_t slab = shape.numReportedLocations * shape.numChains * numSamples;
   std::vector<double> trainingFits(shape.numObservations * slab);
@@ -92,7 +97,7 @@ void runBriefly(SamplerFacade<L>& facade, size_t numTestObservations) {
   results.variableCounts = variableCounts.data();
   results.numReportedLocations = shape.numReportedLocations;
   results.numVariableCountForests = shape.numVariableCountForests;
-  facade.run(5, numSamples, results);
+  sampler.run(5, numSamples, results);
 }
 
 // The plain constant-leaf gaussian sampler, in the configuration that moves
@@ -114,13 +119,13 @@ void testConstantGaussian(ShapeFixture& fixture) {
   options.useDart = true;
   options.updateK = true;
 
-  SamplerFacade<ConstantGaussianLeaf> facade(
+  Sampler<ConstantGaussianLeaf> sampler(
     fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
     nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542,
     options, rngs);
-  facade.setTestPredictors(fixture.xTest.data(), numTest);
+  sampler.setTestPredictors(fixture.xTest.data(), numTest);
 
-  SamplerShape shape = facade.shape();
+  SamplerShape shape = sampler.shape();
   check(shape.numForests == 1, "shape: constant gaussian is single-forest");
   check(shape.numReportedLocations == 1,
         "shape: constant gaussian reports one location");
@@ -135,15 +140,15 @@ void testConstantGaussian(ShapeFixture& fixture) {
   check(!shape.usesFunctionLeaves, "shape: constant leaf is not function-valued");
   check(shape.leafModel == LeafModelKind::constant,
         "shape: constant leaf tag");
-  checkShapeMatchesImpl(facade, "constant gaussian, before run");
+  checkShapeMatchesAccessors(sampler, "constant gaussian, before run");
 
-  runBriefly(facade, numTest);
-  check(facade.shape().savedTreeCapacity == 4,
+  runBriefly(sampler, numTest);
+  check(sampler.shape().savedTreeCapacity == 4,
         "shape: saved-tree capacity after a run");
-  checkShapeMatchesImpl(facade, "constant gaussian, after run");
+  checkShapeMatchesAccessors(sampler, "constant gaussian, after run");
 
   for (size_t c = 0; c < numChains; ++c) ext_rng_destroy(rngs[c]);
-  printf("ok: shape matches the typed impl, constant gaussian\n");
+  printf("ok: shape matches the accessors, constant gaussian\n");
 }
 
 // Vector- and function-parameter leaves, which are the only paths where the
@@ -159,11 +164,11 @@ void testLeafCovariateSamplers(ShapeFixture& fixture) {
   {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 8110);
-    SamplerFacade<LinearGaussianLeaf> facade(
+    Sampler<LinearGaussianLeaf> sampler(
       fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
       nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
       0.37804942330213542, options, &rng);
-    SamplerShape shape = facade.shape();
+    SamplerShape shape = sampler.shape();
     check(shape.numLeafCovariates == 2, "shape: linear leaf covariate count");
     check(shape.leafCovariateColumns != nullptr &&
             shape.leafCovariateColumns[0] == 2 &&
@@ -175,7 +180,7 @@ void testLeafCovariateSamplers(ShapeFixture& fixture) {
     // usesFunctionLeaves cannot stand in for it, since it splits the four
     // leaf models one against three
     check(shape.leafModel == LeafModelKind::linear, "shape: linear leaf tag");
-    checkShapeMatchesImpl(facade, "linear leaf");
+    checkShapeMatchesAccessors(sampler, "linear leaf");
     ext_rng_destroy(rng);
   }
 
@@ -184,17 +189,17 @@ void testLeafCovariateSamplers(ShapeFixture& fixture) {
     ext_rng_setSeed(rng, 8111);
     SamplerOptions gpOptions = options;
     gpOptions.gpLeaves = true;
-    SamplerFacade<GPGaussianLeaf> facade(
+    Sampler<GPGaussianLeaf> sampler(
       fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
       nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
       0.37804942330213542, gpOptions, &rng);
-    check(facade.shape().usesFunctionLeaves,
+    check(sampler.shape().usesFunctionLeaves,
           "shape: gp leaf is function-valued");
-    check(facade.shape().leafModel == LeafModelKind::gp, "shape: gp leaf tag");
-    checkShapeMatchesImpl(facade, "gp leaf");
+    check(sampler.shape().leafModel == LeafModelKind::gp, "shape: gp leaf tag");
+    checkShapeMatchesAccessors(sampler, "gp leaf");
     ext_rng_destroy(rng);
   }
-  printf("ok: shape matches the typed impl, linear and gp leaves\n");
+  printf("ok: shape matches the accessors, linear and gp leaves\n");
 }
 
 // The response families that move a shape field of their own: ordinal carries
@@ -211,14 +216,14 @@ void testResponseSurfaces(ShapeFixture& fixture) {
     SamplerOptions options;
     options.numTrees = 8;
     options.numCategories = K;
-    SamplerFacade<ConstantGaussianLeaf> facade(
+    Sampler<ConstantGaussianLeaf> sampler(
       fixture.x.data(), yOrdinal.data(), ShapeFixture::n, ShapeFixture::p,
       nullptr, nullptr, ResponseFamily::ordinal, 1.0, 3.0,
       0.37804942330213542, options, &rng);
-    SamplerShape shape = facade.shape();
+    SamplerShape shape = sampler.shape();
     check(shape.numOrdinalThresholds == K - 1, "shape: ordinal cutpoint count");
     check(shape.responseKind == ResponseKind::ordinal, "shape: ordinal kind");
-    checkShapeMatchesImpl(facade, "ordinal");
+    checkShapeMatchesAccessors(sampler, "ordinal");
     ext_rng_destroy(rng);
   }
 
@@ -228,16 +233,58 @@ void testResponseSurfaces(ShapeFixture& fixture) {
     SamplerOptions options;
     options.numTrees = 8;
     options.numVarianceTrees = 5;
-    SamplerFacade<ConstantGaussianLeaf> facade(
+    Sampler<ConstantGaussianLeaf> sampler(
       fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
       nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
       0.37804942330213542, options, &rng);
-    check(facade.shape().hasVarianceForest,
+    check(sampler.shape().hasVarianceForest,
           "shape: heteroscedastic variance forest");
-    checkShapeMatchesImpl(facade, "heteroscedastic");
+    checkShapeMatchesAccessors(sampler, "heteroscedastic");
     ext_rng_destroy(rng);
   }
-  printf("ok: shape matches the typed impl, ordinal and heteroscedastic\n");
+
+  {
+    std::vector<double> counts(ShapeFixture::n);
+    for (size_t i = 0; i < ShapeFixture::n; ++i)
+      counts[i] = static_cast<double>(i % 5);
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 8122);
+    SamplerOptions options;
+    options.numTrees = 8;
+    options.shape = 0.0;  // drawn
+    Sampler<ConstantGaussianLeaf> sampler(
+      fixture.x.data(), counts.data(), ShapeFixture::n, ShapeFixture::p,
+      nullptr, nullptr, ResponseFamily::nbinom, 1.0, 3.0,
+      0.37804942330213542, options, &rng);
+    check(sampler.shape().drawsShape,
+          "shape: a negative binomial's r is drawn");
+    checkShapeMatchesAccessors(sampler, "negative binomial");
+    ext_rng_destroy(rng);
+  }
+
+  {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 8123);
+    const std::int8_t directions[ShapeFixture::p] = {1, 0, 0, -1};
+    SamplerOptions options;
+    options.numTrees = 8;
+    options.monotoneDirections = directions;
+    options.monotonePrior = 1;  // joint, off the default
+    Sampler<MonotoneConstantGaussianLeaf> sampler(
+      fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
+      nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
+      0.37804942330213542, options, &rng);
+    SamplerShape shape = sampler.shape();
+    check(shape.monotoneDirections != nullptr &&
+            std::equal(directions, directions + ShapeFixture::p,
+                       shape.monotoneDirections) &&
+            shape.monotonePrior == 1,
+          "shape: a monotone leaf's directions and prior");
+    checkShapeMatchesAccessors(sampler, "monotone leaf");
+    ext_rng_destroy(rng);
+  }
+  printf("ok: shape matches the accessors, ordinal, heteroscedastic, negative "
+         "binomial and monotone\n");
 }
 
 // BCF: two forests, and the one path whose recorded test fits are undefined.
@@ -251,11 +298,11 @@ void testBCF(ShapeFixture& fixture) {
   spec.tau.numTrees = 5;
   spec.z = fixture.z.data();
 
-  SamplerFacade<ConstantGaussianLeaf> facade(
+  Sampler<ConstantGaussianLeaf> sampler(
     fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
     nullptr, nullptr, 1.0, 3.0, 0.37804942330213542, options, spec, &rng);
 
-  SamplerShape shape = facade.shape();
+  SamplerShape shape = sampler.shape();
   check(shape.numForests == 2, "shape: bcf carries two forests");
   check(!shape.testFitsAreDefined, "shape: bcf test fits are undefined");
   // The condition the R bridge's and the flat C API's shared test-surface
@@ -278,13 +325,13 @@ void testBCF(ShapeFixture& fixture) {
   // forests and a gaussian response, so it must NOT answer the counts channel
   check(!shape.supportsCountsMutation,
         "shape: bcf owns no count response despite two forests");
-  checkShapeMatchesImpl(facade, "bcf, before run");
+  checkShapeMatchesAccessors(sampler, "bcf, before run");
 
-  runBriefly(facade, 0);
-  checkShapeMatchesImpl(facade, "bcf, after run");
+  runBriefly(sampler, 0);
+  checkShapeMatchesAccessors(sampler, "bcf, after run");
 
   ext_rng_destroy(rng);
-  printf("ok: shape matches the typed impl, bcf\n");
+  printf("ok: shape matches the accessors, bcf\n");
 }
 
 // The LEGACY varcount contract on a multi-forest sampler (FB19 legs (i) and
@@ -306,7 +353,7 @@ void testBCFLegacyVarcount(ShapeFixture& fixture) {
   spec.tau.numTrees = 5;
   spec.z = fixture.z.data();
 
-  SamplerFacade<ConstantGaussianLeaf> facade(
+  Sampler<ConstantGaussianLeaf> sampler(
     fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
     nullptr, nullptr, 1.0, 3.0, 0.37804942330213542, options, spec, &rng);
 
@@ -319,13 +366,13 @@ void testBCFLegacyVarcount(ShapeFixture& fixture) {
   results.sigma = sigma.data();
   results.variableCounts = variableCounts.data();
   // numVariableCountForests deliberately left at its default 1
-  facade.run(5, numSamples, results);
+  sampler.run(5, numSamples, results);
 
   // leg (i): the bytes are the prognostic forest's. storeSample is a sweep's
   // final act, so the trees are unchanged since it wrote the last sample's
   // slab and the live read is the oracle for it.
   std::vector<std::uint32_t> liveCounts(p);
-  facade.forestVariableCounts(0, 0, liveCounts.data());
+  sampler.forestVariableCounts(0, 0, liveCounts.data());
   bool prognostic = true;
   for (size_t j = 0; j < p; ++j)
     prognostic &= variableCounts[(numSamples - 1) * p + j] == liveCounts[j];
@@ -334,7 +381,7 @@ void testBCFLegacyVarcount(ShapeFixture& fixture) {
         "varcount");
   // and it is NOT the treatment forest's, so the assertion above could fail
   std::vector<std::uint32_t> treatmentCounts(p);
-  facade.forestVariableCounts(0, 1, treatmentCounts.data());
+  sampler.forestVariableCounts(0, 1, treatmentCounts.data());
   check(liveCounts != treatmentCounts,
         "shape: the two forests' varcounts differ, so the slab identifies one");
 
@@ -349,7 +396,7 @@ void testBCFLegacyVarcount(ShapeFixture& fixture) {
   AmplitudeSpec oneForest;
   oneForest.forests.resize(1);
   oneForest.forests[0].forest.numTrees = 10;
-  SamplerFacade<ConstantGaussianLeaf> single(
+  Sampler<ConstantGaussianLeaf> single(
     fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
     nullptr, nullptr, 1.0, 3.0, 0.37804942330213542, options, oneForest,
     &rngOne);
@@ -383,11 +430,11 @@ void testMultinomial(ShapeFixture& fixture) {
   spec.trials = trials.data();
   spec.forest.numTrees = 10;
 
-  SamplerFacade<ConstantGaussianLeaf> facade(fixture.x.data(), ShapeFixture::n,
+  Sampler<ConstantGaussianLeaf> sampler(fixture.x.data(), ShapeFixture::n,
                                              ShapeFixture::p, options, spec,
                                              &rng);
 
-  SamplerShape shape = facade.shape();
+  SamplerShape shape = sampler.shape();
   check(shape.numForests == K, "shape: multinomial carries K forests");
   check(shape.numReportedLocations == K,
         "shape: multinomial reports K locations");
@@ -413,13 +460,13 @@ void testMultinomial(ShapeFixture& fixture) {
         "shape: multinomial's counts channel is not the response conduit");
   check(shape.numReportedLocations == K,
         "shape: the counts channel reads K off numReportedLocations");
-  checkShapeMatchesImpl(facade, "multinomial, before run");
+  checkShapeMatchesAccessors(sampler, "multinomial, before run");
 
-  runBriefly(facade, 0);
-  checkShapeMatchesImpl(facade, "multinomial, after run");
+  runBriefly(sampler, 0);
+  checkShapeMatchesAccessors(sampler, "multinomial, after run");
 
   ext_rng_destroy(rng);
-  printf("ok: shape matches the typed impl, multinomial\n");
+  printf("ok: shape matches the accessors, multinomial\n");
 }
 
 }  // namespace

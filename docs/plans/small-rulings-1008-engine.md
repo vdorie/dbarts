@@ -102,7 +102,7 @@ retired: [`maxFunctionLeafCovariates`](../../src/bartcore/tree.hpp) go.
 - [`addFlatFunctionPredictionsBelow`](../../src/bartcore/tree.hpp) takes its `uStar` scratch from the
   caller. The outer overload sizes one vector of q per call. `Chain::addFlatPredictions` calls the
   templated form directly, with a `uStar` vector added to [`PredictScratch`](../../src/bartcore/chain.hpp).
-- [`leafCovariateDesignationIsValid`](../../src/bartcore/facade.hpp) drops the count test; the other
+- [`leafCovariateDesignationIsValid`](../../src/bartcore/factory.hpp) drops the count test; the other
   designation rules stay.
 - [`resolveLeafCovariates`](../../R/model.R) drops "at most 8 leaf covariates are supported".
 

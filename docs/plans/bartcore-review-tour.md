@@ -449,8 +449,7 @@ the sampler unchanged and the run conditioned on what it held before.
 
 Open `src/bartcore/facade.hpp`, `sampler.hpp` and `chain.hpp`:
 [`SamplerBase`](../../src/bartcore/facade.hpp) and its pure virtuals,
-[`SamplerFacade`](../../src/bartcore/facade.hpp),
-[`createSampler`](../../src/bartcore/facade.hpp) and its siblings;
+[`createSampler`](../../src/bartcore/factory.hpp) and its siblings;
 [`Sampler`](../../src/bartcore/sampler.hpp),
 [`predictColumns`](../../src/bartcore/sampler.hpp) fanning out through
 [`fanOutPredictSlabs`](../../src/bartcore/sampler.hpp);
@@ -518,8 +517,9 @@ guards [`refusedAmplitudeKindReason`](../../src/sampler_build.cpp),
 [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp),
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) and
 [`refuseNonBinaryMask`](../../src/R_interface_bartcore.cpp).
-`tests/cpp/test_facade.cpp` is the facade's conformance test, one check per
-`SamplerBase` virtual driven through the base.
+[`testReadsAnswerForTheNamed`](../../tests/cpp/test_sampler.cpp) and
+[`testInstallsReachBothChains`](../../tests/cpp/test_sampler.cpp) hold the chain,
+forest and slot arguments of the reads and the installs.
 
 Judge: the comment on `refusePinnedSigmaChange`, the clearest statement in
 the source of why a guard keys on the family rather than an internal flag.

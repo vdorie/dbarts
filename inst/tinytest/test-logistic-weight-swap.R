@@ -217,6 +217,34 @@ expect_identical(
   logisticSamplerWeightSwap(w2)$run(0L, 2L)$train
 )
 
+# a binomial sampler's rows hold several trials, and its weights multiply them:
+# replacement data with other weights draw bitwise as a sampler created with
+# them, and data without weights as one created with none
+trials <- as.double(1L + seq_len(n) %% 4L)
+successes <- pmin(trials, 2 * y)
+counts <- cbind(successes, trials - successes)
+binomialSamplerWeightSwap <- function(weights) {
+  dbarts(
+    x,
+    counts,
+    weights = weights,
+    family = "binomial",
+    control = logisticControl(),
+    n.trees = 20L
+  )
+}
+binomialTrain <- lapply(list(NULL, w2, w2 + 0.5), function(weights) {
+  binomialSamplerWeightSwap(weights)$run(0L, 2L)$train
+})
+expect_false(identical(binomialTrain[[1L]], binomialTrain[[2L]]))
+expect_false(identical(binomialTrain[[2L]], binomialTrain[[3L]]))
+handed <- binomialSamplerWeightSwap(w2)
+handed$setData(dbartsData(x, counts = counts, weights = w2 + 0.5))
+expect_identical(handed$run(0L, 2L)$train, binomialTrain[[3L]])
+handed <- binomialSamplerWeightSwap(w2)
+handed$setData(dbartsData(x, counts = counts))
+expect_identical(handed$run(0L, 2L)$train, binomialTrain[[1L]])
+
 # --- the families that decline by identification ---------------------------
 # probit and ordinal carry no precision, so a 0/1 vector is membership, kept
 # on the data object as given, all ones running as no weights; w2 is a count
@@ -334,6 +362,11 @@ rm(
   unweighted,
   zeroWarnings,
   zeroData,
+  trials,
+  successes,
+  counts,
+  binomialSamplerWeightSwap,
+  binomialTrain,
   name,
   cell,
   fit,
