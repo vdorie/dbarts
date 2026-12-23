@@ -107,6 +107,12 @@ A problem stays on one machine: A has 8 cores and 7.7 GB, B 4 cores and 24 GB. A
     Rscript run.R fetch real=yes;  $R arms=default,trees200,trees50,trees100,chains10 real=yes processes=4
     Rscript run.R report size=full question=n-trees
 
+Added 2026-12-22, before the first run. The memory given for 100,000 rows is that of `bart()` keeping its training fits, as `timing.R` runs it, and was measured with 5 trees: 3.6 GB with 4 chains and 8.9 GB, not 8.7, with 10 chains. With 200 trees and 4 chains it was 4.4 GB; 75 trees with 10 chains was not measured. The suite's fits drop the training fits: with 4 chains, 0.6 GB at 75 trees and 1.0 GB at 200.
+
+Two commands were missing. Clean timings: `Rscript timing.R run sizes=500,1000,10000` on A, and `sizes=100000` on B. Extension, on B: `Rscript run.R spread question=n-trees hours=<h>`, where `<h>` is 70 less the projected total of core-hours. The number is committed here once the runs are done and before the spread is read, and no other is used; about 4 is expected. If the rule prints an extension, `$R arms=default,trees200 extend=<list> hours=<h>`, both as printed.
+
+Clean timings are estimated at 3.6 core-hours, not 2.5, and the total at about 66; the limit stays 70.
+
 ## 8. Costs
 
 Processor seconds a fit on a laptop, core-hours for 75 and 200 together, and peak memory of one process.

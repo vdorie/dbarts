@@ -10435,6 +10435,19 @@ The rule: (a), which he ran; scratch is 65 GB. The alternative was (b). The cost
 See also: [dec-B462], [dec-B835], [dec-B1010].
 Record: scratch/space-audit-1222/; scratch/space-audit-1222-check/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1018]
 
+**The scripts of finished studies of defaults are deleted; documents point to the last commit that has them**
+About 16,400 lines in benchmarks/R that no check runs and no user gets: the negative binomial defaults, the binary interval pilot, the fixed-against-drawn k study, the binary k prior and its data comparison, the two monotone prior studies. Shown: (a) delete, the documents naming the last commit that has them, recommended; (b) keep. The maintainer, 2026-12-22: "1. Yes."
+The rule: (a). binary-study-common.R, binary-datasets.R and kfix-study-data.R, which later work reads, the scripts on how k mixes, and every script CI runs stay. The alternative was (b). The cost is a step to get one back. Not built.
+See also: [dec-B1011], [dec-A647].
+Record: benchmarks/R; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1019]
+
+**The GPU item stays open and covers any hardware beside the ordinary processor cores, neural processors included**
+Shown, after the bartz study recommended no GPU version of dbarts: close the item, recommended, or leave it in the backlog. The maintainer, 2026-12-22: "I'd rather not close it, although perhaps it should be broadend to not just read GPU. I'm interested in NPUs and the like. We may get new Apple hardware with interesting possibilities, and I could potentially rent something to poke around on."
+Told that it was placed after the mixing work, the maintainer, 2026-12-22: "Yeah, it's after mixing."
+The rule: his words. The orchestrator's reading: the board item gpu-bart is renamed accelerators; its first step is a short survey and one timed kernel, with no engine work before it, and nothing is rented without his word. The alternative was to close it. Not built.
+See also: [dec-B968], [dec-B1010].
+Record: board accelerators; docs/design/gpu-bart.md; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1020]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
