@@ -7,6 +7,11 @@
 # forest's basis at the rows it was installed at, and a whole-model mutation
 # reprices forest 0 only.
 
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(2718)
 n <- 120L
 p <- 4L
@@ -344,13 +349,14 @@ expect_true(any(
 expect_true(all(is.finite(bc.mn$run(0L, 5L)$train)))
 # the joint session installs in every sampler or none; a single-element list is
 # the smallest case that reaches the same guard, and it installs rather than
-# refusing, but for rows whose move would empty a leaf
-expect_true(any(
-  updatePredictorPerObservationJointly(
-    list(bc.mn),
-    x[, 1L],
-    1L
-  )
+# refusing. A row whose move would empty a leaf stays out, so at the first sweep
+# that takes every row
+expect_true(runUntil(
+  bc.mn,
+  function() {
+    all(updatePredictorPerObservationJointly(list(bc.mn), x[, 1L], 1L))
+  },
+  sweeps = 20L
 ))
 expect_silent(bc.mn$setPredictor(x, forceUpdate = TRUE))
 expect_silent(

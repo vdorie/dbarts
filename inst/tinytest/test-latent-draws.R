@@ -229,7 +229,7 @@ rm(fit)
 # ---- the step's memory through a copy and the setters ----
 
 # rows of 400 at log-odds near 0 step from their values, keeping a cache per
-# row; a copy, setOffset and setData each mark every row, whose next draws are
+# row, in more than a quarter of 20 sweeps; a copy, setOffset and setData each mark every row, whose next draws are
 # fresh
 stepping <- dbarts::dbarts(
   x,
@@ -241,11 +241,11 @@ stepping <- dbarts::dbarts(
 )
 dbarts:::setLatentMethod(stepping, "step")
 invisible(stepping$run(0L, 20L))
-expect_true(all(stepping$getLatentStepCounts()[, "steps"] > 0))
+expect_true(all(stepping$getLatentStepCounts()[, "steps"] > 5 * n))
 copied <- stepping$copy()
 dbarts:::setLatentMethod(copied, "step")
 invisible(copied$run(0L, 20L))
-expect_true(all(copied$getLatentStepCounts()[, "steps"] > 0))
+expect_true(all(copied$getLatentStepCounts()[, "steps"] > 5 * n))
 stepping$setOffset(rep(0.1, n))
 invisible(stepping$run(0L, 2L))
 stepping$setData(dbarts::dbartsData(x[n:1L, ], y[n:1L], weights = rep(400, n)))

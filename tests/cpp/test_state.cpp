@@ -5177,7 +5177,7 @@ static void checkStaleStateMerges(Sampler<L>& sampler,
                                   const char* label) {
   Results empty;
   SamplerStateData stale, forced;
-  bool merged = false;
+  bool merged = false, forcedOccupied = true;
   for (int attempt = 0; attempt < 50 && !merged; ++attempt) {
     if (attempt > 0) sampler.setPredictor(x.data(), true, false);
     sampler.run(40, 0, empty);
@@ -5187,6 +5187,7 @@ static void checkStaleStateMerges(Sampler<L>& sampler,
     forced = SamplerStateData();
     sampler.getState(forced);
     merged = numLiveNodes(forced) < numLiveNodes(stale);
+    forcedOccupied = forcedOccupied && liveTreesAreOccupied(sampler);
   }
 
   bool restores = restoresAltered(sampler, stale);
@@ -5220,6 +5221,9 @@ static void checkStaleStateMerges(Sampler<L>& sampler,
   snprintf(line, sizeof line, "%s: the forced update merged a stale leaf",
            label);
   check(merged, line);
+  snprintf(line, sizeof line, "%s: no forced update leaves an empty leaf",
+           label);
+  check(forcedOccupied, line);
   snprintf(line, sizeof line, "%s: the stale state restores, reported altered",
            label);
   check(restores, line);

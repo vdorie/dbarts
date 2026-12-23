@@ -838,14 +838,20 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                                  ResponseFamily::gaussian, 100);
   };
   SamplerStateData manyGrown;
+  bool once = true;
   check(someSeedServes(seed, [&](std::uint32_t from) {
           auto many = makeManyTreesFrom(from);
           many->run(5, 0, none);
           many->getState(manyGrown);
-          return !many->sampleHyperparametersFromPrior(1).forestsDrawn;
+          const PriorHyperparameterDraw drawn =
+            many->sampleHyperparametersFromPrior(1);
+          once = once && drawn.forestAttempts == 1;
+          return !drawn.forestsDrawn;
         }),
         ("DART joint prior draw, " + leaf +
          " leaf: many trees refuse the first draw").c_str());
+  check(once, ("DART joint prior draw, " + leaf +
+               " leaf: a budget of one makes one draw").c_str());
   // manyGrown brings its generator, so the seed built from is no matter
   report(failEachAllocation([&]() { return makeManyTreesFrom(seed); },
                             manyGrown,

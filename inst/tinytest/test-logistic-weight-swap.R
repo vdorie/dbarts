@@ -78,16 +78,16 @@ expect_identical(grown$getLatents(), grownBefore)
 
 # the shape: at psi = 0 a count-w row's omega is PG(w, 0) with mean w/4, so the
 # mean latent the first sweep draws tracks the counts the swap installed.
-# Maskless on purpose - see the mask cell below. The bounds are 4 and 6 standard
-# errors of the mean of the n draws
-unitCounts <- logisticSamplerWeightSwap(w1)
-eightCounts <- logisticSamplerWeightSwap(w1)
+# Maskless on purpose - see the mask cell below. Each bound is 5 standard errors
+# of the mean over the rows of eight chains
+unitCounts <- logisticSamplerWeightSwap(w1, 8L)
+eightCounts <- logisticSamplerWeightSwap(w1, 8L)
 unitCounts$setWeights(rep(1, n))
 eightCounts$setWeights(rep(8, n))
 invisible(unitCounts$run(0L, 1L))
 invisible(eightCounts$run(0L, 1L))
-expect_true(abs(mean(unitCounts$getLatents()) - 0.25) < 0.1)
-expect_true(abs(mean(eightCounts$getLatents()) - 2) < 0.4)
+expect_true(abs(mean(unitCounts$getLatents()) - 0.25) < 0.04)
+expect_true(abs(mean(eightCounts$getLatents()) - 2) < 0.12)
 
 # --- the outer Gibbs the channel exists for ------------------------------
 # A one-shot swap self-heals: the next sweep's own refresh redraws omega from

@@ -240,11 +240,11 @@ names(varcounts) <- colnames(dbarts:::dataPredictors(sampler$data))
 
 expect_true(all(varcounts[["X6"]] <= varcounts[paste0("X", 1:5)]))
 # X6 carries twice the prior split weight of the other noise variables, so
-# it should out-split their average; per-variable counts stay too noisy for a
-# max comparison
+# it should out-split their average, by about twice; per-variable counts stay
+# too noisy for a max comparison
 expect_true(
   varcounts[["X6"]] >=
-    mean(varcounts[setdiff(names(varcounts), paste0("X", 1:6))])
+    1.25 * mean(varcounts[setdiff(names(varcounts), paste0("X", 1:6))])
 )
 
 rm(varcounts, samples, sampler, control, n.trees)

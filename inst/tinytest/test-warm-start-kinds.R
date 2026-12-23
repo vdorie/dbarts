@@ -328,8 +328,8 @@ expect_identical(
 # a logistic sampler that has run, whose working weights are its latent
 # draws: the choice is the one unit weights give, on every seed. The
 # response is 1 wherever x1 is above its 50th point, so the fit is large
-# there and the draws small, at some sweep by the margin asked for, under which
-# tree 2 would vary most; at unit weights tree 1 does
+# there and the draws small, over 50 sweeps, and at the sweep installed at tree 2
+# would vary most under them; at unit weights tree 1 does
 far <- x[, 1L] > at(1L, 50L)
 set.seed(5L)
 ySure <- ifelse(far, 1L, rbinom(n, 1L, 0.5))
@@ -346,11 +346,19 @@ for (seed in 1L:2L) {
     control = list(n.trees = 1L, seed = seed)
   )
   invisible(logistic$run(200L, 1L))
-  farIsSmall <- function() {
-    draws <- stateOf(logistic)[[1L]]$latents
-    mean(draws[far]) < 0.7 * mean(draws[!far])
-  }
-  expect_true(runUntil(logistic, farIsSmall), info = seed)
+  latentsNow <- function() stateOf(logistic)[[1L]]$latents
+  draws <- replicate(50L, {
+    invisible(logistic$run(0L, 1L))
+    latentsNow()
+  })
+  expect_true(mean(draws[far, ]) < 0.7 * mean(draws[!far, ]), info = seed)
+  expect_true(
+    runUntil(
+      logistic,
+      function() keptByHand(close, 1L, weights = latentsNow()) == 2L
+    ),
+    info = seed
+  )
   expect_null(logistic$installTrees(handDonor(close), forceUpdate = TRUE))
   expect_identical(treesOf(stateOf(logistic)), close[1L], info = seed)
 }
