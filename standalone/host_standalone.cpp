@@ -9,8 +9,16 @@
 #include <cstdlib> // abort
 
 #include <external/io.h> // ext_issueWarning
+#include <misc/simd.h>   // misc_simd_init
 
 #include "bridge_core.hpp"
+
+// The support library's vector routines are null until this chooses them. The R
+// package does it as R loads it; here it is done before main, a caller having
+// only dbarts.h.
+namespace {
+const bool routinesAreChosen = (misc_simd_init(), true);
+}
 
 // nothing here throws a PendingJump, so no caller holds one to resume
 void bartcore_host::resumeJump(void*) { std::abort(); }
