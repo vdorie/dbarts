@@ -37,8 +37,8 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   retired: [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) over
   retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp). A column with any missing value takes the plain loop in
   both directions; so does every factor. Prediction has three more loops in
-  [`partitionFlatIndicesOver`](../../src/bartcore/tree.hpp), and the test rows walk each tree one row at a time
-  through [`findBottomNodeForRow`](../../src/bartcore/tree.hpp). On arm64 at 100,000 rows a factor costs 1.5 to 1.8
+  `partitionFlatIndicesOver`, and the test rows walk each tree one row at a time
+  through `findBottomNodeForRow`. On arm64 at 100,000 rows a factor costs 1.5 to 1.8
   times a number, a missing value 1.2 to 1.3 times, a test row 7 to 12 ns a tree against about 2 for a training row
   (scratch/abstraction-audit/design/findings.md, machine/findings.md).
 - **A row's value and its sums.** S0's header, `rowpass.hpp`, writes the sweep's passes and a leaf's sums once
@@ -51,9 +51,9 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   starts. The prior draw ([`drawNodeParametersFromPrior`](../../src/bartcore/chain.hpp)) adds the dense slabs by hand
   as well, once for linear and once for gp leaves.
 - **Kept or live trees.** Eight replay loops in chain.hpp
-  ([`predictFromSavedSample`](../../src/bartcore/chain.hpp), [`predictFromCurrentTrees`](../../src/bartcore/chain.hpp),
+  (`predictFromSavedSample`, `predictFromCurrentTrees`,
   their `Multi` twins, the per-forest pair and the variance pair, kept
-  ([`predictVarianceFromSavedSample`](../../src/bartcore/chain.hpp)) and live
+  (`predictVarianceFromSavedSample`) and live
   ([`predictVariance`](../../src/bartcore/chain.hpp), which only tests/cpp calls)) and three Sampler entries
   ([`predictColumns`](../../src/bartcore/sampler.hpp), [`predictPerForestColumns`](../../src/bartcore/sampler.hpp),
   [`predictVarianceColumns`](../../src/bartcore/sampler.hpp)). The variance entry replays kept trees only, and the
@@ -61,14 +61,14 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   meet there. Test rows during a sweep, and at the prior draw, walk live `Tree`s over the store's codes, at seven
   sites, threaded above `testFitParallelCutoff` by [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread
   manager. `predict` replays flattened trees ([`FlatNode`](../../src/bartcore/tree.hpp), a double cut value) over new
-  data, through [`DoubleCells`](../../src/bartcore/tree.hpp) (raw doubles, missing tested before the cut) or
-  [`CodeCells`](../../src/bartcore/tree.hpp) (codes against `codeThresholdBelow`), threaded above
+  data, through [`DoubleCells`](../../src/bartcore/rowtest.hpp) (raw doubles, missing tested before the cut) or
+  [`CodeCells`](../../src/bartcore/rowtest.hpp) (codes against `codeThresholdBelow`), threaded above
   `predictParallelCutoff`. Linear and gp leaves give a value a row, not a leaf: a test row's fit is
   [`fitForTestObservation`](../../src/bartcore/model.hpp) for a linear leaf, read from the leaf's coefficients at any
   time, and [`fitForTestObservationForNode`](../../src/bartcore/model.hpp) for a gp leaf, read from buffers the one
   leaf object holds for the tree being drawn and valid only until the next tree; flattened trees go through
-  [`addFlatLinearPredictionsBelow`](../../src/bartcore/tree.hpp) and
-  [`addFlatFunctionPredictionsBelow`](../../src/bartcore/tree.hpp).
+  `addFlatLinearPredictionsBelow` and
+  `addFlatFunctionPredictionsBelow`.
 - **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) keeps a factor a row a tree
   ([`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which is the only live store of the variance leaf
   values: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp) reads a leaf's value from its first row's
@@ -544,7 +544,7 @@ Batteries, used below by name (exact commands under [Verification](#verification
   partition_neon.c and partition.h (599 lines of C); the partition half of simd.c's table and its five build rules (S2
   owns these; S8 takes the flags they leave unused). benchmarks/kernels/grow_from_root.cpp, which calls
   `misc_partitionIndices`, moves to `partitionRows`, and bench.c loses its partition cells. The prediction loops of
-  [`partitionFlatIndicesOver`](../../src/bartcore/tree.hpp) go in S4.
+  `partitionFlatIndicesOver` go in S4.
 - **Docs that name what goes:** docs/design/gp-leaves.md links `Tree::partitionByPredicate`; block-fusion.md,
   sparse-columns.md, engine-constants.md, gpu-bart.md and mia-missingness.md name the kernels.
 
@@ -682,7 +682,7 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   serve them: a function beside [`RowTests`](../../src/bartcore/rowtest.hpp), `withFlatRowTest`, picks theirs, and the
   check that a test is listed there moves out of the tree's member to serve both. Flattened trees over new data get
   their own tuple members, `FlatAboveCut<DoubleCells>`, `FlatAboveCut<CodeCells>` and `FlatInMask` over each (today's
-  [`DoubleCells`](../../src/bartcore/tree.hpp) and [`CodeCells`](../../src/bartcore/tree.hpp), the double cut value and
+  [`DoubleCells`](../../src/bartcore/rowtest.hpp) and [`CodeCells`](../../src/bartcore/rowtest.hpp), the double cut value and
   `codeThresholdBelow` as now), with today's rules: a missing cell is tested before the cut and sent by the node's flag,
   and a pooled mask clamps a code past its words. They join S2's `std::tuple`, so the permutation test covers them;
   predict's own `column.codes() != nullptr` choice moves into `withFlatRowTest`.
@@ -692,7 +692,7 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   rows; S4 adds no thread mechanism of its own.
 - **Removes:** chain.hpp's eight replay loops, the row-at-a-time walk of test rows in
   [`routeTestRows`](../../src/bartcore/chain.hpp)'s per-tree step, the three loops of
-  [`partitionFlatIndicesOver`](../../src/bartcore/tree.hpp), and the variance loops' zero-fill, add, multiply;
+  `partitionFlatIndicesOver`, and the variance loops' zero-fill, add, multiply;
   Sampler's six predict entries become two (about 330 lines out, 130 in, design lens). The live-tree
   `predictVariance`, today reached only from tests/cpp, becomes `forEachTree(LiveTrees{}, ...)` reached from
   `predictVarianceColumns`, and the bridge's `hasVarianceForest && capacity > 0` becomes `hasVarianceForest`: gap 4.
@@ -762,7 +762,7 @@ A landing of its own (E2) on S4, and before S7b (C38).
 - **The hazard projection.** [`hazardFitBytes`](../../R/dbarts.R) counts the map: a held-out row takes 4 bytes
   more a tree a chain, and its comment says so. It is the package's one memory projection.
 - **Removes:** routing every test row through every tree at every recorded sweep (only marked trees route); the
-  per-tree test buffer ([`currTestFits`](../../src/bartcore/combiner.hpp)) and its add, for every leaf kind, the gather
+  per-tree test buffer (`currTestFits`) and its add, for every leaf kind, the gather
   writing into the total; the hand-made choices off the sweep. About 150 engine lines in and 60 out (this plan's
   estimate).
 - **Tier:** engine, with the help text. **Draws:** none; the map is scratch, derived from the trees and the test rows,

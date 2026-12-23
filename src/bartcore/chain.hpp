@@ -996,13 +996,11 @@ double sliceFromZero(ext_rng* rng, const LogDensity& logDensity, double width,
 /// instance is touched by exactly one thread for the whole of a call, which is
 /// what makes it safe to share across the slabs a worker owns.
 struct PredictScratch {
-  std::vector<std::size_t> indices;
   std::vector<std::size_t> blockOffsets;
   /// The multi-location (softmax) replay's location-major raw staging.
   std::vector<double> raw;
-  /// The variance replay's per-tree factor, multiplied into the product.
-  std::vector<double> treeFit;
   /// The live-tree flatten channels; unused by a saved-tree replay.
+  std::vector<double> leafValues;
   std::vector<double> slopes;
   std::vector<std::uint32_t> counts;
   std::vector<FlatNode> flat;
@@ -1010,6 +1008,13 @@ struct PredictScratch {
   /// The function-leaf replay's standardized covariates for one row.
   std::vector<double> uStar;
 };
+
+/// The trees a replay takes new rows down: those kept of one draw, by its slot,
+/// or the ones a chain holds now.
+struct KeptTrees {
+  std::size_t slot;
+};
+struct LiveTrees {};
 
 /// What Chain::checkFusedSuffstatAgainstStock reports.
 struct FusedSuffstatCheck {
@@ -1150,7 +1155,7 @@ inline bool convertFlatLinearTree(std::vector<FlatNode>& tree,
 /// sampleNodeParametersFromPrior, recoverLeafParameters, setTreeFits,
 /// rebuildFitsFromParameters, applyNewData, forceRefreshTrees,
 /// initializeSavedTrees, flattenTree, printTree, printSavedTree,
-/// addFlatPredictions, getState, setState, and stateIsValid.
+/// predictForest, getState, setState, and stateIsValid.
 template <IntegrableLeafModel L, typename ResidT = double>
 class Chain final : public ChainView {
 public:
@@ -1593,66 +1598,24 @@ public:
     return varianceForest_ ? varianceForest_->numTrees : 0;
   }
 
-  /// s^2(x) on the ORIGINAL scale for new rows of a Columns predictor source
-  /// from one saved sample's variance trees; the per-tree factors MULTIPLY
-  /// into the product.
-  template <typename Columns>
-  void predictVarianceFromSavedSample(std::size_t slot, const Columns& columns,
-                                      std::size_t numTest,
-                                      PredictScratch& scratch,
-                                      double* out) const {
-    const VarianceForest& vf = *varianceForest_;
-    for (std::size_t i = 0; i < numTest; ++i) out[i] = 1.0;
-    scratch.indices.resize(numTest);
-    scratch.treeFit.resize(numTest);
-    double* treeFit = scratch.treeFit.data();
-    for (std::size_t j = 0; j < vf.numTrees; ++j) {
-      const std::uint64_t* masks = data_.hasPooledCategorical
-        ? vf.savedTreeMasks[slot * vf.numTrees + j].data() : nullptr;
-      misc_setVectorToConstant(treeFit, numTest, 0.0);
-      addFlatPredictions(vf.savedTrees[slot * vf.numTrees + j], nullptr,
-                         masks, columns, numTest, scratch.indices,
-                         scratch.blockOffsets, scratch.uStar, treeFit);
-      for (std::size_t i = 0; i < numTest; ++i) out[i] *= treeFit[i];
-    }
+  /// s^2(x) on the ORIGINAL scale for new rows of a Columns predictor source,
+  /// from one kept draw's variance trees or the current ones: the product of
+  /// their factors. Only a chain with a variance forest has an answer.
+  template <typename Source, typename Columns>
+  void predictVariance(Source source, const Columns& columns,
+                       std::size_t numRows, PredictScratch& scratch,
+                       double* out) {
+    misc_setVectorToConstant(out, numRows, 1.0);
+    forEachTree(source, *varianceForest_, scratch, [&](const FlatTree& tree) {
+      replayConstantLeaves(tree, columns, numRows, Multiply{out});
+    });
     double s = response_->sigmaScale();
-    for (std::size_t i = 0; i < numTest; ++i) out[i] *= s * s;
+    for (std::size_t i = 0; i < numRows; ++i) out[i] *= s * s;
   }
   /// The response's original-scale factor (range for gaussian); a variance is
   /// reported on the original scale as the working s^2 times its square.
   double sigmaScale() const { return response_->sigmaScale(); }
 
-  /// The variance surface s^2(x) on the ORIGINAL response scale for new rows
-  /// of a Columns predictor source, from the current variance trees; null-safe
-  /// no-op off a variance forest. Each tree is flattened and replayed like the
-  /// mean forest's predict, but the per-tree factors MULTIPLY into the product.
-  template <typename Columns>
-  void predictVariance(const Columns& columns, std::size_t numTest,
-                       double* out) {
-    if (!varianceForest_) return;
-    VarianceForest& vf = *varianceForest_;
-    for (std::size_t i = 0; i < numTest; ++i) out[i] = 1.0;
-    std::vector<std::size_t> indices(numTest);
-    std::vector<std::size_t> blockOffsets;
-    std::vector<double> leafValues, treeFit(numTest), uStar;
-    std::vector<FlatNode> flat;
-    // a pooled categorical rule keeps its words outside the record, so flatten
-    // must be handed a channel or it dereferences a null one
-    std::vector<std::uint64_t> masks;
-    bool pooled = data_.hasPooledCategorical;
-    for (std::size_t j = 0; j < vf.numTrees; ++j) {
-      recoverVarianceLeafValues(vf, j, leafValues);
-      vf.trees[j].flatten(data_, leafValues.data(), flat, nullptr, 1, nullptr,
-                          pooled ? &masks : nullptr);
-      misc_setVectorToConstant(treeFit.data(), numTest, 0.0);
-      addFlatPredictions(flat, nullptr, pooled ? masks.data() : nullptr,
-                         columns, numTest, indices,
-                         blockOffsets, uStar, treeFit.data());
-      for (std::size_t i = 0; i < numTest; ++i) out[i] *= treeFit[i];
-    }
-    double s = response_->sigmaScale();
-    for (std::size_t i = 0; i < numTest; ++i) out[i] *= s * s;
-  }
   /// Per-observation channels the recorded fits carry: the combiner's location
   /// count (1 for every additive combiner, BCF included), 1 off any combiner.
   std::size_t numReportedLocations() const {
@@ -5523,7 +5486,7 @@ public:
     store.capacity = capacity;
     if (varianceForest_) {
       // a scale leaf's default is the MULTIPLICATIVE identity 1.0, not the
-      // mean side's additive 0.0: predictVarianceFromSavedSample forms s^2 as
+      // mean side's additive 0.0: predictVariance forms s^2 as
       // a product, so a 0-valued unwritten slot annihilates it and reports
       // s(x) == 0 - and a 0 leaf fails the positivity rule state validation
       // applies to every saved variance tree
@@ -5650,7 +5613,13 @@ public:
                    std::vector<double>* slopes = nullptr,
                    std::vector<std::uint64_t>* masks = nullptr,
                    size_t forestIndex = 0) {
-    Forest<L, ResidT>& forest = forests_[forestIndex];
+    flattenTree(forests_[forestIndex], t, nodes, counts, slopes, masks);
+  }
+  void flattenTree(Forest<L, ResidT>& forest, size_t t,
+                   std::vector<FlatNode>& nodes,
+                   std::vector<std::uint32_t>& counts,
+                   std::vector<double>* slopes,
+                   std::vector<std::uint64_t>* masks) {
     if constexpr (L::hasFunctionParams) {
       // records carry per-leaf mean fits; slopes, when requested, receives
       // the saved-format side-channel blocks recomputed from the fits
@@ -5719,228 +5688,60 @@ public:
     }
   }
 
-  /// Adds one flattened tree's predictions for numTestObservations rows of a
-  /// Columns predictor source to out, dispatching on the leaf shape's record
-  /// format: plain leaf values, slope blocks, or function blocks (whose
-  /// offsets are valid by construction or by stateIsValid). sideChannel is
-  /// null for scalar leaves; indices, blockOffsets and uStar are caller
-  /// scratch.
-  template <typename Columns>
-  void addFlatPredictions(const std::vector<FlatNode>& flat,
-                          const std::vector<double>* sideChannel,
-                          const std::uint64_t* masks, const Columns& x_test,
-                          size_t numTestObservations,
-                          std::vector<size_t>& indices,
-                          std::vector<size_t>& blockOffsets,
-                          std::vector<double>& uStar, double* out) const {
-    const L& leaf = forests_[0].leaf;
-    for (size_t i = 0; i < numTestObservations; ++i) indices[i] = i;
-    if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
-      addFlatPredictionsBelow(flat.data(), x_test, indices.data(), 0,
-                              numTestObservations, out, masks);
-    } else if constexpr (L::hasVectorParams) {
-      addFlatLinearPredictionsBelow(
-        flat.data(), x_test,
-        indices.data(), 0, numTestObservations, out,
-        leaf.covariateColumns().data(), leaf.covariateMeans().data(),
-        leaf.covariateSds().data(), leaf.numParams() - 1,
-        sideChannel->data(), 0, masks);
-    } else {
-      computeFunctionBlockOffsets(sideChannel->data(), sideChannel->size(),
-                                  (flat.size() + 1) / 2,
-                                  leaf.numCovariates(), blockOffsets);
-      uStar.resize(leaf.numCovariates());
-      addFlatFunctionPredictionsBelow(
-        flat.data(), x_test,
-        indices.data(), 0, numTestObservations, out,
-        leaf.covariateColumns().data(), leaf.covariateMeans().data(),
-        leaf.covariateSds().data(), leaf.lengthscales().data(),
-        leaf.numCovariates(), sideChannel->data(), blockOffsets.data(),
-        uStar.data(), 0, masks);
-    }
+  /// Calls visit(tree) for each tree of \p forest, a mean forest or the
+  /// variance forest, flattened: a kept draw's as they are stored, the current
+  /// ones flattened into \p scratch, where each holds until the next.
+  template <typename Source, typename AnyForest, typename Visit>
+  void forEachTree(Source source, AnyForest& forest, PredictScratch& scratch,
+                   const Visit& visit) {
+    for (size_t t = 0; t < forest.numTrees; ++t)
+      visit(flatTree(source, forest, t, scratch));
   }
 
-  /// Fits for the test rows of a Columns predictor source from one saved
-  /// sample's trees, on the original response scale; offsets are the caller's
-  /// problem.
-  template <typename Columns>
-  void predictFromSavedSample(size_t slot, const Columns& columns,
-                              size_t numTestObservations,
-                              PredictScratch& scratch, double* out) const {
-    const Forest<L, ResidT>& forest = forests_[0];
-    misc_setVectorToConstant(out, numTestObservations, 0.0);
-    scratch.indices.resize(numTestObservations);
-    for (size_t t = 0; t < forest.numTrees; ++t) {
-      const std::uint64_t* masks = data_.hasPooledCategorical
-        ? forest.savedTreeMasks[slot * forest.numTrees + t].data() : nullptr;
-      const std::vector<double>* sideChannel = forest.savedTreeParams.empty()
-        ? nullptr : &forest.savedTreeParams[slot * forest.numTrees + t];
-      addFlatPredictions(forest.savedTrees[slot * forest.numTrees + t],
-                         sideChannel, masks, columns, numTestObservations,
-                         scratch.indices, scratch.blockOffsets, scratch.uStar,
-                         out);
+  /// Fits for the rows of a Columns predictor source, on the original response
+  /// scale, from one kept draw's trees or the current ones. A coupling that
+  /// reports several locations (multinomial) gives numRows of each, location
+  /// by location: the softmax of the forests' own totals. The level centering's
+  /// common shift is in no leaf, and the softmax drops a shift common to every
+  /// category, so what comes out is identified.
+  ///
+  /// categoryOffset, when non-null, is the caller's numRows x K offset, laid
+  /// out as the totals and added to them BEFORE the softmax, where alone a
+  /// shift of one category means something. It is never the sampler's own: the
+  /// rows are the caller's, and holding as many of them as the test store does
+  /// is not consent. Any other offset is the caller's to add.
+  template <typename Source, typename Columns>
+  void predict(Source source, const Columns& columns, size_t numRows,
+               const double* categoryOffset, PredictScratch& scratch,
+               double* out) {
+    const size_t numLocations = numReportedLocations();
+    if (numLocations > 1) {
+      scratch.raw.resize(numRows * numLocations);
+      double* raw = scratch.raw.data();
+      predictPerForest(source, columns, numRows, scratch, raw);
+      if (categoryOffset != nullptr)
+        misc_addVectorsInPlace(categoryOffset, numRows * numLocations, raw);
+      softmaxLocationMajor(raw, numRows, numLocations, out);
+      return;
     }
+    predictForest(source, forests_[0], columns, numRows, scratch, out);
     double scale = response_->fitScale();
     double shift = response_->fitShift();
-    for (size_t i = 0; i < numTestObservations; ++i)
-      out[i] = scale * out[i] + shift;
+    for (size_t i = 0; i < numRows; ++i) out[i] = scale * out[i] + shift;
   }
 
-  /// The same from the live trees, flattened on the fly; function-valued
-  /// leaves recompute their blocks from the persisted fits against the
-  /// current covariates (no draw cache is fresh between runs).
-  template <typename Columns>
-  void predictFromCurrentTrees(const Columns& columns,
-                               size_t numTestObservations,
-                               PredictScratch& scratch, double* out) {
-    misc_setVectorToConstant(out, numTestObservations, 0.0);
-    scratch.indices.resize(numTestObservations);
-    std::vector<std::uint64_t>* masks =
-      data_.hasPooledCategorical ? &scratch.maskBuffer : nullptr;
-    for (size_t t = 0; t < forests_[0].numTrees; ++t) {
-      flattenTree(t, scratch.flat, scratch.counts, &scratch.slopes, masks);
-      addFlatPredictions(scratch.flat, &scratch.slopes,
-                         scratch.maskBuffer.data(), columns,
-                         numTestObservations, scratch.indices,
-                         scratch.blockOffsets, scratch.uStar, out);
-    }
-    double scale = response_->fitScale();
-    double shift = response_->fitShift();
-    for (size_t i = 0; i < numTestObservations; ++i)
-      out[i] = scale * out[i] + shift;
-  }
-
-  /// K-forest softmax replay of one saved sample (multinomial): sum every one
-  /// of the K forests' saved trees at the new rows into a location-major raw
-  /// slab, then softmax per row into out (nTest x K, out[k*nTest + i]) through
-  /// the same map storeSample's test channel applies to totalTestFits. The
-  /// level-centering grand shift is absent from the saved (flattened) leaves,
-  /// but softmax is invariant to a shift common to all K categories, so the
-  /// replayed probabilities are the identified ones.
-  /// The per-forest total is on the internal (softmax log-odds) scale, not the
-  /// fitScale-shifted response scale, exactly as totalTestFits is - fitScale is
-  /// the identity for the multinomial response, so no conversion applies.
-  ///
-  /// categoryOffset, when non-null, is a PER-CALL numNew x K offset (same
-  /// category-major layout as the slab) added to the raw fits BEFORE the
-  /// softmax, where a per-category shift is the only thing it can mean. It is
-  /// the caller's, never the sampler's resident test offset: these rows are the
-  /// caller's rows, and a row-count coincidence with the test store is not
-  /// consent. Off one the loop is unchanged.
-  template <typename Columns>
-  void predictFromSavedSampleMulti(size_t slot, const Columns& columns,
-                                   size_t numTestObservations,
-                                   const double* categoryOffset,
-                                   PredictScratch& scratch,
-                                   double* out) const {
-    size_t K = forests_.size();
-    scratch.raw.resize(numTestObservations * K);
-    scratch.indices.resize(numTestObservations);
-    double* raw = scratch.raw.data();
-    for (size_t f = 0; f < K; ++f) {
-      const Forest<L, ResidT>& forest = forests_[f];
-      double* forestRaw = raw + f * numTestObservations;
-      misc_setVectorToConstant(forestRaw, numTestObservations, 0.0);
-      for (size_t t = 0; t < forest.numTrees; ++t) {
-        const std::uint64_t* masks = data_.hasPooledCategorical
-          ? forest.savedTreeMasks[slot * forest.numTrees + t].data() : nullptr;
-        const std::vector<double>* sideChannel = forest.savedTreeParams.empty()
-          ? nullptr : &forest.savedTreeParams[slot * forest.numTrees + t];
-        addFlatPredictions(forest.savedTrees[slot * forest.numTrees + t],
-                           sideChannel, masks, columns, numTestObservations,
-                           scratch.indices, scratch.blockOffsets,
-                           scratch.uStar, forestRaw);
-      }
-    }
-    if (categoryOffset != nullptr)
-      misc_addVectorsInPlace(categoryOffset, numTestObservations * K, raw);
-    softmaxLocationMajor(raw, numTestObservations, K, out);
-  }
-
-  /// The same K-forest softmax replay from the live trees, flattened on the
-  /// fly; reached only when keepTrees is off, which the R surface refuses for a
-  /// multinomial predict, so it exists for completeness and the engine tests.
-  /// categoryOffset is the saved-sample replay's, with the same contract.
-  template <typename Columns>
-  void predictFromCurrentTreesMulti(const Columns& columns,
-                                    size_t numTestObservations,
-                                    const double* categoryOffset,
-                                    PredictScratch& scratch, double* out) {
-    size_t K = forests_.size();
-    scratch.raw.resize(numTestObservations * K);
-    scratch.indices.resize(numTestObservations);
-    double* raw = scratch.raw.data();
-    std::vector<std::uint64_t>* masks =
-      data_.hasPooledCategorical ? &scratch.maskBuffer : nullptr;
-    for (size_t f = 0; f < K; ++f) {
-      double* forestRaw = raw + f * numTestObservations;
-      misc_setVectorToConstant(forestRaw, numTestObservations, 0.0);
-      for (size_t t = 0; t < forests_[f].numTrees; ++t) {
-        flattenTree(t, scratch.flat, scratch.counts, &scratch.slopes, masks, f);
-        addFlatPredictions(scratch.flat, &scratch.slopes,
-                           scratch.maskBuffer.data(), columns,
-                           numTestObservations, scratch.indices,
-                           scratch.blockOffsets, scratch.uStar, forestRaw);
-      }
-    }
-    if (categoryOffset != nullptr)
-      misc_addVectorsInPlace(categoryOffset, numTestObservations * K, raw);
-    softmaxLocationMajor(raw, numTestObservations, K, out);
-  }
-
-  /// Per-forest RAW replay of one saved sample: forest f's own total at the new
-  /// rows into out + f * numTestObservations, forest-major. On the forests'
-  /// INTERNAL scale, with NO fitScale, NO fitShift and no offset - the
-  /// combination carries all three, and off the training rows the bases it
-  /// contracts against are the caller's, not the sampler's. This is the
-  /// off-sample twin of forestTotalFits: a caller recombines as
-  /// shift + sum_f dot(a_f, B_f(i, .)) * (scale * f_f(x_i)).
-  ///
-  /// Per-forest tree counts may differ, so each forest's own numTrees drives
-  /// its loop rather than the chain's first.
-  template <typename Columns>
-  void predictPerForestFromSavedSample(size_t slot, const Columns& columns,
-                                       size_t numTestObservations,
-                                       PredictScratch& scratch,
-                                       double* out) const {
-    scratch.indices.resize(numTestObservations);
-    for (size_t f = 0; f < forests_.size(); ++f) {
-      const Forest<L, ResidT>& forest = forests_[f];
-      double* forestRaw = out + f * numTestObservations;
-      misc_setVectorToConstant(forestRaw, numTestObservations, 0.0);
-      for (size_t t = 0; t < forest.numTrees; ++t) {
-        const std::uint64_t* masks = data_.hasPooledCategorical
-          ? forest.savedTreeMasks[slot * forest.numTrees + t].data() : nullptr;
-        const std::vector<double>* sideChannel = forest.savedTreeParams.empty()
-          ? nullptr : &forest.savedTreeParams[slot * forest.numTrees + t];
-        addFlatPredictions(forest.savedTrees[slot * forest.numTrees + t],
-                           sideChannel, masks, columns, numTestObservations,
-                           scratch.indices, scratch.blockOffsets,
-                           scratch.uStar, forestRaw);
-      }
-    }
-  }
-
-  /// The same per-forest raw replay from the live trees, flattened on the fly;
-  /// reached when keepTrees is off, where the current position is all there is.
-  template <typename Columns>
-  void predictPerForestFromCurrentTrees(const Columns& columns,
-                                        size_t numTestObservations,
-                                        PredictScratch& scratch, double* out) {
-    scratch.indices.resize(numTestObservations);
-    std::vector<std::uint64_t>* masks =
-      data_.hasPooledCategorical ? &scratch.maskBuffer : nullptr;
-    for (size_t f = 0; f < forests_.size(); ++f) {
-      double* forestRaw = out + f * numTestObservations;
-      misc_setVectorToConstant(forestRaw, numTestObservations, 0.0);
-      for (size_t t = 0; t < forests_[f].numTrees; ++t) {
-        flattenTree(t, scratch.flat, scratch.counts, &scratch.slopes, masks, f);
-        addFlatPredictions(scratch.flat, &scratch.slopes,
-                           scratch.maskBuffer.data(), columns,
-                           numTestObservations, scratch.indices,
-                           scratch.blockOffsets, scratch.uStar, forestRaw);
-      }
-    }
+  /// The same forest by forest and RAW: forest f's own total into
+  /// out + f * numRows, on the forests' INTERNAL scale, with NO fitScale, NO
+  /// fitShift and no offset - the combination carries all three, and off the
+  /// training rows the bases it contracts against are the caller's, not the
+  /// sampler's. This is the off-sample twin of forestTotalFits: a caller
+  /// recombines as shift + sum_f dot(a_f, B_f(i, .)) * (scale * f_f(x_i)).
+  template <typename Source, typename Columns>
+  void predictPerForest(Source source, const Columns& columns, size_t numRows,
+                        PredictScratch& scratch, double* out) {
+    for (size_t f = 0; f < forests_.size(); ++f)
+      predictForest(source, forests_[f], columns, numRows, scratch,
+                    out + f * numRows);
   }
 
   // Chain state serialization. getState captures everything the posterior
@@ -6088,9 +5889,7 @@ public:
       state.varianceTreeMasks.resize(pooled ? vf.numTrees : 0);
       std::vector<double> leafValues;
       for (std::size_t j = 0; j < vf.numTrees; ++j) {
-        recoverVarianceLeafValues(vf, j, leafValues);
-        vf.trees[j].flatten(data_, leafValues.data(), state.varianceTrees[j],
-                            nullptr, 1, nullptr,
+        flattenVarianceTree(vf, j, leafValues, state.varianceTrees[j],
                             pooled ? &state.varianceTreeMasks[j] : nullptr);
       }
       // the SAVED buffer rides along verbatim, as the mean side's does: it is
@@ -7969,6 +7768,67 @@ private:
     return forestWeightScratch_.data();
   }
 
+  /// Tree t of a forest, flattened, for forEachTree().
+  template <typename AnyForest>
+  FlatTree flatTree(KeptTrees kept, const AnyForest& forest, size_t t,
+                    PredictScratch&) const {
+    const size_t at = kept.slot * forest.numTrees + t;
+    FlatTree tree{forest.savedTrees[at]};
+    if (data_.hasPooledCategorical)
+      tree.masks = forest.savedTreeMasks[at].data();
+    if constexpr (requires { forest.savedTreeParams; })
+      if (!forest.savedTreeParams.empty())
+        tree.sideChannel = forest.savedTreeParams[at];
+    return tree;
+  }
+  /// A function-valued leaf's block is worked out again from the fits and the
+  /// covariates in force: between runs no draw's cache is fresh.
+  FlatTree flatTree(LiveTrees, Forest<L, ResidT>& forest, size_t t,
+                    PredictScratch& scratch) {
+    flattenTree(forest, t, scratch.flat, scratch.counts, &scratch.slopes,
+                &scratch.maskBuffer);
+    return {scratch.flat, scratch.maskBuffer.data(), scratch.slopes};
+  }
+  FlatTree flatTree(LiveTrees, VarianceForest& forest, size_t t,
+                    PredictScratch& scratch) {
+    flattenVarianceTree(forest, t, scratch.leafValues, scratch.flat,
+                        &scratch.maskBuffer);
+    return {scratch.flat, scratch.maskBuffer.data()};
+  }
+
+  /// The total of one mean forest's trees at new rows, on its internal scale.
+  template <typename Source, typename Columns>
+  void predictForest(Source source, Forest<L, ResidT>& forest,
+                     const Columns& columns, size_t numRows,
+                     PredictScratch& scratch, double* out) {
+    misc_setVectorToConstant(out, numRows, 0.0);
+    const Add add{out};
+    forEachTree(source, forest, scratch, [&](const FlatTree& tree) {
+      if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+        replayConstantLeaves(tree, columns, numRows, add);
+      } else {
+        const L& leaf = forest.leaf;
+        const FlatCovariates<Columns> covariates{
+          columns, leaf.covariateColumns().data(),
+          leaf.covariateMeans().data(), leaf.covariateSds().data(),
+          leaf.numCovariates()};
+        if constexpr (L::hasVectorParams) {
+          replayLinearLeaves(tree, covariates, numRows, add);
+        } else {
+          // the counts are good by construction or by stateIsValid
+          computeFunctionBlockOffsets(
+            tree.sideChannel.data(), tree.sideChannel.size(),
+            (tree.nodes.size() + 1) / 2, covariates.count,
+            scratch.blockOffsets);
+          scratch.uStar.resize(covariates.count);
+          replayFunctionLeaves(tree, covariates, leaf.lengthscales().data(),
+                               scratch.blockOffsets.data(),
+                               scratch.uStar.data(), numRows, add);
+        }
+      }
+    });
+  }
+
   template <typename F> struct TestRowRange { size_t begin, end; const F* fn; };
   template <typename F> static void runTestRowRange(void* data) {
     const TestRowRange<F>& range = *static_cast<TestRowRange<F>*>(data);
@@ -8390,6 +8250,17 @@ private:
     recoverVarianceLeafValuesBelow(tree, node.leftChild + 1, factor, out);
   }
 
+  /// Flattens live variance tree j, each leaf's record holding its factor.
+  /// \p masks may be null where no column is pooled; \p leafValues is scratch.
+  void flattenVarianceTree(VarianceForest& vf, std::size_t j,
+                           std::vector<double>& leafValues,
+                           std::vector<FlatNode>& nodes,
+                           std::vector<std::uint64_t>* masks) {
+    recoverVarianceLeafValues(vf, j, leafValues);
+    vf.trees[j].flatten(data_, leafValues.data(), nodes, nullptr, 1, nullptr,
+                        masks);
+  }
+
   /// Flatten every variance tree into saved slot `slot` for this kept sample,
   /// so predict can replay the posterior variance surface on new data.
   void storeVarianceSavedTrees(std::size_t sampleNum) {
@@ -8397,15 +8268,12 @@ private:
     std::size_t slot =
       (vf.savedSlotBase + sampleNum) % vf.savedTreeCapacity;
     std::vector<double> leafValues;
-    for (std::size_t j = 0; j < vf.numTrees; ++j) {
-      recoverVarianceLeafValues(vf, j, leafValues);
-      vf.trees[j].flatten(data_, leafValues.data(),
-                          vf.savedTrees[slot * vf.numTrees + j], nullptr, 1,
-                          nullptr,
+    for (std::size_t j = 0; j < vf.numTrees; ++j)
+      flattenVarianceTree(vf, j, leafValues,
+                          vf.savedTrees[slot * vf.numTrees + j],
                           data_.hasPooledCategorical
                             ? &vf.savedTreeMasks[slot * vf.numTrees + j]
                             : nullptr);
-    }
   }
 
   /// Route the test rows through every variance tree and multiply their leaf

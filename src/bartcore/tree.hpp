@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <numeric>
+#include <span>
 #include <vector>
 
 #include <external/io.h>
@@ -780,21 +781,18 @@ public:
   decltype(auto) withRowTest(const ColumnStore& data, const CodeBlock& block,
                              const Rule& rule, Use&& use) const {
     const size_t variable = static_cast<size_t>(rule.variableIndex);
-    const auto take = [&](auto goesRight) -> decltype(auto) {
-      static_assert(isOneOf<decltype(goesRight), RowTests>,
-                    "a row test must be listed in RowTests");
-      return use(goesRight);
-    };
     return withColumnCodes(block, variable, [&](auto codes) -> decltype(auto) {
       using Codes = decltype(codes);
       if (data.columnIsPooled(variable))
-        return take(InPooledCategories<Codes>{codes, maskWordsFor(rule)});
+        return withListedTest(
+          InPooledCategories<Codes>{codes, maskWordsFor(rule)}, use);
       if (data.splitsBySubset(variable))
-        return take(InCategories<Codes>{codes, rule.categoryDirections()});
+        return withListedTest(
+          InCategories<Codes>{codes, rule.categoryDirections()}, use);
       const xint_t cut = static_cast<xint_t>(rule.splitIndex());
       if (!rule.missingGoesRight())
-        return take(AboveCutMissingLeft<Codes>{codes, cut});
-      return take(AboveCut<Codes>{codes, cut});
+        return withListedTest(AboveCutMissingLeft<Codes>{codes, cut}, use);
+      return withListedTest(AboveCut<Codes>{codes, cut}, use);
     });
   }
 
@@ -1955,274 +1953,150 @@ private:
   }
 };
 
-/// The reader a dense column-major block hands the flat replay: a bare
-/// pointer at a column's first row, so at(row) is one indexed load.
-struct DenseColumnReader {
-  const double* values;
-  double at(size_t row) const { return values[row]; }
-  /// Never coded: a plain double block carries no code channel. The replay's
-  /// per-node dispatch reads this on every reader it accepts.
-  const std::int32_t* codes() const { return nullptr; }
+/// A flattened tree as a replay reads it, borrowed.
+struct FlatTree {
+  std::span<const FlatNode> nodes;
+  /// The words of the pooled rules' masks; null where no rule is pooled.
+  const std::uint64_t* masks = nullptr;
+  /// What a leaf's record has no room for: a linear leaf's slopes, a
+  /// function-valued one's block. Empty for a constant leaf.
+  std::span<const double> sideChannel = {};
 };
 
-/// A borrowed dense column-major block in the Columns shape the flat replay
-/// reads predictors through: column(j) yields a reader over store column j.
-/// Every raw read in a replay - the routing hoist and the leaf covariate
-/// loads, which index by the store column - goes through column(), so a
-/// source that maps store columns onto other storage substitutes here
-/// without a second code path.
-struct DenseColumns {
-  const double* values;
-  size_t numRows;
-  DenseColumnReader column(size_t j) const {
-    return DenseColumnReader{values + j * numRows};
+/// Returns use(goesRight), goesRight being the row test (rowtest.hpp) that says
+/// of a row of \p x whether split \p node of \p tree sends it right: what
+/// Tree::withRowTest() is for a live tree. The test reads the tree's masks.
+template <typename Columns, typename Use>
+decltype(auto) withFlatRowTest(const FlatTree& tree, const FlatNode& node,
+                               const Columns& x, Use&& use) {
+  const bool missingGoesRight = (node.flags & flatMissingGoesRight) != 0;
+  return withColumnCells(
+    x.column(static_cast<size_t>(node.variable)),
+    [&](auto cells) -> decltype(auto) {
+      using Cells = decltype(cells);
+      const FlatKind kind = flatKindOf(node);
+      if (kind == FlatKind::categoricalPooled)
+        return withListedTest(
+          FlatInPooledCategories<Cells>{cells, tree.masks + node.maskOffset,
+                                        64u * node.numMaskWords - 1u,
+                                        missingGoesRight},
+          use);
+      if (kind == FlatKind::categoricalInline)
+        return withListedTest(
+          FlatInCategories<Cells>{cells, node.mask, missingGoesRight}, use);
+      return withListedTest(
+        FlatAboveCut<Cells>{cells, Cells::cutFrom(node.value),
+                            missingGoesRight},
+        use);
+    });
+}
+
+/// A node of a flattened tree: its place among the nodes and how many leaves
+/// come before it, both in pre-order.
+struct FlatPlace {
+  size_t node = 0;
+  size_t leaf = 0;
+};
+
+/// Takes \p count rows of \p x down the subtree at \p place, calling
+/// atNode(place, rows, count) at each node, leaves among them, with the rows
+/// that reach it, none perhaps. \p rows holds their numbers and is reordered.
+/// Returns the place after the subtree.
+template <typename Columns, typename AtNode>
+FlatPlace routeFlatRowsBelow(const FlatTree& tree, const Columns& x,
+                             FlatPlace place, index_t* rows, size_t count,
+                             const AtNode& atNode) {
+  const FlatNode& node(tree.nodes[place.node]);
+  atNode(place, static_cast<const index_t*>(rows), count);
+  if (node.variable == invalidVariable)
+    return {place.node + 1, place.leaf + 1};
+  const size_t numOnLeft =
+    withFlatRowTest(tree, node, x, [&](auto goesRight) {
+      return partitionRows(rows, count, goesRight);
+    });
+  const FlatPlace right =
+    routeFlatRowsBelow(tree, x, {place.node + 1, place.leaf}, rows, numOnLeft,
+                       atNode);
+  return routeFlatRowsBelow(tree, x, right, rows + numOnLeft,
+                            count - numOnLeft, atNode);
+}
+
+/// Takes the first \p numRows rows of \p x to the leaves of a flattened tree,
+/// calling atLeaf(place, rows, count) with those that reach each, a block of
+/// rows at a time.
+template <typename Columns, typename AtLeaf>
+void routeFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
+                   const AtLeaf& atLeaf) {
+  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count) {
+    routeFlatRowsBelow(
+      tree, x, {}, rows, count,
+      [&](FlatPlace place, const index_t* atNode, size_t numAtNode) {
+        if (tree.nodes[place.node].variable == invalidVariable)
+          atLeaf(place, atNode, numAtNode);
+      });
+  });
+}
+
+/// Writes how many of the first \p numRows rows of \p x reach each node of a
+/// flattened tree, in pre-order.
+template <typename Columns>
+void countFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
+                   std::uint32_t* counts) {
+  std::fill_n(counts, tree.nodes.size(), 0u);
+  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count) {
+    routeFlatRowsBelow(tree, x, {}, rows, count,
+                       [&](FlatPlace place, const index_t*, size_t numAtNode) {
+      counts[place.node] += static_cast<std::uint32_t>(numAtNode);
+    });
+  });
+}
+
+/// Hands \p combine, one of rowtest.hpp's, each leaf of a flattened tree with
+/// constant leaves: its value and the rows of \p x that reach it.
+template <typename Columns, typename Combine>
+void replayConstantLeaves(const FlatTree& tree, const Columns& x,
+                          size_t numRows, const Combine& combine) {
+  routeFlatRows(tree, x, numRows,
+                [&](FlatPlace leaf, const index_t* rows, size_t count) {
+    combine(ConstantFit{tree.nodes[leaf.node].value}, rows, count);
+  });
+}
+
+/// The columns a leaf takes as covariates, read off a predictor source and
+/// standardized by the training constants; a missing one is at the mean, zero.
+template <typename Columns>
+struct FlatCovariates {
+  const Columns& x;
+  const size_t* columns;
+  const double* means;
+  const double* sds;
+  size_t count;
+
+  double at(size_t row, size_t j) const {
+    const double value = x.column(columns[j]).at(row);
+    return isNA(value) ? 0.0 : (value - means[j]) / sds[j];
   }
 };
 
-/// One column's cells as the replay reads them, in the type the column is
-/// actually stored in. Three questions are asked per row - is the cell
-/// missing, which category is it, is it at or under the ordinal cut - and
-/// each Cells answers them without leaving that type, so no cell is
-/// converted to serve a comparison. The cut is built from the flat node only
-/// on the ordinal arm, since FlatNode's payload is a union and the other two
-/// arms hold a mask there.
-template <typename Reader>
-struct DoubleCells {
-  using Cut = double;
-  Reader column;
-  double at(size_t row) const { return column.at(row); }
-  static bool missing(double value) { return isNA(value); }
-  static std::uint32_t category(double value) {
-    return static_cast<std::uint32_t>(value);
-  }
-  static Cut cutFrom(double value) { return value; }
-  static bool atOrUnderCut(double value, Cut cut) { return value <= cut; }
-};
-
-/// The same over the int32 code channel: the missing marker is naDenseCode,
-/// a category IS the code, and the ordinal comparison runs against the
-/// largest code the cut admits. One 4-byte load per row against the double
-/// channel's 8, and no conversion on a path that is walked once per row per
-/// node visit.
-struct CodeCells {
-  using Cut = std::int64_t;
-  const std::int32_t* codes;
-  std::int32_t at(size_t row) const { return codes[row]; }
-  static bool missing(std::int32_t code) { return code == naDenseCode; }
-  static std::uint32_t category(std::int32_t code) {
-    return static_cast<std::uint32_t>(code);
-  }
-  static Cut cutFrom(double value) { return codeThresholdBelow(value); }
-  static bool atOrUnderCut(std::int32_t code, Cut cut) { return code <= cut; }
-};
-
-/// Partition indices[lo, hi) around a flattened split over one column's
-/// cells, returning the boundary: ordinal rows go left when the cell is at or
-/// under the cut, categorical rows when the mask's direction bit for their
-/// code is clear. Order within the halves is not preserved (nor needed;
-/// replays only count or accumulate). The tag selects the payload; maskWords
-/// holds a pooled rule's numMaskWords words at maskOffset and may be null
-/// when no rule is pooled.
-template <typename Cells>
-inline size_t partitionFlatIndicesOver(const FlatNode& flat, const Cells& cells,
-                                       size_t* indices, size_t lo, size_t hi,
-                                       const std::uint64_t* maskWords) {
-  size_t mid = lo;
-  bool missingGoesLeft = (flat.flags & flatMissingGoesRight) == 0;
-  FlatKind kind = flatKindOf(flat);
-  if (kind == FlatKind::categoricalPooled) {
-    const std::uint64_t* directions = maskWords + flat.maskOffset;
-    // callers validate codes against the training categories; the clamps
-    // here and below keep an out-of-range code a defined lookup instead of
-    // undefined behavior, so the tree layer is safe standalone
-    std::uint32_t maxCode = 64u * flat.numMaskWords - 1u;
-    for (size_t k = lo; k < hi; ++k) {
-      auto value = cells.at(indices[k]);
-      bool goesLeft = Cells::missing(value)
-        ? missingGoesLeft
-        : !maskTestBit(directions,
-                       std::min(Cells::category(value), maxCode));
-      if (goesLeft) {
-        size_t temp = indices[mid];
-        indices[mid] = indices[k];
-        indices[k] = temp;
-        ++mid;
-      }
-    }
-  } else if (kind == FlatKind::categoricalInline) {
-    std::uint64_t directions = flat.mask;
-    for (size_t k = lo; k < hi; ++k) {
-      auto value = cells.at(indices[k]);
-      bool goesLeft = Cells::missing(value)
-        ? missingGoesLeft
-        : ((directions >> (Cells::category(value) & 63u)) & 1u) == 0;
-      if (goesLeft) {
-        size_t temp = indices[mid];
-        indices[mid] = indices[k];
-        indices[k] = temp;
-        ++mid;
-      }
-    }
-  } else {
-    // a NaN comparison is false, which would silently send a missing cell
-    // right, so missingness is tested before the cut on either channel
-    typename Cells::Cut cut = Cells::cutFrom(flat.value);
-    for (size_t k = lo; k < hi; ++k) {
-      auto value = cells.at(indices[k]);
-      bool goesLeft = Cells::missing(value)
-        ? missingGoesLeft : Cells::atOrUnderCut(value, cut);
-      if (goesLeft) {
-        size_t temp = indices[mid];
-        indices[mid] = indices[k];
-        indices[k] = temp;
-        ++mid;
-      }
-    }
-  }
-  return mid;
-}
-
-/// The same over a Columns predictor source, choosing the channel the split
-/// column is stored in ONCE per node rather than per row: a coded column
-/// routes off its int32 codes and every other one off doubles.
-template <typename Columns>
-inline size_t partitionFlatIndices(const FlatNode& flat, const Columns& x,
-                                   size_t* indices, size_t lo, size_t hi,
-                                   const std::uint64_t* maskWords = nullptr) {
-  auto column = x.column(static_cast<size_t>(flat.variable));
-  const std::int32_t* codes = column.codes();
-  if (codes != nullptr)
-    return partitionFlatIndicesOver(flat, CodeCells{codes}, indices, lo, hi,
-                                    maskWords);
-  return partitionFlatIndicesOver(flat, DoubleCells<decltype(column)>{column},
-                                  indices, lo, hi, maskWords);
-}
-
-/// The raw column-major entry: numRows is the block's row stride.
-inline size_t partitionFlatIndices(const FlatNode& flat, const double* x,
-                                   size_t numRows, size_t* indices, size_t lo,
-                                   size_t hi,
-                                   const std::uint64_t* maskWords = nullptr) {
-  return partitionFlatIndices(flat, DenseColumns{x, numRows}, indices, lo, hi,
-                              maskWords);
-}
-
-/// Route indices[lo, hi) of a Columns predictor source through a flattened
-/// subtree, writing each node's routed count in pre-order; indices is
-/// scrambled. Returns the number of flattened nodes consumed.
-template <typename Columns>
-inline size_t countFlatObservationsBelow(const FlatNode* flatNodes,
-                                         const Columns& x, size_t* indices,
-                                         size_t lo, size_t hi,
-                                         std::uint32_t* counts,
-                                         const std::uint64_t* maskWords = nullptr) {
-  counts[0] = static_cast<std::uint32_t>(hi - lo);
-  if (flatNodes[0].variable == invalidVariable) return 1;
-
-  size_t mid =
-    partitionFlatIndices(flatNodes[0], x, indices, lo, hi, maskWords);
-  size_t numNodes = 1;
-  numNodes += countFlatObservationsBelow(flatNodes + numNodes, x, indices, lo,
-                                         mid, counts + numNodes, maskWords);
-  numNodes += countFlatObservationsBelow(flatNodes + numNodes, x, indices, mid,
-                                         hi, counts + numNodes, maskWords);
-  return numNodes;
-}
-
-/// The raw column-major entry: numRows is the block's row stride.
-inline size_t countFlatObservationsBelow(const FlatNode* flatNodes,
-                                         const double* x, size_t numRows,
-                                         size_t* indices, size_t lo, size_t hi,
-                                         std::uint32_t* counts,
-                                         const std::uint64_t* maskWords = nullptr) {
-  return countFlatObservationsBelow(flatNodes, DenseColumns{x, numRows},
-                                    indices, lo, hi, counts, maskWords);
-}
-
-/// Add each routed row's leaf parameter into fits (one slot per row).
-/// Returns the number of flattened nodes consumed.
-template <typename Columns>
-inline size_t addFlatPredictionsBelow(const FlatNode* flatNodes,
-                                      const Columns& x, size_t* indices,
-                                      size_t lo, size_t hi, double* fits,
-                                      const std::uint64_t* maskWords = nullptr) {
-  if (flatNodes[0].variable == invalidVariable) {
-    for (size_t k = lo; k < hi; ++k) fits[indices[k]] += flatNodes[0].value;
-    return 1;
-  }
-
-  size_t mid =
-    partitionFlatIndices(flatNodes[0], x, indices, lo, hi, maskWords);
-  size_t numNodes = 1;
-  numNodes += addFlatPredictionsBelow(flatNodes + numNodes, x, indices, lo,
-                                      mid, fits, maskWords);
-  numNodes += addFlatPredictionsBelow(flatNodes + numNodes, x, indices, mid,
-                                      hi, fits, maskWords);
-  return numNodes;
-}
-
-/// The raw column-major entry: numRows is the block's row stride.
-inline size_t addFlatPredictionsBelow(const FlatNode* flatNodes,
-                                      const double* x, size_t numRows,
-                                      size_t* indices, size_t lo, size_t hi,
-                                      double* fits,
-                                      const std::uint64_t* maskWords = nullptr) {
-  return addFlatPredictionsBelow(flatNodes, DenseColumns{x, numRows}, indices,
-                                 lo, hi, fits, maskWords);
-}
-
-/// The linear-leaf analog of addFlatPredictionsBelow: a routed row's fit
-/// is the leaf's intercept (its record's value) plus its slopes dotted with
-/// the row's designated columns, standardized on the fly by the training
-/// constants (missing values enter at the standardized mean, zero). slopes
-/// holds numSlopes doubles per leaf in pre-order; leafOffset counts the
-/// leaves consumed before this subtree. Returns the number of flattened
-/// nodes consumed.
-template <typename Columns>
-inline size_t addFlatLinearPredictionsBelow(
-    const FlatNode* flatNodes, const Columns& x,
-    size_t* indices, size_t lo, size_t hi, double* fits,
-    const size_t* columns, const double* means, const double* sds,
-    size_t numSlopes, const double* slopes, size_t leafOffset = 0,
-    const std::uint64_t* maskWords = nullptr) {
-  if (flatNodes[0].variable == invalidVariable) {
-    const double* leafSlopes = slopes + leafOffset * numSlopes;
-    for (size_t k = lo; k < hi; ++k) {
-      size_t row = indices[k];
-      double fit = flatNodes[0].value;
-      for (size_t j = 0; j < numSlopes; ++j) {
-        double value = x.column(columns[j]).at(row);
-        fit += leafSlopes[j] *
-               (isNA(value) ? 0.0 : (value - means[j]) / sds[j]);
-      }
-      fits[row] += fit;
-    }
-    return 1;
-  }
-
-  size_t mid =
-    partitionFlatIndices(flatNodes[0], x, indices, lo, hi, maskWords);
-  size_t numOnLeft = addFlatLinearPredictionsBelow(
-    flatNodes + 1, x, indices, lo, mid, fits, columns, means,
-    sds, numSlopes, slopes, leafOffset, maskWords);
-  size_t numNodes = 1 + numOnLeft;
-  numNodes += addFlatLinearPredictionsBelow(
-    flatNodes + numNodes, x, indices, mid, hi, fits, columns,
-    means, sds, numSlopes, slopes, leafOffset + (numOnLeft + 1) / 2,
-    maskWords);
-  return numNodes;
-}
-
-/// The raw column-major entry: numRows is the block's row stride.
-inline size_t addFlatLinearPredictionsBelow(
-    const FlatNode* flatNodes, const double* x,
-    size_t numRows, size_t* indices, size_t lo, size_t hi, double* fits,
-    const size_t* columns, const double* means, const double* sds,
-    size_t numSlopes, const double* slopes, size_t leafOffset = 0,
-    const std::uint64_t* maskWords = nullptr) {
-  return addFlatLinearPredictionsBelow(
-    flatNodes, DenseColumns{x, numRows}, indices, lo, hi, fits, columns, means,
-    sds, numSlopes, slopes, leafOffset, maskWords);
+/// replayConstantLeaves() for linear leaves: a row's fit is its leaf's
+/// intercept, the record's value, plus the leaf's slopes, covariates.count of
+/// them a leaf in pre-order in the side channel, dotted with its covariates.
+template <typename Columns, typename Combine>
+void replayLinearLeaves(const FlatTree& tree,
+                        const FlatCovariates<Columns>& covariates,
+                        size_t numRows, const Combine& combine) {
+  const size_t numSlopes = covariates.count;
+  routeFlatRows(tree, covariates.x, numRows,
+                [&](FlatPlace leaf, const index_t* rows, size_t count) {
+    const double intercept = tree.nodes[leaf.node].value;
+    const double* slopes = tree.sideChannel.data() + leaf.leaf * numSlopes;
+    combine([&](size_t row) {
+      double fit = intercept;
+      for (size_t j = 0; j < numSlopes; ++j)
+        fit += slopes[j] * covariates.at(row, j);
+      return fit;
+    }, rows, count);
+  });
 }
 
 /// Function-valued leaves' saved side channel holds one variable-length
@@ -2253,83 +2127,45 @@ inline bool computeFunctionBlockOffsets(const double* blocks,
   return cursor == blocksLength;
 }
 
-/// The function-leaf analog of addFlatLinearPredictionsBelow: a routed
-/// row's fit is its leaf's conditional mean c(x*)' alpha under the
-/// squared-exponential kernel, the row standardized on the fly by the
-/// training constants (missing values enter at the standardized mean,
-/// zero) and distances scaled by the lengthscales - the identical
-/// arithmetic order as the live evaluation, so replays bit-match recorded
-/// test fits. Zero-count blocks add their stored constant. blockOffsets
-/// indexes blocks per pre-order leaf (computeFunctionBlockOffsets);
-/// leafOffset counts the leaves consumed before this subtree. uStar is
-/// caller scratch of at least numCovariates doubles. Returns the number of
-/// flattened nodes consumed.
-template <typename Columns>
-inline size_t addFlatFunctionPredictionsBelow(
-    const FlatNode* flatNodes, const Columns& x,
-    size_t* indices, size_t lo, size_t hi, double* fits,
-    const size_t* columns, const double* means, const double* sds,
-    const double* lengthscales, size_t numCovariates, const double* blocks,
-    const size_t* blockOffsets, double* uStar, size_t leafOffset = 0,
-    const std::uint64_t* maskWords = nullptr) {
-  if (flatNodes[0].variable == invalidVariable) {
-    const double* block = blocks + blockOffsets[leafOffset];
-    size_t count = static_cast<size_t>(block[0]);
-    if (count == 0) {
-      for (size_t k = lo; k < hi; ++k) fits[indices[k]] += block[1];
-      return 1;
+/// replayConstantLeaves() for function-valued leaves: a row's fit is its leaf's
+/// conditional mean c(x*)' alpha under the squared-exponential kernel, or the
+/// constant of a block of count zero. The arithmetic is the live evaluation's
+/// in its order, so a replay's bits are the recorded test fits'. blockOffsets
+/// indexes the side channel by leaf (computeFunctionBlockOffsets) and uStar is
+/// scratch of covariates.count doubles.
+template <typename Columns, typename Combine>
+void replayFunctionLeaves(const FlatTree& tree,
+                          const FlatCovariates<Columns>& covariates,
+                          const double* lengthscales,
+                          const size_t* blockOffsets, double* uStar,
+                          size_t numRows, const Combine& combine) {
+  const size_t numCovariates = covariates.count;
+  routeFlatRows(tree, covariates.x, numRows,
+                [&](FlatPlace leaf, const index_t* rows, size_t count) {
+    const double* block = tree.sideChannel.data() + blockOffsets[leaf.leaf];
+    const size_t numMembers = static_cast<size_t>(block[0]);
+    if (numMembers == 0) {
+      combine(ConstantFit{block[1]}, rows, count);
+      return;
     }
     const double* alpha = block + 1;
-    const double* rows = block + 1 + count;
-    for (size_t k = lo; k < hi; ++k) {
-      size_t row = indices[k];
-      for (size_t j = 0; j < numCovariates; ++j) {
-        double value = x.column(columns[j]).at(row);
-        uStar[j] = isNA(value) ? 0.0 : (value - means[j]) / sds[j];
-      }
+    const double* members = block + 1 + numMembers;
+    combine([&](size_t row) {
+      for (size_t j = 0; j < numCovariates; ++j)
+        uStar[j] = covariates.at(row, j);
       double fit = 0.0;
-      for (size_t r = 0; r < count; ++r) {
+      for (size_t r = 0; r < numMembers; ++r) {
         double distanceSq = 0.0;
         for (size_t j = 0; j < numCovariates; ++j) {
           double difference =
-            (uStar[j] - rows[r * numCovariates + j]) / lengthscales[j];
+            (uStar[j] - members[r * numCovariates + j]) / lengthscales[j];
           distanceSq += difference * difference;
         }
         fit += std::exp(-0.5 * distanceSq) * alpha[r];
       }
-      fits[row] += fit;
-    }
-    return 1;
-  }
-
-  size_t mid =
-    partitionFlatIndices(flatNodes[0], x, indices, lo, hi, maskWords);
-  size_t numOnLeft = addFlatFunctionPredictionsBelow(
-    flatNodes + 1, x, indices, lo, mid, fits, columns, means,
-    sds, lengthscales, numCovariates, blocks, blockOffsets, uStar, leafOffset,
-    maskWords);
-  size_t numNodes = 1 + numOnLeft;
-  numNodes += addFlatFunctionPredictionsBelow(
-    flatNodes + numNodes, x, indices, mid, hi, fits, columns,
-    means, sds, lengthscales, numCovariates, blocks, blockOffsets, uStar,
-    leafOffset + (numOnLeft + 1) / 2, maskWords);
-  return numNodes;
-}
-
-/// The raw column-major entry: numRows is the block's row stride. Sizes its
-/// own covariate scratch once per call.
-inline size_t addFlatFunctionPredictionsBelow(
-    const FlatNode* flatNodes, const double* x,
-    size_t numRows, size_t* indices, size_t lo, size_t hi, double* fits,
-    const size_t* columns, const double* means, const double* sds,
-    const double* lengthscales, size_t numCovariates, const double* blocks,
-    const size_t* blockOffsets, size_t leafOffset = 0,
-    const std::uint64_t* maskWords = nullptr) {
-  std::vector<double> uStar(numCovariates);
-  return addFlatFunctionPredictionsBelow(
-    flatNodes, DenseColumns{x, numRows}, indices, lo, hi, fits, columns, means,
-    sds, lengthscales, numCovariates, blocks, blockOffsets, uStar.data(),
-    leafOffset, maskWords);
+      return fit;
+    }, rows, count);
+  });
 }
 
 /// The per-record half of flatSubtreeIsWellFormed: whether split record

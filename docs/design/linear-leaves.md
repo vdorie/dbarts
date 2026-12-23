@@ -176,7 +176,7 @@ Stage-3 deltas:
   equivalence identical draws). ChainStateData gains treeParams and
   savedTreeParams; stateIsValid requires (m + 1) / 2 slope blocks for an
   m-record tree.
-- Prediction replays flat trees through addFlatLinearPredictionsBelow,
+- Prediction replays flat trees through replayLinearLeaves,
   standardizing designated columns on the fly with the training
   constants - bit-identical to the engine's own uTest math, so saved-
   tree predictions match recorded test fits.

@@ -125,10 +125,8 @@ independent of the engine tier:
   sequentially in pre-order; buildFromFlat validates them as such,
   bounds-checks against the channel, and re-checks the canonical gauge
   against the reachable mask like the narrow path.
-- Tree::flatten/buildFromFlat and the flat replay family
-  (partitionFlatIndices, countFlatObservationsBelow,
-  addFlat(Linear)PredictionsBelow, flatSubtreeIsWellFormed,
-  printFlatSubtree) gain defaulted numCategories/maskWords parameters;
+- Tree::flatten/buildFromFlat and the flat replay family (row tests,
+  counts, predictions, flatSubtreeIsWellFormed, printFlatSubtree) gain defaulted numCategories/maskWords parameters;
   scalar-narrow call sites compile the identical arithmetic. Chain
   threads the channel everywhere it holds flat trees: savedTreeMasks_
   parallel to savedTrees_, ChainStateData.treeMasks/savedTreeMasks

@@ -46,7 +46,7 @@ fit is an intercept plus slopes on covariates standardized by a center and scale
 ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)); a gp leaf holds the same pair and a lengthscale
 ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)). Every replay of a kept draw reads the leaf's current
 values ([`Chain::addFlatPredictions`](../../src/bartcore/chain.hpp),
-[`addFlatLinearPredictionsBelow`](../../src/bartcore/tree.hpp)).
+`addFlatLinearPredictionsBelow`).
 
 Defects, measured (response sd about 2 throughout):
 - Kept draws after `setData`. [`Chain::applyNewData`](../../src/bartcore/chain.hpp) re-derives the

@@ -1122,13 +1122,8 @@ public:
           size_t c = s / numDraws;
           size_t slot = savedSlotForDraw(s - c * numDraws);
           double* dst = out + s * slab;
-          if (numLocations > 1)
-            chains_[c]->predictFromSavedSampleMulti(
-              slot, columns, numTestObservations, categoryOffset, scratch, dst);
-          else
-            chains_[c]->predictFromSavedSample(slot, columns,
-                                               numTestObservations, scratch,
-                                               dst);
+          chains_[c]->predict(KeptTrees{slot}, columns, numTestObservations,
+                              categoryOffset, scratch, dst);
         });
     } else {
       // without a store there is exactly ONE slab per chain, so no two workers
@@ -1140,20 +1135,15 @@ public:
         numChains, numThreads,
         numChains * treesPerSlab * numTestObservations,
         [&](size_t c, PredictScratch& scratch) {
-          if (numLocations > 1)
-            chains_[c]->predictFromCurrentTreesMulti(
-              columns, numTestObservations, categoryOffset, scratch,
-              out + c * slab);
-          else
-            chains_[c]->predictFromCurrentTrees(columns, numTestObservations,
-                                                scratch, out + c * slab);
+          chains_[c]->predict(LiveTrees{}, columns, numTestObservations,
+                              categoryOffset, scratch, out + c * slab);
         });
     }
   }
 
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
   /// own internal-scale total, with no amplitude glue, no response transform
-  /// and no offset (Chain::predictPerForestFromSavedSample states why). out is
+  /// and no offset (Chain::predictPerForest states why). out is
   /// numTestObservations x numForests x filledSavedDraws() x numChains,
   /// chain-major like predict's and in the same oldest-first draw order;
   /// without saved trees, one slab per chain from the live trees. Nothing resident is read or retained: the rows and the
@@ -1185,9 +1175,9 @@ public:
         numChains * numDraws * treesPerSlab * numTestObservations,
         [&](size_t s, PredictScratch& scratch) {
           size_t c = s / numDraws;
-          chains_[c]->predictPerForestFromSavedSample(
-            savedSlotForDraw(s - c * numDraws), columns, numTestObservations,
-            scratch, out + s * slab);
+          chains_[c]->predictPerForest(
+            KeptTrees{savedSlotForDraw(s - c * numDraws)}, columns,
+            numTestObservations, scratch, out + s * slab);
         });
     } else {
       // one slab per chain, as in predictColumns and for the same reason
@@ -1196,8 +1186,9 @@ public:
         numChains, numThreads,
         numChains * treesPerSlab * numTestObservations,
         [&](size_t c, PredictScratch& scratch) {
-          chains_[c]->predictPerForestFromCurrentTrees(
-            columns, numTestObservations, scratch, out + c * slab);
+          chains_[c]->predictPerForest(LiveTrees{}, columns,
+                                       numTestObservations, scratch,
+                                       out + c * slab);
         });
     }
   }
@@ -1240,9 +1231,9 @@ public:
       numChains * numDraws * numVarianceTrees() * numTestObservations,
       [&](size_t s, PredictScratch& scratch) {
         size_t c = s / numDraws;
-        chains_[c]->predictVarianceFromSavedSample(
-          savedSlotForDraw(s - c * numDraws), columns, numTestObservations,
-          scratch, out + s * numTestObservations);
+        chains_[c]->predictVariance(
+          KeptTrees{savedSlotForDraw(s - c * numDraws)}, columns,
+          numTestObservations, scratch, out + s * numTestObservations);
       });
   }
 

@@ -638,10 +638,7 @@ static void testMissingMechanics() {
 
   // raw-value replay routes NaN by the flag
   std::vector<std::uint32_t> counts(flat.size());
-  std::vector<size_t> replayIndices(n);
-  for (size_t i = 0; i < n; ++i) replayIndices[i] = i;
-  countFlatObservationsBelow(flat.data(), x.data(), n,
-                             replayIndices.data(), 0, n, counts.data());
+  countFlatRows(FlatTree{flat}, DenseColumns{x.data(), n}, n, counts.data());
   size_t expectedRight = 0;
   for (size_t i = 0; i < n; ++i)
     if (isNA(x[i]) || x[i] > store.cutPoints[0][4]) ++expectedRight;
@@ -760,27 +757,23 @@ static void testMappedSourceReplay() {
     std::vector<double> scalar, linear, function;
     bool operator==(const Replay&) const = default;
   };
-  std::vector<size_t> indices(n);
-  auto replayWith = [&](const auto& source, const std::uint64_t* masks) {
+  auto replayWith = [&]<typename Columns>(const Columns& source,
+                                          const std::uint64_t* masks,
+                                          size_t numRows = n) {
     Replay out{std::vector<std::uint32_t>(flat.size()),
-               std::vector<double>(n, 0.0), std::vector<double>(n, 0.0),
-               std::vector<double>(n, 0.0)};
-    for (size_t i = 0; i < n; ++i) indices[i] = i;
-    countFlatObservationsBelow(flat.data(), source, indices.data(), 0, n,
-                               out.counts.data(), masks);
-    for (size_t i = 0; i < n; ++i) indices[i] = i;
-    addFlatPredictionsBelow(flat.data(), source, indices.data(), 0, n,
-                            out.scalar.data(), masks);
-    for (size_t i = 0; i < n; ++i) indices[i] = i;
-    addFlatLinearPredictionsBelow(flat.data(), source, indices.data(), 0, n,
-                                  out.linear.data(), covariates, means, sds, 2,
-                                  slopes, 0, masks);
-    for (size_t i = 0; i < n; ++i) indices[i] = i;
+               std::vector<double>(numRows, 0.0),
+               std::vector<double>(numRows, 0.0),
+               std::vector<double>(numRows, 0.0)};
+    const FlatCovariates<Columns> u{source, covariates, means, sds, 2};
     double uStar[2];
-    addFlatFunctionPredictionsBelow(flat.data(), source, indices.data(), 0, n,
-                                    out.function.data(), covariates, means, sds,
-                                    lengthscales, 2, blocks,
-                                    blockOffsets.data(), uStar, 0, masks);
+    countFlatRows(FlatTree{flat, masks}, source, numRows, out.counts.data());
+    replayConstantLeaves(FlatTree{flat, masks}, source, numRows,
+                         Add{out.scalar.data()});
+    replayLinearLeaves(FlatTree{flat, masks, slopes}, u, numRows,
+                       Add{out.linear.data()});
+    replayFunctionLeaves(FlatTree{flat, masks, blocks}, u, lengthscales,
+                         blockOffsets.data(), uStar, numRows,
+                         Add{out.function.data()});
     return out;
   };
   auto replay = [&](const auto& source) {
@@ -797,6 +790,24 @@ static void testMappedSourceReplay() {
   check(replayWith(DenseColumns{storeBlock.data(), n}, emptyChannel).counts !=
           dense.counts,
         "the pooled rule routes by its side channel, not by the record");
+
+  // the block over and over, which takes the replay more than one block of
+  // rows and leaves it a partial one: each copy replays as the first
+  const size_t numCopied = 2 * routeBlock + 9;
+  std::vector<double> copied(numCopied * p);
+  for (size_t j = 0; j < p; ++j)
+    for (size_t i = 0; i < numCopied; ++i)
+      copied[j * numCopied + i] = storeBlock[j * n + i % n];
+  const Replay many =
+    replayWith(DenseColumns{copied.data(), numCopied}, maskChannel, numCopied);
+  bool copiesAgree = many.counts[0] == numCopied &&
+                     many.counts[1] + many.counts[4] == numCopied &&
+                     many.counts[2] + many.counts[3] == many.counts[1];
+  for (size_t i = 0; i < numCopied; ++i)
+    copiesAgree &= many.scalar[i] == dense.scalar[i % n] &&
+                   many.linear[i] == dense.linear[i % n] &&
+                   many.function[i] == dense.function[i % n];
+  check(copiesAgree, "a replay of several blocks of rows replays each alike");
 
   // reading mapping A's block at the store index moves the routing, since A
   // moves both split variables
