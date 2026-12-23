@@ -236,8 +236,8 @@ choice; none remains open.
 - Out of scope: the relayout of per-node fits into index-buffer order
   (the real gather lever, a redesign); FMA (measured zero); the
   Mean/Variance family (no callers); widening the cut code past 16 bits,
-  which [`misc_xint_t`](../../src/bartcore/tree.hpp) static-asserts and
-  five per-ISA partition units carry, so it is its own item; and
+  which [`misc_xint_t`](../../src/include/misc/types.h) fixes and five
+  per-ISA partition units carried, so it is its own item; and
   vectorizing [`misc_computeSumOfSquaredResiduals`](../../src/include/misc/stats.h),
   a different reduction feeding the sigma draw, which would move more
   than this arc's rng line claims.

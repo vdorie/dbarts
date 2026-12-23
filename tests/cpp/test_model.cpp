@@ -4807,8 +4807,8 @@ struct CscCategoricalFixture {
 
 // The bitwise gate at the engine level: a sparse-categorical column bins
 // IDENTICALLY to a dense factor of the same values. Codes match cell by cell,
-// and the new rank-layout membership partitions reproduce the dense kernels'
-// output byte for byte at several direction masks (inline and pooled).
+// and the plain loop a rank-stored column takes leaves its rows as the blocks a
+// dense one takes do, at several direction masks (inline and pooled).
 static void testSparseCategoricalColumnStore() {
   uint64_t savedRngState = rngState;  // leave the shared draw stream in place
   const size_t n = 400;
@@ -4834,18 +4834,18 @@ static void testSparseCategoricalColumnStore() {
     for (size_t i = 0; i < n; ++i)
       allOk &= sparseStore.codeAt(0, i) == denseStore.train.codes[i];
 
-    if (!config.expectSparse) continue;  // dense kernel path, no new sibling
+    if (!config.expectSparse) continue;  // stored as the dense one is
 
-    // a scrambled index segment, partitioned by the sparse membership kernel
-    // against the dense one over several direction masks
+    // a scrambled index segment, partitioned over either storage by several
+    // direction masks
     std::vector<index_t> segment(n);
     for (size_t i = 0; i < n; ++i) segment[i] = i;
     for (size_t i = n - 1; i > 0; --i)
       std::swap(segment[i], segment[static_cast<size_t>(
                               runif01() * static_cast<double>(i + 1))]);
 
-    const SparseColumnData& sparse = sparseStore.sparseColumn(0);
-    const xint_t* dense = denseStore.column(0);
+    const RankedCodes sparse{&sparseStore.sparseColumn(0)};
+    const DenseCodes dense{denseStore.column(0)};
     if (config.K <= 63) {
       const std::uint64_t masks[] = {
         0x5ull, 0x2Aull, 0x3Full, (1ull << fixture.reference), 0x0ull
@@ -4853,13 +4853,11 @@ static void testSparseCategoricalColumnStore() {
       for (std::uint64_t mask : masks) {
         std::vector<index_t> a(segment), b(segment);
         size_t leftDense =
-          Tree::partitionIndicesScalar<Tree::CodeStorage::dense,
-                                       Tree::PartitionRule::inlineMask>(
-            dense, mask, a.data(), a.size());
+          partitionRows(a.data(), a.size(),
+                        InCategories<DenseCodes>{dense, mask});
         size_t leftSparse =
-          Tree::partitionIndicesScalar<Tree::CodeStorage::sparse,
-                                       Tree::PartitionRule::inlineMask>(
-            sparse, mask, b.data(), b.size());
+          partitionRows(b.data(), b.size(),
+                        InCategories<RankedCodes>{sparse, mask});
         allOk &= leftDense == leftSparse && a == b;
       }
     } else {
@@ -4870,13 +4868,11 @@ static void testSparseCategoricalColumnStore() {
           if ((c + static_cast<std::uint32_t>(m)) % 3 == 0) maskSetBit(mask.data(), c);
         std::vector<index_t> a(segment), b(segment);
         size_t leftDense =
-          Tree::partitionIndicesScalar<Tree::CodeStorage::dense,
-                                       Tree::PartitionRule::pooledMask>(
-            dense, mask.data(), a.data(), a.size());
+          partitionRows(a.data(), a.size(),
+                        InPooledCategories<DenseCodes>{dense, mask.data()});
         size_t leftSparse =
-          Tree::partitionIndicesScalar<Tree::CodeStorage::sparse,
-                                       Tree::PartitionRule::pooledMask>(
-            sparse, mask.data(), b.data(), b.size());
+          partitionRows(b.data(), b.size(),
+                        InPooledCategories<RankedCodes>{sparse, mask.data()});
         allOk &= leftDense == leftSparse && a == b;
       }
     }

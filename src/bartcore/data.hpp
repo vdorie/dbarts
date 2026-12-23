@@ -49,9 +49,8 @@ constexpr xint_t naCode = 0xFFFFu;
 /// per-column count is min(n.cuts, distinct values - 1) against a default
 /// n.cuts of 100, and a full 65533-cut grid is not itself markedly more
 /// expensive than a small one, so nothing but an explicit ask arrives here.
-/// Widening the code past 16 bits is a separate
-/// change: misc_xint_t static-asserts the width and the per-ISA partition
-/// units carry it.
+/// Widening the code past 16 bits is a separate change: it doubles the
+/// predictor codes, which every split reads.
 constexpr std::uint32_t maxNumCutsRepresentable = 0xFFFDu;
 
 /// The missing marker of a HOST's int32 code channel (PredictorSource's
@@ -1179,10 +1178,10 @@ struct ColumnStore {
   // afterwards. Every writer after the build ORs into it for that reason: a
   // rule's missing direction is kept only while its column's flag is up, so a
   // flag that followed the content would lose directions the trees hold.
-  // Gates the extra missing-direction draw in rules and the NA-aware
-  // partition kernel.
+  // Gates the extra missing-direction draw in rules, the row test that sends a
+  // missing row left and the root's row order (rowtest.hpp).
   // INVARIANT: a column flagged 0 has never held a missing value, consumes no
-  // missing-direction draw from the rng and takes the plain partition path,
+  // missing-direction draw from the rng and takes the plain row test,
   // so missingness support costs an NA-free column neither a draw nor a
   // branch of its own.
   std::vector<std::uint8_t> hasMissing;

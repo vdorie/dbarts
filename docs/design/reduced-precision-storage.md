@@ -125,10 +125,10 @@ lower-risk TRACK 1 that lands first and independently of the fp32 work.
   RETYPED, not REWRITTEN - a fresh uint32 SIMD partition with a different swap
   sequence changes the permutation and silently turns a "preserving" lever
   into a draw-changing one. GUARD: static_assert(sizeof(index_t) ==
-  sizeof(misc_index_t)) pinning the C++ buffer type to the C kernel param
-  (mirroring the existing ["static_assert(std::is_same_v<misc_xint_t, std::uint16_t>);"](../../src/bartcore/tree.hpp)
-  assert); that guard shipped with the lever and is live as
-  ["static_assert(sizeof(index_t) == sizeof(misc_index_t));"](../../src/bartcore/tree.hpp), six lines below the misc_xint_t assert it mirrors.
+  sizeof(misc_index_t)) pinning the C++ buffer type to the C kernel
+  param; that guard shipped with the lever and is live as
+  ["static_assert(sizeof(index_t) == sizeof(misc_index_t));"](../../src/bartcore/tree.hpp). The partition kernels named
+  here have since been replaced by [`partitionRows`](../../src/bartcore/rowtest.hpp), held to the same swap order.
   ACCEPTANCE: the cross-ISA tests/cpp gate AND the bitwise
   equivalence trio must both stay identical - any drift means a kernel was
   rewritten, not retyped.
