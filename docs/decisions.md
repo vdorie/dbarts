@@ -5418,7 +5418,7 @@ No call here changes what a user of the package gets; all are internal, and 1 to
 7. [Builder, after review] The full size's yes/no contest problems use outcome surfaces the quick size has not. The alternative was to share them and say so.
 8. [Builder, after review] Two builds compared across arms draw a warning, not a refusal, since an old table must stay readable. The alternative was to refuse.
 9. [Builder, after review] The real data are refused until the question's simulated problems were run for both arms. The alternative was the rule in the README alone.
-10. [Orchestrator, after review] For the published check only, the contest's BART sees factors as indicators and its effect error is taken against y1 - y0 in sds of y, as the contest had them. He and Hahn's coverage stays open: their number of trees is not printed, and it is not tuned to match.
+10. [Orchestrator, after review] For the published check only, the contest's BART sees factors as indicators and its effect error is taken against y1 - y0 in sds of y, as the contest had them. He and Hahn's coverage stays open: their number of trees is not printed, and it is not tuned to match. [Builder] The arm expands the factors itself, since bartc() drops that setting with a warning. The alternative was to change bartCause.
 11. [Builder] `again` is the default with a second sampler seed, to show how far chance alone moves a reading. No alternative was recorded.
 12. [Builder] TabArena's sets and splits come from OpenML, without that project's software. The alternative was to stop on that part.
 Record: scratch/evaluation-suite/ (progress.md, ratio.log, mut/); scratch/evaluation-suite-review/ (report.md, step1.txt, probe/). Marked: blank. See also: [dec-B1011], [dec-A643]. [dec-A647]
