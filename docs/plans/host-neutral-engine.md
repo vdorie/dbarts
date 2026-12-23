@@ -1,7 +1,7 @@
 # host-neutral-engine: a plain-C specification the engine is built from, build-time math and printing, a status from every entry point, and a creation entry in dbarts.h
 
-Status: LANDED 2026-12-23: S1 2026-11-03, S2a and S2b 2026-12-22, S3 2026-12-23 (commits 8f57ab57c to e6207e946); of
-S4, treatSens' port is merged and stan4bart's is pull request 35 ([Landing note](#landing-note)). Planned 2026-11-03 on
+Status: LANDED 2026-12-23: S1 2026-11-03, S2a and S2b 2026-12-22, S3 2026-12-23 (commits 8f57ab57c to e6207e946);
+S4 2026-12-23 ([Landing note](#landing-note)). Planned 2026-11-03 on
 main (c3d268c8f), for dec-B85; amended the same day after a blind critique (BUILD AFTER
 AMENDMENTS, then BUILD), for the maintainer's rulings on every open call, and rebased onto main at 8fce28568 after forest-door
 landed. S1 LANDED on main 2026-11-03 as its own feature (dec-A260). Rebased onto main at 7937d252f and amended 2026-11-05 for
@@ -2779,7 +2779,7 @@ takes one.
 | S1, build-time math and printing | 2026-11-03 | dec-A260 |
 | S2a and S2b, refusals and the plain-C description | 2026-12-22, commits 0022bfc90 to 4f3010500, merged ahead of the header stage | dec-A653 |
 | S3, the header stage | 2026-12-23, commits 8f57ab57c to e6207e946, pull request 159 | dec-A661 |
-| S4, the consumer ports | treatSens pull request 16 (2c895c4); stan4bart pull request 35 | dec-A666 |
+| S4, the consumer ports | 2026-12-23, treatSens pull request 16 (2c895c4) and stan4bart pull request 35 (e8ca4ea) | dec-A666 |
 
 - The review of S3 found a link failure on Windows and a C++ exception that could leave `dbarts_sampler_run`; both were
   mended before the merge.

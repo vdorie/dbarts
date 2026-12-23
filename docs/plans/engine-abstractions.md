@@ -384,7 +384,7 @@ code asks for.
 | G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
 | K1 | SC1 the records | engine | none | its engine half nothing; its bridge half G1 | 5-7 |
 | K2 | SC2 the fold, SC3 core and capability object | engine | none | K1 | 7-11 |
-| G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main (stan4bart's port: its pull request 35) | |
+| G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main | |
 | L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | its x86 timing | 3-5 |
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | S2 for S9's sparse timing only | 17-29 |
 | C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |
