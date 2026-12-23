@@ -175,7 +175,8 @@ tiers takes the higher.
   2026-12-11, 15 of 35 R-surface reviewers' fix-round checks owed a
   further fix, 11 leaving out wording-only fixes; 8 of 13 over the twelve
   landings measured on 2026-10-08).
-- Docs, text, workflows, records: no review.
+- Docs, text, workflows, records: no review, except the process rules of
+  this file, which are reviewed as the harness is.
 - Gate-only slices (a test harness or a CI gate, no package code) take
   the R-surface tier's review, not the engine tier's: in the measured
   twelve, the one such slice took three reviews and two fix rounds and
@@ -459,8 +460,12 @@ probes, and no more (Local checks).
   it is meaningless to the user, and pin new leaks by pattern per class
   rather than retreating to a pattern-only expectation.
 - Prove a gate discriminates by running the mutation it exists to catch.
-  After reverting a mutation, `touch` the file: an `mv` back preserves the
-  mtime and the next install keeps the mutated object.
+  Run it first against the one C++ suite (`./test_bartcore <suite>`) or
+  R test file that should catch it; only one that survives meets the
+  rest. Exit 2 from test_bartcore is no catch: nothing ran. A fault in
+  src/misc, src/external or src/rc reaches tests/cpp only after
+  `R CMD INSTALL`. After reverting a mutation, `touch` the file: an `mv`
+  back preserves the mtime and the next install keeps the mutated object.
 - `expect_equal` on an always-NULL field is a no-op, and a fixture whose
   factor has one level vacates its pin. A constant "filler" predictor
   column is not inert either; never use one to disable splitting.
