@@ -94,12 +94,14 @@ BRIDGE_CORE := bridge_core refusal captured_error sampler_build C_interface
 OBJECTS += $(BRIDGE_CORE:=.o) host_standalone.o
 DEPS += $(BRIDGE_CORE:=.d) host_standalone.d
 
-# The shipped header's prototype view must compile as plain C with NO R include
-# path (a consumer that includes it before any R header, and the plain-C
-# specification stage it is being kept ready for), and as C++ for the LinkingTo
-# consumers that are C++. Both are syntax-only: nothing is linked, and nothing
-# here may add -I$(R_CPPFLAGS), which is the whole point of the target.
+# The shipped header must compile without a warning in every standard a consumer
+# may ask for: its prototype view with NO R include path (a consumer that
+# includes it before any R header, and a program with no R in it), and its stub
+# view with R's headers as the system's, so the only warnings are its own.
+# Nothing is linked.
 HEADER := ../../inst/include/dbarts/dbarts.h
+HEADER_WARNINGS := -pedantic -Wall -Wextra -Werror -Wno-unused-function -c -o /dev/null
+HEADER_STUBS := -DDBARTS_USE_STUBS $(patsubst -I%,-isystem%,$(R_CPPFLAGS))
 CC ?= cc
 
 # --- The standalone build (DBARTS_HOST_STANDALONE): no R header, no libR ---
@@ -133,12 +135,30 @@ NMATH_CPPFLAGS := -DMATHLIB_STANDALONE -include errno.h -include $(NMATH_DIR)/pr
 all: header-compiles bridge-core-standalone test_bartcore r-math-symbols signgam-free standalone-config standalone-math \
      standalone-consumer spec-append
 
-# -Wno-unused-function: the header's one static inline helper
-# (dbarts_dense_predictor_source) has no caller when the header is compiled
-# alone, which is the only way this target compiles it.
+# -Wno-unused-function: the header's static inline helper
+# (dbarts_dense_predictor_source) and its stubs have no caller when the header
+# is compiled alone. A stub whose status is ignored must warn, so
+# ignored_status.c compiles only with that one warning off. Each is compiled
+# through to code: gcc says nothing of an ignored status in C before that.
 header-compiles:
-	$(CC) -std=c99 -pedantic -Wall -Wno-unused-function -x c -fsyntax-only $(HEADER)
-	$(CXX) -std=c++11 -Wno-unused-function -x c++ -fsyntax-only $(HEADER)
+	@set -e; for view in "" "$(HEADER_STUBS)"; do \
+	  for std in c99 c11 c17 c2x; do \
+	    $(CC) -std=$$std $(HEADER_WARNINGS) $$view -x c $(HEADER); \
+	  done; \
+	  for std in c++11 c++14 c++17 c++20 c++2b; do \
+	    $(CXX) -std=$$std $(HEADER_WARNINGS) $$view -x c++ $(HEADER); \
+	  done; \
+	done
+	@ignores() { $$1 $(HEADER_WARNINGS) $$2 -I../../inst/include \
+	    $(patsubst -I%,-isystem%,$(R_CPPFLAGS)) ignored_status.c; }; \
+	set -e; for how in "$(CC) -std=c99 -x c" "$(CC) -std=c2x -x c" \
+	    "$(CXX) -std=c++11 -x c++" "$(CXX) -std=c++17 -x c++"; do \
+	  ignores "$$how" -Wno-unused-result; \
+	  if ignores "$$how" 2>/dev/null; then \
+	    echo "error: $$how says nothing of an ignored status" >&2; exit 1; \
+	  fi; \
+	done
+	@echo "header-compiles: no warning, but one for an ignored status"
 
 # The tests compile when they are run, since only then is it known which suites
 # are wanted: launcher.sh has this Makefile, with the flags recorded here, build
@@ -156,6 +176,11 @@ bridge-core-standalone:
 	  $(STANDALONE)/host_standalone.cpp $(BRIDGE_CORE:%=../../src/%.cpp)
 	@echo "bridge-core-standalone: no R header in $(BRIDGE_CORE)"
 
+# What the bridge prints and warns of goes to standard output in the suites, as
+# in the standalone build: external.a's own would call into an R that never
+# started, and an object named ahead of the archive is the one linked.
+SUITE_IO := $(SA_BUILD)/external/io_standalone.o
+
 # The copy of R's math rides along so the nmath suite can compare it with
 # libR's on its grid; its prefix keeps the two apart. It follows external.a,
 # whose pnorm it calls and which random.o always pulls in.
@@ -165,12 +190,12 @@ $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $^ $(R_LDFLAGS) -lpthread -lm
 @# than this program
 @sleep 2
 endef
-suite-all: $(OBJECTS) $(LIBS) $(NMATH_LIB)
+suite-all: $(OBJECTS) $(SUITE_IO) $(LIBS) $(NMATH_LIB)
 	$(link)
 # engine.cpp is the dearest file to compile, so a suite whose file never says
 # Sampler does without it; were one to need it all the same, it would not link.
 # The bridge's half likewise goes to the suites that include its header.
-BRIDGE_OBJECTS := $(BRIDGE_CORE:=.o) host_standalone.o
+BRIDGE_OBJECTS := $(BRIDGE_CORE:=.o) host_standalone.o $(SUITE_IO)
 .SECONDEXPANSION:
 suite-%: main.o assert.o common.o absent.o test_%.o \
          $$(if $$(shell grep -l Sampler test_$$*.cpp),engine.o) \
