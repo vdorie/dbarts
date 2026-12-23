@@ -315,7 +315,9 @@ bart(
    \strong{Sampling run.}
 
    \item{n.trees}{
-     The number of trees in the sum-of-trees formulation. In a model of several forests it is the count of the forest with no \code{basis}, split among several such forests that state none; see \sQuote{Formula Terms}. A written \code{NULL} is refused, saying to leave the argument out for its default.
+     The number of trees in the sum-of-trees formulation, 75 by default. \sQuote{Number of Trees} says how to choose it.
+
+     In a model of several forests it is the count of the forest with no \code{basis}, split among several such forests that state none; see \sQuote{Formula Terms}. A written \code{NULL} is refused, saying to leave the argument out for its default.
    }
    \item{n.samples}{
      The number of posterior samples requested; \code{n.samples \%/\% n.thin} draws are actually kept and returned. This is a SWEEP budget in the BayesTree tradition - the same role \code{\link{bartBT}}'s \code{ndpost} plays (\code{ndpost / keepevery} are what is actually returned). It differs from \code{\link{dbartsControl}}'s (and the lower-level \code{\link{dbarts}}'s) \code{n.samples}, which already counts the draws one \code{run()} call returns and is NOT divided by thinning: that layer's sampler can be \code{run()} repeatedly with a different count each time, so its \code{n.samples} is a per-call return count rather than a one-shot total budget. A control given to \code{bart} counts the same way: a count the control states (\code{n.samples}, \code{n.burn}) is kept draws and is not divided by thinning again, while one it leaves out takes \code{bart}'s default, divided by \code{n.thin}, as a count written in the call to \code{bart} is. \code{printEvery} counts kept draws too, so a control stating only \code{n.thin} prints every 100 kept draws.
@@ -445,6 +447,22 @@ bart(
 }
 \section{Fits with nothing to split}{
   \code{bart}, \code{\link{bartBT}}, \code{\link{xbart}} and \code{\link{rbart_vi}} refuse a fit in which every predictor holds one value on the rows kept and no forest has a basis, naming the columns: a tree splits a predictor between its values, so the fit would be an intercept-only model under a normal prior. Add a predictor that varies, or drop the term. \code{\link{dbarts}} takes such a sampler, for code that gives a column its values later with \code{$setPredictor}, and so does \code{bart(samplerOnly = TRUE)}. A fit with a basis forest is not refused.
+}
+\section{Number of Trees}{
+  The number of trees is a tuning parameter. The prior standard deviation of the leaf values is proportional to \eqn{1 / \sqrt{m}}{1 / sqrt(m)}, where \eqn{m} is \code{n.trees}, so that the prior variance of the sum is approximately the same for any number of trees. What changes is how the fit is divided: among a few trees that each explain a substantial part of the response, or among many trees that each explain a small part. Computation time is approximately proportional to the number of trees.
+
+  The exact choice is not usually critical, provided that there are enough trees to represent the regression function. In a comparison on 31 public data sets, the average error with 50, 100, and 200 trees was within about 1\% of the error with the default of 75, although differences on individual data sets were as large as 6\%. Very small numbers of trees are much less accurate: on simulated data, the error with 10 trees was 27 to 85\% larger than with 75. Using many trees can also reduce accuracy when there are only a few hundred observations, or when most of the predictors are unrelated to the response. In simulations of such data the error with 200 trees was often larger than with 75, by as much as 18\%, and 100 trees or fewer are recommended. Large data sets with a strong signal and a complicated regression function are the most likely to benefit from 200 trees or more.
+
+  When predictive accuracy is important, the number of trees can be selected by cross-validation using \code{\link{xbart}}:
+
+  \preformatted{res <- xbart(y ~ ., data, n.trees = c(25, 50, 100, 200, 400))
+loss <- colMeans(res)
+loss - min(loss)
+apply(res - res[, which.min(loss)], 2, sd)}
+
+  Here \code{loss} is the average loss for each number of trees, with smaller values being better. The last two lines give the difference between each average loss and the smallest, and the standard deviation of that difference across replications. A reasonable choice is the smallest number of trees for which the difference does not exceed its standard deviation. If that number is at either end of the range, the range should be extended in that direction. Fewer trees are preferred because \code{xbart} runs a single short chain for each fit, which tends to favor larger numbers of trees than the chains run by \code{bart}, and because they are less expensive to fit.
+
+  Additional computation time can instead be used to run more chains, by increasing \code{n.chains}. In the same comparison, using 10 chains instead of 4 reduced the average error by about as much as using 200 trees instead of 75, and took a similar amount of time, but required approximately twice as much memory. Details are available at \url{https://github.com/vdorie/dbarts/tree/main/docs/design/n-trees-report}.
 }
 \section{Formula Terms}{
 A model of several forests is written in \code{bart}'s \code{formula} as a sum of \code{forest()} terms, each one function of the predictors named inside it, without a separate \code{\link{dbarts}} \code{forests =} list (the two routes are mutually exclusive: a formula with a \code{forest()} term given together with \code{forests =} is refused by name):
