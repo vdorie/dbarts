@@ -156,6 +156,20 @@ ownValue <- function(own, how) {
   )
 }
 
+interval <- function(e) {
+  sprintf("%+.4f [%+.4f, %+.4f]", e[["estimate"]], e[["lo"]], e[["hi"]])
+}
+
+# The interval of a difference, kept as well, so that a report can say how many
+# it printed (countReport()).
+compared <- new.env()
+compared$ends <- list()
+comparison <- function(e) {
+  ends <- data.frame(lo = e[["lo"]], hi = e[["hi"]])
+  compared$ends[[length(compared$ends) + 1L]] <- ends
+  interval(e)
+}
+
 # The pairs, the difference, the largest loss it allows, and whether it is
 # resolved.
 pairedCells <- function(m, how, precision) {
@@ -167,12 +181,7 @@ pairedCells <- function(m, how, precision) {
   }
   c(
     format(length(m$x)),
-    sprintf(
-      "%+.4f [%+.4f, %+.4f]",
-      pair[["estimate"]],
-      pair[["lo"]],
-      pair[["hi"]]
-    ),
+    comparison(pair),
     largestLoss(pair, how, mean(m$reference)),
     label
   )
@@ -427,7 +436,7 @@ overSets <- function(r, sets, k, a, against, precision) {
     lines[[length(lines) + 1L]] <- c(
       name,
       sprintf("%.4g, %.4g", mean(m$reference), mean(m$x)),
-      sprintf("%+.4f [%+.4f, %+.4f]", e[[1L]], e[[3L]], e[[4L]]),
+      comparison(e),
       sprintf("%d splits", length(m$x))
     )
   }
@@ -436,13 +445,11 @@ overSets <- function(r, sets, k, a, against, precision) {
     e <- setsOver(values)
     cat(sprintf(
       paste(
-        "  over %d sets %+.4f [%+.4f, %+.4f];",
+        "  over %d sets %s;",
         "resampled [%+.4f, %+.4f], Wilcoxon p %.2g %s\n"
       ),
       length(values),
-      e[["estimate"]],
-      e[["lo"]],
-      e[["hi"]],
+      comparison(e),
       e[["loResampled"]],
       e[["hiResampled"]],
       e[["wilcoxon"]],

@@ -352,6 +352,39 @@ jobsOf <- function(
   jobs[order(-jobs$cost, jobs$problem, jobs$rep), ]
 }
 
+# What `f` gives for each of n jobs, each in a process of its own. mclapply()
+# runs a single job, or jobs one at a time, in this process, which a crash would
+# then end.
+eachForked <- function(n, processes, f) {
+  if (min(n, processes) > 1L) {
+    return(parallel::mclapply(
+      seq_len(n),
+      f,
+      mc.cores = processes,
+      mc.preschedule = FALSE
+    ))
+  }
+  lapply(seq_len(n), function(i) {
+    parallel::mccollect(parallel::mcparallel(f(i)))[[1L]]
+  })
+}
+
+# Stops where a package that a job's fit goes through is not installed, which
+# would be a failed fit of every job.
+checkPackages <- function(size, jobs) {
+  all <- allProblems(size)
+  for (i in which(!duplicated(jobs[c("problem", "arm")]))) {
+    a <- arms[[jobs$arm[i]]]
+    through <- callerOf(all[[jobs$problem[i]]]$kind, a$package, identity)
+    for (package in stats::na.omit(c(a$package, through))) {
+      libraries <- c(a$library, .libPaths())
+      if (length(find.package(package, libraries, quiet = TRUE)) == 0L) {
+        stop(package, " is not installed, and arm ", jobs$arm[i], " needs it")
+      }
+    }
+  }
+}
+
 # One process a fit, so that a crash costs one row, in one R session for each
 # library, since a session loads one build of a package.
 runJobs <- function(size, jobs, processes) {
@@ -376,16 +409,11 @@ runJobs <- function(size, jobs, processes) {
     }
     return(invisible())
   }
-  done <- parallel::mclapply(
-    seq_len(nrow(jobs)),
-    function(i) {
-      j <- jobs[i, ]
-      runFit(size, j$problem, j$arm, j$rep, j$length)
-      TRUE
-    },
-    mc.cores = processes,
-    mc.preschedule = FALSE
-  )
+  done <- eachForked(nrow(jobs), processes, function(i) {
+    j <- jobs[i, ]
+    runFit(size, j$problem, j$arm, j$rep, j$length)
+    TRUE
+  })
   for (i in which(!vapply(done, isTRUE, NA))) {
     failed <- data.frame(
       problem = jobs$problem[i],
@@ -404,6 +432,8 @@ here <- function() nzchar(Sys.getenv("DBARTS_EVALUATION_LIBRARY"))
 
 logPath <- function() file.path(harnessDir(), "log.csv")
 
+# `extend` is the last column, so that a row written before there was one reads
+# as "", no extension.
 readLog <- function() utils::read.csv(logPath(), colClasses = "character")
 
 # How many data sets a full question has of each problem: the usual count, or
@@ -412,32 +442,17 @@ setsOf <- function(log, question) {
   sets <- usualSets("full")
   text <- log$extend[log$question == question & log$size == "full"]
   for (e in unique(text[nzchar(text)])) {
-    more <- extendedSets(e, question)
+    more <- extendedSets(e)
     sets[names(more)] <- more
   }
   sets
 }
 
-# The sets an extension gives: at most twice the usual count, and none to the
-# problems the protocol keeps as they are.
-extendedSets <- function(text, question) {
+# The sets an extension gives, by problem.
+extendedSets <- function(text) {
   parts <- strsplit(strsplit(text, ",")[[1L]], ":")
-  names <- vapply(parts, `[`, "", 1L)
-  sets <- suppressWarnings(as.integer(vapply(parts, `[`, "", 2L)))
-  protocol <- protocolOf(question)
-  may <- setdiff(protocol$arms[[protocol$main]], c("real", protocol$fixed))
-  usual <- usualSets("full")[names]
-  if (
-    !all(names %in% may) ||
-      anyNA(sets) ||
-      any(sets <= usual | sets > 2L * usual)
-  ) {
-    stop(
-      "extend=<problem>:<sets>,... takes simulated problems the protocol may ",
-      "extend, each to more data sets than it has and at most twice as many"
-    )
-  }
-  names(sets) <- names
+  sets <- as.integer(vapply(parts, `[`, "", 2L))
+  names(sets) <- vapply(parts, `[`, "", 1L)
   sets
 }
 
@@ -455,6 +470,34 @@ protocolJobs <- function(log, question, block, real = c(FALSE, TRUE)) {
 
 missingFrom <- function(jobs, stored) !keyOf(jobs) %in% keyOf(stored)
 
+# The extension the rule gives a question's main comparison, "" for none. Its
+# spread is read once, when both arms have finished every simulated problem.
+extensionFor <- function(log, question, block, stored, stated, hours = Inf) {
+  protocol <- protocolOf(question)
+  pair <- mainPair(protocol)
+  jobs <- pairJobs(log, question, block, stored)
+  may <- setdiff(protocol$arms[[protocol$main]], c("real", protocol$fixed))
+  rows <- stored[!missingFrom(stored, jobs), ]
+  extensionOf(rows, pair, may, stated, hours)
+}
+
+# The simulated fits of both arms, refused while one is missing.
+pairJobs <- function(log, question, block, stored) {
+  jobs <- protocolJobs(log, question, block, real = FALSE)
+  jobs <- jobs[jobs$arm %in% mainPair(protocolOf(question)), ]
+  missing <- sum(missingFrom(jobs, stored))
+  if (missing > 0L) {
+    stop(
+      "the spread is read when both arms of the main comparison are done: ",
+      missing,
+      " of their ",
+      nrow(jobs),
+      " simulated fits are missing"
+    )
+  }
+  jobs
+}
+
 # Whether a run may start. The real data are run by one command for all the
 # protocol's arms, after its simulated fits, once: a second entry is refused
 # unless it repeats the first exactly, which resumes it, or a reason is given,
@@ -468,7 +511,7 @@ checkLog <- function(log, entry, stored) {
     return("resume")
   }
   if (entry$size == "full") {
-    checkExtension(log, entry)
+    checkExtension(log, entry, stored)
   }
   if (entry$real == "yes") {
     earlier <- log[log$real == "yes" & log$question == entry$question, ]
@@ -508,54 +551,31 @@ checkLog <- function(log, entry, stored) {
   "new"
 }
 
-# A question is extended once, before it has read the real data, and by no
-# force. Its further data sets are the first of the next block, so no question
-# may have the one where another has the other.
-checkExtension <- function(log, entry) {
+# A question is extended once, before it has read the real data, by the rule and
+# by no force. The rule's list ends sooner with fewer hours, so an extension is
+# the start of the one it gives without a limit.
+checkExtension <- function(log, entry, stored) {
   own <- log[log$question == entry$question & log$size == "full", ]
-  if (nzchar(entry$extend)) {
-    extendedSets(entry$extend, entry$question)
-    if (entry$real == "yes" || any(own$real == "yes")) {
-      stop("an extension comes before the real data")
-    }
-    if (length(setdiff(own$extend, c("", entry$extend))) > 0L) {
-      stop("question '", entry$question, "' was extended; it is allowed once")
-    }
-  }
-  if (entry$real == "yes") {
+  if (!nzchar(entry$extend)) {
     return(invisible())
   }
-  all <- rbind(log[log$size == "full" & log$real == "no", ], entry)
-  usual <- usualSets("full")
-  spanOf <- function(e) {
-    chosen <- strsplit(e$problems, ",")[[1L]]
-    chosen <- if (e$problems == "all") names(usual) else chosen
-    chosen <- intersect(
-      chosen,
-      names(usual)[!startsWith(names(usual), "real.")]
-    )
-    start <- (as.integer(e$block) - 1L) * usual[chosen]
-    data.frame(
-      problem = chosen,
-      start = start,
-      end = start + setsOf(all, e$question)[chosen]
-    )
+  if (entry$real == "yes" || any(own$real == "yes")) {
+    stop("an extension comes before the real data")
   }
-  span <- spanOf(entry)
-  for (i in which(all$question != entry$question)) {
-    both <- merge(span, spanOf(all[i, ]), by = "problem")
-    shared <- both$start.x != both$start.y &
-      both$start.x < both$end.y &
-      both$start.y < both$end.x
-    if (any(shared)) {
-      stop(
-        "question '",
-        all$question[i],
-        "' has some of these data sets of ",
-        toString(both$problem[shared]),
-        " in another block; take a later block"
-      )
-    }
+  if (length(setdiff(own$extend, c("", entry$extend))) > 0L) {
+    stop("question '", entry$question, "' was extended; it is allowed once")
+  }
+  if (entry$extend %in% own$extend) {
+    return(invisible())
+  }
+  block <- as.integer(entry$block)
+  stated <- as.numeric(entry$ratio)
+  rule <- extensionFor(log, entry$question, block, stored, stated)
+  if (!startsWith(paste0(rule, ","), paste0(entry$extend, ","))) {
+    stop(
+      "the extension is the one that spread prints: ",
+      if (nzchar(rule)) paste0("extend=", rule, ", or its start") else "none"
+    )
   }
 }
 
@@ -676,6 +696,7 @@ runAction <- function(option) {
   if (option("dry", "no") == "yes") {
     return(planReport(size, jobs, done))
   }
+  checkPackages(size, jobs)
   if (isNew) {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
@@ -773,6 +794,7 @@ reportAction <- function(option) {
   for (more in unique(log$extend[nzchar(log$extend)])) {
     cat("Extended once, to data sets:", more, "\n")
   }
+  compared$ends <- list()
   suiteReport(results, size, precision[[1L]], precision[[2L]])
   if (size == "full") {
     path <- paste0(option("question"), "-differences.pdf")
@@ -780,8 +802,9 @@ reportAction <- function(option) {
     protocol <- protocolOf(option("question"))
     d <- mainReadings(results, protocol)
     cat("\nThe main comparison:", rev(mainPair(protocol)), "(arm, reference)\n")
-    countedReport(d, protocol)
+    counted <- countedReport(d, protocol)
     sizeReport(results, d, protocol)
+    countReport(counted)
     settings <- settingDifferences(results, protocol)
     plotDifferences(panelsOf(d, protocol), settings, path)
     cat("\nDifferences against training rows and by setting:", path, "\n")
@@ -794,15 +817,20 @@ reportAction <- function(option) {
 spreadAction <- function(option) {
   protocol <- protocolOf(option("question"))
   log <- questionLog(option, "full")
-  results <- rowsOf(option, "full", log, real = FALSE)
+  block <- as.integer(option("block", "1"))
+  stored <- readResults("full")
   pair <- mainPair(protocol)
+  pairJobs(log, option("question"), block, stored)
+  results <- rowsOf(option, "full", log, real = FALSE)
   spreadReport(results, pair, precisionOf(option, log))
   hours <- sum(results$cpu, na.rm = TRUE) / 3600
   cat(sprintf("\nCore-hours of all simulated fits so far: %.1f\n", hours))
-  if (nzchar(option("hours"))) {
-    may <- setdiff(protocol$arms[[protocol$main]], c("real", protocol$fixed))
+  if (any(nzchar(log$extend))) {
+    cat("Extended once, so no more\n")
+  } else if (nzchar(option("hours"))) {
     stated <- precisionOf(option, log)[[1L]]
-    e <- extensionOf(results, pair, may, stated, as.numeric(option("hours")))
+    hours <- as.numeric(option("hours"))
+    e <- extensionFor(log, option("question"), block, stored, stated, hours)
     cat(
       "The extension by the rule:",
       if (nzchar(e)) paste0("extend=", e) else "none",
