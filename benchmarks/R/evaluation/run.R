@@ -8,15 +8,20 @@
 #   Rscript run.R run size=<quick|full|published> question=<slug>
 #       [arms=default,again] [problems=...] [reps=1:25] [block=1]
 #       [processes=2] [ratio=<half-width>] [coverage=<half-width>]
-#       [real=yes] [force=<reason>]
+#       [extend=<problem>:<sets>,...] [real=yes] [force=<reason>] [dry=yes]
+#   Rscript run.R spread question=<slug> [hours=<core-hours>] [block=1]
 #   Rscript run.R report size=<size> [question=<slug>] [arms=...]
 #       [problems=...] [block=1]
+#
+# At the full size a question runs its protocol (protocols.R) and nothing else.
+# `dry` prints what a run would do and leaves no trace.
 #
 # One fit is one problem, repetition and arm. It is a file under
 # DBARTS_EVALUATION_DIR (fits/<size>/<problem>/<arm>/<repetition>.rds: its row
 # and each scored row's mean and interval ends), written once and skipped when
 # there; `run` ends by merging the rows into results/<size>.csv.gz here. A fit
-# that fails is a row whose status is the error.
+# that fails, by an error, a process that ended, for want of memory too, or a
+# score that is not finite, is a row whose status says so. It is not run again.
 
 harnessDir <- local({
   file <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
@@ -26,7 +31,13 @@ harnessDir <- local({
 
 source(file.path(harnessDir(), "../binary-study-common.R"))
 source(file.path(harnessDir(), "../surfaces/surfaces-common.R"))
-for (file in c("scoring.R", "arms.R", "problems.R", "report.R")) {
+for (file in c(
+  "scoring.R",
+  "arms.R",
+  "problems.R",
+  "protocols.R",
+  "report.R"
+)) {
   source(file.path(harnessDir(), file))
 }
 
@@ -105,8 +116,8 @@ scoreFit <- function(d, fit, seed) {
   )
 }
 
-fitPath <- function(size, problem, arm, rep) {
-  file <- paste0(rep, ".rds")
+fitPath <- function(size, problem, arm, rep, length = 1) {
+  file <- paste0(rep, ifelse(length == 1, "", paste0("x", length)), ".rds")
   file.path(suiteDir(), "fits", size, problem, arm, file)
 }
 
@@ -121,44 +132,53 @@ buildOf <- function(package) {
   paste(substr(tools::md5sum(files), 1L, 8L), collapse = "-")
 }
 
-# The same of the package a fit of effects or groups goes through.
-callerOf <- function(kind, package) {
+versionOf <- function(package) as.character(utils::packageVersion(package))
+
+# `of` the package a fit of effects or groups goes through.
+callerOf <- function(kind, package, of) {
   through <- c(effects = "bartCause", groups = "stan4bart")
   if (package != "dbarts" || !kind %in% names(through)) {
     return(NA_character_)
   }
-  buildOf(through[[kind]])
+  of(through[[kind]])
 }
 
-runFit <- function(size, name, armName, rep) {
+# What is read of the chains may have no value; a score must.
+notFinite <- function(metrics) {
+  mixing <- c("rhat", "essBulk", "essTail", "settled")
+  scores <- metrics[setdiff(names(metrics), mixing)]
+  names(scores)[!is.finite(scores)]
+}
+
+runFit <- function(size, name, armName, rep, length = 1) {
   a <- arms[[armName]]
   d <- problemData(name, size, rep)
   seed <- seedOf(name, size, rep, "fit", a$stream)
-  lengths <- if (a$long) longLengths else a$length
   warned <- 0L
   scored <- list(metrics = NULL, rows = NULL)
   status <- "ok"
-  for (length in lengths) {
-    gc(FALSE)
-    time <- system.time(
-      fit <- withCallingHandlers(
-        tryCatch(get(a$fit)(d, a$args, seed, length), error = identity),
-        warning = function(w) {
-          warned <<- warned + 1L
-          tryInvokeRestart("muffleWarning")
-        }
-      )
+  gc(FALSE)
+  time <- system.time(
+    fit <- withCallingHandlers(
+      tryCatch(get(a$fit)(d, a$args, seed, length), error = identity),
+      warning = function(w) {
+        warned <<- warned + 1L
+        tryInvokeRestart("muffleWarning")
+      }
     )
-    if (!inherits(fit, "error")) {
-      noise <- seedOf(name, size, rep, "noise", a$stream)
-      fit <- tryCatch(scoreFit(d, fit, noise), error = identity)
-    }
-    if (inherits(fit, "error")) {
-      status <- gsub("[[:space:]]+", " ", conditionMessage(fit))
-      break
-    }
+  )
+  if (!inherits(fit, "error")) {
+    noise <- seedOf(name, size, rep, "noise", a$stream)
+    fit <- tryCatch(scoreFit(d, fit, noise), error = identity)
+  }
+  if (inherits(fit, "error")) {
+    status <- gsub("[[:space:]]+", " ", conditionMessage(fit))
+  } else {
     scored <- fit
-    if (scored$metrics[["settled"]] == 1) break
+    bad <- notFinite(scored$metrics)
+    if (length(bad) > 0L) {
+      status <- paste("score not finite:", toString(bad))
+    }
   }
   row <- data.frame(
     problem = name,
@@ -169,9 +189,11 @@ runFit <- function(size, name, armName, rep) {
     n = nrow(d$x),
     data = dataChecksum(d),
     package = a$package,
-    version = as.character(utils::packageVersion(a$package)),
+    version = versionOf(a$package),
     build = buildOf(a$package),
-    caller = callerOf(d$kind, a$package),
+    caller = callerOf(d$kind, a$package, buildOf),
+    callerVersion = callerOf(d$kind, a$package, versionOf),
+    R = as.character(getRversion()),
     commit = Sys.getenv("DBARTS_EVALUATION_COMMIT"),
     platform = R.version$platform,
     warnings = warned,
@@ -183,7 +205,7 @@ runFit <- function(size, name, armName, rep) {
   }
   saveAtomic(
     list(row = row, rows = scored$rows),
-    fitPath(size, name, armName, rep)
+    fitPath(size, name, armName, rep, length)
   )
   invisible(row)
 }
@@ -212,10 +234,14 @@ bindRows <- function(rows) {
   )
 }
 
-keyOf <- function(r) paste(r$problem, r$arm, r$rep)
+keyOf <- function(r) paste(r$problem, r$arm, r$rep, r$length)
+
+pathsOf <- function(size, jobs) {
+  fitPath(size, jobs$problem, jobs$arm, jobs$rep, jobs$length)
+}
 
 collectRows <- function(size, jobs) {
-  paths <- mapply(fitPath, size, jobs$problem, jobs$arm, jobs$rep)
+  paths <- pathsOf(size, jobs)
   rows <- lapply(paths[file.exists(paths)], function(p) readRDS(p)$row)
   stored <- readResults(size)
   if (length(rows) == 0L) {
@@ -225,7 +251,8 @@ collectRows <- function(size, jobs) {
   if (!is.null(stored)) {
     new <- bindRows(list(stored[!keyOf(stored) %in% keyOf(new), ], new))
   }
-  new <- new[order(new$problem, new$rep, new$arm, method = "radix"), ]
+  by <- order(new$problem, new$rep, new$arm, new$length, method = "radix")
+  new <- new[by, ]
   ensureDir(dirname(resultsPath(size)))
   con <- gzfile(resultsPath(size), "w")
   on.exit(close(con))
@@ -235,34 +262,88 @@ collectRows <- function(size, jobs) {
 
 ## ------------------------------------------------------------ the runs
 
-# The jobs of a run: every problem the size holds that an arm can fit.
-# Repetitions of block b follow those of block b - 1, so a new block is new
-# seeds, and new data everywhere but in the real sets.
-jobsOf <- function(size, armNames, names, reps, block, real) {
+# The problems each arm runs on, one row a pair: the protocol's at the full
+# size, else all that the arm is for. A pair that is named and not among them is
+# refused: 10 chains against bartc()'s 200 trees would be no equal time.
+pairsOf <- function(size, armNames, named = character(), protocol = NULL) {
   all <- allProblems(size)
-  jobs <- list()
-  for (name in names) {
-    p <- all[[name]]
-    count <- if (size == "published") length(reps) else p$reps[[size]]
-    if (p$real != real || count == 0L) {
-      next
-    }
-    those <- if (is.null(reps)) seq_len(count) else reps
-    those <- if (real) intersect(those, seq_len(count)) else those
-    for (armName in armNames) {
-      a <- arms[[armName]]
-      runs <- if (a$long) those[those <= longRepetitions] else those
-      fits <- p$kind %in% a$kinds && (!a$long || name %in% longProblems)
-      if (fits && length(runs) > 0L) {
-        jobs[[length(jobs) + 1L]] <- data.frame(
-          problem = name,
-          arm = armName,
-          rep = as.integer(runs + if (real) 0L else (block - 1L) * count),
-          cost = p$cost
-        )
+  pairs <- lapply(armNames, function(armName) {
+    a <- arms[[armName]]
+    takes <- vapply(all, function(p) p$kind %in% a$kinds, NA)
+    takes <- names(all)[takes & (!a$long | names(all) %in% longProblems)]
+    planned <- takes
+    if (!is.null(protocol)) {
+      planned <- protocol$arms[[armName]]
+      if ("real" %in% planned) {
+        listed <- vapply(all, function(p) p$real && p$reps[["full"]] > 0L, NA)
+        planned <- c(setdiff(planned, "real"), names(all)[listed])
       }
     }
-  }
+    wrong <- c(setdiff(named, planned), setdiff(planned, takes))
+    if (length(wrong) > 0L || length(planned) == 0L) {
+      stop(
+        if (is.null(protocol)) "the suite" else "the protocol",
+        " does not run ",
+        armName,
+        if (length(wrong) > 0L) paste(" on", toString(wrong))
+      )
+    }
+    chosen <- if (length(named) > 0L) named else planned
+    data.frame(problem = chosen, arm = armName)
+  })
+  do.call(rbind, pairs)
+}
+
+usualSets <- function(size) {
+  vapply(allProblems(size), function(p) p$reps[[size]], 0L)
+}
+
+# The jobs of a run. `sets` is how many data sets the question's main pair of
+# arms, `extended`, has of each problem; other arms have the usual count, and
+# long ones each length of the first 10. Repetitions of block b follow the usual count of those of block
+# b - 1, so a new block is new seeds, and new data everywhere but in the real
+# sets.
+jobsOf <- function(
+  size,
+  pairs,
+  reps,
+  block,
+  real,
+  sets = NULL,
+  extended = character()
+) {
+  all <- allProblems(size)
+  jobs <- lapply(seq_len(nrow(pairs)), function(i) {
+    name <- pairs$problem[i]
+    p <- all[[name]]
+    a <- arms[[pairs$arm[i]]]
+    usual <- if (size == "published") length(reps) else p$reps[[size]]
+    count <- if (pairs$arm[i] %in% extended) sets[[name]] else usual
+    if (p$real != real || count == 0L) {
+      return(NULL)
+    }
+    those <- if (is.null(reps)) seq_len(count) else reps
+    if (size != "published" && max(those) > count) {
+      stop(name, " has ", count, " data sets; more are an extension: extend=")
+    }
+    if (a$long) {
+      those <- those[those <= longRepetitions]
+    }
+    if (length(those) == 0L) {
+      return(NULL)
+    }
+    lengths <- if (a$long) longLengths else 1
+    data.frame(
+      problem = name,
+      arm = pairs$arm[i],
+      rep = as.integer(
+        rep(those, each = length(lengths)) +
+          if (real) 0L else (block - 1L) * usual
+      ),
+      length = lengths,
+      cost = p$cost * lengths
+    )
+  })
   jobs <- do.call(rbind, jobs)
   if (is.null(jobs)) {
     stop("no problem of size ", size, " fits these arms")
@@ -297,7 +378,8 @@ runJobs <- function(size, jobs, processes) {
   done <- parallel::mclapply(
     seq_len(nrow(jobs)),
     function(i) {
-      runFit(size, jobs$problem[i], jobs$arm[i], jobs$rep[i])
+      j <- jobs[i, ]
+      runFit(size, j$problem, j$arm, j$rep, j$length)
       TRUE
     },
     mc.cores = processes,
@@ -308,10 +390,10 @@ runJobs <- function(size, jobs, processes) {
       problem = jobs$problem[i],
       rep = jobs$rep[i],
       arm = jobs$arm[i],
-      status = paste("process ended:", paste(done[[i]], collapse = " "))
+      status = paste("process ended:", paste(done[[i]], collapse = " ")),
+      length = jobs$length[i]
     )
-    path <- fitPath(size, failed$problem, failed$arm, failed$rep)
-    saveAtomic(list(row = failed), path)
+    saveAtomic(list(row = failed), pathsOf(size, failed))
   }
 }
 
@@ -323,11 +405,59 @@ logPath <- function() file.path(harnessDir(), "log.csv")
 
 readLog <- function() utils::read.csv(logPath(), colClasses = "character")
 
-# Whether a run may start. A question reads the real data once: a second entry
-# with real data is refused unless it repeats the first exactly, which resumes
-# it, or a reason is given, which the log keeps. The one reading compares the
-# default with one named arm, and comes after the question's simulated problems,
-# whose rows are all in the `stored` table by then.
+# How many data sets a full question has of each problem: the usual count, or
+# the larger one its extension gave.
+setsOf <- function(log, question) {
+  sets <- usualSets("full")
+  text <- log$extend[log$question == question & log$size == "full"]
+  for (e in unique(text[nzchar(text)])) {
+    more <- extendedSets(e, question)
+    sets[names(more)] <- more
+  }
+  sets
+}
+
+# The sets an extension gives: at most twice the usual count, and none to the
+# problems the protocol keeps as they are.
+extendedSets <- function(text, question) {
+  parts <- strsplit(strsplit(text, ",")[[1L]], ":")
+  names <- vapply(parts, `[`, "", 1L)
+  sets <- suppressWarnings(as.integer(vapply(parts, `[`, "", 2L)))
+  protocol <- protocolOf(question)
+  may <- setdiff(protocol$arms[[protocol$main]], c("real", protocol$fixed))
+  usual <- usualSets("full")[names]
+  if (
+    !all(names %in% may) ||
+      anyNA(sets) ||
+      any(sets <= usual | sets > 2L * usual)
+  ) {
+    stop(
+      "extend=<problem>:<sets>,... takes simulated problems the protocol may ",
+      "extend, each to more data sets than it has and at most twice as many"
+    )
+  }
+  names(sets) <- names
+  sets
+}
+
+# Every fit of a question's protocol, and which of some the table lacks.
+protocolJobs <- function(log, question, block, real = c(FALSE, TRUE)) {
+  protocol <- protocolOf(question)
+  pairs <- pairsOf("full", names(protocol$arms), protocol = protocol)
+  sets <- setsOf(log, question)
+  pair <- mainPair(protocol)
+  jobs <- lapply(real, function(r) {
+    jobsOf("full", pairs, NULL, block, r, sets, pair)
+  })
+  do.call(rbind, jobs)
+}
+
+missingFrom <- function(jobs, stored) !keyOf(jobs) %in% keyOf(stored)
+
+# Whether a run may start. The real data are run by one command for all the
+# protocol's arms, after its simulated fits, once: a second entry is refused
+# unless it repeats the first exactly, which resumes it, or a reason is given,
+# which the log keeps.
 checkLog <- function(log, entry, stored) {
   same <- function(rows, fields) {
     Reduce(`&`, lapply(fields, function(f) rows[[f]] == entry[[f]]))
@@ -336,9 +466,12 @@ checkLog <- function(log, entry, stored) {
   if (nrow(resumed) > 0L) {
     return("resume")
   }
-  if (entry$real == "yes" && !nzchar(entry$force)) {
+  if (entry$size == "full") {
+    checkExtension(log, entry)
+  }
+  if (entry$real == "yes") {
     earlier <- log[log$real == "yes" & log$question == entry$question, ]
-    if (nrow(earlier) > 0L) {
+    if (nrow(earlier) > 0L && !nzchar(entry$force)) {
       stop(
         "question '",
         entry$question,
@@ -347,28 +480,82 @@ checkLog <- function(log, entry, stored) {
         "; a second reading needs force=<reason>"
       )
     }
+    planned <- protocolOf(entry$question)$arms
+    planned <- names(Filter(function(p) "real" %in% p, planned))
     named <- strsplit(entry$arms, " ")[[1L]]
-    if (length(named) != 2L || !"default" %in% named) {
-      stop("the real data are read for the default and one named arm")
-    }
-    whole <- data.frame(question = entry$question, size = "full", real = "no")
-    whole <- merge(log, cbind(whole, problems = "all", reps = "all"))
-    finished <- function(block) {
-      ran <- unlist(strsplit(whole$arms[whole$block == block], " "))
-      if (!all(named %in% ran)) {
-        return(FALSE)
-      }
-      block <- as.integer(block)
-      jobs <- jobsOf("full", named, names(problems), NULL, block, FALSE)
-      all(keyOf(jobs) %in% keyOf(stored))
-    }
-    if (!any(vapply(unique(whole$block), finished, NA))) {
+    if (
+      !setequal(named, planned) ||
+        entry$problems != "all" ||
+        entry$reps != "all"
+    ) {
       stop(
-        "the real data come last: finish both arms on the simulated problems"
+        "the real data are run whole, by one command: arms=",
+        paste(planned, collapse = ",")
+      )
+    }
+    block <- as.integer(entry$block)
+    jobs <- protocolJobs(log, entry$question, block, real = FALSE)
+    missing <- sum(missingFrom(jobs, stored))
+    if (missing > 0L) {
+      stop(
+        "the real data come after the simulated fits, of which ",
+        missing,
+        " are missing"
       )
     }
   }
   "new"
+}
+
+# A question is extended once, before it has read the real data, and by no
+# force. Its further data sets are the first of the next block, so no question
+# may have the one where another has the other.
+checkExtension <- function(log, entry) {
+  own <- log[log$question == entry$question & log$size == "full", ]
+  if (nzchar(entry$extend)) {
+    extendedSets(entry$extend, entry$question)
+    if (entry$real == "yes" || any(own$real == "yes")) {
+      stop("an extension comes before the real data")
+    }
+    if (length(setdiff(own$extend, c("", entry$extend))) > 0L) {
+      stop("question '", entry$question, "' was extended; it is allowed once")
+    }
+  }
+  if (entry$real == "yes") {
+    return(invisible())
+  }
+  all <- rbind(log[log$size == "full" & log$real == "no", ], entry)
+  usual <- usualSets("full")
+  spanOf <- function(e) {
+    chosen <- strsplit(e$problems, ",")[[1L]]
+    chosen <- if (e$problems == "all") names(usual) else chosen
+    chosen <- intersect(
+      chosen,
+      names(usual)[!startsWith(names(usual), "real.")]
+    )
+    start <- (as.integer(e$block) - 1L) * usual[chosen]
+    data.frame(
+      problem = chosen,
+      start = start,
+      end = start + setsOf(all, e$question)[chosen]
+    )
+  }
+  span <- spanOf(entry)
+  for (i in which(all$question != entry$question)) {
+    both <- merge(span, spanOf(all[i, ]), by = "problem")
+    shared <- both$start.x != both$start.y &
+      both$start.x < both$end.y &
+      both$start.y < both$end.x
+    if (any(shared)) {
+      stop(
+        "question '",
+        all$question[i],
+        "' has some of these data sets of ",
+        toString(both$problem[shared]),
+        " in another block; take a later block"
+      )
+    }
+  }
 }
 
 # A question's precision is the one of its first run, or the one last forced. A
@@ -415,7 +602,7 @@ optionsOf <- function(args) {
   }
   values <- vapply(parts, `[`, "", 2L)
   names(values) <- vapply(parts, `[`, "", 1L)
-  known <- "size arms problems reps block processes question ratio coverage real force"
+  known <- "size arms problems reps block processes question ratio coverage extend real force dry hours"
   unknown <- setdiff(names(values), strsplit(known, " ")[[1L]])
   if (length(unknown) > 0L) {
     stop("no option ", toString(unknown))
@@ -442,19 +629,19 @@ runAction <- function(option) {
   if (!grepl("^[a-z0-9-]+$", option("question"))) {
     stop("name the question: question=<lower-case-words>")
   }
+  protocol <- if (size == "full") protocolOf(option("question"))
   defaultArms <- if (size == "quick") c("default", "again") else "default"
   armNames <- namesOf(option("arms"), arms, defaultArms)
-  names <- namesOf(option("problems"), allProblems(size))
+  names <- namesOf(option("problems"), allProblems(size), character())
   reps <- if (nzchar(option("reps"))) {
     range <- as.integer(strsplit(option("reps"), ":")[[1L]])
     seq.int(range[1L], range[length(range)])
   }
   block <- as.integer(option("block", "1"))
   real <- option("real", "no") == "yes"
-  if (real && size != "full") {
-    stop("the real data belong to the full size")
+  if (size != "full" && (real || nzchar(option("extend")))) {
+    stop("the real data and an extension belong to the full size")
   }
-  jobs <- jobsOf(size, armNames, names, reps, block, real)
   commit <- git("rev-parse", "--short=12", "HEAD")
   if (nzchar(git("status", "--porcelain", "--", "."))) {
     commit <- paste0(commit, "+")
@@ -470,6 +657,7 @@ runAction <- function(option) {
     block = as.character(block),
     ratio = option("ratio"),
     coverage = option("coverage"),
+    extend = option("extend"),
     real = if (real) "yes" else "no",
     force = option("force"),
     commit = commit
@@ -477,12 +665,19 @@ runAction <- function(option) {
   log <- readLog()
   entry <- withPrecision(log, entry)
   stored <- readResults(size)
-  if (checkLog(log, entry, stored) == "new") {
+  isNew <- checkLog(log, entry, stored) == "new"
+  sets <- if (size == "full") setsOf(rbind(log, entry), entry$question)
+  pairs <- pairsOf(size, armNames, names, protocol)
+  extended <- if (size == "full") mainPair(protocol)
+  jobs <- jobsOf(size, pairs, reps, block, real, sets, extended)
+  done <- !missingFrom(jobs, stored) |
+    file.exists(pathsOf(size, jobs))
+  if (option("dry", "no") == "yes") {
+    return(planReport(size, jobs, done))
+  }
+  if (isNew) {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
-  done <- keyOf(jobs) %in%
-    keyOf(stored) |
-    file.exists(mapply(fitPath, size, jobs$problem, jobs$arm, jobs$rep))
   cat(nrow(jobs), "fits,", sum(done), "already there\n")
   if (any(!done)) {
     if (!real) {
@@ -495,45 +690,132 @@ runAction <- function(option) {
   cat(sum(failed), "failed\n")
 }
 
-reportAction <- function(option) {
-  size <- match.arg(option("size"), c("quick", "full", "published"))
+# What a run would do, one line a problem and arm.
+planReport <- function(size, jobs, done) {
+  key <- paste(jobs$problem, jobs$arm)
+  lines <- lapply(unique(key), function(k) {
+    j <- jobs[key == k, ]
+    name <- j$problem[1L]
+    seed <- function(rep) seedOf(name, size, rep, "data")
+    seeds <- vapply(range(j$rep), seed, 0L)
+    c(
+      paste0(name, ownMark(allProblems(size)[[name]])),
+      j$arm[1L],
+      paste(range(j$rep), collapse = " to "),
+      sum(!done[key == k]),
+      paste(seeds, collapse = " ... ")
+    )
+  })
+  printLines(lines, c("problem", "arm", "data sets", "to run", "data seeds"))
+  cat(nrow(jobs), "fits,", sum(done), "already there; nothing was run\n")
+}
+
+# The rows of a question. At the full size they are its protocol's, those of
+# its extension included; other questions' stay out.
+rowsOf <- function(option, size, log, real = c(FALSE, TRUE)) {
   results <- readResults(size)
+  block <- as.integer(option("block", "1"))
+  if (size == "full") {
+    jobs <- protocolJobs(log, option("question"), block, real)
+    results <- results[!missingFrom(results, jobs), ]
+  } else if (size == "quick") {
+    usual <- usualSets(size)[results$problem]
+    results <- results[(results$rep - 1L) %/% usual + 1L == block, ]
+  }
+  armNames <- namesOf(option("arms"), arms, unique(results$arm))
+  names <- namesOf(option("problems"), allProblems(size))
+  results[results$arm %in% armNames & results$problem %in% names, ]
+}
+
+questionLog <- function(option, size) {
   log <- readLog()
-  log <- log[log$size == size & log$question == option("question"), ]
+  log[log$size == size & log$question == option("question"), ]
+}
+
+# The precision a question was run with, which only `run` may state.
+precisionOf <- function(option, log) {
   if (nzchar(option("ratio")) || nzchar(option("coverage"))) {
     stop("the precision is the one the question was run with")
   }
-  last <- function(field) {
+  lapply(c("ratio", "coverage"), function(field) {
     if (nrow(log) > 0L) as.numeric(log[[field]][nrow(log)]) else NA_real_
+  })
+}
+
+# At the full size nothing is compared until every fit of the protocol, the
+# real data's among them, is there.
+reportAction <- function(option) {
+  size <- match.arg(option("size"), c("quick", "full", "published"))
+  log <- questionLog(option, size)
+  precision <- precisionOf(option, log)
+  if (size == "full") {
+    block <- as.integer(option("block", "1"))
+    jobs <- protocolJobs(log, option("question"), block)
+    missing <- sum(missingFrom(jobs, readResults(size)))
+    if (missing > 0L) {
+      stop(
+        "nothing is compared before the protocol is done: ",
+        missing,
+        " of its ",
+        nrow(jobs),
+        " fits are missing"
+      )
+    }
   }
-  results <- results[
-    results$arm %in%
-      namesOf(option("arms"), arms, unique(results$arm)) &
-      results$problem %in%
-        namesOf(option("problems"), allProblems(size)),
-  ]
+  results <- rowsOf(option, size, log)
   if (size == "published") {
     return(publishedReport(results))
   }
-  block <- as.integer(option("block", "1"))
-  counts <- vapply(problems, function(p) p$reps[[size]], 0L)[results$problem]
-  isReal <- startsWith(results$problem, "real.")
-  results <- results[isReal | (results$rep - 1L) %/% counts + 1L == block, ]
   for (reason in log$force[nzchar(log$force)]) {
     cat("Forced:", reason, "\n")
   }
-  suiteReport(results, size, last("ratio"), last("coverage"))
+  for (more in unique(log$extend[nzchar(log$extend)])) {
+    cat("Extended once, to data sets:", more, "\n")
+  }
+  suiteReport(results, size, precision[[1L]], precision[[2L]])
+  if (size == "full") {
+    path <- paste0(option("question"), "-differences.pdf")
+    path <- file.path(dirname(resultsPath(size)), path)
+    protocol <- protocolOf(option("question"))
+    rows <- rowDifferences(results, protocol)
+    plotDifferences(rows, settingDifferences(results, protocol), path)
+    cat("\nDifferences against training rows and by setting:", path, "\n")
+  }
+}
+
+# The half-widths of the protocol's main comparison alone, and the extension
+# they call for within so many core-hours. It names no arm and gives no
+# estimate, so that whoever reads it does not learn which one leads.
+spreadAction <- function(option) {
+  protocol <- protocolOf(option("question"))
+  log <- questionLog(option, "full")
+  results <- rowsOf(option, "full", log, real = FALSE)
+  pair <- mainPair(protocol)
+  spreadReport(results, pair, precisionOf(option, log))
+  hours <- sum(results$cpu, na.rm = TRUE) / 3600
+  cat(sprintf("\nCore-hours of all simulated fits so far: %.1f\n", hours))
+  if (nzchar(option("hours"))) {
+    may <- setdiff(protocol$arms[[protocol$main]], c("real", protocol$fixed))
+    stated <- precisionOf(option, log)[[1L]]
+    e <- extensionOf(results, pair, may, stated, as.numeric(option("hours")))
+    cat(
+      "The extension by the rule:",
+      if (nzchar(e)) paste0("extend=", e) else "none",
+      "\n"
+    )
+  }
 }
 
 listAction <- function() {
   for (name in names(problems)) {
     p <- problems[[name]]
     cat(sprintf(
-      "%-48s %-8s quick %3d  full %3d\n",
+      "%-48s %-8s quick %3d  full %3d%s\n",
       name,
       p$kind,
       p$reps[["quick"]],
-      p$reps[["full"]]
+      p$reps[["full"]],
+      ownMark(p)
     ))
   }
   cat("arms:", names(arms), "\n")
@@ -547,12 +829,20 @@ main <- function(args) {
     list = listAction(),
     run = runAction(optionsOf(args[-1L])),
     report = reportAction(optionsOf(args[-1L])),
+    spread = spreadAction(optionsOf(args[-1L])),
     work = runJobs(args[2L], readRDS(args[3L]), as.integer(args[4L])),
     stop("no action ", action)
   )
   invisible()
 }
 
-if (!interactive() && !exists("suiteTesting")) {
+# Whether R was started with this script: the others here read it for its
+# functions.
+startedAs <- function(name) {
+  file <- grep("^--file=", commandArgs(), value = TRUE)
+  any(basename(sub("^--file=", "", file)) == name)
+}
+
+if (startedAs("run.R")) {
   main(commandArgs(TRUE))
 }
