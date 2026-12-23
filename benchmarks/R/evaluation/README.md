@@ -11,8 +11,11 @@ this folder computes them and does not restate them.
 | `problems.R` | downloads, generators, the list of problems with each size's repetitions |
 | `arms.R` | what is compared, and the functions that call each package |
 | `scoring.R` | the metrics and their Monte Carlo errors |
+| `protocols.R` | for each question of the full size: its arms, the problems of each, and the readings that count |
 | `run.R` | the runner, the results table, the log |
 | `report.R` | the reports |
+| `analyses.R` | a protocol's own analyses: the spread alone, the extension, the key readings, the differences by size, the plots |
+| `timing.R` | the seconds and memory of `bart()` by number of trees, apart from the fits |
 | `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form |
 | `overlap.R` | how many of the real sets a held-out list may name, as a count |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
@@ -30,11 +33,14 @@ each fit is a forked process.
 | May | stop an idea, or call for the full size | recommend; the maintainer decides |
 | May not | change a default, or show that two settings are equal | speak for sizes or outcomes it did not run; be rerun until it agrees |
 
-A question moves from quick to full on one written page: the two arms compared,
+A question moves from quick to full on a written protocol: the main comparison,
 the problems, the repetitions, the precision wanted, and what each outcome
-would lead to. The full size has its own seeds and does not count quick runs.
+would lead to. `protocols.R` holds what the program needs of it, and the full
+size runs nothing else. The full size has its own seeds and does not count quick
+runs.
 
-`Rscript run.R list` prints the problems. Real data are in the full size alone.
+`Rscript run.R list` prints the problems, and marks those that are one study's
+own and leave with it. Real data are in the full size alone.
 
 ## Running it
 
@@ -57,30 +63,46 @@ later run need not repeat it, and one that names another is refused unless it
 is given `force=<reason>`.
 
     Rscript run.R run size=full question=<name> arms=default,trees200 \
-        ratio=0.02 coverage=0.04 processes=8
-    Rscript run.R run size=full question=<name> \
-        arms=default.long,trees200.long processes=8
+        ratio=0.03 coverage=0.05 processes=8
+    Rscript run.R run size=full question=<name> arms=default.long,trees200.long
+    Rscript run.R spread question=<name> hours=<core-hours it may take>
+    Rscript run.R run size=full question=<name> arms=default,trees200 \
+        extend=<problem>:<sets>,...
+    Rscript run.R fetch real=yes
+    Rscript run.R run size=full question=<name> arms=<all with real data> real=yes
     Rscript run.R report size=full question=<name>
 
-Then, last, the real data, for the default and the one arm named beforehand:
-
-    Rscript run.R fetch real=yes
-    Rscript run.R run size=full question=<name> arms=default,trees200 real=yes
-
+- **Nothing is compared before every fit is in.** `report` refuses while one fit
+  of the protocol is missing, the real data's among them. A fit that failed is
+  in.
+- **The real data are run once**, whole, by one command for all their arms, after
+  the simulated fits. A second time is refused unless it is given
+  `force=<reason>`, which the log keeps.
+- `spread` prints the half-widths stated and reached, and no estimate, sign or
+  arm. With `hours` it also prints the extension the rule gives: for a problem
+  whose half-width on the error is above `ratio`, the data sets that would reach
+  it, at most twice the usual count, as long as the hours last.
+- `extend` takes that line. It is allowed once, for the main two arms, before the
+  real data. The log and the report show it.
+- `dry=yes` prints the problems, data sets, seeds and fits a run would do.
+- A long arm runs each length, 1, 2, 4, 8 and 16 times the shipped one, as fits of
+  their own, on the first 10 data sets of its problems.
+- An arm is refused on a problem it is not for: `chains10` and `chains25` have 2.5
+  times the shipped chains of `bart()` and of `bartc()`, to take about the time of
+  200 trees.
 - A fit is one problem, repetition and arm. One that is in the results table or
   under `fits/` is not run again, so a stopped run is resumed by the same
   command, and a later arm is compared without rerunning the others. A failed
-  fit is a row, and the report counts it.
+  fit (an error, a process that ended, a score that is not finite) is a row and is
+  not run again. The report counts them by arm, and flags a comparison where
+  either arm failed on more than 5 percent of a problem's data sets.
 - The report counts the fits that warned. Look at one of them: a setting that
   does not reach the fit is dropped with a warning. The grouped problem's fits
   always warn, its published formula having treatment in both parts.
-- The real data come last: they are refused until the question's simulated
-  problems, all of them, have finished at the full size for both arms.
-- A question reads the real data once. A second reading is refused unless it is
-  given `force=<reason>`, which the log keeps.
 - `block=2` is the same problems on new seeds, for a new question that should
-  not reuse the old data. The real sets have no blocks.
-- Rows in `results/` hold the metrics. Each scored row's posterior mean and
+  not reuse the old data. The real sets have no blocks. Two questions cannot have
+  the same data sets, one as an extension and one as a block.
+- Rows in `results/` hold the metrics, the versions, the builds and the commit. Each scored row's posterior mean and
   interval ends (95 and 90 percent) are in `fits/`, outside git; attach them to
   a release when a study is published.
 - Arms run by different builds of dbarts, bartCause or stan4bart are compared
@@ -100,7 +122,9 @@ number generator's version is set at every draw. An arm may ask for a second
 stream of the sampler's seed (`stream = 2`): `again` is the default run a second
 time on the same data, and shows how large a difference chance makes. The
 report refuses arms whose data checksums differ. The yes/no contest problems
-also have outcome surfaces of their own in each size.
+also have outcome surfaces of their own in each size. The contest's data sets are
+number 1 of each setting in the published check and numbers 2 to 4 at the full
+size.
 
 ## The intervals at few data sets
 
@@ -109,9 +133,11 @@ also have outcome surfaces of their own in each size.
   .95 at 100; on heavier-tailed ones, .96 to 1.00. It can have no upper end at few
   data sets, and the report then says "not resolved: no bound". Resampling the
   data sets covered .81, .88, .92 and .94.
-- The interval across real data sets does come from resampling them. On normal
-  values it covered .85 at 5 sets, .89 at 10 and .96 at 32: read the one over the
-  12 continuous sets as nearer 90 than 95 percent.
+- The interval across real data sets is the t interval of their means. The one from
+  resampling them stands beside: on normal values it covered .85 at 5 sets, .89 at
+  10 and .96 at 32.
+- The contest's 77 settings count equally, and its variances are those within
+  settings, from three data sets each.
 - A share of data sets has Wilson's interval. "All alike" stands where the data
   sets agree and no error can be given.
 
@@ -121,7 +147,8 @@ Write `make(seed, rep)` in `problems.R`, returning what the head of that file
 lists for its kind, and add it to `problems` with its repetitions in each size.
 Draw inside `withSeed(seed, ...)`. A download needs a row in `sources.csv`. A new
 kind also needs its readings in `report.R`. The list stays fixed until a major
-release; until then a study may add a problem of its own, marked as its own.
+release; until then a study may add a problem of its own with `ownProblem()`, which
+marks it wherever problems are listed.
 
 ## Adding an arm
 
@@ -135,6 +162,23 @@ Another package needs a function that returns draws as `[chain, draw,
 quantity]` arrays. `BART` and `stochtree` have theirs, for predictions only;
 they are run at their defaults once per major release and are not needed
 otherwise.
+
+At the full size an arm also needs a line in the question's protocol.
+
+## Clean timings
+
+    Rscript timing.R run [sizes=500,1000] [arms=...] [rounds=5] [dry=yes]
+    Rscript timing.R report
+
+Friedman's function at 500, 1,000, 10,000 and 100,000 rows; each number of trees,
+and 75 trees with 10 chains; one thread and the default number; `bart()` as
+shipped with its trees kept. Each fit is an R process of its own, in a new order
+each round. The report gives the median and range of the fit's seconds, those of
+predicting 10,000 new rows, and the peak memory, which is read on Linux alone.
+It does not start, or go on, while a run of the suite is live on the machine, nor
+under a power-saving profile. A fit that would not fit in the free memory is left
+for a larger machine, with a line saying so: at 100,000 rows the shipped 4 chains
+peak at 3.6 GB and 10 chains at 8.7.
 
 ## The check against published numbers
 
