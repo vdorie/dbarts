@@ -27,14 +27,17 @@
 
 namespace {
 
-// Whether the library's C and this file round alike. GCC's default fuses
-// products across statements where the target has fused multiply-adds, and the
-// Makefile's -ffp-contract=on keeps it from that here. The two then differ in a
-// draw's last digits, and in the tail probability's.
-#if defined(__FP_FAST_FMA) && !defined(__clang__)
-constexpr bool kRoundsAlike = false;
-#else
+// Whether the library's C and this file are known to round alike: on macOS with
+// clang, which compiles both, and fuses a product with a sum within one
+// expression in both. Elsewhere this file cannot see how the C was built. Its
+// compiler may be another, for another processor by default (Ubuntu's amd64v3
+// GCC fuses, clang beside it does not), and GCC fuses across statements unless
+// told not to, as the Makefile's -ffp-contract=on tells it here. The tail's
+// probability and a draw then differ in their last digits.
+#if defined(__APPLE__) && defined(__clang__)
 constexpr bool kRoundsAlike = true;
+#else
+constexpr bool kRoundsAlike = false;
 #endif
 
 constexpr double kTruncationPoint = 0.64;
