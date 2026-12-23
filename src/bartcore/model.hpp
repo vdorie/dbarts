@@ -5582,11 +5582,16 @@ enum class ResponseSupport : std::uint8_t {
   real, binary, categoryIndex, count, categoryCounts
 };
 
+/// The default of a fact a row must state. Not constexpr, so a row that leaves
+/// the fact out does not compile.
+struct Unstated { template<class Fact> operator Fact() const; };
+
 /// The fixed facts of one kind of response, the same for every sampler of the
 /// kind. Each response class states its row once, as its member \c facts, and
-/// responseFacts reads it by kind. A flag a row leaves out is false.
+/// responseFacts reads it by kind. A flag a row leaves out is false,
+/// and every other fact must be stated.
 struct ResponseFacts {
-  ResponseKind kind;
+  ResponseKind kind = Unstated();
   /// A residual scale of its own, drawn or held; otherwise sigma is 1.
   bool hasResidualScale = false;
   /// workingWeights() carries no latent precision, so that a variance forest
@@ -5614,11 +5619,11 @@ struct ResponseFacts {
   /// latent rebuilt from them at an offset write
   /// (ChainView::drawSharedLevelShift).
   bool takesSharedLevelShift = false;
-  ResponseUnits units;
-  LatentScale latentScale;
-  Augmentation latent;
-  WeightsMeaning weights;
-  ResponseSupport support;
+  ResponseUnits units = Unstated();
+  LatentScale latentScale = Unstated();
+  Augmentation latent = Unstated();
+  WeightsMeaning weights = Unstated();
+  ResponseSupport support = Unstated();
 };
 
 /// The kind a factory builds for \p family: a finite \p residualDf selects
