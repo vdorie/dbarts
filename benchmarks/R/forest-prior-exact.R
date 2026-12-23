@@ -40,8 +40,18 @@
 # forest with no basis; the drawn numeric arm under student(1) and
 # student(3), its oracle's grid on the prior's quantile scale; and a drawn
 # factor at its default and under student(3), a two-dimensional quadrature
-# over its pair. Every oracle's grid is checked against one twice as wide
-# (twice as fine on a quantile scale): its functionals agree to 1e-4.
+# over its pair.
+#
+# The grids' own error is checked in every run, against a grid of half the
+# points: twice as wide at 4 times the step, on a quantile scale at half the
+# shares. A changed default scale shows there, since it moves the likelihood on
+# the grid, as does a changed grid. The largest gap is 1.9e-4, a forest with no
+# basis under normal() at 3 of the unit; at any scale from a tenth to 10 times
+# the default's the finer grid below is at most as far off. So coarseTolerance
+# keeps an oracle's error under gapFloor. Full mode, and quick with `refine`,
+# also compares each oracle with a grid twice as wide (twice as fine on a
+# quantile scale) to refineTolerance, at about five times the cost; the
+# largest gap is 6.6e-5, a drawn factor's under student(3). A change to the oracles or their grids is run with `refine`.
 #
 # The arms that follow a write state the sampler at another sd, write the arm's
 # before the first sweep or after 50 sweeps, and read the oracle of the written
@@ -63,12 +73,13 @@
 # logistic, and n for n - 1 in a column's scale on a held arm, which the
 # scale's literals in tests/cpp and the tinytest record's 1e-12 hold.
 #
-# Usage: Rscript forest-prior-exact.R [quick]
+# Usage: Rscript forest-prior-exact.R [quick [refine]]
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
+refine <- !quick || "refine" %in% args
 numSeeds <- if (quick) 32L else 64L
 numKept <- if (quick) 25000L else 50000L
 numBurn <- 500L
@@ -76,6 +87,10 @@ numCores <- as.integer(Sys.getenv("EQUIVALENCE_CORES", "2"))
 gapFloor <- 0.0005
 zBound <- 4
 zRerun <- 5
+refineTolerance <- 1e-4
+coarseTolerance <- 2.5e-4
+coarseWiden <- 2
+coarseStep <- 4
 
 # ---- the design ----
 
@@ -355,10 +370,17 @@ normalQuartile <- qnorm(0.75)
 # `wide`, each point standing for one step around it; a t's, prior =
 # list(df =), is the midpoints of `points` times `wide` equal shares of
 # probability, a = c qt(u, df) with c the median match's scale, z_.75 /
-# t_df,.75, each point standing for its share.
-coefficientGrid <- function(prior, wide, spread = 1, points = 4000L) {
+# t_df,.75, each point standing for its share. `coarse` multiplies the step
+# and divides the number of shares.
+coefficientGrid <- function(
+  prior,
+  wide,
+  spread = 1,
+  coarse = 1,
+  points = 4000L
+) {
   if (is.null(prior) || isTRUE(prior$normal)) {
-    values <- spread * seq(-8 * wide, 8 * wide, by = 0.005)
+    values <- spread * seq(-8 * wide, 8 * wide, by = 0.005 * coarse)
     step <- values[2L] - values[1L]
     within <- vapply(
       thresholds,
@@ -371,7 +393,7 @@ coefficientGrid <- function(prior, wide, spread = 1, points = 4000L) {
       within = within
     ))
   }
-  size <- points * wide
+  size <- points * wide / coarse
   scale <- spread * normalQuartile / qt(0.75, prior$df)
   values <- scale * qt((seq_len(size) - 0.5) / size, prior$df)
   within <- vapply(
@@ -398,8 +420,16 @@ coefficientGrid <- function(prior, wide, spread = 1, points = 4000L) {
 # Returns the posterior mean of the fit in each class of rows that share a
 # cell and every multiplier, the probability that each forest's tree splits,
 # and where a coefficient is drawn the probability that it is within 0.5, 1
-# and 2, on the coefficient grid `wide` times the base one.
-numericPosterior <- function(forests, shift, rows, classes, wide = 1) {
+# and 2, on the coefficient grid `wide` times the base one, `coarse` times its
+# step.
+numericPosterior <- function(
+  forests,
+  shift,
+  rows,
+  classes,
+  wide = 1,
+  coarse = 1
+) {
   K <- length(forests)
   counts <- as.matrix(expand.grid(lapply(forests, function(forest) {
     0:forest$trees
@@ -407,7 +437,12 @@ numericPosterior <- function(forests, shift, rows, classes, wide = 1) {
   residual <- (y - shift)[rows]
   drawn <- which(vapply(forests, `[[`, NA, "drawn"))
   grid <- if (length(drawn) > 0L) {
-    coefficientGrid(forests[[drawn]]$prior, wide, forests[[drawn]]$spread)
+    coefficientGrid(
+      forests[[drawn]]$prior,
+      wide,
+      forests[[drawn]]$spread,
+      coarse
+    )
   } else {
     list(values = 1, logPrior = 0)
   }
@@ -633,8 +668,8 @@ numericFit <- function(seed, arm, kept) {
 
 # the oracle's forests: a stated sd as written, a default by the rule, from
 # the response drawn and R's sd() over the rows in the likelihood; `posterior`
-# integrates them on its grid and on one twice as wide, whose functionals
-# must agree to 1e-4
+# integrates them on its grid and on the checks'
+gridGaps <- c(coarser = 0, finer = if (refine) 0 else NA)
 numericOracle <- function(arm, posterior = numericPosterior) {
   sampler <- numericSampler(
     arm,
@@ -671,9 +706,39 @@ numericOracle <- function(arm, posterior = numericPosterior) {
     )
   })
   oracle <- posterior(forests, shift, rows, rowClasses(arm))
-  wider <- posterior(forests, shift, rows, rowClasses(arm), wide = 2)
-  if (max(abs(oracle - wider[names(oracle)])) > 1e-4) {
-    stop("an oracle's grid and one twice as wide disagree past 1e-4")
+  # a held arm's oracle is a finite sum with no grid to check
+  if (!any(vapply(forests, `[[`, NA, "drawn"))) {
+    return(oracle)
+  }
+  against <- function(wide, coarse, tolerance) {
+    check <- posterior(
+      forests,
+      shift,
+      rows,
+      rowClasses(arm),
+      wide = wide,
+      coarse = coarse
+    )
+    gap <- max(abs(oracle - check[names(oracle)]))
+    if (!is.finite(gap) || gap > tolerance) {
+      stop(sprintf(
+        "an oracle's grid and the %s one disagree by %.2e, past %.1e",
+        if (coarse > 1) "coarser" else "finer",
+        gap,
+        tolerance
+      ))
+    }
+    gap
+  }
+  gridGaps[["coarser"]] <<- max(
+    gridGaps[["coarser"]],
+    against(coarseWiden, coarseStep, coarseTolerance)
+  )
+  if (refine) {
+    gridGaps[["finer"]] <<- max(
+      gridGaps[["finer"]],
+      against(2, 1, refineTolerance)
+    )
   }
   oracle
 }
@@ -682,21 +747,22 @@ numericOracle <- function(arm, posterior = numericPosterior) {
 # pair (b0, b1) and how many trees split, each class's fit, the forest with
 # no basis plus b_z times the factor's forest in its cell, is jointly normal,
 # and the rows reduce to their classes' means. The pair is integrated on a
-# grid of the midpoints of `points` times `wide` equal shares of each of its
-# marginal priors, N(0, 1/2) or t_df with scale sqrt(1/2) z_.75 / t_df,.75,
-# each point weighted by the pair's joint density over the product of the
-# marginals (one variance for the pair, so a bivariate t); the share of each
-# point's b1 within t of its b0 is taken on b1's scale. The grid is summed a
-# block of b1 at a time against a running maximum of the log weights.
+# grid of the midpoints of `points` times `wide` over `coarse` equal shares of
+# each of its marginal priors, N(0, 1/2) or t_df with scale sqrt(1/2) z_.75 /
+# t_df,.75, each point weighted by the pair's joint density over the product of
+# the marginals (one variance for the pair, so a bivariate t); the share of
+# each point's b1 within t of its b0 is taken on b1's scale. The grid is summed
+# a block of b1 at a time against a running maximum of the log weights.
 factorPosterior <- function(
   forests,
   shift,
   rows,
   classes,
   wide = 1,
+  coarse = 1,
   points = 600L
 ) {
-  size <- points * wide
+  size <- points * wide / coarse
   prior <- forests[[2L]]$prior
   if (isTRUE(prior$normal)) {
     prior <- NULL
@@ -1473,6 +1539,20 @@ for (name in names(amplitudeArms)) {
   ) ||
     anyFailure
 }
+cat(sprintf(
+  "oracle grids: largest gap %.2e to a coarser one (tolerance %.1e)%s\n",
+  gridGaps[["coarser"]],
+  coarseTolerance,
+  if (refine) {
+    sprintf(
+      ", %.2e to a finer one (%.1e)",
+      gridGaps[["finer"]],
+      refineTolerance
+    )
+  } else {
+    ""
+  }
+))
 if (anyFailure) {
   quit(status = 1L)
 }

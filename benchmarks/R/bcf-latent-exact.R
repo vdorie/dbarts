@@ -66,13 +66,26 @@
 # autocorrelation can understate. It requires |z| < 3 on every channel.
 # seeds=<n> and cores=<n> set the seed count and the forked workers.
 #
-# Usage: Rscript bcf-latent-exact.R [quick | pooled [seeds=<n>] [cores=<n>]]
+# The glue quadrature is checked in every run, though its result depends on
+# nothing but this file: the design, the scales and the links are written here
+# and no number comes off a sampler. Full and pooled runs, and quick with
+# `refine`, compare it with finer grids to refineTolerance. Quick does so for a
+# alone, whose finer grid takes a second; for the pair (b0, b1), whose finer
+# grid takes most of the oracles' time, it compares with the grid of half the
+# points a side, to coarseTolerance. The trapezoid's error falls geometrically
+# in the points: the coarser grid is off by 3.1e-5 at most and the grid used by
+# 5.2e-8, 600 times less, so a pass bounds the latter near 2e-7. A change to the
+# oracle, the design or a scale here is run once with `refine`.
+#
+# Usage: Rscript bcf-latent-exact.R [quick [refine] | pooled [seeds=<n>]
+#   [cores=<n>]]
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 pooled <- "pooled" %in% args
 quick <- "quick" %in% args || pooled
+refine <- !quick || pooled || "refine" %in% args
 namedArg <- function(name, default) {
   hit <- grep(sprintf("^%s=", name), args, value = TRUE)
   if (length(hit) == 0L) {
@@ -98,13 +111,15 @@ nKept2b <- if (quick) 750L else 5000L
 nThin2b <- 200L
 nSeeds2b <- if (quick) 4L else 8L
 # glue quadrature: an open trapezoid in t under a = sd.control tan(t) and
-# b = sqrt(bPriorVariance) tan(t), plus the refinement the oracle refuses to
-# run without
+# b = sqrt(bPriorVariance) tan(t), plus the grids of the check the oracle
+# refuses to run without
 aN <- 101L
 aNFine <- 401L
 bN <- 81L
 bNFine <- 121L
+bNCoarse <- (bN + 1L) %/% 2L
 refineTolerance <- 1e-6
+coarseTolerance <- 1e-4
 # the design keeps more than one configuration alive; the guard is stated
 # from below on the SECOND largest weight at the realized counts, because a
 # cap on the largest would refuse a third of realizations of this design
@@ -592,8 +607,8 @@ bGlueGrid <- function(n) {
 
 # The refinement self-check runs on the GLUE axis, where the error is:
 # refining the leaf rule would certify nothing at 1e-13 by 12 nodes.
-refineOrQuit <- function(name, coarse, fine) {
-  gap <- abs(unlist(coarse) - unlist(fine))
+refineOrQuit <- function(name, used, other, tolerance = refineTolerance) {
+  gap <- abs(unlist(used) - unlist(other))
   moved <- which.max(gap)
   cat(sprintf(
     "  refinement %-11s moves %.2e at %s\n",
@@ -601,7 +616,7 @@ refineOrQuit <- function(name, coarse, fine) {
     gap[moved],
     names(gap)[moved]
   ))
-  if (gap[moved] > refineTolerance) {
+  if (gap[moved] > tolerance) {
     cat("FAIL: the glue quadrature is not converged; refusing to gate\n")
     quit(status = 1L)
   }
@@ -968,7 +983,8 @@ for (nm in c("probit", "logistic")) {
   refineOrQuit(
     sprintf("b/%s", nm),
     exactFreeB[[nm]],
-    oracle(bGlueGrid(bNFine), TRUE, FALSE)
+    oracle(bGlueGrid(if (refine) bNFine else bNCoarse), TRUE, FALSE),
+    if (refine) refineTolerance else coarseTolerance
   )
 }
 cat(sprintf(

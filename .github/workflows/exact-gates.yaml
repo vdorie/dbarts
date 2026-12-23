@@ -64,7 +64,8 @@
 # first, so that none is left to run alone at the end. No gate reads the clock
 # for its verdict or writes a file another reads. bcf-latent-exact.R is the one
 # gate mode=full does not lengthen: its full grid is ~40 minutes on
-# its own and would blow the job timeout, so it stays a local run. Every gate runs even if an earlier
+# its own and would blow the job timeout, so it stays a local run; mode=full
+# adds only its finer check of the quadrature (`refine`). Every gate runs even if an earlier
 # one fails (so all failures surface in one run); a failing gate is emitted as
 # an ::error:: annotation and the job exits nonzero. Dispatch with mode=full
 # for the long (non-quick) grid, or run `Rscript benchmarks/R/<gate>.R`
@@ -257,7 +258,7 @@ jobs:
             for g in $gates; do
               # the one exception to mode=full, for the reason in the header
               arg=$GATE_ARG
-              if [ "$g" = "bcf-latent-exact.R" ]; then arg=quick; fi
+              if [ "$g" = "bcf-latent-exact.R" ] && [ -z "$arg" ]; then arg="quick refine"; fi
               printf '%s\t%s\n' "$g" "Rscript benchmarks/R/$g $arg"
             done
             while read -r g a; do
