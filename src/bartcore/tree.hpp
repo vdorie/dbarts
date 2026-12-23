@@ -7,14 +7,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <type_traits>
+#include <numeric>
 #include <vector>
 
 #include <external/io.h>
 #include <external/random.h>
 #include <misc/stats.h>
 #include <misc/linearAlgebra.h>
-#include <misc/partition.h>
 
 #include "data.hpp"
 #include "rowpass.hpp"
@@ -794,172 +793,31 @@ public:
     });
   }
 
-  /// Shared two-pointer in-place partition kernel for the scalar fallbacks:
-  /// observations for which goesRight is false are gathered into [0, result),
-  /// the rest into [result, length). goesRight receives the observation index;
-  /// each typed wrapper below supplies the storage- and rule-specific
-  /// predicate. The swap sequence is identical to the previously inlined form,
-  /// so every wrapper's index permutation - and thus the downstream
-  /// sufficient-statistic summation order - is byte-for-byte unchanged.
-  template <typename GoesRight>
-  static size_t partitionByPredicate(index_t* indices, size_t length,
-                                     GoesRight goesRight) {
-    size_t lo = 0, hi = length;
-    // invariant: [0, lo) is left-bound, [hi, length) is right-bound
-    while (true) {
-      while (lo < hi && !goesRight(indices[lo])) ++lo;
-      while (lo < hi && goesRight(indices[hi - 1])) --hi;
-      if (hi - lo < 2) break;
-      index_t temp = indices[lo];
-      indices[lo] = indices[hi - 1];
-      indices[hi - 1] = temp;
-      ++lo;
-      --hi;
-    }
-    return lo;
-  }
-
-  /// How a scalar partition reads a column's codes: a contiguous dense array
-  /// or the rank-bitmap layout.
-  enum class CodeStorage { dense, sparse };
-  template <CodeStorage storage>
-  using PartitionColumn =
-    std::conditional_t<storage == CodeStorage::dense, const xint_t*,
-                       const SparseColumnData&>;
-
-  /// What a scalar partition tests a code against, and with it the type of the
-  /// rule payload the caller supplies: an inline 64-bit category mask by
-  /// value, a pooled rule's mask words, or the Rule itself for the ordinal
-  /// split with a direction for the reserved missing code.
-  enum class PartitionRule { inlineMask, pooledMask, missingAware };
-
-  /// The missing-aware test's operands, decoded from the rule once rather than
-  /// per observation.
-  struct MissingAwareSplit {
-    int32_t splitIndex;
-    bool missingGoesRight;
-  };
-
-  /// The scalar partitions the SIMD kernels do not cover, over the (storage,
-  /// rule) cross product: category membership on either storage, and the
-  /// missing-aware ordinal compare on either. The inline-mask arms carry the
-  /// shift's code < 64 invariant, which is what confines them to a column of
-  /// at most 63 categories plus the reserved missing position.
-  ///
-  /// The swap sequence is partitionByPredicate's, so every instantiation
-  /// produces the same index permutation - and thus the same downstream
-  /// sufficient-statistic summation order - as a hand-written loop would.
-  template <CodeStorage storage, PartitionRule rule, typename Payload>
-  static size_t partitionIndicesScalar(PartitionColumn<storage> column,
-                                       const Payload& payload,
-                                       index_t* indices, size_t length) {
-    auto test = [&] {
-      if constexpr (rule == PartitionRule::missingAware)
-        return MissingAwareSplit{payload.splitIndex(),
-                                 payload.missingGoesRight()};
-      else
-        return payload;  // a mask arrives already decoded
-    }();
-    return partitionByPredicate(indices, length, [&](index_t i) {
-      xint_t code;
-      if constexpr (storage == CodeStorage::dense) code = column[i];
-      else code = column.at(i);
-      if constexpr (rule == PartitionRule::inlineMask)
-        return ((test >> code) & 1u) != 0;
-      else if constexpr (rule == PartitionRule::pooledMask)
-        return maskTestBit(test, code);
-      else
-        return code == naCode ? test.missingGoesRight
-                              : static_cast<int32_t>(code) > test.splitIndex;
-    });
-  }
-
-  // pins the misc partition kernels' integer width; a mismatch would
-  // silently truncate the cut-index casts below
-  static_assert(std::is_same_v<misc_xint_t, std::uint16_t>);
-
-  // pins the C++ gather-index buffer element type to the C kernel index type,
-  // so passing index_t* where the retyped misc kernels expect misc_index_t*
-  // (and the sizeof memcpy/memcmp over index segments) stays byte-exact; a
-  // width mismatch would silently truncate or overread indices.
+  // The sums over a leaf's rows in src/misc take the index buffer as
+  // misc_index_t: another width would misread it without a word.
   static_assert(sizeof(index_t) == sizeof(misc_index_t));
 
   /// Partition a node's observations between its children by its rule.
   ///
-  /// inPlaceRoot picks the dense root's kernel. False (the sampling-time
-  /// default) rewrites the span as the identity and partitions that;
-  /// true partitions the span where it lies. Both answer the same
-  /// membership - the root's span is all of 0..n-1 in some order, so the
-  /// rewrite is free to discard the order it finds - and on an identity
-  /// span the two agree elementwise, so only a caller handing the root an
-  /// already-permuted span sees a difference.
+  /// A move that splits the root on a dense numeric column starts from the rows
+  /// in ascending order (rootSplitsInRowOrder), whatever order they lie in.
+  /// \p inPlaceRoot leaves that out. Which rows go where is the same either
+  /// way, the root holding all of them; only the order within a side differs.
   void partitionChildren(const ColumnStore& data, int32_t nodeIndex,
                          bool inPlaceRoot = false) {
-    Node& node(at(nodeIndex));
+    const Node& node(at(nodeIndex));
+    index_t* rows = indices + node.begin;
+    const size_t numRows = node.numObservations();
+    if (node.parent == invalidNode && !inPlaceRoot &&
+        rootSplitsInRowOrder(data,
+                             static_cast<size_t>(node.rule.variableIndex)))
+      std::iota(rows, rows + numRows, index_t{0});
+    const size_t numOnLeft = withRowTest(data, node.rule, [&](auto goesRight) {
+      return partitionRows(rows, numRows, goesRight);
+    });
+
     Node& left(at(node.leftChild));
     Node& right(at(node.leftChild + 1));
-
-    size_t numOnLeft = 0;
-    if (node.numObservations() > 0) {
-      size_t variable = static_cast<size_t>(node.rule.variableIndex);
-      index_t* segment = indices + node.begin;
-      size_t numMembers = node.numObservations();
-      if (data.splitsBySubset(variable)) {
-        bool pooled = data.columnIsPooled(variable);
-        if (data.columnIsSparse(variable)) {
-          const SparseColumnData& column = data.sparseColumn(variable);
-          numOnLeft = pooled
-            ? partitionIndicesScalar<CodeStorage::sparse,
-                                     PartitionRule::pooledMask>(
-                column, maskWordsFor(node.rule), segment, numMembers)
-            : partitionIndicesScalar<CodeStorage::sparse,
-                                     PartitionRule::inlineMask>(
-                column, node.rule.categoryDirections(), segment, numMembers);
-        } else {
-          const xint_t* column = data.column(variable);
-          numOnLeft = pooled
-            ? partitionIndicesScalar<CodeStorage::dense,
-                                     PartitionRule::pooledMask>(
-                column, maskWordsFor(node.rule), segment, numMembers)
-            : partitionIndicesScalar<CodeStorage::dense,
-                                     PartitionRule::inlineMask>(
-                column, node.rule.categoryDirections(), segment, numMembers);
-        }
-      } else if (data.columnIsSparse(variable)) {
-        // in-place partition at the root too: misc_partitionRange assumes
-        // identity index content, which only the dense path maintains. So a
-        // rank-stored root hands its children the order the previous
-        // partition left where a dense one re-derives the identity, and
-        // computeLeafStats, summing over the span, reassociates: the two
-        // layouts propose identically but do not answer bitwise.
-        const SparseColumnData& column = data.sparseColumn(variable);
-        if (data.hasMissing[variable]) {
-          numOnLeft = partitionIndicesScalar<CodeStorage::sparse,
-                                             PartitionRule::missingAware>(
-            column, node.rule, segment, numMembers);
-        } else {
-          numOnLeft = misc_partitionIndicesSparse(
-            column.bits.data(), column.wordRanks.data(),
-            column.nzCodes.data(), column.zeroCode,
-            static_cast<misc_xint_t>(node.rule.splitIndex()), segment,
-            numMembers);
-        }
-      } else {
-        const xint_t* column = data.column(variable);
-        bool isRoot = node.parent == invalidNode;
-        if (data.hasMissing[variable]) {
-          numOnLeft = partitionIndicesScalar<CodeStorage::dense,
-                                             PartitionRule::missingAware>(
-            column, node.rule, segment, numMembers);
-        } else {
-          numOnLeft = isRoot && !inPlaceRoot
-            ? misc_partitionRange(column, static_cast<misc_xint_t>(node.rule.splitIndex()),
-                                  segment, numMembers)
-            : misc_partitionIndices(column, static_cast<misc_xint_t>(node.rule.splitIndex()),
-                                    segment, numMembers);
-        }
-      }
-    }
     left.begin = node.begin;
     left.end = node.begin + numOnLeft;
     right.begin = left.end;
@@ -972,9 +830,9 @@ public:
   /// A dense root partitions IN PLACE here, unlike the sampling-time root.
   /// The span the predictor-mutation and rollback callers hand it is already
   /// partitioned under the live rules, so the in-place scan finds nothing out
-  /// of order and writes no index, where the identity rewrite writes the whole
+  /// of order and writes no index, where starting in row order writes the whole
   /// span; the callers that instead hand this a freshly initialized span pay
-  /// nothing, the two kernels agreeing elementwise on the identity. (A data
+  /// nothing, that span being in row order. (A data
   /// replacement that keeps n arrives with a span its OLD rules partitioned,
   /// which the scan re-partitions like any other - correct, not free.) The
   /// member order therefore differs from the sampling-time root's, and leaf

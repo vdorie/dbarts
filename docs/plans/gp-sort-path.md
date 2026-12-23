@@ -131,7 +131,7 @@ Candidates:
 | two-level walk (a summary bit a word) | Mac only (the critic's sortbench2): at 8000 rows 60, 111, 215 against the walk's 151, 230, 399; at 500 rows slower, 86, 138, 217 against 75, 107, 154 | same array. Not taken: no box timing, a second bitmap, and it wins where gp computations are rare (26 a sweep at n 2000, under 5 at n 8000: at most 0.4 percent of a sweep). A lever on a miss |
 | cheaper in-order test | none: `std::is_sorted` leaves at the first descent, and 4 percent of spans are in order | same array |
 | sort once a leaf a sweep (a memo by node, or the cache entry's list) | at most the draw's sorts, 39 percent | exact only with a membership check, itself a pass over the members against a table of n, or a hook in the moves |
-| members kept in order at birth, change and swap (a stable partition) | removes the sort | NOT neutral: every leaf model sums in span order ([`Tree::partitionByPredicate`](../../src/bartcore/tree.hpp)); another tier, and the maintainer's question |
+| members kept in order at birth, change and swap (a stable partition) | removes the sort | NOT neutral: every leaf model sums in span order ([`partitionRows`](../../src/bartcore/rowtest.hpp)); another tier, and the maintainer's question |
 
 Prototype against the plain build on the Mac: nine gp fits `identical()` in draws, test fits, a copy's
 continuation and the serialized state (scratch/gpsp/bits.R: 200 to 5000 rows; caps 64, 100 and 256; zero

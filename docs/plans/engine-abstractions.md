@@ -34,8 +34,8 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   go to the C kernels of [partition_body.c](../../src/misc/partition_body.c) (350 lines of macros included ten
   times, its vector body written twice, compiled per instruction set), one to
   [`misc_partitionIndicesSparse`](../../src/misc/partition.c), six to
-  [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) over
-  [`partitionByPredicate`](../../src/bartcore/tree.hpp). A column with any missing value takes the plain loop in
+  retired: [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) over
+  retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp). A column with any missing value takes the plain loop in
   both directions; so does every factor. Prediction has three more loops in
   [`partitionFlatIndicesOver`](../../src/bartcore/tree.hpp), and the test rows walk each tree one row at a time
   through [`findBottomNodeForRow`](../../src/bartcore/tree.hpp). On arm64 at 100,000 rows a factor costs 1.5 to 1.8
@@ -202,7 +202,7 @@ alternative.
 - **C5 (I5). Sparse columns take the plain two-pointer loop, chosen by the row test's type, written in
   C++ over the row test; [`misc_partitionIndicesSparse`](../../src/misc/partition.c) goes with the rest of the C
   partition files.** It is the same pairing as
-  [`partitionByPredicate`](../../src/bartcore/tree.hpp) (each swaps the k-th misplaced row from the left with the
+  retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp) (each swaps the k-th misplaced row from the left with the
   k-th from the right). A portable bit count for
   [`SparseColumnData`](../../src/bartcore/data.hpp) is timed in S9: it moves no draw, and at R's x86
   baseline `std::popcount` is a library call in every sparse read (machine lens). The two loops end differently in
@@ -532,8 +532,8 @@ Batteries, used below by name (exact commands under [Verification](#verification
   permutation test iterates, so a new one cannot escape the test. `partitionRows(rows, n, goesRight)` is the one loop:
   blocks of 32 or 64 rows whose misplaced rows are noted without a branch, then the two-pointer tail; a test type over
   `RankedCodes` takes the tail alone (C5).
-- **Removes:** [`partitionByPredicate`](../../src/bartcore/tree.hpp),
-  [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) with its `CodeStorage`, `PartitionRule` and
+- **Removes:** retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp),
+  retired: [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) with its `CodeStorage`, `PartitionRule` and
   `MissingAwareSplit`, and the nine-arm body of [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) (tree.hpp
   about -143 +28); partition.c, partition_body.c, partition_sse2.c, partition_sse4_1.c, partition_avx2.c,
   partition_neon.c and partition.h (599 lines of C); the partition half of simd.c's table and its five build rules (S2

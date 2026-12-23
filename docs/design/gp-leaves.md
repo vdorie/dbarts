@@ -555,7 +555,7 @@ Every computation of a leaf under the size cap - the score, the posterior
 and prior draws, the saved block, the test fits - reads the leaf's members
 sorted by observation index, not in the order the tree's span holds them.
 The span order depends on the history of accepted moves
-([`Tree::partitionByPredicate`](../../src/bartcore/tree.hpp) swaps), and
+([`partitionRows`](../../src/bartcore/rowtest.hpp) swaps), and
 a tree rebuilt by a copy, `setState` or reload
 ([`Chain::rebuildLiveForest`](../../src/bartcore/chain.hpp)) holds the
 same members in another order. With the kernel built and the standard
