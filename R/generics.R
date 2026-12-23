@@ -1492,6 +1492,14 @@ predict.bart <- function(
     }
   }
 
+  # before anything that asks for a refit, which this request would not survive
+  if (type == "forest" && !is.null(ci.level)) {
+    stop(
+      "type = \"forest\" does not support 'ci.level': that arm reports ",
+      "each forest's own total before any basis"
+    )
+  }
+
   # an interval is taken over a row's draws, and without the tree store a row
   # has only the current trees' one evaluation
   if (!trainingRows && !is.null(ci.level) && !object$fit$control@keepTrees) {
@@ -1542,12 +1550,6 @@ predict.bart <- function(
         "'bases' does not apply to type = \"forest\": that arm reports each ",
         "forest's own total BEFORE any basis, which is what leaves the ",
         "recombination to the caller"
-      )
-    }
-    if (!is.null(ci.level)) {
-      stop(
-        "type = \"forest\" does not support 'ci.level': that arm reports ",
-        "each forest's own total before any basis"
       )
     }
   }

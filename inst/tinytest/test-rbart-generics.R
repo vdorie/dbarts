@@ -281,6 +281,12 @@ expect_error(
   fixed = TRUE
 )
 expect_silent(dbarts::extract(weighted, type = "trees", chainNums = 1L))
+# predict takes no ci.level, and says so as fitted does
+expect_warning(
+  predict(weighted, x, group.by = g, ci.level = 0.9),
+  "extra argument 'ci.level' passed to predict on a rbart fit",
+  fixed = TRUE
+)
 rm(generic, weighted, binary, unweighted, w, z, g, y, x)
 
 

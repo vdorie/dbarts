@@ -1310,6 +1310,7 @@ predict.rbart <- function(
     type <- dotsList[["value"]]
     dotsList[["value"]] <- NULL
   }
+  warnUnusedDots(dotsList, "predict", "rbart")
 
   type <- foldTypeAliases(type)
   if (isTRUE(is.character(type) && type[1L] == "post-mean")) {

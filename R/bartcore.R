@@ -2429,10 +2429,7 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
   time <- survival$time
   timeOmitted <- survival$omitted
   data@survival <- NULL
-  termVars <- unlist(lapply(
-    predictorAttr(data, "term.labels"),
-    function(label) all.vars(str2lang(label))
-  ))
+  termVars <- predictorVariables(data)
   if ("period" %in% termVars) {
     stop(
       "$setData: a hazard fit appends its own 'period' column; rename the ",

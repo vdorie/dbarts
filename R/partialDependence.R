@@ -444,12 +444,6 @@ pdbart.isFormulaFit <- function(sampler) {
   !is.null(predictorAttr(sampler$data, "terms"))
 }
 
-# The variables of a formula fit's right-hand side, as its data names them.
-pdbart.formulaVariables <- function(sampler) {
-  labels <- attr(predictorAttr(sampler$data, "terms"), "term.labels")
-  unique(unlist(lapply(labels, function(label) all.vars(str2lang(label)))))
-}
-
 # The values 'type' can take before the fit is known; each is checked against
 # the fit once there is one.
 pdbart.types <- c("auto", "bart", "link", "log", "ev", "response", "ppd")
@@ -693,7 +687,7 @@ pdbart.resolveXind <- function(
 ) {
   pair <- caller == "pd2bart"
   available <- if (formulaFit) {
-    pdbart.formulaVariables(sampler)
+    predictorVariables(sampler$data)
   } else {
     colnames(dataPredictors(sampler$data))
   }
@@ -703,7 +697,7 @@ pdbart.resolveXind <- function(
   if (inherits(tryResult, "error")) {
     formula <- ~a
     formula[[2L]] <- matchedCall[["xind"]]
-    xind <- attr(terms(formula), "term.labels")
+    xind <- termNames(terms(formula))
   } else if (
     is.character(xind) &&
       length(xind) == 1L &&
@@ -713,7 +707,7 @@ pdbart.resolveXind <- function(
   ) {
     formula <- ~a
     formula[[2L]] <- parse(text = xind)[[1L]]
-    xind <- attr(terms(formula), "term.labels")
+    xind <- termNames(terms(formula))
   } else if (is.null(xind)) {
     # a hazard fit's period, its last column, is its time axis
     xind <- if (formulaFit) {
@@ -2213,7 +2207,7 @@ pd2bart <- function(
       numPredictors <- if (
         !prologue$isSampler && pdbart.isFormulaFit(sampler)
       ) {
-        length(pdbart.formulaVariables(sampler))
+        length(predictorVariables(sampler$data))
       } else {
         ncol(dataPredictors(sampler$data))
       }

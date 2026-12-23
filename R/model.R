@@ -1153,11 +1153,6 @@ resolveModerators <- function(moderators, data, argument = "moderators") {
   sort(unique(as.integer(moderators)))
 }
 
-## A term label or a column name as a model frame's column is named.
-stripBackticks <- function(labels) {
-  sub("^`(.*)`$", "\\1", labels)
-}
-
 ## A name in forest()'s first argument that holds a formula with a left-hand
 ## side: only the right-hand side of a one-sided formula names predictors.
 refuseHeldFormula <- function(expr, owner = "forest()'s first argument") {
@@ -1207,7 +1202,7 @@ readSelectionTerms <- function(expr, data, refuseUnknown) {
     )
   }
   columnNames <- designColumnNames(data)
-  termLabels <- stripBackticks(predictorAttr(data, "term.labels"))
+  termLabels <- predictorAttr(data, "term.labels")
   columnsOf <- function(e) {
     if (identical(e, as.name("."))) {
       return(seq_len(ncol(dataPredictors(data))))
@@ -1311,7 +1306,7 @@ resolveForestVars <- function(
   } else {
     designColumnNames(data)
   }
-  termLabels <- stripBackticks(predictorAttr(data, "term.labels"))
+  termLabels <- predictorAttr(data, "term.labels")
   predictors <- if (length(termLabels) > 0L) termLabels else columnNames
   refuseUnknown <- function(name) {
     stop(
@@ -1333,7 +1328,10 @@ resolveForestVars <- function(
     if (inherits(vars, "dbartsFormulaTerms")) {
       # a formula's forest(): term labels, and names of design columns
       columns <- integer(0L)
-      for (label in c(stripBackticks(vars$labels), vars$columns)) {
+      named <- if (length(vars$labels) > 0L) {
+        termNames(stats::terms(stats::reformulate(vars$labels)))
+      }
+      for (label in c(named, vars$columns)) {
         found <- resolveTermColumns(label, columnNames, termLabels)
         if (is.null(found)) {
           refuseUnknown(label)

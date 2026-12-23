@@ -411,6 +411,11 @@ expect_error(
   predict(noTrees, xNew, type = "forest"),
   pattern = "saved trees"
 )
+# a request a refit would not allow is not answered with advice to refit
+expect_error(
+  predict(noTrees, xNew, type = "forest", ci.level = 0.9),
+  pattern = "does not support 'ci.level'"
+)
 
 # --- a single-forest fit's own arms are untouched: no gate, no blend. Without
 # the store it still reports the current trees as ONE draw, which is the shape
