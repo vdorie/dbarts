@@ -838,8 +838,8 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 
 ### S1b. Per-column n.cuts with several forests
 
-- **The change:** the refusal in sampler_build.cpp (on main before G1,
-  [`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)) and its R twin (R/spec.R) go, with
+- **The change:** the refusal in sampler_build.cpp
+  ([`refuseForestComposition`](../../src/sampler_build.cpp)) and its R twin (R/spec.R) go, with
   the comments that say the amplitude chain keeps a uniform cap only. The store already takes per-column caps for
   every model: each constructor that builds one passes it [`maxNumCutsPerVariable`](../../src/bartcore/sampler.hpp).
   Tests: `setCutPoints` and the state round trip under uneven caps; the refusal pin in test-bcf-creation.R is turned

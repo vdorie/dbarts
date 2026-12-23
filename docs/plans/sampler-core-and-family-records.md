@@ -659,13 +659,13 @@ The engine's 60 and main's bridge, by function:
 | [`AmplitudeSpec`](../../src/bartcore/combiner.hpp)'s family default | 1 | kept (a request) |
 | [`resolveFamily`](../../src/R_interface_bartcore.cpp), the resid.df request check | 7 | kept (parsing) |
 | [`applySurvivalStatus`](../../src/R_interface_bartcore.cpp), the setResponse status and setData refusals | 3 | carriesCensoring |
-| [`refusedAmplitudeFamilyReason`](../../src/R_interface_bartcore.cpp) | 6 | admittedByAmplitudeCoupling, wording by kind |
-| [`defaultLeafScale`](../../src/R_interface_bartcore.cpp) | 6 | a switch over the kind, constants at the reader |
-| the creation weights reading, the aft weights refusal, [`familyCarriesNoWeights`](../../src/R_interface_bartcore.cpp) | 4 | weights |
+| [`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp) | 6 | admittedByAmplitudeCoupling, wording by kind |
+| [`defaultLeafScale`](../../src/sampler_build.cpp) | 6 | a switch over the kind, constants at the reader |
+| the creation weights reading, the aft weights refusal, [`familyCarriesNoWeights`](../../src/bridge_core.cpp) | 4 | weights |
 | [`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp) | 5 | a switch over the kind, wording kept |
 | the nbinom shape and weighted-count caps at creation, setResponse, setData, setWeights | 5 | carriesShape |
-| [`requireResolvedSigmaEstimate`](../../src/R_interface_bartcore.cpp), [`sigmaIsPinned`](../../src/R_interface_bartcore.cpp), [`fillResidualParameters`](../../src/R_interface_bartcore.cpp) | 6 | hasResidualScale |
-| [`familyHasResponseScale`](../../src/R_interface_bartcore.cpp), the count family's supplied and stored ranges | 8 | units |
+| [`requireResolvedSigmaEstimate`](../../src/R_interface_bartcore.cpp), [`sigmaIsPinned`](../../src/bridge_core.cpp), [`fillResidualParameters`](../../src/R_interface_bartcore.cpp) | 6 | hasResidualScale |
+| [`familyHasResponseScale`](../../src/bridge_core.cpp), the count family's supplied and stored ranges | 8 | units |
 | [`validateResponseSupport`](../../src/R_interface_bartcore.cpp), setData's counts on a binary logistic | 8 | support, takesTrials |
 | the single-precision refusal | 1 | admitsSinglePrecision |
 | setData's logistic weights restated | 1 | kept (family behavior) |
