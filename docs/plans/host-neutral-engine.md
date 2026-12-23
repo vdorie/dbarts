@@ -87,14 +87,15 @@ equivalence baseline re-recorded for gp-leaf-k-zero, dec-A548, and any later rec
 floor elsewhere; see [RNG class](#rng-class).
 window: before the 1.0-0 submission (dec-B85: "post merging into main, but before 1.0 since it might change a number of packages
 and is an interface change"). Two features. S1 (build-time math and printing) LANDED on main 2026-11-03. The main feature
-(branch host-neutral-engine: S2a, S2b, S3, then S5) starts after sampler-core-and-family-records' SC1 to SC3 if ready
-(its plan's window: before S3, best before S2a); non-finite-sweep-check (dec-A563, its S2 dec-A575) and stan4bart's
+(S2a, S2b, S3, then S5) takes sampler-core-and-family-records' SC1 to SC3 between S2b and S3 (dec-B1006, dec-A653);
+non-finite-sweep-check (dec-A563, its S2 dec-A575) and stan4bart's
 logistic-family S0 (50fd38d74, dec-A567) have landed. It does not wait for approximate-draws, whose whole merge comes
 before or after it, each order's work stated (Calls made, 35, 44 and 65);
 frequency-weights, state-basis-levels, rchk-findings, small-rulings-1107, the dec-B640 slice (multinomial-setdata),
 threaded-chains and level-shift-capi have landed since the sixth amendment
 ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
-It merges once (dec-B494), the consumer ports (S4) merging right after it.
+It merges twice, S2a and S2b first and the header stage second (dec-A653), the consumer ports (S4) merging right after the
+second.
 budget: S1 as built ~910 lines written, 6,329 copied unedited from R's math library and 395 of reduced R headers
 (frequency weights' choose.c added 158 more, by S1's recipe). The rest ~6,645 lines written: S2a ~520, S2b ~1,830, S3
 ~4,295; S4 ~140 in stan4bart and ~50 in treatSens. Agent time for what is left, estimated and not measured: S2a ~16.5, S2b
@@ -157,12 +158,13 @@ or not accurate". One question belongs to the approximate draws: whether the hea
 before this work writes the header, the field lands with it; ruled later, it is an addition no package has to rebuild
 for.
 
-What is left costs about 6,600 lines and roughly 160 to 215 agent-hours. Before it: the sampler-core rework, if ready (its
-own window before this); the non-finite sweep check and the small dbarts part of stan4bart's logistic family work have
-landed. The approximate draws may merge before or after it; either way works. The header and its token change once, at this plan's merge, and stan4bart and treatSens ports merge
-right after. A stan4bart binary built before stops at its first fit with an error naming a removed call. A treatSens binary
-built before still runs, but it no longer hears about an interrupt or a failed run, and could read a failed run's empty
-results as draws. So both are rebuilt from source.
+What is left costs about 6,600 lines and roughly 160 to 215 agent-hours. Between S2b and
+S3: the sampler-core rework (dec-B1006). Before it all, the non-finite sweep check and the small dbarts part of
+stan4bart's logistic family work have landed. The approximate draws may merge before or after it; either way works. The
+header and its token change once, at this plan's second merge, and stan4bart and treatSens ports merge right after. A stan4bart
+binary built before stops at its first fit with an error naming a removed call. A treatSens binary built before still
+runs, but it no longer hears about an interrupt or a failed run, and could read a failed run's empty results as draws.
+So both are rebuilt from source.
 
 ## Goal
 
@@ -366,10 +368,10 @@ The R parse keeps every step that needs R or that R alone resolves, and hands th
 
 Two plain-C structs, one shipped and one internal:
 
-- `dbarts_sampler_spec`, in dbarts.h: a caller-filled, `structSize`-led struct (the `dbarts_predictor_source` contract in the
-  caller-to-library direction) holding the middle of the model dec-B575 names, every value resolved: 52 fields after
-  `structSize` with frequency weights' `trials`, 51 without it (the ruling's "about 45" was an estimate). Its fields, grouped
-  (the order below is the struct's):
+- `dbarts_sampler_spec`, in dbarts.h (from S3; src/spec_internal.h until then): a caller-filled, `structSize`-led struct
+  (the `dbarts_predictor_source` contract in the caller-to-library direction) holding the middle of the model dec-B575
+  names, every value resolved: 52 fields after `structSize` with frequency weights' `trials`, 51 without it (the
+  ruling's "about 45" was an estimate). Its fields, grouped (the order below is the struct's):
   - data: `x` (a `dbarts_predictor_source`, its typing channel READ at creation, which gives `columnTypes` and `categoryCounts`
     the reader dec-B124 owes them), `y`, `trials` (frequency weights' binomial response, read under LOGISTIC only: a per-row
     trial count with `y` the successes, NULL a 0/1 response; a non-NULL `trials` under any other family is refused),
@@ -969,7 +971,7 @@ typedef struct dbarts_sampler_info_t {
 - `family` keeps the one-fact entry's meaning: a Student-t sampler reports GAUSSIAN with `usesStudentResidual` 1, as dec-B615
   has the residual a field of its own (its option (c), reporting STUDENT, was not taken), while a C caller creates one with
   `family = DBARTS_FAMILY_STUDENT` (Calls made, 21); the header says both. `usesStudentResidual` reads
-  `SamplerShape::carriesResidualDf` and `usesVarianceForest` `SamplerShape::hasVarianceForest`.
+  the response kind's record and `usesVarianceForest` the capability object (sampler-core-and-family-records SC1 to SC3).
 - The hash: the struct folds as `dbarts_draw` does, its field count, the size_t and pointer fields by offset in pointer units
   and the five ints by name, declaration position and width, since an int's offset in pointer units is not one number on
   every platform; `dbarts_forest_info` folds the same way, its field count and `numTrees` by offset. `DBARTS_C_API_LIST`
@@ -1161,13 +1163,14 @@ against, so a user rebuilds once:
 2. stan4bart's logistic-family S0, LANDED (50fd38d74, dec-A567; Calls made, 62): two sentences of the chain view's
    prose, which the hash does not fold; its draws move only for a logistic sampler whose hook calls the shared level
    move, which before it returned UNSUPPORTED. No rebuild of a released consumer.
-3. sampler-core-and-family-records SC1 to SC3, if it lands before S2a as its plan's window has it: no header line, no
-   token move (its plan). No rebuild.
+3. This plan's S2a and S2b (dec-A653), and after them sampler-core-and-family-records SC1 to SC3: no header line, no
+   token move. No rebuild.
 4. approximate-draws' merge, before or after item 5: one comment paragraph in `dbarts_sampler_run` (the close-call
    warning), no token move, as built on approximate-draws-s2 at dd4736aba. No rebuild. A close-call field, if ruled
    (Calls made, 44), is no event of its own: it lands in item 5's header.
-5. This plan's merge (S2a to S3 merged once, dec-B494): the one ABI event. The token moves once, the version pair stays
-   1/0 (dec-B424). S2b's spec struct and S3's changes land together, so no intermediate header exists outside the branch.
+5. This plan's second merge, the header stage (S3): the one ABI event. The token moves once, the version pair stays
+   1/0 (dec-B424). S2b's spec struct stays in src/spec_internal.h until then and moves to dbarts.h with S3's changes, so no
+   intermediate header is on main.
 6. Right after it, S4's two ports merge: stan4bart (CRAN's only reverse LinkingTo) and treatSens (ours, dec-B501).
 
 The order a user rebuilds in: install dbarts from the merge; reinstall stan4bart from its ported main (a stale binary stops
@@ -1404,9 +1407,9 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     Alternative: a top-level build for a libdbarts, a maintained surface with no consumer yet; or a configure run, which needs R.
 25. The two static_asserts that no shape or source field owns storage stay, and `Refusal` gains one: the R parse still raises
     around them.
-26. S1 is its own feature (landed so); the rest is one branch merged once, the header change landing whole in S3 so stan4bart
-    and treatSens rebuild once. Alternative: S1 on the main branch, which holds a byte-neutral change with no dependency behind
-    forest-door.
+26. S1 is its own feature (landed so); the rest is two merges, S2a and S2b first (dec-A653), the header change landing whole
+    in S3 so stan4bart and treatSens rebuild once. Alternative: S1 on the main branch, which holds a byte-neutral change
+    with no dependency behind forest-door.
 27. Under several forests the 1.0 tree prior fields are not read; every forest states its trees in its element, while the 1.0
     leaf prior fields keep their one meaning, the model's leaf prior the sharing forests divide, as forest-door built it.
     Alternatives: (i) the 1.0 tree fields are forest 1's, the array holding forests 2 onward, which makes the array's first
@@ -1760,8 +1763,7 @@ setData while BCF stays refused and replaces the counts and trials the holder ow
 threaded-chains' chain offsets and `refuseChainOffsetRederivation`, level-shift-capi's shared move and dec-A426's
 `refuseSwappedResponse`, gp-leaf-k-zero's and k-infinite-draw's engine checks (no shared refusal), each taken as landed;
 non-finite-sweep-check's `CapturedError` fields and classed raise, which S2a leaves where that slice puts them (S3 moves the
-flat run's to a status); and, if it lands first as its plan's window asks, sampler-core-and-family-records' SC1 to SC3,
-whose engine moves S2a's split takes as they stand.
+flat run's to a status). sampler-core-and-family-records' SC1 to SC3 come after S2b (dec-B1006).
 
 Gates: tests/cpp, every target; the full tinytest suite in one process, every message pin unchanged (frequency weights' and
 hurdle-completion's new pins among them); the recount table, every row with no catch site or bracket between the call and
@@ -1777,16 +1779,16 @@ As built (2026-12-19, on main 965322459). The R-free core is bridge_core.hpp wit
 [`Refusal`](../../src/refusal.hpp): the holder, its registered hooks, the twenty-two validators, the checks a predictor view
 meets and the one `translateSource`, which turns a [`PredictorDescription`](../../src/bridge_core.hpp) (the shipped source's
 fields plus `denseChannels`) into the engine's view. tests/cpp compiles both with no R include path
-(`bridge-core-standalone`) and runs them as the suite "bridge". The flat file keeps a wrapper that reads the shipped struct
-and owns what a transient R allocation held; the R parse of creation, setData, test data and mixed or sparse replacement
-predictors fills a description. A plain numeric matrix handed to predict or to a setter has one block and nothing declared,
-so it keeps `densePredictorSource`. `translateSource` checks no row count: every S2a caller takes the count from the source,
-as the 1.0 spec does, which carries no other; an entry of S3's that gains a count of its own adds the check. dbarts.h is
-untouched. Calls made 70 to 75.
+(`bridge-core-standalone`) and runs them as the suite "bridge_core". The flat file keeps a wrapper that reads the
+shipped struct and owns what a transient R allocation held; the R parse of creation, setData, test data and mixed or
+sparse replacement predictors fills a description. A plain numeric matrix handed to predict or to a setter has one block
+and nothing declared, so it keeps `densePredictorSource`. `translateSource` checks no row count: every S2a caller takes
+the count from the source, as the 1.0 spec does, which carries no other; an entry of S3's that gains a count of its own
+adds the check. dbarts.h is untouched. Calls made 70 to 75.
 
 ### S2b: the plain-C specification (bridge)
 
-Steps: `dbarts_sampler_spec`, its INIT and `DBARTS_WEIGHTS_TYPE_LIST` in dbarts.h (no entry yet); src/spec_internal.h with
+Steps: src/spec_internal.h with `dbarts_sampler_spec`, its INIT and `dbarts_weights_type`, which S3 moves to dbarts.h, and
 `SpecExtension`; src/sampler_build.cpp with `buildSampler`, taking over the engine-building half of createHolder,
 optionsFromParsed, the two multinomial routes and createFromHandle; the R parse filling spec and extension (the parse functions
 keep reading SEXPs; their outputs become spec fields); seeds through `hasSeed`/`seed` or `chainSeeds`; the weights reading,
@@ -2117,9 +2119,9 @@ its review and are recorded as run:
 32. S2b: a non-NULL `trials` accepted off LOGISTIC - a tests/cpp unit of the build stage (S2b) and consumer.c's trials refusal
     arm (S3).
 33. S2a (revised 2026-12-13 and after the seventh critique): `refuseCountOverCap` throwing a plain `std::runtime_error`
-    instead of a `Refusal` - tests/cpp's suite "bridge" (2026-12-19: since call 70 the flat route shows it before S3 too,
-    the entry's name printed twice), and from S3 the flat route's status arm (FAILED where INVALID_ARGUMENT is read); on
-    the R route the mutant is equivalent, `callRaisingExceptions` raising `what()` either way.
+    instead of a `Refusal` - tests/cpp's suite "bridge_core" (2026-12-19: since call 70 the flat route shows it before
+    S3 too, the entry's name printed twice), and from S3 the flat route's status arm (FAILED where INVALID_ARGUMENT is
+    read); on the R route the mutant is equivalent, `callRaisingExceptions` raising `what()` either way.
 34. S3: `usesVarianceForest` answering `usesDart` - test-capi.R's variance-forest arm (critique amendment 1's mutant, moved
     to the field).
 35. S3: `usesStudentResidual` reading `carriesShape` - the Student-t arm and the nbinom arm, against the preset
@@ -2215,9 +2217,8 @@ plan yet" are the 2026-11-07 record; what has happened since:
   NOT_FINITE and `dbarts_R_raiseStatus` raises the same class (Calls made, 53; [The non-finite sweep](#the-non-finite-sweep)),
   about 120 lines and an hour, counted.
 - sampler-core-and-family-records (planned, not built; dec-B763, dec-B767; board item sampler-core-and-capabilities):
-  its plan's window is before S3, best before S2a, and it changes no header line. It moves engine facts into one record
-  per kind of response, which S3's getInfo reads for `family`, `usesStudentResidual` and `kIsSampled`; landed first, S3
-  reads the record, otherwise the record's slices rebase over S3's getInfo, about an hour either way.
+  it comes after S2b and before S3 (dec-B1006), and it changes no header line. It moves engine facts into one record
+  per kind of response, which S3's getInfo reads for `family`, `usesStudentResidual` and `kIsSampled`.
 - approximate-draws (board item approximate-distributions; brought to 2026-12-17). S1 LANDED on main 2026-12-13
   (5360145, dec-A561); S2a is final on branch approximate-draws-2 (93567b11f, dec-A580); S2 is in build on
   approximate-draws-s2 (read at dd4736aba, dec-A581, under dec-B954, and its moves to 42d944997 since: dbarts.h and
@@ -2271,11 +2272,10 @@ plan yet" are the 2026-11-07 record; what has happened since:
   Its window (1.0-0 or after) is the maintainer's.
 
 Order on 2026-12-17: non-finite-sweep-check and stan4bart's logistic-family S0 (Calls made, 62) have landed;
-bridge-rng-brackets if it is built by then; sampler-core-and-family-records SC1 to SC3 if ready (else after S3, as a
-between-slice landing in the other direction); then S2a, S2b and S3, merged once, S4's ports right after; then the
-freeze. approximate-draws' S1 is merged; its S2a to S5 merge once, at that feature's end (dec-B494), so its whole merge
-comes before S2b only if that feature finishes first, and this plan does not wait for it (Calls made, 65): each order's
-work is stated (Calls made, 14, 35 and 44; S3).
+bridge-rng-brackets if it is built by then; then S2a and S2b, merged together (dec-A653); sampler-core-and-family-records
+SC1 to SC3 (dec-B1006); S3, S4's ports right after; then the freeze. approximate-draws' S1 is merged; its S2a to S5
+merge once, at that feature's end (dec-B494), so its whole merge comes before S2b only if that feature finishes first,
+and this plan does not wait for it (Calls made, 65): each order's work is stated (Calls made, 14, 35 and 44; S3).
 Nothing on the board now waits for this plan but python-bindings and release-reverify-sister-packages.
 
 - S1 LANDED on main 2026-11-03 (dec-A260), before coefficient-prior-live, which rebased onto it with no conflict.
@@ -2498,8 +2498,8 @@ What each rebase costs this plan:
 The plan said "Nothing else touching src/ merges while S2a, S2b or S3 is in review". Restated so other features can land
 between slices:
 
-- Other features merge to main whenever they are ready, engine features serially as before; this branch, merged once,
-  absorbs them.
+- Other features merge to main whenever they are ready, engine features serially as before; this branch, merged
+  twice, absorbs them.
 - The branch rebases onto main only between slices: never while a slice is in review (from the implementer's report through
   the reviewer's verdict on the fix round), and always before the next slice's implementer starts.
 - After each rebase the slices already built are re-gated on the rebased tree, against the baselines the MANIFEST then names:
@@ -2529,8 +2529,8 @@ words ~360 and 3.5.
 | slice | state | lines written | agent-hours (was) |
 |---|---|---|---|
 | S1 | LANDED 2026-11-03 (dec-A260) | ~910 (+6,329 copied, 395 reduced) | builder ~3 (8 planned in all) |
-| S2a | planned, after sampler-core SC1 to SC3 if ready (non-finite-sweep-check and logistic-family S0 landed); approximate-draws' merge before or after (Calls made, 65) | ~520 | ~16.5 (22.5) |
-| S2b | planned | ~1,830 | ~33.5 (33) |
+| S2a | built, merged with S2b ahead of the header stage (dec-A653) | ~520 | ~16.5 (22.5) |
+| S2b | built, its struct internal until S3 | ~1,830 | ~33.5 (33) |
 | S3 | planned, with the facts struct, dec-B902's statuses, the hook, NOT_FINITE and the jump type | ~4,295 | ~43 (35) |
 | S4 | planned, in stan4bart and treatSens | ~190 | ~8 (7) |
 | S5 | planned, records | - | ~1 (1) |

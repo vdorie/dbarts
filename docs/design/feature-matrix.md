@@ -214,15 +214,15 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 - **Single precision.** `storage = "single"` is taken by a gaussian or Student-t fit with constant
   leaves, weighted or not, over dense or sparse predictors. It is refused for the latent families and
   aft, for monotone, linear and GP leaves
-  (["currently supported only for gaussian models"](../../src/R_interface_bartcore.cpp)), under a
+  (["currently supported only for gaussian models"](../../src/sampler_build.cpp)), under a
   variance forest, for several forests
-  ([`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)) and multinomial
+  ([`refuseForestComposition`](../../src/sampler_build.cpp)) and multinomial
   ([`refuseMultinomialStatement`](../../R/spec.R)), and always by `xbart()`, whose folds are built
   over a shared store ([`bartcore_createFromHandle`](../../src/R_interface_bartcore.cpp)).
 - **Sparse predictors.** A `dgCMatrix` is taken at creation by every single-forest family
   but hurdle, the survival ones and hetero included, by its test rows and by `xbart()`; hurdle
   (["does not take a sparse design matrix"](../../R/bart.R)), several forests
-  (["requires dense predictors"](../../src/R_interface_bartcore.cpp)) and multinomial
+  (["requires dense predictors"](../../src/sampler_build.cpp)) and multinomial
   (["does not take a sparse design matrix"](../../R/spec.R)) refuse it.
 - **`subset`** keeps the rows it names on every family, multinomial included; on a hazard fit it
   names subjects.
