@@ -2321,8 +2321,8 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// totalTestFits - rawTest_ is never sized or written, so the reported test
   /// channel is the forests' fits themselves rather than a copy of them.
   /// Rematerializing here rather than at the install is what keeps the two
-  /// sides symmetric: totalTestFits is rewritten by every sweep and by a
-  /// predictor mutation, and this is the only point that reports it.
+  /// sides symmetric: totalTestFits is rewritten by every sweep that reports
+  /// it, and this is the only point that does.
   const double* combinedTestFits(
       const std::vector<Forest<L, ResidT>>& forests) override {
     std::size_t nTest = data_.numTestObservations;

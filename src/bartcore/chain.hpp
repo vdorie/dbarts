@@ -1601,15 +1601,16 @@ public:
   /// s^2(x) on the ORIGINAL scale for new rows of a Columns predictor source,
   /// from one kept draw's variance trees or the current ones: the product of
   /// their factors. Only a chain with a variance forest has an answer.
-  template <typename Source, typename Columns>
-  void predictVariance(Source source, const Columns& columns,
-                       std::size_t numRows, PredictScratch& scratch,
-                       double* out) {
+  template <typename Self, typename Source, typename Columns>
+  static void predictVariance(Self& self, Source source, const Columns& columns,
+                              std::size_t numRows, PredictScratch& scratch,
+                              double* out) {
     misc_setVectorToConstant(out, numRows, 1.0);
-    forEachTree(source, *varianceForest_, scratch, [&](const FlatTree& tree) {
+    forEachTree(self, source, *self.varianceForest_, scratch,
+                [&](const FlatTree& tree) {
       replayConstantLeaves(tree, columns, numRows, Multiply{out});
     });
-    double s = response_->sigmaScale();
+    double s = self.response_->sigmaScale();
     for (std::size_t i = 0; i < numRows; ++i) out[i] *= s * s;
   }
   /// The response's original-scale factor (range for gaussian); a variance is
@@ -3686,14 +3687,14 @@ public:
   /// prior CONDITIONED on carrying no empty leaf - and return the forest to the
   /// zero-fit state a freshly constructed chain carries: every tree's leaf
   /// parameters are zero, hence every tree's fit is identically zero,
-  /// totalFits and totalTestFits are zero, and the constant leaf's obs-to-leaf
-  /// map is all-root. The cached-fits evaluator the next sweep's residual roll
-  /// reads - mu[leafOf] for the constant leaf, the dense treeFits row
-  /// otherwise - therefore agrees with totalFits, and every map entry is in
-  /// bounds for the reset arena. Leaving the pre-reset fits behind instead is
-  /// what broke once: zeroing mu alone left totalFits summing fits the cache
-  /// could no longer reproduce, and the displacement that injects is carried
-  /// forward by every later sweep rather than healing.
+  /// totalFits is zero, and the constant leaf's obs-to-leaf map is all-root.
+  /// The cached-fits evaluator the next sweep's residual roll reads -
+  /// mu[leafOf] for the constant leaf, the dense treeFits row otherwise -
+  /// therefore agrees with totalFits, and every map entry is in bounds for the
+  /// reset arena. Leaving the pre-reset fits behind instead is what broke once:
+  /// zeroing mu alone left totalFits summing fits the cache could no longer
+  /// reproduce, and the displacement that injects is carried forward by every
+  /// later sweep rather than healing.
   ///
   /// The reset is FOREST-ONLY. sigma, k, the DART probabilities, the BCF /
   /// multinomial glue, the variance forest, the saved-tree buffers and the
@@ -3854,15 +3855,12 @@ public:
     resetPriorTreeParameters(forest, t);
   }
 
-  /// Zeroes forest's training and test totals, which its freshly drawn
-  /// trees' zero leaves sum to.
+  /// Zeroes forest's training total, which its freshly drawn trees' zero leaves
+  /// sum to.
   void resetPriorForestTotals(Forest<L, ResidT>& forest) {
     misc_setVectorToConstant(forest.totalFits.data(), data_.numObservations,
                              0.0);
     forest.totalFitsScale = 1.0;
-    if (data_.numTestObservations > 0)
-      misc_setVectorToConstant(forest.totalTestFits.data(),
-                               data_.numTestObservations, 0.0);
   }
 
   /// Draws every hyperparameter the chain draws from its prior and installs
@@ -4254,15 +4252,14 @@ public:
         product *= vf.factorByTree[j * n + i];
       vf.combinedVariance[i] = product;
     }
-    if (data_.numTestObservations > 0) refreshVarianceTestFits();
   }
 
   /// Replace every leaf parameter with a draw from the node prior and
-  /// rebuild the tree, total, and test fits to match. An allocation failure
-  /// part way leaves each tree's fits as its leaf table or slab then holds
-  /// them - a constrained leaf's draw counts its tree's order before writing
-  /// any leaf - and the totals are re-summed from those before the exception
-  /// goes on.
+  /// rebuild the tree and total fits to match; the test fits are formed by the
+  /// sweep that reports them. An allocation failure part way leaves each tree's
+  /// fits as its leaf table or slab then holds them - a constrained leaf's draw
+  /// counts its tree's order before writing any leaf - and the totals are
+  /// re-summed from those before the exception goes on.
   void sampleNodeParametersFromPrior() {
     response_->markEveryRow();
     try {
@@ -4278,9 +4275,6 @@ public:
     for (Forest<L, ResidT>& forest : forests_) {
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
       forest.totalFitsScale = 1.0;
-      if (data_.numTestObservations > 0)
-        misc_setVectorToConstant(forest.totalTestFits.data(),
-                                 data_.numTestObservations, 0.0);
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
         TreeLeafScale<L, ResidT> treeScale(forest, t);
@@ -4305,8 +4299,7 @@ public:
           if (forest.leafOfStale[t] != 0) rebuildLeafOf(forest, t);
           addTreeFitsToTotal(forest, t);
         } else if constexpr (L::hasFunctionParams) {
-          // prior fits land directly in the tree's fit slab; the per-node
-          // prediction cache serves the test rows
+          // prior fits land directly in the tree's fit slab
           double* treeFits = forest.treeFits.data() + t * n;
           forest.leaf.beginTreeDraw(tree);
           for (int32_t i : tree.bottomScratch)
@@ -4325,7 +4318,6 @@ public:
           misc_addVectorsInPlace(forest.treeFits.data() + t * n, n,
                                  forest.totalFits.data());
         }
-        addTreeTestFits(forest, t);
       }
     }
   }
@@ -5691,11 +5683,18 @@ public:
   /// Calls visit(tree) for each tree of \p forest, a mean forest or the
   /// variance forest, flattened: a kept draw's as they are stored, the current
   /// ones flattened into \p scratch, where each holds until the next.
-  template <typename Source, typename AnyForest, typename Visit>
-  void forEachTree(Source source, AnyForest& forest, PredictScratch& scratch,
-                   const Visit& visit) {
+  ///
+  /// Several workers may replay one chain's kept draws at once, so a kept draw
+  /// is replayed on a const chain. The current trees are flattened through the
+  /// chain's own buffers, which one worker at a time may use. A replay takes
+  /// its chain as \p self, const or not, so that it is written once.
+  template <typename Self, typename Source, typename AnyForest, typename Visit>
+  static void forEachTree(Self& self, Source source, AnyForest& forest,
+                          PredictScratch& scratch, const Visit& visit) {
+    static_assert(std::is_const_v<Self> == std::is_same_v<Source, KeptTrees>,
+                  "a kept draw is replayed on a const chain");
     for (size_t t = 0; t < forest.numTrees; ++t)
-      visit(flatTree(source, forest, t, scratch));
+      visit(self.flatTree(source, forest, t, scratch));
   }
 
   /// Fits for the rows of a Columns predictor source, on the original response
@@ -5710,23 +5709,24 @@ public:
   /// shift of one category means something. It is never the sampler's own: the
   /// rows are the caller's, and holding as many of them as the test store does
   /// is not consent. Any other offset is the caller's to add.
-  template <typename Source, typename Columns>
-  void predict(Source source, const Columns& columns, size_t numRows,
-               const double* categoryOffset, PredictScratch& scratch,
-               double* out) {
-    const size_t numLocations = numReportedLocations();
+  template <typename Self, typename Source, typename Columns>
+  static void predict(Self& self, Source source, const Columns& columns,
+                      size_t numRows, const double* categoryOffset,
+                      PredictScratch& scratch, double* out) {
+    const size_t numLocations = self.numReportedLocations();
     if (numLocations > 1) {
       scratch.raw.resize(numRows * numLocations);
       double* raw = scratch.raw.data();
-      predictPerForest(source, columns, numRows, scratch, raw);
+      predictPerForest(self, source, columns, numRows, scratch, raw);
       if (categoryOffset != nullptr)
         misc_addVectorsInPlace(categoryOffset, numRows * numLocations, raw);
       softmaxLocationMajor(raw, numRows, numLocations, out);
       return;
     }
-    predictForest(source, forests_[0], columns, numRows, scratch, out);
-    double scale = response_->fitScale();
-    double shift = response_->fitShift();
+    predictForest(self, source, self.forests_[0], columns, numRows, scratch,
+                  out);
+    double scale = self.response_->fitScale();
+    double shift = self.response_->fitShift();
     for (size_t i = 0; i < numRows; ++i) out[i] = scale * out[i] + shift;
   }
 
@@ -5736,11 +5736,12 @@ public:
   /// training rows the bases it contracts against are the caller's, not the
   /// sampler's. This is the off-sample twin of forestTotalFits: a caller
   /// recombines as shift + sum_f dot(a_f, B_f(i, .)) * (scale * f_f(x_i)).
-  template <typename Source, typename Columns>
-  void predictPerForest(Source source, const Columns& columns, size_t numRows,
-                        PredictScratch& scratch, double* out) {
-    for (size_t f = 0; f < forests_.size(); ++f)
-      predictForest(source, forests_[f], columns, numRows, scratch,
+  template <typename Self, typename Source, typename Columns>
+  static void predictPerForest(Self& self, Source source,
+                               const Columns& columns, size_t numRows,
+                               PredictScratch& scratch, double* out) {
+    for (size_t f = 0; f < self.forests_.size(); ++f)
+      predictForest(self, source, self.forests_[f], columns, numRows, scratch,
                     out + f * numRows);
   }
 
@@ -7797,13 +7798,14 @@ private:
   }
 
   /// The total of one mean forest's trees at new rows, on its internal scale.
-  template <typename Source, typename Columns>
-  void predictForest(Source source, Forest<L, ResidT>& forest,
-                     const Columns& columns, size_t numRows,
-                     PredictScratch& scratch, double* out) {
+  template <typename Self, typename Source, typename AnyForest,
+            typename Columns>
+  static void predictForest(Self& self, Source source, AnyForest& forest,
+                            const Columns& columns, size_t numRows,
+                            PredictScratch& scratch, double* out) {
     misc_setVectorToConstant(out, numRows, 0.0);
     const Add add{out};
-    forEachTree(source, forest, scratch, [&](const FlatTree& tree) {
+    forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
       if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
         replayConstantLeaves(tree, columns, numRows, add);
       } else {

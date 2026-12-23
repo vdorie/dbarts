@@ -3271,29 +3271,32 @@ private:
     fanOutPredictSlabs(
       numSlabs, numThreads, numSlabs * treesPerSlab * numTestObservations,
       [&](size_t s, PredictScratch& scratch) {
-        Chain<L, ResidT>& chain = *chains_[s / numDraws];
         double* dst = out + s * slab;
-        const auto predictFrom = [&](auto trees) {
+        const auto predictFrom = [&](auto& from, auto trees) {
           switch (what) {
           case Predicted::fits:
-            chain.predict(trees, columns, numTestObservations, categoryOffset,
-                          scratch, dst);
+            from.predict(from, trees, columns, numTestObservations,
+                         categoryOffset, scratch, dst);
             break;
           case Predicted::forestFits:
-            chain.predictPerForest(trees, columns, numTestObservations, scratch,
-                                   dst);
+            from.predictPerForest(from, trees, columns, numTestObservations,
+                                  scratch, dst);
             break;
           case Predicted::variance:
-            chain.predictVariance(trees, columns, numTestObservations, scratch,
-                                  dst);
+            from.predictVariance(from, trees, columns, numTestObservations,
+                                 scratch, dst);
             break;
           }
         };
         // the current trees are flattened through their chain's own buffers,
         // which the one slab a chain keeps to one worker; a partition by rows
         // would have to give each worker its own
-        if (kept) predictFrom(KeptTrees{savedSlotForDraw(s % numDraws)});
-        else predictFrom(LiveTrees{});
+        Chain<L, ResidT>& current = *chains_[s / numDraws];
+        const Chain<L, ResidT>& recorded = current;
+        if (kept)
+          predictFrom(recorded, KeptTrees{savedSlotForDraw(s % numDraws)});
+        else
+          predictFrom(current, LiveTrees{});
       });
   }
 

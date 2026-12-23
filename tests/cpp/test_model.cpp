@@ -1227,8 +1227,8 @@ static void testVarianceSavedPredict() {
   PredictScratch scratch;
   bool savedMatch = true;
   for (size_t s = 0; s < numSamples; ++s) {
-    chain.predictVariance(KeptTrees{s}, DenseColumns{x.data(), n}, n, scratch,
-                          pred.data());
+    chain.predictVariance(std::as_const(chain), KeptTrees{s},
+                          DenseColumns{x.data(), n}, n, scratch, pred.data());
     const double* recorded = varFits.data() + s * n;
     for (size_t i = 0; i < n; ++i)
       if (std::fabs(pred[i] - recorded[i]) > 1e-9 * s2scale) savedMatch = false;
@@ -1554,10 +1554,10 @@ static void testVarianceReportingStatePredict() {
   // (c) predict on new data matches an in-sample recompute
   std::vector<double> predTrain(n), predTest(nTest);
   PredictScratch scratch;
-  chain.predictVariance(LiveTrees{}, DenseColumns{x.data(), n}, n, scratch,
-                        predTrain.data());
-  chain.predictVariance(LiveTrees{}, DenseColumns{xTest.data(), nTest}, nTest,
-                        scratch, predTest.data());
+  chain.predictVariance(chain, LiveTrees{}, DenseColumns{x.data(), n}, n,
+                        scratch, predTrain.data());
+  chain.predictVariance(chain, LiveTrees{}, DenseColumns{xTest.data(), nTest},
+                        nTest, scratch, predTest.data());
   bool predMatch = true, predTestMatch = true;
   for (size_t i = 0; i < n; ++i)
     if (std::fabs(predTrain[i] - s2scale * combined[i]) > tol) predMatch = false;
