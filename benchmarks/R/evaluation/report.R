@@ -99,6 +99,9 @@ largestLoss <- function(e, how, reference) {
   if (is.na(e[["hi"]])) {
     return("")
   }
+  if (is.infinite(e[["hi"]])) {
+    return("no bound")
+  }
   if (how %in% c("root", "error")) {
     return(sprintf("%+.1f%%", 100 * (exp(e[["hi"]]) - 1)))
   }
@@ -110,12 +113,30 @@ largestLoss <- function(e, how, reference) {
   sprintf("%+.1f points", 100 * loss)
 }
 
-readingLine <- function(own, pair, how, reference, precision) {
-  digits <- if (how %in% c("cover", "one")) "%6.3f" else "%8.4g"
-  text <- sprintf(paste0(digits, " (%.2g)"), own[["estimate"]], own[["error"]])
-  if (how %in% c("cover", "one")) {
-    text <- paste0(text, sprintf(" %+.3f", own[["estimate"]] - nominal))
+# A share of data sets stands with its interval, since its error at 1 is 0.
+ownValue <- function(own, how) {
+  value <- own[["estimate"]]
+  error <- if (is.na(own[["error"]])) {
+    "all alike"
+  } else {
+    sprintf("%.2g", own[["error"]])
   }
+  switch(
+    how,
+    one = sprintf(
+      "%6.3f [%.2f, %.2f] %+.3f",
+      value,
+      own[["lo"]],
+      own[["hi"]],
+      value - nominal
+    ),
+    cover = sprintf("%6.3f (%s) %+.3f", value, error, value - nominal),
+    sprintf("%8.4g (%s)", value, error)
+  )
+}
+
+readingLine <- function(own, pair, pairs, how, reference, precision) {
+  text <- ownValue(own, how)
   if (is.null(pair)) {
     return(text)
   }
@@ -133,12 +154,68 @@ readingLine <- function(own, pair, how, reference, precision) {
       precision[[if (how %in% c("root", "error")) 1L else 2L]]
     )
   }
-  c(text, versus, largestLoss(pair, how, reference), label)
+  loss <- largestLoss(pair, how, reference)
+  c(text, format(pairs), versus, loss, label)
+}
+
+# Always beside the readings: each arm's fits and failures, and the medians of
+# its seconds and of its worst R-hat and effective draws.
+fitsReport <- function(r, columns = "arm") {
+  groups <- unique(r[columns])
+  lines <- lapply(seq_len(nrow(groups)), function(i) {
+    at <- Reduce(`&`, lapply(columns, function(k) r[[k]] == groups[[k]][i]))
+    s <- r[at, ]
+    ok <- s[s$status == "ok", ]
+    middle <- function(column, digits) {
+      formatC(stats::median(ok[[column]]), format = "f", digits = digits)
+    }
+    c(
+      sub("^real[.]", "", unlist(groups[i, ])),
+      format(nrow(s)),
+      format(nrow(s) - nrow(ok)),
+      middle("cpu", 1L),
+      middle("rhat", 2L),
+      middle("essBulk", 0L),
+      middle("essTail", 0L)
+    )
+  })
+  header <- c("fits", "failed", "seconds", "R-hat", "bulk", "tail")
+  printLines(lines, c(columns, header))
+}
+
+# Arms of one library ran one build of each package, or a difference between
+# them is not the settings' alone; an arm of its own library is held to itself.
+buildsReport <- function(r) {
+  shared <- vapply(r$arm, function(a) is.null(arms[[a]]$library), NA)
+  for (field in intersect(c("build", "caller"), names(r))) {
+    known <- !is.na(r[[field]])
+    s <- unique(data.frame(
+      group = ifelse(shared, r$package, r$arm),
+      arm = r$arm,
+      build = r[[field]]
+    )[known, ])
+    for (group in unique(s$group)) {
+      those <- s[s$group == group, ]
+      if (length(unique(those$build)) > 1L) {
+        cat(
+          "  WARNING: different builds of",
+          if (field == "build") {
+            group
+          } else {
+            "the package dbarts is called through"
+          },
+          "are compared:",
+          toString(paste(those$arm, those$build)),
+          "\n"
+        )
+      }
+    }
+  }
 }
 
 # The arms of one problem: failures, time and mixing, then each reading. Rows
 # are paired by repetition; a repetition that failed for either arm is out of
-# their comparison, and the count says so.
+# their comparison, and `pairs` says how many are left.
 problemReport <- function(r, kind, precision) {
   names <- unique(c("default", "default.long", r$arm))
   names <- names[names %in% r$arm]
@@ -151,28 +228,15 @@ problemReport <- function(r, kind, precision) {
   if (any(checksums > 1L)) {
     stop("arms saw different data in ", r$problem[1L])
   }
+  buildsReport(r)
+  fitsReport(do.call(rbind, byArm))
   for (a in names) {
     s <- byArm[[a]]
     ok <- s[s$status == "ok", ]
-    cat(sprintf(
-      "  %-16s %d fits, %d failed; seconds %.1f; R-hat %.2f, effective %s\n",
-      a,
-      nrow(s),
-      sum(s$status != "ok"),
-      stats::median(ok$cpu),
-      stats::median(ok$rhat),
-      sprintf(
-        "%.0f bulk, %.0f tail (medians of the worst)",
-        stats::median(ok$essBulk),
-        stats::median(ok$essTail)
-      )
-    ))
-    if (length(unique(s$build[!is.na(s$build)])) > 1L) {
-      cat("    ran more than one build:", toString(unique(s$build)), "\n")
-    }
     if (arms[[a]]$long && any(ok$settled == 0)) {
       cat(sprintf(
-        "    not settled: %d of %d at length %g; %s\n",
+        "  %s not settled: %d of %d at length %g; %s\n",
+        a,
         sum(ok$settled == 0),
         nrow(ok),
         max(ok$length),
@@ -194,6 +258,7 @@ problemReport <- function(r, kind, precision) {
       }
       against <- byArm[[arms[[a]]$against]]
       pair <- NULL
+      shared <- integer()
       level <- NA_real_
       if (!is.null(against) && a != arms[[a]]$against) {
         against <- against[against$status == "ok", ]
@@ -208,11 +273,12 @@ problemReport <- function(r, kind, precision) {
       line <- readingLine(
         readArm(s[[metric]], how),
         pair,
+        length(shared),
         how,
         level,
         precision
       )
-      length(line) <- 4L
+      length(line) <- 5L
       line[is.na(line)] <- ""
       lines[[length(lines) + 1L]] <- c(
         if (a == names[1L]) labelOf(k[i, ]) else "",
@@ -223,7 +289,7 @@ problemReport <- function(r, kind, precision) {
   }
   printLines(
     lines,
-    c("", "arm", "value (error)", "against its reference", "loss", "")
+    c("", "arm", "value (error)", "pairs", "against its reference", "loss", "")
   )
 }
 
@@ -255,6 +321,7 @@ realReport <- function(r, kind, precision) {
   sets <- tabarena()
   sets <- sets[paste0("real.", sets$name) %in% r$problem, ]
   k <- readings[[kind]]
+  k <- k[k$metric %in% names(r), ]
   for (a in setdiff(unique(r$arm), "default")) {
     for (i in which(k$how != "plain")) {
       how <- k$how[i]
@@ -315,6 +382,15 @@ mayDecide <- c(
 suiteReport <- function(results, size, ratio, coverage) {
   cat(mayDecide[[size]], "\n")
   cat("* leads. Errors: mean log ratio. Coverage: distance from", nominal, "\n")
+  cat("Seconds, R-hat, effective draws: medians, of the worst quantity.\n")
+  cat(
+    "Precision stated: ratio ",
+    if (is.na(ratio)) "none" else ratio,
+    ", coverage ",
+    if (is.na(coverage)) "none" else coverage,
+    "\n",
+    sep = ""
+  )
   precision <- list(ratio, coverage)
   isReal <- startsWith(results$problem, "real.")
   for (name in intersect(names(problems), results$problem[!isReal])) {
@@ -329,19 +405,23 @@ suiteReport <- function(results, size, ratio, coverage) {
     r <- results[results$problem %in% sets, ]
     if (nrow(r) > 0L) {
       cat("\nReal data, ", kind, "\n", sep = "")
-      cat("  failed fits:", sum(r$status != "ok"), "\n")
+      buildsReport(r)
+      fitsReport(r, c("problem", "arm"))
       realReport(r, kind, precision)
     }
   }
 }
 
-# Ours beside the published numbers (published.csv), both with their errors.
-# A paper that prints no error is given ours at its own repetitions, or the
-# binomial one for a coverage of one effect. The papers' effects are in units
+# Ours beside the published numbers (published.csv), both with their errors; two
+# errors apart is agreement. A paper that prints no error is given ours at its
+# own repetitions, or the binomial one for a coverage of one effect; ours for
+# that is from Wilson's interval. `verdict` is what a difference was found to
+# come from. The papers' effects are in units
 # of the outcome, so nothing is standardized but where the table says "sd".
 publishedReport <- function(results) {
   published <- utils::read.csv(file.path(harnessDir(), "published.csv"))
   lines <- list()
+  within <- logical()
   for (i in seq_len(nrow(published))) {
     p <- published[i, ]
     s <- results[results$problem == p$problem & results$arm == p$arm, ]
@@ -356,7 +436,11 @@ publishedReport <- function(results) {
     own <- switch(
       p$how,
       root = rootMeanSquareOver(x),
-      one = shareOver(x),
+      one = {
+        e <- shareOver(x)
+        e[["error"]] <- (e[["hi"]] - e[["lo"]]) / 2 / stats::qnorm(0.975)
+        e
+      },
       mean = meanOver(x),
       {
         at <- as.numeric(sub("q", "", p$how)) / 100
@@ -369,20 +453,26 @@ publishedReport <- function(results) {
     } else {
       own[["error"]] * sqrt(length(x) / p$reps)
     }
-    both <- sqrt(own[["error"]]^2 + theirs^2)
+    z <- (own[["estimate"]] - p$value) / sqrt(own[["error"]]^2 + theirs^2)
+    within <- c(within, abs(z) <= 2)
     lines[[length(lines) + 1L]] <- c(
       p$problem,
       p$arm,
       paste(p$metric, p$how),
       sprintf("%.3g (%.2g)", p$value, theirs),
       sprintf("%.3g (%.2g)", own[["estimate"]], own[["error"]]),
-      sprintf("%+.1f", (own[["estimate"]] - p$value) / both),
+      sprintf("%+.1f", z),
       sprintf("%d, %d", p$reps, length(x)),
-      p$source
+      p$source,
+      p$verdict
     )
   }
   printLines(
     lines,
-    c("problem", "arm", "reading", "theirs", "ours", "z", "sets", "source")
+    c(
+      c("problem", "arm", "reading", "theirs", "ours", "z", "sets"),
+      c("source", "verdict")
+    )
   )
+  cat(sum(within, na.rm = TRUE), "of", length(within), "within two errors\n")
 }

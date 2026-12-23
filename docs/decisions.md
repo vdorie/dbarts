@@ -5406,6 +5406,23 @@ No call here changes what a user of the package gets; all are internal:
 11. [Reviewer] `land-pr.mjs --watch` exits 3 when a job was replaced and nothing failed, and its last line names the run to watch. The alternative, the builder's first, was to exit 0.
 Record: scratch/ci-mac/ (report.md, build-notes.md, data/linux13.txt); scratch/ci-mac-build/ (progress.md, land-pr.patch, proof/); scratch/ci-mac-build-review/. Marked: blank. See also: [dec-B1013], [dec-B1012], [dec-A639], [dec-A640]. [dec-A645]
 
+**The evaluation suite: the calls made building it and in its review**
+In benchmarks/R/evaluation. Builds dec-B1011.
+No call here changes what a user of the package gets; all are internal, and 1 to 4 and 7 can move what a later study finds:
+1. [Orchestrator, after review] Hahn's design prints no noise sd. The suite takes a third of the sd of E[y], from the authors' later stochtree code and not the paper, because interval lengths then come close in all eight designs. It is not to be adjusted further to meet a number. The alternative was 1, the builder's first guess.
+2. [Orchestrator, after review] That design stays as a problem with a known truth. At 250 rows its average effect does not reproduce the paper in any package tried, so 250 rows is not a published check. The alternative was the linear design.
+3. [Builder] Where a paper contradicts itself or its code, the suite reads: the group effects by mother's age, as the text of Dorie and others (2022) has it, where their code takes the slope by site; and Hahn's two factors with their labels exchanged, the one reading under which the printed functions work. The alternative was each source as printed.
+4. [Builder, after review] The interval of a ratio of two arms' average-effect errors is Fieller's, a published one: it covered .95 or more at 5, 10, 25 and 100 data sets in the cases tried, where the resampled one covered .80 to .95. With few data sets it can have no upper end, and the report then says "not resolved". This replaces "ours" in the standard. The alternatives were a jackknife t interval (.90 to .95) and stating the shortfall.
+5. [Builder, after review] A coverage of one effect a data set is given with Wilson's interval, so that a coverage of 1 no longer shows an error of 0. The alternative was the error alone.
+6. [Builder, after review] A question keeps the precision its first run stated, and refuses another without a reason that the log keeps. The alternative was the last run's.
+7. [Builder, after review] The full size's yes/no contest problems use outcome surfaces the quick size has not. The alternative was to share them and say so.
+8. [Builder, after review] Two builds compared across arms draw a warning, not a refusal, since an old table must stay readable. The alternative was to refuse.
+9. [Builder, after review] The real data are refused until the question's simulated problems were run for both arms. The alternative was the rule in the README alone.
+10. [Orchestrator, after review] For the published check only, the contest's BART sees factors as indicators and its effect error is taken against y1 - y0 in sds of y, as the contest had them. He and Hahn's coverage stays open: their number of trees is not printed, and it is not tuned to match.
+11. [Builder] `again` is the default with a second sampler seed, to show how far chance alone moves a reading. No alternative was recorded.
+12. [Builder] TabArena's sets and splits come from OpenML, without that project's software. The alternative was to stop on that part.
+Record: scratch/evaluation-suite/ (progress.md, ratio.log, mut/); scratch/evaluation-suite-review/ (report.md, step1.txt, probe/). Marked: blank. See also: [dec-B1011], [dec-A643]. [dec-A647]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
