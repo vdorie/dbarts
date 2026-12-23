@@ -1005,6 +1005,17 @@ near(
   settings$estimate[settings$panel == "madeToo: rmse"],
   c(mean(own[c(1, 3)]), mean(own[c(2, 4)]))
 )
+# the table has a column for each reading of any problem, empty where a problem
+# has none
+empty <- all
+empty$cover[empty$problem == "madeToo"] <- NA
+holds(unique(settingDifferences(empty, protocols$q)$panel) == "madeToo: rmse")
+holds(
+  !any(
+    mainReadings(empty, protocols$q)$problem == "madeToo" &
+      mainReadings(empty, protocols$q)$reading == "cover"
+  )
+)
 
 # by size: the larger problem's log ratios are the smaller one's and about a
 # tenth. Over settings the two share their data sets, so the tenth is read in

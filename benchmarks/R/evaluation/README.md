@@ -217,17 +217,21 @@ designs have not been run here at the paper's repetitions.
 ## What it costs
 
 Processor seconds for one fit, measured on a laptop with other work running. The
-quick size's are means of 25 fits; those marked + are of a single fit.
+quick size's are means of 25 fits; those marked + are of a single fit, or taken
+from a problem of the same size.
 
 | Problem | default | trees200 | Full size, both arms, hours |
 |---|---|---|---|
 | `friedman` | 1.8 | 4.4 | 0.2 |
 | `friedmanLow` | 1.8 | 4.2 | 0.2 |
 | `friedman100` + | 1.8 | 4.5 | 0.2 |
-| `index10k`, `trig10k` + | 6.4 | 16 | 1.3 |
-| `index100k`, `trig100k` + | 51 | 131 | 1.0 |
+| `index500`, `trig500` + | 1.8 | 4.4 | 0.3 |
+| `index1k`, `trig1k` + | 2.2 | 5.4 | 0.4 |
+| `index10k`, `trig10k`, `friedman10k`, `local10k` + | 6.4 | 16 | 2.5 |
+| `index100k`, `trig100k`, `friedman100k`, `local100k` + | 51 | 131 | 2.0 |
 | `hahn250` + | 3.3 | 8.2 | 0.6 |
 | `hahn500` | 5.8 | 15 | 1.1 |
+| `acic1k` + | 11 | 26 | 2.4 |
 | `acic` + | 41 | 92 | 8.5 |
 | `acicYesNo30` | 12 | 28 | 2.2 |
 | `acicYesNo05` + | 12 | 28 | 2.2 |
@@ -235,12 +239,12 @@ quick size's are means of 25 fits; those marked + are of a single fit.
 
 - Quick: the default twice and `trees200` are 0.85 processor hours, 32 minutes
   at 2 processes.
-- Full, simulated problems: 19 processor hours for two arms.
-- Full, long runs: at most 6 hours, if no fit settles before 16 times the length.
+- Full, simulated problems: 24 processor hours for two arms.
+- Full, long runs of two arms: 6 hours.
 - Full, real data: about 8 hours for two arms. This is an estimate from one
   split of a set that is not on the list (12,772 rows, 27 seconds); no listed set
   has been timed.
 - Memory of one process: 2.5 GB for `acic`; at 16 times the length, 7 GB for
-  `acicYesNo30` and 5.5 GB for `hahn500`; 1.3 GB or less for the others measured
-  (not `ihdpGrouped`). Set `processes` for those by the memory of the machine,
+  `acicYesNo30` and 5.5 GB for `hahn500`; 1.3 GB or less for the others measured,
+  the 100,000 rows among them, whose fits keep no training draws. Set `processes` for those by the memory of the machine,
   not by its cores.
