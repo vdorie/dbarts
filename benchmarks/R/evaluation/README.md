@@ -68,7 +68,7 @@ is given `force=<reason>`.
     Rscript run.R run size=full question=<name> arms=default.long,trees200.long
     Rscript run.R spread question=<name> hours=<core-hours it may take>
     Rscript run.R run size=full question=<name> arms=default,trees200 \
-        extend=<problem>:<sets>,...
+        extend=<problem>:<sets>,... hours=<the same>
     Rscript run.R fetch real=yes
     Rscript run.R run size=full question=<name> arms=<all with real data> real=yes
     Rscript run.R report size=full question=<name>
@@ -84,9 +84,9 @@ is given `force=<reason>`.
   whose half-width on the error is above `ratio`, the data sets that would reach
   it, at most twice the usual count, as long as the hours last. It waits until
   both arms have finished every simulated problem.
-- `extend` takes that line, or the start of it, and nothing else. It is allowed
-  once, for the main two arms, before the real data. The log and the report show
-  it.
+- Fix the hours before reading the spread. `extend` takes the whole line that
+  `spread` printed, with its `hours`, and nothing else. It is allowed once, for
+  the main two arms, before the real data. The log and the report show both.
 - The report ends with how many comparisons it printed, every arm's with its
   reference's, and how many of their intervals exclude zero; beside it the same
   of the readings the recommendation rests on.
@@ -182,8 +182,9 @@ shipped with its trees kept. Each fit is an R process of its own, in a new order
 each round, after a small fit that is not timed. The report gives the median and range of the fit's seconds, those of
 predicting 10,000 new rows, and the peak memory, which is read on Linux alone.
 It does not start, or go on, while a run of the suite is live on the machine, nor
-under a power-saving profile. At 100,000 rows the shipped 4 chains peak at 3.6 GB
-and 10 chains at 8.7: run those on a machine that has it.
+under a power-saving profile. At 100,000 rows the shipped 4 chains peaked
+at 3.6 GB and 10 chains at 8.9 with as few as 5 trees, and 4 chains of 200 trees
+at 4.4: run those on a machine that has it.
 
 ## The check against published numbers
 
@@ -252,4 +253,6 @@ from a problem of the same size.
 - Memory of one process: 2.5 GB for `acic`; at 16 times the length, 7 GB for
   `acicYesNo30` and 5.5 GB for `hahn500`; 1.3 GB or less for the others measured,
   the 100,000 rows among them, whose fits keep no training draws. Set `processes`
-  by the memory of the machine, not by its cores.
+  by the memory of the machine, not by its cores: all the fits running at once
+  must fit. In a container too small for two, the system ended a neighbor that had
+  done nothing, recorded as a failed fit, and in another run the whole run.

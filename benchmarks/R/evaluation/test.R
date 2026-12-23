@@ -275,7 +275,8 @@ entry <- data.frame(
   extend = "",
   real = "yes",
   force = "",
-  commit = "a"
+  commit = "a",
+  hours = ""
 )
 # the real data come after every simulated fit of the protocol: not one may be
 # missing, of a later arm or a long run either
@@ -336,7 +337,7 @@ entry[c("question", "ratio")] <- c("n-trees", "0.02")
 refused(withPrecision(log, entry), "was run with no ratio")
 
 # an extension: allowed once, before the real data, by no force, only when both
-# arms are done, and only the one the rule gives, or the start of it
+# arms are done, and only the one the rule gives
 log <- log[0L, ]
 run <- entry
 run$ratio <- "0.03"
@@ -345,35 +346,45 @@ done[c("status", "cpu", "rmse", "ite.rmse")] <- list("ok", 1, 1, 1)
 wide <- done$arm == "trees200" & done$problem %in% c("friedman", "acic")
 done[wide, c("rmse", "ite.rmse")] <- withSeed(9L, exp(rnorm(sum(wide))))
 more <- run
-more$extend <- "acic:462,friedman:200"
+more[c("extend", "hours")] <- c("acic:462,friedman:200", "1")
 holds(checkLog(rbind(log, run), more, done) == "new")
-for (start in c(
-  "acic:462",
-  "friedman:200",
-  "acic:46",
-  "acic:300",
-  "friedman:137",
-  "x"
-)) {
+# the hours decide how long the list is, and no other list is taken for them,
+# whether shorter, longer or by other numbers: each acic set is 2 seconds
+acic <- "acic:462"
+friedman <- "friedman:200"
+whole <- paste0(acic, ",", friedman)
+extended <- function(extend, hours) {
   again <- run
-  again[c("extend", "force")] <- c(start, "no reason lifts this")
-  if (start == "acic:462") {
-    holds(checkLog(run, again, done) == "new")
-  } else {
-    refused(checkLog(run, again, done), "spread prints: extend=acic:462,fri")
-  }
+  again[c("extend", "hours")] <- c(extend, hours)
+  again$force <- "no reason lifts this"
+  checkLog(run, again, done)
 }
+holds(extended(whole, "1") == "new" && extended(acic, "0.15") == "new")
+for (other in c(acic, friedman, "acic:46", "friedman:137", "x")) {
+  refused(extended(other, "1"), paste0("hours=1 the rule gives extend=", whole))
+}
+refused(
+  extended(whole, "0.15"),
+  paste0("0.15 the rule gives extend=", acic, "$")
+)
+refused(extended(acic, "0.1"), "hours=0.1 the rule gives no extension")
+# nor without the hours, nor hours that are none or that extend nothing
+refused(extended(whole, ""), "go together")
+refused(extended("", "1"), "go together")
+refused(extended(whole, "all"), "a number of core-hours, not 'all'")
 late <- which(done$arm == "default" & done$problem == "ihdpGrouped")[1L]
 refused(checkLog(run, more, done[-late, ]), "both arms .* 1 of their")
 none <- done
 none[c("rmse", "ite.rmse")] <- 1
-refused(checkLog(run, more, none), "spread prints: none")
+refused(checkLog(run, more, none), "the rule gives no extension")
 log <- rbind(log, run, more)
 holds(checkLog(log, more, NULL) == "resume")
 again <- more
 again$problems <- "friedman"
 holds(checkLog(log, again, NULL) == "new")
-again[c("extend", "force")] <- c("acic:462", "still not enough")
+again$hours <- "2"
+refused(checkLog(log, again, done), "allowed once")
+again[c("extend", "hours", "force")] <- c("acic:462", "1", "still not enough")
 refused(checkLog(log, again, done), "allowed once")
 read <- run
 read$real <- "yes"
@@ -974,13 +985,13 @@ entry[c("question", "size", "ratio", "coverage")] <- c("q", "quick", "9", "9")
 logPath <- function() file.path(made, "log.csv")
 utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
 option <- function(...) optionsOf(c("size=quick", "question=q", ...))
-# a row from before the last column was there reads as no extension
+# a row from before the last two columns were there reads as no extension
 lines <- readLines(file.path(harnessDir(), "log.csv"))
 path <- tempfile()
-writeLines(c(lines[1:2], sub(',""$', "", lines[2L])), path)
+writeLines(lines[1:2], path)
 old <- utils::read.csv(path, colClasses = "character")
-holds(identical(old$extend, c("", "")) && identical(old$real, c("no", "no")))
-holds(names(old)[13L] == "extend")
+holds(identical(names(old)[13:14], c("extend", "hours")))
+holds(old$extend == "" && old$hours == "" && old$real == "no")
 # a dry run says what would be run and leaves no trace
 before <- readLog()
 text <- printed(runAction(option("arms=trees50", "problems=made", "dry=yes")))
@@ -1009,6 +1020,7 @@ holds(identical(readLog()$ratio, c("9", "9")))
 text <- printed(reportAction(option("arms=tiny,tinySame", "problems=made")))
 holds(grepl("Precision stated: ratio 9, coverage 9", text))
 holds(grepl("made (known)", text, fixed = TRUE))
+holds(!grepl("Extended", text))
 refused(reportAction(option("ratio=1")), "the question was run with")
 
 # a full question of its own, on made-up fits: the report waits for each fit of
@@ -1071,21 +1083,25 @@ go("arms=tiny", "ratio=0.03", "coverage=0.05")
 spread <- function(...) printed(spreadAction(ask(...)))
 half <- "both arms of the main comparison are done: 10 of their 20"
 refused(spread(), half)
-refused(go(pair, "extend=made:6"), half)
+refused(go(pair, "extend=made:6", "hours=9"), half)
 text <- go(pair)
 holds(grepl("^20 fits, 10 already there", text))
 waits(17)
 text <- spread("hours=9")
 holds(grepl("made +rmse +3 +0.03 +[0-9.]+\n", text))
 holds(grepl("made +cover +3 +0.05 +[0-9.]+\n", text))
-holds(grepl("rule: extend=made:6,madeToo:[5-8] *$", text))
+holds(grepl("rule: extend=made:6,madeToo:[5-8] hours=9 *$", text))
 holds(grepl("rule: none", spread("hours=0")))
-refused(go(pair, "extend=made:5"), "spread prints: extend=made:6")
-go(pair, "extend=made:6")
+# made's 6 further fits are 0.005 hours, and those of madeToo do not fit after
+refused(go(pair, "extend=made:6", "hours=9"), "hours=9 the rule gives")
+refused(go(pair, "extend=made:6"), "go together")
+holds(!any(nzchar(readLog()$extend)))
+holds(grepl("extend=made:6 hours=0.0051 *$", spread("hours=0.0051")))
+go(pair, "extend=made:6", "hours=0.0051")
 near(sum(readResults("full")$problem == "made"), 12)
 text <- spread("hours=9")
 holds(grepl("made +rmse +6 ", text) && grepl("Extended once", text))
-refused(go(pair, "extend=made:5"), "allowed once")
+refused(go(pair, "extend=made:5", "hours=0.0051"), "allowed once")
 go("arms=tinyLong")
 waits(11)
 near(sort(readResults("full")$length), rep(c(1, 2), c(29, 3)))
@@ -1093,10 +1109,11 @@ go("arms=tinyToo")
 waits(8)
 go(pair, "real=yes")
 text <- printed(reportAction(ask()))
-holds(grepl("Extended once, to data sets: made:6", text, fixed = TRUE))
+holds(grepl("to data sets: made:6, for hours=0.0051", text, fixed = TRUE))
 holds(grepl("rmse [*] [^/]*tinySame [^\n]+ 6 +[+-]", text))
 holds(grepl("logLoss [*], tinySame against tiny\n", text))
 holds(sum(readLog()$extend == "made:6") == 1L)
+holds(sum(readLog()$hours == "0.0051") == 1L)
 holds(file.size(file.path(made, "q-differences.pdf")) > 0)
 for (part in c("Primary: ", "Key, continuous: ", "By size: ")) {
   holds(grepl(part, text, fixed = TRUE))

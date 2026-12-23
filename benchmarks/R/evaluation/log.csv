@@ -1,4 +1,4 @@
-"date","size","question","arms","problems","reps","block","ratio","coverage","real","force","commit","extend"
+"date","size","question","arms","problems","reps","block","ratio","coverage","real","force","commit","extend","hours"
 "2026-12-22","quick","first-run","default again","all","all","1","","","no","","77284eb72ecf"
 "2026-12-22","quick","first-run","default again trees200","all","all","1","","","no","","41d1ec0d24f0"
 "2026-12-22","published","published","chipman","chipman","1:100","1","","","no","","a42ec541d093"
