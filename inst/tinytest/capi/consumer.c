@@ -20,6 +20,7 @@
 #include <limits.h> /* INT_MAX */
 #include <math.h>   /* fabs */
 #include <stdio.h>  /* snprintf */
+#include <stddef.h> /* offsetof */
 #include <stdlib.h> /* malloc, free */
 #include <string.h> /* memcpy, memcmp, strcmp */
 
@@ -43,9 +44,10 @@ static void initCanary(void) {
 
 /* THE HANDLE: ptrExpr is the external pointer an R dbartsSampler object hands
  * out (its getPointer method), and the address inside it IS the
- * dbarts_sampler* the flat entries take - the whole creation route this
- * consumer has. Nothing here owns it: the R object does, so this file
- * registers no finalizer and frees nothing. */
+ * dbarts_sampler* the flat entries take. Nothing here owns it: the R object
+ * does, so this file registers no finalizer and frees nothing. capi_create's
+ * pointer is the exception: its sampler is this consumer's, and capi_free ends
+ * it. */
 static dbarts_sampler* samplerFromExpr(SEXP ptrExpr) {
   dbarts_sampler* sampler = (dbarts_sampler*) R_ExternalPtrAddr(ptrExpr);
   if (sampler == NULL) Rf_error("consumer called on NULL sampler");
@@ -169,7 +171,108 @@ static dbarts_predictor_source sourceFromList(SEXP spec) {
   element = getElement(spec, "numDenseCodeColumns");
   if (!Rf_isNull(element))
     source.numDenseCodeColumns = (size_t) Rf_asInteger(element);
+  element = getElement(spec, "denseChannels");
+  if (!Rf_isNull(element))
+    source.denseChannels = (const int32_t*) INTEGER(element);
   return source;
+}
+
+/* The members of a dbarts_sampler_spec an R list may name, with how each is
+ * read; a pointer member borrows its vector from the list. */
+typedef enum { SPEC_INT, SPEC_SIZE, SPEC_UINT32, SPEC_DOUBLE, SPEC_VECTOR }
+  specKind;
+#define SPEC_MEMBER(name, kind) { #name, offsetof(dbarts_sampler_spec, name), kind }
+static const struct {
+  const char* name;
+  size_t offset;
+  specKind kind;
+} specMembers[] = {
+  SPEC_MEMBER(structSize, SPEC_SIZE),
+  SPEC_MEMBER(y, SPEC_VECTOR),
+  SPEC_MEMBER(trials, SPEC_VECTOR),
+  SPEC_MEMBER(weights, SPEC_VECTOR),
+  SPEC_MEMBER(weightsType, SPEC_INT),
+  SPEC_MEMBER(offset, SPEC_VECTOR),
+  SPEC_MEMBER(survivalStatus, SPEC_VECTOR),
+  SPEC_MEMBER(testOffset, SPEC_VECTOR),
+  SPEC_MEMBER(family, SPEC_INT),
+  SPEC_MEMBER(sigmaEstimate, SPEC_DOUBLE),
+  SPEC_MEMBER(residualDf, SPEC_DOUBLE),
+  SPEC_MEMBER(numCategories, SPEC_SIZE),
+  SPEC_MEMBER(shape, SPEC_DOUBLE),
+  SPEC_MEMBER(nodeScale, SPEC_DOUBLE),
+  SPEC_MEMBER(kIsDrawn, SPEC_INT),
+  SPEC_MEMBER(kPriorScale, SPEC_DOUBLE),
+  SPEC_MEMBER(numTrees, SPEC_SIZE),
+  SPEC_MEMBER(useDart, SPEC_INT),
+  SPEC_MEMBER(numChains, SPEC_SIZE),
+  SPEC_MEMBER(numThreads, SPEC_SIZE),
+  SPEC_MEMBER(keepTrees, SPEC_INT),
+  SPEC_MEMBER(numSamplesToStore, SPEC_SIZE),
+  SPEC_MEMBER(hasSeed, SPEC_INT),
+  SPEC_MEMBER(seed, SPEC_UINT32),
+  SPEC_MEMBER(chainSeeds, SPEC_VECTOR)
+};
+
+static void fillSpec(dbarts_sampler_spec* spec, SEXP list) {
+  SEXP names = Rf_getAttrib(list, R_NamesSymbol);
+  for (R_xlen_t i = 0; i < Rf_xlength(list); ++i) {
+    const char* name = CHAR(STRING_ELT(names, i));
+    SEXP value = VECTOR_ELT(list, i);
+    size_t m = 0, numMembers = sizeof(specMembers) / sizeof(specMembers[0]);
+    if (strcmp(name, "x") == 0 || strcmp(name, "xTest") == 0) continue;
+    while (m < numMembers && strcmp(name, specMembers[m].name) != 0) ++m;
+    if (m == numMembers) Rf_error("capi_create reads no member '%s'", name);
+    char* member = (char*) spec + specMembers[m].offset;
+    switch (specMembers[m].kind) {
+    case SPEC_INT: *(int*) member = Rf_asInteger(value); break;
+    case SPEC_SIZE: *(size_t*) member = (size_t) Rf_asInteger(value); break;
+    case SPEC_UINT32: *(uint32_t*) member = (uint32_t) Rf_asInteger(value); break;
+    case SPEC_DOUBLE: *(double*) member = Rf_asReal(value); break;
+    case SPEC_VECTOR:
+      if (TYPEOF(value) == INTSXP)
+        *(const uint32_t**) member = (const uint32_t*) INTEGER(value);
+      else
+        *(const double**) member = REAL(value);
+      break;
+    }
+  }
+}
+
+/* A sampler made here, with no R object behind it: the list's members over the
+ * initializer, the macro's or the entry's. A failure raises, having written NULL
+ * over the handle. */
+SEXP capi_create(SEXP listExpr, SEXP useEntryExpr) {
+  dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+  dbarts_predictor_source x, xTest;
+  dbarts_sampler* sampler = (dbarts_sampler*) &spec;
+  dbarts_status status;
+  SEXP element;
+
+  if (Rf_asLogical(useEntryExpr))
+    DBARTS_R_CHECK(dbarts_sampler_spec_init(&spec, sizeof(spec)));
+  element = getElement(listExpr, "x");
+  if (!Rf_isNull(element)) {
+    x = sourceFromList(element);
+    spec.x = &x;
+  }
+  element = getElement(listExpr, "xTest");
+  if (!Rf_isNull(element)) {
+    xTest = sourceFromList(element);
+    spec.xTest = &xTest;
+  }
+  fillSpec(&spec, listExpr);
+  status = dbarts_sampler_create(&spec, &sampler);
+  if (status != DBARTS_OK && sampler != NULL)
+    Rf_error("a failed creation left a handle");
+  DBARTS_R_CHECK(status);
+  return R_MakeExternalPtr(sampler, R_NilValue, R_NilValue);
+}
+
+SEXP capi_free(SEXP ptrExpr) {
+  DBARTS_R_CHECK(dbarts_sampler_destroy(samplerFromExpr(ptrExpr)));
+  R_ClearExternalPtr(ptrExpr);
+  return R_NilValue;
 }
 
 /* every dbarts_family value, in header order, so the R side can check that

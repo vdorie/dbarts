@@ -15,6 +15,7 @@
 
 #include "bridge_core.hpp"
 #include "captured_error.hpp"
+#include "sampler_build.hpp"
 
 using bartcore_bridge::fillShippedDraw;
 using bartcore_bridge::ShippedDrawHook;
@@ -659,9 +660,155 @@ void testCallbackStopOrder() {
         "capi ending: the lowest failing chain is kept, and no stop hides it");
 }
 
+/// A small gaussian description, its arrays held beside it.
+struct SmallSpec {
+  static constexpr std::size_t n = 30, p = 2;
+  std::vector<double> x, y;
+  dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
+  dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+
+  SmallSpec() : x(n * p), y(n) {
+    for (std::size_t i = 0; i < n; ++i) {
+      x[i] = static_cast<double>((7 * i) % n);
+      x[i + n] = static_cast<double>((11 * i) % n);
+      y[i] = 0.1 * x[i] + std::sin(static_cast<double>(i));
+    }
+    source.numRows = n;
+    source.numColumns = p;
+    source.denseValues = x.data();
+    spec.x = &source;
+    spec.y = y.data();
+    spec.sigmaEstimate = 1.0;
+    spec.numTrees = 5;
+    spec.numChains = 2;
+    spec.hasSeed = 1;
+    spec.seed = 7;
+  }
+};
+
+/// The sigma and fits of a short run, through the entry.
+std::vector<double> flatDraws(dbarts_sampler* sampler) {
+  constexpr std::size_t draws = 2 * 3;
+  std::vector<double> values(draws * (1 + SmallSpec::n));
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  results.sigma = values.data();
+  results.train = values.data() + draws;
+  check(dbarts_sampler_run(sampler, 2, 3, &results) == DBARTS_OK,
+        "capi create: a created sampler runs");
+  return values;
+}
+
+// The creation entry: what it makes is what the shared build makes of the same
+// description, its handle is the caller's whole, and a failure leaves NULL and
+// a message that names the entry even where the engine's words do not.
+void testCreate() {
+  SmallSpec given;
+  dbarts_sampler* created = nullptr;
+  check(dbarts_sampler_create(&given.spec, &created) == DBARTS_OK &&
+          created != nullptr && created->ownedByCaller,
+        "capi create: a handle its caller owns");
+  std::unique_ptr<dbarts_sampler_t> built =
+    bartcore_bridge::buildSampler(&given.spec, {}, "e");
+  check(!built->ownedByCaller && flatDraws(created) == flatDraws(built.get()),
+        "capi create: the draws are the shared build's");
+  check(dbarts_sampler_destroy(created) == DBARTS_OK,
+        "capi destroy: a created sampler is freed");
+  check(dbarts_sampler_destroy(built.get()) == DBARTS_OK &&
+          built->sampler == nullptr &&
+          dbarts_sampler_destroy(built.get()) == DBARTS_OK &&
+          dbarts_sampler_destroy(nullptr) == DBARTS_OK,
+        "capi destroy: an R object's keeps its holder, a second one and NULL "
+        "do nothing");
+
+  auto refuses = [](const dbarts_sampler_spec* spec, dbarts_status status,
+                    const std::string& text) {
+    dbarts_sampler_t held{nullptr, bartcore_bridge::ChainRngs{}, true};
+    dbarts_sampler* handle = &held;
+    dbarts_status answer = dbarts_sampler_create(spec, &handle);
+    std::string message = dbarts_lastErrorMessage();
+    if (answer != status || message != text)
+      printf("  status %d, message '%s'\n", answer, message.c_str());
+    check(answer == status && handle == nullptr && message == text,
+          ("capi create: " + text).c_str());
+  };
+  refuses(nullptr, DBARTS_INVALID_ARGUMENT,
+          "dbarts_sampler_create: spec is NULL");
+  dbarts_sampler_spec spec = given.spec;
+  spec.structSize = 0;
+  refuses(&spec, DBARTS_INVALID_ARGUMENT,
+          "dbarts_sampler_create: spec.structSize is 0 - set it to "
+          "sizeof(dbarts_sampler_spec) (e.g. dbarts_sampler_spec s = "
+          "DBARTS_SAMPLER_SPEC_INIT, or dbarts_sampler_spec_init(&s, "
+          "sizeof s))");
+  spec = given.spec;
+  spec.hasSeed = 0;
+  refuses(&spec, DBARTS_INVALID_ARGUMENT,
+          "dbarts_sampler_create: no seed: set spec.hasSeed and spec.seed, or "
+          "spec.chainSeeds");
+  spec = given.spec;
+  spec.family = DBARTS_FAMILY_MULTINOMIAL;
+  refuses(&spec, DBARTS_UNSUPPORTED,
+          "dbarts_sampler_create: this build creates no multinomial sampler "
+          "from C");
+  spec = given.spec;
+  spec.family = DBARTS_FAMILY_AFT;
+  refuses(&spec, DBARTS_INVALID_ARGUMENT,
+          "dbarts_sampler_create: aft (survival) models require a status "
+          "vector");
+}
+
+// The initializer as an entry: the macro's bytes at the library's own size, cut
+// short for an older caller and zeros past it for a newer one.
+void testSpecInit() {
+  struct Newer {
+    dbarts_sampler_spec known;
+    double appended[2];
+  };
+  const dbarts_sampler_spec initial = DBARTS_SAMPLER_SPEC_INIT;
+  // The macro states every member and no padding, so the fields are compared,
+  // here through what a creation reads of them.
+  Newer newer;
+  std::memset(&newer, 0xa5, sizeof newer);
+  check(dbarts_sampler_spec_init(&newer.known, sizeof newer) == DBARTS_OK &&
+          newer.known.structSize == sizeof newer && newer.known.x == nullptr &&
+          newer.known.numTrees == initial.numTrees &&
+          newer.known.sigmaPriorScale == initial.sigmaPriorScale &&
+          newer.known.weightsType == DBARTS_WEIGHTS_PRECISION &&
+          newer.known.sparseDensityThreshold ==
+            initial.sparseDensityThreshold &&
+          newer.appended[0] == 0.0 && newer.appended[1] == 0.0,
+        "capi spec init: a larger struct is initialized and zeroed past it");
+  SmallSpec given;
+  newer.known.x = &given.source;
+  newer.known.y = given.y.data();
+  newer.known.sigmaEstimate = 1.0;
+  newer.known.hasSeed = 1;
+  dbarts_sampler* created = nullptr;
+  check(dbarts_sampler_create(&newer.known, &created) == DBARTS_OK,
+        "capi spec init: and creates a sampler as it stands");
+  dbarts_sampler_destroy(created);
+  newer.appended[1] = 1.0;
+  check(dbarts_sampler_create(&newer.known, &created) == DBARTS_UNSUPPORTED,
+        "capi spec init: until it asks for what this library does not know");
+
+  dbarts_sampler_spec small;
+  std::memset(&small, 0xa5, sizeof small);
+  const dbarts_sampler_spec before = small;
+  check(dbarts_sampler_spec_init(&small, sizeof small - 1) ==
+            DBARTS_INVALID_ARGUMENT &&
+          std::memcmp(&small, &before, sizeof small) == 0 &&
+          dbarts_sampler_spec_init(&small, 0) == DBARTS_INVALID_ARGUMENT &&
+          std::string(dbarts_lastErrorMessage()) ==
+            "dbarts_sampler_spec_init: structSize 0 is smaller than any "
+            "dbarts_sampler_spec",
+        "capi spec init: a size below the first release's writes nothing");
+}
+
 }  // namespace
 
 void runCapiTests() {
+  testCreate();
+  testSpecInit();
   testAdapterCopiesEveryField();
   testRegistration();
   testSweepHookView();
@@ -674,5 +821,6 @@ void runCapiTests() {
   printf("ok: flat C API per-draw struct, adapter and registration\n");
   printf("ok: flat C API sweep hook registration and chain view\n");
   printf("ok: flat C API statuses, messages and endings of a run\n");
+  printf("ok: flat C API creation, its initializer and destroy\n");
   printf("ok: flat C API entries refused during the sampler's own run\n");
 }

@@ -7,11 +7,13 @@
 
 #include <dbarts/dbarts.h>
 
-#include <cmath> // floor, isfinite
+#include <cmath> // isfinite
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <cstdio> // snprintf
 #include <cstring> // memcpy, memmove, strlen
+#include <iterator> // size
+#include <memory> // unique_ptr
 #include <tuple> // tie
 #include <type_traits> // is_same
 #include <vector>
@@ -21,6 +23,7 @@
 #include "bridge_core.hpp"
 #include "captured_error.hpp"
 #include "host.hpp"
+#include "sampler_build.hpp"
 
 using std::size_t;
 using bartcore_bridge::adoptVector;
@@ -36,7 +39,6 @@ using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::sigmaIsPinned;
-using bartcore_bridge::SourceBuffers;
 using bartcore_bridge::testFitsAreUndefined;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refuseSwappedResponse;
@@ -58,15 +60,10 @@ inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
 bartcore::PredictorSource
 translateSource(const bartcore::ColumnStore& store,
                 const dbarts_predictor_source* source, const char* caller,
-                SourceBuffers& buffers) {
-  bartcore_bridge::PredictorDescription description =
-    bartcore_bridge::describeSource(source, caller);
-  bartcore_bridge::assignDenseChannels(description, store.types.data(),
-                                       store.numPredictors,
-                                       buffers.denseChannels);
+                std::vector<bartcore::xint_t>& referenceCodes) {
   return bartcore_bridge::translateSource(
-    description, store.types.data(), store.numPredictors, caller,
-    buffers.referenceCodes);
+    bartcore_bridge::describeSource(source, caller), store.types.data(),
+    store.numPredictors, caller, referenceCodes);
 }
 
 // The test-side entries' shared refusals, in the order the R bridge runs them:
@@ -136,9 +133,16 @@ static_assert(offsetof(dbarts_predictor_source, denseCodes) ==
               4 * sizeof(size_t) + 8 * sizeof(double*));
 static_assert(offsetof(dbarts_predictor_source, numDenseCodeColumns) ==
               4 * sizeof(size_t) + 9 * sizeof(double*));
+static_assert(offsetof(dbarts_predictor_source, denseChannels) ==
+              5 * sizeof(size_t) + 9 * sizeof(double*));
 static_assert(sizeof(dbarts_predictor_source) ==
-                5 * sizeof(size_t) + 9 * sizeof(double*),
+                5 * sizeof(size_t) + 10 * sizeof(double*),
               "dbarts_predictor_source layout changed; update these offsets");
+
+// The description a creation reads, whose ints and doubles make its offsets no
+// round number: that it is the listed fields in the listed order, with nothing
+// between them, is asserted beside its fold below. It ends on a double, so no
+// tail padding can hide an appended field from a size test.
 
 // The same lock for the struct the library fills PER DRAW and the callback
 // only reads. Only the boundaries are pinned here, since the token fold below
@@ -236,7 +240,7 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
   X(structSize) X(numRows) X(numColumns) X(denseValues) X(numCscColumns) \
   X(cscColumnPointers) X(cscRowIndices) X(cscValues) X(columnSources) \
   X(columnTypes) X(categoryCounts) X(referenceCodes) X(denseCodes) \
-  X(numDenseCodeColumns)
+  X(numDenseCodeColumns) X(denseChannels)
 // dbarts_draw splits in two. Its counts and channel pointers fold like the
 // other structs' fields, being one width; its four by-value doubles fold by
 // NAME, DECLARATION POSITION and sizeof instead, because a double is two
@@ -251,6 +255,21 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
   X(numOrdinalThresholds) X(train) X(test) X(varianceFits) \
   X(varianceTestFits) X(forestFits) X(glue) X(splitProbabilities) \
   X(logLikelihood) X(ordinalThresholds) X(varcount) X(latents)
+// dbarts_sampler_spec, its fields in order: W one of a pointer's width, which
+// folds by name and position alone, V an int or a double, which folds its width
+// too. Its offsets fold nowhere, so isPacked below holds the list to them.
+#define DBARTS_SAMPLER_SPEC_FIELDS(W, V) \
+  W(structSize) W(x) W(y) W(trials) W(weights) V(weightsType) W(offset) \
+  W(survivalStatus) W(xTest) W(testOffset) V(numCuts) W(maxNumCuts) \
+  V(useQuantiles) V(family) V(sigmaEstimate) V(sigmaIsFixed) V(sigmaPriorDf) \
+  V(sigmaPriorScale) V(residualDf) W(numCategories) V(shape) V(k) \
+  V(nodeScale) V(namedSd) V(kIsDrawn) V(kPriorDf) V(kPriorScale) W(numTrees) \
+  V(base) V(power) W(splitProbabilities) V(useDart) V(dartA) V(dartB) \
+  V(dartRho) V(dartAlpha) V(dartUpdateAlpha) W(dartUpdateDelay) W(numChains) \
+  W(numThreads) W(numThin) V(keepTrees) W(numSamplesToStore) V(verbose) \
+  W(printEvery) V(singlePrecisionResidual) V(hasSeed) V(seed) W(chainSeeds) \
+  W(categoricalExhaustiveCap) W(testFitParallelCutoff) \
+  W(predictParallelCutoff) V(sparseDensityThreshold)
 // the chain view's members: its counts and pointer, then one per operation
 #define DBARTS_CHAIN_VIEW_OP_FIELD(ret, name, params) X(name)
 #define DBARTS_CHAIN_VIEW_FIELDS(X) \
@@ -300,6 +319,43 @@ constexpr std::uint64_t dbarts_drawNumFields = 0
 #undef X
   ;
 
+/// Where a struct's field lies.
+struct FieldPlace {
+  size_t offset, size, alignment;
+};
+#define DBARTS_FIELD_PLACE(type, field) \
+  { offsetof(type, field), sizeof(type::field), alignof(decltype(type::field)) },
+
+/// Whether \p fields are, in order, all there is of a struct of \p structSize
+/// bytes: each at the first place its alignment allows past the one before, and
+/// the last ending the struct.
+template <size_t N>
+constexpr bool isPacked(const FieldPlace (&fields)[N], size_t structSize) {
+  size_t end = 0;
+  for (const FieldPlace& field : fields) {
+    const size_t padded =
+      (end + field.alignment - 1) / field.alignment * field.alignment;
+    if (field.offset != padded) return false;
+    end = field.offset + field.size;
+  }
+  return end == structSize;
+}
+
+#define X(field) DBARTS_FIELD_PLACE(dbarts_sampler_spec, field)
+constexpr FieldPlace dbarts_specPlaces[] = { DBARTS_SAMPLER_SPEC_FIELDS(X, X) };
+#undef X
+static_assert(isPacked(dbarts_specPlaces, sizeof(dbarts_sampler_spec)),
+              "dbarts_sampler_spec layout changed; update "
+              "DBARTS_SAMPLER_SPEC_FIELDS, and bump DBARTS_C_API_MINOR if a "
+              "field was appended after 1.0-0");
+#define X(field) \
+  static_assert(sizeof(dbarts_sampler_spec::field) == sizeof(void*), \
+                #field " is listed as of a pointer's width and is not");
+#define Y(field)
+DBARTS_SAMPLER_SPEC_FIELDS(X, Y)
+#undef X
+#undef Y
+
 constexpr std::uint64_t dbarts_foldLayout(std::uint64_t hash) {
   hash = DBARTS_FOLD_STRUCT(hash, dbarts_results);
 #define X(field) hash = DBARTS_FOLD_FIELD(hash, dbarts_results, field);
@@ -309,6 +365,18 @@ constexpr std::uint64_t dbarts_foldLayout(std::uint64_t hash) {
 #define X(field) hash = DBARTS_FOLD_FIELD(hash, dbarts_predictor_source, field);
   DBARTS_PREDICTOR_SOURCE_FIELDS(X)
 #undef X
+  // the description of a sampler: its name and field count, and each field's
+  // name, position and, for an int or a double, width
+  hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "dbarts_sampler_spec"),
+                           std::size(dbarts_specPlaces));
+  std::uint64_t position = 0;
+#define X(field) \
+  hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, #field), position++);
+#define Y(field) \
+  hash = DBARTS_FOLD_SCALAR(hash, dbarts_sampler_spec, field, position++);
+  DBARTS_SAMPLER_SPEC_FIELDS(X, Y)
+#undef X
+#undef Y
   // the per-draw struct: its name and FIELD COUNT rather than its sizeof, for
   // the same reason its scalars fold by position - the size is not one number
   // of pointer units across platforms once a by-value double is in it
@@ -355,6 +423,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   hash = dbarts_fnv1a(hash, DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_STATUS_LIST(DBARTS_STATUS_TEXT));
+  hash = dbarts_fnv1a(hash, DBARTS_WEIGHTS_TYPE_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_DRAW_CHANNEL_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "DBARTS_DRAW_ALL="),
                            DBARTS_DRAW_ALL);
@@ -366,7 +435,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   return dbarts_foldLayout(hash);
 }
 } // namespace
-static_assert(dbarts_apiSignatureToken == 0x8d243e6a697ac03eULL,
+static_assert(dbarts_apiSignatureToken == 0xb33b6cd912384424ULL,
               "dbarts.h C API signatures moved (the entry-point list, not the "
               "layout fold); re-bake this literal here and DBARTS_C_API_HASH "
               "with it");
@@ -386,6 +455,7 @@ namespace {
 /// What an entry is called on and what the guard owes it.
 enum class EntryKind {
   value,   ///< returns its value and cannot fail
+  setup,   ///< returns a status and takes no sampler
   sampler, ///< takes a sampler, and refuses during that sampler's own run
   run      ///< as sampler, and the warnings a finished run left due follow it
 };
@@ -395,28 +465,25 @@ enum class EntryKind {
 template <auto Body>
 struct EntryTraits;
 
-/// The sampler an entry of these arguments is called on, its first.
-template <typename... Rest>
-const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
-                                      const Rest&...) {
-  return sampler;
-}
-
 /// Settles this thread's record for a caller once an exception out of entry
 /// \p name was caught in it, and returns the status it holds. A message that
-/// says the call was wrong names the entry; one that tells how the work ended
-/// is a user's to read and names none; and an allocation failure in the C++
-/// library's words is left to the status's own.
+/// says the call was wrong names the entry, by its own words or by a prefix
+/// here; one that tells how the work ended is a user's to read and names none;
+/// and an allocation failure in the C++ library's words is left to the status's
+/// own.
 dbarts_status settleFailure(const char* name) {
   CapturedError& failure = lastFailure();
   if (failure.libraryWords) failure.message[0] = '\0';
-  if (failure.status == DBARTS_INVALID_ARGUMENT && !failure.refused) {
-    const size_t prefixLength = std::strlen(name) + 2;
+  const size_t nameLength = std::strlen(name);
+  const bool isTheCallers = failure.status == DBARTS_INVALID_ARGUMENT ||
+                            failure.status == DBARTS_UNSUPPORTED;
+  if (isTheCallers && std::strncmp(failure.message, name, nameLength) != 0) {
+    const size_t prefixLength = nameLength + 2;
     const size_t kept = sizeof failure.message - prefixLength - 1;
     std::memmove(failure.message + prefixLength, failure.message, kept);
     failure.message[sizeof failure.message - 1] = '\0';
-    std::memcpy(failure.message, name, prefixLength - 2);
-    std::memcpy(failure.message + prefixLength - 2, ": ", 2);
+    std::memcpy(failure.message, name, nameLength);
+    std::memcpy(failure.message + nameLength, ": ", 2);
   }
   return failure.status;
 }
@@ -439,7 +506,9 @@ struct Guarded<Body, Result (*)(Args...)> {
     } else {
       static_assert(std::is_same_v<Result, dbarts_status>,
                     "an entry that can fail returns a status");
-      const dbarts_sampler* sampler = samplerArgument(args...);
+      const dbarts_sampler* sampler = nullptr;
+      if constexpr (kind != EntryKind::setup)
+        sampler = std::get<0>(std::tie(args...));
       dbarts_status status = DBARTS_OK;
       void* jump = nullptr;
       try {
@@ -525,15 +594,34 @@ const char* dbarts_statusString(int status) {
   return "unknown status";
 }
 
+dbarts_status dbarts_sampler_spec_init(dbarts_sampler_spec* spec,
+                                       size_t structSize) {
+  const dbarts_sampler_spec initial = DBARTS_SAMPLER_SPEC_INIT;
+  bartcore_bridge::initializeSizedStruct(
+    spec, structSize, &initial, sizeof initial, bartcore_bridge::firstSpecSize,
+    "spec", "dbarts_sampler_spec", "dbarts_sampler_spec_init");
+  return DBARTS_OK;
+}
+
+dbarts_status dbarts_sampler_create(const dbarts_sampler_spec* spec,
+                                    dbarts_sampler** sampler) {
+  *sampler = nullptr;
+  std::unique_ptr<dbarts_sampler_t> built = bartcore_bridge::buildSampler(
+    spec, bartcore_bridge::SpecExtension{}, "dbarts_sampler_create");
+  built->ownedByCaller = true;
+  *sampler = built.release();
+  return DBARTS_OK;
+}
+
 dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler) {
-  // The handle belongs to an R object, which frees the holder from its own
-  // finalizer, so this releases the ENGINE and nothing else: the holder stays
-  // addressable and reads as dead (bartcore_isValidPointer), which is the
-  // state the R object's own methods re-create from a stored state or refuse
-  // in. Idempotent by construction - resetting a null unique_ptr is a no-op -
-  // which is what makes a second destroy safe where every other entry here
-  // would dereference.
-  if (sampler != NULL) sampler->sampler.reset();
+  if (sampler == nullptr) return DBARTS_OK;
+  // An R object frees its holder from its own finalizer, so only the engine
+  // goes here: the holder stays addressable and reads as dead
+  // (bartcore_isValidPointer), which is the state the R object's own methods
+  // re-create from a stored state or refuse in, and a second destroy finds
+  // nothing left to release.
+  if (sampler->ownedByCaller) delete sampler;
+  else sampler->sampler.reset();
   return DBARTS_OK;
 }
 
@@ -659,16 +747,11 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
     // its caller sees is checked in place, then the owned response, already
     // sized for the swap, takes the codes shifted. Finiteness and support are
     // all refuseSwappedResponse asks of an ordinal response.
-    const size_t numCategories = shape.numOrdinalThresholds + 1;
-    for (size_t i = 0; i < shape.numObservations; ++i)
-      if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 0.0 ||
-          y[i] >= static_cast<double>(numCategories))
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "dbarts_sampler_setResponse: an ordinal response must be an "
-               "integer category index in [0, %lu], the coding fixed when "
-               "the sampler was created; make a new sampler to change the "
-               "category set",
-               static_cast<unsigned long>(numCategories - 1));
+    bartcore_bridge::refuseBadLevelIndices(
+      y, shape.numOrdinalThresholds + 1, shape.numObservations,
+      "dbarts_sampler_setResponse",
+      ", the coding fixed when the sampler was created; make a new sampler to "
+      "change the category set");
     owned = adoptVector(sampler->ownedResponse, y, shape.numObservations);
     for (double& code : sampler->ownedResponse) code += 1.0;
   } else {
@@ -777,9 +860,9 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   // unwind frees both before the entry's guard reports it.
   refuseEmptyTreeStore(engine, "dbarts_sampler_predict");
   bartcore::SamplerShape shape = engine.shape();
-  SourceBuffers buffers;
+  std::vector<bartcore::xint_t> referenceCodes;
   bartcore::PredictorSource source = translateSource(
-    engine.data(), xTest, "dbarts_sampler_predict", buffers);
+    engine.data(), xTest, "dbarts_sampler_predict", referenceCodes);
   // a read-only replay builds no store, so the leaf-covariate rule is
   // checked on the view itself rather than answered by a store build
   validateTestSource(engine, source, "dbarts_sampler_predict");
@@ -945,6 +1028,8 @@ DBARTS_ENTRY_KIND(dbarts_apiMinorVersion, value)
 DBARTS_ENTRY_KIND(dbarts_apiHash, value)
 DBARTS_ENTRY_KIND(dbarts_lastErrorMessage, value)
 DBARTS_ENTRY_KIND(dbarts_statusString, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_spec_init, setup)
+DBARTS_ENTRY_KIND(dbarts_sampler_create, setup)
 DBARTS_ENTRY_KIND(dbarts_sampler_destroy, sampler)
 DBARTS_ENTRY_KIND(dbarts_sampler_run, run)
 DBARTS_ENTRY_KIND(dbarts_sampler_sampleTreesFromPrior, sampler)

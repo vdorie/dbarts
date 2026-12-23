@@ -486,6 +486,9 @@ struct dbarts_sampler_t {
   // whether the flat run has warned that a Polya-Gamma draw kept its value
   // on a close call, which it does once per holder
   bool closeCallsWarned = false;
+  // whether dbarts_sampler_create made this holder, whose caller then frees it
+  // whole; an R object's finalizer frees every other
+  bool ownedByCaller = false;
 };
 
 namespace bartcore_bridge {
@@ -867,26 +870,9 @@ struct PredictorDescription {
 
 /// What a caller's struct says of its predictors, each member read only where
 /// its structSize covers it; the CSC triple's structure is trusted. Errors on a
-/// null source and on a structSize of 0. The dense codes' columns are still the
-/// reader's to assign (assignDenseChannels).
+/// null source and on a structSize of 0.
 PredictorDescription describeSource(const dbarts_predictor_source* source,
                                     const char* caller);
-
-/// Settles what dbarts_predictor_source leaves to the store's column types: a
-/// dense-backed factor column reads its codes where the source has any, and
-/// every other one the double block, at the same columnSources entry in either.
-/// Drops a block no column reads. \p denseChannels must outlive \p source.
-void assignDenseChannels(PredictorDescription& source,
-                         const bartcore::ColumnKind* storeTypes,
-                         std::size_t numColumns,
-                         std::vector<std::int32_t>& denseChannels);
-
-/// What a translated source's view points into beside the caller's own arrays;
-/// it must outlive the view.
-struct SourceBuffers {
-  std::vector<std::int32_t> denseChannels;
-  std::vector<bartcore::xint_t> referenceCodes;
-};
 
 /// The engine's view of \p source, over the caller's own blocks: the one place
 /// a described predictor set becomes one the engine reads. Errors on a width
@@ -894,15 +880,23 @@ struct SourceBuffers {
 /// past the block's width, on a malformed typing entry, and on a reference code
 /// declared for a column \p storeTypes does not hold categorical. The rows are
 /// the source's own. \p storeTypes is indexed by the source's columns. The CSC
-/// triple's structure is trusted, not read. \p referenceCodes receives the
-/// codes in the engine's width and must outlive the view. The view carries the
-/// declared category counts and no column types, which are the store's to fix.
+/// triple's structure is trusted, not read, and a triple no column names is
+/// left out of the view. \p referenceCodes receives the codes in the engine's
+/// width and must outlive the view. The view carries the declared category
+/// counts and no column types, which are the store's to fix.
 /// \p caller labels the errors.
 bartcore::PredictorSource
 translateSource(const PredictorDescription& source,
                 const bartcore::ColumnKind* storeTypes, std::size_t numColumns,
                 const char* caller,
                 std::vector<bartcore::xint_t>& referenceCodes);
+
+/// Errors on an ordinal response that is not a whole number in [0, \p numLevels
+/// - 1], as the flat C API counts its levels; R's count from 1, as the engine's
+/// do (validateResponseSupport). \p advice ends the sentence.
+void refuseBadLevelIndices(const double* y, std::size_t numLevels,
+                           std::size_t numObservations, const char* caller,
+                           const char* advice);
 
 /// Errors when a designated leaf covariate column arrives CSC-backed in a test
 /// view: a leaf covariate reads contiguous raw values, which CSC storage does

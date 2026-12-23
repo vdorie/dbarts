@@ -523,11 +523,11 @@ void testTranslateRefusals() {
           "e: the source declares 3 columns; 4 are required",
           "bridge translate: the width is the entry's");
   refused(mixed, [](Source& s) { s.numDenseColumns = 1; },
-          "e: source.columnSources[0] names dense column 1, past the source's "
+          "e: source.denseChannels[0] names dense column 1, past the source's "
           "own width",
           "bridge translate: a double column is bounded by its block");
   refused(mixed, [](Source& s) { s.numDenseCodeColumns = 1; },
-          "e: source.columnSources[1] names code column 1, but the source "
+          "e: source.denseChannels[1] names code column 1, but the source "
           "declares 1",
           "bridge translate: a code column is bounded by its block");
   refused(mixed, [](Source& s) { s.numCscColumns = 1; },
@@ -538,7 +538,7 @@ void testTranslateRefusals() {
           "e: a dense-backed column names no denseValues",
           "bridge translate: the double block is needed");
   refused(mixed, [](Source& s) { s.denseCodes = nullptr; },
-          "e: a factor column names no denseCodes",
+          "e: a code-backed column names no denseCodes",
           "bridge translate: the code block is needed");
   refused(mixed, [](Source& s) { s.cscRowIndices = nullptr; },
           "e: a CSC-backed column names an incomplete CSC triple",
@@ -586,7 +586,6 @@ struct Described {
         levels(samplers.counts), status(samplers.binary), testX(numTest * p),
         testOffset(numTest), weights(n), offset(n) {
     for (std::size_t i = 0; i < n; ++i) {
-      levels[i] += 1.0;
       weights[i] = 1.0 + static_cast<double>(i % 3);
       offset[i] = x[i] * 0.25;
     }
@@ -1088,6 +1087,21 @@ void testBuiltSampler(const Samplers& samplers) {
           held->ownedTestOffset.size() == Described::numTest,
         "spec build: every buffer is sized, filled or not");
 
+  // an ordinal response's levels count from 0 in the header and from 1 in R,
+  // and the engine is handed the same ones either way
+  auto ordinal = [&](bool fromOne) {
+    Described one(samplers);
+    one.fit(DBARTS_FAMILY_ORDINAL);
+    one.extension.levelsCountFromOne = fromOne;
+    if (fromOne) for (double& level : one.levels) level += 1.0;
+    auto holder = bartcore_bridge::buildSampler(&one.spec, one.extension, "e");
+    return std::pair(holder->ownedResponse, drawsOf(*holder->sampler, 0));
+  };
+  auto fromZero = ordinal(false);
+  check(fromZero == ordinal(true) &&
+          *std::ranges::min_element(fromZero.first) == 1.0,
+        "spec build: an ordinal response, counted either way");
+
   // one seed draws each chain's, the first chain's whatever the count
   auto seeded = [&](std::size_t numChains) {
     Described one(samplers);
@@ -1162,7 +1176,7 @@ void testSizedRead() {
                "sized read: a larger struct asking for something is refused");
   checkRefused([&] { read(older, asks, 0); }, DBARTS_INVALID_ARGUMENT,
                "e: given.structSize is 0 - set it to sizeof(thing) (e.g. thing "
-               "s = THING_INIT)",
+               "s = THING_INIT, or thing_init(&s, sizeof s))",
                "sized read: a size no one set");
   checkRefused([&] { read(older, asks, sizeof(First) - 8); },
                DBARTS_INVALID_ARGUMENT,
@@ -1280,6 +1294,24 @@ void testCreationRefusals(const Samplers& samplers) {
           [](Described& d) {
     d.fit(DBARTS_FAMILY_ORDINAL);
     d.spec.numCategories = 1;
+  });
+  // the header counts an ordinal response's levels from 0, R from 1
+  const std::string levelRange =
+    "e: an ordinal response must be an integer category index in [0, 4]";
+  invalid(levelRange, [](Described& d) {
+    d.fit(DBARTS_FAMILY_ORDINAL);
+    d.levels[1] = 5.0;
+  });
+  invalid(levelRange, [](Described& d) {
+    d.fit(DBARTS_FAMILY_ORDINAL);
+    d.levels[1] = -1.0;
+  });
+  invalid("e: an ordinal response must be an integer category index in [1, 5], "
+          "the coding fixed when the sampler was created; make a new sampler to "
+          "change the category set", [](Described& d) {
+    d.fit(DBARTS_FAMILY_ORDINAL);
+    d.extension.levelsCountFromOne = 1;
+    d.levels[1] = 0.0;
   });
   invalid("e: family \"nbinom\" requires a fixed 'shape' no larger than "
           "1000000; each unit of the shape is a Polya-Gamma draw per row per "
