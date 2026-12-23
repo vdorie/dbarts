@@ -547,7 +547,7 @@ libraries, where BOTH fuse and which is therefore the control.
 
 The fused pass WINS its own work: 2514 ms of roll plus pre-move
 suffstat becomes 2384, a 130 ms saving. What costs 640 ms more is
-[`misc_partitionRange_neon`](../../src/misc/partition_neon.c) - code
+`misc_partitionRange_neon` ([src/misc/partition_neon.c:1-67](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition_neon.c#L1-L67)) - code
 this slice does not touch, in the move phase. Those two plus the small
 `partitionIndices` change account for the whole +471 ms.
 

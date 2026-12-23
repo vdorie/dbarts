@@ -7,7 +7,7 @@
 // (docs/design/kernel-vocabulary.md, planned addition 4).
 //
 // Candidates:
-//   dense   - the status quo: n u16 codes, misc_partitionIndices.
+//   dense   - the status quo: n u16 codes.
 //   rank    - bitmap of nonzero rows + per-word cumulative popcounts +
 //             packed nonzero codes; code(i) is a bit test, plus a rank
 //             lookup only when set. Keeps the unstable two-pointer
@@ -31,8 +31,6 @@
 
 #include <misc/stddef.h>
 #include <misc/types.h>
-#include <misc/simd.h>
-#include <misc/partition.h>
 
 #define N ((size_t) 262144)
 #define TARGET_ELEMS ((size_t) 1 << 27)
@@ -52,6 +50,23 @@ static uint64_t nsecNow(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (uint64_t) ts.tv_sec * 1000000000ull + (uint64_t) ts.tv_nsec;
+}
+
+// ----- dense layout, by the same two-pointer loop as the others
+static size_t partitionDense(const misc_xint_t* codes, misc_xint_t cut,
+                             size_t* indices, size_t length) {
+  size_t lo = 0, hi = length;
+  while (1) {
+    while (lo < hi && codes[indices[lo]] <= cut) ++lo;
+    while (lo < hi && codes[indices[hi - 1]] > cut) --hi;
+    if (hi - lo < 2) break;
+    size_t temp = indices[lo];
+    indices[lo] = indices[hi - 1];
+    indices[hi - 1] = temp;
+    ++lo;
+    --hi;
+  }
+  return lo;
 }
 
 // ----- rank-bitmap layout: 1 bit/row, a cumulative nonzero count per
@@ -162,8 +177,6 @@ static size_t workIndices[N];
 static size_t scratchIndices[N];
 
 int main(void) {
-  misc_simd_init();
-
   const double fractions[] = { 0.5, 0.1, 0.05, 0.01 };
   const size_t segments[] = { N, N / 16, N / 256 };
 
@@ -232,7 +245,7 @@ int main(void) {
       // correctness: every kernel agrees with dense on the left count and
       // the left-side membership sum
       memcpy(workIndices, masterIndices, k * sizeof(size_t));
-      size_t leftDense = misc_partitionIndices(denseCodes, cut, workIndices, k);
+      size_t leftDense = partitionDense(denseCodes, cut, workIndices, k);
       uint64_t sumDense = 0;
       for (size_t i = 0; i < leftDense; ++i) sumDense += workIndices[i];
       memcpy(workIndices, masterIndices, k * sizeof(size_t));
@@ -255,7 +268,7 @@ int main(void) {
       start = nsecNow();
       for (size_t r = 0; r < reps; ++r) {
         memcpy(workIndices, masterIndices, k * sizeof(size_t));
-        sink_s = misc_partitionIndices(denseCodes, cut, workIndices, k);
+        sink_s = partitionDense(denseCodes, cut, workIndices, k);
       }
       elapsed = nsecNow() - start;
       printf("dense,%.2f,%zu,%zu,%zu,%.3f\n", f, k, N, reps,

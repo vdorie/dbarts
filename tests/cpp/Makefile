@@ -426,12 +426,12 @@ clean:
 	rm -f build-standalone/nmath/toms708.o build-standalone/nmath/libnmath.a
 	rm -f build-standalone/misc/linearAlgebra.o build-standalone/misc/moments.o
 	rm -f build-standalone/misc/logGamma.o
-	rm -f build-standalone/misc/partition.o build-standalone/misc/simd.o
+	rm -f build-standalone/misc/simd.o
 	rm -f build-standalone/misc/thread.o build-standalone/misc/linearAlgebra_neon.o
-	rm -f build-standalone/misc/partition_neon.o build-standalone/misc/linearAlgebra_sse2.o
-	rm -f build-standalone/misc/moments_sse2.o build-standalone/misc/partition_sse2.o
-	rm -f build-standalone/misc/partition_sse4_1.o build-standalone/misc/linearAlgebra_avx.o
-	rm -f build-standalone/misc/partition_avx2.o build-standalone/misc/libmisc.a
+	rm -f build-standalone/misc/linearAlgebra_sse2.o
+	rm -f build-standalone/misc/moments_sse2.o
+	rm -f build-standalone/misc/linearAlgebra_avx.o
+	rm -f build-standalone/misc/libmisc.a
 	rm -f build-standalone/external/randomBase.o build-standalone/external/randomBase.d
 	rm -f build-standalone/external/randomNorm.o build-standalone/external/randomNorm.d
 	rm -f build-standalone/external/random.o build-standalone/external/random.d

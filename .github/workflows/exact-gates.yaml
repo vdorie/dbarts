@@ -277,7 +277,7 @@ jobs:
         run: |
           Rscript -e '
             library(dbarts)
-            floors <- c("test-simd.R" = 2L, "test-linear-leaves.R" = 1L,
+            floors <- c("test-simd.R" = 6L, "test-linear-leaves.R" = 1L,
               "test-gp-leaves.R" = 1L)
             fail <- FALSE
             for (f in names(floors)) {

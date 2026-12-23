@@ -21,9 +21,7 @@ core must hit.
 
     cd benchmarks/kernels && make && ./bench > baseline-kernels.csv
 
-Notes: `partitionIndices` rows include a per-rep index-array memcpy; subtract
-the `memcpyBaseline` rows. Instruction-set sweep covers scalar C through the
-host's maximum.
+The instruction-set sweep covers scalar C through the host's maximum.
 
 `make linear_leaf_factor && ./linear_leaf_factor [accuracy|timing|all]` times
 one linear-leaf score call under the shipped leaf, cached and not, against a

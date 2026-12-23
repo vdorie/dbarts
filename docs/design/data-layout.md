@@ -85,7 +85,7 @@ The per-sweep, per-tree O(n) passes and their memory access shape:
    (32% of runtime, the top hotspot). It reads the RESIDUAL, which
    changes every tree, not the static y.
 3. metropolisJumpForTree scoring (moves.hpp): a proposed birth partitions
-   one node (partitionIndices GATHER, part of the 22.5% partition) and
+   one node (the partition GATHER, part of the 22.5% partition) and
    computes 2 child suffstats (more gathers); change/swap re-partition
    near the root (~n) and snapshot the affected index segment for
    rollback ([`snapshotSubtree`](../../src/bartcore/tree.hpp)).
@@ -95,7 +95,7 @@ The per-sweep, per-tree O(n) passes and their memory access shape:
    obs-order treeFits (14.9%).
 
 So of the four top hotspots, THREE (suffstat gather 32%, fit scatter 15%,
-partitionIndices gather 8%) are permutation-bound on P_t, and one (roll
+the partition gather 8%) are permutation-bound on P_t, and one (roll
 15%) is contiguous. Every one is memory-bound; SIMD width buys them
 ~0-1.15x (measured). The only structural escape is to change the LAYOUT
 so the permutation-bound reads/writes become sequential.
@@ -393,7 +393,7 @@ number.
 - Order-preserving (no re-record): NET LOSS. Do not ship for speed.
 - The compounding items the survey hoped for (fit scatter 15%, partition
   gather 8%) partially fold in: the fit write goes sequential (a real
-  save) but the scatter-BACK reappears; the partitionIndices gather is on
+  save) but the scatter-BACK reappears; the partition gather is on
   CODES, unaffected by residual layout, so it does NOT compound here.
 - The LARGE win on this primitive is the block-fused atom map (frontier
   3.4, E1/E2 cleared 2026-07-08): ~6x DRAM reduction on the ~85% field,

@@ -287,10 +287,9 @@ right price is a per-workload question a fixed number cannot answer.
 NOT BITWISE. The two layouts propose identically - split counts, tree shapes
 and split values are bit-for-bit equal over 200 draws - but they do not answer
 bitwise. [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) sends a dense column
-at the root through `misc_partitionRange`, which rewrites `indices` to the
-identity before it splits, and a rank-stored one through
-`misc_partitionIndicesSparse`, which permutes in place over the order the
-previous partition left. So from the second root partition onward a leaf
+at the root off in row order, `indices` rewritten to the identity before the
+split ([`rootSplitsInRowOrder`](../../src/bartcore/rowtest.hpp)), and permutes a
+rank-stored one in place over the order the previous partition left. So from the second root partition onward a leaf
 receives the same members in a different order, and
 [`Tree::computeLeafStats`](../../src/bartcore/tree.hpp), which sums over the
 node's index span, reassociates. Measured on a 400-row three-column
