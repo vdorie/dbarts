@@ -873,11 +873,11 @@ mutations <- c(
       mh,
       paste0(
         "    rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);\n",
-        "    return true;"
+        "  }"
       ),
       paste0(
         "    rPrior_.computeKernel(y_, numObservations_, nullptr, weights_);\n",
-        "    return true;"
+        "  }"
       ),
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
       "nbinom setActiveRows: kernel not rebuilt over the subsample"

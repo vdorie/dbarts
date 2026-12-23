@@ -3,15 +3,16 @@
 #
 #   tools/local-checks.sh <library>
 #
-# Checks first that the R files are formatted (air) and that those the branch
-# changed have no lint (lintr), and stops there if one has. Then installs the
-# package into <library>, an absolute path, and runs the whole R suite and, when
-# their code differs from where the branch left origin/main, the C++ tests as
-# cpp-tests.yaml has them, side by side. Each part's output is in
-# <library>-<part>.log, that of the first two on the terminal. The last line
-# names the parts that ran in parentheses: "local-checks PASS <sha> (air, lintr,
-# suite, cpp)", exit 0, or "local-checks FAIL <sha> (air, lintr, suite): <what
-# failed>", exit 1. Exit 2 is a refusal to start.
+# Checks first that the R files are formatted (air), that those the branch
+# changed have no lint (lintr) and that each planted fault of the mutation
+# battery still finds its line (anchors), and stops at the first that fails.
+# Then installs the package into <library>, an absolute path, and runs the whole
+# R suite and, when their code differs from where the branch left origin/main,
+# the C++ tests as cpp-tests.yaml has them, side by side. Each part's output is
+# in <library>-<part>.log, that of the first three on the terminal. The last
+# line names the parts that ran in parentheses: "local-checks PASS <sha> (air,
+# lintr, anchors, suite, cpp)", exit 0, or "local-checks FAIL <sha> (air, lintr,
+# anchors, suite): <what failed>", exit 1. Exit 2 is a refusal to start.
 
 refuse() { echo "local-checks: $1" >&2; exit 2; }
 state() { git rev-parse HEAD; git status --porcelain; }
@@ -33,7 +34,7 @@ export MAKEFLAGS=-j2
 failed=
 suite=
 ran=
-# lint.yaml's two checks of the R files
+# three of lint.yaml's checks, which take seconds
 if command -v air > /dev/null; then
   ran=air
   air format --check . >&2 || {
@@ -57,6 +58,10 @@ if Rscript -e 'q(status = !requireNamespace("lintr", quietly = TRUE))'; then
 else
   echo "local-checks: lintr is not installed, so the R files were not linted"
 fi
+ran="${ran:+$ran, }anchors"
+Rscript benchmarks/R/mutation-battery.R verify-anchors > "$lib-anchors.log" 2>&1 || {
+  grep -v ' OK ' "$lib-anchors.log" >&2
+  echo "local-checks FAIL $sha ($ran): anchors"; exit 1; }
 R CMD INSTALL --preclean -l "$lib" . > "$lib-install.log" 2>&1 || failed=" install"
 # after a failed install the suite would test an older one
 if [ -z "$failed" ]; then
