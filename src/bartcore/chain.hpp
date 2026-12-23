@@ -2322,8 +2322,8 @@ public:
   /// a larger sampler needs offset-free. False, writing nothing, on a coupling
   /// reporting more than one location (multinomial softmax): its channels are
   /// per-category probabilities rather than one additive location, so nothing
-  /// offset-free is defined. This is the SOLE refusal site; the bridge maps
-  /// false to its own message rather than re-testing the shape.
+  /// offset-free is defined. Such a sampler has no AdditiveLocation, so only a
+  /// caller holding the chain or the Sampler itself can be refused here.
   ///
   /// Non-const by CHOICE, not by compulsion: the read refills the combiner's
   /// scratch buffer, so a const signature would lie about observable state.

@@ -3144,11 +3144,6 @@ public:
   bool testFitsAreDefined() const {
     return chains_[0]->testFitsAreDefined();
   }
-  /// Whether the recorded per-forest fits and glue channels carry defined
-  /// values; chain 0 answers for all, as every chain carries the same combiner.
-  bool forestReportingIsDefined() const {
-    return chains_[0]->forestReportingIsDefined();
-  }
   /// Installs forest forestIndex's n x numColumns ROW-major amplitude basis in
   /// every chain; false, installing nothing, on a refusal. Every chain refuses
   /// on the same conditions, so the fan-out cannot land half applied.
@@ -3208,11 +3203,6 @@ public:
       for (auto& chain : chains_)
         chain->restateForestBasisScale(forestIndex, scale);
     return outcome;
-  }
-  /// Whether the forest coupling admits a caller-supplied per-forest weight;
-  /// chain 0 answers for all, as every chain carries the same combiner.
-  bool supportsForestWeights() const {
-    return chains_[0]->supportsForestWeights();
   }
   /// Installs (or clears, at null) a borrowed per-observation weight on forest
   /// forestIndex in every chain, each of which composes it into its own

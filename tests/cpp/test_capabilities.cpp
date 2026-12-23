@@ -253,8 +253,8 @@ struct CapabilityCase {
              has.amplitudeCoupling == reads.amplitudeCoupling,
            "a const sampler holds the same ones");
     const bool coupled = has.amplitudeCoupling != nullptr;
-    expect(reader.supportsForestWeights() == coupled &&
-             reader.forestReportingIsDefined() == coupled &&
+    expect(sampler->chain(0).supportsForestWeights() == coupled &&
+             sampler->chain(0).forestReportingIsDefined() == coupled &&
              (reader.shape().numAmplitudes > 0) == coupled,
            "the coupling's three answers about its amplitudes are one");
     behaviorOf(*sampler);

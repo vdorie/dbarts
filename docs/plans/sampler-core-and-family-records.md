@@ -740,15 +740,16 @@ now ("moved" marks a test written into test_sampler.cpp from the row):
 | a read answers for the forest, slot and tree named | savedTree, savedTreeSlopes, savedTreeMasks, forestCalibration, numTreesInForest, numForestAmplitudes | the same (moved; the slopes and masks were compared by address, now by value) |
 | the partly filled, then wrapped, saved-tree store | shape, run, currentSampleNum, savedSlotForDraw | [`testSavedDrawOrder`](../../tests/cpp/test_state.cpp), [`testStoppedRunKeepsEarlierDraws`](../../tests/cpp/test_sampler.cpp), test_shape.cpp's `numSavedDraws` |
 | the case weights and the offset read back as installed, null once cleared | weights, offset, setWeights, setOffset | [`testInstallsReachBothChains`](../../tests/cpp/test_sampler.cpp) (moved) |
-| the residual prior reaches both chains and no tree prior | setResidualPrior | the same (moved) |
+| sigma and the residual prior reach both chains, and the prior no tree prior | setSigma, setResidualPrior | the same (moved) |
 | the rescaling step off and on; progress printed exactly while verbose | setRescaleTrees, setVerbose | the same (moved) |
 | latent decisions widened in both chains, or none made under the split | setLatentTestSettings, setLatentMethod | the same (moved) |
+| both chains step again after a change once fresh draws are off | setFreshLatentsAfterChange | the same (moved) |
 | constant leaves have no standardization to derive again | rederiveStandardization | the same (moved); a linear leaf's in test_state.cpp |
 | the grid, transform and map a sampler reports, by coupling | derivedRecords | [`testDerivedRecordsByCoupling`](../../tests/cpp/test_sampler.cpp) (moved) |
 | a leaf covariate's new values refused under the scale left in force, nothing moved | refuseLeafCovariateColumn, setPredictor | [`testLeafCovariateRefusal`](../../tests/cpp/test_sampler.cpp) (moved) |
 | the short spellings place splits by position | setPredictor, updatePredictor, setCutPoints | [`testShortSpellingsPlaceByPosition`](../../tests/cpp/test_sampler.cpp) (new; mutant 14) |
 | the counts a sampler reports | shape, setTreeStorage, setNumThreads, setTestData | [`checkShapeMatchesAccessors`](../../tests/cpp/test_shape.cpp), with a negative binomial and a monotone sampler added |
-| the predict thread count | predict, predictPerForest, predictVariance | [`testPredictThreadPartition`](../../tests/cpp/test_sampler.cpp) |
+| the predict thread count | predict, predictPerForest, predictVariance | [`testPredictThreadPartition`](../../tests/cpp/test_sampler.cpp) for predict; test-generics-multithreaded.R for the other two |
 | chains on offsets of their own | chainsHoldOwnOffsets, restoreSharedOffset, isRunning | [`testSweepHookChainIsolation`](../../tests/cpp/test_sampler.cpp) |
 | the transform kept or derived again | setOffset, setResponse, rederiveScale, setAnchor, getAnchor, fitScale | [`testRederiveScale`](../../tests/cpp/test_sampler.cpp), [`testScaleKeptStatus`](../../tests/cpp/test_sampler.cpp), test_state.cpp |
 | data, predictors, test rows, grids | setData, setPredictor, updatePredictor, updatePredictorPerObservation, beginPredictorUpdate, setCutPoints, setTestData, setTestOffset | test_moves.cpp, test_model.cpp, test_monotone.cpp, test_state.cpp |
@@ -760,6 +761,11 @@ now ("moved" marks a test written into test_sampler.cpp from the row):
 | the tallies | gpFallbackTally, slowCountTally, kDivergence | test-engine-constants.R, test_monotone.cpp, test_sweep_check.cpp |
 | a call refused off its shape | setSigma and the setters above | each setter's own test; every one of the ten facets in SC3's test_capabilities.cpp |
 
+Faults the review planted that no C++ test catches, on main's test_facade.cpp either: chain 0 answering for the other in
+`currentVarianceFits`, `shapeParameter` and `forestCalibration`; chain 0 alone reached by `setSurvivalStatus`,
+`setNumThin`, `setNumThreads`, `setVerbose`, `sampleVarianceForestFromPrior` and `setBinomialCounts`, or counted by
+`gpFallbackTally` and `slowCountTally`; and `predict` dropping its category offset.
+
 ## Landing note: SC3
 
 Built 2026-12-23 on SC2's branch; the calls made are dec-A659. No draw, message or default moves and dbarts.h is
@@ -769,7 +775,7 @@ being two: a sampler's own, and a const one's, whose pointers are to const.
 
 - `Sampler` inherits the facets privately, so nothing outside turns a sampler into a facet but `capabilities()`.
 - `supportsForestWeights` and `forestReportingIsDefined` are true exactly where there are amplitudes, on every fixture,
-  so the coupling's facet answers both.
+  so the coupling's facet answers both, and `Sampler`'s readers of them are gone; a chain's stay.
 - [`setSigma`](../../src/bartcore/chain.hpp) of a chain drops the write where the kind has no residual scale, as it did
   under a variance forest only. Every caller refuses first, so nothing reached it; the rule that a facet is present
   exactly where the engine's own function takes the call would not have held without it.

@@ -7580,7 +7580,7 @@ static void testForestWeights() {
   ConstantLeafSampler plain(x.data(), y.data(), n, p, nullptr, nullptr,
                             ResponseFamily::gaussian, 1.0, 3.0,
                             0.37804942330213542, options, &rngPlain);
-  check(!refused.supportsForestWeights(),
+  check(refused.capabilities().amplitudeCoupling == nullptr,
         "a single-forest sampler admits no per-forest weight");
   check(!refused.setForestWeights(0, unitWeights.data()),
         "a single-forest sampler refuses a per-forest weight");
@@ -7618,7 +7618,7 @@ static void testForestWeights() {
     ConstantLeafSampler multinomial(x.data(), n, p, options, multinomialSpec,
                                     &rng);
     check(multinomial.numForests() == K &&
-            !multinomial.supportsForestWeights(),
+            multinomial.capabilities().amplitudeCoupling == nullptr,
           "a multinomial sampler admits no per-forest weight despite K forests");
     check(!multinomial.setForestWeights(1, unitWeights.data()),
           "a multinomial sampler refuses a per-forest weight");
@@ -7634,7 +7634,8 @@ static void testForestWeights() {
   ConstantLeafSampler bcf(x.data(), y.data(), n, p, unitWeights.data(), nullptr,
                           1.0, 3.0, 0.37804942330213542, options, spec,
                           &rngBCF);
-  check(bcf.supportsForestWeights(), "a BCF sampler admits a per-forest weight");
+  check(bcf.capabilities().amplitudeCoupling != nullptr,
+        "a BCF sampler admits a per-forest weight");
   check(!bcf.setForestWeights(2, zeros.data()),
         "a per-forest weight on a forest index out of range is refused");
   check(bcf.setForestWeights(1, zeros.data()) &&
@@ -18582,6 +18583,10 @@ static void testInstallsReachBothChains() {
   check(!sampler->chainsHoldOwnOffsets() && sampler->offset() == nullptr,
         "installs: and null once the offset is removed");
 
+  sampler->setSigma(2.5);
+  checkNear(sampler->sigma(0), 2.5, 1.0e-12, "installs: chain 0 holds sigma");
+  checkNear(sampler->sigma(1), 2.5, 1.0e-12, "installs: chain 1 holds sigma");
+
   ModelParameters fixed;
   fixed.sigmaIsFixed = true;
   fixed.sigmaEstimate = 1.7;
@@ -18645,6 +18650,21 @@ static void testInstallsReachBothChains() {
   }
   check(everyClose, "installs: both chains' latent decisions widen");
   check(everySplit, "installs: both chains draw their latents by the split");
+
+  // the step forced and an offset set between sweeps: with fresh draws after a
+  // change turned off, the sweeps after the one that redraws the changed rows
+  // step again
+  auto stepped = data.edgeLogistic(51130u);
+  stepped->setLatentMethod(LatentMethod::step);
+  stepped->setFreshLatentsAfterChange(false);
+  stepped->run(0, 2, none);
+  stepped->setOffset(data.edgeOffset.data(), false);
+  const std::uint64_t steps[2] = {stepped->latentStepCounts(0).steps,
+                                  stepped->latentStepCounts(1).steps};
+  stepped->run(0, 3, none);
+  check(stepped->latentStepCounts(0).steps > steps[0] &&
+          stepped->latentStepCounts(1).steps > steps[1],
+        "installs: both chains step again after a change, fresh draws off");
   rngState = savedRngState;
   printf("ok: an install reaches both chains\n");
 }
