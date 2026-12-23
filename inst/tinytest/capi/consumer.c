@@ -298,24 +298,138 @@ SEXP capi_family_constants(void) {
   return result;
 }
 
-SEXP capi_sampler_family(SEXP ptrExpr) {
-  return Rf_ScalarInteger(dbarts_sampler_family(samplerFromExpr(ptrExpr)));
+/* the sampler's facts, no forest's among them */
+static dbarts_sampler_info infoOf(const dbarts_sampler* sampler) {
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  DBARTS_R_CHECK(dbarts_sampler_getInfo(sampler, &info));
+  return info;
 }
 
-SEXP capi_dims(SEXP ptrExpr) {
-  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  SEXP result = PROTECT(Rf_allocVector(INTSXP, 10));
-  int* dims = INTEGER(result);
-  dims[0] = (int) dbarts_sampler_numObservations(sampler);
-  dims[1] = (int) dbarts_sampler_numPredictors(sampler);
-  dims[2] = (int) dbarts_sampler_numTestObservations(sampler);
-  dims[3] = (int) dbarts_sampler_numChains(sampler);
-  dims[4] = (int) dbarts_sampler_numTrees(sampler, 0);
-  dims[5] = (int) dbarts_sampler_numSavedSamples(sampler);
-  dims[6] = dbarts_sampler_kIsSampled(sampler);
-  dims[7] = dbarts_sampler_usesDart(sampler);
-  dims[8] = (int) dbarts_sampler_numFittedValuesPerObservation(sampler);
-  dims[9] = (int) dbarts_sampler_numVariableCountForests(sampler);
+/* those an R list names, the numbers of trees in forests' */
+static SEXP infoList(const dbarts_sampler_info* info,
+                     const dbarts_forest_info* forests) {
+  const char* names[] = {
+    "numObservations", "numPredictors", "numTestObservations", "numChains",
+    "numForests", "numSavedSamples", "numFittedValuesPerObservation",
+    "numVariableCountForests", "family", "kIsSampled", "usesDart",
+    "usesVarianceForest", "usesStudentResidual", "numTrees", ""
+  };
+  const int values[] = {
+    (int) info->numObservations, (int) info->numPredictors,
+    (int) info->numTestObservations, (int) info->numChains,
+    (int) info->numForests, (int) info->numSavedSamples,
+    (int) info->numFittedValuesPerObservation,
+    (int) info->numVariableCountForests, info->family, info->kIsSampled,
+    info->usesDart, info->usesVarianceForest, info->usesStudentResidual
+  };
+  SEXP result = PROTECT(Rf_mkNamed(VECSXP, names));
+  SEXP numTrees = Rf_allocVector(INTSXP, (R_xlen_t) info->numForests);
+  SET_VECTOR_ELT(result, 13, numTrees);
+  for (size_t f = 0; f < info->numForests; ++f)
+    INTEGER(numTrees)[f] = (int) forests[f].numTrees;
+  for (int i = 0; i < 13; ++i)
+    SET_VECTOR_ELT(result, i, Rf_ScalarInteger(values[i]));
+  UNPROTECT(1);
+  return result;
+}
+
+#define CAPI_INFO_FORESTS 8
+
+/* every fact, the forests' read in the same call */
+SEXP capi_info(SEXP ptrExpr) {
+  dbarts_forest_info forests[CAPI_INFO_FORESTS];
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  memset(forests, 0, sizeof(forests));
+  info.forests = forests;
+  info.forestsLength = CAPI_INFO_FORESTS;
+  DBARTS_R_CHECK(dbarts_sampler_getInfo(samplerFromExpr(ptrExpr), &info));
+  if (info.numForests > CAPI_INFO_FORESTS)
+    Rf_error("capi_info: past this consumer's forest cap");
+  return infoList(&info, forests);
+}
+
+/* What a read wrote, byte by byte. The struct, given structSize, and an array
+ * of numSlots elements of forestStride bytes start as 0xa5 but for the caller's
+ * four fields. initializer: 0 the macro's values, 1 dbarts_sampler_info_init's,
+ * forestStride NULL leaving the stride either gave. The result is the status,
+ * the first struct byte past the caller's fields that changed and the last,
+ * counted from 0 and NA for none, and for each slot its first size_t and
+ * whether its later bytes are as they were. */
+SEXP capi_info_bytes(SEXP ptrExpr, SEXP initializerExpr, SEXP structSizeExpr,
+                     SEXP forestsLengthExpr, SEXP forestStrideExpr,
+                     SEXP numSlotsExpr) {
+  const char* names[] = { "status", "written", "numTrees", "tail.intact", "" };
+  const size_t head = offsetof(dbarts_sampler_info, numObservations);
+  const size_t numSlots = (size_t) Rf_asInteger(numSlotsExpr);
+  dbarts_sampler_info info;
+  unsigned char before[sizeof(dbarts_sampler_info)];
+  unsigned char slots[256];
+  SEXP result = PROTECT(Rf_mkNamed(VECSXP, names));
+  SEXP written = Rf_allocVector(INTSXP, 2), numTrees, intact;
+  int fromEntry = Rf_asInteger(initializerExpr) == 1;
+  size_t stride;
+
+  SET_VECTOR_ELT(result, 1, written);
+  numTrees = Rf_allocVector(REALSXP, (R_xlen_t) numSlots);
+  SET_VECTOR_ELT(result, 2, numTrees);
+  intact = Rf_allocVector(LGLSXP, (R_xlen_t) numSlots);
+  SET_VECTOR_ELT(result, 3, intact);
+
+  memset(&info, 0xa5, sizeof(info));
+  if (fromEntry) {
+    DBARTS_R_CHECK(dbarts_sampler_info_init(&info, sizeof(info)));
+  } else {
+    dbarts_sampler_info initial = DBARTS_SAMPLER_INFO_INIT;
+    info = initial;
+  }
+  memset((unsigned char*) &info + head, 0xa5, sizeof(info) - head);
+  if (!Rf_isNull(structSizeExpr))
+    info.structSize = (size_t) Rf_asInteger(structSizeExpr);
+  if (!Rf_isNull(forestStrideExpr))
+    info.forestStride = (size_t) Rf_asInteger(forestStrideExpr);
+  info.forestsLength = (size_t) Rf_asInteger(forestsLengthExpr);
+  stride = info.forestStride > 0 ? info.forestStride : sizeof(size_t);
+  if (numSlots * stride + sizeof(size_t) > sizeof(slots))
+    Rf_error("capi_info_bytes: past this consumer's byte cap");
+  memset(slots, 0xa5, sizeof(slots));
+  info.forests = numSlots > 0 ? (dbarts_forest_info*) slots : NULL;
+  memcpy(before, &info, sizeof(info));
+
+  SET_VECTOR_ELT(result, 0,
+                 Rf_ScalarInteger((int) dbarts_sampler_getInfo(
+                   samplerFromExpr(ptrExpr), &info)));
+  if (memcmp(before, &info, head) != 0)
+    Rf_error("capi_info_bytes: a caller's field was written");
+  INTEGER(written)[0] = INTEGER(written)[1] = NA_INTEGER;
+  for (size_t b = head; b < sizeof(info); ++b) {
+    if (((unsigned char*) &info)[b] == before[b]) continue;
+    if (INTEGER(written)[0] == NA_INTEGER) INTEGER(written)[0] = (int) b;
+    INTEGER(written)[1] = (int) b;
+  }
+  for (size_t f = 0; f < numSlots; ++f) {
+    size_t trees;
+    memcpy(&trees, slots + f * stride, sizeof(trees));
+    REAL(numTrees)[f] = trees > 100000 ? NA_REAL : (double) trees;
+    LOGICAL(intact)[f] = TRUE;
+    for (size_t b = f * stride + sizeof(size_t); b < (f + 1) * stride; ++b)
+      if (slots[b] != 0xa5) LOGICAL(intact)[f] = FALSE;
+  }
+  for (size_t b = numSlots * stride; b < sizeof(slots); ++b)
+    if (slots[b] != 0xa5) Rf_error("capi_info_bytes: written past the array");
+  UNPROTECT(1);
+  return result;
+}
+
+/* the sizes a caller states, for the arms that shrink and grow them */
+SEXP capi_info_sizes(void) {
+  const char* names[] = { "info", "forest", "last.end", "usesDart.end", "" };
+  const size_t sizes[] = {
+    sizeof(dbarts_sampler_info), sizeof(dbarts_forest_info),
+    offsetof(dbarts_sampler_info, usesStudentResidual) + sizeof(int),
+    offsetof(dbarts_sampler_info, usesDart) + sizeof(int)
+  };
+  SEXP result = PROTECT(Rf_mkNamed(INTSXP, names));
+  for (int i = 0; i < 4; ++i) INTEGER(result)[i] = (int) sizes[i];
   UNPROTECT(1);
   return result;
 }
@@ -335,10 +449,11 @@ SEXP capi_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   int keepTrain = Rf_asLogical(keepTrainExpr) == TRUE;
   int keepTest = Rf_asLogical(keepTestExpr) == TRUE;
 
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t p = dbarts_sampler_numPredictors(sampler);
-  size_t nTest = dbarts_sampler_numTestObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t p = info.numPredictors;
+  size_t nTest = info.numTestObservations;
+  size_t chains = info.numChains;
 
   SEXP sigmaExpr = PROTECT(
     Rf_allocVector(REALSXP, (R_xlen_t) (numSamples * chains)));
@@ -497,10 +612,11 @@ SEXP capi_run_canaried(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   size_t F = (size_t) Rf_asInteger(fExpr);
   size_t V = (size_t) Rf_asInteger(vExpr);
   size_t tail = (size_t) Rf_asInteger(tailFactorExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t p = dbarts_sampler_numPredictors(sampler);
-  size_t nTest = dbarts_sampler_numTestObservations(sampler);
-  size_t C = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t p = info.numPredictors;
+  size_t nTest = info.numTestObservations;
+  size_t C = info.numChains;
   const char* names[] = { "sigma", "train", "test", "varcount", "k",
                           "varprobs", "logLikelihood", "shape",
                           "residualDf", "" };
@@ -546,7 +662,7 @@ SEXP capi_predict_canaried(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
   dbarts_predictor_source source = denseSource(xTestExpr);
   size_t F = (size_t) Rf_asInteger(fExpr);
   size_t tail = (size_t) Rf_asInteger(tailFactorExpr);
-  size_t saved = dbarts_sampler_numSavedSamples(sampler);
+  size_t saved = infoOf(sampler).numSavedSamples;
   size_t numSamples = saved > 0 ? saved : 1;
   const char* names[] = { "status", "out", "" };
   capi_canaried out;
@@ -555,7 +671,7 @@ SEXP capi_predict_canaried(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
 
   owner = PROTECT(capi_canaryFill(&out,
                                   source.numRows * F * numSamples *
-                                    dbarts_sampler_numChains(sampler),
+                                    infoOf(sampler).numChains,
                                   tail, sizeof(double)));
   status = settled(
     dbarts_sampler_predict(sampler, &source,
@@ -590,8 +706,9 @@ SEXP capi_run_guard(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
 
   double* sigma = (double*) R_alloc(numSamples * chains, sizeof(double));
   double* train = (double*) R_alloc(n * numSamples * chains, sizeof(double));
@@ -623,8 +740,9 @@ SEXP capi_run_zero_structsize(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesE
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
 
   double* sigma = (double*) R_alloc(numSamples * chains, sizeof(double));
   double* train = (double*) R_alloc(n * numSamples * chains, sizeof(double));
@@ -644,8 +762,9 @@ SEXP capi_run_loglik(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
 
   SEXP sigmaExpr = PROTECT(
     Rf_allocVector(REALSXP, (R_xlen_t) (numSamples * chains)));
@@ -708,17 +827,12 @@ SEXP capi_print_trees(SEXP ptrExpr, SEXP useLiveTreesExpr, SEXP forestExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   int useLiveTrees = Rf_asLogical(useLiveTreesExpr) == TRUE;
   size_t numSamples =
-    !useLiveTrees && dbarts_sampler_numSavedSamples(sampler) > 0 ? 1 : 0;
+    !useLiveTrees && infoOf(sampler).numSavedSamples > 0 ? 1 : 0;
   DBARTS_R_CHECK(
     dbarts_sampler_printTrees(sampler, (size_t) Rf_asInteger(forestExpr),
                               &chainIndex, 1, &sampleIndex, numSamples,
                               &treeIndex, 1, useLiveTrees));
   return R_NilValue;
-}
-
-SEXP capi_num_trees(SEXP ptrExpr, SEXP forestExpr) {
-  return Rf_ScalarInteger((int) dbarts_sampler_numTrees(
-    samplerFromExpr(ptrExpr), (size_t) Rf_asInteger(forestExpr)));
 }
 
 /* printEvery gets its own entrance: the run-control setter below always hands
@@ -766,7 +880,7 @@ SEXP capi_check_sigma(SEXP ptrExpr, SEXP sigmaExpr) {
  * that the buffer was then left alone */
 SEXP capi_get_sigmas(SEXP ptrExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t numChains = dbarts_sampler_numChains(sampler);
+  size_t numChains = infoOf(sampler).numChains;
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) numChains));
   for (size_t c = 0; c < numChains; ++c) REAL(result)[c] = -1.0;
   if (settled(dbarts_sampler_getSigmas(sampler, REAL(result))) != DBARTS_OK) {
@@ -781,7 +895,7 @@ SEXP capi_get_sigmas(SEXP ptrExpr) {
 SEXP capi_get_latents(SEXP ptrExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t length =
-    dbarts_sampler_numObservations(sampler) * dbarts_sampler_numChains(sampler);
+    infoOf(sampler).numObservations * infoOf(sampler).numChains;
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   int status = settled(dbarts_sampler_getLatents(sampler, REAL(result)));
   UNPROTECT(1);
@@ -798,7 +912,7 @@ SEXP capi_run_shape(SEXP ptrExpr, SEXP numBurnInExpr,
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t length = numSamples * dbarts_sampler_numChains(sampler);
+  size_t length = numSamples * infoOf(sampler).numChains;
 
   SEXP recorded = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   for (size_t i = 0; i < length; ++i) REAL(recorded)[i] = NA_REAL;
@@ -841,7 +955,7 @@ SEXP capi_run_residual_df(SEXP ptrExpr, SEXP numBurnInExpr,
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t length = numSamples * dbarts_sampler_numChains(sampler);
+  size_t length = numSamples * infoOf(sampler).numChains;
 
   SEXP recorded = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   for (size_t i = 0; i < length; ++i) REAL(recorded)[i] = NA_REAL;
@@ -889,10 +1003,10 @@ SEXP capi_predict_source(SEXP ptrExpr, SEXP specExpr) {
   int isGiven = !Rf_isNull(specExpr);
   dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
   if (isGiven) source = sourceFromList(specExpr);
-  size_t saved = dbarts_sampler_numSavedSamples(sampler);
+  size_t saved = infoOf(sampler).numSavedSamples;
   size_t numSamples = saved > 0 ? saved : 1;
   size_t length =
-    source.numRows * numSamples * dbarts_sampler_numChains(sampler);
+    source.numRows * numSamples * infoOf(sampler).numChains;
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   int status = settled(
@@ -921,10 +1035,10 @@ SEXP capi_predict_truncated(SEXP ptrExpr, SEXP xTestExpr) {
   source.categoryCounts = (const uint32_t*) poison;
   source.referenceCodes = (const int32_t*) poison;
 
-  size_t saved = dbarts_sampler_numSavedSamples(sampler);
+  size_t saved = infoOf(sampler).numSavedSamples;
   size_t numSamples = saved > 0 ? saved : 1;
   size_t length =
-    source.numRows * numSamples * dbarts_sampler_numChains(sampler);
+    source.numRows * numSamples * infoOf(sampler).numChains;
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   int status = settled(
     dbarts_sampler_predict(sampler, &source, NULL, 0, REAL(result)));
@@ -944,10 +1058,10 @@ SEXP capi_set_tree_storage(SEXP ptrExpr, SEXP keepTreesExpr,
 SEXP capi_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   dbarts_predictor_source source = denseSource(xTestExpr);
-  size_t saved = dbarts_sampler_numSavedSamples(sampler);
+  size_t saved = infoOf(sampler).numSavedSamples;
   size_t numSamples = saved > 0 ? saved : 1;
   size_t length =
-    source.numRows * numSamples * dbarts_sampler_numChains(sampler);
+    source.numRows * numSamples * infoOf(sampler).numChains;
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   /* 0 is the header's "the sampler's own count", so every assertion that
@@ -966,10 +1080,10 @@ SEXP capi_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr) {
 SEXP capi_predict_threads(SEXP ptrExpr, SEXP xTestExpr, SEXP nThreadsExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   dbarts_predictor_source source = denseSource(xTestExpr);
-  size_t saved = dbarts_sampler_numSavedSamples(sampler);
+  size_t saved = infoOf(sampler).numSavedSamples;
   size_t numSamples = saved > 0 ? saved : 1;
   size_t length =
-    source.numRows * numSamples * dbarts_sampler_numChains(sampler);
+    source.numRows * numSamples * infoOf(sampler).numChains;
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   int status = settled(
@@ -989,7 +1103,7 @@ SEXP capi_predict_threads(SEXP ptrExpr, SEXP xTestExpr, SEXP nThreadsExpr) {
  * copy and nothing points here. */
 SEXP capi_set_response_clobber(SEXP ptrExpr, SEXP yExpr, SEXP clobberExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
+  size_t n = infoOf(sampler).numObservations;
   double* buffer = (double*) R_alloc(n, sizeof(double));
   int status;
   memcpy(buffer, REAL(yExpr), n * sizeof(double));
@@ -1001,7 +1115,7 @@ SEXP capi_set_response_clobber(SEXP ptrExpr, SEXP yExpr, SEXP clobberExpr) {
 /* the offset twin, on the same contract */
 SEXP capi_set_offset_clobber(SEXP ptrExpr, SEXP offsetExpr, SEXP clobberExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
+  size_t n = infoOf(sampler).numObservations;
   double* buffer = (double*) R_alloc(n, sizeof(double));
   int status;
   memcpy(buffer, REAL(offsetExpr), n * sizeof(double));
@@ -1218,7 +1332,7 @@ SEXP capi_run_raising(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  size_t chains = infoOf(sampler).numChains;
   double* sigma =
     (double*) R_alloc(numSamples * chains, sizeof(double));
 
@@ -1475,12 +1589,13 @@ SEXP capi_run_every(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
   size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t p = dbarts_sampler_numPredictors(sampler);
-  size_t nTest = dbarts_sampler_numTestObservations(sampler);
-  size_t draws = numSamples * dbarts_sampler_numChains(sampler);
-  size_t fitted = dbarts_sampler_numFittedValuesPerObservation(sampler);
-  size_t forests = dbarts_sampler_numVariableCountForests(sampler), i;
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t p = info.numPredictors;
+  size_t nTest = info.numTestObservations;
+  size_t draws = numSamples * info.numChains;
+  size_t fitted = info.numFittedValuesPerObservation;
+  size_t forests = info.numVariableCountForests, i;
   dbarts_results results = DBARTS_RESULTS_INIT;
   SEXP result, varcountExpr;
   uint32_t* varcount;
@@ -1594,8 +1709,9 @@ static void capi_gibbsFree(void) {
 SEXP capi_gibbs_reset(SEXP ptrExpr, SEXP setsSigmaExpr, SEXP stopChainExpr,
                       SEXP stopSweepExpr, SEXP stopStatusExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
   capi_gibbsFree();
   capi_gibbsCtx.n = n;
   capi_gibbsCtx.numChains = chains;
@@ -1714,6 +1830,9 @@ typedef struct {
 } capi_inRun;
 
 static capi_inRun capi_inRunCtx;
+/* the facts read there */
+static dbarts_sampler_info capi_inRunInfo;
+static dbarts_forest_info capi_inRunForests[CAPI_INFO_FORESTS];
 
 static dbarts_status capi_callEntry(dbarts_sampler* s, int entry) {
   static const double zeros[CAPI_IN_RUN_ROWS] = { 0.0 };
@@ -1736,7 +1855,8 @@ static dbarts_status capi_callEntry(dbarts_sampler* s, int entry) {
   case 12: return dbarts_sampler_setNumThreads(s, 7);
   case 13: return dbarts_sampler_setVerbose(s, 1, 0);
   case 14: return dbarts_sampler_getSigmas(s, NULL);
-  default: return DBARTS_OK;
+  /* past the names, the one that answers */
+  default: return dbarts_sampler_getInfo(s, &capi_inRunInfo);
   }
 }
 
@@ -1785,13 +1905,20 @@ SEXP capi_entry_names(void) {
 SEXP capi_set_in_run(SEXP ptrExpr, SEXP entryExpr, SEXP whichExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   int which = Rf_asInteger(whichExpr);
-  if (dbarts_sampler_numObservations(sampler) > CAPI_IN_RUN_ROWS)
+  if (infoOf(sampler).numObservations > CAPI_IN_RUN_ROWS)
     Rf_error("capi_set_in_run: past this consumer's row cap");
   capi_inRunCtx.sampler = sampler;
-  capi_inRunCtx.lastChain = dbarts_sampler_numChains(sampler) - 1;
+  capi_inRunCtx.lastChain = infoOf(sampler).numChains - 1;
   capi_inRunCtx.entry = Rf_asInteger(entryExpr);
   capi_inRunCtx.called = 0;
   capi_inRunCtx.answer = DBARTS_OK;
+  {
+    dbarts_sampler_info unread = DBARTS_SAMPLER_INFO_INIT;
+    capi_inRunInfo = unread;
+    memset(capi_inRunForests, 0, sizeof(capi_inRunForests));
+    capi_inRunInfo.forests = capi_inRunForests;
+    capi_inRunInfo.forestsLength = CAPI_INFO_FORESTS;
+  }
   DBARTS_R_CHECK(
     dbarts_sampler_setSweepHook(sampler, which == 1 ? &capi_inRunSweep : NULL,
                                 &capi_inRunCtx));
@@ -1813,6 +1940,11 @@ SEXP capi_in_run_context(void) {
 SEXP capi_in_run_answer(void) {
   return Rf_ScalarInteger(
     capi_inRunCtx.called ? (int) capi_inRunCtx.answer : NA_INTEGER);
+}
+
+/* the facts the armed call read, all zero where it was another entry's */
+SEXP capi_in_run_info(void) {
+  return infoList(&capi_inRunInfo, capi_inRunForests);
 }
 
 /* Each refusal a view answers, on chain 0's first sweep: a non-finite offset,
@@ -1840,9 +1972,10 @@ SEXP capi_view_probe(SEXP ptrExpr, SEXP numSweepsExpr) {
   const char* names[] = { "status", "train", "" };
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numSweeps = (size_t) Rf_asInteger(numSweepsExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
-  size_t fitted = dbarts_sampler_numFittedValuesPerObservation(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
+  size_t fitted = info.numFittedValuesPerObservation;
   double* offsets = (double*) R_alloc(2 * n, sizeof(double));
   dbarts_results results = DBARTS_RESULTS_INIT;
   SEXP result = PROTECT(Rf_mkNamed(VECSXP, names));
@@ -1940,9 +2073,10 @@ static int capi_idleSweep(void* context, dbarts_chain_view* view,
 SEXP capi_idle_hook_run(SEXP ptrExpr, SEXP numSweepsExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numSweeps = (size_t) Rf_asInteger(numSweepsExpr);
-  size_t n = dbarts_sampler_numObservations(sampler);
-  size_t chains = dbarts_sampler_numChains(sampler);
-  size_t fitted = dbarts_sampler_numFittedValuesPerObservation(sampler);
+  dbarts_sampler_info info = infoOf(sampler);
+  size_t n = info.numObservations;
+  size_t chains = info.numChains;
+  size_t fitted = info.numFittedValuesPerObservation;
   dbarts_results results = DBARTS_RESULTS_INIT;
   SEXP train = PROTECT(
     Rf_allocVector(REALSXP, (R_xlen_t) (n * fitted * numSweeps * chains)));

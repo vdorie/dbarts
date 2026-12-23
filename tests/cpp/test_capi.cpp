@@ -804,9 +804,82 @@ void testSpecInit() {
         "capi spec init: a size below the first release's writes nothing");
 }
 
+/// Every member of two infos but the caller's four, which the binding below
+/// also holds to being all there are.
+bool sameFacts(const dbarts_sampler_info& a, const dbarts_sampler_info& b) {
+  auto facts = [](const dbarts_sampler_info& info) {
+    const auto& [structSize, forestsLength, forestStride, forests,
+                 numObservations, numPredictors, numTestObservations, numChains,
+                 numForests, numSavedSamples, numFittedValuesPerObservation,
+                 numVariableCountForests, family, kIsSampled, usesDart,
+                 usesVarianceForest, usesStudentResidual] = info;
+    return std::vector<std::size_t>{
+      numObservations, numPredictors, numTestObservations, numChains,
+      numForests, numSavedSamples, numFittedValuesPerObservation,
+      numVariableCountForests, static_cast<std::size_t>(family),
+      static_cast<std::size_t>(kIsSampled), static_cast<std::size_t>(usesDart),
+      static_cast<std::size_t>(usesVarianceForest),
+      static_cast<std::size_t>(usesStudentResidual)};
+  };
+  return facts(a) == facts(b);
+}
+
+/// The facts each chain's hook reads, at every sweep, against those before.
+struct FactsFromHook {
+  dbarts_sampler* sampler;
+  dbarts_sampler_info before;
+  std::atomic<int> same{0};
+};
+
+int readFacts(void* context, dbarts_chain_view*, std::size_t, int) {
+  FactsFromHook& reads = *static_cast<FactsFromHook*>(context);
+  dbarts_forest_info forest = DBARTS_FOREST_INFO_INIT;
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  info.forests = &forest;
+  info.forestsLength = 1;
+  if (dbarts_sampler_getInfo(reads.sampler, &info) == DBARTS_OK &&
+      sameFacts(info, reads.before) && forest.numTrees == 5)
+    ++reads.same;
+  return 0;
+}
+
+// The facts read from every chain's hook, while chain 0 draws the k that one of
+// them is read from, are those of before the run; the run's own draws are
+// counted after it.
+void testInfoDuringRun() {
+  for (std::size_t threads = 1; threads <= 2; ++threads) {
+    SmallSpec given;
+    given.spec.kIsDrawn = 1;
+    given.spec.keepTrees = 1;
+    given.spec.numSamplesToStore = 9;
+    given.spec.numThreads = threads;
+    FactsFromHook reads;
+    check(dbarts_sampler_create(&given.spec, &reads.sampler) == DBARTS_OK &&
+            dbarts_sampler_run(reads.sampler, 0, 2, nullptr) == DBARTS_OK,
+          "capi info: a sampler that has drawn");
+    reads.before = DBARTS_SAMPLER_INFO_INIT;
+    dbarts_sampler_getInfo(reads.sampler, &reads.before);
+    check(reads.before.numSavedSamples == 2 && reads.before.kIsSampled == 1 &&
+            reads.before.numObservations == SmallSpec::n &&
+            reads.before.family == DBARTS_FAMILY_GAUSSIAN,
+          "capi info: the facts as they stand");
+    dbarts_sampler_setSweepHook(reads.sampler, &readFacts, &reads);
+    check(dbarts_sampler_run(reads.sampler, 10, 3, nullptr) == DBARTS_OK &&
+            reads.same == 26,
+          "capi info: a hook reads the facts of before the run");
+    dbarts_sampler_info after = DBARTS_SAMPLER_INFO_INIT;
+    dbarts_sampler_getInfo(reads.sampler, &after);
+    reads.before.numSavedSamples = 5;
+    check(sameFacts(after, reads.before),
+          "capi info: the run's draws are counted after it");
+    dbarts_sampler_destroy(reads.sampler);
+  }
+}
+
 }  // namespace
 
 void runCapiTests() {
+  testInfoDuringRun();
   testCreate();
   testSpecInit();
   testAdapterCopiesEveryField();
@@ -822,5 +895,6 @@ void runCapiTests() {
   printf("ok: flat C API sweep hook registration and chain view\n");
   printf("ok: flat C API statuses, messages and endings of a run\n");
   printf("ok: flat C API creation, its initializer and destroy\n");
+  printf("ok: flat C API facts, during a run and after\n");
   printf("ok: flat C API entries refused during the sampler's own run\n");
 }

@@ -4798,7 +4798,7 @@ SEXP bartcore_setActiveRows(SEXP ptrExpr, SEXP activeExpr,
                               updateStandardization, tooFewUnits);
 }
 
-// The sampler's forest count, the R twin of dbarts_sampler_numForests. The R5
+// The sampler's forest count, as dbarts_sampler_info::numForests. The R5
 // readers stack their per-forest reads at forest = NULL and need the bound; a
 // capability probe cannot supply it, since a plain single-forest sampler
 // answers no to every one of them.
@@ -5386,7 +5386,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     GetRNGstate();
     captureExceptions(error, [&]() {
       canceled =
-        sampler.run(numBurnIn, 0, empty, bartcore_host::userInterrupted);
+        holder.run(numBurnIn, 0, empty, bartcore_host::userInterrupted);
     });
     PutRNGstate();
     if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
@@ -5606,10 +5606,10 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   captureExceptions(error, [&]() {
     // the compiled fit callback's contract admits no R call, its raise
     // included, so its calls go unprotected
-    canceled = sampler.run(numBurnIn, numSamples, results,
-                           bartcore_host::userInterrupted,
-                           bartcore::SweepHook(),
-                           drawHook.prepareRun(numChains, false), &stop);
+    canceled = holder.run(numBurnIn, numSamples, results,
+                          bartcore_host::userInterrupted,
+                          bartcore::SweepHook(),
+                          drawHook.prepareRun(numChains, false), &stop);
   });
   if (!error.failed() && !canceled) {
     int* varcountOut = INTEGER(varcountExpr);
@@ -5800,10 +5800,10 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
   bartcore::CallbackStop stop;
   bartcore_bridge::CapturedError error;
   captureExceptions(error, [&]() {
-    canceled = sampler.run(numBurnIn, numSamples, results,
-                           bartcore_host::userInterrupted,
-                           bartcore::SweepHook{&callSweepClosure, &closure},
-                           bartcore::DrawHook(), &stop);
+    canceled = holder.run(numBurnIn, numSamples, results,
+                          bartcore_host::userInterrupted,
+                          bartcore::SweepHook{&callSweepClosure, &closure},
+                          bartcore::DrawHook(), &stop);
   });
   // the closure's own error before what else the run refused
   if (closure.errored) Rf_error("error evaluating the sweep callback");

@@ -119,11 +119,12 @@ expect_false(identical(hashes$text, "0x68dd56c5fa1d1b78"))
 # the token before the chain view's shared level move: an operation appended
 # to the view moves both its operations' text and its layout
 expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
-# the token before every entry returned a status and C could create a sampler
+# the token before every entry returned a status, C could create a sampler and
+# one struct held a sampler's facts
 expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x06d080a9d8fc4ef0")
+expect_identical(hashes$text, "0xf404e061e14933f0")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -175,15 +176,20 @@ expect_identical(
 # what the header says of messages, which package authors read
 headerText <- readLines(file.path(includeDir, "dbarts", "dbarts.h"))
 headerText <- paste(
-  sub("^/// ?", "", grep("^///", headerText, value = TRUE)),
+  sub("^ *///<? ?", "", grep("^ *///", headerText, value = TRUE)),
   collapse = " "
 )
-expect_true(grepl(
+for (sentence in c(
   "Run-end messages count chains and sweeps from 1; indices count from 0.",
-  headerText,
-  fixed = TRUE
-))
-rm(statusWords, headerText)
+  paste(
+    "During a run, numSavedSamples counts the draws stored before the run;",
+    "the run's draws are counted once it returns."
+  )
+)) {
+  found <- gregexpr(sentence, headerText, fixed = TRUE)[[1L]]
+  expect_true(length(found) == 1L && found > 0L, info = sentence)
+}
+rm(statusWords, headerText, sentence, found)
 
 set.seed(0)
 n <- 150L
@@ -208,9 +214,25 @@ spec <- dbarts(x, y, test = x.test, control = control, n.trees = 25L)
 
 # queries and a run into caller-owned buffers
 ptr1 <- spec$getPointer()
-dims <- CALL("capi_dims", ptr1)
-expect_equal(dims, c(n, p, 20L, 1L, 25L, 0L, 0L, 0L, 1L, 1L))
-expect_equal(CALL("capi_sampler_family", ptr1), familyConstants[["gaussian"]])
+expect_equal(
+  CALL("capi_info", ptr1),
+  list(
+    numObservations = n,
+    numPredictors = p,
+    numTestObservations = 20L,
+    numChains = 1L,
+    numForests = 1L,
+    numSavedSamples = 0L,
+    numFittedValuesPerObservation = 1L,
+    numVariableCountForests = 1L,
+    family = familyConstants[["gaussian"]],
+    kIsSampled = 0L,
+    usesDart = 0L,
+    usesVarianceForest = 0L,
+    usesStudentResidual = 0L,
+    numTrees = 25L
+  )
+)
 
 CALL("capi_sample_trees_from_prior", ptr1)
 r1 <- CALL("capi_run", ptr1, 5L, nSamples, TRUE, TRUE)
@@ -973,7 +995,7 @@ latents <- CALL("capi_get_latents", ptrBinary)
 expect_equal(length(latents), n)
 expect_true(all(latents[yBinary == 1] > 0))
 expect_equal(
-  CALL("capi_sampler_family", ptrBinary),
+  CALL("capi_info", ptrBinary)$family,
   familyConstants[["probit"]]
 )
 expect_true(all(latents[yBinary == 0] <= 0))
@@ -1044,7 +1066,7 @@ expect_true(all(disp$recorded > 0))
 # a caller whose structSize predates the field is never written past, on the
 # one family that HAS a shape to write
 expect_true(disp$guarded)
-expect_equal(CALL("capi_sampler_family", ptrCount), familyConstants[["nbinom"]])
+expect_equal(CALL("capi_info", ptrCount)$family, familyConstants[["nbinom"]])
 
 rm(ptrCount, specCount, capRefusal)
 invisible(gc(FALSE))
@@ -1071,7 +1093,7 @@ for (name in names(familyResponses)) {
     n.trees = 5L
   )
   expect_equal(
-    CALL("capi_sampler_family", named$getPointer()),
+    CALL("capi_info", named$getPointer())$family,
     familyConstants[[name]],
     info = name
   )
@@ -1082,7 +1104,7 @@ rm(familyResponses, name, named, thirds)
 # predict-after-reload uses
 CALL("capi_set_tree_storage", ptr1, TRUE, nSamples)
 r4 <- CALL("capi_run", ptr1, 0L, nSamples, FALSE, TRUE)
-expect_equal(CALL("capi_dims", ptr1)[6L], as.integer(nSamples))
+expect_equal(CALL("capi_info", ptr1)$numSavedSamples, as.integer(nSamples))
 
 pred1 <- CALL("capi_predict", ptr1, x.test, NULL)
 expect_equal(length(pred1), 20L * nSamples)
@@ -1567,8 +1589,7 @@ expect_identical(
 # behavior, and an index past the last forest is refused rather than read (the
 # engine's printers index their forest unchecked, so the entry's check is the
 # only guard)
-expect_equal(CALL("capi_num_trees", ptrSrc, 0L), 20L)
-expect_equal(CALL("capi_num_trees", ptrSrc, 1L), 0L)
+expect_equal(CALL("capi_info", ptrSrc)$numTrees, 20L)
 expect_error(
   CALL("capi_print_trees", ptrSrc, FALSE, 1L),
   "dbarts_sampler_printTrees: forest index 1 is out of range; the sampler has 1"
@@ -1618,7 +1639,7 @@ dfG <- CALL("capi_run_residual_df", ptr1, 2L, 3L)
 expect_true(all(is.na(dfG$recorded)))
 # a Student-t residual sampler's family IS gaussian: family = student()
 # selects the error distribution, not a family of its own
-expect_equal(CALL("capi_sampler_family", ptrT), familyConstants[["gaussian"]])
+expect_equal(CALL("capi_info", ptrT)$family, familyConstants[["gaussian"]])
 rm(specT, ptrT, dfT, dfG)
 invisible(gc(FALSE))
 
@@ -1707,7 +1728,7 @@ expect_false(identical(handleBefore, handleAfter))
 rRestored <- CALL("capi_run", handleAfter, 0L, 2L, TRUE, FALSE)
 expect_equal(length(rRestored$train), n * 2L)
 expect_true(all(is.finite(rRestored$train)))
-expect_equal(CALL("capi_dims", handleAfter)[1L], n)
+expect_equal(CALL("capi_info", handleAfter)$numObservations, n)
 rm(specRestore, revived, handleBefore, handleAfter, rRestored)
 invisible(gc(FALSE))
 
@@ -2167,7 +2188,7 @@ threeW <- function() {
   )
 }
 
-# the accessors, each against its R-side count: F is K, 1, 1, 1 and V is K, 1,
+# the widths the facts state, each against its R-side count: F is K, 1, 1, 1 and V is K, 1,
 # 1, 2 on multinomial, gaussian, probit and BCF
 probitW <- dbarts(
   xW,
@@ -2183,12 +2204,10 @@ for (case in list(
   list(sampler = bcfW(), F = 1L)
 )) {
   expected <- widths(case$sampler, case$F)
-  dimsW <- CALL("capi_dims", case$sampler$getPointer())
-  expect_equal(dimsW[9L], expected[1L])
-  expect_equal(dimsW[10L], expected[2L])
+  factsW <- CALL("capi_info", case$sampler$getPointer())
+  expect_equal(factsW$numFittedValuesPerObservation, expected[1L])
+  expect_equal(factsW$numVariableCountForests, expected[2L])
 }
-expect_equal(CALL("capi_dims", multinomialW()$getPointer())[9:10], c(KW, KW))
-expect_equal(CALL("capi_dims", bcfW()$getPointer())[9:10], c(1L, 2L))
 
 # the gaussian parity check comes first: a flat run and an R run of two
 # identically seeded samplers agree on every channel both carry
@@ -2264,7 +2283,7 @@ expect_true(channelOk(outB$varcount))
 flatT <- threeW()
 widthT <- widths(flatT, 1L)
 expect_equal(widthT[2L], 3L)
-expect_equal(CALL("capi_dims", flatT$getPointer())[10L], 3L)
+expect_equal(CALL("capi_info", flatT$getPointer())$numVariableCountForests, 3L)
 outT <- CALL(
   "capi_run_canaried",
   flatT$getPointer(),
@@ -2279,11 +2298,11 @@ expect_identical(outT$varcount$body, as.vector(runT$varcount))
 expect_identical(dim(runT$varcount), c(3L, 3L, 4L, 2L))
 expect_true(channelOk(outT$varcount))
 
-# the callback sees F and V equal to the accessors on every multi-forest model
+# the callback sees F and V equal to the facts' on every multi-forest model
 for (build in list(multinomialW, bcfW, threeW)) {
   sampler <- build()
   ptrW <- sampler$getPointer()
-  dimsW <- CALL("capi_dims", ptrW)
+  factsW <- CALL("capi_info", ptrW)
   CALL("capi_draw_reset", -1L)
   CALL("capi_set_draw_callback", ptrW, TRUE)
   invisible(CALL(
@@ -2291,15 +2310,325 @@ for (build in list(multinomialW, bcfW, threeW)) {
     ptrW,
     0L,
     2L,
-    dimsW[9L],
-    dimsW[10L],
+    factsW$numFittedValuesPerObservation,
+    factsW$numVariableCountForests,
     tailFactor
   ))
   CALL("capi_set_draw_callback", ptrW, FALSE)
   report <- CALL("capi_draw_report")
-  expect_equal(report$num.fitted.values.per.observation, dimsW[9L])
-  expect_equal(report$num.variable.count.forests, dimsW[10L])
+  expect_equal(
+    report$num.fitted.values.per.observation,
+    factsW$numFittedValuesPerObservation
+  )
+  expect_equal(
+    report$num.variable.count.forests,
+    factsW$numVariableCountForests
+  )
 }
+
+# ---- THE FACTS, each against R's view of the same sampler, on every kind that
+# answers one of them differently
+factsControl <- dbartsControl(
+  n.chains = 2L,
+  n.threads = 2L,
+  updateState = FALSE,
+  seed = 21L
+)
+treatedW <- function(...) {
+  dbarts(
+    xW,
+    yW,
+    forests = list(
+      forest(n.trees = 12L),
+      forest(basis = ~ factor(zW), n.trees = 5L)
+    ),
+    control = factsControl,
+    ...
+  )
+}
+varianceW <- function(...) {
+  dbarts(
+    xW,
+    ...,
+    variance = varianceForest(n.trees = 4L),
+    control = factsControl,
+    n.trees = 10L
+  )
+}
+expectedFacts <- function(...) {
+  facts <- list(
+    numObservations = nW,
+    numPredictors = 3L,
+    numTestObservations = 0L,
+    numChains = 2L,
+    numForests = 1L,
+    numSavedSamples = 0L,
+    numFittedValuesPerObservation = 1L,
+    numVariableCountForests = 1L,
+    family = familyConstants[["gaussian"]],
+    kIsSampled = 0L,
+    usesDart = 0L,
+    usesVarianceForest = 0L,
+    usesStudentResidual = 0L,
+    numTrees = 10L
+  )
+  utils::modifyList(facts, list(...))
+}
+heldFacts <- list(
+  dart = list(
+    dbarts(
+      xW,
+      yW,
+      split.probs = dart(),
+      control = factsControl,
+      n.trees = 10L
+    ),
+    expectedFacts(usesDart = 1L)
+  ),
+  probit = list(
+    dbarts(
+      xW,
+      as.numeric(yW > 1),
+      test = xTestW,
+      control = factsControl,
+      n.trees = 10L
+    ),
+    expectedFacts(
+      numTestObservations = 6L,
+      family = familyConstants[["probit"]],
+      kIsSampled = 1L
+    )
+  ),
+  student = list(
+    dbarts(
+      xW,
+      yW,
+      family = student(),
+      control = factsControl,
+      n.trees = 10L
+    ),
+    expectedFacts(usesStudentResidual = 1L)
+  ),
+  treated = list(
+    treatedW(),
+    expectedFacts(
+      numForests = 2L,
+      numVariableCountForests = 2L,
+      numTrees = c(12L, 5L)
+    )
+  ),
+  multinomial = list(
+    dbarts(
+      dbartsData(xW, counts = countsW),
+      family = "multinomial",
+      control = factsControl,
+      n.trees = 10L
+    ),
+    expectedFacts(
+      numForests = KW,
+      numFittedValuesPerObservation = KW,
+      numVariableCountForests = KW,
+      family = familyConstants[["multinomial"]],
+      numTrees = rep(10L, KW)
+    )
+  ),
+  variance = list(varianceW(yW), expectedFacts(usesVarianceForest = 1L)),
+  variance.aft = list(
+    varianceW(
+      structure(
+        cbind(time = exp(yW), status = rep(1:0, c(nW - 4L, 4L))),
+        class = "Surv",
+        type = "right"
+      ),
+      family = "aft"
+    ),
+    expectedFacts(
+      family = familyConstants[["aft"]],
+      usesVarianceForest = 1L
+    )
+  )
+)
+for (name in names(heldFacts)) {
+  sampler <- heldFacts[[name]][[1L]]
+  facts <- CALL("capi_info", sampler$getPointer())
+  expect_equal(facts, heldFacts[[name]][[2L]], info = name)
+  # what the two flags predict: whether a run writes a residual df, and whether
+  # there is a sigma to read
+  if (facts$numForests == 1L) {
+    written <- CALL("capi_run_residual_df", sampler$getPointer(), 0L, 2L)
+    expect_identical(
+      !anyNA(written$recorded),
+      facts$usesStudentResidual == 1L,
+      info = name
+    )
+  }
+  expect_identical(
+    is.null(CALL("capi_get_sigmas", sampler$getPointer())),
+    facts$usesVarianceForest == 1L,
+    info = name
+  )
+}
+sampler <- heldFacts$variance[[1L]]
+sampler$setVarianceForest(power = 3)
+expect_equal(CALL("capi_info", sampler$getPointer())$usesVarianceForest, 1L)
+copied <- sampler$copy()
+expect_equal(CALL("capi_info", copied$getPointer())$usesVarianceForest, 1L)
+
+# a read is as things stand at the call: the draws stored by a run, a store
+# emptied, and R's change of the test rows and of the data
+sampler <- gaussianW()
+savedOf <- function() CALL("capi_info", sampler$getPointer())$numSavedSamples
+expect_equal(savedOf(), 0L)
+invisible(CALL("capi_run", sampler$getPointer(), 0L, 3L, FALSE, FALSE))
+expect_equal(savedOf(), 3L)
+invisible(CALL("capi_run", sampler$getPointer(), 0L, 3L, FALSE, FALSE))
+expect_equal(savedOf(), 4L)
+CALL("capi_set_tree_storage", sampler$getPointer(), TRUE, 9L)
+expect_equal(savedOf(), 0L)
+sampler$setTestPredictor(xTestW[1:2, ])
+expect_equal(CALL("capi_info", sampler$getPointer())$numTestObservations, 2L)
+sampler$setData(dbartsData(xW[1:30, ], yW[1:30]))
+expect_equal(CALL("capi_info", sampler$getPointer())$numObservations, 30L)
+
+# what a read writes, by the byte: nothing a caller sets, nothing past the sizes
+# it states, and each forest at its own stride
+sizes <- CALL("capi_info_sizes")
+ptrTreated <- treatedW()$getPointer()
+infoBytes <- function(
+  length,
+  slots,
+  stride = NULL,
+  structSize = NULL,
+  init = 0L
+) {
+  CALL(
+    "capi_info_bytes",
+    ptrTreated,
+    init,
+    structSize,
+    as.integer(length),
+    stride,
+    as.integer(slots)
+  )
+}
+headSize <- 4L * sizes[["forest"]]
+everyField <- c(headSize, sizes[["last.end"]] - 1L)
+# a short array, a long one, none, and one of no length whose stride is unread
+bytes <- infoBytes(1L, 2L)
+expect_identical(bytes$status, 0L)
+expect_identical(bytes$written, everyField)
+expect_identical(bytes$numTrees, c(12, NA))
+bytes <- infoBytes(4L, 4L)
+expect_identical(bytes$numTrees, c(12, 5, NA, NA))
+bytes <- infoBytes(4L, 0L)
+expect_identical(bytes$status, 0L)
+expect_identical(bytes$written, everyField)
+bytes <- infoBytes(0L, 2L, 0L)
+expect_identical(bytes$status, 0L)
+expect_identical(bytes$written, everyField)
+expect_identical(bytes$numTrees, c(NA_real_, NA_real_))
+# elements larger than the library's, at a stride that aligns none past the first
+bytes <- infoBytes(4L, 3L, sizes[["forest"]] + 13L)
+expect_identical(bytes$numTrees, c(12, 5, NA))
+expect_true(all(bytes$tail.intact))
+# a struct that ends before the last fields leaves them, and one too small to be
+# read, like an element too small, leaves everything
+bytes <- infoBytes(2L, 2L, structSize = sizes[["last.end"]])
+expect_identical(bytes$written, everyField)
+refusedBytes <- function(message, ...) {
+  bytes <- infoBytes(2L, 2L, ...)
+  expect_identical(bytes$status, -2L, info = message)
+  expect_identical(bytes$written, c(NA_integer_, NA_integer_), info = message)
+  expect_identical(bytes$numTrees, c(NA_real_, NA_real_), info = message)
+  expect_identical(
+    CALL("capi_last_message"),
+    paste0("dbarts_sampler_getInfo: ", message)
+  )
+}
+refusedBytes(
+  paste0(
+    "info.structSize is 0 - set it to sizeof(dbarts_sampler_info) (e.g. ",
+    "dbarts_sampler_info s = DBARTS_SAMPLER_INFO_INIT, or ",
+    "dbarts_sampler_info_init(&s, sizeof s))"
+  ),
+  structSize = 0L
+)
+refusedBytes(
+  paste(
+    "structSize",
+    sizes[["last.end"]] - 1L,
+    "is smaller than any dbarts_sampler_info"
+  ),
+  structSize = sizes[["last.end"]] - 1L
+)
+strideMessage <-
+  "info.forestStride is 0 - set it to sizeof(dbarts_forest_info)"
+refusedBytes(strideMessage, stride = 0L)
+refusedBytes(
+  "info.forestStride 4 is smaller than any dbarts_forest_info",
+  stride = 4L
+)
+# the entry's initializer leaves the stride for its caller to set
+refusedBytes(strideMessage, init = 1L)
+bytes <- infoBytes(2L, 2L, sizes[["forest"]], init = 1L)
+expect_identical(bytes$numTrees, c(12, 5))
+
+# the one entry that answers during a run, from either callback, inline and on
+# two threads, with k drawn: what it says there is what it said before the run
+getInfoEntry <- length(CALL("capi_entry_names")$in.run)
+for (threads in 1:2) {
+  for (which in 1:2) {
+    info <- paste("callback", which, "threads", threads)
+    sampler <- dbarts(
+      xW,
+      yW,
+      leaf.prior = normal(k = chi(1.5, 2)),
+      control = dbartsControl(
+        n.chains = 2L,
+        n.threads = threads,
+        n.samples = 5L,
+        keepTrees = TRUE,
+        updateState = FALSE,
+        seed = 3L
+      ),
+      n.trees = 10L
+    )
+    ptr <- sampler$getPointer()
+    invisible(CALL("capi_run", ptr, 0L, 2L, FALSE, FALSE))
+    before <- CALL("capi_info", ptr)
+    expect_equal(c(before$numSavedSamples, before$kIsSampled), 2:1)
+    CALL("capi_set_in_run", ptr, getInfoEntry, which)
+    invisible(CALL("capi_run", ptr, 0L, 3L, FALSE, FALSE))
+    expect_identical(CALL("capi_in_run_answer"), 0L, info = info)
+    expect_identical(CALL("capi_in_run_info"), before, info = info)
+    before$numSavedSamples <- 5L
+    expect_identical(CALL("capi_info", ptr), before, info = info)
+  }
+}
+# and from a closure during the R object's own run
+ptr <- dbarts(
+  xW,
+  yW,
+  control = dbartsControl(n.chains = 1L, updateState = FALSE, seed = 3L),
+  n.trees = 10L
+)$getPointer()
+before <- CALL("capi_info", ptr)
+inside <- NULL
+invisible(.Call(
+  dbarts:::C_dbarts_bartcore_runWithCallback,
+  ptr,
+  0L,
+  2L,
+  list(),
+  function(i) {
+    inside <<- CALL("capi_info", ptr)
+    NULL
+  },
+  environment()
+))
+expect_identical(inside, before)
+rm(heldFacts, sampler, copied, ptr, ptrTreated, bytes, before, inside)
+invisible(gc(FALSE))
 
 # predict, against $predict on the same sampler, with and without tree storage
 for (keepTrees in c(TRUE, FALSE)) {
@@ -2767,7 +3096,10 @@ kDrawn <- function() {
   )
 }
 expectKDrawn <- function(sampler, drawn, info) {
-  expect_equal(CALL("capi_dims", sampler$getPointer())[7L], as.integer(drawn))
+  expect_equal(
+    CALL("capi_info", sampler$getPointer())$kIsSampled,
+    as.integer(drawn)
+  )
   flatK <- CALL("capi_run_every", sampler$getPointer(), 0L, 4L, TRUE)$k
   if (drawn) {
     expect_true(all(is.finite(flatK) & flatK > 0), info = info)
@@ -3132,7 +3464,7 @@ expect_identical(
   sort(grep(
     paste0(
       "^dbarts_(api|statusString|lastError|",
-      "sampler_(spec_init|create|num|k|uses|family))"
+      "sampler_(spec_init|create|info_init|getInfo))"
     ),
     entryNames$all,
     invert = TRUE,
@@ -3356,11 +3688,11 @@ for (name in names(responsesMade)) {
   if (name %in% c("gaussian", "counted")) {
     described$sigmaEstimate <- twin$data@sigma
   }
-  dimsTwin <- CALL("capi_dims", twin$getPointer())
+  factsTwin <- CALL("capi_info", twin$getPointer())
   runTwin <- CALL("capi_run", twin$getPointer(), 3L, 4L, TRUE, FALSE)
   for (useEntry in c(FALSE, TRUE)) {
     made <- CALL("capi_create", described, useEntry)
-    expect_identical(CALL("capi_dims", made), dimsTwin)
+    expect_identical(CALL("capi_info", made), factsTwin)
     expect_identical(
       CALL("capi_run", made, 3L, 4L, TRUE, FALSE),
       runTwin,
@@ -3380,7 +3712,7 @@ expect_identical(
   tryCatch(CALL("capi_create", described, FALSE), error = conditionMessage),
   "dbarts_sampler_create: this build creates no multinomial sampler from C"
 )
-rm(twin, made, described, arguments, dimsTwin, runTwin)
+rm(twin, made, described, arguments, factsTwin, runTwin)
 
 # the adapters' finalizers live in the library, so they run before it goes
 rm(sampler, ptr, countingCallback, recordingCallback)

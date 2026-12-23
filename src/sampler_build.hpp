@@ -28,6 +28,12 @@ void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
                      const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller);
 
+/// The structSize of a caller's struct, by itself. Errors, as readSizedStruct
+/// does, on a null \p given and on a size of 0 or below \p firstSize.
+std::size_t readStructSize(const void* given, std::size_t firstSize,
+                           const char* name, const char* type,
+                           const char* initializer, const char* caller);
+
 /// Writes a caller's structSize-led struct afresh, for the entry \p caller that
 /// stands in for its initializer: the \p knownSize bytes at \p initial, which
 /// are that initializer's, cut or followed by zeros to \p givenSize, the

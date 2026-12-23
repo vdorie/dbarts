@@ -390,6 +390,17 @@ struct FlatSets {
   double sigma = 0.0;
 };
 
+/// What dbarts_sampler_getInfo says of a sampler, in the shipped structs: the
+/// fields a caller sets are left 0 here, and the forests' elements lie beside.
+struct SamplerFacts {
+  dbarts_sampler_info info{};
+  std::vector<dbarts_forest_info> forests{};
+
+  /// Reads them from \p sampler as it stands, on its own thread and outside
+  /// its run. Allocates only for more forests than it has held.
+  void read(const bartcore::SamplerBase& sampler);
+};
+
 } // namespace bartcore_bridge
 
 /// The bridge's per-sampler holder, and - under this exact name - the opaque
@@ -423,6 +434,24 @@ struct dbarts_sampler_t {
   bartcore_bridge::ShippedSweepHook sweepHook{};
   // The sets made through the flat C API that the R object does not show yet.
   bartcore_bridge::FlatSets flatSets{};
+
+  // What the sampler was as the run in flight began, which
+  // dbarts_sampler_getInfo answers with until it is over: the live facts read
+  // what chain 0 writes as it runs. Its storage is kept for the next run.
+  bartcore_bridge::SamplerFacts runFacts{};
+
+  /// Runs the sampler, as SamplerBase::run does with the same arguments, having
+  /// noted its facts first. Every run of a held sampler goes through here.
+  bool run(std::size_t numBurnIn, std::size_t numSamples,
+           bartcore::Results& results,
+           const std::function<bool()>& pollInterrupt,
+           const bartcore::SweepHook& onSweep = {},
+           const bartcore::DrawHook& onDraw = {},
+           bartcore::CallbackStop* callbackStop = nullptr) {
+    if (!isRunning()) runFacts.read(*sampler);
+    return sampler->run(numBurnIn, numSamples, results, pollInterrupt, onSweep,
+                        onDraw, callbackStop);
+  }
 
   /// Whether a run of this sampler is in flight, on any thread, false once the
   /// engine was released. One relaxed load.
@@ -626,7 +655,8 @@ void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
                                    const char* caller, int updateScale);
 
-/// The header's dbarts_family for \p kind, Student-t errors as STUDENT.
+/// The header's dbarts_family for \p kind, Student-t errors as STUDENT, which
+/// is what a dbarts_sampler_spec calls them.
 int familyCodeOf(bartcore::ResponseKind kind);
 
 /// Errors on a weight vector its family cannot carry: probit and ordinal on

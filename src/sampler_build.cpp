@@ -289,9 +289,9 @@ double defaultLeafScale(bartcore::ResponseKind kind) {
 
 } // namespace
 
-void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
-                     const void* given, const char* name, const char* type,
-                     const char* initializer, const char* caller) {
+size_t readStructSize(const void* given, size_t firstSize, const char* name,
+                      const char* type, const char* initializer,
+                      const char* caller) {
   if (given == nullptr)
     refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
   size_t givenSize;
@@ -305,6 +305,14 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: structSize %lu is smaller than any %s", caller,
            static_cast<unsigned long>(givenSize), type);
+  return givenSize;
+}
+
+void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
+                     const void* given, const char* name, const char* type,
+                     const char* initializer, const char* caller) {
+  const size_t givenSize =
+    readStructSize(given, firstSize, name, type, initializer, caller);
   const unsigned char* bytes = static_cast<const unsigned char*>(given);
   for (size_t i = knownSize; i < givenSize; ++i)
     if (bytes[i] != 0)
