@@ -1,11 +1,8 @@
-source(
-  system.file("common", "friedmanData.R", package = "dbarts"),
-  local = TRUE
-)
+# A fit's draws are the same at every SIMD level, by way of the dispatched
+# vector adds a fit takes: an offset's, and the probit latent update's.
 
 architectureIsArm <- R.version$arch %in% c("aarch64", "arm", "arm64")
 
-# test that basic Friedman example gets same result with various SIMD sets
 maxSIMDLevel <- .Call(dbarts:::C_dbarts_getMaxSIMDInstructionSet)
 
 if (maxSIMDLevel == 0L) {
@@ -86,12 +83,6 @@ fitAcrossLevels <- function(
   invisible(NULL)
 }
 
-# continuous response: the backfitting loop's partition kernels, which every
-# fit takes
-fitAcrossLevels(testData$x, testData$y, ntree = 50L)
-
-rm(testData)
-
 source(
   system.file("common", "multithreadData.R", package = "dbarts"),
   local = TRUE
@@ -102,13 +93,10 @@ source(
 testData$x <- testData$x[1:5001L, , drop = FALSE]
 testData$y <- testData$y[1:5001L]
 
-# test that long data gets same result with various SIMD sets
-fitAcrossLevels(testData$x, testData$y, ntree = 10L)
-
-# same data and tree count, with a genuinely nonzero per-observation offset
-# (every element positive, strictly increasing) so the trainingFits offset-add
-# pass actually calls addVectorsInPlace and its output lands in yhat.train -
-# see fitAcrossLevels' doc comment
+# continuous response with a genuinely nonzero per-observation offset (every
+# element positive, strictly increasing), so the trainingFits offset-add pass
+# actually calls addVectorsInPlace and its output lands in yhat.train - see
+# fitAcrossLevels' doc comment
 testOffset <- 0.1 + 0.01 * seq_len(nrow(testData$x))
 fitAcrossLevels(testData$x, testData$y, ntree = 10L, offset = testOffset)
 

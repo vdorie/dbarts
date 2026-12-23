@@ -8,19 +8,20 @@
 // per-code histogram into the integrated-likelihood weight of every candidate
 // cut. This is the histogram primitive of GBM stacks and XBART's GrowFromRoot.
 //
-// Data layout is faithful to bartcore's ColumnStore: codes are misc_xint_t
+// Data layout is faithful to bartcore's ColumnStore: codes are xint_t
 // (uint16), column-major with column j at codes + j*N; a leaf's members are obs
 // ids held in an index segment (Tree::Node::indices), so the scan gathers
 // col[idx[i]], z[idx[i]], w[idx[i]] - exactly the access pattern of
-// misc_partitionIndices and sumRows (src/bartcore/rowpass.hpp).
+// partitionRows (src/bartcore/rowtest.hpp) and sumRows
+// (src/bartcore/rowpass.hpp).
 //
 // Baseline: the current single-cut move cost model - one gather partition on one
-// column (misc_partitionIndices) plus the two-child suffstat recompute
+// column (partitionRows) plus the two-child suffstat recompute
 // (sumRows, which Tree::birth calls). The multiplier scan/move is the number
 // frontier item 4 needs.
 //
-// Links the in-tree misc.a (build the package first: R CMD INSTALL . leaves
-// src/misc.a), then `make grow_from_root && ./grow_from_root`.
+// Build the package first (R CMD INSTALL . writes the configured headers), then
+// `make grow_from_root && ./grow_from_root`.
 //
 // Output is CSV on stdout with leading '#' metadata/summary lines.
 
@@ -34,13 +35,12 @@
 #include <pthread.h>
 
 #include <misc/stddef.h>
-#include <misc/types.h>
-#include <misc/simd.h>
-#include <misc/partition.h>
 
 #include <bartcore/rowpass.hpp>
+#include <bartcore/rowtest.hpp>
 
 using bartcore::index_t;
+using bartcore::xint_t;
 
 #define N_POP ((size_t) 1 << 20)   // 1048576 observations in the population
 #define P_MAX 50
@@ -70,7 +70,7 @@ static uint64_t nsecNow(void) {
 }
 
 // Population buffers, sized once at the max (n = N_POP, p = P_MAX).
-static misc_xint_t* codes;             // N_POP * P_MAX, column-major
+static xint_t* codes;             // N_POP * P_MAX, column-major
 static uint32_t numCuts[P_MAX];
 static double* z;                      // working response, N_POP
 static double* w;                      // weights, N_POP
@@ -82,9 +82,9 @@ static double* streamBuf;              // bandwidth probe
 static void fillInputs(size_t cutCount) {
   for (size_t j = 0; j < P_MAX; ++j) {
     numCuts[j] = (uint32_t) cutCount;
-    misc_xint_t* col = codes + j * N_POP;
+    xint_t* col = codes + j * N_POP;
     for (size_t i = 0; i < N_POP; ++i)
-      col[i] = (misc_xint_t) (nextRand() % (cutCount + 1));
+      col[i] = (xint_t) (nextRand() % (cutCount + 1));
   }
   for (size_t i = 0; i < N_POP; ++i) {
     z[i] = nextUniform() - 0.5;
@@ -106,7 +106,7 @@ static double scanColMajor(size_t p, const double* zz, const double* ww,
                            double* bins /* 4*MAX_BINS scratch */) {
   double bestSum = 0.0;
   for (size_t j = 0; j < p; ++j) {
-    const misc_xint_t* col = codes + j * N_POP;
+    const xint_t* col = codes + j * N_POP;
     size_t B = numCuts[j] + 1;
     double* cnt = bins;
     double* sw  = bins + B;
@@ -116,7 +116,7 @@ static double scanColMajor(size_t p, const double* zz, const double* ww,
 
     for (size_t i = 0; i < nLeaf; ++i) {
       size_t obs = idx[i];
-      misc_xint_t c = col[obs];
+      xint_t c = col[obs];
       double wi = ww[obs];
       double zi = zz[obs];
       double wz = wi * zi;
@@ -153,13 +153,13 @@ static void* scanWorker(void* arg) {
   double s = 0.0;
   for (size_t j = jb->jStart; j < jb->jEnd; ++j) {
     // reuse scanColMajor's body over a single column via a 1-col call
-    const misc_xint_t* col = codes + j * N_POP;
+    const xint_t* col = codes + j * N_POP;
     size_t B = numCuts[j] + 1;
     double* cnt = bins; double* sw = bins + B; double* swz = bins + 2 * B; double* swz2 = bins + 3 * B;
     for (size_t b = 0; b < B; ++b) { cnt[b]=0; sw[b]=0; swz[b]=0; if (jb->withSq) swz2[b]=0; }
     for (size_t i = 0; i < jb->nLeaf; ++i) {
       size_t obs = jb->idx[i];
-      misc_xint_t c = col[obs];
+      xint_t c = col[obs];
       double wi = jb->ww[obs]; double zi = jb->zz[obs]; double wz = wi * zi;
       cnt[c]+=1.0; sw[c]+=wi; swz[c]+=wz; if (jb->withSq) swz2[c]+=wz*zi;
     }
@@ -193,9 +193,10 @@ static double scanThreaded(size_t p, const index_t* idx, size_t nLeaf, bool with
 // Current single-cut move: one gather partition on column jcol + two-child
 // suffstat recompute. idxScratch must hold a pristine copy of the member set on
 // entry (partition permutes it).
-static void singleCutMove(size_t jcol, misc_xint_t cut, size_t nLeaf) {
-  const misc_xint_t* col = codes + jcol * N_POP;
-  size_t numLeft = misc_partitionIndices(col, cut, idxScratch, nLeaf);
+static void singleCutMove(size_t jcol, xint_t cut, size_t nLeaf) {
+  const bartcore::AboveCut<bartcore::DenseCodes> goesRight{
+    {codes + jcol * N_POP}, cut};
+  size_t numLeft = bartcore::partitionRows(idxScratch, nLeaf, goesRight);
   const bartcore::RowWeights<bartcore::LeafSum::weightAndResponse> weights{w};
   const bartcore::RowSums left =
     bartcore::sumRows(z, idxScratch, numLeft, weights);
@@ -257,10 +258,8 @@ static void correctnessCheck(void) {
 }
 
 int main(void) {
-  misc_simd_init();
-  misc_simd_setSIMDInstructionSet(misc_simd_getMaxSIMDInstructionSet());
 
-  codes = static_cast<misc_xint_t*>(malloc(N_POP * P_MAX * sizeof(misc_xint_t)));
+  codes = static_cast<xint_t*>(malloc(N_POP * P_MAX * sizeof(xint_t)));
   z = static_cast<double*>(malloc(N_POP * sizeof(double)));
   w = static_cast<double*>(malloc(N_POP * sizeof(double)));
   idxSeq = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
@@ -276,7 +275,7 @@ int main(void) {
   double bw = streamReadBandwidth();
   printf("# machine: single-thread streaming read bandwidth = %.1f GB/s\n", bw);
   printf("# xint bytes: %zu; population N = %zu; lambda = %.1f\n",
-         sizeof(misc_xint_t), N_POP, LAMBDA);
+         sizeof(xint_t), N_POP, LAMBDA);
   printf("# columns: sq = sum-wz^2 accumulated; move_ns = partition + 2-child suffstat recompute\n");
 
   static const size_t leafSizes[] = { 1000, 10000, 100000, 1000000 };
@@ -298,7 +297,7 @@ int main(void) {
         size_t moveReps = repsFor(nLeaf, MOVE_TARGET, 8);
 
         // ---- baseline single-cut move (gather members), memcpy subtracted ----
-        misc_xint_t cut = (misc_xint_t) (cutCount / 2);
+        xint_t cut = (xint_t) (cutCount / 2);
         memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
         singleCutMove(0, cut, nLeaf);            // warmup
         uint64_t start = nsecNow();

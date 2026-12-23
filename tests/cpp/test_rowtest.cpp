@@ -154,7 +154,7 @@ void eachShare(std::type_identity<InPooledCategories<Codes>>, const Run& run) {
 /// at one of 8, which meets the ends of a block fifty times as often.
 template <typename Test>
 void testRowTest() {
-  bool sides = true, order = true, kernels = true;
+  bool sides = true, order = true;
   eachShare(std::type_identity<Test>{}, [&](const Column& column,
                                             const Test& test,
                                             const auto& sideOf) {
@@ -181,21 +181,6 @@ void testRowTest() {
                moved == expected;
       order &= partitionRows<8>(movedBy8.data(), n, test) == numLeft &&
                movedBy8 == expected;
-
-      if constexpr (std::is_same_v<Test, AboveCut<DenseCodes>>) {
-        std::vector<index_t> byKernel(rows);
-        kernels &= misc_partitionIndices(test.codes.codes, test.cut,
-                                         byKernel.data(), n) == numLeft &&
-                   byKernel == expected;
-      } else if constexpr (std::is_same_v<Test, AboveCut<RankedCodes>>) {
-        std::vector<index_t> byKernel(rows);
-        const SparseColumnData& ranked = *test.codes.column;
-        kernels &= misc_partitionIndicesSparse(
-                     ranked.bits.data(), ranked.wordRanks.data(),
-                     ranked.nzCodes.data(), ranked.zeroCode, test.cut,
-                     byKernel.data(), n) == numLeft &&
-                   byKernel == expected;
-      }
     }
   });
   char what[200];
@@ -205,9 +190,6 @@ void testRowTest() {
   std::snprintf(what, sizeof what, "%s leaves rows in the plain loop's order",
                 __PRETTY_FUNCTION__);
   check(order, what);
-  std::snprintf(what, sizeof what, "%s: the C kernel leaves the same order",
-                __PRETTY_FUNCTION__);
-  check(kernels, what);
 }
 
 template <typename... Test>

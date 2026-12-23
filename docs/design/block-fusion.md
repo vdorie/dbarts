@@ -69,7 +69,7 @@ The per-forest sweep is Chain::run ([`Chain::run`](../../src/bartcore/chain.hpp)
    the outcome fact 1.2 below argued for). This is E2's dominant "whole-tree suffstat
    recompute" and x86's #1 hotspot (32%).
 3. metropolisJumpForTree (moves.hpp): a birth partitions one leaf's members
-   (partitionChildren -> misc_partitionIndices, [`Tree::partitionChildren`](../../src/bartcore/tree.hpp)) and computes 2
+   ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp) -> [`partitionRows`](../../src/bartcore/rowtest.hpp)) and computes 2
    child suffstats; death merges incrementally (orphanChildren, [`Tree::orphanChildren`](../../src/bartcore/tree.hpp));
    change/swap snapshot the affected index segment (snapshotSubtree,
    [`Tree::snapshotSubtree`](../../src/bartcore/tree.hpp)), refresh the subtree (repartition + recompute stats,
@@ -313,7 +313,7 @@ This is the hard part. Moves mutate a block tree mid-sub-sweep and slice atoms.
 
 To split atom c by tree t_j's new cut on v:
   1. Partition c's member slice `atomMembers[c.begin..c.end)` in place by v's
-     code (two-pointer, EXACTLY misc_partitionIndices / the tree.hpp two-pointer
+     code (two-pointer, EXACTLY the order partitionRows leaves
      -- an integer-exact permutation, bitwise across ISAs; section 4.4 keeps the
      order matching the tree's own partition so member order stays canonical).
   2. Accumulate the two children's A and G by reducing w_i and g_i over each
@@ -425,7 +425,7 @@ refactor, and b>1 delivers the win the standalone reorder could not.
 data-layout.md flags one shared touchpoint: partitionChildren ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp)),
 which the data-ownership program is already reworking (u8/u16 width templating).
 3.4's atom split (section 4.2) partitions atomMembers by a column's codes -- it
-REUSES the same two-pointer/misc_partitionIndices primitive, so it inherits the
+REUSES the same two-pointer primitive, partitionRows, so it inherits the
 width-templated partition rather than forking it. 3.4 should FOLLOW the
 data-ownership partition settling (as the substrate note recommends), then call
 the settled partition on the atom buffer. No conflict: atoms add a second buffer

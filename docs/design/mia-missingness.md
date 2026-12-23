@@ -90,11 +90,11 @@ response, weights, or offset stay rejected.
   code == NA_CODE ? missingGoesRight : code > splitIndex; categorical is
   unchanged (NA is just code 63 against the mask).
 - partitionChildren: the categorical mask partition is unchanged. The
-  ordinal SIMD kernels (misc_partitionRange/misc_partitionIndices) order
-  by code <= splitIndex, which happens to send NA_CODE right; when the
-  column has NAs and the rule sends missing left, use a scalar MIA-aware
-  partition instead. Branch per node on data.hasMissing[var] - NA-free
-  columns keep the SIMD path unconditionally.
+  plain test, code > splitIndex ([`AboveCut`](../../src/bartcore/rowtest.hpp)), happens to
+  send NA_CODE right; when the column has NAs and the rule sends missing
+  left, one added to both sides takes NA_CODE to 0
+  ([`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp)). Chosen per node on
+  data.hasMissing[var]; the same loop runs both.
 - Flat replay (countFlatObservationsBelow, predict on raw doubles): NaN
   routes by the flat node's missing direction; all comparisons against
   NaN are false today, which silently sends NaN left on the x <= value

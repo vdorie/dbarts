@@ -263,9 +263,9 @@ partitioning entirely; a different library sharing only the tree structure).
 - Predictors are quantized once into per-column integer codes
   (`xint_t`, configure-selected width, default uint16); all tree-structure
   work is integer comparison. Hot loops are per-column: partitioning takes a
-  column pointer and an integer cut (src/dbarts/node.cpp, partition kernels
-  in src/misc/partition_body.c), and leaf sufficient statistics are vector
-  reductions (src/misc/moments.c).
+  column pointer and an integer cut (src/dbarts/node.cpp, and partition
+  kernels in src/misc that are gone too), and leaf sufficient statistics are
+  vector reductions (src/misc/moments.c).
 - SIMD kernels are compiled per-ISA in separate translation units and
   dispatched through function pointers set at load (src/misc/simd.c). This is
   why the core is header-*first*, not header-only: per-ISA compilation cannot

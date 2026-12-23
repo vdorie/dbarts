@@ -4170,63 +4170,6 @@ static void testLinearLeafViews() {
   printf("ok: linear leaf views\n");
 }
 
-static void testSparseKernel() {
-  const size_t n = 1000;
-  const xint_t zeroCode = 5;
-  std::vector<xint_t> denseCodes(n, zeroCode);
-  size_t numWords = (n + 63) / 64;
-  std::vector<std::uint64_t> bits(numWords, 0);
-  std::vector<std::uint32_t> wordRanks(numWords, 0);
-  std::vector<xint_t> nzCodes;
-  for (size_t i = 0; i < n; ++i) {
-    if (runif01() >= 0.1) continue;
-    xint_t code = static_cast<xint_t>(1.0 + runif01() * 249.0);
-    denseCodes[i] = code;
-    bits[i >> 6] |= std::uint64_t{1} << (i & 63u);
-    nzCodes.push_back(code);
-  }
-  std::uint32_t runningRank = 0;
-  for (size_t w = 0; w < numWords; ++w) {
-    wordRanks[w] = runningRank;
-    runningRank += static_cast<std::uint32_t>(std::popcount(bits[w]));
-  }
-
-  // a scrambled index segment, partitioned at several cuts against a dense
-  // reference
-  std::vector<index_t> segment(n);
-  for (size_t i = 0; i < n; ++i) segment[i] = i;
-  for (size_t i = n - 1; i > 0; --i) {
-    size_t k = static_cast<size_t>(runif01() * static_cast<double>(i + 1));
-    std::swap(segment[i], segment[k]);
-  }
-
-  const xint_t cuts[] = { 0, 4, 5, 100, 250 };
-  bool allMatch = true;
-  for (xint_t cut : cuts) {
-    std::vector<index_t> indices(segment);
-    size_t numOnLeft = misc_partitionIndicesSparse(
-      bits.data(), wordRanks.data(), nzCodes.data(), zeroCode, cut,
-      indices.data(), indices.size());
-
-    size_t expected = 0;
-    for (size_t i : segment) expected += denseCodes[i] <= cut ? 1 : 0;
-    allMatch &= numOnLeft == expected;
-    for (size_t k = 0; k < indices.size(); ++k)
-      allMatch &= (denseCodes[indices[k]] <= cut) == (k < numOnLeft);
-    std::vector<index_t> sorted(indices);
-    std::sort(sorted.begin(), sorted.end());
-    std::vector<index_t> sortedSegment(segment);
-    std::sort(sortedSegment.begin(), sortedSegment.end());
-    allMatch &= sorted == sortedSegment;
-  }
-  check(allMatch, "sparse kernel matches dense reference at every cut");
-  check(misc_partitionIndicesSparse(bits.data(), wordRanks.data(),
-                                    nzCodes.data(), zeroCode, 100, nullptr,
-                                    0) == 0,
-        "sparse kernel handles the empty segment");
-  printf("ok: sparse partition kernel\n");
-}
-
 static void testSparseColumnStore() {
   const size_t n = 300;
   CscFixture fixture;
@@ -13580,7 +13523,6 @@ void runModelTests(ext_rng* rng) {
   testNBLogMeanAnchor();
   testNBShiftRowsIn();
   testNBStateRoundTrip();
-  testSparseKernel();
   testSparseColumnStore();
   testSparseEndToEnd();
   testSparseStateRoundTrip();

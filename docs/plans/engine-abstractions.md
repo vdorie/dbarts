@@ -31,9 +31,9 @@ The types are sound: the leaf kind and the stored precision are template paramet
 every leaf, and the family is a run-time choice (dec-B767). Below them the loops over rows are written once per case:
 
 - **Which way a row goes.** [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) picks among nine arms: two
-  go to the C kernels of [partition_body.c](../../src/misc/partition_body.c) (350 lines of macros included ten
+  go to the C kernels of [src/misc/partition_body.c:1-350](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition_body.c#L1-L350) (350 lines of macros included ten
   times, its vector body written twice, compiled per instruction set), one to
-  [`misc_partitionIndicesSparse`](../../src/misc/partition.c), six to
+  `misc_partitionIndicesSparse` ([src/misc/partition.c:47-68](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition.c#L47-L68)), six to
   retired: [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) over
   retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp). A column with any missing value takes the plain loop in
   both directions; so does every factor. Prediction has three more loops in
@@ -200,7 +200,7 @@ alternative.
   alternative, a dense-numeric mask in src/misc chosen by instruction set behind the row test (src/bartcore stays
   free of intrinsics), and the reviewer sees the figure before it is built.
 - **C5 (I5). Sparse columns take the plain two-pointer loop, chosen by the row test's type, written in
-  C++ over the row test; [`misc_partitionIndicesSparse`](../../src/misc/partition.c) goes with the rest of the C
+  C++ over the row test; `misc_partitionIndicesSparse` ([src/misc/partition.c:47-68](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition.c#L47-L68)) goes with the rest of the C
   partition files.** It is the same pairing as
   retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp) (each swaps the k-th misplaced row from the left with the
   k-th from the right). A portable bit count for

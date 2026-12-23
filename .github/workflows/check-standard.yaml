@@ -205,8 +205,8 @@ jobs:
 
       - name: Run the SIMD reproducibility test
         # NEON presence is proven by the prior step, so the floor is
-        # test-simd.R's exact count: one expect_equal from the short-data
-        # block plus one from the long-data block.
+        # test-simd.R's exact count: two fits, three expect_equal each at the
+        # one level arm64 has.
         # This is the only leg in this workflow with an R-level tinytest
         # results object to assert on - the R-CMD-check matrix above runs
         # tests opaquely inside r-lib/actions/check-r-package (R CMD check
@@ -214,7 +214,7 @@ jobs:
         # YAML without re-running the suite), so it does not gain a
         # whole-suite floor here. That whole-suite floor already runs on
         # every night in sanitizers.yaml.
-        run: Rscript -e 'res <- tinytest::run_test_file(system.file("tinytest", "test-simd.R", package = "dbarts")); print(res); stopifnot(length(res) >= 2L, all(sapply(res, isTRUE)))'
+        run: Rscript -e 'res <- tinytest::run_test_file(system.file("tinytest", "test-simd.R", package = "dbarts")); print(res); stopifnot(length(res) >= 6L, all(sapply(res, isTRUE)))'
 
   # dec-B111: an ABI change (the header's baked hash) with no minor-version
   # bump since the last release tag is a CI failure, not just a documented

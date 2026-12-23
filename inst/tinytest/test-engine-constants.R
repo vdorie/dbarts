@@ -211,8 +211,8 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # unmoved, which is the claim the threshold is a memory-time trade
   expect_identical(atDefault$varcount, raised$varcount)
   # the fits are not bitwise, and a tolerance is the honest contract. A dense
-  # root partition rewrites indices to the identity before it splits
-  # (misc_partitionRange) where the rank-bitmap one permutes in place, so a
+  # root partition rewrites indices to the identity before it splits where the
+  # rank-bitmap one permutes in place, so a
   # leaf receives the same members in a different order and its sufficient
   # statistic reassociates. A single sweep starts both from the identity and
   # agrees bitwise, so it cannot tell the layouts apart; by twenty the gap is

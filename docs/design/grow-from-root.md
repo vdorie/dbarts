@@ -39,7 +39,7 @@ into the integrated-likelihood weight of EVERY candidate cut. Data layout is
 faithful to bartcore's ColumnStore: uint16 codes, column-major (column j at
 codes + j*N), members addressed through an index segment, so the scan gathers
 col[idx[i]], z[idx[i]], w[idx[i]] - the access pattern of
-misc_partitionIndices and misc_computeIndexed*SufficientStatisticsFast.
+partitionRows and sumRows (src/bartcore).
 
 Two access modes are measured. "seq" is contiguous root-order members (the
 root expansion of a grow-from-root build, and the best case: pure streaming).

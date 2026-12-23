@@ -37,8 +37,8 @@ it are in docs/design/, anchored by core-generalization.md.
                                |
                                v  calls into
     src/misc/*, src/external/*, src/rc/*
-                               compiled support libraries: linear algebra,
-                               partitioning and moment kernels with runtime
+                               compiled support libraries: linear algebra
+                               and moment kernels with runtime
                                SIMD dispatch (misc.a); RNG and IO (external.a);
                                bounds-checked SEXP extraction (rc.a)
 
@@ -761,8 +761,8 @@ bitwise run only where it is not `"fast"`.
 
 Within one host, the same seed gives bitwise-identical draws whichever SIMD
 instruction set the runtime dispatch selects. That holds by construction:
-every dispatched double-precision kernel is elementwise or a permutation
-(partition, vector add and subtract, AXPY, transpose), and the draw-path
+every dispatched double-precision kernel is elementwise (vector add and
+subtract, AXPY, a constant added or filled in), and the draw-path
 reductions - the per-node sufficient statistics of
 [`sumRows`](../src/bartcore/rowpass.hpp) and
 [`LeafBanks`](../src/bartcore/rowpass.hpp), and the

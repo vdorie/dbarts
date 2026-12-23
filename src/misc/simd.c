@@ -12,7 +12,6 @@
 #include <misc/stddef.h>
 #include <stdint.h>
 
-#include <misc/types.h>
 #include <misc/intrinsic.h>
 
 // if not on any x86 descendent, use pure C no matter what
@@ -186,9 +185,6 @@ misc_simd_instructionSet misc_simd_getMaxSIMDInstructionSet(void)
 #endif // !defined(__i386) && !defined(_X86_) && !defined(__x86_64__)
 
 /* function pointers */
-// partition
-extern size_t (*misc_partitionRange)(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t (*misc_partitionIndices)(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
 // linear algebra
 extern void (*misc_addVectorsInPlace)(const double* restrict x, misc_size_t length, double* restrict y);
 extern void (*misc_subtractVectorsInPlace)(const double* restrict x, misc_size_t length, double* restrict y);
@@ -199,11 +195,6 @@ extern void (*misc_setVectorToConstant)(double* x, misc_size_t length, double al
 
 
 /* implementing functions */
-#ifdef COMPILER_SUPPORTS_AVX2
-extern size_t misc_partitionRange_avx2(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t misc_partitionIndices_avx2(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-#endif
-
 #ifdef COMPILER_SUPPORTS_AVX
 extern void misc_addVectorsInPlace_avx(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_subtractVectorsInPlace_avx(const double* restrict x, misc_size_t length, double* restrict y);
@@ -213,15 +204,7 @@ extern void misc_addScalarToVectorInPlace_avx(double* x, misc_size_t length, dou
 extern void misc_setVectorToConstant_avx(double* x, misc_size_t length, double alpha);
 #endif
 
-#ifdef COMPILER_SUPPORTS_SSE4_1
-extern size_t misc_partitionRange_sse4_1(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t misc_partitionIndices_sse4_1(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-#endif
-
 #ifdef COMPILER_SUPPORTS_SSE2
-extern size_t misc_partitionRange_sse2(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t misc_partitionIndices_sse2(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-
 extern void misc_addVectorsInPlace_sse2(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_subtractVectorsInPlace_sse2(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_addVectorsInPlaceWithMultiplier_sse2(const double* restrict x, misc_size_t length, double alpha, double* restrict y);
@@ -231,9 +214,6 @@ extern void misc_setVectorToConstant_sse2(double* x, misc_size_t length, double 
 #endif
 
 #ifdef COMPILER_SUPPORTS_NEON
-extern size_t misc_partitionRange_neon(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t misc_partitionIndices_neon(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-
 extern void misc_addVectorsInPlace_neon(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_subtractVectorsInPlace_neon(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_addVectorsInPlaceWithMultiplier_neon(const double* restrict x, misc_size_t length, double alpha, double* restrict y);
@@ -242,9 +222,6 @@ extern void misc_addScalarToVectorInPlace_neon(double* x, misc_size_t length, do
 extern void misc_setVectorToConstant_neon(double* x, misc_size_t length, double alpha);
 #endif
 
-// partition
-extern size_t misc_partitionRange_c(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
-extern size_t misc_partitionIndices_c(const misc_xint_t* restrict x, misc_xint_t cut, misc_index_t* restrict indices, misc_size_t length);
 // linearAlgebra
 extern void misc_addVectorsInPlace_c(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_subtractVectorsInPlace_c(const double* restrict x, misc_size_t length, double* restrict y);
@@ -280,37 +257,6 @@ void misc_simd_setSIMDInstructionSet(misc_simd_instructionSet i)
   misc_simd_instructionSet i_max = misc_simd_getMaxSIMDInstructionSet();
   if (i > i_max) i = i_max;
   
-  // Integer
-#ifdef COMPILER_SUPPORTS_AVX2
-  if (i >= MISC_INST_AVX2) {
-    misc_partitionRange = &misc_partitionRange_avx2;
-    misc_partitionIndices = &misc_partitionIndices_avx2;
-  } else
-#endif
-#ifdef COMPILER_SUPPORTS_SSE4_1
-  if (i >= MISC_INST_SSE4_1) {
-    misc_partitionRange = &misc_partitionRange_sse4_1;
-    misc_partitionIndices = &misc_partitionIndices_sse4_1;
-  } else
-#endif
-#ifdef COMPILER_SUPPORTS_SSE2
-  if (i >= MISC_INST_SSE2) {
-    misc_partitionRange = &misc_partitionRange_sse2;
-    misc_partitionIndices = &misc_partitionIndices_sse2;
-  } else
-#endif
-#ifdef COMPILER_SUPPORTS_NEON
-  if (i >= MISC_INST_NEON) {
-    misc_partitionRange = &misc_partitionRange_neon;
-    misc_partitionIndices = &misc_partitionIndices_neon;
-  } else
-#endif
-  {
-    misc_partitionRange = &misc_partitionRange_c;
-    misc_partitionIndices = &misc_partitionIndices_c;
-  }
-  
-  // Float
 #ifdef COMPILER_SUPPORTS_AVX
   if (i >= MISC_INST_AVX) {
     misc_addVectorsInPlace = &misc_addVectorsInPlace_avx;
