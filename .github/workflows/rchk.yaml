@@ -6,7 +6,7 @@
 #
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
 # is main; a dispatch runs from any branch carrying the file
-# (`gh workflow run rchk.yaml --ref <branch>`). See valgrind.yaml.
+# (`gh workflow run rchk.yaml --ref <branch>`).
 on:
   schedule:
     - cron: '0 7 * * 1'

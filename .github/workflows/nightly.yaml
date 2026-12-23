@@ -1,0 +1,86 @@
+# Every check too slow for each pull request, once a night on main: the package
+# check on the other versions of R, Windows on arm and the Mac, the C++ tests
+# with their leak and thread checkers, the exact gates, both ASAN builds,
+# valgrind's list and the compares with the recorded baselines. Each is its own
+# workflow, called here; there a job left out of pull requests says so in its
+# `if`. A dispatch runs them all on a branch.
+#
+# A night is skipped when the one before passed and nothing has changed since, but
+# not on Sundays: that meets a new R, compiler or version of a dependency. So a
+# red night is followed by another run whether or not anything changed, a night
+# GitHub drops is made up by the next, and what a night did is one line of
+#   gh run list --workflow nightly.yaml --event schedule --json createdAt,headSha,conclusion,attempt,url
+# GitHub starts a scheduled run hours late at times, so nothing here reads the
+# clock.
+on:
+  schedule:
+    - cron: '23 7 * * 1-6'
+    - cron: '23 7 * * 0'
+  workflow_dispatch:
+  # reads this file and the calls in it, and runs the plan alone
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/nightly.yaml', '.github/changed-since-pass.sh']
+
+name: nightly
+
+# A night waits for the one before to end, and then sees whether it passed; of
+# several waiting only the newest is kept, and it covers what the others would.
+concurrency:
+  group: nightly-${{ github.event_name == 'schedule' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+permissions: read-all
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/changed-since-pass.sh ${{ github.event.schedule == '23 7 * * 0' && 'always' || '' }}
+
+  check-standard:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/check-standard.yaml
+
+  mac:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/mac.yaml
+
+  cpp-tests:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/cpp-tests.yaml
+
+  exact-gates:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/exact-gates.yaml
+
+  equivalence:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/equivalence.yaml
+
+  sanitizers:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/sanitizers.yaml
+
+  valgrind:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/valgrind.yaml
+    with:
+      run: targeted

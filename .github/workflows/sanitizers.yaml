@@ -5,33 +5,31 @@
 # than a CRAN bounce. The component tests (tests/cpp) already pass native
 # ASAN+UBSAN builds locally; this widens coverage to the bridge, the support
 # libraries, and the full tinytest scenario set under instrumented R builds.
-# valgrind memcheck (20-50x slower, hours for the whole suite) is split into
-# valgrind.yaml, run on a schedule (listed files nightly, the suite weekly)
-# and on demand instead of per-push. The ASAN legs are the per-push
-# memory-safety gate; valgrind adds uninitialized-read coverage that does
-# not need to block every push.
+# A pull request that changes C or C++ code runs the gcc build; nightly.yaml
+# runs both, beside valgrind.yaml, which adds uninitialized reads and leaks.
 name: sanitizers
 
 on:
-  push:
-    branches: [main]
-    # instrumented rebuilds cost ~an hour; documentation- and
-    # benchmark-data-only pushes cannot change what they test
-    paths-ignore: &ignored
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'benchmarks/**'
-      - 'inst/NEWS.Rd'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
+    paths:
+      - 'src/**'
+      - 'inst/include/**'
+      - 'configure'
+      - 'configure.ac'
+      - 'tools/m4/**'
+      - 'tools/build-aux/**'
+      - '.github/run-parallel.sh'
+      - '.github/test-shard.R'
+      - '.github/check-test-counts.R'
+      - '.github/workflows/sanitizers.yaml'
+  workflow_call:
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: sanitizers-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions: read-all
@@ -41,29 +39,7 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
-  # Runs only on a push to main, and skips the other jobs when this workflow
-  # passed on this commit in its pull request. Elsewhere it is skipped itself,
-  # at no cost; a job whose `needs` was skipped is then skipped too unless its
-  # own `if` calls a status function, hence !cancelled() on the others. It also
-  # lets them run when this one fails.
-  passed-already:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    outputs:
-      passed: ${{ steps.ask.outputs.passed }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: ask
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/passed-on-pull-request.sh
-
   asan-ubsan:
-    needs: passed-already
-    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     name: ${{ matrix.container }} ASAN+UBSAN
@@ -71,7 +47,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        container: [clang-asan, gcc-asan]
+        # gcc's alone on a pull request: it has caught a use-after-free that
+        # clang's did not
+        container: ${{ fromJSON(github.event_name == 'pull_request' && '["gcc-asan"]' || '["clang-asan", "gcc-asan"]') }}
 
     container:
       image: ghcr.io/r-hub/containers/${{ matrix.container }}:latest

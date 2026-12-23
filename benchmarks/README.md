@@ -307,13 +307,13 @@ or, with `--strict-coverage`, fails - when the installed engine offers
 scenarios the baseline predates. baselines/MANIFEST records each baseline's
 role (current, historical, or historical-classic), recording commit,
 machine, and scenario list. .github/workflows/equivalence.yaml runs `compare`
-in the statistical mode against the current baseline, on main after a push that
-can change draws and weekly. Bitwise exactness is not local-only:
-mac.yaml runs all three compares on main after each merge, on the reference
+in the statistical mode against the current baseline, nightly on main.
+Bitwise exactness is not local-only:
+mac.yaml runs all three compares there nightly too, on the reference
 build, each with `--bitwise`, pinned to macos-latest arm64 because the
 baselines are recorded there. Off that architecture bitwise remains a
 same-machine check, and a pull request gets that one: the draws job of
-cpp-tests.yaml builds the base commit and the change on one Linux machine,
+equivalence.yaml builds the base commit and the change on one Linux machine,
 records both (`record --seeds=2`) and compares the recordings, a difference
 failing except in a scenario whose recorded baseline the pull request changes.
 By hand, from a clean commit:
@@ -363,9 +363,8 @@ tables are parsed cell by cell and the prose rules are probes anchored to
 their sentences; pins on the cell and check counts stop a row leaving or
 joining unnoticed, and a refusal pinned but stated by no cell stops the run.
 About 350 checks in 5 seconds, needing a C compiler for the
-flat C consumer. It exits 1 on a disagreement, naming the cell. exact-gates.yaml
-runs it on every pull request and push to main that touches more than
-documents; doc-freshness.yaml runs `--parse`, the pins and anchors alone,
+flat C consumer. It exits 1 on a disagreement, naming the cell. equivalence.yaml
+runs it on every pull request that changes package code; doc-freshness.yaml runs `--parse`, the pins and anchors alone,
 without the package, on every one.
 
     Rscript benchmarks/R/composition-matrix.R              # --verbose prints every check
@@ -751,11 +750,10 @@ suite, the equivalence trio. CI now covers each of those on Linux
 (the Linux build break and the ABI mismatch, which are build and link
 failures), sanitizers.yaml runs the whole suite instrumented, the
 cpp-leak job in cpp-tests.yaml runs tests/cpp under ASAN and UBSAN with
-the leak sanitizer, equivalence.yaml runs the z-mode compare on Ubuntu (on
-main after the merge) and exact-gates.yaml the bcf and multinomial cross-host compares (the
+the leak sanitizer, equivalence.yaml runs the z-mode compare on Ubuntu and exact-gates.yaml the bcf and multinomial cross-host compares (the
 kernel dispatch, since test-simd.R is bitwise across dispatch levels on
-the runner's CPU). So an engine landing takes the per-push workflows
-dispatched on the branch tip instead; see docs/plans/README.md, Landing.
+the runner's CPU). So an engine landing takes GitHub's checks instead,
+some on its pull request and the rest nightly; see docs/plans/README.md, CI.
 
 The box is for what CI cannot give:
 
