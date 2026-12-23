@@ -51,8 +51,8 @@ the forest's level and the common part of `ranef` get usable Monte Carlo error.
   stan4bart's `stepParametric` (src/init.cpp) is the sweep hook; it runs the whole parametric step inside one
   `dbarts_sampler_run` per chunk and talks to its chain only through the view
   ([`DBARTS_CHAIN_VIEW_OPS`](../../inst/include/dbarts/dbarts.h), implemented by
-  [`chainViewSetOffset`](../../src/R_interface_bartcore_common.hpp) and
-  [`shippedSweepTrampoline`](../../src/R_interface_bartcore_common.hpp)).
+  [`chainViewSetOffset`](../../src/bridge_core.hpp) and
+  [`shippedSweepTrampoline`](../../src/bridge_core.hpp)).
 - dec-B902 (ruled 2026-12-10, "Let's do your revised recommendation."): every flat C API entry that takes a
   sampler returns a status; during a run, reads of facts fixed for the run succeed and every other entry returns
   the invalid-argument status and changes nothing; the deferred R error raised after the join is retired. Built
@@ -204,14 +204,14 @@ stan4bart's parametric step lives.
 
 ### Bridge (S1)
 
-- `chainViewDrawSharedLevelShift` beside [`chainViewSetOffset`](../../src/R_interface_bartcore_common.hpp):
+- `chainViewDrawSharedLevelShift` beside [`chainViewSetOffset`](../../src/bridge_core.hpp):
   refuses a precision negative or not finite and a location not finite with DBARTS_INVALID_ARGUMENT before
   touching anything (call C7: infinite precision is refused), then calls the chain with
-  [`ChainViewTarget`](../../src/R_interface_bartcore_common.hpp)'s `offset` buffer, the one `setOffset` already
+  [`ChainViewTarget`](../../src/bridge_core.hpp)'s `offset` buffer, the one `setOffset` already
   writes, allocated at registration; maps the outcome (unsupported to DBARTS_UNSUPPORTED, invalid to
   DBARTS_INVALID_ARGUMENT); writes `*shift` only on DBARTS_OK.
-- [`shippedSweepTrampoline`](../../src/R_interface_bartcore_common.hpp) fills `view.drawSharedLevelShift`;
-  [`ShippedSweepHook::prepareRun`](../../src/R_interface_bartcore_common.hpp)'s caller runs the warm pass above.
+- [`shippedSweepTrampoline`](../../src/bridge_core.hpp) fills `view.drawSharedLevelShift`;
+  [`ShippedSweepHook::prepareRun`](../../src/bridge_core.hpp)'s caller runs the warm pass above.
 - The header text and the token, as above. docs: the design note (the proof, moved and revised), a sentence in
   [Callbacks and errors](../architecture.md#callbacks-and-errors), a row in
   [5. The sweep-boundary hooks that exist](../design/bart-as-a-component.md#5-the-sweep-boundary-hooks-that-exist),

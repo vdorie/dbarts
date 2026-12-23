@@ -343,3 +343,47 @@ expect_equal(sf == factor(as.character(f), levels = c("c", "b", "a")), ff == ff)
 dRow <- d
 dRow[7L, ] <- list(0, 1, "b")
 expect_equal(as.character(dRow$sf)[7L], "b")
+
+# a test frame of no rows is taken by every route that takes test rows, sparse
+# columns or not, and the run after it has no test fits
+controlZero <- dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.samples = 2L,
+  n.burn = 0L,
+  updateState = FALSE,
+  seed = 5L
+)
+expectZeroRowsTaken <- function(frame, zero, y) {
+  expect_identical(nrow(zero), 0L)
+  create <- function(...) {
+    dbarts(frame, y, ..., control = controlZero, n.trees = 5L, sigest = 1)
+  }
+  held <- frame[1:4, , drop = FALSE]
+
+  sampler <- create(test = held)
+  expect_equal(dim(sampler$run(0L, 1L)$test), c(4L, 1L))
+  sampler$setTestPredictor(zero)
+  expect_null(sampler$run(0L, 1L)$test)
+
+  sampler <- create(test = held)
+  sampler$setTestPredictorAndOffset(zero, numeric())
+  expect_null(sampler$run(0L, 1L)$test)
+
+  expect_null(create(test = zero)$run(0L, 1L)$test)
+}
+zeroRowFactor <- factor(character(), levels = levels(f))
+
+# a dense numeric column beside a sparse factor
+zero <- data.frame(z = numeric())
+zero$sf <- sf[0L]
+expectZeroRowsTaken(d[c("z", "sf")], zero, d$y)
+
+# a dense factor beside a sparse numeric column
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  frame <- data.frame(f = f)
+  frame$a <- as(replace(d$z, d$z < 1.5, 0), "sparseVector")
+  zero <- data.frame(f = zeroRowFactor)
+  zero$a <- new("dsparseVector", length = 0)
+  expectZeroRowsTaken(frame, zero, d$y)
+}

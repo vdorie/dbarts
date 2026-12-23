@@ -151,7 +151,7 @@ What the setters return today (read).
   needs no branch in the chain: it is the false call.
 - [`bartcore_setResponse`](../../src/R_interface_bartcore.cpp) and
   [`bartcore_setOffset`](../../src/R_interface_bartcore.cpp) return NULL. The holder
-  [`dbarts_sampler_t`](../../src/R_interface_bartcore_common.hpp) carries one warned-once flag,
+  [`dbarts_sampler_t`](../../src/bridge_core.hpp) carries one warned-once flag,
   `slowCountWarned`, last by the positional-aggregate rule its comment states.
 - [`dbarts_sampler_setResponse`](../../src/C_interface.cpp) and
   [`dbarts_sampler_setOffset`](../../src/C_interface.cpp) return a capability status: 1 on a swap, 0

@@ -288,7 +288,7 @@ Other text this change makes stale, corrected in slice B:
   [`ColumnStore::mutateCscColumnFromDense`](../../src/bartcore/data.hpp) ("the mutation surface hands a dense
   column even for sparse storage"), [`ColumnStore::setPredictors`](../../src/bartcore/data.hpp),
   [`ParsedMutationSource`](../../src/R_interface_bartcore.cpp), the two comments in
-  [`TranslatedSource`](../../src/C_interface.cpp)'s neighborhood that name a mutation entrance the C API does not
+  [`translateSource`](../../src/C_interface.cpp)'s neighborhood that name a mutation entrance the C API does not
   have, [`sparseEntriesForColumn`](../../R/mixedMatrix.R) and
   [`replaceSparseColumn`](../../R/mixedMatrix.R) (name the sibling beside `mutateCscColumnFromDense` as the rule
   they mirror), and the header of ["a sparse-valued mutation argument"](../../inst/tinytest/test-mutate-sparse-valued.R).

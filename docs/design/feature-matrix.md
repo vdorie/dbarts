@@ -56,9 +56,9 @@ or rule says so.
 ## 1. Structural signature
 
 Five facts a bridge or engine predicate decides for every row, whichever R entry point reaches
-it: a live case-weight channel ([`familyCarriesNoWeights`](../../src/R_interface_bartcore.cpp),
+it: a live case-weight channel ([`familyCarriesNoWeights`](../../src/bridge_core.cpp),
 [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp)); a drawn rather than pinned sigma - pinned by a variance
-forest owning the scale, or by the family's own definition ([`sigmaIsPinned`](../../src/R_interface_bartcore.cpp),
+forest owning the scale, or by the family's own definition ([`sigmaIsPinned`](../../src/bridge_core.cpp),
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp)); a persisted per-observation augmentation vector, a
 `latents()` override ([`bartcore_getLatents`](../../src/R_interface_bartcore.cpp)); a non-trivial `fitScale`/`fitShift` at
 creation, which makes `updateScale = TRUE` a re-anchor rather than a no-op ([f7]) - and, under a variance forest, one that

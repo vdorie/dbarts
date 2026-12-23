@@ -82,9 +82,17 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_alloc.cpp test_fuzz.cpp \
            test_nmath.cpp test_frequency.cpp test_pgdensity.cpp test_pgdraw.cpp test_pgstep.cpp \
            test_pgfreed.cpp test_pgrows.cpp \
-           test_sweep_check.cpp test_marks.cpp test_rowpass.cpp
+           test_sweep_check.cpp test_marks.cpp test_rowpass.cpp \
+           test_bridge_core.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
+
+# The half of the bridge with no R in it, built here with the suites' own
+# options so its suite can link it; bridge-core-standalone below compiles the
+# same sources where no R header can be found.
+BRIDGE_CORE := bridge_core refusal
+OBJECTS += $(BRIDGE_CORE:=.o)
+DEPS += $(BRIDGE_CORE:=.d)
 
 # The shipped header's prototype view must compile as plain C with NO R include
 # path (a consumer that includes it before any R header, and the plain-C
@@ -122,7 +130,7 @@ NMATH_LIB := $(SA_BUILD)/nmath/libnmath.a
 NMATH_CPPFLAGS := -DMATHLIB_STANDALONE -include errno.h -include $(NMATH_DIR)/prefix.h \
                   -I$(NMATH_DIR)/include
 
-all: header-compiles test_bartcore r-math-symbols signgam-free standalone-config standalone-math
+all: header-compiles bridge-core-standalone test_bartcore r-math-symbols signgam-free standalone-config standalone-math
 
 # -Wno-unused-function: the header's one static inline helper
 # (dbarts_dense_predictor_source) has no caller when the header is compiled
@@ -137,6 +145,14 @@ header-compiles:
 # already running keeps the file it is reading.
 test_bartcore: launcher.sh build-flags $(NMATH_LIB)
 	cp launcher.sh $@.new && mv -f $@.new $@
+
+# The shared half of the bridge names nothing of R's: it compiles with no R
+# include path, as a build without R compiles it. Adding $(R_CPPFLAGS) here
+# would defeat the target.
+bridge-core-standalone:
+	$(CXX) -std=gnu++20 -Wall -Wextra -Werror=switch $(SA_CPPFLAGS) -I../../src \
+	  -I../../inst/include -fsyntax-only ../../src/bridge_core.cpp ../../src/refusal.cpp
+	@echo "bridge-core-standalone: no R header in $(BRIDGE_CORE)"
 
 # The copy of R's math rides along so the nmath suite can compare it with
 # libR's on its grid; its prefix keeps the two apart.
@@ -154,6 +170,7 @@ suite-all: $(OBJECTS) $(LIBS) $(NMATH_LIB)
 suite-%: main.o assert.o common.o absent.o test_%.o \
          $$(if $$(shell grep -l Sampler test_$$*.cpp),engine.o) $(LIBS) $(NMATH_LIB)
 	$(link)
+suite-bridge_core: $(BRIDGE_CORE:=.o)
 
 # main() calls every suite, so a program of one needs the others defined: here
 # each is a failure, taken from common.hpp's declarations, and weak, so that the
@@ -177,9 +194,14 @@ test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 # An object is dated the second before its compile starts, so an edit made any
 # time after that is newer than it, even after a parallel build that failed and
 # even to macOS's make, which compares whole seconds.
+define compile
+before=$(call ago,1); $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $< && \
+  TZ=UTC0 touch -t $$before $@
+endef
 %.o: %.cpp
-	before=$(call ago,1); $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $< && \
-	  TZ=UTC0 touch -t $$before $@
+	$(compile)
+$(BRIDGE_CORE:=.o): %.o: ../../src/%.cpp
+	$(compile)
 
 # Every object depends on the compiler and flags it was built with, so a
 # sanitizer build after a plain one recompiles, and on the tree they were built
@@ -363,7 +385,7 @@ clean:
 	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
 	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
-	rm -f suite-marks suite-rowpass
+	rm -f suite-marks suite-rowpass suite-bridge_core
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
 	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_facade.o test_state.o test_capi.o test_ensemble.o test_monotone.o
@@ -371,6 +393,7 @@ clean:
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o
+	rm -f test_bridge_core.o bridge_core.o refusal.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_facade.d test_state.d test_capi.d test_ensemble.d test_monotone.d
@@ -378,6 +401,7 @@ clean:
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d
 	rm -f test_sweep_check.d test_marks.d test_rowpass.d
+	rm -f test_bridge_core.d bridge_core.d refusal.d
 	rm -rf test_bartcore.dSYM
 	rm -f build-standalone/nmath/bd0.o build-standalone/nmath/chebyshev.o
 	rm -f build-standalone/nmath/choose.o
@@ -414,4 +438,4 @@ clean:
 	if [ -d build-standalone/external ]; then rmdir build-standalone/external; fi
 	if [ -d build-standalone ]; then rmdir build-standalone; fi
 
-.PHONY: all header-compiles run launcher-check clean standalone-math r-math-symbols signgam-free standalone-config FORCE
+.PHONY: all header-compiles bridge-core-standalone run launcher-check clean standalone-math r-math-symbols signgam-free standalone-config FORCE

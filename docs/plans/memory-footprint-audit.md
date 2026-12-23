@@ -144,7 +144,7 @@ Case 2: n = 1e6, p = 50, 200 trees, 1 chain, everything else as above.
   argument even when the permutation is the identity) while the engine's
   array is still bound - peak is three times yhat.train. It also retains the
   whole sampler under [`keepSampler`](../../R/bart.R), which keepTrees
-  implies. [`BartcoreHolder::ownedResponse`](../../src/R_interface_bartcore_common.hpp)
+  implies. [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp)
   and its three siblings exist only on the data-handle path today; dec-B87
   makes them unconditional at 4*8*n per sampler.
 - Standing records: reduced-precision-storage

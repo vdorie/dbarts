@@ -13,8 +13,9 @@
 # - creation and multinomial creation: the outcome, an R error and a sampler
 #   that can be created next (whether the creation freed what it owned is for
 #   a leak checker run over this file to say);
-# - the sparse setters: the conversion inside the unwind-protected scope,
-#   since an exception left to cross R_UnwindProtect's frame crashes there.
+# - the sparse setters and the refused creations: the conversion inside the
+#   unwind-protected scope, since an exception left to cross R_UnwindProtect's
+#   frame crashes there.
 
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("the sparse arms need Matrix")
@@ -139,5 +140,17 @@ expectCarriesOn(
   sampler,
   function() sampler$setTestPredictorAndOffset(sparseTest, numeric(nTest))
 )
+
+# --- a value the compiled code refuses, rather than fails on, from inside the
+# scope
+refused <- tryCatch(create(withTest, "probit"), error = conditionMessage)
+expect_identical(
+  refused,
+  paste0(
+    "sampler creation: a binary (probit/logistic) response must be coded 0 ",
+    "or 1; fit family = \"gaussian\" for a continuous response"
+  )
+)
+expect_inherits(create(withTest, "gaussian"), "externalptr")
 
 failNextTestBuild(FALSE)

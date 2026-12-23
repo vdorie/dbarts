@@ -17,8 +17,10 @@ it are in docs/design/, anchored by core-generalization.md.
                                |
                                v  .Call, C_-prefixed entry points
     src/R_interface_bartcore.cpp   the bridge: SEXP <-> engine types,
-    src/R_interface_bartcore_common.hpp   argument validation, PROTECT
-                               bookkeeping, error conversion
+    src/R_interface_bartcore_common.hpp   PROTECT bookkeeping, error
+                               conversion
+    src/bridge_core.{hpp,cpp}  its half with no R in it, shared with the flat
+    src/refusal.{hpp,cpp}      C API: the sampler's holder, the refusals
                                |
                                v  bartcore::createSampler(...) [one call, at creation]
     src/bartcore/facade.hpp    SamplerBase (virtual) / SamplerFacade<L>

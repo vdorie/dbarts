@@ -94,7 +94,7 @@ What exists:
   per chain; the saved-draw restatement returns at once when no slot is named or the scale did not move, and a
   variance forest's re-anchor returns when its scale did not move. The sharing is in
   [`Sampler::setOffset`](../../src/bartcore/sampler.hpp), which fans one vector out to every chain, and in the
-  holder's one `ownedOffset` ([`dbarts_sampler_t`](../../src/R_interface_bartcore_common.hpp)).
+  holder's one `ownedOffset` ([`dbarts_sampler_t`](../../src/bridge_core.hpp)).
 - A loop of one-sweep runs is bitwise identical to one batched run
   ([1. The per-sweep driver loop is bitwise identical to a batched run](../design/bart-as-a-component.md#1-the-per-sweep-driver-loop-is-bitwise-identical-to-a-batched-run)).
   That identity is what lets chunked runs keep stan4bart's draws.

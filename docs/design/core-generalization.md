@@ -645,7 +645,8 @@ partitioning entirely; a different library sharing only the tree structure).
    null-means-skip - which the engine already honored end to end.
    Implementation shares the bridge's cores, extracted into
    bartcore_bridge:: (createHolder, storeState, setState, getTrees,
-   validateColumnValues; declared in R_interface_bartcore_common.hpp) -
+   validateColumnValues; declared in R_interface_bartcore_common.hpp and
+   bridge_core.hpp) -
    C_interface.cpp is a thin adapter. Tested by an actual consumer:
    test-capi.R compiles inst/tinytest/capi/consumer.c with R CMD SHLIB
    against the installed headers, resolves everything through

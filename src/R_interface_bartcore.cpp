@@ -41,14 +41,21 @@ using bartcore_bridge::AugmentationInputs;
 using bartcore_bridge::BartcoreHolder;
 using bartcore_bridge::callRaisingExceptions;
 using bartcore_bridge::captureExceptions;
+using bartcore_bridge::categoricalTestMessage;
 using bartcore_bridge::computeWorkingResponse;
 using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
 using bartcore_bridge::enforceBinaryWeightPolicy;
+using bartcore_bridge::engineHook;
+using bartcore_bridge::orderedFactorTestMessage;
+using bartcore_bridge::ParsedCscCodes;
+using bartcore_bridge::PredictorDescription;
+using bartcore_bridge::parsedCscCodes;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
 using bartcore_bridge::refuseEmptyTreeStore;
+using bartcore_bridge::refuseInvalidCategoryCodes;
 using bartcore_bridge::refuseMultiForestMutation;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseMultiForestWarmStart;
@@ -62,6 +69,7 @@ using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
 using bartcore_bridge::supportFamily;
+using bartcore_bridge::translateSource;
 using bartcore_bridge::validateColumnValues;
 using bartcore_bridge::validateResponseSupport;
 using bartcore_bridge::validateTestContainerAgainstStore;
@@ -181,24 +189,6 @@ BartcoreHolder& holderFromExpression(SEXP ptrExpr) {
 
 namespace bartcore_bridge {
 
-// COPY-ON-SET, both surfaces': the engine borrows a value vector for the
-// sampler's lifetime, so what it borrows is a holder-owned buffer rather than
-// an R vector or a flat caller's array. Every creation route a flat C handle
-// can name sizes each buffer to the sampler's own counts, so a set there is a
-// copy into storage that already exists; the resize is what the two R conduits
-// that move a count (bartcore_setData, bartcore_setTestPredictor) go through,
-// and what covers bartcore_createFromHandle, which sizes ownedResponse alone
-// and whose holder no handle can name. It is the only allocation any set
-// performs. A null \c values installs nothing, which is the removal the offset
-// conduits admit.
-const double* adoptVector(std::vector<double>& owned, const double* values,
-                          std::size_t count) {
-  if (values == NULL) return NULL;
-  if (owned.size() != count) owned.resize(count);
-  std::memcpy(owned.data(), values, count * sizeof(double));
-  return owned.data();
-}
-
 SEXP readNullableSlot(SEXP objectExpr, const char* name);
 
 } // namespace bartcore_bridge
@@ -276,9 +266,12 @@ struct ParsedTestContainer {
   std::vector<std::int32_t> codeAssembly;
   std::vector<std::int32_t> denseChannels;
   std::vector<std::int32_t> columnSources;
-  std::vector<bartcore::xint_t> cscReferenceCodes;
+  // the reference codes as the container declares them, and as the view
+  // carries them
+  std::vector<std::int32_t> declaredReferences;
+  std::vector<bartcore::xint_t> referenceCodes;
   // the borrowed view the test build takes, over the buffers above and the
-  // container's sparse part; published once each is final
+  // container's sparse part
   bartcore::PredictorSource view;
 };
 
@@ -290,6 +283,7 @@ struct ParsedTestContainer {
 struct ParsedMutationSource {
   std::vector<double> denseAssembly;
   std::vector<std::int32_t> columnSources;
+  std::vector<std::int32_t> declaredReferences;
   std::vector<bartcore::xint_t> referenceCodes;
   std::vector<bartcore::ColumnKind> storeTypes;
   // the argument's per-sparse-column reference metadata, borrowed from the
@@ -297,7 +291,9 @@ struct ParsedMutationSource {
   // own storage means
   const int* referenceMeta = NULL;
   const int* categoryCountMeta = NULL;
-  size_t numSparseColumns = 0;
+  // the argument as parseMutationSource finds it, and the view
+  // prepareMutationSource makes of it
+  PredictorDescription source;
   bartcore::PredictorSource view;
 };
 
@@ -314,8 +310,7 @@ struct ParsedData {
   // The borrowed view every training entrance reads: a plain matrix and the
   // dense columnar container leave it unmapped over denseAssembly or the R
   // matrix, while a dgCMatrix and the mixed container map each column onto the
-  // CSC triple (negative) or the dense block (nonnegative). Published field by
-  // field below, as each owning buffer becomes final.
+  // CSC triple (negative) or the dense block (nonnegative).
   bartcore::PredictorSource predictors;
   // the storage FLAVOR the parse saw, kept for the refusal texts and the
   // CSC code-validation memory-safety gates that must not key on the map
@@ -325,17 +320,17 @@ struct ParsedData {
   // per sparse column of a mixed container: the reference level's 0-based
   // code and the level count K, borrowed from the container (null unless it
   // carries a sparse block, whose metadata the parse validates). Resolved per
-  // predictor into cscReferenceCodes / categoryCounts once varTypes marks the
+  // predictor into declaredReferences / categoryCounts once varTypes marks the
   // CSC-backed categorical columns.
   const int* cscReferenceMeta = NULL;
   const int* cscCategoryCountMeta = NULL;
-  size_t numSparseColumns = 0;
   // per predictor, the level count its host declares (0 = infer from the
   // codes): a CSC-backed categorical column's from the container metadata
   // above, a dense-backed one's from the attr(x, "factor.levels") table the
   // model-matrix builders attach. Empty when nothing declares one.
   std::vector<std::uint32_t> categoryCounts;
-  std::vector<bartcore::xint_t> cscReferenceCodes;
+  std::vector<std::int32_t> declaredReferences;
+  std::vector<bartcore::xint_t> referenceCodes;
   // a columnar container's transiently assembled dense block (the view's
   // denseValues either flavor); owned here so it lives exactly as long as the
   // parse result, which is all either build needs - an unmapped build
@@ -781,13 +776,41 @@ void mapColumnSources(std::vector<std::int32_t>& out, const int* map,
   }
 }
 
-// Assemble a mixed container's dense values and column-source map, the shared
-// core of the three mixed call sites: code each dense column into
-// \p denseAssembly via codeDenseColumn, publish its base through
-// \p denseValues (null if empty), and fill \p columnSources via
-// mapColumnSources. \p rowLengthMessage and \p malformedMessage carry the
-// side's wording. The CSC slots and reference resolution stay at each call
-// site (sparse requirement / resolve order differ).
+// Hand a validated CSC matrix's slots to a description.
+void describeCsc(PredictorDescription& source, const CscSlots& csc) {
+  source.numCscColumns = csc.numColumns;
+  source.cscColumnPointers = csc.pointers;
+  source.cscRowIndices = csc.rows;
+  source.cscValues = csc.values;
+}
+
+// Describe a bare dgCMatrix: column j is CSC column j, the engine's ~j.
+// Spelling the identity out in \p columnSources lets the bare matrix take the
+// mapped path a container does, so nothing keys a rule on "no map means dense".
+void describeAllCsc(PredictorDescription& source, const CscSlots& csc,
+                    std::vector<std::int32_t>& columnSources) {
+  columnSources.resize(csc.numColumns);
+  for (size_t j = 0; j < csc.numColumns; ++j)
+    columnSources[j] = ~static_cast<std::int32_t>(j);
+  source.numColumns = csc.numColumns;
+  source.columnSources = columnSources.data();
+  describeCsc(source, csc);
+}
+
+// Size a transient block, leaving it an address to describe even at no rows.
+template <typename T> T* sizeBlock(std::vector<T>& block, size_t length) {
+  block.reserve(std::max<size_t>(length, 1));
+  block.resize(length);
+  return block.data();
+}
+
+// Assemble a mixed container's dense values and column-source map into
+// \p source, whose row and column counts are set, the shared core of the three
+// mixed call sites: code each dense column into \p denseAssembly via
+// codeDenseColumn and fill \p columnSources via mapColumnSources.
+// \p rowLengthMessage and \p malformedMessage carry the side's wording. The
+// CSC slots and reference resolution stay at each call site (sparse
+// requirement / resolve order differ).
 //
 // A non-null \p codeAssembly asks for the SPLIT layout instead: a factor
 // column crosses as its own int32 level codes and \p denseChannels addresses
@@ -796,18 +819,18 @@ void mapColumnSources(std::vector<std::int32_t>& out, const int* map,
 // reading the result a column at a time; the MUTATION entrances take the
 // single double block, which the view's identity channel addresses. The
 // split layout packs both channels per PREDICTOR, which is what a view is
-// indexed by, so \p denseChannels must be published whenever it is taken; a
-// map naming one dense column twice then gives it a slot per predictor.
-void parseMixedContainerBlock(SEXP denseExpr, const int* map,
-                              size_t numPredictors, size_t numRows,
-                              size_t numCscColumns,
+// indexed by, so the channel map is described whether or not a factor column
+// is there; a map naming one dense column twice then gives it a slot per
+// predictor.
+void parseMixedContainerBlock(PredictorDescription& source, SEXP denseExpr,
+                              const int* map, size_t numCscColumns,
                               std::vector<double>& denseAssembly,
-                              const double*& denseValues,
                               std::vector<std::int32_t>& columnSources,
                               const char* rowLengthMessage,
                               const char* malformedMessage,
                               std::vector<std::int32_t>* codeAssembly = NULL,
                               std::vector<std::int32_t>* denseChannels = NULL) {
+  size_t numPredictors = source.numColumns, numRows = source.numRows;
   size_t numDenseColumns = Rf_isNull(denseExpr)
     ? 0 : static_cast<size_t>(rc_getLength(denseExpr));
   // every dense column is shaped and typed here, mapped or not, so a
@@ -821,13 +844,15 @@ void parseMixedContainerBlock(SEXP denseExpr, const int* map,
   }
   mapColumnSources(columnSources, map, numPredictors, numDenseColumns,
                    numCscColumns, malformedMessage);
+  source.columnSources = columnSources.data();
   if (codeAssembly == NULL) {
-    denseAssembly.resize(numDenseColumns * numRows);
+    double* values = sizeBlock(denseAssembly, numDenseColumns * numRows);
     for (size_t k = 0; k < numDenseColumns; ++k)
-      codeDenseColumn(denseAssembly.data() + k * numRows,
+      codeDenseColumn(values + k * numRows,
                       VECTOR_ELT(denseExpr, static_cast<R_xlen_t>(k)), numRows,
                       malformedMessage);
-    denseValues = numDenseColumns > 0 ? denseAssembly.data() : NULL;
+    source.denseValues = numDenseColumns > 0 ? values : NULL;
+    source.numDenseColumns = numDenseColumns;
     return;
   }
   denseChannels->assign(numPredictors, 0);
@@ -845,28 +870,46 @@ void parseMixedContainerBlock(SEXP denseExpr, const int* map,
       ? ~static_cast<std::int32_t>(numCodeColumns++)
       : static_cast<std::int32_t>(numValueColumns++);
   }
-  denseAssembly.resize(numValueColumns * numRows);
-  codeAssembly->resize(numCodeColumns * numRows);
+  double* values = sizeBlock(denseAssembly, numValueColumns * numRows);
+  std::int32_t* codes = sizeBlock(*codeAssembly, numCodeColumns * numRows);
   for (size_t j = 0; j < numPredictors; ++j) {
     if (columnSources[j] < 0) continue;
     SEXP columnExpr =
       VECTOR_ELT(denseExpr, static_cast<R_xlen_t>(columnSources[j]));
     std::int32_t channel = (*denseChannels)[j];
     if (channel < 0)
-      codeDenseCodeColumn(
-        codeAssembly->data() + static_cast<size_t>(~channel) * numRows,
-        columnExpr, numRows);
+      codeDenseCodeColumn(codes + static_cast<size_t>(~channel) * numRows,
+                          columnExpr, numRows);
     else
-      codeDenseColumn(
-        denseAssembly.data() + static_cast<size_t>(channel) * numRows,
-        columnExpr, numRows, malformedMessage);
+      codeDenseColumn(values + static_cast<size_t>(channel) * numRows,
+                      columnExpr, numRows, malformedMessage);
   }
-  denseValues = numValueColumns > 0 ? denseAssembly.data() : NULL;
+  source.denseValues = numValueColumns > 0 ? values : NULL;
+  source.numDenseColumns = numValueColumns;
+  source.denseCodes = numCodeColumns > 0 ? codes : NULL;
+  source.numDenseCodeColumns = numCodeColumns;
+  source.denseChannels = denseChannels->data();
+}
+
+// Refuse a level count past what the column's kind can hold. The ceilings are
+// the store's own, read from it rather than restated, so the bridge fires with
+// a message wherever the build would answer a bare refusal status - a declared
+// count is the one channel that reaches the store without passing the code
+// sweep below, and a sparse container declares one for every factor column.
+void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
+  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
+  if (count <= static_cast<double>(ceiling)) return;
+  if (kind == bartcore::ColumnKind::categorical)
+    Rf_error("a categorical predictor supports at most %u levels",
+             static_cast<unsigned int>(ceiling));
+  Rf_error("an ordered factor predictor supports at most %u levels",
+           static_cast<unsigned int>(ceiling));
 }
 
 // Resolve each CSC-backed categorical column's reference code (and, for the
 // training side via non-null \p categoryCountsOut, its level count K) from the
-// per-sparse-column metadata in level order. \p boundMessage covers the
+// per-sparse-column metadata in level order, every other column's left the
+// negative that declares none. \p boundMessage covers the
 // redundant source-range check (unreachable: mapColumnSources already bounds
 // it) and \p referenceMessage the [0, K) validation; both carry the side's
 // wording.
@@ -875,10 +918,10 @@ void resolveCscCategoricalReferences(
     const std::int32_t* columnSources, size_t numPredictors,
     const int* referenceMeta, const int* categoryCountMeta,
     size_t numSparseColumns,
-    std::vector<bartcore::xint_t>& referenceCodesOut,
+    std::vector<std::int32_t>& referenceCodesOut,
     std::vector<std::uint32_t>* categoryCountsOut, const char* boundMessage,
     const char* referenceMessage) {
-  referenceCodesOut.assign(numPredictors, 0);
+  referenceCodesOut.assign(numPredictors, -1);
   if (categoryCountsOut != nullptr)
     categoryCountsOut->assign(numPredictors, 0);
   for (size_t j = 0; j < numPredictors; ++j) {
@@ -893,9 +936,11 @@ void resolveCscCategoricalReferences(
     if (count <= 0 || reference == NA_INTEGER || reference < 0 ||
         reference >= count)
       Rf_error("%s", referenceMessage);
-    if (categoryCountsOut != nullptr)
+    if (categoryCountsOut != nullptr) {
+      refuseLevelCountPastCeiling(columnTypes[j], static_cast<double>(count));
       (*categoryCountsOut)[j] = static_cast<std::uint32_t>(count);
-    referenceCodesOut[j] = static_cast<bartcore::xint_t>(reference);
+    }
+    referenceCodesOut[j] = reference;
   }
 }
 
@@ -949,8 +994,9 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
       INTEGER(numObsExpr)[0] < 0)
     Rf_error("malformed mixed test container");
   size_t numTest = static_cast<size_t>(INTEGER(numObsExpr)[0]);
-  out.view.numRows = numTest;
-  out.view.numColumns = numPredictors;
+  PredictorDescription source;
+  source.numRows = numTest;
+  source.numColumns = numPredictors;
   const int* map = INTEGER(mapExpr);
 
   bool hasSparse = Rf_inherits(sparseExpr, "dgCMatrix");
@@ -962,23 +1008,12 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
   if (hasSparse) csc = parseCscMatrix(sparseExpr, numTest);
   size_t numCscColumns = hasSparse ? csc.numColumns : 0;
 
-  parseMixedContainerBlock(denseExpr, map, numPredictors, numTest,
-                           numCscColumns, out.denseAssembly,
-                           out.view.denseValues, out.columnSources,
+  parseMixedContainerBlock(source, denseExpr, map, numCscColumns,
+                           out.denseAssembly, out.columnSources,
                            "number of rows of 'x.test' columns must match",
                            "malformed mixed test container",
                            &out.codeAssembly, &out.denseChannels);
-  out.view.columnSources = out.columnSources.data();
-  // the split layout packs the double channel per predictor too, so the map
-  // is what addresses either channel
-  out.view.denseChannels = out.denseChannels.data();
-  if (!out.codeAssembly.empty())
-    out.view.denseCodes = out.codeAssembly.data();
-  if (hasSparse) {
-    out.view.cscColumnPointers = csc.pointers;
-    out.view.cscRowIndices = csc.rows;
-    out.view.cscValues = csc.values;
-  }
+  if (hasSparse) describeCsc(source, csc);
 
   // Reference metadata is present whenever the container carries a sparse
   // block, independent of whether any CSC column happens to be
@@ -1005,19 +1040,21 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
   bool anyTestCscCategorical = false;
   for (size_t j = 0; j < numPredictors; ++j)
     if (columnTypes[j] == bartcore::ColumnKind::categorical &&
-        out.view.sourceOf(j) < 0) {
+        out.columnSources[j] < 0) {
       anyTestCscCategorical = true;
       break;
     }
   if (anyTestCscCategorical) {
     resolveCscCategoricalReferences(
       columnTypes, out.columnSources.data(), numPredictors, referenceMeta,
-      categoryCountMeta, numCscColumns, out.cscReferenceCodes, nullptr,
+      categoryCountMeta, numCscColumns, out.declaredReferences, nullptr,
       "malformed mixed test container",
       "sparse categorical test predictor columns require reference "
       "metadata");
-    out.view.referenceCodes = out.cscReferenceCodes.data();
+    source.referenceCodes = out.declaredReferences.data();
   }
+  out.view = translateSource(source, columnTypes, numPredictors, "'x.test'",
+                             out.referenceCodes);
   UNPROTECT(3);
 }
 
@@ -1049,15 +1086,11 @@ void parseTestSource(ParsedTestContainer& out, SEXP xTestExpr,
   CscSlots csc = parseCscMatrix(xTestExpr, numTest);
   if (csc.numColumns != numPredictors)
     Rf_error("number of columns in 'x.test' must equal that of 'x'");
-  out.columnSources.resize(numPredictors);
-  for (size_t j = 0; j < numPredictors; ++j)
-    out.columnSources[j] = ~static_cast<std::int32_t>(j);
-  out.view.numRows = numTest;
-  out.view.numColumns = numPredictors;
-  out.view.columnSources = out.columnSources.data();
-  out.view.cscColumnPointers = csc.pointers;
-  out.view.cscRowIndices = csc.rows;
-  out.view.cscValues = csc.values;
+  PredictorDescription source;
+  source.numRows = numTest;
+  describeAllCsc(source, csc, out.columnSources);
+  out.view = translateSource(source, storeTypes, numPredictors, "'x.test'",
+                             out.referenceCodes);
 }
 
 // Mutation-side wording for the shared parse helpers; the creation-flavored
@@ -1068,7 +1101,7 @@ const char* const mutationReferenceMessage =
   "sparse categorical predictor columns require reference metadata";
 
 // Parse a sparse mutation argument - a bare dgCMatrix or a dbartsMixedMatrix -
-// into a borrowed view of \p numRows rows over the \p numColumns predictor
+// into a description of \p numRows rows over the \p numColumns predictor
 // columns it replaces. Returns false with \p out untouched for anything else,
 // leaving the entrance to refuse it; \p shapeMessage is the entrance's own
 // wording for a disagreeing shape.
@@ -1077,12 +1110,8 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
   if (Rf_inherits(xExpr, "dgCMatrix")) {
     CscSlots csc = parseCscMatrix(xExpr, numRows, shapeMessage);
     if (csc.numColumns != numColumns) Rf_error("%s", shapeMessage);
-    out.columnSources.resize(numColumns);
-    for (size_t j = 0; j < numColumns; ++j)
-      out.columnSources[j] = ~static_cast<std::int32_t>(j);
-    out.view.cscColumnPointers = csc.pointers;
-    out.view.cscRowIndices = csc.rows;
-    out.view.cscValues = csc.values;
+    out.source.numRows = numRows;
+    describeAllCsc(out.source, csc, out.columnSources);
   } else if (Rf_inherits(xExpr, "dbartsMixedMatrix")) {
     SEXP denseExpr = PROTECT(rc_getListElement(xExpr, "dense"));
     SEXP sparseExpr = PROTECT(rc_getListElement(xExpr, "sparse"));
@@ -1096,25 +1125,21 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
       Rf_error("%s", mutationContainerMessage);
     CscSlots csc;
     if (hasSparse) csc = parseCscMatrix(sparseExpr, numRows, shapeMessage);
-    parseMixedContainerBlock(denseExpr, INTEGER(mapExpr), numColumns, numRows,
+    out.source.numRows = numRows;
+    out.source.numColumns = numColumns;
+    parseMixedContainerBlock(out.source, denseExpr, INTEGER(mapExpr),
                              csc.numColumns, out.denseAssembly,
-                             out.view.denseValues, out.columnSources,
-                             shapeMessage, mutationContainerMessage);
+                             out.columnSources, shapeMessage,
+                             mutationContainerMessage);
     if (hasSparse) {
-      out.view.cscColumnPointers = csc.pointers;
-      out.view.cscRowIndices = csc.rows;
-      out.view.cscValues = csc.values;
+      describeCsc(out.source, csc);
       requireCscReferenceMeta(xExpr, csc.numColumns, out.referenceMeta,
                               out.categoryCountMeta, mutationContainerMessage);
-      out.numSparseColumns = csc.numColumns;
     }
     UNPROTECT(3);
   } else {
     return false;
   }
-  out.view.numRows = numRows;
-  out.view.numColumns = numColumns;
-  out.view.columnSources = out.columnSources.data();
   return true;
 }
 
@@ -1122,21 +1147,23 @@ bool parseMutationSource(ParsedMutationSource& out, SEXP xExpr, size_t numRows,
 // rule: \p storeTypes gives the store's type of each column the argument
 // names. A declared reference against a non-categorical store column is
 // refused before anything is read; a categorical column's reference is
-// resolved into the view, per argument column.
+// resolved per argument column.
 void prepareMutationSource(ParsedMutationSource& parsed,
                            const bartcore::ColumnKind* storeTypes) {
-  size_t numColumns = parsed.view.numColumns;
-  refuseCscReferenceAgainstStore(storeTypes, parsed.columnSources.data(),
-                                 numColumns, parsed.referenceMeta,
-                                 parsed.numSparseColumns);
+  PredictorDescription& source(parsed.source);
+  refuseCscReferenceAgainstStore(storeTypes, source.columnSources,
+                                 source.numColumns, parsed.referenceMeta,
+                                 source.numCscColumns);
   if (parsed.referenceMeta != NULL) {
     resolveCscCategoricalReferences(
-      storeTypes, parsed.columnSources.data(), numColumns,
-      parsed.referenceMeta, parsed.categoryCountMeta, parsed.numSparseColumns,
-      parsed.referenceCodes, nullptr, mutationContainerMessage,
+      storeTypes, source.columnSources, source.numColumns,
+      parsed.referenceMeta, parsed.categoryCountMeta, source.numCscColumns,
+      parsed.declaredReferences, nullptr, mutationContainerMessage,
       mutationReferenceMessage);
-    parsed.view.referenceCodes = parsed.referenceCodes.data();
+    source.referenceCodes = parsed.declaredReferences.data();
   }
+  parsed.view = translateSource(source, storeTypes, source.numColumns,
+                                "$setPredictor", parsed.referenceCodes);
 }
 
 // validateColumnValues over argument column k of a mutation view, filling
@@ -1350,20 +1377,13 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   // re-pointed at every field parsed after it.
   SEXP factorLevelsExpr =
     PROTECT(Rf_getAttrib(slotExpr, Rf_install("factor.levels")));
+  PredictorDescription source;
+  source.numRows = data.numObservations;
   if (Rf_inherits(slotExpr, "dgCMatrix")) {
     CscSlots csc = parseCscMatrix(slotExpr, data.numObservations);
     data.numPredictors = csc.numColumns;
     data.xIsSparse = true;
-    // the all-CSC map: column j is CSC column j, the engine's ~j. Spelling the
-    // identity out lets the bare matrix take the same mapped path a container
-    // does, so nothing keys a rule on "no map means dense"
-    data.columnSources.resize(data.numPredictors);
-    for (size_t j = 0; j < data.numPredictors; ++j)
-      data.columnSources[j] = ~static_cast<std::int32_t>(j);
-    data.predictors.columnSources = data.columnSources.data();
-    data.predictors.cscColumnPointers = csc.pointers;
-    data.predictors.cscRowIndices = csc.rows;
-    data.predictors.cscValues = csc.values;
+    describeAllCsc(source, csc, data.columnSources);
   } else if (Rf_inherits(slotExpr, "dbartsMixedMatrix")) {
     SEXP denseExpr = PROTECT(rc_getListElement(slotExpr, "dense"));
     SEXP sparseExpr = PROTECT(rc_getListElement(slotExpr, "sparse"));
@@ -1416,13 +1436,16 @@ void parseData(ParsedData& data, SEXP dataExpr) {
             columnExpr, data.numObservations,
             "malformed mixed predictor container");
       }
-      data.predictors.denseValues =
+      source.numColumns = data.numPredictors;
+      source.denseValues =
         numValueColumns > 0 ? data.denseAssembly.data() : NULL;
+      source.numDenseColumns = numValueColumns;
       // no factor column leaves the view the single dense block it has always
       // been, channel map and all
       if (numCodeColumns > 0) {
-        data.predictors.denseCodes = data.codeAssembly.data();
-        data.predictors.denseChannels = data.denseChannels.data();
+        source.denseCodes = data.codeAssembly.data();
+        source.numDenseCodeColumns = numCodeColumns;
+        source.denseChannels = data.denseChannels.data();
       }
     } else {
       // the mixed flavor: a per-column dense list (factors carrying their
@@ -1440,31 +1463,21 @@ void parseData(ParsedData& data, SEXP dataExpr) {
       CscSlots csc = parseCscMatrix(sparseExpr, data.numObservations);
 
       data.numPredictors = rc_getLength(mapExpr);
-      const int* map = INTEGER(mapExpr);
+      source.numColumns = data.numPredictors;
       parseMixedContainerBlock(
-        denseExpr, map, data.numPredictors, data.numObservations,
-        csc.numColumns, data.denseAssembly, data.predictors.denseValues,
-        data.columnSources,
+        source, denseExpr, INTEGER(mapExpr), csc.numColumns,
+        data.denseAssembly, data.columnSources,
         "number of rows of 'x' must equal length of 'y'",
         "malformed mixed predictor container", &data.codeAssembly,
         &data.denseChannels);
       data.xIsMixed = true;
-      data.predictors.columnSources = data.columnSources.data();
-      // the split layout packs the double channel per predictor too, so the
-      // map is what addresses either channel
-      data.predictors.denseChannels = data.denseChannels.data();
-      if (!data.codeAssembly.empty())
-        data.predictors.denseCodes = data.codeAssembly.data();
-      data.predictors.cscColumnPointers = csc.pointers;
-      data.predictors.cscRowIndices = csc.rows;
-      data.predictors.cscValues = csc.values;
+      describeCsc(source, csc);
 
       // the per-sparse-column reference metadata a CSC-backed categorical
       // column needs, borrowed from the container (protected via dataExpr)
       requireCscReferenceMeta(slotExpr, csc.numColumns, data.cscReferenceMeta,
                               data.cscCategoryCountMeta,
                               "malformed mixed predictor container");
-      data.numSparseColumns = csc.numColumns;
     }
     UNPROTECT(3);
   } else {
@@ -1473,11 +1486,11 @@ void parseData(ParsedData& data, SEXP dataExpr) {
                             rc_asRLength(2), RC_VALUE | RC_EQ,
                             static_cast<int>(data.numObservations), RC_END);
     int* dims = INTEGER(Rf_getAttrib(slotExpr, R_DimSymbol));
-    data.predictors.denseValues = REAL(slotExpr);
     data.numPredictors = static_cast<size_t>(dims[1]);
+    source.numColumns = data.numPredictors;
+    source.denseValues = REAL(slotExpr);
+    source.numDenseColumns = data.numPredictors;
   }
-  data.predictors.numRows = data.numObservations;
-  data.predictors.numColumns = data.numPredictors;
 
   REPROTECT_SLOT(slotExpr, dataExpr, "varTypes", slotIndex);
   rc_assertIntConstraints(slotExpr, "variable types", RC_LENGTH | RC_EQ,
@@ -1499,8 +1512,6 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     }
     data.anyFactor = true;
   }
-  data.predictors.columnTypes =
-    data.anyFactor ? data.columnTypes.data() : NULL;
   // keyed on the parse-time flavor, never on the map: a bare dgCMatrix carries
   // an all-CSC map exactly as a container's sparse columns do, and only the
   // former lacks the reference metadata a categorical column needs
@@ -1522,17 +1533,24 @@ void parseData(ParsedData& data, SEXP dataExpr) {
       resolveCscCategoricalReferences(
         data.columnTypes.data(), data.columnSources.data(),
         data.numPredictors, data.cscReferenceMeta, data.cscCategoryCountMeta,
-        data.numSparseColumns, data.cscReferenceCodes,
+        source.numCscColumns, data.declaredReferences,
         &data.categoryCounts, "malformed mixed predictor container",
         "sparse categorical predictor columns require reference "
         "metadata");
-      data.predictors.referenceCodes = data.cscReferenceCodes.data();
+      source.referenceCodes = data.declaredReferences.data();
     }
   }
   // the dense-backed categorical columns' declared counts, on top of whatever
   // the CSC resolution above settled (which stays authoritative for the
   // columns it owns - a container declares its own K)
   if (data.anyFactor) readDeclaredCategoryCounts(data, factorLevelsExpr);
+  data.predictors = translateSource(source, data.columnTypes.data(),
+                                    data.numPredictors, "'x'",
+                                    data.referenceCodes);
+  // the typing the store is about to fix, which no other view carries; its
+  // counts are held to each kind's own ceiling by the creation's code sweep
+  data.predictors.columnTypes =
+    data.anyFactor ? data.columnTypes.data() : NULL;
   data.predictors.categoryCounts =
     data.categoryCounts.empty() ? NULL : data.categoryCounts.data();
 
@@ -1557,8 +1575,13 @@ void parseData(ParsedData& data, SEXP dataExpr) {
                             static_cast<int>(data.numPredictors), RC_END);
     int* testDims = INTEGER(Rf_getAttrib(slotExpr, R_DimSymbol));
     data.numTestObservations = static_cast<size_t>(testDims[0]);
-    data.testPredictors = bartcore::densePredictorSource(
-      REAL(slotExpr), data.numTestObservations, data.numPredictors);
+    source = PredictorDescription{};
+    source.numRows = data.numTestObservations;
+    source.numColumns = source.numDenseColumns = data.numPredictors;
+    source.denseValues = REAL(slotExpr);
+    data.testPredictors = translateSource(source, data.columnTypes.data(),
+                                          data.numPredictors, "'x.test'",
+                                          data.testContainer.referenceCodes);
   }
 
   REPROTECT_SLOT(slotExpr, dataExpr, "weights", slotIndex);
@@ -2592,18 +2615,6 @@ bartcore::ResponseFamily resolveFamily(const ParsedModel& model,
   return bartcore::ResponseFamily::gaussian;
 }
 
-// Column j's dense slice of a parsed view, in whichever channel holds it: the
-// plain matrix's own column, the block column the source map names, or the
-// int32 codes a host handed over as integers. Empty for a CSC-backed column
-// (coded by its container, nothing contiguous to scan) and for a view with no
-// values at all. The sweep below reads it a cell at a time, so a coded column
-// is scanned where it lies rather than widened into a block first - which is
-// the block the code channel exists not to build.
-bartcore::DenseColumnValues rawViewColumn(
-    const bartcore::PredictorSource& view, size_t j) {
-  return view.denseColumn(j);
-}
-
 // The two refusal texts the categorical entrances share - the training side
 // reporting representability, the test side membership in the training levels.
 // The dense entrances have always spelled them this way and the CSC views
@@ -2612,57 +2623,6 @@ const char* const categoricalTrainingMessage =
   "categorical predictors must hold integer category codes in [0, 65535)";
 const char* const orderedFactorTrainingMessage =
   "ordered factor predictors must hold integer level codes in [0, 65534)";
-const char* const categoricalTestMessage =
-  "categorical test predictors must hold existing category codes";
-const char* const orderedFactorTestMessage =
-  "ordered factor test predictors must hold existing level codes";
-
-// The stored codes of a CSC-backed column of a parsed container, found through
-// its engine-convention source (the complement of a sparse column's position).
-struct ParsedCscCodes {
-  const double* values = NULL;
-  size_t numValues = 0;
-};
-
-ParsedCscCodes parsedCscCodes(const int* columnPointers, const double* values,
-                              std::int32_t source) {
-  size_t k = static_cast<size_t>(~source);
-  size_t begin = static_cast<size_t>(columnPointers[k]);
-  return { values + begin,
-           static_cast<size_t>(columnPointers[k + 1]) - begin };
-}
-
-// Refuse a level count past what the column's kind can hold. The ceilings are
-// the store's own, read from it rather than restated, so the bridge fires with
-// a message wherever the build would answer a bare refusal status - a declared
-// count is the one channel that reaches the store without passing the code
-// sweep below, and a sparse container declares one for every factor column.
-void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
-  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
-  if (count <= static_cast<double>(ceiling)) return;
-  if (kind == bartcore::ColumnKind::categorical)
-    Rf_error("a categorical predictor supports at most %u levels",
-             static_cast<unsigned int>(ceiling));
-  Rf_error("an ordered factor predictor supports at most %u levels",
-           static_cast<unsigned int>(ceiling));
-}
-
-// Refuse any code outside [0, bound): a code must be integral, and only the
-// reserved missing value is exempt. Cold path shared by every categorical
-// entrance, so it takes the caller's refusal text rather than deciding one.
-// Either channel: a double cell is read as it lies and an int32 one widens a
-// cell at a time, where integrality is free and the missing marker is the
-// channel's own rather than a NaN.
-void refuseInvalidCategoryCodes(bartcore::DenseColumnValues values,
-                                size_t numValues, double bound,
-                                const char* message) {
-  for (size_t i = 0; i < numValues; ++i) {
-    double value = values.at(i);
-    if (bartcore::isNA(value)) continue;  // the reserved missing category
-    if (value < 0.0 || value >= bound || value != std::floor(value))
-      Rf_error("%s", message);
-  }
-}
 
 // Column j's host-declared level count, or 0 where nothing declares one.
 double declaredCategoryCount(const ParsedData& data, size_t j) {
@@ -2679,7 +2639,7 @@ double declaredCategoryCount(const ParsedData& data, size_t j) {
 double trainingCategoryBound(const ParsedData& data, size_t j) {
   double declared = declaredCategoryCount(data, j);
   if (data.predictors.sourceOf(j) < 0) return declared;
-  bartcore::DenseColumnValues column = rawViewColumn(data.predictors, j);
+  bartcore::DenseColumnValues column = data.predictors.denseColumn(j);
   double maxValue = -1.0;
   for (size_t i = 0; i < data.numObservations; ++i) {
     double value = column.at(i);
@@ -2732,7 +2692,7 @@ void validateCategoricalPredictors(const ParsedData& data) {
                                  message);
       continue;
     }
-    refuseInvalidCategoryCodes(rawViewColumn(data.predictors, j),
+    refuseInvalidCategoryCodes(data.predictors.denseColumn(j),
                                data.numObservations, bound, message);
   }
   if (!data.anyFactor || data.numTestObservations == 0) return;
@@ -2754,7 +2714,7 @@ void validateCategoricalPredictors(const ParsedData& data) {
       continue;
     }
     bartcore::DenseColumnValues testColumn =
-      rawViewColumn(data.testPredictors, j);
+      data.testPredictors.denseColumn(j);
     if (!testColumn.isPresent()) continue;  // no test view of this column
     refuseInvalidCategoryCodes(testColumn, data.numTestObservations, bound,
                                testMessage);
@@ -3842,595 +3802,6 @@ void requireResolvedSigmaEstimate(bartcore::ResponseFamily family,
 } // namespace
 
 namespace bartcore_bridge {
-
-// A whole-model mutation (setModel) reprices only forest 0: Chain::setModel's
-// prior installation touches forests_[0] alone, so on a multi-forest sampler
-// the other forests would keep a leaf scale against an uncalibrated prior.
-// A whole-data mutation (setData) replaces every forest, and a coupling that
-// owns its counts (supportsCountsMutation, the multinomial softmax) takes it
-// with the new rows' counts; it is refused on any other coupling of several
-// forests (BCF) because each forest's amplitude basis is COPIED at the width
-// and observation count it was installed at, and combinedFits, the
-// reparameterization and the amplitude conditional all index it per row, so
-// a replacement that grew n would over-read every basis and a fixed-n one
-// would silently re-pair the old bases with new rows - a lifted refusal must
-// take the bases in the same call. setForestBasis, the one supported basis
-// swap, routes through the combiner and stays allowed; setResponse is opt-in
-// and scale-pinned rather than refused, and carries its own condition in
-// refuseMultiForestResponseMutation below.
-// External linkage: the flat C API (C_interface.cpp) answers the same
-// condition on its own setTestOffset entry, through the predicate below.
-bool isMultiForest(const bartcore::SamplerBase& sampler) {
-  return sampler.shape().numForests >= 2;
-}
-
-void refuseMultiForestMutation(const bartcore::SamplerBase& sampler,
-                               const char* caller) {
-  if (!bartcore_bridge::isMultiForest(sampler)) return;
-  Rf_error("%s: a multi-forest sampler fixes its data at creation; make a "
-           "new sampler instead", caller);
-}
-
-// A donor warm start would ANSWER at more than one forest rather than raise:
-// installForests reassembles each chain's trees from a saved slot but takes
-// hasAmplitudes/amplitudes/amplitudeVariances off the donor's LIVE chain
-// state, so a slot-sourced multi-forest install pairs one draw's forests with
-// another's glue and the fit comes back legal-looking and miscalibrated -
-// the silent-wrong-answer shape rather than a bug a run would show. Nothing
-// covers the result: no R test, no component pin above one forest, no
-// equivalence scenario, no calibration evidence. Refuse it at the forest
-// count until something does; a single-forest sampler is untouched, and the
-// K-forest softmax is caught here too, having no coverage of its own either.
-// The OTHER initialization is not refused: growForestFromRoot composes through
-// the combiner inside its own sweep - drawForestGlue, formForestResponse and
-// drawGlue, the same calls run() makes - and its two-forest branch is
-// exercised from R (test-prior-init-composed-distribution.R) and pinned in
-// tests/cpp.
-void refuseMultiForestWarmStart(const bartcore::SamplerBase& sampler,
-                                const char* caller) {
-  size_t numForests = sampler.shape().numForests;
-  if (numForests < 2) return;
-  Rf_error("%s: a multi-forest sampler (%lu forests) has no tested warm "
-           "start from a donor; draw from the prior or grow from the root "
-           "instead", caller, static_cast<unsigned long>(numForests));
-}
-
-// The response, offset and weight conduits are one rule under three names. The
-// coupling must re-derive every per-forest residual AND precision from y and w
-// each sweep, caching nothing across sweeps (supportsResponseMutation), and the
-// response transform must stay where the per-forest leaf calibrations were
-// stated against it: updateScale = TRUE would re-anchor it while both forests
-// keep the old calibration, silently decalibrating them. NA is not FALSE here -
-// only an explicit FALSE takes the permitted branch. The offset conduit is the
-// response-side swap under a different pointer (for a gaussian response
-// setOffset(yBuild - yNew, FALSE) re-maps through the pinned transform exactly
-// as setResponse(yNew, FALSE) does), so it carries both conditions; a coupling
-// that does not opt in has no offset semantics at all, since the K-forest
-// softmax is invariant to a common per-observation shift. Weights carry no
-// scale - setWeights never moves the transform, and BCF's scaledResponseSd is
-// unweighted - so only the opt-in half applies to them, unless the call also
-// asks for the transform to be re-derived over the rows the weights leave in.
-// A mask is no response conduit - every coupling takes one - so it is held to
-// the scale half alone, on the same request, and so are the case weights of a
-// coupling that owns its counts, which reads them as counts of its rows. That
-// coupling has no response scale, so on it both take the request and derive
-// nothing.
-// External linkage: the flat C API reuses this guard's SCALE arm on its own
-// setResponse and setOffset entries, and answers the conduit arm - a fixed
-// property of the sampler, so no argument would have worked - through the
-// predicate below rather than by unwinding.
-bool responseConduitIsFixed(const bartcore::SamplerShape& shape) {
-  return shape.numForests >= 2 && !shape.supportsResponseMutation;
-}
-
-void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
-                                       const char* caller,
-                                       ResponseConduit conduit,
-                                       int updateScale) {
-  bartcore::SamplerShape shape = sampler.shape();
-  bool scaleHalfOnly = conduit == ResponseConduit::activeRows ||
-                       (conduit == ResponseConduit::weights &&
-                        shape.supportsCountsMutation);
-  if (!scaleHalfOnly && responseConduitIsFixed(shape)) {
-    // A coupling that owns its response as a count matrix does not fix it at
-    // creation - it swaps through its own entry - so naming the channel is the
-    // whole repair. The offset conduit names the
-    // other half: a flat offset really is inert under a softmax, but an n x K
-    // one is not, and it has its own entry too. Both this bridge and the flat C
-    // API call this helper, so the hint lands on both surfaces, which is the
-    // point: a guard that exists so two surfaces cannot state different rules
-    // must not be made to state two.
-    if (shape.supportsCountsMutation) {
-      if (conduit == ResponseConduit::offset)
-        Rf_error("%s: this sampler's offset is its n x K category matrix, "
-                 "which a flat offset cannot express; write it through the "
-                 "category offset channel", caller);
-      Rf_error("%s: this sampler's response is its n x K count matrix; replace "
-               "it through the counts channel", caller);
-    }
-    const char* fixed = "fixes its response at creation";
-    if (conduit == ResponseConduit::offset) fixed = "carries no offset";
-    else if (conduit == ResponseConduit::weights)
-      fixed = "fixes its case weights at creation";
-    Rf_error("%s: this multi-forest sampler %s; make a new sampler instead",
-             caller, fixed);
-  }
-  // the K-forest softmax has no response scale to move, so its mask and its
-  // case weights take the request and derive nothing
-  bool rowsOnCounts = scaleHalfOnly && shape.supportsCountsMutation;
-  if (shape.numForests >= 2 && updateScale != FALSE && !rowsOnCounts) {
-    const char* what = "a response swap";
-    if (conduit == ResponseConduit::offset) what = "an offset swap";
-    else if (conduit == ResponseConduit::weights) what = "a case-weight swap";
-    else if (conduit == ResponseConduit::activeRows)
-      what = "an active-row mask";
-    Rf_error("%s: a multi-forest sampler supports %s only with "
-             "updateScale = FALSE, which pins the response transform its "
-             "per-forest leaf calibrations are stated against", caller, what);
-  }
-}
-
-// A saved gp draw is a set of kernel weights: it has no
-// mean term a new response shift could be carried into and no record of the
-// center, scale or lengthscale it replays under, so the conversions every
-// other leaf model's saved draws get have nothing to act on.
-// External linkage: the flat C API guards its setResponse and setOffset
-// entries with the same call.
-bool holdsSavedGPDraws(const bartcore::SamplerShape& shape) {
-  return shape.usesFunctionLeaves && shape.numSavedDraws > 0;
-}
-
-// The re-anchor of a response that has a scale: gaussian (Student-t and the
-// heteroscedastic variants included), aft and nbinom, whose transform or count
-// center updateScale re-derives. A probit, logistic or ordinal response is
-// scale-free, so updateScale derives nothing for it and moves no saved draw.
-// A switch over every enumerator with no default arm, so a family added later
-// is classified here or the compiler says it is not (-Wswitch, a warning in the
-// package build, which CRAN forbids making an error; tests/cpp, whose
-// -Werror=switch would stop it, does not compile this file); an unclassified
-// value falls through to the family that has a scale, which keeps the refusal.
-static bool familyHasResponseScale(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
-  case bartcore::ResponseFamily::nbinom:
-    return true;
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
-  case bartcore::ResponseFamily::ordinal:
-    return false;
-  }
-  return true;
-}
-
-// The refusal is blind to the values - a rule that passed the re-anchors
-// leaving the midpoint alone would let one line of calling code through on
-// one sweep and stop it on the next - but not to the family: only a family
-// with a response scale has one to re-derive, and a scale-free sampler takes
-// updateScale = TRUE as setData does.
-void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
-                               const char* caller, int updateScale) {
-  if (updateScale == FALSE) return;
-  bartcore::SamplerShape shape = sampler.shape();
-  if (!holdsSavedGPDraws(shape) || !familyHasResponseScale(shape.family))
-    return;
-  Rf_error("%s: 'updateScale' cannot be TRUE for a sampler with gp leaves "
-           "that holds saved draws: re-derive the scale during burn-in, "
-           "before draws are saved (burn-in sweeps, or keepTrees off until "
-           "the scale is fixed), or make a new sampler", caller);
-}
-
-// No one response transform fits chains on their own offsets, so the refusal
-// is the whole answer; a family with no response scale has none to re-derive
-// and takes the request.
-void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
-                                   const char* caller, int updateScale) {
-  if (updateScale == FALSE ||
-      !familyHasResponseScale(sampler.shape().family) ||
-      !sampler.chainsHoldOwnOffsets())
-    return;
-  Rf_error("%s: 'updateScale' cannot be TRUE while chains hold offsets their "
-           "sweep hook wrote, since no one response transform fits chains on "
-           "their own offsets; set a sampler-wide offset first, or pass "
-           "updateScale = FALSE", caller);
-}
-
-// The weight policy, stated once for creation and every mutation conduit: a
-// probit or ordinal weight is membership, 0 or 1, the one thing those
-// families can read off a weight, since a weighted truncated-normal latent
-// likelihood has no tractable form; logistic treats weights as observation
-// counts, whole or not (a count multiplies the shape of its PG(w, psi)
-// latent), so they must be finite and non-negative, a 0 a row out - an
-// infinite count never finishes its draw; gaussian takes any finite
-// non-negative weight. The R layer mirrors this, so these errors backstop
-// direct-API consumers, and the mutation entries reuse it rather than stating
-// a second text.
-void refuseCountOverCap(const char* caller, const char* family,
-                        const char* what, const char* reason) {
-  Rf_error("%s: family \"%s\" requires %s no larger than %.0f; %s", caller,
-           family, what, bartcore::maximumCount, reason);
-}
-
-void refuseCountOverCapAs(const char* caller, const char* family,
-                          const char* what, const char* other) {
-  Rf_error("%s: family \"%s\" requires %s no larger than %.0f, as %s does",
-           caller, family, what, bartcore::maximumCount, other);
-}
-
-void refuseWeightedCountsOverCap(const char* caller, const double* weights,
-                                 const double* y, size_t numObservations,
-                                 double shape, bool drawsShape) {
-  if (weights == NULL || y == NULL) return;
-  double r = drawsShape
-    ? bartcore::NBShapePrior::grid[bartcore::NBShapePrior::gridSize - 1]
-    : shape;
-  for (size_t i = 0; i < numObservations; ++i)
-    if (weights[i] > 1.0 && weights[i] * (y[i] + r) > bartcore::maximumCount)
-      refuseCountOverCap(caller, "nbinom", "'weights' times (y + r)",
-                         "each unit of a count is a Polya-Gamma draw per "
-                         "sweep");
-}
-
-void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
-                                 const double* trials,
-                                 size_t numObservations) {
-  if (weights == NULL || trials == NULL) return;
-  for (size_t i = 0; i < numObservations; ++i)
-    if (weights[i] > 1.0 && weights[i] * trials[i] > bartcore::maximumCount)
-      refuseCountOverCap(caller, "logistic", "'weights' times the trials",
-                         "each unit of a count is a Polya-Gamma draw per "
-                         "sweep");
-}
-
-void refuseBinomialResponseSwap(const bartcore::SamplerShape& shape,
-                                const char* caller) {
-  if (!shape.holdsTrials) return;
-  Rf_error("%s: its response is the n x 2 count pair of successes and "
-           "failures, which this entry, taking one vector, does not read; "
-           "pass the pair, or the successes against the trials held, to the "
-           "R sampler's $setResponse, or make a new sampler", caller);
-}
-
-void enforceBinaryWeightPolicy(bartcore::ResponseFamily family,
-                               const double* weights,
-                               size_t numObservations, const char* caller) {
-  if (weights == NULL) return;
-  // probit and ordinal weights are membership, a row in at 1 and out at 0,
-  // composed with the active-row mask: a weighted truncated-normal latent
-  // likelihood is not a coherent model
-  if (family == bartcore::ResponseFamily::probit)
-    for (size_t i = 0; i < numObservations; ++i)
-      if (weights[i] != 0.0 && weights[i] != 1.0)
-        Rf_error("probit models do not support weights other than 0 and 1, "
-                 "which mark rows in and out of the likelihood: a weighted "
-                 "probit has no tractable latent-variable form, and weighted "
-                 "binary regression is family = \"logistic\"");
-  if (family == bartcore::ResponseFamily::ordinal)
-    for (size_t i = 0; i < numObservations; ++i)
-      if (weights[i] != 0.0 && weights[i] != 1.0)
-        Rf_error("ordinal models do not support weights other than 0 and 1, "
-                 "which mark rows in and out of the likelihood: a weighted "
-                 "truncated-normal latent likelihood is not a coherent "
-                 "model");
-  // logistic weights are counts, whole or not, a 0 a row out of the
-  // likelihood
-  if (family == bartcore::ResponseFamily::logistic)
-    for (size_t i = 0; i < numObservations; ++i) {
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        Rf_error("logistic weights are observation counts and must be finite "
-                 "and non-negative");
-      if (weights[i] > bartcore::maximumCount)
-        refuseCountOverCap(caller, "logistic", "'weights'",
-                           "each unit of a count is a Polya-Gamma draw per "
-                           "sweep");
-    }
-  // nbinom weights are counts as logistic's are, a 0 a row out of the
-  // likelihood; the product with the count is capped where y is known
-  if (family == bartcore::ResponseFamily::nbinom)
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
-          weights[i] != std::floor(weights[i]))
-        Rf_error("nbinom weights are observation counts and must be "
-                 "non-negative whole numbers; an exposure belongs in the "
-                 "offset as a log-exposure term");
-  // a gaussian weight enters the leaf sufficient statistics as a precision, so
-  // a negative one subtracts information and NaN/Inf poisons the sum - both
-  // fit silently rather than erroring. !(w >= 0.0) catches NaN. The O(n) scan
-  // is at a setter, and the flat entrance has no R layer ahead of it to have
-  // scanned already
-  if (family == bartcore::ResponseFamily::gaussian)
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        Rf_error("gaussian case weights must be finite and non-negative: a "
-                 "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
-}
-
-// The post-creation half of that policy: gaussian, logistic and nbinom accept a
-// weight change - a count one is a model change with a defined meaning, since
-// the counts are its Polya-Gamma shape and the next sweep draws the latents
-// against them - probit and ordinal a change of their 0/1 membership, which
-// composes with the active-row mask, while aft carries no weights to change
-// under any surface.
-// The flat C API has no weight entry, so weights reach the engine only through
-// the R methods' conduits, which raise through refuseBinaryWeightChange.
-static bool familyCarriesNoWeights(const bartcore::SamplerBase& sampler) {
-  return sampler.shape().family == bartcore::ResponseFamily::aft;
-}
-
-void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
-  if (!familyCarriesNoWeights(sampler)) return;
-  Rf_error("aft (survival) models do not support case weights, so no "
-           "weighted likelihood can be set after creation");
-}
-
-// The post-creation half of the response-support policy the R surface applies
-// at creation (R/spec.R): mutation must accept exactly what creation does, or a
-// swap walks the sampler off its family's support. Two harms, both confirmed:
-// probit/ordinal latents drawn against an out-of-support y are silently garbage
-// (a non-0/1 y drives probit latents into the hundreds), and an nbinom count
-// that is negative underflows NBShapePrior::computeKernel's
-// static_cast<size_t>(lround(y)) into a ~1.8e19 histogram allocation - an
-// uncatchable crash, not an error. gaussian and aft impose nothing (aft's y is
-// a log survival time, any real), so they pass through; multinomial counts are
-// not reachable by this conduit. Magnitude is bounded at
-// bartcore::maximumCount for the same allocation reason the sign is - the
-// histogram holds maxCount + 1 doubles, so y = 1e9 asks for 8 GB where no R
-// error can be raised - at creation and at every mutation alike. A
-// multinomial sampler reports the logistic family, but the multi-forest
-// response guard refuses every conduit that reaches this ahead of it and
-// $setData's multinomial branch does not call it, so its counts are never
-// read against the binary rule.
-// External linkage: the creation prologue and the flat C API both call this, so
-// creation and every mutation conduit state one rule.
-void validateResponseSupport(bartcore::ResponseFamily family,
-                             size_t numCategories, const double* y,
-                             size_t numObservations, const char* caller,
-                             const double* trials) {
-  if (y == NULL) return;
-  if (family == bartcore::ResponseFamily::logistic && trials != NULL) {
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!(y[i] >= 0.0 && y[i] <= trials[i]) || y[i] != std::floor(y[i]))
-        Rf_error("%s: a binomial response's successes must be whole numbers "
-                 "from 0 to the row's trials", caller);
-    return;
-  }
-  switch (family) {
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
-    for (size_t i = 0; i < numObservations; ++i)
-      if (y[i] != 0.0 && y[i] != 1.0)
-        Rf_error("%s: a binary (probit/logistic) response must be coded 0 or "
-                 "1; fit family = \"gaussian\" for a continuous response",
-                 caller);
-    break;
-  case bartcore::ResponseFamily::ordinal:
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 1.0 ||
-          y[i] > static_cast<double>(numCategories))
-        Rf_error("%s: an ordinal response must be an integer category index "
-                 "in [1, %lu], the coding fixed when the sampler was created; "
-                 "make a new sampler to change the category set", caller,
-                 static_cast<unsigned long>(numCategories));
-    break;
-  case bartcore::ResponseFamily::nbinom:
-    for (size_t i = 0; i < numObservations; ++i) {
-      if (!std::isfinite(y[i]) || y[i] < 0.0 || y[i] != std::floor(y[i]))
-        Rf_error("%s: family \"nbinom\" requires a non-negative integer "
-                 "(count) response", caller);
-      if (y[i] > bartcore::maximumCount)
-        refuseCountOverCap(caller, "nbinom", "counts",
-                           "the shape grid's count histogram is sized from "
-                           "the largest count, so a larger one allocates "
-                           "without bound");
-    }
-    break;
-  // gaussian and aft constrain nothing (any real y). Every enumerator is
-  // listed and there is no default arm: a family added without one would get
-  // NO validation, which is exactly the silent-garbage and huge-allocation
-  // pair above, so it must fail the build instead.
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
-    break;
-  }
-}
-
-const char* const categoryOffsetRequiredMessage =
-  "this sampler carries an n x K category offset, and the predicted rows are "
-  "not its rows, so their offset cannot be inferred; pass one per predicted "
-  "row (an all-zero matrix for the offset-free surface)";
-const char* const categoryOffsetNotFiniteMessage =
-  "requires every category offset entry to be finite";
-
-void refuseNonFinite(const double* values, size_t count, const char* caller,
-                     const char* what) {
-  if (values == NULL) return;
-  for (size_t i = 0; i < count; ++i)
-    if (!std::isfinite(values[i]))
-      Rf_error("%s: %s contains non-finite values", caller, what);
-}
-
-void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
-                           const double* y, const char* caller) {
-  bartcore::SamplerShape shape = sampler.shape();
-  // support before install: the engine's next latent draw consumes y
-  refuseNonFinite(y, shape.numObservations, caller, "response");
-  validateResponseSupport(shape.family, shape.numOrdinalThresholds + 1, y,
-                          shape.numObservations, caller);
-  if (shape.family == bartcore::ResponseFamily::nbinom)
-    refuseWeightedCountsOverCap(caller, sampler.weights(), y,
-                                shape.numObservations,
-                                sampler.shapeParameter(0), shape.drawsShape);
-}
-
-// The single-forest test-fit and prediction surface has no meaning on a
-// coupling whose amplitudes have no off-sample basis to multiply: the blend
-// sum_f dot(a_f, B_f(i,.)) f_f(x_i) is ill-defined off the training rows, so
-// the engine would fall back to the bare first forest and silently misreport.
-// Reject test data and out-of-sample prediction there; consumers recombine per
-// forest via getForestFits + the amplitude glue. Gated on
-// testFitsAreDefined rather than the forest count so a multi-forest model
-// whose test blend IS defined (multinomial softmax over the K forests'
-// totalTestFits) is allowed through; only the couplings that leave the channel
-// undefined are refused. External linkage: the flat C API answers the same
-// condition on its own predict and test-predictor entries, through the
-// predicate below.
-bool testFitsAreUndefined(const bartcore::SamplerBase& sampler) {
-  bartcore::SamplerShape shape = sampler.shape();
-  return shape.numForests >= 2 && !shape.testFitsAreDefined;
-}
-
-void refuseUndefinedTestFits(const bartcore::SamplerBase& sampler,
-                             const char* caller) {
-  if (!testFitsAreUndefined(sampler)) return;
-  Rf_error("%s: a sampler of several forests has no combined fit at rows other "
-           "than its own; replay the forests separately with $predictForests "
-           "and recombine them instead",
-           caller);
-}
-
-void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
-                          const char* caller) {
-  bartcore::SamplerShape shape = sampler.shape();
-  if (shape.savedTreeCapacity > 0 && shape.numSavedDraws == 0)
-    Rf_error("%s: the saved-tree store holds no recorded draws; run the "
-             "sampler with keepTrees on before reading from it", caller);
-}
-
-// A sampler whose residual sd is not a free parameter has none to set:
-// Chain::setSigma installs the value unconditionally and the constant-leaf
-// draws divide by sigma_ * sigma_, but sigmaIsFixed_ gates off the redraw that
-// would correct it, so the value silently rescales every leaf posterior
-// precision for the sampler's life. Two structurally pinned cases: a family
-// whose sigmaScale() is 1 by the model definition (probit and logistic - the
-// mark multinomial gives itself - and the latent-augmented ordinal/nbinom),
-// and a heteroscedastic variance forest, which IS the residual variance
-// (buildVarianceForest leaves family_ gaussian, so the family test alone would
-// miss it). Keyed on the family, NOT on sigmaIsFixed_: a gaussian sampler with
-// family = gaussian(sigma = fixed(value)) pins sigma too, and driving it per
-// sweep is the supported outer-Gibbs conditioning idiom.
-// External linkage: the flat C API answers the same condition on
-// dbarts_sampler_setSigma, through the predicate below.
-bool sigmaIsPinned(const bartcore::SamplerBase& sampler) {
-  bartcore::SamplerShape shape = sampler.shape();
-  return shape.hasVarianceForest ||
-         (shape.family != bartcore::ResponseFamily::gaussian &&
-          shape.family != bartcore::ResponseFamily::aft);
-}
-
-void refusePinnedSigmaChange(const bartcore::SamplerBase& sampler,
-                             const char* caller) {
-  if (!sigmaIsPinned(sampler)) return;
-  if (sampler.shape().hasVarianceForest)
-    Rf_error("%s: this sampler's variance forest owns the residual scale; "
-             "there is no single sigma to set", caller);
-  // the only other disjunct, so no second test
-  Rf_error("%s: this response family fixes the residual standard deviation "
-           "by definition; only gaussian and aft samplers carry a sigma to "
-           "set", caller);
-}
-
-// The value half of the active-row contract, apart from the engine's
-// capability bool: a mask element that is neither 0 nor 1 is recoverable - a
-// different mask would have worked - so it raises on both surfaces, leaving
-// the engine's false to mean "this family implements no mask" alone. The scan
-// is the engine's own (bartcore/chain.hpp), restated here so a surface can
-// refuse before the install rather than after it.
-void refuseNonBinaryMask(const double* active, size_t numObservations) {
-  if (active == NULL) return;
-  for (size_t i = 0; i < numObservations; ++i)
-    if (active[i] != 0.0 && active[i] != 1.0)
-      Rf_error("active rows must be exactly 0 or 1: a fractional value is a "
-               "weighted likelihood, which the latent families have no "
-               "coherent form for");
-}
-
-void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
-                          const double* values, size_t numValues) {
-  if (!store.isFactor(column)) return;
-  // the store's own transaction refuses either kind's off-table value; this
-  // fires first so the message names the kind rather than the cut grid
-  const char* message =
-    store.splitsBySubset(column)
-      ? "categorical predictor values must be existing category codes"
-      : "ordered factor predictor values must be existing level codes";
-  for (size_t i = 0; i < numValues; ++i) {
-    if (!store.categoricalValueIsValid(column, values[i]))
-      Rf_error("%s", message);
-  }
-}
-
-// A sparse column's declared reference level is the code its IMPLICIT rows
-// take, which only a categorical column has: whatever the container declares,
-// the engine reads an ordinal column's implicit rows as the quantized zero, so
-// a reference against one is malformed rather than an alternative implicit
-// value - and the container's own densification would read that column
-// differently from the engine. \p storeTypes is indexed by SOURCE column, so a
-// subset mutation passes the types of the columns it names. External linkage:
-// promoted to the bridge block so the flat C API's source-shaped entries state
-// this rule once rather than restating it.
-void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
-                                    const std::int32_t* columnSources,
-                                    size_t numColumns, const int* referenceMeta,
-                                    size_t numSparseColumns) {
-  if (referenceMeta == NULL) return;
-  for (size_t j = 0; j < numColumns; ++j) {
-    if (columnSources[j] >= 0 ||
-        storeTypes[j] == bartcore::ColumnKind::categorical)
-      continue;
-    size_t source = static_cast<size_t>(~columnSources[j]);
-    if (source < numSparseColumns && referenceMeta[source] != NA_INTEGER)
-      Rf_error("a sparse predictor column may declare a reference level only "
-               "for a categorical predictor");
-  }
-}
-
-// A designated leaf covariate reads contiguous raw values, which CSC storage
-// does not serve. The test-store entrances answer this with setTestData's false
-// return; a read-only replay builds no store, so it checks the view itself and
-// raises the same text. External linkage: promoted to the bridge block so the
-// flat C API's source-shaped entries state this rule once rather than
-// restating it.
-void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
-                               const bartcore::PredictorSource& source) {
-  for (size_t k = 0; k < shape.numLeafCovariates; ++k)
-    if (source.sourceOf(shape.leafCovariateColumns[k]) < 0)
-      Rf_error("a leaf covariate column cannot be a sparse test column; "
-               "supply it as a dense test column");
-}
-
-// Bound a parsed test view's factor codes, over BOTH kinds, against the
-// STORE's fixed level counts - the training-side bound the view's author
-// cannot see,
-// since its own declared K is the caller's, not the sampler's. Covers a
-// dense-backed column's slice, a CSC-backed column's stored codes, and the
-// reference code its implicit rows read. The container mutation entrances run
-// this after parseTestContainer and before any store change: creation-time
-// validation is long past there, and setTestData would otherwise quantize an
-// unbounded code straight into the test store. Takes the bare view rather
-// than the R-side parse it came from, which no header can name. External
-// linkage: promoted to the bridge block so the flat C API's source-shaped
-// entries state this rule once rather than restating it.
-void validateTestContainerAgainstStore(
-    const bartcore::ColumnStore& store,
-    const bartcore::PredictorSource& view) {
-  for (size_t j = 0; j < store.numPredictors; ++j) {
-    if (!store.isFactor(j)) continue;
-    const char* testMessage = store.splitsBySubset(j)
-      ? categoricalTestMessage : orderedFactorTestMessage;
-    double bound = static_cast<double>(store.categoryCounts[j]);
-    if (view.sourceOf(j) >= 0) {
-      refuseInvalidCategoryCodes(rawViewColumn(view, j), view.numRows, bound,
-                                 testMessage);
-      continue;
-    }
-    ParsedCscCodes stored = parsedCscCodes(view.cscColumnPointers,
-                                           view.cscValues, view.sourceOf(j));
-    refuseInvalidCategoryCodes(stored.values, stored.numValues, bound,
-                               testMessage);
-    double reference = static_cast<double>(view.referenceCodeOf(j));
-    refuseInvalidCategoryCodes(&reference, 1, bound, testMessage);
-  }
-}
 
 // A forest's sd stated where the engine has no unit to read it in, at
 // creation and on a later write.
@@ -7126,7 +6497,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   captureExceptions(error, [&]() {
     canceled = runHolder(holder, numBurnIn, numSamples, results,
                          bartcore_userInterrupted, bartcore::SweepHook(),
-                         drawHook.engineHook(), stoppedByCallback);
+                         engineHook(drawHook), stoppedByCallback);
   });
   if (!error.failed && !canceled) {
     int* varcountOut = INTEGER(varcountExpr);
@@ -8747,8 +8118,8 @@ SEXP bartcore_setPredictor(SEXP ptrExpr, SEXP dataExpr, SEXP xExpr,
                            SEXP forceUpdateExpr, SEXP updateCutPointsExpr,
                            SEXP updateStandardizationExpr,
                            SEXP tooFewUnitsExpr) {
-  // the parsed buffers are owned across validateSourceColumnValues, whose
-  // refusal longjmps past their destructors
+  // the parsed buffers are owned across the parse's own refusals, which longjmp
+  // past their destructors
   return unwindProtect(
     [&, parsed = ParsedMutationSource{},
      refused = std::optional<bartcore::LeafStandardizationError>{}]() mutable

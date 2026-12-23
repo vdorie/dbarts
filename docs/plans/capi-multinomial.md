@@ -94,7 +94,7 @@ Predict in R:
 
 The other entries on a multinomial handle already behave.
 - setResponse and setOffset return 0
-  ([`responseConduitIsFixed`](../../src/R_interface_bartcore.cpp)), as do setSigma and getLatents.
+  ([`responseConduitIsFixed`](../../src/bridge_core.cpp)), as do setSigma and getLatents.
 - printTrees and numTrees take forests 0..K-1.
 - The callback sees K fitted values per observation and, on the flat
   route, `numVariableCountForests` = 1.

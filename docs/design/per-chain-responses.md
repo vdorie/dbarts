@@ -37,7 +37,7 @@ sharing is enforced in three places only:
   ([`recordDerived`](../../R/data.R), [`recordResponseRange`](../../R/data.R),
   [`applyAnchor`](../../R/dbarts.R)).
 - The bridge owns one copy of each vector, `ownedResponse` and `ownedOffset` on the holder
-  ([`dbarts_sampler_t`](../../src/R_interface_bartcore_common.hpp)), which every chain borrows.
+  ([`dbarts_sampler_t`](../../src/bridge_core.hpp)), which every chain borrows.
   [`dbarts_sampler_setResponse`](../../inst/include/dbarts/dbarts.h) and
   [`dbarts_sampler_setOffset`](../../inst/include/dbarts/dbarts.h) copy into them.
 
