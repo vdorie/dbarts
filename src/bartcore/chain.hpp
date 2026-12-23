@@ -715,8 +715,8 @@ protected:
 /// chain on the thread that owns the chain - a worker whenever chains run on
 /// workers - after the cancel check and before the augmentation draw, with a
 /// view of that chain alone, its index, the 0-based sweep counter of this run
-/// and whether the sweep is discarded burn-in. Nonzero stops the run exactly
-/// as a draw callback's nonzero return does. Calls for different chains may
+/// and whether the sweep is discarded burn-in. Its return is read as a draw
+/// callback's is (DrawCallback). Calls for different chains may
 /// run concurrently and the engine takes no lock; a hook must not reach any
 /// chain but the one it is handed, nor the sampler.
 using SweepCallback = int (*)(void* context, ChainView& chain,
@@ -801,10 +801,11 @@ struct DrawInfo {
 
 /// A host's per-draw observer, invoked once per SAVED draw on the thread that
 /// owns the chain, immediately after storeSample settles that draw; a sweep
-/// discarded as burn-in never reaches it. Returning nonzero ABORTS the run:
-/// every chain stops at its next sweep boundary, the caller discards the
-/// results, and the run drops the saved trees it wrote, exactly as on the
-/// cancellation path (Sampler::run).
+/// discarded as burn-in never reaches it. 0 goes on; a positive return stops
+/// the run on purpose and a negative one reports the callback's own failure
+/// (CallbackStop). Either way every chain stops at its next sweep boundary, the
+/// caller discards the results, and the run drops the saved trees it wrote,
+/// exactly as on the cancellation path (Sampler::run).
 ///
 /// It observes and must not mutate sampler state, and it must not re-enter a
 /// host whose evaluator, allocator or error mechanism is single-threaded: it
@@ -842,6 +843,14 @@ struct DrawHook {
   DrawCallback fn = nullptr;
   void* context = nullptr;
   unsigned int channels = drawAllChannels;
+};
+
+/// A saved-tree store asked to hold more samples than a size can count, in
+/// words a caller can show.
+struct SavedTreesTooMany : std::length_error {
+  SavedTreesTooMany()
+    : std::length_error("saved-tree storage of this many samples exceeds the "
+                        "addressable size") {}
 };
 
 /// The heteroscedastic variance ensemble (HBART): a second forest of
@@ -5525,20 +5534,18 @@ public:
 
   /// Builds every forest's store at capacity slots without touching the live
   /// one. A capacity whose slot count overflows the store's size type throws
-  /// std::length_error before anything is allocated, rather than wrapping to a
+  /// SavedTreesTooMany before anything is allocated, rather than wrapping to a
   /// short store the run would then write past; an allocation failure throws
   /// with nothing live changed.
   SavedTreeStore prepareSavedTrees(size_t capacity) const {
     for (const Forest<L, ResidT>& forest : forests_)
       if (forest.numTrees != 0 &&
           capacity > forest.savedTrees.max_size() / forest.numTrees)
-        throw std::length_error("saved-tree storage of this many samples "
-                                "exceeds the addressable size");
+        throw SavedTreesTooMany();
     if (varianceForest_ && varianceForest_->numTrees != 0 &&
         capacity >
           varianceForest_->savedTrees.max_size() / varianceForest_->numTrees)
-      throw std::length_error("saved-tree storage of this many samples "
-                              "exceeds the addressable size");
+      throw SavedTreesTooMany();
     SavedTreeStore store;
     store.capacity = capacity;
     if (varianceForest_) {

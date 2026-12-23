@@ -386,14 +386,14 @@ SEXP level_gate_logistic_run(SEXP ptrExpr, SEXP successesExpr,
   record = PROTECT(Rf_allocMatrix(REALSXP, (int) (h->numCells + h->K),
                                   (int) h->numDraws));
   h->record = REAL(record);
-  if (dbarts_sampler_setSweepHook(sampler, &hostSweep, h) != 1)
-    Rf_error("level_gate_logistic_run: the sweep hook did not register");
-  dbarts_sampler_setDrawCallback(
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, &hostSweep, h));
+  DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(
     sampler, &hostDraw, h,
-    DBARTS_DRAW_TRAIN | (h->givenLatents ? DBARTS_DRAW_LATENTS : 0u));
-  dbarts_sampler_run(sampler, 0, h->burnIn + h->numDraws, &results);
-  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
-  dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0);
+    DBARTS_DRAW_TRAIN | (h->givenLatents ? DBARTS_DRAW_LATENTS : 0u)));
+  DBARTS_R_CHECK(
+    dbarts_sampler_run(sampler, 0, h->burnIn + h->numDraws, &results));
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, NULL, NULL));
+  DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0));
   Rf_setAttrib(record, Rf_install("failed"), Rf_ScalarInteger(h->failed));
   Rf_setAttrib(record, Rf_install("failedStatus"),
                Rf_ScalarInteger(h->failedStatus));
@@ -839,12 +839,13 @@ SEXP level_gate_run(SEXP ptrExpr, SEXP yExpr, SEXP levelExpr, SEXP slopeExpr,
   h->state = (uint64_t) Rf_asReal(seedExpr);
   record = PROTECT(Rf_allocMatrix(REALSXP, 4, (int) h->numDraws));
   h->record = REAL(record);
-  if (dbarts_sampler_setSweepHook(sampler, &hostSweep, h) != 1)
-    Rf_error("level_gate_run: the sweep hook did not register");
-  dbarts_sampler_setDrawCallback(sampler, &hostDraw, h, DBARTS_DRAW_TRAIN);
-  dbarts_sampler_run(sampler, 0, h->burnIn + h->numDraws, &results);
-  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
-  dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0);
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, &hostSweep, h));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setDrawCallback(sampler, &hostDraw, h, DBARTS_DRAW_TRAIN));
+  DBARTS_R_CHECK(
+    dbarts_sampler_run(sampler, 0, h->burnIn + h->numDraws, &results));
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, NULL, NULL));
+  DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0));
   Rf_setAttrib(record, Rf_install("failed"), Rf_ScalarLogical(h->failed));
   Rf_setAttrib(record, Rf_install("stalled"), Rf_ScalarLogical(h->stalled));
   UNPROTECT(1);

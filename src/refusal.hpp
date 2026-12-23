@@ -11,11 +11,11 @@
 
 namespace bartcore_bridge {
 
-/// A call refused by a check both surfaces share: the message a user reads,
-/// whole, and the status the flat C API's table gives the refusal. UNSUPPORTED
-/// says the sampler can never do what was asked, INVALID_ARGUMENT that this
-/// call cannot. An entry's guard turns one into the surface's own error with
-/// nothing added to its words (callRaisingExceptions).
+/// A call that fails in words of its own: the message a user reads, whole, and
+/// the status the flat C API gives it. UNSUPPORTED says the sampler can never do
+/// what was asked, INVALID_ARGUMENT that this call cannot. An entry's guard
+/// turns one into the surface's own error with nothing added to its words
+/// (captureCurrentException).
 class Refusal : public std::invalid_argument {
 public:
   Refusal(dbarts_status status, const std::string& message)

@@ -40,9 +40,9 @@ namespace bartcore {
 /// fixture small enough to run in a unit test still fan out, which is what
 /// makes an identity-across-thread-counts assertion non-vacuous there.
 ///
-/// One object serves every sampler because the replay entry points are
-/// contractually main-thread-only (they are R_alloc-backed at the boundary),
-/// so nothing writes it concurrently. None of it can change an answer.
+/// One object a thread, since samplers may predict on several threads at once:
+/// a test reads what its own thread's last replay wrote. None of it can change
+/// an answer.
 struct PredictPartitionChannel {
   /// The count resolved from the argument and the sampler, floored at 1 and
   /// BEFORE the slab and cutoff clamps below.
@@ -54,7 +54,15 @@ struct PredictPartitionChannel {
   /// When non-zero, the traversal cutoff in force instead of the derived one.
   std::size_t cutoffOverride = 0;
 };
-inline PredictPartitionChannel predictPartition;
+inline thread_local PredictPartitionChannel predictPartition;
+
+/// A prediction worker's allocation failure, rethrown on the caller's thread:
+/// still a bad_alloc to every handler, and in a prediction failure's words.
+struct PredictionOutOfMemory : std::bad_alloc {
+  const char* what() const noexcept override {
+    return "prediction failed: std::bad_alloc";
+  }
+};
 
 /// Prints progress lines as they arrive; only safe on the main thread.
 struct DirectProgressSink final : ProgressSink {
@@ -82,28 +90,35 @@ private:
   std::vector<std::string> lines_;
 };
 
-/// Relays a host's sweep hook and per-draw observer and records that either
-/// returned nonzero, so a true return from Sampler::run can be told apart from
-/// an interrupt. One relay serves every chain: it holds no per-chain state and
-/// the flag is a relaxed set-once, read only after every worker has joined.
+/// Relays a run's sweep hook and per-draw observer and records what a nonzero
+/// return of either asked for, so a true return from Sampler::run can be told
+/// apart from an interrupt. One relay serves every chain; the lock is taken by
+/// a nonzero return alone, and the record is read after every worker has
+/// joined.
 struct CallbackRelay {
   SweepHook sweep;
   DrawHook draw;
-  std::atomic<bool> stopped{false};
+  std::mutex mutex;
+  CallbackStop stop;
 
-  int record(int result) {
-    if (result != 0) stopped.store(true, std::memory_order_relaxed);
+  int record(CallbackStop::Source source, std::size_t chainIndex, int result) {
+    if (result != 0) {
+      std::lock_guard<std::mutex> lock(mutex);
+      stop.record(source, chainIndex, result);
+    }
     return result;
   }
   static int callSweep(void* context, ChainView& chain, std::size_t chainIndex,
                        std::size_t sweepIndex, bool isBurnIn) {
     CallbackRelay& relay = *static_cast<CallbackRelay*>(context);
-    return relay.record(relay.sweep.fn(relay.sweep.context, chain, chainIndex,
+    return relay.record(CallbackStop::Source::sweepHook, chainIndex,
+                        relay.sweep.fn(relay.sweep.context, chain, chainIndex,
                                        sweepIndex, isBurnIn));
   }
   static int callDraw(void* context, const DrawInfo* draw) {
     CallbackRelay& relay = *static_cast<CallbackRelay*>(context);
-    return relay.record(relay.draw.fn(relay.draw.context, draw));
+    return relay.record(CallbackStop::Source::drawCallback, draw->chainIndex,
+                        relay.draw.fn(relay.draw.context, draw));
   }
 };
 
@@ -455,8 +470,9 @@ public:
   /// no queue, no hop to this thread - so each must be callable from a worker
   /// thread, and on the inline path chain c completes before chain c + 1
   /// begins. A nonzero return from either aborts the run exactly as an
-  /// interrupt does, and sets *stoppedByCallback (when non-null) so the
-  /// caller can tell the two apart on a true return.
+  /// interrupt does, and is written to *callbackStop (when non-null), whose
+  /// kind is none where no callback asked, so the caller can tell the two
+  /// apart on a true return.
   ///
   /// A run that stops early - a cancel, a hook's or observer's stop, or an
   /// exception a chain throws - drops the saved trees it wrote: the store
@@ -472,11 +488,11 @@ public:
   bool run(size_t numBurnIn, size_t numSamples, Results& results,
            const std::function<bool()>& pollInterrupt,
            const SweepHook& onSweep, const DrawHook& onDraw,
-           bool* stoppedByCallback) override {
+           CallbackStop* callbackStop) override {
     if (running_.load(std::memory_order_relaxed))
       throw std::logic_error("a run cannot start inside a run's sweep hook");
     size_t numChains = chains_.size();
-    if (stoppedByCallback != nullptr) *stoppedByCallback = false;
+    if (callbackStop != nullptr) *callbackStop = CallbackStop();
     // the census covers THIS run, so a caller reading it after run() sees the
     // draws it just took and not everything the sampler has ever done
     for (auto& chain : chains_) chain->resetGPFallbackTally();
@@ -630,8 +646,8 @@ public:
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
                                                         : numChains;
     // both hooks are forwarded to every chain on BOTH paths, unwrapped except
-    // for the relay that records a stop; each is a plain function pointer, so
-    // a worker thread calls it as the calling thread does
+    // for the relay that records a nonzero return; each is a plain function
+    // pointer, so a worker thread calls it as the calling thread does
     CallbackRelay relay;
     relay.sweep = onSweep;
     relay.draw = onDraw;
@@ -761,8 +777,7 @@ public:
       canceled = cancelFlag.load(std::memory_order_relaxed);
     }
 
-    if (stoppedByCallback != nullptr)
-      *stoppedByCallback = relay.stopped.load(std::memory_order_relaxed);
+    if (callbackStop != nullptr) *callbackStop = relay.stop;
 
     // a canceled run skips the completion cursor advance and terminal summary
     // that assume every requested sample landed; the guard drops what it wrote
@@ -987,13 +1002,14 @@ public:
   /// workers, so no addend order depends on how the slabs were dealt out.
   ///
   /// Scratch is one struct per WORKER, not one per slab: the replay's buffers
-  /// grow to their working size on a worker's first slab and are reused for
-  /// the rest of its block, so nothing is shared between workers and the
-  /// allocation count is bounded by the worker count rather than by the slab
-  /// count. Worker bodies must not call into R: an
-  /// exception escaping a std::thread body is std::terminate, and a large
-  /// replay is exactly where bad_alloc is plausible, so each body catches and
-  /// the first message is rethrown after the join, on the caller's thread.
+  /// grow to their working size on a worker's first slab and are reused for the
+  /// rest of its block, so nothing is shared between workers and the allocation
+  /// count is bounded by the worker count rather than by the slab count. Worker
+  /// bodies must not call into R: an exception escaping a std::thread body is
+  /// std::terminate, and a large replay is exactly where bad_alloc is
+  /// plausible, so each body catches and the first message is rethrown after
+  /// the join, on the caller's thread, an allocation failure as one
+  /// (PredictionOutOfMemory).
   ///
   /// That rethrow is a C++ exception and not an R error on purpose. Raising
   /// through R here would longjmp from the bottom of the replay, past this
@@ -1044,31 +1060,36 @@ public:
     }
 
     std::vector<PredictScratch> scratch(numWorkers);
-    std::vector<char> failed(numWorkers, 0);
+    enum class Outcome : char { done, outOfMemory, failed };
+    std::vector<Outcome> outcome(numWorkers, Outcome::done);
     std::vector<std::string> firstError(numWorkers);
     std::vector<std::thread> workers;
     // worker w's block starts after every earlier worker's, the first
     // `remainder` of which carry one extra slab
-    auto worker = [&body, &scratch, &failed, &firstError, base,
+    auto worker = [&body, &scratch, &outcome, &firstError, base,
                    remainder](size_t w) {
       size_t begin = w * base + (w < remainder ? w : remainder);
       size_t end = begin + base + (w < remainder ? 1 : 0);
       try {
         for (size_t slab = begin; slab < end; ++slab) body(slab, scratch[w]);
+      } catch (const std::bad_alloc&) {
+        outcome[w] = Outcome::outOfMemory;
       } catch (const std::exception& error) {
-        failed[w] = 1;
+        outcome[w] = Outcome::failed;
         firstError[w] = error.what();
       } catch (...) {
-        failed[w] = 1;
+        outcome[w] = Outcome::failed;
         firstError[w] = "unknown exception";
       }
     };
     // a failed spawn lets the started workers finish their own blocks
     spawnWorkers(workers, numWorkers, worker, []() {});
     for (std::thread& worker : workers) worker.join();
-    for (size_t w = 0; w < numWorkers; ++w)
-      if (failed[w] != 0)
+    for (size_t w = 0; w < numWorkers; ++w) {
+      if (outcome[w] == Outcome::outOfMemory) throw PredictionOutOfMemory();
+      if (outcome[w] == Outcome::failed)
         throw std::runtime_error("prediction failed: " + firstError[w]);
+    }
   }
 
   /// Fits for new rows, on the original response scale

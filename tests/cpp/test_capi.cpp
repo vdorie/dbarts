@@ -1,20 +1,21 @@
-// The flat C API's per-draw and per-sweep surface: the shipped dbarts_draw
-// against the engine's DrawInfo, the registration semantics
-// dbarts_sampler_setDrawCallback and dbarts_sampler_setSweepHook have, the
-// chain view's operations, and the refusal of an entry called on a sampler
-// during its own run. The entry point itself speaks SEXP and is linked
-// only by the package build, so what runs here is the state and the adapter it
-// delegates to - one line apiece there, and all of the behavior.
+// The flat C API without R: the shipped dbarts_draw against the engine's
+// DrawInfo, the registration semantics dbarts_sampler_setDrawCallback and
+// dbarts_sampler_setSweepHook have, the chain view's operations, and the
+// entries themselves - their statuses, the thread's message, the refusal of a
+// call during a run, and how a callback ends one. What needs R (its errors,
+// interrupts and warnings) is test-capi.R's.
 
 #include "common.hpp"
 
-#include <chrono>
+#include <atomic>
+#include <new>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
-#include "R_interface_bartcore_common.hpp"
+#include "bridge_core.hpp"
+#include "captured_error.hpp"
 
-using bartcore_bridge::engineHook;
 using bartcore_bridge::fillShippedDraw;
 using bartcore_bridge::ShippedDrawHook;
 using bartcore_bridge::ShippedSweepHook;
@@ -100,12 +101,12 @@ void testAdapterCopiesEveryField() {
 // register, clear, re-register: the whole of the setter.
 void testRegistration() {
   ShippedDrawHook hook;
-  check(engineHook(hook).fn == nullptr,
+  check(hook.prepareRun(3, false).fn == nullptr,
         "capi draw: nothing is registered by default");
 
   CallLog first;
   hook.set(&logCall, &first, DBARTS_DRAW_TRAIN | DBARTS_DRAW_LATENTS);
-  DrawHook engine = engineHook(hook);
+  DrawHook engine = hook.prepareRun(3, false);
   check(engine.fn != nullptr &&
           engine.channels == (bartcore::drawTrain | bartcore::drawLatents),
         "capi draw: a registration installs a hook for the channels named");
@@ -120,7 +121,7 @@ void testRegistration() {
   CallLog second;
   second.returnValue = 1;
   hook.set(&logCall, &second, DBARTS_DRAW_ALL);
-  engine = engineHook(hook);
+  engine = hook.prepareRun(3, false);
   check(engine.fn(engine.context, &info) == 1 && second.calls == 1 &&
           first.calls == 1 && engine.channels == bartcore::drawAllChannels,
         "capi draw: a second registration replaces the function, context and "
@@ -129,12 +130,12 @@ void testRegistration() {
   // a null function clears, and drops the context with it
   hook.set(nullptr, &second, DBARTS_DRAW_ALL);
   check(hook.fn == nullptr && hook.context == nullptr && hook.channels == 0 &&
-          engineHook(hook).fn == nullptr,
+          hook.prepareRun(3, false).fn == nullptr,
         "capi draw: a null function clears the hook, its context and channels");
   // and a cleared hook installs nothing, so refuseCall is unreachable
   hook.set(&refuseCall, nullptr, DBARTS_DRAW_ALL);
   hook.set(nullptr, nullptr, 0);
-  DrawHook cleared = engineHook(hook);
+  DrawHook cleared = hook.prepareRun(3, false);
   check(cleared.fn == nullptr && cleared.context == nullptr,
         "capi draw: a cleared hook is empty on both halves");
 }
@@ -312,136 +313,350 @@ void testSweepHookView() {
         "buffers");
 }
 
-/// What a run's hook saw asking, from inside the run, whether an entry called
-/// on its sampler is refused: one with no status, which is recorded, then one
-/// with a status, which is not. Each chain writes its own slots.
-struct EntryCalls {
-  const dbarts_sampler_t* holder;
-  const char* recordAs = nullptr;
-  bool refused[2] = { false, false };
-};
-
-int callEntries(void* context, ChainView&, std::size_t chainIndex, std::size_t,
-                bool) {
-  EntryCalls& calls = *static_cast<EntryCalls*>(context);
-  calls.refused[chainIndex] = calls.holder->refuseIfRunning(calls.recordAs) &&
-                              calls.holder->refuseIfRunning(nullptr);
-  return 0;
-}
-
-// An entry is refused during its sampler's own run and at no other time; the
-// run throws the recorded name once its chains have joined, whatever stopped it
-// but an interrupt, which it leaves to its caller, or an exception of the
-// hook's own, which comes before it; and the next run starts with nothing
-// recorded.
-void testEntriesRefusedDuringRun() {
+/// A gaussian holder of \p numChains chains on a small data set, as a creation
+/// route leaves one: the same sampler at every call.
+dbarts_sampler_t makeHolder(std::size_t numChains) {
   const std::size_t n = 60, p = 2;
+  const std::uint64_t shared = rngState;
+  rngState = 4021;
   std::vector<double> x(n * p), y(n);
   for (std::size_t i = 0; i < n * p; ++i) x[i] = runif01();
   for (std::size_t i = 0; i < n; ++i) y[i] = x[i] + 0.1 * runif01();
+  rngState = shared;
   SamplerOptions options;
   options.numTrees = 5;
-  options.numChains = 2;
-  bartcore_bridge::ChainRngs rngs(2);
-  for (std::uint_least32_t c = 0; c < 2; ++c) {
+  options.numChains = numChains;
+  bartcore_bridge::ChainRngs rngs(numChains);
+  for (std::size_t c = 0; c < numChains; ++c) {
     rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rngs[c], 811u + c);
+    ext_rng_setSeed(rngs[c], static_cast<std::uint_least32_t>(811 + c));
   }
   dbarts_sampler_t holder{
     createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
                   ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542,
                   options, rngs.data()),
     std::move(rngs), true};
+  holder.ownedResponse = std::move(y);  // which the engine borrows
+  return holder;
+}
 
-  Results results;
-  bool stopped = false;
-  auto outcome = [&](const bartcore::SweepHook& hook,
-                     const std::function<bool()>& poll = {}) -> std::string {
-    try {
-      return bartcore_bridge::runHolder(holder, 0, 2, results, poll, hook,
-                                        DrawHook(), stopped)
-        ? "canceled" : "done";
-    } catch (const std::exception& error) {
-      return error.what();
-    }
+/// A status against this thread's message, printed where they are not
+/// \p expected and \p message.
+bool failedWith(dbarts_status status, dbarts_status expected,
+                const std::string& message) {
+  const bool matches =
+    status == expected && message == dbarts_lastErrorMessage();
+  if (!matches)
+    printf("  status %d, message '%s'\n", status, dbarts_lastErrorMessage());
+  return matches;
+}
+
+// Every exception's category, and which messages are the C++ library's own.
+void testExceptionStatuses() {
+  using bartcore_bridge::CapturedError;
+  struct EngineAllocation : std::bad_alloc {
+    const char* what() const noexcept override { return "engine words"; }
   };
-  const std::string misuse =
-    "an_entry was called on the sampler during its own run, which refuses "
-    "every entry; the call did nothing";
-
-  auto recordAndThrow = [&](ChainView&, std::size_t, std::size_t,
-                            bool) -> bool {
-    holder.refuseIfRunning("an_entry");
-    throw std::runtime_error("the hook threw");
+  struct EngineLength : std::length_error {
+    EngineLength() : std::length_error("engine words") {}
   };
-
-  for (std::size_t threads = 1; threads <= 2; ++threads) {
-    holder.sampler->setNumThreads(threads);
-    EntryCalls silent{&holder};
-    check(!holder.refuseIfRunning("an_entry") &&
-            outcome({&callEntries, &silent}) == "done" && silent.refused[0] &&
-            silent.refused[1] && !holder.refuseIfRunning("an_entry"),
-          "capi in-run: an entry is refused during the run, one with a status "
-          "unrecorded, and at no other time");
-    EntryCalls recorded{&holder, "an_entry"};
-    check(outcome({&callEntries, &recorded}) == misuse &&
-            recorded.refused[0] && recorded.refused[1] &&
-            !holder.sampler->isRunning(),
-          "capi in-run: the run throws the recorded entry's name");
-    check(outcome(bartcore::SweepHook()) == "done",
-          "capi in-run: the next run starts with nothing recorded");
-    check(outcome(sweepHookOf(recordAndThrow)) == "the hook threw",
-          "capi in-run: a hook's exception comes before the record");
-    check(outcome(bartcore::SweepHook()) == "done",
-          "capi in-run: the run after one an exception left starts with "
-          "nothing recorded");
+  auto captured = [](auto&& body) {
+    CapturedError error;
+    error.refused = error.libraryWords = error.pollError = true;
+    check(!bartcore_bridge::captureExceptions(error, body),
+          "capi capture: an exception is reported");
+    return error;
+  };
+  auto is = [](const CapturedError& error, dbarts_status status,
+               const char* message, bool refused, bool libraryWords) {
+    return error.status == status && error.failed() &&
+           (message == nullptr || std::string(message) == error.message) &&
+           error.refused == refused && error.libraryWords == libraryWords &&
+           !error.pollError;
+  };
+  bool refused = true;
+  for (dbarts_status status :
+       {DBARTS_UNSUPPORTED, DBARTS_INVALID_ARGUMENT, DBARTS_CALLBACK_FAILED})
+    refused = refused &&
+      is(captured([&] { bartcore_bridge::refuse(status, "words"); }), status,
+         "words", true, false);
+  check(refused, "capi capture: a refusal keeps its status and its words");
+  check(is(captured([] { throw std::invalid_argument("x"); }),
+           DBARTS_INVALID_ARGUMENT, "x", false, false) &&
+          is(captured([] { throw std::logic_error("x"); }),
+             DBARTS_INVALID_ARGUMENT, "x", false, false) &&
+          is(captured([] { throw std::runtime_error("x"); }), DBARTS_FAILED,
+             "x", false, false) &&
+          is(captured([] { throw 3; }), DBARTS_FAILED, "unknown C++ exception",
+             false, false),
+        "capi capture: a logic error is the call's fault, anything else a "
+        "failure");
+  check(is(captured([] { throw std::bad_alloc(); }), DBARTS_OUT_OF_MEMORY,
+           nullptr, false, true) &&
+          is(captured([] { throw std::bad_array_new_length(); }),
+             DBARTS_OUT_OF_MEMORY, nullptr, false, true) &&
+          is(captured([] { throw std::length_error("vector"); }),
+             DBARTS_OUT_OF_MEMORY, "vector", false, true) &&
+          is(captured([] { throw EngineAllocation(); }), DBARTS_OUT_OF_MEMORY,
+             "engine words", false, false) &&
+          is(captured([] { throw EngineLength(); }), DBARTS_OUT_OF_MEMORY,
+             "engine words", false, false),
+        "capi capture: an allocation failure, its words the library's or the "
+        "engine's");
+  bartcore::NonFiniteSweep sweep(
+    1, 7, true, bartcore::NonFiniteQuantity::linearLeaves, 0, {2.0}, true);
+  const CapturedError notFinite = captured([&] { throw sweep; });
+  check(is(notFinite, DBARTS_NOT_FINITE, sweep.what(), false, false) &&
+          notFinite.chainIndex == 1 && notFinite.sweep == 7 &&
+          notFinite.grow &&
+          notFinite.quantity == bartcore::NonFiniteQuantity::linearLeaves,
+        "capi capture: a sweep that was not finite keeps its fields, whatever "
+        "the quantity");
+  CapturedError untouched;
+  bool jumped = false;
+  try {
+    bartcore_bridge::captureExceptions(
+      untouched, [] { throw bartcore_host::PendingJump{nullptr}; });
+  } catch (const bartcore_host::PendingJump&) {
+    jumped = true;
   }
+  check(jumped && !untouched.failed() &&
+          bartcore_bridge::captureExceptions(untouched, [] {}) &&
+          !untouched.failed(),
+        "capi capture: a pending jump passes through, and a success records "
+        "nothing");
+}
 
-  // inline, so each case meets the run at a known sweep
-  holder.sampler->setNumThreads(1);
-  auto record = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refuseIfRunning("an_entry");
-    holder.refuseIfRunning("a_later_entry");
-    return true;
-  };
-  check(outcome(sweepHookOf(record)) == misuse && stopped,
-        "capi in-run: a stopped run throws the first recorded entry's name");
-  auto recordAndRunOn = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refuseIfRunning("an_entry");
-    return false;
-  };
-  int polls = 0;
-  auto interruptSecondPoll = [&polls]() { return ++polls > 1; };
-  auto slowRecord = [&](ChainView& view, std::size_t chain, std::size_t sweep,
-                        bool isBurnIn) {
-    recordAndRunOn(view, chain, sweep, isBurnIn);
-    std::this_thread::sleep_for(std::chrono::milliseconds(120));
-    return false;
-  };
-  check(outcome(sweepHookOf(slowRecord), interruptSecondPoll) == "canceled" &&
-          !stopped,
-        "capi in-run: an interrupted run leaves the interrupt to its caller");
+void testStatusWords() {
+  const struct { int status; const char* words; } table[] = {
+    {0, "success"},
+    {1, "success; the response transform was kept"},
+    {2, "stopped by a callback"},
+    {-1, "not supported by this sampler"},
+    {-2, "invalid argument"},
+    {-3, "out of memory"},
+    {-4, "interrupted"},
+    {-5, "a callback failed"},
+    {-6, "the sampler could not complete the call"},
+    {-7, "a sweep left values that are not finite or not accurate"},
+    {-8, "unknown status"},
+    {3, "unknown status"}};
+  bool matches = true;
+  for (const auto& row : table)
+    matches = matches && std::string(row.words) == dbarts_statusString(row.status);
+  check(matches, "capi status: each status has its words");
+}
 
-  // a run entered from inside this one is the engine's to refuse, and leaves
-  // the outer run's record
-  auto nested = [&](ChainView&, std::size_t, std::size_t, bool) {
-    holder.refuseIfRunning("an_entry");
-    Results inner;
-    bool innerStopped = false;
-    try {
-      bartcore_bridge::runHolder(holder, 0, 1, inner, {},
-                                 bartcore::SweepHook(), DrawHook(),
-                                 innerStopped);
-    } catch (const std::logic_error&) {
+// A failure is a status and a message naming the entry; a success leaves the
+// message; and each thread has its own.
+void testMessages() {
+  std::string fresh = "unread", elsewhere;
+  dbarts_sampler_t holder = makeHolder(1);
+  std::thread([&] {
+    fresh = dbarts_lastErrorMessage();
+    dbarts_sampler_setVerbose(&holder, 1, 0);
+    elsewhere = dbarts_lastErrorMessage();
+  }).join();
+  check(fresh.empty(), "capi message: empty where no call has failed");
+  const std::string badSigma =
+    "dbarts_sampler_setSigma: sigma must be finite and positive";
+  check(failedWith(dbarts_sampler_setSigma(&holder, -1.0),
+                   DBARTS_INVALID_ARGUMENT, badSigma) &&
+          elsewhere ==
+            "dbarts_sampler_setVerbose: printEvery must be at least 1",
+        "capi message: a failure names its entry, on its own thread");
+  check(dbarts_sampler_setSigma(&holder, 0.5) == DBARTS_OK &&
+          badSigma == dbarts_lastErrorMessage(),
+        "capi message: a success leaves the last failure's");
+
+  std::vector<double> values(60);
+  check(failedWith(dbarts_sampler_getLatents(&holder, values.data()),
+                   DBARTS_UNSUPPORTED,
+                   "dbarts_sampler_getLatents: this sampler's family has no "
+                   "latent values"),
+        "capi message: what the sampler can never do is unsupported");
+  dbarts_results results;
+  std::memset(&results, 0, sizeof results);
+  check(failedWith(dbarts_sampler_run(&holder, 0, 1, &results),
+                   DBARTS_INVALID_ARGUMENT,
+                   "dbarts_sampler_run: results.structSize is 0 - set it to "
+                   "sizeof(dbarts_results) (e.g. dbarts_results r = "
+                   "DBARTS_RESULTS_INIT)"),
+        "capi message: a results struct of no size is refused");
+  const std::size_t zero = 0, two = 2, nine = 9;
+  check(failedWith(dbarts_sampler_printTrees(&holder, 1, &zero, 1, &zero, 1,
+                                             &zero, 1, 1),
+                   DBARTS_INVALID_ARGUMENT,
+                   "dbarts_sampler_printTrees: forest index 1 is out of range; "
+                   "the sampler has 1") &&
+          failedWith(dbarts_sampler_printTrees(&holder, 0, &two, 1, &zero, 1,
+                                               &zero, 1, 1),
+                     DBARTS_INVALID_ARGUMENT,
+                     "dbarts_sampler_printTrees: chain index 2 is out of "
+                     "range; the sampler has 1") &&
+          failedWith(dbarts_sampler_printTrees(&holder, 0, &zero, 1, &zero, 1,
+                                               &nine, 1, 1),
+                     DBARTS_INVALID_ARGUMENT,
+                     "dbarts_sampler_printTrees: tree index 9 is out of range; "
+                     "the forest has 5"),
+        "capi message: an index past its range is named, from 0");
+  check(dbarts_sampler_destroy(&holder) == DBARTS_OK &&
+          dbarts_sampler_destroy(&holder) == DBARTS_OK &&
+          dbarts_sampler_destroy(nullptr) == DBARTS_OK,
+        "capi destroy: a second one, and one of nothing, do nothing");
+}
+
+/// Each chain's hook calls entries on the sampler that is running it.
+struct EntriesFromHook {
+  dbarts_sampler_t* holder;
+  std::vector<double> offset = std::vector<double>(60, 0.25);
+  std::atomic<int> refused{0};
+  std::atomic<int> calls{0};
+};
+
+int callEntries(void* context, dbarts_chain_view*, std::size_t, int) {
+  EntriesFromHook& calls = *static_cast<EntriesFromHook*>(context);
+  auto count = [&calls](dbarts_status status, const char* entry) {
+    const std::string message =
+      std::string(entry) + ": called during this sampler's run; a sweep hook "
+                           "changes its chain through the chain view";
+    ++calls.calls;
+    if (status == DBARTS_INVALID_ARGUMENT &&
+        message == dbarts_lastErrorMessage())
+      ++calls.refused;
+  };
+  std::vector<double> latents(60);
+  count(dbarts_sampler_setOffset(calls.holder, calls.offset.data(), 0),
+        "dbarts_sampler_setOffset");
+  count(dbarts_sampler_setSweepHook(calls.holder, nullptr, nullptr),
+        "dbarts_sampler_setSweepHook");
+  count(dbarts_sampler_getLatents(calls.holder, latents.data()),
+        "dbarts_sampler_getLatents");
+  count(dbarts_sampler_run(calls.holder, 0, 1, nullptr), "dbarts_sampler_run");
+  count(dbarts_sampler_destroy(calls.holder), "dbarts_sampler_destroy");
+  return 0;
+}
+
+// An entry is refused during its sampler's own run, on every thread, having
+// touched nothing, and at no other time. The run itself goes on.
+void testEntriesRefusedDuringRun() {
+  for (std::size_t threads = 1; threads <= 2; ++threads) {
+    dbarts_sampler_t holder = makeHolder(2);
+    dbarts_sampler_t alone = makeHolder(2);
+    holder.sampler->setNumThreads(threads);
+    alone.sampler->setNumThreads(threads);
+    EntriesFromHook calls;
+    calls.holder = &holder;
+    check(dbarts_sampler_setSweepHook(&holder, &callEntries, &calls) ==
+            DBARTS_OK,
+          "capi in-run: the hook registers");
+    std::vector<double> hooked(6), plain(6);
+    dbarts_results results = DBARTS_RESULTS_INIT;
+    results.sigma = hooked.data();
+    const dbarts_status status = dbarts_sampler_run(&holder, 1, 3, &results);
+    results.sigma = plain.data();
+    dbarts_sampler_run(&alone, 1, 3, &results);
+    check(status == DBARTS_OK && calls.calls == 40 && calls.refused == 40 &&
+            hooked == plain,
+          "capi in-run: every entry is refused in the running sampler's hook, "
+          "and the draws are those of a run that asked for nothing");
+    check(dbarts_sampler_setOffset(&holder, calls.offset.data(), 0) ==
+              DBARTS_OK && !holder.isRunning(),
+          "capi in-run: the same call is taken once the run is over");
+    dbarts_sampler_destroy(&holder);
+    check(!holder.isRunning(),
+          "capi in-run: a released engine is not running");
+  }
+}
+
+/// How one chain's callback ends its run; every other chain waits, in its own
+/// first call, until that chain has.
+struct Ending {
+  enum class How { returns, throws, throwsOther } how = How::returns;
+  int value = 0;
+  std::size_t chain = 0;
+  bool everyChain = false;
+  int answer(std::size_t chainIndex) const {
+    if (!everyChain && chainIndex != chain) return 0;
+    if (how == How::throws)
+      throw std::runtime_error("chain " + std::to_string(chainIndex + 1) +
+                               " gave up");
+    if (how == How::throwsOther) throw 3;
+    return value;
+  }
+};
+int endDraw(void* context, const dbarts_draw* draw) {
+  return static_cast<const Ending*>(context)->answer(draw->chainIndex);
+}
+int endSweep(void* context, dbarts_chain_view* view, std::size_t, int) {
+  return static_cast<const Ending*>(context)->answer(view->chainIndex);
+}
+
+// A callback's sign rule, for both callbacks, inline and on workers.
+void testCallbackEndings() {
+  using How = Ending::How;
+  for (std::size_t threads = 1; threads <= 2; ++threads)
+    for (bool sweep : {true, false}) {
+      dbarts_sampler_t holder = makeHolder(2);
+      holder.sampler->setNumThreads(threads);
+      const std::string who = sweep ? "the sweep hook" : "the draw callback";
+      auto runWith = [&](Ending& ending) {
+        if (sweep) dbarts_sampler_setSweepHook(&holder, &endSweep, &ending);
+        else dbarts_sampler_setDrawCallback(&holder, &endDraw, &ending, 0);
+        return dbarts_sampler_run(&holder, 0, 3, nullptr);
+      };
+      Ending stop{How::returns, 5, 1};
+      check(runWith(stop) == DBARTS_STOPPED,
+            "capi ending: a positive return is a stop");
+      Ending fails{How::returns, -4, 1};
+      check(failedWith(runWith(fails), DBARTS_CALLBACK_FAILED,
+                       who + " for chain 2 returned -4"),
+            "capi ending: a negative return is the callback's failure, its "
+            "chain counted from 1 and no entry named");
+      Ending throws{How::throws, 0, 1};
+      check(failedWith(runWith(throws), DBARTS_CALLBACK_FAILED,
+                       who + " for chain 2 threw: chain 2 gave up"),
+            "capi ending: an exception is a failure in its own words");
+      Ending throwsOther{How::throwsOther, 0, 0};
+      check(failedWith(runWith(throwsOther), DBARTS_CALLBACK_FAILED,
+                       who + " for chain 1 threw: an exception not derived "
+                             "from std::exception"),
+            "capi ending: so is one of any other type");
+      check(!(sweep ? holder.sweepHook.guard
+                    : holder.drawHook.guard).thrown(0),
+            "capi ending: the exception is let go with the run");
+      Ending none;
+      check(runWith(none) == DBARTS_OK,
+            "capi ending: the sampler runs on afterwards");
     }
-    return false;
-  };
-  check(outcome(sweepHookOf(nested)) == misuse,
-        "capi in-run: a nested run leaves the outer run's record");
+}
 
-  holder.sampler.reset();
-  check(!holder.refuseIfRunning("an_entry"),
-        "capi in-run: a released engine refuses nothing");
+// Which report a run keeps: a failure over a stop, then the lowest chain,
+// whatever order they came in.
+void testCallbackStopOrder() {
+  using bartcore::CallbackStop;
+  const auto draw = CallbackStop::Source::drawCallback;
+  const auto sweep = CallbackStop::Source::sweepHook;
+  const struct { std::size_t chain; int value; } reports[] = {
+    {2, 1}, {0, 4}, {3, -1}, {1, -2}};
+  int order[] = {0, 1, 2, 3};
+  bool lowestFailure = true;
+  do {
+    CallbackStop stop;
+    for (int which : order)
+      stop.record(which == 3 ? draw : sweep, reports[which].chain,
+                  reports[which].value);
+    lowestFailure = lowestFailure && stop.kind == CallbackStop::Kind::failure &&
+                    stop.chainIndex == 1 && stop.value == -2 &&
+                    stop.source == draw;
+  } while (std::next_permutation(order, order + 4));
+  CallbackStop stops;
+  stops.record(sweep, 2, 1);
+  stops.record(sweep, 0, 4);
+  stops.record(sweep, 1, 9);
+  check(lowestFailure && stops.kind == CallbackStop::Kind::stop &&
+          stops.chainIndex == 0 && stops.value == 4,
+        "capi ending: the lowest failing chain is kept, and no stop hides it");
 }
 
 }  // namespace
@@ -450,8 +665,14 @@ void runCapiTests() {
   testAdapterCopiesEveryField();
   testRegistration();
   testSweepHookView();
+  testExceptionStatuses();
+  testStatusWords();
+  testMessages();
   testEntriesRefusedDuringRun();
+  testCallbackStopOrder();
+  testCallbackEndings();
   printf("ok: flat C API per-draw struct, adapter and registration\n");
   printf("ok: flat C API sweep hook registration and chain view\n");
+  printf("ok: flat C API statuses, messages and endings of a run\n");
   printf("ok: flat C API entries refused during the sampler's own run\n");
 }

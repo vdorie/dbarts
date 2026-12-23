@@ -1,28 +1,31 @@
 // Implementation of the flat C API (inst/include/dbarts/dbarts.h) over the
-// bartcore engine; entry points are registered with R_RegisterCCallable in
-// R_interface.cpp. Argument validation is minimal - consumers are compiled
-// packages - except where an engine invariant is at stake (categorical
-// category codes, column ranges).
+// bartcore engine, with no R in it: what an entry needs of the program around
+// it goes through host.hpp. Under R the entries are registered with
+// R_RegisterCCallable in R_interface.cpp. Argument validation is minimal -
+// consumers are compiled packages - except where an engine invariant is at
+// stake (categorical category codes, column ranges).
 
 #include <dbarts/dbarts.h>
 
 #include <cmath> // floor, isfinite
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
-#include <cstring> // memcpy
+#include <cstdio> // snprintf
+#include <cstring> // memcpy, memmove, strlen
+#include <tuple> // tie
 #include <type_traits> // is_same
 #include <vector>
 
-#include <external/Rinternals.h>
-
 #include <misc/linearAlgebra.h> // misc_addVectorsInPlace
 
-#include "R_interface_bartcore_common.hpp"
+#include "bridge_core.hpp"
+#include "captured_error.hpp"
+#include "host.hpp"
 
 using std::size_t;
 using bartcore_bridge::adoptVector;
-using bartcore_bridge::DrawCallbackProtection;
-using bartcore_bridge::engineHook;
+using bartcore_bridge::CapturedError;
+using bartcore_bridge::lastFailure;
 using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseEmptyTreeStore;
@@ -32,11 +35,9 @@ using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
-using bartcore_bridge::runHolder;
 using bartcore_bridge::sigmaIsPinned;
 using bartcore_bridge::SourceBuffers;
 using bartcore_bridge::testFitsAreUndefined;
-using bartcore_bridge::UnwindJump;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refuseSwappedResponse;
 using bartcore_bridge::validateTestContainerAgainstStore;
@@ -183,13 +184,13 @@ static_assert(sizeof(dbarts_draw_result) ==
               "bump DBARTS_C_API_MINOR if a field was appended after 1.0-0");
 
 // Compile-time ABI token, checked against the baked DBARTS_C_API_HASH: FNV-1a
-// over the stringized DBARTS_C_API_LIST signatures, then the ABI enums'
+// over the stringized signatures of the two entry lists, then the ABI enums'
 // enumerator lists, then the stringized callback types and chain view
 // operations, then the layout the compiler gives the structs that cross the
-// ABI. Anything it
-// covers moving fails this assert until DBARTS_C_API_HASH is re-baked - the
-// mechanical acknowledgment that the ABI changed - and the consumer stubs
-// raise on the mismatch at runtime until the consumer is rebuilt.
+// ABI. Anything it covers moving fails this assert until DBARTS_C_API_HASH is
+// re-baked - the mechanical acknowledgment that the ABI changed - and the
+// consumer stubs raise on the mismatch at runtime until the consumer is
+// rebuilt.
 //
 // To re-check that the assert still bites: flip one digit of
 // DBARTS_C_API_HASH in inst/include/dbarts/dbarts.h and rebuild; the build
@@ -353,7 +354,6 @@ constexpr std::uint64_t dbarts_apiToken() {
   hash = dbarts_fnv1a(hash, DBARTS_COLUMN_TYPE_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR_TEXT));
-  hash = dbarts_fnv1a(hash, DBARTS_SWAP_STATUS_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_STATUS_LIST(DBARTS_STATUS_TEXT));
   hash = dbarts_fnv1a(hash, DBARTS_DRAW_CHANNEL_LIST(DBARTS_ENUMERATOR_TEXT));
   hash = dbarts_fnv1aValue(dbarts_fnv1a(hash, "DBARTS_DRAW_ALL="),
@@ -366,7 +366,7 @@ constexpr std::uint64_t dbarts_apiToken() {
   return dbarts_foldLayout(hash);
 }
 } // namespace
-static_assert(dbarts_apiSignatureToken == 0x1565b4ebb3800310ULL,
+static_assert(dbarts_apiSignatureToken == 0x8d243e6a697ac03eULL,
               "dbarts.h C API signatures moved (the entry-point list, not the "
               "layout fold); re-bake this literal here and DBARTS_C_API_HASH "
               "with it");
@@ -377,57 +377,155 @@ static_assert(dbarts_apiToken() == DBARTS_C_API_HASH,
               "DBARTS_C_API_MINOR as the change warrants)");
 
 namespace {
-// Evaluates the dbarts namespace's R function \p warner on \p carrier, as the R
-// run's own result, so the class, sentence and fields are the R route's.
-void warnFromCarrier(const char* warner, SEXP carrier) {
-  PROTECT(carrier);
-  SEXP name = PROTECT(Rf_mkString("dbarts"));
-  SEXP ns = PROTECT(R_FindNamespace(name));
-  SEXP call = PROTECT(Rf_lang2(Rf_install(warner), carrier));
-  Rf_eval(call, ns);
-  UNPROTECT(4);
+
+// ---------------------------------------------------------------------------
+// The guard. Every exported entry is generated from DBARTS_C_API_LIST as a call
+// of its body, below, through Guarded, so none can be added without it.
+// ---------------------------------------------------------------------------
+
+/// What an entry is called on and what the guard owes it.
+enum class EntryKind {
+  value,   ///< returns its value and cannot fail
+  sampler, ///< takes a sampler, and refuses during that sampler's own run
+  run      ///< as sampler, and the warnings a finished run left due follow it
+};
+
+/// An entry's kind and name, by its body. The primary has no definition, so an
+/// entry added to the list without a line in the table below fails the build.
+template <auto Body>
+struct EntryTraits;
+
+/// The sampler an entry of these arguments is called on, its first.
+template <typename... Rest>
+const dbarts_sampler* samplerArgument(const dbarts_sampler* sampler,
+                                      const Rest&...) {
+  return sampler;
 }
 
-// R's own dbartsSlowCountWarning (warnOnSlowCount).
-void raiseSlowCountWarning(const bartcore::SamplerBase& sampler) {
-  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-  bartcore_bridge::attachSlowCountTally(carrier, sampler);
-  warnFromCarrier("warnOnSlowCount", carrier);
-  UNPROTECT(1);
+/// Settles this thread's record for a caller once an exception out of entry
+/// \p name was caught in it, and returns the status it holds. A message that
+/// says the call was wrong names the entry; one that tells how the work ended
+/// is a user's to read and names none; and an allocation failure in the C++
+/// library's words is left to the status's own.
+dbarts_status settleFailure(const char* name) {
+  CapturedError& failure = lastFailure();
+  if (failure.libraryWords) failure.message[0] = '\0';
+  if (failure.status == DBARTS_INVALID_ARGUMENT && !failure.refused) {
+    const size_t prefixLength = std::strlen(name) + 2;
+    const size_t kept = sizeof failure.message - prefixLength - 1;
+    std::memmove(failure.message + prefixLength, failure.message, kept);
+    failure.message[sizeof failure.message - 1] = '\0';
+    std::memcpy(failure.message, name, prefixLength - 2);
+    std::memcpy(failure.message + prefixLength - 2, ": ", 2);
+  }
+  return failure.status;
 }
 
-// R's own dbartsCloseCallWarning (warnOnCloseCalls), with the sampler's close
-// calls since it started.
-void raiseCloseCallWarning(const bartcore::SamplerBase& sampler) {
-  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-  bartcore_bridge::attachCloseCalls(carrier,
-                                    bartcore_bridge::totalCloseCalls(sampler));
-  warnFromCarrier("warnOnCloseCalls", carrier);
-  UNPROTECT(1);
+/// The exported form of an entry whose body is \p Body: the same signature, no
+/// C++ exception leaving it. A failure is written to the thread's record and
+/// its status returned. A caught jump is resumed, and a run's warnings given,
+/// only once the try block has closed, since either may leave this frame by a
+/// longjmp, which must find nothing in it to destroy.
+template <auto Body, typename Signature = decltype(Body)>
+struct Guarded;
+
+template <auto Body, typename Result, typename... Args>
+struct Guarded<Body, Result (*)(Args...)> {
+  static Result call(Args... args) {
+    constexpr EntryKind kind = EntryTraits<Body>::kind;
+    constexpr const char* name = EntryTraits<Body>::name;
+    if constexpr (kind == EntryKind::value) {
+      return Body(args...);
+    } else {
+      static_assert(std::is_same_v<Result, dbarts_status>,
+                    "an entry that can fail returns a status");
+      const dbarts_sampler* sampler = samplerArgument(args...);
+      dbarts_status status = DBARTS_OK;
+      void* jump = nullptr;
+      try {
+        const bool completed =
+          bartcore_bridge::captureExceptions(lastFailure(), [&]() {
+            if (sampler != nullptr && sampler->isRunning())
+              refuse(DBARTS_INVALID_ARGUMENT,
+                     "%s: called during this sampler's run; a sweep hook "
+                     "changes its chain through the chain view", name);
+            status = Body(args...);
+          });
+        if (!completed) status = settleFailure(name);
+      } catch (const bartcore_host::PendingJump& pending) {
+        jump = pending.token;
+      }
+      if (jump != nullptr) bartcore_host::resumeJump(jump);
+      if constexpr (kind == EntryKind::run)
+        if (status >= 0)
+          bartcore_host::warnAfterRun(*std::get<0>(std::tie(args...)));
+      return status;
+    }
+  }
+};
+
+/// Records a run the poll stopped, and returns its status.
+dbarts_status interrupted() {
+  const char* const pollError = bartcore_host::pollError();
+  CapturedError& failure = lastFailure();
+  failure = CapturedError();
+  failure.status = DBARTS_INTERRUPTED;
+  failure.pollError = pollError != nullptr;
+  std::snprintf(failure.message, sizeof failure.message, "%s",
+                pollError != nullptr ? pollError : "the run was interrupted");
+  return failure.status;
 }
 
-// R's own dbartsKDivergenceWarning (warnOnKDivergence), where the holder has
-// chains to report.
-void raiseKDivergenceWarning(dbarts_sampler& holder) {
-  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-  if (bartcore_bridge::attachKDivergence(carrier, holder))
-    warnFromCarrier("warnOnKDivergence", carrier);
-  UNPROTECT(1);
+/// A swap's status. A kept scale is a value and nothing else here: no warning,
+/// and the R setters' once is not spent.
+dbarts_status swapStatus(bartcore::ResponseUpdateResult result) {
+  return result == bartcore::ResponseUpdateResult::scaleKept
+           ? DBARTS_SCALE_KEPT
+           : DBARTS_OK;
 }
+
+/// Refuses \p sampler where nothing a caller passes could make its response or
+/// offset change, naming what the sampler cannot take.
+void refuseFixedConduit(const dbarts_sampler* sampler, const char* caller,
+                        const char* what) {
+  if (responseConduitIsFixed(samplerOf(sampler).shape()))
+    refuse(DBARTS_UNSUPPORTED,
+           "%s: this sampler's %s cannot be changed after it is created",
+           caller, what);
+}
+
 } // namespace
 
-bool bartcore_bridge::refuseDuringRun(const dbarts_sampler* sampler,
-                                      const char* recordAs) {
-  return sampler != NULL && sampler->refuseIfRunning(recordAs);
+CapturedError& bartcore_bridge::lastFailure() {
+  static thread_local CapturedError failure;
+  return failure;
 }
 
-extern "C" {
+// ---------------------------------------------------------------------------
+// The entries' bodies, declared from the list so that none is missing one.
+// ---------------------------------------------------------------------------
+namespace entries {
+
+#define DBARTS_DECLARE_BODY(ret, name, params, args) static ret name params;
+DBARTS_C_API_LIST(DBARTS_DECLARE_BODY)
+#undef DBARTS_DECLARE_BODY
 
 int dbarts_apiMajorVersion(void) { return DBARTS_C_API_MAJOR; }
 int dbarts_apiMinorVersion(void) { return DBARTS_C_API_MINOR; }
 uint64_t dbarts_apiHash(void) { return DBARTS_C_API_HASH; }
 
-void dbarts_sampler_destroy(dbarts_sampler* sampler) {
+const char* dbarts_lastErrorMessage(void) { return lastFailure().message; }
+
+const char* dbarts_statusString(int status) {
+  switch (status) {
+#define DBARTS_STATUS_WORDS(name, value, words) case value: return words;
+    DBARTS_STATUS_LIST(DBARTS_STATUS_WORDS)
+#undef DBARTS_STATUS_WORDS
+  }
+  return "unknown status";
+}
+
+dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler) {
   // The handle belongs to an R object, which frees the holder from its own
   // finalizer, so this releases the ENGINE and nothing else: the holder stays
   // addressable and reads as dead (bartcore_isValidPointer), which is the
@@ -435,158 +533,112 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler) {
   // in. Idempotent by construction - resetting a null unique_ptr is a no-op -
   // which is what makes a second destroy safe where every other entry here
   // would dereference.
-  if (sampler == NULL) return;
-  sampler->sampler.reset();
+  if (sampler != NULL) sampler->sampler.reset();
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
-                        size_t numSamples, dbarts_results* results) {
+dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
+                                 size_t numSamples, dbarts_results* results) {
   // A zero structSize means the caller forgot to set it (see
-  // DBARTS_RESULTS_INIT): reject loudly instead of silently skipping every
-  // field and handing back an uninitialized buffer - the flat-API footgun that
-  // fed garbage draws to a consumer's Gibbs loop. A nonzero older/smaller
+  // DBARTS_RESULTS_INIT): refused instead of silently skipping every field and
+  // handing back an uninitialized buffer - the flat-API footgun that fed
+  // garbage draws to a consumer's Gibbs loop. A nonzero older/smaller
   // structSize stays valid.
   if (results != NULL && results->structSize == 0)
-    Rf_error("dbarts_sampler_run: results.structSize is 0 - set it to "
-             "sizeof(dbarts_results) (e.g. dbarts_results r = "
-             "DBARTS_RESULTS_INIT)");
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_run: results.structSize is 0 - set it to "
+           "sizeof(dbarts_results) (e.g. dbarts_results r = "
+           "DBARTS_RESULTS_INIT)");
 
-  // The run's two error paths meet here. A registered draw callback that
-  // raises jumps at the LEAF - the one call into the host - which converts it
-  // into an UnwindJump, so the engine's whole run unwinds with its destructors
-  // before this frame catches it and hands the jump back to R. An engine
-  // failure arrives as an ordinary exception and becomes an R error, raised
-  // below where nothing is in flight.
-  bartcore_bridge::CapturedError error;
-  SEXP continuation = NULL;
-  bool canceled = false, stoppedByCallback = false;
-  try {
-    DrawCallbackProtection armed(sampler->drawHook);
-    bartcore_bridge::captureExceptions(error, [&]() {
-      bartcore::SamplerShape shape = samplerOf(sampler).shape();
-      bartcore::Results engineResults;
-      // the two widths the header states through its accessors: F fitted
-      // values per observation (K on multinomial, 1 elsewhere) for train and
-      // test, and V split-count sets per draw for varcount, exactly as the R
-      // run sets them, so a caller sizing by the accessors gets R's layout
-      engineResults.numReportedLocations = shape.numReportedLocations;
-      engineResults.numVariableCountForests = shape.numVariableCountForests;
+  bartcore::SamplerBase& engine(samplerOf(sampler));
+  const bartcore::SamplerShape shape = engine.shape();
+  bartcore::Results engineResults;
+  // the two widths the header states through its accessors: F fitted values per
+  // observation (K on multinomial, 1 elsewhere) for train and test, and V
+  // split-count sets per draw for varcount, exactly as the R run sets them, so
+  // a caller sizing by the accessors gets R's layout
+  engineResults.numReportedLocations = shape.numReportedLocations;
+  engineResults.numVariableCountForests = shape.numVariableCountForests;
 
-      if (results != NULL && numSamples > 0) {
-        // A field is filled only when present-by-size AND non-null. offsetof
-        // is against the library's (newest) layout; fields only append, so it
-        // equals the caller's offset and structSize bounds the buffer.
+  if (results != NULL && numSamples > 0) {
+    // A field is filled only when present-by-size AND non-null. offsetof is
+    // against the library's (newest) layout; fields only append, so it equals
+    // the caller's offset and structSize bounds the buffer.
 #define FILL(field, member) \
   engineResults.member = DBARTS_RESULTS_HAS(results, field) ? results->field : NULL
-        FILL(sigma, sigma);
-        FILL(train, trainingFits);
-        FILL(test, testFits);
-        FILL(varcount, variableCounts);
-        FILL(k, k);
-        FILL(varprobs, splitProbabilities);
-        FILL(logLikelihood, logLikelihood);
-        FILL(shape, shape);
-        FILL(residualDf, residualDf);
+    FILL(sigma, sigma);
+    FILL(train, trainingFits);
+    FILL(test, testFits);
+    FILL(varcount, variableCounts);
+    FILL(k, k);
+    FILL(varprobs, splitProbabilities);
+    FILL(logLikelihood, logLikelihood);
+    FILL(shape, shape);
+    FILL(residualDf, residualDf);
 #undef FILL
-        // the header leaves k untouched where no forest draws it under the
-        // model as it now stands; the engine writes k wherever the pointer is
-        // non-null
-        if (!shape.kIsSampled) engineResults.k = NULL;
-      }
+    // the header leaves k untouched where no forest draws it under the model as
+    // it now stands; the engine writes k wherever the pointer is non-null
+    if (!shape.kIsSampled) engineResults.k = NULL;
+  }
 
-      // The engine samples only from each chain's own Mersenne Twister (seeded
-      // from R's stream once at creation), never from R's stream during a run,
-      // so no GetRNGstate/PutRNGstate bracket is needed here - and none is
-      // left unbalanced by a longjmp out of the engine.
-      //
-      // The sweep hook's views read the row count and the pinned-sigma
-      // answer, settled here once on this thread.
-      bartcore::SweepHook onSweep = sampler->sweepHook.prepareRun(
-        shape.numChains, shape.numObservations,
-        sigmaIsPinned(samplerOf(sampler)));
-      // The registered observer is adapted to the shipped draw struct one draw
-      // at a time; an empty hook when nothing is registered. The interrupt
-      // poll is the R route's, so a pending interrupt cancels the run at the
-      // next sweep boundary or inside a leaf-order count, and the engine says
-      // whether a cancel was the callback's stop rather than an interrupt.
-      canceled = runHolder(
-        *sampler, numBurnIn, numSamples, engineResults,
-        bartcore_bridge::userInterrupted, onSweep,
-        engineHook(sampler->drawHook), stoppedByCallback);
-    });
-  } catch (const UnwindJump& jump) {
-    // the protection is disarmed by now: the throw ran every destructor
-    // between the callback and here, this frame's guard included
-    continuation = jump.continuation;
+  // The engine samples only from each chain's own generator, never from R's
+  // stream, so no bracket around that stream is needed here. Both registered
+  // callbacks are readied on this thread, whose guard resumes a jump out of
+  // either; each is an empty hook when nothing is registered.
+  const bartcore::SweepHook onSweep = sampler->sweepHook.prepareRun(
+    shape.numChains, shape.numObservations, sigmaIsPinned(engine));
+  const bartcore::DrawHook onDraw =
+    sampler->drawHook.prepareRun(shape.numChains, true);
+  bartcore::CallbackStop stop;
+  const bool canceled =
+    engine.run(numBurnIn, numSamples, engineResults,
+               bartcore_host::userInterrupted, onSweep, onDraw, &stop);
+  switch (stop.kind) {
+  case bartcore::CallbackStop::Kind::failure:
+    bartcore_bridge::refuseCallbackFailure(*sampler, stop);
+  case bartcore::CallbackStop::Kind::stop:
+    return DBARTS_STOPPED;
+  case bartcore::CallbackStop::Kind::none:
+    break;
   }
-  // the handler is left before the jump resumes: a longjmp out of a live catch
-  // block strands the exception on this thread's caught-exception stack, the
-  // same reason captureExceptions copies its message out before raising
-  if (continuation != NULL) R_ContinueUnwind(continuation); // does not return
-  // the sweep check's stop is R's classed condition, its message the one a
-  // fit through R shows
-  if (error.nonFiniteSweep) bartcore_bridge::raiseNonFiniteSweep(error);
-  if (error.failed) Rf_error("dbarts_sampler_run: %s", error.message);
-  // a callback's stop keeps its contract and returns normally; a real cancel
-  // leaves the sampler as that stop does and raises R's interrupt
-  if (canceled && !stoppedByCallback) bartcore_bridge::raiseInterrupt();
-  // once per holder, last, with nothing of the library's live: any handler
-  // that exits on the warning jumps out of a complete run
-  if (!sampler->slowCountWarned &&
-      samplerOf(sampler).slowCountTally().slowCounts > 0) {
-    sampler->slowCountWarned = true;
-    raiseSlowCountWarning(samplerOf(sampler));
-  }
-  raiseKDivergenceWarning(*sampler);
-  if (!sampler->closeCallsWarned &&
-      bartcore_bridge::totalCloseCalls(samplerOf(sampler)) > 0) {
-    sampler->closeCallsWarned = true;
-    raiseCloseCallWarning(samplerOf(sampler));
-  }
+  return canceled ? interrupted() : DBARTS_OK;
 }
 
 /// The setter copies the registration into the sampler and nothing else: no
 /// call is made through fn here, and the sampler neither reads nor frees the
 /// context. A null fn clears, dropping the context with it.
-void dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
-                                    dbarts_draw_callback fn, void* context,
-                                    unsigned int channels) {
+dbarts_status dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
+                                             dbarts_draw_callback fn,
+                                             void* context,
+                                             unsigned int channels) {
   sampler->drawHook.set(fn, context, channels);
+  return DBARTS_OK;
 }
 
 /// The capability answer comes first, so a sampler that could never take a
 /// chain's offset is left with nothing registered or cleared. A clear puts
 /// each chain back on the sampler-wide offset before the buffers it may
 /// borrow go.
-int dbarts_sampler_setSweepHook(dbarts_sampler* sampler, dbarts_sweep_hook fn,
-                                void* context) {
+dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
+                                          dbarts_sweep_hook fn,
+                                          void* context) {
+  refuseFixedConduit(sampler, "dbarts_sampler_setSweepHook", "offset");
   bartcore::SamplerBase& engine(samplerOf(sampler));
-  bartcore::SamplerShape shape = engine.shape();
-  if (responseConduitIsFixed(shape)) return 0;
+  const bartcore::SamplerShape shape = engine.shape();
   if (fn == NULL) engine.restoreSharedOffset();
   sampler->sweepHook.set(fn, context, shape.numChains, shape.numObservations);
-  return 1;
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler) {
+dbarts_status dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler) {
   // draws from the chain RNG only, not R's stream (see dbarts_sampler_run)
   samplerOf(sampler).sampleTreesFromPrior();
+  return DBARTS_OK;
 }
 
-/// A swap's status as the flat entries report it. A kept scale is a value
-/// and nothing else here: no warning, and the R setters' once is not spent.
-static int swapStatus(bartcore::ResponseUpdateResult result) {
-  return result == bartcore::ResponseUpdateResult::scaleKept
-           ? DBARTS_SWAP_SCALE_KEPT
-           : DBARTS_SWAP_DONE;
-}
-
-int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
-                               int updateScale) {
-  // the capability answer, which no argument would have changed: a coupling
-  // that fixes its response conduit at creation
-  if (responseConduitIsFixed(samplerOf(sampler).shape()))
-    return DBARTS_SWAP_NONE;
+dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
+                                         const double* y, int updateScale) {
+  refuseFixedConduit(sampler, "dbarts_sampler_setResponse", "response");
   // the shared conduit guard, not the whole-data refusal: a two-forest
   // sampler's response swap is opt-in and scale-pinned rather than refused -
   // the same rule bartcore_setResponse applies
@@ -611,11 +663,12 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
     for (size_t i = 0; i < shape.numObservations; ++i)
       if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 0.0 ||
           y[i] >= static_cast<double>(numCategories))
-        Rf_error("dbarts_sampler_setResponse: an ordinal response must be an "
-                 "integer category index in [0, %lu], the coding fixed when "
-                 "the sampler was created; make a new sampler to change the "
-                 "category set",
-                 static_cast<unsigned long>(numCategories - 1));
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "dbarts_sampler_setResponse: an ordinal response must be an "
+               "integer category index in [0, %lu], the coding fixed when "
+               "the sampler was created; make a new sampler to change the "
+               "category set",
+               static_cast<unsigned long>(numCategories - 1));
     owned = adoptVector(sampler->ownedResponse, y, shape.numObservations);
     for (double& code : sampler->ownedResponse) code += 1.0;
   } else {
@@ -631,12 +684,11 @@ int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
   return swapStatus(samplerOf(sampler).setResponse(owned, updateScale != 0));
 }
 
-int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
-                             int updateScale) {
+dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
+                                       const double* offset, int updateScale) {
   // the offset is the response-side swap under a different pointer, so it
   // carries the same conditions; see dbarts_sampler_setResponse
-  if (responseConduitIsFixed(samplerOf(sampler).shape()))
-    return DBARTS_SWAP_NONE;
+  refuseFixedConduit(sampler, "dbarts_sampler_setOffset", "offset");
   refuseMultiForestResponseMutation(samplerOf(sampler),
                                     "dbarts_sampler_setOffset",
                                     ResponseConduit::offset, updateScale);
@@ -651,43 +703,52 @@ int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
     updateScale != 0));
 }
 
-int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
+dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma) {
   // reachable here: a handle can name any sampler R builds, the pinned
   // families (probit, logistic, ordinal, nbinom, multinomial) and the
   // heteroscedastic gaussian dbartsSpec(variance = ) builds included
   bartcore::ResidualScaleControl* control =
     samplerOf(sampler).capabilities().residualScale;
-  if (control == nullptr) return 0;
+  if (control == nullptr)
+    refuse(DBARTS_UNSUPPORTED,
+           "dbarts_sampler_setSigma: this sampler has no single sigma to set");
   // a non-finite or non-positive sd poisons every later draw, as a
   // non-finite response does
-  if (!R_finite(sigma) || sigma <= 0.0)
-    Rf_error("dbarts_sampler_setSigma: sigma must be finite and positive");
+  if (!std::isfinite(sigma) || sigma <= 0.0)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_setSigma: sigma must be finite and positive");
   control->setSigma(sigma);
   sampler->flatSets.sigma = sigma;
-  return 1;
+  return DBARTS_OK;
 }
 
-int dbarts_sampler_getLatents(const dbarts_sampler* sampler, double* out) {
+dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
+                                        double* out) {
   const bartcore::SamplerBase& engine(samplerOf(sampler));
   bartcore::SamplerShape shape = engine.shape();
-  if (shape.facts().latent == bartcore::Augmentation::none) return 0;
+  if (shape.facts().latent == bartcore::Augmentation::none)
+    refuse(DBARTS_UNSUPPORTED,
+           "dbarts_sampler_getLatents: this sampler's family has no latent "
+           "values");
 
   size_t numObservations = shape.numObservations;
   for (size_t c = 0; c < shape.numChains; ++c)
     std::memcpy(out + c * numObservations, engine.latents(c),
                 numObservations * sizeof(double));
-  return 1;
+  return DBARTS_OK;
 }
 
-int dbarts_sampler_predict(dbarts_sampler* sampler,
-                           const dbarts_predictor_source* xTest,
-                           const double* offsetTest, size_t numThreads,
-                           double* out) {
+dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
+                                     const dbarts_predictor_source* xTest,
+                                     const double* offsetTest,
+                                     size_t numThreads, double* out) {
   bartcore::SamplerBase& engine(samplerOf(sampler));
   // predictColumns opens forests_[0] alone, so a caller would receive the
-  // first forest's fit labeled as the whole; see
-  // dbarts_sampler_setTestPredictors
-  if (testFitsAreUndefined(engine)) return 0;
+  // first forest's fit labeled as the whole
+  if (testFitsAreUndefined(engine))
+    refuse(DBARTS_UNSUPPORTED,
+           "dbarts_sampler_predict: this sampler's forests have no combined "
+           "fit for new rows");
   // A multi-location (multinomial) surface reads its offset as numRows x F,
   // before the softmax, under R's two refusals. Both read only the shape, the
   // holder's own category offsets and the caller's buffer, so they raise here,
@@ -698,22 +759,22 @@ int dbarts_sampler_predict(dbarts_sampler* sampler,
     if (offsetTest == NULL) {
       if (!sampler->ownedCategoryOffset.empty() ||
           !sampler->ownedCategoryTestOffset.empty())
-        Rf_error("dbarts_sampler_predict: %s",
-                 bartcore_bridge::categoryOffsetRequiredMessage);
+        refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: %s",
+               bartcore_bridge::categoryOffsetRequiredMessage);
     } else if (xTest != NULL && xTest->structSize != 0) {
       size_t numRows =
         DBARTS_HAS_FIELD(dbarts_predictor_source, xTest, numRows)
           ? xTest->numRows : 0;
       size_t numOffsets = numRows * numLocations;
       for (size_t i = 0; i < numOffsets; ++i)
-        if (!R_finite(offsetTest[i]))
-          Rf_error("dbarts_sampler_predict: offset %s",
-                   bartcore_bridge::categoryOffsetNotFiniteMessage);
+        if (!std::isfinite(offsetTest[i]))
+          refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: offset %s",
+                 bartcore_bridge::categoryOffsetNotFiniteMessage);
     }
   }
   // The replay builds the CSC rank bitmaps a sparse view reads through and
   // fans across threads, so a worker failure arrives as a C++ exception whose
-  // unwind frees both before the entry's guard reports it to R.
+  // unwind frees both before the entry's guard reports it.
   refuseEmptyTreeStore(engine, "dbarts_sampler_predict");
   bartcore::SamplerShape shape = engine.shape();
   SourceBuffers buffers;
@@ -736,30 +797,35 @@ int dbarts_sampler_predict(dbarts_sampler* sampler,
       misc_addVectorsInPlace(offsetTest, numTestObservations,
                              out + slab * numTestObservations);
   }
-  return 1;
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_setTreeStorage(dbarts_sampler* sampler, int keepTrees,
-                                   size_t numSamplesToStore) {
-  // the store resize allocates; a capacity too large to hold raises, through
-  // the entry's guard, with the store and its draws as they were
+dbarts_status dbarts_sampler_setTreeStorage(dbarts_sampler* sampler,
+                                            int keepTrees,
+                                            size_t numSamplesToStore) {
+  // the store resize allocates; a capacity too large to hold leaves here by an
+  // exception, with the store and its draws as they were
   samplerOf(sampler).setTreeStorage(keepTrees != 0, numSamplesToStore);
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
-                               const size_t* chainIndices,
-                               size_t numChainIndices,
-                               const size_t* sampleIndices,
-                               size_t numSampleIndices,
-                               const size_t* treeIndices,
-                               size_t numTreeIndices, int useLiveTrees) {
+dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
+                                        const size_t* chainIndices,
+                                        size_t numChainIndices,
+                                        const size_t* sampleIndices,
+                                        size_t numSampleIndices,
+                                        const size_t* treeIndices,
+                                        size_t numTreeIndices,
+                                        int useLiveTrees) {
   bartcore::SamplerBase& engine(samplerOf(sampler));
   bartcore::SamplerShape shape = engine.shape();
   // the engine's printers index forests_[forest] unchecked, by design (fast
   // over safe), so this is the only thing between a caller's index and a read
   // past the last forest
   if (forest >= shape.numForests)
-    Rf_error("dbarts_sampler_printTrees: forest index out of range");
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_printTrees: forest index %zu is out of range; the "
+           "sampler has %zu", forest, shape.numForests);
   // mirrors bartcore_bridge::getTrees: printing live trees needs no saved
   // store, so the empty-store refusal and the saved-draw range check below
   // apply only when the saved store actually serves this call
@@ -767,39 +833,50 @@ void dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
   if (useSaved) refuseEmptyTreeStore(engine, "dbarts_sampler_printTrees");
   for (size_t i = 0; i < numChainIndices; ++i) {
     if (chainIndices[i] >= shape.numChains)
-      Rf_error("dbarts_sampler_printTrees: chain number out of range");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "dbarts_sampler_printTrees: chain index %zu is out of range; the "
+             "sampler has %zu", chainIndices[i], shape.numChains);
   }
   // sample numbers address RECORDED DRAWS, oldest first, as getTrees does
   if (useSaved) {
     for (size_t i = 0; i < numSampleIndices; ++i) {
       if (sampleIndices[i] >= shape.numSavedDraws)
-        Rf_error("dbarts_sampler_printTrees: sample number out of range");
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "dbarts_sampler_printTrees: sample index %zu is out of range; "
+               "the sampler holds %zu saved draws",
+               sampleIndices[i], shape.numSavedDraws);
     }
   }
   // against the NAMED forest's own count, which a multi-forest sampler states
   // per forest (shape.numTrees is forest 0's)
   for (size_t i = 0; i < numTreeIndices; ++i) {
     if (treeIndices[i] >= engine.numTreesInForest(forest))
-      Rf_error("dbarts_sampler_printTrees: tree number out of range");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "dbarts_sampler_printTrees: tree index %zu is out of range; the "
+             "forest has %zu", treeIndices[i], engine.numTreesInForest(forest));
   }
   engine.printTrees(chainIndices, numChainIndices, sampleIndices,
                     numSampleIndices, treeIndices, numTreeIndices, forest,
                     useLiveTrees != 0);
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_setNumThreads(dbarts_sampler* sampler,
-                                  size_t numThreads) {
+dbarts_status dbarts_sampler_setNumThreads(dbarts_sampler* sampler,
+                                           size_t numThreads) {
   samplerOf(sampler).setNumThreads(numThreads);
+  return DBARTS_OK;
 }
 
-void dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
-                               size_t printEvery) {
+dbarts_status dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
+                                        size_t printEvery) {
   // the print condition is a modulo by printEvery, so 0 is a division by zero
   // rather than "never print"; refuse it here as the R bridge does, since a
   // flat-C caller has no R layer ahead of it
   if (printEvery == 0)
-    Rf_error("dbarts_sampler_setVerbose: printEvery must be at least 1");
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_setVerbose: printEvery must be at least 1");
   samplerOf(sampler).setVerbose(verbose != 0, printEvery);
+  return DBARTS_OK;
 }
 
 size_t dbarts_sampler_numObservations(const dbarts_sampler* sampler) {
@@ -820,11 +897,8 @@ size_t dbarts_sampler_numChains(const dbarts_sampler* sampler) {
 
 size_t dbarts_sampler_numTrees(const dbarts_sampler* sampler, size_t forest) {
   const bartcore::SamplerBase& engine(samplerOf(sampler));
-  // a size_t probe carries no refusal channel, so an out-of-range forest
-  // errors: a 0 tree count is indistinguishable from a legitimate answer
-  if (forest >= engine.shape().numForests)
-    Rf_error("dbarts_sampler_numTrees: forest index out of range");
-  return engine.numTreesInForest(forest);
+  return forest < engine.shape().numForests ? engine.numTreesInForest(forest)
+                                            : 0;
 }
 
 size_t dbarts_sampler_numSavedSamples(const dbarts_sampler* sampler) {
@@ -856,15 +930,66 @@ size_t dbarts_sampler_numVariableCountForests(const dbarts_sampler* sampler) {
   return samplerOf(sampler).shape().numVariableCountForests;
 }
 
-// Provider-side binding: each real function's address must
-// have exactly the type the single-source DBARTS_C_API_LIST ascribes to it, so
-// any drift between the readable prototypes above and the list fails dbarts's
-// own compile. Placed inside extern "C" so the list-formed pointer type carries
-// the same C language linkage as the resolved &function.
+} // namespace entries
+
+namespace {
+
+#define DBARTS_ENTRY_KIND(entry, entryKind) \
+  template <> \
+  struct EntryTraits<&entries::entry> { \
+    static constexpr EntryKind kind = EntryKind::entryKind; \
+    static constexpr const char* name = #entry; \
+  };
+DBARTS_ENTRY_KIND(dbarts_apiMajorVersion, value)
+DBARTS_ENTRY_KIND(dbarts_apiMinorVersion, value)
+DBARTS_ENTRY_KIND(dbarts_apiHash, value)
+DBARTS_ENTRY_KIND(dbarts_lastErrorMessage, value)
+DBARTS_ENTRY_KIND(dbarts_statusString, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_destroy, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_run, run)
+DBARTS_ENTRY_KIND(dbarts_sampler_sampleTreesFromPrior, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setDrawCallback, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setSweepHook, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setResponse, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setOffset, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setSigma, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_getLatents, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_predict, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setTreeStorage, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_printTrees, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setNumThreads, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_setVerbose, sampler)
+DBARTS_ENTRY_KIND(dbarts_sampler_numObservations, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numPredictors, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numTestObservations, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numChains, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numTrees, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numSavedSamples, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_kIsSampled, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_usesDart, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_family, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numFittedValuesPerObservation, value)
+DBARTS_ENTRY_KIND(dbarts_sampler_numVariableCountForests, value)
+#undef DBARTS_ENTRY_KIND
+
+} // namespace
+
+extern "C" {
+
+// Provider-side binding: each readable prototype in dbarts.h must have exactly
+// the type the single-source DBARTS_C_API_LIST ascribes to it, so a prototype
+// that is missing or has drifted from the list fails dbarts's own compile.
+// Before the definitions, which would supply a missing one, and inside
+// extern "C" so the list-formed pointer type has the prototype's linkage.
 #define DBARTS_BIND_ASSERT(ret, name, params, args) \
   static_assert(std::is_same<decltype(&name), ret (*) params>::value, \
                 #name " signature drifted from DBARTS_C_API_LIST");
 DBARTS_C_API_LIST(DBARTS_BIND_ASSERT)
 #undef DBARTS_BIND_ASSERT
+
+#define DBARTS_DEFINE_ENTRY(ret, name, params, args) \
+  ret name params { return Guarded<&entries::name>::call args; }
+DBARTS_C_API_LIST(DBARTS_DEFINE_ENTRY)
+#undef DBARTS_DEFINE_ENTRY
 
 } // extern "C"

@@ -1331,7 +1331,7 @@ if (is.null(consumer$skip)) {
   offset <- rangeOffsets[[2L]]
   expect_equal(
     consumer$CALL("capi_set_offset", sampler$getPointer(), offset, TRUE),
-    1L
+    0L
   )
   expectObservedTransform(sampler, offset, "the flat entry")
   expect_true(all(is.finite(sampler$run(0L, 5L)$train)))

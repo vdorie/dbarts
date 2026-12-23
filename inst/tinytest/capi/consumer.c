@@ -52,6 +52,27 @@ static dbarts_sampler* samplerFromExpr(SEXP ptrExpr) {
   return sampler;
 }
 
+/* The status a wrapper hands R: a failure raises, except where the sampler can
+ * never do what was asked, which the R side reads as DBARTS_UNSUPPORTED. */
+static int settled(dbarts_status status) {
+  if (status != DBARTS_UNSUPPORTED) DBARTS_R_CHECK(status);
+  return (int) status;
+}
+
+/* the calling thread's message, and a status's words */
+SEXP capi_last_message(void) {
+  return Rf_mkString(dbarts_lastErrorMessage());
+}
+SEXP capi_status_string(SEXP statusExpr) {
+  return Rf_mkString(dbarts_statusString(Rf_asInteger(statusExpr)));
+}
+
+/* raises status as DBARTS_R_CHECK does, whatever call left it */
+SEXP capi_raise_status(SEXP statusExpr) {
+  dbarts_R_raiseStatus((dbarts_status) Rf_asInteger(statusExpr));
+  return R_NilValue;
+}
+
 /* the signature token as text (it does not fit an R integer), plus whether the
  * raw canary path and the stubs agree on it, plus whether the installed
  * library's token equals the one this consumer compiled against */
@@ -197,7 +218,7 @@ SEXP capi_dims(SEXP ptrExpr) {
 }
 
 SEXP capi_sample_trees_from_prior(SEXP ptrExpr) {
-  dbarts_sampler_sampleTreesFromPrior(samplerFromExpr(ptrExpr));
+  DBARTS_R_CHECK(dbarts_sampler_sampleTreesFromPrior(samplerFromExpr(ptrExpr)));
   return R_NilValue;
 }
 
@@ -239,7 +260,7 @@ SEXP capi_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   results.k = NULL;
   results.varprobs = NULL;
 
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
 
   int* varcountOut = INTEGER(varcountExpr);
   for (size_t i = 0; i < p * numSamples * chains; ++i)
@@ -403,7 +424,7 @@ SEXP capi_run_canaried(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   results.shape = (double*) buffers[7].data;
   results.residualDf = (double*) buffers[8].data;
 
-  dbarts_sampler_run(sampler, numBurnIn, S, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, S, &results));
 
   result = PROTECT(Rf_mkNamed(VECSXP, names));
   for (i = 0; i < 9; ++i) {
@@ -433,9 +454,10 @@ SEXP capi_predict_canaried(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                                   source.numRows * F * numSamples *
                                     dbarts_sampler_numChains(sampler),
                                   tail, sizeof(double)));
-  status = dbarts_sampler_predict(
-    sampler, &source, Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr), 0,
-    (double*) out.data);
+  status = settled(
+    dbarts_sampler_predict(sampler, &source,
+                           Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr), 0,
+                           (double*) out.data));
   result = PROTECT(Rf_mkNamed(VECSXP, names));
   SET_VECTOR_ELT(result, 0, Rf_ScalarInteger(status));
   SET_VECTOR_ELT(result, 1, capi_canaryReport(&out));
@@ -445,12 +467,13 @@ SEXP capi_predict_canaried(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
 }
 
 /* a run with no result buffers at all: the sweeps run and the chains
- * advance, which is what the interrupt and slow-count arms drive */
+ * advance, which is what the interrupt and slow-count arms drive. The run's
+ * status comes back, a deliberate stop's among them. */
 SEXP capi_run_plain(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
-  dbarts_sampler_run(samplerFromExpr(ptrExpr),
-                     (size_t) Rf_asInteger(numBurnInExpr),
-                     (size_t) Rf_asInteger(numSamplesExpr), NULL);
-  return Rf_ScalarLogical(1);
+  return Rf_ScalarInteger(settled(
+    dbarts_sampler_run(samplerFromExpr(ptrExpr),
+                       (size_t) Rf_asInteger(numBurnInExpr),
+                       (size_t) Rf_asInteger(numSamplesExpr), NULL)));
 }
 
 /* the write-guard canary: simulate an OLD, smaller caller by pinning
@@ -480,7 +503,7 @@ SEXP capi_run_guard(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   results.k = poison;
   results.varprobs = poison;
 
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
 
   int ok = 1;
   for (size_t i = 0; i < numSamples * chains; ++i)
@@ -491,8 +514,8 @@ SEXP capi_run_guard(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
 /* the zero-structSize guard: a caller that value-inits dbarts_results but
  * forgets to set structSize (rather than using DBARTS_RESULTS_INIT) must be
  * rejected outright - never silently handed an all-skip no-op with an
- * uninitialized buffer. This run must Rf_error, so from R it surfaces as an
- * error; reaching the return would mean the guard failed to fire. */
+ * uninitialized buffer. The run fails, which reaches R as an error; reaching
+ * the return would mean the guard failed to fire. */
 SEXP capi_run_zero_structsize(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
@@ -507,7 +530,7 @@ SEXP capi_run_zero_structsize(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesE
   results.sigma = sigma;
   results.train = train;
 
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
   return Rf_ScalarLogical(1); /* unreachable: the guard must have errored */
 }
 
@@ -533,7 +556,7 @@ SEXP capi_run_loglik(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   results.train = REAL(trainExpr);
   results.logLikelihood = REAL(loglikExpr);
 
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
 
   SEXP resultExpr = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(resultExpr, 0, sigmaExpr);
@@ -549,25 +572,29 @@ SEXP capi_run_loglik(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   return resultExpr;
 }
 
-/* every dbarts_swap_status value, in header order, as this consumer compiled
- * them in */
-SEXP capi_swap_constants(void) {
-  SEXP result = PROTECT(Rf_allocVector(INTSXP, 3));
-  INTEGER(result)[0] = DBARTS_SWAP_NONE;
-  INTEGER(result)[1] = DBARTS_SWAP_DONE;
-  INTEGER(result)[2] = DBARTS_SWAP_SCALE_KEPT;
+/* every dbarts_status value by name, in header order, as this consumer
+ * compiled them in */
+SEXP capi_status_constants(void) {
+#define CAPI_STATUS_NAME(name, value, words) #name,
+#define CAPI_STATUS_VALUE(name, value, words) (int) name,
+  const char* names[] = { DBARTS_STATUS_LIST(CAPI_STATUS_NAME) "" };
+  const int values[] = { DBARTS_STATUS_LIST(CAPI_STATUS_VALUE) 0 };
+#undef CAPI_STATUS_VALUE
+#undef CAPI_STATUS_NAME
+  SEXP result = PROTECT(Rf_mkNamed(INTSXP, names));
+  memcpy(INTEGER(result), values,
+         (size_t) Rf_xlength(result) * sizeof(int));
   UNPROTECT(1);
   return result;
 }
 
-/* the conditioning setters answer a dbarts_swap_status, which the R side
- * reads as an integer: 0 where the sampler carries no such channel at all and
- * nothing was touched, 1 on a mutation, 2 on one that kept the scale it was
- * asked to re-derive */
+/* the conditioning setters' statuses, which the R side reads as integers: 0
+ * on a mutation, 1 on one that kept the scale it was asked to re-derive, and -1
+ * where the sampler carries no such channel at all and nothing was touched */
 SEXP capi_set_response(SEXP ptrExpr, SEXP yExpr, SEXP updateScaleExpr) {
-  return Rf_ScalarInteger(dbarts_sampler_setResponse(
-    samplerFromExpr(ptrExpr), REAL(yExpr),
-    Rf_asLogical(updateScaleExpr) == TRUE));
+  return Rf_ScalarInteger(settled(
+    dbarts_sampler_setResponse(samplerFromExpr(ptrExpr), REAL(yExpr),
+                               Rf_asLogical(updateScaleExpr) == TRUE)));
 }
 
 /* prints the first tree of the first chain of the named forest, exercising the
@@ -579,9 +606,10 @@ SEXP capi_print_trees(SEXP ptrExpr, SEXP useLiveTreesExpr, SEXP forestExpr) {
   int useLiveTrees = Rf_asLogical(useLiveTreesExpr) == TRUE;
   size_t numSamples =
     !useLiveTrees && dbarts_sampler_numSavedSamples(sampler) > 0 ? 1 : 0;
-  dbarts_sampler_printTrees(sampler, (size_t) Rf_asInteger(forestExpr),
-                            &chainIndex, 1, &sampleIndex, numSamples,
-                            &treeIndex, 1, useLiveTrees);
+  DBARTS_R_CHECK(
+    dbarts_sampler_printTrees(sampler, (size_t) Rf_asInteger(forestExpr),
+                              &chainIndex, 1, &sampleIndex, numSamples,
+                              &treeIndex, 1, useLiveTrees));
   return R_NilValue;
 }
 
@@ -594,30 +622,41 @@ SEXP capi_num_trees(SEXP ptrExpr, SEXP forestExpr) {
  * over a legal one, so the entry point's refusal at 0 is otherwise unreachable
  * from here */
 SEXP capi_set_verbose(SEXP ptrExpr, SEXP verboseExpr, SEXP printEveryExpr) {
-  dbarts_sampler_setVerbose(samplerFromExpr(ptrExpr),
-                            Rf_asLogical(verboseExpr) == TRUE,
-                            (size_t) Rf_asInteger(printEveryExpr));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setVerbose(samplerFromExpr(ptrExpr),
+                              Rf_asLogical(verboseExpr) == TRUE,
+                              (size_t) Rf_asInteger(printEveryExpr)));
   return R_NilValue;
 }
 
 SEXP capi_set_run_controls(SEXP ptrExpr, SEXP numThreadsExpr,
                            SEXP verboseExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  dbarts_sampler_setNumThreads(sampler, (size_t) Rf_asInteger(numThreadsExpr));
-  dbarts_sampler_setVerbose(sampler, Rf_asLogical(verboseExpr) == TRUE, 100);
+  DBARTS_R_CHECK(
+    dbarts_sampler_setNumThreads(sampler,
+                                 (size_t) Rf_asInteger(numThreadsExpr)));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setVerbose(sampler, Rf_asLogical(verboseExpr) == TRUE, 100));
   return R_NilValue;
 }
 
 SEXP capi_set_offset(SEXP ptrExpr, SEXP offsetExpr, SEXP updateScaleExpr) {
-  return Rf_ScalarInteger(dbarts_sampler_setOffset(
-    samplerFromExpr(ptrExpr),
-    Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr),
-    Rf_asLogical(updateScaleExpr) == TRUE));
+  return Rf_ScalarInteger(settled(
+    dbarts_sampler_setOffset(samplerFromExpr(ptrExpr),
+                             Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr),
+                             Rf_asLogical(updateScaleExpr) == TRUE)));
 }
 
 SEXP capi_set_sigma(SEXP ptrExpr, SEXP sigmaExpr) {
-  return Rf_ScalarInteger(
+  return Rf_ScalarInteger(settled(
+    dbarts_sampler_setSigma(samplerFromExpr(ptrExpr), Rf_asReal(sigmaExpr))));
+}
+
+/* the same through DBARTS_R_CHECK alone, so UNSUPPORTED raises too */
+SEXP capi_check_sigma(SEXP ptrExpr, SEXP sigmaExpr) {
+  DBARTS_R_CHECK(
     dbarts_sampler_setSigma(samplerFromExpr(ptrExpr), Rf_asReal(sigmaExpr)));
+  return R_NilValue;
 }
 
 SEXP capi_get_latents(SEXP ptrExpr) {
@@ -625,9 +664,9 @@ SEXP capi_get_latents(SEXP ptrExpr) {
   size_t length =
     dbarts_sampler_numObservations(sampler) * dbarts_sampler_numChains(sampler);
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int haveLatents = dbarts_sampler_getLatents(sampler, REAL(result));
+  int status = settled(dbarts_sampler_getLatents(sampler, REAL(result)));
   UNPROTECT(1);
-  return haveLatents ? result : R_NilValue;
+  return status == DBARTS_OK ? result : R_NilValue;
 }
 
 /* the shape channel a count host reads, both spellings. The recorded slot
@@ -650,13 +689,13 @@ SEXP capi_run_shape(SEXP ptrExpr, SEXP numBurnInExpr,
   older.structSize = offsetof(dbarts_results, shape);
   older.sigma = sigma;
   older.shape = (double*) (uintptr_t) 0x1;
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &older);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &older));
 
   /* second, so the state the getter reads afterwards is this run's last draw */
   dbarts_results results = DBARTS_RESULTS_INIT;
   results.sigma = sigma;
   results.shape = REAL(recorded);
-  dbarts_sampler_run(sampler, 0, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSamples, &results));
 
   SEXP result = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(result, 0, recorded);
@@ -693,12 +732,12 @@ SEXP capi_run_residual_df(SEXP ptrExpr, SEXP numBurnInExpr,
   older.structSize = offsetof(dbarts_results, residualDf);
   older.sigma = sigma;
   older.residualDf = (double*) (uintptr_t) 0x1;
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &older);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &older));
 
   dbarts_results results = DBARTS_RESULTS_INIT;
   results.sigma = sigma;
   results.residualDf = REAL(recorded);
-  dbarts_sampler_run(sampler, 0, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSamples, &results));
 
   SEXP result = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(result, 0, recorded);
@@ -722,7 +761,7 @@ static dbarts_predictor_source denseSource(SEXP xExpr) {
     REAL(xExpr), (size_t) INTEGER(dims)[0], (size_t) INTEGER(dims)[1]);
 }
 
-/* the predict wrappers hand back NULL on a capability 0, the shape
+/* the predict wrappers hand back NULL on DBARTS_UNSUPPORTED, the shape
  * capi_get_latents already has: the buffer is untouched there, so returning it
  * would report uninitialized memory as fits. A NULL spec is a NULL source,
  * which the entry must refuse before it reads one. */
@@ -737,10 +776,11 @@ SEXP capi_predict_source(SEXP ptrExpr, SEXP specExpr) {
     source.numRows * numSamples * dbarts_sampler_numChains(sampler);
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int predicted = dbarts_sampler_predict(sampler, isGiven ? &source : NULL,
-                                         NULL, 0, REAL(result));
+  int status = settled(
+    dbarts_sampler_predict(sampler, isGiven ? &source : NULL, NULL, 0,
+                           REAL(result)));
   UNPROTECT(1);
-  return predicted ? result : R_NilValue;
+  return status == DBARTS_OK ? result : R_NilValue;
 }
 
 /* the input-side write guard, inverted for a READ: an old, smaller caller
@@ -767,17 +807,18 @@ SEXP capi_predict_truncated(SEXP ptrExpr, SEXP xTestExpr) {
   size_t length =
     source.numRows * numSamples * dbarts_sampler_numChains(sampler);
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int predicted = dbarts_sampler_predict(sampler, &source, NULL, 0,
-                                         REAL(result));
+  int status = settled(
+    dbarts_sampler_predict(sampler, &source, NULL, 0, REAL(result)));
   UNPROTECT(1);
-  return predicted ? result : R_NilValue;
+  return status == DBARTS_OK ? result : R_NilValue;
 }
 
 SEXP capi_set_tree_storage(SEXP ptrExpr, SEXP keepTreesExpr,
                            SEXP numSamplesExpr) {
-  dbarts_sampler_setTreeStorage(samplerFromExpr(ptrExpr),
-                                Rf_asLogical(keepTreesExpr) == TRUE,
-                                (size_t) Rf_asInteger(numSamplesExpr));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setTreeStorage(samplerFromExpr(ptrExpr),
+                                  Rf_asLogical(keepTreesExpr) == TRUE,
+                                  (size_t) Rf_asInteger(numSamplesExpr)));
   return R_NilValue;
 }
 
@@ -792,12 +833,12 @@ SEXP capi_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr) {
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
   /* 0 is the header's "the sampler's own count", so every assertion that
    * runs through here covers that resolution as well */
-  int predicted =
+  int status = settled(
     dbarts_sampler_predict(sampler, &source,
                            Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr), 0,
-                           REAL(result));
+                           REAL(result)));
   UNPROTECT(1);
-  return predicted ? result : R_NilValue;
+  return status == DBARTS_OK ? result : R_NilValue;
 }
 
 /* the same replay at an explicit per-call count. The count does not persist
@@ -812,11 +853,11 @@ SEXP capi_predict_threads(SEXP ptrExpr, SEXP xTestExpr, SEXP nThreadsExpr) {
     source.numRows * numSamples * dbarts_sampler_numChains(sampler);
 
   SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int predicted =
+  int status = settled(
     dbarts_sampler_predict(sampler, &source, NULL,
-                           (size_t) Rf_asInteger(nThreadsExpr), REAL(result));
+                           (size_t) Rf_asInteger(nThreadsExpr), REAL(result)));
   UNPROTECT(1);
-  return predicted ? result : R_NilValue;
+  return status == DBARTS_OK ? result : R_NilValue;
 }
 
 
@@ -833,7 +874,7 @@ SEXP capi_set_response_clobber(SEXP ptrExpr, SEXP yExpr, SEXP clobberExpr) {
   double* buffer = (double*) R_alloc(n, sizeof(double));
   int status;
   memcpy(buffer, REAL(yExpr), n * sizeof(double));
-  status = dbarts_sampler_setResponse(sampler, buffer, FALSE);
+  status = settled(dbarts_sampler_setResponse(sampler, buffer, FALSE));
   memcpy(buffer, REAL(clobberExpr), n * sizeof(double));
   return Rf_ScalarInteger(status);
 }
@@ -845,7 +886,7 @@ SEXP capi_set_offset_clobber(SEXP ptrExpr, SEXP offsetExpr, SEXP clobberExpr) {
   double* buffer = (double*) R_alloc(n, sizeof(double));
   int status;
   memcpy(buffer, REAL(offsetExpr), n * sizeof(double));
-  status = dbarts_sampler_setOffset(sampler, buffer, FALSE);
+  status = settled(dbarts_sampler_setOffset(sampler, buffer, FALSE));
   memcpy(buffer, REAL(clobberExpr), n * sizeof(double));
   return Rf_ScalarInteger(status);
 }
@@ -854,7 +895,7 @@ SEXP capi_set_offset_clobber(SEXP ptrExpr, SEXP offsetExpr, SEXP clobberExpr) {
  * reads dead through its own methods. Called twice by the R side, since a
  * second destroy is the one call a destroyed handle still takes. */
 SEXP capi_destroy(SEXP ptrExpr) {
-  dbarts_sampler_destroy(samplerFromExpr(ptrExpr));
+  DBARTS_R_CHECK(dbarts_sampler_destroy(samplerFromExpr(ptrExpr)));
   return R_NilValue;
 }
 
@@ -962,10 +1003,11 @@ SEXP capi_draw_stop_status(SEXP statusExpr) {
 SEXP capi_set_draw_callback(SEXP ptrExpr, SEXP registerExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   if (Rf_asLogical(registerExpr) == TRUE)
-    dbarts_sampler_setDrawCallback(sampler, &capi_countingDraw, &capi_counter,
-                                   DBARTS_DRAW_TRAIN);
+    DBARTS_R_CHECK(
+      dbarts_sampler_setDrawCallback(sampler, &capi_countingDraw, &capi_counter,
+                                     DBARTS_DRAW_TRAIN));
   else
-    dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0);
+    DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0));
   return R_NilValue;
 }
 
@@ -1045,8 +1087,9 @@ SEXP capi_set_raising_callback(SEXP ptrExpr, SEXP raiseAtExpr) {
   capi_raiseCtx.raiseAt = (long) Rf_asInteger(raiseAtExpr);
   capi_raiseCtx.calls = 0;
   capi_raiseCtx.returned = 0;
-  dbarts_sampler_setDrawCallback(sampler, &capi_raisingDraw, &capi_raiseCtx,
-                                 DBARTS_DRAW_ALL);
+  DBARTS_R_CHECK(
+    dbarts_sampler_setDrawCallback(sampler, &capi_raisingDraw, &capi_raiseCtx,
+                                   DBARTS_DRAW_ALL));
   return R_NilValue;
 }
 
@@ -1063,9 +1106,27 @@ SEXP capi_run_raising(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
   dbarts_results results = DBARTS_RESULTS_INIT;
   results.sigma = sigma;
 
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
   capi_raiseCtx.returned = 1;
   return Rf_ScalarLogical(1);
+}
+
+/* a sweep hook that raises, against the header's rule: the jump is caught at
+ * the call on an inline run, as the draw callback's is */
+static int capi_raisingSweep(void* context, dbarts_chain_view* view,
+                             size_t sweepIndex, int isBurnIn) {
+  (void) context;
+  (void) view;
+  (void) isBurnIn;
+  if (sweepIndex == 1) Rf_error("capi consumer: hook refused sweep 1");
+  return 0;
+}
+SEXP capi_set_raising_hook(SEXP ptrExpr, SEXP registerExpr) {
+  dbarts_sweep_hook hook =
+    Rf_asLogical(registerExpr) == TRUE ? &capi_raisingSweep : NULL;
+  DBARTS_R_CHECK(
+    dbarts_sampler_setSweepHook(samplerFromExpr(ptrExpr), hook, NULL));
+  return R_NilValue;
 }
 
 SEXP capi_raise_report(void) {
@@ -1195,11 +1256,11 @@ SEXP capi_set_recording_callback(SEXP ptrExpr, SEXP registerExpr,
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
   int channels = Rf_asInteger(channelsExpr);
   if (Rf_asLogical(registerExpr) == TRUE)
-    dbarts_sampler_setDrawCallback(
+    DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(
       sampler, &capi_recordingDraw, &capi_rec,
-      channels == NA_INTEGER ? DBARTS_DRAW_ALL : (unsigned int) channels);
+      channels == NA_INTEGER ? DBARTS_DRAW_ALL : (unsigned int) channels));
   else
-    dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0);
+    DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(sampler, NULL, NULL, 0));
   return R_NilValue;
 }
 
@@ -1305,7 +1366,7 @@ SEXP capi_run_every(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   SEXP result, varcountExpr;
   uint32_t* varcount;
   if (Rf_asLogical(everyExpr) != TRUE) {
-    dbarts_sampler_run(sampler, numBurnIn, numSamples, NULL);
+    DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, NULL));
     return R_NilValue;
   }
   result = PROTECT(Rf_mkNamed(VECSXP, names));
@@ -1333,7 +1394,7 @@ SEXP capi_run_every(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   results.logLikelihood = REAL(VECTOR_ELT(result, 6));
   results.shape = REAL(VECTOR_ELT(result, 7));
   results.residualDf = REAL(VECTOR_ELT(result, 8));
-  dbarts_sampler_run(sampler, numBurnIn, numSamples, &results);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
   for (i = 0; i < p * forests * draws; ++i)
     INTEGER(varcountExpr)[i] = (int) varcount[i];
   UNPROTECT(1);
@@ -1444,8 +1505,9 @@ SEXP capi_set_gibbs_hooks(SEXP ptrExpr, SEXP modeExpr) {
   int mode = Rf_asInteger(modeExpr);
   int status = dbarts_sampler_setSweepHook(
     sampler, mode == 2 ? &capi_gibbsSweep : NULL, &capi_gibbsCtx);
-  dbarts_sampler_setDrawCallback(sampler, mode >= 1 ? &capi_gibbsDraw : NULL,
-                                 &capi_gibbsCtx, DBARTS_DRAW_TRAIN);
+  DBARTS_R_CHECK(
+    dbarts_sampler_setDrawCallback(sampler, mode >= 1 ? &capi_gibbsDraw : NULL,
+                                   &capi_gibbsCtx, DBARTS_DRAW_TRAIN));
   return Rf_ScalarInteger(status);
 }
 
@@ -1466,18 +1528,20 @@ SEXP capi_gibbs_run(SEXP ptrExpr, SEXP numSweepsExpr, SEXP chunkedExpr) {
   if (Rf_asLogical(chunkedExpr) != TRUE) {
     results.sigma = REAL(VECTOR_ELT(result, 0));
     results.train = REAL(VECTOR_ELT(result, 1));
-    dbarts_sampler_run(sampler, 0, numSweeps, &results);
+    DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSweeps, &results));
   } else {
     if (chains != 1) Rf_error("capi_gibbs_run: chunked runs take one chain");
     for (size_t s = 0; s < numSweeps; ++s) {
       if (capi_gibbsCtx.hasDraw[0]) {
         double sigma = capi_gibbsStep(&capi_gibbsCtx, 0);
-        dbarts_sampler_setOffset(sampler, capi_gibbsCtx.offset, 0);
-        if (capi_gibbsCtx.setsSigma) dbarts_sampler_setSigma(sampler, sigma);
+        DBARTS_R_CHECK(
+          dbarts_sampler_setOffset(sampler, capi_gibbsCtx.offset, 0));
+        if (capi_gibbsCtx.setsSigma)
+          DBARTS_R_CHECK(dbarts_sampler_setSigma(sampler, sigma));
       }
       results.sigma = REAL(VECTOR_ELT(result, 0)) + s;
       results.train = REAL(VECTOR_ELT(result, 1)) + s * n;
-      dbarts_sampler_run(sampler, 0, 1, &results);
+      DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, 1, &results));
     }
   }
   UNPROTECT(1);
@@ -1499,9 +1563,9 @@ SEXP capi_gibbs_report(void) {
 /* ------------------------------------------------------------------------
  * An entry called on the sampler during its own run, from either callback, on
  * the last chain's second sweep or first draw: every entry of the API that
- * takes a sampler, by its place in capi_inRunNames, with arguments that would
- * raise, crash or change something were the call not refused. The answer is
- * the entry's return value, 0 where it has none.
+ * returns a status, by its place in capi_inRunNames, with arguments that would
+ * fail otherwise, crash or change something were the call not refused. The
+ * answer is the status.
  * ------------------------------------------------------------------------ */
 
 #define CAPI_IN_RUN_ROWS 256
@@ -1518,13 +1582,7 @@ static const char* const capi_inRunNames[] = {
   "dbarts_sampler_destroy", "dbarts_sampler_run",
   "dbarts_sampler_sampleTreesFromPrior", "dbarts_sampler_setDrawCallback",
   "dbarts_sampler_setTreeStorage", "dbarts_sampler_printTrees",
-  "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose",
-  "dbarts_sampler_numObservations", "dbarts_sampler_numPredictors",
-  "dbarts_sampler_numTestObservations", "dbarts_sampler_numChains",
-  "dbarts_sampler_numTrees", "dbarts_sampler_numSavedSamples",
-  "dbarts_sampler_kIsSampled", "dbarts_sampler_usesDart",
-  "dbarts_sampler_family", "dbarts_sampler_numFittedValuesPerObservation",
-  "dbarts_sampler_numVariableCountForests", NULL
+  "dbarts_sampler_setNumThreads", "dbarts_sampler_setVerbose", NULL
 };
 
 typedef struct {
@@ -1532,12 +1590,12 @@ typedef struct {
   size_t lastChain;
   int entry;
   int called;
-  double answer;
+  dbarts_status answer;
 } capi_inRun;
 
 static capi_inRun capi_inRunCtx;
 
-static double capi_callEntry(dbarts_sampler* s, int entry) {
+static dbarts_status capi_callEntry(dbarts_sampler* s, int entry) {
   static const double zeros[CAPI_IN_RUN_ROWS] = { 0.0 };
   dbarts_results unset;
   memset(&unset, 0, sizeof(unset));
@@ -1548,28 +1606,16 @@ static double capi_callEntry(dbarts_sampler* s, int entry) {
   case 3: return dbarts_sampler_setSigma(s, -1.0);
   case 4: return dbarts_sampler_getLatents(s, NULL);
   case 5: return dbarts_sampler_predict(s, NULL, NULL, 0, NULL);
-  case 6: dbarts_sampler_destroy(s); return 0.0;
-  case 7: dbarts_sampler_run(s, 0, 1, &unset); return 0.0;
-  case 8: dbarts_sampler_sampleTreesFromPrior(s); return 0.0;
-  case 9: dbarts_sampler_setDrawCallback(s, NULL, NULL, 0); return 0.0;
-  case 10: dbarts_sampler_setTreeStorage(s, 1, 2); return 0.0;
+  case 6: return dbarts_sampler_destroy(s);
+  case 7: return dbarts_sampler_run(s, 0, 1, &unset);
+  case 8: return dbarts_sampler_sampleTreesFromPrior(s);
+  case 9: return dbarts_sampler_setDrawCallback(s, NULL, NULL, 0);
+  case 10: return dbarts_sampler_setTreeStorage(s, 1, 2);
   case 11:
-    dbarts_sampler_printTrees(s, 99, NULL, 0, NULL, 0, NULL, 0, 1);
-    return 0.0;
-  case 12: dbarts_sampler_setNumThreads(s, 7); return 0.0;
-  case 13: dbarts_sampler_setVerbose(s, 1, 0); return 0.0;
-  case 14: return (double) dbarts_sampler_numObservations(s);
-  case 15: return (double) dbarts_sampler_numPredictors(s);
-  case 16: return (double) dbarts_sampler_numTestObservations(s);
-  case 17: return (double) dbarts_sampler_numChains(s);
-  case 18: return (double) dbarts_sampler_numTrees(s, 99);
-  case 19: return (double) dbarts_sampler_numSavedSamples(s);
-  case 20: return dbarts_sampler_kIsSampled(s);
-  case 21: return dbarts_sampler_usesDart(s);
-  case 22: return dbarts_sampler_family(s);
-  case 23: return (double) dbarts_sampler_numFittedValuesPerObservation(s);
-  case 24: return (double) dbarts_sampler_numVariableCountForests(s);
-  default: return 1.0;
+    return dbarts_sampler_printTrees(s, 99, NULL, 0, NULL, 0, NULL, 0, 1);
+  case 12: return dbarts_sampler_setNumThreads(s, 7);
+  case 13: return dbarts_sampler_setVerbose(s, 1, 0);
+  default: return DBARTS_OK;
   }
 }
 
@@ -1624,11 +1670,13 @@ SEXP capi_set_in_run(SEXP ptrExpr, SEXP entryExpr, SEXP whichExpr) {
   capi_inRunCtx.lastChain = dbarts_sampler_numChains(sampler) - 1;
   capi_inRunCtx.entry = Rf_asInteger(entryExpr);
   capi_inRunCtx.called = 0;
-  capi_inRunCtx.answer = -99.0;
-  dbarts_sampler_setSweepHook(sampler, which == 1 ? &capi_inRunSweep : NULL,
-                              &capi_inRunCtx);
-  dbarts_sampler_setDrawCallback(sampler, which == 2 ? &capi_inRunDraw : NULL,
-                                 &capi_inRunCtx, DBARTS_DRAW_TRAIN);
+  capi_inRunCtx.answer = DBARTS_OK;
+  DBARTS_R_CHECK(
+    dbarts_sampler_setSweepHook(sampler, which == 1 ? &capi_inRunSweep : NULL,
+                                &capi_inRunCtx));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setDrawCallback(sampler, which == 2 ? &capi_inRunDraw : NULL,
+                                   &capi_inRunCtx, DBARTS_DRAW_TRAIN));
   return R_NilValue;
 }
 
@@ -1642,7 +1690,8 @@ SEXP capi_in_run_context(void) {
 
 /* the answer, NA where the hook made no call */
 SEXP capi_in_run_answer(void) {
-  return Rf_ScalarReal(capi_inRunCtx.called ? capi_inRunCtx.answer : NA_REAL);
+  return Rf_ScalarInteger(
+    capi_inRunCtx.called ? (int) capi_inRunCtx.answer : NA_INTEGER);
 }
 
 /* Each refusal a view answers, on chain 0's first sweep: a non-finite offset,
@@ -1687,8 +1736,8 @@ SEXP capi_view_probe(SEXP ptrExpr, SEXP numSweepsExpr) {
   INTEGER(status)[0] =
     dbarts_sampler_setSweepHook(sampler, &capi_probeSweep, offsets);
   results.train = REAL(VECTOR_ELT(result, 1));
-  dbarts_sampler_run(sampler, 0, numSweeps, &results);
-  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSweeps, &results));
+  settled(dbarts_sampler_setSweepHook(sampler, NULL, NULL));
   for (int i = 0; i < 4; ++i) INTEGER(status)[i + 1] = capi_viewStatuses[i];
   UNPROTECT(1);
   return result;
@@ -1741,8 +1790,8 @@ SEXP capi_level_shift(SEXP ptrExpr) {
   }
   registered =
     dbarts_sampler_setSweepHook(sampler, &capi_levelSweep, &capi_levelCtx);
-  dbarts_sampler_run(sampler, 0, 1, &results);
-  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, 1, &results));
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, NULL, NULL));
   SET_VECTOR_ELT(result, 0, Rf_ScalarInteger(registered));
   SET_VECTOR_ELT(result, 1, Rf_ScalarInteger(capi_levelCtx.carries));
   SET_VECTOR_ELT(result, 2, Rf_allocVector(INTSXP, 2));
@@ -1777,10 +1826,9 @@ SEXP capi_idle_hook_run(SEXP ptrExpr, SEXP numSweepsExpr) {
   SEXP train = PROTECT(
     Rf_allocVector(REALSXP, (R_xlen_t) (n * fitted * numSweeps * chains)));
   results.train = REAL(train);
-  if (dbarts_sampler_setSweepHook(sampler, &capi_idleSweep, NULL) != 1)
-    Rf_error("capi_idle_hook_run: the hook did not register");
-  dbarts_sampler_run(sampler, 0, numSweeps, &results);
-  dbarts_sampler_setSweepHook(sampler, NULL, NULL);
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, &capi_idleSweep, NULL));
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSweeps, &results));
+  DBARTS_R_CHECK(dbarts_sampler_setSweepHook(sampler, NULL, NULL));
   UNPROTECT(1);
   return train;
 }

@@ -242,6 +242,29 @@ struct SamplerShape {
 static_assert(std::is_trivially_destructible_v<SamplerShape>,
               "SamplerShape must not own storage: Rf_error skips its dtor");
 
+/// Which callback ended a run early, on which chain and by what return, read
+/// once every chain has joined. A failure outranks a stop and the lowest
+/// failing chain is the one kept, so what a caller reports of chains that fail
+/// in one sweep does not turn on thread timing.
+struct CallbackStop {
+  enum class Kind { none, stop, failure };
+  enum class Source { sweepHook, drawCallback };
+  Kind kind = Kind::none;
+  Source source = Source::sweepHook;
+  std::size_t chainIndex = 0;
+  int value = 0;
+
+  /// Takes \p returned, nonzero, from \p chain where it outranks what is held.
+  void record(Source from, std::size_t chain, int returned) {
+    const Kind reported = returned < 0 ? Kind::failure : Kind::stop;
+    if (reported < kind || (reported == kind && chain >= chainIndex)) return;
+    kind = reported;
+    source = from;
+    chainIndex = chain;
+    value = returned;
+  }
+};
+
 /// The type-erased boundary for hosts (the R bridge), which Sampler<L, ResidT>
 /// implements: all type information is resolved once, in the factory; every
 /// later call is one virtual hop into fully typed code.
@@ -266,7 +289,7 @@ public:
                    Results& results,
                    const std::function<bool()>& pollInterrupt,
                    const SweepHook& onSweep, const DrawHook& onDraw,
-                   bool* stoppedByCallback) = 0;
+                   CallbackStop* callbackStop) = 0;
   /// A run nothing interrupts, watches or conditions but what is named.
   bool run(std::size_t numBurnIn, std::size_t numSamples, Results& results,
            const std::function<bool()>& pollInterrupt = {},

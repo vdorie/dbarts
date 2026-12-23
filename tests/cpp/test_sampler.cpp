@@ -5,7 +5,18 @@
 #include <chrono>
 #include <thread>
 
-#include "R_interface_bartcore_common.hpp"  // ShippedSweepHook
+#include "bridge_core.hpp"  // ShippedSweepHook
+
+/// Whether a run's callback asked it to stop.
+static bool asked(const bartcore::CallbackStop& stop) {
+  return stop.kind != bartcore::CallbackStop::Kind::none;
+}
+/// A record still holding an earlier run's stop, which a run replaces.
+static bartcore::CallbackStop staleStop() {
+  bartcore::CallbackStop stop;
+  stop.record(bartcore::CallbackStop::Source::drawCallback, 3, 1);
+  return stop;
+}
 
 static void testViewSamplerMatchesFull() {
   const size_t n = 300, p = 4;
@@ -557,12 +568,12 @@ static void testDrawCallbackFiring() {
     DrawHook hook;
     hook.fn = &drawProbeCallback;
     hook.context = &probe;
-    bool stopped = true;
+    bartcore::CallbackStop stopped = staleStop();
     bool canceled =
       sampler.run(numBurnIn, numSamples, results, {}, {}, hook, &stopped);
     destroyDrawRngs(rngs);
 
-    check(!canceled && !stopped,
+    check(!canceled && !asked(stopped),
           "draw callback: an observer that never stops runs to completion");
     bool counts = true, ordered = true, shapes = true, strided = true;
     for (size_t c = 0; c < numChains; ++c) {
@@ -626,11 +637,11 @@ static void testDrawCallbackStride() {
     DrawHook hook;
     hook.fn = &drawProbeCallback;
     hook.context = &probe;
-    bool stopped = true;
+    bartcore::CallbackStop stopped = staleStop();
     bool canceled =
       sampler.run(numBurnIn, numSamples, results, {}, {}, hook, &stopped);
     destroyDrawRngs(rngs);
-    check(!canceled && !stopped, "draw stride: scratch run completes");
+    check(!canceled && !asked(stopped), "draw stride: scratch run completes");
   }
 
   bool pinned = true, counted = true;
@@ -745,13 +756,14 @@ static void testDrawCallbackStop() {
     DrawHook hook;
     hook.fn = &drawProbeCallback;
     hook.context = &probe;
-    bool stopped = false;
+    bartcore::CallbackStop stopped;
     bool canceled =
       sampler.run(0, numSamples, results, {}, {}, hook, &stopped);
     destroyDrawRngs(rngs);
 
     check(canceled, "draw stop: a nonzero return stops the run");
-    check(stopped, "draw stop: the return path names the observer, not a poll");
+    check(asked(stopped) && stopped.chainIndex == 0,
+          "draw stop: the return path names the observer, not a poll");
     size_t total = 0;
     for (size_t c = 0; c < numChains; ++c) total += probe.calls[c];
     // every chain reads the flag at its next sweep boundary, so the exact
@@ -781,11 +793,11 @@ static void testDrawCallbackStop() {
     hook.fn = &drawProbeCallback;
     hook.context = &probe;
     std::function<bool()> always = []() { return true; };
-    bool stopped = true;
+    bartcore::CallbackStop stopped = staleStop();
     bool canceled =
       sampler.run(0, numSamples, results, always, {}, hook, &stopped);
     destroyDrawRngs(rngs);
-    check(canceled && !stopped,
+    check(canceled && !asked(stopped),
           "draw stop: an interrupt is not reported as an observer stop");
   }
   printf("ok: per-draw callback stop path\n");
@@ -1364,7 +1376,7 @@ static void testDrawCallbackCarriesEveryChannel() {
     recorder.chains.resize(numChains);
     DrawHook hook{&channelRecorderCallback, &recorder};
     Results none;
-    bool stopped = true;
+    bartcore::CallbackStop stopped = staleStop();
     bool canceled =
       observed->run(numBurnIn, numSamples, none, {}, {}, hook, &stopped);
     observed.reset();
@@ -1375,7 +1387,7 @@ static void testDrawCallbackCarriesEveryChannel() {
       what = std::string("observer channels, ") + spec.name + ": " + text;
       return what.c_str();
     };
-    check(!canceled && !stopped, label("the run completes"));
+    check(!canceled && !asked(stopped), label("the run completes"));
     bool masks = true, values = true;
     for (size_t c = 0; c < numChains; ++c) {
       const ChannelCopy& copy = recorder.chains[c];
@@ -17933,11 +17945,11 @@ static void testSweepHookMatchesOneSweepRuns() {
       ToyGibbs gibbs(gaussian);
       HookChannels hooked(numSweeps);
       Results results = hooked.results();
-      bool stopped = true;
+      bartcore::CallbackStop stopped = staleStop();
       bool canceled = fixture.sampler->run(
         0, numSweeps, results, {}, SweepHook{&toyGibbsSweep, &gibbs},
         DrawHook{&toyGibbsDraw, &gibbs}, &stopped);
-      check(!canceled && !stopped && hooked == reference,
+      check(!canceled && !asked(stopped) && hooked == reference,
             (std::string("sweep hook (") + label + ", " +
              std::to_string(numThreads) +
              " threads): every channel equals the one-sweep runs'").c_str());
@@ -18026,15 +18038,17 @@ static void testSweepHookStopAndThrow() {
     HookSampler byDraw(data, ResponseFamily::gaussian, 1, capacity);
     byHook.sampler->run(5, capacity, none);
     byDraw.sampler->run(5, capacity, none);
-    bool stopped = false;
+    bartcore::CallbackStop stopped;
     bool canceled =
       byHook.sampler->run(0, numSweeps, none, []() { return false; },
                           SweepHook{&hookStopSweep, &stop}, DrawHook(),
                           &stopped);
-    bool drawStopped = false;
+    bartcore::CallbackStop drawStopped;
     byDraw.sampler->run(0, numSweeps, none, {}, SweepHook(),
                         DrawHook{&hookStopDraw, &stop}, &drawStopped);
-    check(canceled && stopped && drawStopped,
+    check(canceled && asked(stopped) && asked(drawStopped) &&
+            stopped.source == bartcore::CallbackStop::Source::sweepHook &&
+            drawStopped.source == bartcore::CallbackStop::Source::drawCallback,
           "sweep hook stop: reported as a callback's stop");
     check(byHook.sampler->filledSavedDraws() ==
               byDraw.sampler->filledSavedDraws() &&
@@ -18063,11 +18077,11 @@ static void testSweepHookStopAndThrow() {
     fixture.sampler->run(5, capacity, none);
     std::vector<std::vector<ServedDraw>> before = served(*fixture.sampler);
     size_t cursor = fixture.sampler->currentSampleNum();
-    bool stopped = false;
+    bartcore::CallbackStop stopped;
     bool canceled = fixture.sampler->run(0, capacity, none, {},
                                          SweepHook{&hookStopSweep, &stop},
                                          DrawHook(), &stopped);
-    check(canceled && stopped &&
+    check(canceled && asked(stopped) &&
             fixture.sampler->currentSampleNum() == cursor &&
             fixture.sampler->filledSavedDraws() <= capacity - stop.sweep &&
             servesNewestOf(*fixture.sampler, before),
@@ -18079,7 +18093,7 @@ static void testSweepHookStopAndThrow() {
   {
     PollGate gate;
     HookSampler fixture(data, ResponseFamily::gaussian, 2);
-    bool stopped = true;
+    bartcore::CallbackStop stopped = staleStop();
     auto poll = [&gate]() {
       gate.polled.store(true, std::memory_order_release);
       return true;
@@ -18087,7 +18101,7 @@ static void testSweepHookStopAndThrow() {
     bool canceled = fixture.sampler->run(0, 4, none, poll,
                                          SweepHook{&waitForPollSweep, &gate},
                                          DrawHook(), &stopped);
-    check(canceled && !stopped,
+    check(canceled && !asked(stopped),
           "sweep hook stop: an interrupt is not reported as the hook's stop");
   }
 

@@ -1510,12 +1510,24 @@ if (is.null(consumer$skip)) {
   sampler <- slowSampler("leaf")
   ptr <- sampler$getPointer()
   expectInterruptRaised(function() CALL("capi_run_plain", ptr, 10L, 1L))
-  expect_true(CALL("capi_run_plain", ptr, 10L, 1L))
+  expect_identical(CALL("capi_run_plain", ptr, 10L, 1L), 0L)
 
-  # a callback's stop is not an interrupt: the flat run returns normally
+  # a time limit is the error R raises for it, not an interrupt
+  limited <- tryCatch(
+    {
+      setTimeLimit(elapsed = 0.3, transient = TRUE)
+      CALL("capi_run_plain", ptr, 2000000L, 1L)
+    },
+    interrupt = function(cond) "an interrupt",
+    error = conditionMessage
+  )
+  setTimeLimit()
+  expect_true(grepl("reached elapsed time limit", limited))
+
+  # a callback's stop is not an interrupt: the flat run says it was stopped
   CALL("capi_draw_reset", 0L)
   CALL("capi_set_draw_callback", ptr, TRUE)
-  expect_true(notInterrupted(CALL("capi_run_plain", ptr, 0L, 3L)))
+  expect_identical(notInterrupted(CALL("capi_run_plain", ptr, 0L, 3L)), 2L)
   expect_equal(sum(CALL("capi_draw_report")$calls), 1L)
   CALL("capi_set_draw_callback", ptr, FALSE)
 
@@ -1544,6 +1556,6 @@ if (is.null(consumer$skip)) {
     0L
   )
   countHooks(1)
-  rm(ptr, first, later, fresh, joint, CALL)
+  rm(ptr, limited, first, later, fresh, joint, CALL)
 }
 rm(sampler, consumer)

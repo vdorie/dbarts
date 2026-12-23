@@ -119,9 +119,11 @@ expect_false(identical(hashes$text, "0x68dd56c5fa1d1b78"))
 # the token before the chain view's shared level move: an operation appended
 # to the view moves both its operations' text and its layout
 expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
+# the token before every entry returned a status
+expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x8a9c14b4c33496fb")
+expect_identical(hashes$text, "0x8fa1805ab781c337")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -133,8 +135,55 @@ expect_equal(versions, c(1L, 0L))
 # agrees with the installed header's, in header (not alphabetical) order
 familyConstants <- CALL("capi_family_constants")
 expect_equal(unname(familyConstants), 0:8)
-# and the swap entries' status: none, done, scale kept
-expect_identical(CALL("capi_swap_constants"), 0:2)
+# and the statuses, by name, each with its words
+statusConstants <- CALL("capi_status_constants")
+expect_identical(
+  statusConstants,
+  c(
+    DBARTS_OK = 0L,
+    DBARTS_SCALE_KEPT = 1L,
+    DBARTS_STOPPED = 2L,
+    DBARTS_UNSUPPORTED = -1L,
+    DBARTS_INVALID_ARGUMENT = -2L,
+    DBARTS_OUT_OF_MEMORY = -3L,
+    DBARTS_INTERRUPTED = -4L,
+    DBARTS_CALLBACK_FAILED = -5L,
+    DBARTS_FAILED = -6L,
+    DBARTS_NOT_FINITE = -7L
+  )
+)
+statusWords <- vapply(
+  statusConstants,
+  function(status) CALL("capi_status_string", status),
+  ""
+)
+expect_false(anyDuplicated(statusWords) > 0L)
+expect_false("unknown status" %in% statusWords)
+expect_identical(CALL("capi_status_string", -99L), "unknown status")
+# DBARTS_R_CHECK raises a status the thread's record does not hold in the
+# status's words, and an interrupt as R's own condition
+expect_identical(CALL("capi_last_message"), "")
+expect_identical(
+  tryCatch(CALL("capi_raise_status", -3L), error = conditionMessage),
+  "out of memory"
+)
+expect_identical(
+  tryCatch(CALL("capi_raise_status", -4L), interrupt = class),
+  c("interrupt", "condition")
+)
+
+# what the header says of messages, which package authors read
+headerText <- readLines(file.path(includeDir, "dbarts", "dbarts.h"))
+headerText <- paste(
+  sub("^/// ?", "", grep("^///", headerText, value = TRUE)),
+  collapse = " "
+)
+expect_true(grepl(
+  "Run-end messages count chains and sweeps from 1; indices count from 0.",
+  headerText,
+  fixed = TRUE
+))
+rm(statusWords, headerText)
 
 set.seed(0)
 n <- 150L
@@ -257,31 +306,29 @@ CALL("capi_draw_reset", -1L)
 invisible(CALL("capi_run", ptrDraw, 0L, 4L, TRUE, FALSE))
 expect_equal(sum(CALL("capi_draw_report")$calls), 4L)
 
-# a nonzero return ABORTS the run at that draw, and the entry still returns
-# normally: no condition is raised, so the caller learns of the stop from its
-# own context and discards the results.
+# a positive return STOPS the run at that draw, on purpose: the entry says so
+# and nothing is raised, so the caller discards the results
 CALL("capi_draw_reset", 2L)
-stopRun <- tryCatch(
-  {
-    CALL("capi_run", ptrDraw, 0L, 6L, TRUE, FALSE)
-    "returned"
-  },
-  interrupt = function(cond) "an interrupt"
+expect_identical(
+  CALL("capi_run_plain", ptrDraw, 0L, 6L),
+  statusConstants[["DBARTS_STOPPED"]]
 )
-expect_equal(stopRun, "returned")
 expect_equal(sum(CALL("capi_draw_report")$calls), 3L)
-# and a negative one, the callback's failure, stops it the same way
+# a negative one is the callback's failure, which stops it the same way and
+# names the chain and the value, but no entry
 CALL("capi_draw_reset", 2L)
 CALL("capi_draw_stop_status", -1L)
-stopRun <- tryCatch(
-  {
-    CALL("capi_run", ptrDraw, 0L, 6L, TRUE, FALSE)
-    "returned"
-  },
-  interrupt = function(cond) "an interrupt"
+callbackFailure <- "the draw callback for chain 1 returned -1"
+expect_identical(
+  tryCatch(
+    CALL("capi_run_plain", ptrDraw, 0L, 6L),
+    error = conditionMessage
+  ),
+  callbackFailure
 )
-expect_equal(stopRun, "returned")
+expect_identical(CALL("capi_last_message"), callbackFailure)
 expect_equal(sum(CALL("capi_draw_report")$calls), 3L)
+rm(callbackFailure)
 
 # the run drops the saved trees it wrote: of a full store of ten draws, a
 # run stopped at its draw 5 overwrote six, and the sampler predicts from the
@@ -340,6 +387,17 @@ expect_equal(length(afterRaise$sigma), 3L)
 expect_true(all(is.finite(afterRaise$sigma)) && all(afterRaise$sigma > 0))
 expect_equal(sum(CALL("capi_draw_report")$calls), 0L)
 
+# a sweep hook may not raise, but one that does on an inline run is caught at
+# the call all the same: R's error arrives as it was raised, and the next run
+# is not refused as if this one were still going
+CALL("capi_set_raising_hook", ptrRaise, TRUE)
+expect_error(
+  CALL("capi_run_plain", ptrRaise, 0L, 3L),
+  "hook refused sweep 1"
+)
+CALL("capi_set_raising_hook", ptrRaise, FALSE)
+expect_identical(CALL("capi_run_plain", ptrRaise, 0L, 2L), 0L)
+
 # an explicit destroy after the raise, which is the other way out
 CALL("capi_destroy", ptrRaise)
 rm(ptrRaise, specRaise)
@@ -362,7 +420,40 @@ expect_null(conditionCall(caught))
 expect_true(startsWith(conditionMessage(caught), "the fit stopped at chain 1"))
 expect_false(grepl("dbarts_sampler_run", conditionMessage(caught)))
 expect_identical(caught$quantity, "sigma")
+expect_identical(CALL("capi_last_message"), conditionMessage(caught))
 rm(specNonFinite, caught)
+
+# and linear leaves that cannot be computed accurately are the same status and
+# the same class: a logistic response under a very large offset, whose
+# drawn k falls to nothing
+set.seed(1)
+nLarge <- 200L
+largeOffset <- data.frame(x1 = runif(nLarge), xd = rep(0:1, nLarge / 2L))
+largeOffset$y <- rbinom(nLarge, 1L, 0.5)
+specLinear <- dbarts(
+  y ~ x1 + xd,
+  largeOffset,
+  offset = rep(1e14, nLarge),
+  family = "logistic",
+  leaf.prior = linear("xd"),
+  control = dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    updateState = FALSE,
+    seed = 1L
+  )
+)
+caught <- tryCatch(
+  CALL("capi_run_plain", specLinear$getPointer(), 200L, 0L),
+  error = identity
+)
+expect_inherits(caught, "dbartsNonFiniteSweepError")
+expect_identical(caught$quantity, "linear leaves")
+expect_true(grepl(
+  "k is too small for the linear leaves to be computed accurately",
+  conditionMessage(caught)
+))
+rm(specLinear, largeOffset, nLarge, caught)
 
 # a k that grew without bound warns once over two runs on one holder
 specDiverged <- dbarts(
@@ -393,15 +484,19 @@ invisible(gc(FALSE))
 
 # close calls of the Polya-Gamma draws, which the test widening makes of every
 # exact one, warn once over two runs on one holder, with the count so far
-specClose <- dbarts(
-  x,
-  as.numeric(y > median(y)),
-  offset = rep_len(c(-12, 12), length(y)),
-  family = "logistic",
-  control = control,
-  n.trees = 5L
-)
-dbarts:::setLatentTestSettings(specClose, widen = 1e300)
+closeSampler <- function() {
+  sampler <- dbarts(
+    x,
+    as.numeric(y > median(y)),
+    offset = rep_len(c(-12, 12), length(y)),
+    family = "logistic",
+    control = control,
+    n.trees = 5L
+  )
+  dbarts:::setLatentTestSettings(sampler, widen = 1e300)
+  sampler
+}
+specClose <- closeSampler()
 closeCounts <- double(0L)
 withCallingHandlers(
   for (i in 1:2) {
@@ -420,7 +515,19 @@ expect_equal(closeCounts, closeAfterFirst)
 expect_true(
   sum(specClose$getLatentStepCounts()[, "close.calls"]) > closeAfterFirst
 )
-rm(specClose, closeCounts, closeAfterFirst)
+# a warning turned into an error leaves a run that is over: the sampler runs on
+specWarned <- closeSampler()
+warned <- options(warn = 2L)
+expect_error(
+  CALL("capi_run", specWarned$getPointer(), 0L, 2L, TRUE, FALSE),
+  "converted from warning"
+)
+options(warned)
+expect_silent(
+  CALL("capi_run", specWarned$getPointer(), 0L, 2L, TRUE, FALSE)
+)
+rm(specClose, specWarned, closeSampler, warned)
+rm(closeCounts, closeAfterFirst)
 invisible(gc(FALSE))
 
 # and the same from a MULTI-CHAIN inline run: two chains on one thread, so
@@ -635,7 +742,7 @@ heldBefore <- engineLeafPrior(heldSd)
 expect_true(max(abs(heldBefore[, "prior.sd"] / 0.6 - 1)) < 1e-12)
 expect_equal(
   CALL("capi_set_offset", heldSd$getPointer(), rangeOffset, TRUE),
-  1L
+  0L
 )
 heldAfter <- engineLeafPrior(heldSd)
 expect_true(all(
@@ -662,7 +769,7 @@ expect_identical(
 expect_true(drawnBefore[1L, "k"] != drawnBefore[2L, "k"])
 expect_equal(
   CALL("capi_set_offset", drawnSd$getPointer(), rangeOffset, TRUE),
-  1L
+  0L
 )
 drawnAfter <- engineLeafPrior(drawnSd)
 expect_true(all(
@@ -674,12 +781,12 @@ expect_identical(
 )
 expect_identical(drawnAfter[, "k"], drawnBefore[, "k"])
 # and without the scale update nothing is restated
-expect_equal(CALL("capi_set_offset", drawnSd$getPointer(), offset, FALSE), 1L)
+expect_equal(CALL("capi_set_offset", drawnSd$getPointer(), offset, FALSE), 0L)
 expect_identical(engineLeafPrior(drawnSd), drawnAfter)
 
-# the swap status. A re-derivation with a row out of the likelihood and the
+# the kept scale. A re-derivation with a row out of the likelihood and the
 # rows in at fewer than two distinct values of the response less the offset
-# has too little to read: the entry keeps the scale, answers 2 and raises
+# has too little to read: the entry keeps the scale, answers 1 and raises
 # nothing, and the sampler is where the same swap without updateScale leaves
 # it, in its calibration and in the sweeps that follow. Each sampler is
 # created with every row in and loses its rows afterwards, so creation has
@@ -716,14 +823,14 @@ flatKeep <- countConditions(c(
   CALL("capi_set_offset", kept$getPointer(), keepOffset, TRUE),
   CALL("capi_set_response", kept$getPointer(), keepResponse, TRUE)
 ))
-expect_identical(flatKeep$value, c(2L, 2L))
+expect_identical(flatKeep$value, c(1L, 1L))
 expect_identical(flatKeep$count, 0L)
 expect_identical(
   c(
     CALL("capi_set_offset", twin$getPointer(), keepOffset, FALSE),
     CALL("capi_set_response", twin$getPointer(), keepResponse, FALSE)
   ),
-  c(1L, 1L)
+  c(0L, 0L)
 )
 expect_identical(engineLeafPrior(kept), keptBefore)
 expect_identical(engineLeafPrior(kept), engineLeafPrior(twin))
@@ -743,28 +850,28 @@ methodKeep <- countConditions(
   "warning"
 )
 expect_identical(methodKeep$count, 0L)
-# and a flat keep after it is still a 2, as a swap that does not ask is a 1
+# and a flat keep after it is still a 1, as a swap that does not ask is a 0
 expect_identical(
   CALL("capi_set_offset", kept$getPointer(), keepOffset, TRUE),
-  2L
+  1L
 )
 expect_identical(
   CALL("capi_set_offset", kept$getPointer(), keepOffset, FALSE),
-  1L
+  0L
 )
-# two rows in at two values are enough: 1, and the transform is theirs
+# two rows in at two values are enough: 0, and the transform is theirs
 twoRows <- dbarts(x, y, control = namedControl, n.trees = 25L)
 twoRows$setWeights(replace(numeric(n), 4:5, 1))
-expect_identical(CALL("capi_set_response", twoRows$getPointer(), y, TRUE), 1L)
+expect_identical(CALL("capi_set_response", twoRows$getPointer(), y, TRUE), 0L)
 expect_identical(
   engineLeafPrior(twoRows)[, "response.scale"],
   rep(max(y[4:5]) - min(y[4:5]), 2L)
 )
-# a constant response with every row in takes its window and answers 1
+# a constant response with every row in takes its window and answers 0
 constantRows <- dbarts(x, y, control = namedControl, n.trees = 25L)
 expect_identical(
   CALL("capi_set_response", constantRows$getPointer(), rep(3, n), TRUE),
-  1L
+  0L
 )
 expect_identical(
   engineLeafPrior(constantRows)[1L, c("response.scale", "response.shift")],
@@ -784,7 +891,7 @@ countBefore <- engineLeafPrior(countRows)
 countRows$setActiveRows(keepWeights)
 expect_identical(
   CALL("capi_set_offset", countRows$getPointer(), rangeOffset / 10, TRUE),
-  2L
+  1L
 )
 expect_identical(
   engineLeafPrior(countRows)[, "response.shift"],
@@ -795,7 +902,7 @@ probitRows <- dbarts(x, as.double(y > 2), control = namedControl, n.trees = 25L)
 probitRows$setActiveRows(keepWeights)
 expect_identical(
   CALL("capi_set_offset", probitRows$getPointer(), rangeOffset / 10, TRUE),
-  1L
+  0L
 )
 rm(kept, twin, twoRows, constantRows, countRows, probitRows, countConditions)
 
@@ -807,16 +914,16 @@ specFixed <- dbarts(
   n.trees = 25L
 )
 ptrFixed <- specFixed$getPointer()
-expect_equal(CALL("capi_set_sigma", ptrFixed, 0.37), 1L)
+expect_equal(CALL("capi_set_sigma", ptrFixed, 0.37), 0L)
 rFixed <- CALL("capi_run", ptrFixed, 0L, 3L, FALSE, FALSE)
 expect_equal(unique(rFixed$sigma), 0.37)
 
 # the remaining conditioning hooks: a replacement response moves the fits,
 # gaussian weights install, and leaf parameters redraw from the prior. Each
-# answers 1 - the accepting half of the capability channel, without which a 0
-# somewhere below would not discriminate
+# answers 0 - the accepting half, without which a -1 somewhere below would not
+# discriminate
 yShifted <- y + 10
-expect_equal(CALL("capi_set_response", ptr2, yShifted, TRUE), 1L)
+expect_equal(CALL("capi_set_response", ptr2, yShifted, TRUE), 0L)
 rShifted <- CALL("capi_run", ptr2, 10L, 3L, TRUE, FALSE)
 expect_true(abs(mean(rShifted$train) - mean(yShifted)) < 3)
 CALL("capi_set_response", ptr2, y, TRUE)
@@ -891,11 +998,20 @@ expect_equal(rBinLL$loglik[finite], twinLL[finite], tolerance = 1e-9)
 # dbarts_sampler_setSigma carries the same family rule as the R bridge entry:
 # a probit sampler's sigma is pinned at 1 by the model definition, so a write
 # would persist (no redraw corrects it) and rescale every leaf posterior
-# precision. The flat entry answers this in the capability channel rather than
-# by unwinding - no sigma would have worked - while the R5 twin still raises.
-# ptrFixed above is the permitted case - gaussian with a fixed sigma prior,
-# the outer-Gibbs conduit - and answers 1 there
-expect_equal(CALL("capi_set_sigma", ptrBinary, 0.5), 0L)
+# precision. The flat entry answers this as unsupported - no sigma would have
+# worked. ptrFixed above is the permitted case - gaussian with a fixed sigma
+# prior, the outer-Gibbs conduit - and answers 0 there
+expect_equal(CALL("capi_set_sigma", ptrBinary, 0.5), -1L)
+unsupported <- "dbarts_sampler_setSigma: this sampler has no single sigma to set"
+expect_identical(CALL("capi_last_message"), unsupported)
+expect_identical(
+  tryCatch(
+    CALL("capi_check_sigma", ptrBinary, 0.5),
+    error = conditionMessage
+  ),
+  unsupported
+)
+rm(unsupported)
 
 # the nbinom magnitude cap at the flat funnel, which has no R layer ahead of it
 # to state the rule: the shape grid's count histogram is sized from the
@@ -1433,14 +1549,14 @@ expect_identical(
 )
 
 # forest addressing on a single-forest sampler: forest 0 is exactly today's
-# behavior, and an index past the last forest is an error on both entries that
-# take one rather than a read past the last forest (the engine's printers
-# index their forest unchecked, so the bridge's check is the only guard)
+# behavior, and an index past the last forest is refused rather than read (the
+# engine's printers index their forest unchecked, so the entry's check is the
+# only guard)
 expect_equal(CALL("capi_num_trees", ptrSrc, 0L), 20L)
-expect_error(CALL("capi_num_trees", ptrSrc, 1L), "forest index out of range")
+expect_equal(CALL("capi_num_trees", ptrSrc, 1L), 0L)
 expect_error(
   CALL("capi_print_trees", ptrSrc, FALSE, 1L),
-  "forest index out of range"
+  "dbarts_sampler_printTrees: forest index 1 is out of range; the sampler has 1"
 )
 # both print branches take the index: ptr2 has no tree storage (the live
 # trees print), ptrSrc has it (the saved ones)
@@ -1512,11 +1628,11 @@ expect_equal(
     yConditioned,
     yClobber
   ),
-  1L
+  0L
 )
 expect_equal(
   CALL("capi_set_response", specCopyB$getPointer(), yConditioned, FALSE),
-  1L
+  0L
 )
 expect_identical(
   CALL("capi_run_loglik", specCopyA$getPointer(), 5L, 3L),
@@ -1528,7 +1644,7 @@ expect_identical(
 specCopyC <- dbarts(x, y, control = control, n.trees = 25L)
 expect_equal(
   CALL("capi_set_response", specCopyC$getPointer(), yClobber, FALSE),
-  1L
+  0L
 )
 expect_false(identical(
   CALL("capi_run_loglik", specCopyC$getPointer(), 5L, 3L),
@@ -1545,11 +1661,11 @@ expect_equal(
     offsetConditioned,
     rep(-50, n)
   ),
-  1L
+  0L
 )
 expect_equal(
   CALL("capi_set_offset", specOffB$getPointer(), offsetConditioned, FALSE),
-  1L
+  0L
 )
 expect_identical(
   CALL("capi_run_loglik", specOffA$getPointer(), 5L, 3L),
@@ -1738,7 +1854,7 @@ expect_equal(
     replace(countY, 1L, 499950),
     FALSE
   ),
-  1L
+  0L
 )
 rm(countY, nbinomCounts)
 
@@ -1771,15 +1887,15 @@ ptrBinomial <- .Call(
   NULL,
   NULL
 )
-expect_error(
-  CALL("capi_set_response", ptrBinomial, rep(1, n), FALSE),
+expect_equal(CALL("capi_set_response", ptrBinomial, rep(1, n), FALSE), -1L)
+expect_identical(
+  CALL("capi_last_message"),
   paste0(
     "dbarts_sampler_setResponse: its response is the n x 2 count pair of ",
     "successes and failures, which this entry, taking one vector, does not ",
     "read; pass the pair, or the successes against the trials held, to the R ",
     "sampler's $setResponse, or make a new sampler"
-  ),
-  fixed = TRUE
+  )
 )
 rm(binaryFit, binomialData, ptrBinomial)
 
@@ -1829,14 +1945,14 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(specKernel$predict(x.test), kernelDraws)
-# a call that is served answers 1; one wrongly refused answers its message
+# a call that is served answers 0; one wrongly refused answers its message
 # here, so that it is counted and the file runs on
 served <- function(...) tryCatch(CALL(...), error = conditionMessage)
-expect_equal(served("capi_set_response", ptrKernel, y + 1, FALSE), 1L)
+expect_equal(served("capi_set_response", ptrKernel, y + 1, FALSE), 0L)
 expect_identical(specKernel$predict(x.test), kernelDraws)
-expect_equal(served("capi_set_offset", ptrKernel, rep(1, n), FALSE), 1L)
+expect_equal(served("capi_set_offset", ptrKernel, rep(1, n), FALSE), 0L)
 expect_identical(specKernel$predict(x.test), kernelDraws)
-expect_equal(served("capi_set_offset", ptrKernel, NULL, FALSE), 1L)
+expect_equal(served("capi_set_offset", ptrKernel, NULL, FALSE), 0L)
 expect_identical(specKernel$predict(x.test), kernelDraws)
 # a family with no response scale has none to re-derive, so a probit, logistic
 # or ordinal sampler with gp leaves and saved draws takes both calls with
@@ -1872,15 +1988,15 @@ for (kind in c("probit", "logistic", "ordinal")) {
       if (kind == "ordinal") rev(responseOf) - 1 else rev(responseOf),
       TRUE
     ),
-    1L,
+    0L,
     info = kind
   )
   expect_equal(
     served("capi_set_offset", ptrFree, rep(-5, n), TRUE),
-    1L,
+    0L,
     info = kind
   )
-  expect_equal(served("capi_set_offset", ptrFree, NULL, TRUE), 1L, info = kind)
+  expect_equal(served("capi_set_offset", ptrFree, NULL, TRUE), 0L, info = kind)
   expect_identical(specFree$predict(x.test), freeDraws, info = kind)
 }
 rm(yBinary, yOrdinal, responseOf, specFree, ptrFree, freeDraws, kind)
@@ -1931,21 +2047,20 @@ specBare <- dbarts(
   n.trees = 25L
 )
 ptrBare <- specBare$getPointer()
-expect_equal(served("capi_set_response", ptrBare, 3 * y + 10, TRUE), 1L)
-expect_equal(served("capi_set_offset", ptrBare, rep(-5, n), TRUE), 1L)
+expect_equal(served("capi_set_response", ptrBare, 3 * y + 10, TRUE), 0L)
+expect_equal(served("capi_set_offset", ptrBare, rep(-5, n), TRUE), 0L)
 rm(specKernel, ptrKernel, kernelDraws, refusedKernel, specBare, ptrBare)
 rm(served)
 
 # a store too large to hold raises from the flat setter rather than aborting,
 # and leaves the store at its previous capacity: the allocation's exception
-# leaves the entry through the guard every flat entry is registered under,
-# which names the entry and carries the exception's message
+# leaves the entry as its status, with the store's own words
 specStorage <- dbarts(x, y, control = control, n.trees = 25L)
 ptrStorage <- specStorage$getPointer()
 CALL("capi_set_tree_storage", ptrStorage, TRUE, 3L)
 expect_error(
   CALL("capi_set_tree_storage", ptrStorage, TRUE, -1L),
-  "^dbarts_sampler_setTreeStorage: .+"
+  "^saved-tree storage of this many samples exceeds the addressable size$"
 )
 invisible(specStorage$run(0L, 3L))
 expect_identical(dim(specStorage$predict(x))[2L], 3L)
@@ -2183,7 +2298,7 @@ for (keepTrees in c(TRUE, FALSE)) {
     1L,
     tailFactor
   )
-  expect_equal(flatPredict$status, 1L)
+  expect_equal(flatPredict$status, 0L)
   expect_identical(flatPredict$out$body, as.vector(sampler$predict(xTestW)))
   expect_true(channelOk(flatPredict$out))
 
@@ -2197,7 +2312,7 @@ for (keepTrees in c(TRUE, FALSE)) {
     KW,
     tailFactor
   )
-  expect_equal(flatPredict$status, 1L)
+  expect_equal(flatPredict$status, 0L)
   expect_identical(flatPredict$out$body, as.vector(sampler$predict(xTestW)))
   expect_true(channelOk(flatPredict$out))
 }
@@ -2231,7 +2346,7 @@ flatPredict <- CALL(
   KW,
   tailFactor
 )
-expect_equal(flatPredict$status, 1L)
+expect_equal(flatPredict$status, 0L)
 expect_identical(
   flatPredict$out$body,
   as.vector(sampler$predict(xTestW, offset = offsetM))
@@ -2253,11 +2368,11 @@ expect_error(
   ),
   "dbarts_sampler_predict: offset requires every category offset entry"
 )
-# and the conduits a softmax has no use for answer 0
-expect_equal(CALL("capi_set_response", sampler$getPointer(), yW, FALSE), 0L)
+# and the conduits a softmax has no use for answer -1
+expect_equal(CALL("capi_set_response", sampler$getPointer(), yW, FALSE), -1L)
 expect_equal(
   CALL("capi_set_offset", sampler$getPointer(), numeric(nW), FALSE),
-  0L
+  -1L
 )
 
 # a sampler given a category offset from R - a train one, or only a test one -
@@ -2715,7 +2830,7 @@ for (binary in c(FALSE, TRUE)) {
     TRUE,
     FALSE
   )
-  expect_identical(hooked$status, 1L, info = paste("binary", binary))
+  expect_identical(hooked$status, 0L, info = paste("binary", binary))
   expect_false(hooked$unexpected, info = paste("binary", binary))
   expect_identical(hooked$train, chunked$train, info = paste("binary", binary))
   expect_identical(hooked$sigma, chunked$sigma, info = paste("binary", binary))
@@ -2734,13 +2849,13 @@ expect_identical(fourInline$sigma, fourThreaded$sigma)
 # its second row or its last, a sigma of 0, and on a probit sampler any sigma,
 # which it pins
 gaussianProbe <- CALL("capi_view_probe", hookSampler(2L, 2L)$getPointer(), 3L)
-expect_identical(gaussianProbe$status, c(1L, -2L, -2L, -2L, 0L))
+expect_identical(gaussianProbe$status, c(0L, -2L, -2L, -2L, 0L))
 probitProbe <- CALL(
   "capi_view_probe",
   hookSampler(2L, 2L, TRUE)$getPointer(),
   3L
 )
-expect_identical(probitProbe$status, c(1L, -2L, -2L, -1L, -1L))
+expect_identical(probitProbe$status, c(0L, -2L, -2L, -1L, -1L))
 expect_identical(
   probitProbe$train,
   CALL(
@@ -2754,7 +2869,7 @@ expect_identical(
 )
 # a softmax, whose offset no chain can write, registers nothing
 softmaxProbe <- CALL("capi_view_probe", multinomialW()$getPointer(), 2L)
-expect_identical(softmaxProbe$status, c(0L, NA, NA, NA, NA))
+expect_identical(softmaxProbe$status, c(-1L, NA, NA, NA, NA))
 
 # the shared level move from a compiled hook, on chain 0's first sweep of a
 # run it then stops, on a gaussian, a probit and a logistic sampler: the view
@@ -2774,7 +2889,7 @@ for (levelFamily in c("gaussian", "probit", "logistic")) {
   level <- CALL("capi_level_shift", levelPtr)
   fitAfter <- CALL("capi_predict", levelPtr, xH, NULL)
   info <- levelFamily
-  expect_identical(level$registered, 1L, info = info)
+  expect_identical(level$registered, 0L, info = info)
   expect_identical(level$carries, 1L, info = info)
   expect_identical(level$status, c(-2L, 0L), info = info)
   expect_identical(level$shift[1L], -7, info = info)
@@ -2823,17 +2938,15 @@ for (monotone in list(NULL, c(1, 0, 0))) {
 }
 rm(idleSampler, monotone)
 
-# a hook's nonzero return stops the run, which returns normally: a positive
-# value, a deliberate stop, and a negative one, the hook's failure
-for (stopStatus in c(1L, -1L)) {
-  stopped <- gibbsRun(
-    hookSampler(2L, 2L),
-    6L,
-    FALSE,
-    stop = c(1L, 3L, stopStatus)
-  )
-  expect_true(stopped$stopped, info = stopStatus)
-}
+# a hook's nonzero return stops the run: a positive value, a deliberate stop,
+# which the run returns, and a negative one, the hook's failure
+stopped <- gibbsRun(hookSampler(2L, 2L), 6L, FALSE, stop = c(1L, 3L, 1L))
+expect_true(stopped$stopped)
+expect_error(
+  gibbsRun(hookSampler(2L, 2L), 6L, FALSE, stop = c(1L, 3L, -1L)),
+  "^the sweep hook for chain 2 returned -1$"
+)
+rm(stopped)
 
 # an interrupt in a loop of one-sweep hooked runs on two threads raises the
 # interrupt condition, and a fresh sampler then draws what one did before it;
@@ -2901,18 +3014,18 @@ expect_error(
   held$setActiveRows(c(0, rep(1, nH - 1L)), updateScale = TRUE),
   refusal
 )
-expect_equal(outcome(CALL("capi_set_response", ptr, yH, FALSE)), 1L)
-expect_equal(outcome(CALL("capi_set_offset", ptr, rep(0.1, nH), FALSE)), 1L)
-expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 1L)
+expect_equal(outcome(CALL("capi_set_response", ptr, yH, FALSE)), 0L)
+expect_equal(outcome(CALL("capi_set_offset", ptr, rep(0.1, nH), FALSE)), 0L)
+expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 0L)
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 held <- heldOffsets()
 ptr <- held$getPointer()
 CALL("capi_set_gibbs_hooks", ptr, 0L)
-expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 1L)
+expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 0L)
 held <- heldOffsets()
 held$setData(dbartsData(xH, yH, offset = rep(0.1, nH)))
 ptr <- held$getPointer()
-expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 1L)
+expect_equal(outcome(CALL("capi_set_response", ptr, yH, TRUE)), 0L)
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 # new rows under a registered hook: the chains' buffers follow the sampler to
 # its new row count, a hooked run draws at it, and the refusal then still holds
@@ -2922,7 +3035,7 @@ nMore <- nH + 40L
 xMore <- matrix(runif(nMore * 3L), nMore, 3L)
 yMore <- 1 + xMore[, 1L] + rnorm(nMore, 0, 0.3)
 expect_null(outcome(held$setData(dbartsData(xMore, yMore))))
-expect_equal(outcome(CALL("capi_set_response", ptr, yMore, TRUE)), 1L)
+expect_equal(outcome(CALL("capi_set_response", ptr, yMore, TRUE)), 0L)
 CALL("capi_gibbs_reset", ptr, TRUE, -1L, -1L, 1L)
 grownRun <- outcome(CALL("capi_gibbs_run", ptr, 3L, FALSE))
 expect_equal(length(grownRun$train), 3L * nMore * 2L)
@@ -2987,41 +3100,27 @@ expect_null(outcome(held$setWeights(oneRowOut, updateScale = TRUE)))
 expect_null(outcome(held$setActiveRows(oneRowOut, updateScale = TRUE)))
 expect_equal(
   outcome(CALL("capi_set_response", ptr, as.numeric(yH > 1.5), TRUE)),
-  1L
+  0L
 )
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 rm(held, ptr, outcome, oneRowOut, refusal, heldOffsets)
 
 # an entry called on a sampler during its own run, from either callback, inline
-# and on a worker, is refused: one with a status answers -2 and the run returns,
-# any other answers 0 and the run raises an error naming it. Whichever it is,
-# nothing it would have done happens: the run's draws and the next run's, taken
-# with the hooks cleared, are those of a sampler nobody called into. At one
-# thread first, which is where each stub resolves its entry
+# and on a worker, answers -2 and does nothing: the run returns, and its draws
+# and the next run's, taken with the hooks cleared, are those of a sampler
+# nobody called into. At one thread first, which is where each stub resolves
+# its entry
 entryNames <- CALL("capi_entry_names")
 inRun <- entryNames$in.run
 expect_identical(
-  sort(c(
-    inRun,
-    "dbarts_apiHash",
-    paste0("dbarts_api", c("Major", "Minor"), "Version")
-  )),
-  sort(entryNames$all)
+  sort(inRun),
+  sort(grep(
+    "^dbarts_(api|statusString|lastError|sampler_(num|k|uses|family))",
+    entryNames$all,
+    invert = TRUE,
+    value = TRUE
+  ))
 )
-hasStatus <- inRun %in%
-  paste0(
-    "dbarts_sampler_",
-    c(
-      "setSweepHook",
-      "setResponse",
-      "setOffset",
-      "setSigma",
-      "getLatents",
-      "predict"
-    )
-  )
-expect_identical(sum(hasStatus), 6L)
-misused <- "was called on the sampler during its own run"
 for (threads in 1:2) {
   untouched <- hookSampler(2L, threads)
   first <- CALL("capi_run", untouched$getPointer(), 0L, 3L, TRUE, FALSE)
@@ -3032,24 +3131,9 @@ for (threads in 1:2) {
       sampler <- hookSampler(2L, threads)
       ptr <- sampler$getPointer()
       CALL("capi_set_in_run", ptr, entry - 1L, which)
-      run <- tryCatch(
-        CALL("capi_run", ptr, 0L, 3L, TRUE, FALSE),
-        error = conditionMessage
-      )
-      if (hasStatus[entry]) {
-        expect_identical(CALL("capi_in_run_answer"), -2, info = info)
-        expect_identical(run, first, info = info)
-      } else {
-        expect_identical(CALL("capi_in_run_answer"), 0, info = info)
-        expect_true(
-          is.character(run) &&
-            startsWith(
-              run,
-              paste0("dbarts_sampler_run: ", inRun[entry], " ", misused)
-            ),
-          info = info
-        )
-      }
+      run <- CALL("capi_run", ptr, 0L, 3L, TRUE, FALSE)
+      expect_identical(CALL("capi_in_run_answer"), -2L, info = info)
+      expect_identical(run, first, info = info)
       CALL("capi_set_in_run", ptr, 0L, 0L)
       expect_identical(
         CALL("capi_run", ptr, 0L, 2L, TRUE, FALSE),
@@ -3059,61 +3143,51 @@ for (threads in 1:2) {
     }
   }
 }
-# the R object's run raises it too, the draw callback being the one it takes
+# so during the R object's own run, from the compiled callback it takes
 sampler <- hookSampler(2L, 1L)
 ptr <- sampler$getPointer()
 CALL("capi_set_in_run", ptr, match("dbarts_sampler_setVerbose", inRun) - 1L, 0L)
-expect_error(
-  sampler$run(
-    0L,
-    2L,
-    callback = THROW(
-      "throwing_adapt",
-      CALL("capi_in_run_function"),
-      CALL("capi_in_run_context")
-    ),
-    n.callback.values = 1L
+invisible(sampler$run(
+  0L,
+  2L,
+  callback = THROW(
+    "throwing_adapt",
+    CALL("capi_in_run_function"),
+    CALL("capi_in_run_context")
   ),
-  paste("^dbarts_sampler_setVerbose", misused)
-)
-expect_identical(CALL("capi_in_run_answer"), 0)
-# and a run that takes a sweep closure: an entry with a status answers there,
-# any other is the run's error, which the closure's own error comes before
+  n.callback.values = 1L
+))
+expect_identical(CALL("capi_in_run_answer"), -2L)
+# and during a run that takes a sweep closure
 sampler <- hookSampler(1L, 1L)
 ptr <- sampler$getPointer()
-closureRun <- function(closure) {
-  .Call(
-    dbarts:::C_dbarts_bartcore_runWithCallback,
-    ptr,
-    0L,
-    2L,
-    list(),
-    closure,
-    environment()
+answers <- NULL
+expect_null(.Call(
+  dbarts:::C_dbarts_bartcore_runWithCallback,
+  ptr,
+  0L,
+  2L,
+  list(),
+  function(i) {
+    answers <<- c(
+      answers,
+      tryCatch(CALL("capi_set_sigma", ptr, 1), error = conditionMessage)
+    )
+    NULL
+  },
+  environment()
+))
+expect_identical(
+  answers,
+  rep(
+    paste(
+      "dbarts_sampler_setSigma: called during this sampler's run; a sweep",
+      "hook changes its chain through the chain view"
+    ),
+    2L
   )
-}
-status <- NULL
-expect_null(closureRun(function(i) {
-  status <<- c(status, CALL("capi_set_sigma", ptr, 1))
-  NULL
-}))
-expect_identical(status, c(-2L, -2L))
-expect_error(
-  closureRun(function(i) CALL("capi_set_verbose", ptr, FALSE, 1L)),
-  paste("^dbarts_sampler_setVerbose", misused)
 )
-# the closure's error is printed where it is raised
-shown <- options(show.error.messages = FALSE)
-expect_error(
-  closureRun(function(i) {
-    CALL("capi_set_verbose", ptr, FALSE, 1L)
-    stop("the closure stopped")
-  }),
-  "^error evaluating the sweep callback"
-)
-options(shown)
-rm(entryNames, inRun, hasStatus, misused, untouched, first, then, run)
-rm(closureRun, status, shown)
+rm(entryNames, inRun, untouched, first, then, run, answers)
 
 # a C++ consumer's exceptions, from its sweep hook and its draw callback,
 # inline and on a worker, come back to R as errors carrying their what(), and
@@ -3126,11 +3200,16 @@ for (threads in 1:2) {
     THROW("throwing_register", ptr, which)
     expect_error(
       THROW("throwing_run", ptr, 4L),
-      if (which == 1L) "the sweep hook threw" else "the draw callback threw",
+      paste0(
+        "^the ",
+        if (which == 1L) "sweep hook" else "draw callback",
+        " for chain 2 threw: the ",
+        if (which == 1L) "sweep hook threw$" else "draw callback threw$"
+      ),
       info = info
     )
     THROW("throwing_register", ptr, 0L)
-    expect_true(CALL("capi_run_plain", ptr, 0L, 2L), info = info)
+    expect_identical(CALL("capi_run_plain", ptr, 0L, 2L), 0L, info = info)
   }
 }
 
@@ -3144,7 +3223,7 @@ sampler <- dbarts(
   n.trees = 10L
 )
 ptr <- sampler$getPointer()
-expect_equal(CALL("capi_set_sigma", ptr, 0.5), 0L)
+expect_equal(CALL("capi_set_sigma", ptr, 0.5), -1L)
 
 # the adapters' finalizers live in the library, so they run before it goes
 rm(sampler, ptr, countingCallback, recordingCallback)

@@ -264,7 +264,7 @@ int FitCallbackRun::call(void* context, const dbarts_draw* draw) noexcept {
 int FitCallbackRun::recordFailure(const dbarts_draw& draw, int status,
                                   const char* what) noexcept {
   CapturedError& failure = failures_[draw.chainIndex];
-  if (failure.failed) return -1;
+  if (failure.failed()) return -1;
   if (what != NULL)
     std::snprintf(failure.message, sizeof failure.message,
                   "the compiled callback threw at chain %zu, draw %zu: %s",
@@ -274,13 +274,13 @@ int FitCallbackRun::recordFailure(const dbarts_draw& draw, int status,
                   "the compiled callback returned %d at chain %zu, draw %zu%s",
                   status, draw.chainIndex + 1, draw.drawIndex + 1,
                   status > 0 ? " (positive values are reserved)" : "");
-  failure.failed = true;
+  failure.status = DBARTS_CALLBACK_FAILED;
   return -1;
 }
 
 void FitCallbackRun::takeFailure(CapturedError& into) {
   for (const CapturedError& failure : failures_) {
-    if (failure.failed) {
+    if (failure.failed()) {
       into = failure;
       break;
     }

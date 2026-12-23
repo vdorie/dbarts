@@ -18,7 +18,6 @@
 
 #include <external/Rinternals.h>
 #include <R_ext/Random.h> // GetRNGstate, PutRNGstate
-#include <R_ext/Utils.h>  // R_CheckUserInterrupt
 
 #include <external/random.h>
 #include <external/stats.h> // ext_quantileOfChiSquared and its inverse
@@ -48,7 +47,6 @@ using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
 using bartcore_bridge::dropsUnitWeights;
 using bartcore_bridge::enforceBinaryWeightPolicy;
-using bartcore_bridge::engineHook;
 using bartcore_bridge::ForestMoves;
 using bartcore_bridge::ForestRecord;
 using bartcore_bridge::InteractionRecord;
@@ -71,7 +69,6 @@ using bartcore_bridge::refuseSavedGPDrawReanchor;
 using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
-using bartcore_bridge::runHolder;
 using bartcore_bridge::SamplerBuild;
 using bartcore_bridge::SpecExtension;
 using bartcore_bridge::sumToOneTolerance;
@@ -3765,7 +3762,7 @@ std::unique_ptr<BartcoreHolder> createSamplerOrRaise(SamplerBuild& build,
     }
   });
   if (error.refused) Rf_error("%s", error.message);
-  if (error.failed) Rf_error("sampler creation failed: %s", error.message);
+  if (error.failed()) Rf_error("sampler creation failed: %s", error.message);
   if (sdHasNoUnit) Rf_error("%s", forestSdUnitMessage);
   return holder;
 }
@@ -5204,192 +5201,11 @@ SEXP bartcore_getForestVariableCounts(SEXP ptrExpr, SEXP forestExpr) {
   return result;
 }
 
-} // extern "C"
-
-namespace bartcore_bridge {
-
-std::atomic<int> interruptAfterPolls{0};
-
-// R_CheckUserInterrupt longjmps when an interrupt is pending; running it
-// through R_ToplevelExec catches that jump so the sampler can join its worker
-// threads before the interrupt is raised (a bare longjmp would strand them).
-// R_ToplevelExec returns FALSE when the wrapped call jumped; the check runs
-// under R_tryCatch inside it, so an interrupt or an error (a time limit)
-// reaches an exiting handler before R's top-level processing of either.
-namespace {
-// what the last poll's jump was: an interrupt, or an error R raised from the
-// same check (a time limit), whose message is kept to be raised as an error
-struct PollOutcome {
-  bool jumped = false;
-  bool isError = false;
-  char message[512];
-};
-PollOutcome lastPoll;
-SEXP pollBody(void*) { R_CheckUserInterrupt(); return R_NilValue; }
-SEXP pollHandler(SEXP cond, void*) {
-  lastPoll.jumped = true;
-  lastPoll.isError = !Rf_inherits(cond, "interrupt");
-  if (lastPoll.isError) {
-    // the fallback stands if the message cannot be had
-    std::snprintf(lastPoll.message, sizeof lastPoll.message, "%s",
-                  "error raised while polling for an interrupt");
-    SEXP call = PROTECT(Rf_lang2(Rf_install("conditionMessage"), cond));
-    SEXP msg = PROTECT(Rf_eval(call, R_BaseEnv));
-    std::snprintf(lastPoll.message, sizeof lastPoll.message, "%s",
-                  CHAR(STRING_ELT(msg, 0)));
-    UNPROTECT(2);
-  }
-  return R_NilValue;
-}
-void checkInterrupt(void*) {
-  SEXP conds = PROTECT(Rf_allocVector(STRSXP, 2));
-  SET_STRING_ELT(conds, 0, Rf_mkChar("interrupt"));
-  SET_STRING_ELT(conds, 1, Rf_mkChar("error"));
-  R_tryCatch(pollBody, nullptr, conds, pollHandler, nullptr, nullptr, nullptr);
-  UNPROTECT(1);
-}
-} // namespace
-bool userInterrupted() {
-  int armed = interruptAfterPolls.load();
-  if (armed > 0 && interruptAfterPolls.fetch_sub(1) == 1) {
-    lastPoll.jumped = true;
-    lastPoll.isError = false;
-    return true;
-  }
-  lastPoll.jumped = false;
-  lastPoll.isError = false;
-  // the exiting handler takes an interrupt or an error before R's top-level
-  // processing of either; R_ToplevelExec contains any other jump, among them
-  // one out of the handler itself, which leaves what the handler recorded
-  if (R_ToplevelExec(checkInterrupt, nullptr) == FALSE) lastPoll.jumped = true;
-  return lastPoll.jumped;
-}
-
-[[noreturn]] void raiseInterrupt() {
-  if (lastPoll.isError) {
-    lastPoll.isError = false;
-    Rf_error("%s", lastPoll.message);
-  }
-  SEXP name = PROTECT(Rf_mkString("dbarts"));
-  SEXP ns = PROTECT(R_FindNamespace(name));
-  SEXP call = PROTECT(Rf_lang1(Rf_install("signalInterrupt")));
-  Rf_eval(call, ns);
-  Rf_error("sampler run interrupted");
-}
-
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) {
-  std::uint64_t total = 0;
-  for (std::size_t c = 0; c < sampler.shape().numChains; ++c)
-    total += sampler.latentStepCounts(c).closeCalls;
-  return total;
-}
-
-void attachCloseCalls(SEXP target, std::uint64_t closeCalls) {
-  if (closeCalls == 0) return;
-  SEXP closeCallsExpr =
-    PROTECT(Rf_ScalarReal(static_cast<double>(closeCalls)));
-  Rf_setAttrib(target, Rf_install("close.calls"), closeCallsExpr);
-  UNPROTECT(1);
-}
-
-void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler) {
-  bartcore::SlowCountTally tally = sampler.slowCountTally();
-  if (tally.slowCounts == 0) return;
-  SEXP tallyExpr = PROTECT(Rf_allocVector(REALSXP, 4));
-  REAL(tallyExpr)[0] = static_cast<double>(tally.slowCounts);
-  REAL(tallyExpr)[1] = tally.slowestSeconds;
-  REAL(tallyExpr)[2] = static_cast<double>(tally.slowestLeaves);
-  REAL(tallyExpr)[3] = static_cast<double>(tally.slowestDownSets);
-  SEXP tallyNames = PROTECT(Rf_allocVector(STRSXP, 4));
-  SET_STRING_ELT(tallyNames, 0, Rf_mkChar("counts"));
-  SET_STRING_ELT(tallyNames, 1, Rf_mkChar("slowest.seconds"));
-  SET_STRING_ELT(tallyNames, 2, Rf_mkChar("slowest.leaves"));
-  SET_STRING_ELT(tallyNames, 3, Rf_mkChar("slowest.down.sets"));
-  Rf_setAttrib(tallyExpr, R_NamesSymbol, tallyNames);
-  Rf_setAttrib(target, Rf_install("slow.count"), tallyExpr);
-  UNPROTECT(2);
-}
-
-bool attachKDivergence(SEXP target, BartcoreHolder& holder) {
-  bartcore::KDivergenceReport report = holder.sampler->kDivergence();
-  if (report.chains.empty() ||
-      (holder.kDivergenceWarned &&
-       holder.kDivergenceRevision == report.priorRevision))
-    return false;
-  holder.kDivergenceWarned = true;
-  holder.kDivergenceRevision = report.priorRevision;
-  SEXP info = PROTECT(Rf_allocVector(VECSXP, 3));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
-  Rf_setAttrib(info, R_NamesSymbol, names);
-  SET_STRING_ELT(names, 0, Rf_mkChar("chains"));
-  SET_STRING_ELT(names, 1, Rf_mkChar("n.chains"));
-  SET_STRING_ELT(names, 2, Rf_mkChar("df"));
-  SEXP chains = PROTECT(
-    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.chains.size())));
-  SET_VECTOR_ELT(info, 0, chains);
-  for (std::size_t i = 0; i < report.chains.size(); ++i)
-    INTEGER(chains)[i] = static_cast<int>(report.chains[i] + 1);
-  SET_VECTOR_ELT(
-    info, 1,
-    Rf_ScalarInteger(static_cast<int>(holder.sampler->shape().numChains)));
-  SET_VECTOR_ELT(info, 2, Rf_ScalarReal(report.degreesOfFreedom));
-  Rf_setAttrib(target, Rf_install("k.diverged"), info);
-  UNPROTECT(3);
-  return true;
-}
-
-namespace {
-SEXP nonFiniteSweepInfo(const CapturedError& error) {
-  SEXP info = PROTECT(Rf_allocVector(VECSXP, 5));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 5));
-  Rf_setAttrib(info, R_NamesSymbol, names);
-  const char* const fields[] = {"message", "chain", "sweep", "grow",
-                                "quantity"};
-  for (int i = 0; i < 5; ++i) SET_STRING_ELT(names, i, Rf_mkChar(fields[i]));
-  SET_VECTOR_ELT(info, 0, Rf_mkString(error.message));
-  SET_VECTOR_ELT(info, 1,
-                 Rf_ScalarInteger(static_cast<int>(error.chainIndex + 1)));
-  // a count of sweeps, which no int bounds
-  SET_VECTOR_ELT(info, 2, Rf_ScalarReal(static_cast<double>(error.sweep)));
-  SET_VECTOR_ELT(info, 3, Rf_ScalarLogical(error.grow ? TRUE : FALSE));
-  SET_VECTOR_ELT(info, 4,
-                 Rf_mkString(bartcore::nonFiniteQuantityName(error.quantity)));
-  UNPROTECT(2);
-  return info;
-}
-} // namespace
-
-SEXP nonFiniteSweepCarrier(const CapturedError& error) {
-  SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-  // protected before the symbol is installed, which can allocate
-  SEXP info = PROTECT(nonFiniteSweepInfo(error));
-  Rf_setAttrib(carrier, Rf_install("nonfinite.sweep"), info);
-  UNPROTECT(2);
-  return carrier;
-}
-
-void raiseNonFiniteSweep(const CapturedError& error) {
-  SEXP info = PROTECT(nonFiniteSweepInfo(error));
-  SEXP name = PROTECT(Rf_mkString("dbarts"));
-  SEXP ns = PROTECT(R_FindNamespace(name));
-  SEXP call = PROTECT(Rf_lang2(Rf_install("stopNonFiniteSweep"), info));
-  Rf_eval(call, ns);
-  // stopNonFiniteSweep does not return
-  Rf_error("%s", error.message);
-}
-
-} // namespace bartcore_bridge
-
-extern "C" {
-
 using bartcore_bridge::attachKDivergence;
 using bartcore_bridge::attachCloseCalls;
 using bartcore_bridge::attachSlowCountTally;
 using bartcore_bridge::totalCloseCalls;
 using bartcore_bridge::nonFiniteSweepCarrier;
-static bool bartcore_userInterrupted() {
-  return bartcore_bridge::userInterrupted();
-}
 
 // Test hook, unexported: sets the process-wide slow-count threshold in
 // seconds (NA leaves it), arms a one-shot allocation failure in the next
@@ -5568,23 +5384,22 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
 
   if (numSamples == 0) {
     bartcore::Results empty;
-    bool canceled = false, stoppedByCallback = false;
+    bool canceled = false;
     bartcore_bridge::CapturedError error;
     GetRNGstate();
     captureExceptions(error, [&]() {
-      canceled = runHolder(holder, numBurnIn, 0, empty,
-                           bartcore_userInterrupted, bartcore::SweepHook(),
-                           bartcore::DrawHook(), stoppedByCallback);
+      canceled =
+        sampler.run(numBurnIn, 0, empty, bartcore_host::userInterrupted);
     });
     PutRNGstate();
-    if (error.nonFiniteSweep) return nonFiniteSweepCarrier(error);
-    if (error.failed) Rf_error("%s", error.message);
+    if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
+    if (error.failed()) Rf_error("%s", error.message);
     if (canceled) bartcore_bridge::raiseInterrupt();
     // a burn-only run returns NULL, or an empty list carrying the tally
     // when a count was slow, the chains whose k grew without bound and the
     // run's close calls
     SEXP carrier = PROTECT(Rf_allocVector(VECSXP, 0));
-    attachSlowCountTally(carrier, sampler);
+    attachSlowCountTally(carrier, sampler.slowCountTally());
     bool diverged = attachKDivergence(carrier, holder);
     const std::uint64_t closeCalls =
       totalCloseCalls(sampler) - closeCallsBefore;
@@ -5788,15 +5603,18 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     hasForestReporting && keepFits ? REAL(forestFitsExpr) : NULL;
   results.glue = hasForestReporting ? REAL(glueExpr) : NULL;
 
-  bool stoppedByCallback = false;
+  bartcore::CallbackStop stop;
   bool canceled = false;
   bartcore_bridge::CapturedError error;
   captureExceptions(error, [&]() {
-    canceled = runHolder(holder, numBurnIn, numSamples, results,
-                         bartcore_userInterrupted, bartcore::SweepHook(),
-                         engineHook(drawHook), stoppedByCallback);
+    // the compiled fit callback's contract admits no R call, its raise
+    // included, so its calls go unprotected
+    canceled = sampler.run(numBurnIn, numSamples, results,
+                           bartcore_host::userInterrupted,
+                           bartcore::SweepHook(),
+                           drawHook.prepareRun(numChains, false), &stop);
   });
-  if (!error.failed && !canceled) {
+  if (!error.failed() && !canceled) {
     int* varcountOut = INTEGER(varcountExpr);
     for (size_t i = 0;
          i < numPredictors * numVCForests * numSamples * numChains; ++i)
@@ -5811,17 +5629,17 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   PutRNGstate();
   // the sweep check's stop is handed back for R to raise with the call the
   // user made; every other failure is raised here
-  if (error.nonFiniteSweep) {
+  if (error.status == DBARTS_NOT_FINITE) {
     SEXP carrier = nonFiniteSweepCarrier(error);
     UNPROTECT(1);
     return carrier;
   }
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
   if (canceled) {
     // a stop the callback asked for is not an interrupt, and the two are told
     // apart the way the sweep-callback entry tells its own stop from one: the
-    // sampler reports which arm set the flag; the callback's is a failure
-    if (stoppedByCallback)
+    // sampler reports whether a callback asked; this one's is a failure
+    if (stop.kind != bartcore::CallbackStop::Kind::none)
       Rf_errorcall(R_NilValue, "%s", callbackFailure.message);
     bartcore_bridge::raiseInterrupt();
   }
@@ -5842,7 +5660,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     Rf_setAttrib(resultExpr, Rf_install("gp.fallback"), tallyExpr);
     UNPROTECT(2);
   }
-  attachSlowCountTally(resultExpr, sampler);
+  attachSlowCountTally(resultExpr, sampler.slowCountTally());
   attachKDivergence(resultExpr, holder);
   attachCloseCalls(resultExpr, totalCloseCalls(sampler) - closeCallsBefore);
 
@@ -5981,22 +5799,24 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
 
   SweepClosure closure{callbackExpr, rhoExpr, sampler, shape.numObservations,
                        shape.numTestObservations, false, false};
-  bool canceled = false, stoppedByCallback = false;
+  bool canceled = false;
+  bartcore::CallbackStop stop;
   bartcore_bridge::CapturedError error;
   captureExceptions(error, [&]() {
-    canceled = runHolder(holder, numBurnIn, numSamples, results,
-                         bartcore_userInterrupted,
-                         bartcore::SweepHook{&callSweepClosure, &closure},
-                         bartcore::DrawHook(), stoppedByCallback);
+    canceled = sampler.run(numBurnIn, numSamples, results,
+                           bartcore_host::userInterrupted,
+                           bartcore::SweepHook{&callSweepClosure, &closure},
+                           bartcore::DrawHook(), &stop);
   });
   // the closure's own error before what else the run refused
   if (closure.errored) Rf_error("error evaluating the sweep callback");
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
   if (closure.shapeChanged)
     Rf_error("the sweep callback changed the number of observations or test "
              "observations, which a run's result buffers are sized by; change "
              "them between runs");
-  if (canceled && !stoppedByCallback) bartcore_bridge::raiseInterrupt();
+  if (canceled && stop.kind == bartcore::CallbackStop::Kind::none)
+    bartcore_bridge::raiseInterrupt();
   return R_NilValue;
 }
 
@@ -6010,7 +5830,7 @@ SEXP bartcore_sampleTreesFromPrior(SEXP ptrExpr) {
   GetRNGstate();
   captureExceptions(error, [&]() { holder.sampler->sampleTreesFromPrior(); });
   PutRNGstate();
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
   return R_NilValue;
 }
 
@@ -6021,7 +5841,7 @@ SEXP bartcore_sampleLeafParametersFromPrior(SEXP ptrExpr) {
   captureExceptions(error,
                     [&]() { holder.sampler->sampleNodeParametersFromPrior(); });
   PutRNGstate();
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
   return R_NilValue;
 }
 
@@ -6037,7 +5857,7 @@ SEXP bartcore_sampleVarianceForestFromPrior(SEXP ptrExpr) {
   captureExceptions(
     error, [&]() { holder.sampler->sampleVarianceForestFromPrior(); });
   PutRNGstate();
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
   return R_NilValue;
 }
 
@@ -6055,7 +5875,7 @@ static SEXP drawHyperparametersFromPrior(BartcoreHolder& holder,
       static_cast<std::size_t>(maxForestAttempts));
   });
   PutRNGstate();
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.failed()) Rf_error("%s", error.message);
 
   const char* names[] = {"forests.drawn", "attempts", "k",
                          "split.probabilities", "residual.df", "shape",
@@ -6108,7 +5928,7 @@ SEXP bartcore_sampleHyperparametersFromPrior(SEXP ptrExpr,
   std::size_t attemptsMade = 0;
   SEXP resultExpr = PROTECT(
     drawHyperparametersFromPrior(holder, maxForestAttempts, attemptsMade));
-  if (attemptsMade > 0 && bartcore_bridge::userInterrupted())
+  if (attemptsMade > 0 && bartcore_host::userInterrupted())
     bartcore_bridge::raiseInterrupt();
   UNPROTECT(1);
   return resultExpr;
@@ -6131,8 +5951,8 @@ SEXP bartcore_growFromRoot(SEXP ptrExpr, SEXP numSweepsExpr) {
     holder.sampler->growFromRoot(static_cast<size_t>(numSweeps));
   });
   PutRNGstate();
-  if (error.nonFiniteSweep) return nonFiniteSweepCarrier(error);
-  if (error.failed) Rf_error("%s", error.message);
+  if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
+  if (error.failed()) Rf_error("%s", error.message);
   return R_NilValue;
 }
 
@@ -6821,7 +6641,7 @@ SEXP bartcore_setControl(SEXP ptrExpr, SEXP controlExpr) {
   captureExceptions(storageError, [&]() {
     sampler.setTreeStorage(control.keepTrees, control.defaultNumSamples);
   });
-  if (storageError.failed)
+  if (storageError.failed())
     Rf_error("$setControl: saved-tree storage for %lu samples cannot be "
              "allocated (%s)",
              static_cast<unsigned long>(control.defaultNumSamples),
@@ -9070,7 +8890,7 @@ static bool drawAugmentationDistributions(ext_rng* rng,
                                           const AugmentationInputs& in,
                                           double* result) {
   using AL = AugmentationDistribution;
-  const std::function<bool()> interrupted = userInterrupted;
+  const std::function<bool()> interrupted = bartcore_host::userInterrupted;
   bartcore::RefreshPoll poll;
   poll.set(&interrupted);
   for (size_t i = 0; i < in.numObservations; ++i) {
@@ -10152,7 +9972,7 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
                                   &lengthscaleRefused, nullptr, adoptCapacity,
                                   force, &notClean, gridDiffers);
     });
-    if (restoreError.failed)
+    if (restoreError.failed())
       errorMessage = "state's saved trees cannot be stored by this sampler";
   }
   {
@@ -10878,9 +10698,9 @@ bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
                                         force, &altered, &report, &leaves,
                                         mapped ? &relabeling : nullptr);
       });
-      if (installError.failed)
+      if (installError.failed())
         errorMessage = "warm-start install failed: out of memory";
-      if (!installError.failed && result == bartcore::WarmStartResult::ok) {
+      if (!installError.failed() && result == bartcore::WarmStartResult::ok) {
         LOGICAL(VECTOR_ELT(reportExpr, 1))[0] = altered;
         int* mean = INTEGER(VECTOR_ELT(reportExpr, 2));
         int* variance = INTEGER(VECTOR_ELT(reportExpr, 3));

@@ -12,7 +12,7 @@
 
 #include <dbarts/dbarts.h> // dbarts_draw, dbarts_fit_callback
 
-#include "R_interface_exceptions.hpp" // CapturedError
+#include "captured_error.hpp" // CapturedError
 
 extern "C" {
 

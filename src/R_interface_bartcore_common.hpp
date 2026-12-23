@@ -1,20 +1,16 @@
 #ifndef R_INTERFACE_BARTCORE_COMMON_HPP
 #define R_INTERFACE_BARTCORE_COMMON_HPP
 
-// The SEXP-facing half of what the R interface (R_interface_bartcore.cpp) and
-// the flat C API (C_interface.cpp) share: what takes, returns or raises
-// something of R's. The half with no R in it is bridge_core.hpp. Definitions
-// live in R_interface_bartcore.cpp.
+// The SEXP-facing half of what the package's surfaces share: what takes,
+// returns or raises something of R's. The half with no R in it is
+// bridge_core.hpp. Definitions live in R_interface_bartcore.cpp, and those that
+// raise R's conditions or warn, which the flat C API needs too, in host_r.cpp.
 
 #include <atomic>    // atomic
 #include <cstddef>   // size_t
 #include <cstdint>   // uint64_t
-#include <exception> // exception_ptr
-#include <thread>    // this_thread
 
 #include <external/Rinternals.h> // SEXP
-
-#include <dbarts/dbarts.h> // dbarts_draw
 
 #include "bartcore/bartcore.hpp"
 
@@ -22,88 +18,6 @@
 #include "R_interface_exceptions.hpp"
 
 namespace bartcore_bridge {
-
-/// Arms a hook's unwind protection for the length of one run, and disarms it
-/// however the run ends. An entry point that constructs this promises to catch
-/// UnwindJump and resume the jump with R_ContinueUnwind; one that does not
-/// leaves its callbacks unprotected, which is the behavior a registered
-/// callback had before this existed.
-///
-/// It does not nest: a run entered on the same sampler from inside its run is
-/// refused, and never arms this hook, only one of its own.
-class DrawCallbackProtection {
-public:
-  explicit DrawCallbackProtection(ShippedDrawHook& hook) : hook_(hook) {
-    hook_.protectedThread = std::this_thread::get_id();
-  }
-  ~DrawCallbackProtection() { hook_.protectedThread = std::thread::id(); }
-  DrawCallbackProtection(const DrawCallbackProtection&) = delete;
-  DrawCallbackProtection& operator=(const DrawCallbackProtection&) = delete;
-
-private:
-  ShippedDrawHook& hook_;
-};
-
-/// One call of \p hook's callback under R_UnwindProtect: the LEAF, and the only
-/// place a jump out of a callback can still be turned into a C++ unwind.
-/// Costs one setjmp per saved draw and allocates nothing (the continuation
-/// is the process's own), which is why it is installed only where a callback
-/// is registered and the call is on the run's own thread.
-inline int callProtected(ShippedDrawHook& hook, const dbarts_draw* draw) {
-  struct Frame {
-    ShippedDrawHook* hook;
-    const dbarts_draw* draw;
-    int result;
-    std::exception_ptr thrown;
-  } frame{&hook, draw, 0, {}};
-  R_UnwindProtect(
-    [](void* p) -> SEXP {
-      Frame& held = *static_cast<Frame*>(p);
-      // A C++ exception out of the callback - a host using Rcpp::stop, say -
-      // must not cross R_UnwindProtect's own frame: R runs no destructor
-      // there, so its unwind context would be abandoned on R_GlobalContext
-      // pointing into a dead stack frame. Held here and rethrown once that
-      // frame has returned, where the entry converts it to an R error.
-      try {
-        held.result = held.hook->fn(held.hook->context, held.draw);
-      } catch (...) {
-        held.thrown = std::current_exception();
-      }
-      return R_NilValue;
-    }, &frame,
-    [](void*, Rboolean jumped) {
-      if (jumped) throw UnwindJump{unwindContinuation()};
-    }, &frame,
-    unwindContinuation());
-  if (frame.thrown) std::rethrow_exception(frame.thrown);
-  return frame.result;
-}
-
-/// The adapter itself: one per-draw stack copy into the shipped layout, which
-/// is what keeps the engine header-agnostic. It allocates nothing and takes no
-/// lock - it runs on whichever worker thread owns the chain - and hands the
-/// callback's return straight back to the engine, where nonzero aborts. It is
-/// also where an error raised by the callback is caught, on the one thread
-/// that may catch it (callProtected).
-inline int shippedDrawTrampoline(void* context,
-                                 const bartcore::DrawInfo* info) {
-  ShippedDrawHook& hook = *static_cast<ShippedDrawHook*>(context);
-  dbarts_draw draw;
-  fillShippedDraw(draw, *info);
-  // one predictable comparison on the hot path, and the protected arm only
-  // where an entry armed this hook and the call is on that entry's own thread
-  if (std::this_thread::get_id() != hook.protectedThread)
-    return hook.fn(hook.context, &draw);
-  return callProtected(hook, &draw);
-}
-
-/// The engine-facing form of \p hook, empty while nothing is registered. It
-/// borrows \p hook, so it must not outlive it: the sampler owns the flat-C
-/// route's, and the run call's own frame owns the R route's.
-inline bartcore::DrawHook engineHook(ShippedDrawHook& hook) {
-  if (hook.fn == nullptr) return bartcore::DrawHook();
-  return bartcore::DrawHook{shippedDrawTrampoline, &hook, hook.channels};
-}
 
 /// Parses the R specification objects, builds the per-chain rngs (drawing
 /// through R's stream when unseeded), and creates the sampler; prints the
@@ -156,35 +70,26 @@ SEXP getTrees(bartcore::SamplerBase& sampler, const std::size_t* chainIndices,
               std::size_t trainingReplayNumRows, std::size_t forestIndex,
               const char* caller);
 
-/// The interrupt poll both run routes hand the engine: R_CheckUserInterrupt
-/// under R_ToplevelExec, so a pending interrupt is reported rather than
-/// longjmped and the sampler can join its workers before it is raised. An
-/// error that check raises (a time limit) is kept and re-raised by
-/// raiseInterrupt as an error, with its own message.
-/// Main R thread only. While interruptAfterPolls is armed at N > 0 the Nth poll
-/// reports an interrupt without touching R's signal state and disarms it.
-bool userInterrupted();
-
-/// Raises R's interrupt condition after a run the poll canceled, by
-/// evaluating the namespace's signalInterrupt, which signals a condition of
-/// class c("interrupt", "condition") and, if no handler takes it, does what an
-/// unhandled interrupt does and takes the first restart among "browser",
-/// "tryRestart" and "abort". When the poll's jump was an error instead, raises
-/// that error. Does not return. Like Rf_error it jumps, so the caller
-/// has joined every worker and left no object with a destructor in its frame.
+/// Raises R's interrupt condition after work the poll
+/// (bartcore_host::userInterrupted) stopped, by evaluating the namespace's
+/// signalInterrupt, which signals a condition of class c("interrupt",
+/// "condition") and, if no handler takes it, does what an unhandled interrupt
+/// does and takes the first restart among "browser", "tryRestart" and "abort".
+/// When the poll's jump was an error instead, raises that error. Does not
+/// return. Like Rf_error it jumps, so the caller has joined every worker and
+/// left no object with a destructor in its frame.
 [[noreturn]] void raiseInterrupt();
 
-/// The test hook userInterrupted counts down; process-wide, so a test that
-/// arms it resets it to 0 whatever the arm's outcome.
+/// The test hook the poll counts down: while it is armed at N > 0 the Nth poll
+/// reports an interrupt without touching R's signal state and disarms it.
+/// Process-wide, so a test that arms it resets it to 0 whatever the arm's
+/// outcome.
 extern std::atomic<int> interruptAfterPolls;
 
-/// Attaches the last run's slow order counts to \p target as a named double
-/// vector on its "slow.count" attribute, absent when no count was slow; R
-/// warns from it (warnOnSlowCount).
-void attachSlowCountTally(SEXP target, const bartcore::SamplerBase& sampler);
-
-/// The close calls of every chain of \p sampler since it started, summed.
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler);
+/// Attaches a run's slow order counts, \p tally, to \p target as a named
+/// double vector on its "slow.count" attribute, absent when no count was slow;
+/// R warns from it (warnOnSlowCount).
+void attachSlowCountTally(SEXP target, const bartcore::SlowCountTally& tally);
 
 /// Attaches \p closeCalls to \p target as its "close.calls" attribute,
 /// absent when there were none; R warns from it (warnOnCloseCalls).
@@ -192,10 +97,9 @@ void attachCloseCalls(SEXP target, std::uint64_t closeCalls);
 
 /// Attaches the last run's chains whose k grew without bound to \p target as
 /// its "k.diverged" attribute, a list of the chains counted from 1, the number
-/// of chains and the degrees of freedom of k's prior, where any chain did and
-/// \p holder has not reported them under the k priors in force; marks them
-/// reported. Returns whether it attached them; R warns from them
-/// (warnOnKDivergence).
+/// of chains and the degrees of freedom of k's prior, where they are due a
+/// report (kDivergenceWarningDue). Returns whether it attached them; R warns
+/// from them (warnOnKDivergence).
 bool attachKDivergence(SEXP target, BartcoreHolder& holder);
 
 /// What the sweep check reported, carried by \p error (captureExceptions), as

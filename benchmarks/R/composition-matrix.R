@@ -689,7 +689,7 @@ doFlatC <- function(sampler, variant) {
     effect(dims[10L] == 3L, "flat multinomial: K variable-count forests")
   }
   effect(
-    isTRUE(capiConsumer$CALL("capi_run_plain", ptr, 0L, 1L)),
+    identical(capiConsumer$CALL("capi_run_plain", ptr, 0L, 1L), 0L),
     "flat run"
   )
 }

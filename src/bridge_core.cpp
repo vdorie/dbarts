@@ -15,6 +15,67 @@ const double* adoptVector(std::vector<double>& owned, const double* values,
   return owned.data();
 }
 
+void refuseCallbackFailure(BartcoreHolder& holder,
+                           const bartcore::CallbackStop& stop) {
+  const bool fromHook =
+    stop.source == bartcore::CallbackStop::Source::sweepHook;
+  const char* const name = fromHook ? "sweep hook" : "draw callback";
+  const std::size_t chain = stop.chainIndex + 1;
+  const std::exception_ptr thrown =
+    fromHook ? holder.sweepHook.guard.thrown(stop.chainIndex)
+             : holder.drawHook.guard.thrown(stop.chainIndex);
+  holder.sweepHook.guard.release();
+  holder.drawHook.guard.release();
+  if (thrown == nullptr)
+    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %zu returned %d", name,
+           chain, stop.value);
+  try {
+    std::rethrow_exception(thrown);
+  } catch (const std::exception& error) {
+    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %zu threw: %s", name,
+           chain, error.what());
+  } catch (...) {
+    refuse(DBARTS_CALLBACK_FAILED,
+           "the %s for chain %zu threw: an exception not derived from "
+           "std::exception",
+           name, chain);
+  }
+}
+
+bool slowCountWarningDue(BartcoreHolder& holder,
+                         bartcore::SlowCountTally& tally) {
+  if (holder.slowCountWarned) return false;
+  tally = holder.sampler->slowCountTally();
+  holder.slowCountWarned = tally.slowCounts > 0;
+  return holder.slowCountWarned;
+}
+
+bool kDivergenceWarningDue(BartcoreHolder& holder,
+                           bartcore::KDivergenceReport& report) {
+  report = holder.sampler->kDivergence();
+  if (report.chains.empty() ||
+      (holder.kDivergenceWarned &&
+       holder.kDivergenceRevision == report.priorRevision))
+    return false;
+  holder.kDivergenceWarned = true;
+  holder.kDivergenceRevision = report.priorRevision;
+  return true;
+}
+
+bool closeCallWarningDue(BartcoreHolder& holder, std::uint64_t& closeCalls) {
+  if (holder.closeCallsWarned) return false;
+  closeCalls = totalCloseCalls(*holder.sampler);
+  holder.closeCallsWarned = closeCalls > 0;
+  return holder.closeCallsWarned;
+}
+
+std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) {
+  std::uint64_t total = 0;
+  for (size_t c = 0; c < sampler.shape().numChains; ++c)
+    total += sampler.latentStepCounts(c).closeCalls;
+  return total;
+}
+
 const char* const categoricalTestMessage =
   "categorical test predictors must hold existing category codes";
 const char* const orderedFactorTestMessage =
