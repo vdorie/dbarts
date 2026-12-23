@@ -54,7 +54,8 @@ MkInclude = $(R_HOME)/etc${R_ARCH}/Makeconf
 SUBDIRS = external misc rc
 SUBLIBS = $(SUBDIRS:=.a)
 
-# external/pnorm.c takes R's flags alone: R's own pnorm, whose values it gives, is compiled without FP_CONTRACT_CFLAG
+# external/pnorm.c takes R's flags alone: R's own pnorm, whose values it gives,
+# is compiled without FP_CONTRACT_CFLAG
 R_CFLAGS = $(CPICFLAGS) $(SHLIB_CFLAGS) $(CFLAGS)
 
 all: $(SHLIB)
