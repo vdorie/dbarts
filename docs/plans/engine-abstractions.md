@@ -1,7 +1,8 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0 and S11a are on main; the calls this plan makes are dec-A630. Amended 2026-12-22 on
+each with its own board item. S0 and S11a are on main, S2 and S4 on their branches; the calls this plan makes are
+dec-A630, those made building S4 dec-A663. Amended 2026-12-22 on
 main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for
 this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
 
@@ -725,6 +726,17 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
 - **Stacks on:** S2, on its branch. SC3's facets hold `predictVariance` and `predictPerForest`, which S4 merges:
   whichever lands second converts them (C33). **Board:** closes variance-predict-live-trees (43.5); touches
   one-thread-mechanism's site. **Hours:** 14 to 20 (the flat tests, function leaves and threads).
+- **As built (dec-A663).** Where the text above and this differ, this holds.
+  - Live trees: [`Tree::routeRows`](../../src/bartcore/tree.hpp) over a `CodeBlock`, called by
+    [`addTreeTestFits`](../../src/bartcore/chain.hpp) at the six mean sites and by `refreshVarianceTestFits`. Every
+    site adds into the forest's test total, so `currTestFits` is gone here and not in S4b.
+  - Kept and live trees over new rows: [`forEachTree`](../../src/bartcore/chain.hpp) hands over a
+    [`FlatTree`](../../src/bartcore/tree.hpp), live trees flattened as before, and `replayConstantLeaves`,
+    `replayLinearLeaves` or `replayFunctionLeaves` routes it; `getTrees(newdata)` counts its rows by the same routing.
+  - Three kinds of cell, not two: a CSC-backed column's doubles are looked up once a node, as its codes are. Two
+    tests of a set of categories, not one, as the live trees have two.
+  - Sampler has one [`predictColumns`](../../src/bartcore/sampler.hpp) over what is asked, for `predict` and the two
+    facets, which stay as what says that a sampler has forest fits or variances.
 
 ### S4b. The test-row leaf map (D2), and the off-sweep sites
 
@@ -756,15 +768,13 @@ A landing of its own (E2) on S4, and before S7b (C38).
   so no value moves, and with it no latent mark (Constraints).
 - **The help (dec-B994).** In the Memory section of man/dbarts-package.Rd the test-set sentence gives the map's rate:
   "A test set costs its own store, 2 bytes per test cell, plus 4 bytes per test row per tree per chain, since each
-  chain keeps each test row's leaf in each tree, and 8 bytes per test row per chain." (8 where it says 16, the
-  per-tree test buffer being gone.) The opening sentence counts the test rows' map beside the two training arrays.
+  chain keeps each test row's leaf in each tree, and 8 bytes per test row per chain." (S4 made its 16 an 8.) The opening sentence counts the test rows' map beside the two training arrays.
   The same paragraph prices `yhat.test`, which it omits today: 8 bytes per test row per draw per chain, with the lever
   that drops it, `keepFits = FALSE`. docs/design/memory-footprint.md's rows for the test arrays follow.
 - **The hazard projection.** [`hazardFitBytes`](../../R/dbarts.R) counts the map: a held-out row takes 4 bytes
   more a tree a chain, and its comment says so. It is the package's one memory projection.
 - **Removes:** routing every test row through every tree at every recorded sweep (only marked trees route); the
-  per-tree test buffer (`currTestFits`) and its add, for every leaf kind, the gather
-  writing into the total; the hand-made choices off the sweep. About 150 engine lines in and 60 out (this plan's
+  hand-made choices off the sweep (S4 took the per-tree test buffer). About 150 engine lines in and 60 out (this plan's
   estimate).
 - **Tier:** engine, with the help text. **Draws:** none; the map is scratch, derived from the trees and the test rows,
   never saved, so the state format does not change; test fits bitwise. **RNG class:** neutral. **Memory:** 4 bytes a
