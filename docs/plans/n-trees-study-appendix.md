@@ -113,6 +113,8 @@ Two commands were missing. Clean timings: `Rscript timing.R run sizes=500,1000,1
 
 Clean timings are estimated at 3.6 core-hours, not 2.5, and the total at about 66; the limit stays 70.
 
+Committed 2026-12-23, with every simulated fit done (11,157, none failed), no outcome read and the spread not read: `hours=4.2`. That is 70 less 65.8: 43.9 core-hours used, 3.6 for the clean timings and 18.3 for the real data sets. The real sets' one timed split gives 16.5, but one split is thin, so the larger figure is kept.
+
 ## 8. Costs
 
 Processor seconds a fit on a laptop, core-hours for 75 and 200 together, and peak memory of one process.
