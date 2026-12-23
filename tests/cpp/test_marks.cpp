@@ -1113,6 +1113,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_buildInfo", {E::reads, ""}},
     {"dbarts_mathLibrary", {E::reads, ""}},
     {"dbarts_normalCdf", {E::reads, "a test helper"}},
+    {"dbarts_assertBound", {E::reads, "a test helper"}},
     // the flat C API
     {"dbarts_apiMajorVersion", {E::reads, ""}},
     {"dbarts_apiMinorVersion", {E::reads, ""}},
