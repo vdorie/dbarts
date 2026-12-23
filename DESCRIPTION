@@ -8,7 +8,10 @@ Authors@R: c(
   person("Robert", "McCulloch", role = "aut", email = "robert.mcculloch1@gmail.com"),
   person("R Core Team", role = c("ctb", "cph"), comment = "basis of RNG, pnorm.c"),
   person("The R Foundation", role = "cph", comment = "pnorm.c"),
+  person("Robert", "Gentleman", role = c("ctb", "cph"), comment = "basis of RNG"),
   person("Ross", "Ihaka", role = c("ctb", "cph"), comment = "basis of RNG, pnorm.c"),
+  person("Makoto", "Matsumoto", role = c("ctb", "cph"), comment = "Mersenne Twister in the RNG"),
+  person("Takuji", "Nishimura", role = c("ctb", "cph"), comment = "Mersenne Twister in the RNG"),
   person("Guido U", "Draheim", role = "ctb", comment = "ax_check_compile_flag.m4"),
   person("Maarten", "Bosmans", role = "ctb", comment = "ax_check_compile_flag.m4"),
   person("Christophe", "Tournayre", role = "ctb", comment = "ax_compiler_ext.m4"),
@@ -17,7 +20,8 @@ Authors@R: c(
   person("Steven G.", "Johnson", role = "ctb", comment = c("ax_compiler_vendor.m4, ax_pthread.m4", ORCID = "0000-0001-7327-4967")),
   person("Matteo", "Frigo", role = "ctb", comment = "ax_compiler_vendor.m4"),
   person("John", "Zaitseff", role = "ctb", comment = "ax_compiler_vendor.m4"),
-  person("Daniel", "Richard G.", role = "ctb", comment = "ax_pthread.m4"))
+  person("Daniel", "Richard G.", role = "ctb", comment = "ax_pthread.m4"),
+  person("Marc", "Stevens", role = "ctb", comment = "ax_pthread.m4"))
 Depends:
   R (>= 4.2.0)
 Imports: 
