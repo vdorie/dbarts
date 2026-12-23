@@ -5564,6 +5564,15 @@ Calls that change what a user gets:
 10. [Coordinator, on the review] The rows of a one-column data frame of an offset without the treatment, chosen by the treatment, stop where main fit them right: `unlist(data.frame(a = o)[z >= 0, ])`, `subset(data.frame(a = o), z < 2)[rows, ]`, `transform(...)[rows, ]`. They are plain vectors, as `o[z >= 0]` is, which stops on main.
 Record: bartCause R/offset.R, R/bcf.R and their help, inst/tinytest; board bartc-offset-rule-design for the forms still silent. Marked: agent's call, not yet read by the maintainer. [dec-A656]
 
+**The Polya-Gamma unit draw's two comparisons are settled by cheap bounds: the calls made building it**
+Builds slice L1 of docs/plans/engine-abstractions.md, ruled in by dec-B1004. A logistic, negative binomial or multinomial fit gets the draws it had, in less time.
+1. [Referee] The draw never returned where two uniforms next to 1 made its normal infinite, about once in 2^54 normals, and with the bounds it would have returned NaN. A proposal that is not in (0, 0.64] is now drawn again, in a commit of its own ahead of the bounds. The alternative was to leave it and claim less.
+2. [Planner] The tail's probability, its polynomial and the bounds sit in a header of src/external that only random.c and the C++ tests include, so that the tests check the bounds themselves and not only their effect. The alternative was to keep them in random.c.
+3. [Builder] Where GCC fuses a multiply and an add across statements (arm64 Linux, which GitHub's C++ tests run on, and x86 built for a processor that can), the package's C and the tests' C++ differ in a draw's last digits. The new suite there compares values to 1e-10 and keeps the scripted uniforms 1e-12 off the tail's probability; everywhere else it compares to the bit. The alternative, the tests built with GCC's rule, still leaves each copy to the compiler. The plan had GitHub's Linux job as x86, where this does not arise.
+4. [Builder] On such a build a compiler could also round the exact comparison another way than before, which would move about one draw in 10^16. With gcc 15 on arm64 and on emulated x86, the second fused and not, 10 million plain draws and 280,000 scripted ones kept every bit.
+5. [Planner] The charge a one-row step makes to the poll stays at 512 unit draws, though a unit now takes 0.05 to 0.13 us in place of 0.17, so 512 of them are now nearer 40 us than 90, against the step's 40 to 120. The alternative was a new charge, which slice L3 can set when it times the step's table again.
+Record: src/external/random.c, src/external/polyaGammaTail.h; tests/cpp/test_pgunit.cpp; scratch/latent-loops-audit/synthesis/build-1.md; scratch/latent-loops-audit/referee/report.md; scratch/latent-l1/. Marked: agent's call, not yet read by the maintainer. See also: [dec-B1004]. [dec-A660]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**

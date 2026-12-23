@@ -1135,8 +1135,8 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
 | L6 | ordinal: probabilities kept, rows grouped | rarely | S12 and its re-timing | 4-5 |
 | L7 | one function per family's draw; then the shared layer | none | landing I | 2 + 5 |
 
-- **L1** is a landing of its own; its brief is scratch/latent-loops-audit/synthesis/build-1.md. It makes sweeps faster, so
-  its run becomes the bench-sampler baseline.
+- **L1** is a landing of its own; its brief is scratch/latent-loops-audit/synthesis/build-1.md, its builder's calls
+  dec-A660. It makes sweeps faster, so its run becomes the bench-sampler baseline.
 - **L2 to L6** wait neither for S7 nor for speed-peer-analysis. They are built on one side branch from L1 on and merge
   into S7's branch before the re-record, with S7's battery and ten exact gates more: logistic-reference.R,
   frequency-exact.R, negbin-exact.R, multinomial-exact.R, ordinal-exact.R, fresh-latents-exact.R,
