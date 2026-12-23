@@ -72,8 +72,8 @@
 # `refine`, compare it with finer grids to refineTolerance. Quick does so for a
 # alone, whose finer grid takes a second; for the pair (b0, b1), whose finer
 # grid takes most of the oracles' time, it compares with the grid of half the
-# points a side, to coarseTolerance. The trapezoid's error falls geometrically
-# in the points: the coarser grid is off by 3.1e-5 at most and the grid used by
+# points a side, to coarseTolerance. That grid's error falls geometrically in
+# the points: the coarser grid is off by 3.1e-5 at most and the grid used by
 # 5.2e-8, 600 times less, so a pass bounds the latter near 2e-7. A change to the
 # oracle, the design or a scale here is run once with `refine`.
 #

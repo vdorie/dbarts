@@ -285,7 +285,7 @@ the 25000 by 5 estimated here. At 25000 the gate is 5 min 44 s and the whole exa
 machine, against 3 min 19 s for its other 22 gates; that leaves too little margin under the shared 30-minute job once a
 hosted runner's slower single-core rate and the ~4-minute install are counted. At the landed setting the gate is 3 min
 20 s and the suite 6 min 42 s. The full grid does NOT fit that job, so `bcf-latent-exact.R` is the one gate `mode=full`
-does not lengthen (["arg=quick"](../../.github/workflows/exact-gates.yaml)) and its long-run arms are a local run.
+does not lengthen (["quick refine"](../../.github/workflows/exact-gates.yaml)) and its long-run arms are a local run.
 Harness 1002 lines in a new [`exactLatentBCF`](../../benchmarks/R/bcf-latent-exact.R), against
 [`exactBCF`](../../benchmarks/R/bcf-exact.R)'s 446 for gaussian, closed-form and one link.
 

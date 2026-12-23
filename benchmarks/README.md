@@ -633,7 +633,10 @@ cores, one ::error:: per failing gate); dispatch it
 with mode=full for the long grid. exact-gates-weekly.yaml runs the full mode of
 every gate here weekly on a longer limit, reading the gate list and every arm
 list from exact-gates.yaml and running the monotone enumeration gate in full
-beside it (bcf-latent-exact stays quick). The longest gates and arms are spread
+beside it (bcf-latent-exact stays quick, with `refine`). bcf-latent-exact and
+forest-prior-exact check the grids of their exact answers against ones of half
+the points in `quick` mode and against finer ones in full mode or with
+`quick refine`, which a change to either gate's oracle runs once. The longest gates and arms are spread
 over three further jobs of exact-gates.yaml. exact-gates.yaml also carries the two `--cross-host`
 compares, outside that list: the baselines are recorded at full settings and
 the settings guard refuses to compare them against a `quick` run. Contrast the

@@ -238,9 +238,9 @@ jobs:
             bd-balance.R weighted mix=perturb
             bd-balance.R weighted mix=gibbs
           "
-          # minutes: forest-prior-exact 5.6 (on two cores, as
-          # forests-blocks-equivalence), bcf-latent-exact 5.1, outer-step-exact
-          # 4.1, change-balance 2.5, mask-redraw-exact 2.0
+          # minutes: bcf-latent-exact about 4.4 and forest-prior-exact 4.0 (on
+          # two cores, as forests-blocks-equivalence), both scaled from a laptop,
+          # outer-step-exact 4.1, change-balance 2.5, mask-redraw-exact 2.0
           gates="
             forest-prior-exact.R bcf-latent-exact.R outer-step-exact.R
             change-balance.R mask-redraw-exact.R
