@@ -105,7 +105,7 @@ S0 adds `src/bartcore/rowpass.hpp`; its pieces and who builds on them:
 
 | S0 piece | what it is | used by |
 |---|---|---|
-| `BARTCORE_ALWAYS_INLINE` | forced inlining, behind the gcc/clang guard | S2, S3, S4, S7 |
+| `BARTCORE_ALWAYS_INLINE` | forced inlining, behind the gcc/clang guard; since S2 in src/bartcore/compiler.hpp | S2, S3, S4, S7 |
 | `forEachBatch<Width>` | the one unrolled loop; gives a consumer its `Lane<index, width>` | S7a (scoring sums), S4 (gathering a leaf's rows) |
 | `forEachRow<Stored>(n, value, consume...)` | forms a batch of values, rounds to the stored type, hands each to every consumer; the batch is the consumers' own (`fixedBatch`) | S7b, S7c |
 | `GatheredFit`, `DenseFit`, `ResidualRolled`, `ResponseLess` | a row's value | S4b (a test-row twin); S7b adds a multiplicative sibling |
@@ -194,7 +194,8 @@ alternative.
   have to be tested on. Alternative: a cutoff between 5,000 and 20,000 rows, timed with S7 and joined to it, since it
   moves small default fits.
 - **C4 (I4). One portable block-mask partition loop; the NEON and AVX2 partition kernels go, with no per-ISA mask
-  function.** Block width 32 or 64 is chosen by S2's sweep timing on both machines. Alternative: a dense-numeric mask
+  function.** Block width 32 or 64 is chosen by S2's sweep timing on both machines: 64, since 32 loses on x86
+  (dec-A658). Alternative: a dense-numeric mask
   chosen by instruction set. Loop alone on x86, AVX2 wins only near 200 rows (1.27 against 1.33 ns, 1.44 against
   1.72). If numeric at 200 rows still loses more than 2 percent on x86 at both widths, C4 flips to that
   alternative, a dense-numeric mask in src/misc chosen by instruction set behind the row test (src/bartcore stays
@@ -205,8 +206,12 @@ alternative.
   retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp) (each swaps the k-th misplaced row from the left with the
   k-th from the right). A portable bit count for
   [`SparseColumnData`](../../src/bartcore/data.hpp) is timed in S9: it moves no draw, and at R's x86
-  baseline `std::popcount` is a library call in every sparse read (machine lens). The two loops end differently in
-  form, so S2's permutation test runs the C function as an oracle on
+  baseline `std::popcount` is a library call in every sparse read (machine lens). The read,
+  `SparseColumnData::at`, is inlined by order: gcc 13 on x86 otherwise left it a call for one end of the loop, which
+  took 5.9 cycles a row to the C function's 4.5 and a `sparse5` sweep 1.11, 1.15 and 1.17 of main's at 200, 5,000 and
+  100,000 rows. Inlined, the sweep takes 0.98, 0.99 and 0.99 (upper ends 0.986, 1.013 and 0.991). Blocks with the
+  read inlined were slower than the plain loop on that cell at all three sizes (dec-A658). The two loops end
+  differently in form, so S2's permutation test runs the C function as an oracle on
   the commit before it is deleted. Alternatives: the synthesis's, keeping the C function, a copy for no reason, and
   the bit count after 1.0-0.
 - **C6 (I6). Test rows are routed by blocks through the row test (S4), and a stored test-row leaf map is kept as well
