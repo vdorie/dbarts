@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "compiler.hpp"
 #include "data.hpp"
 
 /// \file
@@ -24,25 +25,12 @@
 /// value. Neither runs a loop: forEachBatch() is the only loop and the only
 /// unroll. sumRows() is the same loop over the rows of one leaf. RowWeights
 /// says whether rows are weighted, for both.
+///
+/// The passes are some tens of small calls deep and run once a row: one call
+/// left standing puts the batch on the stack and up to doubles the pass's time,
+/// so each is inlined whatever its size.
 
 namespace bartcore {
-
-/// Prefetch hint, guarded the way misc/intrinsic.h guards its builtins: gcc
-/// and clang take the builtin, anything else gets nothing. Expanding to
-/// nothing is correct, not a fallback - a hint moves no value, so its absence
-/// costs locality and changes no result.
-///
-/// BARTCORE_ALWAYS_INLINE, before a function or after a lambda's parameters,
-/// inlines it whatever the compiler's size estimate says. The passes are some
-/// tens of small calls deep and run once a row: one call left standing puts
-/// the batch on the stack and up to doubles the pass's time.
-#if defined(__GNUC__) || defined(__clang__)
-#  define BARTCORE_PREFETCH(_P_) __builtin_prefetch(_P_)
-#  define BARTCORE_ALWAYS_INLINE __attribute__((always_inline))
-#else
-#  define BARTCORE_PREFETCH(_P_) ((void) 0)
-#  define BARTCORE_ALWAYS_INLINE
-#endif
 
 /// Covers rows [0, n) in order, n % Width of them one at a time and the rest
 /// Width at a time. body is called with a batch's first row and the

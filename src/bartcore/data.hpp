@@ -14,6 +14,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "compiler.hpp"
+
 namespace bartcore {
 
 using std::size_t;
@@ -593,7 +595,10 @@ struct SparseColumnData {
   std::vector<xint_t> nzCodes;           // ascending-row order
   xint_t zeroCode = 0;
 
-  xint_t at(size_t i) const {
+  /// The code of row \p i. Many loops read it once a row, and gcc left to its
+  /// size estimate has some of them call it: a split of the rows then takes a
+  /// third longer.
+  BARTCORE_ALWAYS_INLINE xint_t at(size_t i) const {
     std::uint64_t word = bits[i >> 6];
     std::uint64_t bit = std::uint64_t{1} << (i & 63u);
     if ((word & bit) == 0) return zeroCode;

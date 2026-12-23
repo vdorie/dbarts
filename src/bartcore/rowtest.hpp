@@ -8,8 +8,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "compiler.hpp"
 #include "data.hpp"
-#include "rowpass.hpp"
 
 /// \file
 /// Which side of a split a row goes to, and the loop that moves the rows there.
@@ -37,8 +37,7 @@ struct DenseCodes {
 /// The codes of a rank-stored sparse column. Valid while the column is.
 ///
 /// Nearly every row holds the column's one common code, so the side a row goes
-/// to is seldom mispredicted. A block would save little and keep its notes
-/// across a bit count, a library call where the target has no instruction.
+/// to is seldom mispredicted and a block's notes cost more than they save.
 struct RankedCodes {
   static constexpr bool readInBlocks = false;
 
