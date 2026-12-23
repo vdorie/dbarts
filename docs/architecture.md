@@ -108,15 +108,16 @@ cannot move into a consumer's.
 
 Below the bridge, the math and the printing are chosen when the code is
 compiled. The engine and the support library call six math names ([`ext_pnorm`, `ext_qnorm`, `ext_dnorm`, `ext_qt`, `ext_qchisq`, `ext_lchoose`](../src/include/external/nmath.h)),
-which in the R package are R's own routines, so every draw is what R
-computes, but for pnorm, and print through [`ext_printf`](../src/include/external/io.h),
+which, pnorm aside, are R's own routines in the R package, so every draw is
+what R computes, and print through [`ext_printf`](../src/include/external/io.h),
 R's console there. A build that defines `DBARTS_HOST_STANDALONE` gets a copy
 of R's routines (standalone/nmath, outside the package tarball, renamed so it
 never clashes with R's) and standard output instead; tests/cpp's
 standalone-math target is that build's recipe, and its nmath suite holds the
 copy to R's values. pnorm is the package's own in either build
 ([`dbarts_pnorm5`](../src/external/pnorm.c)): R's, with its scalings by powers
-of two written as products, which gives R's values in less time. The log-gamma is the C library's in either build, taken
+of two written as products, which gives R's values in less time. The
+log-gamma is the C library's in either build, taken
 through [`misc_logGamma`](../src/misc/logGamma.c), its reentrant form, since
 `lgamma` itself writes a process-wide global that chains on worker threads
 would race on, and the Student-t log-likelihood is the engine's own density
