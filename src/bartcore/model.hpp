@@ -5540,6 +5540,104 @@ inline bool allPositiveAndFinite(const double* values, std::size_t n) {
 /// (NBResponse).
 enum class ResponseFamily { gaussian, probit, logistic, aft, ordinal, nbinom };
 
+/// The kinds of response a sampler can hold, one per class derived from
+/// ResponseModel. A ResponseFamily is what a factory is asked for and the kind
+/// is what it builds (responseKindFor). A new kind goes ahead of multinomial,
+/// the last, which numResponseKinds counts by.
+enum class ResponseKind : std::uint8_t {
+  gaussian, studentT, probit, logistic, aft, ordinal, nbinom, multinomial
+};
+inline constexpr std::size_t numResponseKinds =
+  static_cast<std::size_t>(ResponseKind::multinomial) + 1;
+
+/// The transform a chain's numbers are stored in (ResponseModel::getScale):
+/// none; the range of the response less its offset; or a count response's
+/// log-mean shift.
+enum class ResponseUnits : std::uint8_t { none, range, countShift };
+
+/// The scale an amplitude coupling states its forests' sizes against: read
+/// from the response, the sd of a link's error distribution, or not stated,
+/// for a kind the coupling does not take.
+enum class LatentScale : std::uint8_t {
+  notStated, fromResponse, standardNormal, logisticDistribution
+};
+
+/// What ResponseModel::latents() holds, a draw per row: a truncated normal
+/// response, or a precision, Polya-Gamma or Gamma. A multinomial response
+/// holds none, its coupling owning the Polya-Gamma draws.
+enum class Augmentation : std::uint8_t {
+  none, truncatedNormal, polyaGamma, gammaMixture
+};
+
+/// What a row's weight means: nothing, the kind taking none; a precision or a
+/// frequency, as WeightsReading has it; 0/1 membership; or a count of
+/// identical rows.
+enum class WeightsMeaning : std::uint8_t {
+  none, precisionOrFrequency, membership, counts
+};
+
+/// The values a row's response can take. A categoryIndex counts from 1 and
+/// categoryCounts are a row of the multinomial count matrix.
+enum class ResponseSupport : std::uint8_t {
+  real, binary, categoryIndex, count, categoryCounts
+};
+
+/// The fixed facts of one kind of response, the same for every sampler of the
+/// kind. Each response class states its row once, as its member \c facts, and
+/// responseFacts reads it by kind. A flag a row leaves out is false.
+struct ResponseFacts {
+  ResponseKind kind;
+  /// A residual scale of its own, drawn or held; otherwise sigma is 1.
+  bool hasResidualScale = false;
+  /// workingWeights() carries no latent precision, so that a variance forest
+  /// can use it.
+  bool precisionChannelFree = false;
+  /// A per-row event status (setSurvivalStatus).
+  bool carriesCensoring = false;
+  /// Binomial trials may be given beside the response (setBinomialCounts).
+  bool takesTrials = false;
+  /// The parameters beside the fit: Student-t's df, the negative binomial's
+  /// shape and the ordinal cutpoints.
+  bool carriesResidualDf = false;
+  bool carriesShape = false;
+  bool carriesOrdinalThresholds = false;
+  /// Forests can be combined through amplitudes under it.
+  bool admittedByAmplitudeCoupling = false;
+  /// The running residual can be stored in single precision.
+  bool admitsSinglePrecision = false;
+  /// The rescaling step that moves the latents (scaleLatents).
+  bool rescalesLatents = false;
+  /// The rescaling move with the latents integrated out
+  /// (logLikelihoodAtScaledFits).
+  bool scoresScaledFits = false;
+  /// Its rows read the forest and the offset only through their sum, with no
+  /// latent rebuilt from them at an offset write
+  /// (ChainView::drawSharedLevelShift).
+  bool takesSharedLevelShift = false;
+  ResponseUnits units;
+  LatentScale latentScale;
+  Augmentation latent;
+  WeightsMeaning weights;
+  ResponseSupport support;
+};
+
+/// The kind a factory builds for \p family: a finite \p residualDf selects
+/// Student-t errors under gaussian and is ignored under every other family.
+/// Never multinomial, which has a factory of its own.
+inline ResponseKind responseKindFor(ResponseFamily family, double residualDf) {
+  switch (family) {
+  case ResponseFamily::gaussian:
+    return std::isfinite(residualDf) ? ResponseKind::studentT
+                                     : ResponseKind::gaussian;
+  case ResponseFamily::probit: return ResponseKind::probit;
+  case ResponseFamily::logistic: return ResponseKind::logistic;
+  case ResponseFamily::aft: return ResponseKind::aft;
+  case ResponseFamily::ordinal: return ResponseKind::ordinal;
+  case ResponseFamily::nbinom: return ResponseKind::nbinom;
+  }
+  return ResponseKind::gaussian;  // no enumerator arrives here
+}
+
 /// How a family with a residual scale reads a row's weight w: a precision, the
 /// row one observation of noise variance sigma^2 / w, or a frequency, the row
 /// w identical observations. The two differ only in how many observations the
@@ -6002,6 +6100,19 @@ private:
 
 class GaussianResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::gaussian,
+    .hasResidualScale = true,
+    .precisionChannelFree = true,
+    .admittedByAmplitudeCoupling = true,
+    .admitsSinglePrecision = true,
+    .takesSharedLevelShift = true,
+    .units = ResponseUnits::range,
+    .latentScale = LatentScale::fromResponse,
+    .latent = Augmentation::none,
+    .weights = WeightsMeaning::precisionOrFrequency,
+    .support = ResponseSupport::real};
+
   /// sigmaRawScale is qchisq(1 - quantile, df) / df; offset may be null.
   /// Under \p reading frequency the weights are also the rows' counts, until
   /// an owner names others (setCounts). \p active is the 0/1 mask in force
@@ -6572,6 +6683,17 @@ private:
 /// weighted-likelihood model; that scaling was dropped.
 class ProbitResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::probit,
+    .admittedByAmplitudeCoupling = true,
+    .rescalesLatents = true,
+    .takesSharedLevelShift = true,
+    .units = ResponseUnits::none,
+    .latentScale = LatentScale::standardNormal,
+    .latent = Augmentation::truncatedNormal,
+    .weights = WeightsMeaning::membership,
+    .support = ResponseSupport::binary};
+
   ProbitResponse(const double* y, const double* offset,
                  std::size_t numObservations,
                  const double* weights = nullptr)
@@ -6737,6 +6859,15 @@ private:
 /// for probit.
 class OrdinalResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::ordinal,
+    .carriesOrdinalThresholds = true,
+    .units = ResponseUnits::none,
+    .latentScale = LatentScale::notStated,
+    .latent = Augmentation::truncatedNormal,
+    .weights = WeightsMeaning::membership,
+    .support = ResponseSupport::categoryIndex};
+
   OrdinalResponse(const double* y, const double* offset,
                   std::size_t numObservations, std::size_t numCategories,
                   const double* weights = nullptr)
@@ -7061,6 +7192,18 @@ private:
 /// one, operand for operand.
 class LogisticResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::logistic,
+    .takesTrials = true,
+    .admittedByAmplitudeCoupling = true,
+    .scoresScaledFits = true,
+    .takesSharedLevelShift = true,
+    .units = ResponseUnits::none,
+    .latentScale = LatentScale::logisticDistribution,
+    .latent = Augmentation::polyaGamma,
+    .weights = WeightsMeaning::counts,
+    .support = ResponseSupport::binary};
+
   /// weights are frequency weights, finite and non-negative (a 0 the row out
   /// of the likelihood as the mask leaves it), or null for unit weights; the
   /// host validates them. A row's Polya-Gamma latent is PG(w, psi), drawn by
@@ -7419,6 +7562,14 @@ private:
 /// probabilities the combiner writes through unchanged.
 class MultinomialResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::multinomial,
+    .units = ResponseUnits::none,
+    .latentScale = LatentScale::notStated,
+    .latent = Augmentation::none,
+    .weights = WeightsMeaning::counts,
+    .support = ResponseSupport::categoryCounts};
+
   explicit MultinomialResponse(std::size_t numObservations)
     : numObservations_(numObservations) {
     working_.assign(numObservations, 0.0);
@@ -7504,6 +7655,17 @@ private:
 /// chains whose drawn times differ share one transform.
 class AFTResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::aft,
+    .hasResidualScale = true,
+    .precisionChannelFree = true,
+    .carriesCensoring = true,
+    .units = ResponseUnits::range,
+    .latentScale = LatentScale::fromResponse,
+    .latent = Augmentation::truncatedNormal,
+    .weights = WeightsMeaning::none,
+    .support = ResponseSupport::real};
+
   /// logTime holds log of the observed time (event or censoring time);
   /// status[i] != 0 marks an uncensored event, 0 a right-censored observation
   /// whose logTime is its truncation lower bound. offset may be null, and so
@@ -7914,6 +8076,17 @@ private:
 /// (ResidualDfPrior::drawIndexForCounts).
 class TResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::studentT,
+    .hasResidualScale = true,
+    .carriesResidualDf = true,
+    .admitsSinglePrecision = true,
+    .units = ResponseUnits::range,
+    .latentScale = LatentScale::fromResponse,
+    .latent = Augmentation::gammaMixture,
+    .weights = WeightsMeaning::precisionOrFrequency,
+    .support = ResponseSupport::real};
+
   /// residualDf > 0 fixes nu there; a non-positive or non-finite residualDf
   /// estimates nu on the grid, cold-started at its median. offset and weights
   /// may be null, and so may \p active, the 0/1 mask in force from the start
@@ -8415,6 +8588,15 @@ private:
 /// same.
 class NBResponse final : public ResponseModel {
 public:
+  static constexpr ResponseFacts facts{
+    .kind = ResponseKind::nbinom,
+    .carriesShape = true,
+    .units = ResponseUnits::countShift,
+    .latentScale = LatentScale::notStated,
+    .latent = Augmentation::polyaGamma,
+    .weights = WeightsMeaning::counts,
+    .support = ResponseSupport::count};
+
   /// shape > 0 fixes r there (an integer; the host validates integrality);
   /// a non-positive shape estimates r on the grid, cold-started at its
   /// median. offset may be null, and weights, whole counts the host
@@ -8857,6 +9039,71 @@ private:
   std::vector<double> working_;
   NBShapePrior rPrior_;
 };
+
+/// Every kind's row, in ResponseKind's order.
+inline constexpr std::array<ResponseFacts, numResponseKinds>
+  responseFactsTable{
+    GaussianResponse::facts, TResponse::facts, ProbitResponse::facts,
+    LogisticResponse::facts, AFTResponse::facts, OrdinalResponse::facts,
+    NBResponse::facts, MultinomialResponse::facts};
+
+/// The fixed facts of \p kind, for the life of the program.
+constexpr const ResponseFacts& responseFacts(ResponseKind kind) {
+  return responseFactsTable[static_cast<std::size_t>(kind)];
+}
+
+namespace detail {
+
+/// Whether \p holds is true of every row.
+template <typename Predicate>
+constexpr bool everyResponseRow(Predicate holds) {
+  for (const ResponseFacts& row : responseFactsTable)
+    if (!holds(row)) return false;
+  return true;
+}
+
+static_assert(
+  [] {
+    for (std::size_t i = 0; i < numResponseKinds; ++i)
+      if (static_cast<std::size_t>(responseFactsTable[i].kind) != i)
+        return false;
+    return true;
+  }(),
+  "each kind's row sits at the kind's own value");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.rescalesLatents ||
+                       row.latent == Augmentation::truncatedNormal;
+              }),
+              "the rescaling step moves truncated normal latents");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.scoresScaledFits ||
+                       row.latent == Augmentation::polyaGamma;
+              }),
+              "the collapsed rescaling move integrates out Polya-Gamma "
+              "latents");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.carriesResidualDf ||
+                       row.latent == Augmentation::gammaMixture;
+              }),
+              "a residual df is that of a Gamma mixture");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.precisionChannelFree ||
+                       row.latent == Augmentation::none ||
+                       row.latent == Augmentation::truncatedNormal;
+              }),
+              "latent precisions take the channel a variance forest needs");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.hasResidualScale ||
+                       row.units == ResponseUnits::range;
+              }),
+              "a residual scale is stated in the response's range");
+static_assert(everyResponseRow([](const ResponseFacts& row) {
+                return !row.admittedByAmplitudeCoupling ||
+                       row.latentScale != LatentScale::notStated;
+              }),
+              "the amplitude coupling needs a scale to state sizes against");
+
+}  // namespace detail
 
 }  // namespace bartcore
 
