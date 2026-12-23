@@ -1143,8 +1143,8 @@ for (name in simulated) {
 problems$madeToo$settings <- 1L
 r <- rbind(wave("made", 100L, 0.16), wave("madeToo", 100L, 0.15))
 r <- rbind(r, wave("madeLast", 100L, 0.9))
-rule <- function(hours, r. = r, arms = c("tiny", "tinySame")) {
-  extensionOf(r., arms, simulated, 0.03, hours)
+rule <- function(hours, rows = r, arms = c("tiny", "tinySame")) {
+  extensionOf(rows, arms, simulated, 0.03, hours)
 }
 near(ceiling((1.96 * 0.16 / 0.03)^2), 110)
 holds(rule(1000) == "made:110,madeLast:200")
