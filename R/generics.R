@@ -1492,6 +1492,12 @@ predict.bart <- function(
     }
   }
 
+  # an interval is taken over a row's draws, and without the tree store a row
+  # has only the current trees' one evaluation
+  if (!trainingRows && !is.null(ci.level) && !object$fit$control@keepTrees) {
+    refuseWithoutTrees("'ci.level'", bartKeepTreesArgument(object))
+  }
+
   # both amplitude arms read the SAVED trees draw by draw, pairing each draw's
   # forests with that draw's own amplitudes; without the tree store only the
   # current trees replay, one set standing for every draw, and the pairing the
@@ -5309,7 +5315,7 @@ predict.bartHurdle <- function(
     ))
   }
   refusePredictWeightsForm(weights)
-  if (is.null(object$zero[["fit"]])) {
+  if (is.null(object$zero[["fit"]]) || !object$zero$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
   # after the zero fit check, whose absence the default here would

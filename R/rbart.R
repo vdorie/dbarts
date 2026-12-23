@@ -1339,6 +1339,10 @@ predict.rbart <- function(
   if (missing(offset)) {
     offset <- NULL
   }
+  # the group effects are stored draws; every other type replays the trees
+  if (type != "ranef" && !object$fit[[1L]]$control@keepTrees) {
+    refuseWithoutTrees("predict")
+  }
   # a formula's offset() terms are evaluated on newdata, as predict.lm does
   if (type != "ranef") {
     offset <- predictTermOffset(object$fit[[1L]]$data, newdata, offset)
