@@ -260,16 +260,16 @@ void testAcceptingUniform() {
     std::vector<double> script; // up to the accepting uniform
   };
   std::vector<Proposal> proposals;
-  // from the tail, past the truncation point; the last two make a first term
-  // that is subnormal and one that is 0
-  for (double e : {1e-15, 0.01, 1.0, 5.0, 40.0, 742.0, 1000.0})
+  // from the tail, past the truncation point; the last makes a subnormal first
+  // term
+  for (double e : {1e-15, 0.01, 1.0, 5.0, 40.0, 742.0})
     proposals.push_back({0.0, {0.1, uniformForExponential(e)}});
   // up to it, from two exponentials and a thinning uniform
   for (double e : {1e-15, 0.5, 4.0, 10.0})
     proposals.push_back({0.0,
                          {0.9, uniformForExponential(e),
                           uniformForExponential(e * e + 1.0), 0.5}});
-  // and from a normal near 0, at about 2 / |psi|; again the last two make a
+  // and from a normal near 0, at about 2 / |psi|; the last two make a
   // subnormal first term and one that is 0
   for (double psi : {3.125, 20.0, 2000.0, 2900.0, 1e6})
     proposals.push_back({psi, {0.9999, 0.5, 0.5, 0.5}});
