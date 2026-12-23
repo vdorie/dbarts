@@ -626,7 +626,7 @@ double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi) {
   // the proposal's loop would never end
   if (!isfinite(psi)) return NAN;
   // from |psi| = 2^512, about 1.34e154, the proposal's reflection underflows,
-  // so the draws go wrong, and from about 1e206 the series' first term is NaN,
+  // so the draws go wrong, and from about 4e205 the series' second term is NaN,
   // on which the squeeze never ends; past 1e154 PG(1, psi)'s relative sd,
   // sqrt(2 / |psi|), is below 1e-76, so its mean, 0.5 / |psi|, is the draw in
   // double precision
