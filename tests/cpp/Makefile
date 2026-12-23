@@ -294,12 +294,15 @@ $(SA_BUILD)/standalone_math: $(SA_BUILD)/standalone_math.o $(SA_EXTERNAL_LIB) $(
 	@# after a build is not rebuilt
 	@sleep 1
 
-# Fails unless the one pnorm $(1) defines or imports, by any name ending in
-# pnorm5, is the package's own. A compiler's suffix on a split function (.cold)
-# is dropped.
+# Fails unless the one pnorm $(1) defines or imports, by the name pnorm5 under
+# any prefix, is the package's own. An imported pnorm_both is R's, the routine
+# its pnorm5 calls; the package's own is private to its file. A compiler's
+# suffix on a split function (.cold) is dropped.
 define one-pnorm
 @names=$$(nm $(1) | awk '{ sub(/^_/, "", $$NF); sub(/[.].*$$/, "", $$NF); \
-  if ($$NF ~ /pnorm5$$/) print ($$(NF - 1) == "U" ? "undefined " : "") $$NF }' | sort -u); \
+  imported = $$(NF - 1) == "U"; \
+  if ($$NF ~ /(^|_)pnorm5$$/ || (imported && $$NF ~ /(^|_)pnorm_both$$/)) \
+    print (imported ? "undefined " : "") $$NF }' | sort -u); \
 if [ "$$names" != dbarts_pnorm5 ]; then \
   echo "error: $(1)'s pnorm is not dbarts_pnorm5 alone:" $$names >&2; exit 1; \
 fi

@@ -20,11 +20,11 @@ x <- c(
 
 for (lower.tail in c(TRUE, FALSE)) {
   for (log.p in c(TRUE, FALSE)) {
-    # before 4.5.0 R gives 0 where the probability is below about 5e-308
+    # before 4.5.0 R gives 0 where the probability is below about 2.2e-308
     known <- if (log.p || getRversion() >= "4.5.0") {
       rep_len(TRUE, length(x))
     } else {
-      !(abs(x) > 37.5 & abs(x) < 38.5)
+      is.nan(x) | abs(x) <= 37.5 | abs(x) >= 38.5
     }
     ours <- .Call(dbarts:::C_dbarts_normalCdf, x[known], lower.tail, log.p)
     r <- pnorm(x[known], lower.tail = lower.tail, log.p = log.p)

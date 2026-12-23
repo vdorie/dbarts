@@ -4,11 +4,13 @@
 // their flag combinations.
 //
 // This binary links both: the package's pnorm and the copy's symbols carry
-// dbarts_ and dbarts_nmath_ prefixes, so neither shadows R's. On the reference host (arm64 macOS, R 4.6.x, the
-// copy compiled with R's own C flags) every value must be bitwise equal, which
-// is what makes a build's draws R's draws; elsewhere the gate is a
-// relative difference of 1e-13. Moving R's minor version moves the pin: the
-// copy is re-taken from that R and this grid rerun.
+// dbarts_ and dbarts_nmath_ prefixes, so neither shadows R's. On the reference
+// host (arm64 macOS, R 4.6.x, both compiled by clang with R's own C flags)
+// every value must be bitwise equal, which is what makes a build's draws R's
+// draws; elsewhere the gate is a relative difference of 1e-13, since another
+// compiler may fuse products and sums in the changed lines of pnorm.c another
+// way than in R's. Moving R's minor version moves the pin: the copy is re-taken
+// from that R and this grid rerun.
 //
 // The grid's inputs come from the suite's own generator, so it neither shifts
 // nor is shifted by any other suite's draws.
@@ -199,8 +201,15 @@ std::vector<Point> buildGrid() {
       grid.push_back({QCHISQ, p, 4.0, 0.0, lt, 0});
     }
   }
+  // and pnorm's checks on x, mu and sd before it evaluates: NaN in each, x and
+  // mu one infinity, sd 0 on either side of mu and at it, (x - mu) / sd past
+  // the largest double and, x and sd both infinite, not a number
+  const double pnormChecks[][3] = {
+    {1.0, nan, 1.0}, {1.0, 0.0, nan}, {inf, inf, 1.0}, {-inf, -inf, 1.0},
+    {-1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 1e-310},
+    {-1.0, 0.0, 1e-310}, {inf, 0.0, inf}, {-inf, 0.0, inf}};
+  for (const auto& p : pnormChecks) addTails(grid, PNORM, p[0], p[1], p[2], false);
   for (int lt = 0; lt <= 1; ++lt) {
-    grid.push_back({PNORM, 1.0, 0.0, 0.0, lt, 0});
     grid.push_back({PNORM, 1.0, 0.0, -1.0, lt, 0});
     grid.push_back({QNORM, 0.3, 0.0, 0.0, lt, 0});
     grid.push_back({QNORM, 0.3, 0.0, -1.0, lt, 0});
