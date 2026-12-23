@@ -2765,60 +2765,23 @@ public:
   }
 
   /// totalFits of every forest re-summed from its trees' cached fits, in
-  /// tree order - a constant leaf's through its obs-to-leaf map, a vector or
-  /// function leaf's from its dense slab - which leaves the state a sweep
-  /// stopped part way consistent. The running residual needs nothing, since
-  /// each sweep's first roll rewrites it whole from totalFits, and the test
-  /// totals are rebuilt by every recorded sweep before they are read.
+  /// tree order, which leaves the state a sweep stopped part way consistent.
+  /// The running residual needs nothing, since each sweep's first roll rewrites
+  /// it whole from totalFits, and the test totals are rebuilt by every recorded
+  /// sweep before they are read.
   void rebuildTotalFitsFromTrees() noexcept {
-    for (Forest<L, ResidT>& forest : forests_) {
-      if constexpr (leafIsConstant) {
-        rebuildForestTotalFits(forest);
-      } else {
-        forest.totalFitsScale = 1.0;
-        const size_t n = data_.numObservations;
-        double* __restrict total = forest.totalFits.data();
-        std::fill(total, total + n, 0.0);
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          const double* __restrict fits = forest.treeFits.data() + t * n;
-          for (size_t i = 0; i < n; ++i) total[i] += fits[i];
-        }
-      }
-    }
+    for (Forest<L, ResidT>& forest : forests_) rebuildForestTotalFits(forest);
   }
 
-  /// One constant-leaf forest's totalFits re-summed in tree order,
-  /// ((0 + mu_0) + mu_1) + ..., per row, which clears any factor a
-  /// multiplicative transform applied in place. Four trees are added per pass
-  /// over the rows, which keeps that order exactly and reads and writes the
-  /// total a quarter as often.
+  /// One forest's totalFits re-summed from its trees' fits, which clears any
+  /// factor a multiplicative transform applied in place.
   void rebuildForestTotalFits(Forest<L, ResidT>& forest) {
-    if constexpr (leafIsConstant) {
-      forest.totalFitsScale = 1.0;
-      const size_t n = data_.numObservations;
-      double* __restrict total = forest.totalFits.data();
-      std::fill(total, total + n, 0.0);
-      const std::uint32_t* leafOf = forest.leafOf.data();
-      size_t t = 0;
-      for ( ; t + 4 <= forest.numTrees; t += 4) {
-        const double* __restrict mu0 = forest.muByTree[t].data();
-        const double* __restrict mu1 = forest.muByTree[t + 1].data();
-        const double* __restrict mu2 = forest.muByTree[t + 2].data();
-        const double* __restrict mu3 = forest.muByTree[t + 3].data();
-        const std::uint32_t* __restrict leaf0 = leafOf + t * n;
-        const std::uint32_t* __restrict leaf1 = leaf0 + n;
-        const std::uint32_t* __restrict leaf2 = leaf1 + n;
-        const std::uint32_t* __restrict leaf3 = leaf2 + n;
-        for (size_t i = 0; i < n; ++i)
-          total[i] = (((total[i] + mu0[leaf0[i]]) + mu1[leaf1[i]]) +
-                      mu2[leaf2[i]]) + mu3[leaf3[i]];
-      }
-      for ( ; t < forest.numTrees; ++t) {
-        const double* __restrict mu = forest.muByTree[t].data();
-        const std::uint32_t* __restrict leaf = leafOf + t * n;
-        for (size_t i = 0; i < n; ++i) total[i] += mu[leaf[i]];
-      }
-    }
+    forest.totalFitsScale = 1.0;
+    std::fill(forest.totalFits.begin(), forest.totalFits.end(), 0.0);
+    foldFits<std::plus<>>(
+      forest.numTrees, data_.numObservations,
+      [&](size_t t) { return treeFitByRow(forest, t); },
+      forest.totalFits.data());
   }
 
   bool runSweeps(size_t numBurnIn, size_t numSamples, Results& results,
@@ -4311,14 +4274,12 @@ public:
 
           setTreeFitsFromParameters(forest, t, forest.paramByNode);
           if (forest.leafOfStale[t] != 0) rebuildLeafOf(forest, t);
-          addTreeFitsToTotal(forest, t);
         } else if constexpr (L::hasFunctionParams) {
           // prior fits land directly in the tree's fit slab
           double* treeFits = forest.treeFits.data() + t * n;
           forest.leaf.beginTreeDraw(tree);
           for (int32_t i : tree.bottomScratch)
             forest.leaf.drawFromPriorForNode(rng_, tree, forest.k, i, treeFits);
-          misc_addVectorsInPlace(treeFits, n, forest.totalFits.data());
         } else {
           size_t numParams = forest.leaf.numParams();
           std::vector<double>& treeParams(forest.paramsByTree[t]);
@@ -4329,9 +4290,8 @@ public:
                                         static_cast<size_t>(i) * numParams);
 
           setTreeFitsFromParameterBlocks(forest, t, treeParams);
-          misc_addVectorsInPlace(forest.treeFits.data() + t * n, n,
-                                 forest.totalFits.data());
         }
+        addTreeFitsToTotal(forest, t);
       }
     }
   }
@@ -7191,19 +7151,9 @@ private:
   /// consistency read of the cached fits for tests.
   void forestTreeFits(std::size_t f, double* out) const {
     const Forest<L, ResidT>& forest = forests_[f];
-    size_t n = data_.numObservations;
-    if constexpr (leafIsConstant) {
-      // materialize the compact fits by gather (identical bytes to the slab)
-      for (size_t t = 0; t < forest.numTrees; ++t) {
-        const double* mu = forest.muByTree[t].data();
-        const std::uint32_t* leaf = forest.leafOf.data() + t * n;
-        double* o = out + t * n;
-        for (size_t i = 0; i < n; ++i) o[i] = mu[leaf[i]];
-      }
-    } else {
-      std::memcpy(out, forest.treeFits.data(),
-                  n * forest.numTrees * sizeof(double));
-    }
+    const size_t n = data_.numObservations;
+    for (size_t t = 0; t < forest.numTrees; ++t)
+      forEachRow<double>(n, treeFitByRow(forest, t), StoreRow{out + t * n});
   }
 
   /// Test hook: split forest 0's tree 0 at (variableIndex, splitIndex) and
@@ -8680,32 +8630,16 @@ private:
   }
 #endif
 
-  /// totalFits += tree t's fits (constant: gathered through mu[leafOf]).
+  /// totalFits += tree t's fits.
   void addTreeFitsToTotal(Forest<L, ResidT>& forest, size_t t) {
-    size_t n = data_.numObservations;
-    if constexpr (leafIsConstant) {
-      const double* mu = forest.muByTree[t].data();
-      const std::uint32_t* leaf = forest.leafOf.data() + t * n;
-      double* total = forest.totalFits.data();
-      for (size_t i = 0; i < n; ++i) total[i] += mu[leaf[i]];
-    } else {
-      misc_addVectorsInPlace(forest.treeFits.data() + t * n, n,
-                             forest.totalFits.data());
-    }
+    forEachRow<double>(data_.numObservations, treeFitByRow(forest, t),
+                       AddRow{forest.totalFits.data()});
   }
 
   /// totalFits -= tree t's current fits, the inverse of addTreeFitsToTotal.
   void subtractTreeFitsFromTotal(Forest<L, ResidT>& forest, size_t t) {
-    size_t n = data_.numObservations;
-    if constexpr (leafIsConstant) {
-      const double* mu = forest.muByTree[t].data();
-      const std::uint32_t* leaf = forest.leafOf.data() + t * n;
-      double* total = forest.totalFits.data();
-      for (size_t i = 0; i < n; ++i) total[i] -= mu[leaf[i]];
-    } else {
-      misc_subtractVectorsInPlace(forest.treeFits.data() + t * n, n,
-                                  forest.totalFits.data());
-    }
+    forEachRow<double>(data_.numObservations, treeFitByRow(forest, t),
+                       SubtractRow{forest.totalFits.data()});
   }
 
   /// Leaf parameters recovered for tree t, indexed by arena node id. The

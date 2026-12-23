@@ -518,6 +518,28 @@ struct TestPeer {
   static void rebuildTotalFits(Chain<L, R>& chain) {
     chain.rebuildTotalFitsFromTrees();
   }
+  /// Forest f's totalFits with tree t's fits added to them, or taken from them.
+  template <IntegrableLeafModel L, typename R>
+  static void addTreeFits(Chain<L, R>& chain, std::size_t f, std::size_t t) {
+    chain.addTreeFitsToTotal(chain.forests_[f], t);
+  }
+  template <IntegrableLeafModel L, typename R>
+  static void subtractTreeFits(Chain<L, R>& chain, std::size_t f,
+                               std::size_t t) {
+    chain.subtractTreeFitsFromTotal(chain.forests_[f], t);
+  }
+  /// Tree t of forest f's fit at training row i, read where its leaf model
+  /// keeps it: its leaf's value, or its place in the dense slab.
+  template <IntegrableLeafModel L, typename R>
+  static double heldTreeFit(const Chain<L, R>& chain, std::size_t f,
+                            std::size_t t, std::size_t i) {
+    const auto& forest = chain.forests_[f];
+    const std::size_t at = t * chain.data_.numObservations + i;
+    if constexpr (Chain<L, R>::leafIsConstant)
+      return forest.muByTree[t][forest.leafOf[at]];
+    else
+      return forest.treeFits[at];
+  }
   /// Forest 0's accumulated in-place factor on totalFits, writable, so a test
   /// can put it at or past the bound that forces a re-derivation.
   template <IntegrableLeafModel L, typename R>

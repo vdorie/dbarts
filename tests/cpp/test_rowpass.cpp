@@ -6,6 +6,7 @@
 #include "common.hpp"
 
 #include <array>
+#include <functional>
 #include <tuple>
 #include <type_traits>
 
@@ -102,6 +103,55 @@ void testValues(std::size_t n, const char* type) {
           GatheredFit{rows.previousMu.data(), rows.previousLeafOf.data(),
                       numNodes});
   overFit("dense", DenseFit{fits.data()}, DenseFit{previousFits.data()});
+}
+
+/// The fits of 0 to 9 trees summed in tree order, and one tree's added to and
+/// taken from a total, over a fit of either kind.
+void testFolds(std::size_t n) {
+  char what[160];
+  constexpr std::size_t maxTrees = 9;
+  std::vector<double> held(n), mu(maxTrees * numNodes), fits(maxTrees * n);
+  std::vector<std::uint32_t> leafOf(maxTrees * n);
+  for (double& v : held) v = runif01() - 0.5;
+  for (double& v : mu) v = std::exp(8.0 * (runif01() - 0.5)) - 1.0;
+  for (std::size_t t = 0; t < maxTrees; ++t)
+    for (std::size_t i = 0; i < n; ++i) {
+      leafOf[t * n + i] = static_cast<std::uint32_t>(numNodes * runif01());
+      fits[t * n + i] = mu[t * numNodes + leafOf[t * n + i]];
+    }
+  auto overFit = [&](const char* kind, auto fitOf) {
+    for (std::size_t numTrees = 0; numTrees <= maxTrees; ++numTrees) {
+      std::vector<double> expected(held), out(held), product(held),
+        outProduct(held);
+      for (std::size_t t = 0; t < numTrees; ++t)
+        for (std::size_t i = 0; i < n; ++i) {
+          expected[i] += fits[t * n + i];
+          product[i] *= fits[t * n + i];
+        }
+      foldFits<std::plus<>>(numTrees, n, fitOf, out.data());
+      foldFits<std::multiplies<>>(numTrees, n, fitOf, outProduct.data());
+      std::snprintf(what, sizeof what, "%s fit, n = %zu: %zu trees folded in "
+                    "tree order", kind, n, numTrees);
+      check(out == expected && outProduct == product, what);
+    }
+    std::vector<double> sum(held), difference(held), out(held);
+    for (std::size_t i = 0; i < n; ++i) {
+      sum[i] += fits[i];
+      difference[i] -= fits[i];
+    }
+    forEachRow<double>(n, fitOf(0), AddRow{out.data()});
+    std::snprintf(what, sizeof what, "%s fit, n = %zu: added to a total and "
+                  "taken from it", kind, n);
+    const bool adds = out == sum;
+    out = held;
+    forEachRow<double>(n, fitOf(0), SubtractRow{out.data()});
+    check(adds && out == difference, what);
+  };
+  overFit("gathered", [&](std::size_t t) {
+    return GatheredFit{mu.data() + t * numNodes, leafOf.data() + t * n,
+                       numNodes};
+  });
+  overFit("dense", [&](std::size_t t) { return DenseFit{fits.data() + t * n}; });
 }
 
 /// Gives rows runs in one node, of 1 to 12 rows, over nodes 0, 1, 3 and 5:
@@ -449,6 +499,7 @@ void runRowPassTests() {
     testCalls<1, double>(n, "double");
     testCalls<4, float>(n, "float");
     testCalls<5, double>(n, "double");
+    testFolds(n);
   }
   testRootInRowOrder<double>("double");
   testRootInRowOrder<float>("float");
