@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -12,13 +13,15 @@
 #include "data.hpp"
 
 /// \file
-/// Which side of a split a row goes to, and the loop that moves the rows there.
+/// Which side of a split a row goes to, the loop that moves the rows there, and
+/// what is done with the rows a tree has taken to a leaf.
 ///
 /// A row test is a small object called with a row number that says whether its
 /// rule sends the row right. There is one a kind of rule, over either storage
 /// of a column's codes, so a loop over rows takes the test as a template
 /// argument and is written once. Tree::withRowTest() makes the test of a rule;
-/// partitionRows() is the loop that moves rows.
+/// partitionRows() is the loop that moves rows, forEachRowBlock() hands a tree
+/// the rows to route, and Add and Multiply take a leaf's.
 
 namespace bartcore {
 
@@ -48,15 +51,16 @@ struct RankedCodes {
   }
 };
 
-/// Returns use(codes), codes being the object that reads \p variable's
-/// training codes as they are stored. The storage is a type to use, so a loop
-/// inside it looks the storage up once and not once a row.
+/// Returns use(codes), codes being the object that reads \p variable's codes in
+/// \p block, a store's training or test rows, as they are stored. The storage is
+/// a type to use, so a loop inside it looks the storage up once and not once a
+/// row.
 template <typename Use>
-decltype(auto) withColumnCodes(const ColumnStore& data, std::size_t variable,
+decltype(auto) withColumnCodes(const CodeBlock& block, std::size_t variable,
                                Use&& use) {
-  if (data.columnIsSparse(variable))
-    return use(RankedCodes{&data.sparseColumn(variable)});
-  return use(DenseCodes{data.column(variable)});
+  if (block.columnIsSparse(variable))
+    return use(RankedCodes{&block.sparseColumn(variable)});
+  return use(DenseCodes{block.column(variable)});
 }
 
 // ---- the row tests ---------------------------------------------------------
@@ -222,6 +226,53 @@ std::size_t partitionRows(index_t* rows, std::size_t length,
     std::swap(rows[lo++], rows[--hi]);
   }
 }
+
+/// The rows forEachRowBlock() hands over at a time: enough that a block's rows
+/// fill the leaves of a tree, few enough that their numbers and one column's
+/// codes stay in the nearest cache.
+constexpr std::size_t routeBlock = 4096;
+
+/// Calls take(rows, count) for the rows of [begin, end) in order, a block at a
+/// time, rows holding a block's row numbers for take to reorder as it likes.
+template <typename Take>
+void forEachRowBlock(std::size_t begin, std::size_t end, const Take& take) {
+  index_t rows[routeBlock];
+  while (begin < end) {
+    const std::size_t count = std::min(routeBlock, end - begin);
+    std::iota(rows, rows + count, static_cast<index_t>(begin));
+    take(rows, count);
+    begin += count;
+  }
+}
+
+// ---- what is done with a leaf's rows ---------------------------------------
+
+/// Adds a fit into the slot of each of a set of rows, as a replay hands a leaf's
+/// over. The fit is called with a row, so a leaf's one value and a fit that
+/// differs by row take the same loop. Rows are independent: any order and any
+/// split of them give the same sums.
+struct Add {
+  double* out;
+
+  template <typename Fit>
+  void operator()(const Fit& fit, const index_t* rows,
+                  std::size_t count) const {
+    for (std::size_t k = 0; k < count; ++k) out[rows[k]] += fit(rows[k]);
+  }
+};
+
+/// The same, the fit multiplied in: a variance factor.
+struct Multiply {
+  double* out;
+
+  template <typename Fit>
+  void operator()(const Fit& fit, const index_t* rows,
+                  std::size_t count) const {
+    for (std::size_t k = 0; k < count; ++k) out[rows[k]] *= fit(rows[k]);
+  }
+};
+
+// ---- the order a move leaves its rows in -----------------------------------
 
 /// Whether a split on \p variable that a move makes at the root starts from the
 /// rows in ascending order, where every other split starts from the order its

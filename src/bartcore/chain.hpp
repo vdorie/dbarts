@@ -2355,7 +2355,6 @@ public:
   void resizeTestStorage() {
     for (Forest<L, ResidT>& forest : forests_) {
       forest.totalTestFits.assign(data_.numTestObservations, 0.0);
-      forest.currTestFits.resize(data_.numTestObservations);
       if constexpr (L::hasVectorParams || L::hasFunctionParams)
         forest.leaf.rebuildTestCovariates(data_);
     }
@@ -3103,7 +3102,8 @@ public:
 
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
-          sampleParametersAndSetFits(forest, t, treeFits, predictTest);
+          sampleParametersAndSetFits(forest, t, treeFits);
+          if (predictTest) addTreeTestFits(forest, t);
           treeInFlight_ = noTreeInFlight;
 
           // flatten while the freshly drawn parameters are live
@@ -3112,11 +3112,6 @@ public:
               forest, t,
               (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity,
               treeFits);
-
-          if (predictTest)
-            misc_addVectorsInPlace(forest.currTestFits.data(),
-                                   data_.numTestObservations,
-                                   forest.totalTestFits.data());
         }
 
         // rebuild the running total for the latent/sigma updates and recording;
@@ -4179,7 +4174,7 @@ public:
             // all-zero seed satisfies every constraint of the new tree
             if constexpr (TreeDrawLeafModel<L>)
               forest.muByTree[t].assign(forest.trees[t].nodes.size(), 0.0);
-            sampleParametersAndSetFits(forest, t, nullptr, false);
+            sampleParametersAndSetFits(forest, t, nullptr);
             treeInFlight_ = noTreeInFlight;
             treeInFlightRegrown_ = false;
           }
@@ -4346,24 +4341,14 @@ public:
           setTreeFitsFromParameters(forest, t, forest.paramByNode);
           if (forest.leafOfStale[t] != 0) rebuildLeafOf(forest, t);
           addTreeFitsToTotal(forest, t);
-          routeTestRows(data_.numTestObservations, [&](size_t i) {
-            int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-            forest.totalTestFits[i] +=
-              forest.paramByNode[static_cast<size_t>(leafIndex)];
-          });
         } else if constexpr (L::hasFunctionParams) {
           // prior fits land directly in the tree's fit slab; the per-node
-          // prediction cache serves the routed test rows
+          // prediction cache serves the test rows
           double* treeFits = forest.treeFits.data() + t * n;
           forest.leaf.beginTreeDraw(tree);
           for (int32_t i : tree.bottomScratch)
             forest.leaf.drawFromPriorForNode(rng_, tree, forest.k, i, treeFits);
           misc_addVectorsInPlace(treeFits, n, forest.totalFits.data());
-          routeTestRows(data_.numTestObservations, [&](size_t i) {
-            int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-            forest.totalTestFits[i] +=
-              forest.leaf.fitForTestObservationForNode(tree, leafIndex, i);
-          });
         } else {
           size_t numParams = forest.leaf.numParams();
           std::vector<double>& treeParams(forest.paramsByTree[t]);
@@ -4376,13 +4361,8 @@ public:
           setTreeFitsFromParameterBlocks(forest, t, treeParams);
           misc_addVectorsInPlace(forest.treeFits.data() + t * n, n,
                                  forest.totalFits.data());
-          routeTestRows(data_.numTestObservations, [&](size_t i) {
-            int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-            forest.totalTestFits[i] += forest.leaf.fitForTestObservation(
-              treeParams.data() + static_cast<size_t>(leafIndex) * numParams,
-              i);
-          });
         }
+        addTreeTestFits(forest, t);
       }
     }
   }
@@ -7446,7 +7426,7 @@ private:
       std::copy(residual, residual + n, forest.treeY.begin());
 
     std::vector<double> fits(n, 0.0);
-    sampleParametersAndSetFits(forest, 0, fits.data(), false);
+    sampleParametersAndSetFits(forest, 0, fits.data());
     return FunctionLeafDrawStats{forest.kSumSquaredParams, forest.kNumLeaves};
   }
 
@@ -7989,18 +7969,20 @@ private:
     return forestWeightScratch_.data();
   }
 
-  template <typename F> struct TestFitRange { size_t begin, end; F* fn; };
-  template <typename F> static void runTestFitRange(void* data) {
-    TestFitRange<F>* r = static_cast<TestFitRange<F>*>(data);
-    for (size_t i = r->begin; i < r->end; ++i) (*r->fn)(i);
+  template <typename F> struct TestRowRange { size_t begin, end; const F* fn; };
+  template <typename F> static void runTestRowRange(void* data) {
+    const TestRowRange<F>& range = *static_cast<TestRowRange<F>*>(data);
+    (*range.fn)(range.begin, range.end);
   }
 
-  /// Apply fn to each test row. Routing draws no rng and each row writes its
-  /// own output slot, so splitting the range across this chain's share of the
-  /// thread budget yields byte-identical results at any thread count. Serial
-  /// below the cutoff, where dispatch outweighs the routing it saves.
+  /// Calls fn(begin, end) for ranges that cover the test rows once. Each row
+  /// writes its own output slot and nothing here draws, so splitting the rows
+  /// across this chain's share of the thread budget yields byte-identical
+  /// results at any thread count. One range below the cutoff, where dispatch
+  /// outweighs the work it saves.
   template <typename F>
-  void routeTestRows(size_t numTest, F fn) {
+  void splitTestRows(const F& fn) {
+    const size_t numTest = data_.numTestObservations;
     size_t chains = options_.numChains > 0 ? options_.numChains : 1;
     size_t budget = options_.numThreads / chains;
     size_t cutoff = options_.testFitParallelCutoff;
@@ -8018,20 +8000,56 @@ private:
       testFitPartition.numWorkers.store(numThreads,
                                         std::memory_order_relaxed);
       if (numThreads > 1) {
-        std::vector<TestFitRange<F>> ranges(numThreads);
+        std::vector<TestRowRange<F>> ranges(numThreads);
         std::vector<void*> ptrs(numThreads);
         for (size_t w = 0, start = 0; w < numThreads; ++w) {
           size_t count = perThread - (w < offByOne ? 0 : 1);
-          ranges[w] = TestFitRange<F>{start, start + count, &fn};
+          ranges[w] = TestRowRange<F>{start, start + count, &fn};
           ptrs[w] = &ranges[w];
           start += count;
         }
-        misc_mt_runTasks(testFitPool_, &runTestFitRange<F>, ptrs.data(),
+        misc_mt_runTasks(testFitPool_, &runTestRowRange<F>, ptrs.data(),
                          numThreads);
         return;
       }
     }
-    for (size_t i = 0; i < numTest; ++i) fn(i);
+    fn(0, numTest);
+  }
+
+  /// Takes the store's test rows to the leaves of a live tree: calls
+  /// atLeaf(leaf, rows, count) as Tree::routeRows() does, for a block of rows at
+  /// a time and from more than one thread.
+  template <typename AtLeaf>
+  void routeTestRows(const Tree& tree, const AtLeaf& atLeaf) {
+    splitTestRows([&](size_t begin, size_t end) {
+      forEachRowBlock(begin, end, [&](index_t* rows, size_t count) {
+        tree.routeRows(data_, data_.test, rows, count, atLeaf);
+      });
+    });
+  }
+
+  /// Adds tree t's fits at the test rows into its forest's test total, from the
+  /// leaf values it holds. For a function-valued leaf those are what its last
+  /// draw cached, which the next tree's draw overwrites: call this before it.
+  void addTreeTestFits(Forest<L, ResidT>& forest, size_t t) {
+    const Tree& tree(forest.trees[t]);
+    const Add add{forest.totalTestFits.data()};
+    routeTestRows(tree, [&](int32_t leaf, const index_t* rows, size_t count) {
+      if constexpr (L::hasFunctionParams) {
+        add([&](size_t i) {
+          return forest.leaf.fitForTestObservationForNode(tree, leaf, i);
+        }, rows, count);
+      } else if constexpr (L::hasVectorParams) {
+        const double* params = forest.paramsByTree[t].data() +
+          static_cast<size_t>(leaf) * forest.leaf.numParams();
+        add([&](size_t i) {
+          return forest.leaf.fitForTestObservation(params, i);
+        }, rows, count);
+      } else {
+        add(ConstantFit{forest.muByTree[t][static_cast<size_t>(leaf)]}, rows,
+            count);
+      }
+    });
   }
 
   /// Recursive growth from the UNRESTRICTED prior: growth is Bernoulli in the
@@ -8395,16 +8413,15 @@ private:
   /// variance; called only when a recorded sweep needs the test channel.
   void refreshVarianceTestFits() {
     VarianceForest& vf = *varianceForest_;
-    std::size_t nTest = data_.numTestObservations;
-    for (std::size_t i = 0; i < nTest; ++i) vf.combinedVarianceTest[i] = 1.0;
+    double* fits = vf.combinedVarianceTest.data();
+    misc_setVectorToConstant(fits, data_.numTestObservations, 1.0);
     std::vector<double> leafValues;
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       recoverVarianceLeafValues(vf, j, leafValues);
-      const Tree& tree = vf.trees[j];
-      routeTestRows(nTest, [&](std::size_t i) {
-        int32_t leaf = tree.findBottomNodeForRow(data_, i);
-        vf.combinedVarianceTest[i] *=
-          leafValues[static_cast<std::size_t>(leaf)];
+      routeTestRows(vf.trees[j], [&](int32_t leaf, const index_t* rows,
+                                     std::size_t count) {
+        Multiply{fits}(ConstantFit{leafValues[static_cast<std::size_t>(leaf)]},
+                       rows, count);
       });
     }
   }
@@ -9468,8 +9485,8 @@ private:
   /// occupied leaf's square enters the k statistic over its tree's factor
   /// squared (treeScaleFactor), so the statistic stands on the forest's leaf
   /// scale, the one the k draw divides by.
-  void sampleParametersAndSetFits(Forest<L, ResidT>& forest, size_t t, double* fits,
-                                  bool updateTestFits) {
+  void sampleParametersAndSetFits(Forest<L, ResidT>& forest, size_t t,
+                                  double* fits) {
     Tree& tree(forest.trees[t]);
     const bool factored = !forest.blockScaleFactor.empty();
     const double factor = treeScaleFactor(forest, t);
@@ -9480,7 +9497,7 @@ private:
     if constexpr (L::hasFunctionParams) {
       // function-valued draws land one value per member observation directly
       // in `fits` (the fits ARE the parameters); the per-node prediction cache
-      // filled by the draws serves the routed test rows while this tree's
+      // filled by the draws serves the test rows while this tree's
       // partitions are unchanged
       forest.leaf.beginTreeDraw(tree);
       for (int32_t i : bottoms) {
@@ -9495,13 +9512,6 @@ private:
           forest.kNumLeaves += stats.numParams;
         }
       }
-
-      if (updateTestFits && data_.numTestObservations > 0)
-        routeTestRows(data_.numTestObservations, [&](size_t i) {
-          int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-          forest.currTestFits[i] =
-            forest.leaf.fitForTestObservationForNode(tree, leafIndex, i);
-        });
     } else if constexpr (!L::hasVectorParams) {
       // the constant leaf fills its mu table only; leafOf is already current
       // (patched at move acceptance, or rebuilt when marked stale)
@@ -9539,12 +9549,6 @@ private:
           }
         }
       }
-
-      if (updateTestFits && data_.numTestObservations > 0)
-        routeTestRows(data_.numTestObservations, [&](size_t i) {
-          int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-          forest.currTestFits[i] = mu[static_cast<size_t>(leafIndex)];
-        });
     } else {
       size_t numParams = forest.leaf.numParams();
       // draws land in the tree's persistent blocks: they are the source of
@@ -9585,14 +9589,6 @@ private:
           fits[obs] = forest.leaf.fitForObservation(params, obs);
         }
       }
-
-      if (updateTestFits && data_.numTestObservations > 0)
-        routeTestRows(data_.numTestObservations, [&](size_t i) {
-          int32_t leafIndex = tree.findBottomNodeForRow(data_, i);
-          forest.currTestFits[i] = forest.leaf.fitForTestObservation(
-            treeParams.data() + static_cast<size_t>(leafIndex) * numParams,
-            i);
-        });
     }
   }
 

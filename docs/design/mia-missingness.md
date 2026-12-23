@@ -93,8 +93,9 @@ response, weights, or offset stay rejected.
   plain test, code > splitIndex ([`AboveCut`](../../src/bartcore/rowtest.hpp)), happens to
   send NA_CODE right; when the column has NAs and the rule sends missing
   left, one added to both sides takes NA_CODE to 0
-  ([`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp)). Chosen per node on
-  data.hasMissing[var]; the same loop runs both.
+  ([`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp)). Chosen per node by
+  the rule's direction, left where none was drawn, whatever the column holds:
+  a test row can be missing where no training row is. The same loop runs both.
 - Flat replay (countFlatObservationsBelow, predict on raw doubles): NaN
   routes by the flat node's missing direction; all comparisons against
   NaN are false today, which silently sends NaN left on the x <= value

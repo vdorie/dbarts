@@ -131,6 +131,13 @@ struct DenseFit {
   }
 };
 
+/// The one value of a leaf, whatever the row.
+struct ConstantFit {
+  double value;
+
+  BARTCORE_ALWAYS_INLINE double operator()(std::size_t) const { return value; }
+};
+
 /// The response less what is held against it, plus one tree's fit: the first
 /// tree's residual where the total fit is held, and the new total fit where
 /// the last tree's residual is.

@@ -167,8 +167,7 @@ struct TestPeer {
   static bool testStorageCoversTheStore(const Chain<L, R>& chain) {
     std::size_t m = chain.data_.numTestObservations;
     for (const auto& forest : chain.forests_) {
-      if (forest.totalTestFits.size() < m || forest.currTestFits.size() < m)
-        return false;
+      if (forest.totalTestFits.size() < m) return false;
       if constexpr (L::hasVectorParams || L::hasFunctionParams)
         if (m > 0 && (forest.leaf.numTestObservations_ != m ||
                       forest.leaf.uTest_.size() !=

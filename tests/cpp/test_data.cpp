@@ -94,7 +94,7 @@ static void testColumnStoreView() {
   for (size_t i = 0; i < testRows.size() && testCodesMatch; ++i)
     for (size_t j = 0; j < p && testCodesMatch; ++j)
       testCodesMatch =
-        view.testCodeAt(j, i) == parent.train.codes[testRows[i] + j * n];
+        view.test.codeAt(j, i) == parent.train.codes[testRows[i] + j * n];
   check(testCodesMatch, "view gathers test codes from parent rows");
 
   // demonstrate the property matters: a store built over the subset's raw
@@ -231,7 +231,7 @@ static void testColumnStoreColumnSubset() {
         view.train.codes[i + j * rows.size()] == parent.codeAt(subset[j], rows[i]);
   for (size_t i = 0; i < testRows.size() && codesMatch; ++i)
     for (size_t j = 0; j < subset.size() && codesMatch; ++j)
-      codesMatch = view.testCodeAt(j, i) == parent.codeAt(subset[j], testRows[i]);
+      codesMatch = view.test.codeAt(j, i) == parent.codeAt(subset[j], testRows[i]);
   check(codesMatch, "subset view bins its columns identically to the parent");
 
   // a leaf covariate over a subset gathers through the same map: view-local
@@ -317,8 +317,8 @@ static void testColumnStoreLeafGather() {
   for (size_t j = 0; j < p && testCodesMatch; ++j)
     for (size_t i = 0; i < numTest && testCodesMatch; ++i)
       testCodesMatch =
-        store.testCodeAt(j, i) == store.codeFor(j, xTest[i + j * numTest]);
-  check(testCodesMatch, "testCodeAt equals the dense row-major test code");
+        store.test.codeAt(j, i) == store.codeFor(j, xTest[i + j * numTest]);
+  check(testCodesMatch, "test.codeAt equals the dense row-major test code");
 
   printf("ok: column store leaf gather\n");
 }
@@ -1700,7 +1700,7 @@ static void testTransientBlockAssembly() {
 // against a training cut grid through a mapped test view, bins IDENTICALLY to
 // a dense test matrix of the same values. Both storage tiers appear - a rank
 // column (nonzero fraction at or below the threshold) and a densified one - so
-// the check covers testCodeAt on each, the storage-aware test descent through a
+// the check covers test.codeAt on each, the storage-aware test descent through a
 // grown tree, and one recorded test fit (the leaf parameter each row lands on).
 static void testSparseTestColumnStore() {
   uint64_t savedRngState = rngState;  // leave the shared draw stream in place
@@ -1767,13 +1767,35 @@ static void testSparseTestColumnStore() {
   std::vector<xint_t> denseCodes(p * numTest);
   for (size_t j = 0; j < p; ++j)
     for (size_t i = 0; i < numTest; ++i)
-      denseCodes[j * numTest + i] = store.testCodeAt(j, i);
-  std::vector<int32_t> denseLeaf(numTest);
-  std::vector<double> denseFit(numTest);
+      denseCodes[j * numTest + i] = store.test.codeAt(j, i);
+  const auto route = [&](std::vector<int32_t>& leafOf,
+                         std::vector<double>& fits) {
+    forEachRowBlock(0, numTest, [&](index_t* rows, size_t count) {
+      tree.routeRows(store, store.test, rows, count,
+                     [&](int32_t leaf, const index_t* inLeaf, size_t m) {
+        for (size_t k = 0; k < m; ++k) leafOf[inLeaf[k]] = leaf;
+        Add{fits.data()}(ConstantFit{params[static_cast<size_t>(leaf)]},
+                         inLeaf, m);
+      });
+    });
+  };
+  std::vector<int32_t> denseLeaf(numTest, invalidNode), leaf(denseLeaf);
+  std::vector<double> denseFit(numTest, 0.0), fit(denseFit);
+  route(denseLeaf, denseFit);
+  bool descended = true;
   for (size_t i = 0; i < numTest; ++i) {
-    denseLeaf[i] = tree.findBottomNodeForRow(store, i);
-    denseFit[i] = params[static_cast<size_t>(denseLeaf[i])];
+    int32_t current = 0;
+    while (!tree.at(current).isBottom()) {
+      const Rule& rule(tree.at(current).rule);
+      const bool right = tree.ruleSendsRight(
+        store, rule,
+        store.test.codeAt(static_cast<size_t>(rule.variableIndex), i));
+      current = tree.at(current).leftChild + (right ? 1 : 0);
+    }
+    descended &= denseLeaf[i] == current &&
+                 denseFit[i] == params[static_cast<size_t>(current)];
   }
+  check(descended, "a test row is routed to the leaf its codes lead to");
 
   // the same values through the mixed build: dense sources 0 and 1 carry test
   // columns 0 and 3, CSC sources 0 and 1 carry columns 1 and 2
@@ -1801,21 +1823,17 @@ static void testSparseTestColumnStore() {
   bool codesMatch = true;
   for (size_t j = 0; j < p && codesMatch; ++j)
     for (size_t i = 0; i < numTest && codesMatch; ++i)
-      codesMatch = store.testCodeAt(j, i) == denseCodes[j * numTest + i];
+      codesMatch = store.test.codeAt(j, i) == denseCodes[j * numTest + i];
   check(codesMatch, "mixed test codes match the dense test matrix at every cell");
 
   check(store.rawTestColumn(0) != nullptr && store.rawTestColumn(3) != nullptr &&
         store.rawTestColumn(1) == nullptr && store.rawTestColumn(2) == nullptr,
         "dense-backed test columns serve raw; CSC-backed refuse it");
 
-  bool leavesMatch = true, fitsMatch = true;
-  for (size_t i = 0; i < numTest; ++i) {
-    int32_t leaf = tree.findBottomNodeForRow(store, i);
-    leavesMatch &= leaf == denseLeaf[i];
-    fitsMatch &= params[static_cast<size_t>(leaf)] == denseFit[i];
-  }
-  check(leavesMatch, "test descent lands on the dense path's leaf every row");
-  check(fitsMatch, "recorded test fits match the dense path every row");
+  route(leaf, fit);
+  check(leaf == denseLeaf,
+        "test descent lands on the dense path's leaf every row");
+  check(fit == denseFit, "recorded test fits match the dense path every row");
 
   rngState = savedRngState;
   printf("ok: sparse test column store\n");
@@ -1823,7 +1841,7 @@ static void testSparseTestColumnStore() {
 
 // The CSC-categorical code contract on the test side: a sparse categorical test
 // column's implicit rows carry the reference level's ACTUAL level-order code
-// (never a numeric zero), so its zeroCode equals that code and testCodeAt
+// (never a numeric zero), so its zeroCode equals that code and test.codeAt
 // reproduces the densified factor at every row. The reference is a middle level
 // so its code is not zero.
 static void testSparseCategoricalTestColumnStore() {
@@ -1861,7 +1879,7 @@ static void testSparseCategoricalTestColumnStore() {
 
   built(store.buildTest(denseTest.data(), numTest));
   std::vector<xint_t> denseCodes(numTest);
-  for (size_t i = 0; i < numTest; ++i) denseCodes[i] = store.testCodeAt(0, i);
+  for (size_t i = 0; i < numTest; ++i) denseCodes[i] = store.test.codeAt(0, i);
 
   std::int32_t source = ~0;
   bartcore::PredictorSource testSource;
@@ -1882,7 +1900,7 @@ static void testSparseCategoricalTestColumnStore() {
 
   bool codesMatch = true;
   for (size_t i = 0; i < numTest && codesMatch; ++i)
-    codesMatch = store.testCodeAt(0, i) == denseCodes[i];
+    codesMatch = store.test.codeAt(0, i) == denseCodes[i];
   check(codesMatch, "sparse categorical test codes match the densified factor");
 
   rngState = savedRngState;
@@ -1940,7 +1958,7 @@ static void testPredictorViewEquivalence() {
   auto testCodesAgree = [](const ColumnStore& a, const ColumnStore& b) {
     for (size_t j = 0; j < a.numPredictors; ++j)
       for (size_t i = 0; i < a.numTestObservations; ++i)
-        if (a.testCodeAt(j, i) != b.testCodeAt(j, i)) return false;
+        if (a.test.codeAt(j, i) != b.test.codeAt(j, i)) return false;
     return true;
   };
 
@@ -2722,7 +2740,7 @@ void testIngestionRefusals() {
     std::vector<xint_t> codes(numTest * p);
     for (size_t j = 0; j < p; ++j)
       for (size_t i = 0; i < numTest; ++i)
-        codes[j * numTest + i] = store.testCodeAt(j, i);
+        codes[j * numTest + i] = store.test.codeAt(j, i);
 
     for (size_t j = 0; j < p; ++j) {
       std::vector<double> badTest(xTest);
@@ -2745,7 +2763,7 @@ void testIngestionRefusals() {
     bool untouched = store.numTestObservations == numTest;
     for (size_t j = 0; j < p; ++j)
       for (size_t i = 0; i < numTest; ++i)
-        untouched &= store.testCodeAt(j, i) == codes[j * numTest + i];
+        untouched &= store.test.codeAt(j, i) == codes[j * numTest + i];
     check(untouched, "a refused test view leaves the test store untouched");
 
     // a CSC-backed test column's implicit rows read its reference code, so
@@ -3091,7 +3109,7 @@ static void testTestStoreRetention() {
   std::vector<xint_t> denseTestCodes(p * numTest);
   for (size_t j = 0; j < p; ++j)
     for (size_t i = 0; i < numTest; ++i)
-      denseTestCodes[j * numTest + i] = store.testCodeAt(j, i);
+      denseTestCodes[j * numTest + i] = store.test.codeAt(j, i);
 
   // the same values as a split-channel view: the two factor columns cross as
   // int32 level codes with the channel's own missing marker, the two numeric
@@ -3118,7 +3136,7 @@ static void testTestStoreRetention() {
   bool codesAgree = store.ownedTestValues.size() == 2 * numTest;
   for (size_t j = 0; j < p && codesAgree; ++j)
     for (size_t i = 0; i < numTest && codesAgree; ++i)
-      codesAgree = store.testCodeAt(j, i) == denseTestCodes[j * numTest + i];
+      codesAgree = store.test.codeAt(j, i) == denseTestCodes[j * numTest + i];
   check(codesAgree,
         "a coded test view bins exactly as the double one, cell for cell");
   const double* codedCovariate = store.rawTestColumn(1);
@@ -3139,7 +3157,7 @@ static void testTestStoreRetention() {
   bool preserved = store.numTestObservations == numTest;
   for (size_t j = 0; j < p && preserved; ++j)
     for (size_t i = 0; i < numTest && preserved; ++i)
-      preserved = store.testCodeAt(j, i) == denseTestCodes[j * numTest + i];
+      preserved = store.test.codeAt(j, i) == denseTestCodes[j * numTest + i];
   check(preserved, "a refused test view leaves the test store untouched");
 
   printf("ok: test store retention\n");
@@ -3188,7 +3206,7 @@ static void testViewOverCodedAndMixedParent() {
       for (size_t i = 0; i < rows.size() && ok; ++i)
         ok = view.codeAt(j, i) == parent.codeAt(j, rows[i]);
       for (size_t i = 0; i < testRows.size() && ok; ++i)
-        ok = view.testCodeAt(j, i) == parent.codeAt(j, testRows[i]);
+        ok = view.test.codeAt(j, i) == parent.codeAt(j, testRows[i]);
     }
     check(ok, what);
   };
