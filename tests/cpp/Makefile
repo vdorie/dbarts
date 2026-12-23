@@ -156,7 +156,8 @@ bridge-core-standalone:
 	@echo "bridge-core-standalone: no R header in $(BRIDGE_CORE)"
 
 # The copy of R's math rides along so the nmath suite can compare it with
-# libR's on its grid; its prefix keeps the two apart.
+# libR's on its grid; its prefix keeps the two apart. It follows external.a,
+# whose pnorm it calls and which random.o always pulls in.
 define link
 $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -o $@ $^ $(R_LDFLAGS) -lpthread -lm
 @# an object compiled next is dated a second back, and must still be newer
@@ -263,8 +264,9 @@ $(SA_MISC_LIB): FORCE | $(SA_BUILD)/misc
 	  $(SA_SIMD_FLAGS)
 
 # external without its R-only parts: io_standalone.c in place of io.c
-SA_EXTERNAL_SOURCES := ../../src/external/randomBase.c ../../src/external/randomNorm.c \
-                       ../../src/external/random.c $(STANDALONE)/io_standalone.c
+SA_EXTERNAL_SOURCES := ../../src/external/pnorm.c ../../src/external/randomBase.c \
+                       ../../src/external/randomNorm.c ../../src/external/random.c \
+                       $(STANDALONE)/io_standalone.c
 SA_EXTERNAL_OBJECTS := $(addprefix $(SA_BUILD)/external/,$(notdir $(SA_EXTERNAL_SOURCES:.c=.o)))
 SA_EXTERNAL_LIB := $(SA_BUILD)/external/libexternal.a
 SA_EXTERNAL_CPPFLAGS := $(SA_CPPFLAGS) -I$(STANDALONE)/config/external
@@ -292,7 +294,19 @@ $(SA_BUILD)/standalone_math: $(SA_BUILD)/standalone_math.o $(SA_EXTERNAL_LIB) $(
 	@# after a build is not rebuilt
 	@sleep 1
 
-# Builds, runs, and checks the binary references nothing of R.
+# Fails unless the one pnorm $(1) defines or imports, by any name ending in
+# pnorm5, is the package's own. A compiler's suffix on a split function (.cold)
+# is dropped.
+define one-pnorm
+@names=$$(nm $(1) | awk '{ sub(/^_/, "", $$NF); sub(/[.].*$$/, "", $$NF); \
+  if ($$NF ~ /pnorm5$$/) print ($$(NF - 1) == "U" ? "undefined " : "") $$NF }' | sort -u); \
+if [ "$$names" != dbarts_pnorm5 ]; then \
+  echo "error: $(1)'s pnorm is not dbarts_pnorm5 alone:" $$names >&2; exit 1; \
+fi
+endef
+
+# Builds, runs, and checks the binary references nothing of R and holds one
+# pnorm.
 standalone-math: $(SA_BUILD)/standalone_math
 	./$(SA_BUILD)/standalone_math
 	@rsyms=$$(nm -u $(SA_BUILD)/standalone_math | \
@@ -300,13 +314,15 @@ standalone-math: $(SA_BUILD)/standalone_math
 	if [ -n "$$rsyms" ]; then \
 	  echo "error: the standalone binary references R:" $$rsyms >&2; exit 1; \
 	fi
-	@echo "standalone-math: no R symbol in $(SA_BUILD)/standalone_math"
+	$(call one-pnorm,$(SA_BUILD)/standalone_math)
+	@echo "standalone-math: no R symbol and one pnorm in $(SA_BUILD)/standalone_math"
 
-# The R package's dbarts.so (left in src/ by the in-place build) calls R's own
-# math, never the copy: each of the six names the engine and the support
-# library use is R's, and no dbarts_nmath_ symbol is in the library. Draws
-# cannot tell the two apart where the copy is exact, so this reads the symbols.
-R_MATH_NAMES := Rf_pnorm5 Rf_qnorm5 Rf_dnorm4 Rf_qt Rf_qchisq Rf_lchoose
+# The R package's dbarts.so (left in src/ by the in-place build) calls the
+# package's pnorm, never R's, and for the other five names the engine and the
+# support library use, R's own math, never the copy: no dbarts_nmath_ symbol is
+# in the library. Draws cannot tell the routines apart where they agree, so
+# this reads the symbols.
+R_MATH_NAMES := Rf_qnorm5 Rf_dnorm4 Rf_qt Rf_qchisq Rf_lchoose
 r-math-symbols:
 	@so=../../src/dbarts.so; \
 	if [ ! -f $$so ]; then echo "error: $$so not found; run 'R CMD INSTALL .' first" >&2; exit 1; fi; \
@@ -317,8 +333,9 @@ r-math-symbols:
 	done; \
 	if nm $$so | grep -q dbarts_nmath_; then \
 	  echo "error: $$so carries the standalone copy of R's math" >&2; exit 1; \
-	fi; \
-	echo "r-math-symbols: $$so calls R's $(R_MATH_NAMES)"
+	fi
+	$(call one-pnorm,../../src/dbarts.so)
+	@echo "r-math-symbols: ../../src/dbarts.so calls its own pnorm and R's $(R_MATH_NAMES)"
 
 # The package's dbarts.so calls no log-gamma that writes the process-wide
 # signgam, which chains on worker threads would race on, and reads no signgam
@@ -421,7 +438,7 @@ clean:
 	rm -f build-standalone/nmath/gamma.o build-standalone/nmath/i1mach.o
 	rm -f build-standalone/nmath/lbeta.o build-standalone/nmath/lgamma.o
 	rm -f build-standalone/nmath/lgammacor.o build-standalone/nmath/pbeta.o
-	rm -f build-standalone/nmath/pgamma.o build-standalone/nmath/pnorm.o
+	rm -f build-standalone/nmath/pgamma.o
 	rm -f build-standalone/nmath/pt.o build-standalone/nmath/qchisq.o
 	rm -f build-standalone/nmath/qgamma.o build-standalone/nmath/qnorm.o
 	rm -f build-standalone/nmath/qt.o build-standalone/nmath/stirlerr.o
@@ -434,6 +451,7 @@ clean:
 	rm -f build-standalone/misc/moments_sse2.o
 	rm -f build-standalone/misc/linearAlgebra_avx.o
 	rm -f build-standalone/misc/libmisc.a
+	rm -f build-standalone/external/pnorm.o build-standalone/external/pnorm.d
 	rm -f build-standalone/external/randomBase.o build-standalone/external/randomBase.d
 	rm -f build-standalone/external/randomNorm.o build-standalone/external/randomNorm.d
 	rm -f build-standalone/external/random.o build-standalone/external/random.d

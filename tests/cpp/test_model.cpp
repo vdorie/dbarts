@@ -699,8 +699,8 @@ static void testStudentTLogDensity() {
          worst);
 }
 
-// What a chain on a worker thread computes leaves signgam alone: R's pnorm,
-// dnorm and qnorm, the only routines of R's it calls, at the flags and
+// What a chain on a worker thread computes leaves signgam alone: pnorm and
+// R's dnorm and qnorm, the only routines of R's it calls, at the flags and
 // arguments its call sites pass (the log-likelihood channels, the truncated
 // normal draws, the probit and ordinal latents), and the Student-t log
 // density that stands in for R's dt. The symbol read cannot see inside libR,
@@ -8745,7 +8745,7 @@ static void testAFTCensoredMoments(ext_rng* rng) {
   resp3.setSurvivalStatus(flipped3.data());
   std::vector<double> logLik3(m3, 0.0);
   resp3.computeLogLikelihood(fits3.data(), sigma3, m3, logLik3.data());
-  check(logLik3[flipTo] == Rf_pnorm5(logTime3[flipTo], mean3, sd3, 0, 1),
+  check(logLik3[flipTo] == ext_pnorm(logTime3[flipTo], mean3, sd3, 0, 1),
         "a status rebuild alone bounds the new censored row at its own "
         "observed log time");
 

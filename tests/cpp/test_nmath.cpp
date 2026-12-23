@@ -1,11 +1,12 @@
-// The standalone build's copy of R's math routines (standalone/nmath) against
-// R's own (libR's Rmath), on a grid over the six routines the engine and the
-// support library call and their flag combinations.
+// The package's pnorm (src/external/pnorm.c) and the standalone build's copy of
+// R's other math routines (standalone/nmath) against R's own (libR's Rmath), on
+// a grid over the six routines the engine and the support library call and
+// their flag combinations.
 //
-// This binary links both: the copy's symbols carry a dbarts_nmath_ prefix, so
-// neither shadows the other. On the reference host (arm64 macOS, R 4.6.x, the
+// This binary links both: the package's pnorm and the copy's symbols carry
+// dbarts_ and dbarts_nmath_ prefixes, so neither shadows R's. On the reference host (arm64 macOS, R 4.6.x, the
 // copy compiled with R's own C flags) every value must be bitwise equal, which
-// is what makes a standalone build's draws R's draws; elsewhere the gate is a
+// is what makes a build's draws R's draws; elsewhere the gate is a
 // relative difference of 1e-13. Moving R's minor version moves the pin: the
 // copy is re-taken from that R and this grid rerun.
 //
@@ -24,11 +25,11 @@
 
 #include <Rversion.h>
 
-#include <external/nmath.h>  // the R build's mapping: ext_ names -> Rf_ names
+#include <external/nmath.h>  // the R build's mapping: ext_ names, pnorm's aside, -> Rf_ names
 
 extern "C" {
+double Rf_pnorm5(double, double, double, int, int);
 double dbarts_nmath_dnorm4(double, double, double, int);
-double dbarts_nmath_pnorm5(double, double, double, int, int);
 double dbarts_nmath_qnorm5(double, double, double, int, int);
 double dbarts_nmath_qt(double, double, int, int);
 double dbarts_nmath_qchisq(double, double, int, int);
@@ -54,7 +55,7 @@ struct Point {
 
 double evalR(const Point& p) {
   switch (p.routine) {
-    case PNORM: return ext_pnorm(p.a, p.b, p.c, p.lowerTail, p.logP);
+    case PNORM: return Rf_pnorm5(p.a, p.b, p.c, p.lowerTail, p.logP);
     case QNORM: return ext_qnorm(p.a, p.b, p.c, p.lowerTail, p.logP);
     case DNORM: return ext_dnorm(p.a, p.b, p.c, p.logP);
     case QT: return ext_qt(p.a, p.b, p.lowerTail, p.logP);
@@ -67,7 +68,7 @@ double evalR(const Point& p) {
 
 double evalCopy(const Point& p) {
   switch (p.routine) {
-    case PNORM: return dbarts_nmath_pnorm5(p.a, p.b, p.c, p.lowerTail, p.logP);
+    case PNORM: return ext_pnorm(p.a, p.b, p.c, p.lowerTail, p.logP);
     case QNORM: return dbarts_nmath_qnorm5(p.a, p.b, p.c, p.lowerTail, p.logP);
     case DNORM: return dbarts_nmath_dnorm4(p.a, p.b, p.c, p.logP);
     case QT: return dbarts_nmath_qt(p.a, p.b, p.lowerTail, p.logP);
@@ -116,6 +117,27 @@ std::vector<Point> buildGrid() {
   for (int i = 0; i < 500; ++i) {
     double x = g.normal(5.0), mu = g.normal(2.0), sd = g.logUniform(0.1, 10.0);
     addTails(grid, PNORM, x, mu, sd, false);
+  }
+
+  // pnorm within 3 ulps of where a branch or the split of x at a sixteenth
+  // turns, on both sides of zero: half an epsilon, the ends of its three
+  // approximations, the tails' last values, and each step of the split to 8.
+  // Then the log scale far out, where the split's square stops being exact.
+  std::vector<double> turns = {0x1.0p-53, 0.67448975, std::sqrt(32.0), 8.2924,
+                               38.4674, 1e170};
+  for (int i = 1; i <= 128; ++i) turns.push_back(i / 16.0);
+  for (double turn : turns) {
+    double x = turn;
+    for (int i = 0; i < 3; ++i) x = std::nextafter(x, 0.0);
+    for (int i = -3; i <= 3; ++i, x = std::nextafter(x, HUGE_VAL)) {
+      addTails(grid, PNORM, x, 0.0, 1.0, false);
+      addTails(grid, PNORM, -x, 0.0, 1.0, false);
+    }
+  }
+  for (int i = 0; i < 500; ++i) {
+    double x = g.logUniform(40.0, 1e16);
+    addTails(grid, PNORM, x, 0.0, 1.0, false);
+    addTails(grid, PNORM, -x, 0.0, 1.0, false);
   }
 
   // qnorm: uniform p, p down to 1e-300, 1 - p down to 1e-15, and the

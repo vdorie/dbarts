@@ -18,15 +18,18 @@
  *  along with this program; if not, a copy is available at
  *  https://www.R-project.org/Licenses/
  *
- *  SYNOPSIS
+ *  Changed for dbarts from R 4.6.2's src/nmath/pnorm.c, whose values it returns
+ *  bit for bit where both are compiled alike:
  *
- *   #include <Rmath.h>
- *
- *   double pnorm5(double x, double mu, double sigma, int lower_tail,int log_p);
- *	   {pnorm (..) is synonymous and preferred inside R}
- *
- *   void   pnorm_both(double x, double *cum, double *ccum,
- *		       int i_tail, int log_p);
+ *  - d_2 and do_del scale by powers of two with products, which are exact as
+ *    ldexp is and spare its several library calls an evaluation;
+ *  - pnorm5 is named dbarts_pnorm5, pnorm_both is static, and the SYNOPSIS
+ *    that gives their declarations for R is gone;
+ *  - R's ISNAN, R_FINITE, ML_NAN and ML_NEGINF are <math.h>'s own, and
+ *    ML_WARN_return_NAN, which warns of nothing here in R either, returns NAN;
+ *    dpq.h's four macros and Rmath.h's two constants are defined below;
+ *  - the conditionals on IEEE_754 and NO_DENORMS, always and never defined in
+ *    R's own build, are gone.
  *
  *  DESCRIPTION
  *
@@ -57,27 +60,38 @@
  *  with the original Cody code.
  */
 
-#include "nmath.h"
-#include "dpq.h"
-double pnorm5(double x, double mu, double sigma, int lower_tail, int log_p)
+#include <external/nmath.h>
+
+#include <float.h> // DBL_EPSILON
+#include <math.h>  // exp, fabs, log, log1p, trunc, isfinite, isnan
+
+#define M_SQRT_32	5.656854249492380195206754896838	/* sqrt(32) */
+#define M_1_SQRT_2PI	0.398942280401432677939946059934	/* 1/sqrt(2pi) */
+
+#define R_D__0	(log_p ? -INFINITY : 0.)		/* 0 */
+#define R_D__1	(log_p ? 0. : 1.)			/* 1 */
+#define R_DT_0	(lower_tail ? R_D__0 : R_D__1)		/* 0 */
+#define R_DT_1	(lower_tail ? R_D__1 : R_D__0)		/* 1 */
+
+static void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p);
+
+double dbarts_pnorm5(double x, double mu, double sigma, int lower_tail, int log_p)
 {
     double p, cp;
 
     /* Note: The structure of these checks has been carefully thought through.
      * For example, if x == mu and sigma == 0, we get the correct answer 1.
      */
-#ifdef IEEE_754
-    if(ISNAN(x) || ISNAN(mu) || ISNAN(sigma))
+    if(isnan(x) || isnan(mu) || isnan(sigma))
 	return x + mu + sigma;
-#endif
-    if(!R_FINITE(x) && mu == x) return ML_NAN;/* x-mu is NaN */
+    if(!isfinite(x) && mu == x) return NAN;/* x-mu is NaN */
     if (sigma <= 0) {
-	if(sigma < 0) ML_WARN_return_NAN;
+	if(sigma < 0) return NAN;
 	/* sigma = 0 : */
 	return (x < mu) ? R_DT_0 : R_DT_1;
     }
     p = (x - mu) / sigma;
-    if(!R_FINITE(p))
+    if(!isfinite(p))
 	return (x < mu) ? R_DT_0 : R_DT_1;
     x = p;
 
@@ -87,7 +101,7 @@ double pnorm5(double x, double mu, double sigma, int lower_tail, int log_p)
 }
 
 
-void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p)
+static void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p)
 {
 /* i_tail in {0,1,2} means: "lower", "upper", or "both" :
    if(lower) return  *cum := P[X <= x]
@@ -146,9 +160,7 @@ void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p)
     double xden, xnum, temp, del, eps, xsq, y;
     int i, lower, upper;
 
-#ifdef IEEE_754
-    if(ISNAN(x)) { *cum = *ccum = x; return; }
-#endif
+    if(isnan(x)) { *cum = *ccum = x; return; }
 
     /* Consider changing these : */
     eps = DBL_EPSILON * 0.5;
@@ -189,10 +201,10 @@ void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p)
 	}
 	temp = (xnum + c[7]) / (xden + d[7]);
 
-#define d_2(_x_) ldexp(_x_, -1) // == (_x_ / 2 )  "perfectly"
+#define d_2(_x_) (0.5 * (_x_)) // == ldexp(_x_, -1)
 
 #define do_del(X)						\
-	xsq = ldexp(trunc(ldexp(X, 4)), -4);			\
+	xsq = trunc((X) * 16.0) * 0.0625;			\
 	del = (X - xsq) * (X + xsq);				\
 	if(log_p) {						\
 	    *cum = (-xsq * d_2(xsq)) -d_2(del) + log(temp);	\
@@ -268,19 +280,4 @@ void pnorm_both(double x, double *cum, double *ccum, int i_tail, int log_p)
 	if(x > 0) {	*cum = R_D__1; *ccum = R_D__0;	}
 	else {	        *cum = R_D__0; *ccum = R_D__1;	}
     }
-
-
-#ifdef NO_DENORMS
-    /* do not return "denormalized" -- we do in R */
-    double min = DBL_MIN;
-    if(log_p) {
-	if(*cum > -min)	 *cum = -0.;
-	if(*ccum > -min)*ccum = -0.;
-    }
-    else {
-	if(*cum < min)	 *cum = 0.;
-	if(*ccum < min)	*ccum = 0.;
-    }
-#endif
-    return;
 }
