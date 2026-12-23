@@ -1075,14 +1075,10 @@ public:
   /// (offsets are the caller's problem). With saved trees, out is
   /// numTestObservations (x numReportedLocations) x filledSavedDraws() x
   /// numChains, chain-major like Results, the retained draws oldest first;
-  /// without, one slab per chain from the live trees. A multi-location combiner (multinomial: K softmax channels)
-  /// inserts the K location dimension between the observations and the slots;
-  /// L = 1 keeps the exact numTestObservations-per-slot byte layout.
-  ///
-  /// The rows are a borrowed view's: a dense block is read as it lies, while a
-  /// CSC-backed source routes rows off rank bitmaps built here, for this call
-  /// only. Nothing is retained - the view is the caller's, and the sampler's
-  /// own test store is untouched.
+  /// without, one slab per chain from the live trees. A multi-location combiner
+  /// (multinomial: K softmax channels) inserts the K location dimension between
+  /// the observations and the slots; L = 1 keeps the exact
+  /// numTestObservations-per-slot byte layout.
   ///
   /// categoryOffset, when non-null, is the caller's per-call nNew x K offset
   /// for a multi-location surface, added to the raw fits before the softmax.
@@ -1091,54 +1087,8 @@ public:
   void predict(const PredictorSource& source, size_t numTestObservations,
                const double* categoryOffset, size_t numThreads,
                double* out) override {
-    if (source.isDenseBlock())
-      predictColumns(DenseColumns{source.denseValues, numTestObservations},
-                     numTestObservations, categoryOffset, numThreads, out);
-    else
-      predictColumns(PredictorSourceColumns(source, data_.types.data()),
-                     numTestObservations, categoryOffset, numThreads, out);
-  }
-
-  template <typename Columns>
-  void predictColumns(const Columns& columns, size_t numTestObservations,
-                      const double* categoryOffset, size_t numThreads,
-                      double* out) {
-    size_t capacity = savedTreeCapacity();
-    size_t numDraws = recordedDraws_;
-    size_t numLocations = numReportedLocations();
-    size_t slab = numTestObservations * numLocations;
-    size_t numChains = chains_.size();
-    // a multi-location replay walks every forest's trees, a single-location
-    // one only forest 0's
-    size_t treesPerSlab =
-      numLocations > 1 ? totalTreesAcrossForests() : numTreesInForest(0);
-    if (capacity > 0) {
-      // slab s is chain s / numDraws at draw s % numDraws, which is exactly
-      // the (c * numDraws + i) offset the output is laid out by
-      fanOutPredictSlabs(
-        numChains * numDraws, numThreads,
-        numChains * numDraws * treesPerSlab * numTestObservations,
-        [&](size_t s, PredictScratch& scratch) {
-          size_t c = s / numDraws;
-          size_t slot = savedSlotForDraw(s - c * numDraws);
-          double* dst = out + s * slab;
-          chains_[c]->predict(KeptTrees{slot}, columns, numTestObservations,
-                              categoryOffset, scratch, dst);
-        });
-    } else {
-      // without a store there is exactly ONE slab per chain, so no two workers
-      // reach the same Chain: the live-tree replay flattens through the
-      // chain's own buffers, and a finer (row-axis) partition would have to
-      // privatize them first
-      assert(numChains > 0);
-      fanOutPredictSlabs(
-        numChains, numThreads,
-        numChains * treesPerSlab * numTestObservations,
-        [&](size_t c, PredictScratch& scratch) {
-          chains_[c]->predict(LiveTrees{}, columns, numTestObservations,
-                              categoryOffset, scratch, out + c * slab);
-        });
-    }
+    predictSource(Predicted::fits, source, numTestObservations, categoryOffset,
+                  numThreads, out);
   }
 
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
@@ -1146,51 +1096,13 @@ public:
   /// and no offset (Chain::predictPerForest states why). out is
   /// numTestObservations x numForests x filledSavedDraws() x numChains,
   /// chain-major like predict's and in the same oldest-first draw order;
-  /// without saved trees, one slab per chain from the live trees. Nothing resident is read or retained: the rows and the
-  /// recombination both belong to the caller.
+  /// without saved trees, one slab per chain from the live trees. The
+  /// recombination belongs to the caller, as the rows do.
   void predictPerForest(const PredictorSource& source,
                         size_t numTestObservations, size_t numThreads,
                         double* out) override {
-    if (source.isDenseBlock())
-      predictPerForestColumns(
-        DenseColumns{source.denseValues, numTestObservations},
-        numTestObservations, numThreads, out);
-    else
-      predictPerForestColumns(PredictorSourceColumns(source, data_.types.data()),
-                              numTestObservations, numThreads, out);
-  }
-
-  template <typename Columns>
-  void predictPerForestColumns(const Columns& columns,
-                               size_t numTestObservations, size_t numThreads,
-                               double* out) {
-    size_t capacity = savedTreeCapacity();
-    size_t numDraws = recordedDraws_;
-    size_t numChains = chains_.size();
-    size_t slab = numTestObservations * numForests();
-    size_t treesPerSlab = totalTreesAcrossForests();
-    if (capacity > 0) {
-      fanOutPredictSlabs(
-        numChains * numDraws, numThreads,
-        numChains * numDraws * treesPerSlab * numTestObservations,
-        [&](size_t s, PredictScratch& scratch) {
-          size_t c = s / numDraws;
-          chains_[c]->predictPerForest(
-            KeptTrees{savedSlotForDraw(s - c * numDraws)}, columns,
-            numTestObservations, scratch, out + s * slab);
-        });
-    } else {
-      // one slab per chain, as in predictColumns and for the same reason
-      assert(numChains > 0);
-      fanOutPredictSlabs(
-        numChains, numThreads,
-        numChains * treesPerSlab * numTestObservations,
-        [&](size_t c, PredictScratch& scratch) {
-          chains_[c]->predictPerForest(LiveTrees{}, columns,
-                                       numTestObservations, scratch,
-                                       out + c * slab);
-        });
-    }
+    predictSource(Predicted::forestFits, source, numTestObservations, nullptr,
+                  numThreads, out);
   }
 
   /// Whether this sampler carries a heteroscedastic variance forest, and its
@@ -1205,36 +1117,14 @@ public:
     return chains_[chainNum]->currentVarianceFits(test, out);
   }
 
-  /// The variance surface s^2(x) for new rows, original scale, mirroring
-  /// predict: out is numTestObservations x filledSavedDraws() x numChains,
-  /// chain-major, same draw order. Requires saved trees (keepTrees).
+  /// The variance surface s^2(x) for new rows, original scale, laid out as
+  /// predict lays out its fits and in the same draw order; without saved trees,
+  /// one slab per chain from the live ones.
   void predictVariance(const PredictorSource& source,
                        size_t numTestObservations, size_t numThreads,
                        double* out) override {
-    if (source.isDenseBlock())
-      predictVarianceColumns(
-        DenseColumns{source.denseValues, numTestObservations},
-        numTestObservations, numThreads, out);
-    else
-      predictVarianceColumns(PredictorSourceColumns(source, data_.types.data()),
-                             numTestObservations, numThreads, out);
-  }
-
-  template <typename Columns>
-  void predictVarianceColumns(const Columns& columns,
-                              size_t numTestObservations, size_t numThreads,
-                              double* out) {
-    size_t numDraws = recordedDraws_;
-    size_t numChains = chains_.size();
-    fanOutPredictSlabs(
-      numChains * numDraws, numThreads,
-      numChains * numDraws * numVarianceTrees() * numTestObservations,
-      [&](size_t s, PredictScratch& scratch) {
-        size_t c = s / numDraws;
-        chains_[c]->predictVariance(
-          KeptTrees{savedSlotForDraw(s - c * numDraws)}, columns,
-          numTestObservations, scratch, out + s * numTestObservations);
-      });
+    predictSource(Predicted::variance, source, numTestObservations, nullptr,
+                  numThreads, out);
   }
 
   // State serialization: getState captures everything needed to reconstruct
@@ -3346,6 +3236,83 @@ public:
   size_t numTestObservations() const { return data_.numTestObservations; }
 
 private:
+  /// What a prediction gives of new rows: the fits predict() reports, the fits
+  /// of each forest, or the variance surface.
+  enum class Predicted { fits, forestFits, variance };
+
+  /// The prediction of every kind: one slab a chain and kept draw, chain-major
+  /// and the draws oldest first, from the draw's trees; or one a chain, from
+  /// its current ones, on a sampler that keeps none. A slab is
+  /// numTestObservations values, for each reported location of the fits and
+  /// each forest of the forests' own.
+  template <typename Columns>
+  void predictColumns(Predicted what, const Columns& columns,
+                      size_t numTestObservations, const double* categoryOffset,
+                      size_t numThreads, double* out) {
+    const bool kept = savedTreeCapacity() > 0;
+    const size_t numDraws = kept ? recordedDraws_ : 1;
+    const size_t numSlabs = chains_.size() * numDraws;
+    size_t slab = numTestObservations, treesPerSlab = 0;
+    switch (what) {
+    case Predicted::fits:
+      // several locations take every forest's trees, one only forest 0's
+      slab *= numReportedLocations();
+      treesPerSlab = numReportedLocations() > 1 ? totalTreesAcrossForests()
+                                                : numTreesInForest(0);
+      break;
+    case Predicted::forestFits:
+      slab *= numForests();
+      treesPerSlab = totalTreesAcrossForests();
+      break;
+    case Predicted::variance:
+      treesPerSlab = numVarianceTrees();
+      break;
+    }
+    fanOutPredictSlabs(
+      numSlabs, numThreads, numSlabs * treesPerSlab * numTestObservations,
+      [&](size_t s, PredictScratch& scratch) {
+        Chain<L, ResidT>& chain = *chains_[s / numDraws];
+        double* dst = out + s * slab;
+        const auto predictFrom = [&](auto trees) {
+          switch (what) {
+          case Predicted::fits:
+            chain.predict(trees, columns, numTestObservations, categoryOffset,
+                          scratch, dst);
+            break;
+          case Predicted::forestFits:
+            chain.predictPerForest(trees, columns, numTestObservations, scratch,
+                                   dst);
+            break;
+          case Predicted::variance:
+            chain.predictVariance(trees, columns, numTestObservations, scratch,
+                                  dst);
+            break;
+          }
+        };
+        // the current trees are flattened through their chain's own buffers,
+        // which the one slab a chain keeps to one worker; a partition by rows
+        // would have to give each worker its own
+        if (kept) predictFrom(KeptTrees{savedSlotForDraw(s % numDraws)});
+        else predictFrom(LiveTrees{});
+      });
+  }
+
+  /// predictColumns() over a borrowed view: a dense block is read as it lies,
+  /// while a CSC-backed source routes rows off rank bitmaps built here, for this
+  /// call only. Nothing is retained, and the sampler's own test store is
+  /// untouched.
+  void predictSource(Predicted what, const PredictorSource& source,
+                     size_t numTestObservations, const double* categoryOffset,
+                     size_t numThreads, double* out) {
+    if (source.isDenseBlock())
+      predictColumns(what,
+                     DenseColumns{source.denseValues, numTestObservations},
+                     numTestObservations, categoryOffset, numThreads, out);
+    else
+      predictColumns(what, PredictorSourceColumns(source, data_.types.data()),
+                     numTestObservations, categoryOffset, numThreads, out);
+  }
+
   /// The facets \p self has, each from the fact that decides it; every chain
   /// agrees, so chain 0 answers.
   template <typename Self>

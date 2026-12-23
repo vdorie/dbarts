@@ -55,8 +55,8 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   their `Multi` twins, the per-forest pair and the variance pair, kept
   (`predictVarianceFromSavedSample`) and live
   ([`predictVariance`](../../src/bartcore/chain.hpp), which only tests/cpp calls)) and three Sampler entries
-  ([`predictColumns`](../../src/bartcore/sampler.hpp), [`predictPerForestColumns`](../../src/bartcore/sampler.hpp),
-  [`predictVarianceColumns`](../../src/bartcore/sampler.hpp)). The variance entry replays kept trees only, and the
+  ([`predictColumns`](../../src/bartcore/sampler.hpp), `predictPerForestColumns`,
+  `predictVarianceColumns`). The variance entry replays kept trees only, and the
   bridge asks for the variances only of a sampler that keeps trees: gap 4. Two kinds of tree and two kinds of data
   meet there. Test rows during a sweep, and at the prior draw, walk live `Tree`s over the store's codes, at seven
   sites, threaded above `testFitParallelCutoff` by [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread

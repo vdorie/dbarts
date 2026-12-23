@@ -232,8 +232,8 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
   Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
   current trees, for constant, linear and GP leaves. A hetero sampler's `$predict` returns the
-  variances beside the means where it keeps its trees; from the current trees it returns the means
-  alone and says nothing ([`predictVarianceColumns`](../../src/bartcore/sampler.hpp)).
+  variances beside the means, from its kept trees and from the current ones alike
+  ([`predictFromSource`](../../src/R_interface_bartcore.cpp)).
 - **Forest options.** `vars`, `n.trees`, `power` and `base`, `blocks` and `interactions` written in
   `forest()` shape the trees of the forest they are written on, on a sampler of one forest, of
   several, and on every category's forest of a multinomial one; `sd` and `amplitude` do on several
@@ -270,7 +270,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | Sparse predictors | bcf, multinomial | section 6, dec-B985 |
 | Per-column `n.cuts` | bcf | section 6, dec-B985 |
 | `xbart(storage = "single")` | gaussian | section 6, dec-B985 |
-| Variances from `$predict` on the current trees | hetero | section 6, dec-B985 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 
 **Not gaps** - structurally impossible or settled by decision, not open work:

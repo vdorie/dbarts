@@ -87,7 +87,8 @@ protected:
 class VarianceForestSurface {
 public:
   /// The variance surface s^2(x) on new rows, original scale, laid out as
-  /// SamplerBase::predict lays out its fits. Requires saved trees.
+  /// SamplerBase::predict lays out its fits: from every saved draw, or, without
+  /// saved trees, from the live ones.
   virtual void predictVariance(const PredictorSource& source,
                                std::size_t numTestObservations,
                                std::size_t numThreads, double* out) = 0;

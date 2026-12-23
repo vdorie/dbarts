@@ -2524,12 +2524,6 @@ samplePriorPredictive <- function(
   drawsVariance <- type == "ppd" &&
     !responseIsBinary &&
     !is.null(draw$model@variance)
-  if (drawsVariance) {
-    # the surface is read through the draw sampler's own test rows, which is
-    # where the variance forest evaluates off the training data; predict()
-    # cannot serve it, keepTrees being off and these trees never recorded
-    withCodedPredictors(draw$setTestPredictorAndOffset(xt, NULL))
-  }
 
   # sigma is a draw of its own prior, drawn here, ahead of the forests, as it
   # always has been, so a gaussian sampler's "ppd" is what it was
@@ -2963,21 +2957,31 @@ drawPriorForests <- function(
     # private copy infinite leaves, the draw's limit, and the copy runs no
     # further
     .Call(C_dbarts_bartcore_sampleLeafParametersFromPrior, ptr)
-    fit <- withCodedPredictors(draw$predict(xt, offset.test, n.threads))
-    # one chain's fit, as a vector of rows; a multinomial sampler's rows
-    # carry K probabilities, kept as rows x K
-    d <- dim(fit)
-    if (length(d) == 3L) {
-      fit <- array(fit[,, 1L], d[1:2])
-    } else if (length(d) == 2L && !isMultinomial) {
-      fit <- fit[, 1L]
-    }
-    variance <- NULL
     if (drawsVariance) {
       draw$sampleVarianceForestFromPrior(updateState = FALSE)
-      variance <- draw$getVariance(test = TRUE)[, 1L]
     }
-    list(fit = fit, variance = variance, hyperparameters = drawn)
+    fit <- withCodedPredictors(draw$predict(xt, offset.test, n.threads))
+    # one chain's, as a vector of rows; a multinomial sampler's rows carry K
+    # probabilities, kept as rows x K
+    firstChain <- function(fit) {
+      d <- dim(fit)
+      if (length(d) == 3L) {
+        array(fit[,, 1L], d[1:2])
+      } else if (length(d) == 2L && !isMultinomial) {
+        fit[, 1L]
+      } else {
+        fit
+      }
+    }
+    # a sampler with a variance forest predicts both
+    variance <- NULL
+    if (is.list(fit)) {
+      if (drawsVariance) {
+        variance <- firstChain(fit$variance)
+      }
+      fit <- fit$mean
+    }
+    list(fit = firstChain(fit), variance = variance, hyperparameters = drawn)
   }
 
   samples <- lapply(seq_len(n.samples), function(i) sampleOnce())

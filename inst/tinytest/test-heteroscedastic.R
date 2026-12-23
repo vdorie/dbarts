@@ -470,8 +470,7 @@ expect_identical(
   accSampler$getVariance()[21:30, 1L]
 )
 
-# a prior draw moves the surface, and the accessor - unlike predict(), which
-# addresses saved samples - answers at the drawn trees
+# a prior draw moves the surface, and the accessor answers at the drawn trees
 beforePriorDraw <- accSampler$getVariance()
 accSampler$sampleVarianceForestFromPrior()
 afterPriorDraw <- accSampler$getVariance()

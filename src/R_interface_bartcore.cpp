@@ -8426,12 +8426,12 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
   }
 
   // heteroscedastic: the variance surface s^2(x) rides alongside f(x) as a
-  // named list (mean, variance), same shape (gaussian, single location). Off a
-  // variance forest the bare mean array returns, backward-compatible. Predict
-  // needs saved trees, so a null-capacity variance forest has nothing to replay.
+  // named list (mean, variance), same shape (gaussian, single location), from
+  // the trees the means are from. Off a variance forest the bare mean array
+  // returns.
   bartcore::VarianceForestSurface* surface =
     sampler.capabilities().varianceForest;
-  if (surface != nullptr && capacity > 0) {
+  if (surface != nullptr) {
     SEXP varianceExpr = PROTECT(Rf_duplicate(resultExpr));  // clone the shape
     surface->predictVariance(source, numTestObservations, numThreads,
                              REAL(varianceExpr));
