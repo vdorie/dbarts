@@ -114,8 +114,9 @@ sideOf <- function(m, how, estimate) {
   }
 }
 
-# One row a problem, or real set, and reading of the main comparison. Of a real
-# set the interval is the one over its splits.
+# One row a problem, or real set, and reading of the main comparison, none where
+# under two pairs of fits are left. Of a real set the interval is the one over
+# its splits.
 mainReadings <- function(results, protocol) {
   pair <- mainPair(protocol)
   sets <- tabarena()
@@ -151,31 +152,34 @@ mainReadings <- function(results, protocol) {
     })
     do.call(rbind, lines)
   })
-  do.call(rbind, rows)
+  none <- data.frame(problem = "", outcome = "", reading = "", how = "")
+  none[c("lead", "used")] <- FALSE
+  none[c("rows", "estimate", "lo", "hi", "p")] <- NA_real_
+  none$side <- ""
+  do.call(rbind, c(list(none[0L, ]), rows))
 }
 
 excludesZero <- function(d) !is.na(d$lo) & !is.na(d$hi) & (d$lo > 0 | d$hi < 0)
 
-interval <- function(e) {
-  sprintf("%+.4f [%+.4f, %+.4f]", e[["estimate"]], e[["lo"]], e[["hi"]])
-}
-
 # The readings a protocol's recommendation rests on. Primary: the error on the
 # real sets, by kind of outcome, over the sets that can be used. Key: the ones it
 # names, their p values adjusted by Holm's method within each kind of outcome,
-# and beside them each loss that the interval shows before the adjustment.
+# and beside them each loss that the interval shows before the adjustment. The
+# value is the intervals of both, for countReport().
 countedReport <- function(d, protocol) {
   cat("\nPrimary: the error on the real sets\n")
   over <- list()
-  for (kind in unique(d$outcome[nzchar(d$outcome)])) {
+  for (kind in c("continuous", "yesno")) {
     all <- d[d$outcome == kind & d$lead, ]
     over[[kind]] <- overReport(all[all$used, ], kind)
     if (!all(all$used)) {
       overReport(all, paste0(kind, ", with those that failed too often"))
     }
   }
+  keys <- list()
   for (kind in names(protocol$key)) {
     key <- keyReadings(d, protocol$key[[kind]])
+    keys[[kind]] <- key
     cat(
       "\nKey, ",
       kind,
@@ -202,12 +206,26 @@ countedReport <- function(d, protocol) {
     lost <- paste(lost$problem, lost$reading)
     cat("Worse by the interval alone:", lostOrNone(lost), "\n")
   }
-  ends <- rbind(d[!nzchar(d$outcome), c("lo", "hi")], do.call(rbind, over))
+  list(primary = do.call(rbind, over), key = do.call(rbind, keys))
+}
+
+# How many comparisons the whole report made, every arm's with its reference's,
+# and how many of their intervals exclude zero; beside it the ones that count.
+# A reading with no interval is one that does not exclude zero.
+countReport <- function(counted) {
+  all <- do.call(rbind, compared$ends)
+  key <- counted$key
   cat(sprintf(
-    "\nIntervals that exclude zero: %d of %d, each reading of a problem and the %s\n",
-    sum(excludesZero(ends)),
-    nrow(ends),
-    "error over the real sets of each kind counted once"
+    paste(
+      "\nIntervals that exclude zero: %d of the %d comparisons printed above;",
+      "%d of the %d primary, %d of the %d key\n"
+    ),
+    sum(excludesZero(all)),
+    NROW(all),
+    sum(excludesZero(counted$primary)),
+    nrow(counted$primary),
+    sum(excludesZero(key) & key$used),
+    NROW(key)
   ))
 }
 
@@ -218,7 +236,7 @@ lostOrNone <- function(lost) {
 overReport <- function(d, about) {
   if (nrow(d) < 2L) {
     cat("  ", about, ", ", nrow(d), " usable: not resolved\n", sep = "")
-    return(NULL)
+    return(data.frame(lo = NA_real_, hi = NA_real_))
   }
   e <- setsOver(d$estimate)
   ends <- data.frame(lo = e[["lo"]], hi = e[["hi"]])
@@ -237,11 +255,13 @@ keyReadings <- function(d, key) {
   reading <- unlist(key, use.names = FALSE)
   key <- d[match(paste(problem, reading), paste(d$problem, d$reading)), ]
   key[c("problem", "reading")] <- list(problem, reading)
+  left <- !is.na(key$used)
   key$used <- key$used %in% TRUE
   key$p[!key$used] <- 1
   key$adjusted <- stats::p.adjust(key$p, "holm")
   key$verdict <- ifelse(key$adjusted < 0.05, key$side, "not resolved")
   key$verdict[!key$used] <- "not usable: failures"
+  key$verdict[!left] <- "not usable: no pairs of fits"
   key
 }
 
@@ -264,28 +284,34 @@ sizeReport <- function(results, d, protocol) {
     ends <- ends[c(length(ends), 1L)]
     x <- ratios(ends[1L])
     y <- ratios(ends[2L])
-    e <- if (problems[[ends[1L]]]$settings > 1L) {
+    paired <- problems[[ends[1L]]]$settings > 1L
+    if (paired) {
       shared <- intersect(names(x), names(y))
-      settings <- settingsOf(ends[1L], as.integer(shared))
-      pairedOver(x[shared], y[shared], settings)
+      x <- x[shared]
+      y <- y[shared]
+    }
+    said <- if (min(length(x), length(y)) < 2L) {
+      "not resolved: under two pairs of fits"
+    } else if (paired) {
+      comparison(pairedOver(x, y, settingsOf(ends[1L], as.integer(shared))))
     } else {
       w <- stats::t.test(x, y)
-      estimate(mean(x) - mean(y), w$stderr, w$parameter)
+      comparison(estimate(mean(x) - mean(y), w$stderr, w$parameter))
     }
     cat(sprintf(
       "  %s, %s less %s: %s\n",
       plot,
       ends[1L],
       ends[2L],
-      interval(e)
+      said
     ))
   }
   for (kind in c("continuous", "yesno")) {
     s <- d[d$outcome == kind & d$lead, ]
-    if (nrow(s) > 2L) {
+    if (nrow(s) > 2L && length(unique(s$rows)) > 1L) {
       fit <- summary(stats::lm(estimate ~ log2(rows), s))$coefficients[2L, ]
       e <- estimate(fit[[1L]], fit[[2L]], nrow(s) - 2L)
-      cat(sprintf("  real, %s, each doubling: %s\n", kind, interval(e)))
+      cat(sprintf("  real, %s, each doubling: %s\n", kind, comparison(e)))
     }
   }
 }
@@ -321,7 +347,7 @@ settingDifferences <- function(results, protocol) {
       )
     })
   })
-  do.call(rbind, unlist(parts, recursive = FALSE))
+  do.call(rbind, as.list(unlist(parts, recursive = FALSE)))
 }
 
 unitOf <- function(how) {
@@ -338,11 +364,12 @@ panelsOf <- function(d, protocol) {
   d <- d[d$lead, ]
   plots <- lapply(names(protocol$rows), function(plot) {
     s <- d[d$problem %in% protocol$rows[[plot]], ]
-    s$panel <- paste0(rep(plot, nrow(s)), ": ", s$reading)
+    s$panel <- paste0(plot, ": ", s$reading, recycle0 = TRUE)
     s
   })
   real <- d[nzchar(d$outcome), ]
-  real$panel <- paste0("real, ", real$outcome, ": ", real$reading)
+  panel <- paste0("real, ", real$outcome, ": ", real$reading, recycle0 = TRUE)
+  real$panel <- panel
   do.call(rbind, c(plots, list(real)))
 }
 
@@ -351,7 +378,10 @@ panelsOf <- function(d, protocol) {
 plotDifferences <- function(rows, settings, path) {
   ensureDir(dirname(path))
   byRows <- split(rows, factor(rows$panel, unique(rows$panel)))
-  bySetting <- split(settings, settings$panel)
+  bySetting <- if (!is.null(settings)) split(settings, settings$panel)
+  if (length(byRows) + length(bySetting) == 0L) {
+    return(cat("\nNo pairs of fits to plot\n"))
+  }
   grid <- grDevices::n2mfrow(length(byRows) + length(bySetting))
   grDevices::pdf(path, 3 * grid[2L], 3 * grid[1L])
   on.exit(grDevices::dev.off())

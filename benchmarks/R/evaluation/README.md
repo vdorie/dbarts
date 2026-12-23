@@ -82,9 +82,15 @@ is given `force=<reason>`.
 - `spread` prints the half-widths stated and reached, and no estimate, sign or
   arm. With `hours` it also prints the extension the rule gives: for a problem
   whose half-width on the error is above `ratio`, the data sets that would reach
-  it, at most twice the usual count, as long as the hours last.
-- `extend` takes that line. It is allowed once, for the main two arms, before the
-  real data. The log and the report show it.
+  it, at most twice the usual count, as long as the hours last. It waits until
+  both arms have finished every simulated problem.
+- `extend` takes that line, or the start of it, and nothing else. It is allowed
+  once, for the main two arms, before the real data. The log and the report show
+  it.
+- The report ends with how many comparisons it printed, every arm's with its
+  reference's, and how many of their intervals exclude zero; beside it the same
+  of the readings the recommendation rests on.
+- A run stops before any fit when a package that a fit goes through is missing.
 - `dry=yes` prints the problems, data sets, seeds and fits a run would do.
 - A long arm runs each length, 1, 2, 4, 8 and 16 times the shipped one, as fits of
   their own, on the first 10 data sets of its problems.
@@ -101,11 +107,10 @@ is given `force=<reason>`.
   does not reach the fit is dropped with a warning. The grouped problem's fits
   always warn, its published formula having treatment in both parts.
 - `block=2` is the same problems on new seeds, for a new question that should
-  not reuse the old data. The real sets have no blocks. Two questions cannot have
-  the same data sets, one as an extension and one as a block.
-- Rows in `results/` hold the metrics, the versions, the builds and the commit. Each scored row's posterior mean and
-  interval ends (95 and 90 percent) are in `fits/`, outside git; attach them to
-  a release when a study is published.
+  not reuse the old data. The real sets have no blocks.
+- Rows in `results/` hold the metrics, the versions, the builds and the commit.
+  Each scored row's posterior mean and interval ends (95 and 90 percent) are in
+  `fits/`, outside git; attach them to a release when a study is published.
 - Arms run by different builds of dbarts, bartCause or stan4bart are compared
   under a warning. Rows of an old build are reused like any other: to run the
   default anew, drop its rows from `results/` and use an empty directory. The
@@ -174,12 +179,11 @@ At the full size an arm also needs a line in the question's protocol.
 Friedman's function at 500, 1,000, 10,000 and 100,000 rows; each number of trees,
 and 75 trees with 10 chains; one thread and the default number; `bart()` as
 shipped with its trees kept. Each fit is an R process of its own, in a new order
-each round. The report gives the median and range of the fit's seconds, those of
+each round, after a small fit that is not timed. The report gives the median and range of the fit's seconds, those of
 predicting 10,000 new rows, and the peak memory, which is read on Linux alone.
 It does not start, or go on, while a run of the suite is live on the machine, nor
-under a power-saving profile. A fit that would not fit in the free memory is left
-for a larger machine, with a line saying so: at 100,000 rows the shipped 4 chains
-peak at 3.6 GB and 10 chains at 8.7.
+under a power-saving profile. At 100,000 rows the shipped 4 chains peak at 3.6 GB
+and 10 chains at 8.7: run those on a machine that has it.
 
 ## The check against published numbers
 
@@ -247,5 +251,5 @@ from a problem of the same size.
   has been timed.
 - Memory of one process: 2.5 GB for `acic`; at 16 times the length, 7 GB for
   `acicYesNo30` and 5.5 GB for `hahn500`; 1.3 GB or less for the others measured,
-  the 100,000 rows among them, whose fits keep no training draws. Set `processes` for those by the memory of the machine,
-  not by its cores.
+  the 100,000 rows among them, whose fits keep no training draws. Set `processes`
+  by the memory of the machine, not by its cores.

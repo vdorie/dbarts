@@ -90,22 +90,36 @@ checkAlone <- function(lines = processLines()) {
   }
 }
 
-# A laptop's or small server's saving of power slows every fit.
-powerProfile <- function() {
-  if (!nzchar(Sys.which("powerprofilesctl"))) {
-    return(NA_character_)
+# A laptop's or small server's saving of power slows every fit. Without the
+# command the profile is not known, and the row and the run say so; a command
+# that fails is no answer.
+powerProfile <- function(command = "powerprofilesctl") {
+  if (!nzchar(Sys.which(command))) {
+    return(paste("not known: no", command))
   }
-  system2("powerprofilesctl", "get", stdout = TRUE)[1L]
+  out <- suppressWarnings(system2(
+    command,
+    "get",
+    stdout = TRUE,
+    stderr = FALSE
+  ))
+  if (!is.null(attr(out, "status")) || length(out) != 1L) {
+    stop(command, " get failed, so the machine's power profile is not known")
+  }
+  out
 }
 
 checkPower <- function(profile = powerProfile()) {
-  if (!is.na(profile) && profile != "performance") {
+  if (startsWith(profile, "not known")) {
+    cat("Power profile", profile, "\n")
+  } else if (profile != "performance") {
     stop(
       "the machine's power profile is '",
       profile,
       "'; start with: powerprofilesctl launch -p performance Rscript timing.R run"
     )
   }
+  profile
 }
 
 ## ---------------------------------------------------------------- one fit
@@ -121,25 +135,6 @@ procBytes <- function(file, field) {
 
 peakBytes <- function() procBytes("/proc/self/status", "VmHWM")
 
-# The least a fit takes: its kept training fits, once in the sampler's order and
-# once in the user's.
-leastBytes <- function(rows, armName) {
-  chains <- arms[[armName]]$args$n.chains
-  if (is.null(chains)) {
-    chains <- eval(formals(dbarts::bart)$n.chains)
-  }
-  draws <- eval(formals(dbarts::bart)$n.samples)
-  2 * 8 * as.numeric(rows) * chains * draws + 0.5 * 2^30
-}
-
-fits <- function(
-  rows,
-  armName,
-  free = procBytes("/proc/meminfo", "MemAvailable")
-) {
-  is.na(free) || leastBytes(rows, armName) < free
-}
-
 machine <- function() {
   cpu <- Sys.info()[["machine"]]
   if (file.exists("/proc/cpuinfo")) {
@@ -149,9 +144,8 @@ machine <- function() {
   paste0(cpu, ", ", parallel::detectCores(), " cores")
 }
 
-timeFit <- function(j, newRows = 10000L) {
-  seed <- seedOf("timing", j$rows, j$round, "data")
-  d <- withSeed(seed, surfacesFriedman(j$rows, newRows, 10L, 1))
+# The call of bart() that is timed. The default threads are no argument.
+timedArguments <- function(j, d) {
   args <- c(
     list(d$x, d$y, keepTrees = TRUE, verbose = FALSE),
     arms[[j$arm]]$args,
@@ -160,8 +154,21 @@ timeFit <- function(j, newRows = 10000L) {
   if (j$threads != "default") {
     args$n.threads <- as.integer(j$threads)
   }
+  args
+}
+
+timeFit <- function(j, newRows = 10000L) {
+  seed <- seedOf("timing", j$rows, j$round, "data")
+  d <- withSeed(seed, surfacesFriedman(j$rows, newRows, 10L, 1))
+  args <- timedArguments(j, d)
+  # a process's first fit loads and compiles code: a small one goes untimed
+  few <- seq_len(50L)
+  first <- list(d$x[few, ], d$y[few], keepTrees = TRUE, verbose = FALSE)
+  first <- c(first, n.trees = 5L, n.burn = 5L, n.samples = 5L)
+  suppressMessages(first <- do.call(dbarts::bart, first))
+  predict(first, d$xTest[few, ])
   gc(FALSE)
-  fitTime <- system.time(suppressMessages(fit <- do.call(dbarts::bart, args)))
+  fitTime <- system.time(fit <- do.call(dbarts::bart, args))
   fitPeak <- peakBytes()
   predictTime <- system.time(p <- predict(fit, d$xTest))
   cpu <- function(time) sum(time[c("user.self", "sys.self")])
@@ -176,7 +183,7 @@ timeFit <- function(j, newRows = 10000L) {
     peakBytes = peakBytes(),
     load = loadNow(),
     machine = machine(),
-    profile = powerProfile(),
+    profile = Sys.getenv("DBARTS_EVALUATION_PROFILE"),
     build = buildOf("dbarts"),
     version = versionOf("dbarts"),
     R = as.character(getRversion()),
@@ -219,6 +226,13 @@ collectTimings <- function() {
   invisible(new)
 }
 
+startFit <- function(j) {
+  system2(
+    file.path(R.home("bin"), "Rscript"),
+    c(shQuote(file.path(harnessDir(), "timing.R")), "one", unlist(j))
+  )
+}
+
 timingRun <- function(args) {
   given <- regmatches(args, regexpr("=", args), invert = TRUE)
   option <- function(name, default) {
@@ -243,28 +257,17 @@ timingRun <- function(args) {
   if (option("dry", "no") == "yes") {
     return(invisible(jobs))
   }
-  checkPower()
+  Sys.setenv(DBARTS_EVALUATION_PROFILE = checkPower())
   Sys.setenv(DBARTS_EVALUATION_COMMIT = git("rev-parse", "--short=12", "HEAD"))
-  small <- 0L
   for (i in seq_len(nrow(todo))) {
     checkAlone()
     j <- todo[i, ]
-    if (!fits(j$rows, j$arm)) {
-      small <- small + 1L
-      next
-    }
-    ended <- system2(
-      file.path(R.home("bin"), "Rscript"),
-      c(shQuote(file.path(harnessDir(), "timing.R")), "one", unlist(j))
-    )
+    ended <- startFit(j)
     if (!file.exists(timingPath(j))) {
       failed <- cbind(j, status = paste("process ended:", ended))
       failed$machine <- machine()
       saveAtomic(failed, timingPath(j))
     }
-  }
-  if (small > 0L) {
-    cat(small, "fits not run: this machine has too little free memory\n")
   }
   if (nrow(jobs) > 0L && any(file.exists(timingPath(jobs)))) {
     collectTimings()

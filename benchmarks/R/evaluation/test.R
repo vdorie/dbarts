@@ -335,55 +335,62 @@ holds(withPrecision(log, later)$ratio == "0.05")
 entry[c("question", "ratio")] <- c("n-trees", "0.02")
 refused(withPrecision(log, entry), "was run with no ratio")
 
-# an extension: allowed once, before the real data, by no force, and only to
-# more simulated data sets than the problem has
+# an extension: allowed once, before the real data, by no force, only when both
+# arms are done, and only the one the rule gives, or the start of it
 log <- log[0L, ]
 run <- entry
+run$ratio <- "0.03"
+done <- protocolJobs(log, "n-trees", 1L, real = FALSE)
+done[c("status", "cpu", "rmse", "ite.rmse")] <- list("ok", 1, 1, 1)
+wide <- done$arm == "trees200" & done$problem %in% c("friedman", "acic")
+done[wide, c("rmse", "ite.rmse")] <- withSeed(9L, exp(rnorm(sum(wide))))
 more <- run
-more$extend <- "friedman:150,acic:300"
-holds(checkLog(rbind(log, run), more, NULL) == "new")
+more$extend <- "acic:462,friedman:200"
+holds(checkLog(rbind(log, run), more, done) == "new")
+for (start in c(
+  "acic:462",
+  "friedman:200",
+  "acic:46",
+  "acic:300",
+  "friedman:137",
+  "x"
+)) {
+  again <- run
+  again[c("extend", "force")] <- c(start, "no reason lifts this")
+  if (start == "acic:462") {
+    holds(checkLog(run, again, done) == "new")
+  } else {
+    refused(checkLog(run, again, done), "spread prints: extend=acic:462,fri")
+  }
+}
+late <- which(done$arm == "default" & done$problem == "ihdpGrouped")[1L]
+refused(checkLog(run, more, done[-late, ]), "both arms .* 1 of their")
+none <- done
+none[c("rmse", "ite.rmse")] <- 1
+refused(checkLog(run, more, none), "spread prints: none")
 log <- rbind(log, run, more)
 holds(checkLog(log, more, NULL) == "resume")
 again <- more
 again$problems <- "friedman"
 holds(checkLog(log, again, NULL) == "new")
-again[c("extend", "force")] <- c("friedman:200", "still not enough")
-refused(checkLog(log, again, NULL), "allowed once")
+again[c("extend", "force")] <- c("acic:462", "still not enough")
+refused(checkLog(log, again, done), "allowed once")
 read <- run
 read$real <- "yes"
-refused(checkLog(rbind(run, read), more, NULL), "before the real data")
-for (bad in c(
-  c("friedman:100", "friedman:201", "friedman", "none:5"),
-  c("real.diabetes:99", "index100k:20", "friedman100k:20")
-)) {
-  again <- run
-  again$extend <- bad
-  refused(checkLog(run, again, NULL), "takes simulated problems")
-}
-# its sets belong to the block they extend: they are run and waited for as
-# such, and another question may not have them as its second block
+refused(checkLog(rbind(run, read), more, done), "before the real data")
+# its sets belong to the block they extend: they are run and waited for as such
 sets <- setsOf(log, "n-trees")
-near(sets[c("friedman", "acic", "friedmanLow")], c(150, 300, 100))
+near(sets[c("friedman", "acic", "friedmanLow")], c(200, 462, 100))
 near(setsOf(log, "other")[["friedman"]], 100)
 jobs <- protocolJobs(log, "n-trees", 1L, real = FALSE)
 one <- function(problem, arm) {
   jobs$rep[jobs$problem == problem & jobs$arm == arm]
 }
-near(sort(one("friedman", "default")), 1:150)
-near(sort(one("friedman", "trees200")), 1:150)
+near(sort(one("friedman", "default")), 1:200)
+near(sort(one("friedman", "trees200")), 1:200)
 near(sort(one("friedman", "trees500")), 1:100)
 near(sort(one("friedman", "default.long")), rep(1:10, each = 5L))
 near(sort(one("friedmanLow", "default")), 1:100)
-other <- run
-other[c("question", "block")] <- c("other", "2")
-refused(checkExtension(log, other), "'n-trees' has .* friedman.* later block")
-other$block <- "3"
-checkExtension(log, other)
-other[c("question", "block")] <- c("other", "2")
-refused(
-  checkExtension(rbind(run, other), more),
-  "'other' has .* acic, friedman"
-)
 
 # jobs: a new block is new repetitions, but not in the real sets; a long arm
 # keeps to its problems and first 10 repetitions
@@ -412,6 +419,55 @@ pairs <- pairsOf("full", "default", protocol = planned)
 reals <- jobsOf("full", pairs, NULL, 2L, TRUE)
 holds(nrow(reals) == 561L && length(unique(reals$problem)) == 32L)
 holds(!any(startsWith(jobsOf("full", pairs, NULL, 1L, FALSE)$problem, "real")))
+
+# the protocol is its document's: which arm runs where, the readings that count,
+# and the sizes
+index <- c("index500", "index1k", "index10k", "index100k")
+trig <- sub("index", "trig", index)
+friedmans <- c("friedman", "friedmanLow", "friedman100")
+effects <- c("acic1k", "acicYesNo30", "hahn500")
+every <- c("acic", "acicYesNo05", "ihdpGrouped", "hahn250", "friedman10k")
+every <- c(every, "friedman100k", "local10k", "local100k", effects)
+every <- c(every, index, trig, friedmans, "real")
+curve <- c(effects, index, trig, friedmans, "real")
+documented <- list(
+  default = every,
+  trees200 = every,
+  trees50 = curve,
+  trees100 = curve,
+  chains10 = setdiff(curve, effects),
+  chains25 = effects,
+  trees10 = friedmans,
+  trees20 = friedmans,
+  trees500 = friedmans,
+  default.long = c("friedman", "friedmanLow", "hahn500", "acicYesNo30"),
+  trees200.long = c("friedman", "friedmanLow", "hahn500", "acicYesNo30")
+)
+holds(setequal(names(documented), names(planned$arms)))
+for (name in names(documented)) {
+  holds(setequal(documented[[name]], planned$arms[[name]]))
+}
+effects <- c("ate.error", "ate.cover", "ite.rmse", "ite.cover")
+holds(identical(
+  planned$key,
+  list(
+    continuous = list(acic1k = effects, acic = effects),
+    yesno = list(
+      acicYesNo30 = c(effects, "cover"),
+      acicYesNo05 = c(effects, "cover")
+    )
+  )
+))
+holds(identical(
+  planned$rows,
+  list(
+    index = index,
+    trig = trig,
+    friedman = c("friedman", "friedman10k", "friedman100k"),
+    local = c("local10k", "local100k"),
+    contest = c("acic1k", "acic")
+  )
+))
 
 # a pair that is no equal time is refused, whether it is named or planned, and
 # so is one that the protocol leaves out
@@ -656,6 +712,16 @@ plain <- short("contest")
 arms$contest$args <- coded
 holds(!identical(short("contest"), plain))
 
+# nor on its way to stan4bart, and a long run lengthens both parts of a chain
+d <- problemData("ihdpGrouped", "full", 1L)
+few <- function(args) suppressWarnings(fitGroups(d, args, 1L, 0.05))$icate
+holds(!identical(few(list(n.trees = 5L)), few(list())))
+holds(identical(few(list(n.trees = 75L)), few(list())))
+holds(identical(
+  lengthArguments(4),
+  list(n.burn = 2000L, n.samples = 2000L)
+))
+
 # the average effect's interval is the one summary() prints
 d <- problemData("hahn250", "full", 1L)
 fit <- bartCause::bartc(
@@ -691,6 +757,11 @@ made <- tempfile("evaluation")
 dir.create(made)
 Sys.setenv(DBARTS_EVALUATION_DIR = made)
 resultsPath <- function(size) file.path(made, paste0(size, ".csv.gz"))
+putResults <- function(size, table) {
+  con <- gzfile(resultsPath(size), "w")
+  on.exit(close(con))
+  utils::write.csv(table, con, row.names = FALSE, na = "")
+}
 problems$made <- problem("known", makeFriedman(40L, 5L, 1), 3L, 3L, 1)
 tiny <- list(n.trees = 5L, n.chains = 2L, n.burn = 5L, n.samples = 20L)
 arms$tiny <- arm(args = tiny)
@@ -766,11 +837,17 @@ bad <- runFit("quick", "made", "tinyLong", 3L, 4)
 holds(bad$status == "score not finite: rmse" && bad$seconds > 0)
 scoreFit <- finite
 # what is missing stays missing in the file, also beside a process that ended
-# two, since mclapply() runs a single one in this process
+# it does so for one fit at a time as for several, and the next fit is run
 jobs <- data.frame(problem = "made", arm = "gone", rep = 1:2, length = 1)
 arms$gone <- arm("quits")
 quits <- function(...) utils::getFromNamespace("mcexit", "parallel")()
-suppressWarnings(runJobs("quick", jobs, 2L))
+suppressWarnings(runJobs("quick", jobs, 1L))
+holds(all(file.exists(pathsOf("quick", jobs))))
+parent <- Sys.getpid()
+for (n in list(c(1L, 2L), c(2L, 1L), c(2L, 2L))) {
+  pids <- unlist(eachForked(n[1L], n[2L], function(i) Sys.getpid()))
+  holds(length(pids) == n[1L] && !parent %in% pids)
+}
 invisible(collectRows("quick", jobs))
 near(
   c(nrow(readResults("quick")), sum(is.na(readResults("quick")$data))),
@@ -778,6 +855,23 @@ near(
 )
 r <- readResults("quick")
 holds(startsWith(row("gone")$status, "process ended"))
+# a fit's file is newer than its row in the table
+old <- r
+old$rmse <- 0
+putResults("quick", old)
+invisible(collectRows(
+  "quick",
+  jobsOf(
+    "quick",
+    pairsOf("quick", "tiny", "made"),
+    NULL,
+    1L,
+    FALSE
+  )
+))
+fresh <- readResults("quick")
+near(fresh$rmse[fresh$arm == "tiny"], r$rmse[r$arm == "tiny"])
+putResults("quick", r)
 
 ## --------------------------------------------------------- the reports
 
@@ -880,6 +974,13 @@ entry[c("question", "size", "ratio", "coverage")] <- c("q", "quick", "9", "9")
 logPath <- function() file.path(made, "log.csv")
 utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
 option <- function(...) optionsOf(c("size=quick", "question=q", ...))
+# a row from before the last column was there reads as no extension
+lines <- readLines(file.path(harnessDir(), "log.csv"))
+path <- tempfile()
+writeLines(c(lines[1:2], sub(',""$', "", lines[2L])), path)
+old <- utils::read.csv(path, colClasses = "character")
+holds(identical(old$extend, c("", "")) && identical(old$real, c("no", "no")))
+holds(names(old)[13L] == "extend")
 # a dry run says what would be run and leaves no trace
 before <- readLog()
 text <- printed(runAction(option("arms=trees50", "problems=made", "dry=yes")))
@@ -893,6 +994,16 @@ holds(
   identical(readLog(), before) &&
     !dir.exists(fitPath("quick", "made", "trees50", ""))
 )
+# nor does a run that lacks a package, the one an arm names or the one its fits
+# of a kind go through
+arms$absent <- arm(package = "notThere")
+refused(runAction(option("arms=absent", "problems=made")), "notThere is not")
+holds(identical(readLog(), before))
+find.package <- function(package, ...) setdiff(package, "stan4bart")
+jobs <- data.frame(problem = "ihdpGrouped", arm = "default")
+refused(checkPackages("quick", jobs), "stan4bart is not installed")
+rm(find.package)
+checkPackages("quick", jobs)
 invisible(printed(runAction(option("arms=tiny", "problems=made"))))
 holds(identical(readLog()$ratio, c("9", "9")))
 text <- printed(reportAction(option("arms=tiny,tinySame", "problems=made")))
@@ -956,34 +1067,72 @@ none <- optionsOf(c("size=full", "question=x"))
 refused(reportAction(none), "has none for 'x'")
 refused(runAction(none), "has none for 'x'")
 refused(go(pair, "real=yes"), "of which 29 are missing")
-text <- go(pair, "ratio=0.03", "coverage=0.05")
-holds(grepl("^20 fits, 0 already there", text))
-waits(17)
+go("arms=tiny", "ratio=0.03", "coverage=0.05")
 spread <- function(...) printed(spreadAction(ask(...)))
+half <- "both arms of the main comparison are done: 10 of their 20"
+refused(spread(), half)
+refused(go(pair, "extend=made:6"), half)
+text <- go(pair)
+holds(grepl("^20 fits, 10 already there", text))
+waits(17)
 text <- spread("hours=9")
 holds(grepl("made +rmse +3 +0.03 +[0-9.]+\n", text))
 holds(grepl("made +cover +3 +0.05 +[0-9.]+\n", text))
 holds(grepl("rule: extend=made:6,madeToo:[5-8] *$", text))
 holds(grepl("rule: none", spread("hours=0")))
-go(pair, "extend=made:5")
-near(sum(readResults("full")$problem == "made"), 10)
-holds(grepl("made +rmse +5 ", spread()))
-refused(go(pair, "extend=made:6"), "allowed once")
+refused(go(pair, "extend=made:5"), "spread prints: extend=made:6")
+go(pair, "extend=made:6")
+near(sum(readResults("full")$problem == "made"), 12)
+text <- spread("hours=9")
+holds(grepl("made +rmse +6 ", text) && grepl("Extended once", text))
+refused(go(pair, "extend=made:5"), "allowed once")
 go("arms=tinyLong")
 waits(11)
-near(sort(readResults("full")$length), rep(c(1, 2), c(27, 3)))
+near(sort(readResults("full")$length), rep(c(1, 2), c(29, 3)))
 go("arms=tinyToo")
 waits(8)
 go(pair, "real=yes")
 text <- printed(reportAction(ask()))
-holds(grepl("Extended once, to data sets: made:5", text, fixed = TRUE))
-holds(grepl("rmse [*] [^/]*tinySame [^\n]+ 5 +[+-]", text))
+holds(grepl("Extended once, to data sets: made:6", text, fixed = TRUE))
+holds(grepl("rmse [*] [^/]*tinySame [^\n]+ 6 +[+-]", text))
 holds(grepl("logLoss [*], tinySame against tiny\n", text))
-holds(sum(readLog()$extend == "made:5") == 1L)
+holds(sum(readLog()$extend == "made:6") == 1L)
 holds(file.size(file.path(made, "q-differences.pdf")) > 0)
 for (part in c("Primary: ", "Key, continuous: ", "By size: ")) {
   holds(grepl(part, text, fixed = TRUE))
 }
+# it counts each difference it printed once: the primary and key readings are
+# there already
+differences <- function(text) {
+  once <- sub("\nPrimary: .*\nBy size: ", "", text)
+  found <- gregexpr("[+-][0-9.]+ \\[(NA|-Inf|[+-])[^]]+\\]", once)
+  found <- regmatches(once, found)[[1L]]
+  ends <- sub("\\]", "", sub(".*\\[", "", found))
+  ends <- vapply(strsplit(ends, ", "), as.numeric, c(0, 0))
+  c(sum(ends[1L, ] > 0 | ends[2L, ] < 0, na.rm = TRUE), length(found))
+}
+counts <- function(text) {
+  line <- "exclude zero: %d of the %d comparisons printed above;"
+  n <- differences(text)
+  n[2L] > 1 && grepl(sprintf(line, n[1L], n[2L]), text)
+}
+holds(counts(text) && grepl("of the 2 primary, [0-2] of the 2 key", text))
+# a report of some problems or arms, or with too few fits left at one size, goes
+# on to its end
+none <- "madeToo less made: not resolved: under two pairs of fits"
+text <- printed(reportAction(ask("problems=made")))
+holds(grepl(none, text) && counts(text))
+holds(grepl("exclude zero", printed(reportAction(ask("arms=tinyToo,tiny")))))
+whole <- readResults("full")
+for (kept in 0:1) {
+  fewer <- whole
+  gone <- whole$problem == "madeToo" & whole$arm == "tinySame"
+  fewer$status[gone & whole$rep > kept] <- "process ended: "
+  putResults("full", fewer)
+  text <- printed(reportAction(ask()))
+  holds(grepl(none, text) && counts(text) && grepl("by setting: ", text))
+}
+putResults("full", whole)
 # the main comparison's readings are the report's own differences, over settings
 # where the problem has them
 all <- readResults("full")
@@ -1061,8 +1210,23 @@ d$estimate <- 0.03 * (1:6) + c(1, -1, 2, -2, 1, -1) / 50
 fit <- lm(estimate ~ I(1:6), d)
 ends <- confint(fit)[2L, ]
 slope <- estimate(coef(fit)[[2L]], NA, lo = ends[[1L]], hi = ends[[2L]])
+compared$ends <- list()
 text <- printed(sizeReport(sized, d, list(main = "tinySame")))
+near(length(compared$ends), 1)
 holds(grepl(paste("each doubling:", interval(slope)), text, fixed = TRUE))
+
+# over settings, what lies between them is in no interval and no test
+noise <- withSeed(13L, rnorm(20L)) / 1000
+m <- list(x = exp(rep(-1:2, 5L) + noise), reference = rep(1, 20L))
+m$settings <- rep(1:4, 5L)
+for (how in c("root", "error", "one")) {
+  own <- readPair(m, how)
+  holds(own[["hi"]] - own[["lo"]] < 0.01 && testOf(m, how) < 1e-6)
+}
+# the splits of a real set have test parts half their training parts
+v <- withSeed(14L, rnorm(9L))
+own <- readSplits(list(x = exp(v), reference = rep(1, 9L)), "error")
+near(own[["error"]], sd(v) * sqrt(1 / 9 + 1 / 2))
 
 # the tests: t's on the squared errors, the log errors and the coverages
 m <- list(x = c(1, 3, 2, 5), reference = c(2, 2, 1, 7))
@@ -1092,7 +1256,7 @@ holds(identical(
 # one that every fit failed for is there too
 k <- keyReadings(d, list(a = c("u", "w")))
 holds(
-  k$reading[2L] == "w" && k$p[2L] == 1 && grepl("not usable", k$verdict[2L])
+  k$reading[2L] == "w" && k$p[2L] == 1 && grepl("no pairs", k$verdict[2L])
 )
 # a loss that only the adjustment hides is named; one that failed is not
 text <- printed(countedReport(
@@ -1100,11 +1264,8 @@ text <- printed(countedReport(
   list(key = list(kind = list(a = c("u", "v"), b = c("u", "v"))))
 ))
 holds(grepl("Worse by the interval alone: a u *\n", text))
-holds(grepl("exclude zero: 3 of 4,", text))
-# the study's own are 8 and 10, and each is a reading of its problem
-key <- protocols[["n-trees"]]$key
-near(vapply(key, function(k) sum(lengths(k)), 0L), c(8, 10))
-holds(all(unlist(key) %in% readings$effects$metric))
+# each of the study's own is a reading of its problem
+holds(all(unlist(planned$key) %in% readings$effects$metric))
 # the primary reading is without a set that failed too often, 1 of 9 splits
 problems[sets[3L]] <- problems[sets[1L]]
 r <- realRows
@@ -1121,7 +1282,11 @@ text <- printed(countedReport(
 ))
 holds(grepl("yesno, 2 sets: [+]0.0958 [^\n]+ worse", text))
 holds(grepl("yesno, with [^\n]+, 3 sets: [+]0.0956", text))
-holds(grepl("exclude zero: 1 of 1,", text))
+# too often in the reference counts as in the arm itself
+r$status <- "ok"
+r$status[r$arm == "default" & r$problem == sets[1L] & r$rep == 3L] <- "it broke"
+d <- mainReadings(r, list(main = "tinySame"))
+holds(setequal(d$problem[!d$used], sets[1L]))
 arms$tinySame$against <- "tiny"
 
 # the extension's rule by hand: ceil((1.96 sd / 0.03)^2) sets, at most twice the
@@ -1312,13 +1477,16 @@ refused(checkAlone(seen), "another run of the suite is live here")
 checkAlone(unseen[-1L])
 holds(any(grepl(Sys.getpid(), processLines())))
 refused(checkPower("power-saver"), "powerprofilesctl launch -p performance")
-checkPower("performance")
-checkPower(NA_character_)
-# 100,000 rows of 500 kept draws: 1.5 GB twice from 4 chains, 3.7 from 10
-near(leastBytes(1e5, "default") / 2^30, 0.5 + 2 * 8 * 1e5 * 2000 / 2^30)
-near(leastBytes(1e5, "chains10") / 2^30, 0.5 + 2 * 8 * 1e5 * 5000 / 2^30)
-holds(!fits(1e5, "chains10", 7 * 2^30) && fits(1e5, "default", 7 * 2^30))
-holds(fits(1e5, "chains10", NA))
+holds(checkPower("performance") == "performance")
+# no such command is said, and one that fails or says nothing is no answer
+holds(powerProfile("no-such-command") == "not known: no no-such-command")
+holds(grepl(
+  "Power profile not known: no x",
+  printed(checkPower("not known: no x"))
+))
+refused(powerProfile("false"), "false get failed")
+refused(powerProfile("true"), "true get failed")
+holds(powerProfile("echo") == "get")
 # medians and ranges by hand, of the fits that finished
 r <- data.frame(
   rows = 500L,
@@ -1342,7 +1510,55 @@ j <- data.frame(rows = 60L, arm = "tiny", threads = "1", round = 1L)
 row <- timeFit(j, 50L)
 holds(row$status == "ok" && row$seconds >= 0 && row$predictSeconds >= 0)
 holds(row$build == buildOf("dbarts") && row$rows == 60L)
-holds(is.na(row$peakBytes) || row$peakBytes >= row$fitBytes)
+# after a small one that is not timed; the peak is read after the fit and again
+# after its prediction
+calls <- integer()
+invisible(suppressMessages(trace(
+  "bart",
+  quote(globalenv()$noteCall(NROW(formula))),
+  print = FALSE,
+  where = asNamespace("dbarts")
+)))
+noteCall <- function(rows) calls <<- c(calls, rows)
+peak <- peakBytes
+peakBytes <- function() length(peaks <<- c(peaks, 1))
+peaks <- numeric()
+row <- timeFit(j, 50L)
+invisible(suppressMessages(untrace("bart", where = asNamespace("dbarts"))))
+near(calls, c(50, 60))
+near(c(row$fitBytes, row$peakBytes), 1:2)
+peakBytes <- peak
+# one thread is said, and the default is not
+d <- list(x = 1, y = 2)
+near(timedArguments(j, d)$n.threads, 1)
+near(timedArguments(j, d)$n.trees, 5)
+j$threads <- "default"
+holds(is.null(timedArguments(j, d)$n.threads))
+# a run looks at the profile, and for another run before every fit; a fit that
+# ended is a row; what is there is not run again
+Sys.setenv(DBARTS_EVALUATION_DIR = tempfile("timing"))
+looked <- c(power = 0, alone = 0, started = 0)
+note <- function(what) looked[[what]] <<- looked[[what]] + 1
+checkPower <- function() {
+  note("power")
+  "performance"
+}
+checkAlone <- function() note("alone")
+startFit <- function(j) {
+  note("started")
+  if (j$round == 2L) {
+    return(137L)
+  }
+  saveAtomic(cbind(j, status = "ok", machine = "m"), timingPath(j))
+}
+timed <- c("sizes=500", "arms=default", "threads=1", "rounds=3")
+invisible(printed(timingRun(timed)))
+near(looked, c(1, 3, 3))
+r <- readResults("timing")
+holds(setequal(r$status, c("ok", "process ended: 137")) && nrow(r) == 3L)
+holds(grepl("3 already there", printed(timingRun(timed))))
+near(looked[["started"]], 3)
+Sys.setenv(DBARTS_EVALUATION_DIR = suite)
 
 # the published report puts lengths, never coverages, over the outcome's sd
 made <- data.frame(
