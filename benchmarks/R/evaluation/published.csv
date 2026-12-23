@@ -1,8 +1,8 @@
 problem,arm,metric,how,unit,value,reps,source,verdict
-chipman,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4",not run yet
-chipman,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4",not run yet
-chipmanTraining,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4, read at the training rows",not run yet
-chipmanTraining,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4, read at the training rows",not run yet
+chipman,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4",paper's gap: its table is at the training rows
+chipman,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4",paper's gap: its table is at the training rows
+chipmanTraining,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4, read at the training rows",open: 3 percent apart
+chipmanTraining,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4, read at the training rows",agrees
 hahn250LinearConstant,hahn,ate.error,root,y,0.34,200,"Hahn 2020, Table 2",not run yet
 hahn250LinearConstant,hahn,ate.cover,one,y,0.73,200,"Hahn 2020, Table 2",not run yet
 hahn250LinearConstant,hahn,ate.length,mean,y,0.94,200,"Hahn 2020, Table 2",not run yet
@@ -53,16 +53,16 @@ hahn250NonlinearConstant,hahnScore,ate.cover,one,y,0.780,200,"Hahn 2020, Table 3
 hahn250NonlinearConstant,hahnScore,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",not run yet
 hahn250NonlinearConstant,hahnScore,ite.rmse,mean,y,1.00,200,"Hahn 2020, Table 3",not run yet
 hahn250NonlinearConstant,hahnScore,ite.cover,mean,y,0.96,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ate.cover,one,y,0.430,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ite.rmse,mean,y,1.8,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ite.cover,mean,y,0.87,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahnScore,ate.error,root,y,0.56,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahnScore,ate.cover,one,y,0.805,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahnScore,ate.length,mean,y,1.7,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahnScore,ite.rmse,mean,y,1.7,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahnScore,ite.cover,mean,y,0.91,200,"Hahn 2020, Table 3",not run yet
+hahn250NonlinearVarying,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",paper's gap: neither package gives it
+hahn250NonlinearVarying,hahn,ate.cover,one,y,0.430,200,"Hahn 2020, Table 3",paper's gap: neither package gives it
+hahn250NonlinearVarying,hahn,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahn,ite.rmse,mean,y,1.8,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 gives 1.45
+hahn250NonlinearVarying,hahn,ite.cover,mean,y,0.87,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahnScore,ate.error,root,y,0.56,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahnScore,ate.cover,one,y,0.805,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahnScore,ate.length,mean,y,1.7,200,"Hahn 2020, Table 3",agrees
+hahn250NonlinearVarying,hahnScore,ite.rmse,mean,y,1.7,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahnScore,ite.cover,mean,y,0.91,200,"Hahn 2020, Table 3",open
 hahn500NonlinearConstant,hahn,ate.error,root,y,0.31,200,"Hahn 2020, Table 3",not run yet
 hahn500NonlinearConstant,hahn,ate.cover,one,y,0.790,200,"Hahn 2020, Table 3",not run yet
 hahn500NonlinearConstant,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",not run yet
@@ -73,23 +73,23 @@ hahn500NonlinearConstant,hahnScore,ate.cover,one,y,0.910,200,"Hahn 2020, Table 3
 hahn500NonlinearConstant,hahnScore,ate.length,mean,y,1.07,200,"Hahn 2020, Table 3",not run yet
 hahn500NonlinearConstant,hahnScore,ite.rmse,mean,y,0.62,200,"Hahn 2020, Table 3",not run yet
 hahn500NonlinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahn,ate.error,root,y,0.33,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahn,ate.cover,one,y,0.760,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahn,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahn,ite.cover,mean,y,0.94,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahnScore,ate.error,root,y,0.26,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahnScore,ate.cover,one,y,0.890,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahnScore,ate.length,mean,y,1.06,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahnScore,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 3",not run yet
-trig10k,heHahn,rmse,mean,y,1.27,100,"He and Hahn 2023, Table 4",not run yet
-trig10k,heHahn,cover,mean,y,0.74,100,"He and Hahn 2023, Table 4",not run yet
-trig10k,heHahn,width,mean,y,2.89,100,"He and Hahn 2023, Table 4",not run yet
-index10k,heHahn,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4",not run yet
-index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",not run yet
-index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",not run yet
-acic,contest,ate.cover,one,sd,0.81,7700,"Hahn 2020, Table 4",not run yet
-acic,contest,ate.coverTails,one,sd,0.82,7700,"Dorie 2019, section 6",not run yet
-acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",not run yet
-acic,contest,ite.rmseOutcomes,mean,sd,0.36,7700,"Hahn 2020, Table 4",not run yet
+hahn500NonlinearVarying,hahn,ate.error,root,y,0.33,200,"Hahn 2020, Table 3",agrees
+hahn500NonlinearVarying,hahn,ate.cover,one,y,0.760,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahn,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",our setting: x4 coded 0 and 1; 1 and 2 give 1.07
+hahn500NonlinearVarying,hahn,ite.cover,mean,y,0.94,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahnScore,ate.error,root,y,0.26,200,"Hahn 2020, Table 3",agrees
+hahn500NonlinearVarying,hahnScore,ate.cover,one,y,0.890,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahnScore,ate.length,mean,y,1.06,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahnScore,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 was not tried with the score
+hahn500NonlinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 3",open
+trig10k,heHahn,rmse,mean,y,1.27,100,"He and Hahn 2023, Table 4",agrees
+trig10k,heHahn,cover,mean,y,0.74,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
+trig10k,heHahn,width,mean,y,2.89,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
+index10k,heHahn,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4",agrees
+index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
+index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
+acic,contest,ate.cover,one,sd,0.81,7700,"Hahn 2020, Table 4",agrees
+acic,contest,ate.coverTails,one,sd,0.82,7700,"Dorie 2019, section 6",agrees
+acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",agrees: .037 without its longest
+acic,contest,ite.rmseOutcomes,mean,sd,0.36,7700,"Hahn 2020, Table 4",agrees
