@@ -27,7 +27,7 @@ $(INCLUDE_DIR)/external/stats.h : $(INCLUDE_DIR)/external/nmath.h
 io.o : io.c $(INCLUDE_DIR)/external/io.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c io.c -o io.o
 
-random.o : random.c $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
+random.o : random.c polyaGammaTail.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c random.c -o random.o
 
 randomBase.o : randomBase.c $(INCLUDE_DIR)/external/random.h

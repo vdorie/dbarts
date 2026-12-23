@@ -37,6 +37,7 @@
 #  define SUPPRESS_DIAGNOSTIC 1
 #endif
 
+#include "polyaGammaTail.h" // the Polya-Gamma draw's tail probability
 #include "rng_internal.h" // struct ext_rng layout
 
 static double simulateStandardExponential(ext_rng* generator);
@@ -554,8 +555,6 @@ double ext_rng_simulateTruncatedNormalScale1(
   return mean + (reflect ? -x : x);
 }
 
-static const double pgTruncationPoint = 0.64;
-
 // nth coefficient of the alternating-series density representation of J*
 static double pgSeriesCoefficient(size_t n, double x) {
   double nPlusHalf = (double) n + 0.5;
@@ -565,17 +564,25 @@ static double pgSeriesCoefficient(size_t n, double x) {
     : M_PI * nPlusHalf * exp(-0.5 * nPlusHalf * nPlusHalf * M_PI * M_PI * x);
 }
 
-// probability that the proposal comes from the exponential tail piece
-static double pgTailProbability(double z) {
-  double t = pgTruncationPoint;
-  double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
-  double b = sqrt(1.0 / t) * (t * z - 1.0);
-  double a = -sqrt(1.0 / t) * (t * z + 1.0);
-  double logMass = log(rate) + rate * t;
-  double logTailB = logMass - z + ext_pnorm(b, 0.0, 1.0, 1, 1);
-  double logTailA = logMass + z + ext_pnorm(a, 0.0, 1.0, 1, 1);
-  double headToTailRatio = (4.0 / M_PI) * (exp(logTailB) + exp(logTailA));
-  return 1.0 / (1.0 + headToTailRatio);
+/// A uniform up to this accepts any proposal x. The series' second term over
+/// its first is 3 exp(-4 / x) up to the truncation point and 3 exp(-pi^2 x)
+/// past it, so at most 0.0058, and the first less the second, which bounds the
+/// density from below, is at least 0.994 of the first. Where the first
+/// underflows the second is exactly 0, and any uniform accepts.
+static const double pgSureAcceptance = 0.99;
+
+/// Whether \p u, a uniform, is below pgTailProbability(z). That is formed only
+/// for a uniform the bounds of polyaGammaTail.h leave open: about 2 in 10^6
+/// below z = 4, and past it the 1.3 percent up to pgTailBound.
+static bool isTailProposal(double u, double z) {
+  if (z < pgTailApproximationEnd) {
+    double approximation = pgTailApproximation(z);
+    if (fabs(u - approximation) > pgTailMargin)
+      return u < approximation;
+  } else if (u > pgTailBound) {
+    return false;
+  }
+  return u < pgTailProbability(z);
 }
 
 // inverse-Gaussian(1 / z, 1) truncated to (0, pgTruncationPoint]
@@ -625,17 +632,19 @@ double ext_rng_simulatePolyaGamma(ext_rng* generator, double psi) {
   if (fabs(psi) > 1e154) return 0.5 / fabs(psi);
   double z = 0.5 * fabs(psi);
   double rate = 0.125 * M_PI * M_PI + 0.5 * z * z;
-  double tailProbability = pgTailProbability(z);
 
   for ( ; ; ) {
-    double x = ext_rng_simulateContinuousUniform(generator) < tailProbability
+    double x = isTailProposal(ext_rng_simulateContinuousUniform(generator), z)
       ? pgTruncationPoint + simulateStandardExponential(generator) / rate
       : simulateTruncatedInverseGaussian(generator, z);
 
     // squeeze on the partial sums: odd partial sums bound the density from
-    // below (accept), even ones from above (reject and redraw)
+    // below (accept), even ones from above (reject and redraw). One uniform
+    // decides, whether the series is formed or not
+    double u = ext_rng_simulateContinuousUniform(generator);
+    if (u <= pgSureAcceptance) return 0.25 * x;
     double bound = pgSeriesCoefficient(0, x);
-    double u = ext_rng_simulateContinuousUniform(generator) * bound;
+    u *= bound;
     for (size_t n = 1; ; ++n) {
       if (n % 2 == 1) {
         bound -= pgSeriesCoefficient(n, x);
