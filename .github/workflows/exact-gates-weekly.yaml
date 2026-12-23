@@ -6,8 +6,8 @@
 # full modes with it, on a longer limit (dec-A132, dec-B301; docs/plans/check-shape-fixes.md).
 #
 # Six jobs:
-#   gates-full  every gate and arm exact-gates.yaml's main job and its
-#               logistic rescaling arms run, in full mode, the gate list and
+#   gates-full  every gate and arm in exact-gates.yaml's gates and arms
+#               lists, in full mode, the gate list and
 #               every arm list read from that file so the two cannot drift.
 #               One gate at a time, unlike there: a gate's own limit is set
 #               for a machine to itself.
@@ -28,8 +28,8 @@
 #               quick mode, as it does under mode=full in exact-gates.yaml: its
 #               full grid is about 40 minutes on the laptop alone.
 #   polya-gamma-latents-full
-#               the list of exact-gates.yaml's polya-gamma-latents job, its
-#               latentArms, in full mode, read from that file; each arm's
+#               the latentArms lists of exact-gates.yaml, two jobs' there,
+#               in full mode, read from that file; each arm's
 #               limit 90 minutes. On one x86 core logistic-reference's
 #               arms took 29 minutes and the counts-rule arm 10; the mixed
 #               and counts arms, about four times their quick 8.5 and 7.5,
@@ -132,7 +132,7 @@ jobs:
       - name: Run the gates in full mode
         run: |
           # the gate list exact-gates.yaml's main job loops over, and every arm
-          # list in that file (the main job's and the logistic-and-monotone job's)
+          # list in that file, whichever job holds it
           gates=$(sed -n '/^ *gates="$/,/^ *"$/p' .github/workflows/exact-gates.yaml | grep -v '^ *gates="$' | grep -v '^ *"$' || true)
           arms=$(sed -n '/^ *arms="$/,/^ *"$/p' .github/workflows/exact-gates.yaml | grep -v '^ *arms="$' | grep -v '^ *"$' || true)
           if [ -z "$gates" ] || [ -z "$arms" ]; then

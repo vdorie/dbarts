@@ -337,7 +337,7 @@ The procedure around those edits, as practiced:
    branch and open its pull request into main (dec-B929). The pull
    request's triggers and path filters start every workflow its diff owes;
    for an engine landing the cpp-leak job (tests/cpp under ASAN and UBSAN
-   with the leak sanitizer), sanitizers and equivalence.yaml are among them.
+   with the leak sanitizer), sanitizers and exact-gates are among them.
    Nothing is dispatched by hand except a workflow the merge script reports
    never started. valgrind's short run (the files in
    `.github/valgrind-targeted.txt`, the only check that sees a leak on the
@@ -357,7 +357,7 @@ The procedure around those edits, as practiced:
    check passed on that head; GitHub then marks the pull request merged. No
    pull request waits for a Mac (dec-B1013): R CMD check on the Mac and the
    compares with the recorded baselines run on main after the merge (CI,
-   below). If
+   below), equivalence.yaml's statistical compare among them (dec-A648). If
    main moved meanwhile, rebase (re-gating what the rebase touches),
    rewrite the records commit for the new hashes and push the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
@@ -383,9 +383,10 @@ The procedure around those edits, as practiced:
    green: nothing is left to wait for in it, and the pull request's run is the
    evidence. Jobs that do run there mean that no such pass was found, and
    they count as on a pull request; a workflow whose pull request run needed a
-   rerun to pass runs again on main. pkgdown, doc-freshness and mac always run.
-   The Mac jobs are part of what is watched: a landing is not green until they
-   passed on its commit or on a later one that replaced it. Then
+   rerun to pass runs again on main. pkgdown, doc-freshness, mac and, where the
+   diff can change draws, equivalence always run.
+   The Mac jobs and equivalence are part of what is watched: a landing is not
+   green until they passed on its commit or on a later one that replaced it. Then
    delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
@@ -514,8 +515,8 @@ for a change that cannot reach the engine.
 Workflows on a push to main and on a pull request into main, and what they
 ignore (read the yaml for the current lists; this is the shape).
 check-standard, cpp-tests, exact-gates, lint, pkgdown and sanitizers take
-one list for both, through a YAML anchor, so the two cannot drift. mac runs on
-main only.
+one list for both, through a YAML anchor, so the two cannot drift. mac and
+equivalence run on main only.
 
 On a push to main, check-standard, cpp-tests, exact-gates, lint and sanitizers
 start with a job, passed-already, that asks GitHub whether the same workflow
@@ -530,7 +531,8 @@ pull request. exact-gates-weekly renews the one with the BART package. mac runs
 every Sunday too.
 
 Long steps run several processes at once, as many as the machine has cores,
-through .github/run-parallel.sh: the exact gates, one process a gate, and the
+through .github/run-parallel.sh: the exact gates, one process a gate, the
+suites of tests/cpp in cpp-leak, and the
 test files under the sanitizers and valgrind, in a fixed number of shards of
 whole files (.github/test-shard.R). Each command's output is printed whole when
 it ends and a table of minutes closes the step; a failure, a crash or a command
@@ -546,8 +548,10 @@ What each ignores:
 - cpp-tests, all on Linux: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`,
   `man/**`. It does NOT ignore `benchmarks/**`, which its draws job runs. Its
   cpp-tests job runs tests/cpp on arm64 and its cpp-leak job builds them under
-  ASAN and UBSAN with the leak sanitizer on (sanitizers.yaml keeps
-  detect_leaks=0 because R itself leaks). Its draws job installs the reference
+  ASAN and UBSAN with the leak sanitizer on, with clang (sanitizers.yaml keeps
+  detect_leaks=0 because R itself leaks). The suites that share a random stream
+  run there in one process and the others in one each, so every test draws what
+  it draws in one run of them all; a suite in neither list fails the job. Its draws job installs the reference
   build (`--enable-reference-build`, the scalar fixed-order draw path) of the
   base commit and of the change, runs each commit's three equivalence harnesses
   on its own build (the first 2 of the 20 seeds, at full length) and compares
@@ -569,8 +573,8 @@ What each ignores:
   and pass on Linux, arm64 and x86-64, within their tolerance; exact-gates runs
   them on x86-64, after its cross-host compares.
 - mac: `docs/**`, `TODO`, `**.md`. No pull request starts it (next).
-- exact-gates: `docs/**`, `TODO`, `**.md`, the MANIFEST, `inst/NEWS.Rd`.
-  It does not ignore the rest of benchmarks/. On main each commit is
+- exact-gates: `docs/**`, `TODO`, `**.md`, `inst/NEWS.Rd`.
+  It does not ignore benchmarks/. Its gates are spread over four jobs. On main each commit is
   its own concurrency group, so a later push no longer cancels a slice's
   run; on other branches a newer push still supersedes an older one. Its first
   check is the composition matrix (benchmarks/R/composition-matrix.R: every
@@ -589,7 +593,9 @@ What each ignores:
   minutes (12 on windows-11-arm). Before its retry,
   .github/wait-before-retry.sh moves the Azure apt mirror to the end of the
   image's mirror list on Linux, since apt stays on a mirror that sends slowly,
-  and ends a first attempt that still holds the package locks. The setup steps
+  and ends a first attempt that still holds the package locks. The long Linux jobs
+  of a pull request (check-standard, exact-gates and cpp-tests but its
+  ThreadSanitizer job) move the mirror before the first attempt. The setup steps
   stay in each workflow: a composite action's steps cannot carry
   timeout-minutes.
 - doc-freshness: nothing ignored, by design. It also runs
@@ -638,11 +644,12 @@ bits checked.
 So a docs-only pull request or push (the TODO pointer file counts as docs)
 fires doc-freshness alone; run the freshness guard locally and that is the
 whole gate for a records push. Any `.github/` touch fires the workflows that
-do not ignore it. equivalence also runs on a pull request to main whose diff
+do not ignore it. equivalence runs on main after a push that
 touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
-`equivalence-*.rds` baseline or its own file (a concurrency group by ref, as
-the others). valgrind also runs its short list on a pull request to main
+`equivalence-*.rds` baseline, the MANIFEST, `.github/compare-draws.sh` or its own
+file, and weekly; it waits in a line and may be replaced as a Mac job is, and a
+red run is read as one of theirs. valgrind also runs its short list on a pull request to main
 whose diff touches `R/**`, `src/**`, `inst/**`, `DESCRIPTION`, `NAMESPACE`,
 `configure`, `configure.ac`, `tools/m4/**`, its file, its scripts or its
 list (a concurrency group per pull request); there it takes the short list without
@@ -652,8 +659,8 @@ succeeded, except the first Saturday of a month. rchk also runs on a pull
 request to main whose diff touches `src/**`, `inst/include/**`, `configure`,
 `configure.ac`, `tools/m4/**` or its file (a concurrency group per pull
 request). revdep-smoke, sbc and exact-gates-weekly are schedule and dispatch
-only, and equivalence, valgrind and rchk have besides those only their pull
-request: no push to main starts any of the six. A change to one of the first
+only, and valgrind and rchk have besides those only their pull
+request: no push to main starts any of the five. A change to one of the first
 three is tried by a dispatch on its branch before it lands.
 exact-gates-weekly also runs the test files with an
 at_home() block with it on, which no other workflow does. GitHub

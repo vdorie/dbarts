@@ -107,7 +107,8 @@ jobs:
       # others on any machine. Not tinytest's own workers, on which
       # test-monotone.R's interrupt test deadlocks. The shards share the machine,
       # so test-prior-predictive.R's limit of 1.5 s of wall-clock time on one call
-      # is tighter here than in a run by itself.
+      # is tighter here than in a run by itself. -j 4, the machine's cores: the
+      # clang image sets OMP_THREAD_LIMIT=2, and nproc then says 2.
       - name: Unit tests under ASAN+UBSAN
         shell: bash
         run: |
@@ -117,7 +118,7 @@ jobs:
           for i in $(seq "$SHARDS"); do
             printf 'test shard %s of %s\tSHARD=%s Rscript .github/test-shard.R\n' "$i" "$SHARDS" "$i"
           done > shards.txt
-          bash .github/run-parallel.sh shards.txt 2>&1 | tee sanitizer-tests.log
+          bash .github/run-parallel.sh -j 4 shards.txt 2>&1 | tee sanitizer-tests.log
           # every installed file ran once, and none came up short of assertions
           Rscript .github/check-test-counts.R
           # a sanitizer finding that does not fail an assertion (e.g. a UBSAN

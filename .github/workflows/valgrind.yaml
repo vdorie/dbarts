@@ -10,7 +10,7 @@
 # as one job: the test files that reach the bridge's allocation and unwind
 # paths, each model family once. "full" runs every tinytest file, about ten
 # hours of one core, as three jobs. A job runs its files in twelve valgrind
-# processes, as many at once as the machine has cores
+# processes, four at once
 # (.github/run-parallel.sh, .github/valgrind-shard.sh). Which runs when:
 #   - pull request to main changing package code or tests: targeted. This is
 #     the landing check for memory handling: nothing dispatches valgrind by
@@ -167,7 +167,8 @@ jobs:
       # Twelve processes a job, each taking every so-many-th file: the shards of
       # all the jobs together cover the files once. The number is fixed, so that
       # a file runs after the same others on any machine. valgrind-shard.sh
-      # checks each process's log.
+      # checks each process's log. -j 4, the machine's cores: the image sets
+      # OMP_THREAD_LIMIT=2, and nproc then says 2.
       - name: Unit tests under valgrind
         shell: bash
         env:
@@ -179,4 +180,4 @@ jobs:
           for i in $(seq "$JOB" "$JOBS" "$shards"); do
             printf 'valgrind shard %s of %s\tbash .github/valgrind-shard.sh %s %s\n' "$i" "$shards" "$i" "$shards"
           done > shards.txt
-          bash .github/run-parallel.sh shards.txt
+          bash .github/run-parallel.sh -j 4 shards.txt

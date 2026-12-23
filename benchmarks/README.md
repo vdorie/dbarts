@@ -299,9 +299,9 @@ baseline; the script enforces this.
 or, with `--strict-coverage`, fails - when the installed engine offers
 scenarios the baseline predates. baselines/MANIFEST records each baseline's
 role (current, historical, or historical-classic), recording commit,
-machine, and scenario list. The scheduled workflow
-(.github/workflows/equivalence.yaml) runs `compare` in the statistical
-mode against the current baseline. Bitwise exactness is not local-only:
+machine, and scenario list. .github/workflows/equivalence.yaml runs `compare`
+in the statistical mode against the current baseline, on main after a push that
+can change draws and weekly. Bitwise exactness is not local-only:
 mac.yaml runs all three compares on main after each merge, on the reference
 build, each with `--bitwise`, pinned to macos-latest arm64 because the
 baselines are recorded there. Off that architecture bitwise remains a
@@ -668,13 +668,12 @@ cores, one ::error:: per failing gate); dispatch it
 with mode=full for the long grid. exact-gates-weekly.yaml runs the full mode of
 every gate here weekly on a longer limit, reading the gate list and every arm
 list from exact-gates.yaml and running the monotone enumeration gate in full
-beside it (bcf-latent-exact stays quick). The monotone enumeration gate and
-probit-k-scale-exact's logistic arms, the longest, share a job of their own in
-exact-gates.yaml, side by side. exact-gates.yaml also carries the two `--cross-host`
+beside it (bcf-latent-exact stays quick). The longest gates and arms are spread
+over three further jobs of exact-gates.yaml. exact-gates.yaml also carries the two `--cross-host`
 compares, outside that list: the baselines are recorded at full settings and
 the settings guard refuses to compare them against a `quick` run. Contrast the
 STATISTICAL gates (sbc.R, equivalence.R z-mode), which can false-alarm at the
-nominal level and stay schedule / workflow_dispatch only.
+nominal level and run on no pull request.
 
 ## R/sbc.R - simulation-based calibration
 
@@ -784,8 +783,8 @@ suite, the equivalence trio. CI now covers each of those on Linux
 (the Linux build break and the ABI mismatch, which are build and link
 failures), sanitizers.yaml runs the whole suite instrumented, the
 cpp-leak job in cpp-tests.yaml runs tests/cpp under ASAN and UBSAN with
-the leak sanitizer, equivalence.yaml runs the z-mode compare on Ubuntu
-and exact-gates.yaml the bcf and multinomial cross-host compares (the
+the leak sanitizer, equivalence.yaml runs the z-mode compare on Ubuntu (on
+main after the merge) and exact-gates.yaml the bcf and multinomial cross-host compares (the
 kernel dispatch, since test-simd.R is bitwise across dispatch levels on
 the runner's CPU). So an engine landing takes the per-push workflows
 dispatched on the branch tip instead; see docs/plans/README.md, Landing.
@@ -831,7 +830,7 @@ references, plus end-to-end smoke runs:
     cd tests/cpp && make run
 
 `make && ./test_bartcore model` compiles and runs one suite, by the start of its
-name; a name no suite has exits 2 and lists them. The tests compile when
+name, and several names run several; a name no suite has exits 2 and lists them. The tests compile when
 test_bartcore starts, with the flags of the last make, so `make` alone does not
 show that they compile, and a `timeout` around test_bartcore covers the compile
 too. An edit made during the compile may be in some objects and not others; the
@@ -842,7 +841,8 @@ the program it built, `./suite-model` or, for every suite, `./suite-all`.
 
 The samplers are compiled once, in engine.cpp (engine.hpp lists them). A new
 suite is a file `test_<suite>.cpp` named in the Makefile, a declaration in
-common.hpp and a call in main.cpp under the same name.
+common.hpp, a call in main.cpp under the same name, and its name in one of the
+two lists of the cpp-leak job (cpp-tests.yaml).
 
 Three slow suites run only when named, for their cost: the freed rows' small
 shapes (about 1.5 core-hours), capped K (about 1.75) and the band below the

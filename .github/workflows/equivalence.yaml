@@ -12,15 +12,20 @@
 # baselines, so they were removed as a duplicate gate rather than kept as a
 # second cadence over the same evidence.
 #
+# No pull request runs it: a pull request's exact gates and R tests run the
+# shipped x86 build, and cpp-tests.yaml's draws job compares the reference
+# build's draws with the base commit's.
+#
 # NOTE: GitHub fires `schedule` from the repository DEFAULT branch only, which
-# is main; a run also comes from a pull request (below) or from
+# is main; a run also comes from a push to main (below) or from
 # `gh workflow run equivalence`. See valgrind.yaml.
 on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
-  # a landing's pull request starts it when the diff can change draws
-  pull_request:
+  # a landing starts it when its files can change draws or what they are
+  # compared with
+  push:
     branches: [main]
     paths:
       - 'src/**'
@@ -31,13 +36,9 @@ on:
       - 'tools/m4/**'
       - 'benchmarks/R/equivalence.R'
       - 'benchmarks/baselines/equivalence-*.rds'
+      - 'benchmarks/baselines/MANIFEST'
+      - '.github/compare-draws.sh'
       - '.github/workflows/equivalence.yaml'
-
-# A pull request's newer push supersedes its older run; every other run
-# keeps its own group, so a scheduled run is never cancelled.
-concurrency:
-  group: equivalence-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 name: equivalence
 
@@ -48,9 +49,14 @@ env:
   MAKEFLAGS: -j4
 
 jobs:
+  # A started run finishes, and of the runs waiting behind it only the newest is
+  # kept, as in mac.yaml, which says how a replaced one ends.
   equivalence:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    concurrency:
+      group: equivalence-${{ github.ref }}
+      cancel-in-progress: false
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -89,11 +95,12 @@ jobs:
       # Full (non-quick) scenario/seed grid, fork-parallelized so it still
       # finishes quickly; quick's reduced seeds/iterations can't be compared
       # against a baseline recorded at full settings (equivalence.R enforces
-      # matching settings).
+      # matching settings). The baseline is the one
+      # benchmarks/baselines/MANIFEST calls current.
       - name: Set EQUIVALENCE_CORES to the runner's core count
         run: echo "EQUIVALENCE_CORES=$(nproc)" >> "$GITHUB_ENV"
 
       - name: Run the statistical equivalence gate
         run: |
-          Rscript benchmarks/R/equivalence.R compare \
-            benchmarks/baselines/equivalence-265b5ee9.rds --strict-coverage
+          file=$(bash .github/compare-draws.sh baseline equivalence)
+          Rscript benchmarks/R/equivalence.R compare "$file" --strict-coverage

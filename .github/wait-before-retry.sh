@@ -2,6 +2,10 @@
 # Run between a setup-r step that did not succeed and its retry, on a CI
 # runner only: it ends processes and configures packages as root.
 #
+#   wait-before-retry.sh          all of what follows
+#   wait-before-retry.sh mirror   only the demotion of the slow mirror, for a
+#                                 long job to run before its first setup-r
+#
 # The usual failure on Linux is the image's first apt mirror sending so slowly
 # that the step hits its time limit. apt leaves a slow mirror only when a
 # request fails, which a slow one does not, so the mirror is demoted here.
@@ -12,8 +16,10 @@
 # installed. Files it had downloaded stay and are not fetched again. Always
 # exits 0: a failure here would skip the retry.
 
-echo "waiting 30 seconds before the retry"
-sleep 30
+if [ "${1:-}" != mirror ]; then
+  echo "waiting 30 seconds before the retry"
+  sleep 30
+fi
 
 if [ "${RUNNER_OS:-}" != "Linux" ]; then
   exit 0
@@ -29,7 +35,10 @@ if grep -Eq "$azure" "$mirrors" 2> /dev/null &&
   echo "moved azure.archive.ubuntu.com to the end of $mirrors:"
   cat "$mirrors"
 else
-  echo "could not change the apt mirror; retrying with the same one"
+  echo "could not change the apt mirror; going on with the same one"
+fi
+if [ "${1:-}" = mirror ]; then
+  exit 0
 fi
 
 locks=(

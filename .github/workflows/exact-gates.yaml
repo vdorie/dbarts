@@ -14,7 +14,7 @@
 # gate push / pull_request -- unlike the STATISTICAL gate sbc.yaml, whose
 # rank-uniformity tests occasionally false-alarm at the nominal level and
 # stays schedule / workflow_dispatch only. equivalence.yaml's z-mode compare
-# runs on a pull request whose diff can change draws, and weekly.
+# runs on main, after a push that can change draws, and weekly.
 #
 # Because the target is derived in-script (not a machine-specific recorded
 # draw), the gates are host-portable, so this runs on the cheaper
@@ -40,23 +40,23 @@
 # plus the compile of its flat C consumer. It draws nothing worth comparing
 # and takes no mode, so it stands outside the gate list.
 #
-# A second job, logistic-and-monotone, runs three gates of 7 to 12 minutes
-# each in quick mode, side by side:
+# Three more jobs take the long gates, spread so that the four end at about the
+# same time. logistic-and-monotone runs two gates of 7 to 12 minutes each in
+# quick mode, side by side:
 #   - the rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
 #     collapsed move on one frozen tree and on the forests that share one prior
 #     total);
 #   - the monotone enumeration gate (monotone-exact-enumeration.R: the
-#     corrected birth/death move against the exact one-tree posterior), a
-#     process for each of the two monotone priors.
+#     corrected birth/death move against the exact one-tree posterior) under the
+#     "leaf" prior; long-gates runs it under the "joint" one.
 # Beside them it runs the monotone successive-conditional check
 # (monotone-successive-conditional.R: the kernel from a prior draw against the
 # prior-predictive joint, on trees too deep to enumerate), about a minute per
 # prior, the unconstrained twin with the "leaf" prior.
 #
-# Full mode of every gate here (the main job's lists and the
-# logistic-and-monotone job's) runs weekly, on a longer limit, in
+# Full mode of every gate here runs weekly, on a longer limit, in
 # exact-gates-weekly.yaml, which reads the gate list and every arm list from
-# this file.
+# this file, whichever job holds it.
 #
 # Each job installs the package once, then .github/run-parallel.sh runs its
 # gates in `quick` mode (reduced draws/seeds), one process a gate and as many
@@ -73,13 +73,12 @@
 on:
   push:
     branches: [main]
-    # docs- and TODO-only pushes cannot change engine math or the gates;
-    # MANIFEST is provenance prose, read by no script this workflow runs
+    # docs- and TODO-only pushes cannot change engine math or the gates; the
+    # baselines' MANIFEST can, since it names the files compared below
     paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
-      - 'benchmarks/baselines/MANIFEST'
       - 'inst/NEWS.Rd'
   pull_request:
     branches: [main]
@@ -150,6 +149,7 @@ jobs:
           echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          bash .github/wait-before-retry.sh mirror
 
       - id: setup_r_1
         continue-on-error: true
@@ -203,9 +203,9 @@ jobs:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
           # Arms of gates, one per line: the script, then the arguments after
-          # the mode; and below them the gates. The minutes are a hosted
-          # machine's, one gate at a time; the rest take under half a minute.
-          # exact-gates-weekly.yaml reads both lists from here.
+          # the mode; and below them the gates, which start first. The minutes
+          # are a hosted machine's, one gate at a time; the rest take under
+          # half a minute. exact-gates-weekly.yaml reads both lists from here.
           #   split-probs-exact vars: the zero column left out by a column
           #     list instead, held to the same enumeration
           #   bd-balance zeroweight: a fixed zero-weight vector against the
@@ -219,19 +219,10 @@ jobs:
           #     doubles, and one value beside missing ones
           #   bd-balance weighted: cuts chosen in proportion to their gaps'
           #     widths, under each move mixture
-          #   probit-k-scale-exact probit: the gate's probit arms; its
-          #     logistic arms run in the logistic-and-monotone job below
           #   level-shift-exact logistic, logistic-latent: the level move on
           #     a binomial logistic sampler, the larger sampler on the
           #     likelihood or on the latents, against importance sampling
-          #   outer-step-exact logistic-integrated-fractional,
-          #     logistic-conditional-fractional: the two logistic outer steps
-          #     at fractional weights, about a minute each on one x86 core
-          #   minutes: probit-k-scale-exact probit 5.9, outer-step-exact's
-          #     fractional arms 2.4
           arms="
-            probit-k-scale-exact.R probit
-            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
             level-shift-exact.R logistic
             level-shift-exact.R logistic-latent
             perturb-balance.R width=3
@@ -263,16 +254,16 @@ jobs:
             monotone-reference.R hazard-reduction.R hurdle-reduction.R
           "
           {
-            while read -r g a; do
-              if [ -z "$g" ]; then continue; fi
-              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
-            done <<< "$arms"
             for g in $gates; do
               # the one exception to mode=full, for the reason in the header
               arg=$GATE_ARG
               if [ "$g" = "bcf-latent-exact.R" ]; then arg=quick; fi
               printf '%s\t%s\n' "$g" "Rscript benchmarks/R/$g $arg"
             done
+            while read -r g a; do
+              if [ -z "$g" ]; then continue; fi
+              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+            done <<< "$arms"
           } > gates.txt
           bash .github/run-parallel.sh gates.txt
 
@@ -328,17 +319,17 @@ jobs:
       # dbarts the runner happens to hold reports ratios in the millions and
       # says nothing about this commit.
       # Both compares finish in about a second on a 2020 desktop, against the
-      # ~4-minute install and 60-minute timeout of this job. The bcf and
-      # multinomial baseline hashes are pinned only here now - equivalence.yaml's
-      # own copies were dropped as duplicates of this job's compares - so a
-      # re-record repins this file alone.
+      # ~4-minute install and 60-minute timeout of this job. The files are the
+      # ones benchmarks/baselines/MANIFEST calls current.
       - name: Run the cross-host equivalence compares
         if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
         run: |
           fail=0
+          baseline() { bash .github/compare-draws.sh baseline "$1"; }
           echo "::group::bcf-equivalence --cross-host"
-          if Rscript benchmarks/R/bcf-equivalence.R compare \
-            benchmarks/baselines/bcf-equivalence-b46c63c1.rds --cross-host; then
+          if file=$(baseline bcf-equivalence) &&
+            Rscript benchmarks/R/bcf-equivalence.R compare "$file" \
+              --cross-host; then
             echo "PASS bcf-equivalence"
           else
             echo "::error::cross-host gate bcf-equivalence FAILED"
@@ -346,9 +337,9 @@ jobs:
           fi
           echo "::endgroup::"
           echo "::group::multinomial-equivalence --cross-host"
-          if Rscript benchmarks/R/multinomial-equivalence.R compare \
-            benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds \
-            --cross-host; then
+          if file=$(baseline multinomial-equivalence) &&
+            Rscript benchmarks/R/multinomial-equivalence.R compare "$file" \
+              --cross-host; then
             echo "PASS multinomial-equivalence"
           else
             echo "::error::cross-host gate multinomial-equivalence FAILED"
@@ -385,8 +376,8 @@ jobs:
             if (fail) quit(status = 1L)
           '
 
-  # Three long gates that do not fit in the main job, each about as long as the
-  # others on a core of its own, and the short check beside them.
+  # Two long gates that do not fit in the main job, each about as long as the
+  # other on a core of its own, and the short check beside them.
   logistic-and-monotone:
     needs: passed-already
     if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
@@ -398,15 +389,19 @@ jobs:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
 
-      - name: Bound apt network stalls
+      - &bound_apt
+        name: Bound apt network stalls
         run: |
           echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          bash .github/wait-before-retry.sh mirror
 
-      - id: setup_r_1
+      - &setup_r
+        id: setup_r_1
         continue-on-error: true
         uses: r-lib/actions/setup-r@v2
         timeout-minutes: 3
@@ -414,12 +409,14 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
-      - name: Wait before retrying setup-r
+      - &wait
+        name: Wait before retrying setup-r
         if: steps.setup_r_1.outcome != 'success'
         shell: bash
         run: bash .github/wait-before-retry.sh
 
-      - name: Retry setup-r
+      - &retry
+        name: Retry setup-r
         if: steps.setup_r_1.outcome != 'success'
         uses: r-lib/actions/setup-r@v2
         timeout-minutes: 6
@@ -427,12 +424,14 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
-      - uses: r-lib/actions/setup-r-dependencies@v2
+      - &dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 15
         with:
           needs: check
 
-      - name: Install the package
+      - &install
+        name: Install the package
         run: R CMD INSTALL .
 
       # arms is a list in the main job's form, which exact-gates-weekly.yaml
@@ -451,10 +450,8 @@ jobs:
               if [ -z "$g" ]; then continue; fi
               printf '%s\t%s\n' "logistic-k-scale: $g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
             done <<< "$arms"
-            for prior in leaf joint; do
-              printf '%s\t%s\n' "monotone-exact-enumeration ($prior)" \
-                "Rscript benchmarks/R/monotone-exact-enumeration.R quick engine $prior"
-            done
+            printf '%s\t%s\n' "monotone-exact-enumeration (leaf)" \
+              "Rscript benchmarks/R/monotone-exact-enumeration.R quick engine leaf"
             printf '%s\t%s\n' "monotone-successive-conditional (leaf, twin)" \
               "Rscript benchmarks/R/monotone-successive-conditional.R quick leaf twin"
             printf '%s\t%s\n' "monotone-successive-conditional (joint)" \
@@ -462,13 +459,62 @@ jobs:
           } > gates.txt
           bash .github/run-parallel.sh gates.txt
 
-  # The Polya-Gamma rule's exact gates: logistic-reference.R's single-tree
-  # arms of the rule and the rescaling gate's logistic arms with the step
-  # forced. A job of their own, as the step costs many unit draws a row and the
-  # main job has no room; exact-gates-weekly.yaml runs the list in full mode,
-  # one arm a line so each has its own limit. On one x86 core the arms take
-  # 8.9 minutes (mixed), 7.9 (counts), 3.2 (counts-rule) and 3.0
-  # (logistic-reference); fresh-latents-exact.R, the gate of
+  # Five more of the long gates, so that the four jobs take about as long as each
+  # other: the monotone enumeration under the joint prior, the rescaling gate's
+  # probit arms and its counts-rule arm, logistic-reference.R's single-tree arms
+  # of the Polya-Gamma rule, and outer-step-exact.R's two logistic outer steps at
+  # fractional weights. The steps before the gates are the job's above.
+  long-gates:
+    needs: passed-already
+    if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
+    runs-on: ubuntu-latest
+    # as in the main job
+    timeout-minutes: 60
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - *checkout
+      - *bound_apt
+      - *setup_r
+      - *wait
+      - *retry
+      - *dependencies
+      - *install
+
+      # Two lists, which exact-gates-weekly.yaml reads: it runs the latentArms of
+      # this file in a job of their own. On one x86 core the arms take 5.9
+      # minutes (probit), 2.4 (the fractional arms), 3.2 (counts-rule) and 3.0
+      # (logistic-reference).
+      - name: Run the long gates
+        env:
+          GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
+        run: |
+          arms="
+            probit-k-scale-exact.R probit
+            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
+          "
+          latentArms="
+            probit-k-scale-exact.R logistic counts-rule
+            logistic-reference.R latent
+          "
+          {
+            printf '%s\t%s\n' "monotone-exact-enumeration (joint)" \
+              "Rscript benchmarks/R/monotone-exact-enumeration.R quick engine joint"
+            while read -r g a; do
+              if [ -z "$g" ]; then continue; fi
+              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+            done <<< "$arms$latentArms"
+          } > gates.txt
+          bash .github/run-parallel.sh gates.txt
+
+  # The Polya-Gamma rule's exact gates: the rescaling gate's logistic arms with
+  # the step forced. A job of their own, as the step costs many unit draws a row
+  # and the main job has no room; the rule's other arms are in long-gates.
+  # exact-gates-weekly.yaml runs both lists in full mode, one arm a line so each
+  # has its own limit. On one x86 core the arms take 8.9 minutes (mixed) and 7.9
+  # (counts); fresh-latents-exact.R, the gate of
   # control@freshLatentsAfterChange in both states, half a minute. The route's pure arm, 53 minutes, runs only
   # weekly: no entry of the mutation battery falls to it alone, its one entry
   # (m101) also failing the pgrows suite of tests/cpp, which runs on each push.
@@ -492,6 +538,7 @@ jobs:
           echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
           echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          bash .github/wait-before-retry.sh mirror
 
       - id: setup_r_1
         continue-on-error: true
@@ -531,8 +578,6 @@ jobs:
           latentArms="
             probit-k-scale-exact.R logistic route mixed
             probit-k-scale-exact.R logistic route counts
-            probit-k-scale-exact.R logistic counts-rule
-            logistic-reference.R latent
             fresh-latents-exact.R
           "
           {
