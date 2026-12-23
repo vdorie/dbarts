@@ -176,7 +176,7 @@ void checkDetection(Chain<L, R>& chain, size_t numForests,
       }
     }
     // an amplitude coupling is a constant-leaf model
-    if constexpr (!L::hasVectorParams && !L::hasFunctionParams) {
+    if constexpr (!CovariateLeafModel<L>) {
       if (hasAmplitudes) {
         std::vector<double>& values = TestPeer::amplitudes(chain);
         for (size_t j : {size_t(0), values.size() - 1}) {

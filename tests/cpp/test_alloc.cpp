@@ -691,7 +691,7 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   checkFailuresLeaveTheTwin(make, stumps, warmStart,
                             "allocation failure in a warm start, " + leaf +
                               " leaf");
-  if constexpr (!L::hasVectorParams && !L::hasFunctionParams)
+  if constexpr (!CovariateLeafModel<L>)
     report(failEachAllocation(make, grown,
                               [](Sampler<L>& s) { s.growFromRoot(1); }),
            "allocation failure in a grow from the root, " + leaf + " leaf");
@@ -811,7 +811,7 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
            [&](Sampler<L>& s) { s.setState(grown, moved.squeezed.data()); },
            RowsIn::ownStore, moved.squeezed.data()),
          "allocation failure in a repairing state install, " + leaf + " leaf");
-  if constexpr (L::hasVectorParams || L::hasFunctionParams)
+  if constexpr (CovariateLeafModel<L>)
     // over the squeezed values, so the constants move from the ones the
     // leaf keeps
     report(failEachAllocation(

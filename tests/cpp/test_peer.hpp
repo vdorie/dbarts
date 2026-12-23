@@ -136,7 +136,7 @@ struct TestPeer {
   /// the centers and scales the leaf holds; true for a leaf that takes none.
   template <IntegrableLeafModel L, typename R>
   static bool leafCovariatesAreStandardized(const Chain<L, R>& chain) {
-    if constexpr (L::hasVectorParams || L::hasFunctionParams) {
+    if constexpr (CovariateLeafModel<L>) {
       const ColumnStore& data = chain.data_;
       std::size_t n = data.numObservations;
       for (const auto& forest : chain.forests_) {
@@ -168,7 +168,7 @@ struct TestPeer {
     std::size_t m = chain.data_.numTestObservations;
     for (const auto& forest : chain.forests_) {
       if (forest.totalTestFits.size() < m) return false;
-      if constexpr (L::hasVectorParams || L::hasFunctionParams)
+      if constexpr (CovariateLeafModel<L>)
         if (m > 0 && (forest.leaf.numTestObservations_ != m ||
                       forest.leaf.uTest_.size() !=
                         m * forest.leaf.numCovariates_))
