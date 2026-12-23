@@ -200,9 +200,9 @@ While working, run what helps. Then, once, on the commit you report, run
 configure changed, the C++ tests (dec-B1014). It can take 10 minutes: run it
 in the background and wait on it. The pull request opens at the builder's
 report (a stack's: Landing, step 3), and the review runs beside GitHub's
-checks. GitHub runs everything, and nothing merges until it passes; a failure
-there goes to the builder with the review's findings. Nobody reruns what
-GitHub runs to see whether it passes.
+checks. Nothing merges until those pass; the Mac jobs and equivalence run on
+main after the merge. A failure goes to the builder with the review's findings.
+Nobody reruns what GitHub runs to see whether it passes.
 
 A recorded result that changes (a baseline, a snapshot) is compared on the Mac,
 on the reference build, by whoever records it: Linux cannot tell a wrong

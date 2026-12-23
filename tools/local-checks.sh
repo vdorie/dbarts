@@ -39,7 +39,7 @@ if [ -z "$failed" ]; then
 fi
 # configure writes headers that the C++ tests read
 if ! git diff --quiet "$base" HEAD -- src inst/include standalone tests/cpp \
-  configure configure.ac tools/m4; then
+  configure configure.ac tools/m4 tools/build-aux; then
   ran="${ran:+$ran, }cpp"
   # one job, since the suite has the other core
   (export MAKEFLAGS=-j1; cd tests/cpp && make && ./test_bartcore 3 && ./test_bartcore pgdensity &&

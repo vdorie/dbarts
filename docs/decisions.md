@@ -10388,13 +10388,13 @@ Not part of the ruling: the Linux compare runs 2 seeds a scenario, where the Mac
 See also: [dec-B1012], [dec-B929], [dec-B769], [dec-A645].
 Record: .github/workflows/mac.yaml; docs/plans/README.md, CI and Landing; scratch/ci-mac/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1013]
 
-**One fixed command before a pull request on the laptop; GitHub runs everything and is the judge**
+**One fixed command before a pull request on the laptop; GitHub runs the rest and is the judge**
 Shown first, from scratch/local-gates/: (a) a script picks an agent's checks from the changed files and runs them once per finished version, the full suite and the plain C++ tests on the laptop, the rest on GitHub, engine pull requests opened before the review, recommended; (b) the same, pull requests after the review; (c) as before. Said with it: an accidental change of draws, a C++ memory error or a broken exact test would be seen only on the pull request, about 30 minutes each time.
 The maintainer, 2026-12-22: "Ok (a) is fine, but are the tests selected ad-hoc?" He was answered no: a fixed table of file paths in the script picks them.
 He then asked: "And how do we keep that up-to-date)", "But how can keeping the test plan up to date be made automatic and without relying on agent judgement?", "Is this whole thing flawed?", "Does that meet objectives of being lean?", and: "Ignore what has been approved previously. What's the right thing to do here? What are best practices or standards?"
 He was answered, with sources (DORA, Fowler, the Agile Alliance, data.table's and lme4's contributing guides), that picking tests is for suites far larger than this one. Shown: on the laptop, once before the pull request, an install, the whole R suite, and the C++ tests when C or C++ changed; on GitHub everything, and nothing merges until it passes; no table, no picking, no record of passes. Said: about 6 to 8 minutes for an R change, about 15 for an engine change unless the two run side by side.
 The maintainer, 2026-12-22: "Ok, proceed on that front."
-The rule: the revision, which replaces the (a) he had approved hours before. The alternatives were (b) and (c), and the selecting script. The cost is the one said at first.
+The rule: the revision, which replaces the (a) he had approved hours before; of GitHub's checks, the Mac jobs and equivalence run after the merge (dec-B1013, dec-A648). The alternatives were (b) and (c), and the selecting script. The cost is the one said at first.
 It ends dec-B769's audits of the builder's logs, since GitHub runs what they covered. That follows from the ruling; he did not say it.
 See also: [dec-B769], [dec-B929], [dec-B1013], [dec-A646].
 Record: tools/local-checks.sh; docs/plans/README.md, Local checks; scratch/local-gates/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1014]
