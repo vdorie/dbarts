@@ -195,30 +195,78 @@ at 4.4: run those on a machine that has it.
 `published.csv` names the problem and arm behind each number and what a
 difference was found to come from: the paper, a setting of ours, or open. The
 report gives ours beside theirs with both errors. Two errors apart is
-agreement, which 9 of the 34 readings meet (2026-12-22, 10 to 100
-repetitions); a tenth, the contest's length, meets it by one bad fit. The suite
-is close to these papers where the table says so, and does not reproduce them.
+agreement, which 28 of the 94 readings meet (2026-12-22: 100 repetitions for
+Chipman and for He and Hahn, 200 for each of Hahn's eight designs, the
+contest's 7,700 sets); 29 are within two errors, one of them by accident. The
+errors are Monte Carlo errors alone and take no account of the digits a paper
+prints. No fit failed or warned. Where the table names a cause, a run showed it
+unless it says likely. The suite does not reproduce these papers as a whole.
 
 | Published | Ours | Reading |
 |---|---|---|
-| 2016 contest: coverage .81 and .82, length .040, error of individual effects .36 | .83 (.04), .74 (.05), .041 (.004), .35 (.02) | Agrees, but for the length. The contest's BART saw factors as indicators, and its effects are scored against y1 - y0, in sds of y |
-| The same: length | .0366 (.0015) without set 76 | Open: 2.3 errors short. Set 76 has .352, where the contest's own BART has .045: a chain that did not mix (R-hat 2.12, 1.3 effective draws). It stays in the table as run. None of the 77 chains mixed, one short chain a set as in the contest (R-hat 1.4 to 2.1). This report does not print R-hat; the columns `rhat` and `essBulk` of `results/published.csv.gz` have it |
-| He and Hahn 2023, Table 4: RMSE 1.27 and 2.08 | 1.24 (.01), 2.04 (.03) | Agrees |
-| The same: coverage .74 and .73 | .92, .92 | Open. Their number of trees is not printed; 35 to 50 bring the coverage and not the RMSE |
-| Chipman 2010, Table 4: RMSE .89, .94 | 1.73, 1.80 at new rows; .87, .92 at the training rows | The paper's gap: the text says new rows. On 20 sets the `BART` package has 1.77 there, and random forests 2.90 where the table has 1.25 |
-| Hahn 2020, Table 3, 500 rows: average effect's RMSE .33, and .26 with a propensity score | .29 (.03), .30 (.02) | Agrees. Coverage is higher, .91 and .96 for .76 and .89, and the individual effects' RMSE lower, .87 and .93 for 1.1 |
+| 2016 contest: coverage .81 and .82 | .814 (.004) | Agrees. Both are percentile intervals from one chain. The contest's own stored intervals cover .81 on the same sets. The normal interval, which the suite reports elsewhere, covers .857 (.004) |
+| The same: length .040, error of individual effects .36 | .0389 (.0002), .350 (.002) | Open: 3 percent lower. Ours is the normal interval's length; the percentile one's was 1 percent shorter still on 77 sets. The contest's BART saw factors as indicators, and its effects are scored against y1 - y0, in sds of y |
+| He and Hahn 2023, Table 4: RMSE 1.27 and 2.08; coverage .74 and .73; width 2.89 and 4.62 | 1.25 (.009), 2.02 (.008); .92, .92; 4.20, 7.05 | Our settings: 200 trees, and normal predictors as the paper has them. The authors' script of January 2020 (XBART repository, `tests/test_BART_init.R` at 7c72084) has 30 trees of the `BART` package and predictors uniform on -2 to 2. At those settings dbarts gives 1.26 (.02), 2.10 (.02); .73 (.01), .74 (.01); 2.94 (.04), 4.78 (.09) on 10 sets, all six within two errors, and `BART` too. The RMSE of 1.25 is near 1.27 by accident |
+| Chipman 2010, Table 4: RMSE .89, .94 | 1.73, 1.80 at new rows; .87, .92 at the training rows | The paper's gap: the text says new rows. Random forests too have the table's 1.25 at the training rows (1.23) and not at new ones (2.70); the `BART` package has 1.77 at new rows |
+| Hahn 2020, Tables 2 and 3, eight designs, 80 readings | 25 within two errors | Average effect's RMSE 7 of 16, its coverage 7, its length 2; individual effects' RMSE 4, coverage 5. See below |
 
-Hahn's design prints no noise sd. The suite takes sd(E[y])/3 from the authors'
-later code (stochtree), not from the paper; in 50 sets of each of the eight
-designs, the average effect's interval lengths then came within a fifth of the
-paper's; the individual effects' ran up to 26 percent short. At 250 rows
-this is a problem with a known truth and not a published check: its average
-effect does not reproduce, .47 (.04) for .84. At that noise, 40 sets each of the
-`BART` package, another offset, another coding and a shorter chain gave .45 to
-.53. Noise of sd(E[y])/2 gave .64, with .53 for .31 at 500 rows. The individual
-effects' RMSE also turns on a coding the paper leaves open: x4 as 1 and 2, not 0
-and 1, gave 1.07 at 500 rows and 1.45 at 250, for 1.1 and 1.8. The other six
-designs have not been run here at the paper's repetitions.
+Hahn's designs, theirs and then ours (200 sets; the error of ours is .01 to .03 for
+the average effect's RMSE and .02 to .03 for its coverage). The last column has
+the same three readings with a propensity score among the predictors:
+
+| Design, rows | Average effect's RMSE | Its coverage | Individual effects' RMSE | The same with the score |
+|---|---|---|---|---|
+| Linear, constant effect, 250 | .34, .37 | .73, .81 | .54, .52 | .22, .30; .94, .93; .44, .45 |
+| Linear, constant, 500 | .27, .24 | .61, .86 | .42, .41 | .18, .19; .86, .95; .35, .37 |
+| Linear, varying, 250 | .45, .39 | .65, .74 | 1.36, .95 | .31, .29; .90, .91; 1.30, .97 |
+| Linear, varying, 500 | .25, .20 | .76, .86 | .88, .62 | .16, .16; .90, .95; .86, .64 |
+| Nonlinear, constant, 250 | .84, .43 | .43, .95 | 1.20, .73 | .54, .47; .78, .95; 1.00, .75 |
+| Nonlinear, constant, 500 | .31, .32 | .79, .90 | .63, .59 | .24, .32; .91, .94; .62, .61 |
+| Nonlinear, varying, 250 | .84, .47 | .43, .85 | 1.8, 1.18 | .56, .44; .81, .95; 1.7, 1.24 |
+| Nonlinear, varying, 500 | .33, .30 | .76, .89 | 1.1, .87 | .26, .32; .89, .95; 1.1, .94 |
+
+- **What the paper leaves out.** It prints no noise sd, no levels of its
+  two-level predictor x4, no way the score was made, and neither the program nor
+  the chains behind its BART. The suite's noise sd, sd(E[y])/3, and its x4 of 0 and
+  1 are from the authors' code for stochtree. Code of theirs for a later paper
+  (JingyuHe/bcf2, `tests/aistats_sim1_test.R`) has the same design with x4 of 1 and
+  2, x5 at .3, .4 and .3, a score from a small neural net, and sd(E[y])/2.
+- **Individual effects that vary, explained at 500 rows without the score:** the
+  coding. With that x4 and x5 their RMSE is .89 and 1.11, for .88 and 1.1, and the
+  average effect's length .69 and 1.02, for .67 and 1.00 (50 sets, one chain). At
+  250 rows it is 1.21 and 1.51, for 1.36 and 1.8: part of the gap.
+- **The score, likely explained in the linear design at 250 rows:** ours is the
+  BART fit of `bartc()`. In 100 sets with one chain, a score from the neural net
+  gave .25 where BART's gave .32, and the true score .25. In the nonlinear
+  constant design neither was shown to lower the error, so .24 stays open; .26, in
+  the varying one, does too: the net's score was run there (.28), not BART's
+  beside it.
+- **Open:** .84 at 250 rows, checked in the constant design. The design seems
+  right, since a causal forest on it gives .76, and .43 at 500 rows, for the
+  paper's .81 and .39. For BART, 40 sets each of the `BART` package, another
+  offset, another coding and a shorter chain gave .45 to .53, and noise of
+  sd(E[y])/2 gave .64, with .53 for .31 at 500 rows.
+- **Open:** the paper's lower coverage of the average effect without the score.
+  Equal-tailed intervals, which the later code uses, change ours by .01 at most.
+
+Mixing. The contest ran one chain of 1,000 draws a set, and so do these fits. In
+7,656 of the 7,700 R-hat is over 1.1, and the worst quantity's 1,000 draws are
+worth about one independent draw: one such fit does not give the posterior, and
+another seed would move its interval. The rows still answer what they are for,
+whether the same settings give the contest's numbers. They do not say how well
+the model covers, or how `bart()` as shipped does. The contest's own runs with
+several chains cover .86 on the same sets, and .90 with normal intervals, so part
+of the shortfall from .95 is the single chain. All 200 fits of He and Hahn's
+designs, one chain as in the paper, are over 1.1 too. Hahn's have the 10 chains of
+`bartc()`: over 1.1 are 195 and 197 of 200 (without and with the score) in the
+linear varying design at 500 rows, 133 and 138 in the nonlinear varying one, 57 or
+fewer in the other six. This report does not print R-hat; the columns `rhat` and
+`essBulk` of `results/published.csv.gz` have it.
+
+The report does not warn of mixed builds or machines: the columns `platform`,
+`build` and `commit` of `results/published.csv.gz` say where a row came from.
+697 rows are from an arm64 Mac and 10,603 from an x86_64 Linux machine, where
+they took 33 processor hours, under 5 hours of clock at 8 processes.
 
 ## What it costs
 
