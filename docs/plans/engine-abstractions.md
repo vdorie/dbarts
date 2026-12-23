@@ -484,6 +484,9 @@ Batteries, used below by name (exact commands under [Verification](#verification
 
 ### S12. pnorm: the package's own, the one pnorm
 
+Built 2026-12-23; the builder's calls, which differ from the text below in `pnorm_both` (private to the file) and the
+symbol checks (one rule for any name ending in `pnorm5`), are dec-A662. Its timings are owed.
+
 - **States once:** the normal distribution function. One file, src/external/pnorm.c, holds R 4.6.2's `pnorm5` and
   `pnorm_both` with their power-of-two scalings written as products (`ldexp(x, -1)` as `0.5 * x`;
   `ldexp(trunc(ldexp(X, 4)), -4)` as `trunc(X * 16.0) * 0.0625`), defining `dbarts_pnorm5` and `dbarts_pnorm_both`.

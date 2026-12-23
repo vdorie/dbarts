@@ -5599,6 +5599,16 @@ Builds slice L1 of docs/plans/engine-abstractions.md, ruled in by dec-B1004. A l
 5. [Planner] The charge a one-row step makes to the poll stays at 512 unit draws, though a unit now takes 0.05 to 0.13 us in place of 0.17, so 512 of them are now nearer 40 us than 90, against the step's 40 to 120. The alternative was a new charge, which slice L3 can set when it times the step's table again.
 Record: src/external/random.c, src/external/polyaGammaTail.h; tests/cpp/test_pgunit.cpp; scratch/latent-loops-audit/synthesis/build-1.md; scratch/latent-loops-audit/referee/report.md; scratch/latent-l1/. Marked: call 1 kept, not flagged by either lens (dec-B871), the rest not calls (dec-B893), 2026-12-23. See also: [dec-B1004]. [dec-A660]
 
+**The package's own pnorm is the one pnorm: the calls made building it**
+Builds slice S12 of docs/plans/engine-abstractions.md, ruled in by dec-B986. No fit's draws change; those that evaluate the normal distribution function many times a row take less time.
+1. [Builder] With R 4.2 to 4.4 a log-likelihood or probability the engine computes can now differ from what that R's pnorm gives in one place: beyond 37.5 standard deviations and up to 38.47, where those versions give 0, the package gives the tiny number R gives since 4.5.0. The test on R's side leaves those points out before 4.5.0. The alternative was to end where the running R ends, which is a second version of the routine.
+2. [Builder] DESCRIPTION names the R Foundation and Ross Ihaka, and R Core as a copyright holder, because the file that names them now ships with the package; the earlier copy of R's math does not, and names its holders in its README alone. The alternative was to leave R Core's line as it was.
+3. [Builder] pnorm_both, which works out one or both tails, is private to the file. The plan had it callable by the rest of the package, which nothing does.
+4. [Builder] The tests in C++ that use R's pnorm as the reference for an engine result within a tolerance still do, which keeps the reference apart from the code under test; the one that asks for the same bits takes the package's.
+5. [Builder] The symbol checks take any name ending in pnorm5 as a pnorm, defined or called, and fail unless the package's is the only one, in both builds. The alternative was the plan's list of names to look for.
+6. [Builder] The grid also has points far out on the log scale, to 10^16, where the square of the rounded argument is no longer exact and a compiler that fuses the new products another way would show; none does here.
+Record: src/external/pnorm.c, src/include/external/nmath.h, src/R_interface.cpp; tests/cpp/Makefile, tests/cpp/test_nmath.cpp, inst/tinytest/test-pnorm.R; scratch/own-pnorm/. Marked: agent's call, not yet read by the maintainer. See also: [dec-B986]. [dec-A662]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
