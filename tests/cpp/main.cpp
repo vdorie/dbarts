@@ -1,12 +1,13 @@
 // Component and smoke tests for bartcore against independently coded
 // reference math. Exit code 0 on success.
 //
-// Usage: test_bartcore [seed-count] [suite]
+// Usage: test_bartcore [seed-count] [suite]...
 //   seed-count  an integer: the mutation fuzzer's seed count (default 3)
 //   suite       a suite's name, that of its file test_<suite>.cpp, or the start
 //               of one, selecting only the suites it fits; or a slow suite's
-//               full name, which runs only when named. A name no suite has
-//               exits 2 and lists them. The arguments come in either order.
+//               full name, which runs only when named. Several names run their
+//               suites in main()'s order. A name no suite has exits 2 and lists
+//               them. The arguments come in any order.
 
 #include "common.hpp"
 
@@ -20,25 +21,34 @@ bool isNumeric(const char* arg, long* value) {
   return end != arg && *end == '\0';
 }
 
-// The suites main() has asked about, and whether the filter took any.
-std::string suiteNames;
-bool anySelected = false;
+// A name given on the command line, and whether it fit a suite.
+struct Name {
+  const char* text;
+  bool used = false;
+};
+using Filter = std::vector<Name>;
 
-bool noteSuite(const char* suite, bool selected) {
+// The suites main() has asked about.
+std::string suiteNames;
+
+bool suiteSelected(Filter& filter, const char* suite) {
   suiteNames.append(" ").append(suite);
-  anySelected |= selected;
+  bool selected = filter.empty();
+  for (Name& name : filter) {
+    size_t len = std::strlen(name.text);
+    if (len > 0 && std::strncmp(name.text, suite, len) == 0)
+      name.used = selected = true;
+  }
   return selected;
 }
 
-bool suiteSelected(const char* filter, const char* suite) {
-  size_t len = filter == nullptr ? 0 : std::strlen(filter);
-  return noteSuite(suite, filter == nullptr ||
-                            (len > 0 && std::strncmp(filter, suite, len) == 0));
-}
-
 // A slow suite runs only when its full name is given.
-bool slowSuiteSelected(const char* filter, const char* suite) {
-  return noteSuite(suite, filter != nullptr && std::strcmp(filter, suite) == 0);
+bool slowSuiteSelected(Filter& filter, const char* suite) {
+  suiteNames.append(" ").append(suite);
+  bool selected = false;
+  for (Name& name : filter)
+    if (std::strcmp(name.text, suite) == 0) name.used = selected = true;
+  return selected;
 }
 
 }  // namespace
@@ -57,11 +67,11 @@ int main(int argc, char** argv) {
   misc_simd_init();
 
   int numFuzzSeeds = 3;
-  const char* filter = nullptr;
+  Filter filter;
   for (int i = 1; i < argc; ++i) {
     long value;
     if (isNumeric(argv[i], &value)) numFuzzSeeds = static_cast<int>(value);
-    else filter = argv[i];
+    else filter.push_back({argv[i]});
   }
   if (numFuzzSeeds < 1) numFuzzSeeds = 1;
 
@@ -70,6 +80,11 @@ int main(int argc, char** argv) {
     printf("FAIL: could not create rng\n");
     return 1;
   }
+
+  // The suites that go on with rng or rngState where an earlier one left them
+  // draw other values alone than here: data, tree, scan, grow, moves,
+  // interaction, model, sampler, shape, capi, state and fuzz. Those twelve named
+  // together draw what they draw here, as each other suite does alone.
 
   // its own generator; no rng or rngState
   if (suiteSelected(filter, "nmath")) runNmathTests();
@@ -120,8 +135,9 @@ int main(int argc, char** argv) {
 
   if (suiteSelected(filter, "fuzz")) runFuzzTests(numFuzzSeeds);
 
-  if (!anySelected) {
-    fprintf(stderr, "no such suite: '%s'\nthe suites are:%s\n", filter,
+  for (const Name& name : filter) {
+    if (name.used) continue;
+    fprintf(stderr, "no such suite: '%s'\nthe suites are:%s\n", name.text,
             suiteNames.c_str());
     return 2;
   }
