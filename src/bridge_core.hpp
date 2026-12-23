@@ -378,15 +378,15 @@ private:
 };
 
 /// What the flat entries have set on a sampler since the R object last copied
-/// it in, so a set allocates nothing. The response and offset are marks, read
-/// into the R object's data (bartcore_flatSets): the values are the ones in
-/// force when they are copied, so a set from R in between, which writes the R
-/// data itself, needs no mark and clears none. The sigma is read into its model
-/// (bartcore_flatSigma) and cleared apart, since the two are read at different
-/// times; it is the value itself, 0 for none, as a sweep hook may have moved a
-/// chain's own sigma off it by the time it is read.
+/// it in, so a set allocates nothing. The response and the two offsets are
+/// marks, read into the R object's data (bartcore_flatSets): the values are the
+/// ones in force when they are copied, so a set from R in between, which writes
+/// the R data itself, needs no mark and clears none. The sigma is read into its
+/// model (bartcore_flatSigma) and cleared apart, since the two are read at
+/// different times; it is the value itself, 0 for none, as a sweep hook may
+/// have moved a chain's own sigma off it by the time it is read.
 struct FlatSets {
-  bool response = false, offset = false;
+  bool response = false, offset = false, testOffset = false;
   double sigma = 0.0;
 };
 

@@ -1,8 +1,9 @@
-# The data a sampler shows are a current view of its response and its offset,
-# whichever setter changed them. Every shape the flat C API's two setters take
-# is set through them, from the compiled consumer, and compared with a twin set
-# through R with the same values: what s$data and its model frame hold, and
-# what a copy and a reload go on to draw.
+# The data a sampler shows are a current view of its response and its offsets,
+# whichever setter changed them. Every shape the flat C API's setters of the
+# response and the training rows' offset take is set through them, from the
+# compiled consumer, and compared with a twin set through R with the same
+# values: what s$data and its model frame hold, and what a copy and a reload go
+# on to draw. The test rows' offset is compared so on one shape.
 
 source(
   system.file("common", "capiConsumer.R", package = "dbarts"),
@@ -248,6 +249,106 @@ CALL(
 expect_identical(sampler$data@offset.test, d$z / 10)
 expect_identical(sampler$copy()$run(0L, 2L)$test, sampler$run(0L, 2L)$test)
 
+# and a set of the test rows' moves theirs alone, and shows as $setTestOffset's
+# does: in the data, a copy, a reload and after each R setter that reads or
+# writes the test set
+testDraws <- function(sampler) sampler$run(0L, 2L)[c("train", "test", "sigma")]
+setTestBoth <- function(pair, value) {
+  status <- CALL("capi_set_test_offset", pair$flat$getPointer(), value)
+  pair$r$setTestOffset(value)
+  status
+}
+testPair <- function(...) {
+  pair <- lapply(c(flat = 1L, r = 2L), function(i) {
+    make(x, d$y, x[1:7, ], ...)
+  })
+  for (sampler in pair) {
+    invisible(sampler$run(2L, 1L))
+  }
+  pair
+}
+testOffsets <- list(seq(-0.3, 0.3, length.out = 7L), rep(0.2, 7L), NULL)
+after <- list(
+  copy = function(s) s$copy(),
+  reload = function(s) {
+    s$storeState()
+    reloadOf(s)
+  },
+  offset = function(s) {
+    s$setOffset(d$z / 5, updateScale = FALSE)
+    s
+  },
+  response = function(s) {
+    s$setResponse(rev(d$y), updateScale = FALSE)
+    s
+  },
+  testColumn = function(s) {
+    s$setTestPredictor(x[11:17, "a"], column = "a")
+    s
+  },
+  testRows = function(s) {
+    s$setTestPredictor(x[11:17, ])
+    s
+  },
+  noTest = function(s) {
+    s$setTestPredictor(NULL)
+    s
+  },
+  data = function(s) {
+    s$setData(dbartsData(x / 2, d$y, x[1:4, ], offset.test = 0.1))
+    s
+  },
+  own = function(s) {
+    s$setData(s$data)
+    s
+  }
+)
+for (door in names(after)) {
+  for (value in testOffsets) {
+    pair <- testPair(offset.test = 0.4)
+    info <- paste(door, if (is.null(value)) "none" else value[1L])
+    expect_identical(setTestBoth(pair, value), 0L, info = info)
+    then <- lapply(pair, after[[door]])
+    expectSameData(then, info)
+    expect_identical(testDraws(then$flat), testDraws(then$r), info = info)
+  }
+}
+# read off the data once per change, and refused where R refuses it
+pair <- testPair()
+testOwed <- function() {
+  .Call(dbarts:::C_dbarts_bartcore_flatSets, pair$flat$getPointer())
+}
+for (value in testOffsets) {
+  setTestBoth(pair, value)
+  expect_identical(testOwed(), list(offset.test = value))
+  expectSameData(pair, "test offset")
+  expect_null(testOwed())
+}
+# one the C side has set is no longer the training rows', and is not said to be
+# left behind by a set of theirs: the data say so once they have taken it
+own <- as.double(d$z)
+flatOwn <- lapply(c(read = 1L, unread = 2L), function(i) {
+  sampler <- dbarts(
+    x,
+    d$y,
+    x,
+    offset = d$z / 10,
+    offset.test = offset,
+    n.trees = 6L,
+    control = dbartsControl(n.chains = 1L, n.threads = 1L)
+  )
+  CALL("capi_set_test_offset", sampler$getPointer(), own)
+  sampler
+})
+invisible(flatOwn$read$data)
+for (sampler in flatOwn) {
+  outcome <- dbarts:::bartcoreSamplerSetOffset(sampler, d$z / 5, FALSE)
+  expect_false(outcome$leftBehind)
+  expect_identical(sampler$data@offset.test, own)
+}
+rm(testDraws, setTestBoth, testPair, testOffsets, after, door, value, info)
+rm(then, testOwed, own, flatOwn, outcome)
+
 # a multinomial sampler has no response or offset this API sets
 multinomial <- make(x, d$grade, family = "multinomial")
 before <- multinomial$data
@@ -257,6 +358,10 @@ expect_identical(
 )
 expect_identical(
   CALL("capi_set_offset", multinomial$getPointer(), as.double(d$y), FALSE),
+  -1L
+)
+expect_identical(
+  CALL("capi_set_test_offset", multinomial$getPointer(), NULL),
   -1L
 )
 expect_identical(multinomial$data, before)
@@ -475,7 +580,7 @@ expectSameData(pair, "in a run")
 expect_identical(drawsOf(pair$flat), drawsOf(pair$r))
 
 # a set made from a sweep hook is refused and shows nowhere
-for (entry in c("setResponse", "setOffset")) {
+for (entry in c("setResponse", "setOffset", "setTestOffset")) {
   pair <- pairOf("matrix")
   ptr <- pair$flat$getPointer()
   index <- match(

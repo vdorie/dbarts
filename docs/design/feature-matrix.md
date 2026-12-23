@@ -317,7 +317,9 @@ test and predict buffers are K fitted values per observation wide
 ([`numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h)), its split
 counts one set per category forest ([`numVariableCountForests`](../../inst/include/dbarts/dbarts.h)),
 and a flat predict takes its offset as a rows x K matrix, as R's does. The counts and the
-category offsets stay R methods.
+category offsets stay R methods: `dbarts_sampler_setOffset` and
+[`dbarts_sampler_setTestOffset`](../../src/C_interface.cpp), which take one value a row, refuse the
+sampler, and the second refuses every sampler of several forests.
 
 [f5] The three `"hazard"` spellings are person-period ingestion sugar:
 [`expandDiscreteTimeHazard`](../../R/dbarts.R) expands the design and remaps the token -

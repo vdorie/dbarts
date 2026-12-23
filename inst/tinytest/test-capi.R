@@ -122,9 +122,11 @@ expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
 # the token before every entry returned a status, C could create a sampler and
 # one struct held a sampler's facts
 expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
+# the token before the test rows' offset had a setter of its own
+expect_false(identical(hashes$text, "0xf404e061e14933f0"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0xf404e061e14933f0")
+expect_identical(hashes$text, "0x7d7e330d182f2db8")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -1875,6 +1877,132 @@ expect_error(
 finiteRun <- specFinite$run(0L, 2L)
 expect_true(all(is.finite(finiteRun$sigma)))
 rm(specFinite, ptrFinite, finiteRun)
+
+# the test rows' offset: a value a row, added to the test fits a run reports
+# and a draw callback reads and to nothing else, copied, and removed by NULL
+testOffset <- seq(-1, 1, length.out = nrow(x.test))
+withTest <- function(...) {
+  sampler <- dbarts(x, y, x.test, control = control, n.trees = 25L, ...)
+  CALL("capi_set_tree_storage", sampler$getPointer(), TRUE, 3L)
+  sampler
+}
+setTestOffset <- function(sampler, value) {
+  CALL("capi_set_test_offset", sampler$getPointer(), value)
+}
+runOf <- function(sampler) {
+  CALL("capi_run", sampler$getPointer(), 0L, 3L, TRUE, TRUE)
+}
+predictOf <- function(sampler) {
+  CALL("capi_predict", sampler$getPointer(), x.test, NULL)
+}
+bare <- withTest()
+bareRun <- runOf(bare)
+shifted <- bareRun
+shifted$test <- as.vector(matrix(bareRun$test, nrow(x.test)) + testOffset)
+viaC <- withTest()
+expect_identical(setTestOffset(viaC, testOffset), 0L)
+CALL("capi_recording_reset", 0L, 2L)
+CALL("capi_set_recording_callback", viaC$getPointer(), TRUE, NA_integer_)
+viaCRun <- runOf(viaC)
+CALL("capi_set_recording_callback", viaC$getPointer(), FALSE, NA_integer_)
+expect_identical(viaCRun, shifted)
+expect_identical(
+  CALL("capi_recording_report", 1L, 3L)$copies$test,
+  shifted$test[2L * nrow(x.test) + seq_len(nrow(x.test))]
+)
+CALL("capi_recording_reset", 0L, 0L)
+expect_identical(predictOf(viaC), predictOf(bare))
+viaR <- withTest()
+viaR$setTestOffset(testOffset)
+expect_identical(runOf(viaR), shifted)
+expect_identical(predictOf(viaR), predictOf(bare))
+bareNext <- runOf(bare)
+expect_identical(setTestOffset(viaC, NULL), 0L)
+expect_identical(runOf(viaC), bareNext)
+
+# each setter changes only the offset it names
+both <- lapply(1:2, function(i) withTest(offset = 0.5, offset.test = 0.25))
+expect_identical(setTestOffset(both[[1L]], testOffset), 0L)
+CALL("capi_set_offset", both[[1L]]$getPointer(), x[, 1L], FALSE)
+both[[2L]]$setTestOffset(testOffset)
+both[[2L]]$setOffset(x[, 1L], updateScale = FALSE)
+expect_identical(runOf(both[[1L]]), runOf(both[[2L]]))
+expect_identical(both[[1L]]$data@offset.test, testOffset)
+expect_identical(dbarts:::dataOffset(both[[1L]]$data), x[, 1L])
+
+# a value that is not finite is refused and the offset in force stays
+kept <- withTest(offset.test = testOffset)
+for (bad in c(NaN, NA, Inf, -Inf)) {
+  expect_error(
+    setTestOffset(kept, replace(testOffset, 20L, bad)),
+    "dbarts_sampler_setTestOffset: testOffset contains non-finite values",
+    info = bad
+  )
+}
+expect_identical(runOf(kept), shifted)
+
+# the count follows the test set: new test rows from R, and none, where values
+# are refused and NULL has nothing to remove
+expect_identical(setTestOffset(kept, NULL), 0L)
+kept$setTestPredictorAndOffset(x.test[1:5, ], NULL)
+fewer <- runOf(kept)$test
+kept <- withTest()
+invisible(runOf(kept))
+kept$setTestPredictorAndOffset(x.test[1:5, ], NULL)
+expect_identical(setTestOffset(kept, testOffset[1:5]), 0L)
+expect_identical(
+  runOf(kept)$test,
+  as.vector(matrix(fewer, 5L) + testOffset[1:5])
+)
+kept$setTestPredictor(NULL)
+expect_error(
+  setTestOffset(kept, testOffset),
+  "dbarts_sampler_setTestOffset: the sampler has no test rows"
+)
+expect_identical(setTestOffset(kept, NULL), 0L)
+expect_null(kept$data@offset.test)
+
+# a sampler of several forests has no one fit a row to add it to, with or
+# without test rows, and never takes it
+severalForests <- list(
+  multinomial = dbarts(
+    x,
+    factor(rep(1:3, length.out = n)),
+    x.test,
+    family = "multinomial",
+    control = control,
+    n.trees = 5L
+  ),
+  amplitudes = dbarts(
+    x,
+    y,
+    forests = list(forest(), forest(basis = ~ factor(rep(0:1, n / 2L)))),
+    control = control,
+    n.trees = 5L
+  )
+)
+for (shape in names(severalForests)) {
+  for (value in list(testOffset, NULL)) {
+    expect_identical(
+      setTestOffset(severalForests[[shape]], value),
+      -1L,
+      info = shape
+    )
+    expect_identical(
+      CALL("capi_last_message"),
+      paste0(
+        "dbarts_sampler_setTestOffset: a sampler of several forests takes no ",
+        "test offset of one value per row"
+      ),
+      info = shape
+    )
+  }
+  expect_null(severalForests[[shape]]$data@offset.test, info = shape)
+}
+rm(testOffset, withTest, setTestOffset, runOf, predictOf, bare, bareRun)
+rm(shifted, viaC, viaCRun, viaR, bareNext, both, kept, bad, fewer)
+rm(severalForests, shape, value)
+invisible(gc(FALSE))
 
 # a negative-binomial row of count w draws w (y + r) Polya-Gamma units a
 # sweep, so the flat response conduit holds a counted sampler to the cap

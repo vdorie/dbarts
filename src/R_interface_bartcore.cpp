@@ -7007,42 +7007,49 @@ SEXP bartcore_isValidPointer(SEXP ptrExpr) {
 }
 
 // What the flat entries have set since the R object's data last copied it in,
-// as the sampler holds it now: a list of the response, the offset, or both, or
-// NULL where nothing is marked, the answer to nearly every read of those data.
-// The response is the holder's own buffer, on the scale and in the codes
-// $setResponse writes; the offset is the sampler-wide one, never a chain's own,
-// and a removed one an entry of NULL. The marks stand until
-// bartcore_clearFlatSets, once the data hold the values. A sampler with no live
-// engine has none to give, and neither has an object still being made, whose
-// field holds no pointer.
+// as the sampler holds it now: a list of those marked among the response, the
+// offset and the test offset, named by the data's slots, or NULL where nothing
+// is, the answer to nearly every read of those data. The response is the
+// holder's own buffer, on the scale and in the codes $setResponse writes; the
+// offset is the sampler-wide one, never a chain's own, and a removed offset of
+// either kind an entry of NULL. The marks stand until bartcore_clearFlatSets,
+// once the data hold the values. A sampler with no live engine has none to
+// give, and neither has an object still being made, whose field holds no
+// pointer.
 SEXP bartcore_flatSets(SEXP ptrExpr) {
   const BartcoreHolder* holder = TYPEOF(ptrExpr) != EXTPTRSXP ? NULL
     : static_cast<const BartcoreHolder*>(R_ExternalPtrAddr(ptrExpr));
   if (holder == NULL || holder->sampler == NULL) return R_NilValue;
   const bartcore_bridge::FlatSets marked = holder->flatSets;
 
-  const char* names[] = {"", "", ""};
-  const double* values[2];
+  const char* names[] = {"", "", "", ""};
+  const double* values[3];
+  size_t lengths[3];
   int numSets = 0;
-  if (marked.response) {
-    names[numSets] = "response";
-    values[numSets++] = holder->ownedResponse.data();
-  }
-  if (marked.offset) {
-    names[numSets] = "offset";
-    values[numSets++] = holder->sampler->offset();
+  auto add = [&](const char* name, const double* source, size_t length) {
+    names[numSets] = name;
+    values[numSets] = source;
+    lengths[numSets++] = length;
+  };
+  if (marked.response || marked.offset || marked.testOffset) {
+    const bartcore::SamplerShape shape = holder->sampler->shape();
+    if (marked.response)
+      add("response", holder->ownedResponse.data(), shape.numObservations);
+    if (marked.offset)
+      add("offset", holder->sampler->offset(), shape.numObservations);
+    if (marked.testOffset)
+      add("offset.test", holder->sampler->data().testOffset,
+          shape.numTestObservations);
   }
   if (numSets == 0) return R_NilValue;
 
-  const size_t numObservations = holder->sampler->shape().numObservations;
   SEXP resultExpr = PROTECT(Rf_mkNamed(VECSXP, names));
   for (int k = 0; k < numSets; ++k) {
     if (values[k] == NULL) continue;
     SEXP valuesExpr =
-      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(numObservations));
+      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(lengths[k]));
     SET_VECTOR_ELT(resultExpr, k, valuesExpr);
-    std::memcpy(REAL(valuesExpr), values[k],
-                numObservations * sizeof(double));
+    std::memcpy(REAL(valuesExpr), values[k], lengths[k] * sizeof(double));
   }
   UNPROTECT(1);
   return resultExpr;
@@ -7050,7 +7057,7 @@ SEXP bartcore_flatSets(SEXP ptrExpr) {
 
 SEXP bartcore_clearFlatSets(SEXP ptrExpr) {
   bartcore_bridge::FlatSets& marked = holderFromExpression(ptrExpr).flatSets;
-  marked.response = marked.offset = false;
+  marked.response = marked.offset = marked.testOffset = false;
   return R_NilValue;
 }
 

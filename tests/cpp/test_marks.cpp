@@ -1130,6 +1130,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_sampler_setSweepHook", {E::noRow, "a hook"}},
     {"dbarts_sampler_setResponse", {E::marks, "Chain::setResponse"}},
     {"dbarts_sampler_setOffset", {E::marks, "Chain::setOffset"}},
+    {"dbarts_sampler_setTestOffset", {E::noRow, "test rows"}},
     {"dbarts_sampler_setSigma", {E::marks, "Chain::setSigma"}},
     {"dbarts_sampler_getSigmas", {E::reads, ""}},
     {"dbarts_sampler_getLatents", {E::reads, ""}},
