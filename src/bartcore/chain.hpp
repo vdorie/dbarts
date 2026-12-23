@@ -2413,9 +2413,10 @@ public:
   /// regrown, installed or re-routed, or one whose table cannot cover it,
   /// goes back to a single leaf at 0. The tree's map is then rewritten from
   /// its partition and its fits from its table, the monotone leaf's block
-  /// restarting at the all-equal zero. A variance tree being drawn,
-  /// installed or re-routed goes back to a single factor of 1, and the
-  /// variance surface is the product of the factors again. Under
+  /// restarting at the all-equal zero. A variance tree being drawn from its
+  /// prior, installed or re-routed goes back to a single factor of 1, and the
+  /// variance surface is the product of the factors again; a sweep leaves
+  /// none to settle (sweepVarianceForest). Under
   /// restUnreached_ every tree a rebuild of them all had not reached goes
   /// back to a single leaf too: after a mean tree, the rest of its forest,
   /// every later forest and every variance tree; after a variance tree, the
@@ -2596,18 +2597,23 @@ public:
     }
   }
 
-  /// Room, ahead of tree t's move, for the one child pair a birth adds, in
-  /// the tree's nodes, its leaf table and the scratch its leaves are listed
-  /// in, and for the pair a rejected birth or an accepted death frees, so
-  /// that nothing from an accepted move to the end of the tree's draw
-  /// reallocates any of them, nor a move's undo. A vector grows at least geometrically, so the
-  /// check costs a compare where the room is there.
-  void reserveForMove(Forest<L, ResidT>& forest, size_t t) {
-    Tree& tree(forest.trees[t]);
+  /// Room, ahead of \p tree's move, for the one child pair a birth adds, in
+  /// its nodes and the scratch its leaves are listed in, and for the pair a
+  /// rejected birth or an accepted death frees, so that nothing from an
+  /// accepted move to the end of the tree's draw reallocates any of them, nor
+  /// a move's undo. A vector grows at least geometrically, so the check costs
+  /// a compare where the room is there. Returns the node count provided for.
+  static size_t reserveTreeForMove(Tree& tree) {
     size_t numNodes = tree.nodes.size() + 2;
     reserveAtLeast(tree.nodes, numNodes);
     reserveAtLeast(tree.bottomScratch, numNodes);
     tree.reserveReleasedPair();
+    return numNodes;
+  }
+  /// reserveTreeForMove for forest's tree t, and the same room in its leaf
+  /// table.
+  void reserveForMove(Forest<L, ResidT>& forest, size_t t) {
+    size_t numNodes = reserveTreeForMove(forest.trees[t]);
     if constexpr (leafIsConstant)
       reserveAtLeast(forest.muByTree[t], numNodes);
     else if constexpr (L::hasVectorParams)
@@ -8161,6 +8167,11 @@ private:
   /// roll), score/move it with the existing conjugate machinery over the scale
   /// leaf, redraw its leaf factors, and fold them into s^2(x). The scale leaf's
   /// suffstat carries the user case weights (sum_i w_i e_i^2 / s^2_{-j}).
+  ///
+  /// Nothing allocates between an accepted move and the last of the tree's
+  /// leaf draws: a merged leaf's rows hold two factors until its draw, which
+  /// neither a flattened state nor a prediction could give back. An allocation
+  /// failure thus leaves every tree one factor to a leaf, with none to settle.
   void sweepVarianceForest(const double* y, const double* meanFits) {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
@@ -8190,6 +8201,7 @@ private:
       StepType stepType = StepType::change;
       int32_t changedNode = invalidNode;
       if (!structureFrozen) {
+        reserveTreeForMove(vf.trees[j]);
         // the variance forest takes forest index -1 in the census
         BARTCORE_CENSUS_LOCATION(census::state().sweep, -1,
                                  static_cast<int>(j));
@@ -8198,8 +8210,6 @@ private:
                               &stepType, &changedNode);
         // move-census scaffolding: the settled shape, nothing else
         BARTCORE_CENSUS_TREE(vf.trees[j]);
-        if (data_.hasPooledCategorical)
-          vf.trees[j].compactMaskPoolIfNeeded(data_);
       }
 
       std::vector<int32_t>& bottoms(vf.trees[j].bottomScratch);
@@ -8210,6 +8220,9 @@ private:
           rng_, vf.trees[j], vf.treeResidual.data(), userWeights, 1.0, 1.0, b);
         vf.applyLeafFactor(j, b, h);
       }
+      // a compaction that cannot allocate leaves the pool as it was
+      if (!structureFrozen && data_.hasPooledCategorical)
+        vf.trees[j].compactMaskPoolIfNeeded(data_);
     }
     // recompute s^2(x) as the fresh product (drift reset, so it equals the
     // reporting/predict recompute exactly); the running per-tree update above

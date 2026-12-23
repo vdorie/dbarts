@@ -96,6 +96,11 @@ wrong: the forced refresh and the data replacement rebuilt every tree with nothi
 `sampleNodeParametersFromPrior` catches for every leaf (amendment 10). `Tree::compactMaskPoolIfNeeded`
 reserves its scratch (`liveMaskWordsBelow`) before pointing a rule into it.
 
+Mended 2026-12-23: the reservation was made for the mean trees alone. A failure just after a variance
+tree's accepted death left the merged leaf's rows on two factors, of which a state, and a setter, keep the
+first row's. `sweepVarianceForest` now reserves too (`reserveTreeForMove`) and compacts a tree's mask pool
+after its leaf draws, and the harness sweeps a variance forest from several seeds.
+
 The harness found two older defects of the same kind, fixed here: the gp kernel cache set an entry's
 members (its key) before building its kernel, so a failure left an entry a later leaf matched with no
 kernel (a segfault); `MonotoneLeafGeometry::build` left its axis map stale on a throw, which the next

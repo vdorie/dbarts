@@ -179,21 +179,28 @@ bool gridIsWhole(const ColumnStore& data) {
 /// Whether every column that splits by threshold holds the codes of one of
 /// \p sources' columns (column-major, the store's row count each, null
 /// entries skipped) quantized on the grid the store holds: a step that moves
-/// the store leaves each column moved or not, never part way.
+/// the store leaves each column moved or not, never part way. With
+/// \p rowByRow each row may be another source's, as a step leaves them that
+/// declines the rows whose move would empty a leaf.
 bool codesAreTheGrids(const ColumnStore& data,
-                      std::initializer_list<const double*> sources) {
+                      std::initializer_list<const double*> sources,
+                      bool rowByRow) {
   std::size_t n = data.numObservations;
+  auto holds = [&](std::size_t j, std::size_t begin, std::size_t end) {
+    for (const double* source : sources) {
+      if (source == nullptr) continue;
+      bool all = true;
+      for (std::size_t i = begin; i < end && all; ++i)
+        all = data.codeAt(j, i) == data.codeFor(j, source[j * n + i]);
+      if (all) return true;
+    }
+    return false;
+  };
   for (std::size_t j = 0; j < data.numPredictors; ++j) {
     if (!data.splitsByThreshold(j)) continue;
-    bool any = false;
-    for (const double* source : sources) {
-      if (source == nullptr || any) continue;
-      bool all = true;
-      for (std::size_t i = 0; i < n && all; ++i)
-        all = data.codeAt(j, i) == data.codeFor(j, source[j * n + i]);
-      any = all;
-    }
-    if (!any) return false;
+    std::size_t step = rowByRow ? 1 : n;
+    for (std::size_t i = 0; i < n; i += step)
+      if (!holds(j, i, i + step)) return false;
   }
   return true;
 }
@@ -241,11 +248,11 @@ bool everyTreeIsOneSwept(const SamplerStateData& state,
   return true;
 }
 
-/// Every forest's per-tree fits, and the variance surface, against those of
-/// a new sampler \p make builds and hands \p sampler's state: that one
-/// routes the rows through each tree's structure and its leaf values as the
-/// state holds them, so a leaf map, table or fit left behind its tree shows
-/// here, where the totals, re-summed from the map, agree with it.
+/// Every chain's every forest's per-tree fits, and the variance surface,
+/// against those of a new sampler \p make builds and hands \p sampler's
+/// state: that one routes the rows through each tree's structure and its leaf
+/// values as the state holds them, so a leaf map, table or fit left behind its
+/// tree shows here, where the totals, re-summed from the map, agree with it.
 template <typename S, typename Make>
 bool fitsAreTheTreesRouted(S& sampler, Make&& make) {
   SamplerStateData state;
@@ -256,35 +263,38 @@ bool fitsAreTheTreesRouted(S& sampler, Make&& make) {
     return std::fabs(a - b) <= 1e-9 * (1.0 + std::fabs(b));
   };
   std::size_t n = sampler.data().numObservations;
-  for (std::size_t f = 0; f < sampler.numForests(); ++f) {
-    std::size_t numTrees = sampler.chain(0).numTreesInForest(f);
-    std::vector<double> live(n * numTrees), routed(n * numTrees);
-    TestPeer::forestTreeFits(sampler.chain(0), f, live.data());
-    TestPeer::forestTreeFits(fresh->chain(0), f, routed.data());
-    for (std::size_t i = 0; i < live.size(); ++i)
-      if (!near(live[i], routed[i])) return false;
-  }
-  if (sampler.chain(0).hasVarianceForest()) {
-    const auto& live = TestPeer::varianceForest(sampler.chain(0));
-    const auto& routed = TestPeer::varianceForest(fresh->chain(0));
-    for (std::size_t i = 0; i < n; ++i)
-      if (!near(live.combinedVariance[i], routed.combinedVariance[i]))
-        return false;
+  for (std::size_t c = 0; c < sampler.numChains(); ++c) {
+    for (std::size_t f = 0; f < sampler.numForests(); ++f) {
+      std::size_t numTrees = sampler.chain(c).numTreesInForest(f);
+      std::vector<double> live(n * numTrees), routed(n * numTrees);
+      TestPeer::forestTreeFits(sampler.chain(c), f, live.data());
+      TestPeer::forestTreeFits(fresh->chain(c), f, routed.data());
+      for (std::size_t i = 0; i < live.size(); ++i)
+        if (!near(live[i], routed[i])) return false;
+    }
+    if (sampler.chain(c).hasVarianceForest()) {
+      const auto& live = TestPeer::varianceForest(sampler.chain(c));
+      const auto& routed = TestPeer::varianceForest(fresh->chain(c));
+      for (std::size_t i = 0; i < n; ++i)
+        if (!near(live.combinedVariance[i], routed.combinedVariance[i]))
+          return false;
+    }
   }
   return true;
 }
+
+/// Where a step leaves the rows its checks route: in the store a new
+/// sampler holds, or, for a step that moves the store, in the failed
+/// chain's own store alone, a state read from it then installed on a new
+/// sampler over the predictors it was built on, since its grid may be
+/// another. ownStoreRowByRow is ownStore for a step that may move some rows
+/// of a column and not others.
+enum class RowsIn { newSampler, ownStore, ownStoreRowByRow };
 
 /// For every allocation \p step makes from \p start on a sampler \p make
 /// builds, a run of it with that allocation failed. Each run is on a new
 /// sampler, since a sampler keeps the room a step grew: a second step from
 /// the same state allocates less than the first.
-/// Where a step leaves the rows its checks route: in the store a new
-/// sampler holds, or, for a step that moves the store, in the failed
-/// chain's own store alone, a state read from it then installed on a new
-/// sampler over \p predictors, the predictors it was built on, since its
-/// grid may be another.
-enum class RowsIn { newSampler, ownStore };
-
 ///
 /// \p sweeps, where given, holds the states an unfailed step passes
 /// through at each sweep's end, and each failure must leave every tree as
@@ -304,12 +314,13 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
   auto routed = [&](auto& sampler) {
     for (std::size_t c = 0; c < sampler.numChains(); ++c)
       if (!TestPeer::treesRouteTheirRows(sampler.chain(c))) return false;
-    return rowsIn == RowsIn::ownStore || fitsAreTheTreesRouted(sampler, make);
+    return rowsIn != RowsIn::newSampler || fitsAreTheTreesRouted(sampler, make);
   };
   auto described = [&](auto& sampler) {
     if (!gridIsWhole(sampler.data())) return false;
     if (predictors != nullptr &&
-        !codesAreTheGrids(sampler.data(), {predictors, moved}))
+        !codesAreTheGrids(sampler.data(), {predictors, moved},
+                          rowsIn == RowsIn::ownStoreRowByRow))
       return false;
     for (std::size_t c = 0; c < sampler.numChains(); ++c)
       if (!TestPeer::leafTablesCoverTrees(sampler.chain(c)) ||
@@ -574,17 +585,23 @@ std::unique_ptr<Sampler<L>> makeHarnessSampler(
     family, 1.0, 3.0, 0.37804942330213542, options, rng);
 }
 
-/// Births and deaths only, from stumps, so the failures land around trees
-/// that grow (a birth probability of 1 would leave a birth no reverse move
-/// and reject it); then the prior draw of every leaf.
-template <typename L>
-void runLeafArms(const HarnessData& data, SamplerOptions options,
-                 const std::string& leaf, std::uint32_t seed) {
-  SamplerOptions everyMove = options;
+/// Births and deaths alone, half each: a birth probability of 1 would leave
+/// a birth no reverse move and reject it.
+SamplerOptions birthsAndDeaths(SamplerOptions options) {
   options.birthOrDeathProbability = 1.0;
   options.birthProbability = 0.5;
   options.changeProbability = 0.0;
   options.swapProbability = 0.0;
+  return options;
+}
+
+/// Births and deaths only, from stumps, so the failures land around trees
+/// that grow; then the prior draw of every leaf.
+template <typename L>
+void runLeafArms(const HarnessData& data, SamplerOptions options,
+                 const std::string& leaf, std::uint32_t seed) {
+  SamplerOptions everyMove = options;
+  options = birthsAndDeaths(options);
   std::vector<ext_rng*> rngs;
   auto make = [&]() {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -694,9 +711,9 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                             }),
          "allocation failure in a sweep, " + leaf + " leaf, every move");
 
-  // one move kind at a time, three sweeps from deeper trees, so swaps find
-  // a split below a split, each tree checked against the trees the unfailed
-  // sweeps start and end with
+  // one move kind at a time, of those the leaf allows, three sweeps from
+  // deeper trees, so swaps find a split below a split, each tree checked
+  // against the trees the unfailed sweeps start and end with
   SamplerStateData deep;
   {
     auto deeper = makeEveryMove();
@@ -714,6 +731,14 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                             {"perturbs", 0, 0, 1, 0, 0},
                             {"rule Gibbs steps", 0, 0, 0, 1, 0}};
   for (const MoveKind& kind : kinds) {
+    MoveSettings settings;
+    settings.birthOrDeathProbability = kind.birthOrDeath;
+    settings.swapProbability = kind.swap;
+    settings.perturbProbability = kind.perturb;
+    settings.ruleGibbsProbability = kind.ruleGibbs;
+    settings.changeProbability = kind.change;
+    if (bartcore_bridge::proposalMixIsRefused(sampler->leafModel(), settings))
+      continue;
     SamplerOptions only = everyMove;
     only.birthOrDeathProbability = kind.birthOrDeath;
     only.swapProbability = kind.swap;
@@ -869,7 +894,7 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
              (void) s.updatePredictorPerObservation(moved.column.data(), 0,
                                                     installed);
            },
-           RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
+           RowsIn::ownStoreRowByRow, data.x.data(), nullptr, moved.x.data()),
          "allocation failure in a per-row predictor update, " + name);
   report(failEachAllocation(
            make, grown,
@@ -918,10 +943,7 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
 void runVarianceArms(const HarnessData& data) {
   SamplerOptions options;
   options.numVarianceTrees = 3;
-  options.birthOrDeathProbability = 1.0;
-  options.birthProbability = 0.5;
-  options.changeProbability = 0.0;
-  options.swapProbability = 0.0;
+  options = birthsAndDeaths(options);
   using S = Sampler<ConstantGaussianLeaf>;
   std::vector<ext_rng*> rngs;
   auto make = [&]() {
@@ -939,12 +961,6 @@ void runVarianceArms(const HarnessData& data) {
   Results none;
   sampler->run(5, 0, none);
   sampler->getState(grown);
-  report(failEachAllocation(make, stumps,
-                            [](S& s) {
-                              Results none;
-                              s.run(0, 2, none);
-                            }),
-         "allocation failure in a sweep, variance forest");
   report(failEachAllocation(make, grown,
                             [](S& s) { s.sampleVarianceForestFromPrior(); }),
          "allocation failure in a variance prior draw");
@@ -980,13 +996,58 @@ void runVarianceArms(const HarnessData& data) {
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// Sweeps over a variance forest, failed at each allocation, from
+/// \p numSeeds seeds: whether an accepted death, change or swap of a variance
+/// tree meets a failure before its leaves are drawn is the seed's, so one
+/// seed can miss it. Births and deaths from stumps; every move \p options
+/// give, from the trees 5 sweeps grow.
+void runVarianceSweepArms(const HarnessData& data, SamplerOptions options,
+                          std::uint32_t numSeeds, const std::string& name) {
+  using S = Sampler<ConstantGaussianLeaf>;
+  options.numVarianceTrees = 3;
+  const SamplerOptions births = birthsAndDeaths(options);
+  auto sweep = [](S& s) {
+    Results none;
+    s.run(0, 2, none);
+  };
+  for (std::uint32_t seed = 20261224u; seed < 20261224u + numSeeds; ++seed) {
+    std::vector<ext_rng*> rngs;
+    auto makeWith = [&](const SamplerOptions& with) {
+      std::vector<ext_rng*> own;
+      for (std::size_t c = 0; c < with.numChains; ++c) {
+        ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+        ext_rng_setSeed(rng, seed + 1000u * static_cast<std::uint32_t>(c));
+        rngs.push_back(rng);
+        own.push_back(rng);
+      }
+      return makeHarnessSampler<ConstantGaussianLeaf>(data, with, own.data());
+    };
+    auto makeBirths = [&]() { return makeWith(births); };
+    auto makeEvery = [&]() { return makeWith(options); };
+    SamplerStateData stumps, grown;
+    {
+      auto sampler = makeBirths();
+      sampler->getState(stumps);
+      Results none;
+      sampler->run(5, 0, none);
+      sampler->getState(grown);
+    }
+    const std::string where = name + ", seed " + std::to_string(seed);
+    report(failEachAllocation(makeBirths, stumps, sweep),
+           "allocation failure in a sweep, births and deaths, " + where);
+    report(failEachAllocation(makeEvery, grown, sweep),
+           "allocation failure in a sweep, every move, " + where);
+    for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  }
+}
+
 /// The monotone leaf's settle: a grown tree's leaf values put out of the
 /// order, as a move a failure stops part way can leave a new leaf's slot,
 /// then settled with that tree in flight. Its leaves are back in order, the
 /// totals are the trees' and the next sweep keeps both.
 void runMonotoneSettleArm(const HarnessData& data) {
   const std::int8_t directions[] = {1, 0};
-  SamplerOptions options;
+  SamplerOptions options = birthsAndDeaths(SamplerOptions());
   options.monotoneDirections = directions;
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 20261122u);
@@ -1115,10 +1176,16 @@ HarnessData pooledHarnessData() {
   return data;
 }
 
-/// Births and deaths from stumps on the pooled factor's rows: a failure in the
-/// compaction leaves an accepted move's tree ahead of its leaf map, which the
-/// settle marks for a rebuild at the tree's next draw.
-void runPooledFactorArm() {
+/// Sweeps on the pooled factor's rows, of births, deaths and changes: a
+/// failure in the compaction leaves an accepted move's tree ahead of its leaf
+/// map, which the settle marks for a rebuild at the tree's next draw, and a
+/// variance tree ahead of its factors were it run before they are drawn. The
+/// first step is from stumps, as many sweeps as a tree of the forest asked of,
+/// the variance forest where the sampler has one, takes to split on the
+/// factor; the second, of four sweeps, is from there, where a change or a
+/// death puts rows of two leaves in one.
+void runPooledFactorArm(std::size_t numVarianceTrees, std::uint32_t seed,
+                        std::string name) {
   HarnessData data = pooledHarnessData();
   const ColumnKind types[HarnessData::p] = {ColumnKind::numeric,
                                             ColumnKind::categorical};
@@ -1126,40 +1193,58 @@ void runPooledFactorArm() {
   SamplerOptions options;
   options.predictors.columnTypes = types;
   options.predictors.categoryCounts = counts;
-  options.birthOrDeathProbability = 1.0;
-  options.birthProbability = 0.5;
-  options.changeProbability = 0.0;
+  options.numVarianceTrees = numVarianceTrees;
+  options.birthOrDeathProbability = 0.5;
+  options.changeProbability = 0.5;
   options.swapProbability = 0.0;
+  name += ", seed " + std::to_string(seed);
   using S = Sampler<ConstantGaussianLeaf>;
   std::vector<ext_rng*> rngs;
   auto make = [&]() {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, 20261113u);
+    ext_rng_setSeed(rng, seed);
     rngs.push_back(rng);
     return makeHarnessSampler<ConstantGaussianLeaf>(data, options,
                                                     &rngs.back());
   };
-  SamplerStateData stumps;
-  long pooledSplits = 0;
+  SamplerStateData stumps, split;
+  std::size_t numSweeps = 0;
+  bool splits = false;
   {
     auto sampler = make();
     check(sampler->data().columnIsPooled(1),
           "allocation failure, pooled factor: the factor's masks are pooled");
     sampler->getState(stumps);
-    Results none;
-    sampler->run(0, 3, none);
-    for (std::size_t t = 0; t < sampler->chain(0).numTrees(); ++t)
-      for (const Node& node : sampler->chain(0).tree(t).nodes)
-        if (!node.isBottom() && node.rule.variableIndex == 1) ++pooledSplits;
+    auto& chain = sampler->chain(0);
+    while (!splits && numSweeps < 50) {
+      Results none;
+      sampler->run(0, 1, none);
+      ++numSweeps;
+      std::vector<std::uint32_t> census;
+      std::vector<std::size_t> splitting;
+      if (numVarianceTrees > 0)
+        chain.varianceTreesSplittingOnColumn(1, census, splitting);
+      else
+        chain.treesSplittingOnColumn(0, 1, census, splitting);
+      splits = !splitting.empty();
+    }
+    sampler->getState(split);
   }
-  check(pooledSplits > 0,
-        "allocation failure, pooled factor: the step splits on the factor");
+  check(splits,
+        ("allocation failure, pooled factor, " + name +
+         ": the step splits on the factor").c_str());
   report(failEachAllocation(make, stumps,
+                            [&](S& s) {
+                              Results none;
+                              s.run(0, numSweeps, none);
+                            }),
+         "allocation failure in a sweep, a pooled factor, " + name);
+  report(failEachAllocation(make, split,
                             [](S& s) {
                               Results none;
-                              s.run(0, 3, none);
+                              s.run(0, 4, none);
                             }),
-         "allocation failure in a sweep, constant leaf, a pooled factor");
+         "allocation failure in a sweep, trees on a pooled factor, " + name);
 
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
@@ -1381,11 +1466,8 @@ void runSavedRingArm(const HarnessData& data) {
 /// must reach the caller as the site's CountOutOfMemory.
 void runMonotoneMessageArm(const HarnessData& data) {
   const std::int8_t directions[] = {1, 0};
-  SamplerOptions options;
+  SamplerOptions options = birthsAndDeaths(SamplerOptions());
   options.monotoneDirections = directions;
-  options.birthOrDeathProbability = 1.0;
-  options.changeProbability = 0.0;
-  options.swapProbability = 0.0;
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 20261210u);
   auto sampler =
@@ -1828,11 +1910,21 @@ void runAllocTests() {
   gp.gpMaxLeafSize = 100;
   runLeafArms<GPGaussianLeaf>(data, gp, "gp", 20261108u);
   const std::int8_t directions[] = {1, 0};
-  SamplerOptions monotone;
+  SamplerOptions monotone = birthsAndDeaths(SamplerOptions());
   monotone.monotoneDirections = directions;
   runLeafArms<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
                                             20261109u);
   runVarianceArms(data);
+  SamplerOptions sweptMoves;
+  sweptMoves.birthOrDeathProbability = 0.4;
+  sweptMoves.swapProbability = 0.2;
+  sweptMoves.perturbProbability = 0.1;
+  sweptMoves.ruleGibbsProbability = 0.1;
+  sweptMoves.changeProbability = 0.2;
+  runVarianceSweepArms(data, sweptMoves, 8, "variance forest");
+  sweptMoves.numChains = 2;
+  sweptMoves.numThreads = 2;
+  runVarianceSweepArms(data, sweptMoves, 3, "variance forest, two threads");
   runPredictorArms(data, SamplerOptions(), "constant leaf", 20261124u);
   SamplerOptions variance;
   variance.numVarianceTrees = 3;
@@ -1845,7 +1937,9 @@ void runAllocTests() {
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();
-  runPooledFactorArm();
+  runPooledFactorArm(0, 20261113u, "constant leaf");
+  for (std::uint32_t seed = 20261114u; seed < 20261118u; ++seed)
+    runPooledFactorArm(3, seed, "variance forest");
   runSavedRingArm(data);
   runPredictArm(data, gp);
   runMultinomialSetDataArm(data);
