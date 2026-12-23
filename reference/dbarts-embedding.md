@@ -196,10 +196,14 @@ offset-free, as `$getFitsWithoutOffset()` reports it.
 ### Driving it from compiled code
 
 A package that runs its outer block in C or C++ declares
-`LinkingTo: dbarts` and includes `dbarts/dbarts.h`, the flat C API. It
-builds the sampler in R from its own R code and then reads the handle
-out of that object's external pointer with `R_ExternalPtrAddr`
-(`$getPointer()` is what hands the pointer down).
+`LinkingTo: dbarts` and includes `dbarts/dbarts.h`, the flat C API. Its
+handle comes from either of two places. `dbarts_sampler_create` makes a
+sampler from a C struct that states the data, the family, the priors and
+the seed, for a model of one forest with constant leaves; the caller
+ends it with `dbarts_sampler_destroy`. Or the package builds the sampler
+in R, which takes every model, and reads the handle out of that object's
+external pointer with `R_ExternalPtrAddr` (`$getPointer()` is what hands
+the pointer down).
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) takes a
 formula or a matrix, not a model object, so a consumer starting from its
 own already-built `(control, model, data)` triple
@@ -207,35 +211,47 @@ own already-built `(control, model, data)` triple
 resolves one without constructing a sampler) builds the sampler instead
 with `methods::new("dbartsSampler", control, model, data)`, then calls
 `$getPointer()` on the result. Rows to switch off from the start go to
-`dbartsSpec(active = )`. There is no creation entry point and no R type
-in the header; the handle is the whole boundary.
+`dbartsSpec(active = )`. The header names no R type; the handle is the
+whole boundary.
 
-The handle is valid until the R object is garbage collected or replaces
-its pointer, which it does whenever it re-creates its engine from a
-stored state - after a [`load`](https://rdrr.io/r/base/load.html), or
-after `$setState`. Re-read the handle after any such restore, and keep
-the R object reachable for as long as the C side holds one.
+The handle of an R object is valid until the R object is garbage
+collected or replaces its pointer, which it does whenever it re-creates
+its engine from a stored state - after a
+[`load`](https://rdrr.io/r/base/load.html), or after `$setState`.
+Re-read the handle after any such restore, and keep the R object
+reachable for as long as the C side holds one.
 
 What the header reaches is the per-sweep loop: `dbarts_sampler_run` into
 caller-owned buffers, the conditioning channels `setResponse`,
 `setOffset` and `setSigma`, `getLatents`, `predict`, tree storage and
-printing, and the queries the outer sampler sizes its results struct
-from, among them `dbarts_sampler_numFittedValuesPerObservation` and
-`dbarts_sampler_numVariableCountForests`, the widths of a multinomial or
-multi-forest sampler's fits and split counts; a flat run polls for R's
-interrupt as `$run` does and, once the workers have joined, raises it as
-R's interrupt condition (not an error:
-[`try()`](https://rdrr.io/r/base/try.html) lets it through), leaving the
-sampler usable, with any saved results of that call to be discarded and
-a pass over the trees possibly partly applied; it also warns of a slow
+printing, and the residual standard deviations (`getSigmas`). One call,
+`dbarts_sampler_getInfo`, fills a struct with what the outer sampler
+sizes its buffers from: the numbers of observations, chains, forests and
+stored draws, the widths of a multinomial or multi-forest sampler's fits
+and split counts, the family, and whether `k` is drawn.
+
+Every function that takes a sampler returns a status, 0 when all went
+well, positive when it did with a note, and negative when it failed;
+`dbarts_lastErrorMessage()` then says why. None of them raises an R
+error of its own: a package called from R hands the status to
+`DBARTS_R_CHECK`, which raises the message as one. Two errors can still
+come out of `dbarts_sampler_run`: one that a draw callback raises
+itself, and a warning after the run that the session turns into an
+error, as `options(warn = 2)` does. A package that calls through the
+header's stubs is warned, when it is compiled, of a status it does not
+look at. An interrupt ends a run with `DBARTS_INTERRUPTED`, which
+`DBARTS_R_CHECK` raises as R's interrupt condition (not an error:
+[`try()`](https://rdrr.io/r/base/try.html) lets it through). The sampler
+stays usable, the results of that call are to be discarded, and a pass
+over the trees is possibly partly applied. A run also warns of a slow
 monotone leaf-order count once per sampler. Everything else in the table
 above - the predictor and weight channels, the active-row mask, the
 state round trip, tree extraction, the multi-forest surface - is an R
 method on the same object, and the two views drive one engine. The
-setters COPY what they are handed into buffers the sampler owns at
-creation, so the caller's array is free the moment the call returns and
-conditioning on new values means calling the setter again rather than
-writing through the array.
+setters COPY what they are handed into buffers the sampler owns, so the
+caller's array is free the moment the call returns and conditioning on
+new values means calling the setter again rather than writing through
+the array.
 
 ### Checking a composition
 

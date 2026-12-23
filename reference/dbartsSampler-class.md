@@ -2277,12 +2277,11 @@ called only from `getPointer`, `setState` and `copy`, never directly.
 
 `getPointer()` is the only R-level primitive for exchanging engine
 pointers with code that drives the engine directly through `dbarts.h`:
-it is where a compiled consumer obtains the handle that header's entry
-points take, since that header declares no creation entry of its own.
-There is no other R-level path to that boundary: the low-level `.Call`
-wrappers this class's methods delegate to are internal to the package
-and unexported, so a consumer below this reference class has `dbarts.h`
-and nothing else.
+it is where a compiled consumer obtains the handle of a sampler made in
+R. There is no other R-level path to that boundary: the low-level
+`.Call` wrappers this class's methods delegate to are internal to the
+package and unexported, so a consumer below this reference class has
+`dbarts.h` and nothing else.
 
 A response or an offset that compiled code sets through `dbarts.h` is in
 `data`, in a copy and in a save made after `storeState()`, as one set by

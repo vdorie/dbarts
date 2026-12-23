@@ -150,16 +150,15 @@ still accept, by ingesting it into the shape this function requires.
 ### Use with the C API
 
 The `family` element of the returned list names the family the sampler
-is built with, and the `dbarts_family` enumerator
-`dbarts_sampler_family` reports for it (`"gaussian"` names
-`DBARTS_FAMILY_GAUSSIAN`, and so on). `"auto"` asks this function to
-dispatch on the shape of the response, which is correct for
-`"gaussian"`, `"probit"`, and `"ordinal"` - each is inferable from the
-response coding or from an attribute - but is *wrong* for `"aft"` and
-`"logistic"`, which are indistinguishable by shape from `"gaussian"` and
-`"probit"` respectively, and for `"nbinom"`, which is never inferred (a
-count vector resolves to `"gaussian"`). Name the family and the question
-does not arise.
+is built with, and the `dbarts_family` value `dbarts_sampler_getInfo`
+reports for it (`"gaussian"` names `DBARTS_FAMILY_GAUSSIAN`, and so on).
+`"auto"` asks this function to dispatch on the shape of the response,
+which is correct for `"gaussian"`, `"probit"`, and `"ordinal"` - each is
+inferable from the response coding or from an attribute - but is *wrong*
+for `"aft"` and `"logistic"`, which are indistinguishable by shape from
+`"gaussian"` and `"probit"` respectively, and for `"nbinom"`, which is
+never inferred (a count vector resolves to `"gaussian"`). Name the
+family and the question does not arise.
 
 ### Differences from dbarts()
 
