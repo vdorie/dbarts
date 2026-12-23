@@ -1280,7 +1280,8 @@ void testLevelMoveOnTwoThreads() {
     numChains,
     std::vector<double>(samplerN)
   );
-  std::vector<bool> movedLast(numChains, false);
+  // whole bytes, as two flags of a vector<bool> can share one
+  std::vector<std::uint8_t> movedLast(numChains, 0);
   for (std::size_t c = 0; c < numChains; ++c)
     seen[c].last = sampler.chain(c).latentStepCounts().steps;
   auto body = [&](ChainView& view, std::size_t c, std::size_t sweep, bool) {
@@ -1288,7 +1289,7 @@ void testLevelMoveOnTwoThreads() {
     std::uint64_t now = sampler.chain(c).latentStepCounts().steps;
     if (sweep > 0) {
       s.steps.push_back(now - s.last);
-      s.moved.push_back(movedLast[c]);
+      s.moved.push_back(movedLast[c] != 0);
     }
     s.last = now;
     bool moved = false;
@@ -1309,7 +1310,7 @@ void testLevelMoveOnTwoThreads() {
   for (std::size_t c = 0; c < numChains; ++c) {
     SweepSteps& s = seen[c];
     s.steps.push_back(sampler.chain(c).latentStepCounts().steps - s.last);
-    s.moved.push_back(movedLast[c]);
+    s.moved.push_back(movedLast[c] != 0);
     for (std::size_t k = 0; k < s.steps.size(); ++k) {
       if (c == 0) {
         chain0 = chain0 && s.steps[k] == (s.moved[k] ? 0 : n);
