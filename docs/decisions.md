@@ -5478,6 +5478,15 @@ Record: docs/plans/n-trees-study.md; docs/plans/n-trees-study-appendix.md; scrat
 uci-binary.R was on the list to delete and stays: binary-datasets.R, which is kept, reads it for the sixteen UCI data sets, and binary-k-mixing-need.R and the pricing harness use that file. The register names the deleted scripts in one paragraph of its preamble, with the last commit that has them; the entries are records and keep their words. The MANIFEST row of the monotone feel study's results becomes historical, since its script is gone; the results file stays. The alternatives were to move the UCI loaders into binary-datasets.R and delete the file, to add a pointer to each of the entries that names a script, and to leave the row as current.
 Record: benchmarks/R; benchmarks/baselines/MANIFEST. Marked: agent's call, not yet read by the maintainer. [dec-A652]
 
+**The engine work's order after its blind critique, and what it may not leave out: an agent moves no engine work past 1.0-0**
+Builds dec-B987 and dec-B1006, which rule on none of these; the calls' numbers are docs/plans/engine-abstractions.md's. The refreshed plan had a blind critique, which said revise.
+1. [Orchestrator] The revision put three pieces after 1.0-0: the linear leaf's accumulators (C16), the thread cutoffs (C37) and the leaf concept at 24 places (C35). Overruled on the maintainer's words, "For 1.0, I want to do all of the engine and interface stuff." (dec-B1010), and dec-B1009; each has its slice before 1.0-0. The alternative, the planner's, was a shorter list before the release; the first would then have moved released linear-leaf fits in their last digits.
+2. [Planner] The finished half of host-neutral-engine, the bridge, merges ahead of the header stage (C36). The alternative was one merge of the whole (dec-B494); waiting costs a second rebase over the engine work.
+3. [Planner] The clean-ups of dec-B1006 run beside the engine line, not before it (C33); the slices of S7 and S4b take the order C38 gives; the grid of tests starts at 160 cells and grows with the slices (C39).
+4. [Planner] Eight sum banks (C15) and the two sums of squares (C22) are each timed once, as S7's first step, and built only for a gain.
+5. [Orchestrator] Three pieces without a date are placed before 1.0-0 on the board: one-thread-mechanism, rule-gibbs-linear-variance-leaves (dec-B1001) and a look at monotone constraints in xbart (xbart-monotone).
+Record: docs/plans/engine-abstractions.md; docs/plans/sampler-core-and-family-records.md; scratch/sampler-core-critique/; scratch/sampler-core-refresh/. Not built. Marked: blank. See also: [dec-B985], [dec-B987], [dec-B1006], [dec-B1009], [dec-B1010], [dec-A624]. [dec-A655]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -10455,7 +10464,7 @@ Record: scratch/space-audit-1222/; scratch/space-audit-1222-check/; scratch/ruli
 
 **The scripts of finished studies of defaults are deleted; documents point to the last commit that has them**
 About 16,400 lines in benchmarks/R that no check runs and no user gets: the negative binomial defaults, the binary interval pilot, the fixed-against-drawn k study, the binary k prior and its data comparison, the two monotone prior studies. Shown: (a) delete, the documents naming the last commit that has them, recommended; (b) keep. The maintainer, 2026-12-22: "1. Yes."
-The rule: (a). binary-study-common.R, binary-datasets.R and kfix-study-data.R, which later work reads, the scripts on how k mixes, and every script CI runs stay. The alternative was (b). The cost is a step to get one back. Not built.
+The rule: (a). binary-study-common.R, binary-datasets.R and kfix-study-data.R, which later work reads, the scripts on how k mixes, and every script CI runs stay; so does uci-binary.R, which binary-datasets.R reads (dec-A652). The alternative was (b). The cost is a step to get one back. Built.
 See also: [dec-B1011], [dec-A647].
 Record: benchmarks/R; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1019]
 
