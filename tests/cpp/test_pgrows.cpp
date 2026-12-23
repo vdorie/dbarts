@@ -1130,7 +1130,7 @@ void testCollapsedMoveDrawsFresh() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.rescaleTrees =true;
+  options.rescaleTrees = true;
   ext_rng* rng = seeded(91u);
   ConstantLeafSampler sampler(
     data.x.data(),
@@ -1195,7 +1195,7 @@ void testCollapsedMoveRefused() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.rescaleTrees =true;
+  options.rescaleTrees = true;
   ext_rng* rng = seeded(121u);
   ConstantLeafSampler sampler(
     data.x.data(),
@@ -1681,9 +1681,9 @@ void testFreshAfterChange() {
 /// over sweeps at counts of 1,000, and at mixed counts where only the last row,
 /// or every row but the first, is past the step's floor. Each sweep steps the
 /// same number of rows and the fits agree but for rounding, at either setting,
-/// a row marked when the state was read drawn fresh in both. A state whose trees the install has to
-/// move counts as a change, and so does a change to the new sampler before its
-/// first sweep, but not where the stored one had not swept.
+/// a row marked when the state was read drawn fresh in both. A state whose trees
+/// the install has to move counts as a change, and so does a change to the new
+/// sampler before its first sweep, but not where the stored one had not swept.
 void testStoredHistory() {
   const BalancedData data;
   const std::vector<double> counts = cycled({1000}, samplerN);
@@ -1850,7 +1850,7 @@ void testCanceledSweepIsNoChange() {
   options.updateK = true;
   options.kHyperprior.degreesOfFreedom = 1.5;
   options.kHyperprior.scale = 2.0;
-  options.rescaleTrees =true;
+  options.rescaleTrees = true;
   ext_rng* rng = seeded(211u);
   ConstantLeafSampler sampler(data.x.data(), data.y.data(), samplerN, 2,
                               counts.data(), nullptr, ResponseFamily::logistic,

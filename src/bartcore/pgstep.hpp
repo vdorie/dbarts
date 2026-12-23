@@ -56,7 +56,8 @@ inline constexpr double kRegionShapes[kNumRegionShapes] = {
   2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6};
 inline constexpr double kRegionAbsPsi[kNumRegionAbsPsi] = {
   0.0, 2.0, 4.0, 8.0, 12.0, 16.0, 18.0, 20.0};
-inline constexpr double kRegionLogCostRatio[kNumRegionShapes][kNumRegionAbsPsi] = {
+inline constexpr double
+  kRegionLogCostRatio[kNumRegionShapes][kNumRegionAbsPsi] = {
   { 1.412,  1.326,  1.411,  1.106,  1.367, kUntimed, kUntimed, kUntimed}, // 64
   { 0.827,  0.799,  0.795,  0.774,  0.946, kUntimed, kUntimed, kUntimed}, // 96
   { 0.484,  0.422,  0.504,  0.468,  0.708, kUntimed, kUntimed, kUntimed}, // 128

@@ -222,8 +222,9 @@ private:
                       : 0.0;
   }
 
-  /// draw() at a row isUnitSum() turns away, kept out of line: draw() is inlined
-  /// in each family's row loop, where a call costs a few percent of a unit.
+  /// draw() at a row isUnitSum() turns away, kept out of line: draw() is
+  /// inlined in each family's row loop, where a call costs a few percent of a
+  /// unit.
   template <class Poll>
   [[gnu::noinline]] RowDraw drawByCase(
     std::size_t row,
