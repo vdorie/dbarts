@@ -198,13 +198,17 @@ reached as `dbartsSampler$growFromRoot` (docs/design/grow-from-root.md).
 **Response family** - runtime, via a virtual base class. `ResponseModel`
 (model.hpp) owns the working response and weights the sweep reads, latent
 refresh, sigma draws, and the response-side mutation entry points. The
-concrete class is chosen with a `switch` on
-`ResponseFamily` (`enum class ResponseFamily { gaussian, probit, logistic,
-aft, ordinal, nbinom }`) inside `Chain`'s constructor
-(`src/bartcore/chain.hpp`). Two paths sit off the enum: the gaussian arm
-yields `TResponse` instead of `GaussianResponse` when Student-t residuals are
-requested, and the multinomial model installs `MultinomialResponse` through
-its own construction path. Every chain in a sampler shares the same family.
+concrete class is chosen with a `switch` on `ResponseKind`, one value per
+class, inside `Chain`'s constructor (`src/bartcore/chain.hpp`). A factory is
+asked for a `ResponseFamily`, and `responseKindFor` gives the kind: the same
+name, or Student-t for gaussian with a finite residual df. The multinomial
+model names its kind in its own construction path. Every chain in a sampler
+shares the same kind.
+
+What is fixed about a kind - whether it has a residual scale, takes trials,
+leaves the weight channel free, and the rest - is one constant row,
+`ResponseFacts`, stated in its class. `responseFacts` reads it by kind, and the
+chain, the sampler and the factories ask the row, never the family's name.
 
 **Split-variable selection**: `CGMTreePrior` (model.hpp) owns the
 depth-decaying growth probability and the split-variable log-probability -

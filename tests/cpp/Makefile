@@ -30,7 +30,7 @@ CPPFLAGS += $(EXTRA_CPPFLAGS)
 # rebuild; the package build never defines it.
 CPPFLAGS += -DBARTCORE_TEST_INSTALL_FAULT
 # -Werror=switch is a gate, not a style: the engine's switches over
-# ResponseFamily carry no default arm, so a new family that is not
+# ResponseKind carry no default arm, so a new kind that is not
 # classified at every one of them must break this build rather than
 # inherit gaussian's behavior. The package build only warns (CRAN
 # forbids -Werror there), which is why the hard failure lives here.

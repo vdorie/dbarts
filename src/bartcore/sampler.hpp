@@ -312,7 +312,8 @@ public:
           ResponseFamily family, double sigmaEstimate, double sigmaDf,
           double sigmaRawScale, const SamplerOptions& options,
           ext_rng* const* rngs)
-    : options_(options), family_(family) {
+    : options_(options),
+      facts_(&responseFacts(responseKindFor(family, options.residualDf))) {
     data_.sparseDensityCutoff = options.sparseDensityThreshold;
     if (!data_.build(creationPredictorSource(options.predictors, x,
                                              numObservations, numPredictors),
@@ -329,7 +330,7 @@ public:
     options_.predictors = {};
     adoptMissingSeen();
 
-    initializeChains(y, weights, offset, sigmaEstimate, sigmaDf,
+    initializeChains(y, weights, offset, family, sigmaEstimate, sigmaDf,
                      sigmaRawScale, rngs);
   }
 
@@ -344,7 +345,8 @@ public:
           const double* offset, ResponseFamily family, double sigmaEstimate,
           double sigmaDf, double sigmaRawScale, const SamplerOptions& options,
           ext_rng* const* rngs)
-    : options_(options), family_(family) {
+    : options_(options),
+      facts_(&responseFacts(responseKindFor(family, options.residualDf))) {
     data_ = std::move(store);
     options_.maxNumCutsPerVariable = nullptr;
     // the view carries the parent's grid, so its types and counts are fixed
@@ -355,23 +357,23 @@ public:
     // a view's leaf derives its constants over the view's own rows
     options_.suppliedStandardization = {};
 
-    initializeChains(y, weights, offset, sigmaEstimate, sigmaDf,
+    initializeChains(y, weights, offset, family, sigmaEstimate, sigmaDf,
                      sigmaRawScale, rngs);
   }
 
   /// A K-forest combining sampler over dense predictors, bcf's
   /// prognostic-plus-treatment pair being its K = 2 instance. The family
-  /// rides the spec (gaussian, probit or logistic); family_ takes it rather
-  /// than a pin, since every family-keyed predicate a host reads - the pinned
-  /// sigma and binary weight refusals, the response-support test - answers
-  /// through it. The CSC/mixed and view ingestion paths are not offered here.
+  /// rides the spec (gaussian, probit or logistic). The CSC/mixed and view
+  /// ingestion paths are not offered here.
   Sampler(const double* x, const double* y, size_t numObservations,
           size_t numPredictors, const double* weights, const double* offset,
           double sigmaEstimate, double sigmaDf, double sigmaRawScale,
           const SamplerOptions& options, const AmplitudeSpec& spec,
           ext_rng* const* rngs)
     requires ScalarLeafModel<L>
-    : options_(options), family_(spec.family) {
+    : options_(options),
+      facts_(&responseFacts(
+        responseKindFor(spec.family, options.residualDf))) {
     data_.sparseDensityCutoff = options.sparseDensityThreshold;
     if (!data_.build(denseCreationPredictorSource(options.predictors, x,
                                                  numObservations,
@@ -414,7 +416,8 @@ public:
           const SamplerOptions& options, const MultinomialSpec& spec,
           ext_rng* const* rngs)
     requires ScalarLeafModel<L>
-    : options_(options), family_(ResponseFamily::logistic) {
+    : options_(options),
+      facts_(&responseFacts(ResponseKind::multinomial)) {
     data_.sparseDensityCutoff = options.sparseDensityThreshold;
     if (!data_.build(denseCreationPredictorSource(options.predictors, x,
                                                  numObservations,
@@ -3231,7 +3234,21 @@ public:
   /// model alone, so constexpr.
   static constexpr bool usesFunctionLeaves() { return L::hasFunctionParams; }
 
-  ResponseFamily family() const { return family_; }
+  /// The family that names this response in a request: gaussian for Student-t
+  /// errors, and logistic for a multinomial one, which no request names.
+  ResponseFamily family() const {
+    switch (facts_->kind) {
+    case ResponseKind::gaussian:
+    case ResponseKind::studentT: return ResponseFamily::gaussian;
+    case ResponseKind::probit: return ResponseFamily::probit;
+    case ResponseKind::logistic:
+    case ResponseKind::multinomial: return ResponseFamily::logistic;
+    case ResponseKind::aft: return ResponseFamily::aft;
+    case ResponseKind::ordinal: return ResponseFamily::ordinal;
+    case ResponseKind::nbinom: return ResponseFamily::nbinom;
+    }
+    return ResponseFamily::gaussian;  // no enumerator arrives here
+  }
   double sigma(size_t chainNum = 0) const { return chains_[chainNum]->sigma(); }
   double k(size_t chainNum = 0) const { return chains_[chainNum]->k(); }
   /// Whether a run records k: the reported forest draws it, or a forest of a
@@ -3272,9 +3289,8 @@ public:
   size_t numOrdinalThresholds() const {
     return chains_[0]->numOrdinalThresholds();
   }
-  /// Whether the response family carries a shape r; chain 0 answers for
-  /// all, as every chain carries the same family.
-  bool carriesShape() const { return chains_[0]->carriesShape(); }
+  /// Whether the response carries a shape r.
+  bool carriesShape() const { return facts_->carriesShape; }
   /// Whether that shape is drawn on its grid rather than fixed.
   bool drawsShape() const { return chains_[0]->drawsShape(); }
   /// The case weights in force, null for none; every chain holds the same.
@@ -3283,9 +3299,8 @@ public:
   double shape(size_t chainNum) const {
     return chains_[chainNum]->shape();
   }
-  /// Whether the response family carries a residual df nu; chain 0 answers for
-  /// all, as every chain carries the same error distribution.
-  bool carriesResidualDf() const { return chains_[0]->carriesResidualDf(); }
+  /// Whether the response carries a residual df nu.
+  bool carriesResidualDf() const { return facts_->carriesResidualDf; }
   bool testFitsAreDefined() const {
     return chains_[0]->testFitsAreDefined();
   }
@@ -3812,14 +3827,13 @@ private:
   }
 
   /// \p rows, or every row where the response's read falls back to every row
-  /// (a family that reads it, \p y less \p offset one value over the rows
+  /// (a response with units, \p y less \p offset one value over the rows
   /// in); fewer than two rows in arrive as every row (leafRowsFrom).
   LeafRows withResponseFallback(LeafRows rows, const double* y,
                                 const double* offset, size_t n) const {
-    bool ranged = family_ == ResponseFamily::gaussian ||
-                  family_ == ResponseFamily::aft;
-    if (rows.rows == nullptr || (!ranged && family_ != ResponseFamily::nbinom))
+    if (rows.rows == nullptr || facts_->units == ResponseUnits::none)
       return rows;
+    bool ranged = facts_->units == ResponseUnits::range;
     double first = 0.0;
     bool seen = false;
     for (size_t i = 0; i < n; ++i) {
@@ -3961,9 +3975,9 @@ private:
   /// over every row where the host says too few of its units are in
   /// (options_.tooFewUnitsIn).
   void initializeChains(const double* y, const double* weights,
-                        const double* offset, double sigmaEstimate,
-                        double sigmaDf, double sigmaRawScale,
-                        ext_rng* const* rngs) {
+                        const double* offset, ResponseFamily family,
+                        double sigmaEstimate, double sigmaDf,
+                        double sigmaRawScale, ext_rng* const* rngs) {
     std::vector<std::uint8_t> leafRowStorage;
     // a binomial response's rows are read at their trials times the weights
     std::vector<double> trialCounts, fallbackCountStorage;
@@ -3989,7 +4003,7 @@ private:
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(std::make_unique<Chain<L, ResidT>>(
-        data_, y, weights, offset, family_, sigmaEstimate, sigmaDf,
+        data_, y, weights, offset, family, sigmaEstimate, sigmaDf,
         sigmaRawScale, options_, rngs[c], leafRows));
     options_.survivalStatus = nullptr;  // borrowed; consumed by the chains
     options_.trials = nullptr;
@@ -4633,7 +4647,8 @@ private:
   };
 
   SamplerOptions options_;
-  ResponseFamily family_;
+  // the fixed facts of the response's kind, every chain's alike
+  const ResponseFacts* facts_;
   ColumnStore data_;
   std::vector<std::unique_ptr<Chain<L, ResidT>>> chains_;
   size_t currentSampleNum_ = 0;  // next saved-tree slot, wrapping circularly

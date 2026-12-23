@@ -352,10 +352,6 @@ void testRowsAgainstFactories(const FactsData& data) {
                (facts.units == ResponseUnits::range),
            "which transforms the chain can hold");
 
-    expect(facts.admittedByAmplitudeCoupling == answer.amplitudes,
-           "whether the row lets amplitudes combine forests");
-    // the factory drops a residual df under amplitudes
-    if (kind == ResponseKind::studentT) continue;
     AmplitudeSpec spec;
     spec.family = answer.family;
     spec.forests.resize(2);
@@ -363,7 +359,8 @@ void testRowsAgainstFactories(const FactsData& data) {
     std::unique_ptr<SamplerBase> combined = createAmplitudeSampler(
       data.x.data(), y, factsN, factsP, nullptr, nullptr, 1.0, 3.0,
       factsRawScale, options, spec, &rng);
-    expect((combined != nullptr) == answer.amplitudes,
+    expect((combined != nullptr) == answer.amplitudes &&
+             facts.admittedByAmplitudeCoupling == answer.amplitudes,
            "whether amplitudes combine forests");
     if (combined == nullptr) continue;
     const ForestCalibration calibration = combined->forestCalibration(0, 0);

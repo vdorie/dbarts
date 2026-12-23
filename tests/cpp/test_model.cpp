@@ -1104,6 +1104,21 @@ static void testVarianceForestRefusal() {
                       ResponseFamily::gaussian, 1.0, 3.0, 0.378, options, rngs)
           == nullptr,
         "variance forest refused for Student-t residuals");
+  // aft has no residual df: one stated beside a variance forest is refused, not
+  // dropped, where the same request without it is built
+  std::vector<double> observed(n, 1.0);
+  options.survivalStatus = observed.data();
+  check(createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                      ResponseFamily::aft, 1.0, 3.0, 0.378, options, rngs)
+          == nullptr,
+        "variance forest refused for aft with a residual df");
+  options.residualDf = std::numeric_limits<double>::quiet_NaN();
+  check(createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                      ResponseFamily::aft, 1.0, 3.0, 0.378, options, rngs)
+          != nullptr,
+        "variance forest accepted for aft without a residual df");
+  options.survivalStatus = nullptr;
+  options.residualDf = 5.0;
   options.numVarianceTrees = 0;
   check(createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
                       ResponseFamily::gaussian, 1.0, 3.0, 0.378, options, rngs)

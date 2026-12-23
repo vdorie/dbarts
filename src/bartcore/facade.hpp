@@ -1100,7 +1100,9 @@ inline std::unique_ptr<SamplerBase> createConstantLeafSampler(
   std::size_t numPredictors, const double* weights, const double* offset,
   ResponseFamily family, double sigmaEstimate, double sigmaDf,
   double sigmaRawScale, const SamplerOptions& options, ext_rng* const* rngs) {
-  if (options.fp32Residual && family == ResponseFamily::gaussian)
+  if (options.fp32Residual &&
+      responseFacts(responseKindFor(family, options.residualDf))
+        .admitsSinglePrecision)
     return makeIngestingFacade<ConstantGaussianLeaf, float>(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
@@ -1159,31 +1161,32 @@ inline bool monotoneDirectionsAreRefused(const SamplerOptions& options,
 
 /// Whether a heteroscedastic variance forest is refused for this model. The
 /// forest routes through the per-observation weight channel, so it is admitted
-/// exactly where that channel is free: gaussian, and aft, whose contained
-/// Gaussian carries a null weight pointer and whose censored latents are drawn
-/// at the row's own scale rather than a shared sigma. Refused for probit,
-/// logistic, ordinal and nbinom, which own that channel as their latent
-/// precisions (a collision); for the Student-t augmentation, which shares it
-/// while reporting the gaussian family (so a finite residualDf is its own term
-/// rather than a family test); and for a non-constant mean leaf, the monotone
-/// instantiation included. Every sampler factory that can build one asks here,
-/// so the two cannot drift. False off a variance forest, which short-circuits
-/// the monotone scan.
+/// exactly where that channel is free (ResponseFacts::precisionChannelFree):
+/// gaussian, and aft, whose contained Gaussian carries a null weight pointer
+/// and whose censored latents are drawn at the row's own scale rather than a
+/// shared sigma. Refused for a non-constant mean leaf too, the monotone
+/// instantiation included, and for a residual df stated for a kind that has
+/// none, which would otherwise be dropped without a word. Every sampler factory
+/// that can build one asks here, so the two cannot drift. False off a variance
+/// forest, which short-circuits the monotone scan.
 inline bool varianceForestIsRefused(const SamplerOptions& options,
                                     ResponseFamily family,
                                     std::size_t numPredictors) {
   if (options.numVarianceTrees == 0) return false;
-  return (family != ResponseFamily::gaussian &&
-          family != ResponseFamily::aft) ||
+  const ResponseFacts& facts =
+    responseFacts(responseKindFor(family, options.residualDf));
+  return !facts.precisionChannelFree ||
+         (std::isfinite(options.residualDf) && !facts.carriesResidualDf) ||
          options.numLeafCovariates != 0 ||
-         std::isfinite(options.residualDf) ||
          monotoneConstraintIsActive(options, numPredictors);
 }
 
-/// Trials are a binomial response's, read under logistic alone.
+/// Trials are a binomial response's, refused under a kind that takes none.
 inline bool trialsAreRefused(const SamplerOptions& options,
                              ResponseFamily family) {
-  return options.trials != nullptr && family != ResponseFamily::logistic;
+  return options.trials != nullptr &&
+         !responseFacts(responseKindFor(family, options.residualDf))
+            .takesTrials;
 }
 
 /// Dispatch on the leaf model: designated leaf covariates select the
@@ -1281,7 +1284,8 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
 /// the family rides the spec and selects a runtime response model, exactly as
 /// it does on the single-forest path. rngs supplies one generator per chain.
 /// Returns null on any active monotone constraint, which the instantiation
-/// does not honor.
+/// does not honor, and on a kind of response the coupling does not take
+/// (ResponseFacts::admittedByAmplitudeCoupling).
 inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
   const double* x, const double* y, std::size_t numObservations,
   std::size_t numPredictors, const double* weights, const double* offset,
@@ -1294,13 +1298,12 @@ inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
   if (options.numVarianceTrees > 0 ||
       monotoneConstraintIsActive(options, numPredictors))
     return nullptr;
-  // the doors: aft draws sigma and needs its censoring status threaded here,
-  // ordinal its threshold block and nbinom its shape block shown to
-  // interleave with the amplitude block. Each is refused rather than built as
-  // the default arm's gaussian
-  if (spec.family != ResponseFamily::gaussian &&
-      spec.family != ResponseFamily::probit &&
-      spec.family != ResponseFamily::logistic)
+  // the doors: Student-t errors need their df block, ordinal its threshold
+  // block and nbinom its shape block shown to interleave with the amplitude
+  // block, and aft, which draws sigma, its censoring status threaded here. Each
+  // is refused rather than built as a gaussian response
+  if (!responseFacts(responseKindFor(spec.family, options.residualDf))
+         .admittedByAmplitudeCoupling)
     return nullptr;
   if (trialsAreRefused(options, spec.family)) return nullptr;
   return makeIngestingFacade<ConstantGaussianLeaf>(

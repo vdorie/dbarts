@@ -580,17 +580,17 @@ struct Results {
   // gaussian and binary families, NaN under BCF
   double* logLikelihood = nullptr;
   // per-sample thresholds, numOrdinalThresholds x numSamples, or null; filled
-  // only when the response family carriesOrdinalThresholds() (ordinal's K-1
+  // only for a response that carriesOrdinalThresholds (ordinal's K-1
   // thresholds). Every other family leaves it null and allocates nothing.
   double* ordinalThresholds = nullptr;
   // per-draw negative-binomial shape r, numSamples, or null; filled only
-  // when the response family carriesShape() (nbinom alone). A pure read of
+  // for a response that carriesShape (nbinom alone). A pure read of
   // state the sweep already settled on - fixed r repeats the installed value,
   // grid-estimated r reports that sweep's draw - so the channel consumes no rng.
   // Every other family leaves it null and allocates nothing.
   double* shape = nullptr;
   // per-draw Student-t residual degrees of freedom nu, numSamples, or null;
-  // filled only when the response family carriesResidualDf() (a Student-t error
+  // filled only for a response that carriesResidualDf (a Student-t error
   // distribution). A pure read of state the sweep already settled on - a fixed
   // nu repeats the installed value, an estimated nu reports that sweep's grid
   // draw - so the channel consumes no rng. Every other error distribution
@@ -1183,7 +1183,8 @@ public:
         const double* offset, ResponseFamily family, double sigmaEstimate,
         double sigmaDf, double sigmaRawScale, const SamplerOptions& options,
         ext_rng* rng, const LeafRows& leafRows = {})
-    : options_(options), data_(data), weights_(weights), rng_(rng) {
+    : options_(options), data_(data), weights_(weights), rng_(rng),
+      facts_(&responseFacts(responseKindFor(family, options.residualDf))) {
     size_t numObservations = data.numObservations;
     options_.maxNumCutsPerVariable = nullptr;  // consumed by the store build
     options_.predictors = {};
@@ -1218,49 +1219,50 @@ public:
     options_.suppliedStandardization = {};
     options_.activeRows = nullptr;
 
-    switch (family) {
-    case ResponseFamily::probit:
+    switch (facts_->kind) {
+    case ResponseKind::probit:
       response_ = std::make_unique<ProbitResponse>(y, offset, numObservations,
                                                    weights);
       break;
-    case ResponseFamily::logistic:
+    case ResponseKind::logistic:
       response_ = std::make_unique<LogisticResponse>(
         y, offset, weights, numObservations, options.trials);
       break;
-    case ResponseFamily::gaussian:
-      // a finite residualDf selects the Student-t scale-mixture error
-      // distribution (TResponse: > 0 fixes nu, <= 0 estimates it on the grid);
-      // NaN and Inf keep the Gaussian distribution
-      if (std::isfinite(options.residualDf))
-        response_ = std::make_unique<TResponse>(
-          y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
-          sigmaRawScale, options.residualDf, options.weightsReading,
-          options.activeRows);
-      else
-        response_ = std::make_unique<GaussianResponse>(
-          y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
-          sigmaRawScale, options.weightsReading, options.activeRows);
+    case ResponseKind::gaussian:
+      response_ = std::make_unique<GaussianResponse>(
+        y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
+        sigmaRawScale, options.weightsReading, options.activeRows);
       break;
-    case ResponseFamily::aft:
+    case ResponseKind::studentT:
+      // residualDf > 0 fixes nu, <= 0 estimates it on the grid
+      response_ = std::make_unique<TResponse>(
+        y, offset, weights, numObservations, sigmaEstimate, sigmaDf,
+        sigmaRawScale, options.residualDf, options.weightsReading,
+        options.activeRows);
+      break;
+    case ResponseKind::aft:
       // y holds the log survival/censoring times; status marks the censored
       response_ = std::make_unique<AFTResponse>(
         y, options.survivalStatus, offset, numObservations, sigmaEstimate,
         sigmaDf, sigmaRawScale, options.activeRows);
       break;
-    case ResponseFamily::ordinal:
+    case ResponseKind::ordinal:
       // y holds one-based category indices in {1..K}; a ConstantGaussianLeaf
       // single-forest model like probit, sigma fixed at 1
       response_ = std::make_unique<OrdinalResponse>(y, offset, numObservations,
                                                     options.numCategories,
                                                     weights);
       break;
-    case ResponseFamily::nbinom:
+    case ResponseKind::nbinom:
       // y holds non-negative counts; the forest fits the log-odds latent under
       // the Polya-Gamma augmentation, sigma fixed at 1, with shape r fixed
       // (options.shape > 0) or grid-estimated; the weights are counts
       response_ = std::make_unique<NBResponse>(y, offset, numObservations,
                                                options.shape, weights,
                                                options.activeRows);
+      break;
+    case ResponseKind::multinomial:
+      // the multinomial constructor's alone; no request names it here
       break;
     }
     options_.survivalStatus = nullptr;  // consumed above
@@ -1283,11 +1285,7 @@ public:
     }
     forest.treePrior.base = options.base;
     forest.treePrior.power = options.power;
-    family_ = family;
-    // aft draws sigma conjugately like gaussian; only the binary families fix it
-    sigmaIsFixed_ = (family != ResponseFamily::gaussian &&
-                     family != ResponseFamily::aft) ||
-                    options.sigmaIsFixed;
+    sigmaIsFixed_ = !facts_->hasResidualScale || options.sigmaIsFixed;
 
     // A restricted forest clears the availability of every unlisted column,
     // and a column of split probability zero is cleared as an unlisted one
@@ -1361,15 +1359,12 @@ public:
 
     // heteroscedastic: a second, distinctly typed variance forest coupled to
     // this constant-leaf mean forest through the weight channel. Built only for
-    // the plain constant leaf and the two families whose weight channel is free
-    // - gaussian, and aft, whose contained Gaussian carries no latent precision
-    // of its own (the factory refuses every other combination); homoscedastic
-    // leaves varianceForest_ null and this whole path compiled/branched out, so
-    // the mean sweep is byte-identical.
+    // the plain constant leaf and a response whose weight channel is free (the
+    // factory refuses every other combination); homoscedastic leaves
+    // varianceForest_ null and this whole path compiled/branched out, so the
+    // mean sweep is byte-identical.
     if constexpr (std::is_same_v<L, ConstantGaussianLeaf>)
-      if ((family == ResponseFamily::gaussian ||
-           family == ResponseFamily::aft) &&
-          options.numVarianceTrees > 0)
+      if (facts_->precisionChannelFree && options.numVarianceTrees > 0)
         buildVarianceForest(options, sigmaEstimate, sigmaDf, sigmaRawScale);
 
     resizeTestStorage();
@@ -1387,50 +1382,50 @@ public:
         double sigmaRawScale, const SamplerOptions& options,
         const AmplitudeSpec& spec, ext_rng* rng)
     requires ScalarLeafModel<L>
-    : options_(options), data_(data), weights_(weights), rng_(rng) {
+    : options_(options), data_(data), weights_(weights), rng_(rng),
+      facts_(&responseFacts(
+        responseKindFor(spec.family, options.residualDf))) {
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
-    // The families the coupling is built for, EVERY enumerator listed and no
-    // default arm: a family added without an arm here must fail the build
-    // rather than silently acquire the gaussian arm. aft, ordinal and nbinom
-    // cannot arrive - every creation route refuses them ahead of this - and
-    // share gaussian's arm only because there is no response of theirs to
-    // build. Not lifted out of the single-forest constructor's six-arm switch:
-    // three of those arms are unreachable here and four of the option channels
-    // they read (residualDf, survivalStatus, numCategories, shape) are
-    // ones this path does not carry.
-    switch (spec.family) {
-    case ResponseFamily::probit:
+    assert(facts_->admittedByAmplitudeCoupling);
+    // The kinds the coupling is built for, EVERY enumerator listed and no
+    // default arm: a kind added without an arm here must fail the build rather
+    // than silently acquire the gaussian arm. The five not admitted cannot
+    // arrive - every creation route refuses them ahead of this - and share
+    // gaussian's arm only because there is no response of theirs to build. Not
+    // lifted out of the single-forest constructor's switch: those arms are
+    // unreachable here and the option channels they read (residualDf,
+    // survivalStatus, numCategories, shape) are ones this path does not carry.
+    switch (facts_->kind) {
+    case ResponseKind::probit:
       response_ =
         std::make_unique<ProbitResponse>(y, offset, data.numObservations,
                                          weights);
       break;
-    case ResponseFamily::logistic:
+    case ResponseKind::logistic:
       response_ = std::make_unique<LogisticResponse>(
         y, offset, weights, data.numObservations, options.trials);
       break;
-    case ResponseFamily::gaussian:
-    case ResponseFamily::aft:
-    case ResponseFamily::ordinal:
-    case ResponseFamily::nbinom:
+    case ResponseKind::gaussian:
+    case ResponseKind::studentT:
+    case ResponseKind::aft:
+    case ResponseKind::ordinal:
+    case ResponseKind::nbinom:
+    case ResponseKind::multinomial:
       response_ = std::make_unique<GaussianResponse>(
         y, offset, weights, data.numObservations, sigmaEstimate, sigmaDf,
         sigmaRawScale, options.weightsReading, spec.activeRows);
       break;
     }
-    family_ = spec.family;
     adoptTrials(options.trials);
-    // the single-forest rule, verbatim: only the binary families fix sigma by
-    // construction. Left at options.sigmaIsFixed a probit K-forest would enter
-    // run() advertising a drawn sigma and call drawSigma every sweep - the
-    // value is harmless, the semantic gate is not
-    sigmaIsFixed_ = (spec.family != ResponseFamily::gaussian &&
-                     spec.family != ResponseFamily::aft) ||
-                    options.sigmaIsFixed;
+    // the single-forest rule. Left at options.sigmaIsFixed a probit K-forest
+    // would enter run() advertising a drawn sigma and call drawSigma every
+    // sweep - the value is harmless, the semantic gate is not
+    sigmaIsFixed_ = !facts_->hasResidualScale || options.sigmaIsFixed;
     sigma_ = response_->initialSigma();
 
     // The calibration map (forestMapEntry) is stated on the anchor s, the
-    // family's own latent scale (latentScaleAnchor): the sample sd of the
+    // response's own latent scale (latentScaleAnchor): the sample sd of the
     // range-scaled response under gaussian, the link's fixed error sd under a
     // latent family. The map fixes k at 1 and overrides the node prior the
     // options carry for every forest.
@@ -1440,14 +1435,12 @@ public:
     // swapped response keeps both. A unit not handed is derived from the
     // response in force, whether or not the anchor was.
     bool anchorIsHanded = std::isfinite(spec.anchor);
-    double s = anchorIsHanded ? spec.anchor : latentScaleAnchor(spec.family);
+    double s = anchorIsHanded ? spec.anchor : latentScaleAnchor();
     nodeScaleAnchor_ = s;
     forestSdUnit_ =
       std::isfinite(spec.unit)
         ? spec.unit
-        : derivedForestSdUnit(spec.family,
-                              anchorIsHanded ? latentScaleAnchor(spec.family)
-                                             : s);
+        : derivedForestSdUnit(anchorIsHanded ? latentScaleAnchor() : s);
     std::vector<ForestSpec> forestSpecs = expandForestSpecs(spec);
     forestMap_.resize(forestSpecs.size());
     std::vector<ForestAmplitudePrior> amplitudePriors(forestSpecs.size());
@@ -1538,7 +1531,8 @@ public:
   Chain(const ColumnStore& data, const SamplerOptions& options,
         const MultinomialSpec& spec, ext_rng* rng)
     requires ScalarLeafModel<L>
-    : options_(options), data_(data), weights_(spec.weights), rng_(rng) {
+    : options_(options), data_(data), weights_(spec.weights), rng_(rng),
+      facts_(&responseFacts(ResponseKind::multinomial)) {
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
     // the constraints ride spec.forest; these borrowed copies are read by nothing
@@ -1547,12 +1541,7 @@ public:
     options_.blockOfColumn = nullptr;
     options_.blockTreeCounts = nullptr;
     response_ = std::make_unique<MultinomialResponse>(data.numObservations);
-    // logistic marks the binary-family sigma semantics (fixed at 1); the
-    // softmax has no sigma of its own. The shared level move's and the
-    // collapsed rescaling move's predicates read family_ and would admit a
-    // logistic chain; their combiner checks are what refuse this one.
-    family_ = ResponseFamily::logistic;
-    sigmaIsFixed_ = true;
+    sigmaIsFixed_ = !facts_->hasResidualScale;
     sigma_ = response_->initialSigma();
 
     for (std::size_t k = 0; k < spec.numCategories; ++k)
@@ -1688,7 +1677,7 @@ public:
   }
   /// Whether the response family carries a shape r (nbinom alone) - the
   /// gate the recorded shape channel and the mid-sweep read share.
-  bool carriesShape() const { return response_->carriesShape(); }
+  bool carriesShape() const { return facts_->carriesShape; }
   bool drawsShape() const { return response_->drawsShape(); }
   /// The shape r in force, 0 off a family carrying one. Fixed at creation
   /// (options.shape > 0) or redrawn on the grid every sweep.
@@ -1696,7 +1685,7 @@ public:
   /// Whether the response family carries a residual df nu (a Student-t error
   /// distribution) - the gate the recorded df channel and the serialized state
   /// share.
-  bool carriesResidualDf() const { return response_->carriesResidualDf(); }
+  bool carriesResidualDf() const { return facts_->carriesResidualDf; }
   /// Whether the recorded test-fit channel carries a defined value: true off any
   /// combiner (single forest) and for a combiner that blends a test surface
   /// (multinomial softmax), false for BCF (no test treatment vector). The bridge
@@ -1725,7 +1714,7 @@ public:
     carried.forestReporting = forestReportingIsDefined();
     carried.splitProbabilities = forests_[reportedIndex].useDart;
     carried.logLikelihood = !combiner_ || combiner_->logLikelihoodIsDefined();
-    carried.ordinalThresholds = response_->carriesOrdinalThresholds();
+    carried.ordinalThresholds = facts_->carriesOrdinalThresholds;
     return carried;
   }
   /// ResponseModel::installResidualDf, every row marked.
@@ -2437,7 +2426,7 @@ public:
       // cross-sweep U'WU cache is stated against; the draw's own invalidation
       // after the refresh was skipped
       if constexpr (L::hasVectorParams)
-        if (response_->workingWeightsVaryPerSweep())
+        if (workingWeightsVaryPerSweep())
           for (Forest<L, ResidT>& forest : forests_)
             forest.leaf.invalidateStatistics();
       return true;
@@ -2706,7 +2695,7 @@ public:
       if (polled) armRefreshCancel(false);
     }
     if constexpr (L::hasVectorParams)
-      if (response_->workingWeightsVaryPerSweep())
+      if (workingWeightsVaryPerSweep())
         for (Forest<L, ResidT>& forest : forests_)
           forest.leaf.invalidateStatistics();
     response_->clearMarksSet();
@@ -2743,7 +2732,14 @@ public:
 
   /// Whether the response holds Polya-Gamma latents (logistic and nbinom).
   bool holdsPolyaGammaLatents() const {
-    return response_->polyaGammaRows() != nullptr;
+    return facts_->latent == Augmentation::polyaGamma;
+  }
+
+  /// Whether each augmentation draw moves the precisions the trees weight rows
+  /// by, so that a statistic kept across sweeps is dropped at it.
+  bool workingWeightsVaryPerSweep() const {
+    return facts_->latent == Augmentation::polyaGamma ||
+           facts_->latent == Augmentation::gammaMixture;
   }
 
   /// How this chain's Polya-Gamma rows were drawn since it started; zeros for
@@ -3451,15 +3447,17 @@ public:
   bool drawsSigma() const { return !sigmaIsFixed_; }
 
   /// Whether (min, max) names response units this chain can hold its numbers
-  /// in: any pair on a gaussian-style family, where (c, c) is a constant
+  /// in: any pair on a response scaled by its range, where (c, c) is a constant
   /// response's transform, the window [c - 0.5, c + 0.5], and an increasing
-  /// one on the count family,
-  /// whose state always carries one. Never on a scale-free family, which
-  /// reports (0, 0).
+  /// one on a count response, whose state always carries one. Never on a
+  /// response without units, which reports (0, 0).
   bool carriesUnits(double min, double max) const {
-    if (family_ == ResponseFamily::nbinom) return max > min;
-    return family_ == ResponseFamily::gaussian ||
-           family_ == ResponseFamily::aft;
+    switch (facts_->units) {
+    case ResponseUnits::range: return true;
+    case ResponseUnits::countShift: return max > min;
+    case ResponseUnits::none: break;
+    }
+    return false;
   }
 
   /// Moves the chain's transform to (min, max) while its trees are still
@@ -3639,15 +3637,13 @@ public:
   }
 
   /// Installs the residual prior half of \p model: a held sigma or sigma's
-  /// prior, on a family that draws sigma with no variance forest. Both arms
-  /// move a variance forest's pin - the fixed one by installing an estimate
+  /// prior, on a response with a residual scale and no variance forest. Both
+  /// arms move a variance forest's pin - the fixed one by installing an estimate
   /// over the working-scale 1, the other by re-prioring and unpinning - so
   /// there the incoming residual prior addresses the scale leaf instead
   /// (setModel). Nothing else moves.
   void setResidualPrior(const ModelParameters& model) {
-    if (!varianceForest_ &&
-        (family_ == ResponseFamily::gaussian ||
-         family_ == ResponseFamily::aft)) {
+    if (!varianceForest_ && facts_->hasResidualScale) {
       sigmaIsFixed_ = model.sigmaIsFixed;
       if (model.sigmaIsFixed)
         setSigma(model.sigmaEstimate);
@@ -4002,10 +3998,10 @@ public:
       result.k.push_back(forest.k);
     if (forests_[0].useDart)
       result.splitProbabilities = forests_[0].dart.probabilities;
-    if (response_->carriesResidualDf())
+    if (facts_->carriesResidualDf)
       result.residualDf = response_->residualDf();
-    if (response_->carriesShape()) result.shape = response_->shape();
-    if (response_->carriesOrdinalThresholds())
+    if (facts_->carriesShape) result.shape = response_->shape();
+    if (facts_->carriesOrdinalThresholds)
       result.thresholds.assign(response_->ordinalThresholds(),
                                response_->ordinalThresholds() +
                                  response_->numOrdinalThresholds());
@@ -4031,7 +4027,7 @@ public:
       response_->restoreShape(NBShapePrior::grid[drawFromLogWeights(
         rng_, weights.data(), NBShapePrior::gridSize)]);
     }
-    if (response_->carriesOrdinalThresholds()) {
+    if (facts_->carriesOrdinalThresholds) {
       std::vector<double> gamma(response_->numOrdinalThresholds());
       gamma[0] = 0.0;
       for (std::size_t s = 1; s < gamma.size(); ++s)
@@ -6095,7 +6091,7 @@ public:
       response_->drawsResidualDf() ? response_->residualDf() : absent;
     // the ordinal-only cutpoint vector (length K-1); z rides latents above. A
     // non-ordinal chain carries none and writes no block.
-    if (response_->carriesOrdinalThresholds()) {
+    if (facts_->carriesOrdinalThresholds) {
       state.ordinalThresholds.assign(
         response_->ordinalThresholds(),
         response_->ordinalThresholds() + response_->numOrdinalThresholds());
@@ -6538,7 +6534,7 @@ public:
     // from a gaussian sampler carries none and cannot continue the mixture.
     // The df is judged only where this sampler draws it and the state holds
     // one: absent leaves the sampler's own.
-    if (response_->carriesResidualDf() && state.latents.size() != n)
+    if (facts_->carriesResidualDf && state.latents.size() != n)
       return false;
     if (response_->drawsResidualDf() && !std::isnan(state.residualDf) &&
         !(state.residualDf > 0.0))
@@ -6549,7 +6545,7 @@ public:
     // pinned at exactly 0 and each above the one before, since the cutpoint
     // update never proposes the first and rejects a proposal that meets a
     // neighbor
-    if (response_->carriesOrdinalThresholds()) {
+    if (facts_->carriesOrdinalThresholds) {
       const std::vector<double>& gamma = state.ordinalThresholds;
       if (gamma.size() != response_->numOrdinalThresholds()) return false;
       if (!gamma.empty() && gamma[0] != 0.0) return false;
@@ -6563,7 +6559,7 @@ public:
     // positive and whole, the only kind the augmentation draws, and no larger
     // than maximumCount, since a y swap draws omega at it without first
     // redrawing it - and absent leaves the sampler's own.
-    if (response_->carriesShape() && state.latents.size() != n) return false;
+    if (facts_->carriesShape && state.latents.size() != n) return false;
     if (response_->drawsShape() && !std::isnan(state.shape) &&
         (!(state.shape > 0.0) || !std::isfinite(state.shape) ||
          state.shape != std::round(state.shape) ||
@@ -6577,7 +6573,7 @@ public:
     if (state.fitMax < state.fitMin) return false;
     // an nbinom state always carries its log-mean shift as an increasing pair;
     // an equal one is from no state this model writes
-    if (response_->carriesShape() && !(state.fitMax > state.fitMin))
+    if (facts_->carriesShape && !(state.fitMax > state.fitMin))
       return false;
     // heteroscedastic: a variance state must carry one flat tree per variance
     // tree, each well-formed AND with every leaf a positive, finite scale (a
@@ -7256,7 +7252,7 @@ public:
       response_->restoreResidualDf(state.residualDf);
     // stateIsValid guaranteed a full length-(K-1) cutpoint vector for an
     // ordinal sampler; z was restored above under these same cutpoints
-    if (response_->carriesOrdinalThresholds())
+    if (facts_->carriesOrdinalThresholds)
       response_->restoreOrdinalThresholds(state.ordinalThresholds.data());
     bool moved = false;
     std::vector<double> params;
@@ -8993,27 +8989,21 @@ private:
 
   /// Whether drawSharedLevelShift can apply, on properties fixed at creation:
   /// one plain constant-leaf mean forest (the monotone leaf included) with no
-  /// combiner and no variance forest, and a gaussian response with normal
-  /// errors, a probit one or a logistic one, binary or binomial, with counts
-  /// and the mask - the families whose rows read the forest and the offset
-  /// only through their sum, with no latent rebuilt from them at an offset
-  /// write. The residual's precision does not enter: the move writes the leaf
-  /// values, the total fit and the offset, all double, and the next sweep
-  /// forms the residual from them. A logistic row's augmented term
-  /// reads that sum and its held Polya-Gamma latent only, and an offset write
-  /// rebuilds the working response from the held latents and draws none, so
-  /// the latents stay a draw from their conditional across the move. A
-  /// multinomial chain also carries the logistic family, and the combiner and
-  /// forest-count checks refuse it.
+  /// combiner and no variance forest, and a response that takes the move: a
+  /// gaussian one with normal errors, a probit one or a logistic one, binary or
+  /// binomial, with counts and the mask. The residual's precision does not
+  /// enter: the move writes the leaf values, the total fit and the offset, all
+  /// double, and the next sweep forms the residual from them. A logistic row's
+  /// augmented term reads its forest and offset through their sum, beside its
+  /// held Polya-Gamma latent, and an offset write rebuilds the working response
+  /// from the held latents and draws none, so the latents stay a draw from
+  /// their conditional across the move.
   bool sharedLevelShiftApplies() const {
     if constexpr (!leafIsConstant) {
       return false;
     } else {
       return !combiner_ && forests_.size() == 1 && !hasVarianceForest() &&
-             (family_ == ResponseFamily::probit ||
-              family_ == ResponseFamily::logistic ||
-              (family_ == ResponseFamily::gaussian &&
-               !response_->carriesResidualDf()));
+             facts_->takesSharedLevelShift;
     }
   }
 
@@ -9173,10 +9163,10 @@ private:
   }
 
   /// Whether the probit rescaling step can apply this sweep: the rescaling
-  /// toggle on, the probit family and forestScaleOrbitApplies. Reads no
-  /// generator.
+  /// toggle on, a response that takes the step and forestScaleOrbitApplies.
+  /// Reads no generator.
   bool forestRescaleApplies() const {
-    return options_.rescaleTrees && family_ == ResponseFamily::probit &&
+    return options_.rescaleTrees && facts_->rescalesLatents &&
            forestScaleOrbitApplies();
   }
 
@@ -9332,17 +9322,17 @@ private:
   }
 
   /// Whether the collapsed rescaling move can apply this sweep: the rescaling
-  /// toggle on, the logistic family, forestScaleOrbitApplies, and a finite
-  /// scale on the k prior. Under an infinite scale the move's conditional is
-  /// improper, k running to infinity with the fit to zero. The scale is tested
-  /// itself and never through a term that carries k, which the move changes.
-  /// Reads no generator.
+  /// toggle on, a response that takes the move (logistic),
+  /// forestScaleOrbitApplies, and a finite scale on the k prior. Under an
+  /// infinite scale the move's conditional is improper, k running to infinity
+  /// with the fit to zero. The scale is tested itself and never through a term
+  /// that carries k, which the move changes. Reads no generator.
   bool collapsedRescaleApplies() const {
     if constexpr (!std::is_same_v<L, ConstantGaussianLeaf>) {
       return false;
     } else {
-      return options_.rescaleTrees &&
-             family_ == ResponseFamily::logistic && forestScaleOrbitApplies() &&
+      return options_.rescaleTrees && facts_->scoresScaledFits &&
+             forestScaleOrbitApplies() &&
              std::fabs(forests_[orbitForests().front()].kHyperprior.scale) <=
                DBL_MAX;
     }
@@ -9721,18 +9711,15 @@ private:
   /// 1.8138. pi/sqrt(3) is the sd of the distribution the log-odds index is
   /// stated against, and is what makes the single-forest default node scale
   /// three of these units in both binary families.
-  double latentScaleAnchor(ResponseFamily family) const {
-    switch (family) {
-    case ResponseFamily::probit: return 1.0;
-    case ResponseFamily::logistic: return std::numbers::pi / std::sqrt(3.0);
-    // gaussian takes the empirical anchor below; the three families the
-    // coupling refuses ahead of the map never arrive. Every enumerator is
-    // listed and there is no default arm, so a family added without one must
-    // fail the build rather than inherit gaussian's anchor.
-    case ResponseFamily::gaussian:
-    case ResponseFamily::aft:
-    case ResponseFamily::ordinal:
-    case ResponseFamily::nbinom:
+  double latentScaleAnchor() const {
+    switch (facts_->latentScale) {
+    case LatentScale::standardNormal: return 1.0;
+    case LatentScale::logisticDistribution:
+      return std::numbers::pi / std::sqrt(3.0);
+    // a response that states no scale never arrives: the coupling refuses it
+    // ahead of the map
+    case LatentScale::fromResponse:
+    case LatentScale::notStated:
       break;
     }
     // written as its own call rather than as a factor multiplying a shared
@@ -9763,16 +9750,13 @@ private:
   /// is that times the transform's scale, the sd of the response itself over
   /// those rows; a latent family's index is not rescaled and its unit is the
   /// anchor.
-  double derivedForestSdUnit(ResponseFamily family, double anchor) const {
-    switch (family) {
-    case ResponseFamily::probit:
-    case ResponseFamily::logistic:
+  double derivedForestSdUnit(double anchor) const {
+    switch (facts_->latentScale) {
+    case LatentScale::standardNormal:
+    case LatentScale::logisticDistribution:
       return anchor;
-    // as latentScaleAnchor: every enumerator listed and no default arm
-    case ResponseFamily::gaussian:
-    case ResponseFamily::aft:
-    case ResponseFamily::ordinal:
-    case ResponseFamily::nbinom:
+    case LatentScale::fromResponse:
+    case LatentScale::notStated:
       break;
     }
     return anchor * response_->fitScale();
@@ -9809,9 +9793,9 @@ private:
     ScaleRows result;
     result.read = true;
     std::size_t n = data_.numObservations;
-    switch (spec.family) {
-    case ResponseFamily::probit:
-    case ResponseFamily::logistic: {
+    switch (facts_->latentScale) {
+    case LatentScale::standardNormal:
+    case LatentScale::logisticDistribution: {
       result.counts = frequencyCounts();
       // a binomial row of no trials is out of the likelihood, as a masked one
       const double* trialCounts =
@@ -9838,11 +9822,8 @@ private:
       }
       return result;
     }
-    // as latentScaleAnchor: every enumerator listed and no default arm
-    case ResponseFamily::gaussian:
-    case ResponseFamily::aft:
-    case ResponseFamily::ordinal:
-    case ResponseFamily::nbinom:
+    case LatentScale::fromResponse:
+    case LatentScale::notStated:
       break;
     }
     const unsigned char* rows = response_->scaleRows();
@@ -10151,7 +10132,7 @@ private:
     draw.numVariableCountForests = numVCForests;
     draw.numForests = forests_.size();
     draw.numAmplitudes = combiner_ ? combiner_->totalAmplitudes() : 0;
-    draw.numOrdinalThresholds = response_->carriesOrdinalThresholds()
+    draw.numOrdinalThresholds = facts_->carriesOrdinalThresholds
       ? response_->numOrdinalThresholds() : 0;
 
     // a coupling with no test blend to report (BCF, which carries no test
@@ -10199,9 +10180,9 @@ private:
     draw.sigma =
       varianceForest_ ? std::numeric_limits<double>::quiet_NaN() : sigma();
     draw.k = sharers_.empty() ? forest.k : forests_[sharers_.front()].k;
-    draw.shape = response_->carriesShape()
+    draw.shape = facts_->carriesShape
       ? response_->shape() : std::numeric_limits<double>::quiet_NaN();
-    draw.residualDf = response_->carriesResidualDf()
+    draw.residualDf = facts_->carriesResidualDf
       ? response_->residualDf() : std::numeric_limits<double>::quiet_NaN();
     // the chain's own buffer rather than a slab, so the observer's naming
     // alone decides it
@@ -10352,7 +10333,7 @@ private:
     // marginal cutpoint MH ran inside refreshLatents before this store, so
     // gamma is the accepted value the drawn latents are consistent with
     if (results.ordinalThresholds != nullptr &&
-        response_->carriesOrdinalThresholds()) {
+        facts_->carriesOrdinalThresholds) {
       std::size_t numOrdinalThresholds = response_->numOrdinalThresholds();
       std::memcpy(results.ordinalThresholds +
                     sampleNum * Results::strideOr(
@@ -10365,13 +10346,13 @@ private:
     // the shape r this draw is conditioned on, the count analog of sigma;
     // the grid draw ran inside refreshLatents before this store, so r is the
     // value the recorded latents and fits are consistent with
-    if (results.shape != nullptr && response_->carriesShape())
+    if (results.shape != nullptr && facts_->carriesShape)
       results.shape[sampleNum] = response_->shape();
 
     // the residual df nu this draw is conditioned on, the t analog of the
     // shape r; the grid draw ran inside refreshLatents before this store,
     // so nu is the value the recorded latents and fits are consistent with
-    if (results.residualDf != nullptr && response_->carriesResidualDf())
+    if (results.residualDf != nullptr && facts_->carriesResidualDf)
       results.residualDf[sampleNum] = response_->residualDf();
 
     if (results.logLikelihood != nullptr) {
@@ -10400,8 +10381,10 @@ private:
   std::vector<double> trialCounts_;
   ext_rng* rng_;
 
+  // the fixed facts of response_'s kind, set at construction and read by the
+  // sweep in place of a virtual call
+  const ResponseFacts* facts_;
   std::unique_ptr<ResponseModel> response_;
-  ResponseFamily family_ = ResponseFamily::gaussian;
   bool sigmaIsFixed_ = false;
   double sigma_ = 1.0;
   // the training fits as the sweep's draw reports them (formReportedFits),

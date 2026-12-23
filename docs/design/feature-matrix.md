@@ -202,8 +202,8 @@ into one location per observation ([`ForestCombiner`](../../src/bartcore/combine
 category forests, bcf's the AMPLITUDE family, forest f's fit at row i scaled by
 `dot(a_f, B_f(i, .))` ([The amplitude layout](multiplier-combiner.md#the-amplitude-layout)). A
 K-forest chain takes its response model from `AmplitudeSpec::family`
-([`AmplitudeSpec::family`](../../src/bartcore/combiner.hpp)) at the `switch (spec.family)` arm of its constructor
-(["switch (spec.family)"](../../src/bartcore/chain.hpp)), which makes the bcf row family-dependent ([f11]).
+([`AmplitudeSpec::family`](../../src/bartcore/combiner.hpp)) at the `switch (facts_->kind)` arm of its constructor
+([`Chain`](../../src/bartcore/chain.hpp)), which makes the bcf row family-dependent ([f11]).
 
 ## 6. Storage, rows, forest options and latent draws
 

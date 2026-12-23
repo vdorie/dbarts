@@ -5525,6 +5525,18 @@ Builds dec-B987 and dec-B1006, which rule on none of these; the calls' numbers a
 5. [Orchestrator] Three pieces without a date are placed before 1.0-0 on the board: one-thread-mechanism, rule-gibbs-linear-variance-leaves (dec-B1001) and a look at monotone constraints in xbart (xbart-monotone).
 Record: docs/plans/engine-abstractions.md; docs/plans/sampler-core-and-family-records.md; scratch/sampler-core-critique/; scratch/sampler-core-refresh/. Not built. Marked: blank. See also: [dec-B985], [dec-B987], [dec-B1006], [dec-B1009], [dec-B1010], [dec-A624]. [dec-A655]
 
+**One record of fixed facts per kind of response, the engine half: the calls made building it**
+Builds the first half of dec-B767 as docs/plans/sampler-core-and-family-records.md has it (SC1, steps 2, 3 and 7). The bridge's half and the removals follow.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder] The chain's name for its family went with the 47 tests, not with the later removals: a pointer to the row takes its place, and nothing would have read it. The alternative was an unread member for two commits.
+2. [Builder] The chain also asks the row whether there is a df, a shape, cutpoints or Polya-Gamma draws, and whether the weights change every sweep, where it asked the response object. The object's own functions stay, called only by the C++ tests, until the later removals. The alternative was to convert those calls then.
+3. [Orchestrator] The factory still refuses a residual df given with aft beside a variance forest, which takes a second test beside the row, since a setting must not be dropped without a word. The builder's first version ignored the df there, as it is ignored without a variance forest, then and now.
+4. [Builder] The factory for combined forests refuses Student-t errors, which it dropped in silence, as the plan has it (its call 6). The chain's constructor asserts that the kind is one the coupling takes, which only a build with assertions checks. The alternative was the comment alone.
+5. [Builder] The bridge still reads a family's name from the sampler's shape, so the sampler works it out from the kind, in one switch that goes with the field. The alternative was to keep the name beside the row, two statements of one fact.
+6. [Builder] In a row, a yes/no fact left out is no, and the five named facts must be written. The alternative was all 17 written in all eight rows.
+7. [Builder] The new C++ tests write out what the factories build of each kind, beside comparing it with the row, so that a wrong row is seen even though the factories now read it. The alternative was the comparison alone, which a wrong row passes.
+Record: src/bartcore/model.hpp, chain.hpp, sampler.hpp, facade.hpp; tests/cpp/test_response_facts.cpp; scratch/family-records/. Marked: no calls (dec-B893), 2026-12-22. See also: [dec-B767], [dec-B1006]. [dec-A654]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
