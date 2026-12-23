@@ -251,7 +251,13 @@ rm(crossValidate)
 # the same of every rule on the rows, at the fold's own entry, which holds the
 # last row out
 heldFold <- function(family, response, ...) {
-  full <- dbarts(heldX, response, family = family, control = control, n.trees = 2L)
+  full <- dbarts(
+    heldX,
+    response,
+    family = family,
+    control = control,
+    n.trees = 2L
+  )
   data <- dbarts:::engineData(full$data)
   bad <- list(...)
   for (slot in names(bad)) {
@@ -296,4 +302,14 @@ for (case in heldFolds) {
   )
 }
 expect_silent(heldFold("probit", heldY))
-rm(heldX, heldY, heldCounts, heldLevels, heldFolds, heldFold, lastRow, case, seed)
+rm(
+  heldX,
+  heldY,
+  heldCounts,
+  heldLevels,
+  heldFolds,
+  heldFold,
+  lastRow,
+  case,
+  seed
+)
