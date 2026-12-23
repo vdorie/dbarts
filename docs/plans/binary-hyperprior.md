@@ -302,6 +302,9 @@ involve no sampled k at all.
 
 ## Re-running
 
+The script is deleted; the last commit that has it is b9b4c0b54: [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220).
+The commands below run from a checkout of that commit.
+
     Rscript benchmarks/R/binary-hyperprior.R blocks
     Rscript benchmarks/R/binary-hyperprior.R sim:friedman:500 <outdir>
     Rscript benchmarks/R/binary-hyperprior.R sim:strong:2000:20:0.2 <outdir>

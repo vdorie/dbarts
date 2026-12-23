@@ -1,11 +1,12 @@
-# What the two binary studies' harnesses share: link helpers, the data root and
+# What the binary studies' harnesses share: link helpers, the data root and
 # its downloads, seeds, atomic and single-precision files, the real causal
 # designs (IHDP, ACIC 2016, Twins and the three real causal datasets), the
 # ACIC 2016 surface mapping, the four-arm design, and the draw summaries.
-# Moved verbatim from benchmarks/R/binary-interval-study.R, which sources it,
-# as does benchmarks/R/binary-k-mixing-need.R; a change here changes both
-# studies' records. The sourcing script defines harnessDir() and sources this
-# file before benchmarks/R/binary-datasets.R.
+# Moved verbatim from the binary interval study's script (binary-interval-study.R,
+# in git at b9b4c0b54). benchmarks/R/binary-k-mixing-need.R and the evaluation
+# suite source it, so a change here changes their records. A sourcing script
+# that also reads benchmarks/R/binary-datasets.R defines harnessDir() and
+# sources this file first.
 
 levelsPointwise <- c(0.5, 0.8, 0.9, 0.95)
 interiorRange <- c(0.01, 0.99) # a probability inside it is interior
@@ -571,8 +572,6 @@ intervalScore <- function(lo, hi, truth, level) {
     (2 / alpha) * pmax(lo - truth, 0) +
     (2 / alpha) * pmax(truth - hi, 0)
 }
-
-safeMean <- function(x) if (length(x) == 0L) NA_real_ else mean(x)
 
 # Whether each column's 90 percent interval (5th to 95th percentile) lies
 # inside the interior range: a probability that single precision or the

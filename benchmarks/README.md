@@ -452,48 +452,6 @@ ratio. Recorded run and numbers: docs/plans/classic-compare.md, "Wall time"
 probit fit, on a four-core x86-64 box. Re-time on the x86 box ("The x86 leg"
 below) rather than on the arm64 development machine, and check `/proc/loadavg` first.
 
-## R/binary-hyperprior.R - the binary k prior study (measurement, not a gate)
-
-Re-evaluates the binary (probit) leaf hyperprior default, chi(1.5, 2),
-over a grid of priors and a case set far wider than the study that set the
-default: twenty-four chi(df, scale) arms (df in {1, 1.25, 1.5, 2, 3} crossed
-with scale in {1, 2, 5, Inf}, plus df in {1.5, 3} crossed with scale in
-{0.5, 0.25}) and four fixed-k arms (k in {1, 1.5, 2, 3}), over 162 simulated
-cells (six data-generating processes by three sample sizes by three predictor
-counts by three base rates) and twenty-two real datasets scored by repeated
-80/20 splits - six from R and its recommended packages, sixteen from the UCI
-Machine Learning Repository, fetched on demand and cached, by
-benchmarks/R/uci-binary.R. Arms are paired inside a case and repetition (same
-data, same seed). Scores, all on held-out rows: log score and Brier against
-the outcome; against the known truth on the simulated cells, the coverage and
-width of the 90 percent interval for the true probability and the RMSE of the
-posterior mean probability; plus the sampled k and the fit time.
-
-    Rscript benchmarks/R/binary-hyperprior.R blocks           # list the blocks
-    Rscript benchmarks/R/binary-hyperprior.R sim:weak:500 DIR # one block
-    Rscript benchmarks/R/binary-hyperprior.R real:biopsy DIR
-    Rscript benchmarks/R/binary-hyperprior.R all DIR          # every block
-    Rscript benchmarks/R/binary-hyperprior.R summarize DIR    # the tables
-
-One block is one invocation and writes one rds into DIR, so a full run splits
-across a session; a large simulated block narrows further by appending a
-predictor count (`sim:weak:2000:50`). A full run is 40 blocks (18 simulated,
-22 real), 73,248 fits at the default chain length; the real blocks vary
-widely in cost, since the UCI datasets run up to 48,842 rows (capped
-at 4,000 training rows per split past 5,000 rows), so time it on the machine
-you'll run it on rather than assuming a figure here. `BINARY_HYPERPRIOR_CORES`,
-`_REPS` and `_SPLITS` set the worker count, the simulated repetitions and the
-real-data splits, and `_BURN`, `_DRAWS` and `_CHAINS` the MCMC length a fit
-gets (the plan doc's three chain lengths are 500/500/1 "short", 2000/2000/4
-"long" and 8000/8000/8 "probe"); `quick` is a smoke run and its files are
-marked so summarize will not mix them with a real one. No baseline and no
-pass/fail exit: the verdict is written by a person. Findings:
-docs/plans/binary-hyperprior.md - keep chi(1.5, 2); nothing in the grid clears
-the doc's bar for moving the default, and the improper scale and every fixed
-k are worse at every chain length tried. Poor mixing explains most of the
-coverage shortfall for a sampled k and almost none of it for a fixed k, but a
-residual shortfall persists even at the doc's longest chains.
-
 ## R/*-exact.R, *-balance.R - deterministic exact-posterior gates
 
 The exact-posterior gates (aft-exact, aft-hetero-pit, backfit-exact,

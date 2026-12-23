@@ -1,10 +1,11 @@
 # The real binary datasets two harnesses share: the six from R and its
 # recommended packages, then the sixteen UCI ones of benchmarks/R/uci-binary.R,
 # in a fixed order, and the k study's subsampling constants. A dataset's seed
-# in benchmarks/R/binary-hyperprior.R and benchmarks/R/binary-interval-study.R
-# is a function of its position here, so the order is part of both studies'
-# record: append, never reorder. The sourcing script defines harnessDir(), the
-# directory uci-binary.R is sourced from on first use.
+# in the k study and the binary interval study (their scripts, binary-hyperprior.R
+# and binary-interval-study.R, are in git at b9b4c0b54) is a function of its
+# position here, so the order is part of both studies' record: append, never
+# reorder. The sourcing script defines harnessDir(), the directory uci-binary.R
+# is sourced from on first use.
 
 ## ------------------------------------------------------------- real data
 

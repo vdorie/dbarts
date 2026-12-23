@@ -430,7 +430,7 @@ Scripts:
 - [equivalence.R](../../benchmarks/R/equivalence.R) gains one scenario, `logistick`, its 56th: the sampler
   API, family logistic, the default chi(1.5, 2), count weights 1 to 3 and an offset, so the move's w and o
   terms have a bitwise anchor (every logistic scenario today uses chi(1.5, Inf), which the move declines).
-- [binary-hyperprior.R](../../benchmarks/R/binary-hyperprior.R) is used as it stands for the
+- binary-hyperprior.R (deleted since; last in b9b4c0b54, [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220)) is used as it stands for the
   pre-registered cells ([Early measurements](#early-measurements)); no change.
 
 Docs at landing: docs/design/collapsed-scale-move.md (the derivation and exactness above, the schedule,
@@ -564,7 +564,7 @@ the maintainer's calls; review does not start until they are in.
    signals), timed in segments of 100 sweeps; probit (both moves against the built step alone) and
    logistic. The ratio includes the coin, so it is the average cost; one move costs (ratio - 1) / 0.25.
    The table goes to the maintainer with open calls 2 and 3; the probit ruling waits on it.
-2. **The sizes the k study ran** (pre-registered here). [binary-hyperprior.R](../../benchmarks/R/binary-hyperprior.R)
+2. **The sizes the k study ran** (pre-registered here). binary-hyperprior.R
    at the k study's probe length (`BINARY_HYPERPRIOR_CHAINS=8`, `BINARY_HYPERPRIOR_BURN=8000`,
    `BINARY_HYPERPRIOR_DRAWS=8000`), the incumbent arm only (`BINARY_HYPERPRIOR_ARMS="chi(1.5, 2)"`), four
    repetitions, with the move and on the flipped copy:

@@ -312,7 +312,8 @@ gate in benchmarks/R.
 
 ### Results, 2026-09-30
 
-Run by [monotone-feel-study.R](../../benchmarks/R/monotone-feel-study.R) on a library built at d494eb41, arm64
+Run by monotone-feel-study.R (deleted since; last in b9b4c0b54,
+[benchmarks/R/monotone-feel-study.R:1-617](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/monotone-feel-study.R#L1-L617)) on a library built at d494eb41, arm64
 macOS, eight fits at once on a machine shared with other jobs (1-minute load average 80-160 on 10 cores).
 Every arm, tree count and truth ran; nothing was cut. Fits ran 8 replicates, twice the spec's 4, since the
 leaf-joint gap on the step truth at n 200 was a question more replicates could settle; about 1.1 CPU-hours.
@@ -536,7 +537,8 @@ verdict; the maintainer rules on the results.
 
 ### Results, 2026-09-30
 
-Run by [monotone-treeprior-study.R](../../benchmarks/R/monotone-treeprior-study.R) on a library built at
+Run by monotone-treeprior-study.R (deleted since; last in b9b4c0b54,
+[benchmarks/R/monotone-treeprior-study.R:1-609](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/monotone-treeprior-study.R#L1-L609)) on a library built at
 7593a0d4, arm64 macOS, six fits at once; all 192 jobs, 8 replicates; per fit in
 [monotone-treeprior-7593a0d4.csv](../../benchmarks/baselines/monotone-treeprior-7593a0d4.csv). "Low" noise is
 a third of the truth's sd, "high" equal to it.
@@ -1070,7 +1072,8 @@ constrained value waits for step 12.
       dbarts.Rd, bart.Rd (both drop "case-insensitive") and dbartsSpec.Rd, and dbartsForests.Rd, updated.
     - Caller sweep for the vocabulary (every "+", "-" or case-variant direction): test-monotone.R,
       test-blocks.R, test-argument-surface.R, test-proposal-probs.R, inst/NEWS.Rd's 1.0-0 item (edited, not a
-      new entry), and the SBC design text in sbc-family-tiers.md. benchmarks/R/binary-hyperprior.R and
+      new entry), and the SBC design text in sbc-family-tiers.md. benchmarks/R/binary-hyperprior.R (since deleted; last in b9b4c0b54,
+      [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220)) and
       surfaces-common.R carry no monotone call and are not touched.
     - tinytest: bare-name resolution and a caller-bound shadow, the vector shorthand equal to the default
       prior's monotone(), an unknown prior value, "+" and "Increasing" refused, 0 accepted in the positional

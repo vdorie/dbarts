@@ -15,6 +15,8 @@ maintainer holds (2026-10-17).
 budget: about 49 core-hours expected; the decision path, doubled replications included, fits in 74; the
 stop is at 75 ([Cost](#cost)). Harness about 1,500 lines of R.
 
+The scripts are deleted; the last commit that has them is b9b4c0b54: [benchmarks/R/binary-interval-study.R:1-3423](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-interval-study.R#L1-L3423) and [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220).
+
 ## Summary for the maintainer
 
 You asked for proof that the collapsed scale move helps with what users estimate, not with k: intervals

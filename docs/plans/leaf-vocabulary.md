@@ -210,6 +210,8 @@ Tests and harnesses:
     ordinal-exact, perturb-balance, rule-gibbs-balance, swap-balance, t-exact.
   - Scripts outside any gate: sbc.R and geweke-mc.R (both call `$getCalibration`), binary-hyperprior,
     composition-matrix, constant-gp-max-leaf-size, constant-linear-leaf-covariates, memory-footprint.
+    (binary-hyperprior.R is deleted since; the last commit that has it is b9b4c0b54:
+    [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220).)
   - equivalence.R.
 - tests/cpp, tools/, .github/ and _pkgdown.yml: nothing.
 

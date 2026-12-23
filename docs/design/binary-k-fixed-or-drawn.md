@@ -47,6 +47,8 @@ three additions: a setting that fits the logistic link to the same cases,
 an arm subset for this study, and a second coverage figure, described
 under "Interior coverage" below. 75 trees and package defaults throughout.
 
+The script is deleted; the last commit that has it is b9b4c0b54: [benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220).
+
 Nine arms:
 
 - k fixed at 1, 1.5, 2 and 3;

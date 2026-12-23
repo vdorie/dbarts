@@ -657,7 +657,7 @@ selects <- function(reg, x, y, key) {
   out
 }
 
-# The k study's simulated cells (benchmarks/R/binary-hyperprior.R, its
+# The k study's simulated cells (binary-hyperprior.R, in git at b9b4c0b54, its
 # generator restated here): six processes, three sizes, three predictor
 # counts, probit truth. The cells whose truth-based sign agreement (y equal to
 # 1{f > 0}) is within 0.03 of 0.76 and of 0.90 set the moderate and

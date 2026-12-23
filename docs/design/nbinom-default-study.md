@@ -1575,8 +1575,9 @@ unresolved between the default and C4 at 0.6, and the other four still fail. Tho
   and the fresh block, and dec-B558 on keeping the default with the question open. dec-B559 sets the standard for a
   future study that changes a default prior.
 - **The code,** the study's harness,
-  [benchmarks/R/nbinom-default-study.R](../../benchmarks/R/nbinom-default-study.R), which generates the cells, runs the
+  benchmarks/R/nbinom-default-study.R, which generates the cells, runs the
   fits and scores them; every table here is read with it.
+  The script is deleted; the last commit that has it is b9b4c0b54: [benchmarks/R/nbinom-default-study.R:1-5387](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L1-L5387).
 - **The stored outputs:** each run's 500 stored draws and readings, kept on the run machine. Every reading here, the
   rescored rate ratios and the reads after the fact among them, is read from those outputs, with no fit beyond the
   study's runs.

@@ -30,9 +30,11 @@ move's predicate, about 15 lines on branch collapsed-move-main), never landed. A
 express today is checked at the default length on a scratch build carrying only its k draw.
 window: after the merge to main, before 1.0-0 (dec-B432). A change of default it supports goes back to the
 maintainer; building it is a separate, posterior-changing slice.
-budget: harness about 1,100 lines of R (benchmarks/R/nbinom-default-study.R; stages 0 to 2 and Part B,
+budget: harness about 1,100 lines of R (benchmarks/R/nbinom-default-study.R, since deleted; stages 0 to 2 and Part B,
 written, are about 5,300 as formatted), reusing the first study's prior predictive draw. Compute about 48
 core-hours expected before confirmation, stop at 110 ([Box readiness](#box-readiness)).
+
+The scripts are deleted; the last commit that has them is b9b4c0b54: [benchmarks/R/nbinom-default-study.R:1-5387](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L1-L5387), [benchmarks/R/nbinom-default-study-box.sh:1-135](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-box.sh#L1-L135), [benchmarks/R/nbinom-default-study-move.patch:1-417](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-move.patch#L1-L417) and [benchmarks/R/nbinom-default-study-kprior.patch:1-175](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-kprior.patch#L1-L175).
 
 ## Summary for the maintainer
 
@@ -1204,7 +1206,7 @@ the maintainer rules.
 
 ## The defect in R's truth, and its rescoring
 
-Found after the fresh block and fixed under dec-B558. In [`designedBase`](../../benchmarks/R/nbinom-default-study.R)
+Found after the fresh block and fixed under dec-B558. In `designedBase` ([benchmarks/R/nbinom-default-study.R:2903](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L2903))
 the designed cells' log mean before scaling was `g(b)`, evaluated inside `with(x, ...)`; `x` has a column `b`, which
 masked the argument, so `truthAt(1)` and `truthAt(2)` both returned the truth at each row's observed `b`. The truth
 of R's per-row log rate ratio, and of its sample-average rate ratio, was therefore exactly 0 on D1, D2, D3, D4-2,
@@ -1218,12 +1220,12 @@ on the seven, and different after it, the per-row effect's sd 0.37 (D1), 0.42 (D
 (D4-3), 0.61 (D6) and 0.12 (D8); the row's observed `b` picking out `truth` again; and D5 and D7 unchanged.
 
 **The rescoring.** No fit. Every stored reading of R on the seven cells was rescored against the corrected truth by
-[`scoreReading`](../../benchmarks/R/nbinom-default-study.R): the first look's five candidates and C6, its long and
+`scoreReading` ([benchmarks/R/nbinom-default-study.R:4000](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L4000)): the first look's five candidates and C6, its long and
 default-length runs; the two added chi priors as composed; the search's eight settings on stored draws; the
 sensitivity priors; and the fresh block, long and default length, reweighted and own runs. Rescoring with the old
 truth reproduces every stored table exactly. The statistics are recomputed by
-[`lookStatistics`](../../benchmarks/R/nbinom-default-study.R) and the outcomes by
-[`enumerateDecisions`](../../benchmarks/R/nbinom-default-study.R).
+`lookStatistics` ([benchmarks/R/nbinom-default-study.R:4460](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L4460)) and the outcomes by
+`enumerateDecisions` ([benchmarks/R/nbinom-default-study.R:4748](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L4748)).
 
 **No registered verdict moves.** The first look's five fail as before and its outcome is the default; the added reading
 of the two chi priors keeps its statuses and order; the search's pick is unchanged; the fresh block's reading 1 passes,

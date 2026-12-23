@@ -3,8 +3,8 @@
 Status: FINDING, 2026-10-17 (dec-B462). The pilot of the binary interval study, stopped there. It compared
 the shipped sampler with the same sampler plus the collapsed scale move, under probit and logistic, at equal
 running time. The plan, [binary-interval-study.md](../plans/binary-interval-study.md), is closed; a different study
-replaces its main run ([binary-k-mixing-need.md](../plans/binary-k-mixing-need.md)). Per-fit results are in
-scratch/bis-run, untracked.
+replaces its main run ([binary-k-mixing-need.md](../plans/binary-k-mixing-need.md)). Its scores and logs are in
+scratch/bis-worktree/bis-run, untracked; its raw draws were deleted on 2026-12-22 (dec-B1018).
 
 ## Summary
 

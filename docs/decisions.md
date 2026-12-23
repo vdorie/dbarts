@@ -14,6 +14,20 @@ the fact and silence, is tacit and counts as agent-made. The maintainer marks
 each entry mine, not mine, or revisit on its Marked line. Later documents cite
 an entry's id rather than saying the maintainer decided.
 
+Entries below name scripts of finished studies that are since deleted from
+benchmarks/R (dec-B1019). The last commit that has them is b9b4c0b54:
+[benchmarks/R/nbinom-default-study.R:1-5387](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study.R#L1-L5387),
+[benchmarks/R/nbinom-default-study-box.sh:1-135](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-box.sh#L1-L135),
+[benchmarks/R/nbinom-default-study-move.patch:1-417](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-move.patch#L1-L417),
+[benchmarks/R/nbinom-default-study-kprior.patch:1-175](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/nbinom-default-study-kprior.patch#L1-L175),
+[benchmarks/R/binary-interval-study.R:1-3423](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-interval-study.R#L1-L3423),
+[benchmarks/R/kfix-study.R:1-1194](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/kfix-study.R#L1-L1194),
+[benchmarks/R/kfix-study-read.R:1-2514](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/kfix-study-read.R#L1-L2514),
+[benchmarks/R/kfix-study-preregistration.md:1-74](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/kfix-study-preregistration.md#L1-L74),
+[benchmarks/R/binary-hyperprior.R:1-1220](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/binary-hyperprior.R#L1-L1220),
+[benchmarks/R/monotone-treeprior-study.R:1-609](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/monotone-treeprior-study.R#L1-L609),
+[benchmarks/R/monotone-feel-study.R:1-617](https://github.com/vdorie/dbarts/blob/b9b4c0b5472a4e28694cac996fc1143504ee25f3/benchmarks/R/monotone-feel-study.R#L1-L617).
+
 ## A. Agent-made decisions with a cost
 
 **The sampler's thread methods stay as no-ops**
@@ -5459,6 +5473,10 @@ Builds dec-B1015, which rules on none of these. The maintainer, asked which kind
 5. [Referee, planner] Changes to docs/plans/README.md, Studies: across real data sets a t interval leads, with resampling beside it, since at 10 sets resampling covered .89; long runs use every length up to 16 times for both settings, where a run stopped once settled; and a plan's recommendation for each outcome stays asked for. The first two land with the suite's changes.
 6. [Orchestrator] The cost is 64 core-hours by estimate, where 50 was shown to the maintainer; the limit of 70 he was shown stays, and he was told of the rise.
 Record: docs/plans/n-trees-study.md; docs/plans/n-trees-study-appendix.md; scratch/n-trees-study/ (referee/, critique/). Not built. Marked: no calls (dec-B893), 2026-12-22. See also: [dec-B1015], [dec-B1011], [dec-B559], [dec-B633]. [dec-A649]
+
+**The deletion of the finished studies' scripts keeps one script, and the decision register is not edited entry by entry**
+uci-binary.R was on the list to delete and stays: binary-datasets.R, which is kept, reads it for the sixteen UCI data sets, and binary-k-mixing-need.R and the pricing harness use that file. The register names the deleted scripts in one paragraph of its preamble, with the last commit that has them; the entries are records and keep their words. The MANIFEST row of the monotone feel study's results becomes historical, since its script is gone; the results file stays. The alternatives were to move the UCI loaders into binary-datasets.R and delete the file, to add a pointer to each of the entries that names a script, and to leave the row as current.
+Record: benchmarks/R; benchmarks/baselines/MANIFEST. Marked: agent's call, not yet read by the maintainer. [dec-A652]
 
 ## B. Decisions with maintainer evidence
 
