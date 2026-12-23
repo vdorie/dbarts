@@ -143,10 +143,11 @@ checkShape <- function(shape) {
 
   # a stored state alone, then a save: nothing has read the data between
   if (shape == "binomial") {
-    expect_error(
+    expect_identical(
       CALL("capi_set_response", pair$flat$getPointer(), start, FALSE),
-      "count pair"
+      -1L
     )
+    expect_true(grepl("count pair", CALL("capi_last_message")))
   } else {
     setBoth(pair, shape, "response", values[[1L]], FALSE)
   }
@@ -166,7 +167,7 @@ checkShape <- function(shape) {
   # with no store before it
   if (shape != "binomial") {
     status <- setBoth(pair, shape, "response", values[[2L]], scales)
-    expect_identical(status, 1L, info = info("status"))
+    expect_identical(status, 0L, info = info("status"))
   }
   setBoth(pair, shape, "offset", offsets[[2L]], FALSE)
   copies <- lapply(pair, function(sampler) sampler$copy())
@@ -252,11 +253,11 @@ multinomial <- make(x, d$grade, family = "multinomial")
 before <- multinomial$data
 expect_identical(
   CALL("capi_set_response", multinomial$getPointer(), as.double(d$y), FALSE),
-  0L
+  -1L
 )
 expect_identical(
   CALL("capi_set_offset", multinomial$getPointer(), as.double(d$y), FALSE),
-  0L
+  -1L
 )
 expect_identical(multinomial$data, before)
 rm(multinomial, before)
@@ -388,7 +389,7 @@ for (column in c("response", "offset")) {
   }
   expect_identical(
     suppressWarnings(setBoth(pair, "matrix", column, kept, TRUE)),
-    2L,
+    1L,
     info = column
   )
   expectSameData(pair, paste(column, "scale kept"))
@@ -457,10 +458,14 @@ runWith <- function(sampler, closure) {
   )
 }
 runWith(pair$flat, function(i) {
-  answer <- CALL("capi_set_response", pair$flat$pointer, value / 2, FALSE)
+  answer <- tryCatch(
+    CALL("capi_set_response", pair$flat$pointer, value / 2, FALSE),
+    error = conditionMessage
+  )
   seen <<- c(
     seen,
-    answer == -2L && identical(dbarts:::dataResponse(pair$flat$data), value)
+    grepl("called during this sampler's run", answer) &&
+      identical(dbarts:::dataResponse(pair$flat$data), value)
   )
   NULL
 })
@@ -478,8 +483,8 @@ for (entry in c("setResponse", "setOffset")) {
     CALL("capi_entry_names")$in.run
   )
   CALL("capi_set_in_run", ptr, index - 1L, 1L)
-  expect_true(CALL("capi_run_plain", ptr, 0L, 2L))
-  expect_identical(CALL("capi_in_run_answer"), -2)
+  expect_identical(CALL("capi_run_plain", ptr, 0L, 2L), 0L)
+  expect_identical(CALL("capi_in_run_answer"), -2L)
   CALL("capi_set_in_run", ptr, 0L, 0L)
   expectSameData(pair, entry)
 }

@@ -325,19 +325,6 @@ static SEXP buildInfo(void) {
 
 }
 
-// The flat entries whose answer is a capability status, the channel their
-// refusal during a run is read from (GuardedApiEntry).
-#define STATUS_ENTRY(_N_) \
-  template <> \
-  inline constexpr bool bartcore_bridge::returnsStatus<&_N_> = true;
-STATUS_ENTRY(dbarts_sampler_setSweepHook)
-STATUS_ENTRY(dbarts_sampler_setResponse)
-STATUS_ENTRY(dbarts_sampler_setOffset)
-STATUS_ENTRY(dbarts_sampler_setSigma)
-STATUS_ENTRY(dbarts_sampler_getLatents)
-STATUS_ENTRY(dbarts_sampler_predict)
-#undef STATUS_ENTRY
-
 extern "C" {
 // every entry is registered through its guard, so no C++ exception leaves a
 // .Call entry, whichever file defines it (GuardedEntry)
@@ -483,16 +470,21 @@ typedef struct {
 
 // One {name, &function} row per DBARTS_C_API_LIST entry; the header's stubs and
 // dbarts's binding asserts expand the same list, so this table cannot drift from
-// the declared surface. Each is registered under its exception guard
-// (GuardedApiEntry), so no entry, the ones added later included, lets an
-// exception into a consumer's frames or runs during its sampler's own run.
-#define DBARTS_API_REGISTER(_R_, _N_, _P_, _A_) \
-  {#_N_, (DL_FUNC) &bartcore_bridge::GuardedApiEntry<&_N_, #_N_>::call},
+// the declared surface. The exported symbol is itself the guarded entry
+// (C_interface.cpp), so nothing is wrapped here. DBARTS_C_API_R_LIST's entries
+// have no prototype in the header.
+#define DBARTS_API_REGISTER(_R_, _N_, _P_, _A_) {#_N_, (DL_FUNC) &_N_},
+extern "C" {
+#define DBARTS_R_ENTRY_PROTOTYPE(_R_, _N_, _P_, _A_) _R_ _N_ _P_;
+DBARTS_C_API_R_LIST(DBARTS_R_ENTRY_PROTOTYPE)
+#undef DBARTS_R_ENTRY_PROTOTYPE
+}
 
 static C_CallMethodDef C_callMethods[] = {
   // the flat C API (inst/include/dbarts/dbarts.h), registered under the
   // symbol names themselves
   DBARTS_C_API_LIST(DBARTS_API_REGISTER)
+  DBARTS_C_API_R_LIST(DBARTS_API_REGISTER)
 
   {NULL, 0}
 };

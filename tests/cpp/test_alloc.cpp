@@ -11,7 +11,7 @@
 
 #include "common.hpp"
 
-#include "R_interface_bartcore_common.hpp"
+#include "bridge_core.hpp"
 
 #include <cstdlib>
 #include <initializer_list>
@@ -1238,6 +1238,50 @@ void runMultinomialSetDataArm(const HarnessData& data) {
   ext_rng_destroy(rng);
 }
 
+/// A prediction on two workers: an allocation that fails in either reaches the
+/// caller as a bad_alloc in a prediction failure's words, and one that fails on
+/// the calling thread as the library's own. \p options describe a GP leaf,
+/// whose kept trees a worker replays with scratch of its own; a constant
+/// leaf's need none.
+void runPredictArm(const HarnessData& data, SamplerOptions options) {
+  options.keepTrees = true;
+  options.numSamplesToStore = 4;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261223u);
+  auto sampler =
+    makeHarnessSampler<GPGaussianLeaf>(data, options, &rng);
+  Results none;
+  sampler->run(0, 4, none);
+  std::vector<double> out(HarnessData::n * 4);
+  const std::size_t savedCutoff = predictPartition.cutoffOverride;
+  predictPartition.cutoffOverride = 1;  // fan out at this size
+  SamplerBase& base = *sampler;
+  auto predict = [&]() {
+    base.predict(data.x.data(), HarnessData::n, 2, out.data());
+  };
+  const long allocations = countAllocations(predict);
+  const bool fannedOut = predictPartition.numWorkers == 2;
+  long fromWorkers = 0, failed = 0;
+  bool otherException = false;
+  for (long k = 1; k <= allocations; ++k) {
+    bool reached = false;
+    std::string message;
+    if (failsAt(k, predict, otherException, reached, &message)) {
+      ++failed;
+      if (message == "prediction failed: std::bad_alloc") ++fromWorkers;
+    }
+  }
+  predictPartition.cutoffOverride = savedCutoff;
+  if (fannedOut && fromWorkers > 0 && !otherException)
+    printf("ok: allocation failure in a threaded prediction (%ld allocations, "
+           "%ld failures, %ld in a worker)\n",
+           allocations, failed, fromWorkers);
+  else
+    check(false, "allocation failure in a threaded prediction: a worker's is "
+                 "a bad_alloc on the calling thread");
+  ext_rng_destroy(rng);
+}
+
 /// A full ring of kept draws: a sweep that fails part way drops the slot it
 /// began, and the store serves the others, oldest first, as run 1 wrote
 /// them.
@@ -1591,6 +1635,7 @@ void runAllocTests() {
   runMaskPoolCompactionArm();
   runPooledFactorArm();
   runSavedRingArm(data);
+  runPredictArm(data, gp);
   runMultinomialSetDataArm(data);
   runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant");
   runLevelShiftArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone");

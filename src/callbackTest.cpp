@@ -286,5 +286,5 @@ extern "C" SEXP bartcore_testFitCallbackFailure(void) {
   bartcore_bridge::CapturedError failure;
   run.takeFailure(failure);
   UNPROTECT(1);
-  return Rf_mkString(failure.failed ? failure.message : "");
+  return Rf_mkString(failure.failed() ? failure.message : "");
 }

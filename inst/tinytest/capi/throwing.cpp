@@ -1,10 +1,9 @@
 // A C++ consumer of dbarts.h, compiled by test-capi.R with R CMD SHLIB against
-// the installed headers. Its sweep hook and draw callback throw, against the
-// header's rule: dbarts' safety net catches an exception thrown in this library
-// and hands it back to R as an error carrying its what(), from the calling
-// thread and from a worker. Both libraries share one C++ runtime here, which
-// the net needs and the header does not promise. It also hands a C draw
-// callback to bart() and $run as a compiled fit callback.
+// the installed headers. Its sweep hook and draw callback throw, which dbarts
+// catches at the call, on the calling thread and on a worker, and reports as
+// DBARTS_CALLBACK_FAILED with the exception's what(). Both libraries share one
+// C++ runtime here, which the catch needs and the header does not promise. It
+// also hands a C draw callback to bart() and $run as a compiled fit callback.
 
 #define R_NO_REMAP
 #include <R.h>
@@ -74,16 +73,20 @@ extern "C" SEXP throwing_register(SEXP ptrExpr, SEXP whichExpr) {
     static_cast<dbarts_sampler*>(R_ExternalPtrAddr(ptrExpr));
   int which = Rf_asInteger(whichExpr);
   numChains = dbarts_sampler_numChains(sampler);
-  dbarts_sampler_setSweepHook(sampler, which == 1 ? &throwingSweep : nullptr,
-                              &numChains);
-  dbarts_sampler_setDrawCallback(
-    sampler, which == 2 ? &throwingDraw : nullptr, &numChains, DBARTS_DRAW_ALL);
+  DBARTS_R_CHECK(
+    dbarts_sampler_setSweepHook(sampler, which == 1 ? &throwingSweep : nullptr,
+                                &numChains));
+  DBARTS_R_CHECK(
+    dbarts_sampler_setDrawCallback(sampler,
+                                   which == 2 ? &throwingDraw : nullptr,
+                                   &numChains, DBARTS_DRAW_ALL));
   return R_NilValue;
 }
 
 extern "C" SEXP throwing_run(SEXP ptrExpr, SEXP numSamplesExpr) {
-  dbarts_sampler_run(static_cast<dbarts_sampler*>(R_ExternalPtrAddr(ptrExpr)),
-                     0, static_cast<size_t>(Rf_asInteger(numSamplesExpr)),
-                     nullptr);
+  DBARTS_R_CHECK(
+    dbarts_sampler_run(static_cast<dbarts_sampler*>(R_ExternalPtrAddr(ptrExpr)),
+                       0, static_cast<size_t>(Rf_asInteger(numSamplesExpr)),
+                       nullptr));
   return R_NilValue;
 }

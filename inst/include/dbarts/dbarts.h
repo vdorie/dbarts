@@ -42,72 +42,53 @@
 ///
 /// Contracts common to all entry points:
 /// - Validation is deliberately partial: consumers are compiled packages, so
-///   what an entry checks is what the engine's invariants or the caller's own
+///   what an entry checks is what the sampler's own state or the caller's
 ///   buffers depend on - a struct's structSize, a source's declared shape, a
 ///   non-finite response or offset value, a response value outside its
-///   family's support, a categorical code the sampler does not hold, a
-///   capability the model does not carry. What is NOT
-///   checked is the plain pointer: the sampler handle, an output buffer, and a
-///   required input vector are dereferenced as handed, so a null (or
-///   destroyed, or short) one crashes rather than raising. The one exception
-///   is dbarts_sampler_destroy itself, which is idempotent.
-/// - A non-void return is one of two things, and each entry's own doc says
-///   which. A VALUE: the number IS the answer and carries no refusal, which is
-///   what the counts, dbarts_sampler_kIsSampled, dbarts_sampler_usesDart,
-///   dbarts_sampler_family and the version accessors report - an int here is
-///   not a status. Or a CAPABILITY STATUS, whose rule is that 0 means the
-///   SAMPLER cannot do this at all - no argument would have worked - and
-///   nothing was touched, so a caller driving a sampler it did not build
-///   probes the channel instead of unwinding through its own frames.
-///   An Rf_error means THIS call is wrong - a value outside a family's
-///   support, a source whose declared shape disagrees, a malformed struct, a
-///   scale update against a transform the sampler pins - and longjmps through
-///   the caller's frames, so call from contexts that are safe to unwind. A
-///   DISCARDED capability 0 leaves the sampler unchanged and the run
-///   conditioned on what it held before; that answer is a fixed property of
-///   the sampler, so test it once at setup rather than every sweep. The two
-///   swap entries, dbarts_sampler_setResponse and dbarts_sampler_setOffset,
-///   also return DBARTS_SWAP_SCALE_KEPT (dbarts_swap_status), which is a
-///   PER-CALL outcome and not a capability: it depends on the vector handed
-///   over and on the rows in the likelihood at that call. Every entry with a
-///   capability status also returns DBARTS_INVALID_ARGUMENT, negative, from a
-///   call made during the sampler's own run (the next bullet), so a caller that
-///   may make one tests for a positive value.
-/// - DURING A RUN. An entry called on a sampler while that sampler's own run is
-///   in flight, as from its sweep hook or draw callback, or from the R closure
-///   bartcore_runWithCallback evaluates before each sweep, is refused, on any
-///   thread and in every build, whatever its other arguments: what a hook may
-///   change it changes through its chain view. An entry with a capability
-///   status returns DBARTS_INVALID_ARGUMENT, changing and writing nothing. One
-///   without does nothing, a value-returning one answering 0 of its type, and
-///   the run raises an R error naming the first such entry once every chain has
-///   joined; the run is otherwise the one it would have been. An R error out of
-///   a sweep hook, which its contract forbids, leaves an inline run in flight
-///   for good: every later entry called on the sampler is refused, and no run
-///   is left to raise an error for it. The accessors of the version and token
-///   take no sampler and answer always. A stub's first call resolves its entry
-///   through R, so it is made on the main R thread, never on a worker.
+///   family's support, a categorical code the sampler does not hold, an index
+///   past its range. What is NOT checked is the plain pointer: the sampler
+///   handle, an output buffer, and a required input vector are dereferenced as
+///   handed, so a null (or destroyed, or short) one crashes rather than
+///   failing. The one exception is dbarts_sampler_destroy itself.
+/// - STATUSES. Every entry that takes a sampler returns a dbarts_status: zero
+///   is success, a positive value a success with a note, and a negative value a
+///   failure. A failed call has changed nothing unless its own text says so,
+///   and dbarts_lastErrorMessage says what went wrong; dbarts_statusString
+///   gives a status's fixed words. Codes may be added in a later minor version,
+///   so test the sign, and treat a negative value you do not know as a failure.
+///   No entry raises an R error and no C++ exception leaves one. Two things can
+///   still jump through a caller's frames, both under R and out of
+///   dbarts_sampler_run alone: an R error a draw callback raises itself, and a
+///   warning after the run that the session turns into an error. A package that
+///   wants R errors wraps each call in DBARTS_R_CHECK, which the stubs below
+///   bring.
+/// - UNSUPPORTED AND INVALID. DBARTS_UNSUPPORTED says the sampler can never do
+///   this, whatever the arguments: a fixed property of how it was built, so a
+///   caller that did not build the sampler asks once and remembers.
+///   DBARTS_INVALID_ARGUMENT says this call is wrong and another might not be:
+///   a value outside a family's support, a source whose declared shape
+///   disagrees, a malformed struct.
+/// - DURING A RUN. An entry called on a sampler during that sampler's own run,
+///   as from its sweep hook or draw callback, returns DBARTS_INVALID_ARGUMENT
+///   and changes nothing, on any thread. A hook changes its own chain through
+///   its chain view. A stub's first call finds its entry through R, so a
+///   package that uses the stubs makes that first call on the main R thread
+///   before the run.
 /// - Where an entry names a forest, forest is the argument after the sampler:
 ///   a 0-based index over the sampler's own forests, qualifying every argument
 ///   after it - a tree index list is read against THAT forest's tree count.
-///   0 is the only index a single-forest sampler has, and a sampler this
-///   header can drive but not describe (a multi-forest one, built from R)
-///   states its count nowhere here - except that on multinomial the K forests
-///   are the K fitted values per observation, and
-///   dbarts_sampler_numVariableCountForests states the count on both
-///   multi-forest models. An index past the last forest RAISES on
-///   both entries that take one: dbarts_sampler_numTrees, whose size_t value
-///   carries no refusal a caller could tell from a legitimate answer, and
-///   dbarts_sampler_printTrees, which carries no status channel at all.
-/// - The functions that draw (dbarts_sampler_run,
+///   0 is the only index a single-forest sampler has.
+/// - RANDOM NUMBERS. The functions that draw (dbarts_sampler_run,
 ///   dbarts_sampler_sampleTreesFromPrior) draw from the sampler's own
 ///   per-chain generators, never from R's stream, so they need no
-///   GetRNGstate/PutRNGstate bracket; they must be called from the main R
-///   thread, as must every entry here. The one exception is a chain view's
-///   operations (dbarts_chain_view), which are called from whatever thread
-///   runs the sweep hook they are handed to. dbarts_sampler_predict is
-///   main-R-thread-only for a separate reason: it is R_alloc-backed
-///   internally, and R_alloc is unsafe off that thread.
+///   GetRNGstate/PutRNGstate bracket.
+/// - THREADS. A sampler is used by one thread at a time; different samplers may
+///   be used at once from different threads. Under R, dbarts_sampler_run,
+///   dbarts_sampler_sampleTreesFromPrior and dbarts_sampler_printTrees are
+///   called on the main R thread alone, since they check for an interrupt, warn
+///   or print through R; every other entry may be called on any thread. A chain
+///   view's operations (dbarts_chain_view) are called on the thread that runs
+///   the hook they are handed to.
 /// - THE HANDLE. There is no creation entry here: a dbarts_sampler* is the
 ///   address stored in an R dbartsSampler object's external pointer, which a
 ///   consumer builds from R and reads with R_ExternalPtrAddr in its own
@@ -170,24 +151,24 @@
 /// that re-bake is the mechanical acknowledgment of an ABI change. Plain hex
 /// literal, usable from C.
 ///
-/// It folds, in fixed order: the stringized DBARTS_C_API_LIST signatures
-/// (return types, names, parameter lists), the six ABI enums' enumerator names
-/// and values, the statuses' words, the value of DBARTS_DRAW_ALL, the
-/// stringized signatures of the three callback types and of the chain view's
-/// operations, and the LAYOUT of every struct that crosses the ABI -
-/// dbarts_results, dbarts_predictor_source, dbarts_draw, dbarts_chain_view,
-/// dbarts_draw_result - as
-/// the compiler reports it: each struct's size, and each field's name paired
-/// with its offset, both in pointer units so the token is one number on every
-/// supported platform. dbarts_draw is the exception that rule needs: it is the
-/// one struct carrying by-value doubles, whose offset in pointer units is not
-/// the same number everywhere, so it folds its FIELD COUNT in place of its size
-/// and folds those doubles by name, declaration position and width instead of
-/// by offset. So a field appended, removed, reordered or retyped to a different
-/// width, a renamed field, and a renumbered or added enumerator all move it.
-/// What it still does not see is an in-place type swap of a struct field of the
-/// SAME width (double* -> int64_t* under an unchanged name), which moves no
-/// offset and no name; that residue is announced to consumers by hand.
+/// It folds, in fixed order: the stringized DBARTS_C_API_LIST and
+/// DBARTS_C_API_R_LIST signatures (return types, names, parameter lists), the
+/// ABI enums' enumerator names and values, the statuses' words, the value of
+/// DBARTS_DRAW_ALL, the stringized signatures of the three callback types and
+/// of the chain view's operations, and the LAYOUT of every struct that crosses
+/// the ABI - dbarts_results, dbarts_predictor_source, dbarts_draw,
+/// dbarts_chain_view, dbarts_draw_result - as the compiler reports it: each
+/// struct's size, and each field's name paired with its offset, both in pointer
+/// units so the token is one number on every supported platform. dbarts_draw is
+/// the exception that rule needs: it is the one struct carrying by-value
+/// doubles, whose offset in pointer units is not the same number everywhere, so
+/// it folds its FIELD COUNT in place of its size and folds those doubles by
+/// name, declaration position and width instead of by offset. So a field
+/// appended, removed, reordered or retyped to a different width, a renamed
+/// field, and a renumbered or added enumerator all move it. What it still does
+/// not see is an in-place type swap of a struct field of the SAME width
+/// (double* -> int64_t* under an unchanged name), which moves no offset and no
+/// name; that residue is announced to consumers by hand.
 ///
 /// dbarts_apiHash() == DBARTS_C_API_HASH is an OPT-IN exact-ABI check beside
 /// the major/minor handshake the stubs always enforce: while the version
@@ -210,7 +191,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x8a9c14b4c33496fbULL
+#  define DBARTS_C_API_HASH 0x8fa1805ab781c337ULL
 #endif
 
 #ifdef __cplusplus
@@ -231,6 +212,43 @@ extern "C" {
 /// early, and the R object owns what is left.
 typedef struct dbarts_sampler_t dbarts_sampler;
 
+/// How a call ended. Zero is success, a positive value a success with a note,
+/// a negative value a failure; codes may be added in a later minor version, so
+/// test the sign.
+///
+/// OK: done. SCALE_KEPT: dbarts_sampler_setResponse or dbarts_sampler_setOffset
+/// made the swap and kept the response transform in force, though the call
+/// asked for a new one. STOPPED: a draw callback's or a sweep hook's positive
+/// return stopped the run. UNSUPPORTED: this sampler can never do it.
+/// INVALID_ARGUMENT: this call is wrong, or was made on the sampler during its
+/// own run. OUT_OF_MEMORY: an allocation failed, or a size is too large to
+/// address. INTERRUPTED: the user, or a time limit, stopped the run.
+/// CALLBACK_FAILED: a draw callback or a sweep hook returned a negative value
+/// or let a C++ exception out. FAILED: the sampler could not complete the call.
+/// NOT_FINITE: a sweep of a run left a fitted value, sigma, a fitted variance
+/// or the statistic k is drawn from not finite, or drew a linear leaf at a k
+/// too small for its values to be computed accurately.
+///
+/// Each status carries its words beside its value (dbarts_statusString).
+/// Every ABI enum in this file is generated from a list macro, which is also
+/// what the compile-time token folds, so an enumerator cannot be added out of
+/// the token's sight.
+#define DBARTS_STATUS_LIST(X) \
+  X(DBARTS_OK, 0, "success") \
+  X(DBARTS_SCALE_KEPT, 1, "success; the response transform was kept") \
+  X(DBARTS_STOPPED, 2, "stopped by a callback") \
+  X(DBARTS_UNSUPPORTED, -1, "not supported by this sampler") \
+  X(DBARTS_INVALID_ARGUMENT, -2, "invalid argument") \
+  X(DBARTS_OUT_OF_MEMORY, -3, "out of memory") \
+  X(DBARTS_INTERRUPTED, -4, "interrupted") \
+  X(DBARTS_CALLBACK_FAILED, -5, "a callback failed") \
+  X(DBARTS_FAILED, -6, "the sampler could not complete the call") \
+  X(DBARTS_NOT_FINITE, -7, \
+    "a sweep left values that are not finite or not accurate")
+#define DBARTS_STATUS_ENUMERATOR(name, value, words) name = value,
+typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
+#undef DBARTS_STATUS_ENUMERATOR
+
 /// Caller-owned, growable output buffers for dbarts_sampler_run. The caller
 /// MUST set structSize to sizeof(dbarts_results) as the caller compiled it;
 /// the library fills only fields whose end offset falls within structSize,
@@ -246,7 +264,7 @@ typedef struct dbarts_sampler_t dbarts_sampler;
 /// old offsets. Rebuild every consumer against the new header. After 1.0-0 no
 /// field is ever removed. A field is
 /// filled only when both present-by-size and non-null: a null member skips
-/// that quantity, and a zero or unset structSize makes dbarts_sampler_run error
+/// that quantity, and a zero or unset structSize makes dbarts_sampler_run fail
 /// rather than silently produce no output. k requires a k
 /// hyperprior (dbarts_sampler_kIsSampled), varprobs a DART tree prior
 /// (dbarts_sampler_usesDart), shape a count (nbinom) response, and
@@ -410,16 +428,16 @@ typedef struct dbarts_draw_t {
 /// dbarts_sampler_* entry on this sampler, the setters and the run included, is
 /// refused there, as from a sweep hook (DURING A RUN, above).
 ///
-/// RETURN. 0 continues. A positive value is a deliberate stop and a negative
-/// value the callback's failure; the run treats the two alike, and either
-/// NONZERO value ABORTS it: every chain stops at its next sweep boundary, the
-/// caller discards the results, and the run drops the saved trees it wrote,
-/// exactly as on the interrupt path: the store serves the earlier runs' draws
-/// the stopped one did not overwrite, oldest first, and
-/// dbarts_sampler_numSavedSamples counts them. dbarts_sampler_run reports no
-/// status, so a callback that wants to say WHY records it in its own context
-/// and the caller reads that after the run; a callback that merely disagrees
-/// with a draw records and returns 0.
+/// RETURN. 0 continues. A POSITIVE value stops the run on purpose: every chain
+/// stops at its next sweep boundary and dbarts_sampler_run returns
+/// DBARTS_STOPPED. The results of that call are discarded, and the saved trees
+/// it wrote are dropped: the store serves the earlier runs' draws the stopped
+/// one did not overwrite, oldest first, and dbarts_sampler_numSavedSamples
+/// counts them. A NEGATIVE value reports the callback's own failure: the run
+/// stops the same way and returns DBARTS_CALLBACK_FAILED, its message naming
+/// the chain and the value. When chains return differently, a failure outranks
+/// a stop and the lowest failing chain is the one named. A callback that merely
+/// disagrees with a draw records so in its context and returns 0.
 ///
 /// CONCURRENCY. Calls for different chains may run CONCURRENTLY, on whichever
 /// worker thread owns each chain, and the engine takes NO lock around the
@@ -438,42 +456,26 @@ typedef struct dbarts_draw_t {
 /// An interrupt cannot land while a call is running either, so a callback that
 /// blocks hangs the session with no Ctrl-C.
 ///
-/// RAISING. The callback MAY raise an R error (Rf_error) on an INLINE run -
-/// one where the callback reaches this thread rather than a worker, which is
-/// any run with min(numThreads, numChains) <= 1 (set the thread count with
-/// dbarts_sampler_setNumThreads and read the chain count with
-/// dbarts_sampler_numChains). That raise is the one R call the ban above
-/// admits, its own allocation included, and it must be R's error jump: a
-/// longjmp to a setjmp of the caller's own abandons the context R establishes
-/// around this call and leaves R reading a dead one.
+/// EXCEPTIONS. A C++ exception escaping the callback is caught at the call, on
+/// every thread, and ends the run as a negative return does: dbarts_sampler_run
+/// returns DBARTS_CALLBACK_FAILED, its message carrying the exception's what().
+/// Across separately built C++ runtimes (Windows DLLs, say) an exception may
+/// not reach that catch at all, so a C++ consumer catches its own (Rcpp::stop's
+/// included) in its wrapper, keeps it in the context, returns -1, and raises it
+/// again once the run has returned DBARTS_CALLBACK_FAILED.
 ///
-/// NO C++ EXCEPTION MAY ESCAPE THE CALLBACK, on any thread: a C++ consumer
-/// catches its own (Rcpp::stop's included) in its wrapper, keeps it in its
-/// context, returns a negative value and re-raises after dbarts_sampler_run
-/// returns. dbarts still catches one at the call as a safety net and hands it
-/// back to R as an error carrying its what(), the run ending as a raise ends
-/// it, but that net is no portable contract between libraries: across
-/// separately built C++ runtimes (Windows DLLs, say) an exception need not
-/// unwind through dbarts' frames at all.
-///
-/// The call into the callback is made under
-/// R_UnwindProtect, so the jump becomes a C++ unwind AT THE CALLBACK:
-/// the run stops there and every frame between the callback and this entry,
-/// the library's own included, is destroyed before the error is handed back to
-/// R, so the entry does NOT return. The sampler is left exactly as a nonzero
-/// return leaves it - the caller discards these results, and the saved trees
-/// the run wrote are dropped; the handle itself stays valid, and a later run
-/// or a destroy is safe.
-///
-/// What no jump can undo is the CALLER's own frames above dbarts_sampler_run:
-/// they are skipped just as they would be under any other R error, so a caller
-/// holding C++ objects across the run wraps its own call in R_UnwindProtect,
-/// exactly as this entry wraps the callback.
-///
-/// From a WORKER thread a raise is still undefined - the jump would leave a
-/// context the main thread established, on a stack that is not the main
-/// thread's - so a callback that cannot know which run it is in records the
-/// disagreement and returns nonzero instead.
+/// R ERRORS. Under R the callback MAY raise an R error (Rf_error) on an INLINE
+/// run - one where the callback runs on the thread that called
+/// dbarts_sampler_run, which is any run with min(numThreads, numChains) <= 1.
+/// That raise is the one R call the ban above admits, its own allocation
+/// included, and it must be R's error jump, not a longjmp to a setjmp of the
+/// caller's own. The run stops there, everything the library holds is freed,
+/// and the error goes on to R, so dbarts_sampler_run does NOT return. The
+/// sampler is left as a stop leaves it and a later run or a destroy is safe.
+/// The CALLER's own frames above dbarts_sampler_run are skipped as under any R
+/// error, so a caller holding C++ objects there wraps its call in
+/// R_UnwindProtect. From a WORKER thread an R error is undefined: a callback
+/// that cannot know which run it is in returns a negative value instead.
 ///
 /// The typedef is generated from a one-entry list, as the sweep hook's is,
 /// whose text the compile-time token folds, so a changed parameter moves it.
@@ -514,11 +516,8 @@ typedef struct dbarts_draw_result_t {
 /// ordered-factor ones carry 0-based level codes whose order is meaningful,
 /// so they are cut on those codes rather than masked.
 ///
-/// All six ABI enums are generated from a list macro, which is also what
-/// the compile-time token folds: an enumerator ADDED to the enum body
-/// directly would be invisible to a hand-kept fold, while one added to the
-/// list cannot be. DBARTS_ENUMERATOR is the shared body emitter, #undef'd
-/// after the last list below.
+/// DBARTS_ENUMERATOR is the body emitter the lists below share, #undef'd after
+/// the last of them.
 #define DBARTS_COLUMN_TYPE_LIST(X) \
   X(DBARTS_COLUMN_ORDINAL, 0) \
   X(DBARTS_COLUMN_CATEGORICAL, 1) \
@@ -531,9 +530,10 @@ typedef enum { DBARTS_COLUMN_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_column_type;
 /// structSize to sizeof(dbarts_predictor_source) as it compiled it; the library
 /// reads only fields whose end offset falls within structSize, so a caller
 /// built against an older (smaller) header is never read past, and a zero
-/// structSize is an error rather than a source of silent nulls. Fields append
-/// monotonically below the marked boundary and never reorder. Nothing here is
-/// retained: the values are replayed during the call and nothing outlives it.
+/// structSize is an invalid argument rather than a source of silent nulls.
+/// Fields append monotonically below the marked boundary and never reorder.
+/// Nothing here is retained: the values are replayed during the call and
+/// nothing outlives it.
 ///
 /// numRows x numColumns is the shape the argument declares of ITSELF, which is
 /// what a caller's own width must agree with - the entry refuses a numColumns
@@ -551,8 +551,7 @@ typedef enum { DBARTS_COLUMN_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_column_type;
 /// the R side validates a CSC matrix before it reaches the engine, but this
 /// entry replays pointers as handed, so non-decreasing column pointers whose
 /// last entry is the stored-entry count, and row indices in [0, numRows), are
-/// the caller's to guarantee; a violation reads out of bounds rather than
-/// raising.
+/// the caller's to guarantee; a violation reads out of bounds.
 ///
 /// columnTypes and categoryCounts describe the view's own typing, and the
 /// entry that takes this struct is a replay path, where the SAMPLER's store
@@ -670,37 +669,6 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
   X(DBARTS_FAMILY_MULTINOMIAL, 8)
 typedef enum { DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR) } dbarts_family;
 
-/// What dbarts_sampler_setResponse and dbarts_sampler_setOffset return, as an
-/// int. NONE is the capability 0: the sampler admits no such swap and nothing
-/// was touched. DONE and SCALE_KEPT both say the swap was made, so a caller
-/// asking whether it happened tests for a positive value, not for 1: a call
-/// made during the sampler's own run answers DBARTS_INVALID_ARGUMENT, which is
-/// negative, and swaps nothing. SCALE_KEPT says in addition that the call asked
-/// for updateScale and the response transform in force was kept all the same;
-/// each entry states when.
-#define DBARTS_SWAP_STATUS_LIST(X) \
-  X(DBARTS_SWAP_NONE, 0) \
-  X(DBARTS_SWAP_DONE, 1) \
-  X(DBARTS_SWAP_SCALE_KEPT, 2)
-typedef enum { DBARTS_SWAP_STATUS_LIST(DBARTS_ENUMERATOR) } dbarts_swap_status;
-
-/// What a chain view's operations return, as an int (dbarts_chain_view), and,
-/// for INVALID_ARGUMENT, what an entry with a capability status returns during
-/// the sampler's own run. Zero is success, a positive value a success with a
-/// note and a negative value a failure that touched nothing; codes may be
-/// added, so a caller tests the sign and treats an unknown negative value as a
-/// failure. UNSUPPORTED: the chain cannot do this at all. INVALID_ARGUMENT: the
-/// call is wrong. A view returns a status rather than raising, since it runs on
-/// whatever thread runs the hook. Each status carries its words beside its
-/// value, so none is added without them; the compile-time token folds both.
-#define DBARTS_STATUS_LIST(X) \
-  X(DBARTS_OK, 0, "success") \
-  X(DBARTS_UNSUPPORTED, -1, "not supported by this sampler") \
-  X(DBARTS_INVALID_ARGUMENT, -2, "invalid argument")
-#define DBARTS_STATUS_ENUMERATOR(name, value, words) name = value,
-typedef enum { DBARTS_STATUS_LIST(DBARTS_STATUS_ENUMERATOR) } dbarts_status;
-#undef DBARTS_STATUS_ENUMERATOR
-
 /// The channels a draw callback reads, one flag per pointer channel of
 /// dbarts_draw, combined with | as dbarts_sampler_setDrawCallback's channels.
 /// VARIANCE names the pair varianceFits and varianceTestFits. The scalars
@@ -732,20 +700,20 @@ typedef enum {
 /// this chain and no other, are called as view->setOffset(view, offset), and
 /// are function pointers rather than entries of DBARTS_C_API_LIST, so a worker
 /// never resolves one through the stubs, whose first call reaches R. They
-/// allocate nothing, call no R API and return a dbarts_status.
+/// allocate nothing and call no R API. A failed one has touched nothing and
+/// leaves no message.
 ///
 /// setOffset copies numObservations values into the chain's own offset, with
 /// the response transform held, never re-derived, and the chain draws against
 /// it from this sweep on, until the hook writes it again or a sampler-wide
 /// offset - dbarts_sampler_setOffset, or the R object's setOffset or setData -
-/// puts every chain back on that one. DBARTS_OK on a write;
-/// DBARTS_INVALID_ARGUMENT where a value is not finite.
+/// puts every chain back on that one. DBARTS_INVALID_ARGUMENT where a value is
+/// not finite.
 ///
 /// setSigma holds this chain's residual standard deviation at sigma (original
 /// response scale) until its next call or the chain's next draw of it, as
-/// dbarts_sampler_setSigma does for every chain. DBARTS_OK on a write;
-/// DBARTS_UNSUPPORTED where the model fixes sigma, as dbarts_sampler_setSigma
-/// answers 0; DBARTS_INVALID_ARGUMENT on a sigma that is not finite and
+/// dbarts_sampler_setSigma does for every chain. DBARTS_UNSUPPORTED where the
+/// model fixes sigma; DBARTS_INVALID_ARGUMENT on a sigma that is not finite and
 /// positive.
 ///
 /// drawSharedLevelShift draws, from this chain's generator, the level the
@@ -787,10 +755,11 @@ typedef enum {
 /// and bumps DBARTS_C_API_MINOR after 1.0-0.
 typedef struct dbarts_chain_view_t dbarts_chain_view;
 #define DBARTS_CHAIN_VIEW_OPS(X) \
-  X(int, setOffset, (dbarts_chain_view* view, const double* offset)) \
-  X(int, setSigma, (dbarts_chain_view* view, double sigma)) \
-  X(int, drawSharedLevelShift, (dbarts_chain_view* view, double precision, \
-                                double location, double* shift))
+  X(dbarts_status, setOffset, (dbarts_chain_view* view, const double* offset)) \
+  X(dbarts_status, setSigma, (dbarts_chain_view* view, double sigma)) \
+  X(dbarts_status, drawSharedLevelShift, \
+    (dbarts_chain_view* view, double precision, double location, \
+     double* shift))
 #define DBARTS_CHAIN_VIEW_MEMBER(ret, name, params) ret (*name) params;
 struct dbarts_chain_view_t {
   size_t structSize; ///< the library sets it
@@ -813,22 +782,17 @@ struct dbarts_chain_view_t {
 /// numBurnIn times the thinning rate. Calls for different chains may run
 /// concurrently, as a draw callback's do; calls within one chain are ordered.
 ///
-/// RETURN, by a draw callback's sign rule: 0 continues, a positive value is a
-/// deliberate stop and a negative value the hook's failure. Either nonzero
-/// value stops the run as a draw callback's does: every chain stops at its
-/// next sweep boundary, the caller discards the results, the run's saved trees
-/// are dropped and dbarts_sampler_run returns normally, so a hook that wants
-/// to say why records it in its own context.
+/// RETURN, by a draw callback's rule: 0 continues, a positive value stops the
+/// run on purpose, dbarts_sampler_run returning DBARTS_STOPPED, and a negative
+/// value reports the hook's own failure, the run returning
+/// DBARTS_CALLBACK_FAILED. A C++ exception that escapes the hook is caught and
+/// reported as a draw callback's is.
 ///
 /// NO R CALL OF ANY KIND, on any path, an inline run's included: no allocation,
 /// printing, error, random number or interrupt check, so one rule holds at
-/// every thread count. An R error out of the hook leaves an inline run in
-/// flight for good, every later entry called on the sampler refused. The hook
-/// touches only its own chain, through the view; every dbarts_sampler_* entry
-/// on this sampler is refused there (DURING A RUN, above). No C++ exception may
-/// escape it: a consumer catches its own, keeps it, returns a negative value
-/// and re-raises after the run, on a draw callback's rule, whose safety net
-/// catches one here too.
+/// every thread count. The hook touches only its own chain, through the view;
+/// every dbarts_sampler_* entry on this sampler refuses there (DURING A RUN,
+/// above).
 #define DBARTS_SWEEP_HOOK_TYPE(X) \
   X(int, dbarts_sweep_hook, \
     (void* context, dbarts_chain_view* chain, size_t sweepIndex, \
@@ -851,47 +815,50 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
   X(int, dbarts_apiMajorVersion, (void), ()) \
   X(int, dbarts_apiMinorVersion, (void), ()) \
   X(uint64_t, dbarts_apiHash, (void), ()) \
-  X(void, dbarts_sampler_destroy, (dbarts_sampler* sampler), (sampler)) \
-  X(void, dbarts_sampler_run, \
+  X(const char*, dbarts_lastErrorMessage, (void), ()) \
+  X(const char*, dbarts_statusString, (int status), (status)) \
+  X(dbarts_status, dbarts_sampler_destroy, (dbarts_sampler* sampler), \
+    (sampler)) \
+  X(dbarts_status, dbarts_sampler_run, \
     (dbarts_sampler* sampler, size_t numBurnIn, size_t numSamples, \
      dbarts_results* results), \
     (sampler, numBurnIn, numSamples, results)) \
-  X(void, dbarts_sampler_sampleTreesFromPrior, (dbarts_sampler* sampler), \
-    (sampler)) \
-  X(void, dbarts_sampler_setDrawCallback, \
+  X(dbarts_status, dbarts_sampler_sampleTreesFromPrior, \
+    (dbarts_sampler* sampler), (sampler)) \
+  X(dbarts_status, dbarts_sampler_setDrawCallback, \
     (dbarts_sampler* sampler, dbarts_draw_callback fn, void* context, \
      unsigned int channels), \
     (sampler, fn, context, channels)) \
-  X(int, dbarts_sampler_setSweepHook, \
+  X(dbarts_status, dbarts_sampler_setSweepHook, \
     (dbarts_sampler* sampler, dbarts_sweep_hook fn, void* context), \
     (sampler, fn, context)) \
-  X(int, dbarts_sampler_setResponse, \
+  X(dbarts_status, dbarts_sampler_setResponse, \
     (dbarts_sampler* sampler, const double* y, int updateScale), \
     (sampler, y, updateScale)) \
-  X(int, dbarts_sampler_setOffset, \
+  X(dbarts_status, dbarts_sampler_setOffset, \
     (dbarts_sampler* sampler, const double* offset, int updateScale), \
     (sampler, offset, updateScale)) \
-  X(int, dbarts_sampler_setSigma, \
+  X(dbarts_status, dbarts_sampler_setSigma, \
     (dbarts_sampler* sampler, double sigma), (sampler, sigma)) \
-  X(int, dbarts_sampler_getLatents, \
+  X(dbarts_status, dbarts_sampler_getLatents, \
     (const dbarts_sampler* sampler, double* out), (sampler, out)) \
-  X(int, dbarts_sampler_predict, \
+  X(dbarts_status, dbarts_sampler_predict, \
     (dbarts_sampler* sampler, const dbarts_predictor_source* xTest, \
      const double* offsetTest, size_t numThreads, double* out), \
     (sampler, xTest, offsetTest, numThreads, out)) \
-  X(void, dbarts_sampler_setTreeStorage, \
+  X(dbarts_status, dbarts_sampler_setTreeStorage, \
     (dbarts_sampler* sampler, int keepTrees, size_t numSamplesToStore), \
     (sampler, keepTrees, numSamplesToStore)) \
-  X(void, dbarts_sampler_printTrees, \
+  X(dbarts_status, dbarts_sampler_printTrees, \
     (dbarts_sampler* sampler, size_t forest, const size_t* chainIndices, \
      size_t numChainIndices, const size_t* sampleIndices, \
      size_t numSampleIndices, const size_t* treeIndices, \
      size_t numTreeIndices, int useLiveTrees), \
     (sampler, forest, chainIndices, numChainIndices, sampleIndices, \
      numSampleIndices, treeIndices, numTreeIndices, useLiveTrees)) \
-  X(void, dbarts_sampler_setNumThreads, \
+  X(dbarts_status, dbarts_sampler_setNumThreads, \
     (dbarts_sampler* sampler, size_t numThreads), (sampler, numThreads)) \
-  X(void, dbarts_sampler_setVerbose, \
+  X(dbarts_status, dbarts_sampler_setVerbose, \
     (dbarts_sampler* sampler, int verbose, size_t printEvery), \
     (sampler, verbose, printEvery)) \
   X(size_t, dbarts_sampler_numObservations, (const dbarts_sampler* sampler), \
@@ -915,11 +882,20 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
   X(size_t, dbarts_sampler_numVariableCountForests, \
     (const dbarts_sampler* sampler), (sampler))
 
+/// The entries only the R package has, resolved by the stubs alone and absent
+/// from the prototypes below. Raises a negative status as R's error, or for
+/// DBARTS_INTERRUPTED as R's interrupt, and does not return; call it through
+/// DBARTS_R_CHECK, straight after the call that failed.
+#define DBARTS_C_API_R_LIST(X) \
+  X(void, dbarts_R_raiseStatus, (dbarts_status status), (status))
+
 /// One stringized "returnType name(parameterList);" per list entry, adjacent
 /// string literals that concatenate into the full declaration text the
 /// compile-time token hashes.
 #define DBARTS_API_STRINGIZE(ret, name, params, args) #ret " " #name #params ";"
-#define DBARTS_C_API_DECLS DBARTS_C_API_LIST(DBARTS_API_STRINGIZE)
+#define DBARTS_C_API_DECLS \
+  DBARTS_C_API_LIST(DBARTS_API_STRINGIZE) \
+  DBARTS_C_API_R_LIST(DBARTS_API_STRINGIZE)
 
 #ifdef DBARTS_USE_STUBS
 
@@ -1011,6 +987,7 @@ static inline void dbarts_stub_checkApi(void) {
                                     return dbarts_stub_fn args;) \
   }
 DBARTS_C_API_LIST(DBARTS_API_STUB)
+DBARTS_C_API_R_LIST(DBARTS_API_STUB)
 
 #undef DBARTS_API_STUB
 #undef DBARTS_IIF_1
@@ -1023,6 +1000,20 @@ DBARTS_C_API_LIST(DBARTS_API_STUB)
 #undef DBARTS_CHECK_N
 #undef DBARTS_CAT_
 #undef DBARTS_CAT
+
+/// Makes \p call, any entry that returns a dbarts_status, and raises a failure
+/// as an R error: the message of the call, or the status's words where it left
+/// none. An interrupted run raises R's interrupt (or, where a time limit
+/// stopped it, that error), and a run that was not finite an error of class
+/// dbartsNonFiniteSweepError. A positive status passes. The raise jumps through
+/// the caller's frames, so use it where Rf_error itself would be safe, on the
+/// main R thread.
+///   DBARTS_R_CHECK(dbarts_sampler_setOffset(sampler, offset, 0));
+#define DBARTS_R_CHECK(call) \
+  do { \
+    dbarts_status dbarts_status_ = (call); \
+    if (dbarts_status_ < 0) dbarts_R_raiseStatus(dbarts_status_); \
+  } while (0)
 
 #else // !DBARTS_USE_STUBS: the readable, Doxygen-documented prototypes.
 
@@ -1044,14 +1035,27 @@ int dbarts_apiMinorVersion(void);
 /// defines DBARTS_REQUIRE_EXACT_ABI before including this header.
 uint64_t dbarts_apiHash(void);
 
+/// The message of the last call on this thread that returned a negative status,
+/// good until the next one that does; a success leaves it. Empty, never NULL,
+/// where that call had nothing to say beyond its status (memory ran out, say)
+/// or where none has failed: show dbarts_statusString's words then. A message
+/// for DBARTS_INVALID_ARGUMENT or DBARTS_UNSUPPORTED names the entry it is
+/// about. One that tells how a run ended names none, so it can be shown to a
+/// user as it is. Run-end messages count chains and sweeps from 1; indices
+/// count from 0.
+const char* dbarts_lastErrorMessage(void);
+/// The fixed words of \p status, a static string: "unknown status" for a value
+/// this library does not know.
+const char* dbarts_statusString(int status);
+
 /// Releases the engine behind the handle EARLY, before the R object that owns
 /// it is collected: for a caller that wants a bounded lifetime rather than the
 /// collector's. The R object is left in its dead-pointer state, from which its
 /// own methods re-create the engine from a stored state or refuse for want of
 /// one, so this is a release and not a corruption - but the handle names no
 /// sampler afterwards, and passing it to anything else here is the crash a
-/// null one is. A second destroy is the one call that is safe: it is a no-op.
-void dbarts_sampler_destroy(dbarts_sampler* sampler);
+/// null one is. A second destroy does nothing, as destroying NULL does.
+dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler);
 
 /// Runs numBurnIn discarded then numSamples recorded iterations per chain,
 /// recording into results. Set results->structSize before calling; fields whose
@@ -1060,88 +1064,72 @@ void dbarts_sampler_destroy(dbarts_sampler* sampler);
 ///
 /// A null results is legal at any numSamples and records NOTHING: the sweeps
 /// still run and the chains advance, which is how a caller advances a sampler
-/// it is not reading this round. It is not an error, so a null passed by mistake
-/// under a positive numSamples returns cleanly with the caller's buffers
-/// untouched.
+/// it is not reading this round. So a null passed by mistake under a positive
+/// numSamples succeeds with the caller's buffers untouched.
 ///
 /// A callback registered with dbarts_sampler_setDrawCallback fires once per
 /// recorded draw of each chain, whether or not results is null - which is how
 /// a caller reduces draws as they are produced instead of materializing them.
-/// One that returns nonzero stops the run early and this entry STILL RETURNS
-/// NORMALLY, so a caller that registered one discards these buffers on the
-/// status its own context carries; the saved trees the run wrote are dropped.
-/// One that RAISES an R
-/// error instead stops the run and does not return here at all; the conditions
-/// under which that is allowed, and what the sampler looks like afterwards,
-/// are dbarts_draw_callback's.
 ///
-/// The run polls for R's user interrupt, as the R run does, at sweep
-/// boundaries, inside a monotone leaf-order count and inside a sweep's
-/// Polya-Gamma latent draws. An interrupt stops the run and, once every worker
-/// has joined, RAISES R's interrupt condition (class c("interrupt",
-/// "condition"), not an error: try() and error handlers let it through), by a
-/// jump that does not return here; calling handlers and on.exit run. The
-/// sampler is left in the state a callback's nonzero return leaves: the
-/// results of this call are discarded, the saved trees it wrote dropped, and
-/// the handle stays valid. The draws that open the sweep are the augmentation
-/// variables of a
-/// probit, ordinal, logistic, nbinom, Student-t or aft sampler: a stop inside
-/// them leaves no tree of that sweep drawn and each latent this sweep's draw
-/// or the previous one (a sampled negative-binomial shape's whole refresh put
-/// back), which is a valid state to run on from. A stop elsewhere - a
+/// ENDINGS. A run that does not return DBARTS_OK has stopped every chain before
+/// it returns. The results of the call are to be discarded, the saved trees it
+/// wrote are dropped (the store serves the earlier runs' draws it did not
+/// overwrite), and, except after DBARTS_FAILED, the sampler is valid to run on
+/// from where its chains stand.
+///
+/// DBARTS_STOPPED and DBARTS_CALLBACK_FAILED: a draw callback or a sweep hook
+/// ended it, by the rule dbarts_draw_callback states.
+///
+/// DBARTS_INTERRUPTED: under R the run checks for the user's interrupt, and for
+/// a time limit, at sweep boundaries, inside a monotone leaf-order count and
+/// inside a sweep's Polya-Gamma latent draws, and the interrupt is this
+/// status's to report: DBARTS_R_CHECK raises it again. The draws that open the
+/// sweep are the augmentation variables of a probit, ordinal, logistic, nbinom,
+/// Student-t or aft sampler: a stop inside them leaves no tree of that sweep
+/// drawn and each latent this sweep's draw or the previous one (a sampled
+/// negative-binomial shape's whole refresh put back). A stop elsewhere - a
 /// multinomial sampler's omega or a coupled forest's glue, both drawn inside
-/// the tree loop - can leave the sweep partly done. A caller makes its changes
-/// between runs, or inside a run through a sweep hook's chain view, which
-/// reaches that chain alone (dbarts_sampler_setSweepHook). An entry without a
-/// status called on the sampler from inside the run raises an R error here,
-/// naming it, once every chain has joined, with the run's results and saved
-/// trees as they would have been; an interrupt is raised in its place.
+/// the tree loop - can leave the sweep partly done. Either is a valid state to
+/// run on from.
 ///
-/// A run whose monotone leaf-order counts were slow raises R's
-/// dbartsSlowCountWarning at most once per sampler, after the run returns
-/// and with nothing of the library's live - a run a callback stopped
-/// included, since the counts it made were slow all the same. "Once" is per engine handle: an
-/// R-side re-creation from a stored state builds a new one, which may warn
-/// once more. A handler that exits on the warning - options(warn = 2),
+/// DBARTS_NOT_FINITE: a sweep left a chain's fitted values, sigma, fitted
+/// variances or the statistic k is drawn from not finite, or drew a linear leaf
+/// at a k too small for its values to be computed accurately. The message names
+/// the chain, the sweep and what was found. Each chain holds what its last
+/// sweep drew, with k and the DART weights as that sweep found them.
+///
+/// DBARTS_OUT_OF_MEMORY: an allocation inside a sweep failed. Each chain's fits
+/// are re-summed from its trees, so the sampler runs on from there.
+///
+/// DBARTS_FAILED: the sampler is valid to read and to destroy.
+///
+/// WARNINGS. A run that ends in success, DBARTS_STOPPED included, may warn once
+/// it is over, with nothing of the library's live. Under R each is an R warning
+/// of its own class, and a handler that exits on it - options(warn = 2),
 /// tryCatch(warning = ), a calling handler that stops or invokes a restart -
-/// turns it into a jump out of this entry; the run's results are complete
-/// and the sampler consistent when it happens.
+/// turns it into a jump out of this entry; the run's results are complete and
+/// the sampler consistent when it happens. "Once per sampler" below is per
+/// handle: an R object that re-creates its sampler from a stored state may warn
+/// once more.
 ///
-/// A run in which a chain's k grew without bound - under a k prior of
-/// infinite scale, a sweep whose leaves were all exactly 0, which leaves k no
-/// finite draw - raises R's dbartsKDivergenceWarning, after the run returns
-/// and with nothing of the library's live, naming the chains of the run that
-/// first reached it. It is raised once per sampler, and again after a run
-/// under a changed k prior; a handler that exits on it leaves the results and
-/// the sampler as the slow-count warning's does.
+/// dbartsSlowCountWarning: monotone leaf-order counts of the run were slow. At
+/// most once per sampler.
 ///
-/// A logistic or negative binomial sampler one of whose Polya-Gamma latent
-/// draws rounding left undecided keeps that latent's previous value, a close
-/// call, and raises R's dbartsCloseCallWarning, with the sampler's close
-/// calls so far, at most once per sampler, after the run returns and with
-/// nothing of the library's live; a handler that exits on it leaves the
-/// results and the sampler as the slow-count warning's does.
+/// dbartsKDivergenceWarning: a chain's k grew without bound - under a k prior
+/// of infinite scale, a sweep whose leaves were all exactly 0, which leaves k
+/// no finite draw. It names the chains of the run that first reached it. Once
+/// per sampler, and again after a run under a changed k prior.
 ///
-/// A sweep that leaves a chain's fitted values, sigma, fitted variances or the
-/// statistic k is drawn from not finite, or draws a linear leaf at a k too
-/// small for its values to be computed accurately, stops the run and, once
-/// every chain has joined, raises an R error of class
-/// dbartsNonFiniteSweepError, without a call, naming the chain and the sweep.
-/// The results of this call are discarded and the saved trees it wrote
-/// dropped, as a stop drops them. Each chain holds what its last sweep drew,
-/// with k and the DART weights as that sweep found them, and the handle stays
-/// valid; a later run starts from there.
-///
-/// No error raised under this call strands anything the library owns: the
-/// callback's jump is caught at the callback, an engine failure travels out as
-/// a C++ exception and becomes an R error only at this boundary, once its
-/// unwind has run, and this entry's own refusals are raised where it holds
-/// nothing. An allocation that fails inside a sweep raises an error and leaves
-/// each chain's fits re-summed from its trees, so the sampler runs on from
-/// there, with the saved trees the run wrote dropped as a stop drops them.
-void dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
-                        size_t numSamples, dbarts_results* results);
-void dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler);
+/// dbartsCloseCallWarning: rounding left a Polya-Gamma latent draw of a
+/// logistic or negative binomial sampler undecided, a close call, and that
+/// latent kept its previous value. It gives the sampler's close calls so far.
+/// At most once per sampler.
+dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
+                                 size_t numSamples, dbarts_results* results);
+/// Draws the splits of every tree of every chain from the tree prior.
+/// DBARTS_FAILED where every draw of a tree left an empty leaf: the trees
+/// already drawn stand and drawing again is valid.
+dbarts_status dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler);
 
 /// Registers a per-draw observer, or clears one with a null fn. fn and context
 /// are COPIED into the sampler on the copy-on-set rule above and stay in force
@@ -1157,9 +1145,10 @@ void dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler);
 /// flags or DBARTS_DRAW_ALL. A run computes the channels it stores and the
 /// ones named here; a channel neither stored nor named is NULL in the draw and
 /// costs the run nothing. channels is copied with fn and cleared with it.
-void dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
-                                    dbarts_draw_callback fn, void* context,
-                                    unsigned int channels);
+dbarts_status dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
+                                             dbarts_draw_callback fn,
+                                             void* context,
+                                             unsigned int channels);
 
 /// Registers a per-sweep hook, or clears one with a null fn, on
 /// dbarts_sampler_setDrawCallback's rule: fn and context are COPIED into the
@@ -1175,93 +1164,81 @@ void dbarts_sampler_setDrawCallback(dbarts_sampler* sampler,
 /// neither is the hook. Clearing puts every chain back on the sampler-wide
 /// offset. While a chain holds its own, a call that re-derives the response
 /// transform from the offsets in force - dbarts_sampler_setResponse with
-/// updateScale, or the R object's setResponse, setWeights or setActiveRows
-/// with updateScale = TRUE - is refused with an error, since no one transform
-/// fits chains on different offsets; dbarts_sampler_setOffset, which hands
-/// every chain one offset, is not.
+/// updateScale, or the R object's setResponse, setWeights or setActiveRows with
+/// updateScale = TRUE - is refused, since no one transform fits chains on
+/// different offsets; dbarts_sampler_setOffset, which hands every chain one
+/// offset, is not.
 ///
-/// A CAPABILITY STATUS: 1, or 0, registering and clearing nothing, on a
-/// sampler where a chain's offset can never be written, the coupling whose
-/// dbarts_sampler_setOffset answers 0 whatever its arguments.
-int dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
-                                dbarts_sweep_hook fn, void* context);
+/// DBARTS_UNSUPPORTED, registering and clearing nothing, on a sampler where a
+/// chain's offset can never be written, the one whose dbarts_sampler_setOffset
+/// answers the same whatever its arguments.
+dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
+                                          dbarts_sweep_hook fn, void* context);
 
 /// y has numObservations values, which must be finite and lie in the family's
-/// support: 0/1 for probit and logistic, an integer category index in
-/// [0, K - 1] for ordinal (counted from 0 here, as every category code in this
-/// header is; R's $setResponse counts them from 1), a non-negative integer
-/// count no larger than 1e6 for nbinom
-/// (the shape grid's count histogram is sized from the largest count, so
-/// a larger one allocates without bound). A non-finite or out-of-support value
-/// is an error, as it is at creation; gaussian and aft (log survival times)
-/// constrain nothing beyond finiteness. updateScale re-derives the internal
-/// response transform from the new response, as dbarts_sampler_setOffset's
-/// argument does (gaussian and nbinom); pass false once burned in so fits stay
-/// comparable. true is refused on any multi-forest sampler, at any forest
-/// count, whose per-forest leaf
+/// support: 0/1 for probit and logistic, an integer category index in [0, K -
+/// 1] for ordinal (counted from 0 here, as every category code in this header
+/// is; R's $setResponse counts them from 1), a non-negative integer count no
+/// larger than 1e6 for nbinom (the shape grid's count histogram is sized from
+/// the largest count, so a larger one allocates without bound). A non-finite or
+/// out-of-support value is an invalid argument, as it is at creation; gaussian
+/// and aft (log survival times) constrain nothing beyond finiteness.
+/// updateScale re-derives the internal response transform from the new
+/// response, as dbarts_sampler_setOffset's argument does (gaussian and nbinom);
+/// pass false once burned in so fits stay comparable. true is refused on any
+/// multi-forest sampler, at any forest count, whose per-forest leaf
 /// calibrations are stated against the transform it was built with; on a
 /// heteroscedastic sampler it restates the variance forest on the new transform
 /// as well. true is also refused, whatever y holds, on a sampler with gp leaves
 /// that holds saved draws and a response scale (gaussian, Student-t, aft and
 /// nbinom), which replay only under the transform they were drawn with; a
 /// probit, logistic or ordinal sampler has no scale to re-derive and takes it.
-/// The swap itself is refused outright on a coupling that caches
-/// per-forest state across sweeps rather than re-deriving it. COPIED, on the
-/// copy-on-set rule above: the caller's y is free on return.
+/// The swap itself is refused outright on a coupling that caches per-forest
+/// state across sweeps rather than re-deriving it. COPIED, on the copy-on-set
+/// rule above: the caller's y is free on return.
 ///
 /// updateScale reads the rows in the likelihood, those of positive weight
 /// that no mask switches off, each counted once.
 ///
-/// Returns a dbarts_swap_status. 0 is the CAPABILITY STATUS, touching nothing
-/// where the coupling admits no response conduit at all; 1 is a swap. 2 is a
-/// swap that asked for updateScale on a sampler with a row out of the
-/// likelihood whose rows in hold fewer than two distinct values of the
-/// response less the offset (of the count, for nbinom): there is too little
-/// to derive a transform from, so the transform and the count center in
-/// force were kept and the swap made as with updateScale false. Nothing is
-/// raised for it. A constant response with every row in answers 1, and takes
-/// the window of width 1 about its value. The updateScale refusals above are
-/// the other channel and raise.
-int dbarts_sampler_setResponse(dbarts_sampler* sampler, const double* y,
-                               int updateScale);
+/// DBARTS_UNSUPPORTED where the sampler admits no response swap at all.
+/// DBARTS_SCALE_KEPT is a swap that asked for updateScale on a sampler with a
+/// row out of the likelihood whose rows in hold fewer than two distinct values
+/// of the response less the offset (of the count, for nbinom): there is too
+/// little to derive a transform from, so the transform and the count center in
+/// force were kept and the swap made as with updateScale false. A constant
+/// response with every row in is DBARTS_OK, and takes the window of width 1
+/// about its value.
+dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
+                                         const double* y, int updateScale);
 /// offset has numObservations finite values or is null to remove; a non-finite
-/// value is an error, as it is at setResponse. updateScale re-derives the
-/// internal response transform from the offset-adjusted response (gaussian and
-/// nbinom); pass false once burned in so fits stay comparable. A
+/// value is an invalid argument, as it is at setResponse. updateScale
+/// re-derives the internal response transform from the offset-adjusted response
+/// (gaussian and nbinom); pass false once burned in so fits stay comparable. A
 /// multi-forest sampler, at any forest count, refuses true (see setResponse),
 /// as does a sampler with gp leaves that holds saved draws and a response
 /// scale, whatever the offset. COPIED, on the copy-on-set rule above: the
 /// caller's offset is free on return.
 ///
-/// Returns a dbarts_swap_status on dbarts_sampler_setResponse's rule: 0, the
-/// CAPABILITY STATUS, where the coupling carries no offset at all; 1 on a
-/// swap; 2 on a swap whose updateScale found too little to read among the
-/// rows in the likelihood and kept the transform and count center in force.
-int dbarts_sampler_setOffset(dbarts_sampler* sampler, const double* offset,
-                             int updateScale);
+/// DBARTS_UNSUPPORTED where the sampler carries no offset at all, and
+/// DBARTS_SCALE_KEPT on dbarts_sampler_setResponse's rule.
+dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
+                                       const double* offset, int updateScale);
 /// Holds the residual standard deviation at sigma (original response scale)
 /// until the next call or gaussian draw; the Gibbs conditioning hook. Only a
 /// sampler that HAS a residual sd to set takes it: gaussian (Student-t
 /// included) and aft. The fixed-unit-scale families (probit, logistic, ordinal,
-/// nbinom) pin it at 1 by their own definition and a heteroscedastic sampler's
-/// variance forest owns it row by row, so both refuse rather than accept a
-/// value nothing would read - read dbarts_sampler_family before calling on a
-/// sampler whose family the caller did not choose. A heteroscedastic sampler
-/// answers DBARTS_FAMILY_GAUSSIAN and is still refused here, so the accessor
-/// does not by itself predict this refusal - but the return value does,
-/// without unwinding.
-///
-/// A CAPABILITY STATUS: 1 on a write, 0 touching nothing on either pinned
-/// case. A sigma that is not finite and positive is the other channel and
-/// raises.
+/// nbinom) pin it at 1 by their own definition, and a heteroscedastic sampler's
+/// variance forest owns it row by row, so both answer DBARTS_UNSUPPORTED rather
+/// than accept a value nothing would read. A sigma that is not finite and
+/// positive is DBARTS_INVALID_ARGUMENT.
 ///
 /// Where the model holds sigma fixed, the value set here is the model's, as one
 /// $setSigma sets is: the R object's model field shows it, and a copy and a
 /// save made after $storeState() or after a read of that field keep it. A
 /// sweep hook's setSigma is its chain's alone and reaches none of them.
-int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
+dbarts_status dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
 /// Copies the augmentation variable (numObservations x numChains) into out.
-/// Returns 1, or 0 without touching out when the family augments nothing - a
+/// DBARTS_UNSUPPORTED, out untouched, when the family augments nothing - a
 /// plain gaussian response, and a multinomial one.
 ///
 /// After a run these are the values the last sweep's trees were drawn from:
@@ -1284,7 +1261,8 @@ int dbarts_sampler_setSigma(dbarts_sampler* sampler, double sigma);
 /// is Student-t DOES report latents, and they are precisions.
 ///
 /// out is written, never read; nothing is retained.
-int dbarts_sampler_getLatents(const dbarts_sampler* sampler, double* out);
+dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
+                                        double* out);
 
 /// Fits for new data on the original response scale (binary families give
 /// the latent scale, nbinom the log mean), from a borrowed source declaring
@@ -1300,14 +1278,13 @@ int dbarts_sampler_getLatents(const dbarts_sampler* sampler, double* out);
 /// non-null and F is 1, has xTest->numRows values added to every sample's
 /// fits. When F > 1 it is xTest->numRows x F, column-major, entering before
 /// the softmax as R's offset matrix does; every entry must be finite, and a
-/// null one raises when the sampler carries a train or test category offset
+/// null one is refused when the sampler carries a train or test category offset
 /// set from R, whose rows are not the predicted rows (an all-zero matrix
 /// asks for the offset-free surface). A CSC-backed source routes its rows resident, without
-/// a dense materialization. Refused on any sampler whose blend is undefined -
-/// the predicate is the blend, not the forest count - which is a fixed
-/// property of how the sampler was built, so test it once at setup; a caller
-/// driving such a model reads its forests through the R methods on the object
-/// the handle came from.
+/// a dense materialization. DBARTS_UNSUPPORTED, out untouched, on a sampler
+/// whose forests have no combined fit off the training rows (BCF, whose
+/// treatment the new rows do not state); a caller driving such a model reads its
+/// forests through the R methods on the object the handle came from.
 /// numThreads is a PER-CALL override that does not persist: 0 means the
 /// sampler's own count (dbarts_sampler_setNumThreads), and a resolved count
 /// below 1 - including a sampler whose own count was set to 0 - is treated as
@@ -1315,62 +1292,63 @@ int dbarts_sampler_getLatents(const dbarts_sampler* sampler, double* out);
 /// by (chain, draw), each partition owning its output range whole, and nothing
 /// is reduced across threads.
 ///
-/// A CAPABILITY STATUS: 1 with out written, or 0 leaving out untouched where
-/// the sampler's blend is undefined. An empty tree store and every source
-/// refusal are the other channel and raise.
-int dbarts_sampler_predict(dbarts_sampler* sampler,
-                           const dbarts_predictor_source* xTest,
-                           const double* offsetTest, size_t numThreads,
-                           double* out);
+/// After any other failure the sampler is unchanged and out holds nothing to
+/// read.
+dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
+                                     const dbarts_predictor_source* xTest,
+                                     const double* offsetTest,
+                                     size_t numThreads, double* out);
 
-/// Turns saved-tree storage on or off; numSamplesToStore sizes the buffer
-/// when on. Turn on for recorded iterations to predict from them later.
-/// Changing either discards what the store held: its recorded-draw count
-/// returns to 0. A capacity too large to allocate raises, leaving the store
+/// Turns saved-tree storage on or off; numSamplesToStore sizes the buffer when
+/// on. Turn on for recorded iterations to predict from them later. Changing
+/// either discards what the store held: its recorded-draw count returns to 0. A
+/// capacity too large to allocate is DBARTS_OUT_OF_MEMORY, leaving the store
 /// and its draws as they were. The R object's control does not record this
 /// setting, but a state the R object stores carries the store, and a
 /// re-creation from that state takes its capacity.
-void dbarts_sampler_setTreeStorage(dbarts_sampler* sampler, int keepTrees,
-                                   size_t numSamplesToStore);
+dbarts_status dbarts_sampler_setTreeStorage(dbarts_sampler* sampler,
+                                            int keepTrees,
+                                            size_t numSamplesToStore);
 /// Prints forest number forest's trees to R's console: pre-order, one line a
 /// node, a split's variable counted from 1 as getTrees' var is (a leaf prints
 /// no variable), a live tree's cut number counted from 1 as its place in the
 /// variable's cut points, and leaf values on the engine's internal response
 /// scale. The indices this function takes are 0-based. Saved trees are read
-/// unless useLiveTrees, which ignores sampleIndices; sampleIndices otherwise address
-/// RECORDED DRAWS on dbarts_sampler_predict's oldest-first axis, in
-/// [0, dbarts_sampler_numSavedSamples), not store slots. Carries no status: an
-/// out-of-range forest, chain, sample or tree number is recoverable and
-/// raises.
-void dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
-                               const size_t* chainIndices,
-                               size_t numChainIndices,
-                               const size_t* sampleIndices,
-                               size_t numSampleIndices,
-                               const size_t* treeIndices,
-                               size_t numTreeIndices, int useLiveTrees);
+/// unless useLiveTrees, which ignores sampleIndices; sampleIndices otherwise
+/// address RECORDED DRAWS on dbarts_sampler_predict's oldest-first axis, in [0,
+/// dbarts_sampler_numSavedSamples), not store slots. A forest, chain, sample or
+/// tree number out of range is DBARTS_INVALID_ARGUMENT, with nothing printed.
+dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
+                                        const size_t* chainIndices,
+                                        size_t numChainIndices,
+                                        const size_t* sampleIndices,
+                                        size_t numSampleIndices,
+                                        const size_t* treeIndices,
+                                        size_t numTreeIndices,
+                                        int useLiveTrees);
 
-void dbarts_sampler_setNumThreads(dbarts_sampler* sampler, size_t numThreads);
+/// The most threads a run uses, at least one whatever is asked for, and never
+/// more than one a chain.
+dbarts_status dbarts_sampler_setNumThreads(dbarts_sampler* sampler,
+                                           size_t numThreads);
 /// printEvery counts kept iterations between progress lines and must be at
-/// least 1, verbose or not; 0 is an error rather than "never print".
-void dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
-                               size_t printEvery);
+/// least 1, verbose or not.
+dbarts_status dbarts_sampler_setVerbose(dbarts_sampler* sampler, int verbose,
+                                        size_t printEvery);
 
 size_t dbarts_sampler_numObservations(const dbarts_sampler* sampler);
 size_t dbarts_sampler_numPredictors(const dbarts_sampler* sampler);
 size_t dbarts_sampler_numTestObservations(const dbarts_sampler* sampler);
 size_t dbarts_sampler_numChains(const dbarts_sampler* sampler);
-/// Forest number forest's tree count; an index past the sampler's last forest
-/// is an error, since a size_t probe carries no refusal a caller could tell
-/// from a legitimate answer.
+/// Forest number forest's tree count, 0 for an index past the sampler's last
+/// forest.
 size_t dbarts_sampler_numTrees(const dbarts_sampler* sampler, size_t forest);
-/// The recorded draws the saved-tree store holds - 0 without tree storage,
-/// and 0 until a run records into it. The sample count predict produces and
-/// the bound on printTrees' sample indices. It stops at the
-/// buffer size: the store is circular, so a longer run keeps the most recent
-/// draws. A run that stops early - a callback's stop or raise, an interrupt,
-/// an error - drops the draws it wrote, and this counts the earlier runs'
-/// draws it did not overwrite.
+/// The recorded draws the saved-tree store holds - 0 without tree storage, and
+/// 0 until a run records into it. The sample count predict produces and the
+/// bound on printTrees' sample indices. It stops at the buffer size: the store
+/// is circular, so a longer run keeps the most recent draws. A run that stops
+/// early drops the draws it wrote, and this counts the earlier runs' draws it
+/// did not overwrite.
 size_t dbarts_sampler_numSavedSamples(const dbarts_sampler* sampler);
 /// 1 when a run writes results.k: the reported forest, or a group of forests
 /// sharing a prior total, draws k under the model as it now stands. An R-side

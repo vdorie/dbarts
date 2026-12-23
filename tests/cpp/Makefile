@@ -90,9 +90,9 @@ DEPS := $(SOURCES:.cpp=.d) absent.d
 # The half of the bridge with no R in it, built here with the suites' own
 # options so its suite can link it; bridge-core-standalone below compiles the
 # same sources where no R header can be found.
-BRIDGE_CORE := bridge_core refusal sampler_build
-OBJECTS += $(BRIDGE_CORE:=.o)
-DEPS += $(BRIDGE_CORE:=.d)
+BRIDGE_CORE := bridge_core refusal captured_error sampler_build C_interface
+OBJECTS += $(BRIDGE_CORE:=.o) host_standalone.o
+DEPS += $(BRIDGE_CORE:=.d) host_standalone.d
 
 # The shipped header's prototype view must compile as plain C with NO R include
 # path (a consumer that includes it before any R header, and the plain-C
@@ -146,13 +146,13 @@ header-compiles:
 test_bartcore: launcher.sh build-flags $(NMATH_LIB)
 	cp launcher.sh $@.new && mv -f $@.new $@
 
-# The shared half of the bridge names nothing of R's: it compiles with no R
-# include path, as a build without R compiles it. Adding $(R_CPPFLAGS) here
-# would defeat the target.
+# The shared half of the bridge and the flat C API's entries name nothing of
+# R's: they compile with no R include path, as a build without R compiles them.
+# Adding $(R_CPPFLAGS) here would defeat the target.
 bridge-core-standalone:
 	$(CXX) -std=gnu++20 -Wall -Wextra -Werror=switch $(SA_CPPFLAGS) -I../../src \
-	  -I../../inst/include -fsyntax-only ../../src/bridge_core.cpp \
-	  ../../src/refusal.cpp ../../src/sampler_build.cpp
+	  -I../../inst/include -fsyntax-only \
+	  $(STANDALONE)/host_standalone.cpp $(BRIDGE_CORE:%=../../src/%.cpp)
 	@echo "bridge-core-standalone: no R header in $(BRIDGE_CORE)"
 
 # The copy of R's math rides along so the nmath suite can compare it with
@@ -168,11 +168,14 @@ suite-all: $(OBJECTS) $(LIBS) $(NMATH_LIB)
 	$(link)
 # engine.cpp is the dearest file to compile, so a suite whose file never says
 # Sampler does without it; were one to need it all the same, it would not link.
+# The bridge's half likewise goes to the suites that include its header.
+BRIDGE_OBJECTS := $(BRIDGE_CORE:=.o) host_standalone.o
 .SECONDEXPANSION:
 suite-%: main.o assert.o common.o absent.o test_%.o \
-         $$(if $$(shell grep -l Sampler test_$$*.cpp),engine.o) $(LIBS) $(NMATH_LIB)
+         $$(if $$(shell grep -l Sampler test_$$*.cpp),engine.o) \
+         $$(if $$(shell grep -l bridge_core.hpp test_$$*.cpp),$(BRIDGE_OBJECTS)) \
+         $(LIBS) $(NMATH_LIB)
 	$(link)
-suite-bridge_core: $(BRIDGE_CORE:=.o)
 
 # main() calls every suite, so a program of one needs the others defined: here
 # each is a failure, taken from common.hpp's declarations, and weak, so that the
@@ -203,6 +206,10 @@ endef
 %.o: %.cpp
 	$(compile)
 $(BRIDGE_CORE:=.o): %.o: ../../src/%.cpp
+	$(compile)
+# The suites run no R, so what the bridge asks of the program around it is the
+# standalone build's answer.
+host_standalone.o: ../../standalone/host_standalone.cpp
 	$(compile)
 # The one bridge source that creates samplers takes the instantiations of
 # engine.o, as the suites do, rather than compiling its own.
@@ -419,8 +426,8 @@ clean:
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o test_pgunit.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_rowtest.o
 	rm -f test_response_facts.o
-	rm -f test_response_facts.o
-	rm -f test_bridge_core.o bridge_core.o refusal.o sampler_build.o
+	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
+	rm -f sampler_build.o C_interface.o host_standalone.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_state.d test_capi.d test_ensemble.d test_monotone.d
@@ -429,8 +436,8 @@ clean:
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d test_pgunit.d
 	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_rowtest.d
 	rm -f test_response_facts.d
-	rm -f test_response_facts.d
-	rm -f test_bridge_core.d bridge_core.d refusal.d sampler_build.d
+	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d
+	rm -f sampler_build.d C_interface.d host_standalone.d
 	rm -rf test_bartcore.dSYM
 	rm -f build-standalone/nmath/bd0.o build-standalone/nmath/chebyshev.o
 	rm -f build-standalone/nmath/choose.o

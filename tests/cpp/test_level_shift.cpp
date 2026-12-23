@@ -17,7 +17,7 @@
 #include <numbers>
 #include <numeric>
 
-#include "R_interface_bartcore_common.hpp"
+#include "bridge_core.hpp"
 
 using bartcore_bridge::ShippedSweepHook;
 

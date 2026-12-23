@@ -8,16 +8,15 @@
 // Definitions live in bridge_core.cpp.
 
 #include <algorithm>  // copy
-#include <atomic>     // atomic
 #include <cmath>      // isfinite
 #include <cstddef>    // size_t
-#include <cstdint>    // int32_t
+#include <cstdint>    // int32_t, uint64_t
+#include <exception>  // exception_ptr
 #include <functional> // function
 #include <limits>     // numeric_limits
 #include <memory>     // unique_ptr
-#include <stdexcept>  // logic_error
 #include <string>
-#include <thread>     // thread::id
+#include <thread>     // this_thread, thread::id
 #include <utility>    // move
 #include <vector>
 
@@ -27,6 +26,7 @@
 
 #include "bartcore/bartcore.hpp"
 
+#include "host.hpp"
 #include "refusal.hpp"
 
 namespace bartcore_bridge {
@@ -66,24 +66,71 @@ inline void fillShippedDraw(dbarts_draw& draw, const bartcore::DrawInfo& info) {
   draw.residualDf = info.residualDf;
 }
 
+/// What one run puts between a chain and the callback registered on it. A C++
+/// exception out of the callback is caught at the call, on every thread, and
+/// kept for its chain, the call then answering -1, a failure. A jump of the
+/// surrounding language's (bartcore_host::PendingJump) is caught there too, on
+/// the run's own thread alone: a worker has no jump that can be caught, so
+/// there the callback must not make one.
+class CallbackGuard {
+public:
+  /// Readies the guard for a run of \p numChains chains entered on this thread,
+  /// before any worker starts. With \p protectJumps the run's caller promises
+  /// to resume a PendingJump that leaves it.
+  void prepareRun(std::size_t numChains, bool protectJumps) {
+    thrown_.assign(numChains, nullptr);
+    jumpThread_ = protectJumps ? std::this_thread::get_id() : std::thread::id();
+  }
+
+  /// The value \p callback() returns, called for \p chain on whichever thread
+  /// runs it. Allocates nothing where the callback throws nothing.
+  template <typename Callback>
+  int call(std::size_t chain, Callback&& callback) {
+    struct Frame {
+      Callback& callback;
+      std::exception_ptr& thrown;
+      int result;
+    } frame{callback, thrown_[chain], -1};
+    void (*const body)(void*) = [](void* data) {
+      Frame& held = *static_cast<Frame*>(data);
+      try {
+        held.result = held.callback();
+      } catch (...) {
+        held.thrown = std::current_exception();
+      }
+    };
+    // the id of no thread where the run protects none
+    if (std::this_thread::get_id() == jumpThread_)
+      bartcore_host::callProtected(body, &frame);
+    else
+      body(&frame);
+    return frame.result;
+  }
+
+  /// What the callback threw on \p chain, null where it threw nothing.
+  std::exception_ptr thrown(std::size_t chain) const { return thrown_[chain]; }
+
+  /// Lets go of every exception kept, whose type may be another library's.
+  void release() {
+    for (std::exception_ptr& held : thrown_) held = nullptr;
+  }
+
+private:
+  std::vector<std::exception_ptr> thrown_;
+  std::thread::id jumpThread_{};
+};
+
 /// A registered flat-C draw callback and the context handed back to it: what
 /// dbarts_sampler_setDrawCallback copies into the sampler, and what the R run
 /// entry builds for the length of one run around a compiled fit callback's
 /// wrapper. BOTH routes go through it, so a callback sees one layout however
-/// it was registered. The call through it is the surface's own (engineHook).
+/// it was registered.
 struct ShippedDrawHook {
   dbarts_draw_callback fn = nullptr;
   void* context = nullptr;
   /// The dbarts_draw_channel flags the callback reads.
   unsigned int channels = 0;
-
-  /// The thread a run entered on, for as long as that run lasts (see
-  /// DrawCallbackProtection). Only that thread may install an unwind context:
-  /// R's context stack is its own, and a worker pushing onto it would corrupt
-  /// R, so a worker's call goes through unprotected and must not raise - which
-  /// is what dbarts_draw_callback's contract states. The default id matches no
-  /// running thread, so an unarmed hook protects nothing.
-  std::thread::id protectedThread{};
+  CallbackGuard guard{};
 
   /// The setter's whole semantics: a null function CLEARS, dropping the
   /// context and channels with it so nothing cleared still holds a caller's
@@ -96,7 +143,34 @@ struct ShippedDrawHook {
     context = function == nullptr ? nullptr : callerContext;
     channels = function == nullptr ? 0 : readChannels;
   }
+
+  /// Readies the registration for one run, on the run's own thread before it
+  /// starts, and returns the engine-facing hook, empty while nothing is
+  /// registered. The hook borrows THIS object, so it must not outlive it.
+  /// \p protectJumps is CallbackGuard::prepareRun's.
+  bartcore::DrawHook prepareRun(std::size_t numChains, bool protectJumps);
 };
+
+/// The engine hook's body: one per-draw stack copy into the shipped layout,
+/// which is what keeps the engine header-agnostic. It takes no lock - it runs
+/// on whichever thread owns the chain - and hands the callback's return
+/// straight back to the engine, which reads its sign.
+inline int shippedDrawTrampoline(void* context,
+                                 const bartcore::DrawInfo* info) {
+  ShippedDrawHook& hook = *static_cast<ShippedDrawHook*>(context);
+  dbarts_draw draw;
+  fillShippedDraw(draw, *info);
+  return hook.guard.call(info->chainIndex, [&hook, &draw]() {
+    return hook.fn(hook.context, &draw);
+  });
+}
+
+inline bartcore::DrawHook ShippedDrawHook::prepareRun(std::size_t numChains,
+                                                      bool protectJumps) {
+  if (fn == nullptr) return bartcore::DrawHook();
+  guard.prepareRun(numChains, protectJumps);
+  return bartcore::DrawHook{shippedDrawTrampoline, this, channels};
+}
 
 // the engine's channel bits are the header's flags, so a registration's
 // channels pass through unconverted
@@ -131,7 +205,8 @@ struct ChainViewTarget {
 /// dbarts_chain_view's setOffset: a copy into the chain's own buffer, which the
 /// chain then borrows, the transform held. The buffer may be the one the chain
 /// already reads, which every response's offset install admits.
-inline int chainViewSetOffset(dbarts_chain_view* view, const double* offset) {
+inline dbarts_status chainViewSetOffset(dbarts_chain_view* view,
+                                        const double* offset) {
   ChainViewTarget& target = *static_cast<ChainViewTarget*>(view->internal);
   for (std::size_t i = 0; i < target.numObservations; ++i)
     if (!std::isfinite(offset[i])) return DBARTS_INVALID_ARGUMENT;
@@ -142,7 +217,8 @@ inline int chainViewSetOffset(dbarts_chain_view* view, const double* offset) {
 
 /// dbarts_chain_view's setSigma, on dbarts_sampler_setSigma's rule for one
 /// chain: the pinned answer first, then the value.
-inline int chainViewSetSigma(dbarts_chain_view* view, double sigma) {
+inline dbarts_status chainViewSetSigma(dbarts_chain_view* view,
+                                       double sigma) {
   ChainViewTarget& target = *static_cast<ChainViewTarget*>(view->internal);
   if (target.sigmaIsPinned) return DBARTS_UNSUPPORTED;
   if (!std::isfinite(sigma) || sigma <= 0.0) return DBARTS_INVALID_ARGUMENT;
@@ -155,9 +231,10 @@ inline int chainViewSetSigma(dbarts_chain_view* view, double sigma) {
 /// precision included; then the move on the chain, which writes the lowered
 /// offset into the buffer setOffset writes and installs it. The shift is
 /// written only on success.
-inline int chainViewDrawSharedLevelShift(dbarts_chain_view* view,
-                                         double precision, double location,
-                                         double* shift) {
+inline dbarts_status chainViewDrawSharedLevelShift(dbarts_chain_view* view,
+                                                   double precision,
+                                                   double location,
+                                                   double* shift) {
   ChainViewTarget& target = *static_cast<ChainViewTarget*>(view->internal);
   if (!std::isfinite(precision) || precision < 0.0 ||
       !std::isfinite(location))
@@ -189,6 +266,7 @@ struct ShippedSweepHook {
   /// The run's row count and pinned-sigma answer, read by every view.
   std::size_t numObservations = 0;
   bool sigmaIsPinned = false;
+  CallbackGuard guard{};
 
   /// ShippedDrawHook::set's semantics, with a buffer per chain: a null
   /// function CLEARS, dropping the context and the buffers, and the caller
@@ -210,7 +288,8 @@ struct ShippedSweepHook {
 
   /// Readies the registration for one run and returns the engine-facing hook,
   /// empty while nothing is registered: sizes each chain's buffer to \p rows
-  /// and pins the run's answer to whether sigma is fixed. Called on the run's
+  /// and pins the run's answer to whether sigma is fixed. The run's caller
+  /// resumes a PendingJump that leaves it. Called on the run's
   /// own thread before it starts, so no view allocates: a buffer is resized
   /// only where the row count moved, which only a sampler-wide install does,
   /// one that leaves no chain borrowing a buffer. The hook borrows THIS
@@ -242,7 +321,9 @@ inline int shippedSweepTrampoline(void* context, bartcore::ChainView& chain,
   view.setOffset = &chainViewSetOffset;
   view.setSigma = &chainViewSetSigma;
   view.drawSharedLevelShift = &chainViewDrawSharedLevelShift;
-  return hook.fn(hook.context, &view, sweepIndex, isBurnIn ? 1 : 0);
+  return hook.guard.call(chainIndex, [&hook, &view, sweepIndex, isBurnIn]() {
+    return hook.fn(hook.context, &view, sweepIndex, isBurnIn ? 1 : 0);
+  });
 }
 
 inline bartcore::SweepHook ShippedSweepHook::prepareRun(std::size_t numChains,
@@ -251,6 +332,7 @@ inline bartcore::SweepHook ShippedSweepHook::prepareRun(std::size_t numChains,
   if (fn == nullptr) return bartcore::SweepHook();
   resize(numChains, rows);
   sigmaIsPinned = pinned;
+  guard.prepareRun(numChains, true);
   return bartcore::SweepHook{shippedSweepTrampoline, this};
 }
 
@@ -342,22 +424,9 @@ struct dbarts_sampler_t {
   // The sets made through the flat C API that the R object does not show yet.
   bartcore_bridge::FlatSets flatSets{};
 
-  /// The first flat entry without a status called on this sampler during the
-  /// run in flight, null for none: written by the refused call, on whichever
-  /// thread made it, and raised by the run (runHolder).
-  mutable std::atomic<const char*> refusedEntry{nullptr};
-
-  /// Refuses an entry called on this sampler while a run of it is in flight,
-  /// returning whether it did, and unless \p recordAs is null records it under
-  /// that name, which outlives the call. One relaxed load where no run is.
-  bool refuseIfRunning(const char* recordAs) const {
-    if (sampler == nullptr || !sampler->isRunning()) return false;
-    const char* none = nullptr;
-    if (recordAs != nullptr)
-      refusedEntry.compare_exchange_strong(none, recordAs,
-                                           std::memory_order_relaxed);
-    return true;
-  }
+  /// Whether a run of this sampler is in flight, on any thread, false once the
+  /// engine was released. One relaxed load.
+  bool isRunning() const { return sampler != nullptr && sampler->isRunning(); }
 
   // COPY-ON-SET: the four value vectors the engine borrows for the sampler's
   // lifetime. No R vector and no flat caller's array is ever retained. Every
@@ -423,29 +492,31 @@ namespace bartcore_bridge {
 
 using BartcoreHolder = ::dbarts_sampler_t;
 
-/// One run of a holder's sampler (Sampler::run), every route's: throws, after
-/// the chains have joined, when a flat entry without a status was called on the
-/// sampler during it, unless the run was interrupted, which the caller reports
-/// instead. A run entered from inside this sampler's own leaves the record to
-/// the one in flight, the engine refusing it.
-inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
-                      std::size_t numSamples, bartcore::Results& results,
-                      const std::function<bool()>& pollInterrupt,
-                      const bartcore::SweepHook& onSweep,
-                      const bartcore::DrawHook& onDraw,
-                      bool& stoppedByCallback) {
-  if (!holder.sampler->isRunning())
-    holder.refusedEntry.store(nullptr, std::memory_order_relaxed);
-  bool canceled = holder.sampler->run(numBurnIn, numSamples, results,
-                                      pollInterrupt, onSweep, onDraw,
-                                      &stoppedByCallback);
-  const char* refused = holder.refusedEntry.load(std::memory_order_relaxed);
-  if (refused != nullptr && (!canceled || stoppedByCallback))
-    throw std::logic_error(std::string(refused) +
-                           " was called on the sampler during its own run, "
-                           "which refuses every entry; the call did nothing");
-  return canceled;
-}
+/// Throws the failure \p stop holds, a registered callback's of \p holder's
+/// sampler, as a Refusal of DBARTS_CALLBACK_FAILED in the words the header
+/// states: which callback, its chain counted from 1, and what it returned or
+/// threw. Lets go of the exceptions the run kept.
+[[noreturn]] void refuseCallbackFailure(BartcoreHolder& holder,
+                                        const bartcore::CallbackStop& stop);
+
+/// Whether the flat run is to warn of slow leaf-order counts, which it does
+/// once per holder and marks done here; the counts are written to \p tally.
+bool slowCountWarningDue(BartcoreHolder& holder,
+                         bartcore::SlowCountTally& tally);
+
+/// Whether a run is to report chains whose k grew without bound, which it does
+/// once per holder under the k priors in force and marks done here; they are
+/// written to \p report.
+bool kDivergenceWarningDue(BartcoreHolder& holder,
+                           bartcore::KDivergenceReport& report);
+
+/// Whether the flat run is to warn of close calls, which it does once per
+/// holder and marks done here; the sampler's since it started, every chain's,
+/// are written to \p closeCalls.
+bool closeCallWarningDue(BartcoreHolder& holder, std::uint64_t& closeCalls);
+
+/// The close calls of every chain of \p sampler since it started, summed.
+std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler);
 
 /// Copies \p count values into \p owned and returns the pointer the engine
 /// borrows, resizing only where the buffer is not already that wide: a creation
